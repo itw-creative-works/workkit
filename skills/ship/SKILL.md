@@ -100,7 +100,7 @@ user-invocable: true
      - Only an EMPTY diff (a release-only ship, or only the heal's removal of a retired `version` key from `.workkit/settings.json`) skips it, in one line.
      - An unfixed finding (any ≥80; under 80, past a few lines) is said or filed per the fix-or-file rule (`docs/project-state.md` § How big is one issue), never dropped.
    - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship`.
-     - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off.
+     - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless the owner's own "file" came in their latest message.
      - It is a checklist line each with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
      - No repo or session file holds the notes.
    - `covered` means the diff is not empty and no path in it (modified, staged, untracked, deleted) changed after the full-panel marker.

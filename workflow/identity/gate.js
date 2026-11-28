@@ -246,7 +246,7 @@ async function leakOf(argv, call, facts, platform) {
 }
 
 // The Claude session's gates, in the Bash chain's order: proof, spec, findings.
-async function sessionGates(call, facts) {
+async function sessionGates(call, facts, now) {
   const { cwd } = facts;
   const repo = call.repo;
   const verdicts = [];
@@ -265,8 +265,10 @@ async function sessionGates(call, facts) {
     if (verdicts.at(-1)?.deny) return verdicts;
   }
   if (steps.some((s) => s.sub === 'create' && s.title !== null)) {
-    const { findingsVerdict, findingsRouteOf } = mod('findings-guard');
-    verdicts.push(findingsVerdict({ steps, cwd, repo, facts: { route: await findingsRouteOf(facts) } }));
+    const { findingsVerdict, findingsRouteOf, findingsPassOf } = mod('findings-guard');
+    const verdict = findingsVerdict({ steps, cwd, repo, facts: { route: await findingsRouteOf(facts) } });
+    // The pass is asked for only when the verdict blocks; a fresh one drops the block.
+    verdicts.push(verdict?.deny && (await findingsPassOf(facts, now())) ? null : verdict);
   }
   return verdicts;
 }
@@ -277,7 +279,8 @@ async function sessionGates(call, facts) {
  * code 1; a pass writes each verdict's notice on stderr and answers code 0,
  * with the journal line of a write ('' for a read).
  * @param {string[]} args the cwd, then gh's argv
- * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO
+ * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, and
+ *   CLAUDE_CODE_SESSION_ID, the session whose findings pass findings-guard reads
  * @param {{platform?: string, now?: function}} [opts] the platform and clock
  * @returns {Promise<{code: number, line: string}>}
  */
@@ -287,7 +290,7 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
   const call = classify(argv, env.WORKKIT_GATE_REPO || '');
   const facts = factsIn(cwd, env);
   const verdicts = [sendsToStore(call) ? null : await leakOf(argv, call, facts, platform)];
-  if (!verdicts[0]?.deny && env.WORKKIT_GATE_JUDGES === '1') verdicts.push(...(await sessionGates(call, facts)));
+  if (!verdicts[0]?.deny && env.WORKKIT_GATE_JUDGES === '1') verdicts.push(...(await sessionGates(call, facts, now)));
   const denied = verdicts.find((verdict) => verdict?.deny);
   if (denied) {
     process.stderr.write(`${denied.deny}\n`);

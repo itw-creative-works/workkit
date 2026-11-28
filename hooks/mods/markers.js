@@ -1,6 +1,6 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review, full-panel,
- * triage, checkpoint, suite and package markers, the gh shim's journals, a call's mark of them
+ * triage, checkpoint, suite and package markers, the findings pass and its freshness, the gh shim's journals, a call's mark of them
  * and the read of what it changed, the per-session marker, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
@@ -168,6 +168,32 @@ export const TRIAGE_MAX_AGE_S = 1800;
  * @returns {string}
  */
 export const checkpointMarkerPath = (sessionId, home) => `${markersDir(home)}/claude-checkpoint-marker/${sessionKey(sessionId)}`;
+
+/**
+ * The findings pass safety:findings-pass writes for a session,
+ * keyed by the id itself (sessionKey), as the checkpoint marker is.
+ * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const findingsPassPath = (sessionId, home) => `${markersDir(home)}/claude-findings-pass/${sessionKey(sessionId)}`;
+/** The findings pass's age in seconds up to which it opens a review-notes create. */
+export const FINDINGS_PASS_MAX_AGE_S = 1800;
+
+/**
+ * Whether a findings pass's text is a time in epoch ms no older than
+ * FINDINGS_PASS_MAX_AGE_S and not ahead of now; an empty or absent file, or
+ * any other text, is no pass.
+ * @param {string|null} text the pass file's text, null when there is none
+ * @param {number} nowMs the time now
+ * @returns {boolean}
+ */
+export function findingsPassFresh(text, nowMs) {
+  const ms = String(text ?? '').trim();
+  if (!/^[0-9]+$/.test(ms)) return false;
+  const age = nowMs - Number(ms);
+  return age >= 0 && age <= FINDINGS_PASS_MAX_AGE_S * 1000;
+}
 
 /**
  * Whether a triage run is going, by its marker's age: the one rule

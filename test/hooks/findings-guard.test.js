@@ -1,7 +1,7 @@
 // Tests for safety:findings-guard's findingsVerdict({ steps, cwd, repo, facts: { route } }) in hooks/mods/findings-guard.js:
 // an `issue create` step whose title starts "review notes from" bounces unless findings.file reads true, `route` being
 // findingsRoute's answer over the repo and machine settings. How an argv spells the title is the caller's; the wiring,
-// a real gh call through the shim, is test/scripts/identity/gh-shim.test.js.
+// a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js.
 
 const { describe, test, expect } = require('../lib/harness');
 const { mods, textOf, mergedSettings } = require('../lib/mods-inputs');
@@ -10,8 +10,8 @@ const CWD = '/w/repo';
 const create = (title) => [{
   sub: 'create', number: null, add: [], remove: [], title,
 }];
-const CREATE = create('review notes from the 0.19.0 ship');
-const BLOCK = "findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\nSay findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own. findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on.";
+const CREATE = create('review notes from the 0.3.0 ship');
+const BLOCK = "findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\nSay findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own. findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on. The owner's own \"file\" in a message also opens this create, until their next message.";
 
 // The verdict with the route the merged view of the two settings files gives (null for no file).
 const judge = (steps, { repo = null, user = null } = {}) => mods('findings-guard').findingsVerdict({
@@ -29,7 +29,7 @@ const passes = async (steps, layers, what) => {
 const NO_KEY = { user: { version: 1 }, repo: { enabled: true } };
 
 describe('findings-guard: a review-notes create while findings.file is off', () => {
-  test('no findings.file key in either file: the create bounces, naming the chat route and the toggle', async () => {
+  test('no findings.file key in either file: the create bounces, naming the chat route, the toggle and the owner\'s "file" as the way through', async () => {
     await bounces(CREATE, NO_KEY, 'the review-notes create');
   });
 

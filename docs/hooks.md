@@ -2,7 +2,7 @@
 
 - This file is the behavior detail behind `AGENTS.md` § Hooks, which keeps one line per hook.
 - The rules the hooks enforce live in [`project-state.md`](project-state.md). This file describes how each hook executes them.
-- Of the thirty-one hooks, twenty-two run in process, in the hooks module (§ The hooks module).
+- Of the thirty-two hooks, twenty-three run in process, in the hooks module (§ The hooks module).
   - Nine guards run in the `gh` shim, the `git` shim and git's `pre-commit` and `commit-msg` hooks.
   - `hooks/hooks.json` wires no shell hook.
 
@@ -77,9 +77,10 @@
   - anything else: the repo holding the input's `cwd`.
     - A payload with no `cwd`, and a `cwd` outside every repo, stand down.
 - The safety and manager hooks stand down with the rest.
-  - Two run everywhere, since they speak to the machine rather than to a repo. Both are named in `hooks/mods/gate.js`.
+  - Three run everywhere, since they speak to the machine or the session rather than to a repo. All three are named in `hooks/mods/gate.js`.
   - `workflow:standards` runs everywhere for its setup reminder. Its own gate keeps the heal per repo.
   - `workflow:reload-guard` runs everywhere for the restart notice.
+  - `safety:findings-pass` runs everywhere, since it speaks to the session: the guard that reads its pass judges the repo the `gh` call acts in.
   - The guard chains name none.
 
 ## Platforms
@@ -89,15 +90,17 @@
   - The shell that stays, git's hooks, the `git` shim and npm's script shell, sources no library and calls no `jq`; each hands over to one Node program where kit logic is needed (`workflow/README.md`, the `githooks/`, `gitshim/` and `script-shell.sh` entries).
 
 - `markerPath` in `hooks/mods/markers.js`: the one derivation of a marker's path, over Node's own digest (`sha1Hex`), so no machine needs `shasum` or `sha1sum`.
-  - Every cache name goes through the same digest, and every marker name but the checkpoint marker's, which is keyed by its session (below).
+  - Every cache name goes through the same digest, and every marker name but the checkpoint marker's and the findings pass's, which are keyed by their session (below).
   - The markers keyed by it are the review and triage markers, through `reviewMarkerPath` and `triageMarkerPath`, the suite and package records, and the `gh` shim's journal (`journalPath`).
     - A skill writes three markers: the review and triage markers, through `workkit review mark` and `workkit triage mark`, and the checkpoint marker, through `workkit checkpoint safe`.
     - The records are named as `suiteMarkerPath` and `pkgMarkerPath`, written by `workflow/lib/records.js`; their writers and readers: `workflow/README.md`, the `lib/records.js` entry.
   - The same derivation names the run locks and fallback logs of the detached suite run, supervised run, CI watch and narrowed runs' slots: `runPaths` in `workflow/lib/run-paths.js` names them all.
   - Every marker kind lives at `markers/<kind>/<sha1>` in the machine folder (`${WORKFLOW_HOME:-$HOME/.workkit}/markers`, `markersDir`).
     - It never lives in the temp folder a system cleaner empties, and nothing reads a marker anywhere else.
-    - One kind is keyed by its session id instead of a digest: the checkpoint marker, `markers/claude-checkpoint-marker/<session>` (`checkpointMarkerPath` in `hooks/mods/markers.js`), every character but a letter or a digit as `_`.
+    - Two kinds are keyed by their session id instead of a digest, every character but a letter or a digit as `_` (`sessionKey`).
+    - One is the checkpoint marker, `markers/claude-checkpoint-marker/<session>` (`checkpointMarkerPath` in `hooks/mods/markers.js`).
     - `workkit checkpoint safe` writes it with the time in milliseconds, at the end of a `workkit:checkpoint` run that filed everything; a harness reads it, the kit nowhere.
+    - The other is the findings pass, `markers/claude-findings-pass/<session>` (`findingsPassPath`): the hooks module writes it, the `gh` shim's gate reads it (§ `safety:findings-pass`, § `safety:findings-guard`).
   - The kit sweeps its own: each writer runs the sweep, `sweepMarkers` in `workflow/lib/lock.js`.
     - The `gh` shim's journal append (`journalAppend` in `workflow/identity/call.js`) runs it after it writes.
     - The package record writer (`writePkgRecord` in `workflow/lib/records.js`) runs it before it writes.
@@ -105,8 +108,9 @@
     - The sweep removes every regular file one folder under that base whose mtime is older than `MARKER_KEEP_DAYS` (7 days).
     - It never enters a folder there (a run lock).
   - The hooks module runs no sweep.
-    - The module reads markers, and writes and ends two: the gh journal mark and the call's start (`journalMarkPath`, `callStartPath` in `hooks/mods/markers.js`).
-    - A Bash call's `tool.call` writes both, and its `PostToolUse` or `PostToolUseFailure` ends both by writing each empty (`callSince` in `hooks/mods/guards.js`).
+    - The module reads markers, and writes and ends three: the gh journal mark and the call's start (`journalMarkPath`, `callStartPath` in `hooks/mods/markers.js`), and the findings pass (`findingsPassPath`).
+    - A Bash call's `tool.call` writes both of the first two, and its `PostToolUse` or `PostToolUseFailure` ends both by writing each empty (`callSince` in `hooks/mods/guards.js`).
+    - An owner prompt writes the findings pass on a filing order and ends it on any other (§ `safety:findings-pass`).
     - An ended marker is an empty file, and it reads as no marker, as one never written does.
     - A live mark is never empty: a mark taken with no journal is one empty line, a mark with no journals.
     - So an ended marker stays on disk until the sweep takes it, past `MARKER_KEEP_DAYS`, as it takes a mark no call came back to.
@@ -162,8 +166,9 @@
     - It also holds the gh journal folder and its sized listing, the per-call mark, the journals a call changed and their tail read.
     - Those are `journalDir`, `journalPath`, `journalSizes`, `journalFor`, `journalMarkText`, `journalMarks`, `journalsGrown`, `journalTail`, `journalLines`, `onIssue`.
     - It holds a call's start beside its mark (`callStartPath`, `callStartText`, `callStartOf`) and the triage marker's age limit `TRIAGE_MAX_AGE_S`.
+    - It holds the findings pass's path, age limit and freshness (`findingsPassPath`, `FINDINGS_PASS_MAX_AGE_S`, `findingsPassFresh`).
     - It holds the session's PATH with the `git` shim's folder first (`sessionPath`).
-  - `text.js`: the small text rules, `chomp` (the text without its trailing newlines, as a shell's `$(...)` takes a program's output).
+  - `text.js`: the small text rules, `chomp` (the text without its trailing newlines, as a shell's `$(...)` takes a program's output) and `lowered` (ASCII letters lowered, as `LC_ALL=C tr` folds them, which `safety:findings-guard` and `safety:findings-pass` match through).
     - The engine's Node files and the jobs `require()` it too.
 - Four hook files are shared homes as well:
   - `test-reminder.js`: the code and test path shapes, `CODE_EXT`, the regex escape `escaped`;
@@ -228,7 +233,7 @@
 
 ## The hooks module
 
-- Of the thirty-one hooks, twenty-two run inside Claude Code itself, in one hooks module.
+- Of the thirty-two hooks, twenty-three run inside Claude Code itself, in one hooks module.
 - Nine guards run in the `gh` shim, the `git` shim and git's `pre-commit` and `commit-msg` hooks.
   - The module's one part in them: its `classic.SessionStart` puts the `git` shim's folder first on the session's PATH (§ `safety:tree-guard`).
 - `hooks/hooks.json` names the module under `modules` (`./register.js`), and the session loads it once.
@@ -267,6 +272,7 @@
 | `manager:profile` | `classic.UserPromptSubmit` | Injects the manager standing instruction in frontier/workhorse sessions only |
 | `docs:checkpoint` | `classic.UserPromptSubmit` | Fires the `workkit:checkpoint` skill on any line about compacting, clearing or restarting the chat, as a delta after the first run |
 | `workflow:feature` | `classic.UserPromptSubmit` | Loads the `workkit:feature` skill on any line about working an issue or the queue, once per session |
+| `safety:findings-pass` | `classic.UserPromptSubmit` | Writes the session's findings pass on an owner prompt that orders a filing, and empties it on any other owner prompt, for `safety:findings-guard` to read |
 | `docs:board-guard` | `classic.PostToolUse` (Edit/Write) | Bounces an `AGENTS.md` write that breaks the 250-line budget or the 400-byte density rule, and, where `docs.bullets` is on, a write to a doc in the `docs.paths` set that adds a paragraph line or a line over 400 bytes |
 | `docs:changelog-guard` | `classic.PostToolUse` (Edit/Write) | Bounces an added CHANGELOG entry that is an essay instead of one short linked paragraph |
 | `docs:session-guard` | `classic.PostToolUse` (Edit/Write) | Bounces a write that leaves `.workkit/agents/session.md` past either cap: a 350-char bullet or 40 content lines |
@@ -285,7 +291,7 @@
 | `safety:proof-guard` | the `gh` shim | Blocks the flip to `status:complete` and the `gh issue close` of an issue carrying no `Proof:` comment, and the flip to `status:qa` while a package owning a touched test file has no green `npm test` recorded on its own id, the code it can see (§ `safety:proof-guard`, the package id bullet), a package the settings list under `proof.rootOnly` excepted |
 | `safety:spec-guard` | the `gh` shim | Blocks the flip to `status:specced` while the issue's `## Spec` is written but carries no `### Contract` |
 | `safety:capture-guard` | `tool.call` (Bash, Edit/Write, Read/Grep) | Gates `.workkit/capture.md` in both directions: the owner's surface, whose one sanctioned touch is the triage drain |
-| `safety:findings-guard` | the `gh` shim | Blocks the `gh issue create` of a `review notes from` issue while `findings.file` is not on, so findings go to chat under 🧭 Findings |
+| `safety:findings-guard` | the `gh` shim | Blocks the `gh issue create` of a `review notes from` issue while `findings.file` is not on, so findings go to chat under 🧭 Findings, unless the owner's own "file" opened it until their next message (`safety:findings-pass`) |
 | `safety:vendor-guard` | `tool.call` (Edit/Write) | Blocks edits to generated, vendored, and gitignored files (`_attic/`, `.workkit/`, `.env*` excepted) |
 | `workflow:snapshot` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | Copies the repo folder when an issue moves to `status:building`: the snapshot `workkit proof red` runs against |
 | `workflow:public-mirror` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a `gh issue edit` the gh journal shows adding a `status:` label in a repo paired with a public one, copies that status onto each named issue's public issue, never blocking |
@@ -302,7 +308,7 @@
 |---|---|
 | `classic.PostToolUse` (Edit/Write) | `docs:board-guard`, `docs:changelog-guard`, `docs:session-guard`, `safety:test-reminder`, `safety:test-bar`, through `writeChecks` in `hooks/mods/script-write.js`: the first block wins, and the hooks after it do not run |
 | `classic.SessionStart` | first the `git` shim's folder put on the session's PATH, on every source (§ `safety:tree-guard`); then the engine floor line, its first context (below); then `docs:state-check`, `workflow:standards`, `workflow:reload-guard`'s stamp on a `startup` or `resume` source, then `docs:session`: its context last, and one `$.ui.log` line the owner sees when state carried over |
-| `classic.UserPromptSubmit` | `manager:profile`, `workflow:reload-guard`, `docs:checkpoint`, `workflow:feature`, their contexts in that order; it also records the turn's start for `docs:change-tracker` (the `turn-journal` key), adding no context |
+| `classic.UserPromptSubmit` | `manager:profile`, `workflow:reload-guard`, `docs:checkpoint`, `workflow:feature`, their contexts in that order; then `safety:findings-pass`, the findings pass, adding no context; it also records the turn's start for `docs:change-tracker` (the `turn-journal` key), adding no context |
 | `classic.SubagentStart` (`^workkit:`) | `manager:addon` |
 | `classic.PreToolUse` (Task/Agent) | `manager:spawn-guard`: its warning as `additionalContext`, and one `$.ui.log` line the owner sees |
 | `agent.spawn` | `manager:resolver`: `next({ ...e, model })`, or `{ deny }` in advise mode |
@@ -611,6 +617,26 @@
   - A payload with no session id gets the full line every time and writes no marker.
 - It never blocks a prompt.
 - The logic is `featureMatch(prompt)` and `featureContext(prompt, marker)` in `hooks/mods/feature.js`.
+
+### `safety:findings-pass`: UserPromptSubmit
+
+- Writes the session's findings pass, which `safety:findings-guard` reads in the `gh` shim, so the owner's own "file" opens a ship's review-notes create while `findings.file` is off (§ `safety:findings-guard`).
+- Runs on every owner prompt in every folder, opted in or not (§ Where every hook stands down), beside the other `classic.UserPromptSubmit` steps; its log verdict is always `run`.
+  - It writes only under the machine folder, never into a repo.
+- Silent on a prompt Claude Code delivered itself (`isSystemPrompt` in `hooks/mods/frame.js`): a harness frame leaves the pass as it is.
+- "file", ASCII letter case ignored, counts only as an order, in one of two shapes. Any other "file" is a noun (`which file changed?`, `open file 9`, `File sizes look wrong`).
+  - (a) Right after a number, or after `yes`, `ok`, `okay`, `sure`, `please`, `and`, `then`, `just`, `also`, `now`, `so`, `lets` or `let's`, in the same part: a word before a comma never counts (`8-10 file`, `8, 9 file`, `ok file those`; not `ok, file sizes look wrong`).
+  - (b) Opening its part, with nothing after it, a number, or `it`, `them`, `these`, `those`, `this`, `that`, `all`, `both`, `as`, `please` or `now` (`file it`, `no, file 9`, `file as one issue`).
+  - A part is the text between the message's start, a comma and a sentence end (`.`, `!`, `?` or `;` before a space or the end, or a line break).
+- A no-word earlier in the same part cancels it: `no`, `not`, `never`, `cannot`, `without`, a word ending in `n't`, or one written without its apostrophe.
+  - The apostrophe-less form is an auxiliary's stem then `nt` (`dont`, `cant`, `wont`, `shouldnt`, `isnt`), so `want` or `point` is no no-word. A curly apostrophe reads as a straight one.
+  - A comma ends a no's reach: `dont just file it` does not count, `no, file it` does.
+- A match writes the time in milliseconds to the session's pass, `markers/claude-findings-pass/<session>` in the machine folder (`findingsPassPath`, § Platforms).
+  - Any other owner prompt empties a pass that holds text, and writes no pass that is not there yet. A payload with no session id writes nothing.
+  - The clock is read only after the session-id and frame exits.
+  - So the pass lasts from the owner's "file" to the owner's next message, and the guard takes it for 30 minutes at most. A time ahead of the clock is no pass (`findingsPassFresh`).
+- It never blocks a prompt and adds no context.
+- The logic is `filingWord(prompt)` and `findingsPassText(prompt, nowMs)` in `hooks/mods/findings-pass.js`, the pass's text: the time or ''.
 
 ### `docs:board-guard`: PostToolUse (Edit/Write)
 
@@ -1253,9 +1279,16 @@
   - A `gh issue create` whose title starts `review notes from` (the ship's review-notes issue, `skills/ship/SKILL.md` step 3.2b), letter case ignored, bounces while the setting reads anything but `true`.
   - The setting is `findingsOn` in `hooks/mods/settings.js`: the repo's `.workkit/settings.json` at the shim's cwd's root over `~/.workkit/settings.json`.
 - The bounce names the route (`findingsRoute`), the findings said in chat under 🧭 Findings for the owner to answer file or drop, and the toggle: `findings.file: true` in the repo's `.workkit/settings.json` or `~/.workkit/settings.json` turns filing on (`docs/project-state.md` § How big is one issue).
+  - It also names the owner's own "file" in a message, which opens the create until their next message (the pass, below).
 - The title is the `--title`, `--title=` or `-t` value in the call's argv, as gh receives it, so its quoting, escapes and substitutions are already resolved and a body naming the phrase is data.
 - Everything else passes silently: another title, a title where the phrase is not at the start, a `gh issue comment` or `edit` carrying it, and any create while the setting reads `true`.
-- The logic is `findingsVerdict({ steps, cwd, repo, facts })` in `hooks/mods/findings-guard.js`, one step per issue, a create's `{ sub: 'create', number: null, add, remove, title }` carrying its title, and `facts` `{ route }`, the `findingsRoute` answer (`findingsRouteOf` reads it for a folder); the filing route is the on answer.
+- The pass: the owner's own "file" lets the blocked create through while the setting is off.
+  - The pass comes from `safety:findings-pass` (§ `safety:findings-pass`), the session's file `markers/claude-findings-pass/<session>` (`findingsPassPath`, § Platforms).
+  - The gate calls the verdict once and asks `findingsPassOf(facts, nowMs)` in `hooks/mods/findings-guard.js` only when it blocks: the session from the call's `CLAUDE_CODE_SESSION_ID`, the file through `findingsPassFresh`, by the gate's own clock.
+  - A fresh pass, a time no older than `FINDINGS_PASS_MAX_AGE_S` (30 minutes) and not ahead of the clock, drops the block. No session id (nothing read), no file, an empty file, any other text, an older time or one ahead blocks.
+  - The pass is no forgery check: it is a file under `~/.workkit/markers/` an agent could write, as it could the review and triage markers. It stops an agent drifting into filing.
+- The logic is `findingsVerdict({ steps, cwd, repo, facts })` in `hooks/mods/findings-guard.js`, one step per issue, a create's `{ sub: 'create', number: null, add, remove, title }` carrying its title.
+  - `facts` is `{ route }`, the `findingsRoute` answer (`findingsRouteOf` reads it for a folder); the filing route is the on answer.
 
 ### `workflow:snapshot`: classic.PostToolUse and classic.PostToolUseFailure (Bash)
 

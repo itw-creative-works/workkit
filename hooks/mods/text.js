@@ -11,3 +11,11 @@
  * @returns {string}
  */
 export const chomp = (text) => String(text ?? '').replace(/\n+$/, '');
+
+/**
+ * A text with ASCII letters lowered and every other character kept, as
+ * `LC_ALL=C tr` folds it.
+ * @param {string} text the text
+ * @returns {string}
+ */
+export const lowered = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());

@@ -1135,7 +1135,7 @@
   - With `WORKKIT_GATE_JUDGES=1` (the shim's `sessionJudges` answer) it runs the gates on an issue's steps too:
     - a close (not `--reason "not planned"`, not `--duplicate-of`), or a flip adding `status:qa` or `status:complete`, through `proofVerdict` (`proof-guard.js`);
     - a flip adding `status:specced` through `specVerdict` (`spec-guard.js`);
-    - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`);
+    - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`), called once; only when it blocks, `findingsPassOf` there reads the session's findings pass (`findingsPassPath`, for `CLAUDE_CODE_SESSION_ID`), and a fresh one drops the block;
     - each with its facts from `lib/io.js`, whose run starts a child named `node` under the gate's own Node (`process.execPath`), so the tree id needs no node on PATH.
   - The repo is `WORKKIT_GATE_REPO`, the one the shim resolved, so no `--repo` is ever unreadable.
   - Every `gh` read runs `WORKKIT_REAL_GH`: the real gh the shim found, in git's spelling of its path.

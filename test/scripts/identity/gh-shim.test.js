@@ -826,6 +826,34 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assertBounced(runShim(world, create), create, FINDINGS_BLOCK, 'the review notes create');
   });
 
+  test('the owner\'s "file" pass: a fresh pass for the call\'s CLAUDE_CODE_SESSION_ID lets a review notes create through with findings.file off; a pass 31 minutes old, an empty one, one for another session, or no session id, still bounces', async () => {
+    const create = ['issue', 'create', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'];
+    const world = mkGateWorld();
+    const passDir = path.join(world.home, '.workkit', 'markers', 'claude-findings-pass');
+    fs.mkdirSync(passDir, { recursive: true });
+    // The session's pass file, `sess-a.1` named `sess_a_1`; its text is its time in epoch ms, so the text alone ages it.
+    const own = path.join(passDir, 'sess_a_1');
+    const session = { env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } };
+
+    fs.writeFileSync(own, String(Date.now()));
+    const res = runShim(world, create, session);
+    expect(res.code, `the create under a fresh pass passes (stderr: ${res.stderr.trim()})`).toBe(0);
+    expect(callsOf(res, create).length, `the real gh ran the create once, got ${fmtCalls(res.calls)}`).toBe(1);
+
+    fs.writeFileSync(own, String(Date.now() - 31 * 60 * 1000));
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create under the session\'s pass 31 minutes old');
+
+    fs.writeFileSync(own, '');
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create under the session\'s empty pass');
+
+    fs.rmSync(own);
+    fs.writeFileSync(path.join(passDir, 'sess_b_2'), String(Date.now()));
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create under another session\'s pass alone');
+
+    fs.writeFileSync(own, String(Date.now()));
+    assertBounced(runShim(world, create), create, FINDINGS_BLOCK, 'a create with no CLAUDE_CODE_SESSION_ID');
+  });
+
   test('case 7: the same unproved flip outside a Claude session runs the real gh, unjudged, and journals nothing', async () => {
     const world = mkGateWorld({ touched: true });
     assertRan(runShim(world, QA_FLIP, { ...NO_PROOF, claude: false }), QA_FLIP, null, 'the flip at the owner\'s terminal');

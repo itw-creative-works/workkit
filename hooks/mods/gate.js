@@ -8,8 +8,9 @@
 import { isPlain, repoSettingsFile } from './settings.js';
 
 // The hooks that run in every repo, opted in or not: each speaks to the
-// machine (the setup reminder, the restart notice), never to a repo.
-const EXEMPT = new Set(['workflow:standards', 'workflow:reload-guard']);
+// machine (the setup reminder, the restart notice) or the session (the
+// findings pass, read by a guard that judges the gh call's own repo), never to a repo.
+const EXEMPT = new Set(['workflow:standards', 'workflow:reload-guard', 'safety:findings-pass']);
 
 /**
  * A settings text's top-level `enabled`, the whole text parsed once: `true` or

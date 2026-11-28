@@ -48,9 +48,10 @@
 | The tower clone at `~/.workkit/tower` | Silent, always. It is engine territory: never offered, never healed, never registered, and `--enable` refuses it |
 
 - **A repo that is not a yes gets none of the hooks.** No workkit hook runs for it, the safety guards and the manager's included.
-  - Three run everywhere, since they speak to the machine:
+  - Four run everywhere, since they speak to the machine or the session:
     - `workflow:standards`, the source of the setup reminder and the offer line above (its own gate keeps the heal to a yes);
     - `workflow:reload-guard`, the restart notice;
+    - `safety:findings-pass`, the session's findings pass under the machine folder, which `safety:findings-guard` reads only for a repo that is a yes;
     - `safety:issue-guard`, which the `gh` shim runs on every `gh` call, the owner's own included, to keep the machine's secrets out of every `gh` write.
   - The guards that judge a commit, a `gh` write or a discarding `git` call run where the real action is visible:
     - the commit's in git's own `pre-commit` and `commit-msg` hooks, on the staged tree and the message;
@@ -542,7 +543,7 @@ flowchart TB
   - **Bring it to the owner** in every other case, while `findings.file` is false (the default): one bullet under **🧭 Findings** in the reply.
     - The bullet reads in the cold-reader line (§ Restating an issue).
     - The owner answers file or drop. The agent files nothing on its own.
-  - **File an issue** only on the owner's "file", or at once when `findings.file` is true.
+  - **File an issue** only on the owner's "file", or at once when `findings.file` is true; the owner's "file" opens a ship's review-notes create until their next message (`safety:findings-guard`).
     - `~/.workkit/settings.json` holds the setting, and a repo's `.workkit/settings.json` overrides it under the same key.
   - The litmus question decides where a filed finding lands. It is asked every time an issue is about to be created.
     - The question: *would closing an OPEN issue automatically mean this is done too?*

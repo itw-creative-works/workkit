@@ -1,6 +1,6 @@
 // classic.UserPromptSubmit through the hooks module: manager:profile,
-// workflow:reload-guard, docs:checkpoint and workflow:feature, the opt-in
-// gate and its log verdicts, and the per-session markers kept in $.store.
+// workflow:reload-guard, docs:checkpoint, workflow:feature and safety:findings-pass,
+// the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from 'claude-code/testing'
 import { mkWorld, hooksLog, contextOf, HOME, REPO, SID, MODELS, OPTED_OUT } from '../lib/mod-world.ts'
@@ -111,6 +111,54 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
     const ctx = contextOf(await prompt($, undefined))
     expect(ctx).not.toContain('workkit:checkpoint')
     expect(ctx).not.toContain('workkit:feature')
+  })
+})
+
+describe('classic.UserPromptSubmit: safety:findings-pass (findings-pass suite)', () => {
+  const NOW = Date.UTC(2026, 10, 28, 12, 0, 0)
+  // The session's pass file: SID `sess-1`, every character not a letter or digit turned into `_`.
+  const PASS_DIR = `${HOME}/.workkit/markers/claude-findings-pass`
+  const PASS = `${PASS_DIR}/sess_1`
+  const passWrites = (w: any) => w.fsOps.filter((op: any) => op.op === 'write' && op.path.startsWith(`${PASS_DIR}/`))
+
+  test('an owner prompt that orders a filing writes the time into the session\'s pass file', async ($, on) => {
+    const w = mkWorld(on, { now: NOW })
+    await prompt($, '8-10 file')
+    expect(w.files.get(PASS)).toBe(String(NOW))
+  })
+
+  test('a later owner prompt with no filing word empties the pass file', async ($, on) => {
+    const w = mkWorld(on, { now: NOW })
+    await prompt($, 'file it')
+    await prompt($, 'looks good, ship it')
+    expect(w.files.get(PASS)).toBe('')
+  })
+
+  test('an owner prompt with no filing word and no pass on disk writes no pass', async ($, on) => {
+    const w = mkWorld(on, { now: NOW })
+    await prompt($, 'looks good, ship it')
+    expect(passWrites(w)).toEqual([])
+  })
+
+  test('a harness frame whose text holds "file it" writes no pass', async ($, on) => {
+    const w = mkWorld(on, { now: NOW })
+    await prompt($, '<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said: file it</summary>\n</task-notification>')
+    expect(passWrites(w)).toEqual([])
+  })
+
+  test('an owner prompt that orders a filing with no session id writes no pass', async ($, on) => {
+    const w = mkWorld(on, { now: NOW })
+    await prompt($, 'file it', { session_id: '' })
+    expect(passWrites(w)).toEqual([])
+  })
+
+  test('an owner prompt that orders a filing from a repo that has not opted in writes the pass, and the hook\'s line reads run', async ($, on) => {
+    const w = mkWorld(on, { now: NOW, repos: { [REPO]: OPTED_OUT } })
+    await prompt($, '8-10 file')
+    expect(w.files.get(PASS)).toBe(String(NOW))
+    const lines = hooksLog(w).filter((l: any) => l.hook === 'safety:findings-pass')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ event: 'UserPromptSubmit', sid: SID, cwd: REPO, verdict: 'run' })
   })
 })
 

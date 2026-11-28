@@ -21,7 +21,7 @@
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (changelog.yml's lint, its flags)
 │                         # ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's hooks.ciSetup and hooks.ciPostInstall, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
-│   ├── register.js       # the hooks module: the twenty-two in-process hooks (nine guards run in the `gh` and `git` shims and git's hooks), the one file that touches `$`
+│   ├── register.js       # the hooks module: the twenty-three in-process hooks (nine guards run in the `gh` and `git` shims and git's hooks), the one file that touches `$`
 │   ├── mods/             # each hook's logic and the reads they share, plain functions over plain data (facts.js: the Bash guards' facts; changed.js: a call's changed files; slug.js)
 │   └── manager/          # resources/ladder.json (the rungs and the classes; the tiers' defaults are defaults/settings.json's)
 ├── agents/               # the crew: surface as workkit:<name> (roster + contract: docs/agents.md)
@@ -54,13 +54,13 @@
 
 ## Hooks
 
-- Twenty-two of the thirty-one run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
+- Twenty-three of the thirty-two run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
   - The module is `hooks/register.js`, each hook's logic in `hooks/mods/`, loaded once per session.
 - Nine guards run in the `gh` shim, the `git` shim and git's hooks, below.
 - Settings and the hooks log name a hook by `prefix:name`.
 - A repo that has not opted in gets none of the hooks.
   - Opting in is its own `.workkit/settings.json` saying `"enabled": true`; nothing else counts.
-  - The module's gate stands every one down there but the setup reminder and the restart notice (`docs/hooks.md` § Where every hook stands down).
+  - The module's gate stands every one down there but the setup reminder, the restart notice and the session's findings pass (`docs/hooks.md` § Where every hook stands down).
   - The chain after a Bash call runs when the repo it began or ended in opted in, or when it left a gh journal line from one that did.
 - The commit guards judge in git's own `pre-commit` and `commit-msg` hooks, the `gh` guards in the `gh` shim, and `safety:tree-guard` in the `git` shim.
   - All three judge the real tree, message and argv.
@@ -69,7 +69,7 @@
   - The `gh` shim's secrets scan runs on every `gh` call.
 - No guard reads a command's text. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
   - `safety:script-write` runs after a Bash call: the five write checks on each file the call changed on disk, as notices.
-- The index of all thirty-one and what each one does: `docs/hooks.md` § The hooks module.
+- The index of all thirty-two and what each one does: `docs/hooks.md` § The hooks module.
 
 ## Agents
 
