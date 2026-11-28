@@ -1019,7 +1019,9 @@ describe('identity/gh: the hand-over to the real gh', () => {
     expect(await until(() => fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') !== ''), `the real gh started, stderr: ${shim.stderr()}`).toBeTruthy();
     process.kill(shim.child.pid, 'SIGTERM');
     await shim.done;
-    expect(await until(() => fs.existsSync(termed)), `the real gh got the TERM, stderr: ${shim.stderr()}`).toBeTruthy();
+    const said = () => (fs.existsSync(termed) ? fs.readFileSync(termed, 'utf8') : '');
+    await until(() => said() === 'TERM');
+    expect(said(), `what the real gh's TERM handler wrote, stderr: ${shim.stderr()}`).toBe('TERM');
   });
 
   test('node shim signal: a TERM while the token step waits, before the real gh runs, ends the shim by the signal and leaves no copy of the stdin body', { skip: skipWithoutCaughtSignal() }, async (t) => {

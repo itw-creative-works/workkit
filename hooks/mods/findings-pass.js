@@ -19,37 +19,44 @@ const NUMBER = /^[0-9]+$/;
 const WORD = /[a-z0-9]+(?:'[a-z]+)*/g;
 // A sentence ends at a sentence mark before a space or the end, or at a line break; a comma ends a part.
 const SENTENCE = /[.!?;]+(?=\s|$)|\n/;
+// A colon before a space or the end, or hyphens with a space on each side, cut a part into pieces.
+const PIECE = /:(?=\s|$)|\s-+\s/;
 
 const isNo = (word) => NOES.has(word) || word.endsWith("n't") || BARE_NT.test(word);
 const isNumber = (word) => NUMBER.test(word ?? '');
 
 // Whether the "file" at `i` of a part is an order; both shapes look inside the
 // part alone, so a word before a comma never makes it one (`ok, file sizes`).
-function ordered(words, i) {
+// A "file" with nothing after it counts only where `ends` says the text ends its part.
+function ordered(words, i, ends) {
   const prev = words[i - 1];
   if (isNumber(prev) || LEADS.has(prev)) return true;
+  if (i !== 0) return false;
   const next = words[i + 1];
-  return i === 0 && (next === undefined || isNumber(next) || FOLLOWERS.has(next));
+  return next === undefined ? ends : isNumber(next) || FOLLOWERS.has(next);
 }
 
 /**
  * Whether the owner's message orders a filing: "file", ASCII case ignored, (a)
  * right after a number or a lead word in its part, or (b) opening its part (a
  * comma or a sentence end closes one) with nothing, a number or a follower
- * after it; any other "file" is a noun. A no-word earlier in the part cancels it: `no`,
- * `not`, `never`, `cannot`, `without`, a word ending `n't` (curly read as
- * straight), or an auxiliary's stem then `nt` (BARE_NT: `dont`, `cant`,
- * `shouldnt`; `want` is none). A harness frame (isSystemPrompt) orders nothing.
+ * after it; any other "file" is a noun. A part is read whole, and again by its
+ * pieces (PIECE cuts one), and an order in either counts. A no-word earlier in
+ * the part cancels it: `no`, `not`, `never`, `cannot`, `without`, a word ending
+ * `n't` (curly read as straight), or an auxiliary's stem then `nt` (BARE_NT:
+ * `dont`, `cant`, `shouldnt`; `want` is none). A harness frame orders nothing.
  * @param {string} prompt the prompt
  * @returns {boolean}
  */
 export function filingWord(prompt) {
   if (!prompt || isSystemPrompt(prompt)) return false;
   const parts = lowered(String(prompt).replaceAll('’', "'")).split(SENTENCE).flatMap((sentence) => sentence.split(','));
-  return parts.some((part) => {
-    const words = part.match(WORD) ?? [];
+  // Each part whole, then each of its pieces; only the last piece ends the part.
+  const reads = parts.flatMap((part) => [[part, true], ...part.split(PIECE).map((piece, at, all) => [piece, at === all.length - 1])]);
+  return reads.some(([text, ends]) => {
+    const words = text.match(WORD) ?? [];
     for (let i = 0; i < words.length && !isNo(words[i]); i++) {
-      if (words[i] === 'file' && ordered(words, i)) return true;
+      if (words[i] === 'file' && ordered(words, i, ends)) return true;
     }
     return false;
   });

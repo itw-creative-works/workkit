@@ -38,6 +38,17 @@ describe('findings-pass: filingWord, an order', () => {
     orders('Looks good. File it.');
   });
 
+  test('"No - file it", "Great -- file them" and "Findings: file it" match: a hyphen with a space on each side or a colon cuts a part into pieces', () => {
+    orders('No - file it');
+    orders('Great -- file them');
+    orders('Findings: file it');
+  });
+
+  test('"Yes - file the findings" and "ok: file the notes" match: a lead word still counts across a piece\'s end', () => {
+    orders('Yes - file the findings');
+    orders('ok: file the notes');
+  });
+
   test('"FILE IT" matches: letter case does not matter', () => {
     orders('FILE IT');
   });
@@ -64,6 +75,22 @@ describe('findings-pass: filingWord, a noun or a no', () => {
     ordersNot('the other file it made');
     ordersNot('settings file it reads');
     ordersNot('path/to/file it');
+  });
+
+  test('"make it multi-file" and "open src:file" do not match: a hyphen or a colon inside a word cuts nothing', () => {
+    ordersNot('make it multi-file');
+    ordersNot('open src:file');
+  });
+
+  test('"note: file sizes look wrong" does not match: a noun that opens a piece is no order', () => {
+    ordersNot('note: file sizes look wrong');
+  });
+
+  test('"File: hooks/mods/x.js is too big", "File - sizes look wrong" and "file -- see below" do not match, "No - file" does: a bare "file" counts only at its part\'s end', () => {
+    ordersNot('File: hooks/mods/x.js is too big');
+    ordersNot('File - sizes look wrong');
+    ordersNot('file -- see below');
+    orders('No - file');
   });
 
   test('"dont file these", "do not file 9", "never file findings" and "dont just file it" do not match', () => {

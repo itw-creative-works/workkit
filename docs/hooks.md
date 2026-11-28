@@ -628,9 +628,13 @@
   - (a) Right after a number, or after `yes`, `ok`, `okay`, `sure`, `please`, `and`, `then`, `just`, `also`, `now`, `so`, `lets` or `let's`, in the same part: a word before a comma never counts (`8-10 file`, `8, 9 file`, `ok file those`; not `ok, file sizes look wrong`).
   - (b) Opening its part, with nothing after it, a number, or `it`, `them`, `these`, `those`, `this`, `that`, `all`, `both`, `as`, `please` or `now` (`file it`, `no, file 9`, `file as one issue`).
   - A part is the text between the message's start, a comma and a sentence end (`.`, `!`, `?` or `;` before a space or the end, or a line break).
+    - A colon before a space or the end, or hyphens with a space on each side, cut a part into pieces (`Findings: file it`, `Great -- file them`).
+    - A part is read whole, and each piece is read as a part too. An order in either counts, so `Yes - file the findings` counts through `yes`.
+    - A "file" with nothing after it counts only at its part's end: `No - file` counts, a label does not (`File: src/a.js`, `File - sizes look wrong`).
+    - A hyphen or a colon inside a word cuts nothing (`multi-file`, `src:file`).
 - A no-word earlier in the same part cancels it: `no`, `not`, `never`, `cannot`, `without`, a word ending in `n't`, or one written without its apostrophe.
   - The apostrophe-less form is an auxiliary's stem then `nt` (`dont`, `cant`, `wont`, `shouldnt`, `isnt`), so `want` or `point` is no no-word. A curly apostrophe reads as a straight one.
-  - A comma ends a no's reach: `dont just file it` does not count, `no, file it` does.
+  - A comma ends a no's reach, and so does a piece's end: `dont just file it` does not count, `no, file it` and `No - file it` do.
 - A match writes the time in milliseconds to the session's pass, `markers/claude-findings-pass/<session>` in the machine folder (`findingsPassPath`, § Platforms).
   - Any other owner prompt empties a pass that holds text, and writes no pass that is not there yet. A payload with no session id writes nothing.
   - The clock is read only after the session-id and frame exits.
