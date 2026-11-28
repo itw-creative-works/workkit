@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.107.1] - 2026-11-28
+
 ### Fixed
 
 - (no issue) - workkit-core's `groupLives` probes the group again after it reads the members. A member collected between the probe and the read left a group with no member seen, read as living, so `end()` and `endGroup` failed with a bare `survived SIGKILL` on Linux.
