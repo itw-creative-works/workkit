@@ -226,6 +226,7 @@
     - It ends a test's own child. The kit's own end, `endTreeOf` in `workflow/lib/tree.js`, ends a whole supervised run instead: it reads the Windows and the Git Bash process tables and ends each process of the tree, so it reaches what `taskkill /T` misses. The package cannot require it, since it is published alone.
   - `alive(pid)` is false for anything but a positive integer, since 0 or a negative pid reaches a whole group.
     - It is false, and `groupLives(pid)` too once every member is, for a process that ended and is not yet collected.
+    - `groupLives` probes the group again after it reads the members, so a group whose last member is collected between the two reads as gone.
   - A real signal the system refuses for the pid itself rejects `end()` (and throws from `endTree`), naming the pid and `EPERM`.
     - A refused group falls through to the pid, since a leader that exited unreaped refuses its group.
     - The zero probe reads a refused group as gone.

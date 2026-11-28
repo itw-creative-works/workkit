@@ -82,11 +82,12 @@ const checkPid = (who, pid) => {
  * Whether the process group <pid> leads still has a member that has not ended;
  * false when every member ended and is not yet collected. Such a group answers
  * EPERM on macOS, so the zero probe reads it as gone, as the kit's `endRun` does;
- * a real rung's refusal throws.
+ * a real rung's refusal throws. The members are read after the probe, so a member
+ * collected between the two leaves none to read: a second probe has the last word.
  * @param {number} pid
  * @returns {boolean}
  */
-export const groupLives = (pid) => trySignal(-pid, 0) === 'sent' && !groupEnded(pid);
+export const groupLives = (pid) => trySignal(-pid, 0) === 'sent' && !groupEnded(pid) && trySignal(-pid, 0) === 'sent';
 
 /**
  * End the tree a raw <pid> heads: the group it leads, else the pid; on Windows

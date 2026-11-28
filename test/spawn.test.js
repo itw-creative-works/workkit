@@ -4,7 +4,7 @@
 // stdin value throws), a deadline ends a child that never exits, and endTree() ends a group, refuses a pid that is
 // not a positive integer and throws on a signal the system refuses; on its Windows arm, reached through its seams,
 // it runs taskkill from System32 and throws when that cannot start or SystemRoot is unset. alive() is false for any
-// pid but a positive integer and for one that ended uncollected, groupLives() for a group whose every member did.
+// pid but a positive integer and for one that ended uncollected, groupLives() for a group whose every member did, or whose last member is collected while it is read.
 // And the error for a target that survives SIGKILL names each group member groupMembers saw (survivedText).
 
 const fs = require('fs');
@@ -551,6 +551,22 @@ describe('spawn: groupLives()', () => {
       }
     },
   );
+
+  test('groupLives is false for a group whose last member is collected between the probe and the read of its members', async () => {
+    const child = start(process.execPath, ['-e', EXITS_0]);
+    await settle(child.done);
+    // The group's first zero probe answers, as an ended member's still does; every later one finds no such group.
+    const realKill = process.kill;
+    let probes = 0;
+    const collectedAfterFirst = (pid, signal) => {
+      if (pid !== -child.pid || signal !== 0) return realKill.call(process, pid, signal);
+      probes += 1;
+      if (probes > 1) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+      return true;
+    };
+    const lives = await withKill(collectedAfterFirst, () => groupLives(child.pid));
+    expect(lives, 'a group gone once its members were read does not live').toBe(false);
+  });
 });
 
 describe('spawn: the survived error', () => {
