@@ -229,7 +229,8 @@
   - A real signal the system refuses for the pid itself rejects `end()` (and throws from `endTree`), naming the pid and `EPERM`.
     - A refused group falls through to the pid, since a leader that exited unreaped refuses its group.
     - The zero probe reads a refused group as gone.
-  - A target still alive one grace after `SIGKILL` rejects, naming it, so `end()` never waits unbounded.
+  - A target still alive 10 s after `SIGKILL` rejects, naming it, so `end()` never waits unbounded.
+    - That last wait is longer than a rung's, since a loaded machine ends a process late and nothing is left to send.
   - On Windows, once a detached leader has exited, `end()` reaches no grandchild.
     - `taskkill /T` finds a tree only through a living root.
 - It reads every suite under the folder it starts in, the package root under `npm test`.
@@ -390,7 +391,7 @@
   - With no `claude` on the PATH it is skipped: `no claude binary on PATH`. A `claude` that is found and does not start fails it, with the reason.
     - Found is any file or link on the PATH named `claude`, or on Windows also `claude` with a `PATHEXT` ending, runnable or not, a link to nothing included, so a missing `#!` program or a broken link fails it rather than skipping.
   - Its deadline is the suite deadline the run holds (`TEST_DEADLINE`, else `SUITE_DEADLINE`), since one case holds the whole tool run.
-    - The tool is ended 10 seconds before it, or at half of it when that is less, so a tool that never ends fails the case with `timed out after <seconds>s` and its output.
+    - The tool is ended 20 seconds before it, or at half of it when that is less, so a tool that never ends fails the case with `timed out after <seconds>s` and its output.
   - A folder that does not exist throws `modCase: no folder <folder>` at the call, failing the suite.
   - It is a case like any other: `--filter` and suite paths treat it as they treat every case.
 - A repo calls it from a host suite of its own; the kit's is `test/mods.test.js`, over the kit's root and its `test/mods/` suites:

@@ -14,7 +14,7 @@ const {
   describe, test, expect,
   run, start, endTree, alive, groupLives, until, readPid, mkTmp,
 } = require('./lib/harness');
-const { IS_WINDOWS, BASH, NO_RC, RUN_JS, recordingRun, signalsRefused, samePath } = require('./lib/platform');
+const { IS_WINDOWS, BASH, NO_RC, RUN_JS, recordingRun, withKill, signalsRefused, samePath } = require('./lib/platform');
 const { caught } = require('./lib/caught');
 const { startNeverCollects, childOf } = require('./lib/never-collects');
 const { survivedText, groupMembers } = require(path.join(__dirname, '..', 'packages', 'core', 'test', 'lib', 'proc-state.js'));
@@ -95,6 +95,9 @@ const BIG_INPUT = 'x'.repeat(1 << 20);
 
 // A bound short enough that only a deadline can end the child first.
 const SHORT = 300;
+
+// How late the late KILL lands: past one rung's grace, well inside the wait after KILL.
+const LATE = 2500;
 
 // What `promise` resolved to within the shared deadline, else undefined.
 const settle = async (promise) => {
@@ -195,6 +198,31 @@ describe('spawn: start()', () => {
         expect(plainExit?.signal, `INT ended the plain child, the first rung, got: ${JSON.stringify(plainExit)}`).toBe('SIGINT');
       } finally {
         endAll(trapped.pid, plain.pid);
+      }
+    },
+  );
+
+  test(
+    'end() waits out a KILL that lands late: a child ended past one rung\'s grace is still ended, and end() resolves',
+    { skip: IS_WINDOWS && 'Windows ends a child through one taskkill, no signal ladder' },
+    async () => {
+      const child = start(process.execPath, ['-e', FOREVER]);
+      // Forwards the child's KILL to the real process.kill LATE on, as a loaded machine ends a process late.
+      const realKill = process.kill;
+      let late;
+      const lateKill = (pid, signal) => {
+        if (pid !== child.pid || signal !== 'SIGKILL') return realKill.call(process, pid, signal);
+        late = setTimeout(() => realKill.call(process, pid, signal), LATE);
+        return true;
+      };
+      try {
+        const rejected = await withKill(lateKill, () => caught(() => child.end('SIGKILL')));
+        expect(rejected?.message, 'end() resolves once the late KILL lands').toBe(undefined);
+        const exit = await settle(child.done);
+        expect(exit?.signal, `the late KILL ended the child, got: ${JSON.stringify(exit)}`).toBe('SIGKILL');
+      } finally {
+        clearTimeout(late);
+        endAll(child.pid);
       }
     },
   );

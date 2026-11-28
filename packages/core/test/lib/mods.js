@@ -16,9 +16,9 @@ import { filesOnPath } from './on-path.js';
 const NO_CLAUDE = 'no claude binary on PATH';
 
 // How long before the suite deadline the tool is ended, so its own watchdog reports first:
-// room for end()'s ladder (three rungs 1.5 s apart), PIPE_GRACE_MS and the suite's load.
+// room for end()'s ladder (two 1.5 s rungs, then up to 10 s after KILL), PIPE_GRACE_MS and the suite's load.
 // Half the deadline at most, so a short TEST_DEADLINE still leaves the tool half of it.
-const TOOL_GAP = 10000;
+const TOOL_GAP = 20000;
 
 // The tool's line for one failed test: `(fail) <name>`, then its time when it gives one.
 const FAIL_LINE = /^\(fail\) (.+?)(?: \[[\d.]+ms\])?$/;

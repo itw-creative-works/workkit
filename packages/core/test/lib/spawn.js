@@ -19,6 +19,10 @@ const IS_WINDOWS = process.platform === 'win32';
 const LADDER = ['SIGINT', 'SIGTERM', 'SIGKILL'];
 const END_GRACE = 1500;
 
+// The wait after KILL, the last rung: nothing is left to send, so it only
+// bounds how late a loaded machine may end the target.
+const KILL_GRACE = 10000;
+
 // The most output `run` keeps of each stream of one child.
 const RUN_MAX_BUFFER = 64 * 1024 * 1024;
 
@@ -56,15 +60,15 @@ const signalTree = (who, pid, signal) => {
   if (pid === 1 || trySignal(-pid, signal) !== 'sent') send(who, pid, pid, signal);
 };
 
-// Climb LADDER from <signal> while <lives()> holds, waiting END_GRACE after each
-// rung as the kit's `endRun` polls: a group's rung reaches the group
-// <pid> leads, else <pid> alone. Alive after SIGKILL throws `survivedText`.
+// Climb LADDER from <signal> while <lives()> holds, waiting END_GRACE after INT and
+// TERM as the kit's `endRun` polls, KILL_GRACE after KILL: a group's rung reaches the
+// group <pid> leads, else <pid> alone. Alive after that last wait throws `survivedText`.
 const climb = async (who, pid, signal, group, lives) => {
   for (const rung of LADDER.slice(LADDER.indexOf(signal))) {
     if (!lives()) break;
     if (group) signalTree(who, pid, rung);
     else send(who, pid, pid, rung);
-    await until(() => !lives(), END_GRACE);
+    await until(() => !lives(), rung === 'SIGKILL' ? KILL_GRACE : END_GRACE);
   }
   if (lives()) throw new Error(survivedText(who, pid, group ? groupMembers(pid) : []));
 };

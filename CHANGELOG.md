@@ -7,6 +7,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- (no issue) - workkit-core's `end()` and `endGroup` wait up to 10 seconds after SIGKILL before they call a target a survivor. The wait was 1.5 seconds, so on a loaded machine a process the kernel ended late failed its case with `survived SIGKILL`.
+- (no issue) - workkit-core's `modCase` ends its tool 20 seconds before the suite deadline, where it was 10, so the tool's own time-out still reports first after that longer wait.
+
 ## [0.107.0] - 2026-11-28
 
 ### Changed
