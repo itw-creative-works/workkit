@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.108.1] - 2026-11-28
+
 ### Fixed
 
 - (no issue) - The owner's "file" counts as a filing order after a colon or spaced hyphens, so `No - file it` and `Findings: file it` open the findings pass. Before, the `no` cancelled the order, or "file" did not open its part.
