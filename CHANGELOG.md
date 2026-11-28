@@ -7,9 +7,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-11-28
+
 ### Fixed
 
-- [#570](../../issues/570) - The owner's own "file" lets a ship's review-notes issue be created while `findings.file` is off. A new prompt hook, `safety:findings-pass`, leaves the session a pass that lasts until the owner's next message, at most 30 minutes, and `safety:findings-guard` lets the create through while it is fresh.
+- [#570](../../issues/570) [`e42939f5`](../../commit/e42939f5) Thanks [@ianwieds]! - The owner's own "file" lets a ship's review-notes issue be created while `findings.file` is off. A new prompt hook, `safety:findings-pass`, leaves the session a pass that lasts until the owner's next message, at most 30 minutes, and `safety:findings-guard` lets the create through while it is fresh.
 
 ## [0.107.1] - 2026-11-28
 
