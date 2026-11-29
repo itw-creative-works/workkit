@@ -411,6 +411,7 @@
       - its `packages/core/test/lib/spawn.js` starts through run.js, which `kit-module.js` loads: the kit's file in the kit's checkout, else the packed `run.cjs`;
       - its `packages/core/test/lib/members.js` starts each member's `npm` through the starter `packages/core/test/run.js` hands it, so it imports none;
     - the root `test/` files still on the check's list, which only shrinks.
+    - A type-only import (`import type ... from`) loads nothing, so the check passes it.
 - `lib/tree-hash.js`:
   - The hooks module reads the records through `hooks/mods/suite.js`, and takes a tree id through `node lib/tree-hash.js`, the index's with `-i` as its only flag, with no bash between.
   - The one home of the tree ids the records hold, CJS: `treeId(root, pkg)` and `indexTreeId(root)`, which `script-shell.js` and `prove.js` require, and beside them `copyIndex(root, dir)` and `writeTree(root, index)`, which `prove.js` requires.

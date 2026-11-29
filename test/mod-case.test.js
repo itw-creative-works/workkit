@@ -9,7 +9,7 @@ const { describe, test, expect, mkTmp } = require('./lib/harness');
 const {
   joinPath, basePathWithout, which, stubToolJs, NODE_DIR, IS_WINDOWS,
 } = require('./lib/platform');
-const { failuresOf, marksOf, totalsOf } = require('./lib/run-lists');
+const { messageOf, marksOf, totalsOf } = require('./lib/run-lists');
 const { MOD_FILES, mkWorld, claudeStub } = require('./lib/runner-world');
 
 const DOOR = path.join(__dirname, 'lib', 'harness.js');
@@ -23,9 +23,6 @@ const pluginWorld = () => {
   });
   return { ...w, name: `claude plugin test (${path.basename(w.root)})` };
 };
-
-// The failure message the run lists under the case `name`.
-const messageOf = (output, name) => failuresOf(output).split(name)[1] || '';
 
 // A PATH whose one claude is what `make` puts at the path it is given, beside node's own folder.
 const pathWithClaude = (make) => {

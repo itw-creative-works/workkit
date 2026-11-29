@@ -104,6 +104,20 @@ const suitesOf = (root, suites, written) => {
 export const namedSuites = (root, suites, written) => [...new Set(written.flatMap((each) => suitesOf(root, suites, each)))].sort();
 
 /**
+ * The written paths a run's suites come from: a path another written path sits
+ * inside steps aside, so only the inner path's suites run, at any depth and in
+ * any order. Asked after `unmatchedLine`, which judges each path as typed.
+ * @param {string} root the folder the runner starts in
+ * @param {string[]} written the paths as typed
+ * @returns {string[]} the paths kept, as typed, in their order
+ */
+export const narrowedPaths = (root, written) => {
+  const named = written.map((each) => inStart(root, each));
+  const holdsAnother = (outer) => named.some((inner) => inner !== null && inner !== outer && isWithin(outer, inner));
+  return written.filter((each, at) => named[at] === null || !holdsAnother(named[at]));
+};
+
+/**
  * The error line for the first written path that names none of <suites>, the
  * path as typed; null when each names one.
  * @param {string} root the folder the runner starts in

@@ -141,12 +141,15 @@
   - `test/run.js`;
   - `test/tools.js` (the `tools` verb) and `test/convert.js` (the `convert` verb);
   - its library in `test/lib/`:
-    - `harness.js`, `cases.js`, `hook-order.js`, `expect.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `members.js`, `kit-module.js`, `paint.js`, `convert-read.js`, `convert-map.js`, `events.js`, `app-cases.js`, `mods.js`, `suite-deadline.js`, `on-path.js`;
+    - `harness.js`, `cases.js`, `hook-order.js`, `expect.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `members.js`, `kit-module.js`, `paint.js`, `convert-read.js`, `convert-map.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-deadline.js`, `on-path.js`;
     - `hook-order.js` is the door's `before` and `after`, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
-    - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too), and stops a run on a leftover list file; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and `modCase`; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
+    - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too), and stops a run on a leftover list file; `suite-path.js` reads a suite path, the narrowing rule below among its reads;
+    - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and that host case; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `members.js` reads a monorepo root's members and runs one member's `npm test`; `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` reads whether a process, or every member of a group, ended and waits uncollected, for `alive` and `groupLives`, through the kit's `workflow/lib/proc-state.js` (`ended` handed the starter of `workkit-core/run`);
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
-  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `hasLaunchd` and `WORKKIT_DIR`, and every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `expect.js`, `events.js`, `app-cases.js` and `mods.js`;
+  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `hasLaunchd` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `expect.js`, `events.js`, `app-cases.js` and `mods.js`, and `toolCase` of `tool-case.js`;
+    - its types, `test/index.d.ts`, which `exports["./test"]` names and the package ships: every value the door exports, and no other. The case functions keep Node's own types (`node:test`, so a type-check needs `@types/node`, 22 or later, the package's Node floor), and each kit helper is typed from its JSDoc;
+      - its one exported type is `Matchers`, which a suite augments to type a matcher it adds with `expect.extend`;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
   - plus the kit's `workflow/lib/expand-workspaces.js`, copied in as `expand-workspaces.cjs`, the expansion of `workspaces` the publish plan, the package record and the runner share;
   - plus the kit's `workflow/lib/proc-state.js`, copied in as `proc-state.cjs`, the process-state reads `lib/lock.js` and the library's `proc-state.js` share.
@@ -256,7 +259,7 @@
   - First the parallel wave, then the serial tail: every suite named `*.serial.test.js`, `*.serial.test.mjs` or `*.serial.test.cjs`, one at a time, in sorted order.
   - Then, from a monorepo root, each member's own `npm test` (below).
   - It runs Node suites and nothing else, and reads no list file.
-    - A plugin's own tests run as one case of a Node suite, `modCase` (§ A plugin's own tests).
+    - Another tool's run is one case of a Node suite, `toolCase` (§ A tool's run as one case), and a plugin's own tests are one, `modCase` (§ A plugin's own tests).
     - A case that must not run on a machine skips itself in its own suite, with its reason.
   - A `test/lib/serial.js` or `test/lib/skip.js` in the repo stops the run with one line and exit 1 before any suite runs, so a suite never loses its run-alone or skip rule in silence:
     - `test/lib/serial.js is no longer read: name a suite *.serial.test.js to run it alone`;
@@ -268,9 +271,14 @@
     - A path git ignores runs all the same, asked of the path itself (`git check-ignore`), so one inside an ignored folder counts.
       - An ignored file is one suite; an ignored folder names every suite under it by every rule but the ignore rule.
       - A folder git does not ignore, and the start folder (`.`), still skip what git ignores under them.
-    - A suite named twice (a file, and a folder that holds it) runs once. A narrowed `*.serial.test.js` suite runs in the serial tail.
+    - A folder named beside a path inside it steps aside: only the inner path's suites run (`workkit test out out/a.test.js` runs `out/a.test.js` alone).
+      - It holds for a tracked folder and a git-ignored one, the start folder (`.`) included, at any depth and in any order of the arguments.
+      - A folder with no named path inside it still names every suite under it, and a suite two kept paths name runs once.
+      - `workkit convert` reads its paths without the narrowing.
+    - A narrowed `*.serial.test.js` suite runs in the serial tail.
   - A path matching no suite exits 1 with `No suite matches <arg>`, the argument as typed, and runs nothing.
     - So does a folder holding no suite, or one holding its own `package.json`, and a path that resolves outside the start folder (`..`). The start folder itself (`.`) names every suite.
+    - It is decided per argument, before the narrowing, so `out out/missing.test.js` exits 1 naming `out/missing.test.js`.
 - `--filter=<text>`, once, anywhere among the arguments, runs only the cases whose full name holds the text, in the suites the run would run anyway.
   - `workkit test --filter=<text>` and `npm test -- --filter=<text>` both carry it.
   - A case's full name is its `describe` path and its own name, joined by single spaces: `--filter=outer` runs every case under `describe('outer')`, and `--filter="outer alpha"` the one.
@@ -394,9 +402,33 @@
   - It is skipped when the repo's devDependencies name `workkit-core`, whatever its test script.
     - A script of the repo's own may wrap `workkit test` (`workflow/README.md`, the `standards/` row).
 
+### A tool's run as one case
+
+- A repo whose tests need another program's own runner (an editor's test host, say) holds that run as one case of a Node suite.
+- `toolCase(name, command, args, options)`, from the door, registers that case, named `name`.
+  - It starts `command` with `args` through `start`, detached, so ending it ends the tool's whole process tree.
+    - Once the tool ends, passed or failed, what is left of its process group (a helper it started) is ended before the case reports.
+    - On Windows that end reaches no grandchild once the tool itself has exited: `start()`'s `end()` limit (§ The kit's runner).
+  - It passes when the tool exits 0.
+  - It fails on any other end, with one line saying how the tool ended (`<command> exited with code 3`, `killed by <signal>`, or `timed out after <seconds>s`), then the tool's whole output.
+  - A tool that does not start fails it: `<command> did not start: <why>`. Only `modCase` skips on a missing program.
+  - Its deadline is the suite deadline the run holds (`TEST_DEADLINE`, else `SUITE_DEADLINE`), since one case holds the whole tool run.
+    - The tool is ended 20 seconds before it, or at half of it when that is less, so the case reports before the runner ends the suite.
+    - A `TEST_DEADLINE` that is no deadline throws its line at the call, failing the suite, as `modCase` does.
+  - `options.cwd` and `options.env` go to `start`; `options.skip`, a reason or `false`, goes to the case, so a skipped case never starts the tool.
+  - It is a case like any other: `--filter` and suite paths treat it as they treat every case.
+
+```js
+const path = require('node:path');
+const { toolCase } = require('workkit-core/test');
+
+toolCase('the editor host', process.execPath, [path.join(__dirname, 'run-host.js')]);
+```
+
 ### A plugin's own tests
 
 - A Claude Code plugin's tests run through `claude plugin test <folder>`, and a Node suite holds them as one case.
+- It stands on the same host case as `toolCase`: the deadline, the gap and the end's first line are one code; its case name, its skip and its `(fail)` line are its own, and its tool is not detached.
 - `modCase(folder)`, from the door, registers that case: `claude plugin test (<the folder's own name>)`.
   - It starts `claude plugin test <folder>` in the folder through the kit's program starter, so on Windows a `claude.cmd` starts too.
   - It passes when the tool exits 0.

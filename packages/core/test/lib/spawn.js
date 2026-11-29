@@ -139,7 +139,7 @@ export const endGroup = async (pid) => {
  */
 export const run = (cmd, args, { cwd, env, input, deadline = SPAWN_DEADLINE } = {}) => {
   const result = spawnSync(cmd, args, {
-    cwd, env, input, timeout: deadline, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe', maxBuffer: RUN_MAX_BUFFER,
+    cwd, env, input, timeout: deadline, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe', maxBuffer: RUN_MAX_BUFFER, windowsHide: true,
   });
   const timedOut = result.error?.code === 'ETIMEDOUT';
   if (result.error && !timedOut) throw result.error;
@@ -170,7 +170,9 @@ export const start = (cmd, args, { cwd, env, input, stdin, deadline = SPAWN_DEAD
   if (stdin !== undefined && stdin !== 'open') throw new Error(`start: stdin must be 'open', got ${inspect(stdin)}`);
   const open = stdin === 'open';
   const piped = open || input !== undefined;
-  const child = spawn(cmd, args, { cwd, env, detached, stdio: [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+  const child = spawn(cmd, args, {
+    cwd, env, detached, windowsHide: true, stdio: [piped ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  });
   // A launch run.js refuses (Git Bash needed, found nowhere) is a child with no
   // streams that only emits its 'error', so `done` rejects with it.
   const refused = child.stdout === undefined;

@@ -3,8 +3,8 @@
 // `claude`, and the run with its exit and output. Consumers:
 // test/runner-folders.test.js, runner-filter.test.js, runner-skip.test.js, runner-color.test.js,
 // members.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
-// (SUITE, RUNNER), runner-skip.test.js (listFile), test/runner.test.js (MOD_FILES, listFile, claudeStub)
-// and test/mod-case.test.js (MOD_FILES, claudeStub).
+// (SUITE, RUNNER), runner-skip.test.js (listFile), test/runner.test.js (MOD_FILES, listFile, claudeStub),
+// test/mod-case.test.js (MOD_FILES, claudeStub), runner-narrow.test.js (SUITE) and tool-case.test.js (HARNESS, SUITE).
 
 const fs = require('fs');
 const path = require('path');

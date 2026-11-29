@@ -1,5 +1,5 @@
-// The suite deadline a run holds, for the runner (test/run.js) and `modCase`
-// (lib/mods.js): `SUITE_DEADLINE`, or the seconds `TEST_DEADLINE` names.
+// The suite deadline a run holds, for the runner (test/run.js) and the hosted
+// cases (lib/tool-case.js): `SUITE_DEADLINE`, or the seconds `TEST_DEADLINE` names.
 // The door does not re-export it.
 
 import { SUITE_DEADLINE } from './process.js';

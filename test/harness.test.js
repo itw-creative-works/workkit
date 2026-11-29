@@ -253,6 +253,16 @@ describe('harness: the one entry', () => {
   });
 });
 
+describe('harness: until', () => {
+  test('a predicate that holds at the last look, with a value that is not true, answers true', async () => {
+    expect(await door.until(() => 'found', 0)).toBe(true);
+  });
+
+  test('a predicate that never holds answers false, not its own value', async () => {
+    expect(await door.until(() => 0, 0)).toBe(false);
+  });
+});
+
 describe('harness: needs', () => {
   test('needs(\'node\') is false', () => {
     expect(needs('node')).toBe(false);

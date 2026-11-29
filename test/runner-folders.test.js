@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { describe, test, expect } = require('./lib/harness');
 const { skipWithoutFileLink } = require('./lib/platform');
-const { linesOf } = require('./lib/run-lists');
+const { linesOf, headingsOf } = require('./lib/run-lists');
 const { TOTALS } = require('./lib/core-repo');
 const { SUITE, mkWorld } = require('./lib/runner-world');
 
@@ -22,8 +22,6 @@ const HOOKS = {
 
 // A suite no rule may read: it fails the run if it ever does.
 const NEVER = SUITE("test('never read', () => { throw new Error('must not run'); });");
-
-const headingsOf = (output, name) => linesOf(output).filter((line) => line === `▶ ${name}`).length;
 
 describe('run.js: a folder after --', () => {
   test('test/hooks runs the two suites under it, named from the start folder, and no other', () => {
@@ -49,13 +47,13 @@ describe('run.js: a folder after --', () => {
     }
   });
 
-  test('test/hooks and test/hooks/x.test.js together run x.test.js once', () => {
+  test('test/hooks/x.test.js named twice runs once', () => {
     const w = mkWorld();
     w.write(HOOKS);
-    const { code, output } = w.run(['test/hooks', 'test/hooks/x.test.js']);
+    const { code, output } = w.run(['test/hooks/x.test.js', 'test/hooks/x.test.js']);
     expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(headingsOf(output, 'test/hooks/x.test.js'), `one heading for x.test.js, got: ${output}`).toBe(1);
-    expect(counted(output, 2, 2), `the totals count it once, got: ${output}`).toBe(true);
+    expect(headingsOf(output).filter((name) => name === 'test/hooks/x.test.js'), `one heading for x.test.js, got: ${output}`).toHaveLength(1);
+    expect(counted(output, 1, 1), `the totals count it once, got: ${output}`).toBe(true);
   });
 
   test('a folder that holds no suite exits 1 with No suite matches <arg>, and nothing runs', () => {
@@ -115,7 +113,7 @@ const OUT = {
   'test/b.test.js': SUITE("test('b case', () => {});"),
 };
 
-const ran = (output, name) => headingsOf(output, name) > 0;
+const ran = (output, name) => headingsOf(output).includes(name);
 
 describe('run.js: a git-ignored path after --', () => {
   test('out runs out/a.test.js and not test/b.test.js, exit 0', () => {
@@ -206,15 +204,6 @@ describe('run.js: a git-ignored path after --', () => {
     const { code, output } = w.run(['empty']);
     expect(code, `exit 1, got: ${output}`).toBe(1);
     expect(linesOf(output).some((line) => line.endsWith('No suite matches empty')), `the line naming it, got: ${output}`).toBe(true);
-  });
-
-  test('out and out/a.test.js together run out/a.test.js once', () => {
-    const w = mkWorld();
-    w.write(OUT);
-    const { code, output } = w.run(['out', 'out/a.test.js']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(headingsOf(output, 'out/a.test.js'), `one heading for out/a.test.js, got: ${output}`).toBe(1);
-    expect(counted(output, 1, 1), `the totals count it once, got: ${output}`).toBe(true);
   });
 
   // The wave suite marks its end late, so a serial suite run in the wave beside it finds no mark.

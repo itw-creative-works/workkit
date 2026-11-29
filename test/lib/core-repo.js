@@ -3,9 +3,9 @@
 // kit's packages/core, a test/lib/harness.js re-exporting `workkit-core/test`,
 // and two suites, a and b. Consumers: test/scripts/workkit-core.test.js,
 // test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
-// test/scripts/red-proof.test.js (the npm precondition and env alone),
-// test/members.test.js (those and the totals line), and
-// test/runner-folders.test.js (the totals line alone).
+// test/scripts/red-proof.test.js (the npm precondition and env alone), test/members.test.js
+// (those and the totals line), test/runner-folders.test.js (the totals line alone), and
+// test/door-types.test.js (CORE, the npm precondition and the npm call).
 
 const fs = require('fs');
 const path = require('path');

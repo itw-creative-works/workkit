@@ -51,11 +51,14 @@ npm i -D workkit-core
   - A `test/lib/serial.js` left in the repo stops the run before any suite, exit 1: `test/lib/serial.js is no longer read: name a suite *.serial.test.js to run it alone`.
   - A `test/lib/skip.js` does the same: `test/lib/skip.js is no longer read: skip a case in its own suite`.
 - A path after `--` is read from the start folder too, a `\` in it read as `/`: a suite file, or a folder naming every suite under it by the bare run's rule.
-  - A suite named twice runs once.
+  - A folder named beside a path inside it steps aside, so only the inner path's suites run: `workkit test dist-test dist-test/a.test.js` runs `dist-test/a.test.js` alone, whatever the order, for a tracked folder or a git-ignored one at any depth.
+    - So `npm test -- <file>` narrows a test script that names a folder (`"test": "<build> && workkit test dist-test"`).
+    - A folder with no named path inside it names every suite under it, and a suite two kept paths name runs once.
   - A path git ignores runs all the same, asked of the path itself, so one inside an ignored folder counts: a file is one suite, a folder every suite under it by every rule but the ignore rule.
   - A folder git does not ignore, and the start folder (`.`), still skip what git ignores under them.
 - A path that names no suite fails the run before any suite starts: `No suite matches <arg>`.
   - A folder holding no suite, or holding its own `package.json`, is such a path.
+  - Each path is judged as typed, before a folder steps aside, so `dist-test dist-test/missing.test.js` fails naming `dist-test/missing.test.js`.
 - `--filter=<text>` runs only the cases whose full name (the `describe` path and the case's name, joined by spaces) holds the text as typed, case and every character counting.
   - The run prints `filter: <text>` first. A case left out prints nothing, and a suite with no case left prints nothing and is no failure.
   - A suite with no case left still runs its top-level hooks in order and ends at once: an `after` from the library waits until every `before` that started has settled (below).
@@ -105,7 +108,9 @@ npm i -D workkit-core
 
 ## The library
 
-- `workkit-core/test` is ES, and `require()` loads it as well. A suite is Node's own shape, and runs alone with `node <file>`:
+- `workkit-core/test` is ES, and `require()` loads it as well. It ships its types (`test/index.d.ts`): the case functions keep Node's own (`node:test`, so a type-check needs `@types/node`, 22 or later), and every kit helper has its own.
+  - A matcher added with `expect.extend` is typed by augmenting `Matchers`: `declare module 'workkit-core/test' { interface Matchers<R> { toBeFoo(): R } }`.
+- A suite is Node's own shape, and runs alone with `node <file>`:
 
 ```js
 const fs = require('node:fs');
@@ -159,6 +164,10 @@ describe('render', { skip: needs('ffmpeg') }, () => {
     - Both live in `test/lib/proc-state.js`, outside `workkit-core/test`: the text is `survivedText(who, pid, members)`, the members `groupMembers(pgid)`, `[{ pid, state }]`, empty without `/proc`.
   - `alive(pid)` is false for anything but a positive integer, and for a process that ended and is not yet collected. `groupLives(pid)` is false once every member of the group is.
 - Suite discovery: `findSuites(root, named)` (every suite under the start folder, absolute paths, sorted; `named`, absolute paths inside it, adds the suites under each one git ignores, as the run's paths do), `suiteName(root, file)` (its printed name), `POOL`.
+- Another tool's run as one case: `toolCase(name, command, args, { cwd, env, skip })` registers one case, `name`, that starts the tool through `start`, detached, so ending it ends its whole process tree.
+  - What is left of that tree once the tool ends is ended before the case reports. On Windows that end reaches no grandchild once the tool has exited, `start`'s `end()` limit ([docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner).
+  - It passes when the tool exits 0, and fails on any other end with one line saying how it ended (its exit code, its signal, or the seconds it was given), then its whole output; a tool that does not start fails it, `<command> did not start: <why>`.
+  - Its deadline is the run's suite deadline, the tool ended 20 seconds before it (at half of it when that is less); a bad `TEST_DEADLINE` throws at the call. `skip`, a reason or `false`, goes to the case.
 - A plugin's own tests: `modCase(folder)` registers one case, `claude plugin test (<the folder's own name>)`, that runs `claude plugin test <folder>` there through the kit's program starter (a `claude.cmd` on Windows too).
   - It passes when the tool exits 0, and fails on any other end, its message holding how it ended, each `(fail) <name>` test and the tool's output.
   - With no `claude` on the PATH it is skipped, `no claude binary on PATH`; a `claude` that is found (any file or link on the PATH named `claude`, or on Windows also `claude` with a `PATHEXT` ending, runnable or not, a link to nothing included) but does not start fails it, `claude did not start: <message>`; `--filter` and paths treat it as any case.

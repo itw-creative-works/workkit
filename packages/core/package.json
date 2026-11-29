@@ -22,7 +22,10 @@
     "workkit": "bin/workkit.js"
   },
   "exports": {
-    "./test": "./test/index.js",
+    "./test": {
+      "types": "./test/index.d.ts",
+      "default": "./test/index.js"
+    },
     "./run": "./run.cjs"
   },
   "scripts": {

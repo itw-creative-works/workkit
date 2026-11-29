@@ -15,6 +15,9 @@ const TEST_SIDE = /^test\//;
 // workflow/lib/run.js does not have. Each member's `npm` starts through that starter.
 const PUBLISHED_RUNNER = ['packages/core/test/run.js'];
 const IMPORTS = /(?:require\s*\(\s*|from\s+|import\s*\(\s*)['"](?:node:)?child_process['"]/;
+// A type-only import or re-export (`import type ... from`) loads nothing, so it starts nothing.
+const TYPE_ONLY = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s+from\s*['"][^'"]+['"]/g;
+const startsThrough = (text) => IMPORTS.test(text.replace(TYPE_ONLY, ''));
 
 // The test-side files importing child_process today. The list only shrinks.
 const STILL_IMPORTING = [
@@ -95,7 +98,7 @@ const STILL_IMPORTING = [
  * @returns {string[]}
  */
 const faultsOf = (files, read, listed) => {
-  const importers = new Set(files.filter((f) => SOURCE.test(f) && IMPORTS.test(read(f))));
+  const importers = new Set(files.filter((f) => SOURCE.test(f) && startsThrough(read(f))));
   const faults = [];
   for (const f of [...importers].sort()) {
     if (f === RUN_HOME || PUBLISHED_RUNNER.includes(f)) continue;
@@ -145,6 +148,25 @@ describe('run-home: the check on a fixture tree', () => {
     const faults = faultsOf(files, read, ['test/lib/old.js']);
     expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
     expect(faults[0].startsWith('test/scripts/new.test.js:'), `it names the new file, got: ${faults[0]}`).toBeTruthy();
+  });
+
+  test('a shipped .ts file whose only child_process import is import type passes', () => {
+    const [files, read] = treeOf({ 'packages/core/test/index.d.ts': `import type { ChildProcess } from 'node:${CP}';\nexport declare const child: ChildProcess;\n` });
+    expect(faultsOf(files, read, []).join(' | '), 'a type-only import starts nothing').toBe('');
+  });
+
+  test('a shipped .ts file with a type import and a real import of child_process fails, naming it', () => {
+    const [files, read] = treeOf({ 'workflow/lib/new.ts': `import type { ChildProcess } from 'node:${CP}';\nimport { spawn } from 'node:${CP}';\n` });
+    const faults = faultsOf(files, read, []);
+    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
+    expect(faults[0].startsWith('workflow/lib/new.ts: starts a program'), `it names the file, got: ${faults[0]}`).toBeTruthy();
+  });
+
+  test('a type alias above a real import of child_process, in a file with no semicolons, still fails', () => {
+    const [files, read] = treeOf({ 'workflow/lib/loose.ts': `export type Opts = { a: number }\nimport { spawn } from "node:${CP}"\n` });
+    const faults = faultsOf(files, read, []);
+    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
+    expect(faults[0].startsWith('workflow/lib/loose.ts: starts a program'), `it names the file, got: ${faults[0]}`).toBeTruthy();
   });
 
   test('a listed test file that no longer imports child_process fails, naming it', () => {

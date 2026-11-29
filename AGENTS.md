@@ -136,7 +136,7 @@
   - Each helper returns one: `needs()` for a command (outside a cloud session a missing one throws, failing the file), and `skipWithoutNpm`, `skipWithoutWrapper`, `skipOnWindows`, `skipOnUsrLocalBin`, `skipWithoutModes`, `skipWithoutFileLink`, `skipWithoutCaughtSignal`, `skipWithoutHomebrewPath` in `test/lib/`.
 - The runner finds a suite by its name (`*.test.js`, `*.test.mjs`, `*.test.cjs`) anywhere under the repo root, never in `node_modules`, a `.` or `_` name, a nested package or a file git ignores; a suite path git itself ignores lifts only that last rule, for every suite under it (`docs/tests.md` § The kit's runner).
 - This repo's suites live under `test/hooks/`, `test/scripts/`, `test/tower/`, `test/jobs/`, `test/docs/` and `test/mods/`.
-  - The library's own suites sit at the `test/` root (`runner`, `runner-color`, `runner-filter`, `runner-folders`, `runner-skip`, `members`, `kit-module`, `paint`, `harness`, `expect`, `log`, `spawn`, `convert`, `lexer`, `events`, `app-cases`, `mod-case`).
+  - The library's own suites sit at the `test/` root (`runner`, `runner-color`, `runner-filter`, `runner-folders`, `runner-narrow`, `runner-skip`, `members`, `kit-module`, `paint`, `harness`, `expect`, `log`, `spawn`, `convert`, `lexer`, `events`, `app-cases`, `mod-case`, `tool-case`, `door-types`).
 - A suite keeps to its own temp folder through `mkTmp` and touches no fixed shared path.
   - One that must is named `*.serial.test.js`, with the path named in a one-line comment at its top.
 - The hooks module's wiring suites, `test/mods/*.test.ts`, run inside the engine through `claude plugin test` on the kit root: one case, `modCase`, of the host suite `test/mods.test.js`.
@@ -145,7 +145,7 @@
 - One suite runs alone as `npm test -- test/<path>.test.js`, or as `node test/<path>.test.js` with no line added.
   - The runner takes suite paths after `--`, and exits 1 naming a path that matches no suite.
   - A case that starts the runner, or a suite file with `node`, passes `aloneEnv()` (`test/lib/alone-env.js`), its env without `NODE_TEST_CONTEXT`, `WORKKIT_TEST_SUMMARY` and `WORKKIT_TEST_NO_MATCH`.
-  - `test/lib/run-lists.js` reads a run's end (`TOTALS_LINE`, `linesOf`, `listsOf`, `marksOf`, `totalsOf`, `failuresOf`, `failureLinesOf`), and `caught(fn)` (`test/lib/caught.js`) what a call threw or rejected with, or `null`.
+  - `test/lib/run-lists.js` reads a run's end (`TOTALS_LINE`, `linesOf`, `listsOf`, `marksOf`, `totalsOf`, `failuresOf`, `failureLinesOf`, `headingsOf`, `messageOf`), and `caught(fn)` (`test/lib/caught.js`) what a call threw or rejected with, or `null`.
 - Every suite runs on macOS and on Windows under Git Bash, or skips whole by name on the platform it cannot answer.
 - Everything that differs lives in `test/lib/platform.js`, every export the identity on macOS and Linux.
   - What differs: the shell a case spawns, a PATH it controls, the POSIX spelling a shell script sees, how a tool reaches a stub PATH.
@@ -218,7 +218,7 @@
   - A spelling that differs branches once, in the engine's Node (`workflow/lib/platform.js`, `workflow/lib/run.js`; `docs/hooks.md` § Platforms).
   - The hooks module resolves the kit through `$.plugin.root`; the engine's stable address is `~/.claude/workkit`.
   - Every program the shipped Node code starts goes through `workflow/lib/run.js`.
-    - `test/scripts/run-home.test.js` fails any other shipped `child_process` import but the published workkit-core runner's `test/run.js`.
+    - `test/scripts/run-home.test.js` fails any other shipped `child_process` import but the published workkit-core runner's `test/run.js`; a type-only import (`import type ... from`) loads nothing and passes.
     - The rules: `workflow/README.md`, the `lib/run.js` row.
   - A path a line prints for a person, and every roster key, goes through `nativePath` in `workflow/lib/platform.js`, so Windows output never mixes `/d/a` and `D:/a`.
   - No shipped text (skills, agents, briefs, docs, the hook, workflow, jobs and tower READMEs) may carry a machine-specific absolute path or name the owner's own repo.

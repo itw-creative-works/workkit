@@ -7,6 +7,18 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#585](../../issues/585) - `workkit-core/test` ships its own types, and `toolCase` holds any tool's run as one case, started detached and ended before the run's suite deadline.
+
+### Changed
+
+- [#585](../../issues/585) - `workkit test` lets a folder named beside a path inside it step aside, so `npm test -- dist-test/a.test.js` narrows `workkit test dist-test` to that file. A folder with no named path inside it still runs every suite under it.
+
+### Fixed
+
+- [#585](../../issues/585) - `until` in `workkit-core/test` answers `true` or `false`. A check that held only at its last look used to hand back its own value, so `toBe(true)` failed on a wait that held.
+
 ## [0.109.1] - 2026-11-29
 
 ### Fixed

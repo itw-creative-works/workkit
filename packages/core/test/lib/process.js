@@ -44,7 +44,7 @@ export const alive = (pid) => {
  * assert names what never appeared.
  * @param {Function} predicate
  * @param {number} [ms]
- * @returns {Promise<boolean>} the predicate's last answer
+ * @returns {Promise<boolean>} whether it held
  */
 export const until = async (predicate, ms = SPAWN_DEADLINE) => {
   const end = Date.now() + ms;
@@ -52,7 +52,7 @@ export const until = async (predicate, ms = SPAWN_DEADLINE) => {
     if (predicate()) return true;
     await sleep(100);
   }
-  return predicate();
+  return Boolean(predicate());
 };
 
 /**
