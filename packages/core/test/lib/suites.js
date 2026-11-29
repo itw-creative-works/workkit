@@ -32,12 +32,16 @@ const gitIn = (root, verb, args) => {
 // A git call's failure, which stops the run.
 const gitFailed = (root, verb, res) => new Error(`findSuites: git ${verb} failed in ${root}: ${res.stderr.trim() || `exit ${res.status}`}`);
 
+// Git's answer on <rel>, a path from <root>: exit 0 when git ignores it or a
+// folder it sits in, 1 when not; null with no git on the PATH.
+const checkIgnore = (root, rel) => gitIn(root, 'check-ignore', ['-q', '--', rel]);
+
 // What git ignores under <root>: paths from <root> with `/` between parts, a
 // wholly ignored folder ending in `/` (`./` when <root> is in one, asked first,
 // since the listing fails below an ignored folder's top). None outside a work
 // tree, or with no git on the PATH.
 const ignoredUnder = (root) => {
-  const asked = gitIn(root, 'check-ignore', ['-q', '.']);
+  const asked = checkIgnore(root, '.');
   if (asked === null) return new Set();
   if (asked.status === 0) return new Set(['./']);
   if (asked.status !== 1) {
@@ -47,6 +51,35 @@ const ignoredUnder = (root) => {
   const listed = gitIn(root, 'ls-files', ['--others', '--ignored', '--exclude-standard', '--directory', '-z']);
   if (listed.status !== 0) throw gitFailed(root, 'ls-files', listed);
   return new Set(listed.stdout.split('\0').filter(Boolean));
+};
+
+// Whether git ignores a named <rel>. A git exit but 0 or 1 here (a path through a
+// link, into a submodule) answers no, since ignoredUnder asked first; a timeout still stops the run.
+const namedIgnored = (root, rel) => checkIgnore(root, rel)?.status === 0;
+
+// Whether <rel> is <keep>, under it, or a folder on the way to it; every path when <keep> is ''.
+const onWay = (keep, rel) => keep === '' || rel === keep || rel.startsWith(`${keep}/`) || keep.startsWith(`${rel}/`);
+
+// The suites under <root>, kept to <keep> (a path from <root> with `/` between
+// parts, '' for all), skipping what <ignored> holds and what the name rules skip.
+const walkSuites = (root, keep, ignored) => {
+  const out = [];
+  const walk = (dir, rel) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const { name } = entry;
+      if (name === 'node_modules' || name.startsWith('.') || name.startsWith('_')) continue;
+      const full = path.join(dir, name);
+      const relPath = rel ? `${rel}/${name}` : name;
+      if (!onWay(keep, relPath)) continue;
+      if (entry.isDirectory()) {
+        if (!ignored.has(`${relPath}/`) && !fs.existsSync(path.join(full, 'package.json'))) walk(full, relPath);
+      } else if (SUITE_NAME.test(name) && !ignored.has(relPath)) {
+        out.push(full);
+      }
+    }
+  };
+  walk(root, '');
+  return out;
 };
 
 /**
@@ -63,27 +96,16 @@ export const suiteName = (root, file, paths = path) => paths.relative(root, file
  * Every suite under <root>: a `*.test.js`, `*.test.mjs` or `*.test.cjs` file
  * in any folder, never in `node_modules`, a file or folder whose name starts
  * with `.` or `_`, a folder below <root> holding its own package.json (a nested
- * package, which runs its own suites), or a file git ignores.
+ * package, which runs its own suites), or a file git ignores. A <named> path
+ * git ignores adds its suites by every rule but that one; <root> itself adds none.
  * @param {string} root the folder the runner starts in
+ * @param {string[]} [named] absolute paths inside <root>, as a run names them
  * @returns {string[]} absolute paths, sorted
  */
-export const findSuites = (root) => {
+export const findSuites = (root, named = []) => {
   const ignored = ignoredUnder(root);
   if (ignored.has('./')) return [];
-  const out = [];
-  const walk = (dir, rel) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const { name } = entry;
-      if (name === 'node_modules' || name.startsWith('.') || name.startsWith('_')) continue;
-      const full = path.join(dir, name);
-      const relPath = rel ? `${rel}/${name}` : name;
-      if (entry.isDirectory()) {
-        if (!ignored.has(`${relPath}/`) && !fs.existsSync(path.join(full, 'package.json'))) walk(full, relPath);
-      } else if (SUITE_NAME.test(name) && !ignored.has(relPath)) {
-        out.push(full);
-      }
-    }
-  };
-  walk(root, '');
-  return out.sort();
+  const kept = named.map((at) => suiteName(root, at)).filter((rel) => rel !== '' && namedIgnored(root, rel));
+  const found = [walkSuites(root, '', ignored), ...kept.map((rel) => walkSuites(root, rel, new Set()))];
+  return [...new Set(found.flat())].sort();
 };

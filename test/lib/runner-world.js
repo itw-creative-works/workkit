@@ -50,7 +50,7 @@ const runEnv = (home, extra) => {
  * `write(files)` writes each path from the root (a string as text, anything else as JSON);
  * `read(rel)` is a file's text or null; `run(args, { cwd, env, bins })` runs the
  * runner in the root (or `cwd` under it), each of `bins` first on PATH, to its end;
- * `start` with the same arguments leaves it running.
+ * `start` with the same arguments, and a `deadline` for the door's `start`, leaves it running.
  */
 const mkWorld = ({ git = true } = {}) => {
   const root = mkTmp('runner-world-');
@@ -76,7 +76,7 @@ const mkWorld = ({ git = true } = {}) => {
     return { code: res.status, output: `${res.stdout || ''}${res.stderr || ''}`, stderr: res.stderr || '' };
   };
   // The runner left running, as the door's `start` hands it back.
-  const startRun = (args = [], opts = {}) => start(process.execPath, [RUNNER, ...args], optsOf(opts));
+  const startRun = (args = [], opts = {}) => start(process.execPath, [RUNNER, ...args], { ...optsOf(opts), deadline: opts.deadline });
   return {
     root, home, write, read, run, start: startRun,
   };

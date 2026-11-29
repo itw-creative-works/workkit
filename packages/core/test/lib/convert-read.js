@@ -217,15 +217,18 @@ export const statementsOf = (code, from, to, aliases) => {
   return { stmts };
 };
 
-// How many brackets are open at `at`.
-const depthAt = (code, at) => {
-  let depth = 0;
+// The indexes of the brackets still open at `at`, outermost first.
+const openAt = (code, at) => {
+  const open = [];
   for (let i = 0; i < at; i += 1) {
-    if (OPENERS[code[i]]) depth += 1;
-    else if (')]}'.includes(code[i])) depth -= 1;
+    if (OPENERS[code[i]]) open.push(i);
+    else if (')]}'.includes(code[i])) open.pop();
   }
-  return depth;
+  return open;
 };
+
+// How many brackets are open at `at`.
+const depthAt = (code, at) => openAt(code, at).length;
 
 // The first statement matching `re` (a line-start pattern) at the top level,
 // as its range and match.
@@ -326,9 +329,9 @@ export const refsOf = (code, name, s = 0, e = code.length) => {
   return [...code.slice(s, e).matchAll(re)].map((m) => s + m.index).filter((at) => !isKey(code, at, name.length));
 };
 
-// The names a constant statement declares.
+// The names a `const`, `let` or `var` statement declares.
 const declared = (code, stmt) => {
-  const pattern = code.slice(stmt.start, stmt.end).match(/^const\s+([^=]+?)\s*=/)?.[1] ?? '';
+  const pattern = code.slice(stmt.start, stmt.end).match(/^(?:const|let|var)\s+([^=]+?)\s*=/)?.[1] ?? '';
   return [...pattern.matchAll(/[A-Za-z_$][\w$]*(?![\w$]|\s*:)/g)].map((m) => m[0]);
 };
 
@@ -365,14 +368,69 @@ export const crossGroupRead = (code, stmts) => {
   return null;
 };
 
+// The block a binding at `at` owns: the braces around it; none at the top,
+// where it redeclares the harness line's `log`, or inside any other bracket.
+const blockAround = (code, at) => {
+  const open = openAt(code, at).at(-1);
+  return code[open] === '{' ? [open, closeOf(code, open) + 1] : null;
+};
+
+// Where the file's `log` is its own: everywhere when no require takes it;
+// nowhere when one takes it beside the harness line convert rewrites, or it
+// is read off a module bound whole; else each block a plain `const`, `let` or
+// `var` of it, or a block-bodied function's plain `log` parameter, opens.
+const ownLog = (code, dropped) => {
+  let harness = false;
+  let other = /(?<![\w$.])require\s*\([^()]*\)\s*\.\s*log(?![\w$])|\(\s*\{[^{}]*(?<![\w$.])log(?![\w$])[^{}]*\}\s*=\s*require\s*\(/.test(code);
+  const wholes = [];
+  const readOff = [];
+  const blocks = [];
+  for (const m of code.matchAll(/(?<![\w$.])(?:const|let|var)(?![\w$])\s*/g)) {
+    const at = m.index + m[0].length;
+    const end = '{['.includes(code[at]) ? closeOf(code, at) + 1 : at + code.slice(at).match(/^[\w$]*/)[0].length;
+    const eq = skipSpace(code, end);
+    if (code[eq] !== '=') continue;
+    const binds = refsOf(code, 'log', at, end).length > 0;
+    const call = code.slice(eq + 1, eq + 40).match(/^\s*require\s*\(/);
+    if (call) {
+      const close = closeOf(code, eq + call[0].length);
+      if (dropped.some(([s]) => s === m.index)) harness = binds;
+      else if (binds) other = true;
+      else if (/^[\w$]/.test(code[at]) && code[skipSpace(code, close + 1)] !== '.') wholes.push(code.slice(at, end));
+    } else if (binds) {
+      readOff.push(code.slice(eq + 1).match(/^\s*([\w$]*)/)[1]);
+      if (!code.slice(at, end).includes('=') && declared(code, { start: m.index, end: eq + 1 }).includes('log')) blocks.push(blockAround(code, m.index));
+    }
+  }
+  if (other || wholes.some((name) => readOff.includes(name) || new RegExp(`(?<![\\w$.])${escaped(name)}\\s*\\.\\s*log(?![\\w$])`).test(code))) return [];
+  if (!harness) return [[0, code.length]];
+  for (const at of refsOf(code, 'log')) {
+    const list = openAt(code, at).at(-1);
+    if (code[list] !== '(') continue;
+    const close = closeOf(code, list);
+    if (!argsOf(code, list, close).some(({ s, e }) => s === at && e === at + 3)) continue;
+    let body = skipSpace(code, close + 1);
+    const arrow = code.startsWith('=>', body);
+    if (arrow) body = skipSpace(code, body + 2);
+    const fn = arrow || /(?<![\w$.])function\*?(?:\s+[\w$]+)?\s*$/.test(code.slice(Math.max(0, list - 80), list));
+    if (fn && code[body] === '{') blocks.push([list, closeOf(code, body) + 1]);
+  }
+  return blocks.filter(Boolean);
+};
+
 /**
- * The first use of a removed word outside the spots the mapping rewrites or drops.
+ * The first use of a removed word outside the spots the mapping rewrites or
+ * drops; a `log` the file owns is no use.
  * @returns {{ at: number, word: string } | null}
  */
-export const strayWord = (code, allowed, dropped) => REMOVED
-  .flatMap((word) => refsOf(code, word).map((at) => ({ at, word })))
-  .filter(({ at }) => !allowed.has(at) && !dropped.some(([s, e]) => at >= s && at < e))
-  .sort((a, b) => a.at - b.at)[0] ?? null;
+export const strayWord = (code, allowed, dropped) => {
+  const own = ownLog(code, dropped);
+  return REMOVED
+    .flatMap((word) => refsOf(code, word).map((at) => ({ at, word })))
+    .filter(({ at, word }) => !(word === 'log' && own.some(([s, e]) => at >= s && at < e)))
+    .filter(({ at }) => !allowed.has(at) && !dropped.some(([s, e]) => at >= s && at < e))
+    .sort((a, b) => a.at - b.at)[0] ?? null;
+};
 
 /**
  * The first `expect(...)` call in the masked code with no matcher after it

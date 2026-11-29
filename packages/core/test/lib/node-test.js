@@ -3,7 +3,7 @@
 // the worker sends.
 
 import { run } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import { indentRest, indentWriter, CASE_INDENT } from './log.js';
 import { PIPE_GRACE_MS } from './process.js';
@@ -26,6 +26,9 @@ const JOINT = ' › ';
 const TAIL_LINES = 3;
 // How often the worker looks for the end of the suite process run() started.
 const EXIT_POLL_MS = 100;
+// Node names a root hook's failure by the file that registered the hook, for
+// the door's `before` and `after` this one, so a failure named by it is the suite's own.
+const HOOK_FILE = fileURLToPath(new URL('./hook-order.js', import.meta.url));
 // Every character a pattern reads as its own, so a filter text matches as typed.
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;
 
@@ -171,8 +174,9 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
   const stream = run({ files: [suite], concurrency: 1, ...named });
   stream.on('data', ({ type, data }) => {
     if (done) return;
-    if (data.name !== suite && type !== 'test:enqueue' && type !== 'test:dequeue') heard = true;
-    if (data.name !== undefined && data.name !== suite) registered = true;
+    const own = data.name === suite || data.name === HOOK_FILE;
+    if (!own && type !== 'test:enqueue' && type !== 'test:dequeue') heard = true;
+    if (data.name !== undefined && !own) registered = true;
     if (type === 'test:stdout') {
       writeOut(data.message);
     } else if (type === 'test:stderr') {
@@ -186,7 +190,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
       write(`${CASE_INDENT}${indentRest(data.message)}\n`);
       const quoted = stripVTControlCharacters(data.message).match(LATE_ERROR);
       if (quoted) late = quoted[1].replace(ERROR_HEAD, '');
-    } else if (data.name === suite) {
+    } else if (own) {
       // The file's own test is no case: Node reports a file holding none as
       // one that passed. Its failure is the file failing whole.
       if (type !== 'test:fail') return;

@@ -1,7 +1,7 @@
 // Tests for the door, packages/core/test/index.js: Node's own test functions handed out
-// untouched, `test` and `it` behind the case deadline with Node's skip, todo and only
-// forms, `needs` as a skip value, every concern's export behind the one require, and a
-// suite on that require run by file and under the runner.
+// untouched but `before` and `after`, `test` and `it` behind the case deadline with Node's
+// skip, todo and only forms, `needs` as a skip value, every concern's export behind the one
+// require, and a suite on that require run by file and under the runner.
 
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +21,8 @@ const CASES = path.join(KIT_LIB, 'cases.js');
 const RUNNER = path.join(CORE_TEST, 'run.js');
 const BIN = path.join(CORE_TEST, '..', 'bin', 'workkit.js');
 const CONCERNS = ['process', 'scratch', 'seed', 'suites', 'log', 'spawn'];
-const NODE_WORDS = ['describe', 'before', 'after', 'beforeEach', 'afterEach', 'mock'];
+const NODE_WORDS = ['describe', 'beforeEach', 'afterEach', 'mock'];
+const DOOR_HOOKS = ['before', 'after'];
 
 // A suite on the one require alone, reaching a scratch folder, a wait and a child
 // run through it: three cases that pass.
@@ -160,8 +161,12 @@ const mkRepo = (suites) => {
 };
 
 describe('harness: Node\'s own words', () => {
-  test('describe, before, after, beforeEach, afterEach and mock from the door are node:test\'s own', () => {
+  test('describe, beforeEach, afterEach and mock from the door are node:test\'s own; before and after are the door\'s', () => {
     for (const word of NODE_WORDS) expect(door[word], `${word} is node:test's own`).toBe(nodeTest[word]);
+    for (const word of DOOR_HOOKS) {
+      expect(door[word], `${word} is a function`).toBeTypeOf('function');
+      expect(door[word], `${word} is the door's, not node:test's`).not.toBe(nodeTest[word]);
+    }
   });
 
   test('a case through the seam that states no timeout and never ends fails as timed out at the seam\'s limit, through test and it', () => {
@@ -209,13 +214,16 @@ describe('harness: Node\'s own words', () => {
   });
 
   // A getter of Node's may build a new object per read, so the descriptors are compared, not the reads.
-  test('the door\'s test and it carry every own key of node:test\'s, each Node\'s own getter or value', () => {
+  test('the door\'s test and it carry every own key of node:test\'s: before and after the door\'s, each other Node\'s own getter or value', () => {
     for (const word of ['test', 'it']) {
       expect(Object.keys(door[word]).sort(), `${word}: the same own keys`).toEqual(Object.keys(nodeTest[word]).sort());
       for (const key of Object.keys(nodeTest[word])) {
         const node = Object.getOwnPropertyDescriptor(nodeTest[word], key);
         const carried = Object.getOwnPropertyDescriptor(door[word], key);
-        if (node.get) expect(carried.get, `${word}.${key}: Node's own getter`).toBe(node.get);
+        if (DOOR_HOOKS.includes(key)) {
+          expect(door[word][key], `${word}.${key}: a function`).toBeTypeOf('function');
+          expect(door[word][key], `${word}.${key}: the door's, not node:test's`).not.toBe(nodeTest[word][key]);
+        } else if (node.get) expect(carried.get, `${word}.${key}: Node's own getter`).toBe(node.get);
         else expect(carried.value, `${word}.${key}: Node's own value`).toBe(node.value);
       }
     }

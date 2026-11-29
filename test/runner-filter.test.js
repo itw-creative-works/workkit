@@ -6,12 +6,12 @@ const fs = require('fs');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, expect, mkTmp, pidIn, alive, endTree,
 } = require('./lib/harness');
 const {
   linesOf, listsOf, marksOf, totalsOf,
 } = require('./lib/run-lists');
-const { SUITE, mkWorld } = require('./lib/runner-world');
+const { HARNESS, SUITE, mkWorld } = require('./lib/runner-world');
 
 // alpha and beta under describe('outer'), gamma outside it.
 const OUTER = SUITE(`
@@ -168,5 +168,211 @@ test('gamma', () => {});
     const { code, output } = runWith({ 'test/x.test.js': OUTER }, ['--other']);
     expect(code, `exit 1, got: ${output}`).toBe(1);
     expect(linesOf(output).some((line) => line.endsWith('No suite matches --other')), `the line, got: ${output}`).toBe(true);
+  });
+});
+
+// A suite on the door whose hooks write `mark(line)`, one line each, to the marker at the scratch root.
+const MARKER = 'marker';
+const HOOKED = (inner) => SUITE(`
+const { before, after } = require(${JSON.stringify(HARNESS)});
+const MARK = require('path').join(__dirname, '..', ${JSON.stringify(MARKER)});
+const mark = (line) => require('fs').appendFileSync(MARK, line + '\\n');
+${inner}`);
+
+// HOOKED with `opened(wait, line)`, a timer then a server on a free port then the line,
+// and `closed`, which closes every server opened and marks after.
+const SERVED = (inner) => HOOKED(`
+const http = require('http');
+const servers = [];
+const opened = async (wait, line) => {
+  await new Promise((resolve) => setTimeout(resolve, wait));
+  const server = http.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  servers.push(server);
+  mark(line);
+};
+const closed = async () => {
+  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  mark('after');
+};
+${inner}`);
+
+// The Contract's s.test.js, its two hooks on the words `on` prefixes (`test.` for test.before).
+const SERVER = (on = '') => SERVED(`
+${on}before(() => opened(100, 'before'));
+${on}after(closed);
+test('alpha', () => {});
+`);
+
+// The bound every run here must end within, so no case sits to the suite deadline.
+const LIMIT = 20 * 1000;
+
+// A suite whose before, under hook options `options`, starts a silent child through the door's
+// start and waits for output that never comes; its after ends the child and marks. Run with
+// --filter=zzz; a child the run left alive, cut at the limit or not, is ended at case `t`'s end.
+const runSilent = async (t, options) => {
+  const w = mkWorld();
+  const pidFile = path.join(w.root, 'pid');
+  t.after(() => {
+    const pid = pidIn(pidFile);
+    if (pid > 0 && alive(pid)) endTree(pid, 'SIGKILL');
+  });
+  return runLimited({
+    'test/s.test.js': HOOKED(`
+const { start } = require(${JSON.stringify(HARNESS)});
+let silent;
+before(async () => {
+  silent = start(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(silent.pid));
+  await new Promise((resolve) => silent.child.stdout.once('data', resolve));
+}, ${options});
+after(async () => {
+  if (silent) await silent.end('SIGKILL');
+  mark('after');
+});
+test('alpha', () => {});
+`),
+  }, ['--filter=zzz'], w);
+};
+
+// The marker's lines in world `w`, none when no hook wrote it.
+const marksIn = (w) => (w.read(MARKER) ?? '').split('\n').filter(Boolean);
+
+// The world `w` holding `files`, run with `args` under LIMIT: its exit, its output and the
+// marker's lines. A run still going at the limit is ended, and fails the case naming it.
+const runLimited = async (files, args, w = mkWorld()) => {
+  w.write(files);
+  const runner = w.start(args, { deadline: LIMIT });
+  const { status, timedOut } = await runner.done;
+  const output = runner.output();
+  expect(timedOut, `the run passed its ${LIMIT / 1000} second limit and was ended; got: ${output}`).toBe(false);
+  return { code: status, output, marker: marksIn(w) };
+};
+
+describe('run.js: the door\'s after waits for every started before, so a suite with no case left runs its top-level hooks in order and ends', () => {
+  test('--filter=zzz over the server suite: exit 1 with No case matches zzz within the limit, and the marker reads before then after', async () => {
+    const { code, output, marker } = await runLimited({ 'test/s.test.js': SERVER() }, ['--filter=zzz']);
+    expect(code, `exit 1, got: ${output}`).toBe(1);
+    expect(linesOf(output).some((line) => line.trim() === 'No case matches zzz'), `the no-match line, got: ${output}`).toBe(true);
+    expect(marker, `both hooks in order, got: ${output}`).toEqual(['before', 'after']);
+  });
+
+  test('--filter=alpha over the server suite: alpha passes, exit 0, and the marker reads before then after', async () => {
+    const { code, output, marker } = await runLimited({ 'test/s.test.js': SERVER() }, ['--filter=alpha']);
+    expect(code, `exit 0, got: ${output}`).toBe(0);
+    expect(marksOf(output), `alpha passes, got: ${output}`).toEqual(['✓ alpha']);
+    expect(marker, `both hooks in order, got: ${output}`).toEqual(['before', 'after']);
+  });
+
+  test('a bare run of the server suite: alpha passes, and the marker reads before then after', async () => {
+    const { output, marker } = await runLimited({ 'test/s.test.js': SERVER() }, []);
+    expect(marksOf(output), `alpha passes, got: ${output}`).toEqual(['✓ alpha']);
+    expect(marker, `both hooks in order, got: ${output}`).toEqual(['before', 'after']);
+  });
+
+  test('--filter=beta over the server suite and a hookless one: exit 0 within the limit, beta alone, and the marker reads before then after', async () => {
+    const { code, output, marker } = await runLimited({
+      'test/s.test.js': SERVER(),
+      'test/t.test.js': SUITE("test('beta', () => {});"),
+    }, ['--filter=beta']);
+    expect(code, `exit 0, got: ${output}`).toBe(0);
+    expect(marksOf(output), `beta alone, got: ${output}`).toEqual(['✓ beta']);
+    expect(output.includes('alpha'), `no case of s.test.js named, got: ${output}`).toBe(false);
+    expect(marker, `both hooks in order, got: ${output}`).toEqual(['before', 'after']);
+  });
+
+  test('--filter=zzz over the server suite on test.before and test.after: it ends within the limit, and the marker reads before then after', async () => {
+    const { output, marker } = await runLimited({ 'test/s.test.js': SERVER('test.') }, ['--filter=zzz']);
+    expect(marker, `both hooks in order, got: ${output}`).toEqual(['before', 'after']);
+  });
+
+  // Node starts both befores at once, so the first registered, waiting longer, marks last.
+  test('--filter=zzz over two top-level server befores, the first registered waiting longer, and one after: it ends within the limit, and the marker reads two, one, after', async () => {
+    const { output, marker } = await runLimited({
+      'test/s.test.js': SERVED(`
+before(() => opened(300, 'one'));
+before(() => opened(100, 'two'));
+after(closed);
+test('alpha', () => {});
+`),
+    }, ['--filter=zzz']);
+    expect(marker, `every before, then the after, got: ${output}`).toEqual(['two', 'one', 'after']);
+  });
+
+  test('--filter=zzz over a before in Node\'s callback form, done called after a timer: the marker reads before then after', async () => {
+    const { output, marker } = await runLimited({
+      'test/s.test.js': HOOKED(`
+before((ctx, done) => {
+  setTimeout(() => { mark('before'); done(); }, 100);
+});
+after(() => mark('after'));
+test('alpha', () => {});
+`),
+    }, ['--filter=zzz']);
+    expect(marker, `both hooks in order, got: ${output}`).toEqual(['before', 'after']);
+  });
+
+  test('--filter=zzz over a before that rejects after a timer: it ends within the limit, and the marker reads after', async () => {
+    const { output, marker } = await runLimited({
+      'test/s.test.js': HOOKED(`
+before(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  throw new Error('before breaks');
+});
+after(() => mark('after'));
+test('alpha', () => {});
+`),
+    }, ['--filter=zzz']);
+    expect(marker, `the after ran, got: ${output}`).toEqual(['after']);
+  });
+
+  test('--filter=zzz over a server opened at load and closed in a top-level after, no before: exit 1 with No case matches zzz within the limit', async () => {
+    const { code, output } = await runLimited({
+      'test/s.test.js': HOOKED(`
+const server = require('http').createServer().listen(0, '127.0.0.1');
+after(() => new Promise((resolve) => server.close(resolve)));
+test('alpha', () => {});
+`),
+    }, ['--filter=zzz']);
+    expect(code, `exit 1, got: ${output}`).toBe(1);
+    expect(linesOf(output).some((line) => line.trim() === 'No case matches zzz'), `the no-match line, got: ${output}`).toBe(true);
+  });
+
+  test('a top-level before has run by the next line, so a value it sets is read at load: alpha passes bare and under --filter=alpha', async () => {
+    const files = {
+      'test/s.test.js': HOOKED(`
+let root;
+before(() => { root = 'x'; });
+const seen = root;
+test('alpha', () => { expect(seen).toBe('x'); });
+`),
+    };
+    for (const args of [[], ['--filter=alpha']]) {
+      const { code, output } = await runLimited(files, args);
+      expect(code, `${args.join(' ') || 'bare'}: exit 0, got: ${output}`).toBe(0);
+      expect(marksOf(output), `${args.join(' ') || 'bare'}: alpha passes, got: ${output}`).toEqual(['✓ alpha']);
+    }
+  });
+
+  test('a bare run over a top-level after that throws: exit 1 with Node\'s suite-level failure line, and no line names hook-order.js', async () => {
+    const { code, output } = await runLimited({
+      'test/s.test.js': HOOKED(`
+after(() => { throw new Error('plain after throws'); });
+test('alpha', () => {});
+`),
+    }, []);
+    expect(code, `exit 1, got: ${output}`).toBe(1);
+    expect(listsOf(output).some((line) => line.trim() === '- run test/s.test.js: plain after throws'), `the suite-level failure, got: ${output}`).toBe(true);
+    expect(output.includes('hook-order.js'), `no line names hook-order.js, got: ${output}`).toBe(false);
+  });
+
+  test('--filter=zzz over a before with { timeout: 300 } waiting on a silent child: it ends within the limit, and the after marks', async (t) => {
+    const { output, marker } = await runSilent(t, '{ timeout: 300 }');
+    expect(marker, `the after ran, got: ${output}`).toEqual(['after']);
+  });
+
+  test('--filter=zzz over a before with { signal } aborted after 300 ms, waiting on a silent child: it ends within the limit, and the after marks', async (t) => {
+    const { output, marker } = await runSilent(t, '{ signal: AbortSignal.timeout(300) }');
+    expect(marker, `the after ran, got: ${output}`).toEqual(['after']);
   });
 });

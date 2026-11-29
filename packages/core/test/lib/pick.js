@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findSuites } from './suites.js';
-import { namedSuites, unmatchedLine } from './suite-path.js';
+import { namedPaths, namedSuites, unmatchedLine } from './suite-path.js';
 import { SERIAL_NAME } from './serial-name.js';
 
 // List files the runner never reads, each with where its rule belongs, so
@@ -16,8 +16,9 @@ const LEFTOVERS = [
 ];
 
 /**
- * The run's suites: a bare run's, or those the paths name. A leftover list
- * file and a path naming nothing come back as the line that stops the run.
+ * The run's suites: a bare run's, or those the paths name, a named path git
+ * ignores among them. A leftover list file and a path naming nothing come back
+ * as the line that stops the run.
  * @param {{root: string, paths: string[]}} run
  * @returns {{error: string} | {suites: string[], serial: string[]}}
  *   or the suites (sorted), and those of them named `*.serial.test.js` (`.mjs`, `.cjs`) in the same order
@@ -25,7 +26,7 @@ const LEFTOVERS = [
 export const pickSuites = ({ root, paths }) => {
   const leftover = LEFTOVERS.find(([file]) => fs.existsSync(path.join(root, file)));
   if (leftover !== undefined) return { error: `${leftover[0]} is no longer read: ${leftover[1]}` };
-  const all = findSuites(root);
+  const all = findSuites(root, namedPaths(root, paths));
   const miss = unmatchedLine(root, all, paths);
   if (miss !== null) return { error: miss };
   const suites = paths.length === 0 ? all : namedSuites(root, all, paths);

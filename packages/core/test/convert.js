@@ -110,10 +110,10 @@ export const convertText = (text, filename = 'suite.js') => {
 
 /**
  * The verb: each named suite, or every suite under the cwd, converted in
- * place or left, one line each; exit 0 once it ran. A path is read as the
- * runner reads one, from the cwd with `\` as `/`, a folder naming every suite
- * under it; one naming no suite there is `No suite matches <arg>`, exit 1,
- * before any file is written.
+ * place or left, one line each; exit 0 once it ran. A path is read from the
+ * cwd with `\` as `/`, a folder naming every suite under it by the bare run's
+ * rule, so one git ignores names none; one naming no suite there is
+ * `No suite matches <arg>`, exit 1, before any file is written.
  * @param {string[]} args the suite paths, none for every suite
  */
 export const main = (args) => {

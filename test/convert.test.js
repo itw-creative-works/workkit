@@ -304,6 +304,231 @@ const ALIAS_ACROSS_GROUPS = ALIAS_IN_GROUPS({ topLevelOdd: false, secondOnAlias:
 const ALIAS_IN_FIRST_GROUP = ALIAS_IN_GROUPS({ topLevelOdd: false, secondOnAlias: false });
 const ALIAS_ON_TOP_CONSTANT = ALIAS_IN_GROUPS({ topLevelOdd: true, secondOnAlias: true });
 
+// A top-level `run` of the file's own, a spawnSync of node, called in both cases.
+// The module name stands apart so this file's text holds no import of it.
+const CP = 'child_process';
+const OWN_RUN_DECL = "const run = (args) => spawnSync(process.execPath, args, { encoding: 'utf8' });";
+const OWN_RUN_CALLS = ["run(['-e', 'process.exit(3)'])", "run(['-p', '6 * 7'])"];
+const OWN_RUN = [
+  `const { spawnSync } = require('${CP}');`,
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  '',
+  OWN_RUN_DECL,
+  '',
+  'const cases = async () => {',
+  "  group('an own run');",
+  '',
+  "  await test('node exits with the code it is told', () => {",
+  `    assertEq(${OWN_RUN_CALLS[0]}.status, 3, 'exit 3');`,
+  '  });',
+  '',
+  "  await test('node prints what it evaluates', () => {",
+  `    assertEq(${OWN_RUN_CALLS[1]}.stdout.trim(), '42', 'forty-two');`,
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// A case body's own `log`, an array it pushes to; the harness require names no log.
+const OWN_LOG_LINES = ['    const log = [];', "    log.push('first');", "    log.push('second');"];
+const OWN_LOG = [
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('an own log');",
+  '',
+  "  await test('each step lands in the log in order', () => {",
+  ...OWN_LOG_LINES,
+  "    assertEq(log.join(','), 'first,second', 'two steps in order');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// A function whose parameter is named run, called from the one case.
+const RUN_PARAM_FN = ['function twice(run) {', '  return [run(), run()];', '}'].join('\n');
+const RUN_PARAM = [
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  '',
+  RUN_PARAM_FN,
+  '',
+  'const cases = async () => {',
+  "  group('a run parameter');",
+  '',
+  "  await test('the function handed in is called twice', () => {",
+  '    let n = 0;',
+  "    assertEq(twice(() => { n += 1; return n; }).join(','), '1,2', 'called twice');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// run and log taken from the harness and called as the harness words, log on line 7.
+const HARNESS_RUN_LOG = [
+  "const { group, test, assertEq, run, log, summary, selfRun } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('harness words');",
+  '',
+  "  await test('the harness run starts node', () => {",
+  "    log('starting node');",
+  "    const res = run(process.execPath, ['-e', 'process.exit(0)']);",
+  "    assertEq(res.status, 0, 'node exits 0');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// log taken from the harness, and one case body declaring a log of its own;
+// SHADOW_LOG_LINES is that body as converted, its assertEq mapped.
+const SHADOW_LOG_LINES = ['    const log = [];', "    log.push('first');", "    expect(log.length, 'one entry').toBe(1);"];
+const SHADOWED_LOG = [
+  "const { group, test, assertEq, log, summary, selfRun } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('a shadowed log');",
+  '',
+  "  await test('a plain case', () => {",
+  "    assertEq(1 + 1, 2, 'sums');",
+  '  });',
+  '',
+  "  await test('a case with a log of its own', () => {",
+  '    const log = [];',
+  "    log.push('first');",
+  "    assertEq(log.length, 1, 'one entry');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// A top-level arrow whose parameter is log, with no semicolon; the require names no log.
+const LOG_PARAM_LINE = 'const size = (log) => log.length';
+const LOG_PARAM = [
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  '',
+  LOG_PARAM_LINE,
+  '',
+  'const cases = async () => {',
+  "  group('a log parameter');",
+  '',
+  "  await test('the size of two lines is two', () => {",
+  "    assertEq(size(['a', 'b']), 2, 'two lines');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// A top-level function named log, called in two cases; the require names no log.
+const LOG_FN = ['const lines = [];', '', 'function log(line) {', '  lines.push(line);', '}'].join('\n');
+const LOG_FN_CALLS = ["    log('first');", "    log('second');"];
+const LOG_FUNCTION = [
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  '',
+  LOG_FN,
+  '',
+  'const cases = async () => {',
+  "  group('a log function');",
+  '',
+  "  await test('the first line lands', () => {",
+  LOG_FN_CALLS[0],
+  "    assertEq(lines.length, 1, 'one line');",
+  '  });',
+  '',
+  "  await test('the second line lands after it', () => {",
+  LOG_FN_CALLS[1],
+  "    assertEq(lines.join(','), 'first,second', 'two lines in order');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// log taken from the harness, `head` above the runner, `body` inside its one case.
+const LOG_TAKEN = (head, body) => [
+  "const { group, test, assertEq, log, summary, selfRun } = require('./lib/harness');",
+  '',
+  ...head,
+  '',
+  'const cases = async () => {',
+  "  group('a harness log');",
+  '',
+  "  await test('a case calling the harness log', () => {",
+  ...body,
+  "    assertEq(1 + 1, 2, 'sums');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+const LOG_DEFAULT = LOG_TAKEN(['const note = (msg, sink = log) => sink(msg);'], ["    log('step');"]);
+const LOG_NAMED_FN = LOG_TAKEN(['const noop = function log() {};'], ["    log('step');", '    noop();']);
+const LOG_EXPR_ARROW = LOG_TAKEN([], ['    const first = (log) => log[0]', "    log('step');", "    assertEq(first(['a']), 'a', 'the first');"]);
+
+// A first harness require taking no log, `head` below it, `body` in the one case
+// above its log('x') call: log comes from a require in some other form.
+const LOG_BY_REQUIRE = (head, body) => [
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  ...head,
+  '',
+  'const cases = async () => {',
+  "  group('a log by another require');",
+  '',
+  "  await test('a case calling log', () => {",
+  ...body,
+  "    log('x');",
+  "    assertEq(1 + 1, 2, 'sums');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+const LOG_REQUIRE_IN_CASE = LOG_BY_REQUIRE([], ["    const { log } = require('./lib/harness');"]);
+const LOG_REQUIRE_NO_SEMI = LOG_BY_REQUIRE(["const { log } = require('./lib/harness')"], []);
+const LOG_REQUIRE_LET = LOG_BY_REQUIRE(["let { log } = require('./lib/harness');"], []);
+const LOG_REQUIRE_MEMBER = LOG_BY_REQUIRE(["const log = require('./lib/harness').log;"], []);
+const LOG_REQUIRE_WHOLE = LOG_BY_REQUIRE(["const h = require('./lib/harness');", 'const { log } = h;'], []);
+const LOG_REQUIRE_SPELLED = LOG_BY_REQUIRE(["const h = require('./lib/harness.js');", 'const log = h.log;'], []);
+const LOG_REQUIRE_ASSIGNED = LOG_BY_REQUIRE(["let log; ({ log } = require('./lib/harness'));"], []);
+
+// The one harness line typed with no space after const, taking log, called in the case.
+const LOG_NO_SPACE = [
+  "const{ group, test, assertEq, log, summary, selfRun } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('a harness line with no space');",
+  '',
+  "  await test('a case calling log', () => {",
+  "    log('x');",
+  "    assertEq(1 + 1, 2, 'sums');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// Two require lines reading the harness, the second taking log, called in the case.
+const LOG_SECOND_REQUIRE = [
+  "const { group, test, assertEq, summary, selfRun } = require('./lib/harness');",
+  "const { log } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('a second require');",
+  '',
+  "  await test('a case calling the harness log', () => {",
+  "    log('x');",
+  "    assertEq(1 + 1, 2, 'sums');",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
 const crlf = (text) => text.replace(/\n/g, '\r\n');
 
 // A scratch folder holding `files` (path from it to text); returns the folder.
@@ -617,6 +842,141 @@ describe('workkit convert: testUnless aliases', () => {
       "test('a case in the second group', { skip: ODD ? 'odd pids only' : false }, () => {",
     ]) expect(text.includes(mapped), `holds ${mapped}, got:\n${text}`).toBeTruthy();
   });
+});
+
+describe('workkit convert: a suite\'s own log or run', () => {
+  test('a top-level run of the file\'s own, not taken from the harness: converted, its line and each call unchanged, no door run required', () => {
+    const root = mkSuites({ 'test/own-run.test.js': OWN_RUN });
+    const { code, lines, said } = convert(root, ['test/own-run.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.includes('converted test/own-run.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    const text = readText(root, 'test/own-run.test.js');
+    for (const kept of [`\n${OWN_RUN_DECL}\n`, ...OWN_RUN_CALLS]) expect(text.includes(kept), `holds ${kept}, got:\n${text}`).toBeTruthy();
+    expect(requiredNames(text).join(', '), `the door's run never shadows the file's own, got:\n${text}`).toBe('describe, expect, test');
+  });
+
+  test('a const log inside a case body, pushed to after it: converted, those lines unchanged', () => {
+    const root = mkSuites({ 'test/own-log.test.js': OWN_LOG });
+    const { code, lines, said } = convert(root, ['test/own-log.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.includes('converted test/own-log.test.js (1 case)'), `converted, got: ${said}`).toBeTruthy();
+    const text = readText(root, 'test/own-log.test.js');
+    expect(text.includes(`\n${OWN_LOG_LINES.join('\n')}\n`), `the log lines as written, got:\n${text}`).toBeTruthy();
+    expect(text.includes("expect(log.join(','), 'two steps in order').toBe('first,second');"), `the assertEq on the log mapped, got:\n${text}`).toBeTruthy();
+  });
+
+  test('a function parameter named run: converted, the function unchanged', () => {
+    const root = mkSuites({ 'test/run-param.test.js': RUN_PARAM });
+    const { code, lines, said } = convert(root, ['test/run-param.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.includes('converted test/run-param.test.js (1 case)'), `converted, got: ${said}`).toBeTruthy();
+    const text = readText(root, 'test/run-param.test.js');
+    expect(text.includes(`\n${RUN_PARAM_FN}\n`), `the function as written, got:\n${text}`).toBeTruthy();
+  });
+
+  test('run and log taken from the harness and used as its words: the same line and the same bytes as before the rule', () => {
+    const root = mkSuites({ 'test/words.test.js': HARNESS_RUN_LOG });
+    const { code, lines, said } = convert(root, ['test/words.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.join('\n'), 'the harness log still has no mapped form').toBe('left test/words.test.js:7 uses log, which has no mapped form here');
+    expect(readText(root, 'test/words.test.js'), 'left byte for byte').toBe(HARNESS_RUN_LOG);
+  });
+
+  test('log taken from the harness and shadowed by a const log in one case body: converted, the harness words mapped, the shadowing lines unchanged', () => {
+    const root = mkSuites({ 'test/shadowed.test.js': SHADOWED_LOG });
+    const { code, lines, said } = convert(root, ['test/shadowed.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.includes('converted test/shadowed.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    const text = readText(root, 'test/shadowed.test.js');
+    expect(requiredNames(text).join(', '), `the harness log dropped from the require, got:\n${text}`).toBe('describe, expect, test');
+    expect(text.includes("expect(1 + 1, 'sums').toBe(2);"), `the plain case's assertEq mapped, got:\n${text}`).toBeTruthy();
+    expect(text.includes(`\n${SHADOW_LOG_LINES.join('\n')}\n`), `the shadowing lines as written, got:\n${text}`).toBeTruthy();
+  });
+
+  test('the converted own-run suite, run by workkit test: its two cases pass', () => {
+    const root = mkSuites({ 'test/own-run.test.js': OWN_RUN, 'test/lib/harness.js': DOOR_REEXPORT });
+    const converted = convert(root, ['test/own-run.test.js']);
+    expect(converted.lines.includes('converted test/own-run.test.js (2 cases)'), `converted, got: ${converted.said}`).toBeTruthy();
+    const ran = run(process.execPath, [CORE_BIN, 'test', 'test/own-run.test.js'], { cwd: root, env: aloneEnv() });
+    const said = stripVTControlCharacters(ran.output);
+    expect(ran.status, `the run is green, got: ${said}`).toBe(0);
+    expect(said.split(/\r?\n/).some((line) => line.startsWith('2 passed, 0 failed (')), `both cases passed, got: ${said}`).toBeTruthy();
+  });
+
+  test('a top-level arrow with a log parameter and no semicolon, no log from the harness: converted, the line unchanged, and workkit test passes it', () => {
+    const root = mkSuites({ 'test/log-param.test.js': LOG_PARAM, 'test/lib/harness.js': DOOR_REEXPORT });
+    const { code, lines, said } = convert(root, ['test/log-param.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.includes('converted test/log-param.test.js (1 case)'), `converted, got: ${said}`).toBeTruthy();
+    const text = readText(root, 'test/log-param.test.js');
+    expect(text.includes(`\n${LOG_PARAM_LINE}\n`), `the arrow as written, got:\n${text}`).toBeTruthy();
+    const ran = run(process.execPath, [CORE_BIN, 'test', 'test/log-param.test.js'], { cwd: root, env: aloneEnv() });
+    const out = stripVTControlCharacters(ran.output);
+    expect(ran.status, `the run is green, got: ${out}`).toBe(0);
+    expect(out.split(/\r?\n/).some((line) => line.startsWith('1 passed, 0 failed (')), `the case passed, got: ${out}`).toBeTruthy();
+  });
+
+  test('a top-level function named log called in two cases, no log from the harness: converted, the function and its calls unchanged', () => {
+    const root = mkSuites({ 'test/log-fn.test.js': LOG_FUNCTION });
+    const { code, lines, said } = convert(root, ['test/log-fn.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.includes('converted test/log-fn.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    const text = readText(root, 'test/log-fn.test.js');
+    for (const kept of [`\n${LOG_FN}\n`, ...LOG_FN_CALLS.map((call) => `\n${call}\n`)]) {
+      expect(text.includes(kept), `holds ${JSON.stringify(kept)}, got:\n${text}`).toBeTruthy();
+    }
+  });
+
+  test('log from the harness, called in a case, beside a helper whose default value names log: left at the helper, byte for byte', () => {
+    const root = mkSuites({ 'test/default.test.js': LOG_DEFAULT });
+    const { code, lines, said } = convert(root, ['test/default.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.join('\n')).toBe('left test/default.test.js:3 uses log, which has no mapped form here');
+    expect(readText(root, 'test/default.test.js'), 'left byte for byte').toBe(LOG_DEFAULT);
+  });
+
+  test('log from the harness, called in a case, beside a function expression named log: left at it, byte for byte', () => {
+    const root = mkSuites({ 'test/named-fn.test.js': LOG_NAMED_FN });
+    const { code, lines, said } = convert(root, ['test/named-fn.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.join('\n')).toBe('left test/named-fn.test.js:3 uses log, which has no mapped form here');
+    expect(readText(root, 'test/named-fn.test.js'), 'left byte for byte').toBe(LOG_NAMED_FN);
+  });
+
+  test('log from the harness, an expression-bodied arrow with a log parameter and a harness log call on the next line: left at the arrow, byte for byte', () => {
+    const root = mkSuites({ 'test/expr-arrow.test.js': LOG_EXPR_ARROW });
+    const { code, lines, said } = convert(root, ['test/expr-arrow.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.join('\n')).toBe('left test/expr-arrow.test.js:8 uses log, which has no mapped form here');
+    expect(readText(root, 'test/expr-arrow.test.js'), 'left byte for byte').toBe(LOG_EXPR_ARROW);
+  });
+
+  test('two require lines reading the harness, the second taking log, and a log call in a case: left, byte for byte', () => {
+    const root = mkSuites({ 'test/two-requires.test.js': LOG_SECOND_REQUIRE });
+    const { code, lines, said } = convert(root, ['test/two-requires.test.js']);
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    expect(lines.join('\n')).toBe('left test/two-requires.test.js:2 uses log, which has no mapped form here');
+    expect(readText(root, 'test/two-requires.test.js'), 'left byte for byte').toBe(LOG_SECOND_REQUIRE);
+  });
+
+  for (const [form, rel, text, line] of [
+    ['a destructured harness require of log inside a case body', 'test/in-case.test.js', LOG_REQUIRE_IN_CASE, 7],
+    ['a second top-level harness require of log with no semicolon', 'test/no-semi.test.js', LOG_REQUIRE_NO_SEMI, 2],
+    ['a second top-level harness require of log on let', 'test/let.test.js', LOG_REQUIRE_LET, 2],
+    ['a top-level log read as .log off the harness require', 'test/member.test.js', LOG_REQUIRE_MEMBER, 2],
+    ['the harness module bound whole, then log destructured off it', 'test/whole.test.js', LOG_REQUIRE_WHOLE, 3],
+    ['the one harness line typed const{ with no space, taking log', 'test/no-space.test.js', LOG_NO_SPACE, 7],
+    ['the harness bound whole as ./lib/harness.js, then log read off it', 'test/spelled.test.js', LOG_REQUIRE_SPELLED, 3],
+    ['log declared, then assigned from a destructured harness require', 'test/assigned.test.js', LOG_REQUIRE_ASSIGNED, 2],
+  ]) {
+    test(`${form}, and a log call in a case: left, byte for byte`, () => {
+      const root = mkSuites({ [rel]: text });
+      const { code, lines, said } = convert(root, [rel]);
+      expect(code, `exit 0, got: ${said}`).toBe(0);
+      expect(lines.join('\n')).toBe(`left ${rel}:${line} uses log, which has no mapped form here`);
+      expect(readText(root, rel), 'left byte for byte').toBe(text);
+    });
+  }
 });
 
 describe('workkit convert: CRLF line ends', () => {

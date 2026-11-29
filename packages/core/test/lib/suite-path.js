@@ -56,8 +56,29 @@ const isWithin = (folder, at) => {
 };
 
 /**
+ * The absolute path a written path names inside the start folder, or null when
+ * it resolves outside it.
+ * @param {string} root the folder the runner starts in
+ * @param {string} written the path as typed
+ * @returns {string|null}
+ */
+const inStart = (root, written) => {
+  const at = fromStart(root, written);
+  return isWithin(root, at) ? at : null;
+};
+
+/**
+ * The absolute paths written paths name inside the start folder, in their
+ * order; one resolving outside it is left out.
+ * @param {string} root the folder the runner starts in
+ * @param {string[]} written the paths as typed
+ * @returns {string[]}
+ */
+export const namedPaths = (root, written) => written.map((each) => inStart(root, each)).filter((at) => at !== null);
+
+/**
  * The suites one written path names: the suite file itself, or every suite of
- * <suites> under the folder it names. <suites> is the bare run's walk, so a
+ * <suites> under the folder it names. <suites> is the run's walk, so a
  * folder's suites follow its rule; none when the path names neither, or
  * resolves outside the start folder.
  * @param {string} root the folder the runner starts in
@@ -66,8 +87,8 @@ const isWithin = (folder, at) => {
  * @returns {string[]} absolute paths, in <suites>' order
  */
 const suitesOf = (root, suites, written) => {
-  const at = fromStart(root, written);
-  if (!isWithin(root, at)) return [];
+  const at = inStart(root, written);
+  if (at === null) return [];
   if (suites.includes(at)) return [at];
   const inside = at.endsWith(path.sep) ? at : `${at}${path.sep}`;
   return suites.filter((suite) => suite.startsWith(inside));

@@ -1,10 +1,12 @@
 // The test library's one entry: Node's own case functions, `test` and `it`
-// behind the case deadline, the commands a suite needs as a skip value, and
-// every concern file's exports. AGENTS.md § Tests.
+// behind the case deadline, `before` and `after` in hook order (hook-order.js),
+// the commands a suite needs as a skip value, and every concern file's exports.
+// AGENTS.md § Tests.
 
 import { onPath } from './on-path.js';
 
-export { describe, before, after, beforeEach, afterEach, mock } from 'node:test';
+export { describe, beforeEach, afterEach, mock } from 'node:test';
+export { before, after } from './hook-order.js';
 export { test, it } from './cases.js';
 export * from './process.js';
 export * from './scratch.js';

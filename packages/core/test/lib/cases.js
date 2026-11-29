@@ -3,6 +3,7 @@
 
 import { test as nodeTest, it as nodeIt } from 'node:test';
 import { CASE_DEADLINE } from './process.js';
+import { before, after } from './hook-order.js';
 
 const isOptions = (value) => value !== null && typeof value === 'object';
 
@@ -31,5 +32,11 @@ export const withDeadline = (word, ms) => Object.defineProperties(
   Object.getOwnPropertyDescriptors(word),
 );
 
-export const test = withDeadline(nodeTest, CASE_DEADLINE);
-export const it = withDeadline(nodeIt, CASE_DEADLINE);
+// `word` carrying the door's `before` and `after` in place of Node's, each descriptor else kept.
+const withHookOrder = (word) => Object.defineProperties(word, {
+  before: { ...Object.getOwnPropertyDescriptor(word, 'before'), value: before },
+  after: { ...Object.getOwnPropertyDescriptor(word, 'after'), value: after },
+});
+
+export const test = withHookOrder(withDeadline(nodeTest, CASE_DEADLINE));
+export const it = withHookOrder(withDeadline(nodeIt, CASE_DEADLINE));

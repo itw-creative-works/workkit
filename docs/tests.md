@@ -140,20 +140,22 @@
 - The package holds:
   - `test/run.js`;
   - `test/tools.js` (the `tools` verb) and `test/convert.js` (the `convert` verb);
-  - its library in `test/lib/` (`harness.js`, `cases.js`, `expect.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `members.js`, `kit-module.js`, `paint.js`, `convert-read.js`, `convert-map.js`, `events.js`, `app-cases.js`, `mods.js`, `suite-deadline.js`, `on-path.js`);
+  - its library in `test/lib/`:
+    - `harness.js`, `cases.js`, `hook-order.js`, `expect.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `members.js`, `kit-module.js`, `paint.js`, `convert-read.js`, `convert-map.js`, `events.js`, `app-cases.js`, `mods.js`, `suite-deadline.js`, `on-path.js`;
+    - `hook-order.js` is the door's `before` and `after`, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
     - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too), and stops a run on a leftover list file; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and `modCase`; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `members.js` reads a monorepo root's members and runs one member's `npm test`; `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` reads whether a process, or every member of a group, ended and waits uncollected, for `alive` and `groupLives`, through the kit's `workflow/lib/proc-state.js` (`ended` handed the starter of `workkit-core/run`);
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
-  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `needs`, `hasLaunchd` and `WORKKIT_DIR`, and every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `expect.js`, `events.js`, `app-cases.js` and `mods.js`;
+  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `hasLaunchd` and `WORKKIT_DIR`, and every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `expect.js`, `events.js`, `app-cases.js` and `mods.js`;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
   - plus the kit's `workflow/lib/expand-workspaces.js`, copied in as `expand-workspaces.cjs`, the expansion of `workspaces` the publish plan, the package record and the runner share;
   - plus the kit's `workflow/lib/proc-state.js`, copied in as `proc-state.cjs`, the process-state reads `lib/lock.js` and the library's `proc-state.js` share.
   - `kit-module.js` reads each of the two: in the kit's own checkout the kit's file, so a copy a local `npm pack` left there never wins; elsewhere the packed copy.
 - It is ES, and a CommonJS suite `require()`s it alike.
 - Its README (`packages/core/README.md`) lists the exports.
-- The door, `workkit-core/test`, hands out Node's own `describe`, `before`, `after`, `beforeEach`, `afterEach` and `mock`, untouched.
+- The door, `workkit-core/test`, hands out Node's own `describe`, `beforeEach`, `afterEach` and `mock`, untouched, and `before` and `after` in hook order (`hook-order.js`, the hook rule under `--filter` below).
   - Its `test` and `it` are Node's behind one thin wrap: a case that states no `timeout` gets `CASE_DEADLINE`, 120000 ms.
-  - The wrap carries every property Node's word carries (`skip`, `todo`, `only`, `mock` and the rest), each Node's own.
+  - The wrap carries every property Node's word carries (`skip`, `todo`, `only`, `mock` and the rest), each Node's own but `before` and `after`, the door's.
   - Its limits: a case marked `.only` or `.todo`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
   - Under `node <file>`, Node's own reporter names the wrap's file as a case's location; the kit runner's failure frame names the suite's line.
   - A suite that takes `test` from `node:test` itself runs too, with Node's own default, no limit.
@@ -187,7 +189,7 @@
   - The global verb runs the kit's own copy of this bin at the repo root, so it answers before `npm install`.
 - `workkit convert [paths...]` rewrites a suite in the old shape in place onto Node's test functions through the door.
   - The old shape: a runner function the file exports, its cases on the removed words (`group`, the harness `test`, `assertEq`), a `selfRun` line last.
-  - No path means every suite the runner finds. A path is read as the runner reads one: from the start folder, a `\` in it as `/`, a folder naming every suite under it.
+  - No path means every suite a bare run finds. A path is read from the start folder, a `\` in it as `/`, a folder naming every suite under it by the bare run's rule, so a path git ignores names none.
     - Anything that names no suite is `No suite matches <arg>`, exit 1, before any file is touched.
   - It rewrites a file only when every statement of its runner is a label, a case or a constant, and maps each one for one:
     - a `group('x')` and the cases under it to `describe('x', () => { ... })`, and `await test(name, fn)` to `test(name, fn)`;
@@ -202,6 +204,7 @@
   - It exits 0 once it ran, whatever it left.
   - What it leaves, for a person to convert, each with the why its line gives:
     - a removed word with no mapped form (`failureOf`, `stripAnsi`, the harness `log`), or a local variable named like one: `uses <word>, which has no mapped form here`, the likeliest in another repo;
+      - a file where no require takes `log` owns every `log`; where only the harness line takes it, a block binding its own (`const`, `let` or `var` `log` with a value and no default, or a parenthesised `log` parameter of a block-bodied function or arrow) keeps its uses; where another require takes `log`, or it is read off a module bound whole, any `log` leaves the file;
       - `failureOf` becomes `expect(fn).toThrow(...)` or `await expect(promise).rejects...` from the door, `stripAnsi` Node's `util.stripVTControlCharacters`;
     - cases made in a loop: `cases made in a loop`;
     - an awaited line or a helper call between cases: `an awaited constant between cases, a setup`, `a call to <name>, no label, case or constant`;
@@ -241,10 +244,10 @@
     - `node_modules`;
     - a file or folder whose name starts with `.` or `_`;
     - a folder below the start folder that holds its own `package.json`, a nested package that runs its own suites;
-    - a file git ignores.
-  - A start folder inside a git-ignored folder, at any depth, holds no suite.
+    - a file git ignores; only a suite path that git itself ignores lifts this one rule, for every suite under it (below).
+  - A start folder inside a git-ignored folder, at any depth, holds no suite, even one a suite path names.
   - Outside a git work tree, or with no `git` on the PATH, the ignore rule skips nothing.
-    - Any other git failure inside a work tree stops the run with git's own message.
+    - Any other git failure inside a work tree stops the run with git's own message, but a suite path git cannot answer for (one through a link, say) reads as not ignored.
   - No folder name is special: `test/`, `tests/` and `lib/` are read like any other.
   - Every printed suite name is its path from the start folder, with `/` on every platform (`test/hooks/x.test.js`).
     - The `▶` heading, a failure, a skip and the `slowest:` line all print that name.
@@ -262,6 +265,9 @@
     - Each is a path from the start folder, a `\` in it read as `/`, a trailing `/` fine.
     - A file is one exact suite.
     - A folder names every suite under it, by the rule a bare run reads by: none in `node_modules`, under a name starting with `.` or `_`, git-ignored, or below a folder holding its own `package.json`.
+    - A path git ignores runs all the same, asked of the path itself (`git check-ignore`), so one inside an ignored folder counts.
+      - An ignored file is one suite; an ignored folder names every suite under it by every rule but the ignore rule.
+      - A folder git does not ignore, and the start folder (`.`), still skip what git ignores under them.
     - A suite named twice (a file, and a folder that holds it) runs once. A narrowed `*.serial.test.js` suite runs in the serial tail.
   - A path matching no suite exits 1 with `No suite matches <arg>`, the argument as typed, and runs nothing.
     - So does a folder holding no suite, or one holding its own `package.json`, and a path that resolves outside the start folder (`..`). The start folder itself (`.`) names every suite.
@@ -273,6 +279,11 @@
     - Any other argument starting with `--` is a path, as before (`No suite matches --other`).
   - The run prints `filter: <text>` before the first suite.
   - A case left out prints nothing and counts nowhere. A suite with no case left prints nothing, not even its heading, and is no failure: the `registered no test` rule does not apply.
+    - Node starts each top-level `before` at the line that registers it, and runs the top-level `after` once no case is left, so with no case left an `after` could run beside a `before` still in flight.
+    - The door's `after` (`after`, `test.after`, `it.after`) waits until every `before` Node has started has settled, passed or failed, then runs; a `before` Node never calls holds nothing. So a suite with no case left runs its top-level hooks in order and ends at once.
+    - A `before` Node ends on its own `timeout` or `signal` option stops holding the `after` then. One with neither that never settles holds it, as it holds every case in a bare run.
+    - The rule is the same with and without a filter. A suite that keeps a case runs its hooks in the same order as with Node's own words.
+    - Node names a top-level hook's failure by the file that registered it, `hook-order.js` for the door's, and the runner reads that failure as the suite's own: `run <suite>` with the message, as on Node's own hook.
   - A run in which no case matched exits 1: `No case matches <text>`.
     - From a monorepo root that is no case of its own and none in any member it started: every member wrote the no-match line (below). A member whose matching cases were all skipped matched.
   - From a monorepo root a filter alone starts the members a bare run starts, each handed the text (below). A filter with suite paths starts none.

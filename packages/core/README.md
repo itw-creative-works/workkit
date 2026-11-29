@@ -24,9 +24,11 @@ npm i -D workkit-core
   - It reads the suites without loading one.
   - A `needs()` argument that is not a string literal is one `✖ tools: <file>:<line>: needs() takes string literals only` line, exit 1.
 - `workkit convert [paths...]` rewrites each suite in the old shape (an exported runner function on the removed words) in place onto Node's test functions through `workkit-core/test`.
-  - No path means every suite the run would find; a path is read as the run reads one, and one naming no suite is `No suite matches <arg>`, exit 1, before any file is touched.
+  - No path means every suite a bare run finds; a path names suites by the bare run's rule, so a path git ignores names none, and one naming no suite is `No suite matches <arg>`, exit 1, before any file is touched.
   - It prints `converted <path> (<n> cases)` (`(1 case)` for one), or `left <path>:<line> <why>` with the file left byte for byte, and exits 0 once it ran.
   - It leaves a removed word with no mapped form, likeliest of all (`failureOf`, `stripAnsi`, the harness `log`), or a local named like one, as `uses <word>, which has no mapped form here`.
+    - A `log` the file owns stays as written: one no require takes, or, when only the harness line takes it, one in a block declaring it with a value and no default, or taking it as a parenthesised parameter of a block-bodied function.
+    - A file that takes `log` from any other require, or reads it off a module bound whole, is left.
     - `failureOf` becomes `expect(fn).toThrow(...)` or `await expect(promise).rejects...` from `workkit-core/test`.
   - It also leaves cases made in a loop, an awaited line or a helper call between cases, a whole-file skip, and a backtick inside a template's placeholder (`a template literal nested in another template's placeholder`).
   - And a constant or same-file alias one group declares and a later one reads (`<name>, a constant of an earlier group, read in a later one`), and, as a last guard, a text that would hold an `expect` with no matcher.
@@ -38,10 +40,10 @@ npm i -D workkit-core
 
 - A suite is a file named `*.test.js`, `*.test.mjs` or `*.test.cjs`, anywhere under the folder the run starts in, the package root under `npm test`.
   - Each runs in its own process, as many at once as the machine has cores less one.
-  - Never read: `node_modules`, a file or folder whose name starts with `.` or `_`, and a file git ignores.
+  - Never read: `node_modules`, a file or folder whose name starts with `.` or `_`, and a file git ignores; only a path after `--` that git itself ignores lifts that last rule, for every suite under it (below).
   - Nor a folder below the start folder that holds its own `package.json`: a nested package runs its own suites.
-  - A start folder inside a git-ignored folder, at any depth, holds no suite.
-  - Outside a git work tree, or with no `git` on the PATH, nothing is skipped as ignored. Any other git failure stops the run with git's message.
+  - A start folder inside a git-ignored folder, at any depth, holds no suite, even one a path names.
+  - Outside a git work tree, or with no `git` on the PATH, nothing is skipped as ignored. Any other git failure stops the run with git's message, but a path after `--` git cannot answer for (one through a link, say) reads as not ignored.
   - No folder name is special: `test/`, `tests/` and `lib/` are read like any other.
   - A suite's printed name is its path from the start folder, with `/` on every platform (`test/hooks/x.test.js`).
 - A suite named `*.serial.test.js` (`.mjs` and `.cjs` too) runs alone, after the parallel wave: the serial suites run one at a time, in sorted order.
@@ -50,10 +52,13 @@ npm i -D workkit-core
   - A `test/lib/skip.js` does the same: `test/lib/skip.js is no longer read: skip a case in its own suite`.
 - A path after `--` is read from the start folder too, a `\` in it read as `/`: a suite file, or a folder naming every suite under it by the bare run's rule.
   - A suite named twice runs once.
+  - A path git ignores runs all the same, asked of the path itself, so one inside an ignored folder counts: a file is one suite, a folder every suite under it by every rule but the ignore rule.
+  - A folder git does not ignore, and the start folder (`.`), still skip what git ignores under them.
 - A path that names no suite fails the run before any suite starts: `No suite matches <arg>`.
   - A folder holding no suite, or holding its own `package.json`, is such a path.
 - `--filter=<text>` runs only the cases whose full name (the `describe` path and the case's name, joined by spaces) holds the text as typed, case and every character counting.
   - The run prints `filter: <text>` first. A case left out prints nothing, and a suite with no case left prints nothing and is no failure.
+  - A suite with no case left still runs its top-level hooks in order and ends at once: an `after` from the library waits until every `before` that started has settled (below).
   - No case matching anywhere, the root's own and every member's, is `No case matches <text>`, exit 1. An empty text is `--filter needs a text`, the flag twice `--filter is given once`.
   - The workspace members start as on a bare run, each handed the text (below); a filter with suite paths starts none.
 - A folder with no suite, and no workspace member to start, fails the run: `No test file found (*.test.js, *.test.mjs, *.test.cjs)`.
@@ -128,11 +133,13 @@ describe('render', { skip: needs('ffmpeg') }, () => {
 ```
 
 - A `describe` body runs when the file is collected, before any case: setup that must run between cases lives in a hook or in the case.
-- The cases: Node's own `describe`, `before`, `after`, `beforeEach`, `afterEach` and `mock`, and `test` and `it`, Node's behind one thin wrap.
+- The cases: Node's own `describe`, `beforeEach`, `afterEach` and `mock`; `before` and `after`, Node's in hook order; and `test` and `it`, Node's behind one thin wrap.
+  - A `before` starts when Node calls it, as Node's does; an `after` first waits until every `before` that started has settled, passed or failed.
+    - A `before` Node ends on its `timeout` or `signal` stops holding the `after` then; one with neither that never settles holds it for good.
   - A case that states no `timeout` gets `CASE_DEADLINE`, 120000 ms; one that states its own keeps it.
-  - `test.skip`, `test.todo`, `test.only` and every other property of Node's word are Node's own.
+  - `test.before` and `test.after` (and `it`'s) are the library's `before` and `after`; `test.skip`, `test.todo`, `test.only` and every other property of Node's word are Node's own.
   - The wrap's limits: a case marked `.only` or `.todo`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
-  - Under `node <file>`, Node's reporter names the wrap's file as a case's location; the kit runner's failure frame names the suite's line.
+  - Under `node <file>`, Node's reporter names the library's wrap file as the location of a case or a top-level `before` or `after`; the kit runner names the suite: a case's failure frame its line, a top-level hook's failure `run <suite>`.
 - A skip is Node's `skip` option, its value `false` or the reason text, never another falsy value: `false` and `undefined` run the case, `true` or a reason skips it.
   - For `''`, `0` or `null`, Node runs a case's body anyway and labels it skipped, and on a `describe` it cancels the children, which fails the run.
   - `needs(...tools)`: `false` when every command is on PATH. With one missing, a cloud session (`CLAUDE_CODE_REMOTE` is `true`) gets the reason, `needs <tool>` (several: `needs hugo, ffmpeg`).
@@ -151,7 +158,7 @@ describe('render', { skip: needs('ffmpeg') }, () => {
     - For a group where `/proc` exists, each member it still shows follows, with its stat state: `; still in its group: <pid> (<state>), <pid> (<state>)`.
     - Both live in `test/lib/proc-state.js`, outside `workkit-core/test`: the text is `survivedText(who, pid, members)`, the members `groupMembers(pgid)`, `[{ pid, state }]`, empty without `/proc`.
   - `alive(pid)` is false for anything but a positive integer, and for a process that ended and is not yet collected. `groupLives(pid)` is false once every member of the group is.
-- Suite discovery: `findSuites(root)` (every suite under the start folder, absolute paths, sorted), `suiteName(root, file)` (its printed name), `POOL`.
+- Suite discovery: `findSuites(root, named)` (every suite under the start folder, absolute paths, sorted; `named`, absolute paths inside it, adds the suites under each one git ignores, as the run's paths do), `suiteName(root, file)` (its printed name), `POOL`.
 - A plugin's own tests: `modCase(folder)` registers one case, `claude plugin test (<the folder's own name>)`, that runs `claude plugin test <folder>` there through the kit's program starter (a `claude.cmd` on Windows too).
   - It passes when the tool exits 0, and fails on any other end, its message holding how it ended, each `(fail) <name>` test and the tool's output.
   - With no `claude` on the PATH it is skipped, `no claude binary on PATH`; a `claude` that is found (any file or link on the PATH named `claude`, or on Windows also `claude` with a `PATHEXT` ending, runnable or not, a link to nothing included) but does not start fails it, `claude did not start: <message>`; `--filter` and paths treat it as any case.
