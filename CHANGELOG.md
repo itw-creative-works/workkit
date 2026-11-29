@@ -7,15 +7,17 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.109.0] - 2026-11-29
+
 ### Added
 
-- [#581](../../issues/581) - A Claude session's `git commit` and `git push` need the owner's order, read for its meaning by a small model: "commit" grants one commit, "push" one push, "ship" a repo's whole ship, "file" one issue. A bare word always counts. `Fixes` issues all carrying `agent:ok` grant a ship (`safety:ship-guard`).
-- [#582](../../issues/582) - `workkit test` runs a path named on the command line even when git ignores it, so `workkit test out` runs the suites a build wrote into an ignored `out/`. A bare run, the start folder (`.`) and a named folder git does not ignore still skip what git ignores.
+- [#581](../../issues/581) [`33937d42`](../../commit/33937d42) Thanks [@ianwieds]! - A Claude session's `git commit` and `git push` need the owner's order, read for its meaning by a small model: "commit" grants one commit, "push" one push, "ship" a repo's whole ship, "file" one issue. A bare word always counts. `Fixes` issues all carrying `agent:ok` grant a ship (`safety:ship-guard`).
+- [#582](../../issues/582) [`6488912e`](../../commit/6488912e) Thanks [@ianwieds]! - `workkit test` runs a path named on the command line even when git ignores it, so `workkit test out` runs the suites a build wrote into an ignored `out/`. A bare run, the start folder (`.`) and a named folder git does not ignore still skip what git ignores.
 
 ### Fixed
 
-- [#583](../../issues/583) - A suite `workkit test --filter` leaves with no case ends at once: the library's `after` waits until every started `before` has settled or hit its `timeout` or `signal`, so a top-level `before` that awaits a step and starts a server is closed by its `after`.
-- [#584](../../issues/584) - `workkit convert` now converts a suite that keeps its own `log`, leaving it as written: a suite that never takes `log` from a require, or one whose harness line takes it and whose case shadows it with `const log = []`. A harness `log` call still leaves the file.
+- [#583](../../issues/583) [`6488912e`](../../commit/6488912e) Thanks [@ianwieds]! - A suite `workkit test --filter` leaves with no case ends at once: the library's `after` waits until every started `before` has settled or hit its `timeout` or `signal`, so a top-level `before` that awaits a step and starts a server is closed by its `after`.
+- [#584](../../issues/584) [`6488912e`](../../commit/6488912e) Thanks [@ianwieds]! - `workkit convert` now converts a suite that keeps its own `log`, leaving it as written: a suite that never takes `log` from a require, or one whose harness line takes it and whose case shadows it with `const log = []`. A harness `log` call still leaves the file.
 
 ## [0.108.1] - 2026-11-28
 
