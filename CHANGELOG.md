@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- (no issue) - The session pass writer's suite keeps its machine folder under a name the kit's Git Bash path rule does not read as a drive letter, so `test/hooks/markers.test.js` passes on the Windows runner.
+
 ## [0.109.0] - 2026-11-29
 
 ### Added

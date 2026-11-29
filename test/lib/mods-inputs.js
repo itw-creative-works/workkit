@@ -113,8 +113,10 @@ const counts = (given = {}) => Object.fromEntries(ORDER_WORDS.map((w) => [w, giv
 /** What ordersIn resolves, and the reader's seam with it: `given` the counts, `noes` the words said no to. */
 const said = (given = {}, noes = []) => ({ orders: counts(given), noes });
 
-// The machine folder and session of `passFacts`.
-const PASS_HOME = '/w/home/.workkit';
+// The machine folder and session of `passFacts`. Its first folder is longer than one letter:
+// on Windows the facts read `/w/` as drive W, and the pass would sit under `W:/`.
+const PASS_USER = '/pass/home';
+const PASS_HOME = `${PASS_USER}/.workkit`;
 const PASS_SID = 'sess-1';
 
 /**
@@ -142,7 +144,7 @@ const passFacts = ({ files = {}, sessionId = PASS_SID, writeFails = false } = {}
     real: async (p) => p,
     now: () => 0,
   };
-  const env = { HOME: '/w/home', WORKFLOW_HOME: PASS_HOME, ...(sessionId === null ? {} : { CLAUDE_CODE_SESSION_ID: sessionId }) };
+  const env = { HOME: PASS_USER, WORKFLOW_HOME: PASS_HOME, ...(sessionId === null ? {} : { CLAUDE_CODE_SESSION_ID: sessionId }) };
   return {
     facts: mods('facts').bashFacts(io, env, { cwd: '/w/repo' }), reads, writes, disk,
   };
