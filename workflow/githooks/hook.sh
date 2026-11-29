@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # workflow/githooks/hook.sh: the body every hook in this folder shares. On
-# pre-commit and commit-msg, in a Claude session, in a repo holding
-# .workkit/settings.json, the judge rules on the commit git is making; then, for
+# pre-commit, commit-msg and pre-push, in a Claude session, in a repo holding
+# .workkit/settings.json, the judge rules on the commit or push; then, for
 # every hook in every session, the hook the repo had before ours runs. Sourced,
 # functions only, no file loaded; KIT_DIR is the hook's.
 
@@ -53,15 +53,29 @@ wk_githook_chain() {
   exit 0
 }
 
-# wk_githook_run <hook> [args]: for pre-commit and commit-msg, in a Claude
-# session with HOOK_DISABLE not 1, in a repo holding .workkit/settings.json, the
-# judge under the first node on PATH, which decides whether the session is
-# judged; then for every hook the chain. A non-zero judge ends the commit.
+# wk_githook_push [args]: pre-push's ruling, never returning. Git's ref lines are
+# read once from stdin: none means the push sends nothing, so the judge does not
+# rule; then the chain, the same lines handed back on its stdin.
+wk_githook_push() {
+  local refs="" line
+  while IFS= read -r line || [ -n "$line" ]; do refs+="$line"$'\n'; done
+  if [ -z "$refs" ]; then
+    wk_githook_chain pre-push "$@" </dev/null
+  fi
+  node "$KIT_DIR/workflow/githooks/judge.js" pre-push "$@" </dev/null || exit $?
+  printf '%s' "$refs" | wk_githook_chain pre-push "$@"
+  exit $?
+}
+
+# wk_githook_run <hook> [args]: for pre-commit, commit-msg and pre-push, in a Claude
+# session with HOOK_DISABLE not 1, in a repo holding .workkit/settings.json, the judge
+# under the first node on PATH (a judged pre-push through wk_githook_push), then for
+# every hook the chain, its stdin untouched. A non-zero judge ends the git call.
 wk_githook_run() {
   local hook="$1" root=""
   shift
   case "$hook" in
-    pre-commit|commit-msg)
+    pre-commit|commit-msg|pre-push)
       if [ "${CLAUDECODE:-}" = 1 ] && [ "${HOOK_DISABLE:-}" != 1 ]; then root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""; fi
       ;;
   esac
@@ -70,6 +84,7 @@ wk_githook_run() {
       printf '%s: the workkit check cannot run: no node on PATH\n' "$hook" >&2
       exit 1
     fi
+    if [ "$hook" = pre-push ]; then wk_githook_push "$@"; fi
     node "$KIT_DIR/workflow/githooks/judge.js" "$hook" "$@" || exit $?
   fi
   wk_githook_chain "$hook" "$@"

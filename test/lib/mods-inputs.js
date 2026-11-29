@@ -104,7 +104,51 @@ const mergedSettings = ({ user, repo } = {}) => {
   return mods('settings').loadSettings(read, { kit: KIT, root: '/w/repo', user: '/w/home/.workkit/settings.json' });
 };
 
+// The order words, in the table's order.
+const ORDER_WORDS = ['file', 'ship', 'commit', 'push'];
+
+/** An orders object: a count for every order word, 0 unless `given` names it. */
+const counts = (given = {}) => Object.fromEntries(ORDER_WORDS.map((w) => [w, given[w] ?? 0]));
+
+/** What ordersIn resolves, and the reader's seam with it: `given` the counts, `noes` the words said no to. */
+const said = (given = {}, noes = []) => ({ orders: counts(given), noes });
+
+// The machine folder and session of `passFacts`.
+const PASS_HOME = '/w/home/.workkit';
+const PASS_SID = 'sess-1';
+
+/**
+ * A session's pass facts over files in memory, as a guard's (bashFacts in hooks/mods/facts.js): `files` path to
+ * text, `sessionId` the CLAUDE_CODE_SESSION_ID (null for none), `writeFails` every write rejecting as a read-only
+ * file does. `reads` and `writes` record each path read and each `{ path, text }` written, in order.
+ */
+const passFacts = ({ files = {}, sessionId = PASS_SID, writeFails = false } = {}) => {
+  const disk = new Map(Object.entries(files));
+  const reads = [];
+  const writes = [];
+  const io = {
+    pluginRoot: KIT,
+    read: async (p) => { reads.push(p); return disk.has(p) ? disk.get(p) : null; },
+    exists: async (p) => { reads.push(p); return disk.has(p); },
+    stat: async (p) => { reads.push(p); return disk.has(p) ? { isFile: true, size: disk.get(p).length } : null; },
+    write: async (p, text) => {
+      if (writeFails) throw new Error(`EACCES: permission denied, open '${p}'`);
+      writes.push({ path: p, text });
+      disk.set(p, text);
+    },
+    top: async () => null,
+    list: async () => [],
+    run: async () => null,
+    real: async (p) => p,
+    now: () => 0,
+  };
+  const env = { HOME: '/w/home', WORKFLOW_HOME: PASS_HOME, ...(sessionId === null ? {} : { CLAUDE_CODE_SESSION_ID: sessionId }) };
+  return {
+    facts: mods('facts').bashFacts(io, env, { cwd: '/w/repo' }), reads, writes, disk,
+  };
+};
+
 module.exports = {
   mods, textOf, mergedSettings, runResult, stateFacts, reminderFacts, standardsState, REMINDER_ROOT,
-  sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry,
+  sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry, ORDER_WORDS, counts, said, passFacts, PASS_HOME,
 };

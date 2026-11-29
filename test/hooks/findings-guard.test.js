@@ -11,7 +11,7 @@ const create = (title) => [{
   sub: 'create', number: null, add: [], remove: [], title,
 }];
 const CREATE = create('review notes from the 0.3.0 ship');
-const BLOCK = "findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\nSay findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own. findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on. The owner's own \"file\" in a message also opens this create, until their next message.";
+const BLOCK = "findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\nSay findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own. findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on. The owner's own order to file in a message also opens one create for each filing ordered, and the word alone on its line always does.";
 
 // The verdict with the route the merged view of the two settings files gives (null for no file).
 const judge = (steps, { repo = null, user = null } = {}) => mods('findings-guard').findingsVerdict({

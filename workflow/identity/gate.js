@@ -246,7 +246,7 @@ async function leakOf(argv, call, facts, platform) {
 }
 
 // The Claude session's gates, in the Bash chain's order: proof, spec, findings.
-async function sessionGates(call, facts, now) {
+async function sessionGates(call, facts) {
   const { cwd } = facts;
   const repo = call.repo;
   const verdicts = [];
@@ -264,12 +264,16 @@ async function sessionGates(call, facts, now) {
     verdicts.push(await specVerdict({ steps, cwd, repo, facts: specFacts(facts) }));
     if (verdicts.at(-1)?.deny) return verdicts;
   }
+  if (!steps.some((s) => s.sub === 'create')) return verdicts;
+  const { findingsVerdict, findingsRouteOf, findingsPassOf, spendFindingsPass } = mod('findings-guard');
+  const held = await findingsPassOf(facts);
   if (steps.some((s) => s.sub === 'create' && s.title !== null)) {
-    const { findingsVerdict, findingsRouteOf, findingsPassOf } = mod('findings-guard');
     const verdict = findingsVerdict({ steps, cwd, repo, facts: { route: await findingsRouteOf(facts) } });
-    // The pass is asked for only when the verdict blocks; a fresh one drops the block.
-    verdicts.push(verdict?.deny && (await findingsPassOf(facts, now())) ? null : verdict);
+    // A `file` grant drops the block.
+    if (verdict?.deny && !held) return [...verdicts, verdict];
   }
+  // Every create that passed every gate uses one held `file` grant up, whatever its title.
+  if (held) verdicts.push(await spendFindingsPass(facts));
   return verdicts;
 }
 
@@ -290,7 +294,7 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
   const call = classify(argv, env.WORKKIT_GATE_REPO || '');
   const facts = factsIn(cwd, env);
   const verdicts = [sendsToStore(call) ? null : await leakOf(argv, call, facts, platform)];
-  if (!verdicts[0]?.deny && env.WORKKIT_GATE_JUDGES === '1') verdicts.push(...(await sessionGates(call, facts, now)));
+  if (!verdicts[0]?.deny && env.WORKKIT_GATE_JUDGES === '1') verdicts.push(...(await sessionGates(call, facts)));
   const denied = verdicts.find((verdict) => verdict?.deny);
   if (denied) {
     process.stderr.write(`${denied.deny}\n`);

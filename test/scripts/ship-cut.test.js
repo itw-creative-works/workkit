@@ -1,7 +1,7 @@
 // Tests for workflow/ship/cut.js (`workkit ship cut <x.y.z>`): CI's release job
 // makes the GitHub release, so the cut checks the repo's caller holds that job,
 // waits for v<x.y.z> through the gh on PATH, then runs the repo's afterRelease
-// hooks. A fake gh records every argv; its release views and the hooks each
+// hooks, and on exit 0 marks the repo's ship ended in the session's ship pass. A fake gh records every argv; its release views and the hooks each
 // append their name to one order file. The wait's bound and poll gap come from
 // WORKKIT_CUT_RELEASE_TIMEOUT and WORKKIT_CUT_RELEASE_POLL (seconds).
 
@@ -15,6 +15,10 @@ const {
   enabledWith, mkShipRepo, runShip, lines,
 } = require('../lib/ship-world');
 const { commitGh } = require('../lib/git-repo');
+const {
+  SESSION_ID, passFile, plantPass, heldLines, lockPass,
+} = require('../lib/ship-pass');
+const { skipWithoutModes } = require('../lib/platform');
 
 const CHANGELOG = [
   '# Changelog', '',
@@ -307,6 +311,46 @@ describe('ship cut: earlier versions without a release', () => {
       `the Release: none line, got: ${err}`).toBeTruthy();
     expect(gh.calls().filter((c) => isCall(c, 'release', 'view')).length, `no release view, got: ${fmtCalls(gh.calls())}`).toBe(0);
     expect(g.order(), 'no hook').toBe(null);
+  });
+});
+
+describe('ship cut: the session\'s ship pass', () => {
+  const inSession = (g) => ({ ...g, env: { ...g.env, CLAUDE_CODE_SESSION_ID: SESSION_ID } });
+
+  test('case 40: a cut exiting 0 adds shipped <root> to a pass holding ship; a cut exiting 1, or a session with no pass file, writes no pass', () => {
+    const g = mkCutRepo();
+    const root = g.git('rev-parse', '--show-toplevel').trim();
+    plantPass(g, 'ship');
+    const done = runShip(inSession(waiting(g)), 'cut', ['1.2.3'], { binDirs: [commitGh({ tags: ['v1.2.3'] }).binDir] });
+    expect(done.code, `exit 0, got: ${done.err}`).toBe(0);
+    expect(heldLines(g), 'the pass holds ship and the repo\'s shipped line').toEqual(['ship', `shipped ${root}`]);
+
+    const failed = mkCutRepo();
+    plantPass(failed, 'ship');
+    const refused = runShip(inSession(waiting(failed, '1')), 'cut', ['1.2.4'], { binDirs: [commitGh().binDir] });
+    expect(refused.code, `exit 1, got: ${refused.err}`).toBe(1);
+    expect(heldLines(failed), 'the pass is as it was').toEqual(['ship']);
+
+    const none = mkCutRepo();
+    const bare = runShip(inSession(waiting(none)), 'cut', ['1.2.3'], { binDirs: [commitGh({ tags: ['v1.2.3'] }).binDir] });
+    expect(bare.code, `exit 0, got: ${bare.err}`).toBe(0);
+    expect(fs.existsSync(passFile(none)), 'no pass file is made').toBe(false);
+  });
+
+  test('case 40: a cut exiting 0 in a session whose pass holds ship in a file that can be read and not written still exits 0, one ship-cut line saying so', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
+    const g = mkCutRepo();
+    plantPass(g, 'ship');
+    const unlock = lockPass(g);
+    try {
+      const { code, err } = runShip(inSession(waiting(g)), 'cut', ['1.2.3'], { binDirs: [commitGh({ tags: ['v1.2.3'] }).binDir] });
+      expect(code, `exit 0, got: ${err}`).toBe(0);
+      expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
+      const said = lines(err).filter((l) => l.startsWith('ship-cut: ') && /grant|pass/i.test(l));
+      expect(said.length, `one ship-cut line says the grant could not be ended, got: ${err}`).toBe(1);
+      expect(heldLines(g), 'the pass is as it was').toEqual(['ship']);
+    } finally {
+      unlock();
+    }
   });
 });
 

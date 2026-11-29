@@ -424,6 +424,14 @@ export const mkWorld = (on: any, opts: any = {}) => {
   on('session.id', () => ({ value: SID }))
   on('session.messages', () => ({ value: world.messages }))
   on('ui.log', ($: any, e: any) => { world.logs.push(e.text); return { value: undefined } })
+  // `opts.reader(e)`: what a `$.model.complete` call answers, a reply's text or a whole result; none given, the
+  // call has no answer, as an API error does, so no case reaches a real model. `modelCalls` holds each request.
+  world.modelCalls = [] as any[]
+  on('model.complete', ($: any, e: any) => {
+    world.modelCalls.push(e)
+    const said = opts.reader ? opts.reader(e) : UNANSWERED.apiError
+    return { value: typeof said === 'string' ? { isAnswered: true, text: said, usage: NO_USAGE } : said }
+  })
 
   // The engine beneath every event the module hooks: it answers as given, and
   // `reached` names each event that got this far.
@@ -443,6 +451,14 @@ export const mkWorld = (on: any, opts: any = {}) => {
   world.ghCalls = () => world.calls.filter((c: any) => c.argv[0].split('/').pop() === 'gh')
   world.runs = (suffix: string) => world.calls.filter((c: any) => c.argv.some((a: string) => a.endsWith(suffix)))
   return world
+}
+
+const NO_USAGE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+/** The results of a `$.model.complete` call that has no answer: an API error, and the time limit cutting it. */
+export const UNANSWERED = {
+  apiError: { isAnswered: false, reason: 'api-error', status: 529, error: 'overloaded', usage: NO_USAGE },
+  timeLimit: { isAnswered: false, reason: 'aborted', usage: NO_USAGE },
 }
 
 /** The hooks-log lines in `<dir>/hooks.log`, each split into its six fields. */

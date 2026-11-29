@@ -1135,7 +1135,8 @@
   - With `WORKKIT_GATE_JUDGES=1` (the shim's `sessionJudges` answer) it runs the gates on an issue's steps too:
     - a close (not `--reason "not planned"`, not `--duplicate-of`), or a flip adding `status:qa` or `status:complete`, through `proofVerdict` (`proof-guard.js`);
     - a flip adding `status:specced` through `specVerdict` (`spec-guard.js`);
-    - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`), called once; only when it blocks, `findingsPassOf` there reads the session's findings pass (`findingsPassPath`, for `CLAUDE_CODE_SESSION_ID`), and a fresh one drops the block;
+    - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`), called once; a `file` line in the session's findings pass (`findingsPassOf`, `passPath` for `CLAUDE_CODE_SESSION_ID`) drops its block;
+    - then `spendFindingsPass` uses a `file` grant up as `docs/hooks.md` § `safety:owner-pass` rules, a failed write refusing the create;
     - each with its facts from `lib/io.js`, whose run starts a child named `node` under the gate's own Node (`process.execPath`), so the tree id needs no node on PATH.
   - The repo is `WORKKIT_GATE_REPO`, the one the shim resolved, so no `--repo` is ever unreadable.
   - Every `gh` read runs `WORKKIT_REAL_GH`: the real gh the shim found, in git's spelling of its path.
@@ -1455,14 +1456,15 @@
     - So `..` is taken from the physical folder: Git Bash collapses `..` in a Windows-spelled path before it reads the link.
     - And a hook reached through the link loads this kit.
   - `hook.sh` is functions only and sources no file; the one program it starts is the judge, and no hook file loads anything under `lib/`.
-  - Only `pre-commit` and `commit-msg` judge. They see the real staged tree and the real message, never a command's text.
+  - Only `pre-commit`, `commit-msg` and `pre-push` judge. They see the real staged tree, the real message and the session's ship pass, never a command's text.
+    - `pre-push` is judged by `safety:ship-guard` alone. `hook.sh` reads git's lines from stdin once (`wk_githook_push`): none means the push sends nothing and no ruling runs, and the repo's own `pre-push` gets the same lines back.
     - The shell decides nothing about the session but a cheap first filter: `CLAUDECODE=1`, no `HOOK_DISABLE=1`, and a `.workkit/settings.json` at the repo root (`git rev-parse --show-toplevel`).
-    - Past it the hook runs `node <kit>/workflow/githooks/judge.js <hook> [<message file>]` under the first `node` on PATH, once; the judge reads the root itself and applies the session rule (`sessionJudges` of `hooks/mods/gate.js`).
-    - The judge's non-zero exit ends the commit with that code, its bounce on stderr.
+    - Past it the hook runs `node <kit>/workflow/githooks/judge.js <hook> [<message file>|<remote> <url>]` under the first `node` on PATH, once; the judge reads the root itself and applies the session rule (`sessionJudges` of `hooks/mods/gate.js`).
+    - The judge's non-zero exit ends the commit or the push with that code, its bounce on stderr.
     - With no `node` on PATH the hook says `<hook>: the workkit check cannot run: no node on PATH` on stderr and exits 1. A Node below the floor gets the judge's floor line and 1 (`lib/floor.js`).
     - Outside that filter, a person's commit included, the hook starts no node.
   - Then comes the chain, whatever the session and for every hook.
-    - So every other hook (`pre-push`, `post-commit`, git-lfs's) passes through to the repo's own.
+    - So every other hook (`post-commit`, git-lfs's) passes through to the repo's own, and a judged one runs it after a pass.
     - It runs the hook of the same name in the folder `workkit.hooksPath` names (read with `--path`).
     - That folder is passed over when it is kit-like (`wk_githooks_kitlike`, below), so a hook never chains to itself.
     - Else it runs the one in the git dir's `hooks/`.
@@ -1479,11 +1481,14 @@
   - `commit-msg` reads the message file as git's `-m` and `-F` cleanup leaves it (`messageOf`).
     - Every line is kept, `#` lines included.
     - Only everything from the `--verbose` scissors line down, and the blank lines at either end, are dropped.
-    - Then it runs, in this order: `commitMsgVerdict`, `commitLanguageVerdict`, `commitAttributionVerdict` and `releaseCommitVerdict` (`hooks/mods/release-taken.js`).
+    - Then it runs, in this order: `commitMsgVerdict`, `shipGuardOf` (`hooks/mods/ship-guard.js`), `commitLanguageVerdict`, `commitAttributionVerdict` and `releaseCommitVerdict` (`hooks/mods/release-taken.js`).
+    - Once every ruling passed, `settleShipPass` (`hooks/mods/ship-guard.js`) writes what the guard's verdict owes the session's ship pass; a refused commit writes nothing, and a pass it cannot write refuses the commit with its own line.
     - `commitLanguageVerdict` is `hooks/mods/commit-language.js`, skipped in a repo with no origin.
     - `commitAttributionVerdict` is `hooks/mods/commit-attribution.js`, run only when `attributionOff` (`hooks/mods/settings.js`) reads `commit.attribution` false in the repo's merged settings.
+  - `pre-push` runs `shipGuardOf` alone, for the push, then `settleShipPass` the same way. What each grant covers is `docs/hooks.md` § `safety:owner-pass`.
+  - Both give the guard the root the judge resolved (`repoRoot` in `lib/git.js`), the spelling `workkit ship cut` writes into the pass's `shipped <root>` line at a finished cut.
   - A deny exits 1; notices print and exit 0.
-  - `git commit --no-verify` and `-c core.hooksPath=` skip both hooks.
+  - `git commit --no-verify` and `-c core.hooksPath=` skip both hooks, and `git push --no-verify` skips `pre-push`.
     - That is the accepted bypass, which no code watches for and the agent instructions forbid (`docs/hooks.md` § `safety:commit-gate`).
   - `git lfs install` refuses a hooks folder that already holds hook files.
   - `git lfs update --force` would overwrite the kit's shared folder for every repo.
@@ -1604,6 +1609,9 @@
     - It waits for them oldest first, each followed by its hooks.
     - Each wait comes after `ship-cut: v<x.y.z> has a release commit but no release; waiting for CI to release it at <sha7>`.
     - An earlier one with no CHANGELOG section, a wait that ends with no release, or a failed hook stops the cut there with its line.
+  - A cut that exits 0 ends the ship's grant for its repo (`docs/hooks.md` § `safety:owner-pass`): `endShip` through `editPass` on the ship pass of the session in `CLAUDE_CODE_SESSION_ID`, with the root `main` resolved once, the spelling the judge gives `safety:ship-guard`.
+    - No session id, or no pass file, writes nothing.
+    - A pass that reads and cannot be written is `ship-cut: the release is out, but the ship's grant for <root> could not be ended in <file>: <why>`, and the cut still exits 0.
   - It also exports what CI reads:
     - `sectionBody`: the CHANGELOG's `[x.y.z]` section, from its heading to its last entry;
     - `sectionBody` finds it through `changelog/lint.js`'s `parseEntries` and `sectionHeadingAt`, the heading walk `ship/release.js` shares;

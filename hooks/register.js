@@ -1,6 +1,6 @@
 /**
  * hooks/register.js: the workkit hooks module, the twenty-three in-process
- * hooks on ten events (docs/hooks.md § The hooks module); nine guards run in
+ * hooks on ten events (docs/hooks.md § The hooks module); ten guards run in
  * the `gh` and `git` shims and git's hooks instead. The one file that
  * touches `$`: each hook's logic is plain functions in hooks/mods/<name>.js,
  * and this file gathers their facts (or hands a mods gatherer the engine calls
@@ -14,13 +14,14 @@ import { checkpointContext } from './mods/checkpoint.js';
 import { closeGuardGather } from './mods/close-guard.js';
 import { ENGINE_UNNAMED_LINE, engineFloorLine } from './mods/engine-floor.js';
 import { featureContext, featureMatch } from './mods/feature.js';
-import { findingsPassText } from './mods/findings-pass.js';
 import { isSystemPrompt } from './mods/frame.js';
 import { isExempt } from './mods/gate.js';
 import { BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, POST_BASH_GUARDS, READ_GUARDS, callRoots, callSince, folderOpted, journalSize, markCall, runChain } from './mods/guards.js';
 import { appendLog, homeOf, hooksLogOf, logLine, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise, managerConfig } from './mods/manager.js';
-import { absolutePath, findingsPassPath, journalFor, sessionPath, sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
+import { absolutePath, journalFor, passPath, sessionPath, sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
+import { PASSES, passText } from './mods/owner-pass.js';
+import { ownerReader } from './mods/owner-reader.js';
 import { profileContext } from './mods/profile.js';
 import { reloadFingerprint, reloadGuardContext, surfacePaths } from './mods/reload-guard.js';
 import { resolverAdvice, resolverModel } from './mods/resolver.js';
@@ -30,6 +31,7 @@ import { loadSettings } from './mods/settings.js';
 import { spawnGuardWarning } from './mods/spawn-guard.js';
 import { standardsGather } from './mods/standards.js';
 import { inboxCount, stateCheckContext } from './mods/state-check.js';
+import { ordersIn } from './mods/triggers.js';
 
 // Each hook as settings and the hooks log name it; the five write checks are WRITE_CHECKS.
 const HOOK = {
@@ -40,7 +42,7 @@ const HOOK = {
   profile: 'manager:profile',
   checkpoint: 'docs:checkpoint',
   feature: 'workflow:feature',
-  findingsPass: 'safety:findings-pass',
+  ownerPass: 'safety:owner-pass',
   addon: 'manager:addon',
   resolver: 'manager:resolver',
   spawnGuard: 'manager:spawn-guard',
@@ -391,15 +393,17 @@ async function featureHook($, e) {
   return context;
 }
 
-// safety:findings-pass, in every folder: the session's findings pass takes the
-// time on a filing order and is emptied on any other owner prompt; a harness
-// frame leaves it as it is, and a pass not there yet is never written empty.
-async function findingsPassHook($, env, e) {
+// safety:owner-pass, in every folder: what the owner's prompt orders (ordersIn,
+// the reader its seam), then each session pass written with the text passText
+// gives; a harness frame or a payload with no session id leaves every pass.
+async function ownerPassHook($, env, e) {
   if (!e.session_id || isSystemPrompt(e.prompt)) return null;
-  const text = findingsPassText(e.prompt, await now($));
-  const path = findingsPassPath(e.session_id, userDirOf(env));
-  if (text === '' && !(await readText($, path))) return null;
-  await $.fs.write(path, text);
+  const read = ownerReader((request) => $.model.complete(request), (text) => $.ui.log(`${HOOK.ownerPass}: ${text}`));
+  const said = await ordersIn(e.prompt, read);
+  await Promise.all(Object.keys(PASSES).map(async (pass) => {
+    const path = passPath(pass, e.session_id, userDirOf(env));
+    await $.fs.write(path, passText(pass, await readText($, path), said));
+  }));
   return null;
 }
 
@@ -541,13 +545,13 @@ export function register(on) {
     const env = await envOf($);
     if (env.HOOK_DISABLE === '1') return next(e);
     const opted = await folderOpted(ioOf($, env), e.cwd);
-    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.findingsPass].map((hook) => [hook, verdictOf(hook, opted)]);
+    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.ownerPass].map((hook) => [hook, verdictOf(hook, opted)]);
     const contexts = await Promise.all([
       opted ? caught($, HOOK.profile, profileHook($, env, e)) : null,
       caught($, HOOK.reloadGuard, reloadPromptHook($, env, e)),
       opted ? caught($, HOOK.checkpoint, checkpointHook($, e)) : null,
       opted ? caught($, HOOK.feature, featureHook($, e)) : null,
-      caught($, HOOK.findingsPass, findingsPassHook($, env, e)),
+      caught($, HOOK.ownerPass, ownerPassHook($, env, e)),
       caught($, HOOK.changeTracker, turnJournalHook($, env, e)),
     ]);
     await logFires($, env, 'UserPromptSubmit', e, fires);

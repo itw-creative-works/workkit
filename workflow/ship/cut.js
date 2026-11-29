@@ -3,7 +3,8 @@
 // creates `v<x.y.z>` once its release commit reaches the default branch
 // (.github/scripts/ci-release.js, which reads its notes and release commits from
 // here). The cut waits for it, then runs the repo's afterRelease hooks (hooks.js),
-// an earlier version with a release commit but no release waited for first.
+// an earlier version with a release commit but no release waited for first. A
+// cut that exits 0 ends the ship's grant for its repo in the session's ship pass.
 // Every line of its own is `ship-cut:` on stderr. Run from inside the repo:
 //   workkit ship cut <x.y.z>
 
@@ -16,6 +17,10 @@ const { repoRoot, headSha, GIT_MAX_BUFFER } = require('../lib/git');
 const { compareVersions, isSemver } = require('./semver');
 const { runHooks } = require('./hooks');
 const { RELEASE_SUBJECT } = require('../../hooks/mods/release-taken.js');
+const { bashFacts } = require('../../hooks/mods/facts.js');
+const { editPass } = require('../../hooks/mods/markers.js');
+const { endShip } = require('../../hooks/mods/owner-pass.js');
+const { ioIn } = require('../lib/io');
 const { sayAs, endOf, errLine } = require('../lib/say');
 const { pause } = require('../lib/pause');
 const { nonNegativeOf } = require('../lib/bounded');
@@ -188,7 +193,21 @@ const releaseAll = (root, version, notesOf) => {
   return releaseOne(root, wait, version);
 };
 
-const main = (argv) => {
+/**
+ * Ends the ship's grant for the repo at `root` in the ship pass of the session
+ * in CLAUDE_CODE_SESSION_ID (endShip, through editPass), with the facts the
+ * judge's guard reads; no session id or no pass file writes nothing. A pass
+ * that cannot be written is one line, and the cut still passes.
+ * @param {string} root - the repo root (repoRoot)
+ * @returns {Promise<void>}
+ */
+const endShipGrant = async (root) => {
+  const g = bashFacts(ioIn(process.env), process.env, { cwd: root });
+  const failed = await editPass('ship', g, (held) => endShip(held, root));
+  if (failed !== null) say(`the release is out, but the ship's grant for ${root} could not be ended: ${failed}`);
+};
+
+const main = async (argv) => {
   const [version] = argv;
   if (argv.length !== 1 || !isSemver(version)) {
     say(USAGE);
@@ -218,17 +237,20 @@ const main = (argv) => {
     return 1;
   }
 
+  let code;
   try {
-    return releaseAll(root, version, notesOf);
+    code = releaseAll(root, version, notesOf);
   } catch (err) {
     if (!(err instanceof ReleaseViewError)) throw err;
     say(err.message);
     return 1;
   }
+  if (code === 0) await endShipGrant(root);
+  return code;
 };
 
 if (require.main === module) {
-  process.exitCode = main(process.argv.slice(2));
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 }
 
 module.exports = {

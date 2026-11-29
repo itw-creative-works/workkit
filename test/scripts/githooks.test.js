@@ -1,6 +1,6 @@
-// Tests for workflow/githooks/: git's own pre-commit and commit-msg hooks,
-// installed through core.hooksPath, judging the commit git is about to make in
-// a Claude session (CLAUDECODE=1). Every case is a real `git commit` in a
+// Tests for workflow/githooks/: git's own pre-commit, commit-msg and pre-push hooks,
+// installed through core.hooksPath, judging the commit or push git is about to make in
+// a Claude session (CLAUDECODE=1). Every case is a real `git commit` or `git push` in a
 // scratch opted-in repo from test/lib/git-repo.js, its `gh` a stub on PATH, so
 // the hooks see the real staged tree and the real message in every form a
 // commit is typed; the verdicts' own cases are test/hooks/commit-gate/.
@@ -12,11 +12,14 @@ const {
   describe, test, expect, run, mkTmp, WORKKIT_DIR,
 } = require('../lib/harness');
 const {
-  SH, NODE_DIR, shellPath, gitPath, joinPath, systemPathWith, which, stubToolJs,
+  SH, NODE_DIR, shellPath, gitPath, joinPath, systemPathWith, which, stubToolJs, skipWithoutModes,
 } = require('../lib/platform');
 const { readArgv } = require('../lib/argv-log');
 const { recordingNode } = require('../lib/node-fakes');
 const { mkRepo, commitGh } = require('../lib/git-repo');
+const {
+  SESSION_ID, plantPass, heldLines, lockPass, NOT_WRITTEN,
+} = require('../lib/ship-pass');
 const { plantRecord, reviewMarkerPath, kitIndexTree } = require('../lib/suite-record');
 const { PREFIX, T, CHANGELOG } = require('../hooks/commit-gate/helpers');
 const { linkedClaudeHome, makeGhStub, runScript } = require('./workflow-standards/helpers');
@@ -509,6 +512,290 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     stageUntested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'the owner\'s terminal');
     expect(fs.readFileSync(ran, 'utf8'), 'their hook ran').toBe('ran\n');
+  });
+});
+
+describe('githooks: the ship guard reads the session\'s ship pass', () => {
+  // The session whose pass the case plants under its own machine folder.
+  const SESSION = { CLAUDE_CODE_SESSION_ID: SESSION_ID };
+  // The repo's root as git prints it, the spelling a shipped line names.
+  const rootOf = (w) => w.git('rev-parse', '--show-toplevel').trim();
+  // A new commit made outside the session, unjudged, so the next push sends something.
+  const commitUnjudged = (w, rel) => {
+    w.write(rel, `# ${rel}\n`);
+    w.git('add', rel);
+    w.git('commit', '-q', '-m', `docs: add ${rel}`);
+  };
+  const remoteOf = (w) => {
+    const bare = path.join(w.dir, 'remote.git');
+    w.git('init', '-q', '--bare', bare);
+    return bare;
+  };
+  // The commit main names on the bare remote, null while it has none.
+  const remoteMain = (w, bare) => {
+    const res = spawnSync('git', ['--git-dir', bare, 'rev-parse', '--verify', '-q', 'refs/heads/main'], { env: w.env, encoding: 'utf8' });
+    return res.status === 0 ? res.stdout.trim() : null;
+  };
+  const push = (w, bare, env = SESSION) => attempt(w, 'git', ['push', '-q', bare, 'main'], { env });
+  // An open issue every commit-gate check passes: at status:complete, its Proof: comment there, `agent:ok` as given.
+  const issue = (n, agentOk) => ({
+    state: 'OPEN',
+    url: `https://github.com/owner/repo/issues/${n}`,
+    labels: [{ name: 'status:complete' }, ...(agentOk ? [{ name: 'agent:ok' }] : [])],
+    comments: [{ body: 'Proof: unit: npm test' }],
+  });
+  const entry = (n) => `- [#${n}](https://github.com/owner/repo/issues/${n}) - The thing the issue asked for.`;
+  // The CHANGELOG entries of `fixes` staged, and a message closing each on its own line.
+  const stageFixes = (w, fixes) => {
+    w.write('CHANGELOG.md', CHANGELOG(...fixes.map(entry)));
+    w.git('add', 'CHANGELOG.md');
+    return `docs: changelog\n\n${fixes.map((n) => `Fixes #${n}`).join('\n')}`;
+  };
+
+  test('case 22: a commit in a Claude session under an empty ship pass is refused and lands nothing; under a pass holding commit it lands', () => {
+    const w = mkWorld();
+    stageReadme(w);
+    plantPass(w);
+    bounced(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'ship', 'an empty ship pass');
+    plantPass(w, 'commit');
+    landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'a pass holding commit');
+  });
+
+  test('case 23: a push under an empty ship pass is refused and the remote does not move; under a pass holding push it goes through, and the repo\'s own pre-push runs', () => {
+    const w = mkWorld();
+    const ran = path.join(w.tmp, 'pre-push-ran');
+    hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), appends(ran, 'ran'));
+    const bare = remoteOf(w);
+    plantPass(w);
+    const refused = push(w, bare);
+    expect(refused.code, `the push under an empty pass ends non-zero, stderr: ${refused.err}`).not.toBe(0);
+    expect(refused.err.includes('ship'), `stderr names the words that open a push, got: ${refused.err}`).toBeTruthy();
+    expect(remoteMain(w, bare), 'the remote holds no main').toBe(null);
+
+    plantPass(w, 'push');
+    const res = push(w, bare);
+    expect(res.code, `the push under a pass holding push exits 0, stderr: ${res.err}`).toBe(0);
+    expect(remoteMain(w, bare), 'the remote main is the pushed commit').toBe(w.git('rev-parse', 'HEAD').trim());
+    expect(wrote(ran), 'their pre-push ran once, after ours').toBe('ran\n');
+  });
+
+  test('case 30: a push under a pass holding push hands the repo\'s own pre-push git\'s ref line on its stdin', () => {
+    const w = mkWorld();
+    const got = path.join(w.tmp, 'pre-push-stdin');
+    hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), `require('fs').appendFileSync(${JSON.stringify(got)}, require('fs').readFileSync(0, 'utf8'));`);
+    const bare = remoteOf(w);
+    plantPass(w, 'push');
+    const res = push(w, bare);
+    expect(res.code, `the push exits 0, stderr: ${res.err}`).toBe(0);
+    const head = w.git('rev-parse', 'HEAD').trim();
+    const lines = wrote(got).split('\n').filter(Boolean);
+    expect(lines.length, `their pre-push read one ref line, got: ${JSON.stringify(wrote(got))}`).toBe(1);
+    expect(lines[0].startsWith(`refs/heads/main ${head} `), `git's ref line reached their pre-push: the local ref and the sha, got: ${lines[0]}`).toBe(true);
+  });
+
+  test('case 33: a push with nothing to send goes through under an empty ship pass with no line of the guard, the repo\'s own pre-push still runs, and a held push is not used up', () => {
+    const w = mkWorld();
+    const ran = path.join(w.tmp, 'pre-push-ran');
+    hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), `require('fs').appendFileSync(${JSON.stringify(ran)}, 'ran:' + require('fs').readFileSync(0, 'utf8'));`);
+    const bare = remoteOf(w);
+    plantPass(w, 'push');
+    expect(push(w, bare).code, 'the first push, which sends main, exits 0').toBe(0);
+
+    plantPass(w);
+    fs.rmSync(ran, { force: true });
+    const res = push(w, bare);
+    expect(res.code, `the push that sends nothing exits 0, stderr: ${res.err}`).toBe(0);
+    expect(res.err.includes('ship'), `no line from the ship guard, got: ${res.err}`).toBe(false);
+    expect(wrote(ran), 'their pre-push ran once, with no ref line on its stdin').toBe('ran:');
+
+    plantPass(w, 'push');
+    expect(push(w, bare).code, 'the push that sends nothing, under push').toBe(0);
+    expect(heldLines(w), 'the pass still holds push').toEqual(['push']);
+  });
+
+  test('case 28: a merge in progress in a Claude session under an empty ship pass: git merge --no-ff lands its merge commit', () => {
+    const w = mkWorld();
+    // The branch and its commit made outside the session, unjudged, before the pass is empty.
+    w.git('switch', '-q', '-c', 'topic');
+    w.write('lib/topic.md', '# topic\n');
+    w.git('add', 'lib/topic.md');
+    w.git('commit', '-q', '-m', 'docs: topic note');
+    w.git('switch', '-q', 'main');
+    plantPass(w, '');
+    const res = attempt(w, 'git', ['merge', '--no-ff', '-m', "Merge branch 'topic'", 'topic'], { env: SESSION });
+    landed(res, 'the merge under an empty pass');
+    const parents = w.git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ');
+    expect(parents.length, `HEAD is a merge commit of two parents, got: ${parents.join(' ')}`).toBe(3);
+  });
+
+  test('case 29: under an empty ship pass a commit is refused when its Fixes issue lacks agent:ok, when only some of its issues carry it, and when it has no Fixes line', () => {
+    const tries = [
+      ['an issue without agent:ok', { 1: issue(1, false) }, [1]],
+      ['one of two issues with agent:ok', { 1: issue(1, true), 2: issue(2, false) }, [1, 2]],
+      ['no Fixes line', {}, []],
+    ];
+    for (const [what, issues, fixes] of tries) {
+      const w = mkWorld({ issues });
+      let message = 'docs: note';
+      if (fixes.length) message = stageFixes(w, fixes);
+      else stageReadme(w);
+      plantPass(w, '');
+      bounced(commit(w, ['-m', message], { env: SESSION }), 'ship', what);
+    }
+  });
+
+  test('case 31: in a cloud session under an empty ship pass, a commit lands and a push moves the remote', () => {
+    const w = mkWorld();
+    const env = { ...SESSION, CLAUDE_CODE_REMOTE: 'true' };
+    plantPass(w, '');
+    stageReadme(w);
+    landed(commit(w, ['-m', 'docs: note'], { env }), 'a cloud commit');
+    const bare = remoteOf(w);
+    const pushed = push(w, bare, env);
+    expect(pushed.code, `the cloud push exits 0, stderr: ${pushed.err}`).toBe(0);
+    expect(remoteMain(w, bare), 'the remote main is the pushed commit').toBe(w.git('rev-parse', 'HEAD').trim());
+  });
+
+  test('case 32: under an empty ship pass, a commit whose Fixes line names an issue gh cannot answer for is refused, the line naming that issue as one it could not read', () => {
+    const w = mkWorld();
+    const message = stageFixes(w, [7]);
+    plantPass(w, '');
+    const res = commit(w, ['-m', message], { env: SESSION });
+    bounced(res, 'could not read', 'an issue gh cannot answer for');
+    // commit-gate notes the same unread issue on a line of its own, which is no refusal.
+    const line = res.err.split('\n').find((l) => l.includes('could not read') && l.includes('#7') && !l.startsWith('commit-gate:'));
+    expect(line !== undefined, `a line beside commit-gate's names #7 as one that could not be read, got: ${res.err}`).toBe(true);
+  });
+
+  test('case 24: outside a Claude session, under HOOK_DISABLE=1, in a repo not opted in, or with no pass file, the guard says nothing and the commit and push go on', () => {
+    const worlds = [
+      ['outside a Claude session', mkWorld({ claude: false }), true, {}],
+      ['HOOK_DISABLE=1', mkWorld(), true, { HOOK_DISABLE: '1' }],
+      ['a repo not opted in', mkWorld({ optIn: false }), true, {}],
+      ['no pass file', mkWorld(), false, {}],
+    ];
+    for (const [who, w, planted, extra] of worlds) {
+      if (planted) plantPass(w, '');
+      const env = { ...SESSION, ...extra };
+      stageReadme(w);
+      const made = commit(w, ['-m', 'docs: note'], { env });
+      landed(made, who);
+      expect(made.err.includes('ship'), `${who}: no line of the guard on the commit, got: ${made.err}`).toBe(false);
+      const bare = remoteOf(w);
+      const pushed = push(w, bare, env);
+      expect(pushed.code, `${who}: the push exits 0, stderr: ${pushed.err}`).toBe(0);
+      expect(pushed.err.includes('ship'), `${who}: no line of the guard on the push, got: ${pushed.err}`).toBe(false);
+      expect(remoteMain(w, bare), `${who}: the remote main is the pushed commit`).toBe(w.git('rev-parse', 'HEAD').trim());
+    }
+  });
+
+  test('case 25: a commit whose Fixes line names an issue carrying agent:ok lands under an empty ship pass, and the pass holds ship afterwards', () => {
+    const w = mkWorld({ issues: { 1: issue(1, true) } });
+    const message = stageFixes(w, [1]);
+    plantPass(w);
+    landed(commit(w, ['-m', message], { env: SESSION }), 'the owner\'s agent:ok on #1');
+    expect(heldLines(w), 'the pass holds ship').toEqual(['ship']);
+  });
+
+  test('case 36: a pass holding commit lets one commit land and is then without commit, and git refuses the second; commit held twice lets two land', () => {
+    const w = mkWorld();
+    plantPass(w, 'commit');
+    stageReadme(w);
+    landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the first commit');
+    expect(heldLines(w).includes('commit'), `the pass holds no commit, got: ${JSON.stringify(heldLines(w))}`).toBe(false);
+    w.write('second.md', '# second\n');
+    w.git('add', 'second.md');
+    bounced(commit(w, ['-m', 'docs: second note'], { env: SESSION }), 'ship', 'the second commit');
+
+    const twice = mkWorld();
+    plantPass(twice, 'commit', 'commit');
+    for (const rel of ['one.md', 'two.md']) {
+      twice.write(rel, `# ${rel}\n`);
+      twice.git('add', rel);
+      landed(commit(twice, ['-m', `docs: add ${rel}`], { env: SESSION }), `the commit of ${rel} under commit twice`);
+    }
+  });
+
+  test('case 46: a commit under a pass holding commit in a file that can be read and not written is refused, the line saying the pass could not be written', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
+    const w = mkWorld();
+    plantPass(w, 'commit');
+    stageReadme(w);
+    const unlock = lockPass(w);
+    try {
+      const res = commit(w, ['-m', 'docs: note'], { env: SESSION });
+      bounced(res, 'pass', 'a pass that cannot be written');
+      expect(NOT_WRITTEN.test(res.err), `the line says the pass could not be written, got: ${res.err}`).toBe(true);
+    } finally {
+      unlock();
+    }
+  });
+
+  test('case 49: a push under a pass holding push in a file that can be read and not written is refused, and the remote does not move', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
+    const w = mkWorld();
+    const bare = remoteOf(w);
+    plantPass(w, 'push');
+    const unlock = lockPass(w);
+    try {
+      const res = push(w, bare);
+      expect(res.code, `the push ends non-zero, stderr: ${res.err}`).not.toBe(0);
+      expect(remoteMain(w, bare), 'the remote holds no main').toBe(null);
+      expect(NOT_WRITTEN.test(res.err), `the line says the pass could not be written, got: ${res.err}`).toBe(true);
+    } finally {
+      unlock();
+    }
+  });
+
+  test('case 37: a pass holding push lets one push that sends something through, and git refuses the second', () => {
+    const w = mkWorld();
+    const bare = remoteOf(w);
+    plantPass(w, 'push');
+    expect(push(w, bare).code, 'the first push exits 0').toBe(0);
+    const first = remoteMain(w, bare);
+    expect(first, 'the remote main is the first pushed commit').toBe(w.git('rev-parse', 'HEAD').trim());
+    commitUnjudged(w, 'second.md');
+    const second = push(w, bare);
+    expect(second.code, `the second push ends non-zero, stderr: ${second.err}`).not.toBe(0);
+    expect(second.err.includes('ship'), `stderr names the words that open a push, got: ${second.err}`).toBeTruthy();
+    expect(remoteMain(w, bare), 'the remote did not move').toBe(first);
+  });
+
+  test('case 38: a pass holding ship lets two commits and two pushes through, and still holds ship', () => {
+    const w = mkWorld();
+    const bare = remoteOf(w);
+    plantPass(w, 'ship');
+    for (const rel of ['one.md', 'two.md']) {
+      w.write(rel, `# ${rel}\n`);
+      w.git('add', rel);
+      landed(commit(w, ['-m', `docs: add ${rel}`], { env: SESSION }), `the commit of ${rel}`);
+      const pushed = push(w, bare);
+      expect(pushed.code, `the push after ${rel} exits 0, stderr: ${pushed.err}`).toBe(0);
+      expect(remoteMain(w, bare), `the remote main is the commit of ${rel}`).toBe(w.git('rev-parse', 'HEAD').trim());
+    }
+    expect(heldLines(w), 'the pass still holds ship').toEqual(['ship']);
+  });
+
+  test('case 39: a pass holding commit still holds it after commit-gate or commit-language refuses a commit at commit-msg, and the next good commit lands', () => {
+    const w = mkWorld();
+    plantPass(w, 'commit');
+    stageReadme(w);
+    bounced(commit(w, ['-m', 'docs: note\n\nFixes #1 #2'], { env: SESSION }), PREFIX, 'commit-gate\'s two issues on one closing line');
+    expect(heldLines(w), 'the pass still holds commit after commit-gate').toEqual(['commit']);
+    bounced(commit(w, ['-m', 'docs: note\n\nkill the old watcher.'], { env: SESSION }), 'commit-language: BLOCKED this commit', 'commit-language\'s word');
+    expect(heldLines(w), 'the pass still holds commit after commit-language').toEqual(['commit']);
+    landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the good commit');
+  });
+
+  test('case 40: a pass holding ship and shipped <root> refuses a commit in that repo, and lets one land in another', () => {
+    const ended = mkWorld();
+    const root = rootOf(ended);
+    plantPass(ended, 'ship', `shipped ${root}`);
+    stageReadme(ended);
+    bounced(commit(ended, ['-m', 'docs: note'], { env: SESSION }), 'ship', 'the repo whose ship ended');
+
+    const other = mkWorld();
+    plantPass(other, 'ship', `shipped ${root}`);
+    stageReadme(other);
+    landed(commit(other, ['-m', 'docs: note'], { env: SESSION }), 'a second repo the ship still covers');
   });
 });
 

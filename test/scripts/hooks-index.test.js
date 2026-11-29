@@ -15,6 +15,12 @@ const HOOKS_JSON = path.join(HOOKS_DIR, 'hooks.json');
 // gh shim's gate and git's own hooks, tree-guard in the git shim.
 const MIGRATED = ['docs:change-tracker', 'safety:capture-guard', 'safety:vendor-guard', 'workflow:snapshot'];
 
+// The guards that run outside the module, which its files never name.
+const OUTSIDE = [
+  'safety:commit-attribution', 'safety:commit-gate', 'safety:commit-language', 'safety:findings-guard', 'safety:issue-guard',
+  'safety:proof-guard', 'safety:release-taken', 'safety:ship-guard', 'safety:spec-guard', 'safety:tree-guard',
+];
+
 // A hook's name as the module logs it, `<group>:<name>` in single quotes.
 const HOOK_NAME = /'((?:docs|manager|safety|workflow):[a-z-]+)'/g;
 
@@ -90,6 +96,12 @@ describe('hooks: hooks.json and the hooks folder', () => {
       expect(inside, 'the in-process count against the hooks the module names').toBe(inProcess);
       for (const n of outside) expect(whole, 'the whole count against in-process plus the guards outside').toBe(inside + n);
     }
+  });
+
+  test('case 27: docs/hooks.md holds one section per hook, each one the module names and each guard outside it, safety:ship-guard among them', () => {
+    const doc = fs.readFileSync(path.join(REPO, 'docs', 'hooks.md'), 'utf8');
+    const sections = [...doc.matchAll(/^### `((?:docs|manager|safety|workflow):[a-z-]+)`/gm)].map((m) => m[1]).sort();
+    expect(sections, 'the hooks docs/hooks.md gives a section').toEqual([...new Set([...moduleHooks(), ...OUTSIDE])].sort());
   });
 
   test('the module names every hook, the four former shell hooks it still runs among them', () => {

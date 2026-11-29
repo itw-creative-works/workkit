@@ -1,7 +1,7 @@
 /**
- * workflow/githooks/judge.js: `node judge.js <pre-commit|commit-msg> [<message
- * file>]`, the git hooks' ruling on the commit git is making in the repo it
- * runs in, and `node judge.js tree-guard [--too-deep <alias>] -- <argv...>`, the
+ * workflow/githooks/judge.js: `node judge.js <pre-commit|commit-msg|pre-push>
+ * [<message file>|<remote> <url>]`, the git hooks' ruling on the commit or push
+ * git is making in the repo it runs in, and `node judge.js tree-guard [--too-deep <alias>] -- <argv...>`, the
  * `git` shim's ruling on one git call (workflow/gitshim/git). Each rules only
  * where the session rule holds for the repo's root (sessionJudges), else 0 and
  * no line. Its facts come from the real machine (workflow/lib/io.js) in the
@@ -46,23 +46,39 @@ function messageOf(text) {
   return kept.join('\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
 }
 
-// commit-msg's four rulings in order, the first deny ending it, the notices kept.
+// commit-msg's five rulings in order, the first deny ending it, the notices
+// kept; a ship-guard spend or grant writes the ship pass once every ruling
+// passed, and a pass that cannot be written refuses the commit with its own line.
 async function commitMsg(g, root, file) {
   const message = messageOf(fs.readFileSync(path.resolve(root, file), 'utf8'));
+  const facts = mod('commit-gate').commitFacts(g, root, message);
   const steps = [
-    () => mod('commit-gate').commitMsgVerdict(mod('commit-gate').commitFacts(g, root, message)),
+    () => mod('commit-gate').commitMsgVerdict(facts),
+    () => mod('ship-guard').shipGuardOf(g, { kind: 'commit', root, message, issueView: facts.issueView }),
     async () => ((await g.originless()) ? null : mod('commit-language').commitLanguageVerdict(message)),
     async () => (mod('settings').attributionOff(await mod('settings').rootSettings(root, g.env, g))
       ? mod('commit-attribution').commitAttributionVerdict(message) : null),
     () => mod('release-taken').releaseCommitVerdict({ subject: message.split('\n')[0], root, facts: g }),
   ];
   const notices = [];
+  let guard = null;
   for (const step of steps) {
     const verdict = await step();
     if (verdict?.deny) return verdict;
+    if (verdict?.spend || verdict?.grant) guard = verdict;
     if (verdict?.context) notices.push(verdict.context);
   }
+  const unwritten = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
+  if (unwritten) return unwritten;
   return notices.length > 0 ? { context: notices.join('\n') } : null;
+}
+
+// pre-push's one ruling, the ship guard; a push let through on `push` uses it
+// up, and a pass that cannot be written refuses the push with its own line.
+async function prePush(g, root) {
+  const verdict = await mod('ship-guard').shipGuardOf(g, { kind: 'push', root });
+  if (verdict?.deny) return verdict;
+  return mod('ship-guard').settleShipPass(g, 'push', root, verdict);
 }
 
 /**
@@ -116,29 +132,35 @@ function treeArgs(rest) {
   return null;
 }
 
+// The hooks the judge rules on, each with the count of arguments git hands it:
+// commit-msg its message file, pre-push the remote's name and url.
+const HOOK_ARGS = { 'pre-commit': 0, 'commit-msg': 1, 'pre-push': 2 };
+
 /**
  * A hook's call read: the root, git's top level of the folder the hook runs
- * in, and commit-msg's message file.
+ * in, and `file`, the message file for commit-msg only. pre-commit takes no
+ * argument; pre-push takes the remote's name and url, which no ruling reads.
  * @param {string} hook
  * @param {string[]} rest the arguments after the hook
  * @returns {{root: string|null, file: string|undefined}|null} null for a wrong count
  */
 function hookArgs(hook, rest) {
-  if (rest.length !== (hook === 'commit-msg' ? 1 : 0)) return null;
-  return { root: repoRoot(process.cwd()), file: rest[0] };
+  if (rest.length !== HOOK_ARGS[hook]) return null;
+  return { root: repoRoot(process.cwd()), file: hook === 'commit-msg' ? rest[0] : undefined };
 }
 
-const USAGE = 'usage: judge.js <pre-commit|commit-msg> [<message file>] | judge.js tree-guard [--too-deep <alias>] -- <argv...>\n';
+const USAGE = 'usage: judge.js <pre-commit|commit-msg|pre-push> [<message file>|<remote> <url>] | judge.js tree-guard [--too-deep <alias>] -- <argv...>\n';
 
 /**
  * The ruling, said on stderr.
- * @param {string[]} argv the hook and commit-msg's message file; or
- *   `tree-guard`, an optional `--too-deep <alias>`, `--` and git's arguments
+ * @param {string[]} argv the hook and its arguments (commit-msg's message
+ *   file, pre-push's remote and url); or `tree-guard`, an optional
+ *   `--too-deep <alias>`, `--` and git's arguments
  * @returns {Promise<number>} the exit code: 1 for a deny, 2 for a usage error
  */
 async function main([hook, ...rest]) {
   const tree = hook === 'tree-guard' ? treeArgs(rest) : null;
-  const call = ['pre-commit', 'commit-msg'].includes(hook) ? hookArgs(hook, rest) : null;
+  const call = Object.hasOwn(HOOK_ARGS, hook ?? '') ? hookArgs(hook, rest) : null;
   if (!tree && !call) {
     process.stderr.write(USAGE);
     return 2;
@@ -150,6 +172,7 @@ async function main([hook, ...rest]) {
   else {
     const g = mod('facts').bashFacts(ioIn(process.env), process.env, { cwd: root });
     if (hook === 'pre-commit') verdict = await mod('commit-gate').preCommitVerdict(mod('commit-gate').commitFacts(g, root));
+    else if (hook === 'pre-push') verdict = await prePush(g, root);
     else verdict = await commitMsg(g, root, call.file);
   }
   if (verdict?.deny) {
@@ -162,7 +185,7 @@ async function main([hook, ...rest]) {
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
-    const what = process.argv[2] === 'tree-guard' ? 'this git call, so git did not run' : 'this commit, so the commit did not land';
+    const what = { 'tree-guard': 'this git call, so git did not run', 'pre-push': 'this push, so the push did not go' }[process.argv[2]] ?? 'this commit, so the commit did not land';
     process.stderr.write(`${process.argv[2]}: the workkit judge failed before it could judge ${what}: ${err.message}\n`);
     process.exitCode = 1;
   });

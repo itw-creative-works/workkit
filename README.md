@@ -126,7 +126,7 @@ claude
 
 | Part | Count | What it does |
 |---|---|---|
-| [Hooks](docs/hooks.md) | 32 | Run by themselves: at session start, before edits and commits, and when a reply ends. Twenty-three run inside Claude Code as one module; nine guards run in the `gh` shim, the `git` shim and git's own commit hooks |
+| [Hooks](docs/hooks.md) | 33 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Twenty-three run inside Claude Code as one module; ten guards run in the `gh` shim, the `git` shim and git's own commit and push hooks |
 | [Agents](docs/agents.md) | 5 | The crew your chat delegates to, each briefed from a role template in [`briefs/`](briefs/) |
 | Skills | 9 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
 | [Dashboard](tower/README.md) | 7 pages | `workkit tower` opens a local view of every board, the running agents, token spend, and repo health |

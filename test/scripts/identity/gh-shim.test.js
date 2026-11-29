@@ -13,9 +13,10 @@ const {
   describe, test, expect, mkTmp, start, until, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
-  BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, shellPath, gitPath, jsPath, which, spawnBash,
+  BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
   systemPathWith, joinPath, homeEnv, nodeTempEnv, basePathWithout, stubToolJs, samePath,
 } = require('../../lib/platform');
+const { lockFile, NOT_WRITTEN } = require('../../lib/ship-pass');
 const {
   eqArgv, fmtCalls, recordArgvJs, readArgv,
 } = require('../../lib/argv-log');
@@ -826,32 +827,66 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assertBounced(runShim(world, create), create, FINDINGS_BLOCK, 'the review notes create');
   });
 
-  test('the owner\'s "file" pass: a fresh pass for the call\'s CLAUDE_CODE_SESSION_ID lets a review notes create through with findings.file off; a pass 31 minutes old, an empty one, one for another session, or no session id, still bounces', async () => {
+  test('case 26: a findings pass holding file lets one review notes create through with findings.file off and is then without file, file twice lets two; an empty pass, none, another session\'s, or no session id, still bounces; an ordinary create uses the file up too', async () => {
     const create = ['issue', 'create', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'];
     const world = mkGateWorld();
     const passDir = path.join(world.home, '.workkit', 'markers', 'claude-findings-pass');
     fs.mkdirSync(passDir, { recursive: true });
-    // The session's pass file, `sess-a.1` named `sess_a_1`; its text is its time in epoch ms, so the text alone ages it.
+    // The session's pass file, `sess-a.1` named `sess_a_1`, holding a `file` line per filing ordered, or nothing.
     const own = path.join(passDir, 'sess_a_1');
+    const held = () => fs.readFileSync(own, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
     const session = { env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } };
+    const through = (what) => {
+      const res = runShim(world, create, session);
+      expect(res.code, `${what} passes (stderr: ${res.stderr.trim()})`).toBe(0);
+      expect(callsOf(res, create).length, `${what}: the real gh ran the create once, got ${fmtCalls(res.calls)}`).toBe(1);
+    };
 
-    fs.writeFileSync(own, String(Date.now()));
-    const res = runShim(world, create, session);
-    expect(res.code, `the create under a fresh pass passes (stderr: ${res.stderr.trim()})`).toBe(0);
-    expect(callsOf(res, create).length, `the real gh ran the create once, got ${fmtCalls(res.calls)}`).toBe(1);
+    fs.writeFileSync(own, 'file');
+    through('the create under a pass holding file');
+    expect(held(), 'the create used the file line up').toEqual([]);
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a second create under the used pass');
 
-    fs.writeFileSync(own, String(Date.now() - 31 * 60 * 1000));
-    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create under the session\'s pass 31 minutes old');
+    fs.writeFileSync(own, 'file\nfile');
+    through('the first create under file twice');
+    through('the second create under file twice');
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a third create under file twice');
 
     fs.writeFileSync(own, '');
     assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create under the session\'s empty pass');
 
     fs.rmSync(own);
-    fs.writeFileSync(path.join(passDir, 'sess_b_2'), String(Date.now()));
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create with no pass file');
+
+    fs.writeFileSync(path.join(passDir, 'sess_b_2'), 'file');
     assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a create under another session\'s pass alone');
 
-    fs.writeFileSync(own, String(Date.now()));
+    fs.writeFileSync(own, 'file');
     assertBounced(runShim(world, create), create, FINDINGS_BLOCK, 'a create with no CLAUDE_CODE_SESSION_ID');
+
+    const ordinary = ['issue', 'create', '--title', 'feat: a thing to build', '--body', 'notes'];
+    const res = runShim(world, ordinary, session);
+    expect(res.code, `the ordinary create under a pass holding file passes (stderr: ${res.stderr.trim()})`).toBe(0);
+    expect(callsOf(res, ordinary).length, `the real gh ran the ordinary create once, got ${fmtCalls(res.calls)}`).toBe(1);
+    expect(held(), 'the ordinary create used the file line up').toEqual([]);
+    assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a review notes create after the ordinary one');
+  });
+
+  test('case 49: a review notes create under a findings pass holding file in a file that can be read and not written is refused, the line saying the pass could not be written', { skip: skipWithoutModes('a pass file that cannot be written') }, async () => {
+    const create = ['issue', 'create', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'];
+    const world = mkGateWorld();
+    const own = path.join(world.home, '.workkit', 'markers', 'claude-findings-pass', 'sess_a_1');
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    fs.writeFileSync(own, 'file');
+    const unlock = lockFile(own);
+    try {
+      const res = runShim(world, create, { env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } });
+      expect(res.code, `the create is refused (stderr: ${res.stderr.trim()})`).not.toBe(0);
+      expect(callsOf(res, create).length, `the real gh never ran the create, got ${fmtCalls(res.calls)}`).toBe(0);
+      expect(NOT_WRITTEN.test(res.stderr), `the line says the pass could not be written, got: ${res.stderr}`).toBe(true);
+    } finally {
+      unlock();
+    }
   });
 
   test('case 7: the same unproved flip outside a Claude session runs the real gh, unjudged, and journals nothing', async () => {

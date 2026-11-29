@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#581](../../issues/581) - A Claude session's `git commit` and `git push` need the owner's order, read for its meaning by a small model: "commit" grants one commit, "push" one push, "ship" a repo's whole ship, "file" one issue. A bare word always counts. `Fixes` issues all carrying `agent:ok` grant a ship (`safety:ship-guard`).
+
 ## [0.108.1] - 2026-11-28
 
 ### Fixed

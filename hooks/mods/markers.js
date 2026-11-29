@@ -1,6 +1,6 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review, full-panel,
- * triage, checkpoint, suite and package markers, the findings pass and its freshness, the gh shim's journals, a call's mark of them
+ * triage, checkpoint, suite and package markers, the owner passes (findings and ship), their session read and their one writer, the gh shim's journals, a call's mark of them
  * and the read of what it changed, the per-session marker, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
@@ -170,29 +170,62 @@ export const TRIAGE_MAX_AGE_S = 1800;
 export const checkpointMarkerPath = (sessionId, home) => `${markersDir(home)}/claude-checkpoint-marker/${sessionKey(sessionId)}`;
 
 /**
- * The findings pass safety:findings-pass writes for a session,
- * keyed by the id itself (sessionKey), as the checkpoint marker is.
+ * The file safety:owner-pass holds a session's pass in (PASSES in
+ * owner-pass.js), `markers/claude-<pass>-pass/<session>`, keyed by the id
+ * itself (sessionKey), as the checkpoint marker is.
+ * @param {string} pass the pass (`findings`, `ship`)
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
  */
-export const findingsPassPath = (sessionId, home) => `${markersDir(home)}/claude-findings-pass/${sessionKey(sessionId)}`;
-/** The findings pass's age in seconds up to which it opens a review-notes create. */
-export const FINDINGS_PASS_MAX_AGE_S = 1800;
+export const passPath = (pass, sessionId, home) => `${markersDir(home)}/claude-${pass}-pass/${sessionKey(sessionId)}`;
 
 /**
- * Whether a findings pass's text is a time in epoch ms no older than
- * FINDINGS_PASS_MAX_AGE_S and not ahead of now; an empty or absent file, or
- * any other text, is no pass.
- * @param {string|null} text the pass file's text, null when there is none
- * @param {number} nowMs the time now
- * @returns {boolean}
+ * The pass file of the session in CLAUDE_CODE_SESSION_ID, under the machine
+ * folder the variables name; null with no session id.
+ * @param {string} pass the pass (`findings`, `ship`)
+ * @param {object} env the variables as a guard reads them (guardEnv in facts.js)
+ * @returns {string|null}
  */
-export function findingsPassFresh(text, nowMs) {
-  const ms = String(text ?? '').trim();
-  if (!/^[0-9]+$/.test(ms)) return false;
-  const age = nowMs - Number(ms);
-  return age >= 0 && age <= FINDINGS_PASS_MAX_AGE_S * 1000;
+export function sessionPassPath(pass, env) {
+  const session = env.CLAUDE_CODE_SESSION_ID;
+  return session ? passPath(pass, session, userDirOf(env)) : null;
+}
+
+/**
+ * The text of the pass the call's session holds (sessionPassPath); null with
+ * no session id, which reads nothing, and where there is no file.
+ * @param {string} pass the pass (`findings`, `ship`)
+ * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
+ * @returns {Promise<string|null>}
+ */
+export async function heldPass(pass, facts) {
+  const path = sessionPassPath(pass, facts.env);
+  return path ? facts.read(path) : null;
+}
+
+/**
+ * The one writer a guard and the cut change a session's pass through: it
+ * reads the pass (heldPass), applies `edit` to its text and writes the result
+ * with the facts' own write. No session id, no pass file or an unchanged text
+ * writes nothing.
+ * @param {string} pass the pass (`findings`, `ship`)
+ * @param {{env: object, read: function, write: function}} facts the call's facts (facts.js bashFacts)
+ * @param {(held: string) => string} edit the text edit (owner-pass.js)
+ * @returns {Promise<string|null>} null, or the reason the write failed, the pass's path in it
+ */
+export async function editPass(pass, facts, edit) {
+  const held = await heldPass(pass, facts);
+  if (held === null) return null;
+  const text = edit(held);
+  if (text === held) return null;
+  const path = sessionPassPath(pass, facts.env);
+  try {
+    await facts.write(path, text);
+    return null;
+  } catch (err) {
+    return `the ${pass} pass at ${path} could not be written (${err?.message ?? err})`;
+  }
 }
 
 /**

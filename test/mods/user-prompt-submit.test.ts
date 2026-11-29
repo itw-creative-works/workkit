@@ -1,9 +1,9 @@
 // classic.UserPromptSubmit through the hooks module: manager:profile,
-// workflow:reload-guard, docs:checkpoint, workflow:feature and safety:findings-pass,
+// workflow:reload-guard, docs:checkpoint, workflow:feature and safety:owner-pass,
 // the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, hooksLog, contextOf, HOME, REPO, SID, MODELS, OPTED_OUT } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED } from '../lib/mod-world.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
@@ -114,51 +114,60 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
   })
 })
 
-describe('classic.UserPromptSubmit: safety:findings-pass (findings-pass suite)', () => {
-  const NOW = Date.UTC(2026, 10, 28, 12, 0, 0)
-  // The session's pass file: SID `sess-1`, every character not a letter or digit turned into `_`.
-  const PASS_DIR = `${HOME}/.workkit/markers/claude-findings-pass`
-  const PASS = `${PASS_DIR}/sess_1`
-  const passWrites = (w: any) => w.fsOps.filter((op: any) => op.op === 'write' && op.path.startsWith(`${PASS_DIR}/`))
+describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () => {
+  // Each pass file of SID `sess-1`, every character not a letter or digit turned into `_`.
+  const MARKERS = `${HOME}/.workkit/markers`
+  const SHIP = `${MARKERS}/claude-ship-pass/sess_1`
+  const FINDINGS = `${MARKERS}/claude-findings-pass/sess_1`
+  const passWrites = (w: any) => w.fsOps.filter((op: any) => op.op === 'write' && /\/markers\/claude-[a-z]+-pass\//.test(op.path))
 
-  test('an owner prompt that orders a filing writes the time into the session\'s pass file', async ($, on) => {
-    const w = mkWorld(on, { now: NOW })
-    await prompt($, '8-10 file')
-    expect(w.files.get(PASS)).toBe(String(NOW))
+  // The reader's reply: a count for each order word named, and its no list.
+  const reply = (counts: Record<string, number>, no: string[] = []) => JSON.stringify({ ...counts, no })
+  // The lines of the module's log and of the hooks log that speak of the reader.
+  const readerLines = (w: any) => [...w.logs, ...hooksLog(w).map((l: any) => l.line)].filter((l: string) => /reader/i.test(l))
+
+  test('case 14: "ship" alone puts ship in the ship pass with no model asked; a later "what next" leaves it; "no dont ship", read as a no, empties it', async ($, on) => {
+    const w = mkWorld(on, { reader: (e: any) => (e.prompt === 'no dont ship' ? reply({ ship: 0 }, ['ship']) : reply({})) })
+    await prompt($, 'hello')
+    expect(w.files.get(SHIP)).toBe('')
+    await prompt($, 'ship')
+    expect(w.files.get(SHIP)).toBe('ship')
+    expect(w.modelCalls).toHaveLength(0)
+    await prompt($, 'what next')
+    expect(w.files.get(SHIP)).toBe('ship')
+    await prompt($, 'no dont ship')
+    expect(w.modelCalls).toHaveLength(1)
+    expect(w.files.get(SHIP)).toBe('')
   })
 
-  test('a later owner prompt with no filing word empties the pass file', async ($, on) => {
-    const w = mkWorld(on, { now: NOW })
+  test('case 15: "file it", read as one filing, puts file in the findings pass, and a next prompt without the word leaves it', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({ file: 1 }) })
     await prompt($, 'file it')
-    await prompt($, 'looks good, ship it')
-    expect(w.files.get(PASS)).toBe('')
+    expect(w.files.get(FINDINGS)).toBe('file')
+    await prompt($, 'looks good')
+    expect(w.files.get(FINDINGS)).toBe('file')
   })
 
-  test('an owner prompt with no filing word and no pass on disk writes no pass', async ($, on) => {
-    const w = mkWorld(on, { now: NOW })
-    await prompt($, 'looks good, ship it')
+  test('case 16: in a folder that did not opt in, no session id or a harness frame writes no pass and asks no model, and the owner\'s order still writes both', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, reader: () => reply({ file: 1, ship: 1 }) })
+    await prompt($, 'file it, then ship', { session_id: '' })
+    await prompt($, '<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said: file it, then ship</summary>\n</task-notification>')
     expect(passWrites(w)).toEqual([])
+    expect(w.modelCalls).toHaveLength(0)
+    await prompt($, 'file it, then ship')
+    expect(w.files.get(FINDINGS)).toBe('file')
+    expect(w.files.get(SHIP)).toBe('ship')
   })
 
-  test('a harness frame whose text holds "file it" writes no pass', async ($, on) => {
-    const w = mkWorld(on, { now: NOW })
-    await prompt($, '<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said: file it</summary>\n</task-notification>')
-    expect(passWrites(w)).toEqual([])
-  })
-
-  test('an owner prompt that orders a filing with no session id writes no pass', async ($, on) => {
-    const w = mkWorld(on, { now: NOW })
-    await prompt($, 'file it', { session_id: '' })
-    expect(passWrites(w)).toEqual([])
-  })
-
-  test('an owner prompt that orders a filing from a repo that has not opted in writes the pass, and the hook\'s line reads run', async ($, on) => {
-    const w = mkWorld(on, { now: NOW, repos: { [REPO]: OPTED_OUT } })
-    await prompt($, '8-10 file')
-    expect(w.files.get(PASS)).toBe(String(NOW))
-    const lines = hooksLog(w).filter((l: any) => l.hook === 'safety:findings-pass')
-    expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatchObject({ event: 'UserPromptSubmit', sid: SID, cwd: REPO, verdict: 'run' })
+  test('case 44: "ship the code" with no answer from the reader (an API error, the time limit, a reply that is no object) keeps the held commit, one log line each', async ($, on) => {
+    const answers = [UNANSWERED.apiError, UNANSWERED.timeLimit, 'yes, they want to ship']
+    const w = mkWorld(on, { files: { [SHIP]: 'commit' }, reader: () => answers[w.modelCalls.length - 1] })
+    for (const [i] of answers.entries()) {
+      await prompt($, 'ship the code')
+      expect(w.modelCalls).toHaveLength(i + 1)
+      expect(w.files.get(SHIP)).toBe('commit')
+      expect(readerLines(w)).toHaveLength(i + 1)
+    }
   })
 })
 

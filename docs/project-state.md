@@ -51,10 +51,10 @@
   - Four run everywhere, since they speak to the machine or the session:
     - `workflow:standards`, the source of the setup reminder and the offer line above (its own gate keeps the heal to a yes);
     - `workflow:reload-guard`, the restart notice;
-    - `safety:findings-pass`, the session's findings pass under the machine folder, which `safety:findings-guard` reads only for a repo that is a yes;
+    - `safety:owner-pass`, the session's findings and ship passes under the machine folder, which `safety:findings-guard` and `safety:ship-guard` read only for a repo that is a yes;
     - `safety:issue-guard`, which the `gh` shim runs on every `gh` call, the owner's own included, to keep the machine's secrets out of every `gh` write.
   - The guards that judge a commit, a `gh` write or a discarding `git` call run where the real action is visible:
-    - the commit's in git's own `pre-commit` and `commit-msg` hooks, on the staged tree and the message;
+    - the commit's and the push's in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, on the staged tree and the message;
     - the `gh` write's in the `gh` shim, on the expanded argv;
     - the shared-tree guard's in the `git` shim, on git's real arguments.
     - All three sit behind one gate, a Claude session in a repo that is a yes (`sessionJudges`: [`hooks.md`](hooks.md) § Where every hook stands down).
@@ -354,6 +354,8 @@ flowchart TB
     - Harness-level git prompts were considered and rejected.
   - A passing mention ("we'll ship this later") is not the word.
   - `agent:ok` is the one exception, granted per issue in advance.
+  - `safety:ship-guard` holds a Claude session's `git commit` and `git push` to it, per ask: each order the owner's message gives leaves a grant the commit or push it names uses up. The grant rules have one home, `docs/hooks.md` § `safety:owner-pass`.
+    - A grant is needed for a commit or a push and is never enough by itself: it starts nothing, and only the owner's word runs a ship.
 
 ## Capture
 
@@ -543,7 +545,7 @@ flowchart TB
   - **Bring it to the owner** in every other case, while `findings.file` is false (the default): one bullet under **🧭 Findings** in the reply.
     - The bullet reads in the cold-reader line (§ Restating an issue).
     - The owner answers file or drop. The agent files nothing on its own.
-  - **File an issue** only on the owner's "file", or at once when `findings.file` is true; the owner's "file" opens a ship's review-notes create until their next message (`safety:findings-guard`).
+  - **File an issue** only on the owner's "file", or at once when `findings.file` is true; the owner's order to file opens one ship's review-notes create per filing ordered (`docs/hooks.md` § `safety:owner-pass`).
     - `~/.workkit/settings.json` holds the setting, and a repo's `.workkit/settings.json` overrides it under the same key.
   - The litmus question decides where a filed finding lands. It is asked every time an issue is about to be created.
     - The question: *would closing an OPEN issue automatically mean this is done too?*

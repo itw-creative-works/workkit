@@ -4,12 +4,8 @@
  * fire in a session (docs/hooks.md § docs:checkpoint).
  */
 
-import { isSystemPrompt } from './frame.js';
 import { pad } from './log.js';
-
-// `compact` is a substring on purpose (`compaction`, `/compact`); `context`
-// fires only beside a follower on the same line, each bounded by a non-letter.
-const PATTERN = /compact|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context/;
+import { triggered } from './triggers.js';
 
 const FIRST = '[Compaction line detected (#238): run the workkit:checkpoint skill before anything else in this turn, then answer the line. It files every verdict, decision and question from this chat onto its issue and trims session.md, so nothing is lost when the context is compacted.]';
 
@@ -22,9 +18,7 @@ const FIRST = '[Compaction line detected (#238): run the workkit:checkpoint skil
  * @returns {string|null}
  */
 export function checkpointContext(prompt, marker) {
-  if (!prompt || isSystemPrompt(prompt)) return null;
-  // Line by line, as grep reads it, so `context` and its follower share a line.
-  if (!String(prompt).toLowerCase().split('\n').some((line) => PATTERN.test(line))) return null;
+  if (!triggered('checkpoint', prompt)) return null;
   if (marker === undefined || marker === null) return FIRST;
   const at = new Date(marker);
   const stamp = `${pad(at.getHours())}:${pad(at.getMinutes())}`;

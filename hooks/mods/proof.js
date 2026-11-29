@@ -1,6 +1,6 @@
 /**
  * hooks/mods/proof.js: the issue view's two answers (the proof and the stage),
- * the stage lists' read, and the `Proof:` line pattern. Plain functions
+ * an issue's label test, the stage lists' read, and the `Proof:` line pattern. Plain functions
  * over gh's JSON text; the gh calls are gh.js's.
  */
 
@@ -46,6 +46,15 @@ export function viewStage(view) {
 }
 
 /**
+ * Whether an issue gh answered carries a label of this name; an issue that is
+ * no object, or holds no labels, does not.
+ * @param {*} issue one issue of gh's parsed `--json labels` answer
+ * @param {string} name the label (`agent:ok`)
+ * @returns {boolean}
+ */
+export const hasLabel = (issue, name) => listOf(issue?.labels).some((l) => l?.name === name);
+
+/**
  * The open issues at a status: label, from gh's `issue list --json
  * number,labels` answer. Never agent:claimed: an agent:ok item keeps that
  * claim through the park, so it would hold the ship's own run.
@@ -57,6 +66,6 @@ export function issuesAt(list, stage) {
   const issues = parseJson(list);
   if (!Array.isArray(issues)) return null;
   return issues
-    .filter((issue) => listOf(issue?.labels).some((l) => l?.name === stage))
+    .filter((issue) => hasLabel(issue, stage))
     .map((issue) => issue.number);
 }

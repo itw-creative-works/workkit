@@ -2,14 +2,14 @@
 // listing, journalMarkText and journalMarks, the mark's text and its read back, and journalsGrown, the pick of the
 // journals a Bash call's Post hook reads), the call's marks on a real disk (markCall, callSince and journalSize in
 // hooks/mods/guards.js), the marker paths, the folders Git Bash means by a path, the home variables only Git Bash
-// can read, and sessionPath,
+// can read, editPass (the one writer of a session's pass), and sessionPath,
 // the session's PATH with the git shim's folder first. The mark written and read through the hooks module:
 // test/mods/post-tool-use-bash.test.ts; the session's PATH set through it: test/mods/session-path.test.ts.
 
 const fs = require('fs');
 const path = require('path');
 const { describe, test, expect, mkTmp } = require('../lib/harness');
-const { mods } = require('../lib/mods-inputs');
+const { mods, passFacts, PASS_HOME } = require('../lib/mods-inputs');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
 const { nodeHomeEnv } = require('../lib/platform');
 const { ioIn } = require('../../workflow/lib/io');
@@ -289,6 +289,30 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
     expect(bashFacts(io, { WORKFLOW_HOME: '/c/Users/x/wk', ...WIN }, call).env.WORKFLOW_HOME, 'the machine folder too').toBe('C:/Users/x/wk');
     const chain = await mods('guards').runChain(io, { TMPDIR: '/tmp/cg-x', ...WIN }, [{ hook: 'safety:vendor-guard', run: async (facts) => ({ context: facts.env.TMPDIR }) }], { tool: 'Write', gateDir: '/r' });
     expect(chain.notice, 'the file chain\'s facts translate the same').toBe('D:/a/_temp/cg-x');
+  });
+});
+
+describe('markers: editPass, the one writer of a session\'s pass', () => {
+  // The ship pass of passFacts' session `sess-1`, named `sess_1` under its machine folder.
+  const SHIP = `${PASS_HOME}/markers/claude-ship-pass/sess_1`;
+  const edit = (pass, facts, fn) => markers().editPass(pass, facts, fn);
+
+  test('case 48: an edit that changes nothing writes nothing; a failed write resolves a reason naming the pass\'s path; no session id reads nothing', async () => {
+    const spent = passFacts({ files: { [SHIP]: 'commit' } });
+    expect(await edit('ship', spent.facts, () => ''), 'an edit that lands').toBe(null);
+    expect(spent.writes, 'the edit\'s text written to the pass').toEqual([{ path: SHIP, text: '' }]);
+
+    const same = passFacts({ files: { [SHIP]: 'commit' } });
+    expect(await edit('ship', same.facts, (held) => held), 'an edit that changes nothing').toBe(null);
+    expect(same.writes, 'nothing written').toEqual([]);
+
+    const failed = passFacts({ files: { [SHIP]: 'commit' }, writeFails: true });
+    const reason = await edit('ship', failed.facts, () => '');
+    expect(typeof reason === 'string' && reason.includes(SHIP), `a reason holding ${SHIP}, got: ${JSON.stringify(reason)}`).toBe(true);
+
+    const none = passFacts({ files: { [SHIP]: 'commit' }, sessionId: null });
+    expect(await edit('ship', none.facts, () => ''), 'no session id').toBe(null);
+    expect([none.reads, none.writes], 'nothing read, nothing written').toEqual([[], []]);
   });
 });
 

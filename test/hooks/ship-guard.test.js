@@ -1,0 +1,67 @@
+// Tests for safety:ship-guard's shipGuardVerdict({ kind, held, root, cloud, agentOk }) in hooks/mods/ship-guard.js:
+// a commit or a push goes through with no pass file, under a ship that covers its repo, or on its own one-time word,
+// and is refused otherwise; a commit the owner's agent:ok covers is granted. The wiring, a real commit and push in
+// git's own hooks: test/scripts/githooks.test.js.
+
+const { describe, test, expect } = require('../lib/harness');
+const { mods } = require('../lib/mods-inputs');
+
+const verdict = ({
+  kind = 'commit', held, root = '/a', cloud = false, agentOk = false,
+}) => mods('ship-guard').shipGuardVerdict({
+  kind, held, root, cloud, agentOk,
+});
+const text = (...lines) => lines.join('\n');
+
+// The refusal's line, after a check that the verdict is `{ deny }` and nothing else.
+const denied = (r, what) => {
+  expect(r !== null && typeof r === 'object' && Object.keys(r).join(','), `${what}: the verdict is { deny }, got ${JSON.stringify(r)}`).toBe('deny');
+  expect(typeof r.deny, `${what}: the line is text`).toBe('string');
+  return r.deny;
+};
+
+describe('ship-guard: through', () => {
+  test('case 17: held null, no pass file or no session id, lets a commit and a push through', () => {
+    for (const kind of ['commit', 'push']) expect(verdict({ kind, held: null }), `a ${kind} with no pass`).toBe(null);
+  });
+
+  test('case 18: ship lets either kind through using nothing up, unless a shipped line names the repo; the call\'s own word is spent', () => {
+    for (const kind of ['commit', 'push']) {
+      expect(verdict({ kind, held: 'ship' }), `a ${kind} under ship`).toBe(null);
+      expect(verdict({ kind, held: text('ship', kind) }), `a ${kind} under ship and ${kind}: ship covers it`).toBe(null);
+      denied(verdict({ kind, held: text('ship', 'shipped /a'), root: '/a' }), `a ${kind} at /a after its ship ended`);
+      expect(verdict({ kind, held: text('ship', 'shipped /a'), root: '/b' }), `a ${kind} at /b, whose ship goes on`).toBe(null);
+      expect(verdict({ kind, held: kind }), `a ${kind} under its own word`).toEqual({ spend: true });
+    }
+  });
+
+  test('case 20: in a cloud session nothing is judged, whatever is held', () => {
+    for (const kind of ['commit', 'push']) {
+      for (const held of [null, '', 'push', 'commit', '1764331200000', text('ship', 'shipped /a')]) {
+        expect(verdict({ kind, held, cloud: true }), `a cloud ${kind} over ${JSON.stringify(held)}`).toBe(null);
+      }
+    }
+  });
+});
+
+describe('ship-guard: refused', () => {
+  test('case 19: with no word that covers it the call is refused, its line naming the call, ship and the owner\'s message', () => {
+    const tries = [
+      ['commit', ''], ['commit', 'push'], ['commit', '1764331200000'],
+      ['push', ''], ['push', 'commit'],
+    ];
+    for (const [kind, held] of tries) {
+      const line = denied(verdict({ kind, held }), `a ${kind} over ${JSON.stringify(held)}`);
+      expect(new RegExp(`\\b${kind}\\b`).test(line), `the line names the ${kind}, got: ${line}`).toBe(true);
+      expect(/\bship\b/.test(line), `the line names ship, got: ${line}`).toBe(true);
+      expect(/owner/i.test(line) && /message/i.test(line), `the line points at the owner's own message, got: ${line}`).toBe(true);
+    }
+  });
+});
+
+describe('ship-guard: the owner\'s agent:ok', () => {
+  test('case 21: a commit no word covers whose issues all carry agent:ok is granted; a push never is', () => {
+    expect(verdict({ kind: 'commit', held: '', agentOk: true }), 'a commit over an empty pass').toEqual({ grant: true });
+    denied(verdict({ kind: 'push', held: '', agentOk: true }), 'a push over an empty pass with agentOk');
+  });
+});

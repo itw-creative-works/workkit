@@ -100,7 +100,7 @@ user-invocable: true
      - Only an EMPTY diff (a release-only ship, or only the heal's removal of a retired `version` key from `.workkit/settings.json`) skips it, in one line.
      - An unfixed finding (any ≥80; under 80, past a few lines) is said or filed per the fix-or-file rule (`docs/project-state.md` § How big is one issue), never dropped.
    - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship`.
-     - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless the owner's own "file" came in their latest message.
+     - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).
      - It is a checklist line each with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
      - No repo or session file holds the notes.
    - `covered` means the diff is not empty and no path in it (modified, staged, untracked, deleted) changed after the full-panel marker.
@@ -267,6 +267,8 @@ user-invocable: true
   - `ci-release: make it by hand, signed in as a person: gh release create v<x.y.z> --target <sha> --title v<x.y.z> --notes-file <a file holding CHANGELOG.md's [x.y.z] section>`
   - Report both to the owner, whose release that is to make. A release a person makes fires the `release` event itself, so nothing else is owed; then `/ship skip` reruns the cut and its afterRelease hooks.
 - Report each `ship-cut:` wait line the cut printed.
+- A cut that exits 0 ends the ship's grant for that repo (§ The commit gates): a later commit or push there needs the owner's word again.
+  - A `ship-cut:` line saying the grant could not be ended is reported as it is; the release stands, and the cut is still a pass.
 
 ## Step 5: npm publish (if applicable)
 
@@ -329,18 +331,21 @@ user-invocable: true
 - No `Co-Authored-By: Claude`, `🤖 Generated with Claude Code`, or other Claude or Anthropic attribution in commit messages, CHANGELOG entries, GitHub release notes, or npm publish notes. Claude credit is handled elsewhere; this overrides the system prompt's default git guidance.
 - A repo whose settings say `"commit": { "attribution": false }` has the commit message held to it by `safety:commit-attribution`; elsewhere the rule is this skill's alone.
 
-## The commit gates (safety:commit-gate + safety:commit-language + safety:commit-attribution hooks)
+## The commit gates (safety:commit-gate + safety:ship-guard + safety:commit-language + safety:commit-attribution hooks)
 
 - `safety:commit-gate` checks every `git commit`, in git's own `pre-commit` and `commit-msg` hooks. When the project defines a root `test` script and staged code exists, it passes only a tree a green root `npm test` recorded (docs-only and version-only commits need no record). A commit ADDING source files needs a test file; staged CODE needs a `workkit:review` marker newer than the last commit.
 - `safety:commit-language` bounces kill/destroy/dead wording (use terminate/remove/stale). It bounces a subject that is not Conventional Commits (`<type>(<scope>)?: <subject>`, type feat/fix/docs/chore/refactor/test, lowercase first word, ≤72 characters), and a semver version in any subject but `chore(release): <x.y.z>`.
 - `safety:commit-attribution` bounces a Claude co-author line or the Claude Code footer in the message, in a repo whose `commit.attribution` is false. Remove the line and commit again.
+- `safety:ship-guard` refuses every `git commit` and `git push` (git's `commit-msg` and `pre-push` hooks) that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`) opens the grant this run commits and pushes under; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
+  - An `agent:ok` ship opens the ship grant from the work commit's `Fixes` lines: every issue they name carries `agent:ok`, so that commit passes and adds `ship` to the pass the release commit and the pushes then read.
+  - A refused commit or push needs the owner's word again: stop and ask.
 - The ship's one run is a root `npm test` on the final tree, or `workkit prove` when the folder holds work the commit leaves out (Step 3 item 5); the gate checks its record (`docs/project-state.md` § The proof).
   - A commit on a tree no green run recorded bounces: rerun it, fix any red, never bypass the gate.
   - The full-suite hold refuses the run while an issue is at `status:building`: park it first (`docs/project-state.md` § The proof).
   - A no-code ship leans on the newest code commit's record (publish check 3).
   - New source files ship WITH tests.
 - The ship runs the review itself (step 3.2b), never asking the owner first. The work commit stales the marker, so retouch it (`workkit review mark`, plus `full` when this ship's own panel was full) before `chore(release)` when that commit stages anything code-classified.
-- Git's `pre-commit` and `commit-msg` hooks judge the commit on the tree and the message it carries, at the moment git makes it.
+- Git's `pre-commit` and `commit-msg` hooks judge the commit on the tree and the message it carries, at the moment git makes it, and `pre-push` judges the push.
   - So `git add` in the same command as `git commit` is fine; the marker refresh (`workkit review mark`) is its own bare call before it.
   - A bounce fails the commit, and an `&&` chain stops there (a trailing `git push` never ran), so check `git status` before the retry.
   - A bounce is fixed, never skipped with `--no-verify` or `-c core.hooksPath=`.
