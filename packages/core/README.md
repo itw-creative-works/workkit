@@ -152,6 +152,7 @@ describe('render', { skip: needs('ffmpeg') }, () => {
     - At the top level (an outer `describe`'s `skip`, or a bare statement) the file fails as it is collected (`load <suite>`). In a case's `skip` inside a `describe`, the throw fails that `describe` and cancels its other cases.
     - A bare `needs('hugo');` statement throws the same way outside a cloud session; in one it does nothing, so the value goes in a `skip` option.
   - `hasLaunchd()`: whether this machine runs launchd.
+  - `noDisplay(seams)`: `false` where a window can open (any platform but Linux, or Linux while `DISPLAY` or `WAYLAND_DISPLAY` holds a value), else the reason, for a case that opens one: `toolCase('the editor host', process.execPath, [file], { skip: noDisplay() })`. Its seams are the platform and the env.
 - Printing: `indentRest` and `indentWriter`, a quoted text or a child's output kept off column zero, at `CASE_INDENT`. A case's own note is Node's `t.diagnostic()`.
 - Scratch and worlds: `mkTmp(prefix)`, a temp folder removed at exit; `seeded(build)`, a folder built once per process and copied per case. A seed holds no Windows junction (npm's link to a workspace package is one): the copy turns it into a real folder, so make such a link in each copy.
 - The runner's per-file deadline: `SUITE_DEADLINE`; the grace it waits for a suite's output after its exit: `PIPE_GRACE_MS`.

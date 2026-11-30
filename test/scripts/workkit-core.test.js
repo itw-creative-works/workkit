@@ -57,7 +57,7 @@ const packedRepo = () => {
 const DOOR_EXPORTS = [
   'describe', 'test', 'it', 'before', 'after', 'beforeEach', 'afterEach', 'mock', 'expect',
   'mkTmp', 'seeded', 'until', 'elapsedUntil', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
-  'needs', 'hasLaunchd', 'SPAWN_DEADLINE', 'SUITE_DEADLINE', 'CASE_DEADLINE',
+  'needs', 'hasLaunchd', 'noDisplay', 'SPAWN_DEADLINE', 'SUITE_DEADLINE', 'CASE_DEADLINE',
   'CASE_INDENT', 'PIPE_GRACE_MS', 'POOL', 'WORKKIT_DIR', 'findSuites', 'modCase', 'toolCase', 'pidIn', 'suiteName',
   'indentRest', 'indentWriter', 'EVENT_PREFIX', 'eventLine', 'parseEventLine', 'appCases',
 ];

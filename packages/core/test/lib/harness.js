@@ -1,6 +1,6 @@
 // The test library's one entry: Node's own case functions, `test` and `it`
 // behind the case deadline, `before` and `after` in hook order (hook-order.js),
-// the commands a suite needs as a skip value, and every concern file's exports.
+// the skip values `needs` and `noDisplay`, and every concern file's exports.
 // AGENTS.md § Tests.
 
 import { onPath } from './on-path.js';
@@ -42,3 +42,11 @@ export const needs = (...tools) => {
 // Mirrors the engine's `uname -s` question rather than probing PATH for
 // launchctl, so the two never disagree about which branch the code takes.
 export const hasLaunchd = () => process.platform === 'darwin';
+
+// A case that opens a window, as its `skip` value: false on any platform but
+// Linux, and on Linux while DISPLAY or WAYLAND_DISPLAY holds a value.
+//   toolCase('the editor host', process.execPath, [file], { skip: noDisplay() });
+export const noDisplay = ({ platform = process.platform, env = process.env } = {}) => {
+  if (platform !== 'linux' || env.DISPLAY || env.WAYLAND_DISPLAY) return false;
+  return 'no display to open a window in: DISPLAY and WAYLAND_DISPLAY are unset';
+};

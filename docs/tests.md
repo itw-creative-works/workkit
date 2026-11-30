@@ -147,7 +147,7 @@
     - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and that host case; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `members.js` reads a monorepo root's members and runs one member's `npm test`; `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` reads whether a process, or every member of a group, ended and waits uncollected, for `alive` and `groupLives`, through the kit's `workflow/lib/proc-state.js` (`ended` handed the starter of `workkit-core/run`);
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
-  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `hasLaunchd` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `expect.js`, `events.js`, `app-cases.js` and `mods.js`, and `toolCase` of `tool-case.js`;
+  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `hasLaunchd`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `expect.js`, `events.js`, `app-cases.js` and `mods.js`, and `toolCase` of `tool-case.js`;
     - its types, `test/index.d.ts`, which `exports["./test"]` names and the package ships: every value the door exports, and no other. The case functions keep Node's own types (`node:test`, so a type-check needs `@types/node`, 22 or later, the package's Node floor), and each kit helper is typed from its JSDoc;
       - its one exported type is `Matchers`, which a suite augments to type a matcher it adds with `expect.extend`;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
@@ -416,6 +416,8 @@
     - The tool is ended 20 seconds before it, or at half of it when that is less, so the case reports before the runner ends the suite.
     - A `TEST_DEADLINE` that is no deadline throws its line at the call, failing the suite, as `modCase` does.
   - `options.cwd` and `options.env` go to `start`; `options.skip`, a reason or `false`, goes to the case, so a skipped case never starts the tool.
+    - `noDisplay(seams)`, from the door, is that skip for a tool that opens a window: `false` on any platform but Linux, and on Linux while `DISPLAY` or `WAYLAND_DISPLAY` holds a value; else the reason, `no display to open a window in: DISPLAY and WAYLAND_DISPLAY are unset`. Its seams are the platform and the env.
+      - A suite writes `toolCase('the editor host', process.execPath, [file], { skip: noDisplay() })`.
   - It is a case like any other: `--filter` and suite paths treat it as they treat every case.
 
 ```js

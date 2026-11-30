@@ -101,6 +101,7 @@ export declare const EVENT_PREFIX: string;
 
 export declare function needs(...tools: string[]): string | false;
 export declare function hasLaunchd(): boolean;
+export declare function noDisplay(seams?: { platform?: string; env?: Env }): string | false;
 
 export declare function alive(pid: number): boolean;
 export declare function until(predicate: () => unknown, ms?: number): Promise<boolean>;

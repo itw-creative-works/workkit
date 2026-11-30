@@ -58,7 +58,7 @@ describe('the door\'s types', () => {
 
   // Proves the kit helpers' declarations and the toolCase(1) error; not index.d.ts's own errors or Node's types (lib checks off, no @types/node).
   test(
-    'a TypeScript suite using test, start, toolCase, modCase and a matcher it adds type-checks clean; toolCase(1) is an error',
+    'a TypeScript suite using test, start, toolCase, noDisplay, modCase and a matcher it adds type-checks clean; toolCase(1) is an error',
     { skip: !which('tsc') && 'no tsc on PATH, so the shipped types cannot be type-checked' },
     () => {
       const repo = mkTmp('door-types-');
@@ -72,7 +72,7 @@ describe('the door\'s types', () => {
         files: ['good.ts', 'bad.ts'],
       })}\n`);
       fs.writeFileSync(path.join(repo, 'good.ts'), [
-        "import { test, start, toolCase, modCase, expect } from 'workkit-core/test';",
+        "import { test, start, toolCase, modCase, noDisplay, expect } from 'workkit-core/test';",
         "declare module 'workkit-core/test' { interface Matchers<R> { toBeFoo(): R; } }",
         "expect.extend({ toBeFoo(actual) { return { pass: actual === 'foo', message: () => 'expected foo' }; } });",
         "expect('foo').toBeFoo();",
@@ -81,7 +81,7 @@ describe('the door\'s types', () => {
         "const tool = start('node', ['-e', '']);",
         'void tool.done;',
         "toolCase('t', 'node', ['tool.js'], { cwd: '.', env: { A: 'b' }, skip: false });",
-        "toolCase('u', 'node', [], { skip: 'no display' });",
+        "toolCase('u', 'node', [], { skip: noDisplay({ platform: 'linux', env: { DISPLAY: undefined } }) });",
         "modCase('.');",
         '',
       ].join('\n'));

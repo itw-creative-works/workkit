@@ -1,6 +1,6 @@
 // Tests for the door, packages/core/test/index.js: Node's own test functions handed out
 // untouched but `before` and `after`, `test` and `it` behind the case deadline with Node's
-// skip, todo and only forms, `needs` as a skip value, every concern's export behind the one
+// skip, todo and only forms, `needs` and `noDisplay` as skip values, every concern's export behind the one
 // require, and a suite on that require run by file and under the runner.
 
 const fs = require('fs');
@@ -260,6 +260,48 @@ describe('harness: until', () => {
 
   test('a predicate that never holds answers false, not its own value', async () => {
     expect(await door.until(() => 0, 0)).toBe(false);
+  });
+});
+
+describe('harness: noDisplay', () => {
+  const NO_DISPLAY = 'no display to open a window in: DISPLAY and WAYLAND_DISPLAY are unset';
+
+  test('linux with neither DISPLAY nor WAYLAND_DISPLAY set answers the reason', () => {
+    expect(door.noDisplay({ platform: 'linux', env: {} })).toBe(NO_DISPLAY);
+  });
+
+  test('linux with DISPLAY set answers false', () => {
+    expect(door.noDisplay({ platform: 'linux', env: { DISPLAY: ':0' } })).toBe(false);
+  });
+
+  test('linux with WAYLAND_DISPLAY set answers false', () => {
+    expect(door.noDisplay({ platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0' } })).toBe(false);
+  });
+
+  test('linux with DISPLAY empty and no WAYLAND_DISPLAY answers the reason', () => {
+    expect(door.noDisplay({ platform: 'linux', env: { DISPLAY: '' } })).toBe(NO_DISPLAY);
+  });
+
+  test('darwin and win32 with neither variable set answer false', () => {
+    for (const platform of ['darwin', 'win32']) {
+      expect(door.noDisplay({ platform, env: {} }), platform).toBe(false);
+    }
+  });
+
+  test('with no argument it reads this process', () => {
+    const held = { DISPLAY: process.env.DISPLAY, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY };
+    try {
+      process.env.DISPLAY = ':0';
+      delete process.env.WAYLAND_DISPLAY;
+      expect(door.noDisplay()).toBe(false);
+      delete process.env.DISPLAY;
+      expect(door.noDisplay()).toBe(process.platform === 'linux' ? NO_DISPLAY : false);
+    } finally {
+      for (const [name, value] of Object.entries(held)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 });
 

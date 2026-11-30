@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#586](../../issues/586) - `workkit-core/test` exports `noDisplay()`, so a suite can write `{ skip: noDisplay() }` on a case that opens a window, and it skips on a Linux machine with no display instead of failing.
+
 ## [0.110.0] - 2026-11-29
 
 ### Added
