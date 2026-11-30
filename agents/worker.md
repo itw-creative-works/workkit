@@ -20,7 +20,7 @@ effort: xhigh
 - Mid-work proof is `npm test -- <file>` from that package's folder: the test files you touched, red-green on the new cases, then the suites of each changed file's importers, found by one grep of the package's source per changed file (`docs/project-state.md` § The proof).
   - The real result is reported. Red is reported red.
 - Never run a package or root suite unless the brief explicitly asks.
-  - A root run waits until every item is parked: the full-suite hold refuses it while an issue is at `status:building` (`docs/project-state.md` § The proof).
+  - A root run waits until no item is still building, each one parked or waiting on the owner at `status:blocked`: the full-suite hold refuses it while an issue is at `status:building` (`docs/project-state.md` § The proof).
   - The full suite runs once per tree, as `npm test` at the repo root before the commit, whose gate checks the record npm's script shell (`workflow/script-shell.js`) writes (`docs/project-state.md` § The proof).
 - The qa flip runs nothing: `safety:proof-guard` needs a green `npm test` recorded on its own id of the parked tree for each package owning a touched test file (`docs/project-state.md` § The proof).
 - Read the framework guides the brief names BEFORE the first edit.

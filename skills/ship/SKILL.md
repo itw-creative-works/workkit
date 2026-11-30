@@ -341,7 +341,7 @@ user-invocable: true
   - A refused commit or push needs the owner's word again: stop and ask.
 - The ship's one run is a root `npm test` on the final tree, or `workkit prove` when the folder holds work the commit leaves out (Step 3 item 5); the gate checks its record (`docs/project-state.md` § The proof).
   - A commit on a tree no green run recorded bounces: rerun it, fix any red, never bypass the gate.
-  - The full-suite hold refuses the run while an issue is at `status:building`: park it first (`docs/project-state.md` § The proof).
+  - The full-suite hold refuses the run while an issue is at `status:building`: park it first, or move work that waits on the owner to `status:blocked`, its true label (`docs/project-state.md` § The proof).
   - A no-code ship leans on the newest code commit's record (publish check 3).
   - New source files ship WITH tests.
 - The ship runs the review itself (step 3.2b), never asking the owner first. The work commit stales the marker, so retouch it (`workkit review mark`, plus `full` when this ship's own panel was full) before `chore(release)` when that commit stages anything code-classified.

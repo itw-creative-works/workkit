@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- (no issue) - The ship skill, the worker and verifier agent files and `docs/agents.md` name both ways a building item stops holding the full suite: it is parked, or it waits on the owner at `status:blocked`. Before, the four named only the park.
+
 ## [0.111.2] - 2026-11-29
 
 ### Changed

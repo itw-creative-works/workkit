@@ -244,7 +244,7 @@ flowchart TB
 - A parked batch on the tree is no reason to wait.
   - The next batch builds on top of it, and the ship carries what passed.
 - The one hold is the full-suite hold's, an issue at `status:building` holding the root `npm test` (`project-state.md` § The proof).
-  - So a ship waits until every running group has parked.
+  - So a ship waits until no group's item is still building, each one parked or waiting on the owner at `status:blocked`.
 - A batch (`project-state.md` § Queue semantics, the Batches bullet) builds in parallel groups on the shared tree.
   - It rides one commit and one ship.
 - The session is the only manager.

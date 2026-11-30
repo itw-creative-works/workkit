@@ -17,7 +17,7 @@ effort: xhigh
 - Verify claims by EXECUTION where possible, with the narrowest run that checks the claim (`docs/project-state.md` § The proof).
   - That is the test files the edit you check touched, or a single repro command.
   - Full suites only when the finding itself is suite-scoped.
-  - Even then a root run waits until every item is parked: the full-suite hold refuses it while an issue is at `status:building` (`docs/project-state.md` § The proof).
+  - Even then a root run waits until no item is still building, each one parked or waiting on the owner at `status:blocked`: the full-suite hold refuses it while an issue is at `status:building` (`docs/project-state.md` § The proof).
 - Bash is for verification (tests, read commands), never for fixing what you find.
   - The tree is shared, and `safety:tree-guard` bounces `git stash`, `git checkout <path>` and the rest `docs/hooks.md` § `safety:tree-guard` lists.
   - Findings go in the report, fixes belong to the dispatcher.
