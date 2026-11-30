@@ -15,7 +15,7 @@ const { writeWhole } = require('./write');
 const { endTreeOf } = require('./tree');
 const { nonNegativeOf } = require('./bounded');
 const {
-  claimDir, lockMark, retireJudged, lockTag, tagPid, pidAlive, isFile, isDir, DAY_MS,
+  claimDir, lockMark, retireJudged, lockTag, markPid, pidAlive, isFile, isDir, DAY_MS,
 } = require('./lock');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -164,7 +164,7 @@ const dropRunLock = async (lock, pid) => {
 const runOver = async (lock) => {
   const pidFile = path.join(lock, 'pid');
   const mark = lockMark(lock);
-  const taker = mark?.startsWith('id.') ? tagPid(mark.slice('id.'.length)) : null;
+  const taker = mark?.startsWith('id.') ? markPid(mark) : null;
   const starting = () => fs.existsSync(lock) && !isFile(pidFile);
   if (taker !== null) {
     await waitWhile(() => starting() && pidAlive(taker), nonNegativeOf(process.env.WK_LAUNCH_WAIT, LAUNCH_WAIT_S) * 1000);

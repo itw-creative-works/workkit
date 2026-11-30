@@ -1,10 +1,12 @@
 // Tests for safety:ship-guard's shipGuardVerdict({ kind, held, root, cloud, agentOk }) in hooks/mods/ship-guard.js:
 // a commit or a push goes through with no pass file, under a ship that covers its repo, or on its own one-time word,
-// and is refused otherwise; a commit the owner's agent:ok covers is granted. The wiring, a real commit and push in
-// git's own hooks: test/scripts/githooks.test.js.
+// and is refused otherwise; a commit the owner's agent:ok covers is granted. settleShipPass: a spend lets its call
+// through only when its own edit used the word up. The wiring, a real commit and push in git's own hooks:
+// test/scripts/githooks.test.js.
 
 const { describe, test, expect } = require('../lib/harness');
-const { mods } = require('../lib/mods-inputs');
+const { mods, passFacts, chainFacts } = require('../lib/mods-inputs');
+const { NOT_WRITTEN, USED_FIRST } = require('../lib/ship-pass');
 
 const verdict = ({
   kind = 'commit', held, root = '/a', cloud = false, agentOk = false,
@@ -56,6 +58,28 @@ describe('ship-guard: refused', () => {
       expect(/\bship\b/.test(line), `the line names ship, got: ${line}`).toBe(true);
       expect(/owner/i.test(line) && /message/i.test(line), `the line points at the owner's own message, got: ${line}`).toBe(true);
     }
+  });
+});
+
+describe('ship-guard: settleShipPass, one word for one call', () => {
+  const settle = (g, root, verdict) => mods('ship-guard').settleShipPass(g, 'commit', root, verdict);
+
+  test('a spend with no pass file left at the settle: the deny that another call used the word', async () => {
+    const { facts, root } = chainFacts('ship', null);
+    const line = denied(await settle(facts, root, { spend: true }), 'a spend over no pass file');
+    expect(USED_FIRST.test(line), `the line says another call used the word, got: ${line}`).toBe(true);
+  });
+
+  test('a grant over a pass already holding ship, twice: both let through', async () => {
+    const { facts, root } = chainFacts('ship', 'ship');
+    expect(await settle(facts, root, { grant: true }), 'the first grant').toBe(null);
+    expect(await settle(facts, root, { grant: true }), 'the second grant, its edit writing nothing').toBe(null);
+  });
+
+  test('a spend whose editMarker rejects: the deny that the pass could not be written', async () => {
+    const { facts } = passFacts({ text: 'commit', writeFails: true });
+    const line = denied(await settle(facts, '/w/repo', { spend: true }), 'a spend over a pass that cannot be written');
+    expect(NOT_WRITTEN.test(line), `the line says the pass could not be written, got: ${line}`).toBe(true);
   });
 });
 

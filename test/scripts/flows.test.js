@@ -11,6 +11,7 @@ const {
 } = require('../lib/platform');
 const { recordArgvJs, readArgv } = require('../lib/argv-log');
 const { ioOf } = require('../lib/io-streams');
+const { savedEnv } = require('../lib/under-env');
 const {
   drivePoll, secondsOf, CLEAR, POLL_SECONDS,
 } = require('../lib/spin-call');
@@ -23,9 +24,9 @@ const {
 const NEVER = 3600;
 
 // The in-process polls draw on this suite's own stderr: the one line, never frames. The frames are drawn in a node of its own.
-let spinWas;
-before(() => { spinWas = process.env.WORKKIT_SPIN; process.env.WORKKIT_SPIN = '0'; });
-after(() => { if (spinWas === undefined) delete process.env.WORKKIT_SPIN; else process.env.WORKKIT_SPIN = spinWas; });
+let restoreSpin;
+before(() => { restoreSpin = savedEnv(['WORKKIT_SPIN']); process.env.WORKKIT_SPIN = '0'; });
+after(() => restoreSpin());
 
 /** A check that answers each of <answers> in turn, counting how often it was asked. */
 const checkOf = (answers) => {
@@ -62,9 +63,8 @@ describe('flows: enterToOpen', () => {
     const log = path.join(bin, 'opener.log');
     // Both names, so whichever this platform's opener is, it is the stand-in and never a real browser.
     for (const tool of ['open', 'xdg-open']) stubToolJs(bin, tool, recordArgvJs(JSON.stringify(log)));
-    const saved = process.env.PATH;
+    t.after(savedEnv(['PATH']));
     process.env.PATH = joinPath(bin, SYSTEM_PATH);
-    t.after(() => { process.env.PATH = saved; });
     const url = 'https://example.invalid/owner/workkit/discussions/categories';
     const { io, said } = ioOf('', { open: true });
     const opening = enterToOpen(url, 'the categories page', 'Make the Daily category on this page.', io);

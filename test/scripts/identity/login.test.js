@@ -13,6 +13,7 @@ const {
 } = require('../../lib/platform');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const { caught } = require('../../lib/caught');
+const { savedEnv } = require('../../lib/under-env');
 const {
   DEVICE_CODE, deviceFlowRoutes, readWrittenLogin, collector, json, startServer, scratchEnv, hostsOf,
 } = require('../../lib/identity');
@@ -69,21 +70,16 @@ const command = (home, args, extra = {}) => spawnSync(process.execPath, [MODULE,
 // loginFile() resolves under ~/.workkit; this process's home is a scratch one.
 const home = mkTmp('wk-login-home-');
 const loginPath = path.join(home, '.workkit', 'identity', 'login.json');
-const envBefore = {};
+let restoreEnv;
 before(() => {
-  for (const key of ['HOME', 'USERPROFILE', 'WORKFLOW_HOME', 'GITHUB_SERVER_URL', 'GITHUB_API_URL']) envBefore[key] = process.env[key];
+  restoreEnv = savedEnv(['HOME', 'USERPROFILE', 'WORKFLOW_HOME', 'GITHUB_SERVER_URL', 'GITHUB_API_URL']);
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   delete process.env.WORKFLOW_HOME;
   delete process.env.GITHUB_SERVER_URL;
   delete process.env.GITHUB_API_URL;
 });
-after(() => {
-  for (const [key, value] of Object.entries(envBefore)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-});
+after(() => restoreEnv());
 
 describe('identity/login: the device flow', () => {
   test('case 8: signIn posts the Client ID, prints the code and page, polls at the interval (+5 on slow_down), and writes { token, login } from /user', async () => {

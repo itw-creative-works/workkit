@@ -9,6 +9,7 @@ const {
   describe, test, expect, before, after, until, start,
 } = require('./lib/harness');
 const { aloneEnv } = require('./lib/alone-env');
+const { savedEnv } = require('./lib/under-env');
 
 const PAINT = path.join(__dirname, '..', 'packages', 'core', 'test', 'lib', 'paint.js');
 const { paint } = require(PAINT);
@@ -32,16 +33,12 @@ const BOLD_LINES = ['▶ test/x.test.js', '[outer › inner]', '3 passed, 0 fail
 const PLAIN_LINES = ['    at x.js:3', 'supervise: exit 0'];
 
 describe('paint: a line on a stream that takes color', () => {
-  const saved = {};
+  let restore;
   before(() => {
-    for (const name of COLOR_VARS) {
-      saved[name] = process.env[name];
-      delete process.env[name];
-    }
+    restore = savedEnv(COLOR_VARS);
+    for (const name of COLOR_VARS) delete process.env[name];
   });
-  after(() => {
-    for (const name of COLOR_VARS) if (saved[name] !== undefined) process.env[name] = saved[name];
-  });
+  after(() => restore());
 
   test('`  ✓ adds`: the mark wrapped in green, the indent and the name unchanged', () => {
     expect(JSON.stringify(paint('  ✓ adds', terminal()))).toBe(JSON.stringify(`  ${GREEN}✓${COLOR_OFF} adds`));

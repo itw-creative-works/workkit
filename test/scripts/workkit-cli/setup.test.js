@@ -13,6 +13,7 @@ const {
 const {
   isCall, fmtCalls, recordArgvJs, readArgv,
 } = require('../../lib/argv-log');
+const { handLock, claimNaming, tagOf } = require('../../lib/supervise');
 const {
   WORKFLOW_DIR, LABEL, cleanup, mkWorld, withNpm, runCli, ACTED, mkRepo, seedSettings, inNode,
   mkSetupKit, mkPartialKit, mkScheduleKit, windowsForm,
@@ -253,7 +254,9 @@ describe('workkit setup: the site question', () => {
     const world = mkWorld();
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
     const lock = path.join(world.workflowHome, '.state.lock');
-    fs.mkdirSync(lock, { recursive: true });
+    // The holder is this suite's own process, so the lock names a holder that still runs.
+    const tag = tagOf(process.pid);
+    handLock(lock, { claim: claimNaming(tag), [`id.${tag}`]: '' });
     const held = siteStep(world, 'setSitePublish', { args: ['true'] });
     // Held by someone else: the write still happens (the engine never stops a
     // run on a lock), and the holder's lock is not removed by this one.
@@ -261,7 +264,7 @@ describe('workkit setup: the site question', () => {
     expect(fs.existsSync(lock), 'the lock is left to whoever took it').toBeTruthy();
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).site.publish, 'and the answer landed').toBe(true);
 
-    fs.rmdirSync(lock);
+    fs.rmSync(lock, { recursive: true });
     siteStep(world, 'setSitePublish', { args: ['false'] });
     expect(!fs.existsSync(lock), 'a run that took the lock drops it again').toBeTruthy();
     cleanup(world.root);

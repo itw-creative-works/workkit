@@ -13,6 +13,7 @@ const {
 } = require('../../lib/harness');
 const { IS_WINDOWS, NODE_DIR, shellPath } = require('../../lib/platform');
 const { caught } = require('../../lib/caught');
+const { underEnv } = require('../../lib/under-env');
 const { linesOf } = require('../../lib/run-lists');
 const {
   INSTALL_FIX, PRESELECTED, BOT_HINT, UNREADABLE, deviceFlowRoutes, repoRoute, userRoute, writeLogin, readWrittenLogin, useTokenService, collector, json, startServer,
@@ -402,9 +403,7 @@ describe('identity/token: a machine settings file the merge sets aside', () => {
    * tokenFor with no injected settings, signed in, the cache empty, and the machine
    * file under a scratch WORKFLOW_HOME holding `text`: `{ file, service, token, err }`.
    */
-  const withMachineFile = async (text) => {
-    const before = process.env.WORKFLOW_HOME;
-    process.env.WORKFLOW_HOME = mkTmp('wk-identity-workflow-home-');
+  const withMachineFile = (text) => underEnv({ WORKFLOW_HOME: mkTmp('wk-identity-workflow-home-') }, async () => {
     const file = path.join(process.env.WORKFLOW_HOME, 'settings.json');
     fs.writeFileSync(file, text);
     const service = fakeService([['ghs_minted', '2099-01-01T00:00:00Z']]);
@@ -415,11 +414,8 @@ describe('identity/token: a machine settings file the merge sets aside', () => {
       return { file, service, token, err: null };
     } catch (err) {
       return { file, service, token: null, err };
-    } finally {
-      if (before === undefined) delete process.env.WORKFLOW_HOME;
-      else process.env.WORKFLOW_HOME = before;
     }
-  };
+  });
 
   /** The run refused as `settings` with exactly `message`, and fetched nothing. */
   const assertSettingsRefusal = ({ service, err }, message) => {

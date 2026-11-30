@@ -1,7 +1,8 @@
 // The session's ship pass as a real-git or ship-command case plants and reads it: the file of the session
 // `sess-a.1` (`SESSION_ID`, its file named `sess_a_1`) under a world's machine folder, its text the pass's
-// words, one per line, and a pass file made readable and not writable. Consumers: test/scripts/githooks.test.js,
-// test/scripts/ship-cut.test.js, and test/scripts/identity/gh-shim.test.js for lockFile.
+// words, one per line, a pass file made readable and not writable, and the words of a pass edit's refusals.
+// Consumers: test/scripts/githooks.test.js, ship-cut.test.js, lock.test.js, identity/gh-shim.test.js and
+// gate.test.js, and test/hooks/ship-guard.test.js and findings-guard.test.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -54,6 +55,9 @@ const lockPass = (world) => lockFile(passFile(world));
 // A refusal's word that the pass could not be written, as a guard says it over a locked pass.
 const NOT_WRITTEN = /could not be written|cannot be written|could not write|cannot write/i;
 
+// The word of the deny a spend answers when another call used the grant first.
+const USED_FIRST = /another call/i;
+
 module.exports = {
-  SESSION_ID, passFile, plantPass, heldLines, lockFile, lockPass, NOT_WRITTEN,
+  SESSION_ID, passFile, plantPass, heldLines, lockFile, lockPass, NOT_WRITTEN, USED_FIRST,
 };

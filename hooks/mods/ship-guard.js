@@ -83,19 +83,23 @@ export async function shipGuardOf(g, { kind, root, message = '', issueView }) {
  * Writes what a verdict that let the call through owes the session's ship
  * pass, once the call has passed every ruling: a spend removes one line of
  * the call's word (spend), a grant opens the ship (openShip), so the release
- * commit and the pushes of the run pass; any other verdict writes nothing.
- * @param {{env: object, read: function, write: function}} g the judge's facts (facts.js bashFacts)
+ * commit and the pushes of the run pass; any other verdict writes nothing. A
+ * spend whose locked edit removed no word lets nothing through.
+ * @param {{env: object, editMarker: function}} g the judge's facts (facts.js bashFacts)
  * @param {'commit'|'push'} kind the call
  * @param {string} root the repo root the judge resolved
  * @param {{spend?: true, grant?: true}|null} verdict the guard's verdict (shipGuardOf)
- * @returns {Promise<{deny: string}|null>} the deny, its own line, when the pass could not be written
+ * @returns {Promise<{deny: string}|null>} the deny, its own line, for a pass not written or a word another call used
  */
 export async function settleShipPass(g, kind, root, verdict) {
   let edit = null;
   if (verdict?.spend) edit = (held) => spend(held, kind);
   if (verdict?.grant) edit = (held) => openShip(held, root);
   if (edit === null) return null;
-  const failed = await editPass('ship', g, edit);
-  if (failed === null) return null;
-  return { deny: `ship-guard: BLOCKED this ${kind}: it passed every ruling, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the ${kind} again.` };
+  const { wrote, failed } = await editPass('ship', g, edit);
+  if (failed !== null) {
+    return { deny: `ship-guard: BLOCKED this ${kind}: it passed every ruling, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the ${kind} again.` };
+  }
+  if (wrote || verdict.grant) return null;
+  return { deny: `ship-guard: BLOCKED this ${kind}: another call used the word "${kind}" first, so no grant is left for this one.\nThe word "${kind}" or "ship" in the owner's own message opens it again, and the word alone on its line always does.` };
 }

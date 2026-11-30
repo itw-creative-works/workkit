@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { savedEnv } = require('../../lib/under-env');
 const {
   SCRIPT, writeBriefMarks, INSTRUCTION, parseStatsMark, CC_CHANGELOG, cleanup, mkNewsWorld,
 } = require('./helpers');
@@ -66,7 +67,7 @@ describe('jobs/brief-payload: the upstream news', () => {
     // is the payload's own counts, and its date is the payload's own stamp.
     const dir = mkTmp('brief-payload-');
     const file = path.join(dir, 'mark');
-    const before = process.env.WORKKIT_BRIEF_MARK_FILE;
+    const restore = savedEnv(['WORKKIT_BRIEF_MARK_FILE']);
     process.env.WORKKIT_BRIEF_MARK_FILE = file;
     writeBriefMarks(null, {
       ok: true,
@@ -75,8 +76,7 @@ describe('jobs/brief-payload: the upstream news', () => {
       closedDay: 2,
       repoCounts: [{ slug: 'owner/repo', open: 4, closedDay: 2 }],
     });
-    if (before === undefined) delete process.env.WORKKIT_BRIEF_MARK_FILE;
-    else process.env.WORKKIT_BRIEF_MARK_FILE = before;
+    restore();
     expect(
       fs.readFileSync(file, 'utf8'),
       'the line, exactly as the runner will append it',

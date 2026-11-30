@@ -203,7 +203,7 @@ const releaseAll = (root, version, notesOf) => {
  */
 const endShipGrant = async (root) => {
   const g = bashFacts(ioIn(process.env), process.env, { cwd: root });
-  const failed = await editPass('ship', g, (held) => endShip(held, root));
+  const { failed } = await editPass('ship', g, (held) => endShip(held, root));
   if (failed !== null) say(`the release is out, but the ship's grant for ${root} could not be ended: ${failed}`);
 };
 

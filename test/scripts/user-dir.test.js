@@ -5,19 +5,19 @@ const os = require('os');
 const path = require('path');
 const { describe, test, expect, mkTmp } = require('../lib/harness');
 const { IS_WINDOWS, shellPath } = require('../lib/platform');
+const { savedEnv } = require('../lib/under-env');
 
 const { userDir, homeUserDir } = require(path.join(__dirname, '..', '..', 'workflow', 'user-dir.js'));
 
 /** Run <fn> with WORKFLOW_HOME set to <value> (undefined unsets it), then put it back. */
 const withWorkflowHome = (value, fn) => {
-  const before = process.env.WORKFLOW_HOME;
+  const restore = savedEnv(['WORKFLOW_HOME']);
   if (value === undefined) delete process.env.WORKFLOW_HOME;
   else process.env.WORKFLOW_HOME = value;
   try {
     return fn();
   } finally {
-    if (before === undefined) delete process.env.WORKFLOW_HOME;
-    else process.env.WORKFLOW_HOME = before;
+    restore();
   }
 };
 

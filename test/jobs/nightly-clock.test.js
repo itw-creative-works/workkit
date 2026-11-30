@@ -7,6 +7,7 @@ const path = require('path');
 const {
   describe, test, expect, before, after,
 } = require('../lib/harness');
+const { savedEnv } = require('../lib/under-env');
 
 const { cadencesOn, sinceOf } = require(path.join(__dirname, '..', '..', 'jobs', 'claude-nightly.js'));
 
@@ -19,15 +20,12 @@ const SUNDAY_FIRST = new Date('2026-10-31T11:30:00Z');
 const NEW_YEAR = new Date('2026-12-31T11:30:00Z');
 
 describe('jobs/claude-nightly: the clock', () => {
-  let zone;
+  let restoreZone;
   before(() => {
-    zone = process.env.TZ;
+    restoreZone = savedEnv(['TZ']);
     process.env.TZ = ZONE;
   });
-  after(() => {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
-  });
+  after(() => restoreZone());
 
   test('a Sunday adds the weekly summary to the daily one', () => {
     expect(cadencesOn(TUESDAY), 'a weekday is the daily alone').toEqual(['daily']);

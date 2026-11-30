@@ -60,12 +60,18 @@ export async function findingsPassOf(facts) {
 /**
  * Uses one filing grant up once an issue create, of any title, passed every
  * gate while the pass holds `file`: one `file` line out of the session's
- * findings pass (spend, through editPass).
- * @param {{env: object, read: function, write: function}} facts the call's facts (facts.js bashFacts)
- * @returns {Promise<{deny: string}|null>} the deny, its own line, when the pass could not be written
+ * findings pass (spend, through editPass). The locked edit decides a create
+ * the grant let through: one that removed no `file` lets nothing through.
+ * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
+ * @param {boolean} needed whether the grant dropped findingsVerdict's block for this create
+ * @returns {Promise<{deny: string}|null>} the deny, its own line, when the pass could not be
+ *   written, or when a needed grant was already used by another call
  */
-export async function spendFindingsPass(facts) {
-  const failed = await editPass('findings', facts, (held) => spend(held, 'file'));
-  if (failed === null) return null;
-  return { deny: `findings-guard: BLOCKED this gh issue create: it passed every gate and uses a file grant, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the create again.` };
+export async function spendFindingsPass(facts, needed) {
+  const { wrote, failed } = await editPass('findings', facts, (held) => spend(held, 'file'));
+  if (failed !== null) {
+    return { deny: `findings-guard: BLOCKED this gh issue create: it passed every gate and uses a file grant, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the create again.` };
+  }
+  if (wrote || !needed) return null;
+  return { deny: `findings-guard: BLOCKED this gh issue create: another call used the grant first, so no file grant is left for this review notes issue.\nThe owner's own order to file in a message opens one create for each filing ordered, and the word alone on its line always does.` };
 }

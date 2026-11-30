@@ -267,13 +267,15 @@ async function sessionGates(call, facts) {
   if (!steps.some((s) => s.sub === 'create')) return verdicts;
   const { findingsVerdict, findingsRouteOf, findingsPassOf, spendFindingsPass } = mod('findings-guard');
   const held = await findingsPassOf(facts);
+  let needed = false;
   if (steps.some((s) => s.sub === 'create' && s.title !== null)) {
     const verdict = findingsVerdict({ steps, cwd, repo, facts: { route: await findingsRouteOf(facts) } });
     // A `file` grant drops the block.
     if (verdict?.deny && !held) return [...verdicts, verdict];
+    needed = Boolean(verdict?.deny);
   }
   // Every create that passed every gate uses one held `file` grant up, whatever its title.
-  if (held) verdicts.push(await spendFindingsPass(facts));
+  if (held) verdicts.push(await spendFindingsPass(facts, needed));
   return verdicts;
 }
 
@@ -334,5 +336,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  classify, journalLine, judge, main, gateFailed,
+  classify, journalLine, sessionGates, judge, main, gateFailed,
 };

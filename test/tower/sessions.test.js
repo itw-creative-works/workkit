@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const { describe, test, expect, mkTmp } = require('../lib/harness');
 const { asWindows } = require('../lib/platform');
+const { savedEnv } = require('../lib/under-env');
 
 const { listSessions, transcriptPath, chatNameFrom, NAME_READ_BYTES } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'sessions.js'));
 
@@ -153,15 +154,14 @@ describe('tower/sessions: working vs idle', () => {
     const w = mkWorld();
     mkMarker(w, 4105, { cwd: '/x/env', session: 'e' });
     mkTranscript(w, '/x/env', 'e', ['{}'], 20);
-    const before = process.env.KEEP_AWAKE_IDLE_MINUTES;
+    const restore = savedEnv(['KEEP_AWAKE_IDLE_MINUTES']);
     try {
       process.env.KEEP_AWAKE_IDLE_MINUTES = '10';
       expect(list(w)[0].state, 'the env threshold is honored').toBe('idle');
       process.env.KEEP_AWAKE_IDLE_MINUTES = 'soon';
       expect(list(w)[0].state, 'a typo cannot quietly disable the check').toBe('working');
     } finally {
-      if (before === undefined) delete process.env.KEEP_AWAKE_IDLE_MINUTES;
-      else process.env.KEEP_AWAKE_IDLE_MINUTES = before;
+      restore();
     }
     cleanup(w.root);
   });
@@ -298,7 +298,7 @@ describe('tower/sessions: the Windows spelling', () => {
     mkMarker(w, 4601, { cwd: '/x/found', session: 'byfallback' });
     mkTranscript(w, '/x/found', 'byfallback', ['{}']);
     const realTmpdir = os.tmpdir;
-    const before = process.env.TMPDIR;
+    const restore = savedEnv(['TMPDIR']);
     try {
       delete process.env.TMPDIR;
       os.tmpdir = () => w.root;
@@ -308,8 +308,7 @@ describe('tower/sessions: the Windows spelling', () => {
       expect(found[0].session, 'the real one').toBe('byfallback');
     } finally {
       os.tmpdir = realTmpdir;
-      if (before === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = before;
+      restore();
     }
     cleanup(w.root);
   });

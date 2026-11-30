@@ -156,9 +156,7 @@ describe('markers: the call\'s marks on disk, markCall, callSince and journalSiz
 describe('markers: the marker paths', () => {
   // The workflow home is handed over explicitly: the marker lives under its
   // markers folder, keyed by the sha1 of the root (SHA1_THING, of /repos/thing).
-  // A session marker lives under the session's TMPDIR.
   const WH = '/w/home/.workkit';
-  const TMP = '/w/tmp';
 
   test('reviewMarkerPath is the review marker dir plus the sha of the root', async () => {
     expect(await markers().reviewMarkerPath('/repos/thing', WH), 'the path').toBe(`${WH}/markers/claude-review-marker/${SHA1_THING}`);
@@ -180,8 +178,13 @@ describe('markers: the marker paths', () => {
     expect(markers().sessionKey('a1-b.c'), 'the key').toBe('a1_b_c');
   });
 
-  test('sessionMarker is the named dir plus the session id with every non-alphanumeric as _', async () => {
-    expect(await markers().sessionMarker('workkit-thing', 'ab-12/c.d e', TMP), 'the path').toBe(`${TMP}/workkit-thing/ab_12_c_d_e`);
+  test('case 1: sessionMarkerPath is the kind\'s folder under the machine folder\'s markers plus the session key', async () => {
+    expect(await markers().sessionMarkerPath('k', 'ab-12/c.d e', '/h'), 'the path').toBe('/h/markers/k/ab_12_c_d_e');
+  });
+
+  test('case 2: the checkpoint marker and a pass are their kind\'s folder plus the session key', async () => {
+    expect(await markers().checkpointMarkerPath('s-1', '/h'), 'the checkpoint marker').toBe('/h/markers/claude-checkpoint-marker/s_1');
+    expect(await markers().passPath('ship', 's-1', '/h'), 'the ship pass').toBe('/h/markers/claude-ship-pass/s_1');
   });
 });
 
@@ -297,22 +300,27 @@ describe('markers: editPass, the one writer of a session\'s pass', () => {
   const SHIP = `${PASS_HOME}/markers/claude-ship-pass/sess_1`;
   const edit = (pass, facts, fn) => markers().editPass(pass, facts, fn);
 
-  test('case 48: an edit that changes nothing writes nothing; a failed write resolves a reason naming the pass\'s path; no session id reads nothing', async () => {
-    const spent = passFacts({ files: { [SHIP]: 'commit' } });
-    expect(await edit('ship', spent.facts, () => ''), 'an edit that lands').toBe(null);
-    expect(spent.writes, 'the edit\'s text written to the pass').toEqual([{ path: SHIP, text: '' }]);
+  test('case 10: the edit goes to the facts\' editMarker once, with the session\'s ship pass path and the edit itself; an editMarker resolving true is { wrote: true, failed: null }', async () => {
+    const spent = passFacts({ text: 'commit' });
+    const fn = () => '';
+    expect(await edit('ship', spent.facts, fn), 'an edit that lands').toEqual({ wrote: true, failed: null });
+    expect(spent.edits.map((call) => [call.path, call.edit === fn]), 'one call, the ship pass and the edit given').toEqual([[SHIP, true]]);
+  });
 
-    const same = passFacts({ files: { [SHIP]: 'commit' } });
-    expect(await edit('ship', same.facts, (held) => held), 'an edit that changes nothing').toBe(null);
-    expect(same.writes, 'nothing written').toEqual([]);
+  test('an editMarker resolving false, or no session id, is { wrote: false, failed: null }; no session id calls no editMarker', async () => {
+    const same = passFacts({ text: 'commit' });
+    expect(await edit('ship', same.facts, (held) => held), 'an edit that changes nothing').toEqual({ wrote: false, failed: null });
 
-    const failed = passFacts({ files: { [SHIP]: 'commit' }, writeFails: true });
-    const reason = await edit('ship', failed.facts, () => '');
-    expect(typeof reason === 'string' && reason.includes(SHIP), `a reason holding ${SHIP}, got: ${JSON.stringify(reason)}`).toBe(true);
+    const none = passFacts({ text: 'commit', sessionId: null });
+    expect(await edit('ship', none.facts, () => ''), 'no session id').toEqual({ wrote: false, failed: null });
+    expect(none.edits, 'editMarker never called').toEqual([]);
+  });
 
-    const none = passFacts({ files: { [SHIP]: 'commit' }, sessionId: null });
-    expect(await edit('ship', none.facts, () => ''), 'no session id').toBe(null);
-    expect([none.reads, none.writes], 'nothing read, nothing written').toEqual([[], []]);
+  test('case 11: an editMarker that rejects resolves wrote false and a failed reason naming the pass\'s path', async () => {
+    const failed = passFacts({ text: 'commit', writeFails: true });
+    const got = await edit('ship', failed.facts, () => '');
+    expect(got?.wrote, `wrote is false, got: ${JSON.stringify(got)}`).toBe(false);
+    expect(typeof got?.failed === 'string' && got.failed.includes(SHIP), `a failed reason holding ${SHIP}, got: ${JSON.stringify(got)}`).toBe(true);
   });
 });
 

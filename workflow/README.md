@@ -33,7 +33,7 @@
 | `lib/run-lock.js` | The run lock: the take and its judge, the pid file, the record beside the lock, the live and held reads, the end request, the end of a run's processes and the listing and sweep of the narrowed runs' slots, CJS |
 | `lib/run-paths.js` | Where a detached run logs and locks, the suite's, the supervised run's, the CI watch's and a narrowed run's slot; the slots a repo holds, and a slot cleared, CJS |
 | `lib/body.js` | A detached Node body's end: its last line `<prefix>: exit <code>`, and its signal codes, CJS |
-| `lib/lock.js` | The lock folder's rules: the claim, a run lock's mark, its retire and adopt, the plain mutex and the state mutex's path, the marker write and the markers' sweep, CJS, requiring `lib/run.js`, `lib/read.js` and `lib/proc-state.js`, and `hooks/mods/markers.js` only for the sweep |
+| `lib/lock.js` | The lock folder's rules: the claim, a run lock's mark, its retire and adopt, the plain mutex and the state mutex's path, the marker write, its locked edit and the markers' sweep, CJS, requiring `lib/run.js`, `lib/read.js` and `lib/proc-state.js`, and `hooks/mods/markers.js` only for the sweep |
 | `lib/proc-state.js` | A process's state: its `/proc` fields, and whether it ended and waits uncollected, CJS, requiring nothing beyond Node; a program it starts goes through the starter its caller hands it |
 | `lib/attach.js` | A call attached to a run: the tail of its log, painted in process, its look, the run under a supervisor already, and the view, the log reads and the path compare `watch.js` shares, CJS |
 | `lib/detach.js` | The detached runner's launcher (`node detach.js`, which `lib/runs.js` runs as a process of its own) and its supervisor: its checks and its ends, requiring `lib/run.js`, `lib/pulse.js`, `lib/tree.js` and `lib/write.js`, and `lib/settings.js` only with `--root` |
@@ -53,7 +53,7 @@
 | `lib/say.js` | The line helpers the kit's Node commands share, CJS, requiring only `lib/pause.js` |
 | `lib/read.js` | The read of a file that may not be there, CJS, requiring nothing beyond Node |
 | `lib/step-value.js` | The one append a CI step's value takes (`appendTo`), to the file `GITHUB_ENV` or `GITHUB_OUTPUT` names, for the scripts under `.github/scripts/`, CJS, requiring only `lib/say.js` |
-| `lib/io.js` | The real machine as the hooks module's io (`ioIn(env)`, the twin of `hooks/register.js`'s `ioOf`), for the `gh` shim's gate, git's hooks' judge and the `status:building` reads, CJS, requiring `lib/run.js`, `lib/git.js` and `lib/read.js` |
+| `lib/io.js` | The real machine as the hooks module's io (`ioIn(env)`, the twin of `hooks/register.js`'s `ioOf`), for the `gh` shim's gate, git's hooks' judge and the `status:building` reads, CJS, requiring `lib/run.js`, `lib/git.js`, `lib/read.js` and `lib/lock.js`, and `hooks/mods/facts.js` and `log.js` only for a marker's edit |
 | `lib/write.js` | The write of a file through a temp file and a rename (`writeWhole`), so a reader never sees it half-written, a JSON file changed whole on it (`editJson`), and a JSON file's value as jq reads it (`readJsonText`), CJS, requiring `lib/voice.js`, `lib/platform.js` and `lib/link.js` (the `lib/write.js` entry) |
 | `lib/voice.js` | The kit's one voice: the color gate, the five levels, the title, the section and the closing line, a relayed line made plain, a tool's lines warned, the wait line, the process's own quiet and indent, CJS, requiring only `lib/say.js` |
 | `lib/spin.js` | The moving wait line: a worker thread draws the frames while the caller's call runs, on the terminal device a logged command names or on stderr, CJS, requiring only `lib/voice.js` |
@@ -438,7 +438,7 @@
   - The package record is its sibling: the packages a green `npm test` other than the bare root run proved.
     - It has its own file, `~/.workkit/markers/claude-package-marker/<sha1 of the repo root>` (`pkgRecordPath`), never the suite's.
     - It holds one line per package, `<id> <pkg>`: the package folder relative to the root (`.` for the root), after its own tree id hashed before the run.
-    - `writePkgRecord(root, tree, pkg)` works under the record's lock, `<record>.lock`, taken by `takeLock` in `lib/lock.js` (the folder, then its `claim` create-only).
+    - `writePkgRecord(root, tree, pkg)` works under the record's lock, `<record>.lock`, taken by `takeLock` in `lib/lock.js` (the folder, then its tagged `claim` create-only).
     - It keeps every line whose package is not `<pkg>` and appends `<tree> <pkg>` (`pkgRecordText`), moved onto the record from `<record>.tmp.<pid>`, so overlapping package runs each keep their line.
   - Each write sweeps the markers folder, removing every regular file one folder under it older than 7 days (`sweepMarkers` in `lib/lock.js`); a lock folder there is left alone.
     - The package record sweeps before its write; the suite record after it, through `writeMarker`.
@@ -623,7 +623,7 @@
   - A lock a live run holds answers 3 with nothing run.
     - Since a command may return 3 itself, `held=` is answered, the holder's pid, only then.
   - A lock whose run is over is taken over: its done file written, its pid gone, or no pid once its taker is gone or its wait has run out.
-    - A lock with no pid file is judged by its taker, the process that took it: the pid that is the first field of the tag its claim names (`tagPid`).
+    - A lock with no pid file is judged by its taker, the process that took it: the pid that is the first field of the tag its claim names (`markPid`).
       - A taker that lives is waited for, up to `WK_LAUNCH_WAIT` seconds (60; a value that is not a finite number of 0 or more counts as unset, `nonNegativeOf` in `lib/bounded.js`), while the lock has no pid file. Once the pid file is there, the lock is judged by it, so a launch slower than five seconds keeps its lock and the second call answers 3.
       - Still no pid file when that wait runs out: the run is over, and the take takes the lock, as for a lock with no taker. A live taker only makes the take wait longer, never fail, so a launcher ended before its pid write whose pid another process now holds blocks nothing.
       - A taker that is gone: the run is over, and the lock is taken at once.
@@ -662,13 +662,13 @@
   - `sweepSlots(base)` removes each of those whose run was cut off, through `retireJudged`: its done file over a day old (a run whose answer no call collected), or a `gone` mark at any age. A live remover's slot stays. It answers the slots it removed.
 - `lib/lock.js`:
   - The lock folder's rules, CJS, the one home of the run lock's.
-  - `claimDir(dir, tag)`: true only for the one caller that makes `<dir>` and then creates `<dir>/claim` create-only, since a `mkdir` may answer 0 to two racing callers.
-    - With a tag, the run lock's form: a folder that holds anything is another caller's, false. In an empty one it writes `id.<tag>`, creates `claim` create-only holding `<tag>`, and writes `id.<tag>` once more, since a removal still running in that folder may have deleted it. A lost claim takes its own `id.<tag>` back, false.
+  - `claimDir(dir, tag)`, the claim a run lock and the plain mutex take: true only for the one caller that makes `<dir>` and then creates `<dir>/claim` create-only, since a `mkdir` may answer 0 to two racing callers.
+    - A folder that holds anything is another caller's, false. In an empty one it writes `id.<tag>`, creates `claim` create-only holding `<tag>`, and writes `id.<tag>` once more, since a removal still running in that folder may have deleted it. A lost claim takes its own `id.<tag>` back, false.
   - A run lock folder holds two things for the lock's whole life: `claim`, holding the taker's tag, which decides who made the lock; and that taker's mark file, `id.<tag>`.
-    - A tag is no other take's on the machine: the pid of the process that made it, a count of the tags it made, and a random part, dot-separated (`lockTag`). `tagPid(tag)` reads the pid back; a first field that is no number (`orphan`, `x`) is null.
+    - A tag is no other take's on the machine: the pid of the process that made it, a count of the tags it made, and a random part, dot-separated (`lockTag`). `markPid(mark)` reads back the pid of a mark's tag (`id.<tag>`, `gone.<tag>`); a first field that is no number (`orphan`, `x`), or no mark, is null.
   - `lockMark(dir)` is the lock's mark, in this order: the `id.<tag>` that `claim` names, when that file is there; else the `gone.<tag>` file (a removal under way); else `id.orphan` (an adopted folder); else null.
     - Any other `id.*` is the leftover of a taker that lost the claim: ignored, and gone with the folder.
-  - `retireLock(dir, mark)` is the one removal of a run lock that holds files: it renames that exact `id.*` or `gone.*` mark to `gone.<its own tag>`. Only then it deletes the lock's other files, then `claim`, then its `gone` file, then the folder. `claim` is not a mark it takes. An empty folder holds no lock, and goes by `adoptLock`'s removal.
+  - `retireLock(dir, mark)` is the one removal of a lock that holds files, the run lock's and the plain mutex's: it renames that exact `id.*` or `gone.*` mark to `gone.<its own tag>`. Only then it deletes the lock's other files, then `claim`, then its `gone` file, then the folder. `claim` is not a mark it takes. An empty folder holds no lock, and goes by `adoptLock`'s removal.
     - So a removal cut off mid-way leaves a folder that still holds its `gone` mark, or an empty one, never files with no mark.
     - A rename is atomic, so of two callers that name one mark, one wins. The other, its mark no longer there, gets false with the folder as it was, and judges the lock again from the start.
     - A `gone.<tag>` mark belongs to the removal that made it: `retireLock` answers false, the folder as it was, while the pid in its tag lives. A tag whose first field is no number (`gone.x`) counts as a remover that is gone. So two removals never run in one folder, and a slow remover never deletes files of a lock made after it.
@@ -682,12 +682,19 @@
     - A `gone.<tag>` mark whose remover lives is answered `null` at once, the judge never asked and nothing touched.
     - The take's judge answers a live holder's pid; every other yes or no of `lib/lock.js` and `lib/run-lock.js` is a boolean.
     - So a caller acting on an old judgment never removes a lock made after it: that lock holds another mark.
-    - The callers: the take's takeover and the owner's drop, a foreground run's too, and `sweepSlots`; a signal before the pid and a failed launch retire by the run's own mark.
-  - `takeLock(dir)` and `dropLock(dir)` are the plain mutex: its parent made, then `claimDir(dir)` tried 50 times 100 ms apart, the caller going ahead either way; the claim dropped before the folder, so a taker that claims it between the two keeps it. The package record's write and the heal's state step take their locks so.
+    - The callers: the take's takeover and the owner's drop, a foreground run's too, `sweepSlots`, and the plain mutex's `takeLock`; a signal before the pid and a failed launch retire by the run's own mark.
+  - `takeLock(dir)` and `dropLock(dir)` are the plain mutex: its parent made, then `claimDir(dir, lockTag())` tried 50 times 100 ms apart, or not taken at once when this process cannot write the parent, the caller going ahead either way. The package record's write and the heal's state step take their locks so.
+    - The tag names its holder as a run lock's does: the folder holds `claim` and `id.<tag>`, and the process keeps the tag for its `dropLock`.
+    - A try that finds the lock held asks `retireJudged` whether it is over: true when its mark's pid has ended (`markPid`, `pidAlive`). A lock whose holder ended is retired and claimed on the same try; one whose holder runs is never removed, and the taker answers false after the wait.
+    - A folder whose mark names no holder (no mark, an older kit's `claim` alone, or `id.orphan`) is judged over only on the last try, after the whole wait, and only when it holds the same names this taker saw on its first failed try and no `id.<tag>` in it names a process that still runs (a taker before its claim); the taker then adopts it (`adoptLock`) and holds it.
+    - `dropLock(dir)` retires the lock this process took on `dir` by its own mark (`retireLock`): its mark, its claim and the folder. A path it holds no tag for is left as it is.
   - `stateLockPath(userDir)` is the state mutex's path, `<user dir>/.state.lock`: the one spelling the heal's state step, the home slug's write, the command's site writes and the Discussions cache take it by.
   - `sweepMarkers(home)` is the kit's own marker cleaner: every regular file one folder under the markers folder (`markersDir` in `hooks/mods/markers.js`) older than 7 days removed, a folder there never entered. The `gh` shim runs it after its journal append (`identity/call.js`).
   - `writeMarker(file, home, text)` is the one writer of a marker and of the suite record: `<text>` at `<file>` (empty by default), its folder made first, then `sweepMarkers(home)`.
-    - Its callers: `review/mark.js` and `triage/mark.js`, with no text, `checkpoint/mark.js`, with the time in milliseconds, and `lib/records.js`'s `writeSuiteRecord`, with the record's text.
+    - Its callers: `review/mark.js` and `triage/mark.js`, with no text, `checkpoint/mark.js`, with the time in milliseconds, `lib/records.js`'s `writeSuiteRecord`, with the record's text, and `editMarker`.
+  - `editMarker(file, home, edit)` is a marker's locked edit: under `<file>.lock` (`takeLock`), the text read, `edit` applied, a changed text written through `writeMarker`, so the sweep runs, and an unchanged text written nowhere; the lock dropped on every way out. It resolves whether it wrote.
+    - No file there takes no lock, makes no folder and writes nothing; a lock not taken in time edits anyway, as `writePkgRecord` does. The sweep never enters a folder, so the lock is safe from it.
+    - Its caller is `lib/io.js`'s `editMarker`: the chain from there to an owner pass's edit is the `lib/io.js` entry.
 - `lib/proc-state.js`:
   - A process's state, CJS, requiring nothing beyond Node, so workkit-core can ship it: its prepack copies it in as `proc-state.cjs`, and its `alive` and `groupLives` read through it.
   - `procStat(pid)` is the fields of `/proc/<pid>/stat` after the command name, `[state, ppid, pgrp, ...]`: null once the entry is gone, undefined when it cannot be read.
@@ -800,6 +807,7 @@
   - `ioIn(env)` is the io chain for a process whose variables are `env`, answered off the real machine in the shape the engine answers the hooks module (`../docs/hooks.md` § The hooks module).
   - Its `run` starts a program with `env` laid over the process's own, a child named `node` under this process's own Node; `runResult` is the engine's run answer.
   - Its `write` makes the file's missing folders first, as the engine's does, so a marker written into a new folder lands and nothing starts to make one.
+  - Its `editMarker(file, edit)` is `lib/lock.js`'s `editMarker` over the machine folder `sessionPassPath` resolves from `env` (`guardEnv` in `hooks/mods/facts.js`); `bashFacts` hands it on to `editPass` (`hooks/mods/markers.js`), which a guard's or the cut's pass edit goes through. The engine's io has none.
   - Its `readRange(path, offset, length)` is the twin of `ioOf`'s: at most `length` bytes from `offset`, empty past the end, null for a file it cannot read.
   - Its callers: the `gh` shim's gate (`identity/gate.js`), git's hooks' judge (`githooks/judge.js`), the `status:building` reads of `lib/hold.js` and `lib/snapshot.js` (its `run`), and the test library's real gate.
 - `lib/settings.js`:
@@ -1116,7 +1124,7 @@
     - the issue and pull request numbers among the positionals, an issue URL's included;
     - the `--add-label`/`--label` and `--remove-label` values, the title, the body files;
     - an `api` call's method and endpoint.
-  - `subAt` and the short flags' long names (`ALIASES`) are `identity/argv.js`'s; it exports `classify`, `journalLine`, `judge`, `main` and `gateFailed`.
+  - `subAt` and the short flags' long names (`ALIASES`) are `identity/argv.js`'s; it exports `classify`, `journalLine`, `sessionGates`, `judge`, `main` and `gateFailed`.
   - It gives one step `{ sub, number, add, remove }` per number the call names.
     - An `issue create` is one step carrying `title`.
   - It gives the call's kind.
@@ -1137,7 +1145,7 @@
     - a close (not `--reason "not planned"`, not `--duplicate-of`), or a flip adding `status:qa` or `status:complete`, through `proofVerdict` (`proof-guard.js`);
     - a flip adding `status:specced` through `specVerdict` (`spec-guard.js`);
     - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`), called once; a `file` line in the session's findings pass (`findingsPassOf`, `passPath` for `CLAUDE_CODE_SESSION_ID`) drops its block;
-    - then `spendFindingsPass` uses a `file` grant up as `docs/hooks.md` § `safety:owner-pass` rules, a failed write refusing the create;
+    - then `spendFindingsPass` uses a `file` grant up as `docs/hooks.md` § `safety:owner-pass` rules, a failed write refusing the create, and so a grant another call used first when the grant dropped the block (`needed`);
     - each with its facts from `lib/io.js`, whose run starts a child named `node` under the gate's own Node (`process.execPath`), so the tree id needs no node on PATH.
   - The repo is `WORKKIT_GATE_REPO`, the one the shim resolved, so no `--repo` is ever unreadable.
   - Every `gh` read runs `WORKKIT_REAL_GH`: the real gh the shim found, in git's spelling of its path.
@@ -1483,7 +1491,7 @@
     - Every line is kept, `#` lines included.
     - Only everything from the `--verbose` scissors line down, and the blank lines at either end, are dropped.
     - Then it runs, in this order: `commitMsgVerdict`, `shipGuardOf` (`hooks/mods/ship-guard.js`), `commitLanguageVerdict`, `commitAttributionVerdict` and `releaseCommitVerdict` (`hooks/mods/release-taken.js`).
-    - Once every ruling passed, `settleShipPass` (`hooks/mods/ship-guard.js`) writes what the guard's verdict owes the session's ship pass; a refused commit writes nothing, and a pass it cannot write refuses the commit with its own line.
+    - Once every ruling passed, `settleShipPass` (`hooks/mods/ship-guard.js`) writes what the guard's verdict owes the session's ship pass; a refused commit writes nothing, and a pass it cannot write, or a spent word another call used first, refuses the commit with its own line.
     - `commitLanguageVerdict` is `hooks/mods/commit-language.js`, skipped in a repo with no origin.
     - `commitAttributionVerdict` is `hooks/mods/commit-attribution.js`, run only when `attributionOff` (`hooks/mods/settings.js`) reads `commit.attribution` false in the repo's merged settings.
   - `pre-push` runs `shipGuardOf` alone, for the push, then `settleShipPass` the same way. What each grant covers is `docs/hooks.md` § `safety:owner-pass`.

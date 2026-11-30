@@ -1,7 +1,7 @@
-// The plain-data seam between the logic suites under test/hooks/ and the
-// hooks module's pure functions (hooks/mods/*.js). The Contract names each
-// function and the shape of every argument; the arguments are built here,
-// once, so every suite spells them the same way.
+// The seam between the logic suites under test/hooks/ and the hooks module's
+// pure functions (hooks/mods/*.js): plain data, and the real chain on a scratch
+// folder (chainFacts). The Contract names each function and the shape of every argument;
+// the arguments are built here, once, so every suite spells them the same way.
 
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +27,9 @@ const textOf = (result) => {
 };
 
 /** A process.run result, the shape $.process.run resolves with. */
-const { runResult } = require('../../workflow/lib/io');
+const { runResult, ioIn } = require('../../workflow/lib/io');
+const { mkTmp } = require('./harness');
+const { nodeHomeEnv } = require('./platform');
 
 /**
  * stateCheckContext's facts: `cwd` the session's directory (required),
@@ -120,37 +122,49 @@ const PASS_HOME = `${PASS_USER}/.workkit`;
 const PASS_SID = 'sess-1';
 
 /**
- * A session's pass facts over files in memory, as a guard's (bashFacts in hooks/mods/facts.js): `files` path to
- * text, `sessionId` the CLAUDE_CODE_SESSION_ID (null for none), `writeFails` every write rejecting as a read-only
- * file does. `reads` and `writes` record each path read and each `{ path, text }` written, in order.
+ * A session's pass facts, as a guard's (bashFacts in hooks/mods/facts.js): `sessionId` the CLAUDE_CODE_SESSION_ID
+ * (null for none), `text` the pass's text in memory (null for no file), `writeFails` the facts' `editMarker`
+ * rejecting as a read-only file does. Else `editMarker` runs the edit over the text and resolves whether it changed
+ * it, as the real one does. `edits` records each `{ path, edit }` handed to `editMarker`, in order.
  */
-const passFacts = ({ files = {}, sessionId = PASS_SID, writeFails = false } = {}) => {
-  const disk = new Map(Object.entries(files));
-  const reads = [];
-  const writes = [];
+const passFacts = ({ sessionId = PASS_SID, text = '', writeFails = false } = {}) => {
+  const edits = [];
+  let held = text;
   const io = {
     pluginRoot: KIT,
-    read: async (p) => { reads.push(p); return disk.has(p) ? disk.get(p) : null; },
-    exists: async (p) => { reads.push(p); return disk.has(p); },
-    stat: async (p) => { reads.push(p); return disk.has(p) ? { isFile: true, size: disk.get(p).length } : null; },
-    write: async (p, text) => {
+    editMarker: async (p, edit) => {
+      edits.push({ path: p, edit });
       if (writeFails) throw new Error(`EACCES: permission denied, open '${p}'`);
-      writes.push({ path: p, text });
-      disk.set(p, text);
+      if (held === null) return false;
+      const next = edit(held);
+      const changed = next !== held;
+      held = next;
+      return changed;
     },
-    top: async () => null,
-    list: async () => [],
-    run: async () => null,
-    real: async (p) => p,
-    now: () => 0,
   };
   const env = { HOME: PASS_USER, WORKFLOW_HOME: PASS_HOME, ...(sessionId === null ? {} : { CLAUDE_CODE_SESSION_ID: sessionId }) };
-  return {
-    facts: mods('facts').bashFacts(io, env, { cwd: '/w/repo' }), reads, writes, disk,
-  };
+  return { facts: mods('facts').bashFacts(io, env, { cwd: '/w/repo' }), edits };
+};
+
+/**
+ * A session's pass facts over the real chain (bashFacts on ioIn) in a scratch machine folder from mkTmp: the
+ * session `s-1`, its <kind> pass (`ship` or `findings`) at `file` holding <text>, no file for null; `root` the
+ * folder the call runs in.
+ */
+const chainFacts = (kind, text) => {
+  const root = mkTmp('pass-chain-');
+  const home = path.join(root, '.workkit');
+  const file = path.join(home, 'markers', `claude-${kind}-pass`, 's_1');
+  if (text !== null) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  const env = nodeHomeEnv(root, { PATH: process.env.PATH, WORKFLOW_HOME: home, CLAUDE_CODE_SESSION_ID: 's-1' });
+  return { facts: mods('facts').bashFacts(ioIn(env), env, { cwd: root }), file, root };
 };
 
 module.exports = {
   mods, textOf, mergedSettings, runResult, stateFacts, reminderFacts, standardsState, REMINDER_ROOT,
   sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry, ORDER_WORDS, counts, said, passFacts, PASS_HOME,
+  chainFacts,
 };

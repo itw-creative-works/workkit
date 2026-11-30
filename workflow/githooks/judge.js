@@ -48,7 +48,8 @@ function messageOf(text) {
 
 // commit-msg's five rulings in order, the first deny ending it, the notices
 // kept; a ship-guard spend or grant writes the ship pass once every ruling
-// passed, and a pass that cannot be written refuses the commit with its own line.
+// passed, and a pass that cannot be written, or a word another call used
+// first, refuses the commit with its own line.
 async function commitMsg(g, root, file) {
   const message = messageOf(fs.readFileSync(path.resolve(root, file), 'utf8'));
   const facts = mod('commit-gate').commitFacts(g, root, message);
@@ -68,13 +69,14 @@ async function commitMsg(g, root, file) {
     if (verdict?.spend || verdict?.grant) guard = verdict;
     if (verdict?.context) notices.push(verdict.context);
   }
-  const unwritten = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
-  if (unwritten) return unwritten;
+  const refused = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
+  if (refused) return refused;
   return notices.length > 0 ? { context: notices.join('\n') } : null;
 }
 
 // pre-push's one ruling, the ship guard; a push let through on `push` uses it
-// up, and a pass that cannot be written refuses the push with its own line.
+// up, and a pass that cannot be written, or a word another call used first,
+// refuses the push with its own line.
 async function prePush(g, root) {
   const verdict = await mod('ship-guard').shipGuardOf(g, { kind: 'push', root });
   if (verdict?.deny) return verdict;

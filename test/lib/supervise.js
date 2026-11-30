@@ -7,8 +7,8 @@
  * process that acts on a lock once a file appears, a pid that has ended, a node
  * attached to a run through attachRun, the end wait a case sets in process, and a
  * detached body in Node with a command that rides out signals.
- * Consumers: test/scripts/detach.test.js, runs.test.js, lock.test.js, script-shell-detached.test.js, prove.test.js,
- * supervise.test.js, watch.test.js, tree.test.js, logs-dir.test.js and test/lib/supervise-world.js.
+ * Consumers: test/scripts/detach.test.js, runs.test.js, lock.test.js, script-shell-detached.test.js, prove.test.js, supervise.test.js,
+ * watch.test.js, tree.test.js, logs-dir.test.js, attach-floor.test.js, workflow-standards/loud-failures.test.js, workkit-cli/setup.test.js and test/lib/supervise-world.js.
  */
 
 const fs = require('fs');
@@ -19,6 +19,7 @@ const {
 const {
   IS_WINDOWS, jsPath, spawnSync, RUN_JS,
 } = require('./platform');
+const { underEnv } = require('./under-env');
 
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib');
 const ATTACH = path.join(LIB, 'attach.js');
@@ -136,15 +137,7 @@ const attachArgv = (log, lock, pid, marker = null) => ['-e', [
 ].join('\n')];
 
 /** What <fn> resolves to, awaited with WK_END_WAIT at <seconds> in this process, the variable put back after. */
-const underEndWait = async (seconds, fn) => {
-  const saved = process.env.WK_END_WAIT;
-  process.env.WK_END_WAIT = String(seconds);
-  try {
-    return await fn();
-  } finally {
-    if (saved === undefined) delete process.env.WK_END_WAIT; else process.env.WK_END_WAIT = saved;
-  }
-};
+const underEndWait = (seconds, fn) => underEnv({ WK_END_WAIT: String(seconds) }, fn);
 
 /** The node source of a command that rides out HUP, INT and TERM and, once <go> exists, writes <ended> and exits <code>. */
 const ridesSignals = (go, ended, code = 0) => [

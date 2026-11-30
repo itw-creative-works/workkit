@@ -10,6 +10,7 @@ const { stripVTControlCharacters } = require('util');
 const door = require('./lib/harness');
 const { IS_WINDOWS, NO_EXEC_BIT, stubToolJs } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
+const { savedEnv } = require('./lib/under-env');
 const { listsOf, marksOf } = require('./lib/run-lists');
 
 const { describe, test, expect, mkTmp, run, needs } = door;
@@ -289,7 +290,7 @@ describe('harness: noDisplay', () => {
   });
 
   test('with no argument it reads this process', () => {
-    const held = { DISPLAY: process.env.DISPLAY, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY };
+    const restore = savedEnv(['DISPLAY', 'WAYLAND_DISPLAY']);
     try {
       process.env.DISPLAY = ':0';
       delete process.env.WAYLAND_DISPLAY;
@@ -297,10 +298,7 @@ describe('harness: noDisplay', () => {
       delete process.env.DISPLAY;
       expect(door.noDisplay()).toBe(process.platform === 'linux' ? NO_DISPLAY : false);
     } finally {
-      for (const [name, value] of Object.entries(held)) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
+      restore();
     }
   });
 });

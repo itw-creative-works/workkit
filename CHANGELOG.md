@@ -7,6 +7,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- [#587](../../issues/587) - Two edits of one owner pass at once no longer lose one: a guard or `workkit ship cut` edits the pass under a lock and through the marker writer, so the old-marker sweep runs too, and every session-keyed marker is named by one builder.
+- [#588](../../issues/588) - One owner word now lets exactly one call through, since the locked edit that uses it up decides, and a plain lock left by a process that stopped is cleared by the next taker instead of costing every later one a 5-second wait.
+
 ## [0.111.0] - 2026-11-29
 
 ### Added

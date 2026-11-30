@@ -10,6 +10,7 @@ const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../lib/harnes
 const {
   IS_WINDOWS, NODE_DIR, gitPath, homeEnv, shellPath,
 } = require('../lib/platform');
+const { savedEnv } = require('../lib/under-env');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'jobs', 'claude-nightly', 'nightly-payload.js');
 const {
@@ -123,13 +124,12 @@ describe('jobs/nightly-payload: the transcript index', () => {
 
   test('WORKKIT_CLAUDE_PROJECTS overrides the root', () => {
     const root = mkProjects([{ project: 'repo-a', name: 'session.jsonl', agoHours: 1 }]);
-    const previous = process.env.WORKKIT_CLAUDE_PROJECTS;
+    const restore = savedEnv(['WORKKIT_CLAUDE_PROJECTS']);
     process.env.WORKKIT_CLAUDE_PROJECTS = root;
     try {
       expect(transcriptIndex({ home: '/nonexistent', now: NOW }).length, 'the env seam points the walk at the fixture').toBe(1);
     } finally {
-      if (previous === undefined) delete process.env.WORKKIT_CLAUDE_PROJECTS;
-      else process.env.WORKKIT_CLAUDE_PROJECTS = previous;
+      restore();
     }
     cleanup(root);
   });

@@ -80,15 +80,39 @@ const mkWorld = ({ signedIn = true, cache = true, tokenUrl = NO_SERVICE } = {}) 
 };
 
 /**
- * Run the shim with `args` from `cwd` (the rostered repo by default), PATH the
- * shim's folder, any `extraDirs`, the stub's, then node; `claude: false` leaves
- * CLAUDECODE unset, `env` adds variables, and `noJq` swaps the system part for
- * node's folder and a mirror holding no jq. Neither token name is in the env, so null means unset.
+ * The env a shim run gets: the world's home, PATH the shim's folder, any `extraDirs`, the folder of <stub>
+ * (a makeGhStub stub, or any `{ binDir }` holding a `gh` stand-in), then node; `claude: false` leaves
+ * CLAUDECODE unset, `env` adds variables, and `noJq` swaps the system part for node's folder and a mirror
+ * holding no jq. Neither token name is in it, so null means unset, nor GH_REPO unless `env` names it.
+ * `remote` is CLAUDE_CODE_REMOTE (unset by default); `tempDir`, when given, is the temp folder in every
+ * name Node reads one by, HOME then native.
+ */
+const shimEnv = (world, stub, {
+  claude = true, env: extra = {}, extraDirs = [], noJq = false, remote, tempDir,
+} = {}) => {
+  const dirs = [path.dirname(world.shim), ...extraDirs, stub.binDir];
+  const env = homeEnv(world.home, {
+    PATH: noJq
+      ? [...dirs, NODE_DIR, basePathWithout(world.root, 'jq')].join(path.delimiter)
+      : systemPathWith(...dirs, NODE_DIR),
+    ...(claude ? { CLAUDECODE: '1' } : {}),
+    ...(remote === undefined ? {} : { CLAUDE_CODE_REMOTE: remote }),
+    ...extra,
+  });
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
+  if (!('GH_REPO' in extra)) delete env.GH_REPO;
+  if (tempDir) Object.assign(env, nodeTempEnv(tempDir), { HOME: world.home });
+  return env;
+};
+
+/**
+ * Run the shim with `args` from `cwd` (the rostered repo by default), under shimEnv's env, which `claude`,
+ * `env`, `extraDirs`, `noJq`, `remote` and `tempDir` shape.
  * `keyboard: true` runs it at script's terminal, `stderr` then all it showed.
- * `remote` is CLAUDE_CODE_REMOTE (unset by default); `api`, when given, the stub's `gh api` routes.
+ * `api`, when given, is the stub's `gh api` routes.
  * `field` and `issues` are the stub's view fixtures, `input` the shim's stdin, and
  * `script`, when given, a bash command line run in place of the shim, `gh` on PATH being it.
- * `tempDir`, when given, is the temp folder in every name Node reads one by, HOME then native.
  * `ghBin` in the result is the stub's own folder.
  */
 const runShim = (world, args, {
@@ -99,20 +123,10 @@ const runShim = (world, args, {
   const stub = makeGhStub({
     env: ['GH_TOKEN', 'GH_REPO'], field, issues, api,
   });
-  const dirs = [path.dirname(world.shim), ...extraDirs, stub.binDir];
-  const env = homeEnv(world.home, {
-    PATH: noJq
-      ? [...dirs, NODE_DIR, basePathWithout(world.root, 'jq')].join(path.delimiter)
-      : systemPathWith(...dirs, NODE_DIR),
-    ...(claude ? { CLAUDECODE: '1' } : {}),
-    ...(remote === undefined ? {} : { CLAUDE_CODE_REMOTE: remote }),
-    ...extra,
+  const env = shimEnv(world, stub, {
+    claude, env: extra, extraDirs, noJq, remote, tempDir,
   });
   if (noJq) expect(which('jq', env.PATH), 'the world\'s PATH holds no jq').toBe(null);
-  delete env.GH_TOKEN;
-  delete env.GITHUB_TOKEN;
-  if (!('GH_REPO' in extra)) delete env.GH_REPO;
-  if (tempDir) Object.assign(env, nodeTempEnv(tempDir), { HOME: world.home });
   if (keyboard) {
     const res = atTerminal([BASH, ...shimArgv(world.shim, args)], { env, cwd, dir: world.root });
     return {
@@ -1042,9 +1056,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
       `fs.writeFileSync(${jsPath(ready)}, String(process.pid));`,
       'setInterval(() => {}, 1000);',
     ].join('\n'));
-    const env = homeEnv(world.home, { PATH: systemPathWith(path.dirname(world.shim), dir, NODE_DIR) });
-    delete env.GH_TOKEN;
-    delete env.GITHUB_TOKEN;
+    const env = shimEnv(world, { binDir: dir }, { claude: false });
     const shim = start(world.shim, ['issue', 'list'], { cwd: world.rostered, env });
     t.after(async () => {
       // The real gh outlives a shim that never passed the TERM on; ESRCH means it is gone.
@@ -1077,15 +1089,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
     const world = mkWorld({ cache: false, tokenUrl: `${url}/token` });
     const tmp = mkTmp('wk-gh-shim-hold-tmp-');
     const stub = makeGhStub();
-    const env = {
-      ...homeEnv(world.home, { PATH: systemPathWith(path.dirname(world.shim), stub.binDir, NODE_DIR), CLAUDECODE: '1' }),
-      ...nodeTempEnv(tmp),
-      HOME: world.home,
-      GITHUB_SERVER_URL: url,
-      GITHUB_API_URL: url,
-    };
-    delete env.GH_TOKEN;
-    delete env.GITHUB_TOKEN;
+    const env = shimEnv(world, stub, { env: { GITHUB_SERVER_URL: url, GITHUB_API_URL: url }, tempDir: tmp });
     const body = 'held body: ünïcode\nno line end';
     const shim = start(world.shim, ['issue', 'comment', '1', '--body-file', '-'], { cwd: world.rostered, env, input: body });
     t.after(() => shim.end('SIGKILL'));

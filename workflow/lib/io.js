@@ -1,7 +1,8 @@
 /**
  * workflow/lib/io.js: the real machine as the hooks module's io, the chain
  * hooks/register.js hands a guard (its `ioOf`), answered here by git, bash, npm
- * and node run for real with the env given, and files read and statted off disk.
+ * and node run for real with the env given, files read and statted off disk,
+ * and a marker's locked edit.
  * The gh shim's gate, the git hooks' judge and the test library's real-gate.js
  * build their facts from it.
  */
@@ -11,6 +12,7 @@ const path = require('path');
 const { spawnSync } = require('./run');
 const { repoRoot } = require('./git');
 const { readOrNull } = require('./read');
+const { editMarker } = require('./lock');
 
 const KIT = path.join(__dirname, '..', '..');
 
@@ -70,6 +72,13 @@ const ioIn = (env) => ({
   write: async (p, text) => {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, text);
+  },
+  // A marker's locked edit (lib/lock.js), over the machine folder a guard reads
+  // from these variables (guardEnv); the hooks' modules load only when it runs.
+  editMarker: async (p, edit) => {
+    const { guardEnv } = require('../../hooks/mods/facts.js');
+    const { userDirOf } = require('../../hooks/mods/log.js');
+    return editMarker(p, userDirOf(guardEnv({ pluginRoot: KIT }, env)), edit);
   },
   now: () => Date.now(),
 });

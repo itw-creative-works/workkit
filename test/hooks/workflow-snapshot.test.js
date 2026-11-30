@@ -20,6 +20,7 @@ const {
 const { homeOf } = require('../lib/workflow-home');
 const { scratchKit, shimArgv, journalFileText } = require('../lib/identity');
 const { mods, ghEntry } = require('../lib/mods-inputs');
+const { underEnv } = require('../lib/under-env');
 
 const KIT = path.join(__dirname, '..', '..');
 const SNAPSHOT = path.join(KIT, 'workflow', 'lib', 'snapshot.js');
@@ -323,13 +324,7 @@ describe('workflow:snapshot: the claim', () => {
     const before = signals.map((s) => process.listeners(s));
     // In process the take reads this process's env, so it gets the world's home.
     const home = { HOME: homeOf(w), USERPROFILE: homeOf(w), WORKFLOW_HOME: w.workflowHome };
-    const saved = Object.fromEntries(Object.keys(home).map((k) => [k, process.env[k]]));
-    Object.assign(process.env, home);
-    try {
-      await take(rootOf(w));
-    } finally {
-      for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    }
+    await underEnv(home, () => take(rootOf(w)));
     const after = signals.map((s) => process.listeners(s));
     process.off('SIGHUP', callerHup);
     process.off('SIGTERM', callerTerm);

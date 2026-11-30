@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
 const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const { handLock, claimNaming, tagOf } = require('../../lib/supervise');
 const {
   SYSTEM_PATH, NODE_DIR, gitPath, which, linkTool, joinPath,
 } = require('../../lib/platform');
@@ -67,7 +68,9 @@ describe('standards.js: it fails loudly, never silently', () => {
     // up after 5s would delete another run's mutex on its way out.
     const repo = makeRepo({ settings: null });
     const home = mkTmp('wf-std-');
-    fs.mkdirSync(path.join(home, '.state.lock'), { recursive: true });
+    // The other run is this suite's own process, so its lock names a holder that still runs.
+    const tag = tagOf(process.pid);
+    handLock(path.join(home, '.state.lock'), { claim: claimNaming(tag), [`id.${tag}`]: '' });
     const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
     expect(output.includes('without the lock'), `says it proceeded unlocked, got: ${output}`).toBeTruthy();
     expect(fs.existsSync(path.join(home, '.state.lock')), 'the mutex it never held survives').toBeTruthy();

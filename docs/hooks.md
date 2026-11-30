@@ -97,8 +97,8 @@
   - The same derivation names the run locks and fallback logs of the detached suite run, supervised run, CI watch and narrowed runs' slots: `runPaths` in `workflow/lib/run-paths.js` names them all.
   - Every marker kind lives at `markers/<kind>/<sha1>` in the machine folder (`${WORKFLOW_HOME:-$HOME/.workkit}/markers`, `markersDir`).
     - It never lives in the temp folder a system cleaner empties, and nothing reads a marker anywhere else.
-    - Two kinds are keyed by their session id instead of a digest, every character but a letter or a digit as `_` (`sessionKey`).
-    - One is the checkpoint marker, `markers/claude-checkpoint-marker/<session>` (`checkpointMarkerPath` in `hooks/mods/markers.js`).
+    - Two kinds are keyed by their session id instead of a digest, every character but a letter or a digit as `_` (`sessionKey`), each path named by the one builder `sessionMarkerPath(dir, sessionId, home)` in `hooks/mods/markers.js`.
+    - One is the checkpoint marker, `markers/claude-checkpoint-marker/<session>` (`checkpointMarkerPath`).
     - `workkit checkpoint safe` writes it with the time in milliseconds, at the end of a `workkit:checkpoint` run that filed everything; a harness reads it, the kit nowhere.
     - The other is the owner passes, `markers/claude-<pass>-pass/<session>` (`passPath`), `findings` and `ship`: the hooks module writes them (§ `safety:owner-pass`).
     - The `gh` shim's gate reads and writes the findings pass (§ `safety:findings-guard`), git's hooks the ship pass (§ `safety:ship-guard`), and `workkit ship cut` writes it at a finished cut, each through `editPass`.
@@ -106,6 +106,7 @@
     - The `gh` shim's journal append (`journalAppend` in `workflow/identity/call.js`) runs it after it writes.
     - The package record writer (`writePkgRecord` in `workflow/lib/records.js`) runs it before it writes.
     - The suite record writer (`writeSuiteRecord`, beside it) and the review, triage and checkpoint marker verbs run it through `writeMarker` in `workflow/lib/lock.js`, after they write.
+    - An owner pass's edit in Node (`editPass`) runs it the same way, through `editMarker` beside it.
     - The sweep removes every regular file one folder under that base whose mtime is older than `MARKER_KEEP_DAYS` (7 days).
     - It never enters a folder there (a run lock).
   - The hooks module runs no sweep.
@@ -168,7 +169,7 @@
     - It also holds the gh journal folder and its sized listing, the per-call mark, the journals a call changed and their tail read.
     - Those are `journalDir`, `journalPath`, `journalSizes`, `journalFor`, `journalMarkText`, `journalMarks`, `journalsGrown`, `journalTail`, `journalLines`, `onIssue`.
     - It holds a call's start beside its mark (`callStartPath`, `callStartText`, `callStartOf`) and the triage marker's age limit `TRIAGE_MAX_AGE_S`.
-    - It holds an owner pass's path, its session read and its one writer (`passPath`, `sessionPassPath`, `heldPass`, `editPass`); what each pass holds is `PASSES`' in `hooks/mods/owner-pass.js`.
+    - It holds the one builder of a session-keyed marker's path (`sessionMarkerPath`), the checkpoint marker's path (`checkpointMarkerPath`), and an owner pass's path, its session read and its one writer (`passPath`, `sessionPassPath`, `heldPass`, `editPass`); what each pass holds is `PASSES`' in `hooks/mods/owner-pass.js`.
     - It holds the session's PATH with the `git` shim's folder first (`sessionPath`).
   - `text.js`: the small text rules, `chomp` (the text without its trailing newlines, as a shell's `$(...)` takes a program's output) and `lowered` (ASCII letters lowered, as `LC_ALL=C tr` folds them, which `safety:findings-guard` and every owner-word pattern, `triggered`'s and `ordersIn`'s, read through, § Owner words).
     - The engine's Node files and the jobs `require()` it too.
@@ -667,6 +668,8 @@
   - `push` is good for one push that sends something: `pre-push` letting it through removes it.
   - `ship` is good for one whole ship in each repo: every commit and push there, until that repo's `workkit ship cut` exits 0 and adds `shipped <root>`. So one "ship" covers a ship of two repos, one after the other.
   - Where `ship` covers the repo, a commit or push uses nothing up, a held `commit` or `push` included.
+  - The locked edit decides, never the read before it: a call let through on a one-time word (`file`, `commit`, `push`) goes through only when its own edit removed that word from the pass.
+    - So of two calls at once that read one grant, the second finds it gone and is refused. An `agent:ok` commit opening a ship uses no word, and goes through whatever its edit wrote.
   - A grant nobody used stays until it is used, or until the owner says no ("dont commit"). A ship that stops before its cut (a red CI run) keeps its grant, so the fix is pushed under the same word.
   - No grant is given back: an issue create or a push the network drops, or a commit a later hook of the repo's own refuses, has used its word. A `ship` grant is not used up that way.
 - A pass is no forgery check: it is a file an agent could write. It stops a slip, not an attack.
@@ -675,8 +678,9 @@
   - Beside it, over a pass's text: `grantFor(held, kind, root)`, the grant that lets a `commit` or `push` in the repo at `root` through (`ship` while no `shipped <root>` line, else the call's own word, else null); `spend(held, word)`, one line of the word removed;
   - `endShip(held, root)`, `shipped <root>` added once where `ship` is held; `openShip(held, root)`, `ship` added once and `shipped <root>` dropped. The prefix is `SHIPPED`.
   - A session's pass is read through `heldPass(pass, facts)` in `hooks/mods/markers.js`, over `sessionPassPath(pass, env)`: the file for `CLAUDE_CODE_SESSION_ID`, nothing read without one.
-  - Every guard and the cut change it through `editPass(pass, facts, edit)` there, the one writer: it reads the pass, applies the text edit and writes the result with the facts' own write, resolving null or the reason the write failed, the pass's path in it; no session id (nothing read), no pass file or an unchanged text writes nothing.
-    - It writes through the facts' `write` (the engine's `$.fs.write` in the module, `ioIn`'s in Node), not `writeMarker` in `workflow/lib/lock.js`: the module loads no `workflow/` file and runs no sweep, and every prompt already keeps a pass in use from the sweep.
+  - Every guard and the cut change it through `editPass(pass, facts, edit)` there, the one writer: it runs the facts' `editMarker(file, edit)` on the session's pass file, a locked edit whose rules are the `lib/lock.js` entry of `workflow/README.md`.
+    - It resolves `{ wrote, failed }`: whether the edit changed the pass, and null or the reason the edit failed, the pass's path in it. No session id calls nothing and wrote nothing.
+  - The hooks module's own write of a pass at an owner prompt is the engine's `$.fs.write` and takes no lock: the engine offers none.
 
 ### `docs:board-guard`: PostToolUse (Edit/Write)
 
@@ -1139,6 +1143,7 @@
   - An issue `gh` cannot answer for keeps the commit refused, and the line names it in the commit gate's wording: `ship-guard: could not read issue #N (gh could not answer), so its agent:ok label could not be checked.`
 - A merge commit is not judged: while a merge is in progress (`git rev-parse -q --verify MERGE_HEAD` answers), the commit goes through with no line and uses nothing up, so a `git pull` that merges always finishes.
 - A pass that cannot be written at a spend or a grant refuses the commit or push with its own line: it passed every ruling, the ship pass at `<path>` could not be written, so its grant could not be recorded.
+- A spend whose locked edit removed no word (another call at the same moment used it, or the pass went) refuses the commit or push: another call used the word `commit` or `push` first, so no grant is left, and the owner's word opens it again.
 - It does not make a pass hard to forge, and it does not judge `gh pr merge`. What "ship" runs is still the ship skill's, started on the agent's reading of the owner's message.
 - It does not judge a commit git makes with no `commit-msg` hook; the push that sends such a commit is judged:
   - a `git cherry-pick` commit goes through unjudged;
@@ -1146,7 +1151,7 @@
   - a plain `git rebase` rewrites its commits unjudged.
 - The logic is `shipGuardVerdict({ kind, held, root, cloud, agentOk })` in `hooks/mods/ship-guard.js`: null lets the call through using nothing up, `{ spend: true }` lets it through on its one-time word, `{ grant: true }` lets a commit through on `agent:ok`, `{ deny }` refuses it.
   - `shipGuardOf(g, { kind, root, message, issueView })` beside it reads the pass (`heldPass`), the cloud from `g.env`, the merge and the `agent:ok` answer for the judge.
-  - `settleShipPass(g, kind, root, verdict)` writes what the verdict owes the pass through `editPass` (`spend` for a spend, `openShip` for a grant), resolving null or the deny line for a pass it could not write.
+  - `settleShipPass(g, kind, root, verdict)` writes what the verdict owes the pass through `editPass` (`spend` for a spend, `openShip` for a grant), resolving null, the deny line for a pass it could not write, or the deny line for a spend that wrote nothing.
 
 ### `safety:tree-guard`: the git shim
 
@@ -1356,7 +1361,9 @@
 - The pass: a `file` grant lets the blocked create through while the setting is off, and the create uses it up (the grant rules: § `safety:owner-pass`).
   - The pass is the session's file `markers/claude-findings-pass/<session>` (`passPath`, § Platforms).
   - On every call with a create step the gate first asks `findingsPassOf(facts)` in `hooks/mods/findings-guard.js`, whether the pass of the call's `CLAUDE_CODE_SESSION_ID` holds a `file` line, then calls the verdict once; a held `file` drops its block. No session id (nothing read), no file or a pass with no `file` line keeps it.
-  - What uses the grant up is § `safety:owner-pass`'s rule; the mechanism is `spendFindingsPass(facts)`, one `file` line removed through `editPass`, and a pass it cannot write refuses the create with its own line naming the path.
+  - What uses the grant up is § `safety:owner-pass`'s rule; the mechanism is `spendFindingsPass(facts, needed)`, one `file` line removed through `editPass`, and a pass it cannot write refuses the create with its own line naming the path.
+    - `needed` is whether the grant dropped the verdict's block for this create; the gate passes true only then.
+    - A needed grant whose edit removed no `file` (another call at the same moment used it) refuses the create: another call used the grant first, so no file grant is left. Unneeded, nothing written is no refusal.
   - The refusal ends with the ship guard's hint: the word alone on its line always opens it.
   - The pass is no forgery check: it is a file under `~/.workkit/markers/` an agent could write, as it could the review and triage markers. It stops an agent drifting into filing.
 - The logic is `findingsVerdict({ steps, cwd, repo, facts })` in `hooks/mods/findings-guard.js`, one step per issue, a create's `{ sub: 'create', number: null, add, remove, title }` carrying its title.

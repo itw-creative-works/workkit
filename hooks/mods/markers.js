@@ -1,7 +1,7 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review, full-panel,
- * triage, checkpoint, suite and package markers, the owner passes (findings and ship), their session read and their one writer, the gh shim's journals, a call's mark of them
- * and the read of what it changed, the per-session marker, a file's age, and
+ * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones, the owner passes (findings and ship), their session read and their one writer, the gh shim's journals, a call's mark of them
+ * and the read of what it changed, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
  * cannot read, and the session's PATH with the
@@ -153,6 +153,17 @@ export async function markerPath(dir, anchor, home) {
   return `${markersDir(home)}/${dir}/${await sha1Hex(anchor)}`;
 }
 
+/**
+ * The marker file `<home>/markers/<dir>` holds for a session, keyed by the id
+ * itself (sessionKey), not a digest, so a harness finds it by name: the one
+ * builder every session-keyed marker goes through.
+ * @param {string} dir the marker folder's name (`claude-checkpoint-marker`)
+ * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const sessionMarkerPath = (dir, sessionId, home) => `${markersDir(home)}/${dir}/${sessionKey(sessionId)}`;
+
 // Each marker the hooks and the marker scripts share, by its folder's name.
 export const reviewMarkerPath = (root, home) => markerPath('claude-review-marker', root, home);
 export const reviewFullMarkerPath = (root, home) => markerPath('claude-review-full-marker', root, home);
@@ -161,24 +172,23 @@ export const triageMarkerPath = (anchor, home) => markerPath('claude-triage-mark
 export const TRIAGE_MAX_AGE_S = 1800;
 
 /**
- * The checkpoint marker `workkit checkpoint safe` writes for a session, keyed
- * by the id itself (sessionKey), not a digest, so a harness finds it by name.
+ * The checkpoint marker `workkit checkpoint safe` writes for a session
+ * (sessionMarkerPath).
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
  */
-export const checkpointMarkerPath = (sessionId, home) => `${markersDir(home)}/claude-checkpoint-marker/${sessionKey(sessionId)}`;
+export const checkpointMarkerPath = (sessionId, home) => sessionMarkerPath('claude-checkpoint-marker', sessionId, home);
 
 /**
  * The file safety:owner-pass holds a session's pass in (PASSES in
- * owner-pass.js), `markers/claude-<pass>-pass/<session>`, keyed by the id
- * itself (sessionKey), as the checkpoint marker is.
+ * owner-pass.js), `markers/claude-<pass>-pass/<session>` (sessionMarkerPath).
  * @param {string} pass the pass (`findings`, `ship`)
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
  */
-export const passPath = (pass, sessionId, home) => `${markersDir(home)}/claude-${pass}-pass/${sessionKey(sessionId)}`;
+export const passPath = (pass, sessionId, home) => sessionMarkerPath(`claude-${pass}-pass`, sessionId, home);
 
 /**
  * The pass file of the session in CLAUDE_CODE_SESSION_ID, under the machine
@@ -205,26 +215,22 @@ export async function heldPass(pass, facts) {
 }
 
 /**
- * The one writer a guard and the cut change a session's pass through: it
- * reads the pass (heldPass), applies `edit` to its text and writes the result
- * with the facts' own write. No session id, no pass file or an unchanged text
- * writes nothing.
+ * The one writer a guard and the cut change a session's pass through: the
+ * facts' locked edit (editMarker in workflow/lib/lock.js) of the session's
+ * pass file. No session id, no pass file or an unchanged text writes nothing.
  * @param {string} pass the pass (`findings`, `ship`)
- * @param {{env: object, read: function, write: function}} facts the call's facts (facts.js bashFacts)
+ * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
  * @param {(held: string) => string} edit the text edit (owner-pass.js)
- * @returns {Promise<string|null>} null, or the reason the write failed, the pass's path in it
+ * @returns {Promise<{wrote: boolean, failed: string|null}>} whether the locked edit changed
+ *   the pass, and null or the reason the write failed, the pass's path in it
  */
 export async function editPass(pass, facts, edit) {
-  const held = await heldPass(pass, facts);
-  if (held === null) return null;
-  const text = edit(held);
-  if (text === held) return null;
   const path = sessionPassPath(pass, facts.env);
+  if (!path) return { wrote: false, failed: null };
   try {
-    await facts.write(path, text);
-    return null;
+    return { wrote: await facts.editMarker(path, edit), failed: null };
   } catch (err) {
-    return `the ${pass} pass at ${path} could not be written (${err?.message ?? err})`;
+    return { wrote: false, failed: `the ${pass} pass at ${path} could not be written (${err?.message ?? err})` };
   }
 }
 
@@ -438,18 +444,6 @@ export const onIssue = (line) => line.verb === 'issue' || line.verb === 'api';
  */
 export function sessionKey(sessionId) {
   return String(sessionId).replace(/[^a-zA-Z0-9]/g, '_');
-}
-
-/**
- * The per-session file under `${TMPDIR:-/tmp}/<name>`, the id as sessionKey
- * spells it.
- * @param {string} name the folder's name
- * @param {string} sessionId the session id
- * @param {string} [tmpdir] TMPDIR, `/tmp` when unset
- * @returns {string}
- */
-export function sessionMarker(name, sessionId, tmpdir) {
-  return `${tmpdir || '/tmp'}/${name}/${sessionKey(sessionId)}`;
 }
 
 /**

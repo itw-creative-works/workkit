@@ -4,6 +4,7 @@
 //
 
 const { describe, test, expect } = require('../../lib/harness');
+const { underEnv } = require('../../lib/under-env');
 const {
   cleanup, SLUG, mkWorld, start, raw, ghCalls,
 } = require('./helpers');
@@ -66,19 +67,14 @@ describe('tower/api/server: who may reach the tower', () => {
     const res = await raw(c, { path: '/api/repos', headers: { host: 'tower.tailnet.ts.net' } });
     expect(res.status, 'tailscale serve fronts the tower under its own name').toBe(200);
 
-    const before = process.env.TOWER_ALLOW_HOST;
-    try {
-      process.env.TOWER_ALLOW_HOST = 'mac.tailnet.ts.net, other.example';
+    await underEnv({ TOWER_ALLOW_HOST: 'mac.tailnet.ts.net, other.example' }, async () => {
       const env = await start(w);
       t.after(() => env.stop());
       const viaEnv = await raw(env, { path: '/api/repos', headers: { host: 'mac.tailnet.ts.net' } });
       expect(viaEnv.status, 'TOWER_ALLOW_HOST is the deployment knob').toBe(200);
       const off = await raw(env, { path: '/api/repos', headers: { host: 'nope.example' } });
       expect(off.status, 'and it extends the list rather than opening it').toBe(403);
-    } finally {
-      if (before === undefined) delete process.env.TOWER_ALLOW_HOST;
-      else process.env.TOWER_ALLOW_HOST = before;
-    }
+    });
     cleanup(w.root);
   });
 

@@ -18,7 +18,7 @@ const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, NO_RC, EMPTY_PATH, shellPath, gitPath, jsPath, stubToolJs, spawnSystemBash, samePath, homeEnv, joinPath, basePathWithout, pathWith, skipWithoutFileLink,
 } = require('../lib/platform');
 const { recordArgvJs, readArgv } = require('../lib/argv-log');
-const { underEnv } = require('../lib/under-env');
+const { underEnv, savedEnv } = require('../lib/under-env');
 const { ioOf } = require('../lib/io-streams');
 const { speak } = require('../lib/speak');
 const {
@@ -175,14 +175,14 @@ describe('the color gate, colorOn in workflow/lib/voice.js', () => {
 
   test('on a stdout that is no terminal only the forced gate paints, and NO_COLOR or a dumb TERM beats it', () => {
     const { colorOn } = require(path.join(KIT, 'workflow', 'lib', 'voice.js'));
-    const saved = Object.fromEntries(GATE_VARS.map((name) => [name, process.env[name]]));
+    const restore = savedEnv(GATE_VARS);
     const node = ENVS.map((vars) => {
       for (const name of GATE_VARS) delete process.env[name];
       Object.assign(process.env, vars);
       try {
         return colorOn({ isTTY: false });
       } finally {
-        for (const name of GATE_VARS) if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
+        restore();
       }
     });
     expect(JSON.stringify(node), `the environments by index: ${JSON.stringify(ENVS)}`)
@@ -238,7 +238,9 @@ describe('the plain mutex, takeLock in workflow/lib/lock.js', () => {
     const { takeLock, dropLock } = require(path.join(KIT, 'workflow', 'lib', 'lock.js'));
     const dir = path.join(mkTmp('twins-mutex-'), 'state', 'lock');
     expect(await takeLock(dir), 'the first taker takes the free folder').toBe(true);
+    const held = fs.readdirSync(dir).sort();
     expect(await takeLock(dir), 'a second taker cannot take the folder the first holds').toBe(false);
+    expect(fs.readdirSync(dir).sort(), 'the first taker\'s lock is still held, as it was').toEqual(held);
     dropLock(dir);
     expect(await takeLock(dir), 'and takes it after the drop').toBe(true);
     dropLock(dir);
@@ -341,7 +343,7 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
   const FOLDERS = ['/w/home/.workkit', 'C:/w/moved', '/w/home/.workkit', 'C:/w/moved', '/w/a b/.workkit'];
 
   test('log.js userDir and user-dir.js userDir name one folder for every WORKFLOW_HOME and HOME: WORKFLOW_HOME, else .workkit under HOME', () => {
-    const saved = process.env.WORKFLOW_HOME;
+    const restore = savedEnv(['WORKFLOW_HOME']);
     try {
       const said = HOMES.map(([workflowHome, home]) => {
         if (workflowHome === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = workflowHome;
@@ -349,13 +351,13 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
       });
       expect(said, `log.js and user-dir.js by index into ${JSON.stringify(HOMES)}`).toEqual(FOLDERS.map((folder) => [folder, folder]));
     } finally {
-      if (saved === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = saved;
+      restore();
     }
   });
 
   test('towerDir names the tower folder under the machine folder for every WORKFLOW_HOME and HOME', () => {
     const { towerDir } = require(path.join(KIT, 'workflow', 'user-dir.js'));
-    const saved = process.env.WORKFLOW_HOME;
+    const restore = savedEnv(['WORKFLOW_HOME']);
     try {
       const node = HOMES.map(([workflowHome, home]) => {
         if (workflowHome === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = workflowHome;
@@ -365,7 +367,7 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
         '/w/home/.workkit/tower', 'C:/w/moved/tower', '/w/home/.workkit/tower', 'C:/w/moved/tower', '/w/a b/.workkit/tower',
       ]));
     } finally {
-      if (saved === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = saved;
+      restore();
     }
   });
 
@@ -682,7 +684,7 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
       [other, clone], [clone, clone], [path.join(base, 'gone'), clone],
     ];
     const { cloneOutranks } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
-    const saved = process.env.WORKFLOW_CLAUDE_HOME;
+    const restore = savedEnv(['WORKFLOW_CLAUDE_HOME']);
     try {
       for (const home of [claude, linked]) {
         process.env.WORKFLOW_CLAUDE_HOME = home;
@@ -690,7 +692,7 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
           .toBe(JSON.stringify([true, false, false, false, false, false, false]));
       }
     } finally {
-      if (saved === undefined) delete process.env.WORKFLOW_CLAUDE_HOME; else process.env.WORKFLOW_CLAUDE_HOME = saved;
+      restore();
     }
   });
 
@@ -698,13 +700,13 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
     const home = mkTmp('twins-cache-home-');
     const cached = manifested(path.join(home, '.claude', 'plugins', 'cache', 'itw', 'workkit', '1.2.3'), 'workkit');
     const { inPluginCache } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
-    const saved = { HOME: process.env.HOME, WORKFLOW_CLAUDE_HOME: process.env.WORKFLOW_CLAUDE_HOME };
+    const restore = savedEnv(['HOME', 'WORKFLOW_CLAUDE_HOME']);
     try {
       delete process.env.WORKFLOW_CLAUDE_HOME;
       process.env.HOME = home;
       expect(inPluginCache(cached), `the kit under ${home}/.claude/plugins/cache is the cached kit`).toBe(true);
     } finally {
-      for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      restore();
     }
   });
 });

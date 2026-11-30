@@ -2,8 +2,8 @@
  * workflow/lib/lock.js: the lock folder's rules bound to the disk, CJS: the
  * create-only claim, a run lock's mark (`id.<tag>`, `gone.<tag>`, `id.orphan`),
  * its retire and its adopt, the judged retire every remover shares, the plain
- * mutex and the state mutex's path, the marker write and the 7-day sweep of
- * the marker folders.
+ * mutex and the state mutex's path, the marker write, its locked edit and the
+ * 7-day sweep of the marker folders.
  * Usage: const { takeLock, dropLock, stateLockPath } = require('./lock');
  */
 
@@ -29,6 +29,9 @@ const DAY_MS = 86400000;
 
 // The tags this process made, so two takes in one process never share one.
 let tagCount = 0;
+
+// The tag each plain mutex this process holds was claimed with, by its path.
+const heldTags = new Map();
 
 /** Whether <file> is a regular file. */
 const isFile = (file) => {
@@ -122,20 +125,23 @@ const tagPid = (tag) => {
   return /^\d+$/.test(pid) ? Number(pid) : null;
 };
 
-/** Whether the removal that made a `gone.<tag>` mark still runs; a tag with no pid is gone. */
-const removerLives = (mark) => {
-  const pid = tagPid(mark.slice('gone.'.length));
+/** The pid a mark's tag names (`id.<tag>`, `gone.<tag>`); null for no mark or a tag with none. */
+const markPid = (mark) => (mark === null ? null : tagPid(mark.slice(mark.indexOf('.') + 1)));
+
+/** Whether the process a mark's tag names still runs (a `gone.<tag>`'s remover, an `id.<tag>`'s taker); a tag with no pid is gone. */
+const markLives = (mark) => {
+  const pid = markPid(mark);
   return pid !== null && pidAlive(pid);
 };
 
 /**
- * Claim <dir>: only the caller that makes the folder and then creates its
- * `claim` create-only holds it, since a `mkdir` may answer 0 to two racing
- * callers. With a tag (a run lock): only into an empty folder, `id.<tag>`
+ * Claim <dir> for <tag> (a run lock, a plain mutex): only the caller that makes
+ * the folder and then creates its `claim` create-only holds it, since a `mkdir`
+ * may answer 0 to two racing callers. Only into an empty folder, `id.<tag>`
  * before the claim that holds <tag> and once more after; a lost claim takes its
  * `id.<tag>` back.
  * @param {string} dir
- * @param {string} [tag]
+ * @param {string} tag
  * @returns {boolean} whether this call holds it
  */
 const claimDir = (dir, tag) => {
@@ -145,7 +151,6 @@ const claimDir = (dir, tag) => {
     return false;
   }
   const claim = path.join(dir, 'claim');
-  if (!tag) return created(claim, '');
   if (lockFiles(dir).length > 0) return false;
   const mark = path.join(dir, `id.${tag}`);
   if (!touched(mark)) return false;
@@ -174,9 +179,10 @@ const lockMark = (dir) => {
 };
 
 /**
- * The one removal of a run lock: that exact mark renamed to `gone.<own tag>`,
- * one caller alone, then the other files, `claim`, the gone file and the
- * folder, so a removal cut off mid-way leaves its gone mark or nothing.
+ * The one removal of a lock, the run lock's and the plain mutex's: that exact
+ * mark renamed to `gone.<own tag>`, one caller alone, then the other files,
+ * `claim`, the gone file and the folder, so a removal cut off mid-way leaves
+ * its gone mark or nothing.
  * @param {string} dir
  * @param {string} mark an `id.*` or `gone.*` file in <dir>
  * @returns {boolean} whether the folder went; false, the folder as it was, without
@@ -184,7 +190,7 @@ const lockMark = (dir) => {
  */
 const retireLock = (dir, mark) => {
   if (!MARK.test(mark ?? '') || !isFile(path.join(dir, mark))) return false;
-  if (mark.startsWith('gone.') && removerLives(mark)) return false;
+  if (mark.startsWith('gone.') && markLives(mark)) return false;
   const gone = `gone.${lockTag()}`;
   try {
     fs.renameSync(path.join(dir, mark), path.join(dir, gone));
@@ -244,7 +250,7 @@ const adoptLock = (dir, seen = lockFiles(dir)) => {
  */
 const retireJudged = async (dir, judge) => {
   const mark = lockMark(dir);
-  if (mark?.startsWith('gone.') && removerLives(mark)) return null;
+  if (mark?.startsWith('gone.') && markLives(mark)) return null;
   const seen = mark ? [] : lockFiles(dir);
   const verdict = await judge(dir);
   if (verdict !== true) return verdict;
@@ -259,35 +265,70 @@ const retireJudged = async (dir, judge) => {
  */
 const stateLockPath = (userDir) => `${userDir}/.state.lock`;
 
-/**
- * Take the mutex <dir>: its parent made, then claimDir tried 50 times 100ms
- * apart. Only a caller that took it drops it.
- * @param {string} dir
- * @returns {Promise<boolean>} whether it is held, false after the wait
- */
-const takeLock = async (dir) => {
-  try {
-    fs.mkdirSync(path.dirname(dir), { recursive: true });
-  } catch {
-    return false;
-  }
-  for (let tries = 0; tries < LOCK_TRIES; tries += 1) {
-    if (claimDir(dir)) return true;
-    await sleep(LOCK_PAUSE_MS);
-  }
-  return false;
+/** <dir> claimed with a new tag of this process's, the tag kept for dropLock: whether it is held. */
+const claimTagged = (dir) => {
+  const tag = lockTag();
+  if (!claimDir(dir, tag)) return false;
+  heldTags.set(dir, tag);
+  return true;
 };
 
 /**
- * Drop the mutex <dir>: the claim goes first, then the folder, never both at
- * once, so a taker that claims it between the two keeps it.
+ * The plain mutex's judge: over when its mark names a process that has ended;
+ * a mark naming none (no mark, `id.orphan`) only when the folder's names are <first>
+ * and no `id.<tag>` in it names a process that still runs (a taker before its claim).
+ * @param {string} dir
+ * @param {string|null} first the names the taker saw that folder hold on its first
+ *   failed try, given only on its last try; null for none
+ * @returns {boolean}
+ */
+const holderGone = (dir, first) => {
+  const pid = markPid(lockMark(dir));
+  if (pid !== null) return !pidAlive(pid);
+  const names = lockFiles(dir);
+  if (names.some((name) => name.startsWith('id.') && markLives(name))) return false;
+  return first !== null && names.join(' ') === first;
+};
+
+/**
+ * Take the mutex <dir>: its parent made, then a tagged claimDir tried 50 times
+ * 100ms apart, or not taken at once when this process cannot write the parent.
+ * A failed try retires a lock whose holder ended (retireJudged, holderGone) and
+ * claims it on the same try; a folder naming no holder only on the last try,
+ * and only when its names are the ones the first failed try saw. Only a caller
+ * that took it drops it.
+ * @param {string} dir
+ * @returns {Promise<boolean>} whether it is held: false after the wait, or at once for a parent it cannot write
+ */
+const takeLock = async (dir) => {
+  const parent = path.dirname(dir);
+  try {
+    fs.mkdirSync(parent, { recursive: true });
+    fs.accessSync(parent, fs.constants.W_OK);
+  } catch {
+    return false;
+  }
+  let first = null;
+  for (let tries = 1; ; tries += 1) {
+    if (claimTagged(dir)) return true;
+    if (tries === 1 && markPid(lockMark(dir)) === null) first = lockFiles(dir).join(' ');
+    const waited = tries >= LOCK_TRIES;
+    if (await retireJudged(dir, (at) => holderGone(at, waited ? first : null)) === true && claimTagged(dir)) return true;
+    if (waited) return false;
+    await sleep(LOCK_PAUSE_MS);
+  }
+};
+
+/**
+ * Drop the mutex <dir> this process took: retired by its own mark (retireLock),
+ * so a lock another taker holds is never removed.
  * @param {string} dir
  */
 const dropLock = (dir) => {
-  removed(path.join(dir, 'claim'));
-  try {
-    fs.rmdirSync(dir);
-  } catch { /* a new taker holds it */ }
+  const tag = heldTags.get(dir);
+  if (tag === undefined) return;
+  heldTags.delete(dir);
+  retireLock(dir, `id.${tag}`);
 };
 
 /**
@@ -336,7 +377,33 @@ const writeMarker = (file, home, text = '') => {
   sweepMarkers(home);
 };
 
+/**
+ * Change the marker <file>'s text under `<file>.lock`: its text read, <edit>
+ * applied, and a changed text written through writeMarker, so the sweep runs.
+ * With no file there nothing is taken, made or written; a lock not taken in
+ * time edits anyway, and a lock taken is dropped on every way out.
+ * @param {string} file the marker's path (sessionMarkerPath of hooks/mods/markers.js)
+ * @param {string} home the machine folder
+ * @param {(text: string) => string} edit the text edit
+ * @returns {Promise<boolean>} whether it wrote
+ */
+const editMarker = async (file, home, edit) => {
+  if (!isFile(file)) return false;
+  const lock = `${file}.lock`;
+  const locked = await takeLock(lock);
+  try {
+    const held = readOrNull(file);
+    if (held === null) return false;
+    const text = edit(held);
+    if (text === held) return false;
+    writeMarker(file, home, text);
+    return true;
+  } finally {
+    if (locked) dropLock(lock);
+  }
+};
+
 module.exports = {
-  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, sweepMarkers, writeMarker,
-  lockTag, tagPid, pidAlive, isFile, isDir, DAY_MS,
+  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, sweepMarkers, writeMarker, editMarker,
+  lockTag, markPid, pidAlive, isFile, isDir, DAY_MS,
 };

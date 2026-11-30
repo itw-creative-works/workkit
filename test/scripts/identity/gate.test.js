@@ -2,12 +2,16 @@
 // argv the shim hands the gate, read into one step per judged issue ({ sub, number,
 // add, remove }), the call's kind (`write` or `read`) and the repo it acts on
 // (`repo` when argv names none). A unit case; the wiring is gh-shim.test.js's.
+// And for sessionGates(call, facts), the findings spend of a create whose grant
+// another call used between the gate's read and its locked edit.
 
 const path = require('path');
 const { isDeepStrictEqual } = require('util');
 const {
   describe, test, expect,
 } = require('../../lib/harness');
+const { chainFacts } = require('../../lib/mods-inputs');
+const { USED_FIRST } = require('../../lib/ship-pass');
 
 const GATE = path.join(__dirname, '..', '..', '..', 'workflow', 'identity', 'gate.js');
 
@@ -55,5 +59,25 @@ describe('identity/gate: the classifier', () => {
       .filter(([, expected, got]) => !isDeepStrictEqual(got, expected))
       .map(([argv, expected, got]) => `gh ${argv.join(' ')}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(got)}`);
     expect(misses.length === 0, misses.join('\n')).toBeTruthy();
+  });
+});
+
+describe('identity/gate: a file grant another call used first', () => {
+  /** The session gates' verdicts for one create: the pass reads as holding `file`, and its locked edit writes nothing. */
+  const usedUp = (title) => {
+    const { facts } = chainFacts('findings', 'file');
+    const call = require(GATE).classify(['issue', 'create', '--title', title, '--body', 'notes'], CWD_REPO);
+    return require(GATE).sessionGates(call, { ...facts, editMarker: async () => false });
+  };
+
+  test('a review notes create is blocked, its line saying another call used the grant', async () => {
+    const verdicts = await usedUp('review notes from the 0.3.0 ship');
+    const deny = verdicts.find((verdict) => verdict?.deny)?.deny ?? '';
+    expect(USED_FIRST.test(deny), `the grant was used first, got: ${JSON.stringify(verdicts)}`).toBe(true);
+  });
+
+  test('a create with any other title passes', async () => {
+    const verdicts = await usedUp('feat: a thing to build');
+    expect(verdicts.some((verdict) => verdict?.deny), `no block, got: ${JSON.stringify(verdicts)}`).toBe(false);
   });
 });

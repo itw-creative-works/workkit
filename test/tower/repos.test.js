@@ -9,6 +9,7 @@ const { execFileSync } = require('child_process');
 const { describe, test, expect, mkTmp } = require('../lib/harness');
 const { asWindows, gitPath: rosterKey } = require('../lib/platform');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
+const { savedEnv } = require('../lib/under-env');
 
 const { discoverRepos, gitPath, readRoster, tempRoot } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'repos.js'));
 // The slug rule is the engine's (workflow/slug.js, cased below and in test/hooks/twins.test.js);
@@ -18,14 +19,6 @@ const { slugFromRemote } = require(path.join(__dirname, '..', '..', 'workflow', 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-
-/** Put back the env keys a case moved, deleting the ones it invented. */
-const restoreEnv = (saved, keys) => {
-  for (const key of keys) {
-    if (saved[key] === undefined) delete process.env[key];
-    else process.env[key] = saved[key];
-  }
-};
 
 /** The getconf seam on a machine that has no such variable to ask about. */
 const noGetconf = () => { throw new Error('getconf: Unrecognized variable'); };
@@ -367,7 +360,7 @@ describe('tower/repos: this machine\'s temp root', () => {
     // hands back that string and `path.join` turns it into `C:\tmp`, a
     // directory nothing writes to. Git Bash's `/tmp` is the Windows temp folder:
     // the first native TMP or TEMP, else `%LOCALAPPDATA%\Temp`.
-    const saved = { ...process.env };
+    const restore = savedEnv(['TMPDIR', 'TEMP', 'TMP', 'LOCALAPPDATA']);
     try {
       delete process.env.TMPDIR;
       process.env.TEMP = '/tmp';
@@ -379,12 +372,12 @@ describe('tower/repos: this machine\'s temp root', () => {
       process.env.TMP = process.env.TEMP;
       expect(asWindows(() => tempRoot(noGetconf)), 'nothing to refuse').toBe('C:\\Users\\x\\AppData\\Local\\Temp');
     } finally {
-      restoreEnv(saved, ['TMPDIR', 'TEMP', 'TMP', 'LOCALAPPDATA']);
+      restore();
     }
   });
 
   test('with no TMPDIR the Darwin per-user temp dir answers, and TMPDIR outranks it', { skip: process.platform !== 'darwin' && 'DARWIN_USER_TEMP_DIR is a macOS question' }, () => {
-    const saved = { ...process.env };
+    const restore = savedEnv(['TMPDIR']);
     const asked = [];
     const stub = (cmd, args) => {
       asked.push([cmd, ...args].join(' '));
@@ -401,7 +394,7 @@ describe('tower/repos: this machine\'s temp root', () => {
       expect(tempRoot(stub), 'what the shell was handed wins').toBe('/var/folders/gx/mine');
       expect(asked.length, 'and with a TMPDIR set getconf is not asked at all').toBe(2);
     } finally {
-      restoreEnv(saved, ['TMPDIR']);
+      restore();
     }
   });
 });

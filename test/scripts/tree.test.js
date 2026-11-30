@@ -13,6 +13,7 @@ const {
 const { pathWith, windowsTables, PS_HEADER, samePath, spawn } = require('../lib/platform');
 const { skipOnWindows, reap } = require('../lib/supervise');
 const { caught } = require('../lib/caught');
+const { savedEnv, underEnv } = require('../lib/under-env');
 
 const TREE = path.join(__dirname, '..', '..', 'workflow', 'lib', 'tree.js');
 const { treeOf, endTreeOf } = require(TREE);
@@ -291,13 +292,13 @@ describe('tree: endTreeOf on the Windows arm', () => {
 
   test('with no SystemRoot the end rejects with the line that names it and starts no program', async () => {
     const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }]);
-    const realRoot = process.env.SystemRoot;
+    const restore = savedEnv(['SystemRoot']);
     delete process.env.SystemRoot;
     try {
       const err = await caught(() => endIn(world, 100, {}));
       expect(err?.message, 'the reject names SystemRoot').toBe('tree.js: SystemRoot is not set, so powershell cannot be found');
     } finally {
-      if (realRoot !== undefined) process.env.SystemRoot = realRoot;
+      restore();
     }
     expect(JSON.stringify(world.calls), 'no program was started').toBe('[]');
     expect(JSON.stringify(world.signals), 'nothing is signalled').toBe('[]');
@@ -307,13 +308,7 @@ describe('tree: endTreeOf on the Windows arm', () => {
     const shadow = mkTmp('tree-path-');
     fs.writeFileSync(path.join(shadow, 'powershell.exe'), '');
     const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }]);
-    const realPath = process.env.PATH;
-    process.env.PATH = pathWith(shadow);
-    try {
-      await endIn(world, 100);
-    } finally {
-      process.env.PATH = realPath;
-    }
+    await underEnv({ PATH: pathWith(shadow) }, () => endIn(world, 100));
     for (const call of callsTo(world, 'powershell')) {
       expect(samePath(call.file, POWERSHELL, 'win32'), `the program is ${POWERSHELL}, got: ${call.file}`).toBeTruthy();
       expect(JSON.stringify(call.args.slice(0, 5)), 'no profile, no prompt, no policy, then the encoded script')

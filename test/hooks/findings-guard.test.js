@@ -2,9 +2,14 @@
 // an `issue create` step whose title starts "review notes from" bounces unless findings.file reads true, `route` being
 // findingsRoute's answer over the repo and machine settings. How an argv spells the title is the caller's; the wiring,
 // a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js.
+// spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up.
 
+const fs = require('fs');
 const { describe, test, expect } = require('../lib/harness');
-const { mods, textOf, mergedSettings } = require('../lib/mods-inputs');
+const {
+  mods, textOf, mergedSettings, chainFacts,
+} = require('../lib/mods-inputs');
+const { USED_FIRST } = require('../lib/ship-pass');
 
 const CWD = '/w/repo';
 const create = (title) => [{
@@ -48,6 +53,23 @@ describe('findings-guard: a review-notes create while findings.file is off', () 
 
   test('the title ... bounces, letter case ignored', async () => {
     await bounces(create('Review notes from the 0.19.0 ship'), NO_KEY, 'the title in another case');
+  });
+});
+
+describe('findings-guard: spendFindingsPass, one grant for one create', () => {
+  const spend = (facts, needed) => mods('findings-guard').spendFindingsPass(facts, needed);
+
+  test('a pass with no file line: a create the grant was needed for gets the deny that another call used the grant; one it was not needed for passes', async () => {
+    const { facts } = chainFacts('findings', '');
+    const line = denyOf(await spend(facts, true));
+    expect(typeof line === 'string' && USED_FIRST.test(line), `the line says another call used the grant, got: ${line}`).toBe(true);
+    expect(await spend(facts, false), 'a create the grant was not needed for').toBe(null);
+  });
+
+  test('a pass holding one file: the needed create passes and the pass is left without file', async () => {
+    const { facts, file } = chainFacts('findings', 'file');
+    expect(await spend(facts, true), 'the create the grant was needed for').toBe(null);
+    expect(fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()), 'the file line used up').not.toContain('file');
   });
 });
 
