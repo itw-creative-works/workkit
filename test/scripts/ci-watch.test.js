@@ -27,20 +27,20 @@ const runRow = (id, name) => ({
 });
 
 /**
- * A scratch world: a git repo (`workflows` a map of file name to body under its
- * `.github/workflows/`) and a `gh` stub answering from fixtures. `runs` is the list `gh run list` answers once it answers anything, after
- * `empty` empty answers; `red` the run ids whose watch exits 1; `views` and
- * `logs` a run id's `--json conclusion,jobs` answer and `--log-failed` text;
- * `down` the run ids whose watch AND view fail the way an unreachable GitHub
- * does; `listFails` a `gh run list` that fails, and `listRaw` one that answers
- * that text instead of a list. `prs` is what `gh pr list` answers, `prFails` one that fails,
- * `prRaw` one that answers that text instead. `watchSleep` seconds hang every `gh run watch`
- * before it answers, and each watch writes its pid to `watch-<id>.pid` first. The repo
- * gitignores `.workkit/*`, so the watch log is `.workkit/ci.log`.
+ * A scratch world: a git repo (`workflows` a map of file name to body under its `.github/workflows/`)
+ * and a `gh` stub answering from fixtures. `runs` is the list `gh run list` answers once it answers anything,
+ * after `empty` empty answers; `red` the run ids whose watch exits 1; `views` and `logs` a run id's
+ * `--json conclusion,jobs` answer and `--log-failed` text; `down` the run ids whose watch AND view fail the
+ * way an unreachable GitHub does; `listFails` a `gh run list` that fails, and `listRaw` one that answers that
+ * text instead of a list. `watches` gives a run id one exit code per watch, the last repeated, a failing one
+ * with GitHub's 502 on stderr; `viewFails` the run ids whose `--json` view fails with it. `prs` is what
+ * `gh pr list` answers, `prFails` one that fails, `prRaw` one that answers that text instead. `watchSleep`
+ * seconds hang every `gh run watch` before it answers, and each watch writes its pid to `watch-<id>.pid`
+ * first. The repo gitignores `.workkit/*`, so the watch log is `.workkit/ci.log`.
  */
 const makeWorld = ({
   runs = [], empty = 0, red = [], views = {}, logs = {}, down = [], listFails = false, listRaw = null, workflows = null,
-  watchSleep = null, prs = [], prFails = false, prRaw = null,
+  watchSleep = null, prs = [], prFails = false, prRaw = null, watches = {}, viewFails = [],
 } = {}) => {
   const dir = mkTmp('ci-watch-');
   const repo = path.join(dir, 'repo');
@@ -67,6 +67,8 @@ const makeWorld = ({
   }
   for (const [id, body] of Object.entries(views)) fs.writeFileSync(path.join(fx, `view-${id}.json`), JSON.stringify(body));
   for (const id of down) fs.writeFileSync(path.join(fx, `down-${id}`), '');
+  for (const [id, codes] of Object.entries(watches)) fs.writeFileSync(path.join(fx, `watch-${id}.seq`), JSON.stringify(codes));
+  for (const id of viewFails) fs.writeFileSync(path.join(fx, `view-${id}.fail`), '');
   for (const [id, body] of Object.entries(logs)) fs.writeFileSync(path.join(fx, `log-${id}.txt`), body);
 
   stubToolJs(bin, 'gh', [
@@ -88,14 +90,15 @@ const makeWorld = ({
     "const command = `${argv[0] ?? ''} ${argv[1] ?? ''}`;",
     // A failure's line is written and the code set, never process.exit: a pipe's write may still be queued.
     'const fail = (line) => { process.stderr.write(line); process.exitCode = 1; };',
-    'const counted = () => {',
-    "  const n = (fs.existsSync(at('list.count')) ? Number(fs.readFileSync(at('list.count'), 'utf8')) : 0) + 1;",
-    "  fs.writeFileSync(at('list.count'), String(n));",
+    'const counted = (name) => {',
+    "  const n = (fs.existsSync(at(name)) ? Number(fs.readFileSync(at(name), 'utf8')) : 0) + 1;",
+    '  fs.writeFileSync(at(name), String(n));',
     '  return n;',
     '};',
+    "const BAD_GATEWAY = 'HTTP 502: Bad Gateway\\nwhile reading the annotations\\n';",
     "if (command === 'run list') {",
     "  if (fs.existsSync(at('list.fail'))) fail('HTTP 401: Bad credentials\\n');",
-    "  else if (counted() <= Number(fs.readFileSync(at('list.empty'), 'utf8'))) process.stdout.write('[]\\n');",
+    "  else if (counted('list.count') <= Number(fs.readFileSync(at('list.empty'), 'utf8'))) process.stdout.write('[]\\n');",
     "  else cat('list.json');",
     "} else if (command === 'run watch') {",
     '  drain();',
@@ -105,13 +108,20 @@ const makeWorld = ({
     '  }',
     '  process.stdout.write(`watching ${argv[2]}\\n`);',
     "  if (fs.existsSync(at(`down-${argv[2]}`))) process.stderr.write('error connecting to api.github.com\\n');",
-    "  process.exitCode = Number(fs.readFileSync(at(`watch-${argv[2]}.exit`), 'utf8'));",
+    '  if (fs.existsSync(at(`watch-${argv[2]}.seq`))) {',
+    "    const seq = JSON.parse(fs.readFileSync(at(`watch-${argv[2]}.seq`), 'utf8'));",
+    '    const code = seq[Math.min(counted(`watch-${argv[2]}.count`), seq.length) - 1];',
+    '    if (code !== 0) fail(BAD_GATEWAY);',
+    '  } else {',
+    "    process.exitCode = Number(fs.readFileSync(at(`watch-${argv[2]}.exit`), 'utf8'));",
+    '  }',
     "} else if (command === 'pr list') {",
     "  if (fs.existsSync(at('pr.fail'))) fail('HTTP 403: Resource not accessible by integration\\nsecond line\\n');",
     "  else cat('pr.json');",
     "} else if (command === 'run view') {",
     '  drain();',
     "  if (fs.existsSync(at(`down-${argv[2]}`))) fail('error connecting to api.github.com\\n');",
+    "  else if (fs.existsSync(at(`view-${argv[2]}.fail`)) && !argv.includes('--log-failed')) fail(BAD_GATEWAY);",
     "  else cat(argv.includes('--log-failed') ? `log-${argv[2]}.txt` : `view-${argv[2]}.json`);",
     '} else {',
     "  process.stderr.write(`gh stub: unexpected ${argv.join(' ')}\\n`);",
@@ -246,6 +256,7 @@ describe('ship watch: red', () => {
     expect(lines[2], 'the tail starts 40 lines from the end').toBe('log line 11');
     expect(shown.includes('log line 50'), 'and runs to the last line').toBeTruthy();
     expect(!/log line 10\n/.test(shown), 'nothing before the last 40 lines').toBeTruthy();
+    expect(watchCalls(w).map((c) => c[2]).join(','), 'each run watched once, the red one never again').toBe('31,32');
     cleanup(w.dir);
   });
 
@@ -266,21 +277,91 @@ describe('ship watch: red', () => {
     cleanup(w.dir);
   });
 
-  test('a watch that failed for want of GitHub is a gh failure, exit 4, never red', async () => {
+  test('a watch that fails for want of GitHub on every try is a gh failure, exit 4, never red', async () => {
     const w = makeWorld({ runs: [runRow(34, 'Checks')], down: [34] });
     const r = runWatch(w, [SHA]);
     expect(r.code, `exit 4 (stderr: ${r.err})`).toBe(4);
-    expect(answered(r), 'the one gh line').toBe('ci-watch: gh run watch 34 failed: error connecting to api.github.com\n');
+    expect(answered(r), 'the watch again line, then the one gh line').toBe([
+      'ci-watch: gh run watch 34 failed: error connecting to api.github.com; watching again (2 of 2)',
+      'ci-watch: gh run watch 34 failed: error connecting to api.github.com',
+      '',
+    ].join('\n'));
+    expect(watchCalls(w).length, `two tries, two watches: ${fmtCalls(watchCalls(w))}`).toBe(2);
     cleanup(w.dir);
   });
 
-  test('a watch that ended before its run did is a gh failure, exit 4', async () => {
-    const w = makeWorld({ runs: [runRow(35, 'Checks')], red: [35], views: { 35: { conclusion: '', jobs: [] } } });
-    const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 4 (stderr: ${r.err})`).toBe(4);
-    const shown = answered(r);
-    expect(shown.startsWith('ci-watch: gh run watch 35 failed'), `the gh line, got: ${shown}`).toBeTruthy();
+  test('a watch that fails on every try while its run is still going is a gh failure after exactly the tries, exit 4', async () => {
+    const w = makeWorld({ runs: [runRow(35, 'Checks')], watches: { 35: [1] }, views: { 35: { conclusion: '', jobs: [] } } });
+    const r = runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
+    expect(r.code, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`).toBe(4);
+    expect(answered(r), 'a watch again line before each new watch, then the gh line naming the first line of the error').toBe([
+      'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway; watching again (2 of 3)',
+      'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway; watching again (3 of 3)',
+      'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway',
+      '',
+    ].join('\n'));
+    const watched = watchCalls(w);
+    expect(watched.length, `three tries, three watches: ${fmtCalls(watched)}`).toBe(3);
+    expect(watched.every((c) => eqArgv(c, ['run', 'watch', '35', '--exit-status'])), `each the same run: ${fmtCalls(watched)}`).toBeTruthy();
     cleanup(w.dir);
+  });
+});
+
+describe('ship watch: a watch that fails', () => {
+  test('a run still going is watched again, and the next watch answers green, exit 0', async () => {
+    const w = makeWorld({ runs: [runRow(36, 'Checks')], watches: { 36: [1, 0] }, views: { 36: { conclusion: '', jobs: [] } } });
+    const r = runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
+    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
+    expect(answered(r), 'one watch again line, then the green line').toBe([
+      'ci-watch: gh run watch 36 failed: HTTP 502: Bad Gateway; watching again (2 of 3)',
+      'ci-watch: green: Checks https://github.com/o/r/actions/runs/36',
+      '',
+    ].join('\n'));
+    expect(watchCalls(w).length, `two watches: ${fmtCalls(watchCalls(w))}`).toBe(2);
+    cleanup(w.dir);
+  });
+
+  test('a run that ended green is green, exit 0, never red, and never watched again', async () => {
+    const w = makeWorld({
+      runs: [runRow(37, 'Checks')],
+      watches: { 37: [1] },
+      views: { 37: { conclusion: 'success', jobs: [{ name: 'test', conclusion: 'success' }] } },
+    });
+    const r = runWatch(w, [SHA]);
+    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
+    expect(answered(r), 'the green line alone, no RED line').toBe('ci-watch: green: Checks https://github.com/o/r/actions/runs/37\n');
+    expect(watchCalls(w).length, `one watch: ${fmtCalls(watchCalls(w))}`).toBe(1);
+    cleanup(w.dir);
+  });
+
+  test('a run whose view fails too is watched again, and the next watch answers green, exit 0', async () => {
+    const w = makeWorld({ runs: [runRow(38, 'Checks')], watches: { 38: [1, 0] }, viewFails: [38] });
+    const r = runWatch(w, [SHA]);
+    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
+    expect(answered(r), 'one watch again line, then the green line').toBe([
+      'ci-watch: gh run watch 38 failed: HTTP 502: Bad Gateway; watching again (2 of 2)',
+      'ci-watch: green: Checks https://github.com/o/r/actions/runs/38',
+      '',
+    ].join('\n'));
+    expect(watchCalls(w).length, `two watches: ${fmtCalls(watchCalls(w))}`).toBe(2);
+    cleanup(w.dir);
+  });
+
+  test('a run still going is watched again only after the wait: no second watch comes at once', async (t) => {
+    const w = makeWorld({ runs: [runRow(39, 'Checks')], watches: { 39: [1, 0] }, views: { 39: { conclusion: '', jobs: [] } } });
+    const watch = start(process.execPath, [SCRIPT, SHA], { cwd: w.repo, env: watchEnv(w, { WORKKIT_CI_WATCH_WAIT: '10' }) });
+    const pidFile = path.join(ciLockPath(path.join(w.home, '.workkit'), w.repo), 'pid');
+    t.after(async () => {
+      // The body runs detached, its supervisor's pid in the lock: its group ends before the world goes.
+      await watch.end('SIGKILL');
+      const supervisor = pidIn(pidFile);
+      if (supervisor > 0) endTree(supervisor, 'SIGKILL');
+      expect(await until(() => !alive(supervisor)), `the watch's body (pid ${supervisor}) outlived the case`).toBeTruthy();
+      cleanup(w.dir);
+    });
+    const again = 'ci-watch: gh run watch 39 failed: HTTP 502: Bad Gateway; watching again (2 of 2)\n';
+    expect(await until(() => (readLog(w) || '').includes(again) && pidIn(pidFile) > 0), `the watch again line reached the log: ${JSON.stringify(readLog(w))}`).toBeTruthy();
+    expect(await until(() => watchCalls(w).length >= 2, 500), `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`).toBe(false);
   });
 });
 

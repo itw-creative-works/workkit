@@ -103,6 +103,8 @@ const stepsOf = (sha, aborted) => {
     halted();
     return res;
   };
+  // The wait between two tries, ended by a signal.
+  const pause = () => sleep(wait * 1000, undefined, { signal: aborted }).catch(halted);
 
   // The sha's runs; gh failing, or answering anything but a run list, is exit 4.
   const listRuns = async () => {
@@ -119,7 +121,7 @@ const stepsOf = (sha, aborted) => {
     for (let attempt = 1; attempt <= tries; attempt += 1) {
       rows = await listRuns();
       if (rows.length > 0) break;
-      if (attempt < tries) await sleep(wait * 1000, undefined, { signal: aborted }).catch(halted);
+      if (attempt < tries) await pause();
     }
     return rows;
   };
@@ -145,17 +147,26 @@ const stepsOf = (sha, aborted) => {
     return names.some((name) => listensTo(path.join(dir, name), event));
   };
 
-  // One run watched to its end: red only when gh shows it finished, else the watch failed, exit 4.
+  // One run watched to its end. A failed watch is no answer: a finished run's own
+  // conclusion decides, and one not finished is watched again, `tries` watches in all.
   const watchRun = async ({ id, name, url }) => {
-    const watched = await ask(['run', 'watch', id, '--exit-status']);
-    if (watched.code === 0) {
+    const green = () => {
       console.log(`ci-watch: green: ${name} ${url}`);
       return 0;
+    };
+    let shown = null;
+    for (let attempt = 1; ; attempt += 1) {
+      const watched = await ask(['run', 'watch', id, '--exit-status']);
+      if (watched.code === 0) return green();
+      const view = await ask(['run', 'view', id, '--json', 'conclusion,jobs']);
+      shown = view.code === 0 ? parseJson(view.out) : null;
+      if (isPlain(shown) && textOf(shown.conclusion) !== '') break;
+      const error = firstLine(`${watched.err}${view.err}`);
+      if (attempt >= tries) stop(4, `gh run watch ${id} failed: ${error}`);
+      say(`gh run watch ${id} failed: ${error}; watching again (${attempt + 1} of ${tries})`);
+      await pause();
     }
-    const view = await ask(['run', 'view', id, '--json', 'conclusion,jobs']);
-    const shown = view.code === 0 ? parseJson(view.out) : null;
-    const finished = isPlain(shown) ? textOf(shown.conclusion) : '';
-    if (finished === '') stop(4, `gh run watch ${id} failed: ${firstLine(`${watched.err}${view.err}`)}`);
+    if (shown.conclusion === 'success') return green();
     const failed = (Array.isArray(shown.jobs) ? shown.jobs : []).find((job) => job?.conclusion === 'failure');
     say(`RED: ${name}, job ${textOf(failed?.name) || 'unknown'}: ${url}`);
     const logged = await ask(['run', 'view', id, '--log-failed']);

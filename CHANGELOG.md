@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- (no issue) - `workkit ship watch` survives a GitHub error mid-watch: a failed `gh run watch` on a run still going watches it again, `WORKKIT_CI_WATCH_TRIES` watches in all, instead of ending with no answer. A failed watch on a run that ended green now answers green, not RED.
+
 ## [0.111.3] - 2026-11-29
 
 ### Changed

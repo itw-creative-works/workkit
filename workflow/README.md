@@ -1688,7 +1688,7 @@
     - A full sha is used as given.
   - Then it finds the sha's runs (`gh run list --commit`), each `gh` call started through `lib/run.js` and its JSON read in process.
     - An empty list is asked again six times, ten seconds apart.
-    - `WORKKIT_CI_WATCH_TRIES` and `WORKKIT_CI_WATCH_WAIT` override both.
+    - `WORKKIT_CI_WATCH_TRIES` and `WORKKIT_CI_WATCH_WAIT` override both, and bound a run's watches the same way (below).
   - With none, it may look for a PR, when some workflow's top-level `on:` names `pull_request`.
     - A sha that is the tip of the checked-out branch asks `gh pr list --head <branch> --state open`.
     - CI that never runs on that branch's push may run on its PR.
@@ -1697,7 +1697,8 @@
   - It watches every run with `gh run watch --exit-status`, and answers in one exit code:
     - 0 green, one `ci-watch: green: <workflow> <url>` line per run;
     - 1 red, `ci-watch: RED: <workflow>, job <failing job>: <url>` and the last 40 lines of `gh run view --log-failed`;
-    - it is red only when `gh run view --json conclusion,jobs` says the run finished.
+    - a watch that exits non-zero is no answer: `gh run view --json conclusion,jobs` reads the run, and a finished run's own conclusion decides, `success` green and any other red;
+    - a run not finished, or a view that failed, is watched again, as many watches in all as an empty list has asks and as far apart, each new one after `ci-watch: gh run watch <id> failed: <its first error line>; watching again (<n> of <tries>)`.
   - With no run after the retries:
     - 0 and `ci-watch: no CI configured for push`, when no workflow under the repo's `.github/workflows/` names `push` in its top-level `on:` (`listensTo` in `ship/triggers.js`);
     - 3 and `ci-watch: run not queued yet for <sha>`, when one does.
@@ -1708,7 +1709,7 @@
     - a `gh run list` that failed or answered no run list (an answer that is not a JSON list is gh failing, never an empty list);
     - a `gh pr list` that failed (`ci-watch: gh pr list --head <branch> failed: <its first error line>`);
     - a `gh pr list` that answered no PR list (`ci-watch: gh pr list --head <branch> answered no PR list: <its first line>`);
-    - a watch that exited non-zero on a run gh cannot then show as finished (GitHub unreachable, the login refused).
+    - a run's last watch that exited non-zero on a run gh cannot then show as finished (GitHub unreachable, the login refused), `ci-watch: gh run watch <id> failed: <its first error line>`.
     - That is no answer rather than a red.
   - The watch runs detached through `run` (`lib/runs.js`) in process, as this file again in its `--watch-body <sha>` mode under the same node.
     - So a kill of the invoking shell leaves it going to its answer.
