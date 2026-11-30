@@ -178,6 +178,11 @@ describe('markers: the marker paths', () => {
     expect(markers().sessionKey('a1-b.c'), 'the key').toBe('a1_b_c');
   });
 
+  test('sessionKey and tempDirOf, the two names a status line outside the kit loads, spell the path of the session-state file it writes', () => {
+    const { sessionKey, tempDirOf } = markers();
+    expect(`${tempDirOf({ TMPDIR: '/t' }, 'linux')}/claude-session-state/${sessionKey('s-1')}.json`, 'the file a status line writes').toBe('/t/claude-session-state/s_1.json');
+  });
+
   test('case 1: sessionMarkerPath is the kind\'s folder under the machine folder\'s markers plus the session key', async () => {
     expect(await markers().sessionMarkerPath('k', 'ab-12/c.d e', '/h'), 'the path').toBe('/h/markers/k/ab_12_c_d_e');
   });

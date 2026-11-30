@@ -7,6 +7,14 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- (no issue) - The full-suite hold's line says what to do with work that stops to wait on the owner: it moves to `status:blocked`, its true label, and the hold ends. Before, the line only said "never relabel", which read as "the label can never change".
+
+### Fixed
+
+- (no issue) - The two functions a harness's status line loads from `hooks/mods/markers.js`, `sessionKey` and `tempDirOf`, are now held by a test and named in `docs/hooks.md`. Release 0.111.1 removed `sessionMarker`, which that status line called, and nothing in the kit noticed.
+
 ## [0.111.1] - 2026-11-29
 
 ### Fixed

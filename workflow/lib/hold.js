@@ -54,7 +54,7 @@ const suiteHold = async (root, readTree) => {
   }
   if (building.length === 0) return true;
   const numbers = building.map((n) => `#${n} (${STAGE})`).join(', ');
-  say(`the full suite runs once, at the commit, after every item in the tree is parked and passed; still building: ${numbers}. That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Never relabel an item, set HOOK_DISABLE or clear CLAUDECODE to get past this hold. ${NARROW}.`);
+  say(`the full suite runs once, at the commit, once no item in the tree is still building; still building: ${numbers}. That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set HOOK_DISABLE or clear CLAUDECODE to get past this hold. ${NARROW}.`);
   return false;
 };
 

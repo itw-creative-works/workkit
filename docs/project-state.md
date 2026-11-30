@@ -153,6 +153,8 @@
   - The claim covers `status:building`, and an `agent:ok` pass-through until its ship close.
   - A block releases it: `agent:claimed` comes off in the flip to `status:blocked`, since the agent now waits on a human.
     - The answered issue is claimed again from `status:specced`.
+    - A build that stops part way blocks the same way: a question, or the owner's word on when the next part starts.
+    - That flip is the issue's true label, and it ends the full-suite hold (§ The proof).
   - The assignee is a person's mark, never the claim: the bot that posts the agent's bookkeeping cannot be an assignee.
   - The standards heal flips a `status:specced` issue carrying it to `status:building`, and releases a claim idle for 24 hours.
 - **Exactly one `status:` label per open issue.** Every relabel removes the old one in the same command: `gh issue edit <N> --remove-label status:inbox --add-label status:specced`.
@@ -268,9 +270,11 @@ flowchart TB
   - In a Claude session npm's script shell holds a bare root run before anything else (the full-suite hold, `workflow/lib/hold.js`).
     - It holds in a repo that opted in and unless `HOOK_DISABLE=1`; the owner's terminal is never held.
     - It refuses a tree already recorded green, so the full suite runs once per tree, before the commit.
-    - That one run comes after every item in the tree is parked and passed.
+    - That one run comes once no item in the tree is still building: each is parked and passed, or waits on the owner at `status:blocked`.
     - The hold refuses a root run while any open issue of the repo is at `status:building`.
       - It is never keyed on `agent:claimed`, since an `agent:ok` item keeps that claim through the park.
+      - Work that stops to wait on the owner moves to `status:blocked`, its true label, and the hold ends (§ Labels, the claim).
+      - A label that is not true is the one way around the hold that is ruled out.
     - Each run is judged by the root it runs in. So a run in another repo is that repo's to hold, and a repo that never opted in is never held.
   - The kit's own CI runs the root suite on a push to `main` as well, with two exceptions:
     - a release push, whose every change is the CHANGELOG or a version stamp by the commit gate's version-only rule (its code the work commit's run proved; `.github/scripts/release-push.js` decides it);

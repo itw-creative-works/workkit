@@ -13,6 +13,7 @@ const {
 const {
   handLock, claimNaming, tagOf, deadPid, holding,
 } = require('../lib/supervise');
+const { skipWithoutModes } = require('../lib/platform');
 const { caught } = require('../lib/caught');
 const { mods, chainFacts } = require('../lib/mods-inputs');
 const { USED_FIRST } = require('../lib/ship-pass');
@@ -242,6 +243,20 @@ describe('lock.js: takeLock and dropLock', () => {
     const lock = lockOf({ [mark]: '' });
     expect(await takeLock(lock), 'a live taker\'s folder is never adopted').toBe(false);
     expect(holding(lock), 'the live taker\'s mark alone, nothing added or removed').toBe(mark);
+  });
+
+  test('a folder whose parent this process cannot write: the take answers false at once, before a take that waits out the wait, and no folder is made', { skip: skipWithoutModes('a read-only folder does not stop the take') }, async () => {
+    const parent = mkTmp('lock-read-only-');
+    const lock = path.join(parent, 'lock');
+    fs.chmodSync(parent, 0o555);
+    try {
+      const waiting = await controlTake();
+      const take = await answered(takeLock(lock));
+      expect([take.inTime, take.answer, waiting()], 'the take answered false before a take that waits out the wait').toEqual([true, false, true]);
+      expect(holding(lock), 'no folder made').toBe('(none)');
+    } finally {
+      fs.chmodSync(parent, 0o755);
+    }
   });
 
   test('a drop on a folder this process never took, a claim and another taker\'s file in it: the folder as it was', () => {

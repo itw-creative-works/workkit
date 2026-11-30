@@ -530,9 +530,10 @@
       - It names the record's path (`suiteRecordPath`) and asks for the narrowest test.
     - A root whose `origin` names no repo (`repoSlug` in `hooks/mods/optin.js`) runs, with no `gh` call.
     - One `gh issue list --state open --label status:building` from the root (`buildingList` in `hooks/mods/gh.js`, read by `issuesAt` in `hooks/mods/proof.js`) refuses when it lists any issue.
-      - The line is `suite-hold: the full suite runs once, at the commit, after every item in the tree is parked and passed;`.
+      - The line is `suite-hold: the full suite runs once, at the commit, once no item in the tree is still building;`.
       - It names each issue as `#N (status:building)`.
-      - It says that work has to finish (tests green, its `Proof:` comment, its own park), never a relabel, `HOOK_DISABLE` or a cleared `CLAUDECODE`.
+      - It says that work has to finish (tests green, its `Proof:` comment, its own park), or move to `status:blocked` when it stops to wait on the owner.
+      - It rules out a label that is not true, `HOOK_DISABLE` and a cleared `CLAUDECODE`.
       - It asks for the narrowest test.
     - A `gh` that is missing or cannot answer lets the run go, with one `suite-hold:` note on stderr.
   - The stage label alone holds a run, never `agent:claimed`, since an `agent:ok` item keeps that claim through the park.
