@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.111.2] - 2026-11-29
+
 ### Changed
 
 - (no issue) - The full-suite hold's line says what to do with work that stops to wait on the owner: it moves to `status:blocked`, its true label, and the hold ends. Before, the line only said "never relabel", which read as "the label can never change".
