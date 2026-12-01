@@ -1,0 +1,145 @@
+/**
+ * hooks/mods/workkit-guard.js: safety:workkit-guard keeps the top of a
+ * participating repo's own `.workkit/` a closed list: an Edit or Write whose
+ * first part under it is anything else is refused, and so is one of the
+ * batch plan, which only the kit's own Node writes: `workkit batch` and the
+ * program the workflow:batch hook runs. It also holds the kit's
+ * own log names, the one list the heal's cleanup and safety:script-write's
+ * note after a Bash call read (docs/hooks.md § safety:workkit-guard).
+ */
+
+import { planPath } from './batch.js';
+import { userDirOf } from './log.js';
+import { nearestFolder } from './optin.js';
+import { logDirOf, rootSettings } from './settings.js';
+
+/** The entries the top of a repo's `.workkit/` holds, and nothing else. */
+export const TOP_ENTRIES = ['settings.json', 'capture.md', 'agents', 'logs'];
+
+// The closed list as the refusal and the note say it, and where a set-aside folder goes.
+const TOP_LIST = `${TOP_ENTRIES.slice(0, -1).join(', ')} and ${TOP_ENTRIES.at(-1)}`;
+const SET_ASIDE = 'a set-aside folder goes in .workkit/agents/held/<number>/, the issue number alone';
+
+// A path with its `.` and `..` parts resolved, as the tool will write it; a
+// `..` above a relative path's start leaves it outside the repo, null.
+function resolveDots(path) {
+  const head = path.match(/^([A-Za-z]:)?\//)?.[0] ?? '';
+  const kept = [];
+  for (const part of path.slice(head.length).split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part !== '..') kept.push(part);
+    else if (kept.length > 0) kept.pop();
+    else if (!head) return null;
+  }
+  return `${head}${kept.join('/')}`;
+}
+
+/** The kit's own repo log names; a narrowed run's `test.log` also ends in its pid (isKitLog). */
+export const KIT_LOGS = [
+  'suite.log', 'run.log', 'ci.log', 'proof-red.log',
+  'ship-items.log', 'ship-release.log', 'ship-cut.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log',
+];
+
+/**
+ * Whether a name is one of the kit's own logs: a KIT_LOGS name, or `test.log.<digits>`.
+ * @param {string} name the entry's name
+ * @returns {boolean}
+ */
+export const isKitLog = (name) => KIT_LOGS.includes(name) || /^test\.log\.\d+$/.test(name);
+
+/**
+ * Whether an entry at the top of `.workkit/` is outside the closed list and
+ * not one of the kit's own logs: what the note after a Bash call names.
+ * @param {string} name the entry's name
+ * @returns {boolean}
+ */
+export const strayEntry = (name) => !TOP_ENTRIES.includes(name) && !isKitLog(name);
+
+/**
+ * Whether a repo root's `.workkit/` is the machine folder, which is never judged.
+ * @param {string} root the repo root
+ * @param {object} env the variables the module read
+ * @returns {boolean}
+ */
+export const isMachineFolder = (root, env) => `${root}/.workkit` === userDirOf(env).replace(/\\/g, '/').replace(/\/+$/, '');
+
+/**
+ * The repo's own log folder's first part under `.workkit/` (logDirOf over its
+ * merged settings), which the closed list allows too; null when the log
+ * folder is not under `.workkit/` or `logs.dir` names no folder.
+ * @param {string} root the repo root
+ * @param {object} env the variables the module read
+ * @param {{read: function, pluginRoot: string}} io a file's text, the kit root
+ * @returns {Promise<string|null>}
+ */
+export async function logEntryOf(root, env, io) {
+  const folder = logDirOf(await rootSettings(root, env, io));
+  return 'dir' in folder && folder.dir.startsWith('.workkit/') ? folder.dir.split('/')[1] : null;
+}
+
+// Where a stray entry belongs: a log in logs/, anything else in agents/.
+const homeFor = (name) => (/\.log(\.\d+)?$/.test(name) ? 'logs' : 'agents');
+
+/**
+ * The note stray entries made or changed at the top of `.workkit/` during a
+ * Bash call earn: each entry named with its home, never a block. The listing
+ * cannot tell writers apart, so the words never blame the call.
+ * @param {{root: string, name: string}[]} strays the entries, each with its repo root
+ * @returns {string}
+ */
+export function strayNote(strays) {
+  const moves = strays.map(({ root, name }) => `${root}/.workkit/${name} to ${root}/.workkit/${homeFor(name)}/${name}`).join(', ');
+  return `script-write: ${strays.map(({ root, name }) => `${root}/.workkit/${name}`).join(', ')} changed at the top of .workkit/ during this Bash call; the top holds ${TOP_LIST} only. If this call made it, move ${moves}; ${SET_ASIDE}.`;
+}
+
+// The refusal of a write to a batch plan, a path ending `.workkit/agents/batch.json`
+// (planPath in batch.js), which only the kit's own Node writes (`workkit batch`, the
+// workflow:batch hook's program); null for any other path. An agent's route is the verb.
+function batchPlanVerdict(path) {
+  if (!`/${path}`.endsWith(planPath(''))) return null;
+  return { deny: `workkit-guard: BLOCKED writing ${path}: the batch plan is written by workkit batch alone (show, add, remove); run it instead of editing the file.` };
+}
+
+/**
+ * workkit-guard's verdict on the path an Edit or Write names, from its repo
+ * root, judged with its `.` and `..` parts resolved: an entry at the top of
+ * `.workkit/` outside its closed list is refused (the batch plan is the guard's, before any git call).
+ * @param {{rel: string|null}} facts the path from the repo root, null outside a repo
+ * @returns {{deny: string}|null}
+ */
+export function workkitGuardVerdict({ rel }) {
+  const path = rel ? resolveDots(rel) : null;
+  if (!path?.startsWith('.workkit/')) return null;
+  const entry = path.split('/')[1];
+  if (TOP_ENTRIES.includes(entry)) return null;
+  return {
+    deny: `workkit-guard: BLOCKED writing ${path}: the top of .workkit/ holds ${TOP_LIST} only. A log goes in .workkit/logs/; agent scratch goes in .workkit/agents/, and ${SET_ASIDE}.`,
+  };
+}
+
+/**
+ * The guard's run over the file facts, the path's `..` parts resolved: a batch
+ * plan is refused wherever it is, with no git call (batchPlanVerdict); a path
+ * with no `.workkit` part passes with no git call; else its path from its repo
+ * root, asked of git in the nearest folder there (nearestFolder), so a linked spelling of the repo (`/tmp`, `/var` on a
+ * Mac) still finds it. The machine folder passes, and so does the repo's own
+ * log folder (logEntryOf), read only for a path the verdict refuses.
+ * @param {{file: string|null, env: object, run: function, stat: function, read: function, pluginRoot: string}} facts the chain's file facts
+ * @returns {Promise<{deny: string}|null>}
+ */
+export async function workkitGuardGuard(facts) {
+  const { env, run, stat } = facts;
+  const file = facts.file ? resolveDots(facts.file) : null;
+  const denied = file ? batchPlanVerdict(file) : null;
+  if (denied) return denied;
+  if (!/(^|\/)\.workkit\//.test(file ?? '')) return null;
+  const dir = await nearestFolder(file.slice(0, file.lastIndexOf('/')) || '/', async (path) => (await stat(path)) !== null);
+  const asked = await run(['git', 'rev-parse', '--show-toplevel', '--show-prefix'], { cwd: dir });
+  if (asked.exitCode !== 0) return null;
+  const [root, prefix = ''] = asked.stdout.split('\n').map((line) => line.trim());
+  if (!root || isMachineFolder(root, env)) return null;
+  const rel = `${prefix}${file.slice(dir.length + (dir.endsWith('/') ? 0 : 1))}`;
+  const verdict = workkitGuardVerdict({ rel });
+  if (verdict && rel.split('/')[1] === (await logEntryOf(root, env, facts))) return null;
+  return verdict;
+}

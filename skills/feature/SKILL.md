@@ -14,10 +14,14 @@ user-invocable: true
 - When the work has an issue, check its stage before anything else.
 - A build starts ONLY from `status:specced` with a real `## Spec`: the implementation layer, or the literal `None needed: small item.`
 - A written Spec (anything but the literal) opens with one plain sentence stating the behaviour rule, then carries its `### Contract` part (Files, Names, Cases; spec § Specs); one with no Contract is refused the same way: it goes back through the spec pass below for its Contract.
-- An issue at `status:inbox`, or a specced one whose Spec lacks the implementation layer, gets the SPEC PASS first:
-  - a `workkit:scout` maps the territory (its brief from `briefs/recon-scout.md`), and the spec drafts against the issue and the map;
-  - any Spec beyond the literal gets the [workkit:interview](../interview/SKILL.md) BEFORE acceptance is requested, never a whole draft handed over for a yes (spec § Specs; `agent:ok` issues are exempt);
-  - the manager reviews, the owner accepts, the deepened Spec lands on the issue carrying its `### Contract`, and the label moves to `status:specced`.
+- An issue at `status:inbox`, or a specced one whose Spec lacks the implementation layer, gets the SPEC PASS first, one `workkit:worker`'s, its brief from `briefs/spec-worker.md` (the shape: `docs/agents.md` § File-handoff convention):
+  - the brief carries the issue, the owner's words and rulings on it, the guides, and the path of the draft file;
+  - the worker drafts from the issue and the code, which it reads itself: the whole draft body to that file (`## Description`, `## Spec` with the rule sentence first, `### Contract`), changing nothing in the repo or on GitHub;
+  - its report lists the file, each design choice with the option it turned down, each decision only the owner can make, and each fact it could not find;
+  - the manager rules on the design choices and runs the [workkit:interview](../interview/SKILL.md) on the owner's decisions in chat (§ 2), BEFORE acceptance is requested, never a whole draft handed over for a yes (spec § Specs; `agent:ok` issues are exempt);
+  - the rulings and answers go back to the same worker, which finishes the draft;
+  - the manager lands the body on the issue and asks for the owner's accept; on the owner's accept the manager makes the flip to `status:specced`.
+- The literal `None needed: small item.` is no draft and no handoff.
 - That flip IS the authorization, then build. On an issue carrying `agent:ok`, an agent may make the flip itself.
 - Whatever you write onto the issue follows spec § Issue anatomy. That includes the introduction rule: the first mention of an outside project or repo carries a link and a one-line description of what it is.
 
@@ -48,14 +52,15 @@ user-invocable: true
 
 ## 1. Explore
 
-- Map the territory before designing. Dispatch Explore subagents that return **key-file LISTS, not content**, then read those files yourself.
+- Map the territory before designing. For work with an issue, the spec pass (§ 0a) is this phase: its worker reads the code.
+- A recon `workkit:scout`, its brief from `briefs/recon-scout.md`, is for a question the accepted Spec left open at build time: it returns **key-file LISTS, not content**, and you read those files yourself.
 - Find the existing utilities and patterns the feature must reuse. Never propose new code where a suitable implementation exists.
 - Note every consumer a contract change would imply (global §4).
 
 ## 2. Clarify: interview, never skip
 
-- Run [workkit:interview](../interview/SKILL.md): the full category sweep, asked in chat rounds, never the AskUserQuestion tool.
-- It CLOSES by drafting the `## Spec` from the answers, so the interview and the spec pass are one motion.
+- Run [workkit:interview](../interview/SKILL.md) on the decisions the spec worker's report lists (§ 0a): the full category sweep, asked in chat rounds, never the AskUserQuestion tool.
+- It closes by sending the answers to that worker, which finishes the draft.
 - Standard and large tasks NEVER skip this phase. One round of "zero open decisions" is cheap; building the wrong thing is not.
 
 ## 3. Approaches (large only)
@@ -81,7 +86,7 @@ user-invocable: true
   - A group with no test surface gets one worker, its brief from `briefs/docs-developer.md`.
 - Verify: one blind `workkit:verifier` per group over the pair's merged diff, its brief from `briefs/group-verifier.md`, red first proven through `workkit proof red` (the form: `docs/agents.md` § Crew sizing), one fix round; then ONE review panel over the batch diff (phase 5), then park every issue.
 - The `workkit:verifier` runs twice: when the build claims done, and after the review (phase 5). The full review panel assembles only in phase 5. `workkit:scout` is recon: dispatch it at any point.
-- A finding that names a class ("one more site reads the value the same wrong way") gets one `workkit:scout` sweep of the whole class before the worker round, so the class is one round, never one round per instance.
+- A finding that names a class ("one more site reads the value the same wrong way") gets one `workkit:scout` sweep of the whole class, its brief from `briefs/recon-scout.md`, before the worker round, so the class is one round, never one round per instance.
 - An edit that touches many test files rides its own batch: the batch's first qa flip needs a green record for every package owning a touched test file (`docs/project-state.md` § The proof), so a wide edit makes every other item in the batch wait on those runs.
 
 ## 5. Verify + review
@@ -89,9 +94,10 @@ user-invocable: true
 - Each agent runs the test files touched by the edit it made or checks, and the maker also runs the suites of the modules that require a changed file (its importers, one grep of the package's source per changed file), as `npm test -- <files>` from that package's folder (`docs/project-state.md` § The proof).
   - The park runs no root suite: its proof is the flip to `status:qa`, which runs nothing and checks the green record of each package owning a touched test file (`docs/project-state.md` § The proof).
   - A package the flip lists as missing, with its touched files, gets its own tests narrowed to those files, in the path form its runner takes, then the flip again.
+    - That run is the test worker's: `docs/agents.md` § File-handoff convention, its handoff table.
+    - What is left to the manager is a run that is no test run of the park (a lane, a build); one it starts in the background follows `docs/agents.md` § Watching a run.
   - Any edit a package can see voids its record, a fix round's, the docs' and the CHANGELOG's included, so the narrowed runs of the packages an edit can touch come last, right before the flip (`docs/hooks.md` § `safety:proof-guard`, the package id bullet).
   - The full suite runs once, a root `npm test` before the commit, so no brief asks an agent for the whole touched set (`docs/project-state.md` § The proof).
-  - A run started in the background follows `docs/agents.md` § Watching a run.
 - Then [workkit:review](../review/SKILL.md) on the diff. Trivial tasks skip formal review.
 - A ≥80 finding is built in the batch, or said in chat under **🧭 Findings** (filed only when `findings.file` is on or the owner says file), before calling it done, per the fix-or-file rule (`docs/project-state.md` § How big is one issue). The review's simplification lens covers post-green cleanup.
 - After the review: ONE light verification pass over the fixes (its brief from `briefs/fix-verifier.md`), ONE worker round for what it finds, then retouch the review marker so it covers the parked diff, with `full` only when that review was the full panel (the retouch closes its round; `workkit:review` § 5), then the park:
@@ -120,7 +126,7 @@ gh issue edit <N> --remove-label status:building,agent:claimed --add-label statu
 - `agent:claimed` comes off with the flip: the claim ends, the agent is done and the wait is the owner's. The work stays in that tree, and `status:qa` says so.
 - Do not ship, and do not ask in chat whether to ship. The owner's word runs [workkit:ship](../ship/SKILL.md), and asking for it asks them to approve their own gate (spec § Labels).
 - A failed check comes back here: fix it in place and re-comment; the label does not move.
-- A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches). The batch is the plan in `.workkit/agents/session.md`, or the Batches bullet of `docs/project-state.md` § Queue semantics when no plan is written.
+- A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches). The batch is the plan's current batch, the one every prompt's `[Batch N/M]` line names and `workkit batch show` prints, or the Batches bullet of `docs/project-state.md` § Queue semantics when no plan is written.
 - The commit word comes once, when the whole batch is parked. Commit and ship still wait on the owner's word, and a commit naming the batch's issues waits on their pass; the batch only decides what rides it.
 
 ### The pass: only the owner's word moves it on
@@ -134,6 +140,7 @@ gh issue comment <N> --body "QA passed by @<login>, <date>."
 
 - That stage means "checked, ready to ship", and the ship reads from it. Note the pass in the session notes too, so the next session knows the item is good to go.
 - The verdict is the OWNER'S, like `agent:ok`. Never grant it on their behalf, and never infer it from silence or your own confidence in the work.
+- The owner's "pass" is read on the one path every owner word takes, and the `workflow:pass` hook hands you a reminder to record it (`docs/hooks.md` § Owner words). The reminder moves no label: apply the pass from the owner's own words.
 
 ### The one exception: `agent:ok`
 

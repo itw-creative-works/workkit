@@ -35,7 +35,7 @@ describe('reload-guard.js: surfacePaths', () => {
       'hooks/mods/commit-gate/deep': [{ name: 'prompt.md', kind: 'file' }],
     };
     const paths = await mods('reload-guard').surfacePaths(async (dir) => tree[dir] ?? []);
-    const want = ['agents/worker.md', 'skills/ship/SKILL.md', 'hooks/register.js', 'packages/core/test/lib/lexer.js',
+    const want = ['agents/worker.md', 'skills/ship/SKILL.md', 'hooks/register.js', 'hooks/engine.js', 'packages/core/test/lib/lexer.js',
       'packages/core/test/lib/serial-name.js', 'hooks/mods/a.js', 'hooks/mods/commit-gate/checks.js', 'hooks/mods/commit-gate/deep/prompt.md'];
     expect(JSON.stringify([...paths].sort()), 'the surfaces, a non-.md agent file left out').toBe(JSON.stringify([...want].sort()));
   });

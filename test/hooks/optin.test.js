@@ -1,5 +1,6 @@
 // Tests for the opt-in gate's logic: folderOpted(io, dir) in hooks/mods/guards.js, whether the repo holding a
-// call's real folder opted in, and rosterOf and rosterPath in hooks/mods/optin.js, the one roster read and its lookup. The folder is the call's
+// call's real folder opted in, and rosterOf, enabledRoots and rosterPath in hooks/mods/optin.js, the one roster read, its
+// enabled folders and its lookup. The folder is the call's
 // own ($.session.cwd() before a Bash call, the event's cwd after it), never one read off the command's text: the
 // wiring cases, the hooks-log and HOOK_DISABLE ones included, are test/mods/guards-tree-guard.test.ts.
 
@@ -53,6 +54,15 @@ describe('optin.js: rosterOf, the one roster read', () => {
     expect(JSON.stringify(await rosterOf({ HOME: '/w/home' }, read)), 'the roster under HOME').toBe(JSON.stringify(roster));
     expect(await rosterOf({ HOME: '/w/home', WORKFLOW_HOME: '/w/moved' }, read), 'WORKFLOW_HOME moves it, and a broken file is null').toBe(null);
     expect(await rosterOf({ HOME: '/w/empty' }, read), 'no roster is null').toBe(null);
+  });
+});
+
+describe('optin.js: enabledRoots, the roster\'s enabled folders', () => {
+  test('the enabled entries\' folders in roster order, a declined one left out; an empty roster has none', () => {
+    const { enabledRoots } = mods('optin');
+    const roster = { version: 1, repos: { '/w/one': 'enabled', '/w/declined': 'declined', '/w/two': 'enabled' } };
+    expect(enabledRoots(roster), 'two enabled around a declined one').toEqual(['/w/one', '/w/two']);
+    expect(enabledRoots({ version: 1, repos: {} }), 'an empty roster').toEqual([]);
   });
 });
 

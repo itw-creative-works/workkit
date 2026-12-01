@@ -5,12 +5,24 @@
  * hands them; the answers' readers are proof.js's.
  */
 
+/** The bound on one gh read, in ms: a hook's, `workkit batch`'s, and a `workkit public` verb's issue view. */
+export const GH_TIMEOUT_MS = 5000;
+
 // gh's answer, null when it failed or printed nothing.
 const answerOf = (result) => (result.exitCode === 0 && result.stdout.trim() ? result.stdout : null);
 const repoArgs = (repo) => (repo ? ['--repo', repo] : []);
 
 /**
- * `gh issue view <n> [--repo <repo>] --json <fields>`.
+ * The argv of `gh issue view <n> [--repo <repo>] --json <fields>`, `gh` first.
+ * @param {string|number} n the issue
+ * @param {string} fields the `--json` fields, comma-joined
+ * @param {string} [repo] the repo it names, owner/name; '' for the folder's
+ * @returns {string[]}
+ */
+export const issueViewArgv = (n, fields, repo = '') => ['gh', 'issue', 'view', String(n), ...repoArgs(repo), '--json', fields];
+
+/**
+ * `gh issue view <n> [--repo <repo>] --json <fields>` (issueViewArgv).
  * @param {function} run runs `(argv, init)`, resolving `{ exitCode, stdout }`
  * @param {string|number} n the issue
  * @param {string} fields the `--json` fields, comma-joined
@@ -18,7 +30,7 @@ const repoArgs = (repo) => (repo ? ['--repo', repo] : []);
  * @returns {Promise<string|null>} gh's JSON text, null when gh could not answer
  */
 export async function issueView(run, n, fields, { repo = '', ...init } = {}) {
-  return answerOf(await run(['gh', 'issue', 'view', String(n), ...repoArgs(repo), '--json', fields], init));
+  return answerOf(await run(issueViewArgv(n, fields, repo), init));
 }
 
 /**

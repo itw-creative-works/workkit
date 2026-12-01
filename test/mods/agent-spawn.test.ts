@@ -34,6 +34,15 @@ describe('agent.spawn: the Contract cases', () => {
     expect(w.spawned[0].model).toBe(FAST)
   })
 
+  test('five spawns fired at once each leave their line in the hooks log', async ($, on) => {
+    const w = mkWorld(on)
+    await Promise.all(['a', 'b', 'c', 'd', 'e'].map((id) => spawn($, 'workkit:worker', { tool_use_id: `toolu_${id}` })))
+    expect(hooksLog(w).map((l: any) => `${l.hook} ${l.event} ${l.verdict}`)).toEqual([
+      'manager:resolver agent.spawn run', 'manager:resolver agent.spawn run', 'manager:resolver agent.spawn run',
+      'manager:resolver agent.spawn run', 'manager:resolver agent.spawn run',
+    ])
+  })
+
   test('a spawn already carrying a model passes on unchanged', async ($, on) => {
     const w = mkWorld(on)
     await spawn($, 'workkit:worker', { model: 'haiku' })

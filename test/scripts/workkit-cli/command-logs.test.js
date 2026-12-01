@@ -73,7 +73,7 @@ const seedRepo = seeded((seed, files) => {
 
 /**
  * A scratch machine and a copy of the seeded repo holding <files>, which ignores
- * `.workkit/`, so the repo's log folder is its `.workkit/`; `repoEnv` puts node on PATH.
+ * `.workkit/`, so the repo's log folder is its `.workkit/logs/`; `repoEnv` puts node on PATH.
  */
 const mkRepoWorld = (files) => {
   const world = mkMachine();
@@ -86,7 +86,7 @@ const mkRepoWorld = (files) => {
   };
 };
 
-const repoLog = (w, name) => path.join(w.repo, '.workkit', name);
+const repoLog = (w, name) => path.join(w.repo, '.workkit', 'logs', name);
 const readOr = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 const linesOf = (text) => (text === '' ? [] : text.replace(/\n$/, '').split('\n'));
 

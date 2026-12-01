@@ -6,7 +6,7 @@
 // Usage: node intake.js   (run inside the private repo)
 
 const {
-  STATUS, PublicError, runGh, ghJson, ghWrite, outLine, warnLine, pairing, publicLink, linkLine, statusLabels, main,
+  STATUS, PublicError, runGh, ghJson, ghView, ghWrite, outLine, warnLine, pairing, publicLink, linkLine, statusLabels, main,
 } = require('./lib');
 
 const INBOX = `${STATUS}inbox`;
@@ -54,7 +54,7 @@ const linkedIssues = (gh, root) => new Map(ghJson(gh, ['issue', 'list', '--state
   '--json', 'body,url'], root).map((i) => [publicLink(i.body)?.url, i.url]).filter(([url]) => url));
 
 // Whether the public issue already carries the intake comment.
-const commented = (gh, repo, n, root) => ghJson(gh, ['issue', 'view', n, '--repo', repo, '--json', 'comments'], root)
+const commented = (gh, repo, n, root) => ghView(gh, n, 'comments', repo, root)
   .comments.some((c) => String(c.body).trim() === INTAKE_COMMENT);
 
 /**

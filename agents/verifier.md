@@ -1,7 +1,7 @@
 ---
 name: verifier
 description: Blind review of another agent's output. Judges the diff against the brief, scores findings with confidence; also the workkit:review scorer
-tools: Glob, Grep, Read, Bash
+tools: Glob, Grep, Read, Bash, TaskStop
 model: opus
 effort: xhigh
 ---
@@ -21,6 +21,7 @@ effort: xhigh
 - Bash is for verification (tests, read commands), never for fixing what you find.
   - The tree is shared, and `safety:tree-guard` bounces `git stash`, `git checkout <path>` and the rest `docs/hooks.md` § `safety:tree-guard` lists.
   - Findings go in the report, fixes belong to the dispatcher.
+- Never start a background command: run each in the foreground, with a timeout long enough to finish. Never search outside the repo and the kit, the whole disk least of all.
 - Check the proof's layers before its results.
   - Which of unit, integration and end to end have a surface, and which have a test in the diff.
   - A surface with no test and no stated skip is a finding at 90 (`docs/project-state.md` § The proof).

@@ -119,6 +119,16 @@ describe('workkit public intake', () => {
     expect(JSON.stringify(pub.comments.map((c) => c.body.trim())), 'one intake comment').toBe(JSON.stringify([INTAKE_WORDING]));
     expect(pub.labels.includes('status:inbox'), `the public issue carries status:inbox, got: ${pub.labels}`).toBeTruthy();
   });
+
+  test('a gh slower than the bound on its issue view of a report already filed: intake warns it was not fully taken in and exits 1, before the slow view answers', () => {
+    const filed = { number: 8, title: REPORT.title, body: `${publicLine(44)}\n\nThe report.`, labels: ['status:inbox'] };
+    const world = mkPublicWorld({ viewWaitMs: 10000, issues: { public: [REPORT], private: [PRIVATE_OPEN, filed] } });
+    const res = world.run(['intake']);
+    expect(res.code, `intake exits 1 (${said(res)})`).toBe(1);
+    expect(res.err, said(res)).toContain(`public: ${PUBLIC}#44 was not fully taken in`);
+    expect(world.gh.issue(PUBLIC, 44).labels, 'the public issue is not marked taken').toEqual(['bug']);
+    expect(world.gh.answered(), 'no slow view had answered when intake ended').toEqual([]);
+  });
 });
 
 describe('workkit public: a repo with no public key', () => {

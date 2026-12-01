@@ -1,5 +1,5 @@
 // Tests for `workkit supervise -- <command>`: the command runs detached under the
-// supervisor, its output the call's and in `.workkit/run.log`, the call exiting with
+// supervisor, its output the call's and in `.workkit/logs/run.log`, the call exiting with
 // its code, 124 on a frozen end or 125 on a look, a script with no #! line run by the
 // shell, 126 and 127 for a file it cannot run or find; one supervised run per repo,
 // inside a git repo only; a narrowed npm test or a second supervise inside it
@@ -85,7 +85,7 @@ describe('workkit supervise: a command node cannot start itself', () => {
 });
 
 describe('workkit supervise: the run and its code', () => {
-  test('a command that exits 3: the call exits 3, the output is the call\'s, and .workkit/run.log holds it and its exit line', async () => {
+  test('a command that exits 3: the call exits 3, the output is the call\'s, and .workkit/logs/run.log holds it and its exit line', async () => {
     const w = mkWorld();
     const res = await supervise(w, prints(3, { out: 'supervised-out', err: 'supervised-err' }));
     expect(res.code, `the command's own code, got: ${res.output}`).toBe(3);

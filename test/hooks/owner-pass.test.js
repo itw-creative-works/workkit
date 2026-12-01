@@ -1,5 +1,5 @@
 // Tests for hooks/mods/owner-pass.js: passText(pass, held, said), the text a session's pass file takes after an owner
-// prompt, `said` being what ordersIn read in it, a pass's text its lines joined by a newline; and the ship pass's
+// prompt, `said` being what wordsIn read in it, a pass's text its lines joined by a newline; and the ship pass's
 // reader and edits, grantFor, spend, endShip and openShip. The prompt step: test/mods/user-prompt-submit.test.ts.
 
 const { describe, test, expect } = require('../lib/harness');
@@ -17,7 +17,7 @@ describe('owner-pass: passText', () => {
     expect(after('findings', text('file', 'file'), said({}, ['file'])), 'a no to file').toBe('');
   });
 
-  test('case 12: the ship pass with nothing held: a line for each commit or push ordered, ship once at most, \'\' when nothing is said', () => {
+  test('case 12: the ship pass with nothing held: a line for each commit or push ordered, ship once at most, \'\' when nothing is said or only reminder words are counted', () => {
     const table = [
       [said({ commit: 1 }), 'commit'],
       [said({ commit: 1, push: 1 }), text('commit', 'push')],
@@ -25,11 +25,12 @@ describe('owner-pass: passText', () => {
       [said({ ship: 3 }), 'ship'],
       [said({ commit: 2 }), text('commit', 'commit')],
       [said(), ''],
+      [said({ pass: 2, compact: 1, issue: 1 }), ''],
     ];
     for (const [what, wanted] of table) expect(after('ship', null, what), `${JSON.stringify(what)} over no file`).toBe(wanted);
   });
 
-  test('case 13: the ship pass holding ship and shipped /a: a no drops every line, a ship order drops the shipped one, another order adds its line', () => {
+  test('case 13: the ship pass holding ship and shipped /a: a no to its words drops every line, a no to a reminder word none, a ship order drops the shipped one, another order adds its line', () => {
     const held = text('ship', 'shipped /a');
     const table = [
       [said(), held],
@@ -37,6 +38,7 @@ describe('owner-pass: passText', () => {
       [said({ commit: 1 }), text('ship', 'shipped /a', 'commit')],
       [said({}, ['commit']), ''],
       [said({ commit: 1 }, ['ship']), 'commit'],
+      [said({}, ['compact', 'issue']), held],
     ];
     for (const [what, wanted] of table) expect(after('ship', held, what), `${JSON.stringify(what)} over ${JSON.stringify(held)}`).toBe(wanted);
   });

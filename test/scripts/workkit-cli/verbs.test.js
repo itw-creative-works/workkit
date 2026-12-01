@@ -26,6 +26,7 @@ const VERBS = {
   review: ['covers', 'mark'],
   triage: ['mark'],
   checkpoint: ['safe'],
+  batch: ['show', 'add', 'remove'],
   proof: ['red'],
   changelog: ['lint'],
 };

@@ -1,7 +1,7 @@
 /**
  * hooks/mods/log.js: the hooks log's path, its line and its cap (docs/hooks.md
- * § The hooks log), the machine folder it lives in, and the kit's other addresses
- * under the home: its cache folder, the Windows script shell and the roster file.
+ * § The hooks log), the machine folder it lives in, the kit's engine folder, and its
+ * addresses under the home: its cache folder, the Windows script shell, the roster file.
  */
 
 const LOG_MAX_LINES = 10000;
@@ -65,6 +65,17 @@ export function userDirOf(env) {
  */
 export function cacheDirOf(env) {
   return `${homeOf(env)}/.cache/workkit`;
+}
+
+/**
+ * The kit's engine folder, its one spelling: WORKFLOW_DIR when set and not empty,
+ * else `<pluginRoot>/workflow`.
+ * @param {object} env the variables the module read
+ * @param {string} pluginRoot the plugin's root
+ * @returns {string}
+ */
+export function engineDirOf(env, pluginRoot) {
+  return env.WORKFLOW_DIR || `${pluginRoot}/workflow`;
 }
 
 /**

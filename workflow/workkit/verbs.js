@@ -1,6 +1,6 @@
 /**
  * workflow/workkit/verbs.js: the routing table of every command that hands its
- * whole run to a Node program of the kit: the seven verbs with subcommands,
+ * whole run to a Node program of the kit: the eight verbs with subcommands,
  * each `<verb> <sub>` its `<verb>/<sub>.js`, and `tower`, `enable`, `decline`,
  * `heal`, `state`, `prove`, `supervise`, `watch` and `note`. Each program
  * speaks for itself, and its code is the command's.
@@ -16,6 +16,7 @@ const { isFile } = require('../lib/lock');
 
 // Each verb's subcommands, in the order its refusal names them.
 const SUBCOMMANDS = {
+  batch: ['show', 'add', 'remove'],
   changelog: ['lint'],
   checkpoint: ['safe'],
   proof: commandVerbs('proof'),
@@ -65,7 +66,7 @@ const tower = (kit, args) => {
 };
 
 /**
- * Run <verb> with <args>: one of the seven verbs with subcommands, or one of
+ * Run <verb> with <args>: one of the eight verbs with subcommands, or one of
  * the nine that hand the run to their program.
  * @param {object} kit
  * @param {string} verb

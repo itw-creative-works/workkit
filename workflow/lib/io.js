@@ -1,6 +1,6 @@
 /**
  * workflow/lib/io.js: the real machine as the hooks module's io, the chain
- * hooks/register.js hands a guard (its `ioOf`), answered here by git, bash, npm
+ * hooks/register.js hands a guard (hooks/engine.js's `ioOf`), answered here by git, bash, npm
  * and node run for real with the env given, files read and statted off disk,
  * and a marker's locked edit.
  * The gh shim's gate, the git hooks' judge and the test library's real-gate.js

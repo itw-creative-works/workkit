@@ -1,0 +1,107 @@
+// tool.call then classic.PostToolUse (Bash) through the hooks module: workflow:batch on POST_BASH_GUARDS. The
+// call's gh journal lines become events (a claim, a leave, a park), each under the session that ran gh, its last
+// field, and the hook hands them to the kit's program, workflow/batch/feed.js, in one `events` request with the
+// chain's session and the session's home root; the hook writes no plan itself. A run that fails is one owner line,
+// as is each note a done run answers. The program: test/scripts/batch/feed.test.js; the rules: test/hooks/batch.test.js.
+
+import { test, expect, describe } from 'claude-code/testing'
+import {
+  mkWorld, journaledCall, planFile, planPath, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
+  BATCH_HOME, REPO, SID, OPTED_IN,
+} from '../lib/mod-world.ts'
+
+const OTHER = '/w/other'
+// A started session in REPO, its marker written, with a plan of `batches` there.
+const STARTED = { [BATCH_HOME]: `${REPO}\n` }
+const PLAN = planFile(REPO, planBatch('first', false, planIssue(12), planIssue(13)))
+const flip = (n: number, label: string, repo = 'acme/repo') => ghEntry({ repo, numbers: [n], add: [label] })
+const planWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.path.endsWith('/.workkit/agents/batch.json'))
+const batchLines = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('workflow:batch'))
+const LOCKED = 'batch: the plan lock at /w/home/.workkit/.batch.lock was not free; nothing was written'
+
+describe('classic.PostToolUse Bash: workflow:batch hands the call\'s events to the program', () => {
+  test('a claim, a qa flip of the batch\'s last issue and a close: the program runs once with claim, park and park, the session and the home root, and the hook writes no plan', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN } })
+    await journaledCall($, w, flip(14, 'status:building'), flip(13, 'status:qa'), ghEntry({ sub: 'close', numbers: [12] }))
+    expect(feedRequests(w)).toEqual([{
+      op: 'events',
+      home: REPO,
+      session: SID,
+      events: [
+        { repo: 'acme/repo', number: 14, kind: 'claim', session: SID },
+        { repo: 'acme/repo', number: 13, kind: 'park', session: SID },
+        { repo: 'acme/repo', number: 12, kind: 'park', session: SID },
+      ],
+    }])
+    expect(planWrites(w)).toEqual([])
+    expect(w.files.get(planPath(REPO))).toBe(PLAN[planPath(REPO)])
+  })
+
+  test('a call adding status:specced to a listed issue, one with no status label or a comment, or one that journaled nothing: the program is not run', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN } })
+    await journaledCall($, w, flip(12, 'status:specced'))
+    await journaledCall($, w, flip(12, 'priority:high'), ghEntry({ sub: 'comment', numbers: [13] }))
+    await journaledCall($, w)
+    expect(feedRequests(w)).toEqual([])
+  })
+
+  test('each event carries the session that ran gh: another session\'s, or null for none, beside the chain\'s own session', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN } })
+    await journaledCall($, w, ghEntry({ numbers: [14], add: ['status:building'], session: 'sess-2' }), ghEntry({ numbers: [20], add: ['status:building'], session: '' }))
+    expect(feedRequests(w)).toMatchObject([{
+      session: SID,
+      events: [{ number: 14, kind: 'claim', session: 'sess-2' }, { number: 20, kind: 'claim', session: null }],
+    }])
+  })
+})
+
+describe('classic.PostToolUse Bash: workflow:batch, a program run that fails', () => {
+  test('a run that exits non-zero: one owner line starting workflow:batch, carrying the program\'s line', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN }, feed: { events: feedAnswer(null, 1, `${LOCKED}\n`) } })
+    await journaledCall($, w, flip(13, 'status:qa'))
+    expect(batchLines(w)).toHaveLength(1)
+    expect(batchLines(w)[0]).toContain(LOCKED)
+    expect(planWrites(w)).toEqual([])
+  })
+
+  test('a run that cannot start: one owner line starting workflow:batch', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN }, feed: { events: 'unstarted' } })
+    await journaledCall($, w, flip(13, 'status:qa'))
+    expect(batchLines(w)).toHaveLength(1)
+  })
+})
+
+describe('classic.PostToolUse Bash: workflow:batch, the notes of a run that did its work', () => {
+  const NOTE = 'GitHub could not be read for repo#12; its batch stays as it is. If the issue is gone: workkit batch remove acme/repo#12'
+
+  test('an answer carrying one note: one owner line, workflow:batch: and the note', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN }, feed: { events: feedAnswer({ notes: [NOTE] }) } })
+    await journaledCall($, w, flip(13, 'status:qa'))
+    expect(batchLines(w)).toEqual([`workflow:batch: ${NOTE}`])
+  })
+
+  test('an answer with no notes: no workflow:batch line', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN }, feed: { events: feedAnswer({}) } })
+    await journaledCall($, w, flip(13, 'status:qa'))
+    expect(batchLines(w)).toEqual([])
+  })
+})
+
+describe('classic.PostToolUse Bash: workflow:batch, a journal line\'s repo', () => {
+  const twoRepos = (on: any) => mkWorld(on, {
+    repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN },
+    files: { ...STARTED, ...PLAN },
+  })
+
+  test('a line with no repo takes its folder\'s origin', async ($, on) => {
+    const w = twoRepos(on)
+    await journaledCall($, w, ghEntry({ repo: '', cwd: OTHER, numbers: [7], add: ['status:qa'] }))
+    expect(feedRequests(w)).toMatchObject([{ events: [{ repo: 'acme/other', number: 7, kind: 'park' }] }])
+  })
+
+  test('a line with neither repo nor folder takes the call\'s folder', async ($, on) => {
+    const w = twoRepos(on)
+    await journaledCall($, w, ghEntry({ repo: '', cwd: '', numbers: [7], add: ['status:qa'] }))
+    expect(feedRequests(w)).toMatchObject([{ events: [{ repo: 'acme/repo', number: 7, kind: 'park' }] }])
+  })
+})

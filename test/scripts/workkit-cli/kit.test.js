@@ -208,7 +208,7 @@ describe('workkit.js through a linked engine folder', () => {
       env: { HOME: mkTmp('wk-kit-home-'), PATH: SYSTEM_PATH },
     });
     expect(res.status, `exit 0, got: ${res.output}`).toBe(0);
-    expect(res.stdout.startsWith('workkit: the issue workflow, one command.\n'), `the help, got: ${res.output}`).toBe(true);
+    expect(res.stdout.startsWith('workkit: an agent orchestration and issue pipeline workflow system, one command.\n'), `the help, got: ${res.output}`).toBe(true);
   });
 
   test('kitOf loaded through the link names the real kit\'s installer, tower and core program', () => {

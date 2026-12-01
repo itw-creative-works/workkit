@@ -16,6 +16,13 @@ export const OPT_IN_SHAPES = {
 export const CAPTURE_READ = "capture-guard: BLOCKED reading .workkit/capture.md: it is the owner's capture surface, and its contents are read only during a triage run.\nRun the workkit:triage skill, which records the marker this guard checks, and read it there; the session-start line already says whether it has entries."
 
 /**
+ * Two shell tasks as a stop event's `background_tasks` lists them (BackgroundTaskSummary): `BG_TASK` a subagent's
+ * foreground command Claude Code put in the background at its timeout, `BG_MAIN` one the main chat started there.
+ */
+export const BG_TASK = { id: 'bg-7', type: 'shell', status: 'running', description: 'npm test -- the long suite', command: 'npm test -- test/long.test.js' }
+export const BG_MAIN = { id: 'bg-9', type: 'shell', status: 'running', description: 'watch the dev server', command: 'npm run dev' }
+
+/**
  * A copy of the kit's defaults/settings.json, for the wiring suites, whose
  * environment can neither read nor import it; test/hooks/settings.test.js holds it to the file.
  */
@@ -25,7 +32,7 @@ export const DEFAULTS = {
   proof: { rootOnly: null },
   tests: { budget: null, check: 5 },
   findings: { file: false },
-  logs: { dir: '.workkit' },
+  logs: { dir: '.workkit/logs' },
   commit: { attribution: true },
   docs: { bullets: false, paths: ['AGENTS.md', 'README.md', 'docs/'] },
   hooks: { afterRelease: [], afterPublish: [], afterDeploy: [], ciSetup: [], ciPostInstall: [] },
@@ -55,12 +62,13 @@ export const briefMarker = (briefDays, checkedDays = 0, now = SESSION_NOW) => ({
 
 /**
  * One $.session.messages() row, SessionMessage's shape: an owner or system
- * prompt (`row.user(text)`), a tool's answer (`row.result()`), or an assistant
- * turn calling one tool (`row.tool(name, input)`).
+ * prompt (`row.user(text)`), a tool's answer (`row.result()`), an assistant
+ * turn calling one tool (`row.tool(name, input)`), or one saying `text` alone (`row.say(text)`).
  */
 let toolUses = 0
 export const row = {
   user: (text = 'do the thing') => ({ role: 'user', text, toolUses: [] }),
+  say: (text) => ({ role: 'assistant', text, toolUses: [] }),
   result: () => ({ role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: `t${toolUses}`, text: 'ok' }] }),
   tool: (tool, input = {}) => {
     toolUses += 1
@@ -68,15 +76,28 @@ export const row = {
   },
 }
 
+/** The session id of the wiring world's session, and the session a gh journal line names by default. */
+export const SID = 'sess-1'
+
 /**
  * One gh journal line as the journal's readers parse it, `{ ms, verb, sub, repo,
- * numbers, add, remove, cwd }`: an `issue edit` from the session repo by default.
+ * numbers, add, remove, cwd, session }`: an `issue edit` from the session repo by SID by default,
+ * `session: ''` a gh call made outside any session.
  */
 export const ghEntry = (over = {}) => ({
-  ms: SESSION_NOW, verb: 'issue', sub: 'edit', repo: 'acme/repo', numbers: [], add: [], remove: [], cwd: '/w/repo', ...over,
+  ms: SESSION_NOW, verb: 'issue', sub: 'edit', repo: 'acme/repo', numbers: [], add: [], remove: [], cwd: '/w/repo', session: SID, ...over,
 })
 
-/** The journal text the shim appends for `entries`: one tab-separated line each. */
+/** One issue of a batch plan, `{ repo, number }`, of the session repo unless `repo` names another. */
+export const planIssue = (number, repo = 'acme/repo') => ({ repo, number })
+
+/** One batch of a batch plan: its name, whether it is parked, and its issues. */
+export const planBatch = (name, parked, ...issues) => ({ name, parked, issues })
+
+/** What `gh issue view <n> --json state,labels` answers: `OPEN` or `CLOSED`, and the labels by name. */
+export const ghView = (state, ...labels) => ({ state, labels: labels.map((name) => ({ name })) })
+
+/** The journal text the shim appends for `entries`: one line of nine tab-separated fields each, the session last. */
 export const journalText = (...entries) => entries
-  .map((e) => `${[e.ms, e.verb, e.sub, e.repo, e.numbers.join(','), e.add.join(','), e.remove.join(','), e.cwd].join('\t')}\n`)
+  .map((e) => `${[e.ms, e.verb, e.sub, e.repo, e.numbers.join(','), e.add.join(','), e.remove.join(','), e.cwd, e.session].join('\t')}\n`)
   .join('')

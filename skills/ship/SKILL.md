@@ -1,15 +1,58 @@
 ---
 name: ship
-description: Ship a release, commit (or PR), bump the version, publish, create the GitHub release, run the deploy, and run each step's hooks the repo declares. - Use when the OWNER commands a ship, by /workkit:ship or the word in their own message ("ship it", "ship this"). A passing mention ("we can ship later") is not it; an agent never self-invokes.
+description: Ship a release, commit (or PR), bump the version, publish, create the GitHub release, run the deploy, and run each step's hooks the repo declares; the owner's "commit" and "push" take its handoff with a shorter reach. - Use when the OWNER commands a ship, a commit or a push, by /workkit:ship or the word in their own message ("ship it", "ship this", "commit", "commit and push", "push"). A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word, and a worker runs one only from the manager's ship brief.
 allowed-tools: Bash(git add *), Bash(git commit *), Bash(git diff *), Bash(git ls-files *), Bash(git log *), Bash(git status *), Bash(git push *), Bash(git rev-parse *), Bash(git stash list *), Bash(git tag *), Bash(git switch *), Bash(git checkout *), Bash(git pull *), Bash(git branch *), Bash(gh release view *), Bash(gh api repos/*), Bash(gh issue list *), Bash(gh issue view *), Bash(gh issue close *), Bash(gh issue comment *), Bash(gh issue edit *), Bash(gh pr create *), Bash(gh pr merge *), Bash(gh pr checks *), Bash(gh pr view *), Bash(gh run list *), Bash(gh run watch *), Bash(gh run view *), Bash(gh workflow list *), Bash(workkit review *), Bash(npm publish *), Bash(npm version *), Bash(npm run prepare *), Bash(workkit publish *), Bash(workkit prove *), Bash(workkit setup *), Bash(workkit public close *)
 user-invocable: true
 ---
 # Ship a Release
 - Autonomous ship pipeline: read the config, pick the bump, then run every step deterministically, with no round-based questions.
 
+## The handoff
+
+- The manager settles everything that needs the owner or other agents, then hands every remaining step to ONE `workkit:worker`, whose report is the ship report.
+  - The handoff's shape is `docs/agents.md` § File-handoff convention; this section holds the ship's own facts.
+- The manager's steps run in the main chat, in this file's order, each marked where it sits:
+  - it parses the invocation (§ Invocation args) and picks the repo (Step 0);
+  - it passes the named qa items from the owner's sentence (Step 0c);
+  - it settles the bump, asking only for a major (Step 1);
+  - it runs the prepare step and the doc parity edits (Step 2, Step 3 items 1 and 2), so the review reads the final diff;
+  - it runs the review panel and its fixes (Step 3 item 2b);
+  - it settles the deploy answer up front when the root `package.json` has `scripts.deploy` or `scripts.release` and the invocation does not settle it (Step 6's question).
+- Every other step is the worker's, its brief from `briefs/ship-worker.md`.
+  - The brief carries the repo, the owner's sentence word for word, the bump, the file scope, the opt-outs, the deploy answer and the issues the ship closes.
+  - It also carries the review tier Step 3 item 2b ran, `light` or `full`, for the marker retouch (§ The commit gates).
+  - Its `Reach` line says how far the worker goes: a commit and a push are this handoff with a shorter reach.
+  - At a shorter reach the manager fills `Bump` and `Deploy` with the words that this reach has none, and `Review` with the tier or, on a `push`, with none.
+
+| Reach | The owner's word | The manager's steps | The worker's last step |
+|---|---|---|---|
+| `ship` | "ship", `/workkit:ship` | every step above | Step 7 |
+| `commit` | "commit" | every step above but the bump and the deploy question; Step 0c decides what commits, or ends the run | the commit (Step 3 item 5), the root `npm test` before it |
+| `commit and push` | "commit and push" | the same as `commit` | the close (Step 3 item 6), after the work commit's push and its CI watch (§ Watching a push's CI run) |
+| `push` | "push" | the repo (Step 0) alone | the close (Step 3 item 6), after the push of the commits already made and its CI watch |
+
+- What each reach leaves out:
+  - no reach but `ship` writes a release commit, takes the pull request path (Step 3 item 5), cuts, publishes or deploys (Steps 4 to 7);
+  - `commit` pushes and closes nothing;
+  - `push` reads no diff, and stages, commits and reviews nothing.
+- The worker reads this file as a file, since it has no Skill tool, and runs every step not marked the manager's, in order, starting at Step 3 item 3 (a `push` at the push, below), through its reach's last step.
+  - At the reaches that commit, Step 0b's config read and Step 3's opening diff read run on both sides: the manager reads them for its steps, and the worker reads them again for its own, a `ship`'s no-commit path included.
+  - The `push` worker starts at the push: it pushes the commits already made, watches the run as Step 3 item 5 says for a shorter reach, then runs the close for the issues their `Fixes` lines name. With nothing to push it says so and ends.
+  - It never asks, never spawns, and never widens what the brief settled.
+  - It stops with `BLOCKED`, naming the step and its output, wherever a step sends something back to the owner:
+    - a red CI, a refused release, a refused commit or push, an unproved item, a refused plan or check;
+    - a prompt nobody answered, a frozen root run, a hook's bounce no step says how to fix.
+  - The manager decides or asks the owner, then resumes the same worker.
+- The owner's word reaches the worker: its Bash calls carry the main session's id, so git's hooks read the same ship pass, its `commit` or `push` grant read as its `ship` grant is (§ The commit gates).
+- `workkit setup` keeps an allow rule for each git, gh and npm entry of this skill's `allowed-tools` (`SHIP_WORKER_RULES` in `workflow/workkit/allow.js`), since a skill's tool list never reaches a worker.
+  - The kit's verbs keep their command-list rules (§ The kit's verbs run bare): `workkit ship deploy` still asks, and `workkit prove` prompts.
+- The manager relays the worker's report in the shape § The reply is the outcome names.
+
 ## Invocation args
 
+- The manager's step (§ The handoff): the brief carries what it settled.
 - Parse the invocation text BEFORE anything else. When args resolve every decision, ask NOTHING and run the full pipeline. Otherwise it asks two questions only: which repo (Step 0) and a major bump (Step 1). The deploy confirmation (Step 6) is a gate, not a question, and only `deploy` in the args skips it, never Claude Code's own prompt at the call.
+- Reach: the owner's "commit", "commit and push" or "push" is that reach, and every other ship word is `ship` (§ The handoff).
 - Bump: `patch` / `minor` / `major` uses that bump. An explicit version (`1.0.0`, `v1.0.0`) bumps to exactly it, a major included. `skip` / `no bump` skips the bump. A bump given here is never asked about.
 - File scope: `all` / `everything` stages the whole tree (`git add -A`), the DEFAULT. Explicit paths or globs (`src/` `docs/`) stage ONLY those. A description ("just the prompt changes", "only the route files") stages only the matching files. A pending `.github/workflows/checks.yml` is staged too, whatever the scope (Step 3 item 5's caller rule).
 - Opt out:
@@ -38,12 +81,13 @@ user-invocable: true
   - The settings rules carry the ship's verbs, so this skill grants none of them: no grant here can stand above the deploy's ask rule, and the verbs are not copied by hand.
   - It runs as the bare command: no `cd <path> &&`, no pipe, no redirect, no trailing `; echo`, no variable prefix, no command substitution in an argument, since its rule matches the bare form only.
 - A refused verb is first checked for its shape: one run in a compound, behind a prefix or with a redirect is retried bare. Only a refused BARE call is reported, with the allow line `workkit doctor` names; the command is never handed to the owner to run.
-- Each step but `watch` also writes its run, plain, to `ship-<step>.log` in the repo's log folder (`.workkit/` unless `logs.dir` names another: `docs/project-state.md` § The model, its logs bullet).
+- Each step but `watch` also writes its run, plain, to `ship-<step>.log` in the repo's log folder (`.workkit/logs/` unless `logs.dir` names another: `docs/project-state.md` § The model, its logs bullet).
   - The log exists once the step has ended, and its last line is `workkit ship <step>: exit <code>`; a call cut off before that has no log of this run to read, only the last run's or none.
   - At a terminal `cut`, `publish` and `deploy` keep the terminal for the hooks, npm's one-time password and the deploy script, and their log holds one note line and the closing line; away from a terminal (an agent's call) they are logged whole.
 
 ## Step 0: Resolve target project
 
+- The manager's step (§ The handoff): the worker works in the brief's repo.
 - Decide WHICH project ships BEFORE reading any config: a session often touches several repos (a framework AND a consumer). The user named one ("BEM", "optiic", a repo name, a path): target it.
 - Otherwise check the session: the primary and additional working directories, and repos you ran `git` in, edited, or `cd`'d into. Several repos with uncommitted changes or edits: ASK which one. Never guess: the wrong repo is hard to reverse. One repo, or a clear intent: proceed without asking. Then `cd` into its root (or the right subdirectory, like `functions/`).
 
@@ -53,6 +97,8 @@ user-invocable: true
 
 ## Step 0c: What this ship carries (the pass and the proof call)
 
+- The manager's step (§ The handoff): the brief names the issues the ship closes.
+- It holds at every reach that commits: a `commit` or `commit and push` carries what a ship carries.
 - A ship finishes items that PASSED their check, so it reads from `status:complete` (spec § the qa stage). If the repo participates, run `workkit ship items`: one line per qa or complete item, `<stage> #<N> <proved|unproved> <title>`, the proof call already read. Exit 1 (its `ship-items:` line): stop and report it.
 - The ship sentence may name qa items ("ship all items in qa", "all items in qa are complete, ship", "ship 210 211"): that sentence IS their pass.
   - Move the named `proved` items with ONE `gh issue edit <N> <M> ... --remove-label status:qa --add-label status:complete`.
@@ -60,7 +106,8 @@ user-invocable: true
   - Never a question, never an item the sentence did not name.
 - Nothing at `status:complete` after that, in a participating repo: nothing commits.
   - Say so, each waiting qa item in the cold-reader line.
-  - Skip Steps 1 to 3 and take the no-commit path Step 3's opening names, whatever the tree holds.
+  - At a `commit` or `commit and push` the run ends there: a shorter reach never takes the no-commit path (no watch, no cut, no publish).
+  - At a `ship`, skip Steps 1 to 3 and take the no-commit path Step 3's opening names, whatever the tree holds.
   - Step 5 still publishes a version npm lacks (a rerun after a crash mid-publish, or `/ship skip` on a clean tree).
   - `status:complete` is never granted past the sentence: the verdict is the owner's, like `agent:ok`.
 - A qa item the sentence did not name is not the ship's to close. Its code sits in the same tree, so it rides the commit as code only: no `#N` for it anywhere in the message (commit-gate check 7), its `[Unreleased]` entry kept through the release move, the close skips it, its labels untouched. The reply lists it in the cold-reader line (`docs/project-state.md` § Restating an issue).
@@ -69,18 +116,20 @@ user-invocable: true
 
 ## Step 1: Pick the bump type (ask ONLY for major)
 
+- The manager's step (§ The handoff): the brief carries the bump.
 - No bump in the args: PICK it from the session's changes. **patch**: bug fixes, config changes, prompt tweaks, dependency bumps, internal refactors. **minor**: new features, endpoints, commands, capabilities.
 - **major** is never assumed. When the analysis says the change breaks consumers, ask: **Major** (X.0.0) first as "(Recommended)", **Minor** (0.X.0), **Skip** (no bump). No other bump question is ever asked.
 
 ## Step 2: Prepare (if applicable)
 
+- The manager's step (§ The handoff): it runs before the review panel.
 - If `scripts.prepare` exists, run `npm run prepare` BEFORE the diff analysis. Its outputs (compiled files, configs, fetched data) must land for the commit and tarball. It fails: surface the error and STOP. Never run `scripts.setup`: it provisions a machine, not a release; codegen belongs in `prepare`. No test step here: Step 3 item 5 proves the final tree.
 
 ## Step 3: Analyze, commit, and push
 
 - Run `git status` and `git diff HEAD` now, after prepare, so generated changes show.
 - Any change runs the step: session work, untracked files, or the bump itself.
-- Two entries take the no-commit path: a clean tree AND a skipped bump, or Step 0c with nothing at `status:complete`.
+- Two entries take a `ship`'s no-commit path (Step 0c: no other reach takes it): a clean tree AND a skipped bump, or Step 0c with nothing at `status:complete`.
   - It skips items 1 to 7 and stages nothing.
   - CI may skip a release commit, so it watches the newest commit that is not one.
   - Read its sha with `git log -1 --format=%H --invert-grep --grep='^chore(release)'`, then pass it to `workkit ship watch <sha>` as text.
@@ -91,10 +140,13 @@ user-invocable: true
   - It then ENDS after Step 5: it publishes the tree's version where npm lacks it, or says in one line that every package is out, or "Nothing to ship" when no line publishes.
 
 1. **Analyze**: review the diff and session context for what changed and why.
+   - The manager's step (§ The handoff).
 
 2. **Doc parity**: find behavior changes in the diff (new commands, flags, env vars, changed defaults, new patterns). Document any undocumented one in README.md, AGENTS.md or docs/*.md, in the same commit. Skip for internal refactors, test-only changes, and config or prompt tweaks with no user-facing impact.
+   - The manager's step (§ The handoff): it runs before the review panel.
 
 - 2b. **Review, every ship**: run `workkit:review` on the whole ship diff, before any commit this ship makes.
+   - The manager's step (§ The handoff): it runs before the handoff, and the worker skips it.
    - `workkit review covers` picks the tier: `covered` (exit 0) runs `workkit:review light`, anything else `workkit:review full`.
    - It runs EVERY time: an earlier review, a docs-only diff, or a covering marker exempts nothing; the marker only picks the tier.
      - Only an EMPTY diff (a release-only ship, or only the heal's removal of a retired `version` key from `.workkit/settings.json`) skips it, in one line.
@@ -131,6 +183,10 @@ user-invocable: true
 
 5. **Commit: direct from a local session, one PR from a cloud session** (spec: the workkit plugin's `docs/project-state.md` "Queue semantics", the delivery bullet).
    - The run proves the FINAL tree, so it starts only after item 2b's scorer verdict and its fix round have landed and item 3's CHANGELOG entry is written, never while the review reads.
+   - A shorter reach (`commit`, `commit and push`, `push`) opens no pull request, in a cloud session too: it takes the Direct steps its reach holds on the branch it is on.
+     - A `commit` commits there and stops after the commit, before the push; a `commit and push` commits and pushes there; a `push` pushes there.
+     - It watches the CI run only when the push lands on the default branch; anywhere else it says no run is expected and waits for none.
+     - The PR path is the `ship` reach's.
    - A local session ships DIRECT, watched or not: the local gates already reviewed it.
      - It takes the PR path only on the owner's literal `pr`, or when the work sits on a branch with an open PR.
    - A cloud session (`CLAUDE_CODE_REMOTE=true`) always takes the PR path, from its own `claude/<name>` branch: the owner's "ship" is the ask the cloud platform needs before a PR.
@@ -141,10 +197,11 @@ user-invocable: true
    - **Direct**: stage (`git add -A`, or the named paths plus a pending caller, per the caller rule above), then check that the index equals the disk, untracked files included.
      - The check: `git diff --quiet` exits 0 AND `git ls-files --others --exclude-standard` prints nothing.
      - Both hold: run `npm test` at the repo root once on the final tree (detached through npm's script shell, `workflow/script-shell.js`; a cut-off call reads `suite.log` in the repo's log folder, `docs/project-state.md` § The model, its logs bullet).
-       - It is watched per `docs/agents.md` § Watching a run.
+       - The worker keeps it in the foreground and watches it per the worker's half of `docs/agents.md` § Watching a run.
      - Either fails: the folder holds work the commit leaves out, so run `workkit prove` once instead, never the whole-folder run, which cannot satisfy the gate in that state.
      - Then commit, never with `--no-verify` or `-c core.hooksPath=`: a git hook's bounce is fixed, never skipped.
-     - Always push the work commit, BEFORE any release commit. The backfill maps each `@handle` through the GitHub API, which cannot see an unpushed sha.
+     - A `commit` reach stops here, after the commit and before the push.
+     - Every other reach pushes the work commit, BEFORE any release commit. The backfill maps each `@handle` through the GitHub API, which cannot see an unpushed sha.
      - Watch its CI run.
    - **PR**: the same stage, check and run first (the check the Direct bullet names: the root `npm test` when it holds, `workkit prove` otherwise).
      - Resolve the default branch (`gh api repos/{owner}/{repo} -q .default_branch`, not always `main`; it answers on a machine and in the cloud).
@@ -193,6 +250,7 @@ user-invocable: true
      - A ship with no version (the bump skipped) closes none and says so.
    - Then PRUNE, if the repo participates: delete from `.workkit/agents/session.md` every entry this ship completed (the issues closed, the release cut).
      - Their facts now live in the CHANGELOG and the issues; the file is the next session's queue, not an archive.
+     - The batch plan needs no prune: it empties by itself once every issue in it is closed.
 
 7. **Verify**: `git status` shows a clean tree, and `git log --oneline -2` shows the expected commits on the default branch (in a cloud session, on its `claude/<name>` branch at the merge).
 
@@ -296,6 +354,7 @@ user-invocable: true
 ## Step 6: Deploy (if applicable)
 
 - Runs LAST, after commit, push, publish and release, so what deploys is exactly what was committed. A root `package.json` with neither `scripts.deploy` nor `scripts.release`: skip silently, no question.
+- The question is the manager's step (§ The handoff), asked before the handoff; the worker runs the deploy on the brief's yes alone.
 - **MANDATORY: ask before deploying**, since deploy sends code to PRODUCTION. Ask "Deploy to production?" and wait for an explicit "yes", unless `deploy` is literally in the `/workkit:ship deploy` args. Earlier conversation, context, or "ship it" never count. The command itself asks nothing; Claude Code's ask rule prompts at the call as well.
 - After the yes, run `workkit ship deploy` from the repo root, with a long timeout.
   - Claude Code then asks at every `workkit ship deploy`, inside a ship too, since the kit's ask rule `Bash(workkit ship deploy:*)` (its `ask` entry in `COMMANDS`, made a rule in `ASK_RULES`, `workflow/workkit/allow.js`) beats any allow rule; `deploy` in the args skips this step's question, never that prompt.
@@ -317,8 +376,9 @@ user-invocable: true
 
 ## The owner's word is the invocation, and it authorizes that ship alone
 
-- Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word.
-- It never runs unattended and an agent never invokes it or asks in chat whether to ship. A built, verified item parks at `status:qa` with its check comment (`workkit:feature`) until the owner's check passes it to `status:complete`. The one exception: an `agent:ok` issue, the owner's word given in advance, per issue.
+- Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "commit" or "push" runs it the same way, at that reach (§ The handoff).
+- It never runs unattended, no agent starts a ship without the owner's word or asks in chat whether to ship, and a worker runs one only from the manager's ship brief (§ The handoff).
+- A built, verified item parks at `status:qa` with its check comment (`workkit:feature`) until the owner's check passes it to `status:complete`. The one exception: an `agent:ok` issue, the owner's word given in advance, per issue.
 
 ## The reply is the outcome, not the working
 

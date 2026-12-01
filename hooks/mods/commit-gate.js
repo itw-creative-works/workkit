@@ -17,7 +17,7 @@ import { issueView } from './gh.js';
 import { scriptShellExeOf, userDirOf } from './log.js';
 import { markerPath, reviewMarkerPath, suiteMarkerPath, windowsKit } from './markers.js';
 import { viewHasProof, viewStage } from './proof.js';
-import { loadSettings, parseJson } from './settings.js';
+import { loadSettings, logDirOf, parseJson } from './settings.js';
 import { LONG_RUN_MS, hasTestScript, suiteProved, suiteRecordMs, treeHash } from './suite.js';
 import { isCodePath, isTestPath } from './test-reminder.js';
 import { chomp } from './text.js';
@@ -77,24 +77,6 @@ async function unwired(facts) {
   }
   const have = want && (await physical(facts.real, value));
   return !want || !have || have !== want;
-}
-
-// The repo's log folder, the `logs.dir` setting walked to a path
-// from the root ('' the root itself, empty read as `.workkit`), as `{ dir }`,
-// or `{ error }`, the line naming the key.
-function logDirOf(settings) {
-  const raw = settings.logs?.dir;
-  const value = (typeof raw === 'string' ? raw : raw == null ? '' : JSON.stringify(raw)) || '.workkit';
-  const error = { error: `workkit: logs.dir must be a folder inside the repo, written from its root (got ${value})` };
-  if (/^([/\\]|[A-Za-z]:)/.test(value)) return error;
-  const kept = [];
-  for (const part of value.replace(/\\/g, '/').split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part !== '..') kept.push(part);
-    else if (kept.length === 0) return error;
-    else kept.pop();
-  }
-  return { dir: kept.join('/') };
 }
 
 // Where a log goes, without its two reads: the log <name> as `{ rel }` from

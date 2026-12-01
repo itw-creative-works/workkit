@@ -376,20 +376,21 @@ const seeded = (world) => {
   return { code: res.code, out: `${cloned.out}${res.out}`, err: `${cloned.err}${res.err}` };
 };
 
-/** Every file under this checkout's workflow/ folder, relative to the kit. */
-const workflowFiles = () => fs.readdirSync(WORKFLOW_DIR, { recursive: true })
-  .map((rel) => path.join('workflow', rel))
+/** Every file under one folder of this checkout, relative to the kit. */
+const kitFiles = (folder) => fs.readdirSync(path.join(KIT_DIR, folder), { recursive: true })
+  .map((rel) => path.join(folder, rel))
   .filter((rel) => fs.statSync(path.join(KIT_DIR, rel)).isFile());
 
 /**
- * A copy of this checkout's runner sources and its whole workflow/ folder (the
- * heal's standards.js, its siblings, forms and labels), so a test can change
- * one of them. The drift a later setup exists to heal is drift in the
- * checkout, and the real one is not a test's to edit.
+ * A copy of this checkout's runner sources, its whole workflow/ folder (the
+ * heal's standards.js, its siblings, forms and labels) and the hooks/mods/
+ * files that folder loads, so a test can change one of them. The drift a later
+ * setup exists to heal is drift in the checkout, and the real one is not a
+ * test's to edit.
  */
 const mkKitCopy = (root, name = 'kit-copy') => {
   const kit = path.join(root, name);
-  const srcs = new Set([...runnerPairs().map(({ src }) => path.normalize(src)), ...workflowFiles()]);
+  const srcs = new Set([...runnerPairs().map(({ src }) => path.normalize(src)), ...kitFiles('workflow'), ...kitFiles(path.join('hooks', 'mods'))]);
   for (const src of srcs) {
     const dest = path.join(kit, src);
     fs.mkdirSync(path.dirname(dest), { recursive: true });

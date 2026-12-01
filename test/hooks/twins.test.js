@@ -147,9 +147,9 @@ describe('the suite log\'s path, the path the commit gate\'s record block names'
     }
     // A dot, a dot-dot that stays inside and a trailing slash all name logs/; a backslash is a separator; empty is the default.
     expect(JSON.stringify(js), 'each folder git ignores holds the log, the markers folder takes it otherwise').toBe(JSON.stringify([
-      '<root>/.workkit/suite.log', '<root>/logs/suite.log', '<root>/out/logs/suite.log',
+      '<root>/.workkit/logs/suite.log', '<root>/logs/suite.log', '<root>/out/logs/suite.log',
       'markers/claude-suite.log/<sha>', 'markers/claude-suite.log/<sha>',
-      '<root>/logs/suite.log', '<root>/logs/suite.log', '<root>/logs/sub/suite.log', '<root>/.workkit/suite.log',
+      '<root>/logs/suite.log', '<root>/logs/suite.log', '<root>/logs/sub/suite.log', '<root>/.workkit/logs/suite.log',
     ]));
   });
 });
@@ -384,6 +384,15 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
     expect(homeVariableOf({ HOME: '/w/home', USERPROFILE: 'C:/Users/w' }), 'both set').toBe('HOME');
     expect(homeVariableOf({ USERPROFILE: 'C:/Users/w' }), 'USERPROFILE alone').toBe('USERPROFILE');
     expect(homeVariableOf({}), 'neither set').toBe(undefined);
+  });
+});
+
+describe('the engine folder, engineDirOf in hooks/mods/log.js', () => {
+  test('WORKFLOW_DIR set is the engine folder; unset or empty, the plugin root\'s workflow folder', () => {
+    const { engineDirOf } = mods('log');
+    expect(engineDirOf({ WORKFLOW_DIR: '/w/engine' }, '/opt/kit'), 'WORKFLOW_DIR set').toBe('/w/engine');
+    expect(engineDirOf({}, '/opt/kit'), 'WORKFLOW_DIR unset').toBe('/opt/kit/workflow');
+    expect(engineDirOf({ WORKFLOW_DIR: '' }, '/opt/kit'), 'an empty WORKFLOW_DIR is none').toBe('/opt/kit/workflow');
   });
 });
 

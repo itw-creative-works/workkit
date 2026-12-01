@@ -9,7 +9,7 @@ const path = require('path');
 const { META_RE, ISSUE_LINK_RE, parseEntries } = require('../changelog/lint');
 const { isSemver } = require('../ship/semver');
 const {
-  PublicError, runGh, ghJson, ghWrite, outLine, warnLine, pairing, publicLink, issueNumbers, main,
+  PublicError, runGh, ghView, ghWrite, outLine, warnLine, pairing, publicLink, issueNumbers, main,
 } = require('./lib');
 
 const USAGE = 'usage: workkit public close <version> <N>...';
@@ -35,7 +35,7 @@ const entrySummary = (text, n, version) => {
 // closed, since the close that follows fails the same way when gh is down.
 const publicClosed = (gh, link, root) => {
   try {
-    return String(ghJson(gh, ['issue', 'view', link.number, '--repo', link.repo, '--json', 'state'], root).state).toUpperCase() === 'CLOSED';
+    return String(ghView(gh, link.number, 'state', link.repo, root).state).toUpperCase() === 'CLOSED';
   } catch (err) {
     if (!(err instanceof PublicError)) throw err;
     return false;
@@ -63,7 +63,7 @@ const close = ({
   let failed = 0;
   for (const n of numbers) {
     try {
-      const link = publicLink(ghJson(gh, ['issue', 'view', n, '--json', 'body'], root).body);
+      const link = publicLink(ghView(gh, n, 'body', '', root).body);
       if (!link || publicClosed(gh, link, root)) continue;
       const summary = entrySummary(changelog, n, version);
       if (!summary) throw new PublicError(`no CHANGELOG entry links #${n}`);

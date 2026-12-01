@@ -14,6 +14,7 @@ import { rowsOf } from './session-guard.js';
 import { findingsOn, settingsOf } from './settings.js';
 import { CODE_EXT } from './test-reminder.js';
 import { chomp } from './text.js';
+import { stopContinued } from './turn.js';
 
 const STATE_FILE = '.workkit/agents/.change-tracker';
 const PROMPT = 'hooks/mods/change-tracker/prompt.md';
@@ -140,7 +141,7 @@ async function turnLines(io, env, cwd, turn) {
  */
 export async function changeTrackerGather(io, env, e, turn) {
   const { cwd } = e;
-  if (String(e.stop_hook_active) === 'true' || !cwd) return null;
+  if (stopContinued(e) || !cwd) return null;
   if (!endpointTurn(await turnLines(io, env, cwd, turn))) return null;
   const git = (args) => io.run(['git', ...args], { cwd });
   if ((await git(['rev-parse', '--is-inside-work-tree'])).exitCode !== 0) return null;

@@ -218,6 +218,27 @@ export function bulletsOn(settings) {
 }
 
 /**
+ * The repo's log folder, the `logs.dir` setting walked to a path from the
+ * root ('' the root itself, empty read as `.workkit/logs`).
+ * @param {object} settings the merged view (loadSettings)
+ * @returns {{dir: string}|{error: string}} the folder, or the line naming the key
+ */
+export function logDirOf(settings) {
+  const raw = settings.logs?.dir;
+  const value = (typeof raw === 'string' ? raw : raw == null ? '' : JSON.stringify(raw)) || '.workkit/logs';
+  const error = { error: `workkit: logs.dir must be a folder inside the repo, written from its root (got ${value})` };
+  if (/^([/\\]|[A-Za-z]:)/.test(value)) return error;
+  const kept = [];
+  for (const part of value.replace(/\\/g, '/').split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part !== '..') kept.push(part);
+    else if (kept.length === 0) return error;
+    else kept.pop();
+  }
+  return { dir: kept.join('/') };
+}
+
+/**
  * The doc set docs.paths names, the paths from the repo root the markdown
  * shape check judges (docs/hooks.md § docs:board-guard), or null when the
  * value is not an array of strings or an entry can match nothing: one ending

@@ -29,7 +29,7 @@ const machineLog = (world, name) => path.join(world.workflowHome, 'logs', name);
 const logsUnder = (...roots) => roots.filter((root) => fs.existsSync(root)).flatMap((root) => fs.readdirSync(root, { recursive: true })
   .map(String).filter((p) => !p.startsWith('.git') && /\.log\b/.test(p)).map((p) => path.join(root, p)));
 
-/** A git repo that ignores `.workkit/`, so its log folder is `.workkit/`, holding <files> too. */
+/** A git repo that ignores `.workkit/`, so its log folder is `.workkit/logs/`, holding <files> too. */
 const logRepo = (files = {}) => {
   const repo = mkRepo();
   for (const [rel, body] of Object.entries({ '.gitignore': '.workkit/*\n', ...files })) {
@@ -188,7 +188,7 @@ describe('command-log.js: runLogged around a program', () => {
     expect(logParts(readOr(machineLog(world, 'update.log')) || '').closing, 'update.log in the user folder').toBe('workkit update: exit 0');
     const inRepo = inNode(world, { ...logged(program, 'ship plan', ['ship', 'plan']), cwd: repo });
     expect(inRepo.code, `ship plan exits 0, got: ${inRepo.said}`).toBe(0);
-    expect(logParts(readOr(path.join(repo, '.workkit', 'ship-plan.log')) || '')).toEqual({ body: PLAY_LOGGED, closing: 'workkit ship plan: exit 0' });
+    expect(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-plan.log')) || '')).toEqual({ body: PLAY_LOGGED, closing: 'workkit ship plan: exit 0' });
     expect(logsUnder(path.join(repo, '.workkit')).map((p) => path.basename(p)), 'the repo holds the repo command\'s log alone').toEqual(['ship-plan.log']);
     expect(fs.existsSync(machineLog(world, 'ship-plan.log')), 'and the user folder none of it').toBe(false);
   });
@@ -255,7 +255,7 @@ describe('workkit: the entry\'s hand-off to the log', () => {
   test('a logged command under a logged command is not logged again', () => {
     const world = mkWorld();
     const repo = logRepo();
-    const log = path.join(repo, '.workkit', 'ship-items.log');
+    const log = path.join(repo, '.workkit', 'logs', 'ship-items.log');
     const first = runCli(world, ['ship', 'items', '--nope'], { cwd: repo });
     expect(first.code, `the script's code, got: ${first.said}`).toBe(2);
     expect(readOr(log), 'a plain run is logged').toBe(`${ITEMS_REFUSAL}\nworkkit ship items: exit 2\n`);
@@ -488,7 +488,7 @@ describe('workkit ship cut, a terminal step', () => {
     expect(call.code, `the script's usage code, got: ${call.said}`).toBe(2);
     const printed = [...linesOf(call.out), ...linesOf(call.err)].sort();
     expect(printed.length > 0, 'the script printed its usage').toBe(true);
-    expect(logParts(readOr(path.join(repo, '.workkit', 'ship-cut.log')) || '')).toEqual({ body: printed, closing: 'workkit ship cut: exit 2' });
+    expect(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')) || '')).toEqual({ body: printed, closing: 'workkit ship cut: exit 2' });
   });
 
   test('at a terminal it runs on the terminal, and its log holds the note line and the closing line', { skip: NO_TERMINAL }, () => {
@@ -508,7 +508,7 @@ describe('workkit ship cut, a terminal step', () => {
     const res = spawnSync(EXPECT, [driver], { cwd: repo, env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
     expect(res.status, `the script's usage code, said: ${res.stdout}${res.stderr}`).toBe(2);
     expect(/usage/i.test(res.stdout), `the terminal showed the script's usage, said: ${res.stdout}`).toBe(true);
-    expect(readOr(path.join(repo, '.workkit', 'ship-cut.log')), 'the note line and the closing line')
+    expect(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'the note line and the closing line')
       .toBe('workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 2\n');
   });
 
@@ -543,7 +543,7 @@ describe('workkit ship cut, a terminal step', () => {
     const res = spawnSync(EXPECT, [driver], { cwd: repo, env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
     expect(res.status, `exit 0, said: ${res.stdout}${res.stderr}`).toBe(0);
     expect(JSON.parse(readOr(seen) || 'null'), 'the program ran on the terminal, with no marks variable').toEqual({ marks: null, tty: true });
-    expect(readOr(path.join(repo, '.workkit', 'ship-cut.log')), 'the terminal road: the note line and the closing line')
+    expect(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'the terminal road: the note line and the closing line')
       .toBe('workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 0\n');
   });
 });

@@ -62,9 +62,11 @@ workkit changelog lint CHANGELOG.md # entries outside the entry format
 - A long history does not fit one context. Fan it out:
 
 1. List every `## [version]` heading and its line range, including non-semver era headings the linter ignores.
-2. Divide into contiguous ranges, one subagent per range.
+2. Divide into contiguous ranges, one `workkit:worker` per range, its brief from `briefs/docs-developer.md`; its one path is its range's file in the session scratchpad.
+   - Its `issue` slot takes the words that a migration has no issue and the task is the whole contract.
+   - The task names the range, its section count and the one file to write.
 3. Give each agent **the count of sections it owns**. It states that count back and confirms it rewrote all of them before returning. The count catches an agent that returns only the first section of its range.
-4. Each agent returns rewritten markdown for its range ONLY, never the whole file.
+4. Each agent writes the rewritten markdown for its range ONLY to its file, never the whole CHANGELOG.
 
 ### What every agent must preserve
 
@@ -78,7 +80,7 @@ workkit changelog lint CHANGELOG.md # entries outside the entry format
 
 ### Assemble and gate
 
-- Reassemble in order, then gate on the whole file:
+- The manager reads the range files and reassembles them in order, then gates on the whole file:
 
 ```sh
 workkit changelog lint CHANGELOG.md

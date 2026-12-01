@@ -1,6 +1,6 @@
-// classic.UserPromptSubmit through the hooks module: manager:profile,
-// workflow:reload-guard, docs:checkpoint, workflow:feature and safety:owner-pass,
-// the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
+// classic.UserPromptSubmit through the hooks module: manager:profile, workflow:reload-guard, docs:checkpoint,
+// workflow:feature, workflow:pass and safety:owner-pass on the prompt's one read of the owner's words, the opt-in
+// gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from 'claude-code/testing'
 import { mkWorld, hooksLog, contextOf, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED } from '../lib/mod-world.ts'
@@ -9,10 +9,23 @@ const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
 })
 const sessionStart = ($: any, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO, ...extra })
-const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature']
-const BOTH = 'compact the chat, then work on #12'
+const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
+const REMINDERS = 'compact the chat, then work on #12\npass'
 const LINE = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]'
+const FULL = 'run the workkit:checkpoint skill before anything else'
 const noticed = (r: any) => contextOf(r).includes('/reload-plugins')
+const feature = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Issue work detected'))
+const passed = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Owner pass detected'))
+
+// Each pass file of SID `sess-1`, every character not a letter or digit turned into `_`.
+const MARKERS = `${HOME}/.workkit/markers`
+const SHIP = `${MARKERS}/claude-ship-pass/sess_1`
+const FINDINGS = `${MARKERS}/claude-findings-pass/sess_1`
+
+// The reader's reply: a count for each word named, and its no list.
+const reply = (counts: Record<string, number>, no: string[] = []) => JSON.stringify({ ...counts, no })
+// The module's log lines that speak of the reader.
+const readerLines = (w: any) => w.logs.filter((l: string) => /reader/i.test(l))
 
 describe('classic.UserPromptSubmit: the Contract cases', () => {
   for (const [name, settings, files] of [
@@ -21,7 +34,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
   ] as const) {
     test(`a repo with ${name}: no handler adds context and the gated lines read stood-down`, async ($, on) => {
       const w = mkWorld(on, { model: MODELS.fable, repos: { [REPO]: settings }, files })
-      const r = await prompt($, BOTH)
+      const r = await prompt($, REMINDERS)
       expect(contextOf(r)).toBe('')
       for (const hook of GATED) {
         const lines = hooksLog(w).filter((l: any) => l.hook === hook)
@@ -31,16 +44,17 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
     })
   }
 
-  test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, each line reading run', async ($, on) => {
+  test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, pass, each line reading run', async ($, on) => {
     const w = mkWorld(on, { model: MODELS.fable })
     await sessionStart($)
     w.touchKit('agents/scout.md', '# scout\n')
-    const text = contextOf(await prompt($, BOTH))
+    const text = contextOf(await prompt($, REMINDERS))
     const at = [
       text.indexOf('MANAGER'),
       text.indexOf('/reload-plugins'),
       text.indexOf('workkit:checkpoint skill'),
       text.indexOf('load the workkit:feature skill'),
+      text.indexOf('Owner pass detected'),
     ]
     expect(at.every((i) => i >= 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
@@ -53,7 +67,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
 
   test('HOOK_DISABLE=1 makes every handler pass the prompt on', async ($, on) => {
     mkWorld(on, { model: MODELS.fable, env: { HOOK_DISABLE: '1' } })
-    expect(contextOf(await prompt($, BOTH))).toBe('')
+    expect(contextOf(await prompt($, REMINDERS))).toBe('')
   })
 })
 
@@ -65,18 +79,6 @@ describe('classic.UserPromptSubmit: manager:profile (manager-profile suite)', ()
 })
 
 describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)', () => {
-  const full = 'run the workkit:checkpoint skill before anything else'
-
-  test('the first fire writes the marker and asks for the full pass', async ($, on) => {
-    const w = mkWorld(on)
-    await prompt($, 'hello')
-    const before = w.sessionKeys(SID).length
-    const ctx = contextOf(await prompt($, 'lets compact'))
-    expect(ctx).toContain(full)
-    expect(ctx).not.toContain('already issued')
-    expect(w.sessionKeys(SID).length).toBeGreaterThan(before)
-  })
-
   test('the second fire in the same session asks for a delta, naming the time', async ($, on) => {
     mkWorld(on)
     await prompt($, 'compact')
@@ -88,13 +90,13 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
   test('two session ids do not share a marker', async ($, on) => {
     mkWorld(on)
     await prompt($, 'compact', { session_id: 'sess-1' })
-    expect(contextOf(await prompt($, 'compact', { session_id: 'sess-2' }))).toContain(full)
+    expect(contextOf(await prompt($, 'compact', { session_id: 'sess-2' }))).toContain(FULL)
   })
 
   test('an empty session id fires the full line and writes no marker', async ($, on) => {
     const w = mkWorld(on)
-    expect(contextOf(await prompt($, 'compact', { session_id: '' }))).toContain(full)
-    expect(contextOf(await prompt($, 'compact', { session_id: '' }))).toContain(full)
+    expect(contextOf(await prompt($, 'compact', { session_id: '' }))).toContain(FULL)
+    expect(contextOf(await prompt($, 'compact', { session_id: '' }))).toContain(FULL)
     expect([...w.store.keys()].some((k: string) => k.startsWith('workkit::'))).toBe(false)
   })
 
@@ -115,16 +117,7 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
 })
 
 describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () => {
-  // Each pass file of SID `sess-1`, every character not a letter or digit turned into `_`.
-  const MARKERS = `${HOME}/.workkit/markers`
-  const SHIP = `${MARKERS}/claude-ship-pass/sess_1`
-  const FINDINGS = `${MARKERS}/claude-findings-pass/sess_1`
   const passWrites = (w: any) => w.fsOps.filter((op: any) => op.op === 'write' && /\/markers\/claude-[a-z]+-pass\//.test(op.path))
-
-  // The reader's reply: a count for each order word named, and its no list.
-  const reply = (counts: Record<string, number>, no: string[] = []) => JSON.stringify({ ...counts, no })
-  // The lines of the module's log and of the hooks log that speak of the reader.
-  const readerLines = (w: any) => [...w.logs, ...hooksLog(w).map((l: any) => l.line)].filter((l: string) => /reader/i.test(l))
 
   test('case 14: "ship" alone puts ship in the ship pass with no model asked; a later "what next" leaves it; "no dont ship", read as a no, empties it', async ($, on) => {
     const w = mkWorld(on, { reader: (e: any) => (e.prompt === 'no dont ship' ? reply({ ship: 0 }, ['ship']) : reply({})) })
@@ -136,7 +129,6 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     await prompt($, 'what next')
     expect(w.files.get(SHIP)).toBe('ship')
     await prompt($, 'no dont ship')
-    expect(w.modelCalls).toHaveLength(1)
     expect(w.files.get(SHIP)).toBe('')
   })
 
@@ -159,56 +151,136 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(SHIP)).toBe('ship')
   })
 
-  test('case 44: "ship the code" with no answer from the reader (an API error, the time limit, a reply that is no object) keeps the held commit, one log line each', async ($, on) => {
-    const answers = [UNANSWERED.apiError, UNANSWERED.timeLimit, 'yes, they want to ship']
-    const w = mkWorld(on, { files: { [SHIP]: 'commit' }, reader: () => answers[w.modelCalls.length - 1] })
-    for (const [i] of answers.entries()) {
+  test('case 44: "ship the code" with no answer from the reader twice (an API error, the time limit, a reply that is no object) keeps the held commit, one log line each', async ($, on) => {
+    const kinds = [UNANSWERED.apiError, UNANSWERED.timeLimit, 'yes, they want to ship']
+    const w = mkWorld(on, { files: { [SHIP]: 'commit' }, reader: () => kinds[Math.floor((w.modelCalls.length - 1) / 2)] })
+    for (const [i] of kinds.entries()) {
       await prompt($, 'ship the code')
-      expect(w.modelCalls).toHaveLength(i + 1)
+      expect(w.modelCalls).toHaveLength(2 * (i + 1))
       expect(w.files.get(SHIP)).toBe('commit')
       expect(readerLines(w)).toHaveLength(i + 1)
     }
   })
 })
 
+describe('classic.UserPromptSubmit: every owner word on the one read (triggers suite)', () => {
+  // The owner-pass lines' verdicts in the hooks log, in order.
+  const verdicts = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:owner-pass' && l.event === 'UserPromptSubmit').map((l: any) => l.verdict)
+
+  test('case 56: "can i compact?" read as 1 hands over the checkpoint first text and writes its marker; again, the repeat text', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({ compact: 1 }) })
+    await prompt($, 'hello')
+    const before = w.sessionKeys(SID).length
+    const first = contextOf(await prompt($, 'can i compact?'))
+    expect(first).toContain(FULL)
+    expect(first).not.toContain('already issued')
+    expect(w.sessionKeys(SID).length).toBeGreaterThan(before)
+    expect(contextOf(await prompt($, 'can i compact?'))).toMatch(/already issued this session at \d\d:\d\d\./)
+  })
+
+  test('case 56: "can i compact?" read as 0 hands over nothing and writes no marker', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({ compact: 0 }) })
+    await prompt($, 'hello')
+    const before = [...w.store.keys()].sort().join(',')
+    expect(contextOf(await prompt($, 'can i compact?'))).not.toContain('workkit:checkpoint')
+    expect([...w.store.keys()].sort().join(',')).toBe(before)
+  })
+
+  test('case 57: "do 215" read as issue 1 hands over the feature reminder; a later "do 216" asks the reader nothing and hands nothing over', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({ issue: 1 }) })
+    expect(feature(await prompt($, 'do 215'))).toEqual([LINE])
+    const asked = w.modelCalls.length
+    expect(feature(await prompt($, 'do 216'))).toEqual([])
+    expect(w.modelCalls).toHaveLength(asked)
+  })
+
+  test('case 57: "port 8080 is taken" read as issue 0 hands nothing over, and a later "do 215" still can be', async ($, on) => {
+    mkWorld(on, { reader: (e: any) => reply({ issue: e.prompt === 'do 215' ? 1 : 0 }) })
+    expect(feature(await prompt($, 'port 8080 is taken'))).toEqual([])
+    expect(feature(await prompt($, 'do 215'))).toEqual([LINE])
+  })
+
+  test('a reader that gives no answer spends no feature marker: "port 8080 is taken" unanswered, then "do 215" read as issue 1, hand the reminder over both times', async ($, on) => {
+    mkWorld(on, { reader: (e: any) => (e.prompt === 'do 215' ? reply({ issue: 1 }) : UNANSWERED.apiError) })
+    expect(feature(await prompt($, 'port 8080 is taken'))).toEqual([LINE])
+    expect(feature(await prompt($, 'do 215'))).toEqual([LINE])
+  })
+
+  test('a folder that did not opt in: pass, compact and issue are not asked about and hand nothing over, while commit is still read', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, reader: () => reply({ commit: 1, pass: 1, compact: 1, issue: 1 }) })
+    const r = await prompt($, '591 pass, then compact, then work on #12 and commit')
+    expect(contextOf(r)).toBe('')
+    expect(w.modelCalls).toHaveLength(1)
+    expect(w.modelCalls[0].system).toMatch(/The words asked about: commit\.$/)
+    expect(w.files.get(SHIP)).toBe('commit')
+  })
+
+  test('case 58: "591 pass, 592 pass" read as pass 2 hands over the pass reminder naming 2; "did the tests pass" read as 0 hands nothing over', async ($, on) => {
+    mkWorld(on, { reader: (e: any) => reply({ pass: e.prompt === 'did the tests pass' ? 0 : 2 }) })
+    const two = passed(await prompt($, '591 pass, 592 pass'))
+    expect(two).toHaveLength(1)
+    expect(two[0]).toContain('the owner passed 2 item(s)')
+    expect(passed(await prompt($, 'did the tests pass'))).toEqual([])
+  })
+
+  test('case 59: "ok lets compact and commit" with no answer twice: asked twice, the checkpoint handed over, the ship pass as it was, one log line', async ($, on) => {
+    const w = mkWorld(on, { files: { [SHIP]: 'push' } })
+    const ctx = contextOf(await prompt($, 'ok lets compact and commit'))
+    expect(w.modelCalls).toHaveLength(2)
+    expect(ctx).toContain(FULL)
+    expect(w.files.get(SHIP)).toBe('push')
+    expect(readerLines(w)).toHaveLength(1)
+  })
+
+  test('case 60: no answer once and then an answer: asked twice, the answer applies, and no log line says it gave no answer', async ($, on) => {
+    const replies = [UNANSWERED.apiError, reply({ compact: 1, commit: 1 })]
+    const w = mkWorld(on, { reader: () => replies[w.modelCalls.length - 1] })
+    const ctx = contextOf(await prompt($, 'ok lets compact and commit'))
+    expect(w.modelCalls).toHaveLength(2)
+    expect(ctx).toContain(FULL)
+    expect(w.files.get(SHIP)).toBe('commit')
+    expect(readerLines(w)).toEqual([])
+  })
+
+  test('case 61: the owner-pass verdicts of a prompt with no word, "commit", "22 commit" read as 1, and "22 commit" with no answer', async ($, on) => {
+    // 22 is a bare number, so `issue` is asked about beside commit.
+    let next: any = reply({ commit: 1, issue: 0 })
+    const w = mkWorld(on, { reader: () => next })
+    await prompt($, 'hello there')
+    await prompt($, 'commit')
+    await prompt($, '22 commit\n16 why do we not already do this?')
+    next = UNANSWERED.timeLimit
+    await prompt($, '22 commit\n16 why do we not already do this?')
+    const all = verdicts(w)
+    expect(all).toHaveLength(4)
+    expect(all.slice(0, 3)).toEqual(['none', 'bare: commit', 'read: commit=1 issue=0'])
+    expect(all[3]).toMatch(/^unanswered \(.+\): commit, issue$/)
+  })
+})
+
 describe('classic.UserPromptSubmit: workflow:feature markers (workflow-feature suite)', () => {
-  const feature = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Issue work detected'))
-
-  test('a bare number fires and leaves no marker', async ($, on) => {
-    mkWorld(on)
-    expect(feature(await prompt($, 'port 8080'))).toEqual([LINE])
-    expect(feature(await prompt($, 'continue'))).toEqual([LINE])
-  })
-
-  test('a bare number then a strong line in one session fires twice', async ($, on) => {
-    mkWorld(on)
-    expect(feature(await prompt($, 'port 8080'))).toEqual([LINE])
-    expect(feature(await prompt($, 'work on #374'))).toEqual([LINE])
-    expect(feature(await prompt($, 'continue'))).toEqual([])
-  })
-
   test('a task notification holding "work on #12" prints nothing; the owner\'s line fires', async ($, on) => {
-    mkWorld(on)
+    mkWorld(on, { reader: () => reply({ issue: 1 }) })
     const notice = '<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said: work on #12</summary>\n</task-notification>'
     expect(feature(await prompt($, notice))).toEqual([])
     expect(feature(await prompt($, 'work on #12'))).toEqual([LINE])
   })
 
   test('the first fire in a session prints the line, the second prints nothing', async ($, on) => {
-    mkWorld(on)
+    mkWorld(on, { reader: () => reply({ issue: 1 }) })
     expect(feature(await prompt($, 'work on #12'))).toEqual([LINE])
     expect(feature(await prompt($, 'continue'))).toEqual([])
   })
 
   test('a different session id fires again', async ($, on) => {
-    mkWorld(on)
+    mkWorld(on, { reader: () => reply({ issue: 1 }) })
     await prompt($, 'work on #12', { session_id: 'sess-1' })
     expect(feature(await prompt($, 'work on #12', { session_id: 'sess-2' }))).toEqual([LINE])
   })
 
   test('an empty session id fires the full line every time and writes no marker', async ($, on) => {
     const w = mkWorld(on)
-    for (let i = 0; i < 2; i++) expect(feature(await prompt($, 'work on #12', { session_id: '' }))).toEqual([LINE])
+    for (let i = 0; i < 2; i++) expect(feature(await prompt($, 'continue', { session_id: '' }))).toEqual([LINE])
     expect([...w.store.keys()].some((k: string) => k.startsWith('workkit::'))).toBe(false)
   })
 })

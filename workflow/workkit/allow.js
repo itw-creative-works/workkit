@@ -16,10 +16,25 @@ const { isCloud } = require('../lib/cloud');
 const { commandsWith } = require('./command-list');
 const { isPlain } = require('../../hooks/mods/settings.js');
 
-const ruleOf = (command) => `Bash(workkit ${command}:*)`;
+const bashRule = (command) => `Bash(${command}:*)`;
+const ruleOf = (command) => bashRule(`workkit ${command}`);
 
-// Kept at permissions.allow: one rule per `allow` entry, then npm's publish the ship runs.
-const ALLOW_RULES = [...commandsWith('allow').map(ruleOf), 'Bash(npm publish:*)'];
+// One rule per non-kit entry of the ship skill's allowed-tools, so the ship's
+// worker runs them unprompted; the command list governs every kit verb. An entry
+// ending in a wildcard keeps its own spelling: a `:*` after it would not match
+// the command with no further arguments.
+const SHIP_WORKER_RULES = [
+  'git add', 'git commit', 'git diff', 'git ls-files', 'git log', 'git status', 'git push',
+  'git rev-parse', 'git stash list', 'git tag', 'git switch', 'git checkout', 'git pull', 'git branch',
+  'gh release view', 'gh api repos/*',
+  'gh issue list', 'gh issue view', 'gh issue close', 'gh issue comment', 'gh issue edit',
+  'gh pr create', 'gh pr merge', 'gh pr checks', 'gh pr view',
+  'gh run list', 'gh run watch', 'gh run view', 'gh workflow list',
+  'npm publish', 'npm version', 'npm run prepare',
+].map((command) => (command.endsWith('*') ? `Bash(${command})` : bashRule(command)));
+
+// Kept at permissions.allow: one rule per `allow` entry, then the ship worker's.
+const ALLOW_RULES = [...commandsWith('allow').map(ruleOf), ...SHIP_WORKER_RULES];
 
 // Kept at permissions.ask, one rule per `ask` entry: an ask rule beats an
 // allow rule, in auto mode too, so Claude Code asks at every such call.

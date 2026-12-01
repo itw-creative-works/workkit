@@ -70,6 +70,21 @@ describe('workkit public mirror', () => {
     expect(JSON.stringify(reads), 'the public repo is read by one list call').toBe(JSON.stringify(['list']));
     for (const n of [44, 45, 46]) expect(sorted(world.gh.issue(PUBLIC, n).labels), `#${n} carries the private status`).toBe(sorted(['status:qa']));
   });
+
+  test('a gh slower than the bound on its issue view: mirror warns the status did not reach the public issue and exits 1, before the slow view answers', () => {
+    const world = mkPublicWorld({
+      viewWaitMs: 10000,
+      issues: {
+        private: [{ number: 12, body: `${publicLine(44)}\n\nThe fix.`, labels: ['status:qa'] }],
+        public: [{ number: 44, labels: ['status:building'] }],
+      },
+    });
+    const res = world.run(['mirror', '12']);
+    expect(res.code, `mirror exits 1 (${said(res)})`).toBe(1);
+    expect(res.err, said(res)).toContain('public: the status of #12 did not reach its public issue');
+    expect(world.gh.issue(PUBLIC, 44).labels, 'the public label as it was').toEqual(['status:building']);
+    expect(world.gh.answered(), 'no slow view had answered when mirror ended').toEqual([]);
+  });
 });
 
 describe('workkit public: the Public: line is the link', () => {

@@ -1,7 +1,7 @@
 ---
 name: worker
 description: Implements a brief end-to-end. Builds exactly what the brief asks, runs its named tests, and reports by the handoff convention
-tools: Bash, Glob, Grep, Read, Edit, Write, NotebookEdit, TodoWrite
+tools: Bash, Glob, Grep, Read, Edit, Write, NotebookEdit, TodoWrite, TaskStop
 model: opus
 effort: xhigh
 ---
@@ -29,6 +29,7 @@ effort: xhigh
 - A file edit goes through the Edit or Write tool, never a script run from Bash (`sed -i`, `perl -i`, a python or node write): the write hooks judge only those tools, and `safety:script-write` names each file a Bash call changed that a write check flags.
   - A write hook's bounce is fixed, or reported to the manager. It is never worked around.
 - The tree is shared: touch only the paths your brief names, and never commit unless the brief says. `safety:tree-guard` bounces `git stash`, `git checkout <path>`, `git restore` and the rest `docs/hooks.md` § `safety:tree-guard` lists; undo your own work by reverse-editing your own hunks, never by resetting a file to HEAD.
+- Never start a background command: run each in the foreground, with a timeout long enough to finish. Never search outside the repo and the kit, the whole disk least of all.
 - A brief may cast you as a pair's role (`docs/agents.md` § Crew sizing).
   - A feature-developer reports a test it believes wrong rather than editing it.
   - A test-developer reports a Contract case it cannot write a failing test for.

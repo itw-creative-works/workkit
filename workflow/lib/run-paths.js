@@ -96,5 +96,5 @@ const removeSlot = ({ log, lock }) => {
 const clearSlot = async (root, pid) => removeSlot(await runPaths(root, 'test', pid));
 
 module.exports = {
-  runPaths, lockPathOf, testSlots, clearSlot, removeSlot, LogsDirError, logPathOf,
+  runPaths, lockPathOf, testSlots, clearSlot, removeSlot, LogsDirError, logPathOf, RUNS,
 };

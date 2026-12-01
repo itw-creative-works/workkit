@@ -1,37 +1,44 @@
 /**
- * hooks/register.js: the workkit hooks module, the twenty-three in-process
- * hooks on ten events (docs/hooks.md § The hooks module); ten guards run in
- * the `gh` and `git` shims and git's hooks instead. The one file that
- * touches `$`: each hook's logic is plain functions in hooks/mods/<name>.js,
- * and this file gathers their facts (or hands a mods gatherer the engine calls
- * as plain functions), gates them, logs each fire and answers.
+ * hooks/register.js: the workkit hooks module, the twenty-seven in-process
+ * hooks on eleven events (docs/hooks.md § The hooks module); ten guards run in
+ * the `gh` and `git` shims and git's hooks instead. With hooks/engine.js (the
+ * engine's readers), one of the two files that touch `$`: each hook's logic is
+ * plain functions in hooks/mods/<name>.js, and this file gathers their facts
+ * (or hands a mods gatherer the engine calls as plain functions), gates them,
+ * logs each fire and answers.
  */
 
+import {
+  caught, configOf, engineLine, envOf, exists, gitTop, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, realPath, run,
+  sessionCwd, sessionId, sessionModel, sessionNames, storeDrop, storeGet, storeKey, storeSet,
+} from './engine.js';
 import { addonContext, addonPath } from './mods/addon.js';
+import { backgroundLeftGather, backgroundRecordGather, backgroundStopGather } from './mods/background-guard.js';
+import { batchEndGather, batchPromptGather, batchRoot, batchStartGather, batchStopGather } from './mods/batch-hook.js';
 import { CAPTURE_PATH } from './mods/changed.js';
 import { changeTrackerGather } from './mods/change-tracker.js';
 import { checkpointContext } from './mods/checkpoint.js';
 import { closeGuardGather } from './mods/close-guard.js';
-import { ENGINE_UNNAMED_LINE, engineFloorLine } from './mods/engine-floor.js';
-import { featureContext, featureMatch } from './mods/feature.js';
+import { featureContext } from './mods/feature.js';
 import { isSystemPrompt } from './mods/frame.js';
 import { isExempt } from './mods/gate.js';
+import { GH_TIMEOUT_MS } from './mods/gh.js';
 import { BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, POST_BASH_GUARDS, READ_GUARDS, callRoots, callSince, folderOpted, journalSize, markCall, runChain } from './mods/guards.js';
-import { appendLog, homeOf, hooksLogOf, logLine, pad, userDirOf } from './mods/log.js';
-import { crewClass, isAdvise, managerConfig } from './mods/manager.js';
-import { absolutePath, journalFor, passPath, sessionPath, sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
+import { homeOf, pad, userDirOf } from './mods/log.js';
+import { crewClass, isAdvise } from './mods/manager.js';
+import { absolutePath, journalFor, passPath, sessionPath, sha1Hex, windowsKit } from './mods/markers.js';
 import { PASSES, passText } from './mods/owner-pass.js';
 import { ownerReader } from './mods/owner-reader.js';
+import { passContext } from './mods/pass.js';
 import { profileContext } from './mods/profile.js';
 import { reloadFingerprint, reloadGuardContext, surfacePaths } from './mods/reload-guard.js';
 import { resolverAdvice, resolverModel } from './mods/resolver.js';
 import { WRITE_CHECKS, dirOf, writeChecks } from './mods/script-write.js';
 import { sessionGather } from './mods/session.js';
-import { loadSettings } from './mods/settings.js';
 import { spawnGuardWarning } from './mods/spawn-guard.js';
 import { standardsGather } from './mods/standards.js';
 import { inboxCount, stateCheckContext } from './mods/state-check.js';
-import { ordersIn } from './mods/triggers.js';
+import { wordsIn, wordsVerdict } from './mods/triggers.js';
 
 // Each hook as settings and the hooks log name it; the five write checks are WRITE_CHECKS.
 const HOOK = {
@@ -42,21 +49,20 @@ const HOOK = {
   profile: 'manager:profile',
   checkpoint: 'docs:checkpoint',
   feature: 'workflow:feature',
+  pass: 'workflow:pass',
   ownerPass: 'safety:owner-pass',
   addon: 'manager:addon',
   resolver: 'manager:resolver',
   spawnGuard: 'manager:spawn-guard',
   closeGuard: 'manager:close-guard',
   changeTracker: 'docs:change-tracker',
+  backgroundGuard: 'safety:background-guard',
+  batch: 'workflow:batch',
 };
 
-const GH_TIMEOUT_MS = 5000;
 const INBOX_CACHE_MS = 30 * 60 * 1000;
 
 const verdictOf = (hook, opted) => (isExempt(hook) || opted ? 'run' : 'stood-down');
-const storeKey = (sid, name) => `workkit:${sid}:${name}`;
-const failedRun = (err) => ({ exitCode: 1, stdout: '', stderr: String(err?.message ?? err), isStarted: false });
-const quiet = (promise) => promise.catch(() => undefined);
 
 // The written file, absolute and in one spelling, every backslash a slash (as
 // optin.js folds it), so the mods see `C:/...` on Windows too; a
@@ -72,226 +78,10 @@ const withContext = (result, contexts) => (contexts.length === 0
   ? result
   : { ...result, additionalContext: [...contexts, ...(result?.additionalContext ?? [])] });
 
-// Every variable the module reads, once per dispatch, each folder the shell
-// spelled translated to the one it names; an unreadable one is unset.
-async function envOf($) {
-  const [
-    HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
-    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
-    MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
-  ] = await Promise.all([
-    quiet($.env.get('HOOK_DISABLE')), quiet($.env.get('WORKFLOW_HOME')), quiet($.env.get('HOME')),
-    quiet($.env.get('USERPROFILE')), quiet($.env.get('TMPDIR')), quiet($.env.get('TMP')),
-    quiet($.env.get('TEMP')), quiet($.env.get('LOCALAPPDATA')), quiet($.env.get('WORKFLOW_DIR')),
-    quiet($.env.get('WORKFLOW_CLAUDE_HOME')), quiet($.env.get('STATE_CHECK_CACHE')),
-    quiet($.env.get('WORKFLOW_STANDARDS_CACHE')), quiet($.env.get('RELOAD_GUARD_ROOT')),
-    quiet($.env.get('MANAGER_LADDER')), quiet($.env.get('MANAGER_USER_SETTINGS')),
-    quiet($.env.get('MANAGER_DEBUG')), quiet($.env.get('MANAGER_CLOSE_EDITS')),
-    quiet($.env.get('CLAUDE_CODE_REMOTE')),
-  ]);
-  return shellEnvOf({
-    HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
-    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
-    MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
-  }, windowsKit($.plugin.root) ? 'win32' : 'posix');
-}
-
-async function readText($, path) {
-  try {
-    return await $.fs.read(path);
-  } catch {
-    return null;
-  }
-}
-
-// A file's bytes from `offset`, at most `length` of them, through the engine's
-// ranged read; null for a file that cannot be read.
-async function readRange($, path, offset, length) {
-  try {
-    return Uint8Array.fromBase64((await $.fs.read(path, { as: 'bytes', offset, length })).base64);
-  } catch {
-    return null;
-  }
-}
-
-// The line an engine below the floor gets, '' at or above it; a build with no
-// version call is older than the floor.
-async function engineLine($) {
-  try {
-    return engineFloorLine((await $.session.version()).base);
-  } catch {
-    return ENGINE_UNNAMED_LINE;
-  }
-}
-
-async function exists($, path) {
-  try {
-    return await $.fs.exists(path);
-  } catch {
-    return false;
-  }
-}
-
-// The written file where it really is: a
-// linked file names its target's repo; a path not there yet keeps its spelling.
-async function physicalPath($, file) {
-  if (!file) return null;
-  const real = await realPath($, file);
-  return real ? real.replace(/\\/g, '/') : file;
-}
-
-async function realPath($, path) {
-  try {
-    return (await $.fs.stat(path, { resolve: true })).realPath ?? null;
-  } catch {
-    return null;
-  }
-}
-
-// A command that cannot start, or outlives its timeout, reads as a failed run.
-async function run($, argv, init) {
-  try {
-    return await $.process.run(argv, init);
-  } catch (err) {
-    return failedRun(err);
-  }
-}
-
-async function gitTop($, cwd) {
-  if (!cwd) return null;
-  const top = await run($, ['git', 'rev-parse', '--show-toplevel'], { cwd });
-  return top.exitCode === 0 ? top.stdout.trim() || null : null;
-}
-
-async function now($) {
-  try {
-    return await $.clock.now();
-  } catch {
-    return Date.now();
-  }
-}
-
-async function sessionModel($) {
-  try {
-    return await $.session.model();
-  } catch {
-    return undefined;
-  }
-}
-
-// The session's own folder, '' when the engine cannot say: the quiet form, for
-// where no folder is a stand-down (the hooks log, agent.spawn, the Agent tool's
-// PreToolUse, test-reminder). The tool.call chains ask $.session.cwd() bare, so
-// a throw there fails them closed.
-async function sessionCwd($) {
-  try {
-    return await $.session.cwd();
-  } catch {
-    return '';
-  }
-}
-
-async function sessionId($, e) {
-  if (e.session_id || e.sessionId) return e.session_id || e.sessionId;
-  try {
-    return await $.session.id();
-  } catch {
-    return '';
-  }
-}
-
-async function storeGet($, sid, name) {
-  if (!sid) return undefined;
-  try {
-    return await $.store.get(storeKey(sid, name));
-  } catch {
-    return undefined;
-  }
-}
-
-async function storeKeys($) {
-  try {
-    return await $.store.keys();
-  } catch {
-    return [];
-  }
-}
-
-async function storeDrop($, key) {
-  try {
-    await $.store.delete(key);
-  } catch {
-    // A key left behind is dropped by nothing else; it costs only its bytes.
-  }
-}
-
-async function storeSet($, sid, name, value) {
-  if (!sid) return;
-  try {
-    await $.store.set(storeKey(sid, name), value);
-  } catch {
-    // A lost marker costs one repeated line, never the hook.
-  }
-}
-
-// Each hook fails open on its own: the error goes to the debug log and the
-// hook says nothing.
-async function caught($, hook, work) {
-  try {
-    return await work;
-  } catch (err) {
-    $.ui.log(`${hook}: ${err?.message ?? err}`, { to: 'debug' });
-    return null;
-  }
-}
-
-// The classic events whose input carries the session's folder as `cwd`.
-const CARRIES_CWD = new Set(['PostToolUse', 'PostToolUseFailure', 'SessionStart', 'UserPromptSubmit', 'SubagentStart', 'Stop']);
-
-// Every fire of a dispatch in the hooks log, the one writer every handler
-// calls: one line per fire (log.js's line and cap), the session and folder
-// asked once, then one read and one whole-file write, so two sessions writing
-// at once may lose a line (docs/hooks.md § The hooks log).
-async function logFires($, env, event, e, fires) {
-  if (fires.length === 0) return;
-  try {
-    const folder = CARRIES_CWD.has(event) ? e.cwd ?? '' : sessionCwd($);
-    const [sid, cwd, at] = await Promise.all([sessionId($, e), folder, now($)]);
-    const iso = new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const path = hooksLogOf(env);
-    const lines = fires.map(([hook, verdict]) => logLine(iso, hook, event, sid, cwd, verdict)).join('');
-    await $.fs.write(path, appendLog((await readText($, path)) ?? '', lines));
-  } catch {
-    // A write that fails never stops the hook.
-  }
-}
-
-async function configOf($, env, cwd) {
-  const ladder = env.MANAGER_LADDER || `${$.plugin.root}/hooks/manager/resources/ladder.json`;
-  const user = env.MANAGER_USER_SETTINGS || `${userDirOf(env)}/settings.json`;
-  const root = await gitTop($, cwd);
-  const [ladderText, settings] = await Promise.all([
-    readText($, ladder), loadSettings((path) => readText($, path), { kit: $.plugin.root, root, user }),
-  ]);
-  return managerConfig(ladderText, settings);
-}
-
-// A folder's entry names, none when it is absent.
-const namesIn = ($, path) => $.fs.list(path).then((entries) => entries.map((f) => f.name), () => []);
-
-// The engine calls a mods gatherer makes, as plain functions: `$` stays here.
-// Given the session's id, the store reads and writes are that session's.
-const ioOf = ($, env, sid) => ({
-  pluginRoot: $.plugin.root,
-  top: (cwd) => gitTop($, cwd), read: (path) => readText($, path), now: () => now($),
-  readRange: (path, offset, length) => readRange($, path, offset, length),
-  exists: (path) => exists($, path), real: (path) => realPath($, path), run: (argv, init) => run($, argv, init),
-  list: (path) => namesIn($, path),
-  write: (path, text) => quiet($.fs.write(path, text)), sha1: sha1Hex, stat: (path) => $.fs.stat(path).catch(() => null),
-  config: (cwd) => configOf($, env, cwd), model: () => sessionModel($),
-  messages: () => $.session.messages(), log: (text) => $.ui.log(text), debug: (text) => $.ui.log(text, { to: 'debug' }),
-  storeGet: (name) => storeGet($, sid, name), storeSet: (name, value) => storeSet($, sid, name, value),
-});
+// Our blocks lead any block from beneath, joined as one; none passes the event on.
+const withBlocks = (e, next, blocks) => (blocks.length === 0
+  ? next(e)
+  : next(e).then((r) => ({ ...r, block: [...blocks, r?.block].filter(Boolean).join('\n\n') })));
 
 // The session's PATH with the git shim's folder first (sessionPath); a PATH
 // that already leads with it is left alone.
@@ -379,27 +169,50 @@ async function profileHook($, env, e) {
   return profileContext(await configOf($, env, e.cwd), await sessionModel($));
 }
 
-async function checkpointHook($, e) {
-  const context = checkpointContext(e.prompt, await storeGet($, e.session_id, 'checkpoint'));
+// The prompt's one read of the owner's words (wordsIn), for every hook that
+// acts on a word, and its verdict for safety:owner-pass's log line. `pass`,
+// `compact` and `issue` are skipped where their hooks stand down, `issue` once
+// the session had the feature reminder; with no session id no model is asked.
+async function promptWords($, e, opted) {
+  const asked = [];
+  const reader = e.session_id
+    ? ownerReader((request) => $.model.complete(request), (text) => $.ui.log(`${HOOK.ownerPass}: ${text}`))
+    : async () => ({ why: 'no session id' });
+  const read = (prompt, words) => {
+    asked.push(...words);
+    return reader(prompt, words);
+  };
+  const skip = opted ? [] : ['pass', 'compact', 'issue'];
+  if (opted && (await storeGet($, e.session_id, 'feature'))) skip.push('issue');
+  const said = await wordsIn(e.prompt, read, skip);
+  return { said, verdict: wordsVerdict(said, asked) };
+}
+
+async function checkpointHook($, e, words) {
+  const context = checkpointContext((await words).said.counts.compact, await storeGet($, e.session_id, 'checkpoint'));
   if (context) await storeSet($, e.session_id, 'checkpoint', await now($));
   return context;
 }
 
-// Only a strong match spends the session's one load, so a false weak fire
-// (a port, a year) cannot silence a later `work on #N`.
-async function featureHook($, e) {
-  const context = featureContext(e.prompt, await storeGet($, e.session_id, 'feature'));
-  if (context && featureMatch(e.prompt) === 'strong') await storeSet($, e.session_id, 'feature', true);
+// A reader that gave no answer spends no marker, so a later issue ask is still read.
+async function featureHook($, e, words) {
+  const { said } = await words;
+  const context = featureContext(said.counts.issue);
+  if (context && said.outcome !== 'unanswered') await storeSet($, e.session_id, 'feature', true);
   return context;
 }
 
-// safety:owner-pass, in every folder: what the owner's prompt orders (ordersIn,
-// the reader its seam), then each session pass written with the text passText
-// gives; a harness frame or a payload with no session id leaves every pass.
-async function ownerPassHook($, env, e) {
+// workflow:pass: the pass reminder for the prompt's `pass` count.
+async function passHook(words) {
+  return passContext((await words).said.counts.pass);
+}
+
+// safety:owner-pass, in every folder: each session pass written with the text
+// passText gives for the prompt's read; a harness frame or a payload with no
+// session id leaves every pass.
+async function ownerPassHook($, env, e, words) {
+  const { said } = await words;
   if (!e.session_id || isSystemPrompt(e.prompt)) return null;
-  const read = ownerReader((request) => $.model.complete(request), (text) => $.ui.log(`${HOOK.ownerPass}: ${text}`));
-  const said = await ordersIn(e.prompt, read);
   await Promise.all(Object.keys(PASSES).map(async (pass) => {
     const path = passPath(pass, e.session_id, userDirOf(env));
     await $.fs.write(path, passText(pass, await readText($, path), said));
@@ -439,8 +252,7 @@ async function resolverHook($, env, e, cwd) {
 
 async function dropSessionKeys($, sid) {
   if (!sid) return null;
-  const keys = await storeKeys($);
-  await Promise.all(keys.filter((key) => key.startsWith(storeKey(sid, ''))).map((key) => storeDrop($, key)));
+  await Promise.all((await sessionNames($, sid)).map((name) => storeDrop($, storeKey(sid, name))));
   return null;
 }
 
@@ -456,7 +268,7 @@ const failClosed = ($, e, next) => (next.called ? next(e) : { deny: `${GUARDS_FA
 async function guardChain($, e, next, event, guards, facts) {
   const env = await envOf($);
   if (env.HOOK_DISABLE === '1') return next(e);
-  const chain = await runChain(ioOf($, env, e.session_id), env, guards, await facts(env));
+  const chain = await runChain(ioOf($, env, await sessionId($, e)), env, guards, await facts(env));
   await logFires($, env, event === 'tool.call' ? 'PreToolUse' : event, e, chain.fires);
   if (chain.error) throw chain.error;
   if (chain.deny) return { deny: chain.deny };
@@ -492,16 +304,28 @@ async function turnJournalHook($, env, e) {
 }
 
 // The facts of a Bash call that already ran (callSince): its gh journal lines,
-// start time and the roots it began and ended in; no command text. A failed
-// read skips the after-call checks, said in one owner line.
+// start time, the roots it began and ended in, and the session's id; no
+// command text. A failed read skips the after-call checks, said in one owner line.
 const postBashFacts = ($, e) => async (env) => {
   const io = ioOf($, env);
   const call = await callSince(io, env, e.tool_use_id).catch((err) => {
     $.ui.log(`workkit: the after-call checks were skipped for this Bash call, since its mark could not be read: ${err?.message ?? err}`);
     return { lines: [], since: null, began: null };
   });
-  return { cwd: e.cwd ?? '', lines: call.lines, since: call.since, roots: call.since === null ? [] : await callRoots(io, call.began, e.cwd) };
+  const roots = call.since === null ? [] : await callRoots(io, call.began, e.cwd);
+  return { cwd: e.cwd ?? '', lines: call.lines, since: call.since, roots, session: (await sessionId($, e)) || null };
 };
+
+// A subagent's Bash call that left a background task: the task recorded under
+// the agent. tool.call carries no session id, so the store is the engine's
+// session's (sessionId), the one the stop events name.
+async function backgroundRecordHook($, e, answer) {
+  const id = answer?.result?.backgroundTaskId;
+  if (!e.agentId || !id) return null;
+  const env = await envOf($);
+  if (env.HOOK_DISABLE === '1' || !(await folderOpted(ioOf($, env), await sessionCwd($)))) return null;
+  return backgroundRecordGather(ioOf($, env, await sessionId($, e)), e.agentId, id);
+}
 
 export function register(on) {
   on('classic.PostToolUse', { tool_name: ['Edit', 'Write'] }, async ($, e, next) => {
@@ -513,9 +337,8 @@ export function register(on) {
       ? await writeChecks(ioOf($, env, e.session_id), env, { file, cwd: e.cwd || (await sessionCwd($)) })
       : { fires: WRITE_CHECKS.map((hook) => [hook, 'stood-down']), block: null, contexts: [] };
     await logFires($, env, 'PostToolUse', e, checked.fires);
-    const result = await next(e);
-    if (checked.block) return { ...result, block: [checked.block.text, result?.block].filter(Boolean).join('\n\n') };
-    return withContext(result, checked.contexts.map((said) => said.text));
+    if (checked.block) return withBlocks(e, next, [checked.block.text]);
+    return withContext(await next(e), checked.contexts.map((said) => said.text));
   }).catch(($, e, next) => (next.called
     ? next(e)
     : { block: 'workkit: the PostToolUse guards failed before they could judge this write; check the file by hand.' }));
@@ -525,17 +348,19 @@ export function register(on) {
     if (env.HOOK_DISABLE === '1') return next(e);
     await sessionPathHook($).catch((err) => $.ui.log(`workkit: the git shim is not on this session's PATH, so safety:tree-guard is off: ${err?.message ?? err}`));
     const opted = await folderOpted(ioOf($, env), e.cwd);
+    const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
     // The reload stamp is taken only where the session loads its surfaces.
     const stamps = e.source === 'startup' || e.source === 'resume';
     const fires = [[HOOK.stateCheck, verdictOf(HOOK.stateCheck, opted)], [HOOK.standards, 'run']];
     if (stamps) fires.push([HOOK.reloadGuard, 'run']);
-    fires.push([HOOK.session, verdictOf(HOOK.session, opted)]);
+    fires.push([HOOK.session, verdictOf(HOOK.session, opted)], [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))]);
     const contexts = await Promise.all([
       opted ? engineLine($) : null,
       opted ? caught($, HOOK.stateCheck, stateCheckHook($, env, e)) : null,
       caught($, HOOK.standards, standardsGather(ioOf($, env), env, e)),
       stamps ? caught($, HOOK.reloadGuard, reloadStampHook($, env, e)) : null,
       opted ? caught($, HOOK.session, sessionGather(ioOf($, env), env, e)) : null,
+      batchAt ? caught($, HOOK.batch, batchStartGather(ioLoud($, env), env, e.session_id, batchAt)) : null,
     ]);
     await logFires($, env, 'SessionStart', e, fires);
     return withContext(await next(e), contexts.filter(Boolean));
@@ -545,15 +370,21 @@ export function register(on) {
     const env = await envOf($);
     if (env.HOOK_DISABLE === '1') return next(e);
     const opted = await folderOpted(ioOf($, env), e.cwd);
-    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.ownerPass].map((hook) => [hook, verdictOf(hook, opted)]);
+    const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
+    const words = promptWords($, e, opted);
+    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass].map((hook) => [hook, verdictOf(hook, opted)]);
     const contexts = await Promise.all([
       opted ? caught($, HOOK.profile, profileHook($, env, e)) : null,
       caught($, HOOK.reloadGuard, reloadPromptHook($, env, e)),
-      opted ? caught($, HOOK.checkpoint, checkpointHook($, e)) : null,
-      opted ? caught($, HOOK.feature, featureHook($, e)) : null,
-      caught($, HOOK.ownerPass, ownerPassHook($, env, e)),
+      opted ? caught($, HOOK.checkpoint, checkpointHook($, e, words)) : null,
+      opted ? caught($, HOOK.feature, featureHook($, e, words)) : null,
+      opted ? caught($, HOOK.pass, passHook(words)) : null,
+      caught($, HOOK.ownerPass, ownerPassHook($, env, e, words)),
       caught($, HOOK.changeTracker, turnJournalHook($, env, e)),
+      batchAt ? caught($, HOOK.batch, batchPromptGather(ioLoud($, env), env, e.session_id, batchAt)) : null,
     ]);
+    // safety:owner-pass's verdict is the read's outcome: none, bare, read or unanswered.
+    fires.push([HOOK.ownerPass, (await words).verdict], [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))]);
     await logFires($, env, 'UserPromptSubmit', e, fires);
     return withContext(await next(e), contexts.filter(Boolean));
   }).catch(passOn);
@@ -579,12 +410,17 @@ export function register(on) {
 
   // tool.call carries no cwd: the folder is the session's, or the subagent's in a
   // subagent. The call's mark is left first, for the PostToolUse to read past.
-  // The capture path match is the one read of the command's text.
-  on('tool.call', { tool: 'Bash' }, ($, e, next) => guardChain($, e, next, 'tool.call', BASH_GUARDS, async (env) => {
-    const cwd = await $.session.cwd();
-    await markCall({ ...ioOf($, env), write: (path, text) => $.fs.write(path, text) }, env, e.tool_use_id, cwd).catch((err) => $.ui.log(`workkit: the after-call checks will be skipped for this Bash call, since its mark could not be written: ${err?.message ?? err}`));
-    return { cwd, background: e.run_in_background === true, namesCapture: String(e.command ?? '').includes(CAPTURE_PATH) };
-  })).catch(failClosed);
+  // The capture path match is the one read of the command's text. The record
+  // runs after the call, caught, so the .catch never runs the call twice.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const answer = await guardChain($, e, next, 'tool.call', BASH_GUARDS, async (env) => {
+      const cwd = await $.session.cwd();
+      await markCall(ioLoud($, env), env, e.tool_use_id, cwd).catch((err) => $.ui.log(`workkit: the after-call checks will be skipped for this Bash call, since its mark could not be written: ${err?.message ?? err}`));
+      return { cwd, background: e.run_in_background === true, agent: e.agentId ?? null, namesCapture: String(e.command ?? '').includes(CAPTURE_PATH) };
+    });
+    await caught($, HOOK.backgroundGuard, backgroundRecordHook($, e, answer));
+    return answer;
+  }).catch(failClosed);
 
   on('tool.call', { tool: ['Edit', 'Write'] }, ($, e, next) => guardChain($, e, next, 'tool.call', FILE_GUARDS, () => fileFacts($, e))).catch(failClosed);
 
@@ -615,22 +451,43 @@ export function register(on) {
     : { deny: 'manager:resolver failed before this spawn started; re-issue the Agent call.' }));
 
   // close-guard's warning reaches the owner alone, since a Stop context would
-  // continue the turn; the change tracker's nag is a block, continuing it on purpose.
+  // continue the turn; the change tracker's nag, background-guard's line and
+  // workflow:batch's are blocks, continuing it on purpose.
   on('classic.Stop', async ($, e, next) => {
     const env = await envOf($);
     if (env.HOOK_DISABLE === '1') return next(e);
-    const io = ioOf($, env);
+    const io = ioOf($, env, e.session_id);
     const opted = await folderOpted(io, e.cwd);
     if (opted) await caught($, HOOK.closeGuard, closeGuardGather(io, env, e));
     const turn = opted ? await storeGet($, e.session_id, 'turn-journal') : undefined;
     const nag = opted ? await caught($, HOOK.changeTracker, changeTrackerGather(io, env, e, turn)) : null;
-    await logFires($, env, 'Stop', e, [HOOK.closeGuard, HOOK.changeTracker].map((hook) => [hook, verdictOf(hook, opted)]));
-    return nag ? next(e).then((r) => ({ ...r, block: [nag.block, r?.block].filter(Boolean).join('\n\n') })) : next(e);
+    const left = opted ? await caught($, HOOK.backgroundGuard, backgroundLeftGather(io, e)) : null;
+    const batchAt = await caught($, HOOK.batch, batchRoot(io));
+    const unlined = batchAt ? await caught($, HOOK.batch, batchStopGather(io, e, batchAt)) : null;
+    const fires = [HOOK.closeGuard, HOOK.changeTracker, HOOK.backgroundGuard].map((hook) => [hook, verdictOf(hook, opted)]);
+    await logFires($, env, 'Stop', e, [...fires, [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))]]);
+    return withBlocks(e, next, [nag?.block, left?.block, unlined?.block].filter(Boolean));
   }).catch(passOn);
 
+  // Every subagent's stop, not only the crew's: sent back once while a task
+  // recorded under it still runs.
+  on('classic.SubagentStop', async ($, e, next) => {
+    const env = await envOf($);
+    if (env.HOOK_DISABLE === '1') return next(e);
+    const opted = await folderOpted(ioOf($, env), e.cwd);
+    const held = opted ? await caught($, HOOK.backgroundGuard, backgroundStopGather(ioOf($, env, e.session_id), e)) : null;
+    await logFires($, env, 'SubagentStop', e, [[HOOK.backgroundGuard, verdictOf(HOOK.backgroundGuard, opted)]]);
+    return withBlocks(e, next, held ? [held.block] : []);
+  }).catch(passOn);
+
+  // The store's keys dropped; workflow:batch ends the session's marker.
   on('session.end', async ($, e, next) => {
-    if ((await envOf($)).HOOK_DISABLE === '1') return next(e);
+    const env = await envOf($);
+    if (env.HOOK_DISABLE === '1') return next(e);
     await caught($, 'session.end', dropSessionKeys($, e.sessionId));
+    const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
+    if (batchAt) await caught($, HOOK.batch, batchEndGather(ioLoud($, env), env, e.sessionId));
+    await logFires($, env, 'session.end', e, [[HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))]]);
     return next(e);
   });
 }

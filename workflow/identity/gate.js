@@ -195,16 +195,18 @@ function classify(argv, repo = '') {
 }
 
 /**
- * The journal line of a write: tab-separated epoch ms, verb, subcommand,
- * repo, numbers and the labels added and removed (each comma-joined), and the
- * cwd, a tab or line break inside a field read as a space.
+ * The journal line of a write: nine tab-separated fields, epoch ms, verb,
+ * subcommand, repo, numbers and the labels added and removed (each
+ * comma-joined), the cwd, and the session that ran gh, a tab or line break
+ * inside a field read as a space.
  * @param {object} call classify's answer
  * @param {string} cwd the call's folder
  * @param {number} ms the time now
+ * @param {string} session the session id (CLAUDE_CODE_SESSION_ID), '' outside a session
  * @returns {string}
  */
-function journalLine(call, cwd, ms) {
-  return [ms, call.verb, call.sub, call.repo, call.numbers.join(','), call.add.join(','), call.remove.join(','), cwd]
+function journalLine(call, cwd, ms, session) {
+  return [ms, call.verb, call.sub, call.repo, call.numbers.join(','), call.add.join(','), call.remove.join(','), cwd, session]
     .map((field) => String(field).replace(/[\t\r\n]/g, ' ')).join('\t');
 }
 
@@ -286,7 +288,7 @@ async function sessionGates(call, facts) {
  * with the journal line of a write ('' for a read).
  * @param {string[]} args the cwd, then gh's argv
  * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, and
- *   CLAUDE_CODE_SESSION_ID, the session whose findings pass findings-guard reads
+ *   CLAUDE_CODE_SESSION_ID, the session whose findings pass findings-guard reads and the journal line names
  * @param {{platform?: string, now?: function}} [opts] the platform and clock
  * @returns {Promise<{code: number, line: string}>}
  */
@@ -303,7 +305,7 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
     return { code: 1, line: '' };
   }
   for (const verdict of verdicts) if (verdict?.context) process.stderr.write(`${verdict.context}\n`);
-  return { code: 0, line: call.kind === 'write' ? journalLine(call, cwd, now()) : '' };
+  return { code: 0, line: call.kind === 'write' ? journalLine(call, cwd, now(), env.CLAUDE_CODE_SESSION_ID || '') : '' };
 }
 
 /**

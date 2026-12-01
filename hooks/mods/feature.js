@@ -1,33 +1,17 @@
 /**
- * hooks/mods/feature.js: workflow:feature's instruction, fired by a line about
- * working an issue, once per session after a strong match
+ * hooks/mods/feature.js: workflow:feature's instruction, fired by the `issue`
+ * owner word (wordsIn in triggers.js), once per session
  * (docs/hooks.md § workflow:feature).
  */
-
-import { triggered } from './triggers.js';
 
 const CONTEXT = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]';
 
 /**
- * How strongly a prompt reads as issue work: `strong` (the `feature` owner
- * word, triggers.js), `weak` (`featureWeak`), or null for no match and for a
- * prompt Claude Code delivered itself.
- * @param {string} prompt the prompt
- * @returns {'strong'|'weak'|null}
- */
-export function featureMatch(prompt) {
-  if (triggered('feature', prompt)) return 'strong';
-  return triggered('featureWeak', prompt) ? 'weak' : null;
-}
-
-/**
- * The instruction for a prompt, or null for no match, or once a strong match
- * has set the session's marker.
- * @param {string} prompt the prompt
- * @param {boolean|undefined} marker whether a strong match fired this session
+ * The instruction for a prompt, or null when it gives no `issue`. Once the
+ * session's marker is set the read skips `issue`, so the count is 0.
+ * @param {number} count the prompt's `issue` count (wordsIn)
  * @returns {string|null}
  */
-export function featureContext(prompt, marker) {
-  if (marker) return null;
-  return featureMatch(prompt) ? CONTEXT : null;
+export function featureContext(count) {
+  return count > 0 ? CONTEXT : null;
 }

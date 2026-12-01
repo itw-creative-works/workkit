@@ -8,6 +8,8 @@
  * plain functions.
  */
 
+import { backgroundGuardGuard } from './background-guard.js';
+import { batchGuard } from './batch-hook.js';
 import { captureGuardGuard } from './capture-guard.js';
 import { bashFacts, guardEnv } from './facts.js';
 import { rootOptedIn } from './gate.js';
@@ -20,16 +22,19 @@ import { publicMirrorGuard } from './public-mirror.js';
 import { scriptWriteGuard } from './script-write.js';
 import { snapshotGuard } from './snapshot.js';
 import { vendorGuardGuard } from './vendor-guard.js';
+import { workkitGuardGuard } from './workkit-guard.js';
 
 /** The Bash guards on `tool.call`. */
 export const BASH_GUARDS = [
   { hook: 'safety:capture-guard', run: captureGuardGuard },
+  { hook: 'safety:background-guard', run: backgroundGuardGuard },
 ];
 
 /** The guards on `tool.call` for Edit and Write. */
 export const FILE_GUARDS = [
   { hook: 'safety:vendor-guard', run: vendorGuardGuard },
   { hook: 'safety:capture-guard', run: captureGuardGuard },
+  { hook: 'safety:workkit-guard', run: workkitGuardGuard },
 ];
 
 /** The guards on `tool.call` for Read and Grep. */
@@ -42,6 +47,7 @@ export const POST_BASH_GUARDS = [
   { hook: 'workflow:snapshot', run: snapshotGuard },
   { hook: 'workflow:public-mirror', run: publicMirrorGuard },
   { hook: 'safety:script-write', run: scriptWriteGuard },
+  { hook: 'workflow:batch', run: batchGuard },
 ];
 
 /** The refusal a chain that failed before its answer leads with; the failure's kind follows. */
@@ -102,7 +108,7 @@ export async function journalSize(io, journal) {
  * machine and its length (journalSizes), written before any git call; then
  * its start (callStartText) holds the time taken first and its folder's repo root.
  * Each write makes a missing folder itself, so nothing starts to make one.
- * @param {object} io the engine calls register.js hands over (`ioOf`), its `write` one that throws on a failure
+ * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} id the call's tool_use_id; none leaves no mark
  * @param {string} cwd the call's folder
@@ -167,10 +173,10 @@ async function optedRoots(io, roots) {
  * or when the call left a journal line (grownLines kept only opted-in ones).
  * Before a call a Bash chain is gated by its real folder's repo, a file
  * chain by `gateDir`'s (folderOpted); a guard outside it stands down. A throw ends the chain, for the handler to rethrow.
- * @param {object} io the engine calls register.js hands over (`ioOf`)
+ * @param {object} io the engine calls register.js hands over (`ioOf`); no guard writes through it
  * @param {object} env the variables the module read
  * @param {Array<{hook: string, run: function}>} guards the chain, in order
- * @param {object} facts `{ cwd, background, namesCapture }` before a Bash call, `{ cwd, lines, since, roots }` after, or a file's
+ * @param {object} facts `{ cwd, background, agent, namesCapture }` before a Bash call, `{ cwd, lines, since, roots, session }` after, or a file's
  * @returns {Promise<{fires: Array<[string, string]>, deny: string|null, notice: string|null, error: *}>}
  */
 export async function runChain(io, env, guards, facts) {

@@ -47,11 +47,14 @@ const publicLine = (n) => `Public: https://github.com/${PUBLIC}/issues/${n}`;
 /**
  * A copied world: the repo paired with acme/public unless `paired` is false,
  * on the roster as enabled, and GitHub holding `issues` (`{ public, private }`,
- * each a list of the fake's issue fixtures), `fail` the writes it refuses once.
+ * each a list of the fake's issue fixtures), `fail` the writes it refuses once,
+ * and every `issue view` waiting `viewWaitMs` before it answers.
  * @returns {{repo: string, home: string, gh: object, run: Function}} `run(args)`
  *   runs `workkit public <args>` in the repo, resolving `{ code, out, err }`
  */
-const mkPublicWorld = ({ paired = true, issues = {}, fail = [] } = {}) => {
+const mkPublicWorld = ({
+  paired = true, issues = {}, fail = [], viewWaitMs = 0,
+} = {}) => {
   const dir = mkTmp('wk-public-');
   seed(dir);
   const repo = fs.realpathSync(path.join(dir, 'repo'));
@@ -61,7 +64,7 @@ const mkPublicWorld = ({ paired = true, issues = {}, fail = [] } = {}) => {
   fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify(settings, null, 2)}\n`);
   fs.writeFileSync(path.join(home, '.workkit', '.repos.json'),
     `${JSON.stringify({ version: 1, repos: { [gitPath(repo)]: 'enabled' } })}\n`);
-  const gh = mkGhWorld({ [PUBLIC]: issues.public || [], [PRIVATE]: issues.private || [] }, { fail });
+  const gh = mkGhWorld({ [PUBLIC]: issues.public || [], [PRIVATE]: issues.private || [] }, { fail, viewWaitMs });
   // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
   const env = homeEnv(home, {
     PATH: joinPath(gh.binDir, SYSTEM_PATH, NODE_DIR),

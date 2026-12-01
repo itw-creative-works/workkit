@@ -7,7 +7,7 @@
 
 import { isSystemPrompt } from './frame.js';
 import { modelTier } from './manager.js';
-import { turnMessages } from './turn.js';
+import { stopContinued, turnMessages } from './turn.js';
 
 const DEFAULT_CLOSE_EDITS = 5;
 const EDITS = new Set(['Edit', 'Write']);
@@ -64,7 +64,7 @@ export function closeGuardWarning(facts, { tier, frontier, closeEdits }) {
  * @returns {Promise<void>}
  */
 export async function closeGuardGather(io, env, e) {
-  if (e.stop_hook_active) return;
+  if (stopContinued(e)) return;
   const config = await io.config(e.cwd);
   if (config.enabled === false) return;
   const [model, messages] = await Promise.all([io.model(), io.messages()]);

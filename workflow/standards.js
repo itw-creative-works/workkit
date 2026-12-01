@@ -64,6 +64,7 @@ const heal = async (run) => {
   const { registerInRoster, reportUserSettings, removeVersionStamp } = require('./standards/state');
   const { ensureWorkflowIgnored, ensureGitignoreBasics, ensureLocalFile } = require('./standards/gitignore');
   const { ensureGitHooks } = require('./standards/githooks');
+  const { removeTopLogs } = require('./standards/logs');
   const { ensureIssueForms } = require('./standards/templates');
   const { ensureCiWorkflow } = require('./standards/checks');
   const { ensureChangelogSeparator, removeChangelogLinterCopies } = require('./standards/changelog');
@@ -78,6 +79,7 @@ const heal = async (run) => {
     registerInRoster,
     reportUserSettings,
     removeVersionStamp,
+    removeTopLogs,
     ensureWorkflowIgnored,
     ensureGitignoreBasics,
     ensureGitHooks,

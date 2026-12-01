@@ -42,7 +42,7 @@ const defaultExec = (cmd, args, opts = {}) => execFileSync(cmd, args, {
 /** Where the keep-awake hook writes its markers. */
 const markerRoot = (exec) => path.join(tempRoot(exec), 'claude-keep-awake');
 
-/** Where the statusline hook caches model and effort. */
+/** Where a harness's session-state files of model and effort sit. */
 const stateRoot = (exec) => path.join(tempRoot(exec), 'claude-session-state');
 
 /**
@@ -159,7 +159,7 @@ const chatNameFrom = (file, budget = NAME_READ_BYTES) => {
   }
 };
 
-/** Model and effort from the statusline cache, or nulls (a VS Code session writes none). */
+/** Model and effort from the session-state file, or nulls (no file, or one that does not parse). */
 const sessionState = (stateDir, session) => {
   const parsed = readJsonOrNull(path.join(stateDir, `${sessionKey(session)}.json`));
   if (parsed === null) return { model: null, effort: null };

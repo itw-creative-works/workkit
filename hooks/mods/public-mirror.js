@@ -7,6 +7,7 @@
  * a notice, never a block (docs/hooks.md § workflow:public-mirror).
  */
 
+import { engineDirOf } from './log.js';
 import { onIssue } from './markers.js';
 import { placeLine, repoSlug, rosterOf } from './optin.js';
 import { rootSettings } from './settings.js';
@@ -51,7 +52,7 @@ export async function publicMirrorGuard(facts) {
   const steps = publicMirrorPlan({ lines: facts.lines, cwd: facts.cwd });
   if (steps.length === 0) return null;
   const roster = await rosterOf(facts.env, facts.read);
-  const mirror = `${facts.env.WORKFLOW_DIR || `${facts.pluginRoot}/workflow`}/public/mirror.js`;
+  const mirror = `${engineDirOf(facts.env, facts.pluginRoot)}/public/mirror.js`;
   const notes = [];
   for (const step of steps) {
     const root = await pairedRoot(step, facts, roster);

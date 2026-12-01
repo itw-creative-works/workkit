@@ -31,7 +31,7 @@ const { RUNNER, SUITE } = require('../lib/runner-world');
 // the log of one that does.
 const tmpLog = (world, repo) => suiteLogPath(world.workflowHome, repo);
 const lockPid = (world, repo) => path.join(suiteLockPath(world.workflowHome, repo), 'pid');
-const repoLog = (repo) => path.join(repo, '.workkit', 'suite.log');
+const repoLog = (repo) => path.join(repo, '.workkit', 'logs', 'suite.log');
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
 const lineCount = (file) => (read(file) || '').split('\n').filter(Boolean).length;
 
@@ -192,7 +192,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       cleanup(world.root); cleanup(repo);
     });
 
-    test('.workkit/ ignored: the log is .workkit/suite.log; not ignored: under the workflow home; the record holds either tree', () => {
+    test('.workkit/ ignored: the log is .workkit/logs/suite.log; not ignored: under the workflow home; the record holds either tree', () => {
       const world = mkWorld();
       const ignored = mkRepo({ scripts: { test: 'echo logged-in-repo' } }, { '.gitignore': '.workkit/*\n' });
       const plain = mkRepo({ scripts: { test: 'echo logged-in-tmp' } });

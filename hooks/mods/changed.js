@@ -2,7 +2,8 @@
  * hooks/mods/changed.js: the files a repo's working tree changed since a
  * moment, read off disk: what safety:script-write checks after a Bash call,
  * and the one export another plugin calls with its own start time to run its
- * own write checks on the same files (docs/hooks.md § safety:script-write).
+ * own write checks on the same files; and the top of `.workkit/` changed since
+ * then, which git ignores (docs/hooks.md § safety:script-write).
  */
 
 /** The capture file's path from its repo root. */
@@ -40,4 +41,19 @@ export async function changedSince(io, root, ms) {
   const rels = [...new Set([...worked, ...staged, ...KEPT_IGNORED])].sort();
   const stats = await Promise.all(rels.map((rel) => io.stat(`${root}/${rel}`)));
   return rels.filter((_, i) => stats[i] && stats[i].kind !== 'dir' && stats[i].mtimeMs >= ms);
+}
+
+/**
+ * The names at the top of a repo's `.workkit/`, files and folders, modified at
+ * or after `ms`, in name order: git ignores the folder, so changedSince lists
+ * none of them. A folder counts when an entry was made or removed directly in it.
+ * @param {{list: function, stat: function}} io `list(path)` (the names in a folder, [] for none) and `stat(path)`
+ * @param {string} root the repo root
+ * @param {number} ms the moment, epoch ms
+ * @returns {Promise<string[]>}
+ */
+export async function workkitTopSince(io, root, ms) {
+  const names = [...(await io.list(`${root}/.workkit`))].sort();
+  const stats = await Promise.all(names.map((name) => io.stat(`${root}/.workkit/${name}`)));
+  return names.filter((_, i) => stats[i] && stats[i].mtimeMs >= ms);
 }

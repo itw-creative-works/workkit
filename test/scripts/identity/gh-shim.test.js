@@ -820,7 +820,17 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     expect(lines.length, `one journal line, got: ${JSON.stringify(lines)}`).toBe(1);
     const [ms, ...fields] = lines[0];
     expect(Number(ms) >= before && Number(ms) <= after, `the line's epoch ms falls within the call, got: ${ms}`).toBeTruthy();
-    expect(JSON.stringify(fields), 'verb, sub, repo, numbers, labels added and removed, cwd').toBe(JSON.stringify(['issue', 'edit', 'acme/rostered', '7', 'status:qa', '', gitPath(world.rostered)]));
+    expect(JSON.stringify(fields), 'verb, sub, repo, numbers, labels added and removed, cwd, no session').toBe(JSON.stringify(['issue', 'edit', 'acme/rostered', '7', 'status:qa', '', gitPath(world.rostered), '']));
+  });
+
+  test('journal case: the line\'s ninth and last field is the session id in the gh call\'s CLAUDE_CODE_SESSION_ID, empty with none', async () => {
+    const world = mkGateWorld();
+    const comment = ['api', '-X', 'POST', 'repos/acme/rostered/issues/1/comments', '-f', 'body=x'];
+    const answered = { 'POST repos/acme/rostered/issues/1/comments': { status: 201, body: { id: 2001, body: 'x' } } };
+    expect(runShim(world, comment, { api: answered, env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } }).code, 'the write in a session passes').toBe(0);
+    expect(runShim(world, comment, { api: answered }).code, 'the write with no session id passes').toBe(0);
+    const lines = journal(world);
+    expect(JSON.stringify(lines.map((l) => [l.length, l[8]])), 'nine fields each, the session id, then none').toBe(JSON.stringify([[9, 'sess-a.1'], [9, '']]));
   });
 
   test('case 5: a gh api POST adding status:qa to an issue\'s labels gets the same bounce; a gh api read passes and journals nothing', async () => {
@@ -927,7 +937,7 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
   test('journal case 12: a journal last written eight days ago keeps its one line, and the shim\'s write lands after it', async () => {
     const world = mkGateWorld();
     const file = journalFile(path.join(world.home, '.workkit'), world.rostered);
-    const old = ['1700000000000', 'issue', 'edit', 'acme/rostered', '7', 'status:building', '', gitPath(world.rostered)];
+    const old = ['1700000000000', 'issue', 'edit', 'acme/rostered', '7', 'status:building', '', gitPath(world.rostered), 'sess-a.1'];
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${old.join('\t')}\n`);
     const idle = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);

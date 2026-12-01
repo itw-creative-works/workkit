@@ -4,7 +4,7 @@
  * Usage: const { HELP, usage } = require('./help');
  */
 
-const HELP = `workkit: the issue workflow, one command.
+const HELP = `workkit: an agent orchestration and issue pipeline workflow system, one command.
 
 usage: workkit <command> [args]
 
@@ -111,6 +111,13 @@ usage: workkit <command> [args]
                        guard lets it read the capture file
   checkpoint safe      record that a checkpoint put every item on the board,
                        keyed by this session, for a harness to read
+  batch show           print the batch plan, each issue's stage on GitHub, and
+                       its [Batch N/M] line, after bringing it up to date
+  batch add <issue>... [--batch <n>] [--name <words>]
+                       put ready issues in a new last batch, or in batch n not
+                       parked; an issue is <n> here or owner/name#<n> elsewhere
+  batch remove <issue>...
+                       take issues out of the plan
   proof red [--live] <path>... -- <command>...
                        run the command against the paths as the claim found
                        them, so the tests must fail: exit 0 red, 1 green

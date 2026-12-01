@@ -10,20 +10,22 @@ const {
 } = require('../../lib/harness');
 const { IS_WINDOWS, skipWithoutFileLink } = require('../../lib/platform');
 const {
-  COMMAND_TABLE, cleanup, mkWorld, runCli, mkSetupKit,
+  COMMAND_TABLE, SHIP_WORKER, expectRules, WORKFLOW_DIR, cleanup, mkWorld, runCli, mkSetupKit,
 } = require('./helpers');
 
 // The kit's rules, from the issue's table: one allow rule per `allow` command,
-// in the table's order, then npm's publish; and an ask rule so a deploy always
-// prompts.
+// in the table's order, then the ship worker's; and an ask rule so a deploy
+// always prompts.
 const ALLOWED = COMMAND_TABLE.filter(([, p]) => p === 'allow').map(([c]) => c);
 const rule = (command) => `Bash(workkit ${command}:*)`;
-const RULES = [...ALLOWED.map(rule), 'Bash(npm publish:*)'];
+const RULES = [...ALLOWED.map(rule), ...SHIP_WORKER];
 const DEPLOY = rule('ship deploy');
 const ASK = [DEPLOY];
 // The whole ship verb's rule, which let a deploy through with no prompt.
 const RETIRED = 'Bash(workkit ship:*)';
 const without = (...gone) => RULES.filter((r) => !gone.includes(r));
+// A rule of the owner's own, which no kit rule repeats.
+const OWNER = 'Bash(ls:*)';
 
 const settingsFile = (world) => path.join(world.claudeHome, 'settings.json');
 
@@ -40,14 +42,38 @@ const json = (value) => JSON.stringify(value);
 // The attention total doctor ends on, or 0 when it calls everything current.
 const attention = (said) => Number((said.match(/(\d+) item\(s\) need attention/) || [0, 0])[1]);
 
+// Whether the allow rule `r` lets `command` run with no prompt, as Claude Code's
+// permissions doc reads it: a `:*` suffix is a trailing ` *`, every `*` matches
+// any text, and a trailing ` *` that is the rule's only wildcard also matches
+// the bare command before it.
+const covers = (r, command) => {
+  const inner = /^Bash\((.*)\)$/.exec(r);
+  if (!inner) return false;
+  const pattern = inner[1].replace(/:\*$/, ' *');
+  const body = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  if (new RegExp(`^${body}$`).test(command)) return true;
+  const stem = pattern.slice(0, -2);
+  return pattern.endsWith(' *') && !stem.includes('*') && command === stem;
+};
+
+// Each command the ship skill's allowed-tools grants, as the real skill file
+// lists it: `Bash(git add *)` is `git add`, `Bash(gh api repos/*)` itself.
+const shipSkillCommands = () => {
+  const skill = fs.readFileSync(path.join(path.dirname(WORKFLOW_DIR), 'skills', 'ship', 'SKILL.md'), 'utf8');
+  const line = skill.split('\n').find((l) => l.startsWith('allowed-tools:'));
+  expect(line, 'the ship skill has an allowed-tools line').toBeTruthy();
+  return [...line.matchAll(/Bash\(([^)]*)\)/g)].map(([, inner]) => inner.replace(/ \*$/, ''));
+};
+
 describe('workkit: the allow and ask rules in the global settings', () => {
   test('a settings file with none of the rules gains every allow rule in the table\'s order, then the ask rule', () => {
     const world = mkWorld();
-    seedJson(world, { permissions: { allow: ['Bash(git status:*)'] } });
+    seedJson(world, { permissions: { allow: [OWNER] } });
     const { code, said } = runCli(world, ['update']);
     expect(code, `exit 0, got: ${said}`).toBe(0);
     const { allow, ask } = readJson(settingsFile(world)).permissions;
-    expect(json(allow), `the owner’s rule first, then the kit’s in the table’s order, got: ${said}`).toBe(json(['Bash(git status:*)', ...RULES]));
+    expect(allow[0], `the owner’s rule first, got: ${said}`).toBe(OWNER);
+    expectRules(allow.slice(1), RULES, `then the kit’s, got: ${said}`);
     expect(json(ask), `the deploy rule is at permissions.ask, got: ${said}`).toBe(json(ASK));
     cleanup(world.root);
   });
@@ -62,7 +88,7 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     expect(json(Object.keys(written)), 'it holds permissions and nothing else').toBe('["permissions"]');
     const { allow, ask } = written.permissions;
     expect(json(Object.keys(written.permissions).sort()), 'whose keys are the allow and ask lists').toBe('["allow","ask"]');
-    expect(json(allow), `the allow list is the kit's rules in the table's order, got: ${said}`).toBe(json(RULES));
+    expectRules(allow, RULES, `the allow list is the kit's rules, got: ${said}`);
     expect(json(ask), `and the ask list the deploy rule, got: ${said}`).toBe(json(ASK));
     const runsCode = [...allow, ...ask].filter((r) => /^Bash\(workkit (test|tower|prove|supervise|proof)\b/.test(r));
     expect(json(runsCode), 'no rule names test, tower, prove, supervise or proof').toBe('[]');
@@ -76,13 +102,13 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     const world = mkWorld();
     // Two kit rules out of the table's order, around the owner's own, so a run
     // that re-sorted or re-appended them would show.
-    const kept = [rule('watch'), 'Bash(git status:*)', rule('setup')];
+    const kept = [rule('watch'), OWNER, rule('setup')];
     seedJson(world, { permissions: { allow: [kept[0], kept[1], RETIRED, kept[2]] } });
     const { code, said } = runCli(world, ['update']);
     expect(code, `exit 0, got: ${said}`).toBe(0);
     const { allow } = readJson(settingsFile(world)).permissions;
-    expect(json(allow), `the retired rule is gone and the missing kit rules follow the kept ones, got: ${said}`)
-      .toBe(json([...kept, ...without(rule('watch'), rule('setup'))]));
+    expect(json(allow.slice(0, kept.length)), `the retired rule is gone and the kept ones stay first, got: ${said}`).toBe(json(kept));
+    expectRules(allow.slice(kept.length), without(rule('watch'), rule('setup')), `the missing kit rules follow them, got: ${said}`);
     cleanup(world.root);
   });
 
@@ -136,7 +162,7 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     expect(fs.lstatSync(settingsFile(world)).isSymbolicLink(), `the settings file is still a link, got: ${said}`).toBeTruthy();
     expect(fs.readlinkSync(settingsFile(world)), 'pointing where it pointed').toBe(target);
     const written = readJson(target);
-    expect(json(written.permissions.allow), 'the target holds the allow rules').toBe(json(RULES));
+    expectRules(written.permissions.allow, RULES, 'the target holds the allow rules');
     expect(json(written.permissions.ask), 'and the ask rule').toBe(json(ASK));
     expect(written.model, 'and what it held before').toBe('opus');
     cleanup(world.root);
@@ -159,7 +185,7 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     expect(written.permissions.defaultMode, 'and so is the mode').toBe('auto');
     expect(json(written.env), 'and the env block').toBe('{"FOO":"bar"}');
     expect(json(written.enabledPlugins), 'and the plugins').toBe('{"workkit@workkit":true}');
-    expect(json(written.permissions.allow), 'while the allow list gains the rules').toBe(json(RULES));
+    expectRules(written.permissions.allow, RULES, 'while the allow list gains the rules');
     expect(json(written.permissions.ask), 'and the ask list the deploy rule').toBe(json(ASK));
     cleanup(world.root);
   });
@@ -198,7 +224,7 @@ describe('workkit: every machine run keeps the rules', () => {
       const { code, said } = runCli(world, args, { script, env });
       expect(code, `exit 0, got: ${said}`).toBe(0);
       const written = readJson(settingsFile(world));
-      expect(json(written.permissions.allow), `${name} leaves the allow rules in place, got: ${said}`).toBe(json(RULES));
+      expectRules(written.permissions.allow, RULES, `${name} leaves the allow rules in place, the ship worker's among them, got: ${said}`);
       expect(json(written.permissions.ask), `and the ask rule, got: ${said}`).toBe(json(ASK));
       expect(written.model, 'beside what the file held').toBe('opus');
       cleanup(world.root); cleanup(kit);
@@ -214,10 +240,44 @@ describe('workkit: every machine run keeps the rules', () => {
     const { code, said } = runCli(world, ['setup'], { script });
     expect(code, `exit 0, got: ${said}`).toBe(0);
     const written = readJson(settingsFile(world));
-    expect(json(written.permissions.allow), `the allow rules were written, got: ${said}`).toBe(json(RULES));
+    expectRules(written.permissions.allow, RULES, `the allow rules were written, got: ${said}`);
     expect(json(written.permissions.ask), 'and the ask rule').toBe(json(ASK));
     expect((fs.statSync(settingsFile(world)).mode & 0o777).toString(8), 'and the file is still owner-only').toBe('600');
     cleanup(world.root); cleanup(kit);
+  });
+
+  // The rules one setup run leaves in a file that held none of them, run once
+  // for the cases that read them.
+  let kept;
+  const keptBySetup = () => {
+    if (kept) return kept;
+    const world = mkWorld({ pluginInstalled: true });
+    seedClaude(world, OWNER_FILE);
+    const { kit, script } = mkSetupKit();
+    const { code, said } = runCli(world, ['setup'], { script });
+    expect(code, `exit 0, got: ${said}`).toBe(0);
+    const { permissions } = readJson(settingsFile(world));
+    cleanup(world.root); cleanup(kit);
+    kept = { ...permissions, said };
+    return kept;
+  };
+
+  test('the ship skill\'s commands and the ship worker\'s kept rules match both ways', () => {
+    const { allow, said } = keptBySetup();
+    const commands = shipSkillCommands().filter((c) => !c.startsWith('workkit '));
+    expect(commands.length > 0, 'the skill grants commands besides the kit verbs').toBeTruthy();
+    // An entry with a wildcard of its own is also run as a real command with no further arguments.
+    const runs = commands.flatMap((c) => (c.includes('*') ? [c, c.split('*').join('owner/name/releases')] : [c]));
+    const bare = runs.filter((c) => !allow.some((r) => covers(r, c)));
+    expect(json(bare), `each skill command is covered by a kept allow rule, got: ${said}`).toBe('[]');
+    const stray = allow.filter((r) => !r.startsWith('Bash(workkit ') && !commands.some((c) => covers(r, c)));
+    expect(json(stray), `each kept ship worker rule matches a skill command, got: ${json(allow)}`).toBe('[]');
+  });
+
+  test('the deploy still asks: its ask rule is kept and no kept allow rule covers it', () => {
+    const { allow, ask, said } = keptBySetup();
+    expect(ask.includes(DEPLOY), `permissions.ask holds ${DEPLOY}, got: ${json(ask)}`).toBeTruthy();
+    expect(json(allow.filter((r) => covers(r, 'workkit ship deploy'))), `no allow rule lets a deploy through, got: ${said}`).toBe('[]');
   });
 
   test('update --auto on a machine with no ~/.claude creates none', () => {
@@ -252,6 +312,17 @@ describe('workkit doctor: the allow and ask rules', () => {
     expect(attention(short.said), 'and it is one more item needing attention').toBe(attention(all.said) + 1);
   });
 
+  test('a missing ship worker rule is named with workkit setup as its fix, and counted', () => {
+    const COMMIT = 'Bash(git commit:*)';
+    const all = doctorOn(RULES, ASK);
+    const short = doctorOn(without(COMMIT), ASK);
+    expect(short.code, `a report is a report: exit 0, got: ${short.said}`).toBe(0);
+    const line = short.said.split('\n').find((l) => l.includes(COMMIT));
+    expect(line, `the missing rule is named, got: ${short.said}`).toBeTruthy();
+    expect(line.includes('workkit setup'), `with workkit setup as the fix on its line, got: ${line}`).toBeTruthy();
+    expect(attention(short.said), 'and it is one more item needing attention').toBe(attention(all.said) + 1);
+  });
+
   test('a missing ask rule is named with permissions.ask and workkit setup as its fix, and counted', () => {
     const all = doctorOn(RULES, ASK);
     const short = doctorOn(RULES, []);
@@ -279,7 +350,7 @@ describe('workkit doctor: the allow and ask rules', () => {
   });
 
   test('with every rule present doctor names none of them', () => {
-    const { code, said } = doctorOn(['Bash(git status:*)', ...RULES], ['Bash(git push:*)', ...ASK]);
+    const { code, said } = doctorOn([OWNER, ...RULES], ['Bash(git push:*)', ...ASK]);
     expect(code, `exit 0, got: ${said}`).toBe(0);
     for (const r of [...RULES, ...ASK]) {
       expect(!said.includes(r), `${r} is not named, got: ${said}`).toBeTruthy();

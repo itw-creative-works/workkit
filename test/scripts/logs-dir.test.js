@@ -1,6 +1,6 @@
 // Tests for the log folder, `logs.dir` in a repo's .workkit/settings.json: a root
 // and a narrowed `npm test` and `workkit supervise` log there when git ignores it,
-// under the machine's markers folder when git does not, in .workkit/ with no
+// under the machine's markers folder when git does not, in .workkit/logs/ with no
 // setting, and a value outside the repo stops the run. The ship watch's ci.log is
 // ci-watch.test.js's case. The world is test/lib/supervise-world.js.
 
@@ -69,7 +69,7 @@ describe('logs.dir: where the test and supervised runs log', { skip: skipWithout
     expect(root.status, `the root run is green, got: ${root.output}`).toBe(0);
     expect(read(inRepo(w, 'logs', 'suite.log')).includes('probe-ran\n'), `logs/suite.log holds the run, got: ${root.output}`).toBeTruthy();
     expect(lastLine(read(inRepo(w, 'logs', 'suite.log'))), 'and ends on its closing line').toBe('script-shell: exit 0');
-    expect(exists(inRepo(w, '.workkit', 'suite.log')), 'no .workkit/suite.log').toBe(false);
+    expect(exists(inRepo(w, '.workkit', 'logs', 'suite.log')), 'no .workkit/logs/suite.log').toBe(false);
 
     const narrowed = npmTest(w, ['--', 'only/one.test.js']);
     expect(narrowed.status, `the narrowed run is green, got: ${narrowed.output}`).toBe(0);
@@ -80,7 +80,7 @@ describe('logs.dir: where the test and supervised runs log', { skip: skipWithout
     const supervised = await supervise(w);
     expect(supervised.code, `the supervised run's code, got: ${supervised.output}`).toBe(0);
     expect(read(inRepo(w, 'logs', 'run.log')).includes('supervised-ran\n'), `logs/run.log holds the run, got: ${supervised.output}`).toBeTruthy();
-    expect(exists(inRepo(w, '.workkit', 'run.log')), 'no .workkit/run.log').toBe(false);
+    expect(exists(inRepo(w, '.workkit', 'logs', 'run.log')), 'no .workkit/logs/run.log').toBe(false);
   });
 
   test('logs.dir logs, git not ignoring logs/: each log goes under the machine\'s markers folder, none in the repo', async () => {
@@ -102,23 +102,25 @@ describe('logs.dir: where the test and supervised runs log', { skip: skipWithout
 
     for (const name of ['suite.log', 'run.log']) {
       expect(exists(inRepo(w, 'logs', name)), `no logs/${name}`).toBe(false);
-      expect(exists(inRepo(w, '.workkit', name)), `no .workkit/${name}`).toBe(false);
+      expect(exists(inRepo(w, '.workkit', 'logs', name)), `no .workkit/logs/${name}`).toBe(false);
     }
   });
 
-  test('no logs.dir: every log is in .workkit/, none in an ignored logs/', async () => {
+  test('no logs.dir: every log is in .workkit/logs/, none at the top of .workkit/ or in an ignored logs/', async () => {
     const w = mkLogWorld({ dir: undefined, ignore: '.workkit/*\nlogs/\n' });
 
     expect(npmTest(w).status, 'the root run is green').toBe(0);
-    expect(read(inRepo(w, '.workkit', 'suite.log')).includes('probe-ran\n'), 'the suite log is .workkit/suite.log').toBeTruthy();
+    expect(read(inRepo(w, '.workkit', 'logs', 'suite.log')).includes('probe-ran\n'), 'the suite log is .workkit/logs/suite.log').toBeTruthy();
 
     expect(npmTest(w, ['--', 'only/one.test.js']).status, 'the narrowed run is green').toBe(0);
     const live = seen(w);
-    expect(testLogs(live.workkit).some((n) => /^test\.log\.\d+$/.test(n)), `.workkit/ held test.log.<pid> while it ran, got: ${JSON.stringify(live)}`).toBeTruthy();
+    expect(live.workkit.some((n) => /^logs[/\\]test\.log\.\d+$/.test(n)), `.workkit/logs/ held test.log.<pid> while it ran, got: ${JSON.stringify(live)}`).toBeTruthy();
 
     expect((await supervise(w)).code, 'the supervised run is green').toBe(0);
-    expect(read(inRepo(w, '.workkit', 'run.log')).includes('supervised-ran\n'), 'the run log is .workkit/run.log').toBeTruthy();
+    expect(read(inRepo(w, '.workkit', 'logs', 'run.log')).includes('supervised-ran\n'), 'the run log is .workkit/logs/run.log').toBeTruthy();
 
+    const top = fs.readdirSync(inRepo(w, '.workkit')).filter((n) => /\.log\b/.test(n));
+    expect(top.join(), `no log sits at the top of .workkit/, got: ${top.join()}`).toBe('');
     expect(exists(inRepo(w, 'logs')), 'nothing is written to logs/').toBe(false);
   });
 

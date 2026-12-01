@@ -8,6 +8,13 @@ disallowed-tools: AskUserQuestion
 
 - **Read-only on the board.** A plain-language answer about the open issues, never an action on them.
 
+## The handoff
+
+- The status brief is one `workkit:scout`'s, its brief from `briefs/status-scout.md` (the shape: `docs/agents.md` § File-handoff convention).
+- The brief carries the mode (§ Modes) and the scope: this repo (§ Repo mode) or every project (§ Global mode).
+- The scout reads this file as a file and runs its reads; its report is the digest, in this file's shape.
+- The manager relays the digest. The recommendation is the manager's to change, and a changed one is said as the manager's.
+
 ## Modes
 
 - **Bare** (the default, and every plain-English ask: "what's next", "where are we", "brief me"): the full digest.
@@ -44,8 +51,7 @@ disallowed-tools: AskUserQuestion
    - An edge onto a CLOSED issue is satisfied and orders nothing.
    - The top batch's why-together line says WHY it is top ("first because #12 unblocks the other two").
    - This is the order the autonomy loop uses; the rule's home is `docs/project-state.md` § Queue semantics.
-   - Write the same grouping into `.workkit/agents/session.md` as the plan: one bullet per batch under `## Queue`, replacing the previous plan, never appending to it.
-   - A written plan's batches stand: only the owner's word regroups them. A new specced issue joins the batch it fits or opens the next.
+   - The grouping is printed, never entered; when a batch is entered is `docs/agents.md` § Batches. `workkit batch show` prints the plan in hand.
 6. **Inbox**: the `status:inbox` count, then offer the `workkit:triage` skill.
 7. **The recommendation**: the digest ENDS with ONE explicit recommendation.
    - It is the FIRST batch from section 5, or the single next item when nothing groups ("Start with #12, the auth bug, because #14 and #15 wait on it.").
@@ -68,7 +74,7 @@ disallowed-tools: AskUserQuestion
 
 ## Rules
 
-- Never start work, begin the top item, or edit an issue. The one file this skill writes is the batch plan in the session queue. No digest files: the answer is generated on demand, never stored. `qa` mode never closes an issue: the owner confirms a check in chat and the manager acts on it there.
+- Never start work, begin the top item, or edit an issue. The skill writes nothing. No digest files: the answer is generated on demand, never stored. `qa` mode never closes an issue: the owner confirms a check in chat and the manager acts on it there.
 - **The reply IS the deliverable.** End with the last section the mode carries, then STOP. In the full digest and `build`, that is the recommendation.
 - Never the AskUserQuestion tool (the frontmatter removes it). The owner picks in chat, and the manager acts on that word.
 - Every issue is RESTATED wherever it appears, as an OUTCOME brief in the cold-reader line. Its shape, cap and example pair have one home, `docs/project-state.md` § Restating an issue; this skill carries none of its own.

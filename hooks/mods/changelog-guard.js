@@ -5,6 +5,7 @@
  * CHANGELOG path test and the linter's path.
  */
 
+import { engineDirOf } from './log.js';
 import { chomp } from './text.js';
 
 /**
@@ -24,7 +25,7 @@ export function isChangelog(path) {
  * @returns {string}
  */
 export function linterPath(env, pluginRoot) {
-  return `${env.WORKFLOW_DIR || `${pluginRoot}/workflow`}/changelog/lint.js`;
+  return `${engineDirOf(env, pluginRoot)}/changelog/lint.js`;
 }
 
 /**

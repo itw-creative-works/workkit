@@ -9,7 +9,7 @@
  */
 
 import { stageList } from './gh.js';
-import { cacheDirOf } from './log.js';
+import { cacheDirOf, engineDirOf } from './log.js';
 import { onIssue, sha1Hex } from './markers.js';
 import { placeLine, repoSlug, rosterOf } from './optin.js';
 import { issuesAt } from './proof.js';
@@ -91,7 +91,7 @@ async function runStep(step, facts, snapOf) {
   const dir = step.take ?? step.drop;
   const root = await facts.top(dir);
   if (!root) return noRepoNote(dir, step.repo, facts.cwd);
-  const command = `${facts.env.WORKFLOW_DIR || `${facts.pluginRoot}/workflow`}/lib/snapshot.js`;
+  const command = `${engineDirOf(facts.env, facts.pluginRoot)}/lib/snapshot.js`;
   const entry = (mode, ...args) => facts.run(['node', command, mode, root, ...args], { cwd: root, timeoutMs: LONG_RUN_MS });
   if (step.drop) {
     await entry('drop');

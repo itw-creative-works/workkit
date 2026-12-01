@@ -74,15 +74,16 @@ claude plugin install workkit@workkit
   5. **npm's script shell.** Points npm's `script-shell` setting at the kit's wrapper.
      - From then on a root `npm test` records the tree it proved ([`project-state.md`](project-state.md) § The proof); a `test` event runs on the Node npm runs on; below 22.22 the script still runs and is not recorded, one line saying so ([`workflow/README.md`](../workflow/README.md), the `script-shell.js` entry).
      - It lints any new CHANGELOG entry before the suite starts.
-     - It keeps running if the call that started it is cut, and logs to `.workkit/suite.log` (another folder when the repo's `logs.dir` names one; [`project-state.md`](project-state.md) § The model).
+     - It keeps running if the call that started it is cut, and logs to `.workkit/logs/suite.log` (another folder when the repo's `logs.dir` names one; [`project-state.md`](project-state.md) § The model).
      - The kit's own wrapper reached through a linked folder reads as current.
      - A value someone else set is warned about and left alone.
      - The setting is made only when the wrapper exists behind the engine's address.
      - With that link missing, setup prints a named skip and `script-shell` stays unset.
      - On Windows, setup first builds the kit's script shell with the compiler every Windows ships.
   6. **The allow and ask rules.** Adds the kit's allow rules (`ALLOW_RULES` in `workflow/workkit/allow.js`) to `permissions.allow` in `~/.claude/settings.json`, and its ask rules (`ASK_RULES`) to `permissions.ask`, in one write.
-     - Both are built from one list, `COMMANDS` in `workflow/workkit/command-list.js`: each kit command as `{ command, permission }`, the permission `allow`, `ask` or `none`.
-     - An `allow` command's rule is `Bash(workkit <command>:*)` at `permissions.allow`, so the command runs with no prompt and auto mode never blocks it; the ship's verbs are listed one by one, so no allow rule matches a deploy. `Bash(npm publish:*)` follows them, the publish a ship runs.
+     - The kit's own rules in both are built from one list, `COMMANDS` in `workflow/workkit/command-list.js`: each kit command as `{ command, permission }`, the permission `allow`, `ask` or `none`.
+     - An `allow` command's rule is `Bash(workkit <command>:*)` at `permissions.allow`, so the command runs with no prompt and auto mode never blocks it; the ship's verbs are listed one by one, so no allow rule matches a deploy.
+     - The ship worker's rules follow them (`SHIP_WORKER_RULES`): one `Bash(<command>:*)` per git, gh and npm entry of the ship skill's `allowed-tools`, since a skill's tool list never reaches a worker. `Bash(gh api repos/*)` keeps the skill's own spelling.
      - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.
      - A `none` command gets no rule, so Claude Code checks it as it checks any command: `test`, `proof red`, `tower`, `prove` and `supervise` each run other code.
      - `workkit` refuses a command whose first word the list does not name, so a new command cannot ship without its permission.
@@ -281,7 +282,7 @@ claude plugin install workkit@workkit
 
 ```
 .claude-plugin/   plugin.json + marketplace.json (this repo is its own marketplace)
-hooks/            hooks.json + the hooks module (register.js, mods/)
+hooks/            hooks.json + the hooks module (register.js, engine.js, mods/)
 agents/           the crew (namespaced workkit:<name>)
 briefs/           the role brief templates, one per crew job (the manager fills the slots)
 skills/           the nine workflow skills (namespaced workkit:<name>)

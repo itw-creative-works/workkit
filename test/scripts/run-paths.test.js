@@ -43,7 +43,7 @@ const SLOT = 123;
 describe('runPaths', () => {
   test('a repo whose log folder git ignores: each log in it, each lock under the machine\'s markers, a slot\'s both ending .<pid>', async () => {
     const { root, repo } = repoOf(true);
-    const logs = path.join(root, '.workkit');
+    const logs = path.join(root, '.workkit', 'logs');
     await answers(runPaths(root, 'suite'), { log: path.join(logs, 'suite.log'), lock: marker(repo, 'claude-suite-lock') }, 'suite');
     await answers(runPaths(root, 'run'), { log: path.join(logs, 'run.log'), lock: marker(repo, 'claude-run-lock') }, 'run');
     await answers(runPaths(root, 'ci'), { log: path.join(logs, 'ci.log'), lock: marker(repo, 'claude-ci-watch-lock') }, 'ci');
@@ -72,7 +72,7 @@ describe('testSlots and clearSlot', () => {
 
   test('clearSlot: the slot\'s log and the record beside its lock removed, another slot\'s log and record kept', async () => {
     const { root, repo } = repoOf(true);
-    const slotOf = (pid) => ({ log: path.join(repo, '.workkit', `test.log.${pid}`), record: marker(repo, 'claude-test-lock', `.${pid}.done`) });
+    const slotOf = (pid) => ({ log: path.join(repo, '.workkit', 'logs', `test.log.${pid}`), record: marker(repo, 'claude-test-lock', `.${pid}.done`) });
     const [cleared, kept] = [slotOf(111), slotOf(222)];
     for (const { log, record } of [cleared, kept]) {
       for (const file of [log, record]) {

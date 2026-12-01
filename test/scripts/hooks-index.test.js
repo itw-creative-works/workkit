@@ -1,7 +1,7 @@
 // Hooks index parity: every hook the kit runs is the hooks module's, read from
 // the module itself (the names hooks/register.js and hooks/mods/ log under).
 // hooks/hooks.json names the module and nothing else, and the module registers
-// on the ten events.
+// on the eleven events.
 const path = require('path');
 const fs = require('fs');
 const { describe, test, expect } = require('../lib/harness');
@@ -77,15 +77,15 @@ describe('hooks: hooks.json and the hooks folder', () => {
     expect(fs.existsSync(path.join(HOOKS_DIR, 'register.js')), 'hooks/register.js exists').toBeTruthy();
   });
 
-  test('the module registers on the ten events and nothing else', () => {
-    const ten = [
+  test('the module registers on the eleven events and nothing else', () => {
+    const eleven = [
       'agent.spawn', 'classic.PostToolUse', 'classic.PostToolUseFailure', 'classic.PreToolUse', 'classic.SessionStart',
-      'classic.Stop', 'classic.SubagentStart', 'classic.UserPromptSubmit', 'session.end', 'tool.call',
+      'classic.Stop', 'classic.SubagentStart', 'classic.SubagentStop', 'classic.UserPromptSubmit', 'session.end', 'tool.call',
     ];
-    expect(moduleEvents().join(','), 'the events hooks/register.js hooks').toBe(ten.join(','));
+    expect(moduleEvents().join(','), 'the events hooks/register.js hooks').toBe(eleven.join(','));
   });
 
-  test('docs/hooks.md\'s counts match the code: its in-process count is the hooks the module names, and the whole is that plus the guards outside', () => {
+  test('case 65: docs/hooks.md\'s counts match the code: its in-process count is the hooks the module names, and the whole is that plus the guards outside', () => {
     const doc = fs.readFileSync(path.join(REPO, 'docs', 'hooks.md'), 'utf8');
     const totals = [...doc.matchAll(new RegExp(`Of the ${NUMBER} hooks, ${NUMBER} run`, 'gi'))].map((m) => [numberOf(m[1]), numberOf(m[2])]);
     const outside = [...doc.matchAll(new RegExp(`^\\s*-?\\s*${NUMBER} guards run in the`, 'gim'))].map((m) => numberOf(m[1]));
@@ -102,6 +102,18 @@ describe('hooks: hooks.json and the hooks folder', () => {
     const doc = fs.readFileSync(path.join(REPO, 'docs', 'hooks.md'), 'utf8');
     const sections = [...doc.matchAll(/^### `((?:docs|manager|safety|workflow):[a-z-]+)`/gm)].map((m) => m[1]).sort();
     expect(sections, 'the hooks docs/hooks.md gives a section').toEqual([...new Set([...moduleHooks(), ...OUTSIDE])].sort());
+  });
+
+  test('case 65: docs/hooks.md\'s hook table holds one row per hook, and its handler table names each hook the module runs, workflow:batch and workflow:pass among them', () => {
+    const doc = fs.readFileSync(path.join(REPO, 'docs', 'hooks.md'), 'utf8');
+    const hooks = [...new Set([...moduleHooks(), ...OUTSIDE])].sort();
+    expect(hooks, 'the hooks the kit runs').toContain('workflow:batch');
+    expect(hooks, 'the hooks the kit runs').toContain('workflow:pass');
+    const rows = [...doc.matchAll(/^\| `((?:docs|manager|safety|workflow):[a-z-]+)` \|/gm)].map((m) => m[1]).sort();
+    expect(rows, 'the hook table\'s rows').toEqual(hooks);
+    const handlers = doc.slice(doc.indexOf('\n| Handler |')).split('\n\n')[0];
+    const unnamed = moduleHooks().filter((name) => !handlers.includes(`\`${name}\``));
+    expect(unnamed.join(','), 'the hooks no handler row names').toBe('');
   });
 
   test('the module names every hook, the four former shell hooks it still runs among them', () => {

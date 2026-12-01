@@ -1,6 +1,6 @@
 ---
 name: interview
-description: Alignment grill, a categorized sweep of every assumption and decision the human owns, asked in chat rounds with recommendations, closing by writing the spec from the answers. - Use when starting ambiguous work, before accepting a real spec, or on "interview me", "grill me", "ask me questions".
+description: Alignment grill, a categorized sweep of every assumption and decision the human owns, asked in chat rounds with recommendations, closing by sending the answers to the spec worker, which writes the spec from them. - Use when starting ambiguous work, before accepting a real spec, or on "interview me", "grill me", "ask me questions".
 user-invocable: true
 disallowed-tools: AskUserQuestion
 ---
@@ -72,12 +72,14 @@ disallowed-tools: AskUserQuestion
 
 ## The close: the spec is written FROM the answers
 
-- The interview is done when the `## Spec` exists (a written one with its `### Contract`), not when the questions run out:
+- The interview runs on the decisions the spec worker's report lists (the spec pass, `skills/feature/SKILL.md` § 0a).
+- It is done when the `## Spec` exists (a written one with its `### Contract`), not when the questions run out:
 
-1. Draft (or deepen) the issue's `## Spec` from the answers. Each decision the human made lands as a spec statement in their terms; each category cleared with a default names that default.
+1. Close by sending the answers to that worker as rulings; it finishes the draft. Each decision the human made lands as a spec statement in their terms; each category cleared with a default names that default.
+   - An interview asked for by itself, with no spec pass running, starts the spec worker (§ 0a) with the answers as its rulings.
    - A written Spec opens with one plain sentence stating the behaviour rule, the line the owner's yes answers, and ends with its `### Contract` part: Files, Names, Cases (the shape's home is spec § Specs).
    - A small item's Spec stays the literal `None needed: small item.`, with no Contract.
-2. Post it and ask for acceptance in chat: a recognition pass, not a review.
+2. Land the finished draft on the issue and ask for acceptance in chat: a recognition pass, not a review.
 3. Durable rulings (preferences that outlive this task) get recorded verbatim and dated where they bind: `AGENTS.md`/`docs/` if doctrine, else a comment on the issue under their `@<login>` (spec § The pass).
 4. Note rejected directions. A real proposal that died closes its issue as **not planned**, with the ruling in a comment under their `@<login>` (spec § The pass).
 

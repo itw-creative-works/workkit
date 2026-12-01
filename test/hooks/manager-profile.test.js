@@ -55,6 +55,11 @@ describe('manager-profile: the injection is the delegation core only', () => {
     expect(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the watching clause').toBeTruthy();
     expect(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the watching clause').toBeTruthy();
   });
+  test('the one-shape clause names docs/agents.md § File-handoff convention on both rungs', () => {
+    const clause = 'docs/agents.md § File-handoff convention';
+    expect(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-shape clause').toBeTruthy();
+    expect(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-shape clause').toBeTruthy();
+  });
   test('the one-time clause follows the findings sentence on both rungs', () => {
     const clause = 'findings.file is on. A one-time problem';
     expect(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-time clause').toBeTruthy();

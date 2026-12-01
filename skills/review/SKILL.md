@@ -35,7 +35,7 @@ user-invocable: true
 ## 2. Lenses: parallel subagents
 
 - Dispatch per the file-handoff convention: the brief goes to a file in the session scratchpad, and each lens returns its full findings INLINE.
-  - Each brief starts from its template in `briefs/`: `compliance-reviewer`, `bugs-scout`, `simplification-scout`, `history-scout`, `firestore-scout`, `parity-scout`; the light tier's `light-reviewer`; the scorer's `review-scorer`.
+  - Each brief starts from its template: `briefs/compliance-reviewer.md`, `briefs/bugs-scout.md`, `briefs/simplification-scout.md`, `briefs/history-scout.md`, `briefs/firestore-scout.md`, `briefs/parity-scout.md`; the light tier's `briefs/light-reviewer.md`; the scorer's `briefs/review-scorer.md`.
 - Launch every lens in ONE message:
   - **Compliance + spec**: `workkit:reviewer`. It derives its checklist from live docs and judges Spec-faithfulness against the task context.
   - **Bugs**: `workkit:scout` agent. Trace the diff for defects: logic, edge states, silent fallbacks. Read the surrounding code, not just the diff.

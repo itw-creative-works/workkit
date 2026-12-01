@@ -8,7 +8,7 @@
     {
       "name": "workkit",
       "source": "./",
-      "description": "The issue-pipeline workflow system: standards heal, manager crew, guard hooks, and the workflow skills, for any repo."
+      "description": "Workkit is an agent orchestration and issue pipeline workflow system. It brings the standards heal, the manager crew, the guard hooks, and the workflow skills to any repo."
     }
   ]
 }

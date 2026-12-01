@@ -1,6 +1,6 @@
 // tool.call Bash through the hooks module: the Bash chain around its guards. safety:tree-guard is not on it: it
 // judges git's real arguments in the git shim (test/scripts/gitshim.test.js, its verdict test/hooks/tree-guard.test.js),
-// so the chain holds safety:capture-guard alone. Here: each fire logged, the guards-failed deny, the opt-in gate read
+// so the chain holds safety:capture-guard and safety:background-guard. Here: each fire logged, the guards-failed deny, the opt-in gate read
 // off the call's real folders (the session folder's repo before the call; after it, the repo it started in or the one
 // its event's cwd is in, never a `cd` in the text), HOOK_DISABLE, and a gh write passed on for the gh shim to judge.
 
@@ -9,7 +9,7 @@ import { mkWorld, hooksLog, kitLogs, TOOL_SPY, REPO, PLAIN, HOME, SID, bash, ans
 
 const verdictsOf = (w: any, hook: string) => hooksLog(w).filter((l: any) => l.hook === hook).map((l: any) => l.verdict)
 // The Bash chain, in its order.
-const GUARDS = ['safety:capture-guard']
+const GUARDS = ['safety:capture-guard', 'safety:background-guard']
 const READ_CAPTURE = 'cat .workkit/capture.md'
 const capture = { [`${REPO}/.workkit/capture.md`]: '# capture\n\n- a private thought\n' }
 

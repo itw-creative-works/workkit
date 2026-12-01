@@ -6,7 +6,7 @@
 // Usage: node mirror.js <N>... | --all   (run inside the private repo)
 
 const {
-  PublicError, runGh, ghJson, ghWrite, outLine, warnLine, pairing, publicLink, statusLabels, issueNumbers, main,
+  PublicError, runGh, ghJson, ghView, ghWrite, outLine, warnLine, pairing, publicLink, statusLabels, issueNumbers, main,
 } = require('./lib');
 
 const USAGE = 'usage: workkit public mirror <N>... | --all';
@@ -42,7 +42,7 @@ const mirrorOne = (issue, gh, root, known = new Map()) => {
   const [want] = statusLabels(issue.labels);
   if (!link || !want) return null;
   const have = known.get(`${link.repo}#${link.number}`)
-    ?? statusLabels(ghJson(gh, ['issue', 'view', link.number, '--repo', link.repo, '--json', 'labels'], root).labels);
+    ?? statusLabels(ghView(gh, link.number, 'labels', link.repo, root).labels);
   if (have.length === 1 && have[0] === want) return null;
   const others = have.filter((name) => name !== want);
   ghWrite(gh, ['issue', 'edit', link.number, '--repo', link.repo,
@@ -75,7 +75,7 @@ const mirror = ({
   for (const issue of issues) {
     try {
       const read = issue.body === undefined
-        ? { ...ghJson(gh, ['issue', 'view', String(issue.number), '--json', 'body,labels'], root), number: issue.number }
+        ? { ...ghView(gh, issue.number, 'body,labels', '', root), number: issue.number }
         : issue;
       const said = mirrorOne(read, gh, root, known);
       if (said) out(said);

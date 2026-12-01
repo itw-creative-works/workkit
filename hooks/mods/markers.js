@@ -181,6 +181,24 @@ export const TRIAGE_MAX_AGE_S = 1800;
 export const checkpointMarkerPath = (sessionId, home) => sessionMarkerPath('claude-checkpoint-marker', sessionId, home);
 
 /**
+ * The marker holding the repo root of a session's project root, one line:
+ * where `workkit batch` finds the session's plan (sessionMarkerPath).
+ * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const batchHomePath = (sessionId, home) => sessionMarkerPath('claude-batch-home', sessionId, home);
+
+/**
+ * The refresh marker of a batch plan's repo root (markerPath): the time in
+ * milliseconds the workflow:batch hook last started the feed program's `start` for it.
+ * @param {string} root the plan's repo root
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {Promise<string>}
+ */
+export const batchFreshPath = (root, home) => markerPath('claude-batch-fresh', root, home);
+
+/**
  * The file safety:owner-pass holds a session's pass in (PASSES in
  * owner-pass.js), `markers/claude-<pass>-pass/<session>` (sessionMarkerPath).
  * @param {string} pass the pass (`findings`, `ship`)
@@ -413,18 +431,19 @@ const listOf = (field) => field.split(',').filter(Boolean);
 
 /**
  * The gh journal's lines, parsed: each line the gate prints (journalLine in
- * workflow/identity/gate.js), eight tab-separated fields, epoch ms, verb,
+ * workflow/identity/gate.js), nine tab-separated fields, epoch ms, verb,
  * subcommand, repo, then the numbers, the labels added and the labels removed,
- * each comma-joined, then the cwd; a line of any other shape is left out.
+ * each comma-joined, then the cwd, then the session that ran gh ('' for none);
+ * a line of any other shape is left out.
  * @param {string|null} text the journal's text, or a tail of it
- * @returns {Array<{ms: number, verb: string, sub: string, repo: string, numbers: string[], add: string[], remove: string[], cwd: string}>}
+ * @returns {Array<{ms: number, verb: string, sub: string, repo: string, numbers: string[], add: string[], remove: string[], cwd: string, session: string}>}
  */
 export function journalLines(text) {
   return String(text ?? '').split('\n').flatMap((line) => {
     const fields = line.split('\t');
-    if (fields.length !== 8 || !/^[0-9]+$/.test(fields[0])) return [];
-    const [ms, verb, sub, repo, numbers, add, remove, cwd] = fields;
-    return [{ ms: Number(ms), verb, sub, repo, numbers: listOf(numbers), add: listOf(add), remove: listOf(remove), cwd }];
+    if (fields.length !== 9 || !/^[0-9]+$/.test(fields[0])) return [];
+    const [ms, verb, sub, repo, numbers, add, remove, cwd, session] = fields;
+    return [{ ms: Number(ms), verb, sub, repo, numbers: listOf(numbers), add: listOf(add), remove: listOf(remove), cwd, session }];
   });
 }
 

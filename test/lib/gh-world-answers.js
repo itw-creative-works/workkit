@@ -4,6 +4,7 @@
 // narrows (docs/tests.md § The shape).
 
 const fs = require('fs');
+const path = require('path');
 const { spawnSync } = require('../../workflow/lib/run');
 const { ghJq } = require('./gh-jq');
 
@@ -108,11 +109,17 @@ const serve = (state, argv) => {
   };
   const emit = (value, jq) => out.push(jq ? ghJq(jq, value) : `${JSON.stringify(value)}\n`);
   const command = `${argv[0]} ${argv[1]}`;
+  if (command === 'release view') {
+    if (!state.releases.includes(argv[2])) refuse('release not found');
+    out.push(`${argv[2]}\n`);
+    return { out, code: 0 };
+  }
   if (!FLAGS[command]) refuse(`the fake gh does not serve gh ${command}`);
   const { flags, args } = parse(argv.slice(2), FLAGS[command], command);
 
   const slug = repoOf(flags, args);
   const sub = argv[1];
+  if ((sub === 'list' || sub === 'view') && state.unreadable.includes(slug)) refuse('HTTP 502: Server Error');
   if (sub === 'list') {
     const want = one(flags, 'state') || 'open';
     const labels = listOf(flags, 'label');
@@ -175,10 +182,31 @@ const serve = (state, argv) => {
   return { out, code: 0 };
 };
 
+/**
+ * `text` in a file of this call's own under `<kind>/` beside the state file, named by the machine's
+ * monotonic clock (one clock for every process) then the pid, so the names sort in the order written.
+ */
+const record = (stateFile, kind, text) => {
+  const dir = path.join(path.dirname(stateFile), kind);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${String(process.hrtime.bigint()).padStart(20, '0')}-${process.pid}`), text);
+};
+
 /** One call against the state file at `stateFile`, the fake gh's answer: what it prints, and its exit code. */
 const answerWorld = (stateFile, argv) => {
-  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  state.calls.push(argv);
+  const { viewWaitMs } = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  // A slow `issue view`: a file of its own in `asked/` first, then the wait, then one in
+  // `answered/` holding how many were asked by then; a call ended in its wait answers nothing.
+  const slow = viewWaitMs > 0 && argv[0] === 'issue' && argv[1] === 'view';
+  if (slow) {
+    record(stateFile, 'asked', JSON.stringify(argv));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, viewWaitMs);
+    record(stateFile, 'answered', String(fs.readdirSync(path.join(path.dirname(stateFile), 'asked')).length));
+  }
+  // Its own file, so calls at once never lose one another's entry as a shared rewrite would.
+  record(stateFile, 'calls', JSON.stringify(argv));
+  const before = fs.readFileSync(stateFile, 'utf8');
+  const state = JSON.parse(before);
   let result;
   try {
     result = serve(state, argv);
@@ -186,7 +214,11 @@ const answerWorld = (stateFile, argv) => {
     if (!(err instanceof Refusal)) throw err;
     result = { out: [], err: `${err.message}\n`, code: 1 };
   }
-  fs.writeFileSync(stateFile, JSON.stringify(state));
+  // Only a call that changed the state writes it, whole by a rename, so a read never puts back an older state.
+  if (JSON.stringify(state) !== before) {
+    fs.writeFileSync(`${stateFile}.${process.pid}`, JSON.stringify(state));
+    fs.renameSync(`${stateFile}.${process.pid}`, stateFile);
+  }
   process.stdout.write(result.out.join(''));
   if (result.err) process.stderr.write(result.err);
   return result.code;

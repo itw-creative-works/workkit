@@ -2,7 +2,8 @@
 // (hooks/mods/guards.js) run with a real io over a real repo, after a real shell ran the call. Each file the call
 // changed in an opted-in root gets the write checks an Edit gets; a failed check is a notice naming the file and the
 // check, never a deny, and the file stays as written. Since the check reads the disk, every spelling of a write is
-// the same fact. The wiring through the hooks module is test/mods/guards-script-write.test.ts.
+// the same fact. A new entry at the top of .workkit/ outside its closed list earns a note naming its home.
+// The wiring through the hooks module is test/mods/guards-script-write.test.ts.
 
 const fs = require('fs');
 const path = require('path');
@@ -103,5 +104,35 @@ describe('script-write: where it looks', () => {
     const r = await callThen(world, `cd ../../b/repo && printf '%s\\n' '- ${BAD}' >> CHANGELOG.md`,
       { cwd: world.other, roots: [world.repo, world.other] });
     expect(r.notice.includes('docs:changelog-guard'), `the second repo's CHANGELOG is checked, got: ${r.notice}`).toBeTruthy();
+  });
+});
+
+describe('script-write: a new entry at the top of .workkit/', () => {
+  test('a call that makes .workkit/scratch/: the note names the entry and its home under agents/', async () => {
+    const r = await callThen(mkWorld(), 'mkdir .workkit/scratch');
+    expect(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`).toBeTruthy();
+    expect(r.notice.includes('scratch'), `the note names the entry, got: ${r.notice}`).toBeTruthy();
+    expect(r.notice.includes('.workkit/agents/scratch'), `and its home, .workkit/agents/scratch, got: ${r.notice}`).toBeTruthy();
+  });
+
+  test('a repo whose logs.dir is .workkit/runs: a call that makes .workkit/runs/ earns no note', async () => {
+    const world = mkWorld();
+    const settings = path.join(world.repo, '.workkit', 'settings.json');
+    fs.writeFileSync(settings, '{ "enabled": true, "logs": { "dir": ".workkit/runs" } }\n');
+    const before = new Date(Date.now() - 60000);
+    fs.utimesSync(settings, before, before);
+    const r = await callThen(world, 'mkdir -p .workkit/runs && printf x > .workkit/runs/x.log');
+    expect(r.notice, 'nothing said').toBe('');
+  });
+
+  test('a call that writes .workkit/logs/x.log, .workkit/agents/y or .workkit/suite.log: no note', async () => {
+    for (const line of [
+      'mkdir -p .workkit/logs && printf x > .workkit/logs/x.log',
+      'mkdir -p .workkit/agents && printf y > .workkit/agents/y',
+      'printf x > .workkit/suite.log',
+    ]) {
+      const r = await callThen(mkWorld(), line);
+      expect(r.notice, `${line}: nothing said`).toBe('');
+    }
   });
 });

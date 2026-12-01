@@ -6,7 +6,7 @@
  */
 
 import { rootOptedIn } from './gate.js';
-import { homeOf, pad } from './log.js';
+import { engineDirOf, homeOf, pad } from './log.js';
 import { LONG_RUN_MS } from './suite.js';
 import { chomp } from './text.js';
 
@@ -91,7 +91,7 @@ export function standardsContext(state, healResult, updateResult) {
  * @returns {Promise<string|null>}
  */
 export async function standardsGather(io, env, e) {
-  const engine = env.WORKFLOW_DIR || `${io.pluginRoot}/workflow`;
+  const engine = engineDirOf(env, io.pluginRoot);
   const cliLink = `${homeOf(env)}/.local/bin/workkit`;
   const isSetUp = await io.exists(cliLink);
   const state = {

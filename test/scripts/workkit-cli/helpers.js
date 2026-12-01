@@ -41,13 +41,37 @@ const COMMAND_TABLE = [
   ['ship items', 'allow'], ['ship release', 'allow'], ['ship watch', 'allow'],
   ['ship cut', 'allow'], ['ship plan', 'allow'], ['ship publish', 'allow'],
   ['ship deploy', 'ask'],
-  ['review', 'allow'], ['triage', 'allow'], ['checkpoint', 'allow'],
+  ['review', 'allow'], ['triage', 'allow'], ['checkpoint', 'allow'], ['batch', 'allow'],
   ['proof red', 'none'],
   ['changelog', 'allow'], ['tower', 'none'], ['enable', 'allow'], ['decline', 'allow'],
   ['heal', 'allow'], ['state', 'allow'], ['note', 'allow'],
   ['prove', 'none'], ['supervise', 'none'],
   ['watch', 'allow'],
 ];
+
+// The ship worker's allow rules, typed here, never read from workflow/: one per entry
+// of the ship skill's allowed-tools that is not a kit verb, npm's publish among them.
+// `gh api repos/*` keeps the skill's spelling: a `:*` after its wildcard would
+// miss the command with no further arguments.
+const SHIP_WORKER = [
+  'git add', 'git commit', 'git diff', 'git ls-files', 'git log', 'git status', 'git push',
+  'git rev-parse', 'git stash list', 'git tag', 'git switch', 'git checkout', 'git pull', 'git branch',
+  'gh release view',
+  'gh issue list', 'gh issue view', 'gh issue close', 'gh issue comment', 'gh issue edit',
+  'gh pr create', 'gh pr merge', 'gh pr checks', 'gh pr view',
+  'gh run list', 'gh run watch', 'gh run view', 'gh workflow list',
+  'npm publish', 'npm version', 'npm run prepare',
+].map((command) => `Bash(${command}:*)`).concat('Bash(gh api repos/*)');
+
+/**
+ * Assert `got` holds exactly the rules of `want`, each once, its kit verb rules
+ * in `want`'s order: the Contract fixes no order for the ship worker's rules.
+ */
+const expectRules = (got, want, why) => {
+  const verbs = (list) => list.filter((r) => r.startsWith('Bash(workkit '));
+  expect(JSON.stringify(verbs(got)), `${why}: the verb rules in the table's order`).toBe(JSON.stringify(verbs(want)));
+  expect(JSON.stringify([...got].sort()), `${why}: every rule once`).toBe(JSON.stringify([...want].sort()));
+};
 
 // The stand-in source line that records the call's own arguments to `logFile`.
 const recordCall = (logFile) => recordArgvJs(JSON.stringify(logFile));
@@ -579,7 +603,7 @@ const mkHomeWorld = (opts = {}) => {
 };
 
 module.exports = {
-  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
+  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, SHIP_WORKER, expectRules, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
   signInEnv, ACTED, mkRepo, rosterRepo,
   installSchedule, seedSettings, signIn, copyHooks, mkPartialKit, mkKit, mkSetupKit, mkCacheKit,
   mkInstallerKit, mkScheduleKit, SLUG, HOME, mkHomeWorld,

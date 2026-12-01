@@ -1,12 +1,12 @@
-// Tests for docs:checkpoint's logic, checkpointContext(prompt, marker) in hooks/mods/checkpoint.js, and the
-// prompt-shape test it stands on, isSystemPrompt(text) in hooks/mods/frame.js, the frame shapes' one home: a
-// compaction line fires the workkit:checkpoint skill. The marker and the delta it asks for are per-session state,
+// Tests for docs:checkpoint's logic, checkpointContext(count, marker) in hooks/mods/checkpoint.js, on the compact
+// count of the prompt's one read, and the prompt-shape test the read stands on, isSystemPrompt(text) in
+// hooks/mods/frame.js. Which messages count compact: test/hooks/triggers.test.js; the marker and its repeat text:
 // test/mods/user-prompt-submit.test.ts.
 
 const { describe, test, expect } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
-const say = (prompt, marker) => textOf(mods('checkpoint').checkpointContext(prompt, marker));
+const say = (count, marker) => textOf(mods('checkpoint').checkpointContext(count, marker));
 
 // [label, prompt text, delivered by Claude Code itself]: each frame line alone
 // and inside longer text, a tag opening, the owner's paste, plain text.
@@ -28,49 +28,22 @@ const PROMPTS = [
   ['a frame word without its brackets', 'Subagent hand-back is what this is called', false],
 ];
 
-// Every phrase the skill's own trigger paragraph names, plus the question form.
-const FIRING = [
-  'Can I compact?', 'my context is running out',
-  'context window is full', 'the context is low', 'we are running out of context here', 'I am running low on context',
-  'almost out of context, what next', 'clear the chat', 'clear this chat', 'new chat', 'fresh session', 'start over',
-];
-
-// `context` with none of its four followers, and words that contain one.
-const SILENT = [
-  'ship the release when CI is green',
-  'in this context, follow the steps below',
-  'the context of the bug is issue #12',
-];
-
-describe('docs-checkpoint: the compaction phrases fire', () => {
-  for (const prompt of FIRING) {
-    test(`fires on "${prompt}"`, () => {
-      const ctx = say(prompt);
-      expect(ctx.includes('workkit:checkpoint'), `the injection must name the skill, got: ${ctx}`).toBeTruthy();
-      expect(ctx.includes('#238'), 'the injection must cite its issue').toBeTruthy();
-    });
-  }
-});
-
-describe('docs-checkpoint: everything else is silence', () => {
-  for (const prompt of SILENT) {
-    test(`silent on "${prompt}"`, () => {
-      expect(say(prompt), 'an unrelated prompt produces nothing').toBe('');
-    });
-  }
-});
-
-describe('docs-checkpoint: a system-delivered prompt is silence', () => {
-  test("isSystemPrompt: a frame line, alone or inside longer text, or a tag opening is Claude Code's; a paste or plain text is the owner's", () => {
-    for (const [label, text, system] of PROMPTS) {
-      expect(mods('frame').isSystemPrompt(text), label).toBe(system);
-      expect(say(`${text}\ncompact`) === '', `${label}: a compaction line inside it is ${system ? 'silent' : 'heard'}`).toBe(system);
+describe('docs-checkpoint: the compact count', () => {
+  test('a compact count above 0 hands over the instruction naming the skill', () => {
+    for (const count of [1, 3]) {
+      const ctx = say(count);
+      expect(ctx.includes('workkit:checkpoint'), `count ${count}: the injection must name the skill, got: ${ctx}`).toBeTruthy();
+      expect(ctx.includes('#238'), `count ${count}: the injection must cite its issue`).toBeTruthy();
     }
+  });
+
+  test('a compact count of 0 hands over nothing', () => {
+    expect(say(0), 'no compact asked for').toBe('');
   });
 });
 
-describe('docs-checkpoint: robustness', () => {
-  test('empty stdin exits 0 silently: an empty prompt is silence', () => {
-    expect(say(''), 'nothing to match').toBe('');
+describe('docs-checkpoint: a system-delivered prompt', () => {
+  test("isSystemPrompt: a frame line, alone or inside longer text, or a tag opening is Claude Code's; a paste or plain text is the owner's", () => {
+    for (const [label, text, system] of PROMPTS) expect(mods('frame').isSystemPrompt(text), label).toBe(system);
   });
 });

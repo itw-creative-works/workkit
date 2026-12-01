@@ -234,7 +234,7 @@ describe('classic.PostToolUse Bash: every journal of the gh journal folder', () 
   test('case 7: a folder of two journals: the mark names A\'s then B\'s, each with its length, and no git call runs before the mark is written', async ($, on) => {
     const w = world(on, { ...TWO, files: { [OTHER_JOURNAL]: journalText(CLAIM_B(6)), [JOURNAL]: journalText(CLAIM(4)) } })
     await call($, INTO_B)
-    expect(w.files.get(MARK)).toBe(`${JOURNAL}\n62\n${OTHER_JOURNAL}\n64`)
+    expect(w.files.get(MARK)).toBe(`${JOURNAL}\n69\n${OTHER_JOURNAL}\n71`)
     const written = w.fsOps.find((o: any) => o.op === 'write' && o.path === MARK)
     expect(w.calls.slice(0, written.runs).filter((c: any) => c.argv[0].split('/').pop() === 'git')).toEqual([])
   })

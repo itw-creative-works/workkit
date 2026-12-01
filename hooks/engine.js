@@ -1,0 +1,276 @@
+/**
+ * hooks/engine.js: the readers of the engine interface `$` for the workkit
+ * hooks module: the variables, files, programs, clock, session and store, each
+ * failing quietly where its caller expects it, the hooks log writer, and
+ * `ioOf`, the engine calls a mods gatherer gets as plain functions (`ioLoud`
+ * the same with a write that throws). With
+ * hooks/register.js, one of the two files that touch `$`; nothing under
+ * hooks/mods/ does (docs/hooks.md § The hooks module).
+ */
+
+import { ENGINE_UNNAMED_LINE, engineFloorLine } from './mods/engine-floor.js';
+import { appendLog, hooksLogOf, logLine, userDirOf } from './mods/log.js';
+import { managerConfig } from './mods/manager.js';
+import { sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
+import { loadSettings } from './mods/settings.js';
+
+export const storeKey = (sid, name) => `workkit:${sid}:${name}`;
+const failedRun = (err) => ({ exitCode: 1, stdout: '', stderr: String(err?.message ?? err), isStarted: false });
+export const quiet = (promise) => promise.catch(() => undefined);
+
+// Every variable the module reads, once per dispatch, each folder the shell
+// spelled translated to the one it names; an unreadable one is unset.
+export async function envOf($) {
+  const [
+    HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
+    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
+    MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
+  ] = await Promise.all([
+    quiet($.env.get('HOOK_DISABLE')), quiet($.env.get('WORKFLOW_HOME')), quiet($.env.get('HOME')),
+    quiet($.env.get('USERPROFILE')), quiet($.env.get('TMPDIR')), quiet($.env.get('TMP')),
+    quiet($.env.get('TEMP')), quiet($.env.get('LOCALAPPDATA')), quiet($.env.get('WORKFLOW_DIR')),
+    quiet($.env.get('WORKFLOW_CLAUDE_HOME')), quiet($.env.get('STATE_CHECK_CACHE')),
+    quiet($.env.get('WORKFLOW_STANDARDS_CACHE')), quiet($.env.get('RELOAD_GUARD_ROOT')),
+    quiet($.env.get('MANAGER_LADDER')), quiet($.env.get('MANAGER_USER_SETTINGS')),
+    quiet($.env.get('MANAGER_DEBUG')), quiet($.env.get('MANAGER_CLOSE_EDITS')),
+    quiet($.env.get('CLAUDE_CODE_REMOTE')),
+  ]);
+  return shellEnvOf({
+    HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
+    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
+    MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
+  }, windowsKit($.plugin.root) ? 'win32' : 'posix');
+}
+
+export async function readText($, path) {
+  try {
+    return await $.fs.read(path);
+  } catch {
+    return null;
+  }
+}
+
+// A file's bytes from `offset`, at most `length` of them, through the engine's
+// ranged read; null for a file that cannot be read.
+async function readRange($, path, offset, length) {
+  try {
+    return Uint8Array.fromBase64((await $.fs.read(path, { as: 'bytes', offset, length })).base64);
+  } catch {
+    return null;
+  }
+}
+
+// The line an engine below the floor gets, '' at or above it; a build with no
+// version call is older than the floor.
+export async function engineLine($) {
+  try {
+    return engineFloorLine((await $.session.version()).base);
+  } catch {
+    return ENGINE_UNNAMED_LINE;
+  }
+}
+
+export async function exists($, path) {
+  try {
+    return await $.fs.exists(path);
+  } catch {
+    return false;
+  }
+}
+
+// The written file where it really is: a
+// linked file names its target's repo; a path not there yet keeps its spelling.
+export async function physicalPath($, file) {
+  if (!file) return null;
+  const real = await realPath($, file);
+  return real ? real.replace(/\\/g, '/') : file;
+}
+
+export async function realPath($, path) {
+  try {
+    return (await $.fs.stat(path, { resolve: true })).realPath ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// A command that cannot start, or outlives its timeout, reads as a failed run.
+export async function run($, argv, init) {
+  try {
+    return await $.process.run(argv, init);
+  } catch (err) {
+    return failedRun(err);
+  }
+}
+
+export async function gitTop($, cwd) {
+  if (!cwd) return null;
+  const top = await run($, ['git', 'rev-parse', '--show-toplevel'], { cwd });
+  return top.exitCode === 0 ? top.stdout.trim() || null : null;
+}
+
+export async function now($) {
+  try {
+    return await $.clock.now();
+  } catch {
+    return Date.now();
+  }
+}
+
+export async function sessionModel($) {
+  try {
+    return await $.session.model();
+  } catch {
+    return undefined;
+  }
+}
+
+// The session's own folder, '' when the engine cannot say: the quiet form, for
+// where no folder is a stand-down (the hooks log, agent.spawn, the Agent tool's
+// PreToolUse, test-reminder). The tool.call chains ask $.session.cwd() bare, so
+// a throw there fails them closed.
+export async function sessionCwd($) {
+  try {
+    return await $.session.cwd();
+  } catch {
+    return '';
+  }
+}
+
+// The session's project root, where it started, wherever its shell now stands;
+// '' when the engine cannot say.
+async function sessionRoot($) {
+  try {
+    return await $.session.root();
+  } catch {
+    return '';
+  }
+}
+
+export async function sessionId($, e) {
+  if (e.session_id || e.sessionId) return e.session_id || e.sessionId;
+  try {
+    return await $.session.id();
+  } catch {
+    return '';
+  }
+}
+
+export async function storeGet($, sid, name) {
+  if (!sid) return undefined;
+  try {
+    return await $.store.get(storeKey(sid, name));
+  } catch {
+    return undefined;
+  }
+}
+
+async function storeKeys($) {
+  try {
+    return await $.store.keys();
+  } catch {
+    return [];
+  }
+}
+
+export async function storeDrop($, key) {
+  try {
+    await $.store.delete(key);
+  } catch {
+    // A key left behind is dropped by nothing else; it costs only its bytes.
+  }
+}
+
+export async function storeSet($, sid, name, value) {
+  if (!sid) return;
+  try {
+    await $.store.set(storeKey(sid, name), value);
+  } catch {
+    // A lost marker costs one repeated line, never the hook.
+  }
+}
+
+// The names of the session's store keys, its `workkit:<sid>:` prefix cut; none without a session.
+export async function sessionNames($, sid) {
+  if (!sid) return [];
+  const prefix = storeKey(sid, '');
+  return (await storeKeys($)).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+}
+
+// Each hook fails open on its own: the error goes to the debug log and the
+// hook says nothing.
+export async function caught($, hook, work) {
+  try {
+    return await work;
+  } catch (err) {
+    $.ui.log(`${hook}: ${err?.message ?? err}`, { to: 'debug' });
+    return null;
+  }
+}
+
+// The classic events whose input carries the session's folder as `cwd`.
+const CARRIES_CWD = new Set(['PostToolUse', 'PostToolUseFailure', 'SessionStart', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'Stop']);
+
+// The last hooks-log write of this session, never rejecting: each logFires
+// call chains its read and write onto it, so fires landing together run one at a time.
+let logQueue = Promise.resolve();
+
+// Every fire of a dispatch in the hooks log, the one writer every handler
+// calls: one line per fire (log.js's line and cap), the session and folder
+// asked once, then one read and one whole-file write behind the session's last,
+// so only two sessions writing at once may lose a line (docs/hooks.md § The hooks log).
+export async function logFires($, env, event, e, fires) {
+  if (fires.length === 0) return;
+  try {
+    const folder = CARRIES_CWD.has(event) ? e.cwd ?? '' : sessionCwd($);
+    const [sid, cwd, at] = await Promise.all([sessionId($, e), folder, now($)]);
+    const iso = new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const path = hooksLogOf(env);
+    const lines = fires.map(([hook, verdict]) => logLine(iso, hook, event, sid, cwd, verdict)).join('');
+    const write = logQueue.then(async () => $.fs.write(path, appendLog((await readText($, path)) ?? '', lines)));
+    logQueue = quiet(write);
+    await write;
+  } catch {
+    // A write that fails never stops the hook.
+  }
+}
+
+export async function configOf($, env, cwd) {
+  const ladder = env.MANAGER_LADDER || `${$.plugin.root}/hooks/manager/resources/ladder.json`;
+  const user = env.MANAGER_USER_SETTINGS || `${userDirOf(env)}/settings.json`;
+  const root = await gitTop($, cwd);
+  const [ladderText, settings] = await Promise.all([
+    readText($, ladder), loadSettings((path) => readText($, path), { kit: $.plugin.root, root, user }),
+  ]);
+  return managerConfig(ladderText, settings);
+}
+
+// A folder's entry names, none when it is absent.
+function namesIn($, path) {
+  return $.fs.list(path).then((entries) => entries.map((f) => f.name), () => []);
+}
+
+// The engine calls a mods gatherer makes, as plain functions: `$` stays here.
+// Given the session's id, the store reads, writes, names and drops are that session's.
+// A function declaration, since the engine follows `$` across an import into no other form.
+export function ioOf($, env, sid) {
+  return {
+    pluginRoot: $.plugin.root,
+    top: (cwd) => gitTop($, cwd), sessionRoot: () => sessionRoot($), read: (path) => readText($, path), now: () => now($),
+    readRange: (path, offset, length) => readRange($, path, offset, length),
+    exists: (path) => exists($, path), real: (path) => realPath($, path), run: (argv, init) => run($, argv, init),
+    list: (path) => namesIn($, path),
+    write: (path, text) => quiet($.fs.write(path, text)), sha1: sha1Hex, stat: (path) => $.fs.stat(path).catch(() => null),
+    config: (cwd) => configOf($, env, cwd), model: () => sessionModel($),
+    messages: () => $.session.messages(), log: (text) => $.ui.log(text), debug: (text) => $.ui.log(text, { to: 'debug' }),
+    storeGet: (name) => storeGet($, sid, name), storeSet: (name, value) => storeSet($, sid, name, value),
+    storeNames: () => sessionNames($, sid), storeDrop: async (name) => (sid ? storeDrop($, storeKey(sid, name)) : undefined),
+  };
+}
+
+// ioOf with a `write` that throws on a failure, for a caller that reports its
+// own failed write: a Bash call's mark, and workflow:batch's two markers, the
+// session's marker and the refresh marker.
+export function ioLoud($, env, sid) {
+  return { ...ioOf($, env, sid), write: (path, text) => $.fs.write(path, text) };
+}

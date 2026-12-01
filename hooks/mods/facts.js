@@ -19,29 +19,32 @@ export const guardEnv = (io, env) => shellEnvOf(env, windowsKit(io.pluginRoot) ?
 
 /**
  * The Bash guards' facts, no command text among them: the call's folder,
- * `run_in_background`, whether the command names the capture file, and for a call that
- * already ran its gh journal lines, start time and repo roots; then the variables, the
- * reads, a marker's locked edit (the real machine's io alone), the session store and
- * the kit's folder. The gh shim's gate and the git hooks' judge build theirs here too.
+ * `run_in_background`, the caller's agent id, whether the command names the capture file,
+ * and for a call that already ran its gh journal lines, start time, repo roots and session id;
+ * then the variables, `sessionRoot` (the session's project root, the engine's io alone), the reads and the programs run, no plain write,
+ * a marker's locked edit (the real machine's io alone), the session store and the kit's folder. The gh shim's gate and the git hooks' judge build theirs here too.
  * @param {object} io the engine calls register.js hands over (`ioOf`), or the real machine's (workflow/lib/io.js)
  * @param {object} env the variables the module read
- * @param {{cwd: string, background?: boolean, lines?: object[], namesCapture?: boolean, since?: number|null, roots?: string[]}} call
- *   `lines` journalLines entries, `since` epoch ms, `roots` the opted-in roots (runChain keeps them)
+ * @param {{cwd: string, background?: boolean, agent?: string|null, lines?: object[], namesCapture?: boolean, since?: number|null, roots?: string[], session?: string|null}} call
+ *   `agent` null on the main loop, `lines` journalLines entries, `since` epoch ms, `roots` the opted-in roots (runChain keeps them), `session` the chain's session id, null for none
  * @returns {object}
  */
-export function bashFacts(io, env, { cwd, background = false, lines = [], namesCapture = false, since = null, roots = [] }) {
+export function bashFacts(io, env, { cwd, background = false, agent = null, lines = [], namesCapture = false, since = null, roots = [], session = null }) {
   let origin = null;
   return {
     cwd,
     background,
+    agent,
     lines,
     namesCapture,
     since,
     roots,
+    session,
     env: guardEnv(io, env),
     originless: () => (origin ??= originless(cwd, io.run)),
     exists: io.exists,
     top: io.top,
+    sessionRoot: io.sessionRoot,
     read: io.read,
     list: io.list,
     run: io.run,

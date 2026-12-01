@@ -7,6 +7,25 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#589](../../issues/589) - A batch plan per repo, `.workkit/agents/batch.json`, written only through `workkit batch show|add|remove|take` and kept in step with GitHub by the `workflow:batch` hook. Each prompt carries a `[Batch N/M]` line, and a final reply without it is sent back once.
+
+### Changed
+
+- [#581](../../issues/581) - Every owner word that starts a workflow step (`file`, `ship`, `commit`, `push`, `pass`, `compact`, `issue`) sits in one table, read once per prompt. A bare line counts at once; any other mention is read by a small model, and pasted text never counts.
+- [#591](../../issues/591) - The kit's logs default to `.workkit/logs/`, and the standards heal removes the old ones from the top of `.workkit/`. The new `safety:workkit-guard` refuses a write that adds any top entry but `settings.json`, `capture.md`, `agents/` and `logs/`.
+- [#592](../../issues/592) - A ship hands its steps from the commit on to one `workkit:worker`, filled from `briefs/ship-worker.md`, so the main chat stays clean. `workkit setup` keeps an allow rule for each git, gh and npm command the ship skill runs.
+- [#595](../../issues/595) - Every handoff takes one shape: one brief from one `briefs/` template, one class agent, one report. Four new templates cover the Spec draft, the status brief, the test pair and the plan advisor; a commit and a push are the ship's handoff with a shorter reach.
+- [#596](../../issues/596) - The README, `AGENTS.md`, `docs/agents.md`, the plugin manifests and `workkit help` state the kit's purpose in one sentence: an agent orchestration and issue pipeline workflow system.
+- [#597](../../issues/597) - The README is written for a person: Install is six numbered steps, each one thing the user does, and what setup does by itself lives in `docs/setup.md`.
+- [#602](../../issues/602) - Every write of the batch plan goes through one program under one lock, shared by the hook, the `workkit batch` verbs and the catch-up after a cut. The issue reads of `workkit public close`, `intake` and `mirror` give up after 5 seconds.
+- [#603](../../issues/603) - The batch plan is the order of the issue work: the prompt line names the batch in hand and the next one. A batch is parked or unparked from GitHub's labels, and a prompt refreshes the plan when its last refresh is over ten minutes old.
+
+### Fixed
+
+- [#594](../../issues/594) - A subagent can no longer leave a command running behind it: `safety:background-guard` refuses its background Bash call, and a task still running at its stop is sent back once and named at the manager's next stop.
+
 ## [0.111.4] - 2026-11-30
 
 ### Fixed

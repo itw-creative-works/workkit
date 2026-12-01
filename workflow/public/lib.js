@@ -1,14 +1,17 @@
 // workflow/public/lib.js: what the three `workkit public` verbs share: the
 // pairing key, the `Public:` link line, the status labels, the line writers, and
-// `gh` called by name so the shim and a test's stub answer it (workflow/README.md, the
+// `gh` called by name so the shim and a test's stub answer it, its issue view
+// bound to GH_TIMEOUT_MS here alone, `workkit batch` reading it too (workflow/README.md, the
 // public/ row; docs/project-state.md § Capture, the public pairing).
 // Usage: const { pairing, publicLink, gh } = require('./lib');
 
 const { spawnSync } = require('../lib/run');
+const { bounded } = require('../lib/bounded');
 const { lastErrLine } = require('../lib/say');
 const git = require('../lib/git');
 const { unreadPathStop } = require('../lib/platform');
 const { settingsAt } = require('../lib/settings');
+const { GH_TIMEOUT_MS, issueViewArgv } = require('../../hooks/mods/gh.js');
 
 // An owner/name slug, the pairing key's and the heal's (standards/labels.js).
 const SLUG = '[A-Za-z0-9-]+/[A-Za-z0-9._-]+';
@@ -26,14 +29,15 @@ class PublicError extends Error {
 }
 
 /**
- * Runs `gh` by name with the arguments as given, `input` its stdin when given.
+ * Runs `gh` by name with the arguments as given, `input` its stdin when given;
+ * a run past `timeoutMs`, when given, is ended and fails.
  * @param {string[]} args
- * @param {{cwd: string, input?: string}} opts
+ * @param {{cwd: string, input?: string, timeoutMs?: number}} opts
  * @returns {{ok: boolean, stdout: string, stderr: string}}
  */
-const runGh = (args, { cwd, input }) => {
+const runGh = (args, { cwd, input, timeoutMs }) => {
   const r = spawnSync('gh', args, {
-    cwd, input, encoding: 'utf8', maxBuffer: 1 << 28,
+    cwd, input, encoding: 'utf8', maxBuffer: 1 << 28, timeout: timeoutMs,
   });
   const stderr = r.error ? r.error.message : (r.stderr || '');
   return { ok: !r.error && r.status === 0, stdout: r.stdout || '', stderr };
@@ -44,10 +48,11 @@ const runGh = (args, { cwd, input }) => {
  * @param {function} gh the runner
  * @param {string[]} args
  * @param {string} cwd
+ * @param {{timeoutMs?: number}} [opts] passed on to the runner beside `cwd`
  * @returns {string} gh's stdout
  */
-const ghWrite = (gh, args, cwd) => {
-  const r = gh(args, { cwd });
+const ghWrite = (gh, args, cwd, opts = {}) => {
+  const r = gh(args, { ...opts, cwd });
   if (!r.ok) throw new PublicError(`gh ${args.slice(0, 2).join(' ')} failed: ${lastErrLine(r) || 'gh failed'}`);
   return r.stdout;
 };
@@ -58,14 +63,51 @@ const ghWrite = (gh, args, cwd) => {
  * @param {function} gh the runner (runGh's shape)
  * @param {string[]} args
  * @param {string} cwd
+ * @param {{timeoutMs?: number}} [opts] passed on to the runner beside `cwd`
  * @returns {any}
  */
-const ghJson = (gh, args, cwd) => {
-  const stdout = ghWrite(gh, args, cwd);
+const ghJson = (gh, args, cwd, opts = {}) => {
+  const stdout = ghWrite(gh, args, cwd, opts);
   try {
     return JSON.parse(stdout);
   } catch {
     throw new PublicError(`gh ${args.slice(0, 2).join(' ')} answered no JSON`);
+  }
+};
+
+// `gh issue view <n> [--repo <repo>] --json <fields>`'s arguments, `gh` left off (issueViewArgv).
+const viewArgs = (n, fields, repo) => issueViewArgv(n, fields, repo).slice(1);
+
+/**
+ * The bounded issue view: an issue's JSON through the runner, a read past
+ * GH_TIMEOUT_MS a failed one.
+ * @param {function} gh the runner (runGh's shape)
+ * @param {string|number} n the issue
+ * @param {string} fields the `--json` fields, comma-joined
+ * @param {string} repo owner/name; '' for the folder's
+ * @param {string} cwd
+ * @returns {any}
+ * @throws {PublicError} gh's refusal or timeout, or an answer that is no JSON
+ */
+const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo), cwd, { timeoutMs: GH_TIMEOUT_MS });
+
+/**
+ * The bounded issue view started as a child of its own (bounded), so many
+ * reads run at once.
+ * @param {string|number} n the issue
+ * @param {string} fields the `--json` fields, comma-joined
+ * @param {string} repo owner/name; '' for the folder's
+ * @param {string} cwd
+ * @returns {Promise<any>} the parsed answer
+ * @throws {PublicError} gh's refusal or timeout, or an answer that is no JSON
+ */
+const ghViewAsync = async (n, fields, repo, cwd) => {
+  const r = await bounded('gh', viewArgs(n, fields, repo), { bound: GH_TIMEOUT_MS, cwd });
+  if (r.status !== 0) throw new PublicError(`gh issue view failed: ${r.timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : lastErrLine(r) || 'gh failed'}`);
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    throw new PublicError('gh issue view answered no JSON');
   }
 };
 
@@ -172,6 +214,6 @@ const main = (verb) => {
 };
 
 module.exports = {
-  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
+  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, ghView, ghViewAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
   linkLine, statusLabels, issueNumbers, main,
 };

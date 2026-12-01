@@ -53,4 +53,19 @@ describe('workkit public close', () => {
     expect(res.err.trim(), 'no warning').toBe('');
     expect(JSON.stringify(world.gh.writes()), 'nothing was written').toBe('[]');
   });
+
+  test('a gh slower than the bound on its issue view: close warns the issue was not closed and exits 1, before the slow view answers', () => {
+    const world = mkPublicWorld({
+      viewWaitMs: 10000,
+      issues: {
+        private: [{ number: 12, body: `${publicLine(44)}\n\nThe fix.`, labels: ['status:complete'] }],
+        public: [{ number: 44, labels: ['status:complete'] }],
+      },
+    });
+    const res = world.run(['close', '1.4.0', '12']);
+    expect(res.code, `close exits 1 (${said(res)})`).toBe(1);
+    expect(res.err, said(res)).toContain('public: the public issue of #12 was not closed');
+    expect(world.gh.issue(PUBLIC, 44).state, 'the public issue is still open').toBe('open');
+    expect(world.gh.answered(), 'no slow view had answered when close ended').toEqual([]);
+  });
 });

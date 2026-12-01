@@ -12,7 +12,7 @@
     "file": false
   },
   "logs": {
-    "dir": ".workkit"
+    "dir": ".workkit/logs"
   },
   "commit": {
     "attribution": true

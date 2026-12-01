@@ -1,7 +1,7 @@
 /**
  * hooks/mods/owner-pass.js: safety:owner-pass. The session passes the owner's
  * order words open, as text only: what each pass file (passPath in markers.js)
- * takes for what an owner prompt said (ordersIn in triggers.js), and the edits
+ * takes for what an owner prompt said (wordsIn in triggers.js), and the edits
  * the guards and the cut make to it through editPass in markers.js
  * (docs/hooks.md § safety:owner-pass).
  */
@@ -40,14 +40,14 @@ export const holds = (held, word) => linesOf(held).includes(word);
  * held lines come first, in their order. Nothing said gives the held text.
  * @param {'findings'|'ship'} pass the pass (PASSES)
  * @param {string|null} held the file's text now, null where there is no file
- * @param {{orders: object, noes: string[]}} said what the prompt said (ordersIn in triggers.js)
+ * @param {{counts: object, noes: string[]}} said what the prompt said (wordsIn in triggers.js)
  * @returns {string}
  */
 export function passText(pass, held, said) {
   const { triggers } = PASSES[pass];
   let lines = triggers.some((word) => said.noes.includes(word)) ? [] : linesOf(held);
   for (const word of triggers) {
-    const count = said.orders[word];
+    const count = said.counts[word];
     if (count === 0) continue;
     if (word === 'ship') lines = withLine(lines.filter((line) => !line.startsWith(SHIPPED)), 'ship');
     else lines = [...lines, ...Array(count).fill(word)];

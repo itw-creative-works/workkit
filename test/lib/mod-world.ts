@@ -4,9 +4,9 @@
 // under /w/; any other path is the kit's own folder, answered from KIT.
 
 import { mock } from 'claude-code/testing'
-import { MODELS, OPT_IN_SHAPES, DEFAULTS } from './mod-fixtures.mjs'
+import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID } from './mod-fixtures.mjs'
 
-export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText } from './mod-fixtures.mjs'
+export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID } from './mod-fixtures.mjs'
 
 // hooks/manager/resources/ladder.json, the fields the module reads; the test
 // environment has no fs and imports no JSON, so the fixture carries its own copy,
@@ -20,7 +20,6 @@ export const LADDER = {
 export const HOME = '/w/home'
 export const REPO = '/w/repo'
 export const PLAIN = '/w/plain'
-export const SID = 'sess-1'
 export const OPTED_IN = OPT_IN_SHAPES.current
 export const OPTED_OUT = '{ "version": 1, "enabled": false }\n'
 
@@ -373,6 +372,20 @@ export const mkWorld = (on: any, opts: any = {}) => {
       }
       return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
     }
+    // `node <kit>/workflow/batch/feed.js <request>`: `opts.feed[op]`'s answer (a `feedAnswer`, its `writes` the
+    // files the run leaves written; `unstarted` for a run that does not start; `timedOut` for one past its limit),
+    // else a done request: `{}`.
+    const fed = argv.findIndex((a) => a.endsWith('/workflow/batch/feed.js'))
+    if (fed >= 0) {
+      const op = feedRequest(argv[fed + 1])?.op
+      const r = (opts.feed || {})[op]
+      if (r === 'unstarted') return { value: { exitCode: null, stdout: '', stderr: `spawn ${argv[0]} ENOENT`, isStdoutTruncated: false, isStderrTruncated: false, isStarted: false } }
+      if (r === 'timedOut') return { value: { exitCode: 1, stdout: '', stderr: 'timed out', isStdoutTruncated: false, isStderrTruncated: false, isStarted: false } }
+      for (const [path, text] of Object.entries(r?.writes ?? {})) files.set(path, text as string)
+      if (r) return ok(r.stdout, r.stderr, r.exitCode)
+      const done = feedAnswer({})
+      return ok(done.stdout, done.stderr, done.exitCode)
+    }
     if (cmd === 'gh') {
       if (world.gh === 'absent') return { deny: 'spawn gh ENOENT' }
       if (world.gh === 'offline') return ok('', 'error connecting to api.github.com\n', 1)
@@ -415,13 +428,15 @@ export const mkWorld = (on: any, opts: any = {}) => {
   on('session.model', () => ({ value: world.model }))
   // `opts.cwdFails`: the session's folder cannot be read, as a dead session answers.
   on('session.cwd', () => (opts.cwdFails ? { deny: 'session.cwd: the session has no folder' } : { value: world.cwd }))
-  on('session.root', () => ({ value: world.cwd }))
+  // `opts.root`: the session's project root, the session's folder unless given.
+  on('session.root', () => ({ value: opts.root ? norm(opts.root, '/') : world.cwd }))
   // `opts.version`: what $.session.version() answers, `{ version, base }`, a build above the kit's
   // engine floor unless given; `opts.versionFails`: the call throws, as a build without it answers.
   on('session.version', () => (opts.versionFails
     ? { deny: 'session.version: no such call on this build' }
     : { value: opts.version ?? { version: '2.1.332', base: '2.1.332' } }))
-  on('session.id', () => ({ value: SID }))
+  // `opts.sessionId`: the session's id, SID unless given.
+  on('session.id', () => ({ value: opts.sessionId ?? SID }))
   on('session.messages', () => ({ value: world.messages }))
   on('ui.log', ($: any, e: any) => { world.logs.push(e.text); return { value: undefined } })
   // `opts.reader(e)`: what a `$.model.complete` call answers, a reply's text or a whole result; none given, the
@@ -435,10 +450,12 @@ export const mkWorld = (on: any, opts: any = {}) => {
 
   // The engine beneath every event the module hooks: it answers as given, and
   // `reached` names each event that got this far.
-  for (const ev of ['UserPromptSubmit', 'SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'PreToolUse', 'Stop']) {
+  for (const ev of ['UserPromptSubmit', 'SessionStart', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'PreToolUse', 'Stop']) {
     on(`classic.${ev}`, () => { world.reached.push(`classic.${ev}`); return {} })
   }
-  on('tool.call', ($: any, e: any) => { world.toolRan = e; return { result: { text: 'ran' } } })
+  // `bashResults`: by tool use id, the Bash result's own fields that call answers with (a `backgroundTaskId`).
+  world.bashResults = {} as Record<string, any>
+  on('tool.call', ($: any, e: any) => { world.toolRan = e; return { result: { text: 'ran', ...(e.tool === 'Bash' ? world.bashResults[e.tool_use_id] : {}) } } })
   on('agent.spawn', ($: any, e: any) => { world.spawned.push(e); return { model: e.model ?? 'inherit', agentId: 'agent-1' } })
   on('session.end', ($: any, e: any) => ({ sessionId: e.sessionId }))
 
@@ -508,6 +525,93 @@ export const toolSpied = (world: any) => world.logs.filter((l: string) => l.star
 
 /** A Bash tool.call through the module, as Claude Code makes one. */
 export const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command, description: 'x' } as any)
+
+/**
+ * One Bash call of `command` that ended with `taskId` in the background, as Claude Code fires it: tool.call,
+ * then classic.PostToolUse for the same tool use, each result carrying the id. `agent` is the subagent's id,
+ * null for the main chat; `background` is its run_in_background, false for a call put there at its timeout.
+ */
+export const ranIntoBackground = async ($: any, w: any, { command, agent, taskId, background = false }: { command: string, agent: string | null, taskId: string, background?: boolean }) => {
+  const result = background ? { backgroundTaskId: taskId } : { backgroundTaskId: taskId, timedOutAfterMs: 120000 }
+  const caller = agent ? { agentId: agent } : {}
+  w.bashResults[`toolu_${taskId}`] = result
+  await $.tool.call({ tool: 'Bash', command, description: 'x', tool_use_id: `toolu_${taskId}`, run_in_background: background, ...caller } as any)
+  await $.classic.PostToolUse({
+    tool_name: 'Bash', tool_input: { command, run_in_background: background }, tool_response: { stdout: '', stderr: '', interrupted: false, ...result },
+    tool_use_id: `toolu_${taskId}`, session_id: SID, cwd: REPO, ...(agent ? { agent_id: agent, agent_type: 'workkit:worker' } : {}),
+  } as any)
+}
+
+/** The subagent `agent`'s classic.SubagentStop, `live` its `background_tasks`, `active` its `stop_hook_active`. */
+export const agentStop = ($: any, agent: string, live: any[], active = false) => $.classic.SubagentStop({
+  hook_event_name: 'SubagentStop', session_id: SID, cwd: REPO, stop_hook_active: active,
+  agent_id: agent, agent_type: 'workkit:worker', background_tasks: live,
+} as any)
+
+/** A classic stop result's `block` text; null when it did not block. */
+export const blockOf = (r: any) => (typeof r?.block === 'string' ? r.block : null)
+
+// A feed.js request argument read back; null for one that is no JSON.
+const feedRequest = (arg: string) => {
+  try { return JSON.parse(arg) } catch { return null }
+}
+
+/**
+ * What `node <kit>/workflow/batch/feed.js <request>` answers: `answer` as its one JSON line on stdout
+ * (null: nothing printed), `exitCode` and a `stderr` text beside it.
+ */
+export const feedAnswer = (answer: any, exitCode = 0, stderr = '') => ({
+  exitCode, stdout: answer === null ? '' : `${JSON.stringify(answer)}\n`, stderr,
+})
+
+/** The request of each `workflow/batch/feed.js` run the world saw, in order. */
+export const feedRequests = (w: any) => w.runs('/workflow/batch/feed.js').map((c: any) => {
+  const at = c.argv.findIndex((a: string) => a.endsWith('/workflow/batch/feed.js'))
+  return feedRequest(c.argv[at + 1])
+})
+
+/** A repo root's batch plan file. */
+export const planPath = (root: string) => `${root}/.workkit/agents/batch.json`
+
+/** The `files` entry of a batch plan at `root` holding `batches`. */
+export const planFile = (root: string, ...batches: any[]) => ({ [planPath(root)]: JSON.stringify({ batches }, null, 2) })
+
+/** SID's plan marker in the machine folder, the repo root of its project root; a marker's key spells `-` as `_`. */
+export const BATCH_HOME = `${HOME}/.workkit/markers/claude-batch-home/sess_1`
+
+/** REPO's batch refresh marker in the machine folder, keyed by the root's SHA-1: when the hook last started `start`. */
+export const BATCH_FRESH = `${HOME}/.workkit/markers/claude-batch-fresh/2d98e56dc36b7431b8f668bf4d7715c564698d73`
+
+// A gh journal in the machine's journal folder: every file there is read after a Bash call.
+const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/2d98e56dc36b7431b8f668bf4d7715c564698d73`
+let journaledCalls = 0
+
+/**
+ * One main-chat Bash call from REPO whose gh writes journal `entries`, as Claude Code fires it: tool.call,
+ * the entries appended to the gh journal stamped with the world's clock, then classic.PostToolUse.
+ */
+export const journaledCall = async ($: any, w: any, ...entries: any[]) => {
+  journaledCalls += 1
+  const id = `toolu_j${journaledCalls}`
+  await $.tool.call({ tool: 'Bash', command: 'bash scripts/flip.sh', description: 'x', tool_use_id: id } as any)
+  const stamped = entries.map((e) => ({ ...e, ms: w.now }))
+  w.files.set(GH_JOURNAL, `${w.files.get(GH_JOURNAL) ?? ''}${journalText(...stamped)}`)
+  return $.classic.PostToolUse({
+    tool_name: 'Bash', tool_input: { command: 'bash scripts/flip.sh' }, tool_response: {}, tool_use_id: id, session_id: SID, cwd: REPO,
+  } as any)
+}
+
+/**
+ * The manager's classic.Stop with `message` its final reply, put in the session's messages too; no message
+ * when undefined. `active` is its stop_hook_active.
+ */
+export const managerStop = ($: any, w: any, message?: string, active = false) => {
+  if (message !== undefined) w.messages.push(row.say(message))
+  return $.classic.Stop({
+    hook_event_name: 'Stop', session_id: SID, cwd: REPO, stop_hook_active: active,
+    ...(message === undefined ? {} : { last_assistant_message: message }),
+  } as any)
+}
 
 /** The i-th answer the kit's tool.call handler gave, as the TOOL_SPY relayed it; null for none. */
 export const answered = (world: any, i = 0) => toolSpied(world)[i] ?? null

@@ -1,5 +1,7 @@
 # Agents: the workkit crew
 
+- Workkit is an agent orchestration and issue pipeline workflow system.
+  - The main chat is the manager and decides, subagents do the work, and issues hold the state from idea to shipped.
 - Agent definitions shipped by the workkit plugin.
 - They surface in a session namespaced as `workkit:<name>`.
 - **An agent exists here only if a flow dispatches it**.
@@ -11,8 +13,8 @@
 | Agent | File | Dispatched by |
 |---|---|---|
 | `workkit:reviewer` | `reviewer.md` | the `workkit:review` flow (compliance lens) |
-| `workkit:scout` | `scout.md` | the manager profile (recon) + `workkit:review` lenses |
-| `workkit:worker` | `worker.md` | the manager profile (implementation) |
+| `workkit:scout` | `scout.md` | the manager profile (recon) + `workkit:review` lenses + the `workkit:status` handoff (the status brief) |
+| `workkit:worker` | `worker.md` | the manager profile (implementation, a test run) + the `workkit:feature` spec pass + the `workkit:ship` handoff (a ship, commit or push) |
 | `workkit:verifier` | `verifier.md` | `workkit:review` scorer/light tier + the manager profile |
 | `workkit:advisor` | `advisor.md` | the manager profile, in sessions below the frontier tier |
 
@@ -89,6 +91,9 @@ flowchart TB
     - It is one pair per group in a batch (§ Batches), save a group with no test surface.
   - The `verifier` runs twice: when the build claims done, and over the review's fixes (`skills/feature/SKILL.md` § 5).
   - The full review panel assembles only inside `workkit:review` and `workkit:ship`.
+  - A ship, a commit and a push are the manager's and one worker's, the brief's `Reach` line saying how far the worker goes (`../skills/ship/SKILL.md` § The handoff).
+    - The manager settles the owner's answers and, on every reach but `push`, runs the review panel in the main chat.
+    - One worker runs the rest of its reach, the close included wherever its push lands the `Fixes` lines, and its report is the ship report.
 - `scout` is recon. Dispatch it at any point.
 - Dispatch is one level deep throughout (§ Definition rules), so every stage is the manager's to open and close.
 - The manager keeps `.workkit/agents/session.md` current as it goes.
@@ -230,16 +235,22 @@ flowchart TB
 - Inside a batch every issue builds at once.
   - The manager never serializes the issues of a batch unless the owner asks.
   - A shared seam is handled by grouping, never by waiting.
-- Batches run one at a time, the next starting once the current one has parked.
+- The manager builds the plan's current batch, the one its `[Batch N/M]` line names.
+  - The batch behind it is next. The owner may ask for one batch at a time or for several in one go.
 - The manager picks the issues of each batch and the order of the batches, unless the owner directs either.
   - The manager's own earlier plan, order, or session file never serializes a batch.
   - Order belongs to batches and ships, never to the issues inside one.
+- The plan is the file `workkit batch` keeps (`hooks.md` § `workflow:batch`).
+  - It directs the order of the manager's issue work, and is never a gate or a label.
+  - The manager enters a batch with `workkit batch add` when the owner asks for that work, never ahead of the ask.
+  - A claim puts an unplanned issue in a new last batch by itself.
+  - `workkit batch show` prints the plan.
 - The start rule: a batch is what is specced and authorized the moment the manager has hands free, and it spawns then.
   - A specced issue never waits for another issue's Spec.
   - Nor for an answer to a question about other work, or for a ship question about a parked batch.
 - A member may arrive while the batch builds (a new Spec accepted, an inbox item the owner dictates).
   - It joins the batch as a new group when its seams are free of every running group's files.
-  - Else it starts the next batch.
+  - Else it is a new last batch of the plan.
   - The grouping comment on its claim says which.
 - A parked batch on the tree is no reason to wait.
   - The next batch builds on top of it, and the ship carries what passed.
@@ -293,11 +304,9 @@ flowchart TB
 
 ### Watching a run
 
-- A run the manager starts in the background is one the supervisor reads, never a bare background command:
-  - any `npm test` npm's script shell runs, the root's and a narrowed `npm test -- <files>` alike, or `workkit test` from any folder of the repo;
-  - `workkit prove`;
-  - or `workkit supervise -- <command>`, for any other run (a lane, a build).
-- Wrapping one of the first two in `workkit supervise` changes nothing: it runs inside that one supervised run (`workflow/README.md`, the `supervise.js` entry).
+- A run the manager starts in the background, a lane or a build, is one the supervisor reads through `workkit supervise -- <command>`, never a bare background command; a test run is a worker's (§ File-handoff convention, the handoff table).
+- Any `npm test` npm's script shell runs, the root's and a narrowed `npm test -- <files>` alike, `workkit test` and `workkit prove` are supervised runs already.
+  - Wrapping one in `workkit supervise` changes nothing: it runs inside that one supervised run (`workflow/README.md`, the `supervise.js` entry).
 - The supervised call ends with the command's own code, 124 after a frozen end, or 125 on a look (`tests.md` § The checks).
   - A narrowed run's output ends with `script-shell: exit <code>`, its stderr on stdout (`workflow/README.md`, the `script-shell.js` entry).
 - On 125 the manager reads the evidence and the log's last lines.
@@ -314,6 +323,18 @@ flowchart TB
 - The manager may end, without asking, a run its own session started.
   - It never ends a process the run did not start.
 - Every freeze, its cause and what was done are said in the report.
+- The worker's half: a worker handed a run (the ship's root run, a test worker's list) keeps it in the foreground, one call with a timeout long enough to finish.
+  - On a look (125) it uses the same reads the manager does: the evidence, the log's last lines, then `workkit watch` or `workkit watch --end`, each its own Bash call.
+  - A frozen end, or an end it asked for, is a stop: it reports `BLOCKED` with the evidence, and the cause is the manager's to find.
+- A crew agent starts no background command and searches nothing outside the repo and the kit, the whole disk least of all.
+  - `../agents/scout.md`, `../agents/worker.md` and `../agents/verifier.md` carry both halves in § Behavior; `../agents/advisor.md` and `../agents/reviewer.md`, which have no Bash, carry the search half.
+  - The agent runs each command in the foreground, with a timeout long enough to finish.
+  - Scout, worker and verifier hold `TaskStop` in their `tools`, so each can stop a command the guard below names.
+- `safety:background-guard` enforces the first half for every subagent (`hooks.md` § `safety:background-guard`):
+  - a subagent's background Bash call is refused;
+  - a subagent that stops while a command it started still runs is sent back once, and the command is marked left behind at that same stop;
+  - the manager's stop is told once of each left-behind command still running, to stop it or say why it runs.
+- The search half stays a rule line, since no guard reads a command's text.
 
 ## Agents from other repos
 
@@ -351,6 +372,39 @@ flowchart TB
 
 ## File-handoff convention (all dispatches)
 
+- Every job the manager hands off takes one shape: one brief filled from one `briefs/` template, one class agent, one report back, and the manager rules on the report.
+  - The start is the owner's word or a skill's step.
+  - The manager fills one template and starts one class agent, said in chat.
+  - A job that can stop names its stops in its template's `## Stops`: the agent reports `BLOCKED`, the manager decides or asks the owner, then resumes the same agent.
+  - The report comes once, status first. The manager relays it or rules on it.
+- A skill keeps only its own job's facts (what its brief carries, which steps are whose) and points here for the shape.
+- Every template opens with a `# Brief: ` line, then a `- Role:` line naming its `workkit:<class>`, a `- Repo: {{repo}}` line and a `- Kit: {{kit}}` line, and holds a `## Report` section.
+- The handoffs, each job with its class and its template; a template may serve several jobs:
+
+| Job | Class | Template |
+|---|---|---|
+| A build's source half (`../skills/feature/SKILL.md` § Crew staging) | `workkit:worker` | `briefs/feature-developer.md` |
+| A build's test half | `workkit:worker` | `briefs/test-developer.md` |
+| A build with no test surface | `workkit:worker` | `briefs/docs-developer.md` |
+| A range of a CHANGELOG rewrite (`../skills/migrate/SKILL.md` § Split the work by version section) | `workkit:worker` | `briefs/docs-developer.md` |
+| A group's blind verify | `workkit:verifier` | `briefs/group-verifier.md` |
+| The light pass over a review's fixes | `workkit:verifier` | `briefs/fix-verifier.md` |
+| Recon: a question the accepted Spec left open at build time (`../skills/feature/SKILL.md` § 1), or any question the manager asks | `workkit:scout` | `briefs/recon-scout.md` |
+| The sweep of a finding's whole class (`../skills/feature/SKILL.md` § Crew staging) | `workkit:scout` | `briefs/recon-scout.md` |
+| The Spec draft (`../skills/feature/SKILL.md` § 0a) | `workkit:worker` | `briefs/spec-worker.md` |
+| The status brief (`../skills/status/SKILL.md` § The handoff) | `workkit:scout` | `briefs/status-scout.md` |
+| A test run: a package the park's flip lists as missing, or a root run outside a ship or commit | `workkit:worker` | `briefs/test-worker.md` |
+| A plan or a hard call, in a session below the frontier tier | `workkit:advisor` | `briefs/plan-advisor.md` |
+| A ship, a commit or a push (`../skills/ship/SKILL.md` § The handoff) | `workkit:worker` | `briefs/ship-worker.md` |
+| The review's Compliance + spec lens (`../skills/review/SKILL.md` § 2) | `workkit:reviewer` | `briefs/compliance-reviewer.md` |
+| The review's Bugs lens | `workkit:scout` | `briefs/bugs-scout.md` |
+| The review's Simplification lens | `workkit:scout` | `briefs/simplification-scout.md` |
+| The review's History lens | `workkit:scout` | `briefs/history-scout.md` |
+| The review's Firestore rules lens | `workkit:scout` | `briefs/firestore-scout.md` |
+| The review's Parity lens | `workkit:scout` | `briefs/parity-scout.md` |
+| The review's light tier | `workkit:verifier` | `briefs/light-reviewer.md` |
+| The review's scorer | `workkit:verifier` | `briefs/review-scorer.md` |
+
 - A chat-inline brief bloats the dispatching context.
 - A report file the dispatcher then has to open is a round trip nobody needs.
 - So the two halves go opposite ways:
@@ -363,7 +417,7 @@ flowchart TB
    - The owner saying "brief me" is asking for a chat summary, never a file.
    - A brief also NAMES the framework guide(s) the agent must read before its first edit.
      - So that reading is routed by the dispatcher instead of guessed at.
-   - A brief starts from its role template in `../briefs/` (`<job>-<role>.md`, one per crew role).
+   - A brief starts from its job's template in the table above (`<job>-<role>.md` in `../briefs/`).
      - The dispatcher fills the slots with the task's facts and restates nothing fixed.
    - Three layers, only the top one written per task:
      - the agent file says who the agent is;

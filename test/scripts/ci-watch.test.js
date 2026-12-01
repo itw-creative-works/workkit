@@ -36,7 +36,7 @@ const runRow = (id, name) => ({
  * with GitHub's 502 on stderr; `viewFails` the run ids whose `--json` view fails with it. `prs` is what
  * `gh pr list` answers, `prFails` one that fails, `prRaw` one that answers that text instead. `watchSleep`
  * seconds hang every `gh run watch` before it answers, and each watch writes its pid to `watch-<id>.pid`
- * first. The repo gitignores `.workkit/*`, so the watch log is `.workkit/ci.log`.
+ * first. The repo gitignores `.workkit/*`, so the watch log is `.workkit/logs/ci.log`.
  */
 const makeWorld = ({
   runs = [], empty = 0, red = [], views = {}, logs = {}, down = [], listFails = false, listRaw = null, workflows = null,
@@ -131,7 +131,7 @@ const makeWorld = ({
 
   return {
     dir, repo, sub: path.join(repo, 'sub'), bin, fx, home: path.join(dir, 'home'), tmp: path.join(dir, 'tmp'),
-    ciLog: path.join(repo, '.workkit', 'ci.log'),
+    ciLog: path.join(repo, '.workkit', 'logs', 'ci.log'),
     calls: () => readArgv(logFile),
   };
 };
@@ -642,7 +642,7 @@ describe('ship watch: refusals', () => {
 });
 
 describe('ship watch: the detached watch', () => {
-  test('the answer reaches stdout and .workkit/ci.log alike, from the watching line to the exit line', async () => {
+  test('the answer reaches stdout and .workkit/logs/ci.log alike, from the watching line to the exit line', async () => {
     const w = makeWorld({ runs: [runRow(81, 'Checks')] });
     const { code, out, err } = runWatch(w, [SHA]);
     const lines = [
@@ -669,7 +669,7 @@ describe('ship watch: the detached watch', () => {
     const logFile = path.join(w.repo, 'logs', 'ci.log');
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : null;
     expect(logText, `the log is ${logFile}, holding what stdout showed`).toBe(r.out);
-    expect(readLog(w), 'nothing at .workkit/ci.log').toBe(null);
+    expect(readLog(w), 'nothing at .workkit/logs/ci.log').toBe(null);
     cleanup(w.dir);
   });
 
@@ -684,7 +684,7 @@ describe('ship watch: the detached watch', () => {
     const marker = path.join(path.dirname(path.dirname(suite)), 'claude-ci.log', path.basename(suite));
     expect(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : null, `the log is ${marker}, holding what stdout showed`).toBe(r.out);
     expect(fs.existsSync(path.join(w.repo, 'logs')), 'nothing in logs/').toBe(false);
-    expect(readLog(w), 'nothing at .workkit/ci.log').toBe(null);
+    expect(readLog(w), 'nothing at .workkit/logs/ci.log').toBe(null);
     cleanup(w.dir);
   });
 

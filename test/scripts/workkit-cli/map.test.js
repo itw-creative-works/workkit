@@ -22,7 +22,7 @@ describe('workkit: the map', () => {
     const entries = lines(runCli(world, []).out);
     const verbs = [
       'ship items', 'ship release', 'ship watch', 'ship plan', 'ship publish', 'ship cut', 'ship deploy', 'review covers', 'review mark',
-      'triage mark', 'checkpoint safe', 'proof red', 'changelog lint', 'state [repo]',
+      'triage mark', 'checkpoint safe', 'batch show', 'batch add', 'batch remove', 'proof red', 'changelog lint', 'state [repo]',
     ];
     const missing = verbs.filter((v) => !entries.some((l) => l.startsWith(v)));
     expect(missing.join(', '), 'the map entries it lacks').toBe('');

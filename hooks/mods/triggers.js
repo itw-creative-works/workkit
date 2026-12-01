@@ -1,9 +1,8 @@
 /**
  * hooks/mods/triggers.js: the one home of every owner word that starts a
- * workflow step (docs/hooks.md § Owner words). A reminder's `order` pattern
- * matches through `triggered`; an order word's meaning is read by `ordersIn`:
- * its bare line counts with no model asked, and any other mention goes to the
- * reader (owner-reader.js) through the seam the caller hands in.
+ * workflow step (docs/hooks.md § Owner words), each read on one path by
+ * `wordsIn`: its bare line counts with no model asked, and any other mention
+ * goes to the reader (owner-reader.js) through the seam the caller hands in.
  */
 
 import { isSystemPrompt } from './frame.js';
@@ -16,93 +15,153 @@ export const MAX_ORDERS = 9;
 const whole = (word) => String.raw`(?<![a-z0-9/-])${word}(?![a-z0-9/-])`;
 
 /**
- * An order word's two patterns: `mention`, the whole word anywhere; `alone`,
- * a line holding only the word, maybe with a closing `.` or `!`, and for a
- * `command` also the slash command `/workkit:<word>` or `/<word>` first on its
- * line, whatever follows.
- * @param {string} word the word, lowered
- * @param {{command?: boolean}} [shape]
- * @returns {{mention: RegExp, alone: RegExp}}
+ * An entry's `alone` pattern: a line holding only one of `words`, maybe with
+ * one closing mark of `marks`, and a line opening with one of the slash
+ * `commands`, whatever follows it.
+ * @param {string[]} words the words whose bare line counts
+ * @param {string} marks the closing marks a bare line may take
+ * @param {string[]} commands the slash commands, without their `/`
+ * @returns {RegExp}
  */
-function orderWord(word, { command = false } = {}) {
-  const alone = [String.raw`^\s*${word}[.!]?\s*$`];
-  if (command) alone.push(String.raw`^\s*/(?:workkit:)?${word}(?=\s|$)`);
-  return { mention: new RegExp(whole(word), 'm'), alone: new RegExp(alone.join('|'), 'm') };
+function aloneLine(words, marks, commands) {
+  const alone = [String.raw`^\s*(?:${words.join('|')})[${marks}]?\s*$`];
+  if (commands.length) alone.push(String.raw`^\s*/(?:${commands.join('|')})(?=\s|$)`);
+  return new RegExp(alone.join('|'), 'm');
 }
 
 /**
- * Every owner word, by name. The order words `file`, `ship`, `commit` and
- * `push` (owner-pass.js); the reminders `checkpoint` (docs:checkpoint),
- * `feature` and `featureWeak` (workflow:feature's strong and weak match).
+ * An order word: `mention`, the whole word anywhere; `alone`, a line holding
+ * only the word, maybe with a closing `.` or `!`, or one of its `commands`
+ * first on its line; `unanswered` 0, since an order nobody could read orders
+ * nothing.
+ * @param {string} word the word, lowered
+ * @param {string[]} [commands] its slash commands, without their `/`
+ * @returns {{mention: RegExp, alone: RegExp, unanswered: 0}}
+ */
+function orderWord(word, commands = []) {
+  return { mention: new RegExp(whole(word), 'm'), alone: aloneLine([word], '.!', commands), unanswered: 0 };
+}
+
+/**
+ * A reminder word: `mention` as given; `alone`, a line holding only one of
+ * `words`, maybe with one closing mark of `marks`, or one of its `commands`
+ * first on its line; `unanswered` 1, since a reminder nobody could read still
+ * fires.
+ * @param {RegExp} mention the tripwire
+ * @param {string[]} words the words whose bare line counts
+ * @param {{marks?: string, commands?: string[]}} [shape]
+ * @returns {{mention: RegExp, alone: RegExp, unanswered: 1}}
+ */
+function reminderWord(mention, words, { marks = '.!?', commands = [] } = {}) {
+  return { mention, alone: aloneLine(words, marks, commands), unanswered: 1 };
+}
+
+/**
+ * Every owner word, by name, in the table's order. The order words `file`,
+ * `ship`, `commit` and `push` open a grant (owner-pass.js); the reminder words
+ * `pass` (workflow:pass), `compact` (docs:checkpoint) and `issue`
+ * (workflow:feature) hand the agent a reminder.
  */
 export const TRIGGERS = {
   file: orderWord('file'),
-  ship: orderWord('ship', { command: true }),
+  ship: orderWord('ship', ['workkit:ship', 'ship']),
   commit: orderWord('commit'),
   push: orderWord('push'),
+  // "pass?" by itself is a question, so it goes to the reader.
+  pass: reminderWord(new RegExp(whole('pass'), 'm'), ['pass'], { marks: '.!' }),
   // `compact` is a substring on purpose (`compaction`, `/compact`); `context`
   // fires only beside a follower on its own line, each bounded by a non-letter.
-  checkpoint: { order: /compact|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context/m },
-  // `#N` or a whole-word queue phrase (`presume` is not `resume`).
-  feature: { order: /#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|what next|what'?s next|what'?s left|continue|resume|keep going|what now|next one|go now|lets do|let's do|finish up|task list|the queue|the batch|open items|the board)([^a-z]|$)/m },
-  // A bare 2 to 4 digits bounded by non-alphanumerics, maybe a port or a year.
-  featureWeak: { order: /(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)/m },
+  compact: reminderWord(/compact|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context/m, ['compact'], { commands: ['compact'] }),
+  // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits.
+  issue: reminderWord(/#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|what next|what'?s next|what'?s left|continue|resume|keep going|what now|next one|go now|lets do|let's do|finish up|task list|the queue|the batch|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)/m, ['continue', 'resume']),
 };
 
-/** The order words, the entries with a `mention`, in the table's order: each opens a grant (owner-pass.js). */
-export const ORDER_WORDS = Object.keys(TRIGGERS).filter((name) => TRIGGERS[name].mention);
+/** The order words, the entries an unread message orders nothing of, in the table's order: each opens a grant (owner-pass.js). */
+export const ORDER_WORDS = Object.keys(TRIGGERS).filter((name) => TRIGGERS[name].unanswered === 0);
 
-// The prompt as every pattern reads it: ASCII letters lowered and a curly
-// apostrophe as a straight one; null for an empty prompt or a harness frame.
-function readable(prompt) {
+/**
+ * A count of 0 for every word of the table, in its order.
+ * @returns {Record<string, number>}
+ */
+export function zeroCounts() {
+  return Object.fromEntries(Object.keys(TRIGGERS).map((word) => [word, 0]));
+}
+
+// A block wrapped in a tag pair, `<name ...>` through its `</name>` in any
+// letter case, holding no opening of its own name: a paste or any other text
+// the owner did not type, innermost first. A tag with no closing pair stays.
+const WRAPPED = /<([A-Za-z][A-Za-z0-9_.:-]*)(?:\s[^>]*)?>(?:(?!<\1[\s>])[\s\S])*?<\/\1\s*>/gi;
+
+// The owner's own text, every wrapped block taken out, the innermost first
+// until nothing changes; null for an empty prompt or a harness frame.
+function ownText(prompt) {
   if (!prompt || isSystemPrompt(prompt)) return null;
-  return lowered(String(prompt).replaceAll('’', "'"));
+  let own;
+  let left = String(prompt);
+  do {
+    own = left;
+    left = own.replace(WRAPPED, '');
+  } while (left !== own);
+  return own;
+}
+
+// The owner's text as every pattern reads it: ASCII letters lowered and a
+// curly apostrophe as a straight one.
+function readable(own) {
+  return lowered(own.replaceAll('’', "'"));
 }
 
 /**
- * Whether the owner's message gives a reminder: its `order` matches anywhere
- * in the whole text. An empty prompt or a harness frame (isSystemPrompt) gives none.
- * @param {'checkpoint'|'feature'|'featureWeak'} name the reminder
- * @param {string} prompt the prompt
- * @returns {boolean}
- */
-export function triggered(name, prompt) {
-  // An order word or an unknown name here is a caller's bug: only a reminder has `order`.
-  const order = Object.hasOwn(TRIGGERS, name) ? TRIGGERS[name].order : undefined;
-  if (!order) throw new Error(`triggers: no reminder named ${name}`);
-  const text = readable(prompt);
-  return text !== null && order.test(text);
-}
-
-const noOrders = () => Object.fromEntries(ORDER_WORDS.map((word) => [word, 0]));
-
-/**
- * What the owner's message orders: a count for each order word and the words
- * it says no to. No mention asks no model; a bare line (`alone`) orders its
- * word once; any other mention goes to `read`, once, with the whole message
- * and the words mentioned there. Its answer joins the bare lines' (the higher
- * count), a no ordering its word zero times; a `null` is no answer.
+ * What the owner's own text (wrapped blocks out) asks for: a count for each
+ * word and the order words it says no to. A bare line (`alone`) counts its
+ * word once with no model; any other mention goes to `read` once, with that
+ * whole text. An answer joins the bare counts (the higher), a no zeroing its
+ * word; no answer gives each asked word its `unanswered` count at least. A
+ * word in `skip` is not matched, not asked, and 0.
  * @param {string} prompt the owner's prompt
- * @param {(prompt: string, words: string[]) => Promise<{orders: object, noes: string[]}|null>} read the reader's
- *   seam (ownerReader): every order word counted and held to MAX_ORDERS, `noes` only words asked about
- * @returns {Promise<{orders: Record<string, number>, noes: string[]}>}
+ * @param {(prompt: string, words: string[]) => Promise<{counts: object, noes: string[]}|{why: string}>} read the reader's seam (ownerReader)
+ * @param {string[]} [skip] the words left out of this read
+ * @returns {Promise<{counts: Record<string, number>, noes: string[], outcome: 'none'|'bare'|'read'|'unanswered', why?: string}>}
  */
-export async function ordersIn(prompt, read) {
-  const orders = noOrders();
-  const text = readable(prompt);
-  if (text === null) return { orders, noes: [] };
+export async function wordsIn(prompt, read, skip = []) {
+  const counts = zeroCounts();
+  const own = ownText(prompt);
+  if (own === null) return { counts, noes: [], outcome: 'none' };
+  const live = Object.keys(TRIGGERS).filter((word) => !skip.includes(word));
   const mentioned = new Set();
-  for (const line of text.split(/\r?\n/)) {
-    const bare = ORDER_WORDS.find((word) => TRIGGERS[word].alone.test(line));
-    if (bare) orders[bare] = Math.min(orders[bare] + 1, MAX_ORDERS);
-    else for (const word of ORDER_WORDS) if (TRIGGERS[word].mention.test(line)) mentioned.add(word);
+  let bare = false;
+  for (const line of readable(own).split(/\r?\n/)) {
+    const alone = live.find((word) => TRIGGERS[word].alone.test(line));
+    if (alone) {
+      counts[alone] = Math.min(counts[alone] + 1, MAX_ORDERS);
+      bare = true;
+    } else for (const word of live) if (TRIGGERS[word].mention.test(line)) mentioned.add(word);
   }
-  if (mentioned.size === 0) return { orders, noes: [] };
-  const words = ORDER_WORDS.filter((word) => mentioned.has(word));
-  const answer = await read(prompt, words);
-  if (answer === null) return { orders, noes: [] };
-  for (const word of words) orders[word] = Math.max(orders[word], answer.orders[word]);
+  if (mentioned.size === 0) return { counts, noes: [], outcome: bare ? 'bare' : 'none' };
+  const words = live.filter((word) => mentioned.has(word));
+  const answer = await read(own, words);
+  if ('why' in answer) {
+    for (const word of words) counts[word] = Math.max(counts[word], TRIGGERS[word].unanswered);
+    return { counts, noes: [], outcome: 'unanswered', why: answer.why };
+  }
+  for (const word of words) counts[word] = Math.max(counts[word], answer.counts[word]);
   // A no wins over a bare line and over a count alike.
-  for (const word of answer.noes) orders[word] = 0;
-  return { orders, noes: answer.noes };
+  for (const word of answer.noes) counts[word] = 0;
+  return { counts, noes: answer.noes, outcome: 'read' };
+}
+
+/**
+ * A read's verdict for the prompt's safety:owner-pass line in the hooks log:
+ * `none`; `bare: <words>` (each word counted); `read: <word>=<n> ...` (each
+ * word asked about, its final count); `unanswered (<why>): <words>` (each word
+ * asked about). Every list is in the table's order; `why` is kept on one line.
+ * @param {{counts: Record<string, number>, outcome: string, why?: string}} said wordsIn's result
+ * @param {string[]} asked the words the reader was asked about
+ * @returns {string}
+ */
+export function wordsVerdict(said, asked) {
+  if (said.outcome === 'none') return 'none';
+  if (said.outcome === 'bare') return `bare: ${Object.keys(TRIGGERS).filter((word) => said.counts[word] > 0).join(', ')}`;
+  if (said.outcome === 'read') return `read: ${asked.map((word) => `${word}=${said.counts[word]}`).join(' ')}`;
+  return `unanswered (${String(said.why).replace(/\s+/g, ' ').trim()}): ${asked.join(', ')}`;
 }

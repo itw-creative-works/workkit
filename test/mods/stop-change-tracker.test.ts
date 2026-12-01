@@ -5,7 +5,7 @@
 // The verdict's own cases are test/hooks/change-tracker.test.js.
 
 import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, hooksLog, row, REPO, PLAIN, HOME, SID, SESSION_NOW } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, blockOf, row, REPO, PLAIN, HOME, SID, SESSION_NOW } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 
 const PROMPT = 'The working tree has uncommitted code/config changes. (fixture prompt.md)'
@@ -56,7 +56,6 @@ const world = (on: any, opts: any = {}) => mkWorld(on, {
   kit: { 'hooks/mods/change-tracker/prompt.md': PROMPT, ...(opts.kit || {}) },
   files: { [`${REPO}/app.js`]: 'two\n', ...(opts.files || {}) },
 })
-const blockOf = (r: any) => (typeof r?.block === 'string' ? r.block : null)
 
 describe('classic.Stop: docs:change-tracker, the Contract cases', () => {
   test('given uncommitted code, a journal line adding status:qa to #12 this turn and no previous fingerprint: { block } with the nag, the state file holds the sha1', async ($, on) => {

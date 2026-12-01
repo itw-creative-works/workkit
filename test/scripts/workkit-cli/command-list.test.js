@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { describe, test, expect } = require('../../lib/harness');
 const {
-  WORKFLOW_DIR, COMMAND_TABLE: TABLE, cleanup, mkWorld, runCli, mkPartialKit, mkSetupKit,
+  WORKFLOW_DIR, COMMAND_TABLE: TABLE, SHIP_WORKER, expectRules, cleanup, mkWorld, runCli, mkPartialKit, mkSetupKit,
 } = require('./helpers');
 
 const {
@@ -108,8 +108,9 @@ describe('workkit setup: a list with no ask entry', () => {
     expect(code, `exit 0, got: ${said}`).toBe(0);
     const moved = TABLE.map(([c, p]) => [c, c === 'ship deploy' ? 'allow' : p]);
     const written = JSON.parse(fs.readFileSync(settings, 'utf8'));
-    expect(JSON.stringify(written.permissions && written.permissions.allow), `every allow rule, the deploy's among them, got: ${said}`)
-      .toBe(JSON.stringify([...tableWith('allow', moved).map((c) => `Bash(workkit ${c}:*)`), 'Bash(npm publish:*)']));
+    expect(Array.isArray(written.permissions && written.permissions.allow), `an allow list is written, got: ${said}`).toBeTruthy();
+    expectRules(written.permissions.allow, [...tableWith('allow', moved).map((c) => `Bash(workkit ${c}:*)`), ...SHIP_WORKER],
+      `every allow rule, the deploy's among them, got: ${said}`);
     const warned = said.split('\n').filter((l) => l.includes('⚠') && l.includes('allow:'));
     expect(JSON.stringify(warned), 'no warning about the rules').toBe('[]');
     expect(JSON.stringify(Object.keys(written.permissions)), 'and no permissions.ask key').toBe('["allow"]');

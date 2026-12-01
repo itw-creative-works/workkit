@@ -1,6 +1,6 @@
 ---
 name: checkpoint
-description: Apply the chat to the board before a compaction. Every owner verdict, decision and question filed onto its issue, session.md trimmed. - Use on "checkpoint", "harden this chat", "save the conversation", and on ANY line about compacting, clearing, or restarting the chat or context.
+description: Apply the chat to the board before a compaction. Every owner verdict, decision and question filed onto its issue, session.md trimmed. - Use on "checkpoint", "harden this chat", "save the conversation", and when the owner compacts, clears or leaves the chat now, or asks whether it is safe to. Talk about a later new chat, or about what to do when a chat gets long, is not it.
 user-invocable: true
 ---
 
@@ -12,12 +12,14 @@ user-invocable: true
 - **Invoking it is the owner's word to file AND to apply every status change they spoke**, for this run only.
 - It drains the CONVERSATION, never the capture file. That stays `workkit:triage`'s (spec § Capture).
 
-## The trigger is loose on purpose
+## The trigger: the owner leaving the chat now, or asking whether it is safe to
 
-- Any line that mentions compacting, in any form, fires it: compact, compaction, `/compact`, context full or low or running out, clear the chat, new chat, fresh session, start over.
+- A line that mentions compacting, in any form, is read on the one path every owner word takes: compact, compaction, `/compact`, context full or low or running out, clear the chat, new chat, fresh session, start over (`docs/hooks.md` § Owner words).
+  - A bare `compact` or `/compact` line fires it with no model asked.
+  - Any other mention is the reader's call: it fires when the owner is about to compact, clear or leave the chat, or asks whether they can, and not on talk about what to do when a chat gets long, a plan for later, or a question about something said earlier.
 - A question form ("can I compact?", "should I compact?") is answered by running this skill first, then yes.
-- The `docs:checkpoint` hook (`hooks/mods/checkpoint.js`) matches those phrases deterministically on every prompt and injects the instruction to run this skill.
-- The description above is the judgment fallback for a phrasing the pattern misses.
+- The `docs:checkpoint` hook (`hooks/mods/checkpoint.js`) injects the instruction to run this skill when that read fires.
+- The description above states the same rule, so a phrasing the mention pattern misses fires it only when the owner compacts, clears or leaves the chat now, or asks whether it is safe to.
 
 ## 1. Enumerate FIRST, before touching anything
 
@@ -59,6 +61,7 @@ user-invocable: true
 ## 4. Update `.workkit/agents/session.md`
 
 - One bullet per item now in flight or queued, each pointing at its issue.
+  - The batches themselves are `workkit batch`'s plan, never bullets here: `## Queue` holds only what comes next outside it.
 - DELETE the bullets the issues now hold: the file is a queue, not a journal.
 - The 40-line bar and the 350-character bullet cap hold (spec § Capture, `docs:session-guard`).
 

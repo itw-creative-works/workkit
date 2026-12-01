@@ -1,6 +1,6 @@
 // Tests for the pure helpers in hooks/mods/markers.js: the gh journal mark (journalSizes, the folder's sized
 // listing, journalMarkText and journalMarks, the mark's text and its read back, and journalsGrown, the pick of the
-// journals a Bash call's Post hook reads), the call's marks on a real disk (markCall, callSince and journalSize in
+// journals a Bash call's Post hook reads, and journalLines, their lines read), the call's marks on a real disk (markCall, callSince and journalSize in
 // hooks/mods/guards.js), the marker paths, the folders Git Bash means by a path, the home variables only Git Bash
 // can read, editPass (the one writer of a session's pass), and sessionPath,
 // the session's PATH with the git shim's folder first. The mark written and read through the hooks module:
@@ -70,6 +70,19 @@ describe('markers: journalsGrown', () => {
   });
 });
 
+describe('markers: journalLines, the gh journal\'s lines read', () => {
+  const line = (n, session) => `${1700000000000 + n}\tissue\tedit\tacme/repo\t${n}\tstatus:building\tstatus:specced\t/w/repo\t${session}`;
+  const read = (n, session) => ({
+    ms: 1700000000000 + n, verb: 'issue', sub: 'edit', repo: 'acme/repo', numbers: [String(n)], add: ['status:building'], remove: ['status:specced'], cwd: '/w/repo', session,
+  });
+
+  test('a line of nine fields carries the session that ran gh, its last field, an empty one as \'\'; a line of eight is left out', () => {
+    const eight = `1700000000003\tissue\tedit\tacme/repo\t3\tstatus:building\tstatus:specced\t/w/repo`;
+    const text = `${line(1, 'sess-2')}\n${eight}\n${line(2, '')}\n`;
+    expect(markers().journalLines(text)).toEqual([read(1, 'sess-2'), read(2, '')]);
+  });
+});
+
 describe('markers: the call\'s marks on disk, markCall, callSince and journalSize in hooks/mods/guards.js', () => {
   const guards = () => mods('guards');
   const CALL_MS = 1700000000000;
@@ -111,14 +124,14 @@ describe('markers: the call\'s marks on disk, markCall, callSince and journalSiz
     expect(w.starts, 'no rm, nor any other program').toEqual([]);
 
     // A line the gate kept: an empty mark read as a mark of no journals would hand it over as the call's.
-    fs.appendFileSync(w.journal, `${CALL_MS}\tissue\tedit\tacme/repo\t12\tstatus:qa\t\t\n`);
+    fs.appendFileSync(w.journal, `${CALL_MS}\tissue\tedit\tacme/repo\t12\tstatus:qa\t\t\tsess-1\n`);
     expect(await guards().callSince(w.io, w.env, 'toolu_1'), 'the next read: no marker, so no lines and no start').toEqual({ lines: [], since: null, began: null });
     expect(w.starts, 'and still no program').toEqual([]);
   });
 
   // A journal line the gate writes, its cwd empty so the opt-in filter keeps it, and the line read back.
-  const lineOf = (n, repo) => `${CALL_MS + n}\tissue\tedit\t${repo}\t${n}\tstatus:qa\t\t\n`;
-  const parsed = (n, repo) => ({ ms: CALL_MS + n, verb: 'issue', sub: 'edit', repo, numbers: [String(n)], add: ['status:qa'], remove: [], cwd: '' });
+  const lineOf = (n, repo) => `${CALL_MS + n}\tissue\tedit\t${repo}\t${n}\tstatus:qa\t\t\tsess-1\n`;
+  const parsed = (n, repo) => ({ ms: CALL_MS + n, verb: 'issue', sub: 'edit', repo, numbers: [String(n)], add: ['status:qa'], remove: [], cwd: '', session: 'sess-1' });
 
   test('a journal that grew after the mark: callSince reads the lines it gained, not those before the mark, and no program starts', async () => {
     const w = diskWorld();
@@ -190,6 +203,14 @@ describe('markers: the marker paths', () => {
   test('case 2: the checkpoint marker and a pass are their kind\'s folder plus the session key', async () => {
     expect(await markers().checkpointMarkerPath('s-1', '/h'), 'the checkpoint marker').toBe('/h/markers/claude-checkpoint-marker/s_1');
     expect(await markers().passPath('ship', 's-1', '/h'), 'the ship pass').toBe('/h/markers/claude-ship-pass/s_1');
+  });
+
+  test('batchHomePath, the session\'s recorded project root, is the batch-home folder plus the session key', async () => {
+    expect(await markers().batchHomePath('s-1', '/h'), 'the path').toBe('/h/markers/claude-batch-home/s_1');
+  });
+
+  test('batchFreshPath, the refresh marker of a plan\'s repo root, is the batch-fresh folder plus the sha of the root', async () => {
+    expect(await markers().batchFreshPath('/repos/thing', '/h'), 'the path').toBe(`/h/markers/claude-batch-fresh/${SHA1_THING}`);
   });
 });
 

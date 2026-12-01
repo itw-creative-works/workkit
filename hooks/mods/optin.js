@@ -1,7 +1,7 @@
 /**
- * hooks/mods/optin.js: the roster's one reader, a folder's origin slug, a
- * file's path from its repo root, the root of the repo holding a folder, and
- * the folder a gh journal line's call acted on.
+ * hooks/mods/optin.js: the roster's one reader and its enabled roots, a
+ * folder's origin slug, a file's path from its repo root, the root of the repo
+ * holding a folder, and the folder a gh journal line's call acted on.
  */
 
 import { rosterFile, userDirOf } from './log.js';
@@ -20,8 +20,18 @@ export async function rosterOf(env, read) {
 }
 
 /**
+ * The paths of the roster's enabled entries, in its order: the one rule for
+ * which roster repos are in.
+ * @param {object|null} roster the parsed roster (rosterOf)
+ * @returns {string[]}
+ */
+export function enabledRoots(roster) {
+  return Object.entries(roster?.repos ?? {}).filter(([, state]) => state === 'enabled').map(([path]) => path);
+}
+
+/**
  * The rostered folder whose origin is `slug`, any letter case, enabled
- * entries only.
+ * entries only (enabledRoots).
  * @param {string} slug the repo, owner/name
  * @param {object|null} roster the parsed roster (rosterOf)
  * @param {function} slugOf async, a folder's origin slug
@@ -29,8 +39,8 @@ export async function rosterOf(env, read) {
  */
 export async function rosterPath(slug, roster, slugOf) {
   const want = slug.toLowerCase();
-  for (const [path, state] of Object.entries(roster?.repos ?? {})) {
-    if (state === 'enabled' && String((await slugOf(path)) ?? '').toLowerCase() === want) return path;
+  for (const path of enabledRoots(roster)) {
+    if (String((await slugOf(path)) ?? '').toLowerCase() === want) return path;
   }
   return null;
 }
@@ -114,7 +124,19 @@ export async function rootOf(dir, toplevel, exists) {
   const root = await toplevel(dir);
   if (root || !exists) return root;
   const inGit = dir.search(/\/\.git(\/|$)/);
-  let at = inGit === -1 ? dir : dir.slice(0, inGit) || '/';
-  while (!(await exists(at)) && at !== '/' && at.includes('/')) at = at.slice(0, at.lastIndexOf('/')) || '/';
+  const at = await nearestFolder(inGit === -1 ? dir : dir.slice(0, inGit) || '/', exists);
   return at === dir ? null : toplevel(at);
+}
+
+/**
+ * The nearest folder that is there, at or above `dir`, as the shell climbs;
+ * the climb stops at `/` or a path with no slash left, there or not.
+ * @param {string} dir the folder
+ * @param {function} exists async, whether a path is there
+ * @returns {Promise<string>}
+ */
+export async function nearestFolder(dir, exists) {
+  let at = dir;
+  while (!(await exists(at)) && at !== '/' && at.includes('/')) at = at.slice(0, at.lastIndexOf('/')) || '/';
+  return at;
 }

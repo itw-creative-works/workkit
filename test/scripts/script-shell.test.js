@@ -594,7 +594,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       expect(npm(world, repo, ['test', '--', 'only/one.test.js']).code, 'the narrowed run is green').toBe(0);
       expect(npm(world, repo, ['run', 'build']).code, 'the other script is green').toBe(0);
       expect(!fs.existsSync(suiteLogPath(world.workflowHome, repo)), 'no suite log under the workflow home').toBeTruthy();
-      expect(!fs.existsSync(path.join(repo, '.workkit', 'suite.log')), 'no suite log in the repo').toBeTruthy();
+      expect(!fs.existsSync(path.join(repo, '.workkit', 'logs', 'suite.log')), 'no suite log in the repo').toBeTruthy();
       cleanup(world.root); cleanup(repo);
     });
   });

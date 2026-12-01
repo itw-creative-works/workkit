@@ -76,7 +76,7 @@ const standardsState = ({
 });
 
 const {
-  MODELS, SESSION_NOW, daysBefore, briefMarker, row, ghEntry,
+  MODELS, SESSION_NOW, daysBefore, briefMarker, row, ghEntry, planIssue, planBatch, ghView,
 } = require('./mod-fixtures.mjs');
 
 /**
@@ -106,14 +106,15 @@ const mergedSettings = ({ user, repo } = {}) => {
   return mods('settings').loadSettings(read, { kit: KIT, root: '/w/repo', user: '/w/home/.workkit/settings.json' });
 };
 
-// The order words, in the table's order.
-const ORDER_WORDS = ['file', 'ship', 'commit', 'push'];
+// The owner-word table's words, in its order; the order words are its first four.
+const WORDS = ['file', 'ship', 'commit', 'push', 'pass', 'compact', 'issue'];
+const ORDER_WORDS = WORDS.slice(0, 4);
 
-/** An orders object: a count for every order word, 0 unless `given` names it. */
-const counts = (given = {}) => Object.fromEntries(ORDER_WORDS.map((w) => [w, given[w] ?? 0]));
+/** A counts object: a count for every word of the table, 0 unless `given` names it. */
+const counts = (given = {}) => Object.fromEntries(WORDS.map((w) => [w, given[w] ?? 0]));
 
-/** What ordersIn resolves, and the reader's seam with it: `given` the counts, `noes` the words said no to. */
-const said = (given = {}, noes = []) => ({ orders: counts(given), noes });
+/** The reader's answer, and the counts and noes of what wordsIn resolves: `given` the counts, `noes` the words said no to. */
+const said = (given = {}, noes = []) => ({ counts: counts(given), noes });
 
 // The machine folder and session of `passFacts`. Its first folder is longer than one letter:
 // on Windows the facts read `/w/` as drive W, and the pass would sit under `W:/`.
@@ -165,6 +166,6 @@ const chainFacts = (kind, text) => {
 
 module.exports = {
   mods, textOf, mergedSettings, runResult, stateFacts, reminderFacts, standardsState, REMINDER_ROOT,
-  sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry, ORDER_WORDS, counts, said, passFacts, PASS_HOME,
-  chainFacts,
+  sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry, planIssue, planBatch, ghView, WORDS, ORDER_WORDS, counts, said,
+  passFacts, PASS_HOME, chainFacts,
 };

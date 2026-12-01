@@ -31,6 +31,7 @@ const COMMANDS = [
   { command: 'review', permission: 'allow' },
   { command: 'triage', permission: 'allow' },
   { command: 'checkpoint', permission: 'allow' },
+  { command: 'batch', permission: 'allow' },
   { command: 'proof red', permission: 'none' },
   { command: 'changelog', permission: 'allow' },
   { command: 'tower', permission: 'none' },

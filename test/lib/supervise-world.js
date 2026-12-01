@@ -71,8 +71,8 @@ const mkWorld = ({ check = LONG_CHECK, files = {} } = {}) => {
   };
 };
 
-const runLog = (world) => path.join(world.repo, '.workkit', 'run.log');
-const suiteLog = (world) => path.join(world.repo, '.workkit', 'suite.log');
+const runLog = (world) => path.join(world.repo, '.workkit', 'logs', 'run.log');
+const suiteLog = (world) => path.join(world.repo, '.workkit', 'logs', 'suite.log');
 
 /**
  * `workkit <args>`, workflow/workkit.js under the running node, started and not waited on;

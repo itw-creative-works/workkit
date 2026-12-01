@@ -9,13 +9,14 @@
  */
 
 import { boardGuardGather, boardGuardRepo } from './board-guard.js';
-import { CAPTURE_PATH, changedSince } from './changed.js';
+import { CAPTURE_PATH, changedSince, workkitTopSince } from './changed.js';
 import { changelogGuardVerdict, isChangelog, linterPath } from './changelog-guard.js';
 import { triageGoing, triageMarkerAge } from './markers.js';
 import { repoPathOf } from './optin.js';
 import { sessionGuardVerdict } from './session-guard.js';
 import { testBarContext } from './test-bar.js';
 import { isCodePath, isTestPath, testReminderContext } from './test-reminder.js';
+import { isMachineFolder, logEntryOf, strayEntry, strayNote } from './workkit-guard.js';
 
 /** The most files one call's check runs on; the notice counts the rest. */
 export const CHECK_LIMIT = 50;
@@ -135,11 +136,25 @@ async function linesFor(facts, root, rel) {
   return lines;
 }
 
+// The entries outside the closed list at the top of each root's own `.workkit/`
+// changed since `since`, the kit's own logs (strayEntry) and the repo's own log
+// folder (logEntryOf, read only when an entry is left) left out.
+async function straysOf(facts, roots, since) {
+  const found = await Promise.all(roots.filter((root) => !isMachineFolder(root, facts.env)).map(async (root) => {
+    const names = (await workkitTopSince(facts, root, since)).filter(strayEntry);
+    if (names.length === 0) return [];
+    const logEntry = await logEntryOf(root, facts.env, facts);
+    return names.filter((name) => name !== logEntry).map((name) => ({ root, name }));
+  }));
+  return found.flat();
+}
+
 /**
  * The guard's run over the facts of a Bash call that already ran: every file
  * the call changed since `since` in each of `roots` (at most CHECK_LIMIT),
- * each run through the five write checks in order (writeChecks).
- * @param {{since: number|null, roots: string[], cwd: string, run: function, stat: function, now: function, env: object}} facts
+ * each run through the five write checks in order (writeChecks), and one note
+ * for the stray entries changed at the top of a root's `.workkit/` (strayNote).
+ * @param {{since: number|null, roots: string[], cwd: string, run: function, list: function, stat: function, now: function, env: object}} facts
  *   the call's start time, the opted-in repo roots it began and ended in (runChain cuts them), and the reads
  * @returns {Promise<{context: string}|null>}
  */
@@ -155,6 +170,8 @@ export async function scriptWriteGuard(facts) {
       lines.push(`script-write: the files changed during this Bash call could not be listed (${err.message}), so none in that repo was checked.`);
     }
   }
+  const strays = await straysOf(facts, roots, since);
+  if (strays.length > 0) lines.push(strayNote(strays));
   for (const { root, rel } of changed.slice(0, CHECK_LIMIT)) lines.push(...(await linesFor(facts, root, rel)));
   if (changed.length > CHECK_LIMIT) {
     lines.push(`script-write: ${changed.length} files changed during this Bash call; ${changed.length - CHECK_LIMIT} were not checked, past the ${CHECK_LIMIT} a call is checked for.`);
