@@ -25,6 +25,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 ### Fixed
 
 - [#594](../../issues/594) - A subagent can no longer leave a command running behind it: `safety:background-guard` refuses its background Bash call, and a task still running at its stop is sent back once and named at the manager's next stop.
+- (no issue) - The two `workkit setup` script-shell cases that run with no compiler pass on the Windows runner again: they handed the stand-in `SYSTEMROOT` to the Node they started, which aborted before the step ran, and now hand it to the step's kit alone.
 
 ## [0.111.4] - 2026-11-30
 

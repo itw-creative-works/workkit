@@ -650,9 +650,10 @@ describe('workkit setup: npm script-shell', () => {
     cleanup(world.root);
   });
 
-  // The Windows branch driven from any machine: the system is handed to the
-  // step, and SYSTEMROOT holds a stand-in compiler that writes its -out: file,
-  // read in either slash.
+  // The Windows branch driven from any machine: the kit handed to the step names
+  // the system and a SYSTEMROOT holding a stand-in compiler that writes its -out:
+  // file, read in either slash. The node keeps its real SystemRoot: a Windows Node
+  // started with another aborts before the step runs.
   const winWorld = (world, { compiler = true } = {}) => {
     const { npmrc, env } = withNpm(world);
     // The engine address the built executable hands every call through.
@@ -673,21 +674,21 @@ describe('workkit setup: npm script-shell', () => {
     return {
       npmrc,
       cscCalls: () => readArgv(cscLog),
-      env: { ...env, SYSTEMROOT: systemRoot },
+      call: { env, kit: { platform: 'win32', env: { SYSTEMROOT: systemRoot } } },
     };
   };
   const skipStubCompiler = () => (IS_WINDOWS && 'a stand-in compiler cannot be csc.exe on Windows, which starts only a real program by that name')
     || (!HAS_NPM && 'no npm beside this node');
   // The npm script-shell step, called in a node of its own as a Windows machine runs it.
-  const scriptShell = (world, env, { args = [], quiet = false } = {}) => inNode(world, {
-    file: 'workkit/npm-shell.js', fn: 'scriptShell', args, kit: { platform: 'win32' }, quiet, env,
+  const scriptShell = (world, call, { args = [], quiet = false } = {}) => inNode(world, {
+    file: 'workkit/npm-shell.js', fn: 'scriptShell', args, quiet, ...call,
   });
 
   test("Windows: builds the script shell with the machine's compiler and points npm at it in git's spelling; a second run is current", { skip: skipStubCompiler() }, () => {
     const world = mkWorld();
-    const { npmrc, cscCalls, env } = winWorld(world);
+    const { npmrc, cscCalls, call } = winWorld(world);
     const exe = path.join(world.workflowHome, 'script-shell.exe');
-    const first = scriptShell(world, env);
+    const first = scriptShell(world, call);
     expect(first.code, `exit 0, got: ${first.said}`).toBe(0);
     expect(fs.existsSync(exe), `the executable is built in the machine's own folder, got: ${first.said}`).toBeTruthy();
     const calls = cscCalls();
@@ -698,7 +699,7 @@ describe('workkit setup: npm script-shell', () => {
       .toBe(windowsForm(path.join(fs.realpathSync(WORKFLOW_DIR), 'script-shell.cs')));
     expect(npmrcShell(npmrc), "npm names the executable in git's spelling").toBe(gitPath(exe));
     expect(first.said.includes('npm: built'), `it says what it built, got: ${first.said}`).toBeTruthy();
-    const second = scriptShell(world, env);
+    const second = scriptShell(world, call);
     expect(second.said.includes('npm: script-shell is current'), `a second run is current, got: ${second.said}`).toBeTruthy();
     expect(cscCalls().length, 'and compiles nothing').toBe(1);
     cleanup(world.root);
@@ -706,8 +707,8 @@ describe('workkit setup: npm script-shell', () => {
 
   test('Windows: --auto builds nothing and sets nothing', { skip: skipStubCompiler() }, () => {
     const world = mkWorld();
-    const { npmrc, cscCalls, env } = winWorld(world);
-    const { code, said } = scriptShell(world, env, { quiet: true });
+    const { npmrc, cscCalls, call } = winWorld(world);
+    const { code, said } = scriptShell(world, call, { quiet: true });
     expect(code, `exit 0, got: ${said}`).toBe(0);
     expect(cscCalls().length, `the compiler never ran: ${fmtCalls(cscCalls())}`).toBe(0);
     expect(!fs.existsSync(path.join(world.workflowHome, 'script-shell.exe')), 'no executable was built').toBeTruthy();
@@ -718,13 +719,13 @@ describe('workkit setup: npm script-shell', () => {
 
   test('Windows: doctor warns when the executable is older than its source', { skip: skipStubCompiler() }, () => {
     const world = mkWorld();
-    const { env } = winWorld(world);
+    const { call } = winWorld(world);
     const exe = path.join(world.workflowHome, 'script-shell.exe');
-    const built = scriptShell(world, env);
+    const built = scriptShell(world, call);
     expect(fs.existsSync(exe), `the human path built it, got: ${built.said}`).toBeTruthy();
     const stale = fs.statSync(path.join(WORKFLOW_DIR, 'script-shell.cs')).mtimeMs / 1000 - 3600;
     fs.utimesSync(exe, stale, stale);
-    const { code, err } = scriptShell(world, env, { args: ['doctor'] });
+    const { code, err } = scriptShell(world, call, { args: ['doctor'] });
     expect(code, `doctor asks for attention, got: ${err}`).toBe(1);
     expect(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`).toBeTruthy();
     cleanup(world.root);
@@ -732,8 +733,8 @@ describe('workkit setup: npm script-shell', () => {
 
   test('Windows: no compiler is a named skip, and nothing is set', () => {
     const world = mkWorld();
-    const { npmrc, env } = winWorld(world, { compiler: false });
-    const { code, said } = scriptShell(world, env);
+    const { npmrc, call } = winWorld(world, { compiler: false });
+    const { code, said } = scriptShell(world, call);
     expect(code, `exit 0, got: ${said}`).toBe(0);
     expect(/npm: no C# compiler at .*csc\.exe, so the Windows script shell cannot be built and script-shell stays unset/.test(said),
       `the skip names the compiler, got: ${said}`).toBeTruthy();
@@ -743,8 +744,8 @@ describe('workkit setup: npm script-shell', () => {
 
   test('Windows: doctor warns when the executable is missing', () => {
     const world = mkWorld();
-    const { env } = winWorld(world, { compiler: false });
-    const { code, err } = scriptShell(world, env, { args: ['doctor'] });
+    const { call } = winWorld(world, { compiler: false });
+    const { code, err } = scriptShell(world, call, { args: ['doctor'] });
     expect(code, `doctor asks for attention, got: ${err}`).toBe(1);
     expect(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`).toBeTruthy();
     cleanup(world.root);
