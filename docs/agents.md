@@ -120,7 +120,7 @@ flowchart TB
 - The group's verifier runs `workkit proof red <source paths> -- npm test -- <test files>`.
   - Where the root runner takes no arguments, the verifier runs the runner's own narrow command instead.
     - Red-proof takes any command.
-  - The command runs the tests in a copy of the tree holding the source paths as the claim found them.
+  - The command runs the tests in a copy of the tree holding the source paths as the claim found them, or as HEAD has them with `--head` (below).
   - Red is expected: the tests fail without the source.
   - The verifier then runs the test files on the shared tree itself (green).
 - The copy is the claim's snapshot plus the working changes since.
@@ -144,7 +144,26 @@ flowchart TB
   - The exception is a workspace link (one resolving inside the repo root and outside every `node_modules`).
     - It points at the same path inside the copy.
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
-- A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`.
+- A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`; the `--head` form reads none (below).
+- A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`.
+  - `--live` reads its `paths` alone, with the same stop.
+- A claim over work already in the tree snapshots that work (`hooks.md` § `workflow:snapshot`), so a green from a run that reads the snapshot (the copy mode or `--live`) names each source path already changed against HEAD at the take.
+  - Those are the paths the snapshot's `paths` list holds, itself or a path under it; naming the repo root counts when the list holds anything.
+  - The late-claim line names them, on stdout right before the green verdict, so the verdict stays stdout's last line:
+    - `red-proof: the snapshot was taken on a tree that already held changes to <paths>, so it may hold the build; --head proves red against the last commit`
+  - `<paths>` are those source paths as the caller gave them, space-separated, in the caller's order.
+  - A red and a stop never carry the line, and a green with no such path prints the verdict alone.
+- `workkit proof red --head <source paths> -- <command>` proves red against the last commit: each source path as HEAD has it, absent where HEAD lacks it.
+  - The verifier runs it after a green that carries the late-claim line (`../agents/verifier.md`).
+  - It needs no snapshot and reads none: no `no snapshot` stop, no late-claim line, and the check that each source path is in the repo asks HEAD and the working diff alone.
+  - Its copy is the same worktree of HEAD in the run's own folder, filled in this order:
+    - HEAD checked out as the floor;
+    - each path among the working changes now that is not a source path gets its live version, or is removed when the live tree lacks it;
+    - the live tree's gitignored files, filled in as `workkit prove` fills its copy, each package's `node_modules` linked from the live repo;
+    - then each source path made HEAD's: absent where HEAD lacks it, and a source folder loses each entry HEAD lacks, a package's `node_modules` there kept.
+  - A failed fill of the gitignored files says its cause on its own stderr line, then the stop, as `workkit prove` says it.
+  - `--live` and `--head` may both come before the first path, in either order (the `--live` part below).
+  - The verdict, the exit codes, the load check, the summary check and the signal ends are the same with `--head` as without it.
 - A reader of stdout or stderr that closes while the command runs is a stop: the command is ended, the place restored, exit 2.
   - A closed stdout says so on stderr, as the last line there: `red-proof: stopped: its stdout was closed`.
   - A closed stderr prints nothing.
@@ -200,7 +219,9 @@ flowchart TB
     - a child process started with inherited stdio.
 - The accepted limits:
   - a build folder already stale when the snapshot was taken can still mislead a test;
-  - work never claimed (an edit outside the feature flow) has no snapshot and exits 2;
+  - work never claimed (an edit outside the feature flow) has no snapshot, so it exits 2 without `--head` and proves red against the last commit with it;
+  - under `--head` the gitignored files are the live tree's, so a build folder holds the current build;
+    - a test that reads built output, not source, needs a command that builds first, run in the copy (`sh -c '<build> && <tests>'`);
   - a test that needs the changed code's own new build output exits 2 through the load check;
   - a dependency installed after the claim is visible to the copy, since its `node_modules` entries are the live ones.
 - The verifier reads the command's output before accepting a red.
@@ -217,9 +238,13 @@ flowchart TB
   - The command runs where the caller stands.
   - Its restore moves every live version back, once, on red, green, a stop, HUP, INT or TERM.
     - A signal the command does not share takes effect when the command ends.
-- A named folder holding a package's `node_modules` is refused with exit 2.
+- With `--head` too (`--live --head` or `--head --live`), HEAD's version is put in its place instead (none where HEAD lacks it), and no snapshot is read.
+  - HEAD's versions come from a worktree of HEAD at `<run>/head`, with only the source paths checked out.
+  - The restore puts every live version back first, then removes that worktree.
+  - Its stop lines say `HEAD's` where they say `the snapshot's` without `--head`.
+- A named folder holding a package's `node_modules` is refused with exit 2, with `--head` or without.
   - The line: `red-proof: --live cannot name a folder holding node_modules: <rel>; name the files instead`.
-  - The reason: the snapshot holds none to put back in its place.
+  - The reason: neither the snapshot nor HEAD holds one to put back in its place.
 - The verdict and exit codes are the copy mode's, and the load check judges a module under the repo root.
 - Its limit: the live tree holds the old source for the run's length.
   - So no other agent may edit the named paths meanwhile.
@@ -235,22 +260,29 @@ flowchart TB
 - Inside a batch every issue builds at once.
   - The manager never serializes the issues of a batch unless the owner asks.
   - A shared seam is handled by grouping, never by waiting.
-- The manager builds the plan's current batch, the one its `[Batch N/M]` line names.
-  - The batch behind it is next. The owner may ask for one batch at a time or for several in one go.
-- The manager picks the issues of each batch and the order of the batches, unless the owner directs either.
+- The manager builds the batches at `building` in plan order, from the one the `[Batch N/M <status>]` line names.
+  - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
+- A waiting batch is not built: the manager names it and asks the owner for the go.
+  - An issue carrying `agent:ok` needs no go: its claim sets its batch `building` (`project-state.md` § Queue semantics, the Batches bullet).
+  - On the owner's go, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
+  - The go authorizes no build without an accepted Spec: an inbox issue in a started batch gets its spec pass first.
+- The plan holds the order of the batches (`project-state.md` § Queue semantics, the queue order bullet).
+  - The manager's one judgment is placing an issue the fill appended: it joins a related batch of one into its batch with `workkit batch add <issue> --batch <n>`.
+  - A blocker and its dependent ride one batch.
+  - The owner moves a batch (`workkit batch move <n> <place>`, `last` for the end).
   - The manager's own earlier plan, order, or session file never serializes a batch.
   - Order belongs to batches and ships, never to the issues inside one.
 - The plan is the file `workkit batch` keeps (`hooks.md` § `workflow:batch`).
   - It directs the order of the manager's issue work, and is never a gate or a label.
-  - The manager enters a batch with `workkit batch add` when the owner asks for that work, never ahead of the ask.
-  - A claim puts an unplanned issue in a new last batch by itself.
-  - `workkit batch show` prints the plan.
-- The start rule: a batch is what is specced and authorized the moment the manager has hands free, and it spawns then.
+  - `workkit batch fill`, naming each other repo the session works in, appends every open issue the plan lacks, `status:inbox` included, each a waiting batch of one.
+  - `workkit batch show` prints the plan, every batch with its status. The `next` owner word asks for both (`hooks.md` § `workflow:next`).
+  - A claim puts an unplanned issue in a new last batch by itself, at `building`.
+- The start rule: inside a started batch, an issue is built the moment it is specced and authorized and the manager has hands free, and it spawns then.
   - A specced issue never waits for another issue's Spec.
   - Nor for an answer to a question about other work, or for a ship question about a parked batch.
 - A member may arrive while the batch builds (a new Spec accepted, an inbox item the owner dictates).
   - It joins the batch as a new group when its seams are free of every running group's files.
-  - Else it is a new last batch of the plan.
+  - Else it is a new last batch of the plan: `waiting` when added with `workkit batch add`, `building` when it arrives by its claim.
   - The grouping comment on its claim says which.
 - A parked batch on the tree is no reason to wait.
   - The next batch builds on top of it, and the ship carries what passed.

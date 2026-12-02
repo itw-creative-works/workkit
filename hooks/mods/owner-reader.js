@@ -24,6 +24,7 @@ Say which of these words the message gives as an order to the agent, each meanin
 - pass: the person says an item passed their check
 - compact: the person compacts, clears or leaves this chat now, or asks whether it is safe to do so now
 - issue: the person tells the agent to work on an issue or to go on with the queue
+- next: the person asks what work comes next or what is left
 
 A word is an order only when the person tells the agent to do it, or says what its meaning above says. A question, a mention, talk about the word or a plan for later is no order.
 A number or an item label beside another word of the list says what that word is about, and that word is still an order. Such a number is no "issue" order by itself: "22 commit" is commit 1 and issue 0, on one line or with more lines after it.
@@ -60,7 +61,7 @@ Examples:
 "why did you say safe to compact twice" -> {"compact":0,"no":[]}
 "do 215" -> {"issue":1,"no":[]}
 "work on #12" -> {"issue":1,"no":[]}
-"what's next" -> {"issue":1,"no":[]}
+"what's next" -> {"next":1,"no":[]}
 "port 8080 is taken" -> {"issue":0,"no":[]}
 "it failed in 2024" -> {"issue":0,"no":[]}
 

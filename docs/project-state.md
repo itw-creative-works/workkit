@@ -143,7 +143,7 @@
 | Label | Meaning |
 |---|---|
 | `status:inbox` | Captured, nothing authorized. Raw notes, half-thoughts, and accepted-but-unspecced items all sit here. Triage is the ACTION that drains it, not a state. |
-| `status:specced` | The issue's `## Spec` is written AND accepted. The label flip IS the authorization to build: the only stage builds start from. |
+| `status:specced` | The issue's `## Spec` is written AND accepted. The label flip IS the authorization to build: the only stage builds start from. Where the repo has a batch plan, the build also waits for its batch (§ Queue semantics, the Batches bullet). |
 | `status:building` | Authorized and in flight. The work has started. Carried through build and verify, then the flip to `status:qa`, on an `agent:ok` issue too, where the agent performs the check itself, moves it to `status:complete` and ships in the same run. |
 | `status:qa` | Built, tests green, review passed. WAITING on the check: the owner's normally, the agent's own on an `agent:ok` issue. The work sits in the working tree; a passing check moves it to `status:complete`, a failing one leaves it here. |
 | `status:complete` | The check PASSED: QA'd, ready to ship. The verdict is the owner's: only their explicit word flips `qa` → `complete`, or the agent's own check on an `agent:ok` issue. The ship reads from this stage, and the ship close ends it. |
@@ -654,12 +654,15 @@ flowchart TB
     - So no query by assignee lists anyone's work.
 - **Done** = closed `completed`. **Rejected** = closed `not planned`: the institutional no, and the thing triage cites.
 - Queue order: `priority:high`, then unlabeled (= normal), then `priority:low`. GitHub has no manual ordering; `priority:` is the substitute.
+  - The batch plan holds the build order (the Batches bullet), stored so the same ask gives the same order until an issue opens or closes or the owner moves a batch.
+  - `workkit batch fill` stores each new issue by priority, then repo, then number; a join (`workkit batch add <issue> --batch <n>`) and `workkit batch move` change it.
+  - No code orders the plan by dependency: a blocker is put ahead of its dependent by a move.
 - **Within one priority, order by dependency, risk, and reviewability**:
   - blockers first (work other issues wait on), then bugs;
   - then shared seams (the file or module several queued items all touch);
   - and only then dependent feature work.
   - A seam changed once is reviewed once. Changed under three features in flight, it is reviewed three times and merged badly.
-  - This is the order the autonomy loop uses to pick its next item, and the order the `workkit:status` digest reports in.
+  - This is the order the autonomy loop uses to pick its next item. The batch plan keeps it only where a join or a move puts it (the queue order bullet).
   - A dependency has a MECHANICAL form: it is written with `gh issue edit <N> --add-blocked-by <M>`.
     - Only blocked-by is ever written, since GitHub keeps the inverse and the two directions cannot drift.
     - An inline `Depends on: <owner>/<repo>#<n>` line in the body is the cross-org fallback.
@@ -673,9 +676,13 @@ flowchart TB
   - The work decides the size, never a number: fewer larger batches over more smaller ones.
   - An issue alone is a batch of one.
   - When a batch starts and grows is the start rule bullet of `agents.md` § Batches.
-  - The batch plan holds them: `.workkit/agents/batch.json`, the batches in the order they were asked for, each issue by its repo and number.
-    - `workkit batch` enters and changes it, and the `workflow:batch` hook gives every prompt its `[Batch N/M]` line (`docs/hooks.md` § `workflow:batch`).
-    - When a batch is entered, and when the next one starts: `agents.md` § Batches.
+  - The batch plan holds them: `.workkit/agents/batch.json`, every open issue that is work to do (`status:inbox` through `status:complete`) in build order, each issue by its repo and number.
+    - Each batch is `waiting` for the owner's go, `building` or `complete`; a batch whose every issue closed leaves the plan.
+    - `workkit batch` fills and changes it, and the `workflow:batch` hook gives every prompt its `[Batch N/M <status>]` line (`docs/hooks.md` § `workflow:batch`).
+    - How a batch starts, and when the next one builds: `agents.md` § Batches.
+  - What authorizes a build, its one home: the flip to `status:specced` authorizes the issue's build.
+    - Where the repo has a batch plan, the build starts once the issue's batch is `building`: by the owner's go (`workkit batch go <n>`), or by the claim of an issue carrying `agent:ok`, which needs no go.
+    - Work is "authorized" in the manager's standing instruction when both hold.
 - **`agent:claimed` is the claim; the assignee is a person.**
   - An agent session claims an issue by adding `agent:claimed` in the edit that moves it to `status:building`.
   - Every other session skips an issue already carrying it.
@@ -791,7 +798,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 
 - **Editing beats appending.** The body carries the current version of the proposal; a superseded paragraph is rewritten, not struck through. The comments carry the trail: what changed, why, and who called it.
 - Specs are PROPOSALS. **No checkboxes, no work-state inside the `## Spec` section**: state is the issue's labels and open/closed; an assignee names a person, never a state. The one carve-out is the ship-together part list (§ How big is one issue): parts, never work-state.
-- **Accepting the spec is the authorization**, and it is one act: the `## Spec` is agreed and the label goes to `status:specced` in the same moment. Without `agent:ok` that act is the owner's; with it, an agent may write a spec and accept its own.
+- **Accepting the spec is the authorization**, and it is one act: the `## Spec` is agreed and the label goes to `status:specced` in the same moment. Without `agent:ok` that act is the owner's; with it, an agent may write a spec and accept its own. When the build starts under a batch plan is § Queue semantics, the Batches bullet.
 - **A written Spec opens with one plain sentence stating the behaviour rule, and carries a `### Contract` part below it**.
   - A `None needed: small item.` spec is exempt.
   - The Contract has three parts: **Files** (the paths that change or appear), **Names** (functions, flags, fields, messages), and **Cases** (one line each: given X, then Y).

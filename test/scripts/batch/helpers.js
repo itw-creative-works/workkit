@@ -74,8 +74,8 @@ const seed = seeded((dir) => {
 /** A plan entry: one issue of `repo`. */
 const issue = (number, repo = APP) => ({ repo, number });
 
-/** A plan batch named `name`, parked or not. */
-const batchOf = (name, parked, ...issues) => ({ name, parked, issues });
+/** A plan batch named `name` at `status` (`waiting`, `building` or `complete`). */
+const batchOf = (name, status, ...issues) => ({ name, status, issues });
 
 /**
  * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list
@@ -144,6 +144,9 @@ const ghIssue = (number, labels, state = 'open') => ({
 /** A run's own words for an assertion message. */
 const said = (res) => `exit ${res.code}, stdout: ${res.out.trim()}, stderr: ${res.err.trim()}`;
 
+/** Each line of a run's stdout, trimmed, the empty ones left out. */
+const outLines = (res) => res.out.split('\n').map((l) => l.trim()).filter(Boolean);
+
 /** A started run's answer once it ended, as `run` answers: `{ code, out, err }`. */
 const endedRun = async (started) => {
   const { status } = await started.done;
@@ -170,5 +173,5 @@ const remedyOf = (text, short) => {
 };
 
 module.exports = {
-  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, said, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, said, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
 };

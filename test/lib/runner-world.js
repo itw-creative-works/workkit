@@ -1,10 +1,11 @@
 // A scratch repo the kit's runner (packages/core/test/run.js) runs in, as a case
-// starts it: suites on the door, a leftover list file, a plugin's files, a recording
-// `claude`, and the run with its exit and output. Consumers:
-// test/runner-folders.test.js, runner-filter.test.js, runner-skip.test.js, runner-color.test.js,
+// starts it: suites on the door, suites that meet across processes, a leftover list file,
+// a plugin's files, a recording `claude`, and the run with its exit and output. Consumers:
+// test/runner-folders.test.js, runner-filter.test.js, runner-skip.test.js, runner-color.test.js, runner-pool.test.js,
 // members.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
-// (SUITE, RUNNER), runner-skip.test.js (listFile), test/runner.test.js (MOD_FILES, listFile, claudeStub),
-// test/mod-case.test.js (MOD_FILES, claudeStub), runner-narrow.test.js (SUITE) and tool-case.test.js (HARNESS, SUITE).
+// (SUITE, RUNNER), runner-skip.test.js (listFile), test/runner.test.js (MEET, stamped, MOD_FILES, listFile, claudeStub),
+// runner-pool.test.js (MEET, meetCase, stamped), members.test.js (MEET, meetCase, stamped), test/mod-case.test.js (MOD_FILES, claudeStub),
+// runner-narrow.test.js (SUITE), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
 
 const fs = require('fs');
 const path = require('path');
@@ -21,6 +22,48 @@ const HARNESS = path.join(CORE_TEST, 'lib', 'harness.js');
 
 /** A suite on the door, its top level `inner`. */
 const SUITE = (inner) => `const { describe, test, expect } = require(${JSON.stringify(HARNESS)});\n${inner}\n`;
+
+// Fixture-side helpers for suites that meet across processes: the fixture
+// root, a sleep, a marker file, and a wait for another suite's marker that
+// gives up (false) at the shared deadline, so a runner that never overlaps them fails.
+const MEET = `
+const fs = require('fs');
+const path = require('path');
+const { until } = require(${JSON.stringify(path.join(CORE_TEST, 'lib', 'process.js'))});
+const root = path.join(__dirname, '..');
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const mark = (name, text = '') => fs.appendFileSync(path.join(root, name), text);
+const waitFor = (name) => until(() => fs.existsSync(path.join(root, name)));
+`;
+
+/**
+ * A case over MEET: it marks `<me>-ready` and waits for `<other>-ready`, each
+ * marker path led by `prefix`, failing when the other never ran alongside it.
+ * @param {string} me this case's name in its marker and its title
+ * @param {string} other the name whose marker it waits for
+ * @param {string} [prefix] the path before each marker, from the fixture root
+ * @returns {string} the case's text
+ */
+const meetCase = (me, other, prefix = '') => `test('${me} meets ${other}', async () => {
+  mark('${prefix}${me}-ready');
+  expect(await waitFor('${prefix}${other}-ready'), '${other} never ran alongside ${me}').toBe(true);
+});`;
+
+/**
+ * A suite over MEET whose one case stamps `start <name>` and `end <name>` to the
+ * root's stamps.txt, pausing `ms` inside its span, so a suite started beside it
+ * stamps inside that span.
+ * @param {string} name the suite's name in its stamps and its case
+ * @param {number} [ms] the pause inside the span
+ * @returns {string} the suite's text
+ */
+const stamped = (name, ms = 400) => SUITE(`${MEET}
+test('${name} stamps its span', async () => {
+  mark('stamps.txt', 'start ${name}\\n');
+  await sleep(${ms});
+  mark('stamps.txt', 'end ${name}\\n');
+});
+`);
 
 /** A list file's text, a leftover `test/lib/serial.js` or `test/lib/skip.js`, exporting `lists`. */
 const listFile = (lists) => `module.exports = ${JSON.stringify(lists)};\n`;
@@ -110,5 +153,5 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
 };
 
 module.exports = {
-  RUNNER, HARNESS, SUITE, MOD_FILES, listFile, mkWorld, claudeStub,
+  RUNNER, HARNESS, SUITE, MEET, meetCase, stamped, MOD_FILES, listFile, mkWorld, claudeStub,
 };

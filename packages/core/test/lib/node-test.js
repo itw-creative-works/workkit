@@ -29,6 +29,9 @@ const EXIT_POLL_MS = 100;
 // Node names a root hook's failure by the file that registered the hook, for
 // the door's `before` and `after` this one, so a failure named by it is the suite's own.
 const HOOK_FILE = fileURLToPath(new URL('./hook-order.js', import.meta.url));
+// Preloaded in each suite process, so a suite holding Node's own `spawn`
+// before it loads the door is guarded too.
+const STDOUT_GUARD = new URL('./stdout-guard.js', import.meta.url).href;
 // Every character a pattern reads as its own, so a filter text matches as typed.
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;
 
@@ -171,7 +174,7 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
   // Node matches a pattern against a case's describe path and name, joined by spaces,
   // and against the file's own root test, named `<root>`, which must never match.
   const named = filter === null ? {} : { testNamePatterns: [new RegExp(`^(?!<root>$)[^]*${filter.replace(PATTERN_CHARS, '\\$&')}`)] };
-  const stream = run({ files: [suite], concurrency: 1, ...named });
+  const stream = run({ files: [suite], concurrency: 1, execArgv: ['--import', STDOUT_GUARD], ...named });
   stream.on('data', ({ type, data }) => {
     if (done) return;
     const own = data.name === suite || data.name === HOOK_FILE;

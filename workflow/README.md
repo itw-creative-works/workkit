@@ -114,13 +114,16 @@
 | `review/mark.js` | The review marker's writer, `workkit review mark [full]`, under a node at the kit's floor: the `workkit:review` skill's record that it ran on this repo, keyed on the repo root; `full` writes the full-panel marker `review/covers.js` reads as well. An unknown argument, or no repo, exits 1 |
 | `triage/mark.js` | The triage marker's writer, `workkit triage mark`, under a node at the kit's floor: the `workkit:triage` skill's record that a drain is under way, keyed on the repo root or `$HOME` outside one, which `safety:capture-guard` reads before it lets the capture file open (`docs/hooks.md` § `safety:capture-guard`) |
 | `checkpoint/mark.js` | The checkpoint marker's writer, `workkit checkpoint safe`, under a node at the kit's floor: the `workkit:checkpoint` skill's record that a run filed everything, at `checkpointMarkerPath` of `CLAUDE_CODE_SESSION_ID`, holding the time in ms, for a harness; the kit reads it nowhere. No session: nothing written, exit 1 |
-| `batch/lib.js` | The verbs' and `batch/feed.js`'s shared steps, CJS, over `hooks/mods/batch.js`: the plan (the batch home, else the folder's repo, opted in) and its write, an issue argument, the plan lock (`withPlanLock`), `planCall` (a verb's call: GitHub asked, then the plan re-read, caught up, changed, written under the lock; its exit code), `rosterRoots`, `catchUpPlans`, `catchUpRoster` |
-| `batch/show.js` | `workkit batch show`: one line per batch, `<n> <name> [parked\|open]: <issue> <stage>, ...`, the stage as GitHub answered in that call (`?` for an issue not read), then the plan's `[Batch N/M]` line when a batch is not parked; `batch: no plan` for an empty plan |
-| `batch/add.js` | `workkit batch add <issue>... [--batch <n>] [--name <words>]`: ready issues into a new last batch or batch n not parked, judged by GitHub's labels (`admit`), the batch parked in the same call when GitHub shows all of it parked. One refusal, or an added issue GitHub cannot read, refuses the call and writes nothing (`docs/hooks.md` § `workflow:batch`) |
-| `batch/remove.js` | `workkit batch remove <issue>...`: issues out of the plan, a batch left empty with them; an issue the plan lacks is said and passed over, exit 0 |
+| `batch/lib.js` | The verbs' and `batch/feed.js`'s shared steps, CJS, over `hooks/mods/batch.js`: the plan (the batch home, else the folder's repo, opted in) and its write, an issue argument, the plan lock (`withPlanLock`), `planCall` (a verb's call: GitHub asked, then the plan re-read, caught up, changed, written under the lock), `askOpen`, `rosterRoots`, `catchUpPlans`, `catchUpRoster` |
+| `batch/show.js` | `workkit batch show`: one line per batch, `<n> <name> [<status>]: <issue> <stage>, ...`, the stage as GitHub answered in that call (`?` for an issue not read), then the plan's `[Batch N/M <status>]` line; `batch: no plan` for an empty plan |
+| `batch/add.js` | `workkit batch add <issue>... [--batch <n>] [--name <words>]`: issues at a stage the plan holds into a new last waiting batch or batch n not complete, judged by GitHub's labels (`admit`), a held issue moving to batch n, then the status set. One refusal, or an added issue GitHub cannot read, refuses the call and adds nothing (`docs/hooks.md` § `workflow:batch`) |
+| `batch/remove.js` | `workkit batch remove <issue>...`: issues out of the plan, a batch left empty with them; an issue the plan lacks is said and passed over, exit 0. The next `fill` adds an open issue again; `status:backlog` or `status:blocked` keeps one out |
+| `batch/fill.js` | `workkit batch fill [<owner/name>...]`: each open issue of this repo and each named repo (stored in lower case) the plan lacks, at a stage it holds, a new last waiting batch of one, in the fixed order (`planFilled`), then each status set. A failed list, a name not `owner/name` or a root with no origin refuses the call, nothing written, exit 1 |
+| `batch/move.js` | `workkit batch move <n> <place>`: batch n to a place, a number or `last`, the batches between shifting one (`planMoved`); a number the plan lacks refuses the call, exit 1; a batch put at its own place changes nothing, exit 0 |
+| `batch/go.js` | `workkit batch go <n>...`: the owner's go, each named waiting batch set to `building` (`planStarted`); one already building or complete is said and passed over, exit 0; a number the plan lacks refuses the call, nothing started, exit 1 |
 | `batch/feed.js` | The `workflow:batch` hook's program, never a verb: `feed.js '{"op","home","session","events"}'`, an opted-in home (else exit 1): `events` moves the plans listing an issue, locked (`plansAfter`), then catches up each listing a park's or a listed claim's (`catchUpPlans`); `start` (session start, refresh) the home plan; one JSON line, `{}` or `{ notes }` |
-| `proof/red.js` | The verifier's red run, `workkit proof red [--live] <path>... -- <command>...` |
-| `proof/place.js` | The place a red run's command runs in: the copy, or the live swap with `--live`, each with its restore |
+| `proof/red.js` | The verifier's red run, `workkit proof red [--live] [--head] <path>... -- <command>...` |
+| `proof/place.js` | The place a red run's command runs in: the copy (`copyPlace`, or `headPlace` with `--head`), or the live swap with `--live` (`livePlace`, its versions from a worktree of HEAD at `<run>/head` with `--head`), each with its restore; `pathsAtTake` and `changedAtTake` read the snapshot's `paths` and the late-claim paths |
 | `proof/reading.js` | How a red run's output is read: the test summary and the modules that failed to load |
 
 - `labels.json`:
@@ -296,8 +299,9 @@
     - It names a workflow on `release` alone in a `ci-release: warning:` line.
   - The heal rewrites the caller whenever it differs, so a hand edit lasts until the next heal (`standards/checks.js`).
 - `workkit.js`:
-  - Its verbs: `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `state` · `note` · `test [paths] [--filter=<text>]` · `tools` · `convert [paths...]` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`.
-  - And: `public intake|mirror|close` · `ship items|release|watch|cut|plan|publish|deploy` · `review covers|mark` · `triage mark` · `checkpoint safe` · `batch show|add|remove` · `proof red` · `changelog lint`.
+  - Its verbs: `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `state` · `note`.
+  - Its test and run verbs: `test [paths] [--filter=<text>] [--pool=<n>] [--alone=<names>]` · `tools` · `convert [paths...]` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`.
+  - And: `public intake|mirror|close` · `ship items|release|watch|cut|plan|publish|deploy` · `review covers|mark` · `triage mark` · `checkpoint safe` · `batch show|add|remove|fill|move|go` · `proof red` · `changelog lint`.
   - Its first line is `#!/usr/bin/env node`, so the Node it runs on is the first `node` on PATH. Giving one at the kit's floor is the machine's job; the kit looks for no other.
     - On Windows cmd and PowerShell reach it through `~/.local/bin/workkit.cmd` (the `workkit.cmd` row), Git Bash through the link.
   - The floor check comes first, in syntax an older Node still reads (`lib/floor.js`).
@@ -329,14 +333,20 @@
     - `missingLine(step, file)` is the line a step prints for a program of the kit that is not there: `<step>: <file name> is missing at <path>; the kit is incomplete`. `homeMissing(kit, step)` is that line for `home.js`.
     - `flagged(code)` is a step's code as one count.
     - A program's output as a shell's `$(...)` takes it, its trailing newlines dropped, is `chomp(text)` of `hooks/mods/text.js`.
-  - `command-list.js`: `COMMANDS`, the kit's one list of its commands, each `{ command, permission }` with a permission of `allow`, `ask` or `none`, and its three readers.
-    - `commandsWith(permission)` answers that permission's commands in the list's order; `commandListed(word)` whether an entry's first word is `<word>`.
-    - `commandVerbs(word)` answers the second word of each entry whose first word is `<word>`, in the list's order: the ship's verbs and the command log's names are read through it, so no other file reads an entry's shape.
+  - `command-list.js`: `COMMANDS`, the kit's one list of its commands, each `{ command, permission, verbs? }` with a permission of `allow`, `ask` or `none`, and its four readers.
+    - A command whose verbs share its permission lists them in `verbs` (`batch`); a command whose verbs each need their own permission is one entry per verb, `<command> <verb>` (`ship deploy`).
+    - `commandsWith(permission)` answers that permission's commands in the list's order, never reading `verbs`; `commandListed(word)` whether an entry's first word is `<word>`.
+    - `commandVerbs(word)` answers the `verbs` of the entry whose command is `<word>`, else the second word of each entry whose first word is `<word>`, in the list's order; none for a command with neither.
+    - `verbCommands()` answers the first words that have verbs, in the list's order. The route reads verbs through these two and the command log through `commandVerbs`, so no other file reads an entry's shape.
     - It requires nothing, so the guard reads it before any other piece loads.
     - The ship's verbs are entries one by one (`ship items` to `ship deploy`), so each rule is read off it and a deploy gets a rule of its own.
     - A new command needs its entry here, or the guard refuses it.
+    - A new verb of a command with `verbs` is typed in that entry's `verbs`; a new `ship` or `proof` verb is its own entry, `<command> <verb>`.
+      - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
   - `help.js`: `HELP`, the map, and `usage(stream)`.
-  - `verbs.js`: `route(kit, verb, args)`, the routing table of every command that hands its whole run to a program of the kit: the eight verbs with subcommands, `tower`, `enable`, `decline`, `heal`, `state`, `prove`, `supervise`, `watch` and `note`.
+  - `verbs.js`: `route(kit, verb, args)`, the routing table of every command that hands its whole run to a program of the kit: the commands with verbs, `tower`, `enable`, `decline`, `heal`, `state`, `prove`, `supervise`, `watch` and `note`.
+    - Its table of the commands with verbs (`SUBCOMMANDS`) is read from `COMMANDS` (`verbCommands`, `commandVerbs`), so no verb is typed in it.
+    - It exports `SUB_FILES`, the program a verb runs where it is not `<command>/<verb>.js` (`checkpoint safe`), which `test/scripts/command-names.test.js` reads too.
   - `links.js`: the pointers the command keeps on the machine, and `machineLinks`, the one order `update`, the wizard and `setup --cloud` make them in.
     - That order is the engine's address (`standards.js --engine-link`, its lines re-said), the `workkit` command and its PATH line, on Windows `workkit.cmd`, the `gh` shim, npm's `script-shell`, then the kit's allow and ask rules (`keepAllowRules` in `allow.js`).
     - `linkCommand(kit)` is the command link alone, which `standards.js --command-link` runs; `renderCmd(template, { engine })` is `workkit.cmd`'s text.
@@ -414,10 +424,11 @@
   - A name found nowhere is left as given, so the start fails with ENOENT.
   - The platform is read once at load, so a test that fakes `process.platform` never hands a real program the win32 launch.
   - Every shipped file that starts a program requires it, or is handed its starter by a caller that does (`ended` in `lib/proc-state.js`).
-  - `test/scripts/run-home.test.js` fails any other `child_process` import but one and a list:
+  - `test/scripts/run-home.test.js` fails any other `child_process` import but two and a list:
     - the published workkit-core runner's `packages/core/test/run.js`, for one reason: the fork of its suite workers, which run.js does not have;
       - its `packages/core/test/lib/spawn.js` starts through run.js, which `kit-module.js` loads: the kit's file in the kit's checkout, else the packed `run.cjs`;
       - its `packages/core/test/lib/members.js` starts each member's `npm` through the starter `packages/core/test/run.js` hands it, so it imports none;
+    - the runner's `packages/core/test/lib/stdout-guard.js`, for one reason: it wraps the starters of `child_process` and starts no program;
     - the root `test/` files still on the check's list, which only shrinks.
     - A type-only import (`import type ... from`) loads nothing, so the check passes it.
 - `lib/tree-hash.js`:
@@ -487,7 +498,7 @@
   - `fillIgnored(root, dest)` fills the copy from the live repo with only the paths an ignore pattern matches there, through `fillCopy`, so an untracked or unstaged file stays out; none fills nothing.
     - It lists them with `status --ignored=matching`, never refreshing the index, and throws `could not list the gitignored files of <root>` when git cannot.
     - A failed fill throws `could not fill the copy's gitignored files from <root>`, the fill's own words its `cause`.
-    - `prove.js` and `ship/publish.js` fill their copies through it.
+    - `prove.js`, `ship/publish.js` and `proof/place.js` (`headPlace`) fill their copies through it.
   - `worktreeRemove(root, dest)` removes it, deleting the folder and pruning the list when git cannot; false when the prune fails too.
   - Each throws its step's own words, which its caller puts in its line.
 - `lib/snapshot.js`:
@@ -1018,6 +1029,7 @@
     - The one bounded issue view is `gh issue view <n> [--repo <repo>] --json <fields>`, its arguments `viewArgs` (`issueViewArgv` of `hooks/mods/gh.js`, `gh` left off), each read bound to `GH_TIMEOUT_MS` there.
       - `ghView(gh, n, fields, repo, cwd)` reads it through the runner; the three verbs call it. A refusal, a timeout or an answer that is no JSON throws a `PublicError`.
       - `ghViewAsync(n, fields, repo, cwd)` starts it as a child of its own (`bounded`), so many reads run at once; `batch/lib.js` asks every issue through it.
+    - The one bounded open-issue list is `ghListAsync(repo, fields, cwd)`: `gh issue list --repo <repo> --state open --json <fields> --limit 1000`, a child of its own bound to `GH_TIMEOUT_MS`; `batch/lib.js` lists each repo of `workkit batch fill` through it.
   - A repo with no `public` key does nothing.
   - A key that is no slug is one line on stderr, and the pairing off.
   - A failed issue is one warning line and exit 1; the rest still run ([`docs/project-state.md`](../docs/project-state.md) § Capture).
@@ -1768,15 +1780,17 @@
   - It and `review/mark.js` key the marker in Node (`markerPath` in `hooks/mods/markers.js`), so neither needs `shasum` or `sha1sum`.
 - `proof/red.js`:
   - The command starts it as its child, with the Node it runs on; a Node below the floor gets the command's floor line, exit 2, since its 1 means green (§ The one command).
-  - It runs the command against the named paths as the claim's snapshot holds them.
-    - That is in a worktree copy (`copyPlace` in `proof/place.js`), or, with `--live` as the first word, swapped in the live tree (`livePlace`).
+  - It runs the command against the named paths as the claim's snapshot holds them, or, with `--head`, as HEAD has them, no snapshot read.
+    - That is in a worktree copy (`copyPlace` in `proof/place.js`, `headPlace` with `--head`), or, with `--live`, swapped in the live tree (`livePlace`, which takes HEAD's versions from its own worktree of HEAD at `<run>/head` with `--head`).
+    - `--live` and `--head` may both come before the first path, in either order (`parsed`).
+    - A green from the snapshot prints the late-claim line right before its verdict when a named path was already changed at the take (`HELD_AT_TAKE`, `changedAtTake` over `pathsAtTake`'s one read of the snapshot's `paths`).
     - Either mode's run folder is `proofDir`'s (`lib/proof-dir.js`), under `~/.cache/workkit/proof`, removed on every exit but one: a `--live` run that cannot restore the live tree keeps it.
     - Each place answers the folder the command runs in and a `restore()` that leaves the live tree and the worktree list as they were.
     - In the copy mode the command's `WORKFLOW_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), as `prove.js` hands its suite; a `--live` command keeps the caller's.
     - In the copy mode its `npm_config_script_shell` is also the `sh` on PATH (`onPath`), so an npm there runs its script with plain sh, needs no wrapper behind that Claude home and writes no record, as in `workkit prove`; with no `sh` on PATH, and in `--live`, it is the caller's.
   - The command's stdout and stderr stream live, each on its own stream, and are kept for the reading.
   - Red exits 0, green 1, and any other stop 2 with a `red-proof:` line. A `--live` run a HUP, INT or TERM ends exits 129, 130 or 143 once its command has ended, the live tree restored.
-  - The copy, the copy mode's end on a HUP, INT or TERM, the stop on a reader of stdout or stderr that closes, the load check, the summary check and the limits are `docs/agents.md` § Crew sizing; the names they run through are below.
+  - The copy, the `--head` copy, the late-claim line, the copy mode's end on a HUP, INT or TERM, the stop on a reader of stdout or stderr that closes, the load check, the summary check and the limits are `docs/agents.md` § Crew sizing; the names they run through are below.
   - The load check reads a missing module in its four spellings before it compares it with the named paths, a workspace link's through `physical` (which a named path is read through too), a bare specifier's through `modulePath`, and a scratch link's under the temp folder, outside the run folder, through `scratchNamed`, which reads it as a named path only when the copy lacks that path.
   - The failures it judges are `loadFailures({ out, err })` in `proof/reading.js`: each `{ spec, from }` of a `Cannot find module` or `Cannot find package` line.
   - It hands the summary file (`docs/tests.md` § The kit's runner) to the command, and `summaryOf({ out, err, file })` in `proof/reading.js` sums its lines.
@@ -1853,7 +1867,7 @@ node workflow/workkit.js setup
 | `workkit state [repo]` | `standards.js --state` under the one name: the repo's participation, one word on stdout (`enabled`, `disabled`, `declined`, `undecided`, `home`, `unreadable` or `nogit`) |
 | `workkit note <text...>` | `note.js`, the capture command ([The capture CLI](#the-capture-cli)) |
 | `workkit log [-n N] [--follow]` | the hooks log (`docs/hooks.md` § The hooks log): the last 40 lines, `-n <N>` that many, `--follow` keeps printing new ones |
-| `workkit test [paths] [--filter=<text>]` | hands its arguments to this repo's `npm test`, run at the repo root, so the one recorder, npm's script shell, sees the run |
+| `workkit test [paths] [--filter=<text>] [--pool=<n>] [--alone=<names>]` | hands its arguments to this repo's `npm test`, run at the repo root, so the one recorder, npm's script shell, sees the run |
 | `workkit tools` | prints every command this repo's suites name through `needs()`, one per line, sorted and unique, for a setup to install |
 | `workkit convert [paths...]` | rewrites this repo's suites in the old shape in place onto Node's test functions, one `converted` or `left` line per file (`docs/tests.md` § The kit's runner) |
 | `workkit prove` | `prove.js`, under a node at the kit's floor: the root suite on exactly the staged tree, in a copy outside the repo, recorded on green (refused with `CI` set), so a commit of it passes the gate while other work stays in the folder unstaged |
@@ -1864,8 +1878,8 @@ node workflow/workkit.js setup
 | `workkit review covers` · `mark [full]` | the review tier and the review marker: `review/covers.js`, `review/mark.js`, under a node at the kit's floor |
 | `workkit triage mark` | the triage marker: `triage/mark.js`, under a node at the kit's floor |
 | `workkit checkpoint safe` | the checkpoint marker: `checkpoint/mark.js`, under a node at the kit's floor |
-| `workkit batch show` · `add <issue>... [--batch <n>] [--name <words>]` · `remove <issue>...` | the batch plan (`docs/hooks.md` § `workflow:batch`): `batch/show.js`, `batch/add.js`, `batch/remove.js` (their rows above), each bringing the plan up to GitHub first, each refused in a repo that has not opted in |
-| `workkit proof red [--live] <path>... -- <command>...` | the verifier's red run: `proof/red.js`, under a node at the kit's floor |
+| `workkit batch show` · `add <issue>... [--batch <n>] [--name <words>]` · `remove <issue>...` · `fill [<owner/name>...]` · `move <n> <place>` · `go <n>...` | the batch plan (`docs/hooks.md` § `workflow:batch`): `batch/<verb>.js` (their rows above), each bringing the plan up to GitHub first, each refused in a repo that has not opted in |
+| `workkit proof red [--live] [--head] <path>... -- <command>...` | the verifier's red run: `proof/red.js`, under a node at the kit's floor |
 | `workkit changelog lint <file> [flags]` | the CHANGELOG entry check: `changelog/lint.js` |
 
 - **The commands that do work write a log**, one whole run per file, replaced by the next run (`lib/command-log.js`):
@@ -1927,7 +1941,7 @@ node workflow/workkit.js setup
   - In a cloud session (`isCloud`, `lib/cloud.js`) some checks are each one not-applicable line, counted by nothing.
     - Those are the schedule, the home clone, its runner, the cloud brief's secrets and the sign-in.
     - The rest stay real checks.
-- `workkit test [paths] [--filter=<text>]`:
+- `workkit test [paths] [--filter=<text>] [--pool=<n>] [--alone=<names>]`:
   - A package.json with no `test` script is one error line and exit 1.
   - So is the verb started inside an `npm test`, where `workkit` should have been `workkit-core`'s bin.
     - That line is `workkit-core is not installed here: run npm install` (`docs/tests.md` § The kit's runner).

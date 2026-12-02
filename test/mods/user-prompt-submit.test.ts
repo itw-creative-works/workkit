@@ -1,6 +1,6 @@
 // classic.UserPromptSubmit through the hooks module: manager:profile, workflow:reload-guard, docs:checkpoint,
-// workflow:feature, workflow:pass and safety:owner-pass on the prompt's one read of the owner's words, the opt-in
-// gate and its log verdicts, and the per-session markers kept in $.store.
+// workflow:feature, workflow:pass, workflow:next and safety:owner-pass on the prompt's one read of the owner's words,
+// the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from 'claude-code/testing'
 import { mkWorld, hooksLog, contextOf, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED } from '../lib/mod-world.ts'
@@ -9,13 +9,15 @@ const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
 })
 const sessionStart = ($: any, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO, ...extra })
-const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
-const REMINDERS = 'compact the chat, then work on #12\npass'
+const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass', 'workflow:next']
+const REMINDERS = 'compact the chat, then work on #12\npass\nwhat\'s next'
 const LINE = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]'
+const NEXT = '[Owner asks what is next: run workkit batch fill, naming each other repo this session works in (workkit batch fill <owner/name>...), then workkit batch show. Answer from the plan: every batch in plan order with its status. Join related batches of one issue with workkit batch add <issue> --batch <n>. Start a batch only on the owner\'s go (workkit batch go <n>). Put the [Batch N/M status] line workkit batch show prints last on its own line at the top of your reply.]'
 const FULL = 'run the workkit:checkpoint skill before anything else'
 const noticed = (r: any) => contextOf(r).includes('/reload-plugins')
 const feature = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Issue work detected'))
 const passed = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Owner pass detected'))
+const nexts = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Owner asks what is next'))
 
 // Each pass file of SID `sess-1`, every character not a letter or digit turned into `_`.
 const MARKERS = `${HOME}/.workkit/markers`
@@ -44,7 +46,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
     })
   }
 
-  test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, pass, each line reading run', async ($, on) => {
+  test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, pass, next, each line reading run', async ($, on) => {
     const w = mkWorld(on, { model: MODELS.fable })
     await sessionStart($)
     w.touchKit('agents/scout.md', '# scout\n')
@@ -55,6 +57,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
       text.indexOf('workkit:checkpoint skill'),
       text.indexOf('load the workkit:feature skill'),
       text.indexOf('Owner pass detected'),
+      text.indexOf('Owner asks what is next'),
     ]
     expect(at.every((i) => i >= 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
@@ -282,6 +285,35 @@ describe('classic.UserPromptSubmit: workflow:feature markers (workflow-feature s
     const w = mkWorld(on)
     for (let i = 0; i < 2; i++) expect(feature(await prompt($, 'continue', { session_id: '' }))).toEqual([LINE])
     expect([...w.store.keys()].some((k: string) => k.startsWith('workkit::'))).toBe(false)
+  })
+})
+
+describe('classic.UserPromptSubmit: workflow:next (workflow-next suite)', () => {
+  test('two bare "what\'s next" prompts in one session each hand over the next context, and neither the feature line', async ($, on) => {
+    mkWorld(on)
+    for (let i = 0; i < 2; i++) {
+      const r = await prompt($, 'what\'s next')
+      expect(nexts(r)).toEqual([NEXT])
+      expect(feature(r)).toEqual([])
+    }
+  })
+
+  test('the feature reminder already given this session: a bare "what\'s next" after a bare "continue" still hands over the next context', async ($, on) => {
+    mkWorld(on)
+    expect(feature(await prompt($, 'continue'))).toEqual([LINE])
+    expect(nexts(await prompt($, 'what\'s next'))).toEqual([NEXT])
+  })
+
+  test('a repo that has not opted in: "what\'s next" adds no context, workflow:next logs stood-down, and the reader is never asked about next', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, reader: () => reply({ next: 1, commit: 1 }) })
+    expect(contextOf(await prompt($, 'what\'s next'))).toBe('')
+    const lines = hooksLog(w).filter((l: any) => l.hook === 'workflow:next')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ event: 'UserPromptSubmit', sid: SID, cwd: REPO, verdict: 'stood-down' })
+    expect(w.modelCalls).toHaveLength(0)
+    await prompt($, 'ok whats next? then commit')
+    expect(w.modelCalls).toHaveLength(1)
+    expect(w.modelCalls[0].system).toMatch(/The words asked about: commit\.$/)
   })
 })
 

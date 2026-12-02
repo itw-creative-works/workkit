@@ -1,7 +1,7 @@
-// Tests for a run of the kit's runner (packages/core/test/run.js) at a root whose
-// package.json lists `workspaces`: after its own suites it runs each member's own
-// `npm test` (under a filter, with the filter), one at a time in folder order, and a
-// member that does not run the kit's runner fails by name.
+// Tests for a run of the kit's runner (packages/core/test/run.js) at a root whose package.json
+// lists `workspaces`: after its own suites it runs each member's own `npm test` (under a filter,
+// with the filter) in a pool, each block held and printed in folder order, then the members
+// --alone names one at a time, live; a member that does not run the kit's runner fails by name.
 
 const path = require('path');
 const {
@@ -12,7 +12,9 @@ const { TOTALS_LINE, linesOf, totalsOf } = require('./lib/run-lists');
 const { TOTALS, skipWithoutNpm } = require('./lib/core-repo');
 const { coreBin } = require('./lib/workkit-bin');
 const { recordArgvJs, readArgv } = require('./lib/argv-log');
-const { RUNNER, SUITE, mkWorld } = require('./lib/runner-world');
+const {
+  RUNNER, SUITE, MEET, meetCase, stamped, mkWorld,
+} = require('./lib/runner-world');
 
 // The root package.json declaring `workspaces`, none when undefined.
 const ROOT = (workspaces) => ({
@@ -37,6 +39,33 @@ const member = (name, {
   [`${folder}/test/${name}.test.js`]: SUITE((cases || [CASE(`the ${name} case`, fails ? `throw new Error('${name} breaks');` : '')]).join('\n')),
 });
 
+// The root's mark.js, which appends its argument as one line to the root's order.txt.
+const MARK_JS = { 'mark.js': "require('fs').appendFileSync(require('path').join(__dirname, 'order.txt'), `${process.argv[2]}\\n`);\n" };
+
+/** The member `name` whose script marks `start-<name>` and `end-<name>` in order.txt around its runner. */
+const markingMember = (name, { folder } = {}) => member(name, {
+  folder, script: `node ../../mark.js start-${name} && workkit test && node ../../mark.js end-${name}`,
+});
+
+// Member a's first step, before its runner: it prints `a-ready`, marks packages/a/printed,
+// then waits for packages/a/go, so a case sees whether the root shows a's output as it comes.
+const READY_A = {
+  ...member('a', { script: 'node steps/ready.js && workkit test' }),
+  'packages/a/steps/ready.js': `${MEET}
+console.log('a-ready');
+mark('printed');
+waitFor('go').then((seen) => { process.exitCode = seen ? 0 : 1; });
+`,
+};
+
+// The member `name` whose one case writes its process's pid to `pidFile`, then holds until ended.
+const holding = (name, pidFile) => member(name, {
+  cases: [`test('holds the member', () => new Promise(() => {
+  require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+  setInterval(() => {}, 1000);
+}));`],
+});
+
 // The world holding `files`, the runner started with `args`, the package's bin and `bins` on PATH.
 const runWith = (files, args = [], { env = {}, cwd = '', bins = [] } = {}) => {
   const w = mkWorld();
@@ -49,6 +78,20 @@ const at = (output, text) => trimmed(output).indexOf(text);
 const has = (output, text) => at(output, text) >= 0;
 // How many lines read exactly `text`.
 const count = (output, text) => trimmed(output).filter((line) => line === text).length;
+// Whether each of `lines` printed, each after the one before it.
+const ordered = (output, lines) => {
+  const order = lines.map((line) => at(output, line));
+  return order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1]));
+};
+// The member rows above the root's own totals line, in print order: `✓ a`, `⊘ b: ...`, `✗ c (exit 1)`.
+const rowsOf = (output) => {
+  const lines = trimmed(output);
+  return lines.slice(0, lines.findLastIndex((line) => TOTALS_LINE.test(line))).filter((line) => /^[✓✗⊘] \w+(?:$|: | \(exit )/.test(line));
+};
+// A start-<name> or end-<name> mark's place in the root's order.txt, -1 when it is not there.
+const markAt = (read, mark) => (read('order.txt') || '').split('\n').indexOf(mark);
+
+const GREEN = '\u001b[32m';
 
 describe('run.js: workspace members', { skip: skipWithoutNpm() }, () => {
   describe('a bare root run runs each member after its own suites', () => {
@@ -57,8 +100,7 @@ describe('run.js: workspace members', { skip: skipWithoutNpm() }, () => {
         ...ROOT(['packages/*']), ...ROOT_SUITE, ...member('a'), ...member('b'),
       });
       expect(code, `exit 0, got: ${output}`).toBe(0);
-      const order = ['▶ test/root.test.js', '▶ a: npm test', '▶ test/a.test.js', '▶ b: npm test', '▶ test/b.test.js'].map((line) => at(output, line));
-      expect(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1])), `the root, then a, then b, each under its heading, got: ${output}`).toBe(true);
+      expect(ordered(output, ['▶ test/root.test.js', '▶ a: npm test', '▶ test/a.test.js', '▶ b: npm test', '▶ test/b.test.js']), `the root, then a, then b, each under its heading, got: ${output}`).toBe(true);
       expect(has(output, '✓ a') && has(output, '✓ b'), `both rows read ✓, got: ${output}`).toBe(true);
       expect(TOTALS(3, 1, { members: 2 }).test(totalsOf(output)), `the totals line, got: ${output}`).toBe(true);
     });
@@ -133,15 +175,10 @@ describe('run.js: workspace members', { skip: skipWithoutNpm() }, () => {
       expect(has(output, '▶ cli: npm test') && has(output, '✓ cli'), `cli ran as a member, got: ${output}`).toBe(true);
     });
 
-    test('two members: the second starts only after the first has ended', () => {
-      const stamped = (name) => member(name, { script: `node ../../mark.js start-${name} && workkit test && node ../../mark.js end-${name}` });
+    test('two members under --pool=1: the second starts only after the first has ended', () => {
       const { code, output, read } = runWith({
-        ...ROOT(['packages/*']),
-        ...ROOT_SUITE,
-        ...stamped('a'),
-        ...stamped('b'),
-        'mark.js': "require('fs').appendFileSync(require('path').join(__dirname, 'order.txt'), `${process.argv[2]}\\n`);\n",
-      });
+        ...ROOT(['packages/*']), ...ROOT_SUITE, ...markingMember('a'), ...markingMember('b'), ...MARK_JS,
+      }, ['--pool=1']);
       expect(code, `exit 0, got: ${output}`).toBe(0);
       expect(read('order.txt'), `a's whole span, then b's, got: ${output}`).toBe('start-a\nend-a\nstart-b\nend-b\n');
     });
@@ -292,6 +329,231 @@ test('alpha starts a run of its own', () => {
     });
   });
 
+  describe('--pool and members', () => {
+    test('member a on workkit test --pool=1 with two suites: a bare root run runs them one at a time, and the row reads ✓ a', () => {
+      const { code, output, read } = runWith({
+        ...ROOT(['packages/*']),
+        ...ROOT_SUITE,
+        'packages/a/package.json': { name: 'a', private: true, scripts: { test: 'workkit test --pool=1' } },
+        'packages/a/test/x.test.js': stamped('x'),
+        'packages/a/test/y.test.js': stamped('y'),
+      });
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(read('packages/a/stamps.txt'), `one span, then the other, got: ${output}`).toBe('start x\nend x\nstart y\nend y\n');
+      expect(has(output, '✓ a'), `a's row, got: ${output}`).toBe(true);
+    });
+
+    test('a root run under --pool=1 alone: member a starts, and npm appended nothing to its script', () => {
+      const { code, output, root } = runWith({
+        ...ROOT(['packages/*']),
+        ...ROOT_SUITE,
+        ...member('a', { script: 'workkit test && node argv.js' }),
+        'packages/a/argv.js': `${recordArgvJs("require('path').join(__dirname, 'argv.log')")}\n`,
+      }, ['--pool=1']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(readArgv(path.join(root, 'packages', 'a', 'argv.log')), `the root handed a no --pool, got: ${output}`).toEqual([[]]);
+    });
+  });
+
+  describe('members run in a pool, each block held', () => {
+    test('--pool=2 over members a and b whose cases each wait for the other: both pass, exit 0, so they ran at once', () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']),
+        ...member('a', { cases: [MEET, meetCase('a', 'b', '../../')] }),
+        ...member('b', { cases: [MEET, meetCase('b', 'a', '../../')] }),
+      }, ['--pool=2']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(has(output, '✓ a meets b') && has(output, '✓ b meets a'), `both cases met, got: ${output}`).toBe(true);
+    });
+
+    test('--pool=2, a sleeping 1 second before a line and b printing at once: a\'s heading and line, then b\'s, no line of b\'s inside a\'s block', () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']),
+        ...member('a', { cases: [MEET, CASE('a sleeps, then prints', "return sleep(1000).then(() => console.log('a line'));")] }),
+        ...member('b', { cases: [CASE('b prints', "console.log('b line');")] }),
+      }, ['--pool=2']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(ordered(output, ['▶ a: npm test', 'a line', '▶ b: npm test', 'b line']), `a's block, then b's, got: ${output}`).toBe(true);
+      const aBlock = trimmed(output).slice(at(output, '▶ a: npm test'), at(output, '▶ b: npm test'));
+      expect(aBlock.filter((line) => line === 'b line' || line.includes('b.test.js') || line.startsWith('✓ b')), `no line of b's inside a's block, got: ${output}`).toEqual([]);
+    });
+
+    test('--pool=2, member a printing a-ready and then waiting for a file: a-ready stays out of the root\'s output until the file is written and a ends', async () => {
+      const w = mkWorld();
+      w.write({ ...ROOT(['packages/*']), ...READY_A });
+      const runner = w.start(['--pool=2'], { bins: [coreBin()] });
+      try {
+        expect(await until(() => w.read('packages/a/printed') !== null), `a printed a-ready, got: ${runner.output()}`).toBe(true);
+        expect(await until(() => runner.output().includes('a-ready'), 2000), `a-ready showed while a ran, got: ${runner.output()}`).toBe(false);
+        w.write({ 'packages/a/go': '' });
+        const { status } = await runner.done;
+        expect(status, `exit 0, got: ${runner.output()}`).toBe(0);
+        expect(has(runner.output(), 'a-ready'), `a-ready in a's block once a ended, got: ${runner.output()}`).toBe(true);
+      } finally {
+        await runner.end('SIGKILL');
+      }
+    });
+
+    test('--pool=2, member a writing to stderr: the line is in the root\'s stdout under ▶ a: npm test, and not in its stderr', async () => {
+      const w = mkWorld();
+      w.write({
+        ...ROOT(['packages/*']),
+        ...member('a', { script: 'node warn.js && workkit test' }),
+        'packages/a/warn.js': "console.error('to stderr');\n",
+      });
+      const runner = w.start(['--pool=2'], { bins: [coreBin()] });
+      const { status } = await runner.done;
+      const stdout = runner.stdout();
+      expect(status, `exit 0, got: ${runner.output()}`).toBe(0);
+      expect(ordered(stdout, ['▶ a: npm test', 'to stderr']), `the line under a's heading on stdout, got: ${stdout}`).toBe(true);
+      expect(runner.stderr().includes('to stderr'), `nothing of a's on the root's stderr, got: ${runner.stderr()}`).toBe(false);
+    });
+
+    test('--pool=2 over a failing a, b and c: rows ✗ a (exit 1), ✓ b, ✓ c, the totals count a\'s failure over 3 members, exit 1', () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']), ...ROOT_SUITE, ...member('a', { fails: true }), ...member('b'), ...member('c'),
+      }, ['--pool=2']);
+      expect(code, `exit 1, got: ${output}`).toBe(1);
+      expect(rowsOf(output), `the rows in folder order, got: ${output}`).toEqual(['✗ a (exit 1)', '✓ b', '✓ c']);
+      expect(TOTALS(3, 1, { failed: 1, members: 3 }).test(totalsOf(output)), `the totals line, got: ${output}`).toBe(true);
+    });
+
+    test('--pool=2 --filter=alpha over a (alpha one) and b (beta two): rows ✓ a and ⊘ b: no case matches, exit 0', () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']), ...member('a', { cases: [CASE('alpha one')] }), ...member('b', { cases: [CASE('beta two')] }),
+      }, ['--pool=2', '--filter=alpha']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(rowsOf(output), `the rows, got: ${output}`).toEqual(['✓ a', '⊘ b: no case matches']);
+    });
+
+    test('FORCE_COLOR=1 at the root, member a on NO_COLOR=1 workkit test, --pool=2: a\'s ✓ mark in the root\'s output is green', { skip: IS_WINDOWS && 'a Windows npm may not read a leading assignment' }, () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']), ...member('a', { script: 'NO_COLOR=1 workkit test' }),
+      }, ['--pool=2'], { env: { FORCE_COLOR: '1', NO_COLOR: undefined, NODE_DISABLE_COLORS: undefined } });
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      const mark = output.split(/\r?\n/)[at(output, '✓ the a case')] || '';
+      expect(mark.trimStart().startsWith(`${GREEN}✓`), `a's case mark painted green by the root, got: ${JSON.stringify(mark)}`).toBe(true);
+    });
+
+    test('member a whose script leaves a node holding its output for 30 seconds, --pool=2: the row ✓ a and the totals print while that node still lives', async () => {
+      const w = mkWorld();
+      const holderPid = path.join(w.root, 'holder.pid');
+      w.write({
+        ...ROOT(['packages/*']),
+        ...member('a', { script: 'workkit test && node hold.js' }),
+        'packages/a/hold.js': `const child = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit' });
+require('fs').writeFileSync(${JSON.stringify(holderPid)}, String(child.pid));
+child.unref();
+`,
+      });
+      const runner = w.start(['--pool=2'], { bins: [coreBin()] });
+      try {
+        const reported = () => has(runner.output(), '✓ a') && TOTALS_LINE.test(totalsOf(runner.output()));
+        expect(await until(reported), `the row and the totals, got: ${runner.output()}`).toBe(true);
+        expect(alive(pidIn(holderPid)), `the holder still lived once the run reported, got: ${runner.output()}`).toBe(true);
+      } finally {
+        const pid = pidIn(holderPid);
+        if (pid > 0 && alive(pid)) endTree(pid, 'SIGKILL');
+        await runner.end('SIGKILL');
+      }
+    });
+  });
+
+  describe('--alone runs the members it names one at a time, after the pool', () => {
+    test('--pool=2 --alone=b over a, b and c: b starts after a and c end, its heading after c\'s block, rows ✓ a, ✓ c, ✓ b', () => {
+      const { code, output, read } = runWith({
+        ...ROOT(['packages/*']), ...markingMember('a'), ...markingMember('b'), ...markingMember('c'), ...MARK_JS,
+      }, ['--pool=2', '--alone=b']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      const startB = markAt(read, 'start-b');
+      expect(startB > markAt(read, 'end-a') && startB > markAt(read, 'end-c'), `b after a and c, got: ${read('order.txt')}`).toBe(true);
+      expect(ordered(output, ['▶ c: npm test', '✓ the c case', '▶ b: npm test']), `b's heading after c's block, got: ${output}`).toBe(true);
+      expect(rowsOf(output), `the pooled rows, then the run-alone one, got: ${output}`).toEqual(['✓ a', '✓ c', '✓ b']);
+    });
+
+    test('--alone=a,b over a, b and c: c\'s span, then a\'s, then b\'s, none overlapping', () => {
+      const { code, output, read } = runWith({
+        ...ROOT(['packages/*']), ...markingMember('a'), ...markingMember('b'), ...markingMember('c'), ...MARK_JS,
+      }, ['--alone=a,b']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(read('order.txt'), `c, then a, then b, got: ${output}`).toBe('start-c\nend-c\nstart-a\nend-a\nstart-b\nend-b\n');
+    });
+
+    test('--alone=a, member a printing a-ready and then waiting for a file the test writes once it sees the line: exit 0, so it showed while a ran', async () => {
+      const w = mkWorld();
+      w.write({ ...ROOT(['packages/*']), ...READY_A });
+      const runner = w.start(['--alone=a'], { bins: [coreBin()] });
+      try {
+        const shown = await until(() => runner.output().includes('a-ready'));
+        w.write({ 'packages/a/go': '' });
+        const { status } = await runner.done;
+        expect(shown, `a-ready showed while a ran, got: ${runner.output()}`).toBe(true);
+        expect(status, `exit 0, got: ${runner.output()}`).toBe(0);
+      } finally {
+        await runner.end('SIGKILL');
+      }
+    });
+
+    test('member bee in packages/b beside a, under --pool=2: --alone=bee and --alone=packages/b each start b only after a ends', () => {
+      for (const name of ['bee', 'packages/b']) {
+        const { code, output, read } = runWith({
+          ...ROOT(['packages/*']), ...markingMember('a'), ...markingMember('bee', { folder: 'packages/b' }), ...MARK_JS,
+        }, ['--pool=2', `--alone=${name}`]);
+        expect(code, `${name}: exit 0, got: ${output}`).toBe(0);
+        expect(markAt(read, 'start-bee') > markAt(read, 'end-a'), `${name}: b after a, got: ${read('order.txt')}`).toBe(true);
+      }
+    });
+
+    test('--alone=c, member c with no test script beside a: a passes, c has no heading and no row, exit 0', () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']), ...member('a'), ...member('c', { script: null, fails: true }),
+      }, ['--alone=c']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(rowsOf(output), `a's row alone, got: ${output}`).toEqual(['✓ a']);
+      expect(trimmed(output).some((line) => line.startsWith('▶ c')), `no heading for c, got: ${output}`).toBe(false);
+    });
+  });
+
+  describe('a misused --alone stops the run before any suite', () => {
+    const AB = { ...ROOT(['packages/*']), ...ROOT_SUITE, ...member('a'), ...member('b') };
+
+    test('--alone=nope over a and b: exit 1 with No member matches nope, and no suite heading prints', () => {
+      const { code, output } = runWith(AB, ['--alone=nope']);
+      expect(code, `exit 1, got: ${output}`).toBe(1);
+      expect(has(output, 'No member matches nope'), `the line, got: ${output}`).toBe(true);
+      expect(output.includes('▶'), `no suite ran, got: ${output}`).toBe(false);
+    });
+
+    test('--alone=a,nope,zed: exit 1 naming nope, the first name that matches no member', () => {
+      const { code, output } = runWith(AB, ['--alone=a,nope,zed']);
+      expect(code, `exit 1, got: ${output}`).toBe(1);
+      expect(has(output, 'No member matches nope') && !has(output, 'No member matches zed'), `nope's line alone, got: ${output}`).toBe(true);
+    });
+
+    test('--alone=, a bare --alone, --alone=a,,b, and --alone=a,,b test/root.test.js: each exits 1 with --alone needs a member name, and nothing runs', () => {
+      for (const args of [['--alone='], ['--alone'], ['--alone=a,,b'], ['--alone=a,,b', 'test/root.test.js']]) {
+        const arg = args.join(' ');
+        const { code, output } = runWith(AB, args);
+        expect(code, `${arg}: exit 1, got: ${output}`).toBe(1);
+        expect(has(output, '--alone needs a member name'), `${arg}: the line, got: ${output}`).toBe(true);
+        expect(output.includes('▶'), `${arg}: nothing ran, got: ${output}`).toBe(false);
+      }
+    });
+
+    test('--alone=a --alone=b: exit 1 with --alone is given once, and nothing runs', () => {
+      const { code, output } = runWith(AB, ['--alone=a', '--alone=b']);
+      expect(code, `exit 1, got: ${output}`).toBe(1);
+      expect(has(output, '--alone is given once'), `the line, got: ${output}`).toBe(true);
+      expect(output.includes('▶'), `nothing ran, got: ${output}`).toBe(false);
+    });
+
+    test('a root with no workspaces and one suite, --alone=a: exit 1 with No member matches a', () => {
+      const { code, output } = runWith({ ...ROOT(), ...ROOT_SUITE }, ['--alone=a']);
+      expect(code, `exit 1, got: ${output}`).toBe(1);
+      expect(has(output, 'No member matches a'), `the line, got: ${output}`).toBe(true);
+    });
+  });
+
   describe('runs that start no member', () => {
     test('npm test -- test/root.test.js at the root: no member starts', () => {
       const { code, output } = runWith({
@@ -299,6 +561,15 @@ test('alpha starts a run of its own', () => {
       }, ['test/root.test.js']);
       expect(code, `exit 0, got: ${output}`).toBe(0);
       expect(has(output, '▶ a: npm test') || output.includes('the a case'), `a never started, got: ${output}`).toBe(false);
+    });
+
+    test('--alone=nope test/root.test.js over a and b: the root suite passes, no member starts, exit 0', () => {
+      const { code, output } = runWith({
+        ...ROOT(['packages/*']), ...ROOT_SUITE, ...member('a'), ...member('b'),
+      }, ['--alone=nope', 'test/root.test.js']);
+      expect(code, `exit 0, got: ${output}`).toBe(0);
+      expect(has(output, '✓ the root case'), `the root suite ran, got: ${output}`).toBe(true);
+      expect(trimmed(output).some((line) => line.startsWith('▶ a') || line.startsWith('▶ b')), `no member started, got: ${output}`).toBe(false);
     });
 
     test('a run started in a member\'s folder runs only that member\'s suites', () => {
@@ -350,17 +621,7 @@ test('alpha starts a run of its own', () => {
   test('SIGTERM to the root while a member\'s case runs: no member row, no totals line, exit 143', { skip: IS_WINDOWS && 'a Windows runner shares its console, not a process group' }, async () => {
     const w = mkWorld();
     const pidFile = path.join(w.root, 'member.pid');
-    w.write({
-      ...ROOT(['packages/*']),
-      ...ROOT_SUITE,
-      'packages/a/package.json': { name: 'a', private: true, scripts: { test: 'workkit test' } },
-      'packages/a/test/a.test.js': SUITE(`
-test('holds the member', () => new Promise(() => {
-  require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-  setInterval(() => {}, 1000);
-}));
-`),
-    });
+    w.write({ ...ROOT(['packages/*']), ...ROOT_SUITE, ...holding('a', pidFile) });
     const runner = w.start([], { bins: [coreBin()] });
     try {
       expect(await until(() => pidIn(pidFile) > 0), 'the member\'s case wrote its pid').toBe(true);
@@ -377,6 +638,33 @@ test('holds the member', () => new Promise(() => {
       // A pid of 0 would signal this process group, so only a written pid is ended.
       const pid = pidIn(pidFile);
       if (pid > 0 && alive(pid)) endTree(pid, 'SIGKILL');
+    }
+  });
+
+  test('SIGTERM to the root once pooled members a and b both hold their cases: both end, no row, no totals line, exit 143', { skip: IS_WINDOWS && 'a Windows runner shares its console, not a process group' }, async () => {
+    const w = mkWorld();
+    const pidFiles = ['a', 'b'].map((name) => path.join(w.root, `${name}.pid`));
+    w.write({ ...ROOT(['packages/*']), ...holding('a', pidFiles[0]), ...holding('b', pidFiles[1]) });
+    const runner = w.start(['--pool=2'], { bins: [coreBin()] });
+    try {
+      expect(await until(() => pidFiles.every((file) => pidIn(file) > 0)), `both members' cases wrote their pids, got: ${runner.output()}`).toBe(true);
+      runner.child.kill('SIGTERM');
+      const { status } = await runner.done;
+      const output = runner.output();
+      for (const file of pidFiles) {
+        const pid = pidIn(file);
+        expect(await until(() => !alive(pid)), `the member's case process ${pid} outlived the root`).toBe(true);
+      }
+      expect(status, `the root's exit, got: ${output}`).toBe(143);
+      expect(trimmed(output).filter((line) => ['a', 'b'].some((name) => line === `✓ ${name}` || line.startsWith(`✗ ${name} `))), `no member row, got: ${output}`).toEqual([]);
+      expect(trimmed(output).some((line) => TOTALS_LINE.test(line)), `no totals line, got: ${output}`).toBe(false);
+    } finally {
+      await runner.end('SIGKILL');
+      // A pid of 0 would signal this process group, so only a written pid is ended.
+      for (const file of pidFiles) {
+        const pid = pidIn(file);
+        if (pid > 0 && alive(pid)) endTree(pid, 'SIGKILL');
+      }
     }
   });
 });

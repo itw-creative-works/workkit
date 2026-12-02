@@ -11,7 +11,7 @@ const BRIEFS_DIR = path.join(REPO, 'briefs');
 const REACHES = ['commit', 'commit and push', 'push', 'ship'];
 const SLOTS = {
   'spec-worker.md': ['guides', 'issue', 'kit', 'out', 'repo', 'task', 'title'],
-  'status-scout.md': ['kit', 'mode', 'repo', 'scope'],
+  'status-scout.md': ['kit', 'mode', 'plan', 'repo', 'scope'],
   'test-worker.md': ['kit', 'repo', 'task', 'tests', 'title'],
   'plan-advisor.md': ['kit', 'question', 'repo', 'task', 'title'],
 };

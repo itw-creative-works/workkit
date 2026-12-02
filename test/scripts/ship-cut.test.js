@@ -368,10 +368,10 @@ describe('ship cut: the batch plans on the machine', () => {
     const text = fs.existsSync(planFile(root)) ? fs.readFileSync(planFile(root), 'utf8') : '';
     return text.trim() === '' ? { batches: [] } : JSON.parse(text);
   };
-  const OWN = { batches: [{ name: 'repo#8', parked: false, issues: [{ repo: 'owner/repo', number: 8 }] }] };
-  const OTHER = { batches: [{ name: 'other#3', parked: false, issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
-  const OWN_PARKED = { batches: [{ name: 'repo#8', parked: true, issues: [{ repo: 'owner/repo', number: 8 }] }] };
-  const OTHER_PARKED = { batches: [{ name: 'other#3', parked: true, issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
+  const OWN = { batches: [{ name: 'repo#8', status: 'building', issues: [{ repo: 'owner/repo', number: 8 }] }] };
+  const OTHER = { batches: [{ name: 'other#3', status: 'building', issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
+  const OWN_COMPLETE = { batches: [{ name: 'repo#8', status: 'complete', issues: [{ repo: 'owner/repo', number: 8 }] }] };
+  const OTHER_COMPLETE = { batches: [{ name: 'other#3', status: 'complete', issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
 
   /**
    * The cut repo and a second repo, both on the roster, each holding a plan behind GitHub; the second's
@@ -396,14 +396,28 @@ describe('ship cut: the batch plans on the machine', () => {
     'owner/other': [{ number: 3, labels: ['status:complete'], state: 'closed' }, { number: 4, labels: ['status:complete'] }],
   };
 
-  test('after a release every roster repo\'s batch whose issues GitHub has at qa, complete or closed is parked', () => {
+  test('after a release every roster repo\'s batch whose issues GitHub has at qa, complete or closed is complete', () => {
     const { g, other } = mkPlansWorld();
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
     expect(code, `exit 0, got: ${err}`).toBe(0);
     expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
-    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN_PARKED);
-    expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER_PARKED);
+    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN_COMPLETE);
+    expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER_COMPLETE);
+  });
+
+  test('a cut exiting 0 with every issue of a roster plan\'s first batch closed: that batch is gone, and the batch behind it is batch 1', () => {
+    const { g, other } = mkPlansWorld();
+    const next = { name: 'other#5', status: 'waiting', issues: [{ repo: 'owner/other', number: 5 }] };
+    writePlan(other, { batches: [...OTHER.batches, next] });
+    const shipped = {
+      ...GITHUB,
+      'owner/other': [{ number: 3, labels: ['status:complete'], state: 'closed' }, { number: 4, labels: ['status:complete'], state: 'closed' }, { number: 5, labels: ['status:specced'] }],
+    };
+    const gh = mkGhWorld(shipped, { releases: ['v1.2.3'] });
+    const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
+    expect(code, `exit 0, got: ${err}`).toBe(0);
+    expect(readPlan(other), 'the other repo\'s plan').toEqual({ batches: [next] });
   });
 
   test('a cut exiting 0 with every listed issue closed: every plan is empty after its catch-up', () => {
@@ -430,13 +444,13 @@ describe('ship cut: the batch plans on the machine', () => {
     for (const short of ['repo#8', 'other#3', 'other#4']) expect(`${out}${err}`, short).toContain(UNREAD(short));
   });
 
-  test('one issue GitHub cannot read: its batch is not parked and its line is said, the other plan\'s batch is, and the cut still exits 0', () => {
+  test('one issue GitHub cannot read: its batch keeps its status and its line is said, the other plan\'s batch is complete, and the cut still exits 0', () => {
     const { g, other } = mkPlansWorld();
     const gone = { ...GITHUB, 'owner/other': GITHUB['owner/other'].filter((i) => i.number !== 4) };
     const gh = mkGhWorld(gone, { releases: ['v1.2.3'] });
     const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
     expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN_PARKED);
+    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN_COMPLETE);
     expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER);
     expect(`${out}${err}`).toContain(UNREAD('other#4'));
     expect(`${out}${err}`, 'no line for an issue it read').not.toContain(UNREAD('other#3'));
@@ -449,7 +463,7 @@ describe('ship cut: the batch plans on the machine', () => {
     expect(code, `exit 0, got: ${err}`).toBe(0);
     expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER);
     expect(gh.calls().filter((argv) => argv.includes('owner/other')), 'no read of its issues').toEqual([]);
-    expect(readPlan(g.repo), 'the cut repo\'s plan still moves').toEqual(OWN_PARKED);
+    expect(readPlan(g.repo), 'the cut repo\'s plan still moves').toEqual(OWN_COMPLETE);
   });
 
   test('the plan lock held by another process past the wait: the lock\'s line, every plan file as it was, and the cut still exits 0', async (t) => {

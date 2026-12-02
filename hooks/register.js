@@ -1,5 +1,5 @@
 /**
- * hooks/register.js: the workkit hooks module, the twenty-seven in-process
+ * hooks/register.js: the workkit hooks module, the twenty-eight in-process
  * hooks on eleven events (docs/hooks.md § The hooks module); ten guards run in
  * the `gh` and `git` shims and git's hooks instead. With hooks/engine.js (the
  * engine's readers), one of the two files that touch `$`: each hook's logic is
@@ -27,6 +27,7 @@ import { BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, POST_BASH_GUARDS, READ_GUARDS,
 import { homeOf, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, journalFor, passPath, sessionPath, sha1Hex, windowsKit } from './mods/markers.js';
+import { nextContext } from './mods/next.js';
 import { PASSES, passText } from './mods/owner-pass.js';
 import { ownerReader } from './mods/owner-reader.js';
 import { passContext } from './mods/pass.js';
@@ -50,6 +51,7 @@ const HOOK = {
   checkpoint: 'docs:checkpoint',
   feature: 'workflow:feature',
   pass: 'workflow:pass',
+  next: 'workflow:next',
   ownerPass: 'safety:owner-pass',
   addon: 'manager:addon',
   resolver: 'manager:resolver',
@@ -170,9 +172,9 @@ async function profileHook($, env, e) {
 }
 
 // The prompt's one read of the owner's words (wordsIn), for every hook that
-// acts on a word, and its verdict for safety:owner-pass's log line. `pass`,
-// `compact` and `issue` are skipped where their hooks stand down, `issue` once
-// the session had the feature reminder; with no session id no model is asked.
+// acts on a word, and its verdict for safety:owner-pass's log line. The
+// reminder words are skipped where their hooks stand down, `issue` once the
+// session had the feature reminder; with no session id no model is asked.
 async function promptWords($, e, opted) {
   const asked = [];
   const reader = e.session_id
@@ -182,7 +184,7 @@ async function promptWords($, e, opted) {
     asked.push(...words);
     return reader(prompt, words);
   };
-  const skip = opted ? [] : ['pass', 'compact', 'issue'];
+  const skip = opted ? [] : ['pass', 'compact', 'issue', 'next'];
   if (opted && (await storeGet($, e.session_id, 'feature'))) skip.push('issue');
   const said = await wordsIn(e.prompt, read, skip);
   return { said, verdict: wordsVerdict(said, asked) };
@@ -205,6 +207,11 @@ async function featureHook($, e, words) {
 // workflow:pass: the pass reminder for the prompt's `pass` count.
 async function passHook(words) {
   return passContext((await words).said.counts.pass);
+}
+
+// workflow:next: the plan reminder for the prompt's `next` count, every prompt.
+async function nextHook(words) {
+  return nextContext((await words).said.counts.next);
 }
 
 // safety:owner-pass, in every folder: each session pass written with the text
@@ -372,13 +379,14 @@ export function register(on) {
     const opted = await folderOpted(ioOf($, env), e.cwd);
     const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
     const words = promptWords($, e, opted);
-    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass].map((hook) => [hook, verdictOf(hook, opted)]);
+    const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass, HOOK.next].map((hook) => [hook, verdictOf(hook, opted)]);
     const contexts = await Promise.all([
       opted ? caught($, HOOK.profile, profileHook($, env, e)) : null,
       caught($, HOOK.reloadGuard, reloadPromptHook($, env, e)),
       opted ? caught($, HOOK.checkpoint, checkpointHook($, e, words)) : null,
       opted ? caught($, HOOK.feature, featureHook($, e, words)) : null,
       opted ? caught($, HOOK.pass, passHook(words)) : null,
+      opted ? caught($, HOOK.next, nextHook(words)) : null,
       caught($, HOOK.ownerPass, ownerPassHook($, env, e, words)),
       caught($, HOOK.changeTracker, turnJournalHook($, env, e)),
       batchAt ? caught($, HOOK.batch, batchPromptGather(ioLoud($, env), env, e.session_id, batchAt)) : null,

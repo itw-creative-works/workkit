@@ -97,7 +97,7 @@ export function strayNote(strays) {
 // workflow:batch hook's program); null for any other path. An agent's route is the verb.
 function batchPlanVerdict(path) {
   if (!`/${path}`.endsWith(planPath(''))) return null;
-  return { deny: `workkit-guard: BLOCKED writing ${path}: the batch plan is written by workkit batch alone (show, add, remove); run it instead of editing the file.` };
+  return { deny: `workkit-guard: BLOCKED writing ${path}: the batch plan is written by workkit batch alone; run it instead of editing the file.` };
 }
 
 /**

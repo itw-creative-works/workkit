@@ -1,7 +1,7 @@
 // workflow/public/lib.js: what the three `workkit public` verbs share: the
 // pairing key, the `Public:` link line, the status labels, the line writers, and
 // `gh` called by name so the shim and a test's stub answer it, its issue view
-// bound to GH_TIMEOUT_MS here alone, `workkit batch` reading it too (workflow/README.md, the
+// and open-issue list bound to GH_TIMEOUT_MS here alone, `workkit batch` reading both (workflow/README.md, the
 // public/ row; docs/project-state.md § Capture, the public pairing).
 // Usage: const { pairing, publicLink, gh } = require('./lib');
 
@@ -91,6 +91,19 @@ const viewArgs = (n, fields, repo) => issueViewArgv(n, fields, repo).slice(1);
  */
 const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo), cwd, { timeoutMs: GH_TIMEOUT_MS });
 
+// A gh read started as a child of its own (bounded), bound to GH_TIMEOUT_MS: its
+// answer parsed, or a PublicError naming the call (`gh <first two args>`).
+const boundedJson = async (args, cwd) => {
+  const what = `gh ${args.slice(0, 2).join(' ')}`;
+  const r = await bounded('gh', args, { bound: GH_TIMEOUT_MS, cwd });
+  if (r.status !== 0) throw new PublicError(`${what} failed: ${r.timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : lastErrLine(r) || 'gh failed'}`);
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    throw new PublicError(`${what} answered no JSON`);
+  }
+};
+
 /**
  * The bounded issue view started as a child of its own (bounded), so many
  * reads run at once.
@@ -101,15 +114,19 @@ const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo
  * @returns {Promise<any>} the parsed answer
  * @throws {PublicError} gh's refusal or timeout, or an answer that is no JSON
  */
-const ghViewAsync = async (n, fields, repo, cwd) => {
-  const r = await bounded('gh', viewArgs(n, fields, repo), { bound: GH_TIMEOUT_MS, cwd });
-  if (r.status !== 0) throw new PublicError(`gh issue view failed: ${r.timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : lastErrLine(r) || 'gh failed'}`);
-  try {
-    return JSON.parse(r.stdout);
-  } catch {
-    throw new PublicError('gh issue view answered no JSON');
-  }
-};
+const ghViewAsync = (n, fields, repo, cwd) => boundedJson(viewArgs(n, fields, repo), cwd);
+
+/**
+ * A repo's open issues, `gh issue list --repo <repo> --state open --json
+ * <fields> --limit 1000`, started as a child of its own (bounded) and bound to
+ * GH_TIMEOUT_MS, so many lists run at once.
+ * @param {string} repo owner/name
+ * @param {string} fields the `--json` fields, comma-joined
+ * @param {string} cwd
+ * @returns {Promise<object[]>} the parsed answer
+ * @throws {PublicError} gh's refusal or timeout, or an answer that is no JSON
+ */
+const ghListAsync = (repo, fields, cwd) => boundedJson(['issue', 'list', '--repo', repo, '--state', 'open', '--json', fields, '--limit', '1000'], cwd);
 
 /** A verb's default line writer to stdout. */
 const outLine = (line) => process.stdout.write(`${line}\n`);
@@ -214,6 +231,6 @@ const main = (verb) => {
 };
 
 module.exports = {
-  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, ghView, ghViewAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
+  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, ghView, ghViewAsync, ghListAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
   linkLine, statusLabels, issueNumbers, main,
 };

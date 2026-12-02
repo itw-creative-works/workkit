@@ -22,11 +22,12 @@ const { cleanup, mkWorld, runCli, mkRepo } = require('./helpers');
 
 // Each verb and every subcommand it runs.
 const VERBS = {
+  public: ['intake', 'mirror', 'close'],
   ship: ['items', 'release', 'watch', 'plan', 'publish', 'cut', 'deploy'],
   review: ['covers', 'mark'],
   triage: ['mark'],
   checkpoint: ['safe'],
-  batch: ['show', 'add', 'remove'],
+  batch: ['show', 'add', 'remove', 'fill', 'move', 'go'],
   proof: ['red'],
   changelog: ['lint'],
 };

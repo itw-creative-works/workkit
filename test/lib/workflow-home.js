@@ -1,7 +1,7 @@
 // A scratch workflow home, where every marker and record lives, a HOME's cache
 // and its proof run folders, and a file or run folder aged by its mtime for the
 // sweeps. Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker,
-// review-covers, detach, records, proof-dir, red-proof and prove suites, and test/lib/red-snapshot.js.
+// review-covers, detach, records, proof-dir, red-proof, red-proof --head and prove suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
 
 const fs = require('fs');
 const path = require('path');

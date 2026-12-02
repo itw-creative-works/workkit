@@ -12,6 +12,12 @@
 - Scope: {{scope}}
   - This repo (the skill's § Repo mode) or every project (its § Global mode).
 
+## Plan
+
+{{plan}}
+
+- The lines `workkit batch show` printed after the manager's fill, or the note the skill's § Rules puts here when the plan was not read: the digest's **Up next** and its recommendation read them.
+
 ## Task
 
 - Run the skill's reads for that mode and scope, and write the digest in its shape.

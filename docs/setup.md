@@ -81,7 +81,8 @@ claude plugin install workkit@workkit
      - With that link missing, setup prints a named skip and `script-shell` stays unset.
      - On Windows, setup first builds the kit's script shell with the compiler every Windows ships.
   6. **The allow and ask rules.** Adds the kit's allow rules (`ALLOW_RULES` in `workflow/workkit/allow.js`) to `permissions.allow` in `~/.claude/settings.json`, and its ask rules (`ASK_RULES`) to `permissions.ask`, in one write.
-     - The kit's own rules in both are built from one list, `COMMANDS` in `workflow/workkit/command-list.js`: each kit command as `{ command, permission }`, the permission `allow`, `ask` or `none`.
+     - The kit's own rules in both are built from one list, `COMMANDS` in `workflow/workkit/command-list.js`: each kit command as `{ command, permission, verbs? }`, the permission `allow`, `ask` or `none`.
+     - A command whose verbs share its permission holds them in `verbs` (`batch`), and is ruled once by that permission; a command with one entry per verb (`ship deploy`, `proof red`) is ruled entry by entry, each by its own permission.
      - An `allow` command's rule is `Bash(workkit <command>:*)` at `permissions.allow`, so the command runs with no prompt and auto mode never blocks it; the ship's verbs are listed one by one, so no allow rule matches a deploy.
      - The ship worker's rules follow them (`SHIP_WORKER_RULES`): one `Bash(<command>:*)` per git, gh and npm entry of the ship skill's `allowed-tools`, since a skill's tool list never reaches a worker. `Bash(gh api repos/*)` keeps the skill's own spelling.
      - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.

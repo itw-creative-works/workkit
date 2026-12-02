@@ -12,7 +12,7 @@ const {
   describe, test, expect, SPAWN_DEADLINE, alive, pidIn,
 } = require('../lib/harness');
 const {
-  RUN_JS, jsPath, gitPath, joinPath, spawnSync, spawn, skipWithoutModes, skipWithoutCaughtSignal, nodeTempEnv,
+  RUN_JS, jsPath, gitPath, joinPath, spawn, skipWithoutModes, skipWithoutCaughtSignal, nodeTempEnv,
 } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
 const { skipWithoutNpm } = require('../lib/core-repo');
@@ -20,19 +20,13 @@ const { coreBin } = require('../lib/workkit-bin');
 const { linesOf } = require('../lib/run-lists');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
 const { homeOf, proofBase, runFolders, plantRun } = require('../lib/workflow-home');
+const {
+  SCRIPT, FOR_NODE, mkWorld, runScript, TEST_OF, LIVE_TEST_OF, lines, field, cleanup, assertNoWorktree, liveState, assertRestored,
+} = require('../lib/red-proof-world');
 
-const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'proof', 'red.js');
 // The kit's own runner, the one that writes the summary file a proof run reads.
 const RUNNER = path.join(__dirname, '..', '..', 'packages', 'core', 'test', 'run.js');
 const NO_SNAPSHOT = 'red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)';
-
-const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
-
-const TEST_OF = (value) => [
-  "const x = require('../src/x');",
-  `if (x !== ${value}) throw new Error('x is ' + x);`,
-  '',
-].join('\n');
 
 // The same check as one node:test case, so `node --test` prints its summary.
 const NODE_TEST_OF = (value) => [
@@ -54,26 +48,6 @@ const WRAPPER = (body) => ['node', '-e', [
 
 // A test file's opening lines printing each of `texts` to stdout as it stands.
 const PRINTS = (texts) => texts.map((t) => `console.log(${JSON.stringify(t)});\n`).join('');
-
-// Every world is a node's (`forNode`): its runs read the home natively and its
-// tmp/ as their temp folder under every name, so the TMPDIR checks read the
-// folder a run wrote to on every platform.
-const FOR_NODE = { forNode: true };
-
-/**
- * A scratch world: a repo holding `src/x.js` (exports 1), `src/y.js` (exports
- * 10), `src/w.js` (exports 100), `src/helper.js`, a `.gitignore` for
- * node_modules and `tests/x.test.js` asserting 1, all committed; a home and a
- * TMPDIR of its own beside it.
- */
-const mkWorld = () => mkRepo('red-proof-', {
-  'src/x.js': 'module.exports = 1;\n',
-  'src/y.js': 'module.exports = 10;\n',
-  'src/w.js': 'module.exports = 100;\n',
-  'src/helper.js': 'module.exports = 0;\n',
-  '.gitignore': 'node_modules/\n',
-  'tests/x.test.js': TEST_OF(1),
-}, undefined, FOR_NODE);
 
 // Prints where `@scope/a` resolved and the root of the tree this file sits in,
 // then asserts the package's value.
@@ -186,15 +160,6 @@ const mkBuilt = () => {
   return w;
 };
 
-// The command under the node running this suite, as `workkit proof red` starts it under one at the floor.
-const runScript = (w, args, cwd = w.repo, env = w.env) => {
-  const res = spawnSync(process.execPath, [SCRIPT, ...args], {
-    cwd, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
-  });
-  expect(res.status !== null, `the script finished (no timeout): ${res.error || ''}`).toBeTruthy();
-  return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
-};
-
 /**
  * Run the script in the background and send it TERM once `marker` exists,
  * which the command writes; resolves with its exit once it has gone.
@@ -248,19 +213,6 @@ const closedReader = (w, args) => new Promise((resolve, reject) => {
     resolve({ code, signal, err });
   });
 });
-
-const lines = (out) => out.split('\n').filter(Boolean);
-
-/** The value after `<tag> ` on the stdout line that starts with it. */
-const field = (out, tag) => (lines(out).find((l) => l.startsWith(`${tag} `)) || '').slice(tag.length + 1);
-
-/** The worktree is gone: one `git worktree list` line, no run folder left, nothing in TMPDIR. */
-const assertNoWorktree = (w) => {
-  expect(lines(w.git('worktree', 'list')).length, 'git worktree list is back to one entry').toBe(1);
-  expect(runFolders(homeOf(w)).join(', '), 'no run folder left under proof/').toBe('');
-  const left = fs.readdirSync(w.tmp);
-  expect(left.length, `nothing left in TMPDIR: ${left}`).toBe(0);
-};
 
 // A command that prints its folder, the run folders under proof/ and the
 // TMPDIR entries as the run sees them, then passes.
@@ -1231,21 +1183,6 @@ describe('proof red: the kit runner\'s summary file', () => {
 });
 
 describe('proof red --live', () => {
-  // The live state a --live run must hand back: the named file's bytes, the
-  // working status and the worktree list.
-  const liveState = (w, rel) => ({
-    bytes: fs.readFileSync(path.join(w.repo, rel)),
-    status: w.git('status', '--short'),
-    worktrees: w.git('worktree', 'list'),
-  });
-  const assertRestored = (w, rel, before) => {
-    expect(fs.existsSync(path.join(w.repo, rel)), `${rel} is back in the live tree`).toBeTruthy();
-    expect(fs.readFileSync(path.join(w.repo, rel)).equals(before.bytes), `${rel} is back byte for byte`).toBeTruthy();
-    expect(w.git('status', '--short'), 'git status --short is unchanged').toBe(before.status);
-    expect(w.git('worktree', 'list'), 'git worktree list is unchanged').toBe(before.worktrees);
-  };
-  const LIVE_TEST_OF = (value) => `console.log('cwd', require('fs').realpathSync(process.cwd()));\n${TEST_OF(value)}`;
-
   test('--live on an edited source the new test needs: red, exit 0, run in the live tree, the file back byte for byte', () => {
     const w = mkWorld();
     takeSnapshot(w);

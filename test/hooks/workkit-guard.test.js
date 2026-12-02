@@ -67,12 +67,11 @@ describe('workkit-guard: a Write in a real repo', () => {
     await passed(`${w.repo}/.workkit/logs/new/x.log`, w.env);
   });
 
-  test('.workkit/agents/batch.json, the batch plan: refused as the closed list\'s refusals start, naming workkit batch and its verbs show, add, remove', async () => {
+  test('.workkit/agents/batch.json, the batch plan: refused with the one refusal naming the command workkit batch and no verb', async () => {
     const w = mkWorld();
-    const deny = denyOf(await guard(`${w.repo}/.workkit/agents/batch.json`, w.env));
-    expect(deny !== null, 'refused: .workkit/agents/batch.json').toBe(true);
-    expect(deny.startsWith('workkit-guard: BLOCKED '), deny).toBe(true);
-    expect(deny.includes('workkit batch alone (show, add, remove)'), deny).toBe(true);
+    const file = `${w.repo}/.workkit/agents/batch.json`;
+    const deny = denyOf(await guard(file, w.env));
+    expect(deny, 'the refusal, whole').toBe(`workkit-guard: BLOCKED writing ${file}: the batch plan is written by workkit batch alone; run it instead of editing the file.`);
   });
 
   test('a .workkit deeper in the tree, sub/.workkit/x.md: not judged', async () => {

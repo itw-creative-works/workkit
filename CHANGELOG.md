@@ -10,6 +10,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 ### Added
 
 - [#589](../../issues/589) - A batch plan per repo, `.workkit/agents/batch.json`, written only through `workkit batch show|add|remove|take` and kept in step with GitHub by the `workflow:batch` hook. Each prompt carries a `[Batch N/M]` line, and a final reply without it is sent back once.
+- [#599](../../issues/599) - `workkit test --pool=<n>` runs at most `n` suite files at once, so a package whose suites share one service sets `--pool=1` in its own `test` script instead of renaming files. With no flag the width is the machine's cores less one, as before.
 
 ### Changed
 
@@ -21,10 +22,13 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#597](../../issues/597) - The README is written for a person: Install is six numbered steps, each one thing the user does, and what setup does by itself lives in `docs/setup.md`.
 - [#602](../../issues/602) - Every write of the batch plan goes through one program under one lock, shared by the hook, the `workkit batch` verbs and the catch-up after a cut. The issue reads of `workkit public close`, `intake` and `mirror` give up after 5 seconds.
 - [#603](../../issues/603) - The batch plan is the order of the issue work: the prompt line names the batch in hand and the next one. A batch is parked or unparked from GitHub's labels, and a prompt refreshes the plan when its last refresh is over ten minutes old.
+- [#607](../../issues/607) - Each command's verbs are typed once, in its `COMMANDS` entry (`workflow/workkit/command-list.js`), and the route reads them from there. A new suite fails when the help text, a doc line listing the verbs, or a verb's file leaves one out.
 
 ### Fixed
 
 - [#594](../../issues/594) - A subagent can no longer leave a command running behind it: `safety:background-guard` refuses its background Bash call, and a task still running at its stop is sent back once and named at the manager's next stop.
+- [#598](../../issues/598) - A green `workkit proof red` now says when the snapshot was taken on a tree already holding changes to a named path, so it may hold the build. The new `--head` flag proves red against the last commit, with no snapshot.
+- [#604](../../issues/604) - A child process a suite starts with inherited stdout can no longer end the suite file on the kit's runner: under Node's test runner, such a child writes to stderr instead, through the `workkit-core/test` door and the runner's preload.
 - (no issue) - The two `workkit setup` script-shell cases that run with no compiler pass on the Windows runner again: they handed the stand-in `SYSTEMROOT` to the Node they started, which aborted before the step ran, and now hand it to the step's kit alone.
 
 ## [0.111.4] - 2026-11-30

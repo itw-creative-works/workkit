@@ -1,30 +1,21 @@
 /**
  * workflow/workkit/verbs.js: the routing table of every command that hands its
- * whole run to a Node program of the kit: the eight verbs with subcommands,
- * each `<verb> <sub>` its `<verb>/<sub>.js`, and `tower`, `enable`, `decline`,
+ * whole run to a Node program of the kit: the commands with verbs, each
+ * `<verb> <sub>` its `<verb>/<sub>.js`, and `tower`, `enable`, `decline`,
  * `heal`, `state`, `prove`, `supervise`, `watch` and `note`. Each program
  * speaks for itself, and its code is the command's.
- * Usage: const { route } = require('./verbs');
+ * Usage: const { route, SUB_FILES } = require('./verbs');
  */
 
 const path = require('path');
 const { nodeRun, missingLine } = require('./kit');
-const { commandVerbs } = require('./command-list');
+const { commandVerbs, verbCommands } = require('./command-list');
 const { error } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
 const { isFile } = require('../lib/lock');
 
-// Each verb's subcommands, in the order its refusal names them.
-const SUBCOMMANDS = {
-  batch: ['show', 'add', 'remove'],
-  changelog: ['lint'],
-  checkpoint: ['safe'],
-  proof: commandVerbs('proof'),
-  public: ['intake', 'mirror', 'close'],
-  review: ['covers', 'mark'],
-  triage: ['mark'],
-  ship: commandVerbs('ship'),
-};
+// Each verb's subcommands, read from COMMANDS, in the order its refusal names them.
+const SUBCOMMANDS = Object.fromEntries(verbCommands().map((command) => [command, commandVerbs(command)]));
 
 // The program a subcommand runs, where it is not `<verb>/<sub>.js`.
 const SUB_FILES = { 'checkpoint safe': 'checkpoint/mark.js' };
@@ -66,7 +57,7 @@ const tower = (kit, args) => {
 };
 
 /**
- * Run <verb> with <args>: one of the eight verbs with subcommands, or one of
+ * Run <verb> with <args>: one of the commands with verbs, or one of
  * the nine that hand the run to their program.
  * @param {object} kit
  * @param {string} verb
@@ -83,4 +74,4 @@ const route = (kit, verb, args) => {
   throw new Error(`workkit: no route for the command ${verb}`);
 };
 
-module.exports = { route };
+module.exports = { route, SUB_FILES };

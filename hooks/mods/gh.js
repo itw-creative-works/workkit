@@ -5,7 +5,7 @@
  * hands them; the answers' readers are proof.js's.
  */
 
-/** The bound on one gh read, in ms: a hook's, `workkit batch`'s, and a `workkit public` verb's issue view. */
+/** The bound on one gh read, in ms: a hook's, `workkit batch`'s and a `workkit public` verb's issue view, and `workkit batch`'s issue list. */
 export const GH_TIMEOUT_MS = 5000;
 
 // gh's answer, null when it failed or printed nothing.

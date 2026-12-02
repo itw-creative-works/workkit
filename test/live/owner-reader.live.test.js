@@ -43,6 +43,8 @@ const HELD_OUT = [
   ['the compact view hides the sidebar', { compact: 0 }],
   ['go ahead with 598', { issue: 1 }],
   ['it took 300 ms', { issue: 0 }],
+  ['ok whats next?', { next: 1 }],
+  ['what\'s left of the old parser is dead code', { next: 0 }],
 ];
 
 /** The words wordsIn asks the reader about for the message, null when it asks nothing. */

@@ -4,8 +4,8 @@
 // and two suites, a and b. Consumers: test/scripts/workkit-core.test.js,
 // test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
 // test/scripts/red-proof.test.js (the npm precondition and env alone), test/members.test.js
-// (those and the totals line), test/runner-folders.test.js (the totals line alone), and
-// test/door-types.test.js (CORE, the npm precondition and the npm call).
+// (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
+// (CORE, the npm precondition and the npm call) and test/runner-pool.test.js (the precondition and the call).
 
 const fs = require('fs');
 const path = require('path');
@@ -44,12 +44,16 @@ const npmEnv = (home, extra = {}) => {
 
 /**
  * npm in `cwd` with `args`, on a machine with no kit (npmEnv), npm's own script shell.
+ * @param {string} cwd the folder npm runs in
+ * @param {string[]} args npm's arguments
+ * @param {object} [opts]
+ * @param {string[]} [opts.bins] folders put first on PATH, before node and the system tools
  * @returns {{code: ?number, output: string}}
  */
-const npmIn = (cwd, args) => {
+const npmIn = (cwd, args, { bins = [] } = {}) => {
   const res = spawnBash([...NO_RC, '-c', 'exec npm "$@"', 'npm', ...args], {
     cwd,
-    env: npmEnv(mkTmp('core-npm-home-')),
+    env: npmEnv(mkTmp('core-npm-home-'), { PATH: joinPath(...bins, NODE_DIR, SYSTEM_PATH) }),
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });

@@ -4,7 +4,7 @@
 // test/hooks/capture-guard/user-level.test.js and test/scripts/supervise.test.js.
 // `coreBin` is the other `workkit`, the workkit-core package's bin as npm links it
 // for a repo on the package: what a member's `workkit test` script finds. Consumers:
-// test/members.test.js, test/scripts/script-shell.test.js and test/scripts/red-proof.test.js.
+// test/members.test.js, test/runner-pool.test.js, test/scripts/script-shell.test.js and test/scripts/red-proof.test.js.
 
 const path = require('path');
 const { mkTmp } = require('./harness');

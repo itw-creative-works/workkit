@@ -86,7 +86,7 @@ describe('owner-reader: readerRequest', () => {
     expect(Number.isInteger(request.timeoutMs) && request.timeoutMs > 0, `a time limit, got ${JSON.stringify(request.timeoutMs)}`).toBe(true);
   });
 
-  test('case 62: the system text\'s fixed rules hold a meaning line for each of the seven words and the 22 commit example; the words asked about follow them', () => {
+  test('case 62: the system text\'s fixed rules hold a meaning line for each of the eight words, the 22 commit example and the what\'s next one; the words asked about follow them', () => {
     const systemOf = (words) => textOf(mods('owner-reader').readerRequest('22 commit', words).system);
     const one = systemOf(['commit']);
     const two = systemOf(['pass', 'compact']);
@@ -94,10 +94,11 @@ describe('owner-reader: readerRequest', () => {
     while (shared < one.length && one[shared] === two[shared]) shared += 1;
     const rules = one.slice(0, shared);
     const lines = rules.split('\n');
-    for (const opening of ['- file:', '- ship:', '- commit:', '- push:', '- pass:', '- compact:', '- issue:']) {
+    for (const opening of ['- file:', '- ship:', '- commit:', '- push:', '- pass:', '- compact:', '- issue:', '- next:']) {
       expect(lines.filter((l) => l.startsWith(opening)), `one meaning line opens with ${opening}`).toHaveLength(1);
     }
     expect(rules.includes('22 commit'), 'the rules carry the 22 commit example').toBe(true);
+    expect(lines, 'the rules carry the what\'s next example, answering next').toContain('"what\'s next" -> {"next":1,"no":[]}');
     expect(one.slice(shared), 'after the rules, the word asked about').toContain('commit');
     for (const word of ['pass', 'compact']) expect(two.slice(shared), `after the rules, ${word}`).toContain(word);
   });

@@ -13,7 +13,7 @@ import {
 const OTHER = '/w/other'
 // A started session in REPO, its marker written, with a plan of `batches` there.
 const STARTED = { [BATCH_HOME]: `${REPO}\n` }
-const PLAN = planFile(REPO, planBatch('first', false, planIssue(12), planIssue(13)))
+const PLAN = planFile(REPO, planBatch('first', 'building', planIssue(12), planIssue(13)))
 const flip = (n: number, label: string, repo = 'acme/repo') => ghEntry({ repo, numbers: [n], add: [label] })
 const planWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.path.endsWith('/.workkit/agents/batch.json'))
 const batchLines = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('workflow:batch'))
@@ -43,6 +43,13 @@ describe('classic.PostToolUse Bash: workflow:batch hands the call\'s events to t
     await journaledCall($, w, flip(12, 'priority:high'), ghEntry({ sub: 'comment', numbers: [13] }))
     await journaledCall($, w)
     expect(feedRequests(w)).toEqual([])
+  })
+
+  test('a call adding status:inbox to a listed issue: no event, the program is not run, and the plan\'s text is the same', async ($, on) => {
+    const w = mkWorld(on, { files: { ...STARTED, ...PLAN } })
+    await journaledCall($, w, flip(13, 'status:inbox'))
+    expect(feedRequests(w)).toEqual([])
+    expect(w.files.get(planPath(REPO))).toBe(PLAN[planPath(REPO)])
   })
 
   test('each event carries the session that ran gh: another session\'s, or null for none, beside the chain\'s own session', async ($, on) => {

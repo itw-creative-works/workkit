@@ -39,15 +39,17 @@ const mentions = (word, prompt) => {
 };
 
 describe('triggers: the table', () => {
-  test('seven words in the table\'s order, each a mention and an alone pattern, an unanswered reminder counting 1 and an unanswered order 0', () => {
+  test('eight words in the table\'s order, next after issue, each a mention and an alone pattern, an unanswered reminder (next included) counting 1 and an unanswered order 0', async () => {
     const { TRIGGERS, ORDER_WORDS: orders } = mods('triggers');
-    expect(Object.keys(TRIGGERS), 'the words, in order').toEqual(['file', 'ship', 'commit', 'push', 'pass', 'compact', 'issue']);
+    expect(Object.keys(TRIGGERS), 'the words, in order').toEqual(['file', 'ship', 'commit', 'push', 'pass', 'compact', 'issue', 'next']);
     expect(orders, 'the order words').toEqual(['file', 'ship', 'commit', 'push']);
     for (const word of WORDS) {
       expect(TRIGGERS[word].mention instanceof RegExp && TRIGGERS[word].alone instanceof RegExp, `${word}: a mention and an alone pattern`).toBe(true);
     }
     const unanswered = Object.fromEntries(WORDS.map((w) => [w, TRIGGERS[w].unanswered]));
-    expect(unanswered, 'each word\'s count when the reader gives no answer').toEqual(counts({ pass: 1, compact: 1, issue: 1 }));
+    expect(unanswered, 'each word\'s count when the reader gives no answer').toEqual(counts({ pass: 1, compact: 1, issue: 1, next: 1 }));
+    const { got, calls } = await wordsOf('so what\'s left for today', NO_ANSWER);
+    expect([got.counts, got.outcome, calls.length], 'a next mention the reader gives no answer for').toEqual([counts({ next: 1 }), 'unanswered', 1]);
   });
 });
 
@@ -84,14 +86,34 @@ describe('triggers: a word\'s mention', () => {
 
   test('issue: #N, a queue phrase and a bare 2 to 4 digit number are a mention the reader is asked about; a phrase inside a longer word is none', async () => {
     const heard = [
-      'ok go now, work on the issues we discussed', 'ok whats next?', '#42', 'we do 878 880 and 879', "Let's finish up these issues",
-      'what is in the batch', 'the open items', 'what\u{2019}s next', 'let\u{2019}s do it', 'keep going', 'what now', 'next one', "what's left",
-      'whats left', 'work the backlog', 'do issue twelve', 'look at the issues', 'grab the next issue', 'what next', 'go now', 'lets do it',
+      'ok go now, work on the issues we discussed', '#42', 'we do 878 880 and 879', "Let's finish up these issues",
+      'what is in the batch', 'the open items', 'let\u{2019}s do it', 'keep going', 'next one',
+      'work the backlog', 'do issue twelve', 'look at the issues', 'grab the next issue', 'go now', 'lets do it',
       'check my task list', 'clear the queue', 'show the board', 'do 215', 'port 8080 is taken',
     ];
     for (const prompt of heard) expect(await askedOf(prompt), `${JSON.stringify(prompt)} asks about issue`).toContain('issue');
     const silent = ['ship the release when CI is green', 'version 1.2.3', 'a1234b', 'does the framework only run on mac', 'I presume this is fine', 'this api is discontinued'];
     for (const prompt of silent) expect(await askedOf(prompt), `${JSON.stringify(prompt)} asks nothing about issue`).not.toContain('issue');
+  });
+
+  test('issue: "ok go 2" is a mention the reader is asked about; "gone 2" and "ago 2" mention nothing', async () => {
+    expect(await askedOf('ok go 2'), '"ok go 2" asks about issue').toEqual(['issue']);
+    for (const prompt of ['gone 2', 'ago 2']) {
+      const { got, calls } = await wordsOf(prompt, answered({ issue: 1 }));
+      expect([got.counts, calls], `${JSON.stringify(prompt)}: nothing counted, no read`).toEqual([counts(), []]);
+    }
+  });
+
+  test('next: "ok whats next?" asks the reader about next and not about issue; "continue" still counts issue with no read', async () => {
+    expect(await askedOf('ok whats next?'), '"ok whats next?" asks about next alone').toEqual(['next']);
+    const { got, calls } = await wordsOf('continue');
+    expect([got.counts, calls], '"continue": issue 1, no read').toEqual([counts({ issue: 1 }), []]);
+  });
+
+  test('next: "what now", "what\'s left" and "what next" inside a longer line ask the reader about next alone, never issue', async () => {
+    for (const prompt of ['ok what now?', 'so what\'s left for today', 'ok what next then']) {
+      expect(await askedOf(prompt), `${JSON.stringify(prompt)} asks about next alone`).toEqual(['next']);
+    }
   });
 });
 
@@ -144,6 +166,20 @@ describe('triggers: wordsIn', () => {
       const { got, calls } = await wordsOf(prompt);
       expect(got.counts, `${JSON.stringify(prompt)} counts one ${word}`).toEqual(counts({ [word]: 1 }));
       expect(calls, `${JSON.stringify(prompt)}: no read`).toEqual([]);
+    }
+  });
+
+  test('a go line, "go" alone or with batch numbers, counts issue 1 with no read', async () => {
+    for (const prompt of ['go', 'go 2', 'go 2 3', 'Go 1.']) {
+      const { got, calls } = await wordsOf(prompt);
+      expect([got.counts, got.outcome, calls], `${JSON.stringify(prompt)}: issue 1, bare, no read`).toEqual([counts({ issue: 1 }), 'bare', []]);
+    }
+  });
+
+  test('next: a line holding only a next phrase, with or without its apostrophe or a closing ?, counts next 1 with no read', async () => {
+    for (const prompt of ['what\'s next', 'whats next?', 'what next', 'what\'s left', 'what now', 'what\u{2019}s next']) {
+      const { got, calls } = await wordsOf(prompt);
+      expect([got.counts, got.outcome, calls], `${JSON.stringify(prompt)}: next 1, bare, no read`).toEqual([counts({ next: 1 }), 'bare', []]);
     }
   });
 

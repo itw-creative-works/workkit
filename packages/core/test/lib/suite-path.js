@@ -5,10 +5,14 @@
 
 import path from 'node:path';
 
-// The runner's one flag, and the line each misuse of it stops the run with.
+// The runner's three flags: readFlag builds the lines a missing value or a
+// second flag stops the run with, and a pool that is no whole number has its own.
 const FILTER_FLAG = '--filter';
-const FILTER_EMPTY = `${FILTER_FLAG} needs a text`;
-const FILTER_TWICE = `${FILTER_FLAG} is given once`;
+const POOL_FLAG = '--pool';
+const ALONE_FLAG = '--alone';
+const MEMBER_NAME = 'member name';
+const needsLine = (flag, what) => `${flag} needs a ${what}`;
+const poolNotWhole = (value) => `${POOL_FLAG} must be a whole number, 1 or more, got ${value}`;
 
 /**
  * The absolute path a written suite path names from the start folder, a `\`
@@ -27,21 +31,64 @@ const fromStart = (root, written) => path.resolve(root, written.replaceAll('\\',
 export const writtenPaths = (args) => args.filter((arg) => arg !== '--');
 
 /**
- * The `--filter=<text>` flag read out of an argument list, so it is no path:
- * `--filter` alone or with `=` reads the text after the `=`. Any other `--`
- * argument stays in `rest`, a path as before.
+ * One `<flag>=<text>` flag read out of an argument list, so it is no path:
+ * <flag> alone or with `=` reads the text after the `=`, given once anywhere.
+ * Any other `--` argument stays in `rest`, for the caller's next read.
+ * @param {string[]} args the arguments as passed
+ * @param {string} flag the flag, e.g. `--filter`
+ * @param {string} what what its value is, for the line an empty one stops the run with
+ * @returns {{value: string|null, rest: string[], error: string|null}}
+ *   the text (null with no flag), the other arguments, and the line a misuse stops the run with
+ */
+export const readFlag = (args, flag, what) => {
+  const isFlag = (arg) => arg === flag || arg.startsWith(`${flag}=`);
+  const given = args.filter(isFlag);
+  const rest = args.filter((arg) => !isFlag(arg));
+  if (given.length === 0) return { value: null, rest, error: null };
+  if (given.length > 1) return { value: null, rest, error: `${flag} is given once` };
+  const text = given[0].slice(flag.length + 1);
+  return { value: text || null, rest, error: text ? null : needsLine(flag, what) };
+};
+
+/**
+ * The `--filter=<text>` flag read out of an argument list (readFlag).
  * @param {string[]} args the arguments as passed
  * @returns {{filter: string|null, rest: string[], error: string|null}}
  *   the text (null with no flag), the other arguments, and the line a misuse stops the run with
  */
 export const readFilter = (args) => {
-  const isFlag = (arg) => arg === FILTER_FLAG || arg.startsWith(`${FILTER_FLAG}=`);
-  const given = args.filter(isFlag);
-  const rest = args.filter((arg) => !isFlag(arg));
-  if (given.length === 0) return { filter: null, rest, error: null };
-  if (given.length > 1) return { filter: null, rest, error: FILTER_TWICE };
-  const text = given[0].slice(FILTER_FLAG.length + 1);
-  return { filter: text || null, rest, error: text ? null : FILTER_EMPTY };
+  const { value, rest, error } = readFlag(args, FILTER_FLAG, 'text');
+  return { filter: value, rest, error };
+};
+
+/**
+ * The `--pool=<n>` flag read out of an argument list (readFlag): how many
+ * suites, or members at a workspace root, the run starts at once, decimal
+ * digits alone whose value is 1 or more.
+ * @param {string[]} args the arguments as passed
+ * @returns {{pool: number|null, rest: string[], error: string|null}}
+ *   the width (null with no flag), the other arguments, and the line a misuse stops the run with
+ */
+export const readPool = (args) => {
+  const { value, rest, error } = readFlag(args, POOL_FLAG, 'number');
+  if (value === null) return { pool: null, rest, error };
+  const pool = /^\d+$/.test(value) ? Number(value) : 0;
+  return pool >= 1 ? { pool, rest, error: null } : { pool: null, rest, error: poolNotWhole(value) };
+};
+
+/**
+ * The `--alone=<names>` flag read out of an argument list (readFlag): the
+ * members that run one at a time after the pool, its text split at each comma.
+ * An empty name between commas is the same misuse as an empty list.
+ * @param {string[]} args the arguments as passed
+ * @returns {{alone: string[]|null, rest: string[], error: string|null}}
+ *   the names (null with no flag), the other arguments, and the line a misuse stops the run with
+ */
+export const readAlone = (args) => {
+  const { value, rest, error } = readFlag(args, ALONE_FLAG, MEMBER_NAME);
+  if (value === null) return { alone: null, rest, error };
+  const names = value.split(',');
+  return names.includes('') ? { alone: null, rest, error: needsLine(ALONE_FLAG, MEMBER_NAME) } : { alone: names, rest, error: null };
 };
 
 /**

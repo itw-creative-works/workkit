@@ -41,7 +41,11 @@ effort: xhigh
   - (c) RED: run `workkit proof red <source paths> -- npm test -- <test files>`, which must print `red-proof: red`.
     - Where the root runner takes no arguments, pass the runner's own narrow command instead; put `--live` ahead of the paths for a suite that talks to a running server (`docs/agents.md` § Crew sizing, with what the copy holds, the exits and the limits).
     - Read its output before accepting a red: an exit 2 (the command could not run) or a red from an input the copy lacks is a finding, never the proof.
-    - A green red-proof is a finding scored 80 or above.
+    - A green that carries the late-claim line (`red-proof: the snapshot was taken on a tree that already held changes to ...`) means the snapshot may hold the build.
+      - Run the same proof again with `--head` ahead of the paths, which proves red against the last commit.
+      - That run's verdict is the one that stands: your report and the `Proof:` line record it.
+    - A green that stands is a finding scored 80 or above: the first run's, or the `--head` run's after a late-claim line.
+      - A first green whose `--head` run is red is no finding.
   - (d) GREEN: the test files pass on the shared tree (`npm test -- <file>` from that package's folder).
   - (e) WORTH: for each new or changed test, would its failure mean real behavior broke?
     - And does it pay the Cost list (`docs/tests.md` § The bar)?

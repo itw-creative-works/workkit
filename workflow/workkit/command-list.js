@@ -1,9 +1,12 @@
 /**
  * workflow/workkit/command-list.js: the kit's one list of its commands, each
- * with the permission its rule lands in, and its three readers. The route, the
- * allow rules, the ship verbs and the command log read it here; it needs no
- * other piece of the command.
- * Usage: const { COMMANDS, commandsWith, commandListed, commandVerbs } = require('./command-list');
+ * with the permission its rule lands in and any verbs, and its four readers. The
+ * route, the allow rules, the ship verbs and the command log read it here; it
+ * needs no other piece of the command.
+ * A command whose verbs share its permission lists them in `verbs` (`batch`); a
+ * command whose verbs each need their own permission is one entry per verb,
+ * `<command> <verb>` (`ship deploy`).
+ * Usage: const { COMMANDS, commandsWith, commandListed, commandVerbs, verbCommands } = require('./command-list');
  */
 
 // allow keeps `Bash(workkit <command>:*)` at permissions.allow, ask at
@@ -20,7 +23,7 @@ const COMMANDS = [
   { command: 'test', permission: 'none' },
   { command: 'tools', permission: 'allow' },
   { command: 'convert', permission: 'allow' },
-  { command: 'public', permission: 'allow' },
+  { command: 'public', permission: 'allow', verbs: ['intake', 'mirror', 'close'] },
   { command: 'ship items', permission: 'allow' },
   { command: 'ship release', permission: 'allow' },
   { command: 'ship watch', permission: 'allow' },
@@ -28,12 +31,12 @@ const COMMANDS = [
   { command: 'ship plan', permission: 'allow' },
   { command: 'ship publish', permission: 'allow' },
   { command: 'ship deploy', permission: 'ask' },
-  { command: 'review', permission: 'allow' },
-  { command: 'triage', permission: 'allow' },
-  { command: 'checkpoint', permission: 'allow' },
-  { command: 'batch', permission: 'allow' },
+  { command: 'review', permission: 'allow', verbs: ['covers', 'mark'] },
+  { command: 'triage', permission: 'allow', verbs: ['mark'] },
+  { command: 'checkpoint', permission: 'allow', verbs: ['safe'] },
+  { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'remove', 'fill', 'move', 'go'] },
   { command: 'proof red', permission: 'none' },
-  { command: 'changelog', permission: 'allow' },
+  { command: 'changelog', permission: 'allow', verbs: ['lint'] },
   { command: 'tower', permission: 'none' },
   { command: 'enable', permission: 'allow' },
   { command: 'decline', permission: 'allow' },
@@ -61,15 +64,27 @@ const commandsWith = (permission) => COMMANDS.filter((entry) => entry.permission
 const commandListed = (word) => COMMANDS.some((entry) => entry.command.split(' ')[0] === word);
 
 /**
- * The second word of each entry whose first word is <word>, in the list's
- * order: `ship` gives its seven verbs, `setup` none.
+ * The verbs of <word>: its entry's `verbs` (`batch`), else the second word of
+ * each entry whose first word is <word>, in the list's order (`ship` gives its
+ * seven); `setup` none.
  * @param {string} word
  * @returns {string[]}
  */
-const commandVerbs = (word) => COMMANDS
-  .filter((entry) => entry.command.startsWith(`${word} `))
-  .map((entry) => entry.command.slice(word.length + 1));
+const commandVerbs = (word) => {
+  const entry = COMMANDS.find((each) => each.command === word);
+  if (entry?.verbs) return entry.verbs;
+  return COMMANDS
+    .filter((each) => each.command.startsWith(`${word} `))
+    .map((each) => each.command.slice(word.length + 1));
+};
+
+/**
+ * The first words that have verbs, in the list's order: `public`, `ship`, ...
+ * @returns {string[]}
+ */
+const verbCommands = () => [...new Set(COMMANDS.map((entry) => entry.command.split(' ')[0]))]
+  .filter((word) => commandVerbs(word).length > 0);
 
 module.exports = {
-  COMMANDS, commandsWith, commandListed, commandVerbs,
+  COMMANDS, commandsWith, commandListed, commandVerbs, verbCommands,
 };

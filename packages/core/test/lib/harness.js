@@ -1,8 +1,9 @@
 // The test library's one entry: Node's own case functions, `test` and `it`
 // behind the case deadline, `before` and `after` in hook order (hook-order.js),
 // the skip values `needs` and `noDisplay`, and every concern file's exports.
-// AGENTS.md § Tests.
+// It loads stdout-guard.js first, for its effect alone. AGENTS.md § Tests.
 
+import './stdout-guard.js';
 import { onPath } from './on-path.js';
 
 export { describe, beforeEach, afterEach, mock } from 'node:test';

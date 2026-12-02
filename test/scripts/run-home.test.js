@@ -11,9 +11,10 @@ const ROOT = path.join(__dirname, '..', '..');
 const RUN_HOME = 'workflow/lib/run.js';
 const SOURCE = /\.(js|mjs|cjs|ts)$/;
 const TEST_SIDE = /^test\//;
-// The workkit-core runner keeps child_process for one reason: the fork of its suite workers, which
-// workflow/lib/run.js does not have. Each member's `npm` starts through that starter.
-const PUBLISHED_RUNNER = ['packages/core/test/run.js'];
+// The workkit-core files that keep child_process: run.js forks its suite workers, which
+// workflow/lib/run.js does not have (each member's `npm` starts through that starter), and
+// lib/stdout-guard.js wraps the starters and starts no program.
+const PUBLISHED_RUNNER = ['packages/core/test/run.js', 'packages/core/test/lib/stdout-guard.js'];
 const IMPORTS = /(?:require\s*\(\s*|from\s+|import\s*\(\s*)['"](?:node:)?child_process['"]/;
 // A type-only import or re-export (`import type ... from`) loads nothing, so it starts nothing.
 const TYPE_ONLY = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s+from\s*['"][^'"]+['"]/g;

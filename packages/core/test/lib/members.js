@@ -1,6 +1,6 @@
 // A monorepo root's members for the runner (test/run.js): the folders its
 // package.json's `workspaces` lists, read by the publish plan's own expansion,
-// and one member's `npm test`, judged by the lines the kit's runner writes to
+// the ones `--alone` names, and one member's `npm test`, judged by the lines the kit's runner writes to
 // the summary and no-match files it is handed. The door does not re-export it.
 
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import path from 'node:path';
 import { suiteName } from './suites.js';
 import { mkTmp } from './scratch.js';
 import { kitModule } from './kit-module.js';
+import { heldOutput } from './held-output.js';
 
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -62,28 +63,46 @@ const countsIn = (file) => {
 };
 
 /**
- * One member's `npm test` in its own folder, its output on the runner's own,
- * handed a summary file of its own (`WORKKIT_TEST_SUMMARY`). Under a filter
- * the text goes after `--` as `--filter=<text>`, one argument, and the member
- * is handed a no-match file too (`WORKKIT_TEST_NO_MATCH`). Off Windows it
- * leads its own process group, its pid in <live> while it runs.
- * @param {{dir: string}} member
- * @param {string|null} filter the run's filter text, null without the flag
- * @param {{spawn: Function, live: Set<number>}} seams the kit's program starter and the runner's live pids
- * @returns {Promise<{code: number|null, signal: string|null, error?: string, counts: {passed: number, failed: number}|null, noMatch: boolean}>}
+ * The members <names> match, each name a member's package name or its folder
+ * from the root, matched against every member, with a `test` script or not.
+ * @param {Array<{rel: string, name: string}>} members every member of the root
+ * @param {string[]} names the names as typed, none empty (`readAlone` judged the list's form)
+ * @returns {{alone: Set<object>, error: string|null}} the members matched, and the
+ *   line the first name matching no member stops the run with
  */
-export const runMember = (member, filter, { spawn, live }) => new Promise((resolve) => {
+export const aloneMembers = (members, names) => {
+  const matching = (name) => members.filter((member) => member.name === name || member.rel === name);
+  const missing = names.find((name) => matching(name).length === 0);
+  if (missing !== undefined) return { alone: new Set(), error: `No member matches ${missing}` };
+  return { alone: new Set(names.flatMap(matching)), error: null };
+};
+
+/**
+ * One member's `npm test` in its own folder, handed a summary file of its own
+ * (`WORKKIT_TEST_SUMMARY`). Under a filter the text goes after `--` as one
+ * `--filter=<text>`, with a no-match file (`WORKKIT_TEST_NO_MATCH`). Off Windows
+ * it leads its own process group, its pid in <live> while it runs. Held, its two
+ * streams are read into one text in arrival order, closed one grace
+ * (`PIPE_GRACE_MS`) after it exits; else its output goes on the runner's own.
+ * @param {{dir: string}} member
+ * @param {{filter: string|null, held: boolean}} how the run's filter text (null without the flag) and whether its output is held
+ * @param {{spawn: Function, live: Set<number>}} seams the kit's program starter and the runner's live pids
+ * @returns {Promise<{code: number|null, signal: string|null, error?: string, counts: {passed: number, failed: number}|null, noMatch: boolean, output?: string}>}
+ */
+export const runMember = (member, { filter, held }, { spawn, live }) => new Promise((resolve) => {
   const scratch = mkTmp('workkit-member-');
   const summary = path.join(scratch, 'summary');
   const noMatch = path.join(scratch, 'no-match');
   const options = {
     cwd: member.dir,
     env: { ...process.env, WORKKIT_TEST_SUMMARY: summary, ...(filter === null ? {} : { WORKKIT_TEST_NO_MATCH: noMatch }) },
-    stdio: ['ignore', 'inherit', 'inherit'],
+    stdio: ['ignore', held ? 'pipe' : 'inherit', held ? 'pipe' : 'inherit'],
     detached: !IS_WINDOWS,
   };
   const child = spawn('npm', ['test', ...(filter === null ? [] : ['--', `--filter=${filter}`])], options);
   if (child.pid !== undefined) live.add(child.pid);
+  // A child the script left running may still hold the pipes: the grace closes them.
+  const output = held ? heldOutput(child) : null;
   let settled = false;
   const settle = (outcome) => {
     if (settled) return;
@@ -92,7 +111,7 @@ export const runMember = (member, filter, { spawn, live }) => new Promise((resol
     // A run that counted a pass or a failure matched, whatever another run of the script wrote.
     const counts = countsIn(summary);
     const unmatched = fs.existsSync(noMatch) && (counts === null || counts.passed + counts.failed === 0);
-    resolve({ ...outcome, counts, noMatch: unmatched });
+    resolve({ ...outcome, counts, noMatch: unmatched, ...(held ? { output: output.text() } : {}) });
   };
   child.on('error', (err) => settle({ code: null, signal: null, error: err.message }));
   child.on('close', (code, signal) => settle({ code, signal }));

@@ -21,7 +21,9 @@ const {
   TOTALS_LINE, linesOf, listsOf, totalsOf, failuresOf,
 } = require('./lib/run-lists');
 const { treeOf } = require('./lib/red-snapshot');
-const { MOD_FILES, listFile, claudeStub } = require('./lib/runner-world');
+const {
+  MEET, stamped, MOD_FILES, listFile, claudeStub,
+} = require('./lib/runner-world');
 
 const KIT = path.join(__dirname, '..');
 const KIT_TEST = path.join(KIT, 'packages', 'core', 'test');
@@ -114,19 +116,6 @@ const blockOf = (output, name) => {
   const end = lines.findIndex((line, i) => i > at && (line.startsWith('▶ ') || TOTALS_LINE.test(line)));
   return lines.slice(at + 1, end < 0 ? undefined : end);
 };
-
-// Fixture-side helpers for suites that meet across processes: the fixture
-// root, a sleep, a marker file, and a wait for another suite's marker that
-// gives up (false) at the shared deadline, so a runner that never overlaps them fails.
-const MEET = `
-const fs = require('fs');
-const path = require('path');
-const { until } = require(${JSON.stringify(path.join(KIT_TEST, 'lib', 'process.js'))});
-const root = path.join(__dirname, '..');
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-const mark = (name, text = '') => fs.appendFileSync(path.join(root, name), text);
-const waitFor = (name) => until(() => fs.existsSync(path.join(root, name)));
-`;
 
 describe('run.js: suite paths narrow the run', () => {
   // Three suites with distinct case names and counts, so the output and the
@@ -303,13 +292,6 @@ test('fast ends first', () => {
 
   // The wave suite pauses inside its span, so a tail suite started beside it stamps inside a's span.
   test('of a.test.js, b.serial.test.js and c.serial.test.js: b and c start only after a has ended, and c only after b has ended', () => {
-    const stamped = (name, ms) => SUITE(`${MEET}
-test('${name} stamps its span', async () => {
-  mark('stamps.txt', 'start ${name}\\n');
-  await sleep(${ms});
-  mark('stamps.txt', 'end ${name}\\n');
-});
-`);
     const { code, output, files } = runSuites({
       'a.test.js': stamped('a', 400),
       'b.serial.test.js': stamped('b', 200),

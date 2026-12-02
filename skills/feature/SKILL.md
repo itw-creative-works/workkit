@@ -23,6 +23,7 @@ user-invocable: true
   - the manager lands the body on the issue and asks for the owner's accept; on the owner's accept the manager makes the flip to `status:specced`.
 - The literal `None needed: small item.` is no draft and no handoff.
 - That flip IS the authorization, then build. On an issue carrying `agent:ok`, an agent may make the flip itself.
+  - Where the repo has a batch plan, the build also waits for its batch to be `building`: by the owner's go, or by the claim of an `agent:ok` issue, which needs no go (spec § Queue semantics, the Batches bullet).
 - Whatever you write onto the issue follows spec § Issue anatomy. That includes the introduction rule: the first mention of an outside project or repo carries a link and a one-line description of what it is.
 
 ### The claim, and the road the labels take
@@ -126,7 +127,9 @@ gh issue edit <N> --remove-label status:building,agent:claimed --add-label statu
 - `agent:claimed` comes off with the flip: the claim ends, the agent is done and the wait is the owner's. The work stays in that tree, and `status:qa` says so.
 - Do not ship, and do not ask in chat whether to ship. The owner's word runs [workkit:ship](../ship/SKILL.md), and asking for it asks them to approve their own gate (spec § Labels).
 - A failed check comes back here: fix it in place and re-comment; the label does not move.
-- A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches). The batch is the plan's current batch, the one every prompt's `[Batch N/M]` line names and `workkit batch show` prints, or the Batches bullet of `docs/project-state.md` § Queue semantics when no plan is written.
+- A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches).
+  - The batch is a plan batch at `building`, the first of them the one every prompt's `[Batch N/M <status>]` line names, each one `workkit batch show` prints with its status.
+  - With no plan written, it is the Batches bullet of `docs/project-state.md` § Queue semantics.
 - The commit word comes once, when the whole batch is parked. Commit and ship still wait on the owner's word, and a commit naming the batch's issues waits on their pass; the batch only decides what rides it.
 
 ### The pass: only the owner's word moves it on

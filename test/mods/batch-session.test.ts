@@ -19,7 +19,7 @@ const batchLogs = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('wor
 // A marker is ended by writing it empty, so an empty one is gone.
 const markerText = (w: any) => (w.files.get(BATCH_HOME) ?? '').trim()
 
-const PLAN = planFile(REPO, planBatch('first', false, planIssue(12)), planBatch('second', false, planIssue(14)))
+const PLAN = planFile(REPO, planBatch('first', 'building', planIssue(12)), planBatch('second', 'waiting', planIssue(14)))
 
 describe('classic.SessionStart: workflow:batch', () => {
   test('a plan holding a batch: the marker holds the repo root of the project root, and the program runs start for the session and that root', async ($, on) => {
@@ -91,7 +91,7 @@ describe('session.end: workflow:batch', () => {
 
 describe('workflow:batch in a repo that has not opted in', () => {
   test('start, a prompt, a claim, a stop and the end: the program never runs, its plan is never read or written, no marker names it, no line and no block', async ($, on) => {
-    const plan = planFile(REPO, planBatch('first', false, planIssue(12)))
+    const plan = planFile(REPO, planBatch('first', 'building', planIssue(12)))
     const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, files: plan })
     await start($)
     const asked = await prompt($)

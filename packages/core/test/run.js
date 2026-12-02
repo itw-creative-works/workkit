@@ -2,20 +2,22 @@
 /* eslint-disable no-console */
 // The kit's test runner, over the repo at the cwd: the suites lib/pick.js
 // picks, each in a worker process on Node's own runner, a parallel wave then
-// the serial tail (the suites named `*.serial.test.js`), then each workspace
-// member's own `npm test`, totalled; non-zero on any failure. Suite paths
-// after `--` narrow the run, `--filter=<text>` its cases and each member's.
-// A repo reaches it through `workkit test`, the package's bin.
+// the serial tail (the suites named `*.serial.test.js`), then the workspace
+// members' own `npm test`, a pool then the run-alone tail, totalled; non-zero on
+// any failure. Suite paths after `--` narrow the run, `--filter=<text>` its cases
+// and each member's, `--pool=<n>` how many suites or members run at once (else
+// POOL), never inside a member, `--alone=<names>` the members that run one at a
+// time after the pool. A repo reaches it through `workkit test`, the package's bin.
 
 import fs from 'node:fs';
 import { constants } from 'node:os';
 import { fork } from 'node:child_process';
 import { suiteName, POOL } from './lib/suites.js';
-import { readFilter, writtenPaths } from './lib/suite-path.js';
+import { readFilter, readPool, readAlone, writtenPaths } from './lib/suite-path.js';
 import { pickSuites } from './lib/pick.js';
-import { membersOf, runMember, memberOutcome, PlanError } from './lib/members.js';
+import { membersOf, aloneMembers, runMember, memberOutcome, PlanError } from './lib/members.js';
 import { runNodeTest, endedMessage, howEnded } from './lib/node-test.js';
-import { PIPE_GRACE_MS } from './lib/process.js';
+import { heldOutput } from './lib/held-output.js';
 import { suiteDeadline } from './lib/suite-deadline.js';
 import { endTree, endGroup, groupLives } from './lib/spawn.js';
 import { indentRest } from './lib/log.js';
@@ -36,16 +38,22 @@ const live = new Set();
 let stopping = false;
 let ending = [];
 
-// The repo the run covers, the cwd, the filter text (null without the flag)
-// and the suite paths it was handed: `--` dropped, every other argument a
+// The repo the run covers, the cwd, the filter text (null without the flag),
+// the pool's width (POOL without the flag), the run-alone names (none without
+// it) and the suite paths it was handed: `--` dropped, every other argument a
 // suite path. A misused flag ends the run before any suite.
 const parseArgs = (argv) => {
-  const { filter, rest, error } = readFilter(argv);
+  const filtered = readFilter(argv);
+  const pooled = readPool(filtered.rest);
+  const named = readAlone(pooled.rest);
+  const error = filtered.error ?? pooled.error ?? named.error;
   if (error !== null) {
     console.error(error);
     process.exit(1);
   }
-  return { root: process.cwd(), paths: writtenPaths(rest), filter };
+  return {
+    root: process.cwd(), paths: writtenPaths(named.rest), filter: filtered.filter, pool: pooled.pool ?? POOL, alone: named.alone ?? [],
+  };
 };
 
 // The per-file deadline in ms (lib/suite-deadline.js); a TEST_DEADLINE it
@@ -73,19 +81,52 @@ const membersIn = (root) => {
 
 // What one run covers, or the line that ends it before any suite: the suites
 // lib/pick.js picks, and the members with a `test` script that a run with no
-// suite path starts, under a filter too.
-const startOf = ({ root, paths }) => {
+// suite path starts, under a filter too, split into the pooled and the run-alone,
+// each in folder order. A run with suite paths sets the run-alone names aside.
+const startOf = ({ root, paths, alone: names }) => {
   const picked = pickSuites({ root, paths });
   if (picked.error !== undefined) {
     console.error(picked.error);
     process.exit(1);
   }
-  const members = paths.length === 0 ? membersIn(root).filter((member) => member.tested) : [];
+  const listed = paths.length === 0 ? membersIn(root) : [];
+  const { alone, error } = aloneMembers(listed, paths.length === 0 ? names : []);
+  if (error !== null) {
+    console.error(error);
+    process.exit(1);
+  }
+  const members = listed.filter((member) => member.tested);
   if (picked.suites.length === 0 && members.length === 0) {
     console.error('No test file found (*.test.js, *.test.mjs, *.test.cjs)');
     process.exit(1);
   }
-  return { ...picked, members };
+  return { ...picked, pooled: members.filter((member) => !alone.has(member)), alone: members.filter((member) => alone.has(member)) };
+};
+
+/**
+ * Up to <width> of `start(item)` at once, each result handed to <report> in
+ * <items>' order once it and every item before it have ended.
+ * @param {Array} items
+ * @param {number} width how many run at once
+ * @param {(item: any) => Promise<object>} start
+ * @param {(item: any, end: object) => void} report
+ * @returns {Promise<void>}
+ */
+const inOrder = async (items, width, start, report) => {
+  const ends = [];
+  let next = 0;
+  let printed = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      ends[i] = await start(items[i]);
+      while (printed < items.length && ends[printed]) {
+        report(items[printed], ends[printed]);
+        printed++;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, lane));
 };
 
 // <text> on stdout, painted by Node's rule for it (lib/paint.js): the workers
@@ -119,7 +160,7 @@ const runWorker = (suite, { root, filter }, deadline) => new Promise((resolve) =
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: process.platform !== 'win32',
   });
   live.add(child.pid);
-  const chunks = [];
+  const { chunks, text } = heldOutput(child);
   let result = null;
   let timedOut = false;
   let settled = false;
@@ -137,15 +178,10 @@ const runWorker = (suite, { root, filter }, deadline) => new Promise((resolve) =
     if (settled) return;
     settled = true;
     clearTimeout(watchdog);
-    resolve({ output: Buffer.concat(chunks).toString(), result, ms: Date.now() - began, timedOut, ...outcome });
+    resolve({ output: text(), result, ms: Date.now() - began, timedOut, ...outcome });
   };
-  child.stdout.on('data', (chunk) => chunks.push(chunk));
-  child.stderr.on('data', (chunk) => chunks.push(chunk));
   child.on('message', (message) => { result = message; });
-  child.on('exit', () => {
-    live.delete(child.pid);
-    setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, PIPE_GRACE_MS).unref();
-  });
+  child.on('exit', () => { live.delete(child.pid); });
   child.on('close', (code, signal) => settle({ code, signal }));
   child.on('error', (err) => settle({ code: null, signal: null, error: err.message }));
 });
@@ -183,7 +219,7 @@ const crashMessage = ({ output, code, signal, error, timedOut }, deadline) => {
 
 /**
  * One run over a repo: the whole of what `npm test` prints and exits with.
- * @param {string[]} argv `[--] [--filter=<text>] [suite paths...]`, or a
+ * @param {string[]} argv `[--] [--filter=<text>] [--pool=<n>] [--alone=<names>] [suite paths...]`, or a
  *   worker's `--worker <suite> <start folder> [<filter text>]`
  * @returns {Promise<void>}
  */
@@ -224,7 +260,7 @@ export const main = async (argv) => {
   const start = Date.now();
   const args = parseArgs(argv);
   const { root, filter } = args;
-  const { suites, serial, members } = startOf(args);
+  const { suites, serial, pooled, alone } = startOf(args);
 
   const allFailures = [];
   const skippedCases = [];
@@ -259,25 +295,12 @@ export const main = async (argv) => {
 
   if (filter !== null) showLine(`filter: ${filter}`);
 
-  // The parallel wave: POOL workers at a time, each block printed once it and
-  // every suite before it have finished, so the order is the sorted list's.
-  // Then the serial tail, one at a time, in the same order.
+  // The parallel wave: `--pool`'s width, else POOL, workers at a time, each
+  // block printed once it and every suite before it have finished, so the
+  // order is the sorted list's. Then the serial tail, one at a time, in the same order.
   const inSerial = new Set(serial);
   const wave = suites.filter((suite) => !inSerial.has(suite));
-  const outcomes = [];
-  let next = 0;
-  let printed = 0;
-  const lane = async () => {
-    while (next < wave.length) {
-      const i = next++;
-      outcomes[i] = await runWorker(wave[i], args, deadline);
-      while (printed < wave.length && outcomes[printed]) {
-        report(wave[printed], outcomes[printed]);
-        printed++;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(POOL, wave.length) }, lane));
+  await inOrder(wave, args.pool, (suite) => runWorker(suite, args, deadline), report);
 
   for (const suite of serial) {
     report(suite, await runWorker(suite, args, deadline));
@@ -290,23 +313,34 @@ export const main = async (argv) => {
   // Whether a case of the root's own matched the filter, skipped ones included.
   const rootMatched = passed + failed + skippedCases.length > 0;
 
-  // The members, one at a time in folder order, each on its own runner.
   const rows = [];
   let membersMatched = false;
-  for (const member of members) {
-    // A run a signal is ending starts no more members, and prints no row or
-    // totals for the one it ended: the signal's handler exits the run.
+  // One finished member: its held block printed whole when it has one, then its
+  // row, counts and failure. One that ends while a signal is ending the run prints nothing.
+  const reportMember = (member, end) => {
     if (stopping) return;
-    await say(`\n▶ ${member.name}: npm test\n`);
-    const end = await runMember(member, filter, { spawn, live });
-    if (stopping) return;
+    if (end.output !== undefined) show(`\n▶ ${member.name}: npm test\n${end.output}`);
     if (!end.noMatch) membersMatched = true;
     const outcome = memberOutcome(member.name, end);
     rows.push(outcome.row);
     passed += outcome.passed;
     failed += outcome.failed;
     if (outcome.failure) allFailures.push(outcome.failure);
+  };
+
+  // The pooled members, the pool's width at a time, each on its own runner, its
+  // output held and printed in folder order as the wave's blocks are. A run a
+  // signal is ending starts no more members; its exit ends the wait.
+  const startHeld = (member) => (stopping ? new Promise(() => {}) : runMember(member, { filter, held: true }, { spawn, live }));
+  await inOrder(pooled, args.pool, startHeld, reportMember);
+
+  // Then the run-alone members, one at a time in folder order, their output live.
+  for (const member of alone) {
+    if (stopping) return;
+    await say(`\n▶ ${member.name}: npm test\n`);
+    reportMember(member, await runMember(member, { filter, held: false }, { spawn, live }));
   }
+  if (stopping) return;
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);
   const caseNote = skippedCases.length ? `, ${skippedCases.length} case${skippedCases.length === 1 ? '' : 's'} skipped` : '';

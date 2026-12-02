@@ -116,10 +116,10 @@ export async function batchStartGather(io, env, session, root) {
 }
 
 /**
- * A prompt's context line (contextLine), or null with no current batch, the
- * session's marker kept first (markHome). With a refresh marker absent,
- * unreadable or past REFRESH_MS, the marker takes the prompt's time and the
- * feed's `start` is waited for up to READER_LIMIT_MS: the line is the plan after it.
+ * A prompt's context line (contextLine), or null for an empty plan, the
+ * session's marker kept first (markHome). While the plan holds a batch, a complete
+ * one included, a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's
+ * time and the feed's `start` is waited for up to READER_LIMIT_MS: the line is the plan after it.
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -139,7 +139,8 @@ export async function batchPromptGather(io, env, session, root) {
 
 /**
  * The manager's stop: the block for a final reply that does not hold the
- * plan's line (stopBlock); an absent reply, or a stop already continued, passes.
+ * plan's line (stopBlock), which it holds while the plan holds a batch; an empty
+ * plan, an absent reply, or a stop already continued passes.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} e the Stop event's input
  * @param {string} root the opted-in repo root (batchRoot)

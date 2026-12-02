@@ -74,8 +74,8 @@ usage: workkit <command> [args]
                        declined, undecided, home or nogit
   note <text...>       append one bullet to the nearest capture file, or file it
                        as an issue on the home repo outside every project
-  test [paths] [--filter=<text>]
-                       hand the paths and the flag to this repo's npm test, run
+  test [paths] [--filter=<text>] [--pool=<n>] [--alone=<names>]
+                       hand the paths and the flags to this repo's npm test, run
                        at its root, so the script shell records the run
   tools                print each command this repo's suites name through
                        needs(), one per line, sorted, for a setup to install
@@ -126,16 +126,27 @@ usage: workkit <command> [args]
                        guard lets it read the capture file
   checkpoint safe      record that a checkpoint put every item on the board,
                        keyed by this session, for a harness to read
-  batch show           print the batch plan, each issue's stage on GitHub, and
-                       its [Batch N/M] line, after bringing it up to date
+  batch show           print the batch plan, each batch's status, each issue's
+                       stage on GitHub, and its [Batch N/M <status>] line,
+                       after bringing it up to date
   batch add <issue>... [--batch <n>] [--name <words>]
-                       put ready issues in a new last batch, or in batch n not
-                       parked; an issue is <n> here or owner/name#<n> elsewhere
+                       put open issues in a new last batch, or in batch n not
+                       complete, moving there one the plan holds; an issue is
+                       <n> here or owner/name#<n> elsewhere
   batch remove <issue>...
                        take issues out of the plan
-  proof red [--live] <path>... -- <command>...
+  batch fill [<owner/name>...]
+                       append each open issue of this repo and each named repo
+                       the plan lacks, a waiting batch of one each, in a fixed
+                       order
+  batch move <n> <place>
+                       move batch n to a place: a number or last
+  batch go <n>...      on the owner's go, set each named waiting batch to
+                       building
+  proof red [--live] [--head] <path>... -- <command>...
                        run the command against the paths as the claim found
-                       them, so the tests must fail: exit 0 red, 1 green
+                       them, or as HEAD has them with --head, so the tests must
+                       fail: exit 0 red, 1 green
   changelog lint <file> [--added-only [--base=<ref>]] [--staged] [--unreleased-only]
                        check the CHANGELOG entries against the entry format
 

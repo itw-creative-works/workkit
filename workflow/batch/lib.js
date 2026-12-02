@@ -1,10 +1,11 @@
 // workflow/batch/lib.js: what the `workkit batch` verbs and the hook's feed program share: the plan
 // lock, held only for a re-read, the rules and the write; the plan a verb acts on (the session's
 // batch home, else the folder's repo's, refused unless it opted in), its read and whole write, the
-// issue and batch number arguments, GitHub's answers read all at once before the lock, the roster
-// walk, and the catch-up every verb, the feed program and `workkit ship cut` run. The rules are hooks/mods/batch.js's.
+// issue and batch number arguments, GitHub's answers and open-issue lists read all at once before the
+// lock, the roster walk, and the catch-up every verb, the feed program and `workkit ship cut` run. The
+// rules are hooks/mods/batch.js's.
 // Usage: const { planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, optedIn,
-//   notOptedIn, unwritten, ROSTER_UNPARSED, verbRoot, planCall, rosterRoots, catchUpPlans, catchUpRoster } = require('./lib');
+//   notOptedIn, unwritten, ROSTER_UNPARSED, verbRoot, planCall, askOpen, rosterRoots, catchUpPlans, catchUpRoster } = require('./lib');
 
 const fs = require('fs');
 const path = require('path');
@@ -15,7 +16,7 @@ const { writeOut } = require('../lib/say');
 const { repoRoot } = require('../lib/git');
 const { repoSlug } = require('../lib/repo');
 const { home } = require('../lib/records');
-const { ghViewAsync, SLUG_RE } = require('../public/lib');
+const { ghViewAsync, ghListAsync, SLUG_RE } = require('../public/lib');
 const { batchHomePath } = require('../../hooks/mods/markers.js');
 const { rosterFile } = require('../../hooks/mods/log.js');
 const { settingsOptedIn } = require('../../hooks/mods/gate.js');
@@ -140,7 +141,7 @@ const issuesOf = (args, say) => {
 };
 
 /**
- * Whether an argument is a batch number as `add --batch` reads it:
+ * Whether an argument is a batch number as `add --batch`, `move` and `go` read it:
  * digits alone; batchRefusal in hooks/mods/batch.js checks the range.
  * @param {string|undefined} arg
  * @returns {boolean}
@@ -194,6 +195,26 @@ const askIssues = (issues, cwd) => Promise.all(issues.map(async (issue) => {
 }));
 
 /**
+ * Each repo's open issues, every list started at once (ghListAsync, bound to
+ * GH_TIMEOUT_MS), no lock held: `{ repo, number, state, labels }` each, the
+ * repos' order kept; or the first repo whose list failed, in the repos' order.
+ * @param {string[]} slugs owner/name each
+ * @param {string} cwd the folder gh runs in
+ * @returns {Promise<Array<{repo: string, number: number, state: string, labels: object[]}>|{repo: string, error: string}>}
+ */
+const askOpen = async (slugs, cwd) => {
+  const lists = await Promise.all(slugs.map((repo) => ghListAsync(repo, 'number,state,labels', cwd).then(
+    (issues) => ({ repo, issues }),
+    (err) => ({ repo, error: err.message }),
+  )));
+  const failed = lists.find((list) => list.error);
+  if (failed) return failed;
+  return lists.flatMap(({ repo, issues }) => issues.map(({ number, state, labels }) => ({
+    repo, number: Number(number), state, labels,
+  })));
+};
+
+/**
  * The line said for each issue the catch-up could not read, through <say>.
  * @param {Array<{repo: string, number: number}>} unread
  * @param {(line: string) => void} say
@@ -221,7 +242,8 @@ const askAhead = async (root, extra = []) => {
 /**
  * A catch-up's second half, the plan lock held: the plan read again, brought
  * up to the answers of <seen> (planCaughtUp), handed to <change>, and the plan
- * it answers (the caught-up one when none) written.
+ * it answers written; with none, the caught-up one only for a code of 0, so a
+ * refused call leaves the file as it was.
  * @param {string} root
  * @param {{seen: object[]}} ahead askAhead's answers read
  * @param {function(object): {code: number, plan?: object}} change pure
@@ -235,8 +257,10 @@ const settle = (root, { seen }, change) => {
     return { code: 1, failed };
   }
   const result = change(fresh);
+  const written = result.plan ?? (result.code === 0 ? fresh : null);
+  if (written === null) return result;
   try {
-    writePlan(root, result.plan ?? fresh);
+    writePlan(root, written);
   } catch (failed) {
     return { code: 1, failed };
   }
@@ -247,7 +271,7 @@ const settle = (root, { seen }, change) => {
  * One verb's call on an opted-in root's plan:
  * GitHub asked first with no lock held (askAhead), each unread issue said;
  * then under the plan lock the plan read again, caught up, changed and
- * written (settle); the change's lines said and printed once the lock is dropped.
+ * written, a refusal writing nothing (settle); the change's lines said and printed once the lock is dropped.
  * @param {string} root
  * @param {(line: string) => void} say
  * @param {{extra?: object[], change?: function(object, object[], object[]): {code: number, plan?: object, said?: string[], out?: string[]}}} [call]
@@ -326,5 +350,5 @@ const catchUpRoster = async (say) => {
 
 module.exports = {
   planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, optedIn, notOptedIn,
-  unwritten, ROSTER_UNPARSED, verbRoot, planCall, rosterRoots, catchUpPlans, catchUpRoster,
+  unwritten, ROSTER_UNPARSED, verbRoot, planCall, askOpen, rosterRoots, catchUpPlans, catchUpRoster,
 };

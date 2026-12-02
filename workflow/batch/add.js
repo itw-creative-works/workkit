@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // workflow/batch/add.js (`workkit batch add <issue>... [--batch <n>] [--name <words>]`):
-// put ready issues in a new last batch, or in batch n not parked, each judged by GitHub's
-// labels (admit in hooks/mods/batch.js), the batch parked when GitHub shows all of it parked.
+// put issues at a stage the plan holds in a new last batch at waiting, or in batch n not complete,
+// where an issue the plan holds moves from its batch; each judged by GitHub's labels (admit in
+// hooks/mods/batch.js), then the batch's status set from GitHub in the same call (planCaughtUp).
 // One refused issue refuses the call, and nothing is written; so does an added issue GitHub cannot read.
 
 const { sayAs } = require('../lib/say');
@@ -9,7 +10,7 @@ const {
   verbRoot, planCall, issuesOf, isBatchNumber,
 } = require('./lib');
 const {
-  admit, issuesText, planCaughtUp, shortForm,
+  admit, batchIndexOf, issuesText, planCaughtUp, shortForm,
 } = require('../../hooks/mods/batch.js');
 
 const USAGE = 'usage: workkit batch add <issue>... [--batch <n>] [--name <words>]';
@@ -43,8 +44,8 @@ const parsed = (argv) => {
 /**
  * The add's change to the fresh, caught-up plan, pure: the issues added
  * (admit), then the plan caught up to the added and listed answers together
- * (planCaughtUp), so a batch whose every issue was read parked is parked; or
- * each refusal and nothing added. An added issue GitHub could not read refuses the call.
+ * (planCaughtUp), so the batch takes the status GitHub shows; or each refusal
+ * and nothing added. An added issue GitHub could not read refuses the call.
  * @param {{batches: object[]}} plan
  * @param {object[]} answers GitHub's answer for each named issue, `error` on one not read
  * @param {object[]} seen GitHub's answers for the listed issues read in this call
@@ -59,8 +60,8 @@ const added = (plan, answers, seen, target) => {
     return { code: 1, said: [...admitted.map((refusal) => (refusal.repo ? `${shortForm(refusal)}: ${refusal.reason}` : refusal.reason)), 'nothing was added'] };
   }
   const result = planCaughtUp(admitted, [...seen, ...answers]);
-  const at = target.batch ?? result.batches.length;
-  return { code: 0, plan: result, out: [`batch ${at} ${result.batches[at - 1].name}: ${issuesText(result.batches[at - 1])}`] };
+  const at = batchIndexOf(result, answers[0]);
+  return { code: 0, plan: result, out: [`batch ${at + 1} ${result.batches[at].name}: ${issuesText(result.batches[at])}`] };
 };
 
 /**

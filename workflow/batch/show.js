@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // workflow/batch/show.js (`workkit batch show`): print the batch plan, one line
-// per batch (its number, name, state and issues, each with the stage GitHub
-// answered), then its [Batch N/M] line, after bringing the plan up to date from GitHub.
+// per batch (its number, name, status and issues, each with the stage GitHub
+// answered), then its [Batch N/M <status>] line, after bringing the plan up to date from GitHub.
 
 const { sayAs } = require('../lib/say');
 const { verbRoot, planCall } = require('./lib');
@@ -19,11 +19,10 @@ const say = sayAs('batch');
  */
 const shown = (plan, seen) => {
   if (plan.batches.length === 0) return { code: 0, out: ['batch: no plan'] };
-  const line = batchLine(plan);
   const issues = (batch) => batch.issues.map((issue) => `${shortForm(issue)} ${seenStage(issue, seen)}`).join(', ');
   return {
     code: 0,
-    out: [...plan.batches.map((batch, i) => `${i + 1} ${batch.name} [${batch.parked ? 'parked' : 'open'}]: ${issues(batch)}`), ...(line === null ? [] : [line])],
+    out: [...plan.batches.map((batch, i) => `${i + 1} ${batch.name} [${batch.status}]: ${issues(batch)}`), batchLine(plan)],
   };
 };
 

@@ -107,7 +107,7 @@ const mergedSettings = ({ user, repo } = {}) => {
 };
 
 // The owner-word table's words, in its order; the order words are its first four.
-const WORDS = ['file', 'ship', 'commit', 'push', 'pass', 'compact', 'issue'];
+const WORDS = ['file', 'ship', 'commit', 'push', 'pass', 'compact', 'issue', 'next'];
 const ORDER_WORDS = WORDS.slice(0, 4);
 
 /** A counts object: a count for every word of the table, 0 unless `given` names it. */

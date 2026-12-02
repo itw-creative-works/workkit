@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
-// workflow/proof/red.js (`workkit proof red [--live] <path>... -- <command>...`):
-// prove the tests check the source. The command runs in a worktree of HEAD filled
-// from the claim's snapshot (place.js), the named paths as the snapshot holds
-// them; --live swaps them in the live tree instead. Red exits 0, green 1, any
+// workflow/proof/red.js (`workkit proof red [--live] [--head] <path>... -- <command>...`):
+// prove the tests check the source. The command runs in a worktree of HEAD, the
+// named paths as the claim's snapshot holds them (place.js) or, with --head, as
+// HEAD has them; --live swaps them in the live tree instead. Red exits 0, green 1, any
 // other stop 2 with a `red-proof:` line on stderr; the verdict is stdout's last line.
 // A reader that closes while the command runs ends it, a stop. The copy mode's
 // HUP, INT or TERM ends the command, then the place, then the proof by the signal.
@@ -21,13 +21,19 @@ const { workingPaths } = require('../lib/snapshot');
 const { present } = require('../lib/read');
 const { isDir } = require('../lib/lock');
 const { sayAs, drained } = require('../lib/say');
-const { copyPlace, livePlace, isNamed } = require('./place');
+const {
+  copyPlace, headPlace, livePlace, pathsAtTake, changedAtTake, isNamed,
+} = require('./place');
 const { summaryOf, loadFailures } = require('./reading');
 const { snapshotPath } = require('../../hooks/mods/snapshot.js');
 const { shellDirOf, shellEnvOf } = require('../../hooks/mods/markers.js');
 
-const USAGE = 'usage: workkit proof red [--live] <path>... -- <command>...';
+const USAGE = 'usage: workkit proof red [--live] [--head] <path>... -- <command>...';
 const NO_SNAPSHOT = 'not runnable: no snapshot for this repo (the claim to status:building takes it)';
+const HELD_AT_TAKE = 'the snapshot was taken on a tree that already held changes to <paths>, so it may hold the build; --head proves red against the last commit';
+
+// The flags that may come before the first path, each once, in any order.
+const FLAGS = ['--live', '--head'];
 
 // The node flags that take the next word, so it names no test file.
 const VALUE_FLAGS = ['-r', '--require', '--import', '--loader', '--env-file', '--test-reporter', '--test-reporter-destination', '--test-name-pattern', '--test-skip-pattern'];
@@ -69,17 +75,21 @@ const spelled = (p) => shellDirOf(p, process.env, process.platform);
 /** A path in forward slashes, the spelling every marker compare reads. */
 const forward = (p) => p.replace(/\\/g, '/');
 
-/** The words before `--`, the words after it, and whether --live came first alone. */
+/** The words before `--`, the words after it, and whether --live and --head came before them. */
 const parsed = (argv) => {
-  const live = argv[0] === '--live';
-  const words = live ? argv.slice(1) : argv;
+  let first = 0;
+  while (FLAGS.includes(argv[first]) && !argv.slice(0, first).includes(argv[first])) first += 1;
+  const flags = argv.slice(0, first);
+  const words = argv.slice(first);
   const cut = words.indexOf('--');
   if (cut < 0) usage('no -- between the paths and the command');
   const paths = words.slice(0, cut);
   const cmd = words.slice(cut + 1);
   if (paths.length === 0) usage('no path before --');
   if (cmd.length === 0) usage('no command after --');
-  return { live, paths, cmd };
+  return {
+    live: flags.includes('--live'), head: flags.includes('--head'), paths, cmd,
+  };
 };
 
 /**
@@ -292,6 +302,7 @@ const judge = async (job, place, { cmd, paths }) => {
   }
   if (summary?.tests === 0) fail('not runnable: no test ran');
   if (ran.rc === 0) {
+    if (job.heldAtTake.length > 0) verdict(HELD_AT_TAKE.replace('<paths>', () => job.heldAtTake.join(' ')));
     verdict(`green: the tests pass without ${paths.join(' ')}`);
     return 1;
   }
@@ -308,12 +319,15 @@ const judge = async (job, place, { cmd, paths }) => {
   return 0;
 };
 
-/** The named paths as the root spells them, each in the tree or the working diff; the root itself is ''. */
+/**
+ * The named paths as the root spells them, each in the snapshot's tree (never
+ * read under --head), HEAD or the working diff; the root itself is ''.
+ */
 const namedOf = (job, given) => {
   const listed = Buffer.from(job.paths).toString().split('\0').filter(Boolean);
   return given.map((p) => {
     const rel = rootRelative(job.root, job.here, p);
-    const known = rel === '' || (rel !== null && (present(path.join(job.snap, 'tree', rel))
+    const known = rel === '' || (rel !== null && ((!job.head && present(path.join(job.snap, 'tree', rel)))
       || gitIn(job.root, ['cat-file', '-e', `HEAD:${rel}`], { stdio: 'ignore' }).status === 0
       || listed.some((l) => l === rel || l.startsWith(`${rel}/`))));
     if (!known) fail(`${p} is not in this repo's tree or working diff`);
@@ -358,9 +372,15 @@ const endsFor = (job) => {
   }
 };
 
+/** The place the job's mode names: the copy or the live swap, the named paths from the snapshot or, under --head, from HEAD. */
+const placeOf = (job) => {
+  if (job.live) return livePlace(job);
+  return job.head ? headPlace(job) : copyPlace(job);
+};
+
 /**
  * The call.
- * @param {string[]} argv `[--live] <path>... -- <command>...`
+ * @param {string[]} argv `[--live] [--head] <path>... -- <command>...`
  * @returns {Promise<number>} 0 red, 1 green, 2 a stop, 129, 130 or 143 a --live run a signal ended
  */
 const main = async (argv) => {
@@ -372,19 +392,21 @@ const main = async (argv) => {
   const root = repoRoot(process.cwd());
   if (root === null) usage('not inside a git repository, so there is no HEAD to copy');
   const prefix = gitIn(process.cwd(), ['rev-parse', '--show-prefix'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout.trim();
-  const snap = await snapshotPath(root, shellEnvOf(process.env, process.platform));
-  if (!fs.existsSync(path.join(snap, 'tree'))) fail(NO_SNAPSHOT);
+  const snap = call.head ? null : await snapshotPath(root, shellEnvOf(process.env, process.platform));
+  if (snap !== null && !fs.existsSync(path.join(snap, 'tree'))) fail(NO_SNAPSHOT);
   const tmp = proofDir();
   if (tmp === null) fail(`could not make a run folder under ${proofBase()}`);
   Object.assign(job, {
-    live: call.live, root, snap, tmp, prefix, here: fs.realpathSync(process.cwd()),
+    live: call.live, head: call.head, root, snap, tmp, prefix, here: fs.realpathSync(process.cwd()),
   });
   let code = 2;
   try {
     job.paths = workingPaths(root);
     if (job.paths === null) fail('could not list the working diff');
     job.named = namedOf(job, call.paths);
-    const place = call.live ? livePlace(job) : copyPlace(job);
+    job.pathsAtTake = call.head ? null : pathsAtTake(job);
+    job.heldAtTake = call.head ? [] : changedAtTake(job, call.paths);
+    const place = placeOf(job);
     // One turn of the loop, so an end that came while the place was built is seen.
     await new Promise(setImmediate);
     if (job.end === null) code = await judge(job, place, call);

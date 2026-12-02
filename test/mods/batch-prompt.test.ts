@@ -1,8 +1,8 @@
 // classic.UserPromptSubmit through the hooks module: workflow:batch adds the plan's context line as the last context
-// entry: the batch in hand, the direction, the next batch not parked, and the [Batch N/M] instruction, read from
-// .workkit/agents/batch.json at each prompt and the same for every session of the repo. Every batch parked, no line.
-// A prompt also runs `start`, waited for up to 8 seconds, when the plan has a batch in hand and the refresh marker is
-// absent or more than ten minutes old. The plan's rules on their own: test/hooks/batch.test.js.
+// entry: the batch in hand, its direction by status, the next batch, and the [Batch N/M <status>] instruction, read
+// from .workkit/agents/batch.json at each prompt and the same for every session of the repo. Only an empty plan has
+// no line. A prompt also runs `start`, waited for up to 8 seconds, when the plan holds a batch and the refresh marker
+// is absent or more than ten minutes old. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from 'claude-code/testing'
 import {
@@ -23,48 +23,49 @@ const ELEVEN_MINUTES_AGO = `${NOW - 660000}`
 const NINE_MINUTES_AGO = `${NOW - 540000}`
 
 const THREE = [
-  planBatch('first', false, planIssue(12), planIssue(13)),
-  planBatch('second', false, planIssue(14)),
-  planBatch('third', false, planIssue(15)),
+  planBatch('first', 'building', planIssue(12), planIssue(13)),
+  planBatch('second', 'waiting', planIssue(14)),
+  planBatch('third', 'waiting', planIssue(15)),
 ]
-const FIRST_OF_THREE = 'workkit batch: [Batch 1/3] first: repo#12, repo#13. The plan is the order of your issue work: this batch first, its issues built in parallel groups and parked together; then [Batch 2/3] second: repo#14. Put [Batch 1/3] on its own line at the top of your reply, under the stamp line when your output style opens with one.'
-const FIRST_PARKED = planFile(REPO, planBatch('first', true, planIssue(12), planIssue(13)), ...THREE.slice(1))
-const SECOND_OF_THREE = 'workkit batch: [Batch 2/3] second: repo#14. The plan is the order of your issue work: this batch first, its issues built in parallel groups and parked together; then [Batch 3/3] third: repo#15. Put [Batch 2/3] on its own line at the top of your reply, under the stamp line when your output style opens with one.'
+const TAIL = 'on its own line at the top of your reply, under the stamp line when your output style opens with one.'
+const FIRST_OF_THREE = `workkit batch: [Batch 1/3 building] first: repo#12, repo#13. It is the batch in hand: build its issues in parallel groups and park them together. Next: [Batch 2/3 waiting] second: repo#14. Put [Batch 1/3 building] ${TAIL}`
+const FIRST_COMPLETE = planFile(REPO, planBatch('first', 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1))
+const SECOND_OF_THREE = `workkit batch: [Batch 2/3 waiting] second: repo#14. It waits for the owner's go (workkit batch go 2): build none of it before then. Next: [Batch 3/3 waiting] third: repo#15. Put [Batch 2/3 waiting] ${TAIL}`
 
 describe('classic.UserPromptSubmit: workflow:batch', () => {
-  test('a plan of three batches none parked: the last context is the [Batch 1/3] line, naming the batch, the direction and [Batch 2/3] next', async ($, on) => {
+  test('a plan of three batches, the first building: the last context is the [Batch 1/3 building] line, naming the batch, its direction and [Batch 2/3 waiting] next', async ($, on) => {
     mkWorld(on, { model: MODELS.fable, files: planFile(REPO, ...THREE) })
     const all = contexts(await prompt($))
     expect(all.length).toBeGreaterThan(1)
     expect(all[all.length - 1]).toBe(FIRST_OF_THREE)
   })
 
-  test('batch 1 parked: the line is [Batch 2/3], naming [Batch 3/3] next', async ($, on) => {
-    mkWorld(on, { files: FIRST_PARKED })
+  test('batch 1 complete: the line is [Batch 2/3 waiting], which waits for the go, naming [Batch 3/3 waiting] next', async ($, on) => {
+    mkWorld(on, { files: FIRST_COMPLETE })
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
   })
 
-  test('no plan file: no batch line', async ($, on) => {
-    mkWorld(on)
-    expect(batchLines(await prompt($))).toEqual([])
-  })
-
-  test('every batch parked, the refresh marker eleven minutes old: no batch line, no run started and no marker written', async ($, on) => {
-    const w = mkWorld(on, {
-      now: NOW,
-      files: { ...planFile(REPO, planBatch('first', true, planIssue(12)), planBatch('second', true, planIssue(14))), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
-    })
+  test('no plan file: no batch line, and no run started', async ($, on) => {
+    const w = mkWorld(on, { now: NOW })
     expect(batchLines(await prompt($))).toEqual([])
     expect(feedRequests(w)).toEqual([])
-    expect(freshWrites(w)).toEqual([])
+  })
+
+  test('every batch complete, the refresh marker eleven minutes old: one start run, and the context is the every-batch-complete line', async ($, on) => {
+    const w = mkWorld(on, {
+      now: NOW,
+      files: { ...planFile(REPO, planBatch('first', 'complete', planIssue(12)), planBatch('second', 'complete', planIssue(14))), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
+    })
+    expect(batchLines(await prompt($))).toEqual([`workkit batch: [Batch 2/2 complete] second: repo#14. Every batch of the plan is complete. Put [Batch 2/2 complete] ${TAIL}`])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
   })
 
   test('the plan file rewritten between two prompts: the second prompt\'s line is the new file\'s', async ($, on) => {
     const w = mkWorld(on, { files: planFile(REPO, ...THREE) })
     expect(batchLines(await prompt($)), 'the first prompt').toEqual([FIRST_OF_THREE])
-    const rewritten = planFile(REPO, planBatch('first', true, planIssue(12), planIssue(13)), ...THREE.slice(1), planBatch('fourth', false, planIssue(16)))
+    const rewritten = planFile(REPO, planBatch('first', 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1), planBatch('fourth', 'waiting', planIssue(16)))
     w.files.set(planPath(REPO), rewritten[planPath(REPO)])
-    expect(batchLines(await prompt($)), 'the second prompt').toEqual(['workkit batch: [Batch 2/4] second: repo#14. The plan is the order of your issue work: this batch first, its issues built in parallel groups and parked together; then [Batch 3/4] third: repo#15. Put [Batch 2/4] on its own line at the top of your reply, under the stamp line when your output style opens with one.'])
+    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: [Batch 2/4 waiting] second: repo#14. It waits for the owner's go (workkit batch go 2): build none of it before then. Next: [Batch 3/4 waiting] third: repo#15. Put [Batch 2/4 waiting] ${TAIL}`])
   })
 })
 
@@ -82,7 +83,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
     const w = mkWorld(on, {
       now: NOW,
       files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
-      feed: { start: { ...feedAnswer({}), writes: FIRST_PARKED } },
+      feed: { start: { ...feedAnswer({}), writes: FIRST_COMPLETE } },
     })
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
     expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
@@ -135,7 +136,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the session\'s project root'
       cwd: OTHER,
       root: REPO,
       repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN },
-      files: { ...planFile(REPO, ...THREE), ...planFile(OTHER, planBatch('theirs', false, planIssue(7, 'acme/other'))) },
+      files: { ...planFile(REPO, ...THREE), ...planFile(OTHER, planBatch('theirs', 'building', planIssue(7, 'acme/other'))) },
     })
     const lines = batchLines(await $.classic.UserPromptSubmit({ prompt: 'go on', session_id: SID, cwd: OTHER } as any))
     expect(lines).toEqual([FIRST_OF_THREE])

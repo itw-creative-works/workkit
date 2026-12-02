@@ -31,19 +31,21 @@ const LABEL = 'com.workkit.claude-daily';
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
-// The issue's table, in its order: each kit command and the permission its rule
-// lands in. Typed here, never read from workflow/, so the list is checked against it.
+// The issue's table, in its order: each kit command, the permission its rule lands
+// in, and on a command whose verbs share that permission, its verbs. Typed here,
+// never read from workflow/, so the list is checked against it.
 const COMMAND_TABLE = [
   ['help', 'allow'], ['setup', 'allow'], ['update', 'allow'], ['doctor', 'allow'],
   ['publish', 'allow'], ['brief', 'allow'], ['log', 'allow'],
   ['test', 'none'],
-  ['tools', 'allow'], ['convert', 'allow'], ['public', 'allow'],
+  ['tools', 'allow'], ['convert', 'allow'], ['public', 'allow', ['intake', 'mirror', 'close']],
   ['ship items', 'allow'], ['ship release', 'allow'], ['ship watch', 'allow'],
   ['ship cut', 'allow'], ['ship plan', 'allow'], ['ship publish', 'allow'],
   ['ship deploy', 'ask'],
-  ['review', 'allow'], ['triage', 'allow'], ['checkpoint', 'allow'], ['batch', 'allow'],
+  ['review', 'allow', ['covers', 'mark']], ['triage', 'allow', ['mark']], ['checkpoint', 'allow', ['safe']],
+  ['batch', 'allow', ['show', 'add', 'remove', 'fill', 'move', 'go']],
   ['proof red', 'none'],
-  ['changelog', 'allow'], ['tower', 'none'], ['enable', 'allow'], ['decline', 'allow'],
+  ['changelog', 'allow', ['lint']], ['tower', 'none'], ['enable', 'allow'], ['decline', 'allow'],
   ['heal', 'allow'], ['state', 'allow'], ['note', 'allow'],
   ['prove', 'none'], ['supervise', 'none'],
   ['watch', 'allow'],

@@ -1,10 +1,10 @@
 // Tests for hooks/mods/batch.js, the batch plan's rules, pure over plain data:
-// planOf (a plan file's text, read to its four fields), currentIndex, batchLine
-// and nextIndex (the batch in hand and the next not parked), contextLine, stopBlock,
-// journalEvents (a Bash call's gh journal lines as claim, leave and park events),
-// planAfter (one event), plansAfter (the events over every plan on the machine),
-// planCaughtUp (GitHub's answers: leaves, parked set both ways, the emptied plan),
-// admit (the ready issues `workkit batch add` takes, or its refusals) and batchRefusal.
+// planOf (a plan file's text, read to its fields, a batch with no valid status waiting),
+// currentIndex, batchLine and nextIndex (the batch in hand, the line's batch and the next),
+// contextLine, stopBlock, journalEvents (a Bash call's gh journal lines as claim, leave
+// and park events), planAfter (one event), plansAfter (the events over every plan on the
+// machine), planCaughtUp (GitHub's answers: leaves, shipped batches dropped, each status set),
+// admit (the issues `workkit batch add` takes, or its refusals) and batchRefusal.
 // Verbs and the program: test/scripts/batch/; wiring: test/mods/.
 
 const { describe, test, expect } = require('../lib/harness');
@@ -17,12 +17,14 @@ const batch = () => mods('batch');
 // planIssue's own repo, and a second one.
 const REPO = 'acme/repo';
 const LIB = 'acme/lib';
+const APP = 'acme/app';
 const S = 'sess-1';
 const T = 'sess-2';
 
 const planWith = (...batches) => ({ batches });
-const open = (name, ...issues) => planBatch(name, false, ...issues);
-const parked = (name, ...issues) => planBatch(name, true, ...issues);
+const waiting = (name, ...issues) => planBatch(name, 'waiting', ...issues);
+const building = (name, ...issues) => planBatch(name, 'building', ...issues);
+const complete = (name, ...issues) => planBatch(name, 'complete', ...issues);
 const event = (number, kind, repo = REPO) => ({ repo, number, kind });
 
 /** GitHub's answer for one issue: its repo and number beside ghView's state and labels. */
@@ -40,8 +42,13 @@ const frozen = (value) => {
 /** The plan after each event in order. */
 const after = (plan, events) => events.reduce((p, e) => batch().planAfter(p, e), plan);
 
+/** One batch `name` of app issue `n`, at `status`. */
+const one = (status, name, n) => planBatch(name, status, planIssue(n, APP));
+
+const TAIL = 'on its own line at the top of your reply, under the stamp line when your output style opens with one.';
+
 describe('batch: planOf', () => {
-  test('a file in the old shape, a session on each batch and a stage on each issue: only name, parked, repo and number are kept, parked false', () => {
+  test('a file in the old shape, a session on each batch and a stage on each issue: only name, status, repo and number are kept, each batch waiting', () => {
     const text = JSON.stringify({
       batches: [
         { name: 'first', session: S, issues: [{ repo: REPO, number: 12, stage: 'building' }, { repo: LIB, number: 7, stage: 'qa' }] },
@@ -49,14 +56,28 @@ describe('batch: planOf', () => {
       ],
     });
     expect(batch().planOf(text)).toEqual(planWith(
-      open('first', planIssue(12), planIssue(7, LIB)),
-      open('second', planIssue(14)),
+      waiting('first', planIssue(12), planIssue(7, LIB)),
+      waiting('second', planIssue(14)),
     ));
   });
 
-  test('a batch marked parked keeps the mark', () => {
-    const text = JSON.stringify({ batches: [{ name: 'first', parked: true, issues: [{ repo: REPO, number: 12 }] }] });
-    expect(batch().planOf(text)).toEqual(planWith(parked('first', planIssue(12))));
+  test('batches holding parked and no status, or a status of done, read as waiting with no parked; building and complete are kept', () => {
+    const text = JSON.stringify({
+      batches: [
+        { name: 'a', parked: true, issues: [{ repo: REPO, number: 1 }] },
+        { name: 'b', parked: false, issues: [{ repo: REPO, number: 2 }] },
+        { name: 'c', status: 'done', issues: [{ repo: REPO, number: 3 }] },
+        { name: 'd', status: 'building', issues: [{ repo: REPO, number: 4 }] },
+        { name: 'e', status: 'complete', parked: false, issues: [{ repo: REPO, number: 5 }] },
+      ],
+    });
+    expect(batch().planOf(text)).toEqual(planWith(
+      waiting('a', planIssue(1)),
+      waiting('b', planIssue(2)),
+      waiting('c', planIssue(3)),
+      building('d', planIssue(4)),
+      complete('e', planIssue(5)),
+    ));
   });
 
   test('an absent or blank file is the empty plan; a text with no batches list throws', () => {
@@ -66,92 +87,107 @@ describe('batch: planOf', () => {
 });
 
 describe('batch: currentIndex and batchLine', () => {
-  test('one, two, then three batches none parked: the line walks [Batch 1/1], [Batch 1/2], [Batch 1/3]', () => {
-    const one = planWith(open('x', planIssue(1)));
-    const two = planWith(open('x', planIssue(1)), open('y', planIssue(2)));
-    const three = planWith(open('x', planIssue(1)), open('y', planIssue(2)), open('z', planIssue(3)));
-    expect(batch().currentIndex(three), 'the index').toBe(0);
-    expect([one, two, three].map((p) => batch().batchLine(p))).toEqual(['[Batch 1/1]', '[Batch 1/2]', '[Batch 1/3]']);
+  test('three batches, complete, building and waiting: [Batch 2/3 building]', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), building('b', planIssue(2)), waiting('c', planIssue(3))));
+    expect(batch().currentIndex(plan), 'the index').toBe(1);
+    expect(batch().batchLine(plan)).toBe('[Batch 2/3 building]');
   });
 
-  test('batch 2 parked first: the line stays [Batch 1/3]; batch 1 parked too: [Batch 3/3]', () => {
-    const secondParked = planWith(open('x', planIssue(1)), parked('y', planIssue(2)), open('z', planIssue(3)));
-    expect(batch().batchLine(secondParked)).toBe('[Batch 1/3]');
-    const bothParked = planWith(parked('x', planIssue(1)), parked('y', planIssue(2)), open('z', planIssue(3)));
-    expect(batch().currentIndex(bothParked), 'the index').toBe(2);
-    expect(batch().batchLine(bothParked)).toBe('[Batch 3/3]');
+  test('three batches, complete, waiting and waiting, none building: [Batch 2/3 waiting]', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2)), waiting('c', planIssue(3))));
+    expect(batch().batchLine(plan)).toBe('[Batch 2/3 waiting]');
   });
 
-  test('every batch parked, or an empty plan: -1 and no line', () => {
-    for (const [shape, plan] of [['every batch parked', planWith(parked('x', planIssue(1)), parked('y', planIssue(2)))], ['an empty plan', planWith()]]) {
-      expect(batch().currentIndex(plan), `${shape}: the index`).toBe(-1);
-      expect(batch().batchLine(plan), `${shape}: the line`).toBeNull();
-    }
+  test('three batches, all complete: no batch in hand, and the line is the last batch\'s, [Batch 3/3 complete]', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), complete('b', planIssue(2)), complete('c', planIssue(3))));
+    expect(batch().currentIndex(plan), 'the index').toBe(-1);
+    expect(batch().lineIndex(plan), 'the line\'s index').toBe(2);
+    expect(batch().batchLine(plan)).toBe('[Batch 3/3 complete]');
+  });
+
+  test('an empty plan: -1, no line and no context line', () => {
+    expect(batch().currentIndex(planWith()), 'the index').toBe(-1);
+    expect(batch().lineIndex(planWith()), 'the line\'s index').toBe(-1);
+    expect(batch().batchLine(planWith()), 'the line').toBeNull();
+    expect(batch().contextLine(planWith()), 'the context line').toBeNull();
   });
 });
 
 describe('batch: nextIndex', () => {
-  test('batch 1 parked, batches 2 and 3 not: the batch in hand is 2 and the next is 3', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1)), open('b', planIssue(2)), open('c', planIssue(3))));
+  test('batch 1 complete, batches 2 and 3 waiting: the batch in hand is 2 and the next is 3', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2)), waiting('c', planIssue(3))));
     expect(batch().nextIndex(plan)).toBe(2);
   });
 
-  test('batches 1 and 3 not parked, batch 2 parked: the parked batch is passed over, the next is 3', () => {
-    const plan = frozen(planWith(open('a', planIssue(1)), parked('b', planIssue(2)), open('c', planIssue(3))));
+  test('batches 1 and 3 waiting, batch 2 complete: the complete batch is passed over, the next is 3', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(1)), complete('b', planIssue(2)), waiting('c', planIssue(3))));
     expect(batch().nextIndex(plan)).toBe(2);
   });
 
-  test('the batch in hand is the last not parked: -1', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1)), open('b', planIssue(2)), parked('c', planIssue(3))));
+  test('the batch in hand is the last not complete: -1', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2)), complete('c', planIssue(3))));
     expect(batch().nextIndex(plan)).toBe(-1);
   });
 
-  test('no batch in hand, every batch parked or an empty plan: -1', () => {
-    expect(batch().nextIndex(planWith(parked('a', planIssue(1)), parked('b', planIssue(2)))), 'every batch parked').toBe(-1);
+  test('every batch complete, or an empty plan: -1', () => {
+    expect(batch().nextIndex(planWith(complete('a', planIssue(1)), complete('b', planIssue(2)))), 'every batch complete').toBe(-1);
     expect(batch().nextIndex(planWith()), 'an empty plan').toBe(-1);
   });
 });
 
-describe('batch: contextLine and stopBlock', () => {
+describe('batch: contextLine', () => {
+  test('batch 1 complete, batch 2 building and batch 3 waiting: the batch in hand, its direction, the next batch and the top-of-reply instruction, word for word', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1, APP)), building('b', planIssue(2, APP), planIssue(4, APP)), waiting('c', planIssue(3, APP))));
+    expect(batch().contextLine(plan)).toBe(`workkit batch: [Batch 2/3 building] b: app#2, app#4. It is the batch in hand: build its issues in parallel groups and park them together. Next: [Batch 3/3 waiting] c: app#3. Put [Batch 2/3 building] ${TAIL}`);
+  });
+
+  test('four batches, waiting, complete, building and waiting: the line is [Batch 3/4 building] and the next is [Batch 4/4 waiting]', () => {
+    const plan = frozen(planWith(one('waiting', 'a', 1), one('complete', 'b', 2), one('building', 'c', 3), one('waiting', 'd', 4)));
+    expect(batch().batchLine(plan), 'the line').toBe('[Batch 3/4 building]');
+    expect(batch().contextLine(plan)).toContain('Next: [Batch 4/4 waiting] d: app#4.');
+  });
+
+  test('four batches, waiting, building, waiting and building: the line is [Batch 2/4 building] and the next is [Batch 4/4 building], passing the waiting batch 3', () => {
+    const plan = frozen(planWith(one('waiting', 'a', 1), one('building', 'b', 2), one('waiting', 'c', 3), one('building', 'd', 4)));
+    expect(batch().batchLine(plan), 'the line').toBe('[Batch 2/4 building]');
+    expect(batch().contextLine(plan)).toContain('Next: [Batch 4/4 building] d: app#4.');
+  });
+
+  test('batch 1 complete, batches 2 and 3 waiting: the batch in hand waits for the owner\'s go', () => {
+    const plan = frozen(planWith(one('complete', 'a', 1), one('waiting', 'b', 2), one('waiting', 'c', 3)));
+    expect(batch().contextLine(plan)).toContain('[Batch 2/3 waiting] b: app#2. It waits for the owner\'s go (workkit batch go 2): build none of it before then.');
+  });
+
+  test('batch 1 waiting, batch 2 building and batch 3 complete: the line is [Batch 2/3 building], and no batch behind it is left', () => {
+    const plan = frozen(planWith(one('waiting', 'a', 1), one('building', 'b', 2), one('complete', 'c', 3)));
+    expect(batch().batchLine(plan), 'the line').toBe('[Batch 2/3 building]');
+    expect(batch().contextLine(plan)).toContain('[Batch 2/3 building] b: app#2. It is the batch in hand: build its issues in parallel groups and park them together. No batch behind it is left.');
+  });
+
+  test('every batch complete: the every-batch-complete line, word for word', () => {
+    const plan = frozen(planWith(one('complete', 'a', 1), one('complete', 'b', 2), one('complete', 'c', 3)));
+    expect(batch().contextLine(plan)).toBe(`workkit batch: [Batch 3/3 complete] c: app#3. Every batch of the plan is complete. Put [Batch 3/3 complete] ${TAIL}`);
+  });
+});
+
+describe('batch: stopBlock', () => {
   const WORKING = frozen(planWith(
-    parked('done', planIssue(9)),
-    open('first', planIssue(12), planIssue(7, LIB)),
-    open('second', planIssue(14)),
+    complete('done', planIssue(9)),
+    building('first', planIssue(12), planIssue(7, LIB)),
+    waiting('second', planIssue(14)),
   ));
-  const ALL_PARKED = frozen(planWith(parked('first', planIssue(12)), parked('second', planIssue(14))));
-  const APP = 'acme/app';
 
-  test('batch 1 parked, batches 2 and 3 not: the batch in hand, the direction, the next batch and the top-of-reply instruction, word for word', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1, APP)), open('b', planIssue(2, APP), planIssue(4, APP)), open('c', planIssue(3, APP))));
-    expect(batch().contextLine(plan)).toBe('workkit batch: [Batch 2/3] b: app#2, app#4. The plan is the order of your issue work: this batch first, its issues built in parallel groups and parked together; then [Batch 3/3] c: app#3. Put [Batch 2/3] on its own line at the top of your reply, under the stamp line when your output style opens with one.');
-  });
-
-  test('batch 2 parked between two batches not parked: the line names [Batch 1/3] in hand and [Batch 3/3] next', () => {
-    const plan = frozen(planWith(open('a', planIssue(1, APP)), parked('b', planIssue(2, APP)), open('c', planIssue(3, APP))));
-    expect(batch().contextLine(plan)).toBe('workkit batch: [Batch 1/3] a: app#1. The plan is the order of your issue work: this batch first, its issues built in parallel groups and parked together; then [Batch 3/3] c: app#3. Put [Batch 1/3] on its own line at the top of your reply, under the stamp line when your output style opens with one.');
-  });
-
-  test('the batch in hand is the last not parked: the next-batch sentence is the last-batch sentence', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1, APP)), open('b', planIssue(2, APP), planIssue(4, APP)), parked('c', planIssue(3, APP))));
-    expect(batch().contextLine(plan)).toBe('workkit batch: [Batch 2/3] b: app#2, app#4. The plan is the order of your issue work: this batch first, its issues built in parallel groups and parked together; it is the last of the plan. Put [Batch 2/3] on its own line at the top of your reply, under the stamp line when your output style opens with one.');
-  });
-
-  test('every batch parked, or an empty plan: no context line', () => {
-    expect(batch().contextLine(ALL_PARKED), 'every batch parked').toBeNull();
-    expect(batch().contextLine(planWith()), 'an empty plan').toBeNull();
-  });
-
-  test('stopBlock: a reply without the line is blocked naming it; the line in the reply, a stop already continued, or every batch parked pass', () => {
-    expect(batch().stopBlock(WORKING, 'Parked #12 at qa.', false), 'the line missing').toContain('[Batch 2/3]');
-    expect(batch().stopBlock(WORKING, '[Batch 1/3]\nParked #12 at qa.', false), 'another batch\'s line').toContain('[Batch 2/3]');
-    expect(batch().stopBlock(WORKING, '[Batch 2/3]\nParked #12 at qa.', false), 'the line present').toBeNull();
+  test('a reply without the line, or with another batch\'s, is blocked naming it; the line in the reply, a stop already continued, or an empty plan pass', () => {
+    expect(batch().stopBlock(WORKING, 'Parked #12 at qa.', false), 'the line missing').toContain('[Batch 2/3 building]');
+    expect(batch().stopBlock(WORKING, '[Batch 3/3 waiting]\nParked #12 at qa.', false), 'another batch\'s line').toContain('[Batch 2/3 building]');
+    expect(batch().stopBlock(WORKING, '[Batch 2/3 building]\nParked #12 at qa.', false), 'the line present').toBeNull();
     expect(batch().stopBlock(WORKING, 'Parked #12 at qa.', true), 'a stop already continued').toBeNull();
-    expect(batch().stopBlock(ALL_PARKED, 'Parked #12 at qa.', false), 'every batch parked').toBeNull();
+    expect(batch().stopBlock(planWith(), 'Parked #12 at qa.', false), 'an empty plan').toBeNull();
   });
 });
 
 describe('batch: journalEvents', () => {
-  test('building is a claim; inbox, backlog and blocked a leave; qa, complete and a close a park; specced no event', () => {
+  test('building is a claim; backlog and blocked a leave; qa, complete and a close a park; inbox and specced no event', () => {
     const lines = [
       ghEntry({ repo: REPO, numbers: [1], add: ['status:building', 'agent:claimed'], remove: ['status:specced'] }),
       ghEntry({ repo: LIB, numbers: [2, 3], add: ['status:qa'], remove: ['status:building'] }),
@@ -167,7 +203,6 @@ describe('batch: journalEvents', () => {
       { repo: LIB, number: 2, kind: 'park', session: S },
       { repo: LIB, number: 3, kind: 'park', session: S },
       { repo: REPO, number: 5, kind: 'park', session: S },
-      { repo: REPO, number: 6, kind: 'leave', session: S },
       { repo: REPO, number: 7, kind: 'leave', session: S },
       { repo: REPO, number: 8, kind: 'leave', session: S },
       { repo: LIB, number: 9, kind: 'park', session: S },
@@ -196,18 +231,18 @@ describe('batch: journalEvents', () => {
 });
 
 describe('batch: planAfter', () => {
-  test('a claim of an unlisted issue while another batch is not parked: a new last batch of its own, named by its short form', () => {
-    const plan = frozen(planWith(open('a', planIssue(1)), parked('b', planIssue(2))));
+  test('a claim of an unlisted issue: a new last batch of its own at building, named by its short form', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(1)), complete('b', planIssue(2))));
     expect(after(plan, [event(21, 'claim')])).toEqual(planWith(
-      open('a', planIssue(1)),
-      parked('b', planIssue(2)),
-      open('repo#21', planIssue(21)),
+      waiting('a', planIssue(1)),
+      complete('b', planIssue(2)),
+      building('repo#21', planIssue(21)),
     ));
-    expect(after(planWith(), [event(5, 'claim', LIB)]), 'an empty plan').toEqual(planWith(open('lib#5', planIssue(5, LIB))));
+    expect(after(planWith(), [event(5, 'claim', LIB)]), 'an empty plan').toEqual(planWith(building('lib#5', planIssue(5, LIB))));
   });
 
   test('a claim of a listed issue and a park change nothing', () => {
-    const plan = frozen(planWith(open('a', planIssue(1), planIssue(2)), open('b', planIssue(3))));
+    const plan = frozen(planWith(waiting('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
     for (const e of [event(1, 'claim'), event(3, 'claim'), event(2, 'park'), event(3, 'park')]) {
       expect(after(plan, [e]), `${e.kind} of #${e.number}`).toEqual(plan);
     }
@@ -215,22 +250,22 @@ describe('batch: planAfter', () => {
 
   test('a leave takes the issue out, and a batch it leaves empty goes with it', () => {
     const plan = frozen(planWith(
-      open('a', planIssue(1), planIssue(2)),
-      parked('b', planIssue(3)),
-      open('c', planIssue(4)),
+      waiting('a', planIssue(1), planIssue(2)),
+      complete('b', planIssue(3)),
+      waiting('c', planIssue(4)),
     ));
     expect(after(plan, [event(2, 'leave')]), 'a batch keeping another issue').toEqual(planWith(
-      open('a', planIssue(1)),
-      parked('b', planIssue(3)),
-      open('c', planIssue(4)),
+      waiting('a', planIssue(1)),
+      complete('b', planIssue(3)),
+      waiting('c', planIssue(4)),
     ));
     const emptied = after(plan, [event(4, 'leave')]);
-    expect(emptied, 'the emptied batch gone').toEqual(planWith(open('a', planIssue(1), planIssue(2)), parked('b', planIssue(3))));
-    expect(batch().batchLine(emptied), 'the count shrank').toBe('[Batch 1/2]');
+    expect(emptied, 'the emptied batch gone').toEqual(planWith(waiting('a', planIssue(1), planIssue(2)), complete('b', planIssue(3))));
+    expect(batch().batchLine(emptied), 'the count shrank').toBe('[Batch 1/2 waiting]');
   });
 
   test('an issue is its repo and its number: a leave of the same number in another repo, or of an unlisted issue, moves nothing', () => {
-    const plan = frozen(planWith(open('a', planIssue(12), planIssue(13, LIB))));
+    const plan = frozen(planWith(waiting('a', planIssue(12), planIssue(13, LIB))));
     for (const e of [event(12, 'leave', LIB), event(13, 'leave'), event(9, 'leave')]) {
       expect(after(plan, [e]), `${e.repo}#${e.number}`).toEqual(plan);
     }
@@ -239,20 +274,20 @@ describe('batch: planAfter', () => {
 
 describe('batch: plansAfter, every plan on the machine', () => {
   // The session's own plan first, then a roster repo's.
-  const OWN = frozen(planWith(open('a', planIssue(1))));
-  const THEIRS = frozen(planWith(open('b', planIssue(7, LIB), planIssue(8, LIB))));
+  const OWN = frozen(planWith(waiting('a', planIssue(1))));
+  const THEIRS = frozen(planWith(waiting('b', planIssue(7, LIB), planIssue(8, LIB))));
   const by = (e, session) => ({ ...e, session });
 
   test('a leave of an issue the second plan lists: only that plan moves', () => {
     expect(batch().plansAfter([OWN, THEIRS], [by(event(7, 'leave', LIB), T)], S)).toEqual([
       OWN,
-      planWith(open('b', planIssue(8, LIB))),
+      planWith(waiting('b', planIssue(8, LIB))),
     ]);
   });
 
-  test('a claim no plan lists by the chain\'s own session: the first plan gains a new last batch', () => {
+  test('a claim no plan lists by the chain\'s own session: the first plan gains a new last batch at building', () => {
     expect(batch().plansAfter([OWN, THEIRS], [by(event(21, 'claim'), S)], S)).toEqual([
-      planWith(open('a', planIssue(1)), open('repo#21', planIssue(21))),
+      planWith(waiting('a', planIssue(1)), building('repo#21', planIssue(21))),
       THEIRS,
     ]);
   });
@@ -265,87 +300,57 @@ describe('batch: plansAfter, every plan on the machine', () => {
   });
 
   test('a leave of an issue two plans list moves both, in their order', () => {
-    const one = frozen(planWith(open('a', planIssue(5), planIssue(4))));
-    const two = frozen(planWith(open('b', planIssue(5), planIssue(6))));
-    expect(batch().plansAfter([one, two], [by(event(5, 'leave'), S)], S)).toEqual([
-      planWith(open('a', planIssue(4))),
-      planWith(open('b', planIssue(6))),
+    const first = frozen(planWith(waiting('a', planIssue(5), planIssue(4))));
+    const second = frozen(planWith(waiting('b', planIssue(5), planIssue(6))));
+    expect(batch().plansAfter([first, second], [by(event(5, 'leave'), S)], S)).toEqual([
+      planWith(waiting('a', planIssue(4))),
+      planWith(waiting('b', planIssue(6))),
     ]);
   });
 });
 
-describe('batch: planCaughtUp', () => {
-  test('rule 1: an open issue at inbox, backlog, blocked or with no status label leaves, a batch it empties with it', () => {
+describe('batch: planCaughtUp, what leaves', () => {
+  test('an open issue at status:inbox stays in its batch', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(1), planIssue(2))));
+    const seen = [read(1, ghView('OPEN', 'status:inbox')), read(2, ghView('OPEN', 'status:specced'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(plan);
+  });
+
+  test('an open issue at backlog, blocked or with no status label leaves, and a batch it empties goes with it', () => {
     const plan = frozen(planWith(
-      open('a', planIssue(1), planIssue(2), planIssue(3, LIB)),
-      open('b', planIssue(4), planIssue(5)),
-      open('c', planIssue(6)),
+      waiting('a', planIssue(1), planIssue(2), planIssue(3, LIB)),
+      waiting('b', planIssue(4), planIssue(5)),
+      waiting('c', planIssue(6)),
     ));
     const seen = [
-      read(1, ghView('OPEN', 'status:building')),
-      read(2, ghView('OPEN', 'status:inbox')),
-      read(3, ghView('OPEN', 'status:backlog'), LIB),
+      read(1, ghView('OPEN', 'status:specced')),
+      read(2, ghView('OPEN', 'status:backlog')),
+      read(3, ghView('OPEN', 'status:blocked'), LIB),
       read(4, ghView('OPEN', 'status:blocked')),
       read(5, ghView('OPEN', 'type:idea')),
       read(6, ghView('OPEN', 'status:specced')),
     ];
     const next = batch().planCaughtUp(plan, seen);
-    expect(next).toEqual(planWith(open('a', planIssue(1)), open('c', planIssue(6))));
-    expect(batch().batchLine(next), 'the count shrank').toBe('[Batch 1/2]');
+    expect(next).toEqual(planWith(waiting('a', planIssue(1)), waiting('c', planIssue(6))));
+    expect(batch().batchLine(next), 'the count shrank').toBe('[Batch 1/2 waiting]');
   });
 
-  test('rule 2: three batches, every issue of batch 1 at qa, complete or closed: batch 1 parked and the line [Batch 2/3]', () => {
-    const plan = frozen(planWith(
-      open('a', planIssue(1), planIssue(2), planIssue(3, LIB)),
-      open('b', planIssue(4)),
-      open('c', planIssue(5)),
-    ));
-    const seen = [
-      read(1, ghView('OPEN', 'status:qa')),
-      read(2, ghView('OPEN', 'status:complete')),
-      read(3, ghView('CLOSED', 'status:complete'), LIB),
-      read(4, ghView('OPEN', 'status:building')),
-      read(5, ghView('OPEN', 'status:specced')),
-    ];
+  test('batch 1 every issue read closed, batch 2 open: batch 1 is gone and batch 2 is batch 1', () => {
+    const plan = frozen(planWith(building('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
+    const seen = [read(1, ghView('CLOSED', 'status:complete')), read(2, ghView('CLOSED', 'status:qa')), read(3, ghView('OPEN', 'status:specced'))];
     const next = batch().planCaughtUp(plan, seen);
-    expect(next).toEqual(planWith(
-      parked('a', planIssue(1), planIssue(2), planIssue(3, LIB)),
-      open('b', planIssue(4)),
-      open('c', planIssue(5)),
-    ));
-    expect(batch().batchLine(next)).toBe('[Batch 2/3]');
+    expect(next).toEqual(planWith(waiting('b', planIssue(3))));
+    expect(batch().batchLine(next), 'the line').toBe('[Batch 1/1 waiting]');
   });
 
-  test('rule 2 after rule 1: a batch whose one issue not at qa leaves is parked on what stays', () => {
-    const plan = frozen(planWith(open('a', planIssue(1), planIssue(2)), open('b', planIssue(3))));
-    const seen = [read(1, ghView('OPEN', 'status:qa')), read(2, ghView('OPEN', 'status:blocked')), read(3, ghView('OPEN', 'status:specced'))];
-    expect(batch().planCaughtUp(plan, seen)).toEqual(planWith(parked('a', planIssue(1)), open('b', planIssue(3))));
+  test('a batch with one issue closed and one at status:qa: it stays whole, complete', () => {
+    const plan = frozen(planWith(building('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
+    const seen = [read(1, ghView('CLOSED', 'status:complete')), read(2, ghView('OPEN', 'status:qa')), read(3, ghView('OPEN', 'status:specced'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(planWith(complete('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
   });
 
-  test('a batch with one issue still at building is not parked', () => {
-    const plan = frozen(planWith(open('a', planIssue(1), planIssue(2))));
-    const seen = [read(1, ghView('OPEN', 'status:qa')), read(2, ghView('OPEN', 'status:building'))];
-    expect(batch().planCaughtUp(plan, seen)).toEqual(plan);
-  });
-
-  test('a parked batch with one issue read at status:building or status:specced and the rest at qa: not parked, and the line is that batch\'s', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1), planIssue(2)), open('b', planIssue(3))));
-    for (const label of ['status:building', 'status:specced']) {
-      const seen = [read(1, ghView('OPEN', label)), read(2, ghView('OPEN', 'status:qa')), read(3, ghView('OPEN', 'status:specced'))];
-      const next = batch().planCaughtUp(plan, seen);
-      expect(next, label).toEqual(planWith(open('a', planIssue(1), planIssue(2)), open('b', planIssue(3))));
-      expect(batch().batchLine(next), `${label}: the line`).toBe('[Batch 1/2]');
-    }
-  });
-
-  test('a parked batch with one issue not read, one at status:building and one at qa: not parked', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1), planIssue(2), planIssue(3))));
-    const seen = [read(2, ghView('OPEN', 'status:building')), read(3, ghView('OPEN', 'status:qa'))];
-    expect(batch().planCaughtUp(plan, seen)).toEqual(planWith(open('a', planIssue(1), planIssue(2), planIssue(3))));
-  });
-
-  test('rule 3: every listed issue answered closed empties the plan, and the next batch added is [Batch 1/1]', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1), planIssue(2)), open('b', planIssue(3, LIB))));
+  test('every listed issue read closed empties the plan, and the next add is [Batch 1/1 waiting]', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1), planIssue(2)), building('b', planIssue(3, LIB))));
     const seen = [
       read(1, ghView('CLOSED', 'status:complete')),
       read(2, ghView('CLOSED', 'status:qa')),
@@ -354,65 +359,134 @@ describe('batch: planCaughtUp', () => {
     const emptied = batch().planCaughtUp(plan, seen);
     expect(emptied).toEqual(planWith());
     const added = batch().admit(emptied, [read(9, ghView('OPEN', 'status:specced'))], {});
-    expect(batch().batchLine(added), 'the next batch is batch 1').toBe('[Batch 1/1]');
+    expect(batch().batchLine(added), 'the next batch is batch 1').toBe('[Batch 1/1 waiting]');
+  });
+});
+
+describe('batch: planCaughtUp, each batch\'s status', () => {
+  test('a waiting batch whose every issue is read at qa, complete or closed: complete', () => {
+    const plan = frozen(planWith(
+      waiting('a', planIssue(1), planIssue(2), planIssue(3, LIB)),
+      waiting('b', planIssue(4)),
+    ));
+    const seen = [
+      read(1, ghView('OPEN', 'status:qa')),
+      read(2, ghView('OPEN', 'status:complete')),
+      read(3, ghView('CLOSED', 'status:complete'), LIB),
+      read(4, ghView('OPEN', 'status:specced')),
+    ];
+    const next = batch().planCaughtUp(plan, seen);
+    expect(next).toEqual(planWith(complete('a', planIssue(1), planIssue(2), planIssue(3, LIB)), waiting('b', planIssue(4))));
+    expect(batch().batchLine(next), 'the line').toBe('[Batch 2/2 waiting]');
   });
 
-  test('an issue GitHub could not read beside the rest at qa: it stays, a parked batch stays parked, a batch not parked stays not parked, and the plan does not empty', () => {
+  test('a waiting batch with one issue read at status:building: building', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(1), planIssue(2))));
+    const seen = [read(1, ghView('OPEN', 'status:qa')), read(2, ghView('OPEN', 'status:building'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(planWith(building('a', planIssue(1), planIssue(2))));
+  });
+
+  test('a complete batch with one issue read at status:specced: building', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
+    const seen = [read(1, ghView('OPEN', 'status:specced')), read(2, ghView('OPEN', 'status:qa')), read(3, ghView('OPEN', 'status:specced'))];
+    const next = batch().planCaughtUp(plan, seen);
+    expect(next).toEqual(planWith(building('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
+    expect(batch().batchLine(next), 'the line').toBe('[Batch 1/2 building]');
+  });
+
+  test('a complete batch with one issue read closed and one read open at status:inbox: waiting', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1), planIssue(2))));
+    const seen = [read(1, ghView('CLOSED', 'status:complete')), read(2, ghView('OPEN', 'status:inbox'))];
+    const next = batch().planCaughtUp(plan, seen);
+    expect(next).toEqual(planWith(waiting('a', planIssue(1), planIssue(2))));
+    expect(batch().batchLine(next), 'the line').toBe('[Batch 1/1 waiting]');
+  });
+
+  test('a complete batch with one issue not read and the rest read closed: still complete', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1), planIssue(2), planIssue(3))));
+    const seen = [read(1, ghView('CLOSED', 'status:complete')), read(2, ghView('CLOSED', 'status:qa'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(plan);
+  });
+
+  test('a building batch whose issues are read at status:specced and status:inbox: still building', () => {
+    const plan = frozen(planWith(building('a', planIssue(1), planIssue(2))));
+    const seen = [read(1, ghView('OPEN', 'status:specced')), read(2, ghView('OPEN', 'status:inbox'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(plan);
+  });
+
+  test('a waiting batch whose issues are read at status:specced: still waiting', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(1), planIssue(2))));
+    const seen = [read(1, ghView('OPEN', 'status:specced')), read(2, ghView('OPEN', 'status:specced'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(plan);
+  });
+
+  test('a batch whose one issue not at qa leaves: complete on what stays', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
+    const seen = [read(1, ghView('OPEN', 'status:qa')), read(2, ghView('OPEN', 'status:blocked')), read(3, ghView('OPEN', 'status:specced'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(planWith(complete('a', planIssue(1)), waiting('b', planIssue(3))));
+  });
+
+  test('a complete batch with one issue not read, one at status:building and one at qa: building', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1), planIssue(2), planIssue(3))));
+    const seen = [read(2, ghView('OPEN', 'status:building')), read(3, ghView('OPEN', 'status:qa'))];
+    expect(batch().planCaughtUp(plan, seen)).toEqual(planWith(building('a', planIssue(1), planIssue(2), planIssue(3))));
+  });
+
+  test('one issue not read beside the rest at qa or closed: each batch keeps its status, and the plan does not empty', () => {
     const atQa = [read(1, ghView('OPEN', 'status:qa')), read(2, ghView('CLOSED', 'status:complete'))];
-    const wasParked = frozen(planWith(parked('a', planIssue(1), planIssue(2), planIssue(3))));
-    expect(batch().planCaughtUp(wasParked, atQa), 'parked: stays parked').toEqual(wasParked);
-    const wasOpen = frozen(planWith(open('a', planIssue(1), planIssue(2), planIssue(3))));
-    expect(batch().planCaughtUp(wasOpen, atQa), 'not parked: stays not parked').toEqual(wasOpen);
+    for (const status of ['waiting', 'building', 'complete']) {
+      const plan = frozen(planWith(planBatch('a', status, planIssue(1), planIssue(2), planIssue(3))));
+      expect(batch().planCaughtUp(plan, atQa), status).toEqual(plan);
+    }
     const closed = [read(1, ghView('CLOSED', 'status:qa')), read(2, ghView('CLOSED', 'status:complete'))];
-    expect(batch().planCaughtUp(wasOpen, closed), 'not emptied').toEqual(wasOpen);
+    const wasWaiting = frozen(planWith(waiting('a', planIssue(1), planIssue(2), planIssue(3))));
+    expect(batch().planCaughtUp(wasWaiting, closed), 'not emptied, not dropped').toEqual(wasWaiting);
   });
 });
 
 describe('batch: admit', () => {
-  test('two issues at status:specced into an empty plan: one new batch, not parked, holding both, named by the first', () => {
+  test('two issues at status:specced into an empty plan: one new batch, waiting, holding both, named by the first', () => {
     const plan = frozen(planWith());
     expect(batch().admit(plan, [read(12, ghView('OPEN', 'status:specced', 'type:idea')), read(13, ghView('OPEN', 'status:specced'))], {})).toEqual(planWith(
-      open('repo#12', planIssue(12), planIssue(13)),
+      waiting('repo#12', planIssue(12), planIssue(13)),
     ));
   });
 
   test('a name makes the new last batch carry it; a batch number adds to that batch', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1)), open('b', planIssue(2))));
-    expect(batch().admit(plan, [read(3, ghView('OPEN', 'status:qa')), read(4, ghView('OPEN', 'status:building'))], { name: 'the docs pass' })).toEqual(planWith(
-      parked('a', planIssue(1)),
-      open('b', planIssue(2)),
-      open('the docs pass', planIssue(3), planIssue(4)),
+    const plan = frozen(planWith(complete('a', planIssue(1)), building('b', planIssue(2))));
+    expect(batch().admit(plan, [read(3, ghView('OPEN', 'status:specced')), read(4, ghView('OPEN', 'status:inbox'))], { name: 'the docs pass' })).toEqual(planWith(
+      complete('a', planIssue(1)),
+      building('b', planIssue(2)),
+      waiting('the docs pass', planIssue(3), planIssue(4)),
     ));
     expect(batch().admit(plan, [read(5, ghView('OPEN', 'status:specced'), LIB)], { batch: 2 })).toEqual(planWith(
-      parked('a', planIssue(1)),
-      open('b', planIssue(2), planIssue(5, LIB)),
+      complete('a', planIssue(1)),
+      building('b', planIssue(2), planIssue(5, LIB)),
     ));
   });
 
-  test('every batch parked: one more add is the new last batch, and the line is [Batch 4/4]', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1)), parked('b', planIssue(2)), parked('c', planIssue(3))));
-    expect(batch().batchLine(plan), 'no line before').toBeNull();
+  test('every batch complete: one more add is the new last batch, and the line is [Batch 4/4 waiting]', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), complete('b', planIssue(2)), complete('c', planIssue(3))));
     const added = batch().admit(plan, [read(4, ghView('OPEN', 'status:specced'))], {});
-    expect(added.batches[3], 'the last batch').toEqual(open('repo#4', planIssue(4)));
-    expect(batch().batchLine(added)).toBe('[Batch 4/4]');
+    expect(added.batches[3], 'the last batch').toEqual(waiting('repo#4', planIssue(4)));
+    expect(batch().batchLine(added)).toBe('[Batch 4/4 waiting]');
   });
 
-  test('--batch naming a parked batch is refused with batch <n> is parked', () => {
-    const plan = frozen(planWith(parked('a', planIssue(1)), open('b', planIssue(2))));
+  test('--batch naming a complete batch is refused with batch <n> is complete', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2))));
     const answer = batch().admit(plan, [read(3, ghView('OPEN', 'status:specced'))], { batch: 1 });
     expect(Array.isArray(answer), `the answer is the refusals, got: ${JSON.stringify(answer)}`).toBe(true);
-    expect(JSON.stringify(answer)).toContain('batch 1 is parked');
+    expect(JSON.stringify(answer)).toContain('batch 1 is complete');
   });
 
-  test('inbox, backlog, blocked, closed, no status label and already held are each refused with a reason; the ready issue beside them is not admitted alone', () => {
-    const plan = frozen(planWith(open('a', planIssue(30))));
+  test('backlog, blocked, closed, no status label and already held are each refused with a reason; the ready issue beside them is not admitted alone', () => {
+    const plan = frozen(planWith(waiting('a', planIssue(30))));
     const bad = [
-      [20, read(20, ghView('OPEN', 'status:inbox')), 'status:inbox'],
       [21, read(21, ghView('OPEN', 'status:backlog')), 'status:backlog'],
       [22, read(22, ghView('OPEN', 'status:blocked', 'type:bug')), 'status:blocked'],
       [23, read(23, ghView('CLOSED', 'status:qa')), 'closed'],
-      [24, read(24, ghView('OPEN', 'type:idea')), null],
-      [30, read(30, ghView('OPEN', 'status:specced')), null],
+      [24, read(24, ghView('OPEN', 'type:idea')), 'it has no status label'],
+      [30, read(30, ghView('OPEN', 'status:specced')), 'batch 1 holds it already'],
     ];
     for (const [number, gh, named] of bad) {
       const refusals = batch().admit(plan, [read(12, ghView('OPEN', 'status:specced')), gh], {});
@@ -420,21 +494,21 @@ describe('batch: admit', () => {
       expect(refusals, `#${number}: one refusal, for it alone`).toMatchObject([{ repo: REPO, number }]);
       const { reason } = refusals[0];
       expect(typeof reason === 'string' && reason.length > 0, `#${number}: a reason, got: ${JSON.stringify(reason)}`).toBe(true);
-      if (named) expect(reason.includes(named), `#${number}: the reason names ${named}, got: ${reason}`).toBe(true);
+      expect(reason.includes(named), `#${number}: the reason names ${named}, got: ${reason}`).toBe(true);
     }
   });
 
   test('an issue is judged by its own repo: the same number refused in one repo is admitted from another', () => {
-    const plan = frozen(planWith(open('a', planIssue(7))));
+    const plan = frozen(planWith(waiting('a', planIssue(7))));
     expect(batch().admit(plan, [read(7, ghView('OPEN', 'status:specced'), LIB)], {})).toEqual(planWith(
-      open('a', planIssue(7)),
-      open('lib#7', planIssue(7, LIB)),
+      waiting('a', planIssue(7)),
+      waiting('lib#7', planIssue(7, LIB)),
     ));
   });
 });
 
 describe('batch: batchRefusal, a batch number the plan lacks', () => {
-  const TWO = frozen(planWith(open('a', planIssue(1)), open('b', planIssue(2))));
+  const TWO = frozen(planWith(waiting('a', planIssue(1)), waiting('b', planIssue(2))));
 
   test('batch 0 and a batch past the plan are refused, naming the number and the plan\'s count', () => {
     expect(batch().batchRefusal(TWO, 0), 'batch 0').toContain('there is no batch 0; the plan holds 2');

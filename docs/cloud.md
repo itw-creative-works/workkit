@@ -96,8 +96,8 @@
   - So does any `-h`/`--help`.
   - So a GraphQL one answers the proxy's 403.
   - A field or flag of a served verb the shim does not serve (`--json blockedBy`, `--web`, `pr create --draft`) stops with a line naming it.
-    - `blockedBy` is the one field the status skill loses there.
-    - So the status skill drops it from its query and orders by its fallback signals.
+    - The status skill's query and `workkit batch fill`'s lists ask only fields the shim serves.
+    - A `fill` naming a repo the session has not attached is refused, its line naming that repo, since the proxy answers 403.
   - `issue list --search` goes through REST's search route, which the proxy may refuse.
 - **Writes land as the account.** The proxy overwrites any other token.
   - So the shim fetches no `workkit-agent[bot]` token there, and every claim, label and comment posts as you.

@@ -35,15 +35,14 @@ describe('tool.call Write: safety:workkit-guard', () => {
     expect(fired(w)).toEqual(['run', 'run'])
   })
 
-  test('an Edit and a Write of .workkit/agents/batch.json: each refused before it runs, the refusal naming workkit batch and its verbs show, add, remove', { plugins: [TOOL_SPY] }, async ($, on) => {
+  test('an Edit and a Write of .workkit/agents/batch.json: each refused before it runs, the refusal naming the command workkit batch and no verb', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on)
-    await $.tool.call({ tool: 'Edit', file_path: `${REPO}/.workkit/agents/batch.json`, old_string: '[]', new_string: '[1]' } as any)
-    await writeFile($, `${REPO}/.workkit/agents/batch.json`)
+    const file = `${REPO}/.workkit/agents/batch.json`
+    await $.tool.call({ tool: 'Edit', file_path: file, old_string: '[]', new_string: '[1]' } as any)
+    await writeFile($, file)
     expect(w.toolRan).toBeUndefined()
     for (const i of [0, 1]) {
-      const deny = denyOf(w, i) ?? ''
-      expect(deny.startsWith('workkit-guard: BLOCKED ')).toBe(true)
-      expect(deny).toContain('workkit batch alone (show, add, remove)')
+      expect(denyOf(w, i)).toBe(`workkit-guard: BLOCKED writing ${file}: the batch plan is written by workkit batch alone; run it instead of editing the file.`)
     }
   })
 

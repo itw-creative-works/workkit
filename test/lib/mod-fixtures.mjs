@@ -91,8 +91,8 @@ export const ghEntry = (over = {}) => ({
 /** One issue of a batch plan, `{ repo, number }`, of the session repo unless `repo` names another. */
 export const planIssue = (number, repo = 'acme/repo') => ({ repo, number })
 
-/** One batch of a batch plan: its name, whether it is parked, and its issues. */
-export const planBatch = (name, parked, ...issues) => ({ name, parked, issues })
+/** One batch of a batch plan: its name, its status (`waiting`, `building` or `complete`), and its issues. */
+export const planBatch = (name, status, ...issues) => ({ name, status, issues })
 
 /** What `gh issue view <n> --json state,labels` answers: `OPEN` or `CLOSED`, and the labels by name. */
 export const ghView = (state, ...labels) => ({ state, labels: labels.map((name) => ({ name })) })

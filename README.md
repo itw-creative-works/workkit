@@ -65,7 +65,7 @@ claude
 
 1. **Capture.** An idea becomes an issue: from an issue form, a chat note, or `workkit note "the thought"` in any shell. It lands in the inbox.
 2. **Triage.** `/workkit:triage` routes each new issue: shape it now, keep it for later, or close it.
-3. **Spec.** You and Claude write down what done looks like. Accepting the spec is the go-ahead to build.
+3. **Spec.** You and Claude write down what done looks like. Accepting the spec is the go-ahead to build; with a batch plan, its batch also waits for your go, unless you marked the issue `agent:ok` ([docs/project-state.md § Queue semantics](docs/project-state.md#queue-semantics)).
 4. **Build.** Your chat acts as a manager. It hands the work to helper agents: one writes the code, one writes the tests, and a third checks both without seeing how they were made.
 5. **Check.** The finished work waits, uncommitted, until you have tried it and said it is good.
 6. **Ship.** Say `ship`. Claude writes the changelog entry, commits, releases, and closes the issue.
@@ -92,7 +92,7 @@ claude
 
 | Part | Count | What it does |
 |---|---|---|
-| [Hooks](docs/hooks.md) | 37 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Twenty-seven run inside Claude Code as one module; ten guards run in the `gh` shim, the `git` shim and git's own commit and push hooks |
+| [Hooks](docs/hooks.md) | 38 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Twenty-eight run inside Claude Code as one module; ten guards run in the `gh` shim, the `git` shim and git's own commit and push hooks |
 | [Agents](docs/agents.md) | 5 | The crew your chat delegates to, each briefed from a role template in [`briefs/`](briefs/) |
 | Skills | 9 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
 | [Dashboard](tower/README.md) | 7 pages | `workkit tower` opens a local view of every board, the running agents, token spend, and repo health |

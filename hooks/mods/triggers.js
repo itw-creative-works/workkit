@@ -59,8 +59,8 @@ function reminderWord(mention, words, { marks = '.!?', commands = [] } = {}) {
 /**
  * Every owner word, by name, in the table's order. The order words `file`,
  * `ship`, `commit` and `push` open a grant (owner-pass.js); the reminder words
- * `pass` (workflow:pass), `compact` (docs:checkpoint) and `issue`
- * (workflow:feature) hand the agent a reminder.
+ * `pass` (workflow:pass), `compact` (docs:checkpoint), `issue`
+ * (workflow:feature) and `next` (workflow:next) hand the agent a reminder.
  */
 export const TRIGGERS = {
   file: orderWord('file'),
@@ -73,7 +73,9 @@ export const TRIGGERS = {
   // fires only beside a follower on its own line, each bounded by a non-letter.
   compact: reminderWord(/compact|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context/m, ['compact'], { commands: ['compact'] }),
   // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits.
-  issue: reminderWord(/#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|what next|what'?s next|what'?s left|continue|resume|keep going|what now|next one|go now|lets do|let's do|finish up|task list|the queue|the batch|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)/m, ['continue', 'resume']),
+  // A go line (`go`, `go 2 3`) is a bare line, so a batch's go loads the feature skill.
+  issue: reminderWord(/#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|continue|resume|keep going|next one|go now|go [0-9]+|lets do|let's do|finish up|task list|the queue|the batch|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)/m, ['continue', 'resume', 'go(?: +[0-9]+)*']),
+  next: reminderWord(/(^|[^a-z])(what next|what'?s next|what'?s left|what now)([^a-z]|$)/m, ['what next', "what'?s next", "what'?s left", 'what now']),
 };
 
 /** The order words, the entries an unread message orders nothing of, in the table's order: each opens a grant (owner-pass.js). */
