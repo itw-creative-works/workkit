@@ -174,7 +174,7 @@
   - `samePath(a, b, platform)` is the one compare of two spellings of a path.
     - On `win32` a Git Bash `/d/x` reads as `D:/x`, `\` folds to `/` and case is ignored.
     - Elsewhere the strings compare as they are.
-  - `stubToolJs(dir, name, source)` is the one builder of a PATH stand-in: a Node program a shell starts by its bare name, and `workflow/lib/run.js` by its `#!` line, on every platform; on Windows a `<name>.cmd` beside it lets cmd.exe start it too.
+  - `stubToolJs(dir, name, source)` is the one builder of a PATH stand-in: a Node program a shell starts by its bare name, and `workflow/lib/run.js` by its `#!` line, on every platform; on Windows a `<name>.cmd` beside it lets cmd.exe start it too. `removeStubTool(dir, name)` beside it removes every file of one.
     - It needs no compiler on Windows, so its cases run there as everywhere.
     - A stand-in records its arguments with `recordArgvJs(file)` of `test/lib/argv-log.js` (its own arguments unless a second expression names others), read back with `readArgv()`.
     - `handOverJs(file, lead)` is the source of one that only hands over: it starts the real program with the same arguments and streams and passes its exit code on (`nodeBin`, `linkTool`).

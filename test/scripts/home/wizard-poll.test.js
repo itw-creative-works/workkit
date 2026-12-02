@@ -2,13 +2,14 @@
 // (enabled, the categories page opened and polled until they are there).
 // The shared prologue is ./helpers.js.
 
-const fs = require('fs');
 const path = require('path');
 const {
   describe, test, expect, until,
 } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
-const { basePathWithout, joinPath, NODE_DIR } = require('../../lib/platform');
+const {
+  basePathWithout, joinPath, NODE_DIR, removeStubTool,
+} = require('../../lib/platform');
 const {
   cleanup, mkWorld, runHomeSteps, runHomeStepsHeld, startHomeStepsHeld,
 } = require('./helpers');
@@ -122,7 +123,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     // The world's own openers go, and its PATH is the system's with this
     // platform's opener left out, so no opener is found anywhere.
     const bin = path.join(world.root, 'bin');
-    for (const name of fs.readdirSync(bin).filter((n) => /^(open|xdg-open)(\.exe)?$/.test(n))) fs.rmSync(path.join(bin, name));
+    for (const name of ['open', 'xdg-open']) removeStubTool(bin, name);
     const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
     world.env.PATH = joinPath(bin, basePathWithout(world.root, opener), NODE_DIR);
     const { code, out } = atTerminal(world, '\n');

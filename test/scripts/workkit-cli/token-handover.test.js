@@ -6,7 +6,7 @@ const fs = require('fs');
 const {
   describe, test, expect, until, start,
 } = require('../../lib/harness');
-const { IS_WINDOWS, skipWithoutCaughtSignal } = require('../../lib/platform');
+const { IS_WINDOWS, skipWithoutCaughtSignal, removeStubTool } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
 const {
   cleanup, mkWorld, runCli, seedSettings, inNode, startInNode, mkKit, mkSetupKit,
@@ -114,10 +114,8 @@ describe('workkit setup: the token handover', () => {
     // `/usr/bin/open` is on every mac, so the machine without an opener is a
     // Linux one, sent looking for an `xdg-open` this world lacks. A Linux runner
     // keeps a real one on the base PATH, so the PATH is the world's own alone.
-    // On Windows the stub has its launcher beside it, which goes too.
     const world = mkPagesWorld(PUBLISHED);
-    fs.rmSync(path.join(world.bin, 'xdg-open'));
-    fs.rmSync(path.join(world.bin, 'xdg-open.exe'), { force: true });
+    removeStubTool(world.bin, 'xdg-open');
     const { code, out } = inNode(world, {
       ...HANDOVER_CALL, kit: { interactive: true, platform: 'linux' }, env: { PATH: world.bin },
     });

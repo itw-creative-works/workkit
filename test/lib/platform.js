@@ -212,6 +212,17 @@ const stubToolJs = (dir, name, source) => {
   return script;
 };
 
+/**
+ * Remove the stand-in stubToolJs wrote as `name` in `dir`, every file of it, so
+ * nothing in `dir` answers to that name any more. Throws when one is missing.
+ * @param {string} dir - the PATH directory the stand-in was written in
+ * @param {string} name - the tool's name, with no extension
+ */
+const removeStubTool = (dir, name) => {
+  fs.rmSync(path.join(dir, name));
+  if (IS_WINDOWS) fs.rmSync(path.join(dir, `${name}.cmd`));
+};
+
 // The signals a hand-over stand-in passes on to the program it started.
 const PASSED_ON = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
@@ -641,7 +652,7 @@ const signalsRefused = (fn) => withKill(() => { throw noSuchProcess(); }, fn);
 
 module.exports = {
   IS_WINDOWS, BASH, SH, SYSTEM_PATH, NODE_DIR, NO_RC, EMPTY_PATH, WINDOWS_CSC, RUN_JS,
-  shellPath, jsPath, gitPath, which, spawnBash, spawnSystemBash, toolStem, runsProgram, linkTool, stubToolJs, handOverJs,
+  shellPath, jsPath, gitPath, which, spawnBash, spawnSystemBash, toolStem, runsProgram, linkTool, stubToolJs, removeStubTool, handOverJs,
   cygpathStub, pathWith, systemPathWith, joinPath, homeEnv, nodeHomeEnv, nodeTempEnv, mirrorPathWithout, mirrorDirOf, basePathWithout,
   NO_EXEC_BIT, skipWithoutModes, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutHomebrewPath, asWindows, samePath, recordingRun, withKill, signalsRefused,
   windowsTables, PS_HEADER,
