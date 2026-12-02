@@ -74,7 +74,7 @@
     - a guard folder first on its `PATH`, of `npm` and `omega` stand-ins (`stubToolJs`) that say `the suite reached the real <name>` on stderr and exit 1;
     - a scratch home (`HOME`, `USERPROFILE`, `WORKFLOW_HOME`) and a `TOWER_PORT` free a moment before.
   - A run: line meant for Linux runs under `MSYS2_ARG_CONV_EXCL=*`, so Git Bash rewrites no argument that looks like a path (`/workkit/`).
-- A stand-in a case puts on a PATH is a Node program, built by `stubToolJs`, the one builder (`AGENTS.md` § Tests), so it needs no compiler on Windows.
+- A stand-in a case puts on a PATH is a Node program, built by `stubToolJs`, the one builder (`AGENTS.md` § Tests), so it needs no compiler on Windows, where a `<name>.cmd` beside it lets cmd.exe (npm's script shell there) start it too.
   - It does a fake's file work in Node: a read, a write, a folder, a copy, a wait. No `cat`, `mkdir`, `cp`, `sleep`, `grep` or `tr` runs inside one.
   - A test file starts a shell only where a start from a shell is the case's subject: the `git` shim, git's hook files, npm's script shell, a skill line, the starter's `bash` name, a descriptor a shell hands over, a `run:` line.
   - One that answers through a module is written by `writeAnswered(binDir, name, spec)` of `test/lib/gh-stub.js` (`writeGh` is it named `gh`), its `answer.module` a `*-answers.js` file beside the helper that writes it, named as `require.resolve('./<what>-answers')`.

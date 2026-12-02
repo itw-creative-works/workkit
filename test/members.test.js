@@ -441,7 +441,7 @@ test('alpha starts a run of its own', () => {
       w.write({
         ...ROOT(['packages/*']),
         ...member('a', { script: 'workkit test && node hold.js' }),
-        'packages/a/hold.js': `const child = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'inherit' });
+        'packages/a/hold.js': `const child = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { detached: true, stdio: 'inherit' });
 require('fs').writeFileSync(${JSON.stringify(holderPid)}, String(child.pid));
 child.unref();
 `,

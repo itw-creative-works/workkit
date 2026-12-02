@@ -26,7 +26,7 @@ const grandchild = (pidFile) => nodeCmd(
 // A half that leaves a child holding its output for <life> ms, records the
 // child's pid, and exits 0 at once.
 const leaver = (pidFile, life) => nodeCmd([
-  `const kid = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${life})'], { stdio: ['ignore', 'inherit', 'inherit'] });`,
+  `const kid = require(${JSON.stringify(RUN_JS)}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${life})'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });`,
   "require('fs').writeFileSync(process.argv[1], String(kid.pid));",
   'kid.unref();',
 ].join('\n'), pidFile);

@@ -193,7 +193,8 @@ const runsProgram = (argv, name) => toolStem(path.basename(argv[0])) === name;
  * node running this suite, named on its `#!` line, or through sh when that
  * node's path holds a space. A shell finds it by bare name; a Node file finds it
  * through workflow/lib/run.js, whose `#!` rule starts it under node or Git Bash
- * on Windows.
+ * on Windows. On Windows a `<name>.cmd` beside it starts the same script under
+ * that node, so cmd.exe (npm's script shell there) finds it too.
  * @param {string} dir - the PATH directory, which must exist
  * @param {string} name - the tool being stood in for, with no extension
  * @param {string} source - the stand-in's JavaScript, no `#!` line
@@ -207,6 +208,7 @@ const stubToolJs = (dir, name, source) => {
   const script = path.join(dir, name);
   fs.writeFileSync(script, `${head}\n${source}\n`, { mode: 0o755 });
   fs.chmodSync(script, 0o755);
+  if (IS_WINDOWS) fs.writeFileSync(`${script}.cmd`, `@"${process.execPath}" "${script}" %*\r\n`);
   return script;
 };
 
