@@ -9,8 +9,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, until,
+  describe, test, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   mkBatchWorld, lockNamed, ghIssue, issue, batchOf, said, endedRun, UNREAD_WORDS, APP, LIB, PLAIN, SESSION,
@@ -39,10 +40,10 @@ describe('batch feed: events', () => {
       },
     });
     const res = world.feed(eventsOf(world, [event(12, 'leave'), event(7, 'leave', SESSION, LIB)]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(answerOf(res), 'its answer').toEqual({});
-    expect(world.plan('app'), 'the home plan').toEqual({ batches: [batchOf('one', 'waiting', issue(13))] });
-    expect(world.plan('lib'), 'the roster repo\'s plan, its emptied batch gone').toEqual({ batches: [] });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {}, 'its answer');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(13))] }, 'the home plan');
+    assert.deepStrictEqual(world.plan('lib'), { batches: [] }, 'the roster repo\'s plan, its emptied batch gone');
   });
 
   test('a claim no plan lists, by the request\'s own session: the home plan gains a new last batch at building, named by its short form, with no GitHub read, the roster plan nothing', () => {
@@ -51,10 +52,10 @@ describe('batch feed: events', () => {
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12))] } },
     });
     const res = world.feed(eventsOf(world, [event(20, 'claim')]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(world.gh.calls(), 'no gh call').toEqual([]);
-    expect(world.plan('app')).toEqual({ batches: [batchOf('one', 'waiting', issue(12)), batchOf('app#20', 'building', issue(20))] });
-    expect(world.plan('lib'), 'the roster repo\'s plan').toEqual({ batches: [] });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(12)), batchOf('app#20', 'building', issue(20))] });
+    assert.deepStrictEqual(world.plan('lib'), { batches: [] }, 'the roster repo\'s plan');
   });
 
   test('a claim no plan lists, by another session or by none: no plan gains it', () => {
@@ -62,9 +63,9 @@ describe('batch feed: events', () => {
       const world = mkBatchWorld({ plans: { app: { batches: [batchOf('one', 'waiting', issue(12))] } } });
       const before = world.planText('app');
       const res = world.feed(eventsOf(world, [event(20, 'claim', by)]));
-      expect(res.code, `${who}: the program exits 0 (${said(res)})`).toBe(0);
-      expect(world.planText('app'), `${who}: the home plan as it was`).toBe(before);
-      expect(world.plan('lib'), `${who}: the roster repo's plan`).toEqual({ batches: [] });
+      assert.strictEqual(res.code, 0, `${who}: the program exits 0 (${said(res)})`);
+      assert.strictEqual(world.planText('app'), before, `${who}: the home plan as it was`);
+      assert.deepStrictEqual(world.plan('lib'), { batches: [] }, `${who}: the roster repo's plan`);
     }
   });
 
@@ -75,9 +76,9 @@ describe('batch feed: events', () => {
     });
     const before = world.planText('app');
     const res = world.feed(eventsOf(world, [event(30, 'park')]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(world.gh.calls(), 'no gh call').toEqual([]);
-    expect(world.planText('app'), 'the plan file as it was').toBe(before);
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
+    assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
   });
 
   test('a roster repo enabled there but not opted in: its plan is left as it was', () => {
@@ -87,17 +88,17 @@ describe('batch feed: events', () => {
     });
     const before = world.planText('plain');
     const res = world.feed(eventsOf(world, [event(7, 'leave', SESSION, LIB)]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(world.planText('plain'), 'the plan of the repo that has not opted in').toBe(before);
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.strictEqual(world.planText('plain'), before, 'the plan of the repo that has not opted in');
   });
 
   test('a plan that is not JSON: exit 1 with the verbs\' line naming the plan, and the file as it was', () => {
     const world = mkBatchWorld({ plans: { app: '{ "batches": [\n' } });
     const res = world.feed(eventsOf(world, [event(12, 'leave')]));
-    expect(res.code, `the program exits 1 (${said(res)})`).toBe(1);
-    expect(res.err, said(res)).toContain('could not be read or written');
-    expect(res.err, said(res)).toContain('batch.json');
-    expect(world.planText('app'), 'the file as it was').toBe('{ "batches": [\n');
+    assert.strictEqual(res.code, 1, `the program exits 1 (${said(res)})`);
+    assert.ok(res.err.includes('could not be read or written'), said(res));
+    assert.ok(res.err.includes('batch.json'), said(res));
+    assert.strictEqual(world.planText('app'), '{ "batches": [\n', 'the file as it was');
   });
 });
 
@@ -108,10 +109,10 @@ describe('batch feed: events, a park of a listed issue', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] } },
     });
     const res = world.feed(eventsOf(world, [event(13, 'park')]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(answerOf(res), 'its answer').toEqual({});
-    expect(world.gh.calls().length > 0, 'GitHub asked').toBe(true);
-    expect(world.plan('app')).toEqual({ batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {}, 'its answer');
+    assert.strictEqual(world.gh.calls().length > 0, true, 'GitHub asked');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] });
   });
 
   test('a park whose batch holds an issue GitHub could not read: the batch keeps its status, and the answer\'s one note names it', () => {
@@ -120,32 +121,32 @@ describe('batch feed: events, a park of a listed issue', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
     });
     const res = world.feed(eventsOf(world, [event(13, 'park')]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     const { notes } = answerOf(res);
-    expect(notes, said(res)).toHaveLength(1);
-    expect(notes[0], said(res)).toContain(UNREAD_WORDS('app#12'));
-    expect(world.plan('app')).toEqual({ batches: [batchOf('one', 'building', issue(12), issue(13))] });
+    assert.strictEqual(notes.length, 1, said(res));
+    assert.ok(notes[0].includes(UNREAD_WORDS('app#12')), said(res));
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(12), issue(13))] });
   });
 
-  test('the park\'s reads are made with no lock held: an events run started while they wait ends before any answers, and the plan holds both changes', async () => {
+  test('the park\'s reads are made with no lock held: an events run started while they wait ends before any answers, and the plan holds both changes', async (t) => {
     const world = mkBatchWorld({
       viewWaitMs: 2000,
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
     });
     const parked = endedRun(world.startFeed(eventsOf(world, [event(13, 'park')])));
-    await until(() => world.gh.asked() > 0);
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the park asked GitHub'), { timeout: SPAWN_DEADLINE });
     const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
-    expect(fed.code, `the claim's run exits 0 (${said(fed)})`).toBe(0);
-    expect(world.gh.answered(), 'no slow read had answered when the claim\'s run ended').toEqual([]);
+    assert.strictEqual(fed.code, 0, `the claim's run exits 0 (${said(fed)})`);
+    assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the claim\'s run ended');
     const done = await parked;
-    expect(done.code, `the park's run exits 0 (${said(done)})`).toBe(0);
-    expect(world.plan('app')).toEqual({ batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
+    assert.strictEqual(done.code, 0, `the park's run exits 0 (${said(done)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
   });
 });
 
 describe('batch feed: events, a claim of an issue a plan lists', () => {
-  test('a claim of an issue of a waiting batch, GitHub showing it at status:building: GitHub is asked with no lock held, and the plan holds that batch at building', async () => {
+  test('a claim of an issue of a waiting batch, GitHub showing it at status:building: GitHub is asked with no lock held, and the plan holds that batch at building', async (t) => {
     const world = mkBatchWorld({
       viewWaitMs: 2000,
       issues: { [APP]: [ghIssue(12, ['status:building']), ghIssue(13, ['status:specced'])] },
@@ -153,15 +154,25 @@ describe('batch feed: events, a claim of an issue a plan lists', () => {
     });
     let ended = false;
     const claimed = endedRun(world.startFeed(eventsOf(world, [event(12, 'claim')]))).then((res) => { ended = true; return res; });
-    await until(() => world.gh.asked() > 0 || ended);
-    expect(world.gh.asked() > 0, 'GitHub asked').toBe(true);
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0 || ended, 'GitHub asked, or the claim\'s run ended'), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(world.gh.asked() > 0, true, 'GitHub asked');
     const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
-    expect(fed.code, `the run started meanwhile exits 0 (${said(fed)})`).toBe(0);
-    expect(world.gh.answered(), 'no slow read had answered when the run started meanwhile ended').toEqual([]);
+    assert.strictEqual(fed.code, 0, `the run started meanwhile exits 0 (${said(fed)})`);
+    assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the run started meanwhile ended');
     const done = await claimed;
-    expect(done.code, `the claim's run exits 0 (${said(done)})`).toBe(0);
-    expect(answerOf(done), 'its answer').toEqual({});
-    expect(world.plan('app')).toEqual({ batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
+    assert.strictEqual(done.code, 0, `the claim's run exits 0 (${said(done)})`);
+    assert.deepStrictEqual(answerOf(done), {}, 'its answer');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
+  });
+
+  test('a claim of app#12, carrying agent:ok, in waiting batch one beside app#13 at status:specced: app#12 moves to a new last batch app#12 at building, and one stays waiting with app#13', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:building', 'agent:ok']), ghIssue(13, ['status:specced'])] },
+      plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13))] } },
+    });
+    const res = world.feed(eventsOf(world, [event(12, 'claim')]));
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(13)), batchOf('app#12', 'building', issue(12))] });
   });
 });
 
@@ -180,20 +191,48 @@ describe('batch feed: start', () => {
       },
     });
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(answerOf(res), 'the two issues GitHub does not hold').toEqual({
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {
       notes: [
         'GitHub could not be read for app#15; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#15',
         'GitHub could not be read for app#16; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#16',
       ],
-    });
-    expect(world.plan('app')).toEqual({
+    }, 'the two issues GitHub does not hold');
+    assert.deepStrictEqual(world.plan('app'), {
       batches: [
+        batchOf('third', 'complete', issue(17)),
         batchOf('first', 'waiting', issue(12), issue(13), issue(15)),
         batchOf('second', 'waiting', issue(16)),
-        batchOf('third', 'complete', issue(17)),
       ],
     });
+  });
+
+  test('a plan of three issues and GitHub reading none of them: the answer\'s notes are one line for the plan, and the plan file is as it was', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa']), ghIssue(14, ['status:qa'])] },
+      plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] } },
+      unreadable: [APP],
+    });
+    const before = world.planText('app');
+    const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {
+      notes: ['GitHub could not be read for any of the 3 planned issues, so the batch plan stays as it is.'],
+    }, 'one line, not one per issue');
+    assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
+  });
+
+  test('a plan of one issue and GitHub not reading it: the answer\'s one note names that issue and its remove hint', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:qa'])] },
+      plans: { app: { batches: [batchOf('one', 'building', issue(12))] } },
+      unreadable: [APP],
+    });
+    const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {
+      notes: ['GitHub could not be read for app#12; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#12'],
+    }, 'the per-issue line');
   });
 
   test('a plan file holding parked and no status, or a status of done: the catch-up taking #14 out writes each batch back waiting, holding only name, status, repo and number', () => {
@@ -213,8 +252,8 @@ describe('batch feed: start', () => {
       plans: { app: old },
     });
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(JSON.parse(world.planText('app'))).toEqual({ batches: [batchOf('one', 'waiting', issue(12)), batchOf('two', 'waiting', issue(7, LIB))] });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(JSON.parse(world.planText('app')), { batches: [batchOf('one', 'waiting', issue(12)), batchOf('two', 'waiting', issue(7, LIB))] });
   });
 
   test('every listed issue closed: the catch-up empties the plan', () => {
@@ -223,19 +262,19 @@ describe('batch feed: start', () => {
       plans: { app: { batches: [batchOf('one', 'complete', issue(12)), batchOf('two', 'building', issue(13), issue(7, LIB))] } },
     });
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(answerOf(res), 'every issue read: no note').toEqual({});
-    expect(world.plan('app')).toEqual({ batches: [] });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {}, 'every issue read: no note');
+    assert.deepStrictEqual(world.plan('app'), { batches: [] });
   });
 
   test('a plan that is not JSON: exit 0, one note that it could not be brought up to date, and the file as it was', () => {
     const world = mkBatchWorld({ plans: { app: '{ "batches": [\n' } });
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     const { notes } = answerOf(res);
-    expect(notes, said(res)).toHaveLength(1);
-    expect(notes[0], said(res)).toContain('could not be brought up to date');
-    expect(world.planText('app'), 'the file as it was').toBe('{ "batches": [\n');
+    assert.strictEqual(notes.length, 1, said(res));
+    assert.ok(notes[0].includes('could not be brought up to date'), said(res));
+    assert.strictEqual(world.planText('app'), '{ "batches": [\n', 'the file as it was');
   });
 
   test('the lock held by another process past the wait: exit 0, one note naming the lock in the machine folder, and the file as it was', async (t) => {
@@ -244,16 +283,16 @@ describe('batch feed: start', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12))] } },
     });
     const before = world.planText('app');
-    const lock = await world.holdLock();
+    const lock = await world.holdLock(t);
     t.after(() => lock.release());
     const res = await endedRun(world.startFeed({ op: 'start', home: world.homeOf('app'), session: SESSION }));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     const { notes } = answerOf(res);
-    expect(notes, said(res)).toHaveLength(1);
+    assert.strictEqual(notes.length, 1, said(res));
     const named = lockNamed(notes[0], 'no batch plan was brought up to date');
-    expect(named !== null, `the note is the lock's line (${said(res)})`).toBe(true);
-    expect(path.relative(world.workflowHome, named).startsWith('..'), `the lock is in the machine folder, got ${named}`).toBe(false);
-    expect(world.planText('app'), 'the plan file as it was').toBe(before);
+    assert.notStrictEqual(named, null, `the note is the lock's line (${said(res)})`);
+    assert.strictEqual(path.relative(world.workflowHome, named).startsWith('..'), false, `the lock is in the machine folder, got ${named}`);
+    assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
   });
 });
 
@@ -264,10 +303,10 @@ describe('batch feed: a bad request', () => {
     const requests = ['not json', { op: 'stir', home: world.homeOf('app'), session: SESSION }];
     for (const request of requests) {
       const res = world.feed(request);
-      expect(res.code, `${JSON.stringify(request)}: exit 2 (${said(res)})`).toBe(2);
-      expect(res.err.trim().length > 0, `${JSON.stringify(request)}: a usage line (${said(res)})`).toBe(true);
+      assert.strictEqual(res.code, 2, `${JSON.stringify(request)}: exit 2 (${said(res)})`);
+      assert.strictEqual(res.err.trim().length > 0, true, `${JSON.stringify(request)}: a usage line (${said(res)})`);
     }
-    expect(world.planText('app'), 'the plan as it was').toBe(before);
+    assert.strictEqual(world.planText('app'), before, 'the plan as it was');
   });
 });
 
@@ -281,8 +320,8 @@ describe('batch feed: the one plan lock', () => {
   test('fifty events runs at once, each a claim of a different unlisted issue by the session: the plan holds all fifty, a batch each', async () => {
     const world = mkBatchWorld();
     const answers = await Promise.all(NUMBERS.map((n) => endedRun(claimRun(world, n))));
-    answers.forEach((res, i) => expect(res.code, `run ${i + 1} exits 0 (${said(res)})`).toBe(0));
-    expect(byNumber(world.plan('app').batches)).toEqual(NUMBERS.map(claimed));
+    answers.forEach((res, i) => assert.strictEqual(res.code, 0, `run ${i + 1} exits 0 (${said(res)})`));
+    assert.deepStrictEqual(byNumber(world.plan('app').batches), NUMBERS.map(claimed));
   });
 
   test('a verb\'s add raced by fifty events runs at once: the plan holds the added batch and every claim\'s', async () => {
@@ -292,9 +331,9 @@ describe('batch feed: the one plan lock', () => {
     const claims = NUMBERS.map((n) => claimRun(world, n));
     const add = world.startRun(['add', '100']);
     const [added, ...fed] = await Promise.all([add, ...claims].map(endedRun));
-    expect(added.code, `add exits 0 (${said(added)})`).toBe(0);
-    fed.forEach((res, i) => expect(res.code, `events run ${i + 1} exits 0 (${said(res)})`).toBe(0));
-    expect(byNumber(world.plan('app').batches)).toEqual([...NUMBERS.map(claimed), batchOf('app#100', 'waiting', issue(100))]);
+    assert.strictEqual(added.code, 0, `add exits 0 (${said(added)})`);
+    fed.forEach((res, i) => assert.strictEqual(res.code, 0, `events run ${i + 1} exits 0 (${said(res)})`));
+    assert.deepStrictEqual(byNumber(world.plan('app').batches), [...NUMBERS.map(claimed), batchOf('app#100', 'waiting', issue(100))]);
   });
 
   test('the lock held by another process past the wait: the program and a verb each say the lock\'s line, write nothing and exit non-zero', async (t) => {
@@ -303,38 +342,38 @@ describe('batch feed: the one plan lock', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12))] } },
     });
     const before = world.planText('app');
-    const lock = await world.holdLock();
+    const lock = await world.holdLock(t);
     t.after(() => lock.release());
     const [fed, added] = await Promise.all([
       endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]))),
       endedRun(world.startRun(['add', '13'])),
     ]);
     for (const [what, res] of [['the program', fed], ['add', added]]) {
-      expect(res.code !== 0, `${what} exits non-zero (${said(res)})`).toBe(true);
+      assert.notStrictEqual(res.code, 0, `${what} exits non-zero (${said(res)})`);
       const named = lockNamed(res.err);
-      expect(named !== null, `${what} says the lock's line (${said(res)})`).toBe(true);
-      expect(path.relative(world.workflowHome, named).startsWith('..'), `${what}: the lock is in the machine folder, got ${named}`).toBe(false);
+      assert.notStrictEqual(named, null, `${what} says the lock's line (${said(res)})`);
+      assert.strictEqual(path.relative(world.workflowHome, named).startsWith('..'), false, `${what}: the lock is in the machine folder, got ${named}`);
     }
-    expect(lockNamed(fed.err), 'one lock for both').toBe(lockNamed(added.err));
-    expect(world.planText('app'), 'the plan file as it was').toBe(before);
+    assert.strictEqual(lockNamed(fed.err), lockNamed(added.err), 'one lock for both');
+    assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
   });
 });
 
 describe('batch feed: no GitHub read inside the lock', () => {
-  test('a start waiting on a slow gh: an events run started meanwhile ends before the slow read answers, and the plan holds both changes', async () => {
+  test('a start waiting on a slow gh: an events run started meanwhile ends before the slow read answers, and the plan holds both changes', async (t) => {
     const world = mkBatchWorld({
       viewWaitMs: 2000,
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
     });
     const catchUp = endedRun(world.startFeed({ op: 'start', home: world.homeOf('app'), session: SESSION }));
-    await until(() => world.gh.asked() > 0);
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the catch-up asked GitHub'), { timeout: SPAWN_DEADLINE });
     const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
-    expect(fed.code, `the events run exits 0 (${said(fed)})`).toBe(0);
-    expect(world.gh.answered(), 'no slow read had answered when the events run ended').toEqual([]);
+    assert.strictEqual(fed.code, 0, `the events run exits 0 (${said(fed)})`);
+    assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the events run ended');
     const started = await catchUp;
-    expect(started.code, `the catch-up exits 0 (${said(started)})`).toBe(0);
-    expect(world.plan('app'), 'the claim\'s batch and the catch-up\'s complete batch').toEqual({ batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
+    assert.strictEqual(started.code, 0, `the catch-up exits 0 (${said(started)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] }, 'the claim\'s batch and the catch-up\'s complete batch');
   });
 
   test('a catch-up of five issues asks GitHub for all five before any answer comes back', () => {
@@ -345,9 +384,9 @@ describe('batch feed: no GitHub read inside the lock', () => {
       plans: { app: { batches: [batchOf('one', 'waiting', ...FIVE.map((n) => issue(n)))] } },
     });
     const res = world.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(world.gh.answered(), 'each answer saw all five reads asked').toEqual([5, 5, 5, 5, 5]);
-    expect(world.plan('app')).toEqual({ batches: [batchOf('one', 'complete', ...FIVE.map((n) => issue(n)))] });
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.gh.answered(), [5, 5, 5, 5, 5], 'each answer saw all five reads asked');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', ...FIVE.map((n) => issue(n)))] });
   });
 });
 
@@ -357,18 +396,18 @@ describe('batch feed: the opt-in and the roster', () => {
     const res = world.feed({
       op: 'events', home: world.homeOf('plain'), session: SESSION, events: [event(12, 'claim', SESSION, PLAIN)],
     });
-    expect(res.code, `the program exits 1 (${said(res)})`).toBe(1);
+    assert.strictEqual(res.code, 1, `the program exits 1 (${said(res)})`);
     const verb = world.run(['add', '12'], { cwd: 'plain' });
-    expect(res.err.trim(), 'the line the verbs say there').toBe(verb.err.trim());
-    expect(fs.existsSync(path.join(world.roots.plain, '.workkit')), 'no .workkit/ made').toBe(false);
+    assert.strictEqual(res.err.trim(), verb.err.trim(), 'the line the verbs say there');
+    assert.strictEqual(fs.existsSync(path.join(world.roots.plain, '.workkit')), false, 'no .workkit/ made');
   });
 
   test('a roster file that does not parse: the answer carries the roster\'s one note, stderr does not, and the home plan still moves', () => {
     const world = mkBatchWorld({ roster: '{ "repos": {\n', plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13))] } } });
     const res = world.feed(eventsOf(world, [event(12, 'leave')]));
-    expect(res.code, `the program exits 0 (${said(res)})`).toBe(0);
-    expect(answerOf(res), 'the note in the answer').toEqual({ notes: ['the roster does not parse, so only this repo\'s plan was moved'] });
-    expect(res.err, `the note not said on stderr too (${said(res)})`).not.toContain('the roster does not parse');
-    expect(world.plan('app'), 'the home plan moved').toEqual({ batches: [batchOf('one', 'waiting', issue(13))] });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), { notes: ['the roster does not parse, so only this repo\'s plan was moved'] }, 'the note in the answer');
+    assert.ok(!res.err.includes('the roster does not parse'), `the note not said on stderr too (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(13))] }, 'the home plan moved');
   });
 });

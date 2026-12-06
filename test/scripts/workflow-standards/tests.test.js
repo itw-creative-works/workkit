@@ -6,8 +6,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const { stripVTControlCharacters } = require('util');
 const { gitPath } = require('../../lib/platform');
@@ -55,8 +56,8 @@ describe('standards.js: the test runner', () => {
       const repo = repoTesting(script, files, ON_CORE);
       const stub = makeGhStub();
       const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-      expect(code, `exit 0, got: ${output}`).toBe(0);
-      expect(warnings(output).join('\n'), `no test-runner warning, got: ${output}`).toBe('');
+      assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+      assert.deepStrictEqual(warnings(output), [], `no test-runner warning, got: ${output}`);
       cleanup(repo); cleanup(stub.dir);
     });
   }
@@ -70,10 +71,10 @@ describe('standards.js: the test runner', () => {
       const repo = repoTesting(script, { 'test/run.js': HANDOFF }, pkg);
       const stub = makeGhStub();
       const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-      expect(code, `a warning, never a failed heal, got: ${output}`).toBe(0);
+      assert.strictEqual(code, 0, `a warning, never a failed heal, got: ${output}`);
       const lines = warnings(output);
-      expect(lines.length, `one test-runner warning, got: ${output}`).toBe(1);
-      expect(asksForCore(lines[0]), `it names both changes, got: ${lines[0]}`).toBeTruthy();
+      assert.strictEqual(lines.length, 1, `one test-runner warning, got: ${output}`);
+      assert.ok(asksForCore(lines[0]), `it names both changes, got: ${lines[0]}`);
       cleanup(repo); cleanup(stub.dir);
     });
   }
@@ -87,11 +88,11 @@ describe('standards.js: the suite folder', () => {
     for (const folder of ['tests', 'test']) {
       const repo = repoTesting('workkit test', { [`${folder}/a.test.js`]: 'module.exports = async () => ({ passed: 0, failed: 0, failures: [], skips: [] });\n' }, ON_CORE);
       const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-      expect(code, `${folder}/: exit 0, got: ${output}`).toBe(0);
+      assert.strictEqual(code, 0, `${folder}/: exit 0, got: ${output}`);
       printed[folder] = stripVTControlCharacters(output).split(gitPath(repo)).join('<repo>');
       cleanup(repo);
     }
-    expect(printed.tests, 'the same lines for tests/ as for test/').toBe(printed.test);
+    assert.strictEqual(printed.tests, printed.test, 'the same lines for tests/ as for test/');
     cleanup(stub.dir);
   });
 });

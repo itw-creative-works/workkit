@@ -5,11 +5,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, seeded,
+  describe, test, mkTmp, run, seeded,
 } = require('../lib/harness');
 const { homeEnv } = require('../lib/platform');
-const { caught } = require('../lib/caught');
 const { kitUnder, kitUnderAsync } = require('../lib/kit-under');
 const { suiteMarkerPath, pkgMarkerPath, pkgRecord } = require('../lib/suite-record');
 const { agedFile, daysAgo } = require('../lib/workflow-home');
@@ -42,15 +42,15 @@ const linesOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').r
 describe('records.js: the suite record', () => {
   test('writeSuiteRecord: the tree id on line 1, ms=<n> on line 2, and suiteHolds holds that tree alone', () => {
     const w = recWorld();
-    expect(ask(w, 'writeSuiteRecord', [T1, '1234'])[0], 'the record is written').toBe(true);
-    expect(JSON.stringify(linesOf(suiteMarkerPath(w.workflowHome, w.repo))), 'the tree, then the run\'s ms').toBe(JSON.stringify([T1, 'ms=1234']));
-    expect(JSON.stringify(ask(w, 'suiteHolds', [T1], [T2])), 'the recorded tree is proved, another tree is not').toBe(JSON.stringify([true, false]));
+    assert.strictEqual(ask(w, 'writeSuiteRecord', [T1, '1234'])[0], true, 'the record is written');
+    assert.deepStrictEqual(linesOf(suiteMarkerPath(w.workflowHome, w.repo)), [T1, 'ms=1234'], 'the tree, then the run\'s ms');
+    assert.deepStrictEqual(ask(w, 'suiteHolds', [T1], [T2]), [true, false], 'the recorded tree is proved, another tree is not');
   });
 
   test('writeSuiteRecord: an empty tree is refused and nothing is written', () => {
     const w = recWorld();
-    expect(ask(w, 'writeSuiteRecord', ['', '1234'])[0], 'an empty tree (a failed hash) is refused').toBe(false);
-    expect(fs.existsSync(suiteMarkerPath(w.workflowHome, w.repo)), 'and no record is there').toBe(false);
+    assert.strictEqual(ask(w, 'writeSuiteRecord', ['', '1234'])[0], false, 'an empty tree (a failed hash) is refused');
+    assert.strictEqual(fs.existsSync(suiteMarkerPath(w.workflowHome, w.repo)), false, 'and no record is there');
   });
 });
 
@@ -59,28 +59,25 @@ describe('records.js: the package record', () => {
     const w = recWorld();
     const pkgs = Array.from({ length: 12 }, (_, i) => `packages/p${i + 1}`);
     const wrote = await Promise.all(pkgs.map((pkg) => kitUnderAsync(w.env, 'records.js', 'writePkgRecord', [[w.root, T1, pkg]])));
-    expect(JSON.stringify(wrote), 'every write answers true').toBe(JSON.stringify(pkgs.map(() => [true])));
-    expect(JSON.stringify([...pkgRecord(w.workflowHome, w.repo)].sort()), 'one line per package, none lost')
-      .toBe(JSON.stringify(pkgs.map((pkg) => `${T1} ${pkg}`).sort()));
+    assert.deepStrictEqual(wrote, pkgs.map(() => [true]), 'every write answers true');
+    assert.deepStrictEqual([...pkgRecord(w.workflowHome, w.repo)].sort(), pkgs.map((pkg) => `${T1} ${pkg}`).sort(), 'one line per package, none lost');
 
-    expect(ask(w, 'writePkgRecord', [T2, 'packages/p1'])[0], 'p1 written again on another tree').toBe(true);
+    assert.strictEqual(ask(w, 'writePkgRecord', [T2, 'packages/p1'])[0], true, 'p1 written again on another tree');
     const lines = pkgRecord(w.workflowHome, w.repo);
-    expect(lines.filter((l) => l.endsWith(' packages/p1')).length, 'p1 keeps one line').toBe(1);
-    expect(lines[lines.length - 1], 'its newest, last').toBe(`${T2} packages/p1`);
-    expect(lines.length, 'and every other package keeps its line').toBe(12);
-    expect(JSON.stringify(ask(w, 'pkgHolds', [T2, 'packages/p1'], [T1, 'packages/p1'], [T1, 'packages/p2'])),
-      'p1 is proved on its new tree and no longer on its old one; p2 still is on its own').toBe(JSON.stringify([true, false, true]));
+    assert.strictEqual(lines.filter((l) => l.endsWith(' packages/p1')).length, 1, 'p1 keeps one line');
+    assert.strictEqual(lines[lines.length - 1], `${T2} packages/p1`, 'its newest, last');
+    assert.strictEqual(lines.length, 12, 'and every other package keeps its line');
+    assert.deepStrictEqual(ask(w, 'pkgHolds', [T2, 'packages/p1'], [T1, 'packages/p1'], [T1, 'packages/p2']), [true, false, true], 'p1 is proved on its new tree and no longer on its old one; p2 still is on its own');
   });
 
-  test('a writePkgRecord that cannot land: it throws, and no temp file or lock folder is left beside the record', async () => {
+  test('a writePkgRecord that cannot land: it throws, and no temp file or lock folder is left beside the record', () => {
     const w = recWorld();
     const marker = pkgMarkerPath(w.workflowHome, w.repo);
     // A folder where the record's file goes, so the write cannot land.
     fs.mkdirSync(marker, { recursive: true });
-    const err = await caught(() => ask(w, 'writePkgRecord', [T1, 'packages/a']));
-    expect(err !== null && err.message.startsWith('writePkgRecord of records.js threw: '), `the write threw, got: ${err && err.message}`).toBe(true);
+    assert.throws(() => ask(w, 'writePkgRecord', [T1, 'packages/a']), { message: /^writePkgRecord of records\.js threw: / }, 'the write threw');
     const left = fs.readdirSync(path.dirname(marker)).filter((name) => name.includes('.tmp.') || name.endsWith('.lock'));
-    expect(JSON.stringify(left), 'no temp file and no lock folder left').toBe('[]');
+    assert.deepStrictEqual(left, [], 'no temp file and no lock folder left');
   });
 });
 
@@ -93,10 +90,10 @@ describe('records.js: the sweep at a write', () => {
       const young = agedFile(path.join(markers, 'claude-review-marker', 'young'), 6);
       const lockFile = agedFile(path.join(markers, 'claude-suite-lock', 'held', 'pid'), 8);
       fs.utimesSync(path.dirname(lockFile), daysAgo(8), daysAgo(8));
-      expect(ask(w, name, args)[0], `${name}: the record is written`).toBe(true);
-      expect(fs.existsSync(old), `${name}: the 8-day-old file goes`).toBe(false);
-      expect(fs.existsSync(young), `${name}: the 6-day-old file stays`).toBe(true);
-      expect(fs.existsSync(lockFile), `${name}: the lock folder is left alone, its file in it`).toBe(true);
+      assert.strictEqual(ask(w, name, args)[0], true, `${name}: the record is written`);
+      assert.strictEqual(fs.existsSync(old), false, `${name}: the 8-day-old file goes`);
+      assert.strictEqual(fs.existsSync(young), true, `${name}: the 6-day-old file stays`);
+      assert.strictEqual(fs.existsSync(lockFile), true, `${name}: the lock folder is left alone, its file in it`);
     }
   });
 });

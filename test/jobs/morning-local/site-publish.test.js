@@ -4,22 +4,22 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { recordArgvJs, readArgv, fmtCalls } = require('../../lib/argv-log');
 const { cleanup, mkWorld, runJob, settle } = require('./helpers');
 
 describe('jobs/morning (local): the site publish', () => {
-  test('the publish runs after the brief, quietly, and never before it', async () => {
+  test('the publish runs after the brief, quietly, and never before it', async (t) => {
     // The order is proved by the log rather than by the file: a rehearsal that
     // warns from the publish writes both blocks, and the brief's is the earlier.
     const world = mkWorld({ badSettings: true });
     const res = runJob(world, ['--now']);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const logText = world.log();
-    expect(logText.includes('HEADLINE: one thing today.'), `the brief reached the log: ${logText}`).toBeTruthy();
-    expect(logText.indexOf('publish:') > logText.indexOf('HEADLINE: one thing today.'),
-      `and nothing is built before the brief has gone: ${logText}`).toBeTruthy();
-    await settle(world);
+    assert.ok(logText.includes('HEADLINE: one thing today.'), `the brief reached the log: ${logText}`);
+    assert.ok(logText.indexOf('publish:') > logText.indexOf('HEADLINE: one thing today.'), `and nothing is built before the brief has gone: ${logText}`);
+    await settle(t, world);
     cleanup(world.root);
   });
 
@@ -41,27 +41,27 @@ describe('jobs/morning (local): the site publish', () => {
     ].join('\n'));
     world.env.NODE_OPTIONS = `--require ${preload}`;
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const calls = readArgv(argvLog);
-    expect(calls.length, `the publish ran once: ${fmtCalls(calls)}\n${world.log()}`).toBe(1);
-    expect(calls[0], `and was told to be quiet: ${fmtCalls(calls)}`).toEqual(['--quiet']);
+    assert.strictEqual(calls.length, 1, `the publish ran once: ${fmtCalls(calls)}\n${world.log()}`);
+    assert.deepStrictEqual(calls[0], ['--quiet'], `and was told to be quiet: ${fmtCalls(calls)}`);
     cleanup(world.root);
   });
 
-  test('a machine with no home repo hears nothing about publishing', async () => {
+  test('a machine with no home repo hears nothing about publishing', async (t) => {
     const world = mkWorld();
     const res = runJob(world, ['--now']);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(!SITE_BLOCK.test(world.log()), `the log stays about the morning, got: ${world.log()}`).toBeTruthy();
-    expect(res.stdout.includes('HEADLINE: one thing today.'), 'and the brief is untouched').toBeTruthy();
-    await settle(world);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.doesNotMatch(world.log(), SITE_BLOCK, `the log stays about the morning, got: ${world.log()}`);
+    assert.ok(res.stdout.includes('HEADLINE: one thing today.'), 'and the brief is untouched');
+    await settle(t, world);
     cleanup(world.root);
   });
 
   test('a message argument publishes no site', () => {
     const world = mkWorld();
     runJob(world, ['hello']);
-    expect(!SITE_BLOCK.test(world.log()), 'the generic headless runner stays generic').toBeTruthy();
+    assert.doesNotMatch(world.log(), SITE_BLOCK, 'the generic headless runner stays generic');
     cleanup(world.root);
   });
 
@@ -71,10 +71,10 @@ describe('jobs/morning (local): the site publish', () => {
     // a branch name would call the morning quiet.
     const world = mkWorld({ badSettings: true });
     const res = runJob(world);
-    expect(res.status, `the morning is untouched: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the morning is untouched: ${res.stderr}`);
     const logText = world.log();
-    expect(SITE_BLOCK.test(logText), `the warning reached the log: ${logText}`).toBeTruthy();
-    expect(/does not parse as JSON/.test(logText), `and says what is wrong: ${logText}`).toBeTruthy();
+    assert.match(logText, SITE_BLOCK, `the warning reached the log: ${logText}`);
+    assert.match(logText, /does not parse as JSON/, `and says what is wrong: ${logText}`);
     cleanup(world.root);
   });
 });

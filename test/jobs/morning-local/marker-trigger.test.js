@@ -3,7 +3,8 @@
 // The shared prologue (world factory, job runner, notification waits) is ./helpers.js.
 
 const fs = require('fs');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { skipWithoutModes, stubToolJs } = require('../../lib/platform');
 const { recordArgvJs } = require('../../lib/argv-log');
 const { INSTRUCTION, BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob } = require('./helpers');
@@ -27,17 +28,16 @@ describe('jobs/morning (local)', () => {
         ],
       });
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
 
       const marker = JSON.parse(world.marker());
-      expect(marker.version, 'the marker carries its version').toBe(1);
-      expect(marker.lastBrief, 'the newest brief-titled post, not the newest post').toBe('2026-08-17');
-      expect(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(marker.checkedAt),
-        `and when it was checked: ${marker.checkedAt}`).toBeTruthy();
-      expect(/marker: /.test(world.log()), `the log says what was recorded: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(marker.version, 1, 'the marker carries its version');
+      assert.strictEqual(marker.lastBrief, '2026-08-17', 'the newest brief-titled post, not the newest post');
+      assert.match(marker.checkedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, `and when it was checked: ${marker.checkedAt}`);
+      assert.match(world.log(), /marker: /, `the log says what was recorded: ${world.log()}`);
       // The file it was written as first is beside it, so what lands is a
       // rename, which takes the temp name with it.
-      expect(!fs.existsSync(`${world.markerFile}.tmp`), 'and nothing is left beside it').toBeTruthy();
+      assert.ok(!fs.existsSync(`${world.markerFile}.tmp`), 'and nothing is left beside it');
       cleanup(world.root);
     });
 
@@ -50,9 +50,9 @@ describe('jobs/morning (local)', () => {
       fs.writeFileSync(world.markerFile, was);
 
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(world.marker(), 'the marker is untouched').toBe(was);
-      expect(/marker: .*could not be read/.test(world.log()), `and the skip is named: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(world.marker(), was, 'the marker is untouched');
+      assert.match(world.log(), /marker: .*could not be read/, `and the skip is named: ${world.log()}`);
       cleanup(world.root);
     });
 
@@ -61,17 +61,17 @@ describe('jobs/morning (local)', () => {
         home: 'owner/private-home', dispatch: true, posted: [{ title: 'daily: 2026-08-18' }],
       });
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(world.marker(), 'a board with no brief on it is not a date').toBe(null);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(world.marker(), null, 'a board with no brief on it is not a date');
       cleanup(world.root);
     });
 
     test('a machine with no home repo records nothing, and says why', () => {
       const world = mkWorld({ home: null });
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(world.marker(), 'there is no board to read').toBe(null);
-      expect(/marker: no home repo/.test(world.log()), `the log names the skip: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(world.marker(), null, 'there is no board to read');
+      assert.match(world.log(), /marker: no home repo/, `the log names the skip: ${world.log()}`);
       cleanup(world.root);
     });
 
@@ -81,9 +81,8 @@ describe('jobs/morning (local)', () => {
       const world = mkWorld({ home: 'owner/private-home', dispatch: true, posted: [{ title: `${BRIEF_TITLE_PREFIX}2026-08-17` }] });
       fs.writeFileSync(world.markerFile, `${JSON.stringify({ version: 1, lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z', note: 'x'.repeat(200) }, null, 2)}\n`);
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(world.marker(), 'the whole file is the new marker, in its one shape')
-        .toMatch(/^\{\n {2}"version": 1,\n {2}"lastBrief": "2026-08-17",\n {2}"checkedAt": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"\n\}\n$/);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.match(world.marker(), /^\{\n {2}"version": 1,\n {2}"lastBrief": "2026-08-17",\n {2}"checkedAt": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"\n\}\n$/, 'the whole file is the new marker, in its one shape');
       cleanup(world.root);
     });
 
@@ -94,9 +93,9 @@ describe('jobs/morning (local)', () => {
       fs.chmodSync(world.workflowHome, 0o555);
       try {
         const res = runJob(world);
-        expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-        expect(world.marker(), 'the marker is untouched').toBe(was);
-        expect(world.log(), 'the line names it').toMatch(/marker: .*could not be written.*2026-08-17/);
+        assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+        assert.strictEqual(world.marker(), was, 'the marker is untouched');
+        assert.match(world.log(), /marker: .*could not be written.*2026-08-17/, 'the line names it');
       } finally {
         fs.chmodSync(world.workflowHome, 0o755);
       }
@@ -121,9 +120,9 @@ describe('jobs/morning (local)', () => {
         '}',
       ].join('\n'));
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const marker = world.marker();
-      expect(marker && JSON.parse(marker).lastBrief, `the date is recorded: ${world.log()}`).toBe('2026-08-17');
+      assert.strictEqual(marker && JSON.parse(marker).lastBrief, '2026-08-17', `the date is recorded: ${world.log()}`);
       cleanup(world.root);
     });
 
@@ -132,8 +131,8 @@ describe('jobs/morning (local)', () => {
         home: 'owner/private-home', posted: [{ title: `${BRIEF_TITLE_PREFIX}2026-08-17` }],
       });
       runJob(world, ['hello']);
-      expect(world.marker(), 'a prompt is not a morning').toBe(null);
-      expect(!/marker:/.test(world.log()), `and the step never ran: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(world.marker(), null, 'a prompt is not a morning');
+      assert.doesNotMatch(world.log(), /marker:/, `and the step never ran: ${world.log()}`);
       cleanup(world.root);
     });
   });
@@ -142,10 +141,10 @@ describe('jobs/morning (local)', () => {
     test('--now sends the same brief, not the flag as a message', () => {
       const world = mkWorld();
       const res = runJob(world, ['--now']);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const message = world.calls()[0][1];
-      expect(message.startsWith(INSTRUCTION), 'the flag reaches the compose step: the payload the cloud sends').toBeTruthy();
-      expect(!message.includes('--now'), 'and is never mistaken for the message').toBeTruthy();
+      assert.ok(message.startsWith(INSTRUCTION), 'the flag reaches the compose step: the payload the cloud sends');
+      assert.ok(!message.includes('--now'), 'and is never mistaken for the message');
       cleanup(world.root);
     });
 
@@ -153,14 +152,14 @@ describe('jobs/morning (local)', () => {
       const world = mkWorld();
       runJob(world, ['--now']);
       const logText = world.log();
-      expect(/--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(manual\) ---/.test(logText), `stamped manual, got: ${logText.slice(0, 120)}`).toBeTruthy();
+      assert.match(logText, /--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(manual\) ---/, `stamped manual, got: ${logText.slice(0, 120)}`);
       cleanup(world.root);
     });
 
     test('a scheduled run is not marked manual', () => {
       const world = mkWorld();
       runJob(world);
-      expect(!/\(manual\)/.test(world.log()), 'the 9am block reads as it always did').toBeTruthy();
+      assert.doesNotMatch(world.log(), /\(manual\)/, 'the 9am block reads as it always did');
       cleanup(world.root);
     });
   });

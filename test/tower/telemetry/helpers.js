@@ -1,18 +1,19 @@
 // The shared prologue of the tower/api/lib/telemetry suites beside this one, one
 // concern each. Everything is a fixture: a scratch ~/.claude projects tree in
-// the exact shapes Claude Code writes, a scratch marker directory and a fake
-// `ps`, so nothing reads this machine's transcripts or the network.
+// the exact shapes Claude Code writes and a scratch machine folder holding the
+// kit's crew records, so nothing reads this machine's transcripts or the network.
 
 const fs = require('fs');
 const path = require('path');
 const { mkTmp } = require('../../lib/harness');
+const { mods } = require('../../lib/mods-inputs');
 
 const lib = path.join(__dirname, '..', '..', '..', 'tower', 'api', 'lib');
 const {
   collectTelemetry, sessionTelemetry, readUsage, resetCache, cachedPaths,
   costOf, className, dayKey, PRICING, OVERTIME_DAYS,
 } = require(path.join(lib, 'telemetry.js'));
-const { listSessions, transcriptPath } = require(path.join(lib, 'sessions.js'));
+const { listSessions } = require(path.join(lib, 'sessions.js'));
 const { createServer } = require(path.join(__dirname, '..', '..', '..', 'tower', 'api', 'server.js'));
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
@@ -58,31 +59,25 @@ const spawnLine = ({ id, toolUseId, subagentType, timestamp = '2026-07-27T12:00:
   content: [{ type: 'tool_use', id: toolUseId, name: 'Agent', input: { subagent_type: subagentType, description: 'go' } }],
 });
 
-/** A scratch world: fake home, marker dir, statusline cache, and a fake `ps`. */
+/** A scratch world: a fake home and the machine folder in it, where the crew records live. */
 const mkWorld = () => {
   const root = mkTmp('tower-telemetry-');
-  const world = {
-    root,
-    home: path.join(root, 'home'),
-    markerDir: path.join(root, 'claude-keep-awake'),
-    stateDir: path.join(root, 'claude-session-state'),
-  };
-  fs.mkdirSync(world.markerDir, { recursive: true });
-  fs.mkdirSync(world.stateDir, { recursive: true });
-  world.exec = (cmd, args) => {
-    if (cmd === 'ps') return `caffeinate -d -i -w ${args[args.length - 1] - 1000}\n`;
-    throw new Error(`unexpected exec: ${cmd}`);
-  };
+  const home = path.join(root, 'home');
   resetCache();
-  return world;
+  return { root, home, workflowHome: path.join(home, '.workkit') };
 };
 
-/** A live marker plus its transcript. Returns the transcript path. */
-const mkSession = (world, { pid = 7001, cwd = '/x/fixture', session = 'sess-1', lines = [] } = {}) => {
-  fs.writeFileSync(path.join(world.markerDir, String(pid)), `caffeinate=${pid + 1000}\ncwd=${cwd}\nsession=${session}\n`);
-  const file = transcriptPath(world.home, cwd, session);
+/**
+ * A session's crew record, written as the hook writes it, and its transcript at a path this names under the home's
+ * projects tree; `model` and `effort` the record's, null for none. Returns the transcript path.
+ */
+const mkSession = (world, { cwd = '/x/fixture', session = 'sess-1', lines = [], model = null, effort = null } = {}) => {
+  const file = path.join(world.home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${session}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, lines.length ? `${lines.join('\n')}\n` : '');
+  const record = mods('markers').crewRecordPath(session, world.workflowHome);
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, mods('crew').crewRecordText({ session, cwd, transcript: file, model, effort }));
   return file;
 };
 
@@ -97,10 +92,8 @@ const mkSubagent = (transcript, id, { lines = [], meta = {} } = {}) => {
 };
 
 const collect = (world, opts = {}) => collectTelemetry({
+  workflowHome: world.workflowHome,
   home: world.home,
-  markerDir: world.markerDir,
-  stateDir: world.stateDir,
-  exec: world.exec,
   ...opts,
 });
 

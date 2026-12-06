@@ -6,8 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('./lib/harness');
 const { NODE_DIR, joinPath } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
@@ -75,7 +76,7 @@ const MAPPING = [
   '',
   '  const base = 4;',
   '',
-  "  await test('the asserts map to expect', () => {",
+  "  await test('the asserts map to Node\\'s assert', () => {",
   "    assert(double(base) === 8, 'doubles the base');",
   "    assertEq(double(base), 8, 'eight from four');",
   '  });',
@@ -85,6 +86,19 @@ const MAPPING = [
   "  await testUnless(ODD, 'odd pids only')('a gated case', () => {",
   "    assertEq(double(1), 2, 'two from one');",
   '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
+// One group of two cases that assert nothing.
+const NO_ASSERTION = [
+  "const { group, test, summary, selfRun } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('bare');",
+  "  await test('a first case', () => {});",
+  "  await test('a second case', () => {});",
   '};',
   '',
   ...OLD_TAIL,
@@ -163,11 +177,12 @@ const IN_HELPER = [
 ].join('\n');
 
 const ON_DOOR = [
-  "const { describe, test, expect } = require('./lib/harness');",
+  "const assert = require('node:assert/strict');",
+  "const { describe, test } = require('./lib/harness');",
   '',
   "describe('already on the door', () => {",
   "  test('a case', () => {",
-  '    expect(1 + 1).toBe(2);',
+  '    assert.strictEqual(1 + 1, 2);',
   '  });',
   '});',
   '',
@@ -383,9 +398,24 @@ const HARNESS_RUN_LOG = [
   ...OLD_TAIL,
 ].join('\n');
 
+// expect taken from the harness and called in a case, a word the door does not carry.
+const HARNESS_EXPECT = [
+  "const { group, test, expect, summary, selfRun } = require('./lib/harness');",
+  '',
+  'const cases = async () => {',
+  "  group('harness expect');",
+  '',
+  "  await test('one and one make two', () => {",
+  "    expect(1 + 1, 'sums').toBe(2);",
+  '  });',
+  '};',
+  '',
+  ...OLD_TAIL,
+].join('\n');
+
 // log taken from the harness, and one case body declaring a log of its own;
 // SHADOW_LOG_LINES is that body as converted, its assertEq mapped.
-const SHADOW_LOG_LINES = ['    const log = [];', "    log.push('first');", "    expect(log.length, 'one entry').toBe(1);"];
+const SHADOW_LOG_LINES = ['    const log = [];', "    log.push('first');", "    assert.strictEqual(log.length, 1, 'one entry');"];
 const SHADOWED_LOG = [
   "const { group, test, assertEq, log, summary, selfRun } = require('./lib/harness');",
   '',
@@ -549,8 +579,6 @@ const snapshot = (root) => Object.fromEntries(fs.readdirSync(root, { recursive: 
   .filter((rel) => fs.statSync(path.join(root, rel)).isFile())
   .sort()
   .map((rel) => [rel, fs.readFileSync(path.join(root, rel))]));
-const sameBytes = (a, b) => Object.keys(a).join('\n') === Object.keys(b).join('\n')
-  && Object.keys(a).every((rel) => a[rel].equals(b[rel]));
 
 // A scratch parent holding `repo/` (the start folder: a convertible suite, a helper,
 // a test/ folder) and, beside it, a suite outside the start folder.
@@ -577,7 +605,7 @@ const convert = (root, args) => {
 // The names the require line of the converted `text` destructures, sorted.
 const requiredNames = (text) => {
   const line = text.match(/const \{([^}]*)\} = require\('\.\/lib\/harness'\)/);
-  expect(line, `a destructured require of ./lib/harness, got:\n${text}`).toBeTruthy();
+  assert.ok(line, `a destructured require of ./lib/harness, got:\n${text}`);
   return line[1].split(',').map((name) => name.trim()).filter(Boolean).sort();
 };
 
@@ -591,50 +619,73 @@ describe('workkit convert: a convertible suite', () => {
   test('two groups of two awaited cases become two describe blocks of two test calls, on the door\'s names, with no export, summary or selfRun', () => {
     const root = mkSuites({ 'test/two.test.js': TWO_GROUPS, 'test/lib/harness.js': DOOR_REEXPORT });
     const { code, said } = convert(root, ['test/two.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const text = readText(root, 'test/two.test.js');
-    expect(requiredNames(text).join(', '), `the door's names the file uses, got:\n${text}`).toBe('describe, expect, test');
-    expect(!text.includes('module.exports'), `no export, got:\n${text}`).toBeTruthy();
-    expect(!text.includes('summary'), `no summary, got:\n${text}`).toBeTruthy();
-    expect(!text.includes('selfRun'), `no selfRun, got:\n${text}`).toBeTruthy();
+    assert.deepStrictEqual(requiredNames(text), ['describe', 'test'], `the door's names the file uses, got:\n${text}`);
+    assert.ok(!text.includes('module.exports'), `no export, got:\n${text}`);
+    assert.ok(!text.includes('summary'), `no summary, got:\n${text}`);
+    assert.ok(!text.includes('selfRun'), `no selfRun, got:\n${text}`);
     const ran = run(process.execPath, ['--test-reporter=tap', 'test/two.test.js'], { cwd: root, env: aloneEnv() });
-    expect(ran.status, `the converted file runs green on Node's runner, got: ${ran.output}`).toBe(0);
-    expect(tapResults(ran.stdout).join('\n'), 'two describe blocks, each holding its two cases').toBe([
+    assert.strictEqual(ran.status, 0, `the converted file runs green on Node's runner, got: ${ran.output}`);
+    assert.deepStrictEqual(tapResults(ran.stdout), [
       '4 ok one and two make three',
       '4 ok zero changes nothing',
       '0 ok adding',
       '4 ok the order does not matter',
       '4 ok a negative subtracts',
       '0 ok ordering',
-    ].join('\n'));
+    ], 'two describe blocks, each holding its two cases');
   });
 
   test('assert, assertEq, skip and testUnless each map as the Spec lists, every message kept', () => {
     const root = mkSuites({ 'test/mapping.test.js': MAPPING });
     const { code, said } = convert(root, ['test/mapping.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const text = readText(root, 'test/mapping.test.js');
     for (const mapped of [
-      "expect(double(base) === 8, 'doubles the base').toBeTruthy()",
-      "expect(double(base), 'eight from four').toBe(8)",
+      "assert.ok(double(base) === 8, 'doubles the base')",
+      "assert.strictEqual(double(base), 8, 'eight from four')",
       "test('a skipped case', { skip: 'no widget on this machine' })",
       "test('a gated case', { skip: ODD ? 'odd pids only' : false }, () => {",
-      "expect(double(1), 'two from one').toBe(2)",
-    ]) expect(text.includes(mapped), `holds ${mapped}, got:\n${text}`).toBeTruthy();
+      "assert.strictEqual(double(1), 2, 'two from one')",
+    ]) assert.ok(text.includes(mapped), `holds ${mapped}, got:\n${text}`);
+  });
+
+  test('assert and assertEq become Node\'s assert.ok and assert.strictEqual under the node:assert/strict line, and node <file> passes', () => {
+    const root = mkSuites({ 'test/mapping.test.js': MAPPING, 'test/lib/harness.js': DOOR_REEXPORT });
+    const { code, said } = convert(root, ['test/mapping.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    const text = readText(root, 'test/mapping.test.js');
+    const lines = text.split('\n');
+    const at = lines.indexOf("const assert = require('node:assert/strict');");
+    assert.ok(at >= 0, `the node:assert/strict line above the door's require, got:\n${text}`);
+    assert.match(lines.slice(at + 1).join('\n'), /require\('\.\/lib\/harness'\)/, `the node:assert/strict line above the door's require, got:\n${text}`);
+    const ran = run(process.execPath, ['test/mapping.test.js'], { cwd: root, env: aloneEnv() });
+    assert.strictEqual(ran.status, 0, `node <file> passes, got: ${ran.output}`);
+  });
+
+  test('a converted file with no assertion gains no assert line', () => {
+    const root = mkSuites({ 'test/bare.test.js': NO_ASSERTION });
+    const { code, said } = convert(root, ['test/bare.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    const text = readText(root, 'test/bare.test.js');
+    assert.ok(said.includes('converted test/bare.test.js'), `converted, got: ${said}`);
+    assert.doesNotMatch(text, /\bassert\b/, `no assert line, got:\n${text}`);
   });
 
   test('a division after a postfix ++, on a line with an assertEq, converts whole: no removed word left', () => {
     const root = mkSuites({ 'test/steps.test.js': STEP_DIVIDES });
     const { code, said } = convert(root, ['test/steps.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(readText(root, 'test/steps.test.js')).toBe([
-      "const { describe, test, expect } = require('./lib/harness');",
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(readText(root, 'test/steps.test.js'), [
+      "const assert = require('node:assert/strict');",
+      "const { describe, test } = require('./lib/harness');",
       '',
       "describe('steps', () => {",
       "  test('a step before a division', () => {",
       '    let count = 2;',
       '    let total = 0;',
-      "    total = count++ / 2; expect(total, 'half the count').toBe(1);",
+      "    total = count++ / 2; assert.strictEqual(total, 1, 'half the count');",
       '  });',
       '});',
       '',
@@ -644,10 +695,10 @@ describe('workkit convert: a convertible suite', () => {
   test('a converted suite passes node --check', () => {
     const root = mkSuites({ 'test/mapping.test.js': MAPPING });
     const { code, said } = convert(root, ['test/mapping.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(readText(root, 'test/mapping.test.js') !== MAPPING, 'the file was rewritten').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.notStrictEqual(readText(root, 'test/mapping.test.js'), MAPPING, 'the file was rewritten');
     const checked = run(process.execPath, ['--check', 'test/mapping.test.js'], { cwd: root });
-    expect(checked.status, `node --check passes, got: ${checked.output}`).toBe(0);
+    assert.strictEqual(checked.status, 0, `node --check passes, got: ${checked.output}`);
   });
 });
 
@@ -655,44 +706,45 @@ describe('workkit convert: a testUnless condition at run time', () => {
   test('a condition that is an empty string: the converted case runs and passes, never skipped', () => {
     const root = mkSuites({ 'test/gated.test.js': GATED("''"), 'test/lib/harness.js': DOOR_REEXPORT });
     const { code, said } = convert(root, ['test/gated.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const ran = run(process.execPath, ['--test-reporter=tap', 'test/gated.test.js'], { cwd: root, env: aloneEnv() });
-    expect(ran.status, `the converted file runs green, got: ${ran.output}`).toBe(0);
-    expect(tapResults(ran.stdout).join('\n'), `the case ran, got: ${ran.stdout}`).toBe(['4 ok the gated case', '0 ok gated'].join('\n'));
-    expect(ran.stdout.split(/\r?\n/).filter((line) => /^# (pass|skipped) /.test(line)).join('\n'), 'one pass, none skipped').toBe('# pass 1\n# skipped 0');
+    assert.strictEqual(ran.status, 0, `the converted file runs green, got: ${ran.output}`);
+    assert.deepStrictEqual(tapResults(ran.stdout), ['4 ok the gated case', '0 ok gated'], `the case ran, got: ${ran.stdout}`);
+    assert.deepStrictEqual(ran.stdout.split(/\r?\n/).filter((line) => /^# (pass|skipped) /.test(line)), ['# pass 1', '# skipped 0'], 'one pass, none skipped');
   });
 
   test('a true condition: the converted case is skipped with its reason', () => {
     const root = mkSuites({ 'test/gated.test.js': GATED("'no tool here'"), 'test/lib/harness.js': DOOR_REEXPORT });
     const { code, said } = convert(root, ['test/gated.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const ran = run(process.execPath, ['--test-reporter=tap', 'test/gated.test.js'], { cwd: root, env: aloneEnv() });
-    expect(ran.status, `a skip is no failure, got: ${ran.output}`).toBe(0);
-    expect(tapResults(ran.stdout).join('\n'), `skipped with the reason, got: ${ran.stdout}`).toBe(['4 ok the gated case # SKIP needs the tool', '0 ok gated'].join('\n'));
-    expect(ran.stdout.split(/\r?\n/).filter((line) => /^# (pass|skipped) /.test(line)).join('\n'), 'none passed, one skipped').toBe('# pass 0\n# skipped 1');
+    assert.strictEqual(ran.status, 0, `a skip is no failure, got: ${ran.output}`);
+    assert.deepStrictEqual(tapResults(ran.stdout), ['4 ok the gated case # SKIP needs the tool', '0 ok gated'], `skipped with the reason, got: ${ran.stdout}`);
+    assert.deepStrictEqual(ran.stdout.split(/\r?\n/).filter((line) => /^# (pass|skipped) /.test(line)), ['# pass 0', '# skipped 1'], 'none passed, one skipped');
   });
 
-  test('a template nested in a placeholder: left and listed naming the nested template, or converted to an expect whose matcher runs', () => {
+  test('a template nested in a placeholder: left and listed naming the nested template, or converted to an assertion that runs', () => {
     const root = mkSuites({ 'test/nested.test.js': NESTED_BARE, 'test/lib/harness.js': DOOR_REEXPORT });
     const { code, lines, said } = convert(root, ['test/nested.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     if (readText(root, 'test/nested.test.js') === NESTED_BARE) {
       const left = lines.find((line) => /^left test\/nested\.test\.js:\d+ \S/.test(line));
-      expect(left, `listed as left with its line, got: ${said}`).toBeTruthy();
-      expect(/nested/i.test(left) && /template/i.test(left), `the why names a nested template, got: ${left}`).toBeTruthy();
+      assert.ok(left, `listed as left with its line, got: ${said}`);
+      assert.match(left, /nested/i, `the why names a nested template, got: ${left}`);
+      assert.match(left, /template/i, `the why names a nested template, got: ${left}`);
       return;
     }
-    expect(lines.some((line) => line.startsWith('converted test/nested.test.js (')), `listed as converted, got: ${said}`).toBeTruthy();
+    assert.match(said, /^converted test\/nested\.test\.js \(/m, `listed as converted, got: ${said}`);
     const ran = run(process.execPath, ['--test-reporter=tap', 'test/nested.test.js'], { cwd: root, env: aloneEnv() });
-    expect(ran.status, `the wanted value never matches, so the matcher fails the run, got: ${ran.output}\n${readText(root, 'test/nested.test.js')}`).toBe(1);
+    assert.strictEqual(ran.status, 1, `the wanted value never matches, so the assertion fails the run, got: ${ran.output}\n${readText(root, 'test/nested.test.js')}`);
   });
 
   test('a nested template in an assertEq with a message: the suite is left byte for byte and listed', () => {
     const root = mkSuites({ 'test/nested.test.js': NESTED_WITH_MESSAGE });
-    const { code, lines, said } = convert(root, ['test/nested.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(readText(root, 'test/nested.test.js'), 'left as it was').toBe(NESTED_WITH_MESSAGE);
-    expect(lines.some((line) => /^left test\/nested\.test\.js:\d+ \S/.test(line)), `listed as left with its line and why, got: ${said}`).toBeTruthy();
+    const { code, said } = convert(root, ['test/nested.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(readText(root, 'test/nested.test.js'), NESTED_WITH_MESSAGE, 'left as it was');
+    assert.match(said, /^left test\/nested\.test\.js:\d+ \S/m, `listed as left with its line and why, got: ${said}`);
   });
 });
 
@@ -700,31 +752,30 @@ describe('workkit convert: a file it leaves', () => {
   test('a statement between two cases that is no constant: the file is left byte for byte and listed at its line with why', () => {
     const root = mkSuites({ 'test/between.test.js': BETWEEN });
     const before = read(root, 'test/between.test.js');
-    const { code, lines, said } = convert(root, ['test/between.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(read(root, 'test/between.test.js').equals(before), `left byte for byte, got:\n${readText(root, 'test/between.test.js')}`).toBeTruthy();
-    const prefix = 'left test/between.test.js:10 ';
-    expect(lines.some((line) => line.startsWith(prefix) && line.length > prefix.length), `a "${prefix}<why>" line, got: ${said}`).toBeTruthy();
+    const { code, said } = convert(root, ['test/between.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(read(root, 'test/between.test.js').equals(before), `left byte for byte, got:\n${readText(root, 'test/between.test.js')}`);
+    assert.match(said, /^left test\/between\.test\.js:10 \S/m, `a "left test/between.test.js:10 <why>" line, got: ${said}`);
   });
 
   test('cases in a loop or in a helper function: each file is left byte for byte and listed', () => {
     const root = mkSuites({ 'test/helper.test.js': IN_HELPER, 'test/loop.test.js': IN_LOOP });
-    const { code, lines, said } = convert(root, ['test/helper.test.js', 'test/loop.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    const { code, said } = convert(root, ['test/helper.test.js', 'test/loop.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     for (const [rel, text] of [['test/helper.test.js', IN_HELPER], ['test/loop.test.js', IN_LOOP]]) {
-      expect(readText(root, rel), `${rel} left as it was`).toBe(text);
-      const listed = new RegExp(`^left ${rel.replace(/\./g, '\\.')}:\\d+ \\S`);
-      expect(lines.some((line) => listed.test(line)), `${rel} listed as left with its line and why, got: ${said}`).toBeTruthy();
+      assert.strictEqual(readText(root, rel), text, `${rel} left as it was`);
+      const listed = new RegExp(`^left ${rel.replace(/\./g, '\\.')}:\\d+ \\S`, 'm');
+      assert.match(said, listed, `${rel} listed as left with its line and why, got: ${said}`);
     }
   });
 
   test('a file already on Node\'s functions, through the door or node:test: left untouched and never listed as converted', () => {
     const root = mkSuites({ 'test/door.test.js': ON_DOOR, 'test/node.test.js': ON_NODE_TEST });
-    const { code, lines, said } = convert(root, ['test/door.test.js', 'test/node.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(readText(root, 'test/door.test.js'), 'the door suite untouched').toBe(ON_DOOR);
-    expect(readText(root, 'test/node.test.js'), 'the node:test suite untouched').toBe(ON_NODE_TEST);
-    expect(!lines.some((line) => line.startsWith('converted ')), `nothing listed as converted, got: ${said}`).toBeTruthy();
+    const { code, said } = convert(root, ['test/door.test.js', 'test/node.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(readText(root, 'test/door.test.js'), ON_DOOR, 'the door suite untouched');
+    assert.strictEqual(readText(root, 'test/node.test.js'), ON_NODE_TEST, 'the node:test suite untouched');
+    assert.doesNotMatch(said, /^converted /m, `nothing listed as converted, got: ${said}`);
   });
 });
 
@@ -733,11 +784,11 @@ describe('workkit convert: runs and lines', () => {
     const root = mkSuites({ 'test/mapping.test.js': MAPPING, 'test/two.test.js': TWO_GROUPS });
     const args = ['test/mapping.test.js', 'test/two.test.js'];
     const first = convert(root, args);
-    expect(first.lines.includes('converted test/two.test.js (4 cases)'), `the first run converts, got: ${first.said}`).toBeTruthy();
+    assert.ok(first.lines.includes('converted test/two.test.js (4 cases)'), `the first run converts, got: ${first.said}`);
     const once = args.map((rel) => read(root, rel));
     const second = convert(root, args);
-    expect(second.code, `the second run exits 0, got: ${second.said}`).toBe(0);
-    args.forEach((rel, i) => expect(read(root, rel).equals(once[i]), `${rel} unchanged by the second run, got:\n${readText(root, rel)}`).toBeTruthy());
+    assert.strictEqual(second.code, 0, `the second run exits 0, got: ${second.said}`);
+    args.forEach((rel, i) => assert.ok(read(root, rel).equals(once[i]), `${rel} unchanged by the second run, got:\n${readText(root, rel)}`));
   });
 
   test('no path converts every suite the runner finds, and nothing under node_modules', () => {
@@ -747,28 +798,28 @@ describe('workkit convert: runs and lines', () => {
       'node_modules/pkg/c.test.js': TWO_GROUPS,
     });
     const { code, lines, said } = convert(root, []);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect([...lines].sort().join('\n'), 'one line per suite found, none for node_modules').toBe([
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual([...lines].sort(), [
       'converted test/a.test.js (4 cases)',
       'converted test/deep/b.test.js (4 cases)',
-    ].join('\n'));
-    expect(readText(root, 'node_modules/pkg/c.test.js'), 'the node_modules file untouched').toBe(TWO_GROUPS);
+    ], 'one line per suite found, none for node_modules');
+    assert.strictEqual(readText(root, 'node_modules/pkg/c.test.js'), TWO_GROUPS, 'the node_modules file untouched');
   });
 
   test('one line per file, converted with its case count or left with its line, and exit 0 though a file was left', () => {
     const root = mkSuites({ 'test/between.test.js': BETWEEN, 'test/two.test.js': TWO_GROUPS });
     const { code, lines, said } = convert(root, ['test/between.test.js', 'test/two.test.js']);
-    expect(code, `exit 0 whatever it left, got: ${said}`).toBe(0);
-    expect(lines.length, `one line per file, got: ${said}`).toBe(2);
-    expect(lines.includes('converted test/two.test.js (4 cases)'), `the converted line, got: ${said}`).toBeTruthy();
-    expect(lines.some((line) => /^left test\/between\.test\.js:10 \S/.test(line)), `the left line, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0 whatever it left, got: ${said}`);
+    assert.strictEqual(lines.length, 2, `one line per file, got: ${said}`);
+    assert.ok(lines.includes('converted test/two.test.js (4 cases)'), `the converted line, got: ${said}`);
+    assert.match(said, /^left test\/between\.test\.js:10 \S/m, `the left line, got: ${said}`);
   });
 
   test('a suite of one case: its converted line counts 1 case', () => {
     const root = mkSuites({ 'test/one.test.js': GATED("''") });
     const { code, lines, said } = convert(root, ['test/one.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/one.test.js (1 case)'), `the singular count, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/one.test.js (1 case)'), `the singular count, got: ${said}`);
   });
 });
 
@@ -776,8 +827,8 @@ describe('workkit convert: testUnless aliases', () => {
   test('a testUnless alias in the file, beside the runner or in it: each call maps to test with its skip, the alias line is gone, its comment stays and no blank run is left', () => {
     const root = mkSuites({ 'test/aliased.test.js': ALIASED });
     const { code, lines, said } = convert(root, ['test/aliased.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/aliased.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/aliased.test.js (2 cases)'), `converted with its two cases, got: ${said}`);
     const text = readText(root, 'test/aliased.test.js');
     for (const mapped of [
       [
@@ -795,52 +846,52 @@ describe('workkit convert: testUnless aliases', () => {
         '',
       ].join('\n'),
       "test('a case on the inner alias', { skip: ODD ? 'odd pids only' : false }, () => {",
-    ]) expect(text.includes(mapped), `holds ${JSON.stringify(mapped)}, got:\n${text}`).toBeTruthy();
-    for (const gone of ['lockTest', 'runTest', 'testUnless']) expect(!text.includes(gone), `no ${gone} left, got:\n${text}`).toBeTruthy();
+    ]) assert.ok(text.includes(mapped), `holds ${JSON.stringify(mapped)}, got:\n${text}`);
+    for (const gone of ['lockTest', 'runTest', 'testUnless']) assert.ok(!text.includes(gone), `no ${gone} left, got:\n${text}`);
   });
 
   test('a testUnless alias imported from a helper file: the suite is left byte for byte and listed', () => {
     const root = mkSuites({ 'test/imported.test.js': IMPORTED_ALIAS, 'test/lib/pid-test.js': PID_TEST_HELPER });
-    const { code, lines, said } = convert(root, ['test/imported.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(readText(root, 'test/imported.test.js'), 'the suite left as it was').toBe(IMPORTED_ALIAS);
-    expect(readText(root, 'test/lib/pid-test.js'), 'the helper untouched').toBe(PID_TEST_HELPER);
-    expect(lines.some((line) => /^left test\/imported\.test\.js:\d+ \S/.test(line)), `listed as left with its line and why, got: ${said}`).toBeTruthy();
+    const { code, said } = convert(root, ['test/imported.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(readText(root, 'test/imported.test.js'), IMPORTED_ALIAS, 'the suite left as it was');
+    assert.strictEqual(readText(root, 'test/lib/pid-test.js'), PID_TEST_HELPER, 'the helper untouched');
+    assert.match(said, /^left test\/imported\.test\.js:\d+ \S/m, `listed as left with its line and why, got: ${said}`);
   });
 
   test('a testUnless alias on a first-group constant, used in the second group: the suite is left byte for byte and listed naming the constant', () => {
     const root = mkSuites({ 'test/across.test.js': ALIAS_ACROSS_GROUPS });
     const before = read(root, 'test/across.test.js');
     const { code, lines, said } = convert(root, ['test/across.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(read(root, 'test/across.test.js').equals(before), `left byte for byte, got:\n${readText(root, 'test/across.test.js')}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(read(root, 'test/across.test.js').equals(before), `left byte for byte, got:\n${readText(root, 'test/across.test.js')}`);
     const left = lines.find((line) => /^left test\/across\.test\.js:\d+ \S/.test(line));
-    expect(left, `listed as left with its line and why, got: ${said}`).toBeTruthy();
-    expect(/\bODD\b/.test(left), `the why names ODD, got: ${left}`).toBeTruthy();
+    assert.ok(left, `listed as left with its line and why, got: ${said}`);
+    assert.match(left, /\bODD\b/, `the why names ODD, got: ${left}`);
   });
 
   test('a testUnless alias on a first-group constant, used only in the first group: it converts', () => {
     const root = mkSuites({ 'test/first.test.js': ALIAS_IN_FIRST_GROUP });
     const { code, lines, said } = convert(root, ['test/first.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/first.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/first.test.js (2 cases)'), `converted with its two cases, got: ${said}`);
     const text = readText(root, 'test/first.test.js');
     for (const mapped of [
       "test('a case in the first group', { skip: ODD ? 'odd pids only' : false }, () => {",
       "test('a case in the second group', () => {",
-    ]) expect(text.includes(mapped), `holds ${mapped}, got:\n${text}`).toBeTruthy();
+    ]) assert.ok(text.includes(mapped), `holds ${mapped}, got:\n${text}`);
   });
 
   test('a testUnless alias on a top-level constant, used in two groups: it converts', () => {
     const root = mkSuites({ 'test/top.test.js': ALIAS_ON_TOP_CONSTANT });
     const { code, lines, said } = convert(root, ['test/top.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/top.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/top.test.js (2 cases)'), `converted with its two cases, got: ${said}`);
     const text = readText(root, 'test/top.test.js');
     for (const mapped of [
       "test('a case in the first group', { skip: ODD ? 'odd pids only' : false }, () => {",
       "test('a case in the second group', { skip: ODD ? 'odd pids only' : false }, () => {",
-    ]) expect(text.includes(mapped), `holds ${mapped}, got:\n${text}`).toBeTruthy();
+    ]) assert.ok(text.includes(mapped), `holds ${mapped}, got:\n${text}`);
   });
 });
 
@@ -848,115 +899,123 @@ describe('workkit convert: a suite\'s own log or run', () => {
   test('a top-level run of the file\'s own, not taken from the harness: converted, its line and each call unchanged, no door run required', () => {
     const root = mkSuites({ 'test/own-run.test.js': OWN_RUN });
     const { code, lines, said } = convert(root, ['test/own-run.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/own-run.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/own-run.test.js (2 cases)'), `converted with its two cases, got: ${said}`);
     const text = readText(root, 'test/own-run.test.js');
-    for (const kept of [`\n${OWN_RUN_DECL}\n`, ...OWN_RUN_CALLS]) expect(text.includes(kept), `holds ${kept}, got:\n${text}`).toBeTruthy();
-    expect(requiredNames(text).join(', '), `the door's run never shadows the file's own, got:\n${text}`).toBe('describe, expect, test');
+    for (const kept of [`\n${OWN_RUN_DECL}\n`, ...OWN_RUN_CALLS]) assert.ok(text.includes(kept), `holds ${kept}, got:\n${text}`);
+    assert.deepStrictEqual(requiredNames(text), ['describe', 'test'], `the door's run never shadows the file's own, got:\n${text}`);
   });
 
   test('a const log inside a case body, pushed to after it: converted, those lines unchanged', () => {
     const root = mkSuites({ 'test/own-log.test.js': OWN_LOG });
     const { code, lines, said } = convert(root, ['test/own-log.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/own-log.test.js (1 case)'), `converted, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/own-log.test.js (1 case)'), `converted, got: ${said}`);
     const text = readText(root, 'test/own-log.test.js');
-    expect(text.includes(`\n${OWN_LOG_LINES.join('\n')}\n`), `the log lines as written, got:\n${text}`).toBeTruthy();
-    expect(text.includes("expect(log.join(','), 'two steps in order').toBe('first,second');"), `the assertEq on the log mapped, got:\n${text}`).toBeTruthy();
+    assert.ok(text.includes(`\n${OWN_LOG_LINES.join('\n')}\n`), `the log lines as written, got:\n${text}`);
+    assert.ok(text.includes("assert.strictEqual(log.join(','), 'first,second', 'two steps in order');"), `the assertEq on the log mapped, got:\n${text}`);
   });
 
   test('a function parameter named run: converted, the function unchanged', () => {
     const root = mkSuites({ 'test/run-param.test.js': RUN_PARAM });
     const { code, lines, said } = convert(root, ['test/run-param.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/run-param.test.js (1 case)'), `converted, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/run-param.test.js (1 case)'), `converted, got: ${said}`);
     const text = readText(root, 'test/run-param.test.js');
-    expect(text.includes(`\n${RUN_PARAM_FN}\n`), `the function as written, got:\n${text}`).toBeTruthy();
+    assert.ok(text.includes(`\n${RUN_PARAM_FN}\n`), `the function as written, got:\n${text}`);
   });
 
   test('run and log taken from the harness and used as its words: the same line and the same bytes as before the rule', () => {
     const root = mkSuites({ 'test/words.test.js': HARNESS_RUN_LOG });
     const { code, lines, said } = convert(root, ['test/words.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.join('\n'), 'the harness log still has no mapped form').toBe('left test/words.test.js:7 uses log, which has no mapped form here');
-    expect(readText(root, 'test/words.test.js'), 'left byte for byte').toBe(HARNESS_RUN_LOG);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(lines, ['left test/words.test.js:7 uses log, which has no mapped form here'], 'the harness log still has no mapped form');
+    assert.strictEqual(readText(root, 'test/words.test.js'), HARNESS_RUN_LOG, 'left byte for byte');
+  });
+
+  test('expect taken from the harness and called in a case: left at the call, byte for byte, never a line where expect is undefined', () => {
+    const root = mkSuites({ 'test/expect.test.js': HARNESS_EXPECT });
+    const { code, lines, said } = convert(root, ['test/expect.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(lines, ['left test/expect.test.js:7 uses expect, which has no mapped form here'], 'the harness expect has no mapped form');
+    assert.strictEqual(readText(root, 'test/expect.test.js'), HARNESS_EXPECT, 'left byte for byte');
   });
 
   test('log taken from the harness and shadowed by a const log in one case body: converted, the harness words mapped, the shadowing lines unchanged', () => {
     const root = mkSuites({ 'test/shadowed.test.js': SHADOWED_LOG });
     const { code, lines, said } = convert(root, ['test/shadowed.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/shadowed.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/shadowed.test.js (2 cases)'), `converted with its two cases, got: ${said}`);
     const text = readText(root, 'test/shadowed.test.js');
-    expect(requiredNames(text).join(', '), `the harness log dropped from the require, got:\n${text}`).toBe('describe, expect, test');
-    expect(text.includes("expect(1 + 1, 'sums').toBe(2);"), `the plain case's assertEq mapped, got:\n${text}`).toBeTruthy();
-    expect(text.includes(`\n${SHADOW_LOG_LINES.join('\n')}\n`), `the shadowing lines as written, got:\n${text}`).toBeTruthy();
+    assert.deepStrictEqual(requiredNames(text), ['describe', 'test'], `the harness log dropped from the require, got:\n${text}`);
+    assert.ok(text.includes("assert.strictEqual(1 + 1, 2, 'sums');"), `the plain case's assertEq mapped, got:\n${text}`);
+    assert.ok(text.includes(`\n${SHADOW_LOG_LINES.join('\n')}\n`), `the shadowing lines as written, got:\n${text}`);
   });
 
   test('the converted own-run suite, run by workkit test: its two cases pass', () => {
     const root = mkSuites({ 'test/own-run.test.js': OWN_RUN, 'test/lib/harness.js': DOOR_REEXPORT });
     const converted = convert(root, ['test/own-run.test.js']);
-    expect(converted.lines.includes('converted test/own-run.test.js (2 cases)'), `converted, got: ${converted.said}`).toBeTruthy();
+    assert.ok(converted.lines.includes('converted test/own-run.test.js (2 cases)'), `converted, got: ${converted.said}`);
     const ran = run(process.execPath, [CORE_BIN, 'test', 'test/own-run.test.js'], { cwd: root, env: aloneEnv() });
     const said = stripVTControlCharacters(ran.output);
-    expect(ran.status, `the run is green, got: ${said}`).toBe(0);
-    expect(said.split(/\r?\n/).some((line) => line.startsWith('2 passed, 0 failed (')), `both cases passed, got: ${said}`).toBeTruthy();
+    assert.strictEqual(ran.status, 0, `the run is green, got: ${said}`);
+    assert.match(said, /^2 passed, 0 failed \(/m, `both cases passed, got: ${said}`);
   });
 
   test('a top-level arrow with a log parameter and no semicolon, no log from the harness: converted, the line unchanged, and workkit test passes it', () => {
     const root = mkSuites({ 'test/log-param.test.js': LOG_PARAM, 'test/lib/harness.js': DOOR_REEXPORT });
     const { code, lines, said } = convert(root, ['test/log-param.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/log-param.test.js (1 case)'), `converted, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/log-param.test.js (1 case)'), `converted, got: ${said}`);
     const text = readText(root, 'test/log-param.test.js');
-    expect(text.includes(`\n${LOG_PARAM_LINE}\n`), `the arrow as written, got:\n${text}`).toBeTruthy();
+    assert.ok(text.includes(`\n${LOG_PARAM_LINE}\n`), `the arrow as written, got:\n${text}`);
     const ran = run(process.execPath, [CORE_BIN, 'test', 'test/log-param.test.js'], { cwd: root, env: aloneEnv() });
     const out = stripVTControlCharacters(ran.output);
-    expect(ran.status, `the run is green, got: ${out}`).toBe(0);
-    expect(out.split(/\r?\n/).some((line) => line.startsWith('1 passed, 0 failed (')), `the case passed, got: ${out}`).toBeTruthy();
+    assert.strictEqual(ran.status, 0, `the run is green, got: ${out}`);
+    assert.match(out, /^1 passed, 0 failed \(/m, `the case passed, got: ${out}`);
   });
 
   test('a top-level function named log called in two cases, no log from the harness: converted, the function and its calls unchanged', () => {
     const root = mkSuites({ 'test/log-fn.test.js': LOG_FUNCTION });
     const { code, lines, said } = convert(root, ['test/log-fn.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/log-fn.test.js (2 cases)'), `converted with its two cases, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/log-fn.test.js (2 cases)'), `converted with its two cases, got: ${said}`);
     const text = readText(root, 'test/log-fn.test.js');
     for (const kept of [`\n${LOG_FN}\n`, ...LOG_FN_CALLS.map((call) => `\n${call}\n`)]) {
-      expect(text.includes(kept), `holds ${JSON.stringify(kept)}, got:\n${text}`).toBeTruthy();
+      assert.ok(text.includes(kept), `holds ${JSON.stringify(kept)}, got:\n${text}`);
     }
   });
 
   test('log from the harness, called in a case, beside a helper whose default value names log: left at the helper, byte for byte', () => {
     const root = mkSuites({ 'test/default.test.js': LOG_DEFAULT });
     const { code, lines, said } = convert(root, ['test/default.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.join('\n')).toBe('left test/default.test.js:3 uses log, which has no mapped form here');
-    expect(readText(root, 'test/default.test.js'), 'left byte for byte').toBe(LOG_DEFAULT);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(lines, ['left test/default.test.js:3 uses log, which has no mapped form here']);
+    assert.strictEqual(readText(root, 'test/default.test.js'), LOG_DEFAULT, 'left byte for byte');
   });
 
   test('log from the harness, called in a case, beside a function expression named log: left at it, byte for byte', () => {
     const root = mkSuites({ 'test/named-fn.test.js': LOG_NAMED_FN });
     const { code, lines, said } = convert(root, ['test/named-fn.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.join('\n')).toBe('left test/named-fn.test.js:3 uses log, which has no mapped form here');
-    expect(readText(root, 'test/named-fn.test.js'), 'left byte for byte').toBe(LOG_NAMED_FN);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(lines, ['left test/named-fn.test.js:3 uses log, which has no mapped form here']);
+    assert.strictEqual(readText(root, 'test/named-fn.test.js'), LOG_NAMED_FN, 'left byte for byte');
   });
 
   test('log from the harness, an expression-bodied arrow with a log parameter and a harness log call on the next line: left at the arrow, byte for byte', () => {
     const root = mkSuites({ 'test/expr-arrow.test.js': LOG_EXPR_ARROW });
     const { code, lines, said } = convert(root, ['test/expr-arrow.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.join('\n')).toBe('left test/expr-arrow.test.js:8 uses log, which has no mapped form here');
-    expect(readText(root, 'test/expr-arrow.test.js'), 'left byte for byte').toBe(LOG_EXPR_ARROW);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(lines, ['left test/expr-arrow.test.js:8 uses log, which has no mapped form here']);
+    assert.strictEqual(readText(root, 'test/expr-arrow.test.js'), LOG_EXPR_ARROW, 'left byte for byte');
   });
 
   test('two require lines reading the harness, the second taking log, and a log call in a case: left, byte for byte', () => {
     const root = mkSuites({ 'test/two-requires.test.js': LOG_SECOND_REQUIRE });
     const { code, lines, said } = convert(root, ['test/two-requires.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.join('\n')).toBe('left test/two-requires.test.js:2 uses log, which has no mapped form here');
-    expect(readText(root, 'test/two-requires.test.js'), 'left byte for byte').toBe(LOG_SECOND_REQUIRE);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(lines, ['left test/two-requires.test.js:2 uses log, which has no mapped form here']);
+    assert.strictEqual(readText(root, 'test/two-requires.test.js'), LOG_SECOND_REQUIRE, 'left byte for byte');
   });
 
   for (const [form, rel, text, line] of [
@@ -972,9 +1031,9 @@ describe('workkit convert: a suite\'s own log or run', () => {
     test(`${form}, and a log call in a case: left, byte for byte`, () => {
       const root = mkSuites({ [rel]: text });
       const { code, lines, said } = convert(root, [rel]);
-      expect(code, `exit 0, got: ${said}`).toBe(0);
-      expect(lines.join('\n')).toBe(`left ${rel}:${line} uses log, which has no mapped form here`);
-      expect(readText(root, rel), 'left byte for byte').toBe(text);
+      assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+      assert.deepStrictEqual(lines, [`left ${rel}:${line} uses log, which has no mapped form here`]);
+      assert.strictEqual(readText(root, rel), text, 'left byte for byte');
     });
   }
 });
@@ -983,20 +1042,20 @@ describe('workkit convert: CRLF line ends', () => {
   test('a CRLF suite converts with CRLF on every line', () => {
     const root = mkSuites({ 'test/two.test.js': crlf(TWO_GROUPS) });
     const { code, lines, said } = convert(root, ['test/two.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/two.test.js (4 cases)'), `converted, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/two.test.js (4 cases)'), `converted, got: ${said}`);
     const text = readText(root, 'test/two.test.js');
-    expect(text.includes("describe('adding', "), `rewritten onto describe, got:\n${JSON.stringify(text)}`).toBeTruthy();
-    expect(!/(^|[^\r])\n/.test(text), `no bare LF, got:\n${JSON.stringify(text)}`).toBeTruthy();
+    assert.ok(text.includes("describe('adding', "), `rewritten onto describe, got:\n${JSON.stringify(text)}`);
+    assert.doesNotMatch(text, /(^|[^\r])\n/, `no bare LF, got:\n${JSON.stringify(text)}`);
   });
 
   test('a CRLF suite that is left keeps its exact bytes', () => {
     const root = mkSuites({ 'test/between.test.js': crlf(BETWEEN) });
     const before = read(root, 'test/between.test.js');
-    const { code, lines, said } = convert(root, ['test/between.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(read(root, 'test/between.test.js').equals(before), `left byte for byte, got:\n${JSON.stringify(readText(root, 'test/between.test.js'))}`).toBeTruthy();
-    expect(lines.some((line) => /^left test\/between\.test\.js:10 \S/.test(line)), `listed at line 10, got: ${said}`).toBeTruthy();
+    const { code, said } = convert(root, ['test/between.test.js']);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(read(root, 'test/between.test.js').equals(before), `left byte for byte, got:\n${JSON.stringify(readText(root, 'test/between.test.js'))}`);
+    assert.match(said, /^left test\/between\.test\.js:10 \S/m, `listed at line 10, got: ${said}`);
   });
 });
 
@@ -1004,9 +1063,9 @@ describe('workkit convert: paths', () => {
   test('a path written with \\ is read as written with /', () => {
     const root = mkSuites({ 'test/two.test.js': TWO_GROUPS });
     const { code, lines, said } = convert(root, ['test\\two.test.js']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.includes('converted test/two.test.js (4 cases)'), `converted, got: ${said}`).toBeTruthy();
-    expect(readText(root, 'test/two.test.js') !== TWO_GROUPS, 'the file was rewritten').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.includes('converted test/two.test.js (4 cases)'), `converted, got: ${said}`);
+    assert.notStrictEqual(readText(root, 'test/two.test.js'), TWO_GROUPS, 'the file was rewritten');
   });
 
   test('a folder holding each old-shape suite under it converts them all, and no suite outside it', () => {
@@ -1016,12 +1075,12 @@ describe('workkit convert: paths', () => {
       'test/other.test.js': TWO_GROUPS,
     });
     const { code, lines, said } = convert(root, ['test/hooks']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect([...lines].sort().join('\n'), 'one line per suite under the folder').toBe([
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual([...lines].sort(), [
       'converted test/hooks/a.test.js (4 cases)',
       'converted test/hooks/deep/b.test.js (4 cases)',
-    ].join('\n'));
-    expect(readText(root, 'test/other.test.js'), 'the suite outside it untouched').toBe(TWO_GROUPS);
+    ], 'one line per suite under the folder');
+    assert.strictEqual(readText(root, 'test/other.test.js'), TWO_GROUPS, 'the suite outside it untouched');
   });
 
   test('a folder with no suite, a non-suite file, a missing file and a file outside the start folder: each is No suite matches <arg>, exit 1, nothing written', () => {
@@ -1029,9 +1088,9 @@ describe('workkit convert: paths', () => {
       const { parent, repo } = mkRefusals();
       const before = snapshot(parent);
       const { code, lines, said } = convert(repo, [arg]);
-      expect(code, `${arg}: exit 1, got: ${said}`).toBe(1);
-      expect(lines.includes(`No suite matches ${arg}`), `${arg}: the refusal line, got: ${said}`).toBeTruthy();
-      expect(sameBytes(snapshot(parent), before), `${arg}: no file changed`).toBeTruthy();
+      assert.strictEqual(code, 1, `${arg}: exit 1, got: ${said}`);
+      assert.ok(lines.includes(`No suite matches ${arg}`), `${arg}: the refusal line, got: ${said}`);
+      assert.deepStrictEqual(snapshot(parent), before, `${arg}: no file changed`);
     }
   });
 
@@ -1040,9 +1099,9 @@ describe('workkit convert: paths', () => {
       const { parent, repo } = mkRefusals();
       const before = snapshot(parent);
       const { code, lines, said } = convert(repo, ['test/two.test.js', arg]);
-      expect(code, `${arg}: exit 1, got: ${said}`).toBe(1);
-      expect(lines.includes(`No suite matches ${arg}`), `${arg}: the refusal line, got: ${said}`).toBeTruthy();
-      expect(sameBytes(snapshot(parent), before), `${arg}: no file changed, test/two.test.js included`).toBeTruthy();
+      assert.strictEqual(code, 1, `${arg}: exit 1, got: ${said}`);
+      assert.ok(lines.includes(`No suite matches ${arg}`), `${arg}: the refusal line, got: ${said}`);
+      assert.deepStrictEqual(snapshot(parent), before, `${arg}: no file changed, test/two.test.js included`);
     }
   });
 });
@@ -1053,11 +1112,11 @@ describe('workkit convert: the global command', () => {
     const repo = mkSuites({ 'test/two.test.js': TWO_GROUPS });
     run('git', ['init', '-q'], { cwd: repo });
     const { code, said } = runCli(world, ['convert', 'test/two.test.js'], { cwd: repo, env: { PATH: joinPath(NODE_DIR, world.env.PATH) } });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(stripVTControlCharacters(said).split(/\r?\n/).includes('converted test/two.test.js (4 cases)'), `the converted line, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(stripVTControlCharacters(said).split(/\r?\n/).includes('converted test/two.test.js (4 cases)'), `the converted line, got: ${said}`);
     const twin = mkSuites({ 'test/two.test.js': TWO_GROUPS });
-    expect(convert(twin, ['test/two.test.js']).code, 'the package bin converts the twin').toBe(0);
-    expect(readText(repo, 'test/two.test.js'), 'the same file the package bin writes').toBe(readText(twin, 'test/two.test.js'));
+    assert.strictEqual(convert(twin, ['test/two.test.js']).code, 0, 'the package bin converts the twin');
+    assert.strictEqual(readText(repo, 'test/two.test.js'), readText(twin, 'test/two.test.js'), 'the same file the package bin writes');
     cleanup(world.root);
   });
 
@@ -1068,9 +1127,9 @@ describe('workkit convert: the global command', () => {
     const { code, said } = runCli(world, ['convert', 'test/two.test.js'], {
       cwd: path.join(repo, 'packages', 'foo'), env: { PATH: joinPath(NODE_DIR, world.env.PATH) },
     });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(stripVTControlCharacters(said).split(/\r?\n/).includes('converted test/two.test.js (4 cases)'), `the converted line, got: ${said}`).toBeTruthy();
-    expect(readText(repo, 'test/two.test.js').includes("describe('adding', "), `the root's suite rewritten, got:\n${readText(repo, 'test/two.test.js')}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(stripVTControlCharacters(said).split(/\r?\n/).includes('converted test/two.test.js (4 cases)'), `the converted line, got: ${said}`);
+    assert.ok(readText(repo, 'test/two.test.js').includes("describe('adding', "), `the root's suite rewritten, got:\n${readText(repo, 'test/two.test.js')}`);
     cleanup(world.root);
   });
 });

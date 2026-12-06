@@ -4,7 +4,8 @@
 // checks the same convention per file.
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 
 const REPO = path.join(__dirname, '..', '..');
 const AGENTS_DIR = path.join(REPO, 'agents');
@@ -45,7 +46,7 @@ const scan = (files) => {
 describe('agents-lint: the shipped tree', () => {
   test('no agent definition carries a machine-specific absolute path', () => {
     const bad = scan(filesIn(AGENTS_DIR, (name) => name.endsWith('.md')));
-    expect(bad.join('\n'), `absolute paths in agent files:\n${bad.join('\n')}`).toBe('');
+    assert.deepStrictEqual(bad, [], `absolute paths in agent files:\n${bad.join('\n')}`);
   });
 
   // The same convention, same sentence in AGENTS.md: hooks and skills ship on
@@ -53,11 +54,11 @@ describe('agents-lint: the shipped tree', () => {
   for (const dir of ['hooks', 'skills']) {
     test(`nothing under ${dir}/ carries a machine-specific absolute path`, () => {
       const full = path.join(REPO, dir);
-      expect(fs.existsSync(full), `missing ${full}`).toBeTruthy();
+      assert.ok(fs.existsSync(full), `missing ${full}`);
       const files = filesIn(full);
-      expect(files.length > 0, `no files found under ${dir}/`).toBeTruthy();
+      assert.ok(files.length > 0, `no files found under ${dir}/`);
       const bad = scan(files);
-      expect(bad.join('\n'), `absolute paths under ${dir}/:\n${bad.join('\n')}`).toBe('');
+      assert.deepStrictEqual(bad, [], `absolute paths under ${dir}/:\n${bad.join('\n')}`);
     });
   }
 });

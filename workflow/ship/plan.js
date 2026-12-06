@@ -2,7 +2,7 @@
 /* eslint-disable no-console */
 // The ship's publish plan: which packages of a repo go to npm, in which order,
 // and which are skipped and why (the rules and the lines: `skills/ship/SKILL.md`
-// Step 5). Members are read from their own package.json files, never through
+// Step 5). Workspace packages are read from their own package.json files, never through
 // `npm query .workspace`, which answers nothing before `npm install`. The
 // library release.js, publish.js and lib/workspaces.js require, with how the
 // first two name npm's end; publish.js does the publishing. The release-taken
@@ -110,7 +110,7 @@ const plan = (root) => {
   const rootPkg = readJson(rootFile);
   const notes = [];
 
-  // The packages: the root alone, or every workspace member and never the root.
+  // The packages: the root alone, or every workspace package and never the root.
   const files = rootPkg.workspaces === undefined
     ? [rootFile]
     : expandWorkspaces(root, rootPkg.workspaces, notes).map((dir) => path.join(dir, 'package.json'));

@@ -11,16 +11,19 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  ISSUE_LINK_RE, SECTION_RE, sectionKind, parseEntries, sectionHeadingAt,
+  SECTION_RE, sectionKind, parseEntries, sectionHeadingAt, leadIssue,
 } = require('../changelog/lint');
 const {
-  repoSlug, commitsByIssue, authorHandle, fill, defaultRange,
+  repoSlug, commitsByIssue, commitsByLine, authorHandle, fill, defaultRange,
 } = require('../changelog/changelog-links');
 const { isSemver } = require('./semver');
 const { CALLER, callerPending } = require('./caller');
 const {
   expandWorkspaces, PlanError, npmEnd,
 } = require('./plan');
+const { PublicError, runGh, ghWrite } = require('../public/lib');
+const { GH_TIMEOUT_MS, issueViewArgv } = require('../../hooks/mods/gh.js');
+const { unpassedOf, viewStage } = require('../../hooks/mods/proof.js');
 const { spawnSync } = require('../lib/run');
 const { today } = require('../lib/day');
 const { escapeRegex } = require('../lib/regex');
@@ -79,14 +82,14 @@ const bumpVersion = (text, current, version) => {
 };
 
 /**
- * The lockstep members: every workspace member of the root package.json whose
- * version is `old`; a member at any other version moves on its own.
+ * The lockstep packages: every workspace package of the root package.json whose
+ * version is `old`; a package at any other version moves on its own.
  * @param {string} root - the repo root
  * @param {string} old - the version the root's version files carried
- * @returns {Array<{name: string, dir: string}>} each member's package.json and
+ * @returns {Array<{name: string, dir: string}>} each package's package.json and
  *   folder, by path from the root
  */
-const lockstepMembers = (root, old) => {
+const lockstepPackages = (root, old) => {
   const rootFile = path.join(root, 'package.json');
   if (!fs.existsSync(rootFile)) return [];
   const { workspaces } = JSON.parse(fs.readFileSync(rootFile, 'utf8'));
@@ -96,21 +99,21 @@ const lockstepMembers = (root, old) => {
     dirs = expandWorkspaces(root, workspaces, []);
   } catch (err) {
     if (!(err instanceof PlanError)) throw err;
-    throw new ReleaseError(`release: the workspace members cannot be read (${err.message}); nothing was written.`);
+    throw new ReleaseError(`release: the workspace packages cannot be read (${err.message}); nothing was written.`);
   }
-  const members = [];
+  const packages = [];
   for (const dir of dirs.sort()) {
     const file = path.join(dir, 'package.json');
     const name = path.relative(root, file).split(path.sep).join('/');
     const text = fs.readFileSync(file, 'utf8');
     if (versionOf(text, name) !== old) continue;
-    members.push({ name, dir: path.posix.dirname(name) });
+    packages.push({ name, dir: path.posix.dirname(name) });
   }
-  return members;
+  return packages;
 };
 
 /**
- * Set the version through npm: package.json, each lockstep member's, and the
+ * Set the version through npm: package.json, each lockstep package's, and the
  * lockfile's spots for each, with no commit and no tag. A workspaces bump ends
  * in an install that syncs the lockfile; `--package-lock-only` keeps that
  * install to the lockfile and node_modules untouched, and with no lockfile
@@ -118,15 +121,15 @@ const lockstepMembers = (root, old) => {
  * `version` script runs, so on any failure every file it may write is put back.
  * @param {string} root - the repo root
  * @param {string} version - the new version
- * @param {object} bump - { withRoot: whether package.json carries a version, members: lockstepMembers' }
+ * @param {object} bump - { withRoot: whether package.json carries a version, packages: lockstepPackages' }
  */
-const npmVersion = (root, version, { withRoot, members }) => {
+const npmVersion = (root, version, { withRoot, packages }) => {
   const lockfile = path.join(root, 'package-lock.json');
   const args = ['version', version, '--no-git-tag-version', '--package-lock-only', '--no-update-notifier'];
-  for (const m of members) args.push(`--workspace=${m.dir}`);
-  if (withRoot && members.length > 0) args.push('--include-workspace-root');
-  if (members.length > 0 && !fs.existsSync(lockfile)) args.push('--no-workspaces-update');
-  const saved = ['package.json', ...members.map((m) => m.name), 'package-lock.json'].map((name) => {
+  for (const p of packages) args.push(`--workspace=${p.dir}`);
+  if (withRoot && packages.length > 0) args.push('--include-workspace-root');
+  if (packages.length > 0 && !fs.existsSync(lockfile)) args.push('--no-workspaces-update');
+  const saved = ['package.json', ...packages.map((p) => p.name), 'package-lock.json'].map((name) => {
     const file = path.join(root, name);
     return { file, bytes: fs.existsSync(file) ? fs.readFileSync(file) : null };
   });
@@ -181,9 +184,7 @@ const moveUnreleased = (lines, { version, date, keep }) => {
         block = { heading: null, lead: [], items: [] };
         blocks.push(block);
       }
-      const issue = ISSUE_LINK_RE.exec(entry.prose);
-      const kept = Boolean(issue) && issue.index === 0 && keep.has(issue[1]);
-      block.items.push({ lines: lines.slice(i, entry.endLine), gap: [], kept });
+      block.items.push({ lines: lines.slice(i, entry.endLine), gap: [], kept: keep.has(leadIssue(entry)) });
       i = entry.endLine - 1;
       continue;
     }
@@ -220,11 +221,37 @@ const moveUnreleased = (lines, { version, date, keep }) => {
   out.push(...lines.slice(lastEnd + 1));
 
   const count = (wanted) => blocks.reduce((sum, b) => sum + b.items.filter((i) => i.kept === wanted).length, 0);
-  const issues = new Set(entries.map((e) => ISSUE_LINK_RE.exec(e.prose)).filter((m) => m && m.index === 0).map((m) => m[1]));
+  const issues = new Set(entries.map(leadIssue).filter(Boolean));
   const strays = [...keep].filter((n) => !issues.has(n));
   return {
     lines: out, moved: count(false), kept: count(true), strays,
   };
+};
+
+/**
+ * Refuse a release moving an entry linked by its line whose issue is not
+ * passed: with no `Fixes` commit, the owner's pass (`status:complete`, or the
+ * issue closed) is what says its code is done.
+ * @param {string[]} numbers the issues fill linked through their line
+ * @param {string} root the repo root, where gh finds the repo
+ */
+const refuseUnpassed = (numbers, root) => {
+  const unpassed = [];
+  for (const n of numbers) {
+    let stage;
+    try {
+      stage = viewStage(ghWrite(runGh, issueViewArgv(n, 'url,state,labels').slice(1), root, { timeoutMs: GH_TIMEOUT_MS }));
+    } catch (err) {
+      if (!(err instanceof PublicError)) throw err;
+      throw new ReleaseError(`release: reading #${n}'s stage: ${err.message}; nothing was written.`);
+    }
+    if (stage === null) throw new ReleaseError(`release: reading #${n}'s stage: gh answered no readable issue; nothing was written.`);
+    // The commit gate's pass (unpassedOf).
+    const said = unpassedOf(n, stage);
+    if (said) unpassed.push({ n, said });
+  }
+  if (unpassed.length === 0) return;
+  throw new ReleaseError(`release: ${unpassed.map(({ said }) => said).join(', ')}: an entry linked by the commit that wrote its line needs its issue passed: pass it or add --keep ${unpassed.map(({ n }) => n).join(',')}; nothing was written.`);
 };
 
 /**
@@ -254,10 +281,10 @@ const release = (root, { version, keep, dryRun, date }) => {
     throw new ReleaseError(`release: neither ${VERSION_FILES.join(' nor ')} carries a version; nothing was written.`);
   }
   // npm owns package.json and the lockfile; a version file it does not know is set by text.
-  const npm = { withRoot: found[0].name === 'package.json', members: lockstepMembers(root, found[0].current) };
-  const byNpm = npm.withRoot || npm.members.length > 0;
+  const npm = { withRoot: found[0].name === 'package.json', packages: lockstepPackages(root, found[0].current) };
+  const byNpm = npm.withRoot || npm.packages.length > 0;
   const byText = found.filter((f) => f.name !== 'package.json');
-  const bumped = [...found.map((f) => f.name), ...npm.members.map((m) => m.name)];
+  const bumped = [...found.map((f) => f.name), ...npm.packages.map((p) => p.name)];
   if (byNpm && fs.existsSync(path.join(root, 'package-lock.json'))) bumped.push('package-lock.json');
 
   const range = defaultRange(root);
@@ -275,8 +302,18 @@ const release = (root, { version, keep, dryRun, date }) => {
   // GitHub one, and without it the entry simply carries no attribution.
   const slug = repoSlug(root);
   const cache = new Map();
-  const filled = fill(fs.readFileSync(logFile, 'utf8'), {
+  const text = fs.readFileSync(logFile, 'utf8');
+  let byLine;
+  try {
+    byLine = commitsByLine(logFile, root);
+  } catch {
+    throw new ReleaseError(`release: git cannot blame CHANGELOG.md in ${root}; nothing was written.`);
+  }
+  // A kept entry takes no line's commit: its link waits for the release that moves it.
+  for (const e of parseEntries(text)) if (e.kind === 'unreleased' && keep.has(leadIssue(e))) byLine.delete(e.line);
+  const filled = fill(text, {
     byIssue,
+    byLine,
     resolve: slug ? (sha) => authorHandle(slug, sha, root, cache) : () => null,
   });
 
@@ -285,12 +322,13 @@ const release = (root, { version, keep, dryRun, date }) => {
   const eol = filled.text.includes('\r\n') ? '\r\n' : '\n';
   const result = moveUnreleased(filled.text.split(eol), { version, date, keep });
 
-  const warnings = [
-    ...result.strays.map((n) => `release: --keep #${n} matches no [Unreleased] entry.`),
-    ...[...new Set(filled.unmatched)]
-      .filter((n) => !keep.has(n))
-      .map((n) => `release: #${n} has no closing commit in ${range}; its entry moved without a commit link: add a "Fixes #${n}" trailer, or link it by hand.`),
-  ];
+  // A moved entry with no link is one the commit-link lint refuses the release commit.
+  const unlinked = [...new Set(filled.unmatched)].filter((n) => !keep.has(n)).map((n) => `#${n}`);
+  if (unlinked.length > 0) {
+    throw new ReleaseError(`release: ${unlinked.join(', ')} ${unlinked.length === 1 ? 'has' : 'have'} no closing commit in ${range} and no committed [Unreleased] line to link: commit the entry with its code, or add a "Fixes #N" trailer; nothing was written.`);
+  }
+  refuseUnpassed([...new Set(filled.fromLine)], root);
+  const warnings = result.strays.map((n) => `release: --keep #${n} matches no [Unreleased] entry.`);
 
   // npm goes first: it is the write that can still fail, and then nothing else is written.
   if (!dryRun) {

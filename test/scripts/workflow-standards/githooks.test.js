@@ -7,8 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../../lib/harness');
 const {
   WORKFLOW_DIR, makeRepo, makeGhStub, ghCalls, runScript, linkedClaudeHome,
@@ -37,7 +38,7 @@ const isOurs = (value) => value !== null && fs.existsSync(value) && fs.realpathS
 const heal = (repo, claudeHome) => {
   const stub = makeGhStub();
   const res = runScript(repo, { pathPrefix: stub.binDir, claudeHome });
-  expect(res.code === 0, `the heal runs clean, got ${res.code}: ${res.output}`).toBeTruthy();
+  assert.strictEqual(res.code, 0, `the heal runs clean, got ${res.code}: ${res.output}`);
   return res.output;
 };
 
@@ -49,16 +50,16 @@ describe('standards.js: the git hooks', () => {
   test('a repo with no core.hooksPath on a machine with no engine link gets the kit\'s own folder, and nothing saved', () => {
     const repo = makeRepo();
     heal(repo);
-    expect(configOf(repo, 'core.hooksPath'), 'core.hooksPath is the kit\'s workflow/githooks').toBe(KIT_HOOKS);
-    expect(configOf(repo, 'workkit.hooksPath'), 'there was no folder of its own to save').toBe(null);
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), KIT_HOOKS, 'core.hooksPath is the kit\'s workflow/githooks');
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), null, 'there was no folder of its own to save');
   });
 
   test('with ~/.claude/workkit linked at the kit, the heal names the link\'s githooks, so a plugin update keeps it', () => {
     const home = linkedClaudeHome();
     const repo = makeRepo();
     const said = heal(repo, home.claude);
-    expect(configOf(repo, 'core.hooksPath'), 'core.hooksPath is the engine link\'s spelling').toBe(viaLink(home));
-    expect(said.includes(`git hooks: set core.hooksPath → ${viaLink(home)}`), `the line names the link's path, got: ${said}`).toBeTruthy();
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), viaLink(home), 'core.hooksPath is the engine link\'s spelling');
+    assert.ok(said.includes(`git hooks: set core.hooksPath → ${viaLink(home)}`), `the line names the link's path, got: ${said}`);
   });
 
   test('a repo on the kit\'s real folder is repointed to the link\'s spelling with nothing saved; a second run changes nothing', () => {
@@ -66,24 +67,24 @@ describe('standards.js: the git hooks', () => {
     const repo = makeRepo();
     spawnSync('git', ['config', '--local', 'core.hooksPath', KIT_HOOKS], { cwd: repo });
     const first = heal(repo, home.claude);
-    expect(configOf(repo, 'core.hooksPath'), 'repointed to the engine link\'s spelling').toBe(viaLink(home));
-    expect(configOf(repo, 'workkit.hooksPath'), 'the same kit under another spelling is never saved as the repo\'s own').toBe(null);
-    expect(first.includes(`git hooks: repointed core.hooksPath → ${viaLink(home)}`), `the line's verb is repointed, got: ${first}`).toBeTruthy();
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), viaLink(home), 'repointed to the engine link\'s spelling');
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), null, 'the same kit under another spelling is never saved as the repo\'s own');
+    assert.ok(first.includes(`git hooks: repointed core.hooksPath → ${viaLink(home)}`), `the line's verb is repointed, got: ${first}`);
     const second = heal(repo, home.claude);
-    expect(second.includes(`git hooks: installed (${viaLink(home)})`), `the second run reads installed, got: ${second}`).toBeTruthy();
-    expect(configOf(repo, 'core.hooksPath'), 'the second run leaves the path as the first left it').toBe(viaLink(home));
-    expect(configOf(repo, 'workkit.hooksPath'), 'and still saves nothing').toBe(null);
+    assert.ok(second.includes(`git hooks: installed (${viaLink(home)})`), `the second run reads installed, got: ${second}`);
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), viaLink(home), 'the second run leaves the path as the first left it');
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), null, 'and still saves nothing');
   });
 
   test('a repo on .husky/_ keeps it in workkit.hooksPath and gets ours; a second run changes nothing', () => {
     const repo = makeRepo();
     spawnSync('git', ['config', '--local', 'core.hooksPath', '.husky/_'], { cwd: repo });
     heal(repo);
-    expect(configOf(repo, 'workkit.hooksPath'), 'the repo\'s own folder is saved for ours to chain to').toBe('.husky/_');
-    expect(isOurs(configOf(repo, 'core.hooksPath')), `core.hooksPath is the kit's githooks, got: ${configOf(repo, 'core.hooksPath')}`).toBeTruthy();
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), '.husky/_', 'the repo\'s own folder is saved for ours to chain to');
+    assert.ok(isOurs(configOf(repo, 'core.hooksPath')), `core.hooksPath is the kit's githooks, got: ${configOf(repo, 'core.hooksPath')}`);
     const first = [configOf(repo, 'core.hooksPath'), configOf(repo, 'workkit.hooksPath')];
     heal(repo);
-    expect([configOf(repo, 'core.hooksPath'), configOf(repo, 'workkit.hooksPath')].join(' | '), 'the second run leaves both keys as the first left them, ours never saved over theirs').toBe(first.join(' | '));
+    assert.deepStrictEqual([configOf(repo, 'core.hooksPath'), configOf(repo, 'workkit.hooksPath')], first, 'the second run leaves both keys as the first left them, ours never saved over theirs');
   });
 
   test('a core.hooksPath naming a kit folder that no longer exists is repointed to ours, nothing saved', () => {
@@ -93,9 +94,9 @@ describe('standards.js: the git hooks', () => {
       const repo = makeRepo();
       spawnSync('git', ['config', '--local', 'core.hooksPath', value], { cwd: repo });
       const said = heal(repo);
-      expect(configOf(repo, 'core.hooksPath'), `${what}: core.hooksPath is ours`).toBe(KIT_HOOKS);
-      expect(configOf(repo, 'workkit.hooksPath'), `${what}: a kit's folder is never saved as the repo's own`).toBe(null);
-      expect(said.includes(`git hooks: repointed core.hooksPath → ${KIT_HOOKS}`), `${what}: the line's verb is repointed, got: ${said}`).toBeTruthy();
+      assert.strictEqual(configOf(repo, 'core.hooksPath'), KIT_HOOKS, `${what}: core.hooksPath is ours`);
+      assert.strictEqual(configOf(repo, 'workkit.hooksPath'), null, `${what}: a kit's folder is never saved as the repo's own`);
+      assert.ok(said.includes(`git hooks: repointed core.hooksPath → ${KIT_HOOKS}`), `${what}: the line's verb is repointed, got: ${said}`);
     }
   });
 });
@@ -112,24 +113,23 @@ describe('standards.js --git-hooks <repo>: the git hooks step alone', () => {
   test('hooks not set: exit 0, ours set, the one set line on stdout with no indent, and no other step ran', () => {
     const repo = makeRepo();
     const res = gitHooks(repo);
-    expect(res.code, `exit 0, got: ${res.output}`).toBe(0);
-    expect(configOf(repo, 'core.hooksPath'), 'core.hooksPath is the kit\'s workflow/githooks').toBe(KIT_HOOKS);
-    expect(res.stdout, `the set line alone, on stdout, got: ${res.output}`).toBe(`✓ git hooks: set core.hooksPath → ${KIT_HOOKS}\n`);
-    expect(res.stderr, 'nothing on stderr').toBe('');
-    expect(res.calls.length, `the labels and claims steps never ran, gh calls: ${JSON.stringify(res.calls)}`).toBe(0);
-    expect(fs.existsSync(path.join(repo, '.gitignore')), 'the ignore lines step never ran').toBe(false);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.output}`);
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), KIT_HOOKS, 'core.hooksPath is the kit\'s workflow/githooks');
+    assert.strictEqual(res.stdout, `✓ git hooks: set core.hooksPath → ${KIT_HOOKS}\n`, `the set line alone, on stdout, got: ${res.output}`);
+    assert.strictEqual(res.stderr, '', 'nothing on stderr');
+    assert.strictEqual(res.calls.length, 0, `the labels and claims steps never ran, gh calls: ${JSON.stringify(res.calls)}`);
+    assert.strictEqual(fs.existsSync(path.join(repo, '.gitignore')), false, 'the ignore lines step never ran');
   });
 
   test('a repo on .husky/_: its folder saved to workkit.hooksPath and named on the line, ours set', () => {
     const repo = makeRepo();
     spawnSync('git', ['config', '--local', 'core.hooksPath', '.husky/_'], { cwd: repo });
     const res = gitHooks(repo);
-    expect(res.code, `exit 0, got: ${res.output}`).toBe(0);
-    expect(configOf(repo, 'workkit.hooksPath'), 'the repo\'s own folder is saved for ours to chain to').toBe('.husky/_');
-    expect(configOf(repo, 'core.hooksPath'), 'core.hooksPath is ours').toBe(KIT_HOOKS);
-    expect(res.stdout, `the line names the saved folder, got: ${res.output}`)
-      .toBe(`✓ git hooks: set core.hooksPath → ${KIT_HOOKS}; the repo's own hooks in .husky/_ run after ours\n`);
-    expect(res.stderr, 'nothing on stderr').toBe('');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.output}`);
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), '.husky/_', 'the repo\'s own folder is saved for ours to chain to');
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), KIT_HOOKS, 'core.hooksPath is ours');
+    assert.strictEqual(res.stdout, `✓ git hooks: set core.hooksPath → ${KIT_HOOKS}; the repo's own hooks in .husky/_ run after ours\n`, `the line names the saved folder, got: ${res.output}`);
+    assert.strictEqual(res.stderr, '', 'nothing on stderr');
   });
 
   test('a kit-like folder (a removed kit\'s githooks) is repointed to ours, nothing saved', () => {
@@ -137,11 +137,11 @@ describe('standards.js --git-hooks <repo>: the git hooks step alone', () => {
     const gone = gitPath(path.join(mkTmp('wf-std-'), 'gone-kit', 'workflow', 'githooks'));
     spawnSync('git', ['config', '--local', 'core.hooksPath', gone], { cwd: repo });
     const res = gitHooks(repo);
-    expect(res.code, `exit 0, got: ${res.output}`).toBe(0);
-    expect(configOf(repo, 'core.hooksPath'), 'core.hooksPath is ours').toBe(KIT_HOOKS);
-    expect(configOf(repo, 'workkit.hooksPath'), 'a kit\'s folder is never saved as the repo\'s own').toBe(null);
-    expect(res.stdout, `the line's verb is repointed, got: ${res.output}`).toBe(`✓ git hooks: repointed core.hooksPath → ${KIT_HOOKS}\n`);
-    expect(res.stderr, 'nothing on stderr').toBe('');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.output}`);
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), KIT_HOOKS, 'core.hooksPath is ours');
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), null, 'a kit\'s folder is never saved as the repo\'s own');
+    assert.strictEqual(res.stdout, `✓ git hooks: repointed core.hooksPath → ${KIT_HOOKS}\n`, `the line's verb is repointed, got: ${res.output}`);
+    assert.strictEqual(res.stderr, '', 'nothing on stderr');
   });
 
   test('a git config that cannot be written: the warning naming the fix, exit 1, nothing set', () => {
@@ -150,12 +150,11 @@ describe('standards.js --git-hooks <repo>: the git hooks step alone', () => {
     fs.writeFileSync(path.join(repo, '.git', 'config.lock'), '');
     const res = gitHooks(repo);
     const root = gitPath(fs.realpathSync(repo));
-    expect(res.code, `the flagged step exits 1, got: ${res.output}`).toBe(1);
-    expect(configOf(repo, 'core.hooksPath'), 'nothing was set').toBe(null);
+    assert.strictEqual(res.code, 1, `the flagged step exits 1, got: ${res.output}`);
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), null, 'nothing was set');
     // git's own refusal line rides along on stderr above the step's.
-    expect(res.stderr.split('\n').includes(`⚠ git hooks: could not set core.hooksPath in ${root}; run \`git -C ${root} config core.hooksPath ${KIT_HOOKS}\``),
-      `the warning on stderr, flush left, naming the command that sets them, got: ${res.output}`).toBe(true);
-    expect(res.stdout, 'nothing on stdout').toBe('');
+    assert.strictEqual(res.stderr.split('\n').includes(`⚠ git hooks: could not set core.hooksPath in ${root}; run \`git -C ${root} config core.hooksPath ${KIT_HOOKS}\``), true, `the warning on stderr, flush left, naming the command that sets them, got: ${res.output}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
   });
 });
 
@@ -167,12 +166,12 @@ describe('workkit doctor: the git hooks', () => {
     heal(healed);
     const installed = doctor(world, healed);
     const shown = /git hooks: installed \(([^)\n]+)\)/.exec(installed);
-    expect(shown !== null, `the installed line, got: ${installed}`).toBeTruthy();
-    expect(isOurs(shown[1]), `naming the kit's githooks folder, got: ${shown[1]}`).toBeTruthy();
+    assert.notStrictEqual(shown, null, `the installed line, got: ${installed}`);
+    assert.ok(isOurs(shown[1]), `naming the kit's githooks folder, got: ${shown[1]}`);
 
     const bare = makeRepo();
     const missing = doctor(world, bare);
-    expect(/git hooks: not installed; run `?workkit setup`?/.test(missing), `the warning, got: ${missing}`).toBeTruthy();
+    assert.match(missing, /git hooks: not installed; run `?workkit setup`?/, `the warning, got: ${missing}`);
   });
 
   test('doctor reads the engine link\'s spelling as installed, and a husky folder holding both hooks as not', () => {
@@ -181,7 +180,7 @@ describe('workkit doctor: the git hooks', () => {
     const linked = makeRepo();
     heal(linked, home.claude);
     const installed = doctor(world, linked);
-    expect(installed.includes(`git hooks: installed (${viaLink(home)})`), `the installed line names the link's path, got: ${installed}`).toBeTruthy();
+    assert.ok(installed.includes(`git hooks: installed (${viaLink(home)})`), `the installed line names the link's path, got: ${installed}`);
 
     const husky = makeRepo();
     for (const hook of ['pre-commit', 'commit-msg']) {
@@ -190,7 +189,7 @@ describe('workkit doctor: the git hooks', () => {
     }
     spawnSync('git', ['config', '--local', 'core.hooksPath', '.husky/_'], { cwd: husky });
     const theirs = doctor(world, husky);
-    expect(/git hooks: not installed; run `?workkit setup`?/.test(theirs), `the repo's own folder is not ours, got: ${theirs}`).toBeTruthy();
+    assert.match(theirs, /git hooks: not installed; run `?workkit setup`?/, `the repo's own folder is not ours, got: ${theirs}`);
   });
 
   test('a core.hooksPath written ~/.claude/workkit/githooks is read expanded: the heal finds it installed and leaves it, doctor agrees', () => {
@@ -202,12 +201,12 @@ describe('workkit doctor: the git hooks', () => {
     const tilde = '~/.claude/workkit/githooks';
     spawnSync('git', ['config', '--local', 'core.hooksPath', tilde], { cwd: repo });
     const res = runScript(repo, { pathPrefix: makeGhStub().binDir, claudeHome: claude, env: { HOME: world.env.HOME } });
-    expect(res.code === 0, `the heal runs clean, got ${res.code}: ${res.output}`).toBeTruthy();
-    expect(res.output.includes('git hooks: installed ('), `the heal reads the tilde spelling as installed, got: ${res.output}`).toBeTruthy();
-    expect(configOf(repo, 'core.hooksPath'), 'the heal leaves the tilde spelling as it was').toBe(tilde);
-    expect(configOf(repo, 'workkit.hooksPath'), 'and saves nothing').toBe(null);
+    assert.strictEqual(res.code, 0, `the heal runs clean, got ${res.code}: ${res.output}`);
+    assert.ok(res.output.includes('git hooks: installed ('), `the heal reads the tilde spelling as installed, got: ${res.output}`);
+    assert.strictEqual(configOf(repo, 'core.hooksPath'), tilde, 'the heal leaves the tilde spelling as it was');
+    assert.strictEqual(configOf(repo, 'workkit.hooksPath'), null, 'and saves nothing');
     const said = doctor(world, repo);
-    expect(said.includes('git hooks: installed ('), `doctor reads the tilde spelling as installed, got: ${said}`).toBeTruthy();
+    assert.ok(said.includes('git hooks: installed ('), `doctor reads the tilde spelling as installed, got: ${said}`);
   });
 
   test('doctor run from a subfolder of a healed repo names the installed hooks', () => {
@@ -217,12 +216,12 @@ describe('workkit doctor: the git hooks', () => {
     const sub = path.join(repo, 'lib', 'deep');
     fs.mkdirSync(sub, { recursive: true });
     const said = doctor(world, sub);
-    expect(said.includes(`git hooks: installed (${KIT_HOOKS})`), `the installed line from the subfolder, got: ${said}`).toBeTruthy();
+    assert.ok(said.includes(`git hooks: installed (${KIT_HOOKS})`), `the installed line from the subfolder, got: ${said}`);
 
     // git reads a relative core.hooksPath from the repo's root, so doctor must too.
     const relative = path.relative(fs.realpathSync(repo), fs.realpathSync(HOOKS)).split(path.sep).join('/');
     spawnSync('git', ['config', '--local', 'core.hooksPath', relative], { cwd: repo });
     const fromSub = doctor(world, sub);
-    expect(/git hooks: installed \(/.test(fromSub), `a root-relative spelling of the kit's folder reads installed from the subfolder, got: ${fromSub}`).toBeTruthy();
+    assert.match(fromSub, /git hooks: installed \(/, `a root-relative spelling of the kit's folder reads installed from the subfolder, got: ${fromSub}`);
   });
 });

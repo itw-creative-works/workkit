@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, start, until,
+  describe, test, mkTmp, run, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, shellPath, homeEnv, joinPath, samePath, skipWithoutCaughtSignal, stubToolJs,
@@ -119,7 +120,7 @@ const mkProject = ({
 // project got there by entering it.
 const build = (world, args) => {
   const res = run(process.execPath, [SCRIPT, ...args], { cwd: world.root, env: world.env });
-  expect(!res.timedOut, 'build.js finished (no timeout)').toBeTruthy();
+  assert.ok(!res.timedOut, 'build.js finished (no timeout)');
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
@@ -129,8 +130,8 @@ const sameDir = (a, b) => samePath(a, b, process.platform);
 // The one stderr line a refusal prints, which must open with `opening`.
 const assertOneLine = (err, opening, what) => {
   const lines = err.trim().split('\n');
-  expect(lines.length, `${what} prints one stderr line, got: ${err}`).toBe(1);
-  expect(lines[0].startsWith(opening), `${what} opens with "${opening}", got: ${lines[0]}`).toBeTruthy();
+  assert.strictEqual(lines.length, 1, `${what} prints one stderr line, got: ${err}`);
+  assert.ok(lines[0].startsWith(opening), `${what} opens with "${opening}", got: ${lines[0]}`);
 };
 
 // One user group of two links, and the sidebar it should publish: the app's
@@ -148,47 +149,40 @@ const withAds = () => {
   return { ...app, links: [...app.links, { header: true, label: ADS.header }, ...ADS.links] };
 };
 
-// Key order is the writer's business; the data is what the sidebar renders.
-const canon = (value) => {
-  if (Array.isArray(value)) return value.map(canon);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canon(value[key])]));
-  }
-  return value;
-};
+// Key order is the writer's business: the data is what the sidebar renders.
 const assertSidebar = (file, expected, what) => {
-  expect(JSON.stringify(canon(readJson5(file))), what).toBe(JSON.stringify(canon(expected)));
+  assert.deepStrictEqual(readJson5(file), expected, what);
 };
 
 const assertAppSidebar = (world, what) => {
-  expect(fs.readFileSync(world.sidebar).equals(fs.readFileSync(world.appSidebar)), what).toBeTruthy();
+  assert.ok(fs.readFileSync(world.sidebar).equals(fs.readFileSync(world.appSidebar)), what);
 };
 
 const assertBuilt = (world, code, out) => {
-  expect(code, `the build goes on and exits 0: ${out}`).toBe(0);
-  expect(world.npms().some((call) => eqArgv(call.slice(-2), ['run', 'build'])), `the build ran: ${fmtCalls(world.npms())}`).toBeTruthy();
-  expect(fs.existsSync(path.join(world.project, 'targets', 'web', 'dist')), 'and the output is there').toBeTruthy();
+  assert.strictEqual(code, 0, `the build goes on and exits 0: ${out}`);
+  assert.ok(world.npms().some((call) => eqArgv(call.slice(-2), ['run', 'build'])), `the build ran: ${fmtCalls(world.npms())}`);
+  assert.ok(fs.existsSync(path.join(world.project, 'targets', 'web', 'dist')), 'and the output is there');
 };
 
 describe('workflow/publish/build.js: install', () => {
   test('install runs npm install with the project dir as the working directory', () => {
     const world = mkProject();
     const { code, out, err } = build(world, ['install', world.project]);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
     const npms = world.npms();
-    expect(npms.length, `one npm call: ${fmtCalls(npms)}`).toBe(1);
+    assert.strictEqual(npms.length, 1, `one npm call: ${fmtCalls(npms)}`);
     const [cwd, , ...argv] = npms[0];
-    expect(sameDir(cwd, world.project), `npm install, run inside the project, got: ${fmtCalls(npms)}`).toBeTruthy();
-    expect(argv, 'npm install, nothing more').toEqual(['install']);
+    assert.ok(sameDir(cwd, world.project), `npm install, run inside the project, got: ${fmtCalls(npms)}`);
+    assert.deepStrictEqual(argv, ['install'], 'npm install, nothing more');
 
     const failing = mkProject({ installExit: 7 });
-    expect(build(failing, ['install', failing.project]).code, 'and the exit is npm’s own').toBe(7);
+    assert.strictEqual(build(failing, ['install', failing.project]).code, 7, 'and the exit is npm’s own');
   });
 
   test('with no npm on PATH, install names the program it could not start and answers 1', () => {
     const world = mkProject();
     const { code, out, err } = build({ ...world, env: { ...world.env, PATH: pathWithout('npm') } }, ['install', world.project]);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assertOneLine(err, 'build: could not start npm', 'the program that never started');
   });
 });
@@ -197,24 +191,24 @@ describe('workflow/publish/build.js: mint', () => {
   test('mint runs the project’s own omega at the project, and a minted logo is success', () => {
     const world = mkProject();
     const { code, out, err } = build(world, ['mint', world.project]);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
     const mints = world.mints();
-    expect(mints.length, `one call of the project’s omega: ${fmtCalls(mints)}`).toBe(1);
-    expect(sameDir(mints[0][0], world.project), `run at the project, got: ${fmtCalls(mints)}`).toBeTruthy();
+    assert.strictEqual(mints.length, 1, `one call of the project’s omega: ${fmtCalls(mints)}`);
+    assert.ok(sameDir(mints[0][0], world.project), `run at the project, got: ${fmtCalls(mints)}`);
   });
 
   test('a mint that exits 0 and leaves no logo folder exits 1 and says so', () => {
     const world = mkProject({ mint: 'nothing' });
     const { code, err } = build(world, ['mint', world.project]);
-    expect(code, `exit 1: ${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1: ${err}`);
     assertOneLine(err, 'build: the mint left no logo at', 'the missing logo');
   });
 
   test('a mint that fails exits non-zero with its own output shown', () => {
     const world = mkProject({ mint: 'fails' });
     const { code, out, err } = build(world, ['mint', world.project]);
-    expect(code !== 0, `non-zero: ${out}${err}`).toBeTruthy();
-    expect(err.includes('omega: the brandmark could not be read'), `what the mint said passes through, got: ${out}${err}`).toBeTruthy();
+    assert.notStrictEqual(code, 0, `non-zero: ${out}${err}`);
+    assert.ok(err.includes('omega: the brandmark could not be read'), `what the mint said passes through, got: ${out}${err}`);
   });
 });
 
@@ -222,29 +216,28 @@ describe('workflow/publish/build.js: build', () => {
   test('build hands the prefix to the build as OMEGA_PATH_PREFIX and succeeds when dist exists', () => {
     const world = mkProject();
     const { code, out, err } = build(world, ['build', world.project, '/x/']);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
     const npms = world.npms();
-    expect(npms.length, `one npm call: ${fmtCalls(npms)}`).toBe(1);
+    assert.strictEqual(npms.length, 1, `one npm call: ${fmtCalls(npms)}`);
     const [, prefix, ...argv] = npms[0];
-    expect(argv.length === 4 && argv[0] === '--prefix' && eqArgv(argv.slice(2), ['run', 'build']),
-      `the web target’s build script, got: ${fmtCalls([argv])}`).toBeTruthy();
-    expect(sameDir(argv[1], path.join(world.project, 'targets', 'web')), `in the web target, got: ${fmtCalls([argv])}`).toBeTruthy();
-    expect(prefix, 'the build was told the prefix the site serves at').toBe('/x/');
-    expect(fs.existsSync(path.join(world.project, 'targets', 'web', 'dist')), 'and the output is there').toBeTruthy();
+    assert.deepStrictEqual({ flag: argv[0], script: argv.slice(2) }, { flag: '--prefix', script: ['run', 'build'] }, `the web target’s build script, got: ${fmtCalls([argv])}`);
+    assert.ok(sameDir(argv[1], path.join(world.project, 'targets', 'web')), `in the web target, got: ${fmtCalls([argv])}`);
+    assert.strictEqual(prefix, '/x/', 'the build was told the prefix the site serves at');
+    assert.ok(fs.existsSync(path.join(world.project, 'targets', 'web', 'dist')), 'and the output is there');
   });
 
   test('a build that exits 0 and leaves no dist exits 1 and says so', () => {
     const world = mkProject({ build: 'nothing' });
     const { code, err } = build(world, ['build', world.project, '/x/']);
-    expect(code, `exit 1: ${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1: ${err}`);
     assertOneLine(err, 'build: the build left no output at', 'the missing output');
   });
 
   test('a build that fails exits non-zero with its own output shown', () => {
     const world = mkProject({ build: 'fails' });
     const { code, out, err } = build(world, ['build', world.project, '/x/']);
-    expect(code !== 0, `non-zero: ${out}${err}`).toBeTruthy();
-    expect(err.includes('omega: the build could not resolve a page'), `what the build said passes through, got: ${out}${err}`).toBeTruthy();
+    assert.notStrictEqual(code, 0, `non-zero: ${out}${err}`);
+    assert.ok(err.includes('omega: the build could not resolve a page'), `what the build said passes through, got: ${out}${err}`);
   });
 });
 
@@ -257,11 +250,11 @@ describe('workflow/publish/build.js: site.sidebar', () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] } });
     const folder = shellPath(world.env.WORKFLOW_HOME);
     const { code, out, err } = build({ ...world, env: { ...world.env, WORKFLOW_HOME: folder, PATH: NODE_DIR } }, ['build', world.project, '/x/']);
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the one line').toBe(`workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(err), `no stack line, got: ${err}`).toBe(false);
-    expect(world.npms(), 'and no build ran').toEqual([]);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
+    assert.deepStrictEqual(world.npms(), [], 'and no build ran');
     assertAppSidebar(world, 'and the clone\'s sidebar is the app\'s, untouched');
   });
 
@@ -269,7 +262,7 @@ describe('workflow/publish/build.js: site.sidebar', () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] } });
     const { code, out, err } = build(world, ['build', world.project, '/x/']);
     assertBuilt(world, code, `${out}${err}`);
-    expect(!`${out}${err}`.includes(SIDEBAR_WARNING), `a valid group draws no warning, got: ${out}${err}`).toBeTruthy();
+    assert.ok(!`${out}${err}`.includes(SIDEBAR_WARNING), `a valid group draws no warning, got: ${out}${err}`);
     assertSidebar(world.builtSidebar, withAds(),
       'the build saw the app\'s sidebar, then the group\'s header row, then its two links with label, href and icon');
     assertAppSidebar(world, 'after build.js exits the clone\'s file is the app\'s again, byte for byte');
@@ -283,12 +276,12 @@ describe('workflow/publish/build.js: site.sidebar', () => {
     assertBuilt(world, code, `${out}${err}`);
     const text = fs.readFileSync(world.builtSidebar, 'utf8');
     const at = text.lastIndexOf(ADS.header);
-    expect(at >= 0, `the merged file holds the group's header, got: ${text}`).toBeTruthy();
+    assert.ok(at >= 0, `the merged file holds the group's header, got: ${text}`);
     let i = text.lastIndexOf('{', at);
     const rows = [];
     while (rows.length < 1 + ADS.links.length) {
       while (/[\s,]/.test(text[i])) i += 1;
-      expect(text[i], `row ${rows.length + 1} opens an object in: ${text.slice(i - 40, i + 200)}`).toBe('{');
+      assert.strictEqual(text[i], '{', `row ${rows.length + 1} opens an object in: ${text.slice(i - 40, i + 200)}`);
       let depth = 0;
       let end = i;
       do {
@@ -304,15 +297,15 @@ describe('workflow/publish/build.js: site.sidebar', () => {
       }
       i = end;
     }
-    expect(JSON.stringify(canon(rows)), 'the header row, then the two links, each whole').toBe(JSON.stringify(canon([{ header: true, label: ADS.header }, ...ADS.links])));
+    assert.deepStrictEqual(rows, [{ header: true, label: ADS.header }, ...ADS.links], 'the header row, then the two links, each whole');
   });
 
   test('no site.sidebar leaves the clone\'s sidebar.json byte-identical to the app\'s', () => {
     const world = mkProject({ site: { repo: 'owner/workkit' } });
     const { code, out, err } = build(world, ['build', world.project, '/x/']);
     assertBuilt(world, code, `${out}${err}`);
-    expect(!`${out}${err}`.includes(SIDEBAR_WARNING), `an absent key draws no warning, got: ${out}${err}`).toBeTruthy();
-    expect(fs.readFileSync(world.sidebar).equals(fs.readFileSync(APP_SIDEBAR)), 'the file is the app\'s, byte for byte').toBeTruthy();
+    assert.ok(!`${out}${err}`.includes(SIDEBAR_WARNING), `an absent key draws no warning, got: ${out}${err}`);
+    assert.ok(fs.readFileSync(world.sidebar).equals(fs.readFileSync(APP_SIDEBAR)), 'the file is the app\'s, byte for byte');
   });
 
   test('a site.sidebar that is not an array, or a group with no links array, warns and publishes the app\'s sidebar', () => {
@@ -324,8 +317,8 @@ describe('workflow/publish/build.js: site.sidebar', () => {
     for (const { what, sidebar } of values) {
       const world = mkProject({ site: { repo: 'owner/workkit', sidebar } });
       const { code, out, err } = build(world, ['build', world.project, '/x/']);
-      expect(`${out}${err}`.includes(SIDEBAR_WARNING), `${what}: the warning is printed, got: ${out}${err}`).toBeTruthy();
-      expect(fs.readFileSync(world.sidebar).equals(fs.readFileSync(APP_SIDEBAR)), `${what}: the file is the app's, byte for byte`).toBeTruthy();
+      assert.ok(`${out}${err}`.includes(SIDEBAR_WARNING), `${what}: the warning is printed, got: ${out}${err}`);
+      assert.ok(fs.readFileSync(world.sidebar).equals(fs.readFileSync(APP_SIDEBAR)), `${what}: the file is the app's, byte for byte`);
       assertBuilt(world, code, `${what}: ${out}${err}`);
     }
   });
@@ -334,7 +327,7 @@ describe('workflow/publish/build.js: site.sidebar', () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] } });
     for (const pass of ['first', 'second']) {
       const { code, out, err } = build(world, ['build', world.project, '/x/']);
-      expect(code, `the ${pass} build exits 0: ${out}${err}`).toBe(0);
+      assert.strictEqual(code, 0, `the ${pass} build exits 0: ${out}${err}`);
     }
     assertSidebar(world.builtSidebar, withAds(), 'the second build saw the group once after the built-ins, not twice');
     assertAppSidebar(world, 'after the second build exits the clone\'s file is the app\'s again, byte for byte');
@@ -379,7 +372,7 @@ describe('workflow/publish/build.js: the sidebar merge', () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] }, app: SCRATCH_APP });
     const { code, out, err } = build(world, ['build', world.project, '/x/']);
     assertBuilt(world, code, `${out}${err}`);
-    expect(fs.readFileSync(world.builtSidebar, 'utf8'), 'the build saw the app\'s file with the rows spliced in').toBe(SCRATCH_MERGED);
+    assert.strictEqual(fs.readFileSync(world.builtSidebar, 'utf8'), SCRATCH_MERGED, 'the build saw the app\'s file with the rows spliced in');
     assertAppSidebar(world, 'and the clone\'s file is the app\'s again, byte for byte');
   });
 
@@ -389,15 +382,15 @@ describe('workflow/publish/build.js: the sidebar merge', () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] }, app: SCRATCH_APP, build: 'hold' });
     t.after(() => { if (fs.existsSync(world.root)) fs.writeFileSync(world.go, ''); });
     const call = start(process.execPath, [SCRIPT, 'build', world.project, '/x/'], { cwd: world.root, env: world.env });
-    expect(await until(() => fs.existsSync(world.held)), `the build was reached: ${call.output()}`).toBeTruthy();
-    expect(fs.readFileSync(world.sidebar, 'utf8'), 'the clone holds the merged file while the build runs').toBe(SCRATCH_MERGED);
+    await t.waitFor(() => assert.ok(fs.existsSync(world.held), `the build was reached: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(fs.readFileSync(world.sidebar, 'utf8'), SCRATCH_MERGED, 'the clone holds the merged file while the build runs');
 
     // The step in hand ends once the held build is let go; the run must stop
     // there, by the signal, rather than finish.
     process.kill(call.pid, 'SIGTERM');
     fs.writeFileSync(world.go, '');
     const { signal } = await call.done;
-    expect(signal, `build.js ended by the signal it was sent: ${call.output()}`).toBe('SIGTERM');
+    assert.strictEqual(signal, 'SIGTERM', `build.js ended by the signal it was sent: ${call.output()}`);
     assertAppSidebar(world, 'and the clone\'s file is the app\'s again, byte for byte');
   });
 
@@ -405,8 +398,8 @@ describe('workflow/publish/build.js: the sidebar merge', () => {
     for (const how of ['fails', 'nothing']) {
       const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] }, app: SCRATCH_APP, build: how });
       const { code, out, err } = build(world, ['build', world.project, '/x/']);
-      expect(code !== 0, `the ${how} build fails: ${out}${err}`).toBeTruthy();
-      expect(fs.readFileSync(world.builtSidebar, 'utf8'), `the ${how} build saw the merged file`).toBe(SCRATCH_MERGED);
+      assert.notStrictEqual(code, 0, `the ${how} build fails: ${out}${err}`);
+      assert.strictEqual(fs.readFileSync(world.builtSidebar, 'utf8'), SCRATCH_MERGED, `the ${how} build saw the merged file`);
       assertAppSidebar(world, `after the ${how} build the clone's file is the app's again, byte for byte`);
     }
   });
@@ -422,9 +415,9 @@ describe('workflow/publish/build.js: usage', () => {
     ];
     for (const args of calls) {
       const { code, err } = build(world, args);
-      expect(code, `build.js ${args.join(' ')} exits 2: ${err}`).toBe(2);
+      assert.strictEqual(code, 2, `build.js ${args.join(' ')} exits 2: ${err}`);
       assertOneLine(err, 'usage: build.js', `build.js ${args.join(' ')}`);
     }
-    expect(world.npms().length + world.mints().length, 'and no tool ran for any of them').toBe(0);
+    assert.strictEqual(world.npms().length + world.mints().length, 0, 'and no tool ran for any of them');
   });
 });

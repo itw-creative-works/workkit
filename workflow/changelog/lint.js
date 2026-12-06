@@ -143,6 +143,16 @@ const sectionHeadingAt = (lines, entry) => {
 };
 
 /**
+ * The issue an entry is for: the number of the issue link it opens with.
+ * @param {object} entry from parseEntries
+ * @returns {string|null} null when the entry opens with no issue link
+ */
+const leadIssue = (entry) => {
+  const issue = ISSUE_LINK_RE.exec(entry.prose);
+  return issue && issue.index === 0 ? issue[1] : null;
+};
+
+/**
  * Judge one entry against every rule.
  * @param {object} entry from parseEntries
  * @returns {Array<{line: number, rule: string, message: string}>}
@@ -162,7 +172,7 @@ const lintEntry = (entry) => {
   // Only an entry naming its issue can be linked: the generator finds commits
   // through their closing trailers. `(no issue)` therefore means no links,
   // a nudge toward filing one, never a demand for a hand-typed sha.
-  if (entry.kind === 'released' && /^\[#\d+\]/.test(entry.prose) && !(meta && COMMIT_RE.test(meta[0]))) {
+  if (entry.kind === 'released' && leadIssue(entry) !== null && !(meta && COMMIT_RE.test(meta[0]))) {
     fail('commit-link', 'a released entry must carry its commit link (`[`1de1308`](…/commit/1de1308)`). Run changelog-links.js. The links are generated at release time, never typed.');
   }
 
@@ -331,10 +341,10 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-// Exported for the guards (RULES, parseEntries, lintText), for
-// changelog-links.js, which must agree with this file about what an entry looks
-// like and what "already has its links" means, and for release.js and cut.js,
-// which find a section's heading by the same rule: one home, no second copy.
+// Exported for the guards (RULES, parseEntries, lintText), for changelog-links.js,
+// which must agree with this file on an entry's shape and issue and on "already
+// linked", and for release.js and cut.js, which find a section's heading and an
+// entry's issue by the same rule: one home, no second copy.
 module.exports = {
-  RULES, COMMIT_RE, ISSUE_LINK_RE, META_RE, SECTION_RE, sectionKind, parseEntries, sectionHeadingAt, lintText,
+  RULES, COMMIT_RE, ISSUE_LINK_RE, META_RE, SECTION_RE, sectionKind, parseEntries, sectionHeadingAt, leadIssue, lintText,
 };

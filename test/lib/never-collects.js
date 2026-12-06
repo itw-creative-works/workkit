@@ -2,7 +2,8 @@
 // once and waits uncollected while the parent lives, the state a liveness check
 // must read as gone.
 
-const { expect, until, start, SPAWN_DEADLINE } = require('./harness');
+const assert = require('node:assert/strict');
+const { start, SPAWN_DEADLINE } = require('./harness');
 const { BASH, NO_RC } = require('./platform');
 
 // Starts a short child, prints its pid and becomes `tail`, a parent that never
@@ -18,11 +19,12 @@ const startNeverCollects = (prefix = '') => start(BASH, [...NO_RC, '-c', NEVER_C
 
 /**
  * The child's pid the parent printed, once it is whole.
+ * @param {object} t - the case's context, whose waitFor waits
  * @param {object} parent - startNeverCollects()'s handle
  * @returns {Promise<number>}
  */
-const childOf = async (parent) => {
-  expect(await until(() => /^\d+\n$/.test(parent.stdout())), `the parent printed its child's pid, got: ${parent.output()}`).toBe(true);
+const childOf = async (t, parent) => {
+  await t.waitFor(() => assert.match(parent.stdout(), /^\d+\n$/, `the parent printed its child's pid, got: ${parent.output()}`), { timeout: SPAWN_DEADLINE });
   return Number(parent.stdout().trim());
 };
 

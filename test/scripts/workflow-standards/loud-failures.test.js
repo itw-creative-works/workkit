@@ -4,7 +4,8 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const { handLock, claimNaming, tagOf } = require('../../lib/supervise');
 const {
   SYSTEM_PATH, NODE_DIR, gitPath, which, linkTool, joinPath,
@@ -28,9 +29,9 @@ describe('standards.js: it fails loudly, never silently', () => {
       WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'wh'), WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
     }, { engine: path.join(engine, 'standards.js') });
     const out = (res.stdout || '') + (res.stderr || '');
-    expect(out.includes('template missing'), `names the missing template, got: ${out}`).toBeTruthy();
-    expect(res.status, 'a partial heal exits non-zero so the caller can tell').toBe(1);
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'and the rest of the heal still ran').toBeTruthy();
+    assert.ok(out.includes('template missing'), `names the missing template, got: ${out}`);
+    assert.strictEqual(res.status, 1, 'a partial heal exits non-zero so the caller can tell');
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'and the rest of the heal still ran');
     cleanup(repo); cleanup(stub.dir); cleanup(kit);
   });
 
@@ -50,16 +51,16 @@ describe('standards.js: it fails loudly, never silently', () => {
     };
     const copy = { engine: path.join(engine, 'standards.js') };
     const state = heal(['--state', repo], env, copy);
-    expect(state.status, '--state answers without the manifest').toBe(0);
-    expect((state.stdout || '').trim(), 'and answers correctly').toBe('enabled');
+    assert.strictEqual(state.status, 0, '--state answers without the manifest');
+    assert.strictEqual((state.stdout || '').trim(), 'enabled', 'and answers correctly');
     const announce = heal(['--announce', repo], env, copy);
-    expect(announce.status, '--announce answers without the manifest').toBe(0);
-    expect((announce.stdout || '').includes('--enable'), 'and still offers').toBeTruthy();
+    assert.strictEqual(announce.status, 0, '--announce answers without the manifest');
+    assert.ok((announce.stdout || '').includes('--enable'), 'and still offers');
     const healed = heal([repo], env, copy);
     const out = (healed.stdout || '') + (healed.stderr || '');
-    expect(out.includes('labels.json missing'), `the heal names the broken install, got: ${out}`).toBeTruthy();
-    expect(healed.status, 'and exits non-zero so the caller retries').toBe(1);
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the local heals still ran').toBeTruthy();
+    assert.ok(out.includes('labels.json missing'), `the heal names the broken install, got: ${out}`);
+    assert.strictEqual(healed.status, 1, 'and exits non-zero so the caller retries');
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the local heals still ran');
     cleanup(repo); cleanup(kit);
   });
 
@@ -72,22 +73,22 @@ describe('standards.js: it fails loudly, never silently', () => {
     const tag = tagOf(process.pid);
     handLock(path.join(home, '.state.lock'), { claim: claimNaming(tag), [`id.${tag}`]: '' });
     const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    expect(output.includes('without the lock'), `says it proceeded unlocked, got: ${output}`).toBeTruthy();
-    expect(fs.existsSync(path.join(home, '.state.lock')), 'the mutex it never held survives').toBeTruthy();
-    expect(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'the decline is still recorded').toBe('declined');
+    assert.ok(output.includes('without the lock'), `says it proceeded unlocked, got: ${output}`);
+    assert.ok(fs.existsSync(path.join(home, '.state.lock')), 'the mutex it never held survives');
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'declined', 'the decline is still recorded');
     // And a decline that did acquire the lock removes its own on exit.
     const home2 = mkTmp('wf-std-');
     runScript(repo, { args: ['--decline'], workflowHome: home2 });
-    expect(!fs.existsSync(path.join(home2, '.state.lock')), 'a held lock is released').toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(home2, '.state.lock')), 'a held lock is released');
     cleanup(repo); cleanup(home); cleanup(home2);
   });
 
   test('a repo settings.json that is not valid JSON never resolves to enabled', () => {
     const repo = makeRepo({ settings: 'garbage{\n' });
-    expect(runScript(repo, { args: ['--state'] }).stdout.trim(), 'an unparseable answer is not a yes').toBe('unreadable');
+    assert.strictEqual(runScript(repo, { args: ['--state'] }).stdout.trim(), 'unreadable', 'an unparseable answer is not a yes');
     const { output } = runScript(repo);
-    expect(output.includes('not valid JSON'), `and it says so, got: ${output}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(repo, '.github')), 'healing nothing until it is fixed').toBeTruthy();
+    assert.ok(output.includes('not valid JSON'), `and it says so, got: ${output}`);
+    assert.ok(!fs.existsSync(path.join(repo, '.github')), 'healing nothing until it is fixed');
     cleanup(repo);
   });
 
@@ -96,10 +97,10 @@ describe('standards.js: it fails loudly, never silently', () => {
     // tail never turns a repo on.
     for (const text of ['{ "enabled": true }{\n', '{ "version": 1, "enabled": false }{\n', '{ "enabled": true }\n{ "enabled": true }\n']) {
       const repo = makeRepo({ settings: text });
-      expect(runScript(repo, { args: ['--state'] }).stdout.trim(), `${JSON.stringify(text)} is no answer`).toBe('unreadable');
+      assert.strictEqual(runScript(repo, { args: ['--state'] }).stdout.trim(), 'unreadable', `${JSON.stringify(text)} is no answer`);
       const { output } = runScript(repo);
-      expect(!fs.existsSync(path.join(repo, '.github')), `${JSON.stringify(text)}: nothing is written into the repo, got: ${output}`).toBeTruthy();
-      expect(fs.readFileSync(path.join(repo, '.workkit', 'settings.json'), 'utf8'), `${JSON.stringify(text)}: the file stands as it was`).toBe(text);
+      assert.ok(!fs.existsSync(path.join(repo, '.github')), `${JSON.stringify(text)}: nothing is written into the repo, got: ${output}`);
+      assert.strictEqual(fs.readFileSync(path.join(repo, '.workkit', 'settings.json'), 'utf8'), text, `${JSON.stringify(text)}: the file stands as it was`);
       cleanup(repo);
     }
   });
@@ -109,8 +110,8 @@ describe('standards.js: it fails loudly, never silently', () => {
     fs.writeFileSync(path.join(home, '.repos.json'), '{ this is not json\n');
     const repo = makeRepo({ settings: null });
     const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    expect(output.includes('not valid JSON'), `says what is wrong, got: ${output}`).toBeTruthy();
-    expect(fs.readdirSync(home).filter((f) => f.includes('.tmp.')).length, 'and leaves no temp file behind').toBe(0);
+    assert.ok(output.includes('not valid JSON'), `says what is wrong, got: ${output}`);
+    assert.strictEqual(fs.readdirSync(home).filter((f) => f.includes('.tmp.')).length, 0, 'and leaves no temp file behind');
     cleanup(repo); cleanup(home);
   });
 
@@ -124,10 +125,10 @@ describe('standards.js: it fails loudly, never silently', () => {
     fs.symlinkSync(realFile, path.join(home, '.repos.json'));
     const repo = makeRepo({ settings: null });
     runScript(repo, { args: ['--decline'], workflowHome: home });
-    expect(fs.lstatSync(path.join(home, '.repos.json')).isSymbolicLink(), 'still a symlink').toBeTruthy();
+    assert.ok(fs.lstatSync(path.join(home, '.repos.json')).isSymbolicLink(), 'still a symlink');
     const written = JSON.parse(fs.readFileSync(realFile, 'utf8'));
-    expect(written.repos[gitPath(fs.realpathSync(repo))] || written.repos[gitPath(repo)], 'the real target got the decline').toBe('declined');
-    expect(written.digest.hour, 'and an unrelated key survived').toBe(9);
+    assert.strictEqual(written.repos[gitPath(fs.realpathSync(repo))] || written.repos[gitPath(repo)], 'declined', 'the real target got the decline');
+    assert.strictEqual(written.digest.hour, 9, 'and an unrelated key survived');
     cleanup(repo); cleanup(home); cleanup(realDir);
   });
 
@@ -135,8 +136,8 @@ describe('standards.js: it fails loudly, never silently', () => {
     const home = mkTmp('wf-std-');
     const repo = makeRepo();
     const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    expect(/committed answer, which wins/.test(output), `does not claim a decline it cannot deliver, got: ${output}`).toBeTruthy();
-    expect(runScript(repo, { args: ['--state'], workflowHome: home }).stdout.trim(), 'and the repo file still wins').toBe('enabled');
+    assert.match(output, /committed answer, which wins/, `does not claim a decline it cannot deliver, got: ${output}`);
+    assert.strictEqual(runScript(repo, { args: ['--state'], workflowHome: home }).stdout.trim(), 'enabled', 'and the repo file still wins');
     cleanup(repo); cleanup(home);
   });
 
@@ -152,7 +153,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     for (const [settings, want] of [['{ "version": 1, "enabled": false }\n', 'disabled'], ['{ "version": 1 }\n', 'undecided']]) {
       const repo = makeRepo({ settings });
       const res = heal(['--state', repo], { PATH: joinPath(binDir, NODE_DIR), WORKFLOW_HOME: path.join(binDir, 'wh') });
-      expect((res.stdout || '').trim(), `${settings.trim()} on a jq-less machine, stderr: ${res.stderr}`).toBe(want);
+      assert.strictEqual((res.stdout || '').trim(), want, `${settings.trim()} on a jq-less machine, stderr: ${res.stderr}`);
       cleanup(repo);
     }
     cleanup(binDir);
@@ -164,7 +165,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     fs.mkdirSync(repo);
     spawnSync('git', ['init', '-q'], { cwd: repo });
     const { stdout } = runScript(repo, { args: ['--announce'] });
-    expect(!/--enable [^'"]*has space/.test(stdout), `the suggested command must survive a paste, got: ${stdout}`).toBeTruthy();
+    assert.doesNotMatch(stdout, /--enable [^'"]*has space/, `the suggested command must survive a paste, got: ${stdout}`);
     cleanup(parent);
   });
 });

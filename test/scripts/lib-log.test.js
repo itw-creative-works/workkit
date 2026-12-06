@@ -3,7 +3,8 @@
 // real node printed (test/lib/speak.js); WORKKIT_COLOR lets a pipe read the
 // styled shape back, and nothing else is stubbed. The spinner is test/scripts/spin.test.js's.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { speak } = require('../lib/speak');
 
 const ESCAPE = '\u001b';
@@ -15,8 +16,8 @@ describe('voice: the color gate', () => {
   test('NO_COLOR beats the seam that asked for color', () => {
     const { stdout: out, stderr: err } = speak(["v.ok('engine: linked');", "v.warn('gh: careful');"],
       { TERM, WORKKIT_COLOR: '1', NO_COLOR: '1' });
-    expect(!`${out}${err}`.includes(ESCAPE), `nothing is styled, got: ${JSON.stringify(out + err)}`).toBeTruthy();
-    expect(out, `and the words are the same, got: ${JSON.stringify(out)}`).toBe('✓ engine: linked\n');
+    assert.ok(!`${out}${err}`.includes(ESCAPE), `nothing is styled, got: ${JSON.stringify(out + err)}`);
+    assert.strictEqual(out, '✓ engine: linked\n', `and the words are the same, got: ${JSON.stringify(out)}`);
   });
 });
 
@@ -25,6 +26,6 @@ describe('voice: plain', () => {
     const { stdout: out } = speak([
       "process.stdout.write(v.plain('  ✓ engine: linked a → b\\n· engine: current\\nplain line\\n'));",
     ], { TERM });
-    expect(out, `only the opening goes, got: ${JSON.stringify(out)}`).toBe('engine: linked a → b\nengine: current\nplain line\n');
+    assert.strictEqual(out, 'engine: linked a → b\nengine: current\nplain line\n', `only the opening goes, got: ${JSON.stringify(out)}`);
   });
 });

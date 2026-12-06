@@ -16,7 +16,7 @@ import { HealHeld, exitOf, healArms, held, started } from './commit-gate/heal.js
 import { issueView } from './gh.js';
 import { scriptShellExeOf, userDirOf } from './log.js';
 import { markerPath, reviewMarkerPath, suiteMarkerPath, windowsKit } from './markers.js';
-import { viewHasProof, viewStage } from './proof.js';
+import { unpassedOf, viewHasProof, viewStage } from './proof.js';
 import { loadSettings, logDirOf, parseJson } from './settings.js';
 import { LONG_RUN_MS, hasTestScript, suiteProved, suiteRecordMs, treeHash } from './suite.js';
 import { isCodePath, isTestPath } from './test-reminder.js';
@@ -43,7 +43,7 @@ const lines = (text) => String(text ?? '').split('\n').filter(Boolean);
 const newFilesText = (list) => `the commit adds new source files (${list}) but touches no test file. The test obligation scales with the change (AGENTS.md §6): write/extend tests for the new files, stage them, then commit.`;
 // npm's script shell (workflow/script-shell.js) says it too.
 export const lintText = (stderr) => `the CHANGELOG entry does not match the format (see docs/project-state.md). ${chomp(stderr)}`;
-const unpassedText = (list) => `the message names issues the owner has not passed: ${list}. The owner's pass moves an issue to status:complete before a commit names it (docs/project-state.md, "The park"): leave the work uncommitted until then, or drop the reference.`;
+const unpassedText = (list) => `the message names issues the owner has not passed: ${list}. Drop each reference and commit again: the work rides as code only, and a commit never waits on a pass. A message names an issue once the owner's pass moves it to status:complete (docs/project-state.md, "The park").`;
 const unprovedText = (list) => `the message closes${list}, and no comment there opens with a \`Proof:\` line. A proof is a hard gate (docs/project-state.md, "The proof"): the agent that built the item comments the Proof: line first, one entry per layer with the command or the reason it was skipped, and only then does the trailer close the issue.`;
 const sharedText = (trailers) => {
   const open = trailers.flatMap(({ issues }) => issues.slice(1).map((n) => `#${n}`)).join(' ');
@@ -151,8 +151,8 @@ async function issueChecks(facts, message, notices) {
       continue;
     }
     if (stage === 'pull') continue;
-    if (stage === 'none') unpassed.push(`#${n} has no status label`);
-    else if (stage !== 'closed' && stage !== 'status:complete') unpassed.push(`#${n} is at ${stage}`);
+    const said = unpassedOf(n, stage);
+    if (said) unpassed.push(said);
     if (!closes.has(n)) continue;
     const proof = viewHasProof(view);
     if (proof === false) unproved += ` #${n}`;

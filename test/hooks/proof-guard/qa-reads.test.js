@@ -7,7 +7,8 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const { mkRepo } = require('../../lib/script-shell');
 const { runResult } = require('../../lib/mods-inputs');
 const {
@@ -37,7 +38,7 @@ const unborn = (prefix, { staged, untracked }) => {
     fs.writeFileSync(path.join(dir, rel), body);
   }
   const added = spawnSync('git', ['add', '--', ...Object.keys(staged)], { cwd: dir, encoding: 'utf8' });
-  expect(added.status === 0, `git add staged the files: ${added.stderr}`).toBeTruthy();
+  assert.strictEqual(added.status, 0, `git add staged the files: ${added.stderr}`);
   return dir;
 };
 
@@ -60,7 +61,7 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
     const { dir, env, root } = world('qa-reads-diff-', { tracked: true });
     const diff = standIn(DIFF, exited(128));
     const r = await flip(dir, env, diff.answer);
-    expect(diff.asked, 'the working diff was read').toBeTruthy();
+    assert.ok(diff.asked, 'the working diff was read');
     assertBlocks(r, DIFF_BLOCK(root, diff.asked, 'exited 128'), 'an unread diff is never "no touched test files"');
   });
 
@@ -68,7 +69,7 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
     const { dir, env, root } = world('qa-reads-others-', { tracked: false });
     const others = standIn(OTHERS, exited(128));
     const r = await flip(dir, env, others.answer);
-    expect(others.asked, 'the untracked list was read').toBeTruthy();
+    assert.ok(others.asked, 'the untracked list was read');
     assertBlocks(r, DIFF_BLOCK(root, others.asked, 'exited 128'), 'an unread untracked list is never "no touched test files"');
   });
 
@@ -76,7 +77,7 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
     const { dir, env, root } = world('qa-reads-nostart-', { tracked: true });
     const diff = standIn(DIFF, { ...runResult({ exitCode: null }), isStarted: false });
     const r = await flip(dir, env, diff.answer);
-    expect(diff.asked, 'the working diff was read').toBeTruthy();
+    assert.ok(diff.asked, 'the working diff was read');
     assertBlocks(r, DIFF_BLOCK(root, diff.asked, 'did not start'), 'a read that never ran is never "no touched test files"');
   });
 
@@ -84,7 +85,7 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
     const { dir, env } = world('qa-reads-ref-', { tracked: false });
     const ref = standIn((args) => args[0] === 'symbolic-ref', exited(1));
     const r = await flip(dir, env, ref.answer);
-    expect(ref.asked, 'the ref was read').toBeTruthy();
+    assert.ok(ref.asked, 'the ref was read');
     assertBlocks(r, ON_ROOT, 'the ref read keeps tolerating failure');
   });
 });
@@ -103,7 +104,6 @@ describe('proof-guard: a repo with no commit yet', () => {
     const dir = unborn('qa-reads-unborn-none-', { staged: { 'app.js': 'const x = 1;\n' }, untracked: {} });
     const { env } = sessionOf(dir, 'qa-reads-unborn-none-home-');
     const msg = passText(await flip(dir, env), 'nothing test-shaped is touched');
-    expect(msg.startsWith('proof-guard: no touched test files in the working diff, so the qa flip needs no test record.'),
-      `the notice is about the touched test files, got: ${msg}`).toBeTruthy();
+    assert.ok(msg.startsWith('proof-guard: no touched test files in the working diff, so the qa flip needs no test record.'), `the notice is about the touched test files, got: ${msg}`);
   });
 });

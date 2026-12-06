@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   cleanup, git, makeGhStub, CHANGELOG, mkRepo, runScript, readLog,
 } = require('./helpers');
@@ -17,13 +18,13 @@ describe('changelog-links: filling entries in', () => {
     );
     const stub = makeGhStub({ login: 'Octocat' });
     const { code } = runScript(dir, stub);
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const text = readLog(dir);
-    expect(text.includes(`[\`${shas[0]}\`](../../commit/${shas[0]})`), `a relative commit link, got: ${text}`).toBeTruthy();
-    expect(text.includes('Thanks [@Octocat]!'), `a shortcut attribution, got: ${text}`).toBeTruthy();
-    expect(text.includes('[@Octocat]: https://github.com/Octocat'), `defined once at the bottom, got: ${text}`).toBeTruthy();
-    expect(!text.includes('github.com/o/r'), `the repo URL appears nowhere, got: ${text}`).toBeTruthy();
-    expect(text.includes('- Plugins install from settings.json.'), `prose intact, got: ${text}`).toBeTruthy();
+    assert.ok(text.includes(`[\`${shas[0]}\`](../../commit/${shas[0]})`), `a relative commit link, got: ${text}`);
+    assert.ok(text.includes('Thanks [@Octocat]!'), `a shortcut attribution, got: ${text}`);
+    assert.ok(text.includes('[@Octocat]: https://github.com/Octocat'), `defined once at the bottom, got: ${text}`);
+    assert.ok(!text.includes('github.com/o/r'), `the repo URL appears nowhere, got: ${text}`);
+    assert.ok(text.includes('- Plugins install from settings.json.'), `prose intact, got: ${text}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -38,8 +39,8 @@ describe('changelog-links: filling entries in', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const text = readLog(dir);
-    expect(text.match(/Thanks \[@who\]!/g).length, 'both entries thank them').toBe(2);
-    expect(text.match(/^\[@who\]: /gm).length, `one definition, got: ${text}`).toBe(1);
+    assert.strictEqual(text.match(/Thanks \[@who\]!/g).length, 2, 'both entries thank them');
+    assert.strictEqual(text.match(/^\[@who\]: /gm).length, 1, `one definition, got: ${text}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -55,8 +56,8 @@ describe('changelog-links: filling entries in', () => {
     runScript(dir, stub);
     const lines = readLog(dir).split('\n');
     const at = lines.findIndex((l) => l.startsWith('[@fresh]:'));
-    expect(at > 0, 'the definition was written').toBeTruthy();
-    expect(lines[at - 1].trim(), `preceded by a blank line, got: ${JSON.stringify(lines.slice(at - 2, at + 1))}`).toBe('');
+    assert.ok(at > 0, 'the definition was written');
+    assert.strictEqual(lines[at - 1].trim(), '', `preceded by a blank line, got: ${JSON.stringify(lines.slice(at - 2, at + 1))}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -68,7 +69,7 @@ describe('changelog-links: filling entries in', () => {
     );
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
-    expect(readLog(dir).match(/^\[@[Ww]ho\]: /gm).length, `one definition, got: ${readLog(dir)}`).toBe(1);
+    assert.strictEqual(readLog(dir).match(/^\[@[Ww]ho\]: /gm).length, 1, `one definition, got: ${readLog(dir)}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -83,10 +84,10 @@ describe('changelog-links: filling entries in', () => {
     runScript(dir, stub);
     const lines = readLog(dir).trimEnd().split('\n');
     const at = lines.indexOf('## Contributors');
-    expect(at > 0, `a Contributors heading, got: ${readLog(dir)}`).toBeTruthy();
-    expect(lines.slice(at).includes('- [@who]'), `a visible bullet per person, got: ${lines.slice(at)}`).toBeTruthy();
-    expect(lines[lines.length - 1], 'definitions close the file').toBe('[@who]: https://github.com/who');
-    expect(lines[at - 2], 'the section is set off by a rule').toBe('---');
+    assert.ok(at > 0, `a Contributors heading, got: ${readLog(dir)}`);
+    assert.ok(lines.slice(at).includes('- [@who]'), `a visible bullet per person, got: ${lines.slice(at)}`);
+    assert.strictEqual(lines[lines.length - 1], '[@who]: https://github.com/who', 'definitions close the file');
+    assert.strictEqual(lines[at - 2], '---', 'the section is set off by a rule');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -101,8 +102,8 @@ describe('changelog-links: filling entries in', () => {
     runScript(dir, stub);
     const first = readLog(dir);
     runScript(dir, stub);
-    expect(readLog(dir), 'a re-run changes nothing').toBe(first);
-    expect((first.match(/^## Contributors$/gm) || []).length, 'exactly one section').toBe(1);
+    assert.strictEqual(readLog(dir), first, 'a re-run changes nothing');
+    assert.strictEqual((first.match(/^## Contributors$/gm) || []).length, 1, 'exactly one section');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -117,8 +118,8 @@ describe('changelog-links: filling entries in', () => {
     runScript(dir, stub);
     runScript(dir, stub);
     const entry = readLog(dir).split('\n').find((l) => l.startsWith('- [#4]'));
-    expect((entry.match(/Thanks \[@alice\]!/g) || []).length, `one handle, got: ${entry}`).toBe(1);
-    expect(entry.includes(`[\`${shas[0]}\`](../../commit/${shas[0]})`), `the commit link still landed, got: ${entry}`).toBeTruthy();
+    assert.strictEqual((entry.match(/Thanks \[@alice\]!/g) || []).length, 1, `one handle, got: ${entry}`);
+    assert.ok(entry.includes(`[\`${shas[0]}\`](../../commit/${shas[0]})`), `the commit link still landed, got: ${entry}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -139,9 +140,9 @@ describe('changelog-links: filling entries in', () => {
     runScript(dir, stub);
 
     const text = readLog(dir);
-    expect((text.match(/^## Contributors$/gm) || []).length, `still one section, got: ${text}`).toBe(1);
-    expect(text.includes('- [@first]') && text.includes('- [@second]'), `both are listed, got: ${text}`).toBeTruthy();
-    expect(text.includes('[@first]: https://github.com/first'), 'the first definition survives').toBeTruthy();
+    assert.strictEqual((text.match(/^## Contributors$/gm) || []).length, 1, `still one section, got: ${text}`);
+    assert.ok(text.includes('- [@first]') && text.includes('- [@second]'), `both are listed, got: ${text}`);
+    assert.ok(text.includes('[@first]: https://github.com/first'), 'the first definition survives');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -153,8 +154,8 @@ describe('changelog-links: filling entries in', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const text = readLog(dir);
-    expect(text.includes('[@who]: https://example.com/custom'), 'the hand-edited URL survives').toBeTruthy();
-    expect(text.match(/^\[@who\]: /gm).length, `not duplicated, got: ${text}`).toBe(1);
+    assert.ok(text.includes('[@who]: https://example.com/custom'), 'the hand-edited URL survives');
+    assert.strictEqual(text.match(/^\[@who\]: /gm).length, 1, `not duplicated, got: ${text}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -166,8 +167,8 @@ describe('changelog-links: filling entries in', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const text = readLog(dir);
-    for (const sha of shas) expect(text.includes(`\`${sha}\``), `lists ${sha}, got: ${text}`).toBeTruthy();
-    expect(text.match(/Thanks/g).length, 'one Thanks, not one per commit').toBe(1);
+    for (const sha of shas) assert.ok(text.includes(`\`${sha}\``), `lists ${sha}, got: ${text}`);
+    assert.strictEqual(text.match(/Thanks/g).length, 1, 'one Thanks, not one per commit');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -181,10 +182,10 @@ describe('changelog-links: filling entries in', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const first = readLog(dir);
-    expect(first.includes(`[\`${shas[0]}\`](../../commit/${shas[0]})`), `filled, got: ${first}`).toBeTruthy();
-    expect(first.includes('[`abcdef1`](../../commit/abcdef1)'), 'the prose mention survives').toBeTruthy();
+    assert.ok(first.includes(`[\`${shas[0]}\`](../../commit/${shas[0]})`), `filled, got: ${first}`);
+    assert.ok(first.includes('[`abcdef1`](../../commit/abcdef1)'), 'the prose mention survives');
     runScript(dir, stub);
-    expect(readLog(dir), 'and a re-run changes nothing').toBe(first);
+    assert.strictEqual(readLog(dir), first, 'and a re-run changes nothing');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -198,9 +199,9 @@ describe('changelog-links: filling entries in', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const text = readLog(dir);
-    expect(text.includes(`\`${shas[0]}\``), `filled, got: ${text}`).toBeTruthy();
-    expect(text.includes('\r\n'), 'still CRLF').toBeTruthy();
-    expect(!/[^\r]\n/.test(text), 'no lone LF was written').toBeTruthy();
+    assert.ok(text.includes(`\`${shas[0]}\``), `filled, got: ${text}`);
+    assert.ok(text.includes('\r\n'), 'still CRLF');
+    assert.doesNotMatch(text, /[^\r]\n/, 'no lone LF was written');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -209,7 +210,7 @@ describe('changelog-links: filling entries in', () => {
     const { dir } = mkRepo(CHANGELOG(body), ['feat: unrelated work']);
     const stub = makeGhStub();
     runScript(dir, stub);
-    expect(readLog(dir).includes(body), 'unchanged').toBeTruthy();
+    assert.ok(readLog(dir).includes(body), 'unchanged');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -218,7 +219,7 @@ describe('changelog-links: filling entries in', () => {
     const { dir } = mkRepo(CHANGELOG(body), ['feat: x\n\nFixes #4']);
     const stub = makeGhStub();
     runScript(dir, stub);
-    expect(readLog(dir).includes(body), 'unchanged').toBeTruthy();
+    assert.ok(readLog(dir).includes(body), 'unchanged');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -231,11 +232,11 @@ describe('changelog-links: filling entries in', () => {
     );
     const stub = makeGhStub({ fails: true });
     const { code, out } = runScript(dir, stub);
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const text = readLog(dir);
-    expect(text.includes(`\`${shas[0]}\``), `commit link, got: ${text}`).toBeTruthy();
-    expect(!text.includes('Thanks'), `no attribution, got: ${text}`).toBeTruthy();
-    expect(out.includes('could not be resolved'), `reports it, got: ${out}`).toBeTruthy();
+    assert.ok(text.includes(`\`${shas[0]}\``), `commit link, got: ${text}`);
+    assert.ok(!text.includes('Thanks'), `no attribution, got: ${text}`);
+    assert.ok(out.includes('could not be resolved'), `reports it, got: ${out}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -250,7 +251,7 @@ describe('changelog-links: filling entries in', () => {
     const stub = makeGhStub();
     runScript(dir, stub);
     const text = readLog(dir);
-    expect(text.match(/commit\//g).length, `both linked, got: ${text}`).toBe(2);
+    assert.strictEqual(text.match(/commit\//g).length, 2, `both linked, got: ${text}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -266,8 +267,8 @@ describe('changelog-links: filling entries in', () => {
     runScript(dir, stub);
     const lines = readLog(dir).split('\n');
     const entry = (n) => lines.find((l) => l.startsWith(`- [#${n}]`));
-    expect(entry(4).includes(`(../../commit/${shas[0]})`), `#4 linked to its Fixed commit, got: ${entry(4)}`).toBeTruthy();
-    expect(entry(5).includes(`(../../commit/${shas[1]})`), `#5 linked to its Closes: commit, got: ${entry(5)}`).toBeTruthy();
+    assert.ok(entry(4).includes(`(../../commit/${shas[0]})`), `#4 linked to its Fixed commit, got: ${entry(4)}`);
+    assert.ok(entry(5).includes(`(../../commit/${shas[1]})`), `#5 linked to its Closes: commit, got: ${entry(5)}`);
     cleanup(dir); cleanup(stub.dir);
   });
 });

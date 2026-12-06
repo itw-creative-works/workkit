@@ -3,7 +3,8 @@
 // The shared prologue (the world factory, the server start, the request helpers) is ./helpers.js.
 //
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { execError } = require('../../lib/gh');
 const {
   MAX_REQUEST_BYTES, cleanup, SLUG, mkWorld, start, postJson, raw, ghCalls,
@@ -15,11 +16,11 @@ describe('tower/api/server: intake, the filing write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, '/api/intake', { repo: SLUG, title: '  Watch the tower  ', body: 'From the phone.' });
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'filed').toBe(true);
-    expect(body.url, 'the url gh printed').toBe(`https://github.com/${SLUG}/issues/99`);
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'filed');
+    assert.strictEqual(body.url, `https://github.com/${SLUG}/issues/99`, 'the url gh printed');
     const [call] = ghCalls(w, 'issue');
-    expect(call.join(' '), 'ARGV, not a shell string - title trimmed, both labels present').toBe(`gh issue create --repo ${SLUG} --title Watch the tower --body From the phone. --label status:inbox --label type:idea`);
+    assert.deepStrictEqual(call, ['gh', 'issue', 'create', '--repo', SLUG, '--title', 'Watch the tower', '--body', 'From the phone.', '--label', 'status:inbox', '--label', 'type:idea'], 'ARGV, not a shell string - title trimmed, both labels present');
     cleanup(w.root);
   });
 
@@ -29,7 +30,7 @@ describe('tower/api/server: intake, the filing write path', () => {
     t.after(() => c.stop());
     await postJson(c, '/api/intake', { repo: SLUG, title: 'No body' });
     const [call] = ghCalls(w, 'issue');
-    expect(call[call.indexOf('--body') + 1], 'the default body').toBe('Filed from Workkit.');
+    assert.strictEqual(call[call.indexOf('--body') + 1], 'Filed from Workkit.', 'the default body');
     cleanup(w.root);
   });
 
@@ -38,10 +39,10 @@ describe('tower/api/server: intake, the filing write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, '/api/intake', { repo: 'someone/else', title: 'Nope' });
-    expect(status, 'rejected').toBe(400);
-    expect(body.ok, 'not filed').toBe(false);
-    expect(/unknown repo/.test(body.reason), 'the reason names it').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'gh never ran against an arbitrary string').toBe(0);
+    assert.strictEqual(status, 400, 'rejected');
+    assert.strictEqual(body.ok, false, 'not filed');
+    assert.match(body.reason, /unknown repo/, 'the reason names it');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran against an arbitrary string');
     cleanup(w.root);
   });
 
@@ -53,10 +54,10 @@ describe('tower/api/server: intake, the filing write path', () => {
     // slug is whatever case the git remote carries - so a payload written in
     // GitHub's canonical casing names the same repository.
     const { status, body } = await postJson(c, '/api/intake', { repo: SLUG.toUpperCase(), title: 'Shouted' });
-    expect(status, 'accepted').toBe(200);
-    expect(body.ok, 'filed').toBe(true);
+    assert.strictEqual(status, 200, 'accepted');
+    assert.strictEqual(body.ok, true, 'filed');
     const [call] = ghCalls(w, 'issue');
-    expect(call[call.indexOf('--repo') + 1], 'gh receives the roster spelling, not the caller’s').toBe(SLUG);
+    assert.strictEqual(call[call.indexOf('--repo') + 1], SLUG, 'gh receives the roster spelling, not the caller’s');
     cleanup(w.root);
   });
 
@@ -65,15 +66,15 @@ describe('tower/api/server: intake, the filing write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const empty = await postJson(c, '/api/intake', { repo: SLUG, title: '   ' });
-    expect(empty.body.ok, 'empty title out').toBe(false);
-    expect(/title is required/.test(empty.body.reason), 'says why').toBeTruthy();
+    assert.strictEqual(empty.body.ok, false, 'empty title out');
+    assert.match(empty.body.reason, /title is required/, 'says why');
     const long = await postJson(c, '/api/intake', { repo: SLUG, title: 'x'.repeat(257) });
-    expect(long.body.ok, '257 characters out').toBe(false);
-    expect(/longer than 256/.test(long.body.reason), 'names the cap').toBeTruthy();
+    assert.strictEqual(long.body.ok, false, '257 characters out');
+    assert.match(long.body.reason, /longer than 256/, 'names the cap');
     const big = await postJson(c, '/api/intake', { repo: SLUG, title: 'fine', body: 'y'.repeat(4001) });
-    expect(big.body.ok, 'an over-long body out').toBe(false);
-    expect(/longer than 4000/.test(big.body.reason), 'names that cap too').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'no filing attempted').toBe(0);
+    assert.strictEqual(big.body.ok, false, 'an over-long body out');
+    assert.match(big.body.reason, /longer than 4000/, 'names that cap too');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'no filing attempted');
     cleanup(w.root);
   });
 
@@ -84,9 +85,9 @@ describe('tower/api/server: intake, the filing write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, '/api/intake', { repo: SLUG, title: 'Offline' });
-    expect(status, 'the tower stays up').toBe(200);
-    expect(body.ok, 'not filed').toBe(false);
-    expect(/gh auth login/.test(body.reason), 'the underlying message survives').toBeTruthy();
+    assert.strictEqual(status, 200, 'the tower stays up');
+    assert.strictEqual(body.ok, false, 'not filed');
+    assert.match(body.reason, /gh auth login/, 'the underlying message survives');
     cleanup(w.root);
   });
 
@@ -96,7 +97,7 @@ describe('tower/api/server: intake, the filing write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await postJson(c, '/api/intake', { repo: SLUG, title: 'Silent' });
-    expect(body.ok, 'no url, no claim of success').toBe(false);
+    assert.strictEqual(body.ok, false, 'no url, no claim of success');
     cleanup(w.root);
   });
 
@@ -111,9 +112,9 @@ describe('tower/api/server: intake, the filing write path', () => {
       headers: { host: `127.0.0.1:${c.port}`, 'content-type': 'application/json' },
       body,
     });
-    expect(res.status, 'the client is TOLD, not just disconnected').toBe(413);
-    expect(/larger than/.test(res.text), 'and told why').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'nothing was filed').toBe(0);
+    assert.strictEqual(res.status, 413, 'the client is TOLD, not just disconnected');
+    assert.match(res.text, /larger than/, 'and told why');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'nothing was filed');
     cleanup(w.root);
   });
 });

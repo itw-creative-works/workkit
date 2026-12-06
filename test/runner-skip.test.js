@@ -1,7 +1,8 @@
 // Tests for skipping in the kit's runner (packages/core/test/run.js): a case skips
 // itself in its own suite, so a repo still holding a test/lib/skip.js stops before any suite.
 
-const { describe, test, expect } = require('./lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('./lib/harness');
 const { linesOf } = require('./lib/run-lists');
 const { SUITE, listFile, mkWorld } = require('./lib/runner-world');
 
@@ -14,9 +15,9 @@ describe('run.js: a leftover skip list', () => {
       'test/lib/skip.js': listFile({ SKIP: ['test/live'] }),
     });
     const { code, output } = w.run();
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const line = 'test/lib/skip.js is no longer read: skip a case in its own suite';
-    expect(linesOf(output).some((l) => l.endsWith(line)), `the leftover line, got: ${output}`).toBe(true);
-    expect(output.includes('▶') || output.includes('live case') || output.includes('other case'), `no suite ran, got: ${output}`).toBe(false);
+    assert.strictEqual(linesOf(output).some((l) => l.endsWith(line)), true, `the leftover line, got: ${output}`);
+    assert.strictEqual(output.includes('▶') || output.includes('live case') || output.includes('other case'), false, `no suite ran, got: ${output}`);
   });
 });

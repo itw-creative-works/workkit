@@ -93,11 +93,11 @@
   - No ship needs it: the repo's `checks.yml` `release` job makes every release.
     - `workkit ship cut` waits for it through `release view`, the same in a cloud session as on a machine.
 - **What does not.** Any other verb or subcommand (`gh repo view`, `gh pr edit`, `gh release list`) runs the real gh.
-  - So does any `-h`/`--help`.
+  - So does any `-h`/`--help` left on (its last not `false`, `0` or `f`, as gh reads it).
+  - A served subcommand is served under gh's own alias of it too (`issue new`, `pr ls`, `release new`).
   - So a GraphQL one answers the proxy's 403.
   - A field or flag of a served verb the shim does not serve (`--json blockedBy`, `--web`, `pr create --draft`) stops with a line naming it.
-    - The status skill's query and `workkit batch fill`'s lists ask only fields the shim serves.
-    - A `fill` naming a repo the session has not attached is refused, its line naming that repo, since the proxy answers 403.
+    - The status skill's query asks only fields the shim serves.
   - `issue list --search` goes through REST's search route, which the proxy may refuse.
 - **Writes land as the account.** The proxy overwrites any other token.
   - So the shim fetches no `workkit-agent[bot]` token there, and every claim, label and comment posts as you.

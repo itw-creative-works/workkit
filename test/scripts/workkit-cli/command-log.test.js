@@ -7,12 +7,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, until, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
-  SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, which, skipWithoutCaughtSignal, spawnSync, RUN_JS,
+  SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, skipWithoutCaughtSignal, RUN_JS,
 } = require('../../lib/platform');
+const { atTerminal, NO_TERMINAL } = require('../../lib/terminal');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const {
   WORKFLOW_DIR, CLI, mkWorld, mkRepo, runCli, inNode, startInNode,
@@ -112,7 +114,7 @@ describe('command-log.js: plainLog, what a terminal leaves', () => {
       ['one\ntwo', 'one\ntwo\n'],
       ['', ''],
     ];
-    for (const [raw, plain] of PAIRS) expect(plainLog(raw), JSON.stringify(raw)).toBe(plain);
+    for (const [raw, plain] of PAIRS) assert.strictEqual(plainLog(raw), plain, JSON.stringify(raw));
   });
 });
 
@@ -122,50 +124,49 @@ describe('command-log.js: which commands are logged, under which name', () => {
       [['setup'], 'setup'], [['update', '--auto'], 'update'], [['doctor'], 'doctor'], [['publish'], 'publish'],
       [['proof', 'red', 'src/x.js', '--', 'true'], 'proof red'], [['ship', 'cut', '1.2.3'], 'ship cut'], [['ship', 'items'], 'ship items'],
     ];
-    for (const [argv, name] of NAMED) expect(logName(argv), `[${argv.join(' ')}]`).toBe(name);
+    for (const [argv, name] of NAMED) assert.strictEqual(logName(argv), name, `[${argv.join(' ')}]`);
     for (const argv of [['ship', 'watch', 'abc123'], ['brief'], ['help'], ['proof'], ['note', 'a']]) {
-      expect(logName(argv), `[${argv.join(' ')}] is not logged`).toBeFalsy();
+      assert.ok(!logName(argv), `[${argv.join(' ')}] is not logged`);
     }
   });
 
   test('the terminal device is CONOUT$ on Windows and /dev/tty elsewhere', () => {
-    expect(terminalDevice('win32')).toBe('CONOUT$');
-    expect(terminalDevice('darwin')).toBe('/dev/tty');
-    expect(terminalDevice('linux')).toBe('/dev/tty');
+    assert.strictEqual(terminalDevice('win32'), 'CONOUT$');
+    assert.strictEqual(terminalDevice('darwin'), '/dev/tty');
+    assert.strictEqual(terminalDevice('linux'), '/dev/tty');
   });
 });
 
 describe('command-log.js: runLogged around a program', () => {
-  test('both streams arrive as they come, each in order; the log holds their plain text and the closing line; the exit is the child\'s', async () => {
+  test('both streams arrive as they come, each in order; the log holds their plain text and the closing line; the exit is the child\'s', async (t) => {
     const world = mkWorld();
     const program = playProgram(3, { held: true });
     const call = startInNode(world, logged(program, 'doctor', ['doctor', '--x']));
     try {
-      const first = await until(() => call.stdout() === 'out 1\n' && call.stderr() === 'err 1\n');
-      expect(first, `the first lines arrived while the program held, got: ${JSON.stringify(call.output())}`).toBe(true);
+      await t.waitFor(() => assert.deepStrictEqual({ stdout: call.stdout(), stderr: call.stderr() }, { stdout: 'out 1\n', stderr: 'err 1\n' }, `the first lines arrived while the program held, got: ${JSON.stringify(call.output())}`), { timeout: SPAWN_DEADLINE });
       fs.writeFileSync(program.go, '');
       const end = await call.done;
-      expect(end.status, `the program's code, got: ${call.output()}`).toBe(3);
+      assert.strictEqual(end.status, 3, `the program's code, got: ${call.output()}`);
     } finally {
       fs.writeFileSync(program.go, '');
       await call.end('SIGKILL');
     }
-    expect(call.stdout(), 'stdout as the program wrote it').toBe(PLAY_OUT);
-    expect(call.stderr(), 'stderr as the program wrote it').toBe(PLAY_ERR);
-    expect(program.runs(), 'the program ran once, with the command\'s arguments').toEqual([['doctor', '--x']]);
-    expect(logParts(readOr(machineLog(world, 'doctor.log')) || '')).toEqual({ body: PLAY_LOGGED, closing: 'workkit doctor: exit 3' });
+    assert.strictEqual(call.stdout(), PLAY_OUT, 'stdout as the program wrote it');
+    assert.strictEqual(call.stderr(), PLAY_ERR, 'stderr as the program wrote it');
+    assert.deepStrictEqual(program.runs(), [['doctor', '--x']], 'the program ran once, with the command\'s arguments');
+    assert.deepStrictEqual(logParts(readOr(machineLog(world, 'doctor.log')) || ''), { body: PLAY_LOGGED, closing: 'workkit doctor: exit 3' });
   });
 
   test('the program sees WK_COMMAND_LOGGED naming the raw log, there while it runs and gone after; a pipe hands it no terminal and no color', () => {
     const world = mkWorld();
     const program = playProgram(0);
     const res = inNode(world, logged(program, 'doctor', ['doctor']));
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
     const seen = program.seen();
-    expect(typeof seen.logged === 'string' && seen.there, `a raw log path that is there, got: ${JSON.stringify(seen)}`).toBe(true);
-    expect(fs.existsSync(seen.logged), 'the raw log is removed once the log is written').toBe(false);
-    expect(seen.terminal, 'no WK_COMMAND_TERMINAL off a terminal').toBeNull();
-    expect(seen.color, 'no WORKKIT_COLOR off a terminal').toBeNull();
+    assert.strictEqual(typeof seen.logged === 'string' && seen.there, true, `a raw log path that is there, got: ${JSON.stringify(seen)}`);
+    assert.strictEqual(fs.existsSync(seen.logged), false, 'the raw log is removed once the log is written');
+    assert.strictEqual(seen.terminal, null, 'no WK_COMMAND_TERMINAL off a terminal');
+    assert.strictEqual(seen.color, null, 'no WORKKIT_COLOR off a terminal');
   });
 
   test('a stale WK_COMMAND_TERMINAL in the caller\'s env does not reach the program: the logger\'s stderr is no terminal', () => {
@@ -174,9 +175,9 @@ describe('command-log.js: runLogged around a program', () => {
     fs.writeFileSync(stale, '');
     const program = playProgram(0);
     const res = inNode(world, { ...logged(program, 'doctor', ['doctor']), env: { WK_COMMAND_TERMINAL: stale } });
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-    expect(program.seen().terminal, 'the program sees no terminal device').toBeNull();
-    expect(fs.readFileSync(stale, 'utf8'), 'and nothing was drawn on the stale one').toBe('');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+    assert.strictEqual(program.seen().terminal, null, 'the program sees no terminal device');
+    assert.strictEqual(fs.readFileSync(stale, 'utf8'), '', 'and nothing was drawn on the stale one');
   });
 
   test('a machine command logs under the user folder, a repo command in the repo\'s log folder by its dashed name', () => {
@@ -184,13 +185,13 @@ describe('command-log.js: runLogged around a program', () => {
     const repo = logRepo();
     const program = playProgram(0);
     const machine = inNode(world, { ...logged(program, 'update', ['update']), cwd: repo });
-    expect(machine.code, `update exits 0, got: ${machine.said}`).toBe(0);
-    expect(logParts(readOr(machineLog(world, 'update.log')) || '').closing, 'update.log in the user folder').toBe('workkit update: exit 0');
+    assert.strictEqual(machine.code, 0, `update exits 0, got: ${machine.said}`);
+    assert.strictEqual(logParts(readOr(machineLog(world, 'update.log')) || '').closing, 'workkit update: exit 0', 'update.log in the user folder');
     const inRepo = inNode(world, { ...logged(program, 'ship plan', ['ship', 'plan']), cwd: repo });
-    expect(inRepo.code, `ship plan exits 0, got: ${inRepo.said}`).toBe(0);
-    expect(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-plan.log')) || '')).toEqual({ body: PLAY_LOGGED, closing: 'workkit ship plan: exit 0' });
-    expect(logsUnder(path.join(repo, '.workkit')).map((p) => path.basename(p)), 'the repo holds the repo command\'s log alone').toEqual(['ship-plan.log']);
-    expect(fs.existsSync(machineLog(world, 'ship-plan.log')), 'and the user folder none of it').toBe(false);
+    assert.strictEqual(inRepo.code, 0, `ship plan exits 0, got: ${inRepo.said}`);
+    assert.deepStrictEqual(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-plan.log')) || ''), { body: PLAY_LOGGED, closing: 'workkit ship plan: exit 0' });
+    assert.deepStrictEqual(logsUnder(path.join(repo, '.workkit')).map((p) => path.basename(p)), ['ship-plan.log'], 'the repo holds the repo command\'s log alone');
+    assert.strictEqual(fs.existsSync(machineLog(world, 'ship-plan.log')), false, 'and the user folder none of it');
   });
 });
 
@@ -212,40 +213,40 @@ describe('command-log.js: a signal to the logger', { skip: skipWithoutCaughtSign
   };
 
   for (const [signal, code] of [['SIGTERM', 143], ['SIGHUP', 129]]) {
-    test(`${signal}: the program gets it, the log is written, and the logger exits ${code}`, async () => {
+    test(`${signal}: the program gets it, the log is written, and the logger exits ${code}`, async (t) => {
       const world = mkWorld();
       const program = signalProgram();
       const call = startInNode(world, logged(program, 'doctor', ['doctor']));
       let end;
       try {
-        expect(await until(() => call.stdout().includes('ready\n')), `the program started, got: ${call.output()}`).toBe(true);
+        await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
         process.kill(call.pid, signal);
         end = await call.done;
       } finally {
         await call.end('SIGKILL');
       }
-      expect(end.status, `exit ${code}, got: ${call.output()}`).toBe(code);
-      expect(program.got(), 'the program got the same signal').toBe(signal);
+      assert.strictEqual(end.status, code, `exit ${code}, got: ${call.output()}`);
+      assert.strictEqual(program.got(), signal, 'the program got the same signal');
       const { body, closing } = logParts(readOr(machineLog(world, 'doctor.log')) || '');
-      expect(body, 'the log holds the program\'s lines').toEqual([`got ${signal}`, 'ready']);
-      expect(closing, 'and its closing line, the program\'s own 7').toBe('workkit doctor: exit 7');
+      assert.deepStrictEqual(body, [`got ${signal}`, 'ready'], 'the log holds the program\'s lines');
+      assert.strictEqual(closing, 'workkit doctor: exit 7', 'and its closing line, the program\'s own 7');
     });
   }
 
-  test('SIGINT to the whole group: the program ends, the logger stays to write the log, and exits 130', async () => {
+  test('SIGINT to the whole group: the program ends, the logger stays to write the log, and exits 130', async (t) => {
     const world = mkWorld();
     const program = signalProgram();
     const call = startInNode(world, { ...logged(program, 'doctor', ['doctor']), detached: true });
     let end;
     try {
-      expect(await until(() => call.stdout().includes('ready\n')), `the program started, got: ${call.output()}`).toBe(true);
+      await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
       process.kill(-call.pid, 'SIGINT');
       end = await call.done;
     } finally {
       await call.end('SIGKILL');
     }
-    expect(end.status, `exit 130, got: ${call.output()}`).toBe(130);
-    expect(logParts(readOr(machineLog(world, 'doctor.log')) || '')).toEqual({ body: ['ready'], closing: 'workkit doctor: exit 130' });
+    assert.strictEqual(end.status, 130, `exit 130, got: ${call.output()}`);
+    assert.deepStrictEqual(logParts(readOr(machineLog(world, 'doctor.log')) || ''), { body: ['ready'], closing: 'workkit doctor: exit 130' });
   });
 });
 
@@ -257,22 +258,22 @@ describe('workkit: the entry\'s hand-off to the log', () => {
     const repo = logRepo();
     const log = path.join(repo, '.workkit', 'logs', 'ship-items.log');
     const first = runCli(world, ['ship', 'items', '--nope'], { cwd: repo });
-    expect(first.code, `the script's code, got: ${first.said}`).toBe(2);
-    expect(readOr(log), 'a plain run is logged').toBe(`${ITEMS_REFUSAL}\nworkkit ship items: exit 2\n`);
+    assert.strictEqual(first.code, 2, `the script's code, got: ${first.said}`);
+    assert.strictEqual(readOr(log), `${ITEMS_REFUSAL}\nworkkit ship items: exit 2\n`, 'a plain run is logged');
     fs.rmSync(log);
     const inner = runCli(world, ['ship', 'items', '--nope'], { cwd: repo, env: { WK_COMMAND_LOGGED: path.join(world.root, 'outer-raw.log') } });
-    expect(inner.code, `the script's code, got: ${inner.said}`).toBe(2);
-    expect(inner.err, 'the script\'s line alone').toBe(`${ITEMS_REFUSAL}\n`);
-    expect(fs.existsSync(log), 'and no second log').toBe(false);
+    assert.strictEqual(inner.code, 2, `the script's code, got: ${inner.said}`);
+    assert.strictEqual(inner.err, `${ITEMS_REFUSAL}\n`, 'the script\'s line alone');
+    assert.strictEqual(fs.existsSync(log), false, 'and no second log');
   });
 
   test('a repo command outside a repo runs once, unlogged, with its own code', () => {
     const world = mkWorld();
     const away = mkTmp('wk-log-nogit-');
     const res = runCli(world, ['ship', 'items', '--nope'], { cwd: away });
-    expect(res.code, `the script's code, got: ${res.said}`).toBe(2);
-    expect(res.err, 'its line, once').toBe(`${ITEMS_REFUSAL}\n`);
-    expect(logsUnder(away, world.workflowHome), 'no log anywhere').toEqual([]);
+    assert.strictEqual(res.code, 2, `the script's code, got: ${res.said}`);
+    assert.strictEqual(res.err, `${ITEMS_REFUSAL}\n`, 'its line, once');
+    assert.deepStrictEqual(logsUnder(away, world.workflowHome), [], 'no log anywhere');
   });
 
   test('a log folder that cannot be made: one line, and the command still runs once with its own code', () => {
@@ -284,12 +285,12 @@ describe('workkit: the entry\'s hand-off to the log', () => {
       out: '',
     });
     const res = runCli(world, ['ship', 'items', '--nope'], { cwd: repo });
-    expect(res.code, `the script's code, got: ${res.said}`).toBe(2);
+    assert.strictEqual(res.code, 2, `the script's code, got: ${res.said}`);
     const [line, ...rest] = linesOf(res.err);
     const named = (line || '').match(/^workkit: could not write (.+), so ship items runs without its log$/);
-    expect(named !== null, `the one line, got: ${res.err}`).toBe(true);
-    expect(samePath(named[1], path.join(repo, 'out', 'logs', 'ship-items.log'), process.platform), `it names the log, got: ${named[1]}`).toBe(true);
-    expect(rest, 'then the script\'s line, once').toEqual([ITEMS_REFUSAL]);
+    assert.notStrictEqual(named, null, `the one line, got: ${res.err}`);
+    assert.strictEqual(samePath(named[1], path.join(repo, 'out', 'logs', 'ship-items.log'), process.platform), true, `it names the log, got: ${named[1]}`);
+    assert.deepStrictEqual(rest, [ITEMS_REFUSAL], 'then the script\'s line, once');
   });
 });
 
@@ -336,14 +337,14 @@ describe('command-log.js: secretStep', () => {
     const device = path.join(mkTmp('wk-log-tty-'), 'tty');
     fs.writeFileSync(device, '');
     const { res, calls } = secretRun({ WK_COMMAND_LOGGED: raw, WK_COMMAND_TERMINAL: device });
-    expect(res.status, `the driver ends clean, got: ${res.output}`).toBe(0);
-    expect(res.stdout, 'secretStep answers the program\'s code, and nothing of it reached stdout').toBe('answer: 4\n');
-    expect(res.stderr, 'nor stderr').toBe('');
-    expect(fs.readFileSync(raw, 'utf8'), 'the raw log: its own line, then the note').toBe(`before\n${NOTE}`);
+    assert.strictEqual(res.status, 0, `the driver ends clean, got: ${res.output}`);
+    assert.strictEqual(res.stdout, 'answer: 4\n', 'secretStep answers the program\'s code, and nothing of it reached stdout');
+    assert.strictEqual(res.stderr, '', 'nor stderr');
+    assert.strictEqual(fs.readFileSync(raw, 'utf8'), `before\n${NOTE}`, 'the raw log: its own line, then the note');
     const shown = linesOf(fs.readFileSync(device, 'utf8'));
-    expect([...shown].sort(), 'the device holds the program\'s stdout line and its stderr line').toEqual(['SECRET-err', 'SECRET-out']);
+    assert.deepStrictEqual([...shown].sort(), ['SECRET-err', 'SECRET-out'], 'the device holds the program\'s stdout line and its stderr line');
     const [stdio] = calls();
-    expect(typeof stdio.stdout === 'number' && typeof stdio.stderr === 'number', `start got two descriptors, got: ${JSON.stringify(calls())}`).toBe(true);
+    assert.deepStrictEqual({ stdout: typeof stdio.stdout, stderr: typeof stdio.stderr }, { stdout: 'number', stderr: 'number' }, `start got two descriptors, got: ${JSON.stringify(calls())}`);
   });
 
   // secretRun's env is nodeHomeEnv's alone, so WK_COMMAND_MARKS is unset here: nothing reads the marks.
@@ -353,19 +354,19 @@ describe('command-log.js: secretStep', () => {
     for (const vars of [{ WK_COMMAND_LOGGED: raw }, { WK_COMMAND_LOGGED: raw, WK_COMMAND_TERMINAL: closed }]) {
       const { res, calls } = secretRun(vars);
       const what = vars.WK_COMMAND_TERMINAL ? 'a device that does not open' : 'no device';
-      expect(res.status, `${what}: the driver ends clean, got: ${res.output}`).toBe(0);
-      expect(res.stdout, `${what}: the skip line, and secretStep answers null`).toBe(`${SKIPPED}answer: null\n`);
-      expect(calls(), `${what}: start never called`).toEqual([]);
-      expect(fs.readFileSync(raw, 'utf8'), `${what}: the raw log untouched`).toBe('before\n');
+      assert.strictEqual(res.status, 0, `${what}: the driver ends clean, got: ${res.output}`);
+      assert.strictEqual(res.stdout, `${SKIPPED}answer: null\n`, `${what}: the skip line, and secretStep answers null`);
+      assert.deepStrictEqual(calls(), [], `${what}: start never called`);
+      assert.strictEqual(fs.readFileSync(raw, 'utf8'), 'before\n', `${what}: the raw log untouched`);
     }
   });
 
   test('in an unlogged command: start gets inherit twice and the program runs as any step', () => {
     const { res, calls } = secretRun({});
-    expect(res.status, `the driver ends clean, got: ${res.output}`).toBe(0);
-    expect(calls(), 'start got the inherited stdio').toEqual([{ stdout: 'inherit', stderr: 'inherit' }]);
-    expect(res.stdout, 'the program\'s line, then the answer').toBe('SECRET-out\nanswer: 4\n');
-    expect(res.stderr, 'the program\'s error line').toBe('SECRET-err\n');
+    assert.strictEqual(res.status, 0, `the driver ends clean, got: ${res.output}`);
+    assert.deepStrictEqual(calls(), [{ stdout: 'inherit', stderr: 'inherit' }], 'start got the inherited stdio');
+    assert.strictEqual(res.stdout, 'SECRET-out\nanswer: 4\n', 'the program\'s line, then the answer');
+    assert.strictEqual(res.stderr, 'SECRET-err\n', 'the program\'s error line');
   });
 });
 
@@ -387,7 +388,7 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
     'next(0);',
   ];
 
-  test('secretStep under runLogged: its output reaches the caller as it comes, no mark byte does, and the log holds the note line and the lines around it alone', async () => {
+  test('secretStep under runLogged: its output reaches the caller as it comes, no mark byte does, and the log holds the note line and the lines around it alone', async (t) => {
     const world = mkWorld();
     const dir = mkTmp('wk-log-marks-');
     const go = path.join(dir, 'go');
@@ -417,23 +418,22 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
     ]);
     const call = startInNode(world, logged(program, 'doctor', ['doctor']));
     try {
-      const live = await until(() => call.stdout().includes('SECRET-out\n') && call.stderr().includes('SECRET-err\n'));
-      expect(live, `the step's lines arrived while it held, got: ${JSON.stringify(call.output())}`).toBe(true);
+      await t.waitFor(() => assert.ok(call.stdout().includes('SECRET-out\n') && call.stderr().includes('SECRET-err\n'), `the step's lines arrived while it held, got: ${JSON.stringify(call.output())}`), { timeout: SPAWN_DEADLINE });
       fs.writeFileSync(go, '');
       const end = await call.done;
-      expect(end.status, `the program's code, got: ${call.output()}`).toBe(0);
+      assert.strictEqual(end.status, 0, `the program's code, got: ${call.output()}`);
     } finally {
       fs.writeFileSync(go, '');
       await call.end('SIGKILL');
     }
-    expect(readOr(seen), 'the logger handed the program WK_COMMAND_MARKS=1').toBe('1');
-    expect(call.stdout(), 'stdout: the lines around the step and the step\'s own, no mark').toBe('before out\nSECRET-out\nSECRET-late\nafter out 4\n');
-    expect(call.stderr(), 'stderr: the same, no mark').toBe('before err\nSECRET-err\nafter err\n');
+    assert.strictEqual(readOr(seen), '1', 'the logger handed the program WK_COMMAND_MARKS=1');
+    assert.strictEqual(call.stdout(), 'before out\nSECRET-out\nSECRET-late\nafter out 4\n', 'stdout: the lines around the step and the step\'s own, no mark');
+    assert.strictEqual(call.stderr(), 'before err\nSECRET-err\nafter err\n', 'stderr: the same, no mark');
     const { body, closing } = logParts(readOr(machineLog(world, 'doctor.log')) || '');
-    expect(closing, 'the closing line').toBe('workkit doctor: exit 0');
-    expect(body.filter((line) => !line.startsWith('workkit: token mint')), 'the lines around the step').toEqual(['after err', 'after out 4', 'before err', 'before out']);
-    expect(body.filter((line) => line.startsWith('workkit: token mint')).length, `one note line naming the step, got: ${JSON.stringify(body)}`).toBe(1);
-    expect(body.some((line) => line.includes('SECRET')), 'and none of the step\'s output').toBe(false);
+    assert.strictEqual(closing, 'workkit doctor: exit 0', 'the closing line');
+    assert.deepStrictEqual(body.filter((line) => !line.startsWith('workkit: token mint')), ['after err', 'after out 4', 'before err', 'before out'], 'the lines around the step');
+    assert.strictEqual(body.filter((line) => line.startsWith('workkit: token mint')).length, 1, `one note line naming the step, got: ${JSON.stringify(body)}`);
+    assert.strictEqual(body.some((line) => line.includes('SECRET')), false, 'and none of the step\'s output');
   });
 
   test('a mark written in two parts, with a pause between, is still read: nothing between the marks is logged, and no mark byte reaches the caller', () => {
@@ -443,12 +443,12 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
       [1, END.slice(0, 15)], [1, END.slice(15)], [1, 'shown after\n'],
     ]));
     const res = inNode(world, logged(program, 'doctor', ['doctor']));
-    expect(res.code, `exit 0, got: ${JSON.stringify(res.said)}`).toBe(0);
-    expect(res.out, 'the bytes between the marks pass on, the marks do not').toBe('shown before\nhidden\nshown after\n');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${JSON.stringify(res.said)}`);
+    assert.strictEqual(res.out, 'shown before\nhidden\nshown after\n', 'the bytes between the marks pass on, the marks do not');
     const { body, closing } = logParts(readOr(machineLog(world, 'doctor.log')) || '');
-    expect(closing, 'the closing line').toBe('workkit doctor: exit 0');
-    expect(body.includes('shown before') && body.includes('shown after'), `the lines around the pair are logged, got: ${JSON.stringify(body)}`).toBe(true);
-    expect(body.some((line) => line.includes('hidden') || line.includes('workkit:secret')), `nothing of the pair is, got: ${JSON.stringify(body)}`).toBe(false);
+    assert.strictEqual(closing, 'workkit doctor: exit 0', 'the closing line');
+    assert.strictEqual(body.includes('shown before') && body.includes('shown after'), true, `the lines around the pair are logged, got: ${JSON.stringify(body)}`);
+    assert.strictEqual(body.some((line) => line.includes('hidden') || line.includes('workkit:secret')), false, `nothing of the pair is, got: ${JSON.stringify(body)}`);
   });
 
   test('a stream ending outside a pair on what began like a BEGIN mark: the held bytes reach the caller and the log as plain bytes', () => {
@@ -456,10 +456,10 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
     const tail = BEGIN.slice(0, 13);
     const program = writeProgram(pacedWrites([[1, 'plain\n'], [1, tail]]));
     const res = inNode(world, logged(program, 'doctor', ['doctor']));
-    expect(res.code, `exit 0, got: ${JSON.stringify(res.said)}`).toBe(0);
-    expect(res.out, 'the held bytes passed on at the end').toBe(`plain\n${tail}`);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${JSON.stringify(res.said)}`);
+    assert.strictEqual(res.out, `plain\n${tail}`, 'the held bytes passed on at the end');
     const log = readOr(machineLog(world, 'doctor.log')) || '';
-    expect(log.startsWith(`plain\n${tail}`), `and logged after the plain line, got: ${JSON.stringify(log)}`).toBe(true);
+    assert.strictEqual(log.startsWith(`plain\n${tail}`), true, `and logged after the plain line, got: ${JSON.stringify(log)}`);
   });
 
   test('a stream ending inside a pair on what began like an END mark: the held bytes reach the caller alone, never the log', () => {
@@ -467,49 +467,35 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
     const tail = END.slice(0, 19);
     const program = writeProgram(pacedWrites([[1, 'plain\n'], [1, BEGIN], [1, 'hidden\n'], [1, tail]]));
     const res = inNode(world, logged(program, 'doctor', ['doctor']));
-    expect(res.code, `exit 0, got: ${JSON.stringify(res.said)}`).toBe(0);
-    expect(res.out, 'the pair\'s bytes and the held tail passed on, the BEGIN mark not').toBe(`plain\nhidden\n${tail}`);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${JSON.stringify(res.said)}`);
+    assert.strictEqual(res.out, `plain\nhidden\n${tail}`, 'the pair\'s bytes and the held tail passed on, the BEGIN mark not');
     const { body, closing } = logParts(readOr(machineLog(world, 'doctor.log')) || '');
-    expect(closing, 'the closing line').toBe('workkit doctor: exit 0');
-    expect(body.includes('plain'), `the plain line is logged, got: ${JSON.stringify(body)}`).toBe(true);
-    expect(body.some((line) => line.includes('hidden') || line.includes('workkit:secret')), `nothing of the pair or its tail is, got: ${JSON.stringify(body)}`).toBe(false);
+    assert.strictEqual(closing, 'workkit doctor: exit 0', 'the closing line');
+    assert.strictEqual(body.includes('plain'), true, `the plain line is logged, got: ${JSON.stringify(body)}`);
+    assert.strictEqual(body.some((line) => line.includes('hidden') || line.includes('workkit:secret')), false, `nothing of the pair or its tail is, got: ${JSON.stringify(body)}`);
   });
 });
 
 describe('workkit ship cut, a terminal step', () => {
-  const EXPECT = which('expect', SYSTEM_PATH);
-  const NO_TERMINAL = !EXPECT && 'expect is not installed, so no command can be given a terminal here';
   const cutRepo = () => logRepo({ 'CHANGELOG.md': '# Changelog\n\n## [1.2.3] - 2026-11-01\n\n### Added\n\n- A thing.\n' });
 
   test('away from a terminal it is logged whole: the log holds the lines the call printed, then the closing line', () => {
     const world = mkWorld();
     const repo = cutRepo();
     const call = runCli(world, ['ship', 'cut', '1.2'], { cwd: repo });
-    expect(call.code, `the script's usage code, got: ${call.said}`).toBe(2);
+    assert.strictEqual(call.code, 2, `the script's usage code, got: ${call.said}`);
     const printed = [...linesOf(call.out), ...linesOf(call.err)].sort();
-    expect(printed.length > 0, 'the script printed its usage').toBe(true);
-    expect(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')) || '')).toEqual({ body: printed, closing: 'workkit ship cut: exit 2' });
+    assert.strictEqual(printed.length > 0, true, 'the script printed its usage');
+    assert.deepStrictEqual(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')) || ''), { body: printed, closing: 'workkit ship cut: exit 2' });
   });
 
   test('at a terminal it runs on the terminal, and its log holds the note line and the closing line', { skip: NO_TERMINAL }, () => {
     const world = mkWorld();
     const repo = cutRepo();
-    const driver = path.join(mkTmp('wk-log-exp-'), 'drive.exp');
-    fs.writeFileSync(driver, [
-      `set timeout ${SPAWN_DEADLINE / 1000}`,
-      `spawn {${process.execPath}} {${CLI}} ship cut 1.2`,
-      'expect {',
-      '  eof {}',
-      '  timeout { exit 124 }',
-      '}',
-      'set result [wait]',
-      'exit [lindex $result 3]',
-    ].join('\n'));
-    const res = spawnSync(EXPECT, [driver], { cwd: repo, env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `the script's usage code, said: ${res.stdout}${res.stderr}`).toBe(2);
-    expect(/usage/i.test(res.stdout), `the terminal showed the script's usage, said: ${res.stdout}`).toBe(true);
-    expect(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'the note line and the closing line')
-      .toBe('workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 2\n');
+    const res = atTerminal(CLI, ['ship', 'cut', '1.2'], { cwd: repo, env: world.env });
+    assert.strictEqual(res.status, 2, `the script's usage code, said: ${res.stdout}${res.stderr}`);
+    assert.match(res.stdout, /usage/i, `the terminal showed the script's usage, said: ${res.stdout}`);
+    assert.strictEqual(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 2\n', 'the note line and the closing line');
   });
 
   test('at a terminal the step\'s program gets the terminal and no WK_COMMAND_MARKS: nothing reads marks there', { skip: NO_TERMINAL }, () => {
@@ -529,21 +515,9 @@ describe('workkit ship cut, a terminal step', () => {
       `const { dispatch } = require(${jsPath(path.join(WORKFLOW_DIR, 'workkit', 'main.js'))});`,
       `Promise.resolve(runLogged(kitOf({ files: { entry: ${jsPath(program)} } }), 'ship cut', ['ship', 'cut'], dispatch)).then((code) => process.exit(code));`,
     ].join('\n'));
-    const driver = path.join(dir, 'drive.exp');
-    fs.writeFileSync(driver, [
-      `set timeout ${SPAWN_DEADLINE / 1000}`,
-      `spawn {${process.execPath}} {${caller}}`,
-      'expect {',
-      '  eof {}',
-      '  timeout { exit 124 }',
-      '}',
-      'set result [wait]',
-      'exit [lindex $result 3]',
-    ].join('\n'));
-    const res = spawnSync(EXPECT, [driver], { cwd: repo, env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `exit 0, said: ${res.stdout}${res.stderr}`).toBe(0);
-    expect(JSON.parse(readOr(seen) || 'null'), 'the program ran on the terminal, with no marks variable').toEqual({ marks: null, tty: true });
-    expect(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'the terminal road: the note line and the closing line')
-      .toBe('workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 0\n');
+    const res = atTerminal(caller, [], { cwd: repo, env: world.env });
+    assert.strictEqual(res.status, 0, `exit 0, said: ${res.stdout}${res.stderr}`);
+    assert.deepStrictEqual(JSON.parse(readOr(seen) || 'null'), { marks: null, tty: true }, 'the program ran on the terminal, with no marks variable');
+    assert.strictEqual(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 0\n', 'the terminal road: the note line and the closing line');
   });
 });

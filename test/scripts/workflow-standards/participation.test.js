@@ -4,8 +4,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W, mkTmp,
+  describe, test, WORKKIT_DIR: W, mkTmp,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, gitPath, samePath, skipWithoutModes,
@@ -24,18 +25,18 @@ describe('standards.js: participation', () => {
 
   // Nothing at all may land in a repo that has not said yes.
   const assertUntouched = (repo) => {
-    expect(!fs.existsSync(path.join(repo, '.github')), 'no issue templates written').toBeTruthy();
-    expect(!fs.existsSync(path.join(repo, '.gitignore')), 'no .gitignore written').toBeTruthy();
-    expect(!fs.existsSync(path.join(repo, W)), `no ${W} directory written`).toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(repo, '.github')), 'no issue templates written');
+    assert.ok(!fs.existsSync(path.join(repo, '.gitignore')), 'no .gitignore written');
+    assert.ok(!fs.existsSync(path.join(repo, W)), `no ${W} directory written`);
   };
 
   test('enabled: true heals the repo', () => {
     const repo = makeRepo();
     const { code, output: stdout } = runScript(repo);
-    expect(code, 'exit 0').toBe(0);
-    expect(stateOf(repo), 'state').toBe('enabled');
-    expect(stdout.includes('issue forms'), `heals, got: ${stdout}`).toBeTruthy();
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates installed').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(stateOf(repo), 'enabled', 'state');
+    assert.ok(stdout.includes('issue forms'), `heals, got: ${stdout}`);
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates installed');
     cleanup(repo);
   });
 
@@ -43,12 +44,12 @@ describe('standards.js: participation', () => {
     for (const [what, settings] of [['an empty file', ''], ['an empty object', '{}\n'], ['a version alone', '{ "version": 1 }\n']]) {
       const repo = makeRepo({ settings });
       const { code, output } = runScript(repo);
-      expect(code, `${what}: exit 0`).toBe(0);
-      expect(stateOf(repo), `${what}: state`).toBe('undecided');
-      expect(output.includes('not in the issue workflow'), `${what}: offers, got: ${output}`).toBeTruthy();
-      expect(output.includes('--enable'), `${what}: and says how to opt in`).toBeTruthy();
-      expect(!output.includes('issue forms'), `${what}: heals nothing, got: ${output}`).toBeTruthy();
-      expect(!fs.existsSync(path.join(repo, '.github')), `${what}: no issue templates written`).toBeTruthy();
+      assert.strictEqual(code, 0, `${what}: exit 0`);
+      assert.strictEqual(stateOf(repo), 'undecided', `${what}: state`);
+      assert.ok(output.includes('not in the issue workflow'), `${what}: offers, got: ${output}`);
+      assert.ok(output.includes('--enable'), `${what}: and says how to opt in`);
+      assert.ok(!output.includes('issue forms'), `${what}: heals nothing, got: ${output}`);
+      assert.ok(!fs.existsSync(path.join(repo, '.github')), `${what}: no issue templates written`);
       cleanup(repo);
     }
   });
@@ -60,35 +61,35 @@ describe('standards.js: participation', () => {
       version: 1,
       repos: { [gitPath(fs.realpathSync(repo))]: 'declined' },
     }, null, 2));
-    expect(stateOf(repo, { workflowHome: home }), 'state').toBe('declined');
+    assert.strictEqual(stateOf(repo, { workflowHome: home }), 'declined', 'state');
     const { code, output: stdout } = runScript(repo, { workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
-    expect(stdout, `never asks, got: ${stdout}`).toBe('');
-    expect(!fs.existsSync(path.join(repo, '.github')), 'no issue templates written').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(stdout, '', `never asks, got: ${stdout}`);
+    assert.ok(!fs.existsSync(path.join(repo, '.github')), 'no issue templates written');
     cleanup(repo); cleanup(home);
   });
 
   test('enabled: false heals nothing and says nothing', () => {
     const repo = makeRepo({ settings: '{ "version": 1, "enabled": false }\n' });
     const { code, output: stdout } = runScript(repo);
-    expect(code, 'exit 0').toBe(0);
-    expect(stdout, `the project turned it off on purpose, got: ${stdout}`).toBe('');
-    expect(stateOf(repo), 'state').toBe('disabled');
-    expect(!fs.existsSync(path.join(repo, '.github')), 'nothing installed').toBeTruthy();
-    expect(!fs.existsSync(path.join(repo, '.gitignore')), 'nothing appended').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(stdout, '', `the project turned it off on purpose, got: ${stdout}`);
+    assert.strictEqual(stateOf(repo), 'disabled', 'state');
+    assert.ok(!fs.existsSync(path.join(repo, '.github')), 'nothing installed');
+    assert.ok(!fs.existsSync(path.join(repo, '.gitignore')), 'nothing appended');
     cleanup(repo);
   });
 
   test('no file and no record: offers to enable, writes nothing', () => {
     const repo = makeRepo({ settings: null });
     const { code, output: stdout } = runScript(repo);
-    expect(code, 'exit 0').toBe(0);
-    expect(stateOf(repo), 'state').toBe('undecided');
-    expect(stdout.includes('not in the issue workflow'), `offers, got: ${stdout}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(stateOf(repo), 'undecided', 'state');
+    assert.ok(stdout.includes('not in the issue workflow'), `offers, got: ${stdout}`);
     // The command a person pastes starts the Node file itself, with the repo's root.
     const enable = `node ${gitPath(SCRIPT)} --enable ${gitPath(fs.realpathSync(repo))}`;
-    expect(stdout.includes(enable), `and says how to opt in, as ${enable}, got: ${stdout}`).toBeTruthy();
-    expect(stdout.includes('--decline'), 'and how to be left alone').toBeTruthy();
+    assert.ok(stdout.includes(enable), `and says how to opt in, as ${enable}, got: ${stdout}`);
+    assert.ok(stdout.includes('--decline'), 'and how to be left alone');
     assertUntouched(repo);
     cleanup(repo);
   });
@@ -97,10 +98,10 @@ describe('standards.js: participation', () => {
     const repo = makeRepo({ settings: null });
     const home = mkTmp('wf-std-');
     runScript(repo, { args: ['--decline'], workflowHome: home });
-    expect(stateOf(repo, { workflowHome: home }), 'state').toBe('declined');
+    assert.strictEqual(stateOf(repo, { workflowHome: home }), 'declined', 'state');
     const { code, output: stdout } = runScript(repo, { workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
-    expect(stdout, `never asks again, got: ${stdout}`).toBe('');
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(stdout, '', `never asks again, got: ${stdout}`);
     assertUntouched(repo);
     cleanup(repo); cleanup(home);
   });
@@ -118,21 +119,21 @@ describe('standards.js: participation', () => {
 
   test('the tower clone is the `home` state: no offer, nothing written', () => {
     const { home, tower } = makeHomeClone();
-    expect(stateOf(tower, { workflowHome: home }), 'state').toBe('home');
+    assert.strictEqual(stateOf(tower, { workflowHome: home }), 'home', 'state');
     const { code, output: stdout } = runScript(tower, { workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
-    expect(!stdout.includes('not in the issue workflow'), `never offered, got: ${stdout}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!stdout.includes('not in the issue workflow'), `never offered, got: ${stdout}`);
     assertUntouched(tower);
     // And it never joins the roster: the tower finds it by path instead.
-    expect(JSON.stringify(rosterOf(home)), 'not registered').toBe('{}');
+    assert.deepStrictEqual(rosterOf(home), {}, 'not registered');
     cleanup(home);
   });
 
   test('--enable refuses on the tower clone', () => {
     const { home, tower } = makeHomeClone();
     const { code, output: stdout } = runScript(tower, { workflowHome: home, args: ['--enable'] });
-    expect(code !== 0, `the refusal is a failure, got exit ${code}`).toBeTruthy();
-    expect(stdout.includes('engine territory'), `says why, got: ${stdout}`).toBeTruthy();
+    assert.notStrictEqual(code, 0, `the refusal is a failure, got exit ${code}`);
+    assert.ok(stdout.includes('engine territory'), `says why, got: ${stdout}`);
     assertUntouched(tower);
     cleanup(home);
   });
@@ -142,10 +143,10 @@ describe('standards.js: participation', () => {
     // would drop the home repo from the board's by-path discovery for good.
     const { home, tower } = makeHomeClone();
     const { code, output: stdout } = runScript(tower, { workflowHome: home, args: ['--decline'] });
-    expect(code !== 0, `the refusal is a failure, got exit ${code}`).toBeTruthy();
-    expect(stdout.includes('engine territory'), `says why, got: ${stdout}`).toBeTruthy();
-    expect(!rosterOf(home)[gitPath(fs.realpathSync(tower))], 'no decline recorded').toBeTruthy();
-    expect(JSON.stringify(rosterOf(home)), 'the roster is untouched').toBe('{}');
+    assert.notStrictEqual(code, 0, `the refusal is a failure, got exit ${code}`);
+    assert.ok(stdout.includes('engine territory'), `says why, got: ${stdout}`);
+    assert.ok(!rosterOf(home)[gitPath(fs.realpathSync(tower))], 'no decline recorded');
+    assert.deepStrictEqual(rosterOf(home), {}, 'the roster is untouched');
     cleanup(home);
   });
 
@@ -157,12 +158,12 @@ describe('standards.js: participation', () => {
     const home = path.join(mkTmp('wf-std-'), 'never-touched');
     runScript(repo, { args: ['--state'], workflowHome: home });
     const file = path.join(home, 'settings.json');
-    expect(fs.existsSync(file), 'created without any decline').toBeTruthy();
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).repos, 'the roster is not in the hand-edited file').toBe(undefined);
+    assert.ok(fs.existsSync(file), 'created without any decline');
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).repos, undefined, 'the roster is not in the hand-edited file');
     const { site } = settingsAt(null, file);
-    expect(site.repo, 'the home repo is unset').toBe(null);
-    expect(site.publish, 'the switch is unanswered: nobody has been asked yet').toBe(null);
-    expect(site.url, 'and there is no custom domain').toBe(null);
+    assert.strictEqual(site.repo, null, 'the home repo is unset');
+    assert.strictEqual(site.publish, null, 'the switch is unanswered: nobody has been asked yet');
+    assert.strictEqual(site.url, null, 'and there is no custom domain');
     cleanup(repo);
   });
 
@@ -173,8 +174,8 @@ describe('standards.js: participation', () => {
     fs.writeFileSync(file, JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: true, url: null } }));
     runScript(repo, { args: ['--state'], workflowHome: home });
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect(parsed.site.publish, 'what the owner typed survives').toBe(true);
-    expect(parsed.site.repo, 'home slug and all').toBe('owner/workkit');
+    assert.strictEqual(parsed.site.publish, true, 'what the owner typed survives');
+    assert.strictEqual(parsed.site.repo, 'owner/workkit', 'home slug and all');
     cleanup(repo); cleanup(home);
   });
 
@@ -186,19 +187,19 @@ describe('standards.js: participation', () => {
     for (const broken of ['{ not json', '[]']) {
       fs.writeFileSync(file, broken);
       const { code, output } = runScript(repo, { workflowHome: home });
-      expect(code, `${broken}: a broken machine file never fails a heal`).toBe(0);
+      assert.strictEqual(code, 0, `${broken}: a broken machine file never fails a heal`);
       const named = (output.match(warning) || [])[1];
-      expect(named !== undefined, `${broken}: it warns, got: ${output}`).toBeTruthy();
-      expect(samePath(named, file, process.platform), `${broken}: it names ${file}, got: ${named}`).toBeTruthy();
+      assert.notStrictEqual(named, undefined, `${broken}: it warns, got: ${output}`);
+      assert.ok(samePath(named, file, process.platform), `${broken}: it names ${file}, got: ${named}`);
       // samePath reads a drive mount as its drive, so the spelling is its own check:
       // a person on Windows reads `D:/...`, never Git Bash's `/d/...`.
-      expect(/^[A-Za-z]:/.test(named), `${broken}: the native spelling, got: ${named}`).toBe(IS_WINDOWS);
-      expect(fs.readFileSync(file, 'utf8'), `${broken}: the file is left as typed`).toBe(broken);
+      assert.strictEqual(/^[A-Za-z]:/.test(named), IS_WINDOWS, `${broken}: the native spelling, got: ${named}`);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), broken, `${broken}: the file is left as typed`);
     }
     for (const fine of ['', '{"version": 1}']) {
       fs.writeFileSync(file, fine);
       const { output } = runScript(repo, { workflowHome: home });
-      expect(!warning.test(output), `${JSON.stringify(fine)}: no warning, got: ${output}`).toBeTruthy();
+      assert.doesNotMatch(output, warning, `${JSON.stringify(fine)}: no warning, got: ${output}`);
     }
     cleanup(repo); cleanup(home);
   });
@@ -209,16 +210,16 @@ describe('standards.js: participation', () => {
     const repo = makeRepo({ settings: null });
     const home = mkTmp('wf-std-');
     const { code, output: stdout } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
-    expect(stdout.includes('recorded'), `reports the record, got: ${stdout}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(stdout.includes('recorded'), `reports the record, got: ${stdout}`);
     const file = path.join(home, '.repos.json');
-    expect(fs.existsSync(file), 'the roster file exists').toBeTruthy();
+    assert.ok(fs.existsSync(file), 'the roster file exists');
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    expect(parsed.version, 'seeded with a version').toBe(1);
+    assert.strictEqual(parsed.version, 1, 'seeded with a version');
     const root = fs.realpathSync(repo);
-    expect(parsed.repos[gitPath(root)], 'keyed by the absolute repo root').toBe('declined');
+    assert.strictEqual(parsed.repos[gitPath(root)], 'declined', 'keyed by the absolute repo root');
     const settings = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
-    expect(settings.repos, 'and nothing was written into the hand-edited file').toBe(undefined);
+    assert.strictEqual(settings.repos, undefined, 'and nothing was written into the hand-edited file');
     cleanup(repo); cleanup(home);
   });
 
@@ -234,32 +235,32 @@ describe('standards.js: participation', () => {
     fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify(seeded, null, 2)}\n`);
     runScript(repo, { args: ['--decline'], workflowHome: home });
     const parsed = JSON.parse(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'));
-    expect(parsed.editor, 'unrelated key survives with its value').toBe('code');
-    expect(JSON.stringify(parsed.nested), 'nested value survives').toBe(JSON.stringify({ keep: ['me', 1] }));
-    expect(parsed.repos['/some/other/repo'], 'other repo decisions survive').toBe('declined');
-    expect(parsed.repos[gitPath(fs.realpathSync(repo))], 'and the new one is added').toBe('declined');
+    assert.strictEqual(parsed.editor, 'code', 'unrelated key survives with its value');
+    assert.deepStrictEqual(parsed.nested, { keep: ['me', 1] }, 'nested value survives');
+    assert.strictEqual(parsed.repos['/some/other/repo'], 'declined', 'other repo decisions survive');
+    assert.strictEqual(parsed.repos[gitPath(fs.realpathSync(repo))], 'declined', 'and the new one is added');
     cleanup(repo); cleanup(home);
   });
 
   test('--enable writes the committed opt-in and then heals', () => {
     const repo = makeRepo({ settings: null });
     const { code, output: stdout } = runScript(repo, { args: ['--enable'] });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const settings = path.join(repo, W, 'settings.json');
-    expect(fs.existsSync(settings), 'the repo now carries its yes').toBeTruthy();
+    assert.ok(fs.existsSync(settings), 'the repo now carries its yes');
     const parsed = JSON.parse(fs.readFileSync(settings, 'utf8'));
-    expect(JSON.stringify(parsed), 'enabled: true, and no version key').toBe(JSON.stringify({ enabled: true }));
-    expect(stdout.includes('commit it'), `says the file must be committed, got: ${stdout}`).toBeTruthy();
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'and the heal ran').toBeTruthy();
-    expect(stateOf(repo), 'state').toBe('enabled');
+    assert.deepStrictEqual(parsed, { enabled: true }, 'enabled: true, and no version key');
+    assert.ok(stdout.includes('commit it'), `says the file must be committed, got: ${stdout}`);
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'and the heal ran');
+    assert.strictEqual(stateOf(repo), 'enabled', 'state');
     cleanup(repo);
   });
 
   test('--enable on an empty settings file writes the yes', () => {
     const repo = makeRepo({ settings: '' });
     const { code, output } = runScript(repo, { args: ['--enable'] });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(JSON.parse(fs.readFileSync(path.join(repo, W, 'settings.json'), 'utf8')).enabled, 'the file holds "enabled": true').toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(repo, W, 'settings.json'), 'utf8')).enabled, true, 'the file holds "enabled": true');
     cleanup(repo);
   });
 
@@ -267,8 +268,8 @@ describe('standards.js: participation', () => {
     const repo = makeRepo({ settings: '{ "version": 1, "enabled": false, "keep": "me" }\n' });
     runScript(repo, { args: ['--enable'] });
     const parsed = JSON.parse(fs.readFileSync(path.join(repo, W, 'settings.json'), 'utf8'));
-    expect(parsed.enabled, 'flipped').toBe(true);
-    expect(parsed.keep, 'other repo settings survive').toBe('me');
+    assert.strictEqual(parsed.enabled, true, 'flipped');
+    assert.strictEqual(parsed.keep, 'me', 'other repo settings survive');
     cleanup(repo);
   });
 
@@ -278,17 +279,17 @@ describe('standards.js: participation', () => {
     const file = path.join(repo, W, 'settings.json');
     fs.chmodSync(file, 0o000);
     const { stdout, stderr } = runScript(repo, { args: ['--state'] });
-    expect(stdout.trim(), `never a decline or a yes, stderr: ${stderr}`).toBe('unreadable');
+    assert.strictEqual(stdout.trim(), 'unreadable', `never a decline or a yes, stderr: ${stderr}`);
     const { code } = runScript(repo);
-    expect(code, 'exit 0').toBe(0);
-    expect(!fs.existsSync(path.join(repo, '.github')), 'healing nothing until it can be read').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!fs.existsSync(path.join(repo, '.github')), 'healing nothing until it can be read');
     fs.chmodSync(file, 0o600);
     cleanup(repo);
   });
 
   test('--state on a non-git directory says so instead of guessing', () => {
     const dir = mkTmp('wf-std-');
-    expect(stateOf(dir), 'a directory with no repo has no participation state').toBe('nogit');
+    assert.strictEqual(stateOf(dir), 'nogit', 'a directory with no repo has no participation state');
     cleanup(dir);
   });
 });

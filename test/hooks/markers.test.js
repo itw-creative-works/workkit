@@ -1,23 +1,25 @@
-// Tests for the pure helpers in hooks/mods/markers.js: the gh journal mark (journalSizes, the folder's sized
-// listing, journalMarkText and journalMarks, the mark's text and its read back, and journalsGrown, the pick of the
-// journals a Bash call's Post hook reads, and journalLines, their lines read), the call's marks on a real disk (markCall, callSince and journalSize in
-// hooks/mods/guards.js), the marker paths, the folders Git Bash means by a path, the home variables only Git Bash
-// can read, editPass (the one writer of a session's pass), and sessionPath,
-// the session's PATH with the git shim's folder first. The mark written and read through the hooks module:
-// test/mods/post-tool-use-bash.test.ts; the session's PATH set through it: test/mods/session-path.test.ts.
+// Tests for the pure helpers in hooks/mods/markers.js: the gh journal folder's sized listing (journalSizes),
+// journalsGrown, the pick of the journals a Bash call's Post hook reads, and journalLines, their lines read; the
+// call's record in the session's store over the real journal files (markCall, callSince and journalSize in
+// hooks/mods/guards.js); the marker paths and reviewFullMs, the full-panel time a review marker holds; the folders
+// Git Bash means by a path, the home variables only Git Bash can read, editPass (the one writer of a session's
+// pass), promptEdits (an owner prompt's), and sessionPath, the session's PATH with the git shim's folder first. The record kept through the hooks
+// module: test/mods/post-tool-use-bash.test.ts; the session's PATH set through it: test/mods/session-path.test.ts.
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
-const { mods, passFacts, PASS_HOME } = require('../lib/mods-inputs');
-const { OPT_IN_SHAPES } = require('../lib/git-repo');
-const { nodeHomeEnv } = require('../lib/platform');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
+const {
+  mods, passFacts, said, PASS_HOME,
+} = require('../lib/mods-inputs');
+const { OPT_IN_SHAPES, mkRepo } = require('../lib/git-repo');
+const { samePath } = require('../lib/platform');
 const { ioIn } = require('../../workflow/lib/io');
 
 const markers = () => mods('markers');
 
 const SHA1_THING = '15da8f6dacb5c1cbf08b4fbd577410882e5c5ae4';
-const same = (actual, expected, label) => expect(JSON.stringify(actual), label).toBe(JSON.stringify(expected));
 
 const HOME = '/w/home/.workkit';
 const A = '/w/home/.workkit/markers/claude-gh-journal/aaa';
@@ -26,20 +28,7 @@ const C = '/w/home/.workkit/markers/claude-gh-journal/ccc';
 const D = '/w/home/.workkit/markers/claude-gh-journal/ddd';
 const SIZES = { [A]: 62, [B]: 0 };
 
-describe('markers: the gh journal mark', () => {
-  test('case 9: two sized journals make a path line and a length line each, in the order given, and read back as the same pairs', () => {
-    const text = markers().journalMarkText([{ journal: A, bytes: 62 }, { journal: B, bytes: 0 }]);
-    expect(text, 'the mark text').toBe(`${A}\n62\n${B}\n0`);
-    same(markers().journalMarks(text), [{ journal: A, bytes: 62 }, { journal: B, bytes: 0 }], 'the mark read back');
-  });
-
-  // A live mark is never empty: an empty one is a mark the Post hook ended.
-  test('case 9: no journals make a mark of one empty line, read back as a mark of no journals', () => {
-    const text = markers().journalMarkText([]);
-    expect(text, 'the mark text').toBe('\n');
-    same(markers().journalMarks(text), [], 'the mark read back');
-  });
-
+describe('markers: journalSizes, the gh journal folder sized', () => {
   test('case 9: journalSizes lists the journal folder and answers each journal\'s full path and length, in name order', async () => {
     const listed = [];
     const list = async (dir) => {
@@ -47,12 +36,8 @@ describe('markers: the gh journal mark', () => {
       return ['bbb', 'aaa'];
     };
     const sized = await markers().journalSizes(list, async (journal) => SIZES[journal], HOME);
-    same(listed, [`${HOME}/markers/claude-gh-journal`], 'the folder listed');
-    same(sized, [{ journal: A, bytes: 62 }, { journal: B, bytes: 0 }], 'aaa before bbb, each with its length');
-  });
-
-  test('case 10: an empty path line is skipped with its length line', () => {
-    same(markers().journalMarks(`\n5\n${B}\n9`), [{ journal: B, bytes: 9 }], 'the one named journal');
+    assert.deepStrictEqual(listed, [`${HOME}/markers/claude-gh-journal`], 'the folder listed');
+    assert.deepStrictEqual(sized, [{ journal: A, bytes: 62 }, { journal: B, bytes: 0 }], 'aaa before bbb, each with its length');
   });
 });
 
@@ -61,12 +46,12 @@ describe('markers: journalsGrown', () => {
 
   test('case 11: a grown journal answers its marked length, an unmarked one and one shorter than its mark 0, in the order after the call', () => {
     const now = [{ journal: D, bytes: 7 }, { journal: A, bytes: 15 }, { journal: C, bytes: 12 }];
-    same(markers().journalsGrown(MARKS, now), [{ journal: D, bytes: 0 }, { journal: A, bytes: 10 }, { journal: C, bytes: 0 }], 'D from its start, A past 10, C from its start');
+    assert.deepStrictEqual(markers().journalsGrown(MARKS, now), [{ journal: D, bytes: 0 }, { journal: A, bytes: 10 }, { journal: C, bytes: 0 }], 'D from its start, A past 10, C from its start');
   });
 
   test('case 11: a journal at its marked length is left out', () => {
     const now = [{ journal: B, bytes: 20 }];
-    same(markers().journalsGrown(MARKS, now), [], 'B at its length');
+    assert.deepStrictEqual(markers().journalsGrown(MARKS, now), [], 'B at its length');
   });
 });
 
@@ -79,59 +64,85 @@ describe('markers: journalLines, the gh journal\'s lines read', () => {
   test('a line of nine fields carries the session that ran gh, its last field, an empty one as \'\'; a line of eight is left out', () => {
     const eight = `1700000000003\tissue\tedit\tacme/repo\t3\tstatus:building\tstatus:specced\t/w/repo`;
     const text = `${line(1, 'sess-2')}\n${eight}\n${line(2, '')}\n`;
-    expect(markers().journalLines(text)).toEqual([read(1, 'sess-2'), read(2, '')]);
+    assert.deepStrictEqual(markers().journalLines(text), [read(1, 'sess-2'), read(2, '')]);
   });
 });
 
-describe('markers: the call\'s marks on disk, markCall, callSince and journalSize in hooks/mods/guards.js', () => {
+describe('markers: the call\'s record, markCall and callSince in hooks/mods/guards.js', () => {
   const guards = () => mods('guards');
   const CALL_MS = 1700000000000;
-  // The machine io over a scratch machine folder with one gh journal, `aaa`, each program it starts recorded.
-  const diskWorld = () => {
-    const dir = mkTmp('markers-disk-');
-    const home = path.join(dir, '.workkit');
-    const env = nodeHomeEnv(dir, { PATH: process.env.PATH, WORKFLOW_HOME: home });
-    const base = ioIn(env);
+  const KEY = 'call:toolu_1';
+  /**
+   * A scratch repo and machine folder whose gh journal folder holds <journals> (name to text), and the machine io
+   * over it, each program it starts recorded; its store answers from one map, as the engine's session store does.
+   */
+  const diskWorld = (journals = { aaa: 'x\n' }) => {
+    const w = mkRepo('markers-disk-', { 'a.txt': 'a\n' }, undefined, { forNode: true });
+    const base = ioIn(w.env);
     const starts = [];
-    const io = { ...base, now: () => CALL_MS, run: (argv, init) => { starts.push(argv); return base.run(argv, init); } };
-    const journal = `${home}/markers/claude-gh-journal/aaa`;
-    fs.mkdirSync(path.dirname(journal), { recursive: true });
-    fs.writeFileSync(journal, 'x\n');
-    return { dir, home, env, io, starts, journal };
+    const store = new Map();
+    const io = {
+      ...base,
+      now: () => CALL_MS,
+      run: (argv, init) => { starts.push(argv); return base.run(argv, init); },
+      storeGet: async (name) => store.get(name),
+      storeSet: async (name, value) => { store.set(name, structuredClone(value)); },
+      storeDrop: async (name) => { store.delete(name); },
+    };
+    const journalOf = (name) => `${w.workflowHome}/markers/claude-gh-journal/${name}`;
+    for (const [name, text] of Object.entries(journals)) {
+      fs.mkdirSync(path.dirname(journalOf(name)), { recursive: true });
+      fs.writeFileSync(journalOf(name), text);
+    }
+    return {
+      ...w, io, starts, store, journalOf, journal: journalOf('aaa'), root: fs.realpathSync.native(w.repo),
+    };
   };
-  const marksOf = async (w, id) => ({
-    mark: await markers().journalMarkPath(id, w.home),
-    start: await markers().callStartPath(id, w.home),
-  });
-  const textOf = (file) => fs.readFileSync(file, 'utf8');
-
-  test('case 16: marks written into folders that do not exist yet land, and no program starts', async () => {
-    const w = diskWorld();
-    await guards().markCall(w.io, w.env, 'toolu_1', w.dir);
-    const { mark, start } = await marksOf(w, 'toolu_1');
-    expect(textOf(mark), 'the journal mark landed: the journal and its length').toBe(`${w.journal}\n2`);
-    expect(textOf(start), 'the call start landed: the time, then no repo root').toBe(`${CALL_MS}\n`);
-    expect(w.starts, 'no mkdir, nor any other program').toEqual([]);
-  });
-
-  test('case 13: the Post read ends the call\'s mark and start by writing each empty, starting no program; the next read finds no marker', async () => {
-    const w = diskWorld();
-    await guards().markCall(w.io, w.env, 'toolu_1', w.dir);
-    w.starts.length = 0;
-    expect(await guards().callSince(w.io, w.env, 'toolu_1'), 'the first read: no journal grew, the start time, no repo').toEqual({ lines: [], since: CALL_MS, began: null });
-    const { mark, start } = await marksOf(w, 'toolu_1');
-    expect([textOf(mark), textOf(start)], 'both marks stay on disk, empty').toEqual(['', '']);
-    expect(w.starts, 'no rm, nor any other program').toEqual([]);
-
-    // A line the gate kept: an empty mark read as a mark of no journals would hand it over as the call's.
-    fs.appendFileSync(w.journal, `${CALL_MS}\tissue\tedit\tacme/repo\t12\tstatus:qa\t\t\tsess-1\n`);
-    expect(await guards().callSince(w.io, w.env, 'toolu_1'), 'the next read: no marker, so no lines and no start').toEqual({ lines: [], since: null, began: null });
-    expect(w.starts, 'and still no program').toEqual([]);
-  });
+  // Every file under the machine folder's markers, relative to it, sorted.
+  const markerFiles = (w) => {
+    const dir = path.join(w.workflowHome, 'markers');
+    return fs.readdirSync(dir, { recursive: true }).filter((rel) => fs.statSync(path.join(dir, rel)).isFile()).sort();
+  };
 
   // A journal line the gate writes, its cwd empty so the opt-in filter keeps it, and the line read back.
   const lineOf = (n, repo) => `${CALL_MS + n}\tissue\tedit\t${repo}\t${n}\tstatus:qa\t\t\tsess-1\n`;
   const parsed = (n, repo) => ({ ms: CALL_MS + n, verb: 'issue', sub: 'edit', repo, numbers: [String(n)], add: ['status:qa'], remove: [], cwd: '', session: 'sess-1' });
+  // Journal A, 62 bytes, and B, empty.
+  const TWO = { aaa: `${'#'.repeat(61)}\n`, bbb: '' };
+
+  test('case 1.1: markCall stores call:<id> as the start time, the call\'s repo root and each journal with its length in name order, and writes no file under markers/', async () => {
+    const w = diskWorld(TWO);
+    await guards().markCall(w.io, w.env, 'toolu_1', w.repo);
+    assert.deepStrictEqual([...w.store.keys()], [KEY], 'one record, under the call\'s name');
+    const { ms, root, journals } = w.store.get(KEY);
+    assert.strictEqual(ms, CALL_MS, 'the start time');
+    assert.strictEqual(samePath(root, w.root, process.platform), true, `the repo root ${w.root}, got: ${root}`);
+    assert.deepStrictEqual(journals, [{ journal: w.journalOf('aaa'), bytes: 62 }, { journal: w.journalOf('bbb'), bytes: 0 }], 'A then B, each with its length');
+    assert.deepStrictEqual(markerFiles(w), [path.join('claude-gh-journal', 'aaa'), path.join('claude-gh-journal', 'bbb')], 'the two journals alone');
+  });
+
+  test('case 1.2: callSince over that record, A grown by one line: the line, the start time and the root, the record dropped, and no program starts', async () => {
+    const w = diskWorld(TWO);
+    await guards().markCall(w.io, w.env, 'toolu_1', w.repo);
+    fs.appendFileSync(w.journalOf('aaa'), lineOf(12, 'acme/repo'));
+    w.starts.length = 0;
+    const { lines, since, began } = await guards().callSince(w.io, w.env, 'toolu_1');
+    assert.deepStrictEqual({ lines, since }, { lines: [parsed(12, 'acme/repo')], since: CALL_MS }, 'the #12 line and the start time');
+    assert.strictEqual(samePath(began, w.root, process.platform), true, `began in ${w.root}, got: ${began}`);
+    assert.strictEqual(w.store.has(KEY), false, 'the record dropped');
+    assert.deepStrictEqual(w.starts, [], 'no program');
+  });
+
+  test('case 1.4: a record already read: callSince after another line is appended answers no lines, no start and no root', async () => {
+    const w = diskWorld();
+    await guards().markCall(w.io, w.env, 'toolu_1', w.dir);
+    await guards().callSince(w.io, w.env, 'toolu_1');
+    // A line the gate kept: a read that found a record here would hand it over as the call's.
+    fs.appendFileSync(w.journal, lineOf(12, 'acme/repo'));
+    w.starts.length = 0;
+    assert.deepStrictEqual(await guards().callSince(w.io, w.env, 'toolu_1'), { lines: [], since: null, began: null }, 'no record, so nothing');
+    assert.deepStrictEqual(w.starts, [], 'no program');
+  });
 
   test('a journal that grew after the mark: callSince reads the lines it gained, not those before the mark, and no program starts', async () => {
     const w = diskWorld();
@@ -139,8 +150,8 @@ describe('markers: the call\'s marks on disk, markCall, callSince and journalSiz
     await guards().markCall(w.io, w.env, 'toolu_1', w.dir);
     fs.appendFileSync(w.journal, lineOf(12, 'acme/repo'));
     w.starts.length = 0;
-    expect(await guards().callSince(w.io, w.env, 'toolu_1'), 'the #12 line alone').toEqual({ lines: [parsed(12, 'acme/repo')], since: CALL_MS, began: null });
-    expect(w.starts, 'no tail, nor any other program').toEqual([]);
+    assert.deepStrictEqual(await guards().callSince(w.io, w.env, 'toolu_1'), { lines: [parsed(12, 'acme/repo')], since: CALL_MS, began: null }, 'the #12 line alone');
+    assert.deepStrictEqual(w.starts, [], 'no tail, nor any other program');
   });
 
   // One read answers at most 4 MiB. The line's two-byte character starts on the last byte of the first range past
@@ -153,16 +164,16 @@ describe('markers: the call\'s marks on disk, markCall, callSince and journalSiz
     const pad = 4 * 1024 * 1024 - 1 - before;
     fs.appendFileSync(w.journal, `${'#'.repeat(pad - 1)}\n${line}`);
     w.starts.length = 0;
-    expect(await guards().callSince(w.io, w.env, 'toolu_1'), 'the #12 line, whole').toEqual({ lines: [parsed(12, 'acme/ré')], since: CALL_MS, began: null });
-    expect(w.starts, 'and no program').toEqual([]);
+    assert.deepStrictEqual(await guards().callSince(w.io, w.env, 'toolu_1'), { lines: [parsed(12, 'acme/ré')], since: CALL_MS, began: null }, 'the #12 line, whole');
+    assert.deepStrictEqual(w.starts, [], 'and no program');
   });
 
   test('case 14: journalSize is the journal\'s length in bytes off its stat, 0 for a missing journal, and starts no program', async () => {
     const w = diskWorld();
     fs.writeFileSync(w.journal, 'héllo\n');
-    expect(await guards().journalSize(w.io, w.journal), 'six characters, seven bytes').toBe(7);
-    expect(await guards().journalSize(w.io, `${w.home}/markers/claude-gh-journal/none`), 'a missing journal').toBe(0);
-    expect(w.starts, 'no wc, nor any other program').toEqual([]);
+    assert.strictEqual(await guards().journalSize(w.io, w.journal), 7, 'six characters, seven bytes');
+    assert.strictEqual(await guards().journalSize(w.io, w.journalOf('none')), 0, 'a missing journal');
+    assert.deepStrictEqual(w.starts, [], 'no wc, nor any other program');
   });
 });
 
@@ -172,45 +183,54 @@ describe('markers: the marker paths', () => {
   const WH = '/w/home/.workkit';
 
   test('reviewMarkerPath is the review marker dir plus the sha of the root', async () => {
-    expect(await markers().reviewMarkerPath('/repos/thing', WH), 'the path').toBe(`${WH}/markers/claude-review-marker/${SHA1_THING}`);
+    assert.strictEqual(await markers().reviewMarkerPath('/repos/thing', WH), `${WH}/markers/claude-review-marker/${SHA1_THING}`, 'the path');
   });
 
-  test('reviewFullMarkerPath is the full-panel marker dir plus the sha of the root', async () => {
-    expect(await markers().reviewFullMarkerPath('/repos/thing', WH), 'the path').toBe(`${WH}/markers/claude-review-full-marker/${SHA1_THING}`);
+  test('case 2.1: reviewFullMs is the whole number of milliseconds a review marker\'s one line holds; null for no text, an empty one or any other', () => {
+    const { reviewFullMs } = markers();
+    assert.strictEqual(reviewFullMs('1733150000000'), 1733150000000, 'the time');
+    assert.strictEqual(reviewFullMs('1733150000000\n'), 1733150000000, 'the time, a line end after it');
+    assert.deepStrictEqual([reviewFullMs(''), reviewFullMs(null), reviewFullMs('x')], [null, null, null], 'empty, no text, and other text');
   });
 
   test('triageMarkerPath is the triage marker dir plus the sha of the anchor', async () => {
-    expect(await markers().triageMarkerPath('/repos/thing', WH), 'the path').toBe(`${WH}/markers/claude-triage-marker/${SHA1_THING}`);
+    assert.strictEqual(await markers().triageMarkerPath('/repos/thing', WH), `${WH}/markers/claude-triage-marker/${SHA1_THING}`, 'the path');
   });
 
   test('suiteMarkerPath is the suite marker dir plus the sha of the root', async () => {
-    expect(await markers().suiteMarkerPath('/repos/thing', WH), 'the path').toBe(`${WH}/markers/claude-suite-marker/${SHA1_THING}`);
+    assert.strictEqual(await markers().suiteMarkerPath('/repos/thing', WH), `${WH}/markers/claude-suite-marker/${SHA1_THING}`, 'the path');
   });
 
   test('sessionKey spells a session id as a file name, every character but a letter or a digit as _', () => {
-    expect(markers().sessionKey('a1-b.c'), 'the key').toBe('a1_b_c');
+    assert.strictEqual(markers().sessionKey('a1-b.c'), 'a1_b_c', 'the key');
   });
 
-  test('sessionKey and tempDirOf, the two names a status line outside the kit loads, spell the path of the session-state file it writes', () => {
-    const { sessionKey, tempDirOf } = markers();
-    expect(`${tempDirOf({ TMPDIR: '/t' }, 'linux')}/claude-session-state/${sessionKey('s-1')}.json`, 'the file a status line writes').toBe('/t/claude-session-state/s_1.json');
+  test('crewRecordPath, the session\'s crew record the tower lists, is the crew-record folder plus the session key', async () => {
+    assert.strictEqual(await markers().crewRecordPath('s-1', '/h'), '/h/markers/claude-crew-record/s_1', 'the path');
+  });
+
+  test('crewRecordDir, the folder the tower lists the crew records from, is the crew-record folder under the markers', () => {
+    assert.strictEqual(markers().crewRecordDir('/h'), '/h/markers/claude-crew-record', 'the folder');
   });
 
   test('case 1: sessionMarkerPath is the kind\'s folder under the machine folder\'s markers plus the session key', async () => {
-    expect(await markers().sessionMarkerPath('k', 'ab-12/c.d e', '/h'), 'the path').toBe('/h/markers/k/ab_12_c_d_e');
+    assert.strictEqual(await markers().sessionMarkerPath('k', 'ab-12/c.d e', '/h'), '/h/markers/k/ab_12_c_d_e', 'the path');
   });
 
-  test('case 2: the checkpoint marker and a pass are their kind\'s folder plus the session key', async () => {
-    expect(await markers().checkpointMarkerPath('s-1', '/h'), 'the checkpoint marker').toBe('/h/markers/claude-checkpoint-marker/s_1');
-    expect(await markers().passPath('ship', 's-1', '/h'), 'the ship pass').toBe('/h/markers/claude-ship-pass/s_1');
+  test('case 2: a pass is its kind\'s folder plus the session key', async () => {
+    assert.strictEqual(await markers().passPath('ship', 's-1', '/h'), '/h/markers/claude-ship-pass/s_1', 'the ship pass');
   });
 
   test('batchHomePath, the session\'s recorded project root, is the batch-home folder plus the session key', async () => {
-    expect(await markers().batchHomePath('s-1', '/h'), 'the path').toBe('/h/markers/claude-batch-home/s_1');
+    assert.strictEqual(await markers().batchHomePath('s-1', '/h'), '/h/markers/claude-batch-home/s_1', 'the path');
   });
 
   test('batchFreshPath, the refresh marker of a plan\'s repo root, is the batch-fresh folder plus the sha of the root', async () => {
-    expect(await markers().batchFreshPath('/repos/thing', '/h'), 'the path').toBe(`/h/markers/claude-batch-fresh/${SHA1_THING}`);
+    assert.strictEqual(await markers().batchFreshPath('/repos/thing', '/h'), `/h/markers/claude-batch-fresh/${SHA1_THING}`, 'the path');
+  });
+
+  test('changeTrackerPath, the change tracker\'s fingerprint of a repo root, is the change-tracker folder plus the sha of the root', async () => {
+    assert.strictEqual(await markers().changeTrackerPath('/repos/thing', '/h'), `/h/markers/claude-change-tracker/${SHA1_THING}`, 'the path');
   });
 });
 
@@ -219,60 +239,59 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
   const WIN = { TEMP: 'D:\\a\\_temp', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' };
 
   test('off Windows TMPDIR is the answer as given, /tmp when unset', () => {
-    expect(markers().tempDirOf({ TMPDIR: '/var/folders/gx/T/', ...WIN }, 'darwin'), 'as given').toBe('/var/folders/gx/T/');
-    expect(markers().tempDirOf({ ...WIN }, 'linux'), 'unset reads /tmp, whatever TEMP says').toBe('/tmp');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: '/var/folders/gx/T/', ...WIN }, 'darwin'), '/var/folders/gx/T/', 'as given');
+    assert.strictEqual(markers().tempDirOf({ ...WIN }, 'linux'), '/tmp', 'unset reads /tmp, whatever TEMP says');
   });
 
   test('on Windows /tmp, unset or with a rest, is the Windows temp folder plus the rest', () => {
-    expect(markers().tempDirOf({ ...WIN }, 'win32'), 'unset is TEMP').toBe('D:/a/_temp');
-    expect(markers().tempDirOf({ TMPDIR: '/tmp', ...WIN }, 'win32'), '/tmp is TEMP').toBe('D:/a/_temp');
-    expect(markers().tempDirOf({ TMPDIR: '/tmp/cg-x/', ...WIN }, 'win32'), 'the rest kept, its trailing slash off').toBe('D:/a/_temp/cg-x');
+    assert.strictEqual(markers().tempDirOf({ ...WIN }, 'win32'), 'D:/a/_temp', 'unset is TEMP');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: '/tmp', ...WIN }, 'win32'), 'D:/a/_temp', '/tmp is TEMP');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: '/tmp/cg-x/', ...WIN }, 'win32'), 'D:/a/_temp/cg-x', 'the rest kept, its trailing slash off');
     const local = { LOCALAPPDATA: WIN.LOCALAPPDATA };
-    expect(markers().tempDirOf({ TMPDIR: '/tmp/cg-x', ...local }, 'win32'), 'no TEMP: %LOCALAPPDATA%\\Temp').toBe('C:/Users/x/AppData/Local/Temp/cg-x');
-    expect(markers().tempDirOf({ TEMP: '/tmp', ...local }, 'win32'), 'a POSIX TEMP names no Windows folder').toBe('C:/Users/x/AppData/Local/Temp');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: '/tmp/cg-x', ...local }, 'win32'), 'C:/Users/x/AppData/Local/Temp/cg-x', 'no TEMP: %LOCALAPPDATA%\\Temp');
+    assert.strictEqual(markers().tempDirOf({ TEMP: '/tmp', ...local }, 'win32'), 'C:/Users/x/AppData/Local/Temp', 'a POSIX TEMP names no Windows folder');
   });
 
   test('on Windows a native TMP outranks TEMP, as Git Bash mounts /tmp on it', () => {
-    expect(markers().tempDirOf({ TMPDIR: '/tmp/cg-x', TMP: 'C:\\Users\\x\\Tmp', ...WIN }, 'win32'), 'TMP first').toBe('C:/Users/x/Tmp/cg-x');
-    expect(markers().tempDirOf({ TMP: '/tmp', ...WIN }, 'win32'), 'a POSIX TMP falls through to TEMP').toBe('D:/a/_temp');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: '/tmp/cg-x', TMP: 'C:\\Users\\x\\Tmp', ...WIN }, 'win32'), 'C:/Users/x/Tmp/cg-x', 'TMP first');
+    assert.strictEqual(markers().tempDirOf({ TMP: '/tmp', ...WIN }, 'win32'), 'D:/a/_temp', 'a POSIX TMP falls through to TEMP');
   });
 
   test('on Windows the /<drive>/ form is that drive', () => {
-    expect(markers().tempDirOf({ TMPDIR: '/d/a/_temp/cg-x', ...WIN }, 'win32'), 'the drive form').toBe('D:/a/_temp/cg-x');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: '/d/a/_temp/cg-x', ...WIN }, 'win32'), 'D:/a/_temp/cg-x', 'the drive form');
   });
 
   test('on Windows a native path is as given, in forward slashes', () => {
-    expect(markers().tempDirOf({ TMPDIR: 'D:\\a\\_temp\\cg-x\\', ...WIN }, 'win32'), 'backslashes').toBe('D:/a/_temp/cg-x');
-    expect(markers().tempDirOf({ TMPDIR: 'E:/scratch', ...WIN }, 'win32'), 'forward slashes').toBe('E:/scratch');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: 'D:\\a\\_temp\\cg-x\\', ...WIN }, 'win32'), 'D:/a/_temp/cg-x', 'backslashes');
+    assert.strictEqual(markers().tempDirOf({ TMPDIR: 'E:/scratch', ...WIN }, 'win32'), 'E:/scratch', 'forward slashes');
   });
 
   test('shellEnvOf: TMPDIR, WORKFLOW_HOME, WORKFLOW_CLAUDE_HOME and HOME are the folders they name; an unset one stays unset', () => {
     const got = markers().shellEnvOf({
       TMPDIR: '/tmp/cg-x', WORKFLOW_HOME: '/c/Users/x/wk', WORKFLOW_CLAUDE_HOME: '/tmp/ch', HOME: '/c/Users/x', X: '1', ...WIN,
     }, 'win32');
-    expect(got.TMPDIR, 'TMPDIR').toBe('D:/a/_temp/cg-x');
-    expect(got.WORKFLOW_HOME, 'WORKFLOW_HOME').toBe('C:/Users/x/wk');
-    expect(got.WORKFLOW_CLAUDE_HOME, 'WORKFLOW_CLAUDE_HOME').toBe('D:/a/_temp/ch');
-    expect(got.HOME, 'HOME').toBe('C:/Users/x');
-    expect(got.X, 'the rest rides along').toBe('1');
+    assert.strictEqual(got.TMPDIR, 'D:/a/_temp/cg-x', 'TMPDIR');
+    assert.strictEqual(got.WORKFLOW_HOME, 'C:/Users/x/wk', 'WORKFLOW_HOME');
+    assert.strictEqual(got.WORKFLOW_CLAUDE_HOME, 'D:/a/_temp/ch', 'WORKFLOW_CLAUDE_HOME');
+    assert.strictEqual(got.HOME, 'C:/Users/x', 'HOME');
+    assert.strictEqual(got.X, '1', 'the rest rides along');
     const unset = markers().shellEnvOf({ ...WIN }, 'win32');
-    expect(unset.TMPDIR, 'TMPDIR unset reads /tmp').toBe('D:/a/_temp');
-    expect(!('WORKFLOW_HOME' in unset) && !('HOME' in unset), 'an unset folder is not added').toBeTruthy();
-    expect(markers().shellEnvOf({ TMPDIR: '/var/t', HOME: '/Users/x' }, 'darwin').HOME, 'off Windows as given').toBe('/Users/x');
+    assert.strictEqual(unset.TMPDIR, 'D:/a/_temp', 'TMPDIR unset reads /tmp');
+    assert.ok(!('WORKFLOW_HOME' in unset) && !('HOME' in unset), 'an unset folder is not added');
+    assert.strictEqual(markers().shellEnvOf({ TMPDIR: '/var/t', HOME: '/Users/x' }, 'darwin').HOME, '/Users/x', 'off Windows as given');
   });
 
   test('shellOnlyHomes: on Windows the home variables set to a folder only Git Bash can read, each spelled as given; none off Windows', () => {
     const { shellOnlyHomes } = markers();
-    expect(shellOnlyHomes({ WORKFLOW_HOME: '/home/x/.workkit', HOME: '/c/Users/x', ...WIN }, 'win32'), 'a /home path, beside a drive mount')
-      .toEqual([{ name: 'WORKFLOW_HOME', spelled: '/home/x/.workkit' }]);
-    expect(shellOnlyHomes({ HOME: '/cygdrive/c/x', ...WIN }, 'win32'), 'a /cygdrive path').toEqual([{ name: 'HOME', spelled: '/cygdrive/c/x' }]);
+    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: '/home/x/.workkit', HOME: '/c/Users/x', ...WIN }, 'win32'), [{ name: 'WORKFLOW_HOME', spelled: '/home/x/.workkit' }], 'a /home path, beside a drive mount');
+    assert.deepStrictEqual(shellOnlyHomes({ HOME: '/cygdrive/c/x', ...WIN }, 'win32'), [{ name: 'HOME', spelled: '/cygdrive/c/x' }], 'a /cygdrive path');
     for (const folder of ['/c/x', '/tmp/wk', 'C:/x', 'C:\\x', '//server/x']) {
       const all = { WORKFLOW_HOME: folder, WORKFLOW_CLAUDE_HOME: folder, HOME: folder, ...WIN };
-      expect(shellOnlyHomes(all, 'win32'), `${folder} in each of the three, with a native TEMP`).toEqual([]);
+      assert.deepStrictEqual(shellOnlyHomes(all, 'win32'), [], `${folder} in each of the three, with a native TEMP`);
     }
-    expect(shellOnlyHomes({ ...WIN }, 'win32'), 'none set').toEqual([]);
+    assert.deepStrictEqual(shellOnlyHomes({ ...WIN }, 'win32'), [], 'none set');
     for (const platform of ['darwin', 'linux']) {
-      expect(shellOnlyHomes({ HOME: '/home/x' }, platform), `${platform}: a /home path is any program's`).toEqual([]);
+      assert.deepStrictEqual(shellOnlyHomes({ HOME: '/home/x' }, platform), [], `${platform}: a /home path is any program's`);
     }
   });
 
@@ -281,29 +300,27 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
 
   test('shellOnlyHomes: on Windows a home variable inside the Git Bash root is named, however its spelling, and spelled as Git Bash spells it', () => {
     const { shellOnlyHomes } = markers();
-    const named = (value, root, label) => expect(shellOnlyHomes({ WORKFLOW_HOME: value, ...WIN }, 'win32', root), label)
-      .toEqual([{ name: 'WORKFLOW_HOME', spelled: '/home/x' }]);
+    const named = (value, root, label) => assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: value, ...WIN }, 'win32', root), [{ name: 'WORKFLOW_HOME', spelled: '/home/x' }], label);
     named('C:/Program Files/Git/home/x', SHELL_ROOT, 'a /home path as Git Bash hands it on');
     named('C:\\Program Files\\Git\\home\\x', SHELL_ROOT, 'the same folder in backslashes');
     named('c:/Program Files/Git/home/x', SHELL_ROOT, 'the same folder with a lower-case drive letter');
     named('C:/Program Files/Git/home/x', `${SHELL_ROOT}/`, 'the root given with a closing slash');
-    expect(shellOnlyHomes({ HOME: 'C:/Program Files/Git', WORKFLOW_HOME: 'C:/Program Files/Git/home/x/.workkit', ...WIN }, 'win32', SHELL_ROOT), 'the root itself is /, in HOME_VARS order')
-      .toEqual([{ name: 'WORKFLOW_HOME', spelled: '/home/x/.workkit' }, { name: 'HOME', spelled: '/' }]);
+    assert.deepStrictEqual(shellOnlyHomes({ HOME: 'C:/Program Files/Git', WORKFLOW_HOME: 'C:/Program Files/Git/home/x/.workkit', ...WIN }, 'win32', SHELL_ROOT), [{ name: 'WORKFLOW_HOME', spelled: '/home/x/.workkit' }, { name: 'HOME', spelled: '/' }], 'the root itself is /, in HOME_VARS order');
   });
 
   test('shellOnlyHomes: on Windows a folder outside the Git Bash root is not named, nor one inside it with no root given', () => {
     const { shellOnlyHomes } = markers();
-    expect(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Users/x', ...WIN }, 'win32', SHELL_ROOT), 'a drive path elsewhere').toEqual([]);
-    expect(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Program Files/Gitea/x', ...WIN }, 'win32', SHELL_ROOT), 'a folder sharing only the root\'s first letters').toEqual([]);
-    expect(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Program Files/Git/home/x', ...WIN }, 'win32'), 'no root given').toEqual([]);
+    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Users/x', ...WIN }, 'win32', SHELL_ROOT), [], 'a drive path elsewhere');
+    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Program Files/Gitea/x', ...WIN }, 'win32', SHELL_ROOT), [], 'a folder sharing only the root\'s first letters');
+    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Program Files/Git/home/x', ...WIN }, 'win32'), [], 'no root given');
   });
 
   test('shellOnlyHomes: off Windows a root names nothing either', () => {
     const { shellOnlyHomes } = markers();
     const homes = { WORKFLOW_HOME: 'C:/Program Files/Git/home/x', HOME: '/home/x' };
     for (const platform of ['darwin', 'linux']) {
-      expect(shellOnlyHomes(homes, platform, SHELL_ROOT), `${platform}: with the root`).toEqual([]);
-      expect(shellOnlyHomes(homes, platform), `${platform}: with no root`).toEqual([]);
+      assert.deepStrictEqual(shellOnlyHomes(homes, platform, SHELL_ROOT), [], `${platform}: with the root`);
+      assert.deepStrictEqual(shellOnlyHomes(homes, platform), [], `${platform}: with no root`);
     }
   });
 
@@ -313,11 +330,11 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
     const io = { pluginRoot: 'C:/kit', top: async () => '/r', read, run: async () => null, stat: async () => null, now: () => 0 };
     const call = { cwd: '/r' };
     const { bashFacts } = mods('facts');
-    expect(bashFacts(io, { TMPDIR: '/tmp/cg-x', ...WIN }, call).env.TMPDIR, 'a drive-letter kit translates').toBe('D:/a/_temp/cg-x');
-    expect(bashFacts({ ...io, pluginRoot: '/kit' }, { TMPDIR: '/tmp/cg-x', ...WIN }, call).env.TMPDIR, 'a POSIX kit reads it as given').toBe('/tmp/cg-x');
-    expect(bashFacts(io, { WORKFLOW_HOME: '/c/Users/x/wk', ...WIN }, call).env.WORKFLOW_HOME, 'the machine folder too').toBe('C:/Users/x/wk');
+    assert.strictEqual(bashFacts(io, { TMPDIR: '/tmp/cg-x', ...WIN }, call).env.TMPDIR, 'D:/a/_temp/cg-x', 'a drive-letter kit translates');
+    assert.strictEqual(bashFacts({ ...io, pluginRoot: '/kit' }, { TMPDIR: '/tmp/cg-x', ...WIN }, call).env.TMPDIR, '/tmp/cg-x', 'a POSIX kit reads it as given');
+    assert.strictEqual(bashFacts(io, { WORKFLOW_HOME: '/c/Users/x/wk', ...WIN }, call).env.WORKFLOW_HOME, 'C:/Users/x/wk', 'the machine folder too');
     const chain = await mods('guards').runChain(io, { TMPDIR: '/tmp/cg-x', ...WIN }, [{ hook: 'safety:vendor-guard', run: async (facts) => ({ context: facts.env.TMPDIR }) }], { tool: 'Write', gateDir: '/r' });
-    expect(chain.notice, 'the file chain\'s facts translate the same').toBe('D:/a/_temp/cg-x');
+    assert.strictEqual(chain.notice, 'D:/a/_temp/cg-x', 'the file chain\'s facts translate the same');
   });
 });
 
@@ -329,24 +346,57 @@ describe('markers: editPass, the one writer of a session\'s pass', () => {
   test('case 10: the edit goes to the facts\' editMarker once, with the session\'s ship pass path and the edit itself; an editMarker resolving true is { wrote: true, failed: null }', async () => {
     const spent = passFacts({ text: 'commit' });
     const fn = () => '';
-    expect(await edit('ship', spent.facts, fn), 'an edit that lands').toEqual({ wrote: true, failed: null });
-    expect(spent.edits.map((call) => [call.path, call.edit === fn]), 'one call, the ship pass and the edit given').toEqual([[SHIP, true]]);
+    assert.deepStrictEqual(await edit('ship', spent.facts, fn), { wrote: true, failed: null }, 'an edit that lands');
+    assert.deepStrictEqual(spent.edits.map((call) => [call.path, call.edit === fn]), [[SHIP, true]], 'one call, the ship pass and the edit given');
   });
 
   test('an editMarker resolving false, or no session id, is { wrote: false, failed: null }; no session id calls no editMarker', async () => {
     const same = passFacts({ text: 'commit' });
-    expect(await edit('ship', same.facts, (held) => held), 'an edit that changes nothing').toEqual({ wrote: false, failed: null });
+    assert.deepStrictEqual(await edit('ship', same.facts, (held) => held), { wrote: false, failed: null }, 'an edit that changes nothing');
 
     const none = passFacts({ text: 'commit', sessionId: null });
-    expect(await edit('ship', none.facts, () => ''), 'no session id').toEqual({ wrote: false, failed: null });
-    expect(none.edits, 'editMarker never called').toEqual([]);
+    assert.deepStrictEqual(await edit('ship', none.facts, () => ''), { wrote: false, failed: null }, 'no session id');
+    assert.deepStrictEqual(none.edits, [], 'editMarker never called');
+  });
+
+  // The findings pass of the same session, and an edit that spends one line of it.
+  const FINDINGS = `${PASS_HOME}/markers/claude-findings-pass/sess_1`;
+  const spendOne = (held) => held.split('\n').slice(1).join('\n');
+
+  test('case 3.4: the findings pass: an edit emptying a pass that held text is handed on as one answering null, any other answer as it is; { wrote: true, failed: null } when it lands', async () => {
+    const spent = passFacts({ text: 'file' });
+    assert.deepStrictEqual(await edit('findings', spent.facts, spendOne), { wrote: true, failed: null }, 'the spend that empties the pass');
+    assert.deepStrictEqual(spent.edits.map((call) => call.path), [FINDINGS], 'one call, the findings pass');
+    const handed = spent.edits[0].edit;
+    assert.strictEqual(handed('file'), null, 'emptied: no file');
+    assert.strictEqual(handed('file\nfile'), 'file', 'a line left');
+    assert.strictEqual(handed(''), '', 'an empty pass left empty: unchanged, never removed');
+  });
+
+  test('case 3.4: a spend over an empty findings pass changes nothing: { wrote: false, failed: null }', async () => {
+    const empty = passFacts({ text: '' });
+    assert.deepStrictEqual(await edit('findings', empty.facts, spendOne), { wrote: false, failed: null }, 'no grant to spend');
   });
 
   test('case 11: an editMarker that rejects resolves wrote false and a failed reason naming the pass\'s path', async () => {
     const failed = passFacts({ text: 'commit', writeFails: true });
     const got = await edit('ship', failed.facts, () => '');
-    expect(got?.wrote, `wrote is false, got: ${JSON.stringify(got)}`).toBe(false);
-    expect(typeof got?.failed === 'string' && got.failed.includes(SHIP), `a failed reason holding ${SHIP}, got: ${JSON.stringify(got)}`).toBe(true);
+    assert.strictEqual(got?.wrote, false, `wrote is false, got: ${JSON.stringify(got)}`);
+    assert.strictEqual(typeof got?.failed, 'string', `a failed reason, got: ${JSON.stringify(got)}`);
+    assert.ok(got.failed.includes(SHIP), `the failed reason holds ${SHIP}, got: ${JSON.stringify(got)}`);
+  });
+});
+
+describe('markers: promptEdits, an owner prompt\'s edits', () => {
+  test('a no to every pass\'s words over passes that held lines: the findings and repos passes answer null, no file; the ship pass \'\'', () => {
+    const noes = said({}, ['file', 'ship', 'commit', 'push']);
+    const edits = markers().promptEdits('sess-1', PASS_HOME, { ...noes, guessed: [] });
+    const held = { 'claude-findings-pass': 'file', 'claude-ship-pass': 'commit', 'claude-repos-pass': 'o/n' };
+    const answers = Object.fromEntries(edits.slice(1).map(({ path: at, edit }) => {
+      const kind = at.split('/').at(-2);
+      return [kind, edit(held[kind])];
+    }));
+    assert.deepStrictEqual(answers, { 'claude-findings-pass': null, 'claude-ship-pass': '', 'claude-repos-pass': null }, 'each pass\'s answer');
   });
 });
 
@@ -354,13 +404,13 @@ describe('markers: sessionPath, the session\'s PATH with the git shim\'s folder 
   const SHIM = '/kit/workflow/gitshim';
 
   test('a PATH without the folder gets it first, the rest kept in order', () => {
-    expect(markers().sessionPath('/usr/bin:/bin', SHIM, 'darwin'), 'the folder first').toBe(`${SHIM}:/usr/bin:/bin`);
-    expect(markers().sessionPath(`/usr/bin:${SHIM}:/bin`, SHIM, 'linux'), 'a later copy does not count as first').toBe(`${SHIM}:/usr/bin:${SHIM}:/bin`);
+    assert.strictEqual(markers().sessionPath('/usr/bin:/bin', SHIM, 'darwin'), `${SHIM}:/usr/bin:/bin`, 'the folder first');
+    assert.strictEqual(markers().sessionPath(`/usr/bin:${SHIM}:/bin`, SHIM, 'linux'), `${SHIM}:/usr/bin:${SHIM}:/bin`, 'a later copy does not count as first');
   });
 
   test('a PATH that already starts with the folder is the same string', () => {
     const current = `${SHIM}:/usr/bin:/bin`;
-    expect(markers().sessionPath(current, SHIM, 'darwin'), 'unchanged').toBe(current);
+    assert.strictEqual(markers().sessionPath(current, SHIM, 'darwin'), current, 'unchanged');
   });
 
   test('on Windows the folder is in its native form and the separator is ;, and a second pass changes nothing', () => {
@@ -368,8 +418,81 @@ describe('markers: sessionPath, the session\'s PATH with the git shim\'s folder 
     const once = markers().sessionPath(current, 'C:/kit/workflow/gitshim', 'win32');
     const [first, ...rest] = once.split(';');
     // Either slash spells a native Windows path; the drive form is what Git Bash's /c/ form is not.
-    expect(first.replace(/\\/g, '/'), `the folder first, in its drive form, got: ${once}`).toBe('C:/kit/workflow/gitshim');
-    expect(rest.join(';'), 'then ; and the PATH as it was').toBe(current);
-    expect(markers().sessionPath(once, 'C:/kit/workflow/gitshim', 'win32'), 'already first: unchanged').toBe(once);
+    assert.strictEqual(first.replace(/\\/g, '/'), 'C:/kit/workflow/gitshim', `the folder first, in its drive form, got: ${once}`);
+    assert.strictEqual(rest.join(';'), current, 'then ; and the PATH as it was');
+    assert.strictEqual(markers().sessionPath(once, 'C:/kit/workflow/gitshim', 'win32'), once, 'already first: unchanged');
+  });
+});
+
+// The $.workkit noun's methods (hooks/mods/noun.js), each the kit's own export over a plain-data argument;
+// the noun through the engine: test/mods/noun.test.ts.
+describe('markers: the $.workkit noun, each method the export it calls', () => {
+  const noun = () => mods('noun').workkit;
+  const WIN_TEMP = { TMP: 'C:\\Users\\x\\AppData\\Local\\Temp', TEMP: 'C:\\Users\\x\\AppData\\Local\\Temp', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' };
+  const TESTER = { HOME: '/home/tester' };
+  const ROWS = {
+    tempPosix: [
+      ['tempDir', { env: { TMPDIR: '/t/' }, platform: 'posix' }, '/t/'],
+      ['tempDir', { env: {}, platform: 'posix' }, '/tmp'],
+    ],
+    tempWin: [
+      ['tempDir', { env: WIN_TEMP, platform: 'win32' }, 'C:/Users/x/AppData/Local/Temp'],
+      ['tempDir', { env: { ...WIN_TEMP, TMP: 'D:\\tmp' }, platform: 'win32' }, 'D:/tmp'],
+      ['tempDir', { env: { ...WIN_TEMP, TMPDIR: '/tmp/cg' }, platform: 'win32' }, 'C:/Users/x/AppData/Local/Temp/cg'],
+      ['tempDir', { env: { ...WIN_TEMP, TMPDIR: '/c/x' }, platform: 'win32' }, 'C:/x'],
+    ],
+    sessionKey: [
+      ['sessionKey', { sessionId: 'abc-123.x' }, 'abc_123_x'],
+    ],
+    batchHome: [
+      ['batchHomePath', { sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-batch-home/sess_wire'],
+      ['batchHomePath', { sessionId: 'sess-wire', env: { ...TESTER, WORKFLOW_HOME: '/kit/state' }, platform: 'linux' }, '/kit/state/markers/claude-batch-home/sess_wire'],
+      ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester' }, platform: 'win32' }, 'C:/Users/tester/.workkit/markers/claude-batch-home/sess_wire'],
+      ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester', WORKFLOW_HOME: '/c/kit/state' }, platform: 'win32' }, 'C:/kit/state/markers/claude-batch-home/sess_wire'],
+    ],
+    pass: [
+      ['passPath', { pass: 'ship', sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-ship-pass/sess_wire'],
+    ],
+    planAndPrefix: [
+      ['planPath', { root: '/r' }, '/r/.workkit/agents/batch.json'],
+      ['shippedPrefix', undefined, 'shipped '],
+    ],
+  };
+
+  const answers = async (rows) => {
+    for (const [method, arg, want] of rows) {
+      assert.strictEqual(await noun()[method](arg), want, `${method}(${JSON.stringify(arg)})`);
+    }
+  };
+
+  test('tempDir off Windows: TMPDIR as given, /tmp with none', () => answers(ROWS.tempPosix));
+
+  test('tempDir on win32: the native TMP, else TEMP; a /tmp TMPDIR mounted on it, a /<drive>/ TMPDIR that drive', () => answers(ROWS.tempWin));
+
+  test('sessionKey spells the session id as a file name', () => answers(ROWS.sessionKey));
+
+  test('batchHomePath is under the machine folder: HOME/.workkit, else WORKFLOW_HOME, each in its drive form on win32', () => answers(ROWS.batchHome));
+
+  test('passPath for the ship pass is its kind\'s folder under the machine folder plus the session key', () => answers(ROWS.pass));
+
+  test('planPath is the root\'s batch plan; shippedPrefix is the ship pass\'s shipped prefix', () => answers(ROWS.planAndPrefix));
+
+  test('every row above: the noun answers what the export it calls answers over the same input', async () => {
+    const machineDir = (env, platform) => mods('log').userDirOf(markers().shellEnvOf(env, platform));
+    const exportOf = {
+      tempDir: ({ env, platform }) => markers().tempDirOf(env, platform),
+      sessionKey: ({ sessionId }) => markers().sessionKey(sessionId),
+      passPath: ({ pass, sessionId, env, platform }) => markers().passPath(pass, sessionId, machineDir(env, platform)),
+      batchHomePath: ({ sessionId, env, platform }) => markers().batchHomePath(sessionId, machineDir(env, platform)),
+      planPath: ({ root }) => mods('batch').planPath(root),
+      shippedPrefix: () => mods('owner-pass').SHIPPED,
+    };
+    for (const [method, arg] of Object.values(ROWS).flat()) {
+      assert.strictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
+    }
+  });
+
+  test('the noun holds these six methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'passPath', 'planPath', 'sessionKey', 'shippedPrefix', 'tempDir']);
   });
 });

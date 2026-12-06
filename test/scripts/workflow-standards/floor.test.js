@@ -3,7 +3,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const { SYSTEM_PATH, NODE_DIR, joinPath } = require('../../lib/platform');
 const {
   cleanup, makeRepo, makeGhStub, ghCalls, heal, claudeHomeWith,
@@ -23,13 +24,13 @@ describe('standards.js under a Node below the floor', () => {
       WORKFLOW_HOME: home,
       WORKFLOW_CLAUDE_HOME: claude,
     }, { preload: olderNode('20.15.1') });
-    expect(res.status, `exit 1, got: ${res.output}`).toBe(1);
-    expect(res.stderr, 'the floor line, nothing else').toBe('workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n');
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(ghCalls(stub), 'no gh call').toEqual([]);
-    expect(fs.readdirSync(repo).sort(), 'nothing written into the repo').toEqual(before);
-    expect(fs.readdirSync(home), 'nothing written into the machine folder').toEqual([]);
-    expect(fs.existsSync(path.join(claude, 'workkit')), 'no engine link').toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.output}`);
+    assert.strictEqual(res.stderr, 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n', 'the floor line, nothing else');
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.deepStrictEqual(ghCalls(stub), [], 'no gh call');
+    assert.deepStrictEqual(fs.readdirSync(repo).sort(), before, 'nothing written into the repo');
+    assert.deepStrictEqual(fs.readdirSync(home), [], 'nothing written into the machine folder');
+    assert.strictEqual(fs.existsSync(path.join(claude, 'workkit')), false, 'no engine link');
     cleanup(repo); cleanup(stub.dir); cleanup(home); cleanup(path.dirname(claude));
   });
 });

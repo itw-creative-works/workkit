@@ -3,7 +3,8 @@
 // hooks/mods/frame.js. Which messages count compact: test/hooks/triggers.test.js; the marker and its repeat text:
 // test/mods/user-prompt-submit.test.ts.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
 const say = (count, marker) => textOf(mods('checkpoint').checkpointContext(count, marker));
@@ -32,18 +33,18 @@ describe('docs-checkpoint: the compact count', () => {
   test('a compact count above 0 hands over the instruction naming the skill', () => {
     for (const count of [1, 3]) {
       const ctx = say(count);
-      expect(ctx.includes('workkit:checkpoint'), `count ${count}: the injection must name the skill, got: ${ctx}`).toBeTruthy();
-      expect(ctx.includes('#238'), `count ${count}: the injection must cite its issue`).toBeTruthy();
+      assert.ok(ctx.includes('workkit:checkpoint'), `count ${count}: the injection must name the skill, got: ${ctx}`);
+      assert.ok(ctx.includes('#238'), `count ${count}: the injection must cite its issue`);
     }
   });
 
   test('a compact count of 0 hands over nothing', () => {
-    expect(say(0), 'no compact asked for').toBe('');
+    assert.strictEqual(say(0), '', 'no compact asked for');
   });
 });
 
 describe('docs-checkpoint: a system-delivered prompt', () => {
   test("isSystemPrompt: a frame line, alone or inside longer text, or a tag opening is Claude Code's; a paste or plain text is the owner's", () => {
-    for (const [label, text, system] of PROMPTS) expect(mods('frame').isSystemPrompt(text), label).toBe(system);
+    for (const [label, text, system] of PROMPTS) assert.strictEqual(mods('frame').isSystemPrompt(text), system, label);
   });
 });

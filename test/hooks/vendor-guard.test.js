@@ -3,7 +3,8 @@
 // directly under a package root, lockfiles, gitignored files) is refused; _attic/, .workkit/ and .env* are the allowlist; a
 // missing file_path is a null file. The check-ignore and kind probes run in test/mods/pre-tool-use-files.test.ts.
 
-const { describe, test, expect, WORKKIT_DIR: W } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, WORKKIT_DIR: W } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
 
 const TAIL = 'Edit the SOURCE, not the output; a bug in a dependency gets fixed upstream, never patched in place.';
@@ -26,12 +27,12 @@ const judge = (file, { root = null, ignored = never, kindOf = NOTHING } = {}) =>
 const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '') : null);
 
 const blocks = async (file, why, facts) => {
-  expect(denyOf(await judge(file, facts)), `must block: ${file}`).toBe(BLOCK(file, why));
+  assert.strictEqual(denyOf(await judge(file, facts)), BLOCK(file, why), `must block: ${file}`);
 };
 
 const passes = async (file, facts) => {
   const r = await judge(file, facts);
-  expect(denyOf(r), `must pass: ${file}`).toBe(null);
+  assert.strictEqual(denyOf(r), null, `must pass: ${file}`);
 };
 
 // A monorepo: a repo root holding a package.json and a build/, a package with
@@ -96,7 +97,7 @@ describe('vendor-guard: blocked paths', () => {
 describe('vendor-guard: allowed paths', () => {
   test('ordinary source file: exit 0: silent', async () => {
     const r = await judge('/repo/src/index.js');
-    expect(r ?? null, 'a source edit says nothing').toBe(null);
+    assert.strictEqual(r ?? null, null, 'a source edit says nothing');
   });
 
   test('_attic/ is exempt even with vendor segments: exit 0', async () => {
@@ -193,6 +194,6 @@ describe('vendor-guard: gitignored files', () => {
 describe('vendor-guard: fail-open', () => {
   test('missing file_path: exit 0', async () => {
     const r = await judge(null);
-    expect(r ?? null, 'no file, no verdict').toBe(null);
+    assert.strictEqual(r ?? null, null, 'no file, no verdict');
   });
 });

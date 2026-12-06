@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   cleanup, git, mkRemote, mkWorld, inHome, runHomeSteps, mkKitCopy, commitKit, dropRunnerLine, STAMP,
 } = require('./helpers');
@@ -20,16 +21,16 @@ describe('workflow/home: doctor', () => {
   test('no home configured is a notice naming the command', () => {
     const world = mkWorld();
     const { code, out } = inHome(world, ['doctor']);
-    expect(/home: not set/.test(out), `it says so, got: ${out}`).toBeTruthy();
-    expect(code, 'exit 0: it counts as nothing needing attention').toBe(0);
+    assert.match(out, /home: not set/, `it says so, got: ${out}`);
+    assert.strictEqual(code, 0, 'exit 0: it counts as nothing needing attention');
     cleanup(world.root);
   });
 
   test('a home named but nothing cloned needs attention', () => {
     const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
     const { code, out } = inHome(world, ['doctor']);
-    expect(/nothing is cloned at/.test(out), `it names the state, got: ${out}`).toBeTruthy();
-    expect(code, 'and counts').toBe(1);
+    assert.match(out, /nothing is cloned at/, `it names the state, got: ${out}`);
+    assert.strictEqual(code, 1, 'and counts');
     cleanup(world.root);
   });
 
@@ -41,8 +42,9 @@ describe('workflow/home: doctor', () => {
     git(world.tower, 'init', '-q', '-b', 'main');
     git(world.tower, 'remote', 'add', 'origin', theirs);
     const { code, out } = inHome(world, ['doctor']);
-    expect(/pointing at/.test(out) && /move it aside/.test(out), `it says what is in the way, got: ${out}`).toBeTruthy();
-    expect(code, 'and counts').toBe(1);
+    assert.match(out, /pointing at/, `it says what is in the way, got: ${out}`);
+    assert.match(out, /move it aside/, `it says what is in the way, got: ${out}`);
+    assert.strictEqual(code, 1, 'and counts');
     cleanup(world.root);
   });
 
@@ -50,8 +52,8 @@ describe('workflow/home: doctor', () => {
     const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
     fs.mkdirSync(world.tower, { recursive: true });
     const { code, out } = inHome(world, ['doctor']);
-    expect(/exists and is not a clone/.test(out), `it does not call a folder a repo, got: ${out}`).toBeTruthy();
-    expect(code, 'and counts').toBe(1);
+    assert.match(out, /exists and is not a clone/, `it does not call a folder a repo, got: ${out}`);
+    assert.strictEqual(code, 1, 'and counts');
     cleanup(world.root);
   });
 
@@ -60,8 +62,8 @@ describe('workflow/home: doctor', () => {
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     seedAndPush(world);
     const { code, out } = inHome(world, ['doctor']);
-    expect(/is its clone/.test(out), `it reports the clone, got: ${out}`).toBeTruthy();
-    expect(code, 'and nothing needs attention').toBe(0);
+    assert.match(out, /is its clone/, `it reports the clone, got: ${out}`);
+    assert.strictEqual(code, 0, 'and nothing needs attention');
     cleanup(world.root);
   });
 
@@ -74,8 +76,8 @@ describe('workflow/home: doctor', () => {
     git(world.tower, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '-m', 'chore(home): a project edit');
 
     const { code, out } = inHome(world, ['doctor']);
-    expect(/unpushed commits/.test(out), `it says what is waiting, got: ${out}`).toBeTruthy();
-    expect(code, 'which is not a problem to fix').toBe(0);
+    assert.match(out, /unpushed commits/, `it says what is waiting, got: ${out}`);
+    assert.strictEqual(code, 0, 'which is not a problem to fix');
     cleanup(world.root);
   });
 
@@ -95,8 +97,9 @@ describe('workflow/home: doctor', () => {
     git(world.tower, 'fetch', '-q');
 
     const { code, out } = inHome(world, ['doctor']);
-    expect(/is behind/.test(out) && /pull --rebase/.test(out), `it names the fix, got: ${out}`).toBeTruthy();
-    expect(code, 'and counts').toBe(1);
+    assert.match(out, /is behind/, `it names the fix, got: ${out}`);
+    assert.match(out, /pull --rebase/, `it names the fix, got: ${out}`);
+    assert.strictEqual(code, 1, 'and counts');
     cleanup(world.root);
   });
 
@@ -110,9 +113,9 @@ describe('workflow/home: doctor', () => {
 
     const { code, out, err } = inHome(world, ['doctor']);
     const said = out + err;
-    expect(said.includes('carries workkit 99.0.0'), `it names what the clone carries: ${said}`).toBeTruthy();
-    expect(/workkit update/.test(said), `and the command that fixes it: ${said}`).toBeTruthy();
-    expect(code, `and counts as something needing attention: ${said}`).toBe(1);
+    assert.ok(said.includes('carries workkit 99.0.0'), `it names what the clone carries: ${said}`);
+    assert.match(said, /workkit update/, `and the command that fixes it: ${said}`);
+    assert.strictEqual(code, 1, `and counts as something needing attention: ${said}`);
     cleanup(world.root);
   });
 
@@ -137,8 +140,9 @@ describe('workflow/home: doctor', () => {
   test('a seeded runner in step with the checkout is green', () => {
     const world = withRunner();
     const { code, out } = runnerDoctor(world);
-    expect(/runner: the cloud brief's runner in/.test(out) && /is current/.test(out), `it reports current, got: ${out}`).toBeTruthy();
-    expect(code, 'and nothing needs attention').toBe(0);
+    assert.match(out, /runner: the cloud brief's runner in/, `it reports current, got: ${out}`);
+    assert.match(out, /is current/, `it reports current, got: ${out}`);
+    assert.strictEqual(code, 0, 'and nothing needs attention');
     cleanup(world.root);
   });
 
@@ -147,10 +151,10 @@ describe('workflow/home: doctor', () => {
     // The checkout moved on: a `git pull` since the last setup.
     fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, 'jobs', 'morning.js'), '\n# a later change\n');
     const { code, out } = runnerDoctor(world);
-    expect(/brief runner is behind this kit/.test(out), `it names the drift, got: ${out}`).toBeTruthy();
-    expect(/1 of \d+ file\(s\) differ/.test(out), `and how much of it, got: ${out}`).toBeTruthy();
-    expect(/workkit setup/.test(out), 'and the command that heals it').toBeTruthy();
-    expect(code, 'and counts').toBe(1);
+    assert.match(out, /brief runner is behind this kit/, `it names the drift, got: ${out}`);
+    assert.match(out, /1 of \d+ file\(s\) differ/, `and how much of it, got: ${out}`);
+    assert.match(out, /workkit setup/, 'and the command that heals it');
+    assert.strictEqual(code, 1, 'and counts');
     cleanup(world.root);
   });
 
@@ -158,8 +162,9 @@ describe('workflow/home: doctor', () => {
     const world = withRunner({ repo: true });
     fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, 'jobs', 'morning.js'), '\n# an edit not yet committed\n');
     const { code, out } = runnerDoctor(world);
-    expect(/runner: the cloud brief's runner in/.test(out) && /is current/.test(out), `it reports current, got: ${out}`).toBeTruthy();
-    expect(code, `and nothing needs attention, got: ${out}`).toBe(0);
+    assert.match(out, /runner: the cloud brief's runner in/, `it reports current, got: ${out}`);
+    assert.match(out, /is current/, `it reports current, got: ${out}`);
+    assert.strictEqual(code, 0, `and nothing needs attention, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -168,9 +173,9 @@ describe('workflow/home: doctor', () => {
     fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, 'jobs', 'morning.js'), '\n# a committed change\n');
     commitKit(world.env.WORKKIT_KIT_DIR, 'fix: a later runner');
     const { code, out } = runnerDoctor(world);
-    expect(/brief runner is behind this kit/.test(out), `it names the drift, got: ${out}`).toBeTruthy();
-    expect(/1 of \d+ file\(s\) differ/.test(out), `and how much of it, got: ${out}`).toBeTruthy();
-    expect(code, `and counts, got: ${out}`).toBe(1);
+    assert.match(out, /brief runner is behind this kit/, `it names the drift, got: ${out}`);
+    assert.match(out, /1 of \d+ file\(s\) differ/, `and how much of it, got: ${out}`);
+    assert.strictEqual(code, 1, `and counts, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -181,9 +186,10 @@ describe('workflow/home: doctor', () => {
     const retired = path.join(world.tower, 'brief', 'jobs', 'claude-cloud.sh');
     fs.writeFileSync(retired, '# last month’s runner\n');
     const { code, out } = runnerDoctor(world);
-    expect(/1 retired file\(s\) await pruning/.test(out), `it names the leftover, got: ${out}`).toBeTruthy();
-    expect(/workkit setup/.test(out) && code === 1, `and warns, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(retired), 'doctor only reads: the file is still there').toBeTruthy();
+    assert.match(out, /1 retired file\(s\) await pruning/, `it names the leftover, got: ${out}`);
+    assert.match(out, /workkit setup/, `and warns, got: ${out}`);
+    assert.strictEqual(code, 1, `and warns, got: ${out}`);
+    assert.ok(fs.existsSync(retired), 'doctor only reads: the file is still there');
     cleanup(world.root);
   });
 
@@ -198,12 +204,12 @@ describe('workflow/home: doctor', () => {
     commitKit(kit, 'chore: a kit missing a file');
 
     const { code, out } = runnerDoctor(world);
-    expect(out.includes('is missing') && out.includes('stats.js'), `it names the missing file, got: ${out}`).toBeTruthy();
-    expect(out.includes('retired files wait until the kit is whole'), `and says the prune waits, got: ${out}`).toBeTruthy();
-    expect(!out.includes('await pruning'), `with no retired count, got: ${out}`).toBeTruthy();
-    expect(!out.includes('workkit setup'), `and no setup advice, got: ${out}`).toBeTruthy();
-    expect(code, `and counts, got: ${out}`).toBe(1);
-    expect(fs.existsSync(retired), 'doctor only reads: the file is still there').toBeTruthy();
+    assert.ok(out.includes('is missing') && out.includes('stats.js'), `it names the missing file, got: ${out}`);
+    assert.ok(out.includes('retired files wait until the kit is whole'), `and says the prune waits, got: ${out}`);
+    assert.ok(!out.includes('await pruning'), `with no retired count, got: ${out}`);
+    assert.ok(!out.includes('workkit setup'), `and no setup advice, got: ${out}`);
+    assert.strictEqual(code, 1, `and counts, got: ${out}`);
+    assert.ok(fs.existsSync(retired), 'doctor only reads: the file is still there');
     cleanup(world.root);
   });
 
@@ -211,8 +217,9 @@ describe('workflow/home: doctor', () => {
     const world = withRunner({ repo: true });
     dropRunnerLine(world.env.WORKKIT_KIT_DIR, 'jobs/morning/brief/stats.js');
     const { code, out } = runnerDoctor(world);
-    expect(/runner: the cloud brief's runner in/.test(out) && /is current/.test(out), `it reports current, got: ${out}`).toBeTruthy();
-    expect(code, `and nothing needs attention, got: ${out}`).toBe(0);
+    assert.match(out, /runner: the cloud brief's runner in/, `it reports current, got: ${out}`);
+    assert.match(out, /is current/, `it reports current, got: ${out}`);
+    assert.strictEqual(code, 0, `and nothing needs attention, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -221,15 +228,15 @@ describe('workflow/home: doctor', () => {
     const file = path.join(world.tower, 'brief', 'jobs', 'morning.js');
     fs.writeFileSync(file, '# an old copy\n');
     runnerDoctor(world);
-    expect(fs.readFileSync(file, 'utf8'), 'the clone is untouched: the writers are setup and the morning run').toBe('# an old copy\n');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# an old copy\n', 'the clone is untouched: the writers are setup and the morning run');
     cleanup(world.root);
   });
 
   test('no clone is a named skip, not a warning', () => {
     const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
     const { code, out } = runnerDoctor(world);
-    expect(/runner: no home clone at/.test(out), `it names what is missing, got: ${out}`).toBeTruthy();
-    expect(code, 'and nothing to fix here: the home line already said it').toBe(0);
+    assert.match(out, /runner: no home clone at/, `it names what is missing, got: ${out}`);
+    assert.strictEqual(code, 0, 'and nothing to fix here: the home line already said it');
     cleanup(world.root);
   });
 
@@ -237,8 +244,8 @@ describe('workflow/home: doctor', () => {
     const world = withRunner();
     world.env.WORKKIT_KIT_DIR = path.join(world.root, 'not-a-checkout');
     const { code, out } = runnerDoctor(world);
-    expect(/the kit could not be resolved/.test(out), `it says why it cannot compare, got: ${out}`).toBeTruthy();
-    expect(code, 'and counts as nothing needing attention').toBe(0);
+    assert.match(out, /the kit could not be resolved/, `it says why it cannot compare, got: ${out}`);
+    assert.strictEqual(code, 0, 'and counts as nothing needing attention');
     cleanup(world.root);
   });
 });

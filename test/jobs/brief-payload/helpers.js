@@ -160,12 +160,11 @@ const mkWorld = () => {
 
 // What the run wrote to stderr while `fn` ran. The line the composer prints
 // about unreadable repos goes there and nowhere else, so this is the only place
-// to read it back.
-const captureStderr = (fn) => {
-  const original = process.stderr.write.bind(process.stderr);
+// to read it back. The stand-in is the case's `t.mock`, restored once `fn` returns.
+const captureStderr = (t, fn) => {
   let text = '';
-  process.stderr.write = (chunk) => { text += chunk; return true; };
-  try { fn(); } finally { process.stderr.write = original; }
+  const write = t.mock.method(process.stderr, 'write', (chunk) => { text += chunk; return true; });
+  try { fn(); } finally { write.mock.restore(); }
   return text;
 };
 

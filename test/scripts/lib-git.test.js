@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { gitPath } = require('../lib/platform');
 const { mkRepo, mkOriginRepo, FIXTURE_ORIGIN } = require('../lib/git-repo');
 const { repoRoot, headSha, gitIn } = require('../../workflow/lib/git');
@@ -16,23 +17,23 @@ describe('lib/git.js: repoRoot', () => {
     const sub = path.join(repo, 'a', 'b');
     fs.mkdirSync(sub, { recursive: true });
     const top = gitPath(fs.realpathSync.native(repo));
-    expect(repoRoot(repo), 'from the root, the top level with no trailing newline').toBe(top);
-    expect(repoRoot(sub), 'and from a subfolder two levels down, the same top level').toBe(top);
+    assert.strictEqual(repoRoot(repo), top, 'from the root, the top level with no trailing newline');
+    assert.strictEqual(repoRoot(sub), top, 'and from a subfolder two levels down, the same top level');
   });
 
   test('a folder outside any repo answers null', () => {
-    expect(repoRoot(mkTmp('lib-git-plain-')), 'a plain scratch folder is in no repo').toBe(null);
+    assert.strictEqual(repoRoot(mkTmp('lib-git-plain-')), null, 'a plain scratch folder is in no repo');
   });
 
   test('a folder that does not exist answers null', () => {
-    expect(repoRoot(path.join(mkTmp('lib-git-gone-'), 'missing')), 'a missing path is in no repo').toBe(null);
+    assert.strictEqual(repoRoot(path.join(mkTmp('lib-git-gone-'), 'missing')), null, 'a missing path is in no repo');
   });
 
   test('from a folder outside any repo, git\'s leading -C <repo> answers that repo\'s top level; with no options, null as before', () => {
     const repo = mkOriginRepo(mkTmp('lib-git-c-repo-'), FIXTURE_ORIGIN);
     const outside = mkTmp('lib-git-c-plain-');
-    expect(repoRoot(outside, ['-C', repo]), 'the repo -C names').toBe(gitPath(fs.realpathSync.native(repo)));
-    expect(repoRoot(outside), 'the folder itself is in no repo').toBe(null);
+    assert.strictEqual(repoRoot(outside, ['-C', repo]), gitPath(fs.realpathSync.native(repo)), 'the repo -C names');
+    assert.strictEqual(repoRoot(outside), null, 'the folder itself is in no repo');
   });
 });
 
@@ -40,12 +41,12 @@ describe('lib/git.js: headSha', () => {
   test('in a committed repo, from a subfolder, it answers the branch tip, trimmed', () => {
     const g = mkRepo('lib-git-head-', { 'a/b/.keep': '' });
     const tip = fs.readFileSync(path.join(g.repo, '.git', 'refs', 'heads', 'main'), 'utf8').trim();
-    expect(headSha(path.join(g.repo, 'a', 'b')), 'the full sha the main ref file holds').toBe(tip);
+    assert.strictEqual(headSha(path.join(g.repo, 'a', 'b')), tip, 'the full sha the main ref file holds');
   });
 
   test('a repo with no commit, or a folder outside any repo, answers null', () => {
-    expect(headSha(mkOriginRepo(mkTmp('lib-git-empty-'), FIXTURE_ORIGIN)), 'an unborn HEAD has no sha').toBe(null);
-    expect(headSha(mkTmp('lib-git-plain-')), 'a plain scratch folder is in no repo').toBe(null);
+    assert.strictEqual(headSha(mkOriginRepo(mkTmp('lib-git-empty-'), FIXTURE_ORIGIN)), null, 'an unborn HEAD has no sha');
+    assert.strictEqual(headSha(mkTmp('lib-git-plain-')), null, 'a plain scratch folder is in no repo');
   });
 });
 
@@ -55,8 +56,8 @@ describe('lib/git.js: gitIn', () => {
     const w = mkRepo('lib-git-big-', { 'big.txt': big });
     const blob = w.git('rev-parse', 'HEAD:big.txt').trim();
     const res = gitIn(w.repo, ['cat-file', 'blob', blob], { encoding: 'utf8' });
-    expect(res.status, `cat-file exits 0: ${res.error || res.stderr}`).toBe(0);
-    expect(res.stdout.length, 'every byte of the 2 MiB blob').toBe(big.length);
-    expect(res.stdout === big, 'the blob as written').toBe(true);
+    assert.strictEqual(res.status, 0, `cat-file exits 0: ${res.error || res.stderr}`);
+    assert.strictEqual(res.stdout.length, big.length, 'every byte of the 2 MiB blob');
+    assert.strictEqual(res.stdout, big, 'the blob as written');
   });
 });

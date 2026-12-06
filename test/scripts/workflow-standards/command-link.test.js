@@ -4,8 +4,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, shellPath, joinPath, nodeHomeEnv, samePath,
@@ -53,10 +54,9 @@ describe('standards.js: --command-link', () => {
   test('links ~/.local/bin/workkit at workflow/workkit.js, outside any repo', () => {
     const machine = mkMachine();
     const { code, output } = runCommandLink(machine);
-    expect(code, `exits 0, got: ${output}`).toBe(0);
-    expect(fs.lstatSync(machine.link, { throwIfNoEntry: false })?.isSymbolicLink(),
-      `the command is a symlink, got: ${output}`).toBeTruthy();
-    expect(linksCommand(machine.link), `and it resolves to workflow/workkit.js, got: ${fs.realpathSync(machine.link)}`).toBe(true);
+    assert.strictEqual(code, 0, `exits 0, got: ${output}`);
+    assert.ok(fs.lstatSync(machine.link, { throwIfNoEntry: false })?.isSymbolicLink(), `the command is a symlink, got: ${output}`);
+    assert.strictEqual(linksCommand(machine.link), true, `and it resolves to workflow/workkit.js, got: ${fs.realpathSync(machine.link)}`);
     cleanup(machine.root);
   });
 
@@ -65,8 +65,8 @@ describe('standards.js: --command-link', () => {
     runCommandLink(machine);
     const first = fs.readlinkSync(machine.link);
     const { code, output } = runCommandLink(machine);
-    expect(code, `the second run exits 0, got: ${output}`).toBe(0);
-    expect(fs.readlinkSync(machine.link), 'the link is unchanged').toBe(first);
+    assert.strictEqual(code, 0, `the second run exits 0, got: ${output}`);
+    assert.strictEqual(fs.readlinkSync(machine.link), first, 'the link is unchanged');
     cleanup(machine.root);
   });
 
@@ -74,10 +74,9 @@ describe('standards.js: --command-link', () => {
   test('a HOME with no ~/.local/bin gets the folder and the link', () => {
     const machine = mkMachine({ localBin: false });
     const { code, output } = runCommandLink(machine);
-    expect(code, `exits 0, got: ${output}`).toBe(0);
-    expect(fs.lstatSync(machine.link, { throwIfNoEntry: false })?.isSymbolicLink(),
-      `the folder is made and the command linked in it, got: ${output}`).toBeTruthy();
-    expect(linksCommand(machine.link), `resolving to workflow/workkit.js, got: ${fs.realpathSync(machine.link)}`).toBe(true);
+    assert.strictEqual(code, 0, `exits 0, got: ${output}`);
+    assert.ok(fs.lstatSync(machine.link, { throwIfNoEntry: false })?.isSymbolicLink(), `the folder is made and the command linked in it, got: ${output}`);
+    assert.strictEqual(linksCommand(machine.link), true, `resolving to workflow/workkit.js, got: ${fs.realpathSync(machine.link)}`);
     cleanup(machine.root);
   });
 
@@ -86,10 +85,9 @@ describe('standards.js: --command-link', () => {
   test('heals nothing else: no engine address, no gh shim', () => {
     const machine = mkMachine();
     const { code, output } = runCommandLink(machine);
-    expect(code, `exits 0, got: ${output}`).toBe(0);
-    expect(!fs.existsSync(path.join(machine.claude, 'workkit')),
-      `no ~/.claude/workkit engine link appears, got: ${output}`).toBeTruthy();
-    expect(fs.readdirSync(path.dirname(machine.link)).join(' '), 'and ~/.local/bin holds the command only').toBe('workkit');
+    assert.strictEqual(code, 0, `exits 0, got: ${output}`);
+    assert.ok(!fs.existsSync(path.join(machine.claude, 'workkit')), `no ~/.claude/workkit engine link appears, got: ${output}`);
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(machine.link)), ['workkit'], 'and ~/.local/bin holds the command only');
     cleanup(machine.root);
   });
 });
@@ -103,10 +101,10 @@ describe('standards.js --command-link: a HOME no cygpath can read', () => {
     const machine = mkMachine();
     const home = shellPath(machine.home);
     const { code, out, err } = runCommandLink(machine, { HOME: home, PATH: NODE_DIR });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the one line').toBe(`workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(err), `no stack line, got: ${err}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     cleanup(machine.root);
   });
 });
@@ -124,10 +122,10 @@ describe('standards.js: a WORKFLOW_HOME no cygpath can read', () => {
     cleanup(cwd);
     const out = res.stdout || '';
     const err = res.stderr || '';
-    expect(res.status, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the one line').toBe(`workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(err), `no stack line, got: ${err}`).toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     cleanup(machine.root);
   });
 });

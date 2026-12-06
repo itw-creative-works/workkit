@@ -6,8 +6,9 @@
 // Usage: node feed.js '{"op":"events"|"start","home":"<root>","session":"<id>"|null,"events":[...]}'
 
 const { sayAs, writeOut } = require('../lib/say');
+const { optedIn, rosterRoots, ROSTER_UNPARSED } = require('../lib/settings');
 const {
-  lockedRun, readPlan, writePlan, optedIn, notOptedIn, unwritten, ROSTER_UNPARSED, rosterRoots, catchUpPlans,
+  lockedRun, readPlan, writePlan, notOptedIn, unwritten, catchUpPlans,
 } = require('./lib');
 const { batchIndexOf, planText, plansAfter } = require('../../hooks/mods/batch.js');
 

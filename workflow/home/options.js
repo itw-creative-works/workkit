@@ -11,7 +11,7 @@ const { isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
 const { siteOption, homeSlug } = require('../lib/settings');
 const { userDir, towerDir } = require('../user-dir');
-const { gitIn } = require('../lib/git');
+const { gitIn, currentBranch } = require('../lib/git');
 const { repoSlug } = require('../lib/repo');
 const { slugFromRemote } = require('../slug');
 const {
@@ -78,14 +78,10 @@ const siteHost = () => {
 const siteSidebar = () => siteOption('sidebar');
 
 /**
- * The branch the clone is on, `main` with no clone to ask. symbolic-ref, not
- * rev-parse: on an unborn HEAD rev-parse answers `HEAD` and fails.
+ * The branch the clone is on (currentBranch), `main` with no clone to ask.
  * @returns {string}
  */
-const homeBranch = () => {
-  const res = gitIn(towerDir(), ['symbolic-ref', '--quiet', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return res.status === 0 ? chomp(res.stdout) : 'main';
-};
+const homeBranch = () => currentBranch(towerDir()) ?? 'main';
 
 /** The settings' value with `site.repo` set, as jq's `.site = ((.site // {}) + { repo: $s })`. */
 const withRepo = (value, repo) => {

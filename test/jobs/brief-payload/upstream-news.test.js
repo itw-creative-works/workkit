@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
 const { savedEnv } = require('../../lib/under-env');
 const {
   SCRIPT, writeBriefMarks, INSTRUCTION, parseStatsMark, CC_CHANGELOG, cleanup, mkNewsWorld,
@@ -17,21 +18,21 @@ describe('jobs/brief-payload: the upstream news', () => {
     // world here is an empty board and a scratch mark file, never the network.
     const world = mkNewsWorld();
     const first = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env });
-    expect(first.status, `exit 0, stderr: ${first.stderr}`).toBe(0);
+    assert.strictEqual(first.status, 0, `exit 0, stderr: ${first.stderr}`);
     // Past the instruction, which names the block it is explaining.
-    expect(!/--- CC NEWS ---/.test(first.stdout.slice(INSTRUCTION.length)), 'the first morning does not dump the history').toBeTruthy();
-    expect(world.mark().split('\n')[0], 'the version line the published brief will carry').toBe('<!-- cc-news: 2.1.219 -->');
+    assert.doesNotMatch(first.stdout.slice(INSTRUCTION.length), /--- CC NEWS ---/, 'the first morning does not dump the history');
+    assert.strictEqual(world.mark().split('\n')[0], '<!-- cc-news: 2.1.219 -->', 'the version line the published brief will carry');
 
     // The brief that publish would have made, now on the board, and a release
     // above it upstream.
     world.publish('2.1.219');
     fs.writeFileSync(world.ccFile, `# Changelog\n\n## 2.1.220\n\n- Added a \`DirectoryAdded\` hook\n- Bug fixes\n${CC_CHANGELOG}`);
     const second = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env });
-    expect(second.status, `exit 0, stderr: ${second.stderr}`).toBe(0);
-    expect(/--- CC NEWS ---/.test(second.stdout.slice(INSTRUCTION.length)), 'the new release is flagged').toBeTruthy();
-    expect(/\[hooks\]\n2\.1\.220: Added a `DirectoryAdded` hook/.test(second.stdout), 'with the entry under its topic').toBeTruthy();
-    expect(/\[other\]\n2\.1\.220: Bug fixes/.test(second.stdout), 'and the housekeeping rides under other: the digest judges, not the job').toBeTruthy();
-    expect(world.mark().split('\n')[0], 'and the cursor the next brief publishes has advanced').toBe('<!-- cc-news: 2.1.220 -->');
+    assert.strictEqual(second.status, 0, `exit 0, stderr: ${second.stderr}`);
+    assert.match(second.stdout.slice(INSTRUCTION.length), /--- CC NEWS ---/, 'the new release is flagged');
+    assert.match(second.stdout, /\[hooks\]\n2\.1\.220: Added a `DirectoryAdded` hook/, 'with the entry under its topic');
+    assert.match(second.stdout, /\[other\]\n2\.1\.220: Bug fixes/, 'and the housekeeping rides under other: the digest judges, not the job');
+    assert.strictEqual(world.mark().split('\n')[0], '<!-- cc-news: 2.1.220 -->', 'and the cursor the next brief publishes has advanced');
     cleanup(world.home);
   });
 
@@ -40,12 +41,12 @@ describe('jobs/brief-payload: the upstream news', () => {
     // both lines the published brief is meant to carry leave together.
     const world = mkNewsWorld();
     const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env });
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const lines = world.mark().trim().split('\n');
-    expect(lines.length, `two lines, got: ${world.mark()}`).toBe(2);
-    expect(/^<!-- cc-news: /.test(lines[0]), `the cursor leads: ${lines[0]}`).toBeTruthy();
-    expect(/^<!-- workkit-stats: \{"v":1,"date":"\d{4}-\d{2}-\d{2}",/.test(lines[1]), `and the stats line follows: ${lines[1]}`).toBeTruthy();
-    expect(parseStatsMark(lines[1]), 'in the shape the read-back parses').toBeTruthy();
+    assert.strictEqual(lines.length, 2, `two lines, got: ${world.mark()}`);
+    assert.match(lines[0], /^<!-- cc-news: /, `the cursor leads: ${lines[0]}`);
+    assert.match(lines[1], /^<!-- workkit-stats: \{"v":1,"date":"\d{4}-\d{2}-\d{2}",/, `and the stats line follows: ${lines[1]}`);
+    assert.ok(parseStatsMark(lines[1]), 'in the shape the read-back parses');
     cleanup(world.home);
   });
 
@@ -55,10 +56,10 @@ describe('jobs/brief-payload: the upstream news', () => {
     const world = mkNewsWorld();
     const env = { ...world.env, WORKKIT_CC_CHANGELOG: 'file:///nowhere/at/all.md' };
     const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const lines = world.mark().trim().split('\n');
-    expect(lines.length, `one line, got: ${world.mark()}`).toBe(1);
-    expect(/^<!-- workkit-stats: /.test(lines[0]), `and it is the day's numbers: ${lines[0]}`).toBeTruthy();
+    assert.strictEqual(lines.length, 1, `one line, got: ${world.mark()}`);
+    assert.match(lines[0], /^<!-- workkit-stats: /, `and it is the day's numbers: ${lines[0]}`);
     cleanup(world.home);
   });
 
@@ -77,10 +78,7 @@ describe('jobs/brief-payload: the upstream news', () => {
       repoCounts: [{ slug: 'owner/repo', open: 4, closedDay: 2 }],
     });
     restore();
-    expect(
-      fs.readFileSync(file, 'utf8'),
-      'the line, exactly as the runner will append it',
-    ).toBe('<!-- workkit-stats: {"v":1,"date":"2026-08-03","totals":{"open":4,"waiting":1,"complete":0,"qa":1,"ready":1,"inFlight":1,"inbox":1,"backlog":0},"closedDay":2,"repos":{"owner/repo":{"open":4}}} -->\n');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '<!-- workkit-stats: {"v":1,"date":"2026-08-03","totals":{"open":4,"waiting":1,"complete":0,"qa":1,"ready":1,"inFlight":1,"inbox":1,"backlog":0},"closedDay":2,"repos":{"owner/repo":{"open":4}}} -->\n', 'the line, exactly as the runner will append it');
     cleanup(dir);
   });
 
@@ -91,8 +89,8 @@ describe('jobs/brief-payload: the upstream news', () => {
     const env = { ...world.env };
     delete env.WORKKIT_BRIEF_MARK_FILE;
     const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.startsWith(INSTRUCTION), 'the payload printed').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.ok(res.stdout.startsWith(INSTRUCTION), 'the payload printed');
     cleanup(world.home);
   });
 });

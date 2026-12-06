@@ -1,11 +1,12 @@
 /**
  * hooks/mods/gh.js: the gh reads the guards make, each spelled once: an
- * issue's JSON view and the open issues at a status: label, and the texts a
- * gh guard answers with around them. Plain functions over the `run` a gatherer
- * hands them; the answers' readers are proof.js's.
+ * issue's JSON view, the open issues at a status: label and the repos some
+ * graphql Repository node ids are, and the texts a gh guard answers with around them. Plain
+ * functions over the `run` a gatherer hands them; the answers' readers are
+ * proof.js's, the node read's reach-guard.js's (nodeReposOf), which runs it for a graphql creation alone.
  */
 
-/** The bound on one gh read, in ms: a hook's, `workkit batch`'s and a `workkit public` verb's issue view, and `workkit batch`'s issue list. */
+/** The bound on one gh read, in ms: a hook's, `workkit batch`'s and a `workkit public` verb's issue view. */
 export const GH_TIMEOUT_MS = 5000;
 
 // gh's answer, null when it failed or printed nothing.
@@ -54,6 +55,34 @@ export async function stageList(run, stage, { repo = '', ...init } = {}) {
  */
 export async function buildingList(run, init) {
   return stageList(run, 'status:building', init);
+}
+
+// The node read's field: a Repository's own name, the one place a new issue or pull request lands.
+const NODE_REPO = '... on Repository { nameWithOwner }';
+
+/**
+ * The argv of the one read that finds the repo each Repository node id is:
+ * `gh api graphql`, one aliased `node(id:)` per id (`n0`, `n1`...), each id a variable.
+ * @param {string[]} ids the node ids
+ * @returns {string[]} `gh` first
+ */
+export function nodeReadArgv(ids) {
+  const vars = ids.map((_, i) => `$n${i}: ID!`).join(', ');
+  const nodes = ids.map((_, i) => `n${i}: node(id: $n${i}) { ...repo }`).join(' ');
+  const query = `query(${vars}) { ${nodes} } fragment repo on Node { ${NODE_REPO} }`;
+  return ['gh', 'api', 'graphql', '-f', `query=${query}`, ...ids.flatMap((id, i) => ['-f', `n${i}=${id}`])];
+}
+
+/**
+ * The node read (nodeReadArgv), bounded by GH_TIMEOUT_MS. Its whole run comes back, since gh
+ * answers ids it does not find with exit 1 and the JSON beside its error line.
+ * @param {function} run runs `(argv, init)`, resolving `{ exitCode, stdout, stderr }`
+ * @param {string[]} ids the node ids
+ * @param {{cwd?: string}} [init] the run's options
+ * @returns {Promise<{exitCode: number|null, stdout: string, stderr: string}>}
+ */
+export async function nodeRead(run, ids, init = {}) {
+  return run(nodeReadArgv(ids), { ...init, timeoutMs: GH_TIMEOUT_MS });
 }
 
 /**

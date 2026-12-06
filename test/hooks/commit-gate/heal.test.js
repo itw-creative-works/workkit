@@ -5,12 +5,13 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   WORKFLOW_DIR, TEMPLATE, PREFIX, T, NOTICE, mkRepo, stage, gitRm, commit, proveTree,
   judge, denyOf, blocks, passes, realRewrite, startsJob,
 } = require('./helpers');
-const { withSteps, withCloneStep, OLD_CHECKS } = require('../../lib/checks-template');
+const { withSteps, withCloneStep, OLD_CHECKS, callerOn } = require('../../lib/checks-template');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 
 // A repo with a committed settings.json carrying a version key: the bookkeeping
@@ -37,8 +38,8 @@ const PR_ONLY = `${CHECKS_BODY}  changelog:\n    uses: itw-creative-works/workki
 // default branch the world's root names unless a case sets another.
 const CALLER_JOB = '  checks:\n    uses: itw-creative-works/workkit/.github/workflows/ci.yml@main\n    secrets: inherit\n';
 const healedChecks = () => {
-  const caller = fs.readFileSync(TEMPLATE, 'utf8').replace('__DEFAULT_BRANCH__', 'main');
-  expect(caller.includes(CALLER_JOB) && caller.includes('    branches: [main]\n'), `the caller calls ci.yml on main, got: ${caller}`).toBeTruthy();
+  const caller = callerOn('main');
+  assert.ok(caller.includes(CALLER_JOB) && caller.includes('    branches: [main]\n'), `the caller calls ci.yml on main, got: ${caller}`);
   return caller;
 };
 const PUSH = /^ {2}push:/m;
@@ -85,7 +86,8 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
     for (const name of ['changelog-lint.cjs', 'changelog-lint.js']) {
       const r = mkVendoredRepo(name);
       gitRm(r, `.github/${name}`);
-      expect(PUSH.test(healedChecks()) && !PUSH.test(oldChecks(`.github/${name}`)), 'the push trigger is in the diff').toBeTruthy();
+      assert.match(healedChecks(), PUSH, 'the push trigger is in the diff');
+    assert.doesNotMatch(oldChecks(`.github/${name}`), PUSH, 'the push trigger is in the diff');
       stage(r, CHECKS, healedChecks());
       proveTree(r);
       passes(await judge(r, 'chore(workflow): drop the linter copy'), NOTICE.proved, `${name}: the heal's two changes need no review or test file`);
@@ -148,9 +150,9 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
     gitRm(r, '.github/changelog-lint.cjs');
     await judge(r, 'chore: drop the copy');
     const asked = r.calls.run.find((c) => startsJob(c.argv) && c.argv.includes('names'));
-    expect(asked !== undefined, 'the entry was asked').toBeTruthy();
-    expect(asked.argv.slice(asked.argv.indexOf('names')).join(' '), 'the stdin marker, then the copy').toBe('names - .github/changelog-lint.cjs');
-    expect(asked.init.stdin.includes('.github/changelog-lint.cjs'), 'the workflow texts ride on stdin').toBeTruthy();
+    assert.notStrictEqual(asked, undefined, 'the entry was asked');
+    assert.deepStrictEqual(asked.argv.slice(asked.argv.indexOf('names')), ['names', '-', '.github/changelog-lint.cjs'], 'the stdin marker, then the copy');
+    assert.ok(asked.init.stdin.includes('.github/changelog-lint.cjs'), 'the workflow texts ride on stdin');
   });
 
   test('the gate asks the changelog job its copies, names and rewrite by starting job.js with node', async () => {
@@ -160,7 +162,7 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
     proveTree(r);
     await judge(r, 'chore(workflow): drop the linter copy');
     const modes = new Set(r.calls.run.filter((c) => startsJob(c.argv)).map((c) => c.argv[2]));
-    expect([...modes].sort().join(','), 'each mode the heal arms ask, each started as node job.js').toBe('copies,names,rewrite');
+    assert.deepStrictEqual([...modes].sort(), ['copies', 'names', 'rewrite'], 'each mode the heal arms ask, each started as node job.js');
   });
 
   test('checks.yml rewritten with one more changed line, no marker: exit 2', async () => {
@@ -204,8 +206,9 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
       ? { exitCode: 128, stderr: 'fatal: the stub cannot read this folder\n' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): drop the linter copy'));
     const shape = new RegExp(`^${PREFIX}the linter copy check could not run: \`git [^\`]+\` exited 128 \\(fatal: the stub cannot read this folder\\)`);
-    expect(deny !== null && shape.test(deny) && deny.endsWith(HELD), `the check, the command and its stderr are named, got: ${deny}`).toBeTruthy();
-    expect(!deny.includes('no review has run'), `never the review bounce: ${deny}`).toBeTruthy();
+    assert.match(deny, shape, `the check, the command and its stderr are named, got: ${deny}`);
+    assert.ok(deny.endsWith(HELD), `the check, the command and its stderr are named, got: ${deny}`);
+    assert.ok(!deny.includes('no review has run'), `never the review bounce: ${deny}`);
   });
 
   test('a git that fails inside the version-stamp probe is named with its stderr, never read as a no', async () => {
@@ -215,7 +218,8 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
       && argv.includes('HEAD:.workkit/settings.json') ? { exitCode: 128, stderr: 'fatal: the stub index is corrupt\n' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): drop the version key'));
     const shape = new RegExp(`^${PREFIX}the version stamp check could not run: \`git [^\`]*rev-parse [^\`]*HEAD:\\.workkit/settings\\.json\` exited 128 \\(fatal: the stub index is corrupt\\)`);
-    expect(deny !== null && shape.test(deny) && deny.endsWith(HELD), `the check, the command, git's status and stderr, got: ${deny}`).toBeTruthy();
+    assert.match(deny, shape, `the check, the command, git's status and stderr, got: ${deny}`);
+    assert.ok(deny.endsWith(HELD), `the check, the command, git's status and stderr, got: ${deny}`);
   });
 
   test('a tool that did not start inside the linter-copy check holds the commit naming the check, the command and did not start', async () => {
@@ -227,7 +231,8 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
       ? { isStarted: false, stderr: 'spawn node ENOENT' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): drop the linter copy'));
     const shape = new RegExp(`^${PREFIX}the linter copy check could not run: \`[^\`]+\` did not start`);
-    expect(deny !== null && shape.test(deny) && deny.endsWith(HELD), `the check, the command and did not start, got: ${deny}`).toBeTruthy();
+    assert.match(deny, shape, `the check, the command and did not start, got: ${deny}`);
+    assert.ok(deny.endsWith(HELD), `the check, the command and did not start, got: ${deny}`);
   });
 
   test('a tool that started and ended with no exit code inside the linter-copy check holds the commit naming exited null, never a pass', async () => {
@@ -239,7 +244,8 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
       ? { exitCode: null, isStarted: true, stdout: '', stderr: '' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): drop the linter copy'));
     const shape = new RegExp(`^${PREFIX}the linter copy check could not run: \`[^\`]+\` exited null`);
-    expect(deny !== null && shape.test(deny) && deny.endsWith(HELD), `the check, the command and exited null, got: ${deny}`).toBeTruthy();
+    assert.match(deny, shape, `the check, the command and exited null, got: ${deny}`);
+    assert.ok(deny.endsWith(HELD), `the check, the command and exited null, got: ${deny}`);
   });
 
   test('a first caller, where HEAD has no checks.yml, is the heal\'s output too, no marker: exit 0', async () => {
@@ -269,19 +275,20 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     proveTree(r);
     const deny = denyOf(await judge(r, 'chore(workflow): the kit\'s CI caller'));
     const shape = new RegExp(`^${PREFIX}the checks\\.yml rewrite check could not run: \`[^\`]*rewrite\` exited 2 \\(changelog-job: no default branch: [^)]*git remote set-head origin -a\\)`);
-    expect(deny !== null && shape.test(deny) && deny.endsWith(HELD), `held, naming the fix, got: ${deny}`).toBeTruthy();
+    assert.match(deny, shape, `held, naming the fix, got: ${deny}`);
+    assert.ok(deny.endsWith(HELD), `held, naming the fix, got: ${deny}`);
   });
 });
 
 describe('changelog-job rewrite: the caller, its branch the repo\'s', () => {
   test('`node job.js rewrite` prints the template on the root\'s default branch, and fails 2 naming the fix with none', () => {
     const on = realRewrite(undefined, 'trunk');
-    expect(on.exitCode, `exit 0, stderr: ${on.stderr}`).toBe(0);
-    expect(on.stdout, 'the caller on trunk').toBe(fs.readFileSync(TEMPLATE, 'utf8').replace('__DEFAULT_BRANCH__', 'trunk'));
+    assert.strictEqual(on.exitCode, 0, `exit 0, stderr: ${on.stderr}`);
+    assert.strictEqual(on.stdout, callerOn('trunk'), 'the caller on trunk');
     const none = realRewrite(undefined, null);
-    expect(none.exitCode, 'no branch is 2').toBe(2);
-    expect(none.stdout, 'and prints no caller').toBe('');
-    expect(none.stderr.includes('git remote set-head origin -a'), `it names the fix, got: ${none.stderr}`).toBeTruthy();
-    expect(realRewrite(TEMPLATE, 'main').stdout, 'a template named by path reads the same').toBe(healedChecks());
+    assert.strictEqual(none.exitCode, 2, 'no branch is 2');
+    assert.strictEqual(none.stdout, '', 'and prints no caller');
+    assert.ok(none.stderr.includes('git remote set-head origin -a'), `it names the fix, got: ${none.stderr}`);
+    assert.strictEqual(realRewrite(TEMPLATE, 'main').stdout, healedChecks(), 'a template named by path reads the same');
   });
 });

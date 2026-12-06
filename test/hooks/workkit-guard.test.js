@@ -6,8 +6,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, seeded,
+  describe, test, mkTmp, seeded,
 } = require('../lib/harness');
 const { homeEnv, spawnSync } = require('../lib/platform');
 const { mods } = require('../lib/mods-inputs');
@@ -47,12 +48,12 @@ const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny : null);
 
 const refused = async (file, env) => {
   const deny = denyOf(await guard(file, env));
-  expect(deny !== null, `refused: ${file}`).toBe(true);
-  expect(deny.includes('.workkit/agents/') && deny.includes('.workkit/logs/'), `naming both homes: ${deny}`).toBe(true);
+  assert.notStrictEqual(deny, null, `refused: ${file}`);
+  assert.strictEqual(deny.includes('.workkit/agents/') && deny.includes('.workkit/logs/'), true, `naming both homes: ${deny}`);
 };
 
 const passed = async (file, env) => {
-  expect(denyOf(await guard(file, env)), `passed: ${file}`).toBe(null);
+  assert.strictEqual(denyOf(await guard(file, env)), null, `passed: ${file}`);
 };
 
 describe('workkit-guard: a Write in a real repo', () => {
@@ -71,7 +72,7 @@ describe('workkit-guard: a Write in a real repo', () => {
     const w = mkWorld();
     const file = `${w.repo}/.workkit/agents/batch.json`;
     const deny = denyOf(await guard(file, w.env));
-    expect(deny, 'the refusal, whole').toBe(`workkit-guard: BLOCKED writing ${file}: the batch plan is written by workkit batch alone; run it instead of editing the file.`);
+    assert.strictEqual(deny, `workkit-guard: BLOCKED writing ${file}: the batch plan is written by workkit batch alone; run it instead of editing the file.`, 'the refusal, whole');
   });
 
   test('a .workkit deeper in the tree, sub/.workkit/x.md: not judged', async () => {
@@ -109,6 +110,15 @@ describe('workkit-guard: the kit\'s log names', () => {
     const runs = Object.values(RUNS).map((r) => r.log).filter((name) => name !== 'test.log');
     const ship = commandVerbs('ship').map((verb) => logName(['ship', verb])).filter(Boolean).map(fileOf);
     const wanted = [...runs, ...ship, fileOf(logName(['proof', 'red']))].sort();
-    expect([...mods('workkit-guard').KIT_LOGS].sort()).toEqual(wanted);
+    assert.deepStrictEqual([...mods('workkit-guard').KIT_LOGS].sort(), wanted);
+  });
+
+  test('a saved run at the top of .workkit/, test-run.log.<start>-<pid>: a kit log, no stray, its home the logs folder', () => {
+    const { isKitLog, strayEntry, strayNote } = mods('workkit-guard');
+    const saved = 'test-run.log.20261204T101530123Z-4242';
+    assert.strictEqual(isKitLog(saved), true, 'a kit log, so the heal removes it from the top');
+    assert.strictEqual(strayEntry(saved), false, 'no stray, so the note never names it');
+    const note = strayNote([{ root: '/r', name: saved }]);
+    assert.ok(note.includes(`/r/.workkit/${saved} to /r/.workkit/logs/${saved}`), `its home is the logs folder, got: ${note}`);
   });
 });

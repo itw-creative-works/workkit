@@ -4,8 +4,9 @@
 // read the UTC date instead of the local one answers wrong.
 
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, before, after,
+  describe, test, before, after,
 } = require('../lib/harness');
 const { savedEnv } = require('../lib/under-env');
 
@@ -28,22 +29,22 @@ describe('jobs/claude-nightly: the clock', () => {
   after(() => restoreZone());
 
   test('a Sunday adds the weekly summary to the daily one', () => {
-    expect(cadencesOn(TUESDAY), 'a weekday is the daily alone').toEqual(['daily']);
-    expect(cadencesOn(SUNDAY), 'the local Sunday, a Saturday in UTC').toEqual(['daily', 'weekly']);
+    assert.deepStrictEqual(cadencesOn(TUESDAY), ['daily'], 'a weekday is the daily alone');
+    assert.deepStrictEqual(cadencesOn(SUNDAY), ['daily', 'weekly'], 'the local Sunday, a Saturday in UTC');
   });
 
   test('the 1st adds the monthly summary', () => {
-    expect(cadencesOn(FIRST), 'the local 1st, the 30th in UTC').toEqual(['daily', 'monthly']);
-    expect(cadencesOn(SUNDAY_FIRST), 'a Sunday that is the 1st adds both').toEqual(['daily', 'weekly', 'monthly']);
+    assert.deepStrictEqual(cadencesOn(FIRST), ['daily', 'monthly'], 'the local 1st, the 30th in UTC');
+    assert.deepStrictEqual(cadencesOn(SUNDAY_FIRST), ['daily', 'weekly', 'monthly'], 'a Sunday that is the 1st adds both');
   });
 
   test('the weekly window opens 7 days back, at 00:00:00Z of the local date', () => {
-    expect(sinceOf('weekly', SUNDAY), 'Sunday the 22nd').toBe('2026-11-15T00:00:00Z');
-    expect(sinceOf('weekly', SUNDAY_FIRST), 'across a month').toBe('2026-10-25T00:00:00Z');
+    assert.strictEqual(sinceOf('weekly', SUNDAY), '2026-11-15T00:00:00Z', 'Sunday the 22nd');
+    assert.strictEqual(sinceOf('weekly', SUNDAY_FIRST), '2026-10-25T00:00:00Z', 'across a month');
   });
 
   test('the monthly window opens 1 month back, at 00:00:00Z of the local date', () => {
-    expect(sinceOf('monthly', FIRST), 'the 1st of December').toBe('2026-11-01T00:00:00Z');
-    expect(sinceOf('monthly', NEW_YEAR), 'across a year').toBe('2026-12-01T00:00:00Z');
+    assert.strictEqual(sinceOf('monthly', FIRST), '2026-11-01T00:00:00Z', 'the 1st of December');
+    assert.strictEqual(sinceOf('monthly', NEW_YEAR), '2026-12-01T00:00:00Z', 'across a year');
   });
 });

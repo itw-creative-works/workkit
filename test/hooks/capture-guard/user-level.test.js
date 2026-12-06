@@ -5,8 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   NO_RC, NODE_DIR, shellPath, joinPath, spawnBash, samePath,
@@ -24,7 +25,7 @@ const PLUGIN_ROOT = path.join(__dirname, '..', '..', '..');
 const SKILL = path.join(PLUGIN_ROOT, 'skills', 'triage', 'SKILL.md');
 const skillLine = () => {
   const line = fs.readFileSync(SKILL, 'utf8').split('\n').find((l) => l.startsWith('workkit triage mark'));
-  expect(line, 'the skill carries the marker line').toBeTruthy();
+  assert.ok(line, 'the skill carries the marker line');
   return line;
 };
 
@@ -60,8 +61,7 @@ const guardHomeRead = (statted) => {
 };
 
 // The verb prints the one marker it wrote, in either spelling of the platform.
-const printsMarker = (res, marker) => expect(samePath(res.stdout.replace(/\n$/, ''), marker, process.platform),
-  `and prints that marker's path alone: ${marker}, got: ${res.stdout}`).toBeTruthy();
+const printsMarker = (res, marker) => assert.ok(samePath(res.stdout.replace(/\n$/, ''), marker, process.platform), `and prints that marker's path alone: ${marker}, got: ${res.stdout}`);
 
 describe('capture-guard: the user-level capture file', () => {
   test('reading the user capture file with no marker: exit 2', async () => {
@@ -75,12 +75,11 @@ describe('capture-guard: the user-level capture file', () => {
   test('the skill\'s own line, run in $HOME, lets the guard through, and prints the file the guard reads', async () => {
     await refuses(guardHomeRead([]), READ, 'the home capture file before the line runs');
     const res = runSkillLine(SCRATCH_HOME);
-    expect(res.status, `the verb runs outside a repo, got: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the verb runs outside a repo, got: ${res.stderr}`);
     const statted = [];
     await allows(guardHomeRead(statted), 'the home capture file once the line ran');
     const printed = res.stdout.replace(/\n$/, '');
-    expect(statted.some((p) => samePath(p, printed, process.platform)),
-      `the guard reads the marker the verb printed: ${printed}, it read: ${statted.join(', ')}`).toBeTruthy();
+    assert.ok(statted.some((p) => samePath(p, printed, process.platform)), `the guard reads the marker the verb printed: ${printed}, it read: ${statted.join(', ')}`);
   });
 });
 
@@ -90,9 +89,9 @@ describe('capture-guard: the skill and fail-open', () => {
     spawnSync('git', ['init', '-q'], { cwd: repo });
     const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
     const res = runSkillLine(repo);
-    expect(res.status, `the verb runs inside a repo, got: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the verb runs inside a repo, got: ${res.stderr}`);
     const marker = await markerOf(root);
-    expect(fs.existsSync(marker), `and writes the repo-keyed marker the module names: ${marker}`).toBeTruthy();
+    assert.ok(fs.existsSync(marker), `and writes the repo-keyed marker the module names: ${marker}`);
     printsMarker(res, marker);
   });
 

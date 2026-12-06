@@ -6,7 +6,7 @@
  */
 
 /** A code extension: the one list every code-versus-docs judgment reads (the commit gate, the change tracker). */
-export const CODE_EXT = /\.(js|cjs|mjs|ts|jsx|tsx|sh|zsh|py|rb)$/;
+export const CODE_EXT = /\.(js|cjs|mjs|ts|cts|mts|jsx|tsx|sh|bash|zsh|ps1|py|rb)$/;
 const WORD = 'A-Za-z0-9_';
 
 /** A text with every regex metacharacter escaped, for a literal inside a built RegExp. */

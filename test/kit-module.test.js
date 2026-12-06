@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp, run } = require('./lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, run } = require('./lib/harness');
 
 const KIT = path.join(__dirname, '..');
 const CORE = path.join(KIT, 'packages', 'core');
@@ -23,8 +24,8 @@ const real = (file) => fs.realpathSync.native(file);
 /** The file kitModule(<stem>) gives in the package copy at `packageRoot`, asked in a child node. */
 const loadedOf = (packageRoot, stem) => {
   const res = run(process.execPath, ['-e', WHICH_FILE(path.join(packageRoot, 'test', 'lib', 'kit-module.js'), stem)]);
-  expect(res.status, `the child answered, stderr: ${res.stderr}`).toBe(0);
-  expect(res.stdout, 'the child found the loaded file').not.toBe('none');
+  assert.strictEqual(res.status, 0, `the child answered, stderr: ${res.stderr}`);
+  assert.notStrictEqual(res.stdout, 'none', 'the child found the loaded file');
   return real(res.stdout);
 };
 
@@ -47,15 +48,15 @@ const consumerRepo = (stem) => {
 describe('kitModule', () => {
   test("an installed package loads its packed run.cjs, never the consumer repo's own workflow/lib/run.js", () => {
     const { installed } = consumerRepo('run');
-    expect(loadedOf(installed, 'run'), 'the packed copy').toBe(real(path.join(installed, 'run.cjs')));
+    assert.strictEqual(loadedOf(installed, 'run'), real(path.join(installed, 'run.cjs')), 'the packed copy');
   });
 
   test("an installed package loads its packed proc-state.cjs on its own, never the consumer repo's own workflow/lib/proc-state.js", () => {
     const { installed } = consumerRepo('proc-state');
-    expect(loadedOf(installed, 'proc-state'), 'the packed copy').toBe(real(path.join(installed, 'proc-state.cjs')));
+    assert.strictEqual(loadedOf(installed, 'proc-state'), real(path.join(installed, 'proc-state.cjs')), 'the packed copy');
   });
 
   test("in the kit's own checkout it loads the kit's workflow/lib/run.js", () => {
-    expect(loadedOf(CORE, 'run'), "the kit's file").toBe(real(path.join(KIT, 'workflow', 'lib', 'run.js')));
+    assert.strictEqual(loadedOf(CORE, 'run'), real(path.join(KIT, 'workflow', 'lib', 'run.js')), "the kit's file");
   });
 });

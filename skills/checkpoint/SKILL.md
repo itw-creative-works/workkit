@@ -46,12 +46,15 @@ user-invocable: true
 | The owner said | The flip |
 |---|---|
 | "X is done", "X looks good", "X works" about a `status:qa` item | `status:qa` → `status:complete`. This IS the owner's grant (spec § the qa stage) |
-| A decision that settles a `status:blocked` question | `status:blocked` → `status:specced` |
-| Accepts a spec, or dictates one, for an inbox item | `status:inbox` → `status:specced` |
+| A decision that settles a `status:blocked` question | `status:blocked` → `status:inbox`, the answer going back to the spec pass, which flips it to `status:specced` once the finished Spec is on it; straight to `status:specced` only when that Spec is already on it |
+| Dictates a Spec for an inbox item, once it is written with its `### Contract` | `status:inbox` → `status:specced` |
+| Rejects a Spec before its go | `status:specced` → `status:inbox` |
 | "Park that", "not now" | → `status:backlog` |
 | Asks a question no one answered | → `status:blocked` |
 
 - One `status:` label per issue: remove the old one in the same command, `gh issue edit <N> --remove-label status:qa --add-label status:complete`. A flip to `status:blocked` takes `agent:claimed` off in the same edit: a block releases the claim (spec § Labels).
+- On an issue in a repo other than the session's own, the quote is `workkit issue comment <owner/name> <N>`, its body on stdin as a quoted here-doc, then the flip is `workkit issue edit <owner/name> <N> --remove-label ... --add-label ...` (spec § Labels).
+  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, or grant that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat, the verdict kept in `.workkit/agents/session.md` until he answers.
 - Never `agent:ok`, and never a flip the owner did not speak. A verdict is applied, never inferred.
 - One case where a spoken pass does NOT move the label: a `status:qa` item whose comments carry no line starting `Proof:`.
   - Quote the owner's words under their `@<login>` on the issue as always, then LEAVE it at `status:qa` and say so in the Filed trail.
@@ -69,17 +72,17 @@ user-invocable: true
 
 - The trail reports actions; it is not an audit log. It is the reply's `**🗂️ Filed**` section, the one shape `workkit:triage` prints too.
 - ONE bullet per issue this run touched, listing everything done to it in plain words: comments, filings, flips. Never one line per action, never a raw URL.
-- Every bullet reads in the cold-reader line (`docs/project-state.md` § Restating an issue): its bold lead is the number, the issue link, the issue's status in square brackets and five words.
+- Every bullet reads in the cold-reader line (`docs/project-state.md` § Restating an issue): each is an issue line.
 - Items verified as already on the board get ONE count line, after the issue bullets, never a line each.
 - Agents still running at the checkpoint get ONE note bullet, after the count line and last in the trail: which are running and where a resume picks them up. It sits inside the trail, above the bold line, never as a paragraph under it.
 
 ```
 **🗂️ Filed**
-- **1. [#209](url) [qa] parity lens parked**: the review skill's Parity lens is built and parked for your check. Commented your "watch it a few days" ruling, so it rides along unshipped until you pass it.
-- **2. [#637](url) [complete] palette failure line**: the palette failure line was overwritten on the desktop settings page. Quoted your "637 looks good" and flipped it to status:complete, so the next ship carries it.
-- **3. [#211](url) [inbox] findings on the wrong repo**: findings about workkit made in another repo's session were filed on the home repo instead of the workkit repo. Filed as a bug, status:inbox, for triage to route.
+- **1. [workkit#209](url) [qa]: parity lens parked:** the review skill's Parity lens is built and parked for your check. Commented your "watch it a few days" ruling, so it rides along unshipped until you pass it.
+- **2. [workkit#637](url) [complete]: palette failure line:** the palette failure line was overwritten on the desktop settings page. Quoted your "637 looks good" and flipped it to status:complete, so the next ship carries it.
+- **3. [workkit#211](url) [inbox]: findings on the wrong repo:** findings about workkit made in another repo's session were filed on the home repo instead of the workkit repo. Filed as a bug, status:inbox, for triage to route.
 - **4. Verified six earlier items**: already on their issues.
-- **5. Two builders still running**: the builders for [#212](url) and [#213](url) are still working. Both claims are on their issues, so a new session picks them up from there.
+- **5. Two builders still running**: the builders for [workkit#212](url) and [workkit#213](url) are still working. Both claims are on their issues, so a new session picks them up from there.
 
 **✅ Safe to compact or continue in a new session.**
 ```
@@ -87,20 +90,12 @@ user-invocable: true
 - The trail is the whole reply: nothing prints before it but the timestamp.
 - `**✅ Safe to compact or continue in a new session.**` prints ONLY when every enumerated item is on the board, and it is the reply's LAST line: nothing prints under it.
 - An item still unfiled: the last line starts `Still unfiled:` followed by what is left, and the bold line does not print. For example: `Still unfiled: the owner's ruling on the palette colors.`
-- A run that put every item on the board writes its marker, as its own bare Bash call, right before the reply:
-
-```sh
-workkit checkpoint safe
-```
-
-- A run that ends on `Still unfiled:` never runs it.
-- A command that fails or is refused is one line of the trail, above the bold line, and the bold line still prints: the text is the person's signal, the marker a program's.
-- The marker is for a harness; the kit reads it nowhere.
+- A command that fails or is refused is one line of the trail, above the bold line, and the bold line still prints.
 - The bold line ends the checkpoint reply alone, whatever the reason the checkpoint ran: a reply in a turn that ran no checkpoint never ends on it.
 - A sign-off after a task notification is one short line with no bold line, never a second trail.
-- A local harness may bounce the checkpoint reply that breaks this; nothing in the kit does.
+- A local harness may warn under a checkpoint reply that breaks this shape; nothing in the kit does.
 
 ## Rules
 
 - Every rule under `workkit:triage` § Rules binds here, including never inventing priority and `(check placement)` for the ambiguous ones.
-- Idempotent: a run with nothing new says so and writes nothing to the board. It is still a clean run, so it still writes its marker (§5).
+- Idempotent: a run with nothing new says so and writes nothing to the board. It is still a clean run.

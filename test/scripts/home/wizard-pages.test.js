@@ -3,7 +3,8 @@
 // The shared prologue is ./helpers.js.
 
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const { cleanup, mkWorld, runHomeSteps, setup } = require('./helpers');
 
@@ -14,15 +15,16 @@ describe('workflow/home: the wizard, Pages', () => {
     const world = mkWorld({ login: 'owner' });
     const ok = pages(world);
     const posted = world.ghCalls().map((c) => c.join(' ')).find((c) => c.includes('POST'));
-    expect(posted && posted.includes('source[branch]=gh-pages'), `the branch that carries only the build: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(posted.includes('source[path]=/'), 'served from its root, so no folder is named for a Pages rule').toBeTruthy();
-    expect(!posted.includes('/docs'), 'and nothing on main is published at all').toBeTruthy();
-    expect(/serves .* from gh-pages \//.test(ok.out), `and it says so, got: ${ok.out}`).toBeTruthy();
+    assert.ok(posted && posted.includes('source[branch]=gh-pages'), `the branch that carries only the build: ${fmtCalls(world.ghCalls())}`);
+    assert.ok(posted.includes('source[path]=/'), 'served from its root, so no folder is named for a Pages rule');
+    assert.ok(!posted.includes('/docs'), 'and nothing on main is published at all');
+    assert.match(ok.out, /serves .* from gh-pages \//, `and it says so, got: ${ok.out}`);
 
     const refused = mkWorld({ login: 'owner', pagesFails: true });
     const { code, out } = pages(refused);
-    expect(code, 'a refusal never stops the wizard').toBe(0);
-    expect(/paid plan/.test(out) && /settings\/pages/.test(out), `it warns with the fix, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'a refusal never stops the wizard');
+    assert.match(out, /paid plan/, `it warns with the fix, got: ${out}`);
+    assert.match(out, /settings\/pages/, `it warns with the fix, got: ${out}`);
     cleanup(world.root); cleanup(refused.root);
   });
 
@@ -32,7 +34,7 @@ describe('workflow/home: the wizard, Pages', () => {
     const world = mkWorld({ login: 'owner' });
     setup(world);
     const branches = spawnSync('git', ['-C', world.tower, 'branch', '-a'], { encoding: 'utf8' }).stdout;
-    expect(!/gh-pages/.test(branches), `no gh-pages anywhere yet: ${branches}`).toBeTruthy();
+    assert.doesNotMatch(branches, /gh-pages/, `no gh-pages anywhere yet: ${branches}`);
     cleanup(world.root);
   });
 });

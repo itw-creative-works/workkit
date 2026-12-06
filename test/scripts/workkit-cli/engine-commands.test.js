@@ -4,8 +4,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W,
+  describe, test, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const {
@@ -17,9 +18,9 @@ describe('workkit: the engine commands', () => {
     const world = mkWorld();
     const repo = mkRepo({ optIn: true });
     const { code, out } = runCli(world, ['note', 'fix', 'the', 'tower', 'poller'], { cwd: repo });
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes('✓ noted →'), `the capture CLI answered, got: ${out}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(repo, W, 'capture.md'), 'utf8').endsWith('- fix the tower poller\n'), 'one bullet, in the repo capture file').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes('✓ noted →'), `the capture CLI answered, got: ${out}`);
+    assert.ok(fs.readFileSync(path.join(repo, W, 'capture.md'), 'utf8').endsWith('- fix the tower poller\n'), 'one bullet, in the repo capture file');
     cleanup(world.root); cleanup(repo);
   });
 
@@ -27,8 +28,8 @@ describe('workkit: the engine commands', () => {
     const world = mkWorld();
     const repo = mkRepo({ optIn: true });
     const { code, err } = runCli(world, ['note'], { cwd: repo });
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('usage: workkit note'), `the delegate’s own usage, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('usage: workkit note'), `the delegate’s own usage, got: ${err}`);
     cleanup(world.root); cleanup(repo);
   });
 
@@ -36,8 +37,8 @@ describe('workkit: the engine commands', () => {
     const world = mkWorld();
     const repo = mkRepo();
     const { code } = runCli(world, ['enable', repo]);
-    expect(code, 'exit 0').toBe(0);
-    expect(fs.existsSync(path.join(repo, W, 'settings.json')), 'the repo’s yes is on disk').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(fs.existsSync(path.join(repo, W, 'settings.json')), 'the repo’s yes is on disk');
     cleanup(world.root); cleanup(repo);
   });
 
@@ -47,10 +48,10 @@ describe('workkit: the engine commands', () => {
     const world = mkWorld();
     const named = mkRepo({ optIn: true });
     const here = mkRepo({ optIn: true });
-    expect(runCli(world, ['heal', named]).code, 'exit 0 on a named repo').toBe(0);
-    expect(fs.existsSync(path.join(named, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the named repo was healed').toBeTruthy();
-    expect(runCli(world, ['heal'], { cwd: here }).code, 'exit 0 with no argument').toBe(0);
-    expect(fs.existsSync(path.join(here, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'and no argument heals the repo the shell is in').toBeTruthy();
+    assert.strictEqual(runCli(world, ['heal', named]).code, 0, 'exit 0 on a named repo');
+    assert.ok(fs.existsSync(path.join(named, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the named repo was healed');
+    assert.strictEqual(runCli(world, ['heal'], { cwd: here }).code, 0, 'exit 0 with no argument');
+    assert.ok(fs.existsSync(path.join(here, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'and no argument heals the repo the shell is in');
     cleanup(world.root); cleanup(named); cleanup(here);
   });
 
@@ -59,9 +60,9 @@ describe('workkit: the engine commands', () => {
     const world = mkWorld();
     const { kit, script } = mkPartialKit();
     const { code, err } = runCli(world, ['publish'], { script });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
     const line = `⚠ site: publish.js is missing at ${gitPath(path.join(kit, 'workflow', 'publish.js'))}; the kit is incomplete`;
-    expect(err.split(/\r?\n/).includes(line), `the line naming publish.js, got: ${err}`).toBeTruthy();
+    assert.ok(err.split(/\r?\n/).includes(line), `the line naming publish.js, got: ${err}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -71,8 +72,8 @@ describe('workkit: the engine commands', () => {
     const CALLS = [[['heal', 'x'], 'heal', 'standards.js'], [['note', 'x'], 'note', 'note.js'], [['changelog', 'lint', 'x'], 'changelog lint', 'changelog/lint.js']];
     for (const [argv, step, file] of CALLS) {
       const { code, err } = runCli(world, argv, { script });
-      expect(code, `${step}: exit 1, got: ${err}`).toBe(1);
-      expect(err, `${step}: the one line`).toBe(`✖ ${step}: ${path.basename(file)} is missing at ${gitPath(path.join(kit, 'workflow', file))}; the kit is incomplete\n`);
+      assert.strictEqual(code, 1, `${step}: exit 1, got: ${err}`);
+      assert.strictEqual(err, `✖ ${step}: ${path.basename(file)} is missing at ${gitPath(path.join(kit, 'workflow', file))}; the kit is incomplete\n`, `${step}: the one line`);
     }
     cleanup(world.root); cleanup(kit);
   });

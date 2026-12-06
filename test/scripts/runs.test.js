@@ -8,8 +8,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until, alive, pidIn, run, start,
+  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, jsPath, systemPathWith, homeEnv, samePath, skipWithoutModes,
@@ -28,7 +29,7 @@ const RUN_LOCK = path.join(LIB, 'run-lock.js');
 
 // A run lock's mark file, beside its claim: held by a take's tag, or being removed.
 const MARK = /^(id|gone)\..+$/;
-const marksIn = (names) => names.filter((name) => MARK.test(name)).join(' ');
+const marksIn = (names) => names.filter((name) => MARK.test(name));
 const lockIn = (prefix) => path.join(mkTmp(prefix), 'lock');
 /** <lock>'s claim text, trimmed, or '' while it has none. */
 const claimOf = (lock) => read(path.join(lock, 'claim')).trim();
@@ -59,20 +60,21 @@ const recordsLock = (lock, seen, code = 0) => [
 
 /** What a recordsLock command saw: the lock's names but its pid file, and its mark. */
 const seenIn = (seen) => {
-  expect(read(seen) !== '', `the command never ran, no ${seen}`).toBeTruthy();
+  assert.notStrictEqual(read(seen), '', `the command never ran, no ${seen}`);
   const { names, claim } = JSON.parse(read(seen));
   const marks = marksIn(names);
-  expect(claim !== '' && marks === `id.${claim}`, `one mark, the id.<tag> the claim names, it held: ${names.join(' ')}, claim: ${claim}`).toBeTruthy();
-  return { mark: marks, names: names.filter((name) => name !== 'pid') };
+  assert.notStrictEqual(claim, '', `the lock held no claim, it held: ${names.join(' ')}`);
+  assert.deepStrictEqual(marks, [`id.${claim}`], `one mark, the id.<tag> the claim names, it held: ${names.join(' ')}`);
+  return { mark: marks[0], names: names.filter((name) => name !== 'pid') };
 };
 
 /** A run on <lock> that takes it: exit 0, the lock held under one mark its claim names, gone after; what the command saw. */
 const tookOver = (lock, env = envOf()) => {
   const seen = path.join(mkTmp('runs-seen-'), 'seen.json');
   const { res } = runOn(lock, recordsLock(lock, seen), { env });
-  expect(res.status, `the run took the lock, output: ${res.output}`).toBe(0);
+  assert.strictEqual(res.status, 0, `the run took the lock, output: ${res.output}`);
   const saw = seenIn(seen);
-  expect(holding(lock), 'the run dropped its lock at its end').toBe('(none)');
+  assert.strictEqual(holding(lock), null, 'the run dropped its lock at its end');
   return saw;
 };
 
@@ -81,14 +83,14 @@ describe('runs.js run: a lock with no holder', () => {
     const lock = lockIn('runs-free-');
     const seen = path.join(path.dirname(lock), 'seen.json');
     const { res, answers } = runOn(lock, recordsLock(lock, seen, 4));
-    expect(res.status, `the command's own code, output: ${res.output}`).toBe(4);
-    expect(res.stdout.startsWith('first line\nsecond line\n'), `stdout from the log's first byte, got: ${JSON.stringify(res.stdout)}`).toBeTruthy();
-    expect(Boolean(answers) && answers.rc === 4 && answers.code === 4, `rc and code 4, got: ${JSON.stringify(answers)}`).toBe(true);
-    expect(Boolean(answers.held || answers.look || answers.int), `no held, look or int, got: ${JSON.stringify(answers)}`).toBe(false);
+    assert.strictEqual(res.status, 4, `the command's own code, output: ${res.output}`);
+    assert.ok(res.stdout.startsWith('first line\nsecond line\n'), `stdout from the log's first byte, got: ${JSON.stringify(res.stdout)}`);
+    assert.deepStrictEqual({ rc: answers?.rc, code: answers?.code }, { rc: 4, code: 4 }, `rc and code 4, got: ${JSON.stringify(answers)}`);
+    assert.strictEqual(Boolean(answers.held || answers.look || answers.int), false, `no held, look or int, got: ${JSON.stringify(answers)}`);
     const first = seenIn(seen);
-    expect(holding(lock), 'the lock is gone after').toBe('(none)');
+    assert.strictEqual(holding(lock), null, 'the lock is gone after');
     const next = tookOver(lock);
-    expect(next.mark !== first.mark, `the next run's own tag, got ${next.mark} after ${first.mark}`).toBeTruthy();
+    assert.notStrictEqual(next.mark, first.mark, `the next run's own tag, got ${next.mark} after ${first.mark}`);
   });
 });
 
@@ -96,8 +98,8 @@ describe('runs.js run: a lock that is there', () => {
   test('a run that is over, a done file and a gone pid: taken, the folder holding the new claim and mark and no file of the old run', () => {
     const lock = handLock(lockIn('runs-over-'), { claim: claimNaming('old'), 'id.old': '', pid: `${deadPid()}\n`, done: '0\n' });
     const { mark, names } = tookOver(lock);
-    expect(mark !== 'id.old', 'a new tag, not the old run\'s').toBeTruthy();
-    expect(names.join(' '), 'the new claim and mark alone').toBe(['claim', mark].sort().join(' '));
+    assert.notStrictEqual(mark, 'id.old', 'a new tag, not the old run\'s');
+    assert.deepStrictEqual(names, ['claim', mark].sort(), 'the new claim and mark alone');
   });
 
   test('a run that is over and a gone.<tag> mark of a gone remover, with its claim and without, or gone.x naming no pid: taken', () => {
@@ -117,21 +119,21 @@ describe('runs.js run: a lock that is there', () => {
   test('a run that is over, its claim naming id.a beside a leftover id.b: taken, the new folder holding no id.b', () => {
     const lock = handLock(lockIn('runs-leftover-'), { claim: claimNaming('a'), 'id.a': '', 'id.b': '', pid: `${deadPid()}\n`, done: '0\n' });
     const { names } = tookOver(lock);
-    expect(names.includes('id.b'), `no leftover id.b, it held: ${names.join(' ')}`).toBe(false);
+    assert.strictEqual(names.includes('id.b'), false, `no leftover id.b, it held: ${names.join(' ')}`);
   });
 
   test('a lock a live run holds: exit 3, held naming its pid, nothing launched, the lock as it was', () => {
     const lock = handLock(lockIn('runs-live-'), { claim: claimNaming('live'), 'id.live': '', pid: `${process.pid}\n` });
     const ran = path.join(path.dirname(lock), 'ran');
     const { res, answers } = runOn(lock, writesRan(ran));
-    expect(res.status, `a live holder, so 3, output: ${res.output}`).toBe(3);
-    expect(Boolean(answers) && answers.rc === 3 && answers.held === process.pid, `rc 3, held names the live run, got: ${JSON.stringify(answers)}`).toBe(true);
-    expect(fs.existsSync(ran), 'nothing was launched').toBe(false);
-    expect(holding(lock), 'the live run\'s lock as it was').toBe('claim id.live pid');
-    expect(claimOf(lock), 'its claim still names its mark').toBe('live');
+    assert.strictEqual(res.status, 3, `a live holder, so 3, output: ${res.output}`);
+    assert.deepStrictEqual({ rc: answers?.rc, held: answers?.held }, { rc: 3, held: process.pid }, `rc 3, held names the live run, got: ${JSON.stringify(answers)}`);
+    assert.strictEqual(fs.existsSync(ran), false, 'nothing was launched');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.live', 'pid'], 'the live run\'s lock as it was');
+    assert.strictEqual(claimOf(lock), 'live', 'its claim still names its mark');
   });
 
-  test('a second run on the lock a running run holds: exit 3, held naming the supervisor its pid file holds, its command never ran, the holder\'s claim and mark unchanged', async () => {
+  test('a second run on the lock a running run holds: exit 3, held naming the supervisor its pid file holds, its command never ran, the holder\'s claim and mark unchanged', async (t) => {
     const dir = mkTmp('runs-held-');
     const lock = path.join(dir, 'lock');
     const lockPid = path.join(lock, 'pid');
@@ -140,18 +142,18 @@ describe('runs.js run: a lock that is there', () => {
     const env = envOf();
     const first = startRun(jobOn(lock, waitsFor(go)), { env });
     try {
-      const supervisor = await pidOf(lockPid);
-      const [mark, claim] = [marksIn(fs.readdirSync(lock)), claimOf(lock)];
-      expect(mark !== '' && mark === `id.${claim}`, `the holder's claim names its one mark, it holds: ${holding(lock)}`).toBeTruthy();
+      const supervisor = await pidOf(t, lockPid);
+      const [marks, claim] = [marksIn(fs.readdirSync(lock)), claimOf(lock)];
+      assert.deepStrictEqual(marks, [`id.${claim}`], `the holder's claim names its one mark, it holds: ${holding(lock)}`);
       const { res, answers } = runOn(lock, writesRan(ran), { env });
-      expect(res.status, `the take answers 3, output: ${res.output}`).toBe(3);
-      expect(answers && answers.held, `held names the supervisor, got: ${JSON.stringify(answers)}`).toBe(supervisor);
-      expect(fs.existsSync(ran), 'the second command never ran').toBe(false);
-      expect(`${marksIn(fs.readdirSync(lock))} ${claimOf(lock)}`, 'the holder\'s mark and claim unchanged').toBe(`${mark} ${claim}`);
+      assert.strictEqual(res.status, 3, `the take answers 3, output: ${res.output}`);
+      assert.strictEqual(answers && answers.held, supervisor, `held names the supervisor, got: ${JSON.stringify(answers)}`);
+      assert.strictEqual(fs.existsSync(ran), false, 'the second command never ran');
+      assert.deepStrictEqual([marksIn(fs.readdirSync(lock)), claimOf(lock)], [marks, claim], 'the holder\'s mark and claim unchanged');
       fs.writeFileSync(go, '');
-      expect(await until(() => ended(first.child)), `the first run never returned, output: ${first.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(ended(first.child), `the first run never returned, output: ${first.output()}`), { timeout: SPAWN_DEADLINE });
       await first.done;
-      expect(first.child.exitCode, `the first run's own code, output: ${first.output()}`).toBe(0);
+      assert.strictEqual(first.child.exitCode, 0, `the first run's own code, output: ${first.output()}`);
     } finally {
       reap(pidIn(lockPid));
       await first.end('SIGKILL');
@@ -164,10 +166,13 @@ describe('runs.js run: a lock that is there', () => {
     const dead = deadPid();
     const lock = handLock(lockIn('runs-remover-'), { claim: claimNaming('a'), [gone]: '', pid: `${dead}\n`, done: '0\n' });
     const { takeRunLock } = require(RUN_LOCK);
-    expect(await takeRunLock(lock), 'the lock cannot be taken').toEqual({ code: 1 });
-    expect(holding(lock), 'the folder\'s files as they were').toBe(['claim', 'done', gone, 'pid'].sort().join(' '));
-    expect(claimOf(lock) === 'a' && pidIn(path.join(lock, 'pid')) === dead && read(path.join(lock, 'done')) === '0\n',
-      `the claim, pid and done files as they were, it holds: ${holding(lock)}`).toBeTruthy();
+    assert.deepStrictEqual(await takeRunLock(lock), { code: 1 }, 'the lock cannot be taken');
+    assert.deepStrictEqual(holding(lock), ['claim', 'done', gone, 'pid'].sort(), 'the folder\'s files as they were');
+    assert.deepStrictEqual(
+      { claim: claimOf(lock), pid: pidIn(path.join(lock, 'pid')), done: read(path.join(lock, 'done')) },
+      { claim: 'a', pid: dead, done: '0\n' },
+      `the claim, pid and done files as they were, it holds: ${holding(lock)}`,
+    );
   });
 });
 
@@ -186,8 +191,8 @@ describe('runs.js run: a lock whose launch is still under way', () => {
     try {
       fs.writeFileSync(began, '');
       const { res, answers } = runOn(lock, 'process.exit(0)');
-      expect(res.status, `a starting run keeps its lock, so 3, output: ${res.output}`).toBe(3);
-      expect(answers && answers.held, `held names the pid written late, got: ${JSON.stringify(answers)}`).toBe(supervisor.pid);
+      assert.strictEqual(res.status, 3, `a starting run keeps its lock, so 3, output: ${res.output}`);
+      assert.strictEqual(answers && answers.held, supervisor.pid, `held names the pid written late, got: ${JSON.stringify(answers)}`);
     } finally {
       await supervisor.end('SIGKILL');
     }
@@ -208,12 +213,12 @@ describe('runs.js run: a lock whose launch is still under way', () => {
 
   test('a taker alive and no pid file, under a one second launch wait: taken over with its own mark', () => {
     const { lock, mark } = startingLock('runs-still-', process.pid);
-    expect(tookOver(lock, envOf({ WK_LAUNCH_WAIT: '1' })).mark !== mark, 'a new tag, not the starting run\'s').toBeTruthy();
+    assert.notStrictEqual(tookOver(lock, envOf({ WK_LAUNCH_WAIT: '1' })).mark, mark, 'a new tag, not the starting run\'s');
   });
 });
 
 describe('runs.js run: two takers at one moment', () => {
-  test('two runs started on one lock at once: never two holders, each its command\'s 0 or 3 naming the holder', async () => {
+  test('two runs started on one lock at once: never two holders, each its command\'s 0 or 3 naming the holder', async (t) => {
     // A race, so it runs a few times.
     for (let round = 1; round <= 3; round += 1) {
       const dir = mkTmp('runs-two-');
@@ -228,12 +233,12 @@ describe('runs.js run: two takers at one moment', () => {
       const env = envOf();
       const runs = [0, 1].map(() => startRun(jobOn(lock, script), { env }));
       try {
-        expect(await until(() => runs.every((r) => ended(r.child))), `round ${round}: both runs returned`).toBeTruthy();
+        await t.waitFor(() => assert.ok(runs.every((r) => ended(r.child)), `round ${round}: both runs returned`), { timeout: SPAWN_DEADLINE });
         await Promise.all(runs.map((r) => r.done));
         runs.forEach((r, i) => {
           const code = r.child.exitCode;
-          expect(code === 0 || code === 3, `round ${round}, run ${i}: 0 or 3, never two holders, got ${code}, output: ${r.output()}`).toBeTruthy();
-          if (code === 3) expect(r.answers().held > 0, `round ${round}, run ${i}: held names the holder`).toBeTruthy();
+          assert.ok(code === 0 || code === 3, `round ${round}, run ${i}: 0 or 3, never two holders, got ${code}, output: ${r.output()}`);
+          if (code === 3) assert.ok(r.answers().held > 0, `round ${round}, run ${i}: held names the holder`);
         });
       } finally {
         await Promise.all(runs.map((r) => r.end('SIGKILL')));
@@ -249,13 +254,13 @@ describe('runs.js run: a launch that fails', () => {
     const ran = path.join(dir, 'ran');
     const env = envOf();
     const { res, answers } = runUnder(runJob(dir, writesRan(ran), { root: rootHolding(checkSettings(0)) }), { env });
-    expect(res.status !== 0 && res.status !== null, `the launch failed, so not 0, output: ${res.output}`).toBeTruthy();
+    assert.ok(res.status !== 0 && res.status !== null, `the launch failed, so not 0, output: ${res.output}`);
     const line = res.stderr.split('\n').find((l) => l.startsWith('detach: could not start '));
-    expect(Boolean(line) && line.includes(path.basename(dir)), `the could-not-start line naming the log, stderr: ${res.stderr}`).toBeTruthy();
-    expect(fs.existsSync(ran), 'the command never ran').toBe(false);
-    expect(answers.code ?? null, 'no code: the runner failed, not the command').toBe(null);
-    expect(holding(lock), 'the lock was retired').toBe('(none)');
-    expect(runOn(lock, 'process.exit(6)', { env }).res.status, 'the next run takes the lock with its own code').toBe(6);
+    assert.ok(Boolean(line) && line.includes(path.basename(dir)), `the could-not-start line naming the log, stderr: ${res.stderr}`);
+    assert.strictEqual(fs.existsSync(ran), false, 'the command never ran');
+    assert.strictEqual(answers.code ?? null, null, 'no code: the runner failed, not the command');
+    assert.strictEqual(holding(lock), null, 'the lock was retired');
+    assert.strictEqual(runOn(lock, 'process.exit(6)', { env }).res.status, 6, 'the next run takes the lock with its own code');
   });
 });
 
@@ -266,23 +271,23 @@ describe('runs.js run: a signal before the pid is written', () => {
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
     test(`a ${signal} after the lock is taken and before any pid: exit ${code}${signal === 'SIGINT' ? ', int in what run resolves' : ''}, the pidless lock retired, the next run takes it at once`, {
       skip: IS_WINDOWS && 'Windows delivers no signal to one process',
-    }, async () => {
+    }, async (t) => {
       const dir = mkTmp('runs-window-');
       const lock = path.join(dir, 'lock');
       const caller = startRun(runJob(dir, 'process.exit(0)'), { env: envOf(), launch: HOLDS_LAUNCH });
       try {
-        expect(await until(() => fs.existsSync(path.join(lock, 'claim'))), `the lock was never taken, output: ${caller.output()}`).toBeTruthy();
-        expect(fs.existsSync(path.join(lock, 'pid')), 'no pid while the launch hangs').toBe(false);
+        await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'claim')), `the lock was never taken, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(fs.existsSync(path.join(lock, 'pid')), false, 'no pid while the launch hangs');
         process.kill(caller.pid, signal);
-        expect(await until(() => ended(caller.child)), `the call never ended after the ${signal}, output: ${caller.output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(ended(caller.child), `the call never ended after the ${signal}, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
         await caller.done;
-        expect(caller.child.exitCode, `the call exits ${code}, output: ${caller.output()}`).toBe(code);
+        assert.strictEqual(caller.child.exitCode, code, `the call exits ${code}, output: ${caller.output()}`);
         if (signal === 'SIGINT') {
           const answers = caller.answers();
-          expect(Boolean(answers && answers.int), `run resolved int to its caller, got: ${JSON.stringify(answers)}`).toBe(true);
+          assert.strictEqual(Boolean(answers && answers.int), true, `run resolved int to its caller, got: ${JSON.stringify(answers)}`);
         }
-        expect(holding(lock), 'the pidless lock was retired').toBe('(none)');
-        expect(runOn(lock, 'process.exit(4)').res.status, 'the next run takes the lock with its own code').toBe(4);
+        assert.strictEqual(holding(lock), null, 'the pidless lock was retired');
+        assert.strictEqual(runOn(lock, 'process.exit(4)').res.status, 4, 'the next run takes the lock with its own code');
       } finally {
         await caller.end('SIGKILL');
       }
@@ -299,9 +304,9 @@ describe('runs.js endOnInt: an end of the run that fails', () => {
     let ends = 0;
     try {
       const done = await underEndWait(1, () => endOnInt(lock, holder.pid, { endRun: () => { ends += 1; return false; } }));
-      expect(done, 'an end that failed').toBe(false);
-      expect(ends > 0, 'the end of the run was tried').toBeTruthy();
-      expect(pidIn(path.join(lock, 'pid')), 'the lock is kept, still holding the supervisor').toBe(holder.pid);
+      assert.strictEqual(done, false, 'an end that failed');
+      assert.ok(ends > 0, 'the end of the run was tried');
+      assert.strictEqual(pidIn(path.join(lock, 'pid')), holder.pid, 'the lock is kept, still holding the supervisor');
     } finally {
       await holder.end('SIGKILL');
     }
@@ -320,14 +325,14 @@ describe('attach.js attachRun: a run that ended without its code', () => {
   test('a supervisor gone, no done file and no record: exit 1, the line naming its pid', () => {
     const dead = deadPid();
     const res = attachTo(dead, { pid: `${dead}\n` });
-    expect(res.status, `exit 1, output: ${res.output}`).toBe(1);
-    expect(res.stderr.includes(`detach: the run of supervisor ${dead} ended without recording an exit code`), `the line, stderr: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 1, `exit 1, output: ${res.output}`);
+    assert.ok(res.stderr.includes(`detach: the run of supervisor ${dead} ended without recording an exit code`), `the line, stderr: ${res.stderr}`);
   });
 
   test('a done file holding no number: exit 1, the line naming what it held', () => {
     const res = attachTo(process.pid, { pid: `${process.pid}\n`, done: 'x\n' });
-    expect(res.status, `exit 1, output: ${res.output}`).toBe(1);
-    expect(res.stderr.includes('detach: the done file held no exit code (x)'), `the line, stderr: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 1, `exit 1, output: ${res.output}`);
+    assert.ok(res.stderr.includes('detach: the done file held no exit code (x)'), `the line, stderr: ${res.stderr}`);
   });
 
   test('another call collected the run between this call\'s log read and its lock check: this call still shows the log\'s last lines, then the run\'s code', async () => {
@@ -354,8 +359,8 @@ describe('attach.js attachRun: a run that ended without its code', () => {
       gone: () => false,
     };
     const done = await attachRun(log, lock, supervisor, 0, { view });
-    expect(done.rc, `the record's code, shown: ${shown}`).toBe(143);
-    expect(linesToLast(shown).slice(-2), 'the closing line and the request line, last').toEqual(['script-shell: exit 143', request]);
+    assert.strictEqual(done.rc, 143, `the record's code, shown: ${shown}`);
+    assert.deepStrictEqual(linesToLast(shown).slice(-2), ['script-shell: exit 143', request], 'the closing line and the request line, last');
   });
 });
 
@@ -372,9 +377,9 @@ describe('run-lock.js askEnd', () => {
       fs.writeFileSync(path.join(lock, 'pid'), `${holder.pid}\n`);
       // A wait far past the shared deadline, so only the drop answers in time.
       const answer = await underEndWait(600, () => askEnd(lock, holder.pid));
-      expect(answer, 'the lock no longer holds the pid, so 0').toBe(0);
-      expect(fs.existsSync(asked) && !fs.existsSync(lock), 'the request was written, then the lock dropped').toBeTruthy();
-      expect(alive(holder.pid), 'the pid itself still lives').toBe(true);
+      assert.strictEqual(answer, 0, 'the lock no longer holds the pid, so 0');
+      assert.ok(fs.existsSync(asked) && !fs.existsSync(lock), 'the request was written, then the lock dropped');
+      assert.strictEqual(alive(holder.pid), true, 'the pid itself still lives');
     } finally {
       await Promise.all([holder.end('SIGKILL'), dropper.end('SIGKILL')]);
     }
@@ -395,12 +400,12 @@ describe('runs.js run under a supervisor already', () => {
     ].join('\n');
     const job = runJob(dir, script);
     const { res, answers } = runUnder(job, { env: envOf({ WORKKIT_SUPERVISED: '1', WK_RUN_LOCK: enclosing }) });
-    expect(res.status, `the command's own code, output: ${res.output}`).toBe(3);
-    expect(res.stdout.includes('in the foreground'), `on stdout, got: ${JSON.stringify(res.stdout)}`).toBeTruthy();
-    expect(read(job.log).includes('in the foreground'), `in the log, got: ${JSON.stringify(read(job.log))}`).toBeTruthy();
-    expect(samePath(read(seen).trim(), enclosing, process.platform), `the foreground mark names the enclosing lock, got: ${JSON.stringify(read(seen))}`).toBe(true);
-    expect(answers && answers.code, `run resolved the code, got: ${JSON.stringify(answers)}`).toBe(3);
-    expect(holding(lock), 'the lock is gone after').toBe('(none)');
+    assert.strictEqual(res.status, 3, `the command's own code, output: ${res.output}`);
+    assert.ok(res.stdout.includes('in the foreground'), `on stdout, got: ${JSON.stringify(res.stdout)}`);
+    assert.ok(read(job.log).includes('in the foreground'), `in the log, got: ${JSON.stringify(read(job.log))}`);
+    assert.strictEqual(samePath(read(seen).trim(), enclosing, process.platform), true, `the foreground mark names the enclosing lock, got: ${JSON.stringify(read(seen))}`);
+    assert.strictEqual(answers && answers.code, 3, `run resolved the code, got: ${JSON.stringify(answers)}`);
+    assert.strictEqual(holding(lock), null, 'the lock is gone after');
   });
 
   test('WORKKIT_SUPERVISED=1 under the enclosing run\'s own lock: bare, on stdout alone, the log and that lock untouched', () => {
@@ -409,15 +414,15 @@ describe('runs.js run under a supervisor already', () => {
     const job = runJob(dir, "console.log('bare line'); process.exit(3);", { lock });
     fs.writeFileSync(job.log, 'the enclosing run\'s line\n');
     const { res } = runUnder(job, { env: envOf({ WORKKIT_SUPERVISED: '1', WK_RUN_LOCK: lock }) });
-    expect(res.status, `the command's own code, output: ${res.output}`).toBe(3);
-    expect(res.stdout.includes('bare line'), `on stdout, got: ${JSON.stringify(res.stdout)}`).toBeTruthy();
-    expect(read(job.log), 'the enclosing run\'s log as it was: its stdout is that log already').toBe('the enclosing run\'s line\n');
-    expect(holding(lock), 'the enclosing run\'s lock as it was').toBe('claim id.enc pid');
+    assert.strictEqual(res.status, 3, `the command's own code, output: ${res.output}`);
+    assert.ok(res.stdout.includes('bare line'), `on stdout, got: ${JSON.stringify(res.stdout)}`);
+    assert.strictEqual(read(job.log), 'the enclosing run\'s line\n', 'the enclosing run\'s log as it was: its stdout is that log already');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.enc', 'pid'], 'the enclosing run\'s lock as it was');
   });
 
   test('WORKKIT_SUPERVISED=1 under another run\'s lock, an INT to the group while the command runs: the command takes it, and the call leaves the record, drops the lock and returns the command\'s own code', {
     skip: IS_WINDOWS && 'Windows delivers no INT to a process group',
-  }, async () => {
+  }, async (t) => {
     const dir = mkTmp('runs-fg-int-');
     const lock = path.join(dir, 'lock');
     const pidFile = path.join(dir, 'cmd.pid');
@@ -425,14 +430,14 @@ describe('runs.js run under a supervisor already', () => {
     const env = envOf({ WORKKIT_SUPERVISED: '1', WK_RUN_LOCK: path.join(dir, 'enclosing-lock') });
     const caller = startRun(runJob(dir, `process.on('SIGINT', () => process.exit(7));\n${silent(pidFile)}`), { env, detached: true });
     try {
-      await pidOf(pidFile);
+      await pidOf(t, pidFile);
       process.kill(-caller.pid, 'SIGINT');
-      expect(await until(() => ended(caller.child)), `the call never returned after the INT, output: ${caller.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(ended(caller.child), `the call never returned after the INT, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
       await caller.done;
-      expect(caller.child.exitCode, `the command's own code, output: ${caller.output()}`).toBe(7);
-      expect(caller.answers() && caller.answers().code, `run resolved the code, got: ${JSON.stringify(caller.answers())}`).toBe(7);
-      expect(/^\d+ 7\n?$/.test(read(`${lock}.done`)), `the record beside the lock holds the code, got: ${JSON.stringify(read(`${lock}.done`))}`).toBe(true);
-      expect(holding(lock), 'the foreground lock was dropped').toBe('(none)');
+      assert.strictEqual(caller.child.exitCode, 7, `the command's own code, output: ${caller.output()}`);
+      assert.strictEqual(caller.answers() && caller.answers().code, 7, `run resolved the code, got: ${JSON.stringify(caller.answers())}`);
+      assert.match(read(`${lock}.done`), /^\d+ 7\n?$/, `the record beside the lock holds the code, got: ${JSON.stringify(read(`${lock}.done`))}`);
+      assert.strictEqual(holding(lock), null, 'the foreground lock was dropped');
     } finally {
       reap(pidIn(pidFile));
       await caller.end('SIGKILL');
@@ -446,29 +451,29 @@ describe('runs.js run: a view whose reader goes away', () => {
     writesPid(pidFile),
     `setInterval(() => { if (require('fs').existsSync(${jsPath(stop)})) process.exit(${code}); console.log('a line'); }, 100);`,
   ].join('\n');
-  /** A run of linesUntil in <dir> under <env>, its stdout's reader gone once a line showed: the call, the command's pid, the supervisor's. */
-  const viewGone = async (dir, env) => {
+  /** A run of linesUntil in <dir> under <env>, waited on through <t>, its stdout's reader gone once a line showed: the call, the command's pid, the supervisor's. */
+  const viewGone = async (t, dir, env) => {
     const lock = path.join(dir, 'lock');
     const viewer = startRun(runJob(dir, linesUntil(path.join(dir, 'cmd.pid'), path.join(dir, 'stop'), 5)), { env });
-    const supervisor = await pidOf(path.join(lock, 'pid'));
-    const cmd = await pidOf(path.join(dir, 'cmd.pid'));
-    expect(await until(() => viewer.stdout().includes('a line')), `the view never showed a line, output: ${viewer.output()}`).toBeTruthy();
+    const supervisor = await pidOf(t, path.join(lock, 'pid'));
+    const cmd = await pidOf(t, path.join(dir, 'cmd.pid'));
+    await t.waitFor(() => assert.ok(viewer.stdout().includes('a line'), `the view never showed a line, output: ${viewer.output()}`), { timeout: SPAWN_DEADLINE });
     viewer.child.stdout.destroy();
     return { lock, viewer, cmd, supervisor };
   };
 
-  test('a painted view whose reader goes away: the call ends with its line, exit 1, the run goes on, its lock kept', async () => {
+  test('a painted view whose reader goes away: the call ends with its line, exit 1, the run goes on, its lock kept', async (t) => {
     const dir = mkTmp('runs-painted-');
     let gone;
     try {
-      gone = await viewGone(dir, envOf(COLOR_ON));
+      gone = await viewGone(t, dir, envOf(COLOR_ON));
       const { lock, viewer, cmd, supervisor } = gone;
-      expect(await until(() => ended(viewer.child)), `the call never ended once its view was gone, stderr: ${viewer.stderr()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(ended(viewer.child), `the call never ended once its view was gone, stderr: ${viewer.stderr()}`), { timeout: SPAWN_DEADLINE });
       await viewer.done;
-      expect(viewer.child.exitCode, `exit 1, stderr: ${viewer.stderr()}`).toBe(1);
-      expect(viewer.stderr().includes('detach: the painted view of the run ended'), `the view's line, stderr: ${viewer.stderr()}`).toBeTruthy();
-      expect(alive(cmd), `the run ${cmd} goes on`).toBe(true);
-      expect(pidIn(path.join(lock, 'pid')), 'the lock is kept for a watch').toBe(supervisor);
+      assert.strictEqual(viewer.child.exitCode, 1, `exit 1, stderr: ${viewer.stderr()}`);
+      assert.ok(viewer.stderr().includes('detach: the painted view of the run ended'), `the view's line, stderr: ${viewer.stderr()}`);
+      assert.strictEqual(alive(cmd), true, `the run ${cmd} goes on`);
+      assert.strictEqual(pidIn(path.join(lock, 'pid')), supervisor, 'the lock is kept for a watch');
     } finally {
       fs.writeFileSync(path.join(dir, 'stop'), '');
       if (gone) {
@@ -478,18 +483,18 @@ describe('runs.js run: a view whose reader goes away', () => {
     }
   });
 
-  test('a plain view whose reader goes away: the call goes on waiting, then returns the run\'s own code and drops the lock', async () => {
+  test('a plain view whose reader goes away: the call goes on waiting, then returns the run\'s own code and drops the lock', async (t) => {
     const dir = mkTmp('runs-plain-');
     let gone;
     try {
-      gone = await viewGone(dir, envOf());
+      gone = await viewGone(t, dir, envOf());
       const { lock, viewer } = gone;
-      expect(await until(() => ended(viewer.child), 1000), `the call ended with its reader, stderr: ${viewer.stderr()}`).toBe(false);
+      await assert.rejects(t.waitFor(() => assert.ok(ended(viewer.child)), { timeout: 1000 }), waitTimedOut, `the call ended with its reader, stderr: ${viewer.stderr()}`);
       fs.writeFileSync(path.join(dir, 'stop'), '');
-      expect(await until(() => ended(viewer.child)), `the call never returned, stderr: ${viewer.stderr()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(ended(viewer.child), `the call never returned, stderr: ${viewer.stderr()}`), { timeout: SPAWN_DEADLINE });
       await viewer.done;
-      expect(viewer.child.exitCode, `the run's own code, stderr: ${viewer.stderr()}`).toBe(5);
-      expect(holding(lock), 'the lock was dropped').toBe('(none)');
+      assert.strictEqual(viewer.child.exitCode, 5, `the run's own code, stderr: ${viewer.stderr()}`);
+      assert.strictEqual(holding(lock), null, 'the lock was dropped');
     } finally {
       fs.writeFileSync(path.join(dir, 'stop'), '');
       if (gone) {
@@ -503,22 +508,22 @@ describe('runs.js run: a view whose reader goes away', () => {
 describe('runs.js run: the supervisor\'s parent', () => {
   test('a running run\'s supervisor is no child of the node calling run, so an end of the call\'s tree never reaches the run', {
     skip: IS_WINDOWS && 'the parent is read with ps -o ppid=, which Git Bash\'s ps does not answer for a Windows pid',
-  }, async () => {
+  }, async (t) => {
     const dir = mkTmp('runs-parent-');
     const lock = path.join(dir, 'lock');
     const lockPid = path.join(lock, 'pid');
     const go = path.join(dir, 'go');
     const caller = startRun(runJob(dir, waitsFor(go)), { env: envOf() });
     try {
-      const supervisor = await pidOf(lockPid);
+      const supervisor = await pidOf(t, lockPid);
       const ps = run('ps', ['-o', 'ppid=', '-p', String(supervisor)]);
       const parent = Number(ps.stdout.trim());
-      expect(parent > 0, `ps read the supervisor's parent, got: ${ps.output}`).toBe(true);
-      expect(parent, `the supervisor ${supervisor}'s parent is not the call ${caller.pid}`).not.toBe(caller.pid);
+      assert.strictEqual(parent > 0, true, `ps read the supervisor's parent, got: ${ps.output}`);
+      assert.notStrictEqual(parent, caller.pid, `the supervisor ${supervisor}'s parent is not the call ${caller.pid}`);
       fs.writeFileSync(go, '');
-      expect(await until(() => ended(caller.child)), `the call never returned, output: ${caller.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(ended(caller.child), `the call never returned, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
       await caller.done;
-      expect(caller.child.exitCode, `the run's own code, output: ${caller.output()}`).toBe(0);
+      assert.strictEqual(caller.child.exitCode, 0, `the run's own code, output: ${caller.output()}`);
     } finally {
       reap(pidIn(lockPid));
       await caller.end('SIGKILL');
@@ -531,48 +536,47 @@ describe('run-lock.js: the owner\'s drop, the end of a run and the liveness read
   test('the owner\'s drop on a lock another run took over, another tag, mark and pid: the folder stays whole', async () => {
     const lock = handLock(lockIn('runs-drop-other-'), { claim: claimNaming('other'), 'id.other': '', pid: `${process.pid}\n` });
     await dropRunLock(lock, deadPid());
-    expect(holding(lock), 'the other run\'s lock is whole').toBe('claim id.other pid');
-    expect(claimOf(lock), 'its claim still names the other run\'s mark').toBe('other');
-    expect(pidIn(path.join(lock, 'pid')), 'its pid file names the other run').toBe(process.pid);
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.other', 'pid'], 'the other run\'s lock is whole');
+    assert.strictEqual(claimOf(lock), 'other', 'its claim still names the other run\'s mark');
+    assert.strictEqual(pidIn(path.join(lock, 'pid')), process.pid, 'its pid file names the other run');
   });
 
   test('the owner\'s drop on the lock of its own run: the folder is gone', async () => {
     const lock = handLock(lockIn('runs-drop-own-'), { claim: claimNaming('a'), 'id.a': '', pid: `${process.pid}\n` });
     await dropRunLock(lock, process.pid);
-    expect(holding(lock), 'the drop removed the folder').toBe('(none)');
+    assert.strictEqual(holding(lock), null, 'the drop removed the folder');
   });
 
   test('endRun off Windows: a detached run whose command rides out INT and TERM, the command and its supervisor gone', {
     skip: IS_WINDOWS && 'the process-group end is the off-Windows one; Windows ends the tree through tree.js',
-  }, async () => {
+  }, async (t) => {
     const dir = mkTmp('runs-end-');
     const pidFile = path.join(dir, 'cmd.pid');
     const script = `${writesPid(pidFile)}\nprocess.on('SIGINT', () => {}); process.on('SIGTERM', () => {});\nsetInterval(() => {}, 1000);`;
     const supervisor = launchBody(dir, [process.execPath, '-e', script]);
     let command;
     try {
-      command = await pidOf(pidFile);
+      command = await pidOf(t, pidFile);
       await endRun(supervisor);
-      expect(await until(() => !alive(command) && !alive(supervisor)),
-        `the command (pid ${command}) or the supervisor (pid ${supervisor}) outlived endRun`).toBeTruthy();
+      await t.waitFor(() => assert.ok(!alive(command) && !alive(supervisor), `the command (pid ${command}) or the supervisor (pid ${supervisor}) outlived endRun`), { timeout: SPAWN_DEADLINE });
     } finally {
       reap(command, supervisor);
     }
   });
 
   test('pidAlive: true for a live pid, false for one that is gone', () => {
-    expect(pidAlive(process.pid), 'this process is alive').toBe(true);
-    expect(pidAlive(deadPid()), 'a pid that has ended').toBe(false);
+    assert.strictEqual(pidAlive(process.pid), true, 'this process is alive');
+    assert.strictEqual(pidAlive(deadPid()), false, 'a pid that has ended');
   });
 
   test('pidAlive: false for a child that ended while its parent, which never collects it, still lives', {
     skip: IS_WINDOWS && 'Windows has no ended process left for its parent to collect',
-  }, async () => {
+  }, async (t) => {
     const parent = startNeverCollects();
     try {
-      const child = await childOf(parent);
-      expect(await until(() => !pidAlive(child)), `pidAlive ${child} turned false once the child ended`).toBe(true);
-      expect(alive(parent.pid), 'the parent that never collects it still lives').toBe(true);
+      const child = await childOf(t, parent);
+      await t.waitFor(() => assert.ok(!pidAlive(child), `pidAlive ${child} turned false once the child ended`), { timeout: SPAWN_DEADLINE });
+      assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
     } finally {
       await parent.end('SIGKILL');
     }
@@ -590,9 +594,9 @@ describe('run-lock.js leaveRecord: the record beside the lock', () => {
     const body = `const { leaveRecord } = require(${jsPath(RUN_LOCK)}); (async () => { for (let i = 0; i < 200; i += 1) await leaveRecord(${jsPath(lock)}, 41, 6); })();`;
     const writers = Array.from({ length: WRITERS }, () => start(process.execPath, ['-e', body], { env: envOf() }));
     const ends = await Promise.all(writers.map((writer) => writer.done));
-    ends.forEach((end, at) => expect(end.status, `writer ${at} exits 0, it said: ${writers[at].output()}`).toBe(0));
-    expect(read(`${lock}.done`), 'the record holds the one line').toBe('41 6\n');
-    expect(fs.readdirSync(path.dirname(lock)).join(' '), 'the record alone, no temp file beside it').toBe('lock.done');
+    ends.forEach((end, at) => assert.strictEqual(end.status, 0, `writer ${at} exits 0, it said: ${writers[at].output()}`));
+    assert.strictEqual(read(`${lock}.done`), '41 6\n', 'the record holds the one line');
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(lock)), ['lock.done'], 'the record alone, no temp file beside it');
   });
 
   test('a record this call cannot write, the same line already left by another call: no error, the record as it was', { skip: NO_WRITE }, async () => {
@@ -601,11 +605,11 @@ describe('run-lock.js leaveRecord: the record beside the lock', () => {
     fs.writeFileSync(`${lock}.done`, '41 6\n');
     fs.chmodSync(dir, 0o555);
     try {
-      expect(await leaveRecord(lock, 41, 6).then(() => null, (err) => err), 'the other call\'s record is this call\'s').toBe(null);
+      await assert.doesNotReject(leaveRecord(lock, 41, 6), 'the other call\'s record is this call\'s');
     } finally {
       fs.chmodSync(dir, 0o755);
     }
-    expect(read(`${lock}.done`), 'the record as the other call left it').toBe('41 6\n');
+    assert.strictEqual(read(`${lock}.done`), '41 6\n', 'the record as the other call left it');
   });
 
   test('a record no rename can land on, a folder holding a file: the rename\'s own error after about two seconds of tries, no temp file left', async () => {
@@ -613,9 +617,8 @@ describe('run-lock.js leaveRecord: the record beside the lock', () => {
     fs.mkdirSync(`${lock}.done`);
     fs.writeFileSync(path.join(`${lock}.done`, 'held'), '');
     const began = Date.now();
-    const err = await leaveRecord(lock, 41, 6).then(() => null, (thrown) => thrown);
-    expect(err?.syscall, `the rename's error is thrown, got: ${err}`).toBe('rename');
-    expect(Date.now() - began >= 1900, `the write was tried for about two seconds, took ${Date.now() - began} ms`).toBeTruthy();
-    expect(fs.readdirSync(path.dirname(lock)).join(' '), 'the folder alone, no temp file beside it').toBe('lock.done');
+    await assert.rejects(leaveRecord(lock, 41, 6), { syscall: 'rename' }, 'the rename\'s error is thrown');
+    assert.ok(Date.now() - began >= 1900, `the write was tried for about two seconds, took ${Date.now() - began} ms`);
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(lock)), ['lock.done'], 'the folder alone, no temp file beside it');
   });
 });

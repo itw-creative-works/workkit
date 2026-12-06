@@ -6,8 +6,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../lib/harness');
 const { BASH, NO_RC } = require('../lib/platform');
 const { skipWithoutWrapper, wiredNpmEnv } = require('../lib/script-shell');
@@ -66,62 +67,62 @@ describe('logs.dir: where the test and supervised runs log', { skip: skipWithout
     const w = mkLogWorld({ dir: 'logs', ignore: '.workkit/*\nlogs/\n' });
 
     const root = npmTest(w);
-    expect(root.status, `the root run is green, got: ${root.output}`).toBe(0);
-    expect(read(inRepo(w, 'logs', 'suite.log')).includes('probe-ran\n'), `logs/suite.log holds the run, got: ${root.output}`).toBeTruthy();
-    expect(lastLine(read(inRepo(w, 'logs', 'suite.log'))), 'and ends on its closing line').toBe('script-shell: exit 0');
-    expect(exists(inRepo(w, '.workkit', 'logs', 'suite.log')), 'no .workkit/logs/suite.log').toBe(false);
+    assert.strictEqual(root.status, 0, `the root run is green, got: ${root.output}`);
+    assert.ok(read(inRepo(w, 'logs', 'suite.log')).includes('probe-ran\n'), `logs/suite.log holds the run, got: ${root.output}`);
+    assert.strictEqual(lastLine(read(inRepo(w, 'logs', 'suite.log'))), 'script-shell: exit 0', 'and ends on its closing line');
+    assert.strictEqual(exists(inRepo(w, '.workkit', 'logs', 'suite.log')), false, 'no .workkit/logs/suite.log');
 
     const narrowed = npmTest(w, ['--', 'only/one.test.js']);
-    expect(narrowed.status, `the narrowed run is green, got: ${narrowed.output}`).toBe(0);
+    assert.strictEqual(narrowed.status, 0, `the narrowed run is green, got: ${narrowed.output}`);
     const live = seen(w);
-    expect(testLogs(live.logs).some((n) => /^test\.log\.\d+$/.test(n)), `logs/ held test.log.<pid> while it ran, got: ${JSON.stringify(live)}`).toBeTruthy();
-    expect(testLogs(live.workkit).join(), `.workkit/ held no test log, got: ${JSON.stringify(live)}`).toBe('');
+    assert.ok(testLogs(live.logs).some((n) => /^test\.log\.\d+$/.test(n)), `logs/ held test.log.<pid> while it ran, got: ${JSON.stringify(live)}`);
+    assert.deepStrictEqual(testLogs(live.workkit), [], `.workkit/ held no test log, got: ${JSON.stringify(live)}`);
 
     const supervised = await supervise(w);
-    expect(supervised.code, `the supervised run's code, got: ${supervised.output}`).toBe(0);
-    expect(read(inRepo(w, 'logs', 'run.log')).includes('supervised-ran\n'), `logs/run.log holds the run, got: ${supervised.output}`).toBeTruthy();
-    expect(exists(inRepo(w, '.workkit', 'logs', 'run.log')), 'no .workkit/logs/run.log').toBe(false);
+    assert.strictEqual(supervised.code, 0, `the supervised run's code, got: ${supervised.output}`);
+    assert.ok(read(inRepo(w, 'logs', 'run.log')).includes('supervised-ran\n'), `logs/run.log holds the run, got: ${supervised.output}`);
+    assert.strictEqual(exists(inRepo(w, '.workkit', 'logs', 'run.log')), false, 'no .workkit/logs/run.log');
   });
 
   test('logs.dir logs, git not ignoring logs/: each log goes under the machine\'s markers folder, none in the repo', async () => {
     const w = mkLogWorld({ dir: 'logs', ignore: '.workkit/*\n' });
 
     const root = npmTest(w);
-    expect(root.status, `the root run is green, got: ${root.output}`).toBe(0);
-    expect(read(suiteLogPath(w.workflowHome, w.repo)).includes('probe-ran\n'), `the suite log is under the markers folder, got: ${root.output}`).toBeTruthy();
+    assert.strictEqual(root.status, 0, `the root run is green, got: ${root.output}`);
+    assert.ok(read(suiteLogPath(w.workflowHome, w.repo)).includes('probe-ran\n'), `the suite log is under the markers folder, got: ${root.output}`);
 
     const narrowed = npmTest(w, ['--', 'only/one.test.js']);
-    expect(narrowed.status, `the narrowed run is green, got: ${narrowed.output}`).toBe(0);
+    assert.strictEqual(narrowed.status, 0, `the narrowed run is green, got: ${narrowed.output}`);
     const live = seen(w);
-    expect(testLogs(live.markers).length > 0, `the markers folder held the test log while it ran, got: ${JSON.stringify(live)}`).toBeTruthy();
-    expect(testLogs([...live.logs, ...live.workkit]).join(), `the repo held no test log, got: ${JSON.stringify(live)}`).toBe('');
+    assert.ok(testLogs(live.markers).length > 0, `the markers folder held the test log while it ran, got: ${JSON.stringify(live)}`);
+    assert.deepStrictEqual(testLogs([...live.logs, ...live.workkit]), [], `the repo held no test log, got: ${JSON.stringify(live)}`);
 
     const supervised = await supervise(w);
-    expect(supervised.code, `the supervised run's code, got: ${supervised.output}`).toBe(0);
-    expect(read(markerLog(w, 'run.log')).includes('supervised-ran\n'), `the run log is under the markers folder, got: ${supervised.output}`).toBeTruthy();
+    assert.strictEqual(supervised.code, 0, `the supervised run's code, got: ${supervised.output}`);
+    assert.ok(read(markerLog(w, 'run.log')).includes('supervised-ran\n'), `the run log is under the markers folder, got: ${supervised.output}`);
 
     for (const name of ['suite.log', 'run.log']) {
-      expect(exists(inRepo(w, 'logs', name)), `no logs/${name}`).toBe(false);
-      expect(exists(inRepo(w, '.workkit', 'logs', name)), `no .workkit/logs/${name}`).toBe(false);
+      assert.strictEqual(exists(inRepo(w, 'logs', name)), false, `no logs/${name}`);
+      assert.strictEqual(exists(inRepo(w, '.workkit', 'logs', name)), false, `no .workkit/logs/${name}`);
     }
   });
 
   test('no logs.dir: every log is in .workkit/logs/, none at the top of .workkit/ or in an ignored logs/', async () => {
     const w = mkLogWorld({ dir: undefined, ignore: '.workkit/*\nlogs/\n' });
 
-    expect(npmTest(w).status, 'the root run is green').toBe(0);
-    expect(read(inRepo(w, '.workkit', 'logs', 'suite.log')).includes('probe-ran\n'), 'the suite log is .workkit/logs/suite.log').toBeTruthy();
+    assert.strictEqual(npmTest(w).status, 0, 'the root run is green');
+    assert.ok(read(inRepo(w, '.workkit', 'logs', 'suite.log')).includes('probe-ran\n'), 'the suite log is .workkit/logs/suite.log');
 
-    expect(npmTest(w, ['--', 'only/one.test.js']).status, 'the narrowed run is green').toBe(0);
+    assert.strictEqual(npmTest(w, ['--', 'only/one.test.js']).status, 0, 'the narrowed run is green');
     const live = seen(w);
-    expect(live.workkit.some((n) => /^logs[/\\]test\.log\.\d+$/.test(n)), `.workkit/logs/ held test.log.<pid> while it ran, got: ${JSON.stringify(live)}`).toBeTruthy();
+    assert.ok(live.workkit.some((n) => /^logs[/\\]test\.log\.\d+$/.test(n)), `.workkit/logs/ held test.log.<pid> while it ran, got: ${JSON.stringify(live)}`);
 
-    expect((await supervise(w)).code, 'the supervised run is green').toBe(0);
-    expect(read(inRepo(w, '.workkit', 'logs', 'run.log')).includes('supervised-ran\n'), 'the run log is .workkit/logs/run.log').toBeTruthy();
+    assert.strictEqual((await supervise(w)).code, 0, 'the supervised run is green');
+    assert.ok(read(inRepo(w, '.workkit', 'logs', 'run.log')).includes('supervised-ran\n'), 'the run log is .workkit/logs/run.log');
 
     const top = fs.readdirSync(inRepo(w, '.workkit')).filter((n) => /\.log\b/.test(n));
-    expect(top.join(), `no log sits at the top of .workkit/, got: ${top.join()}`).toBe('');
-    expect(exists(inRepo(w, 'logs')), 'nothing is written to logs/').toBe(false);
+    assert.deepStrictEqual(top, [], `no log sits at the top of .workkit/, got: ${top.join()}`);
+    assert.strictEqual(exists(inRepo(w, 'logs')), false, 'nothing is written to logs/');
   });
 
   test('logs.dir ../x or an absolute path: a root npm test stops non-zero with one line naming logs.dir, no suite runs', () => {
@@ -130,10 +131,10 @@ describe('logs.dir: where the test and supervised runs log', { skip: skipWithout
       const w = mkLogWorld({ dir, ignore: '.workkit/*\n' });
       const res = npmTest(w);
       const said = `${res.stdout}${res.stderr}`;
-      expect(res.status !== 0 && res.status !== null, `${dir}: the run stops with a code of its own, got: ${res.status} ${said}`).toBeTruthy();
-      expect(said.split('\n').filter((l) => l.includes('logs.dir')).length, `${dir}: one line names logs.dir, got: ${said}`).toBe(1);
-      expect(said.includes('probe-ran') || exists(path.join(w.out, 'seen.json')), `${dir}: no suite ran, got: ${said}`).toBe(false);
-      expect(exists(target(w)), `${dir}: nothing is written outside the repo`).toBe(false);
+      assert.ok(res.status !== 0 && res.status !== null, `${dir}: the run stops with a code of its own, got: ${res.status} ${said}`);
+      assert.strictEqual(said.split('\n').filter((l) => l.includes('logs.dir')).length, 1, `${dir}: one line names logs.dir, got: ${said}`);
+      assert.strictEqual(said.includes('probe-ran') || exists(path.join(w.out, 'seen.json')), false, `${dir}: no suite ran, got: ${said}`);
+      assert.strictEqual(exists(target(w)), false, `${dir}: nothing is written outside the repo`);
     }
   });
 });

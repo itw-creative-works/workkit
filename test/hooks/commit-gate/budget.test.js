@@ -7,7 +7,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const {
   NOTICE, stage, commit, touchMarker, proveTree, judge, denyOf, contextOf, mkReleaseRepo,
 } = require('./helpers');
@@ -42,26 +43,26 @@ const userBudget = (r, tests) => {
 describe('commit-gate: the root run against tests.budget', () => {
   test('a recorded root run past tests.budget prints the test-budget line and the record still proves the tree', async () => {
     const v = await judge(timedCommit({ budget: 2 }, 5 * MINUTE_MS), 'feat: thing');
-    expect(denyOf(v), 'the commit passes').toBe(null);
+    assert.strictEqual(denyOf(v), null, 'the commit passes');
     const lines = contextOf(v).split('\n');
-    expect(lines.includes(NOTICE.proved), `the proved notice, got: ${contextOf(v)}`).toBeTruthy();
-    expect(lines.includes('test-budget: the root run took 5m, the budget is 2m'), `the budget line, got: ${contextOf(v)}`).toBeTruthy();
+    assert.ok(lines.includes(NOTICE.proved), `the proved notice, got: ${contextOf(v)}`);
+    assert.ok(lines.includes('test-budget: the root run took 5m, the budget is 2m'), `the budget line, got: ${contextOf(v)}`);
   });
 
   test('no tests.budget: no test-budget line', async () => {
     const v = await judge(timedCommit(null, 5 * MINUTE_MS), 'feat: thing');
-    expect(denyOf(v), 'the commit passes').toBe(null);
-    expect(contextOf(v), 'the proved notice alone').toBe(NOTICE.proved);
+    assert.strictEqual(denyOf(v), null, 'the commit passes');
+    assert.strictEqual(contextOf(v), NOTICE.proved, 'the proved notice alone');
   });
 
   test('a tests.budget only in the machine settings file prints the test-budget line', async () => {
     const v = await judge(userBudget(timedCommit(null, 5 * MINUTE_MS), { budget: 3 }), 'feat: thing');
-    expect(denyOf(v), 'the commit passes').toBe(null);
-    expect(contextOf(v).split('\n').includes('test-budget: the root run took 5m, the budget is 3m'), `the budget line, got: ${contextOf(v)}`).toBeTruthy();
+    assert.strictEqual(denyOf(v), null, 'the commit passes');
+    assert.ok(contextOf(v).split('\n').includes('test-budget: the root run took 5m, the budget is 3m'), `the budget line, got: ${contextOf(v)}`);
   });
 
   test("the repo's tests.budget wins over the machine's", async () => {
     const v = await judge(userBudget(timedCommit({ budget: 10 }, 5 * MINUTE_MS), { budget: 2 }), 'feat: thing');
-    expect(contextOf(v), "the repo's 10m budget holds the 5m run: no budget line").toBe(NOTICE.proved);
+    assert.strictEqual(contextOf(v), NOTICE.proved, "the repo's 10m budget holds the 5m run: no budget line");
   });
 });

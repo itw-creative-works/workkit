@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, SPAWN_DEADLINE } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, SPAWN_DEADLINE } = require('../../lib/harness');
 const { gitPath, spawnSync } = require('../../lib/platform');
 const {
   cleanup, mkWorld, runCli, mkCacheKit, mkKit, seedSettings,
@@ -31,12 +32,12 @@ const seedHomeClone = (world, script) => {
   // Both nodes are started here, not by Git Bash, so they are handed the native folder.
   const env = { ...world.env, WORKFLOW_HOME: world.workflowHome };
   const cloned = runHomeSteps({ ...world, env }, [['repo', 'clone', ['owner/home']]]);
-  expect(cloned.code, `the home is cloned, got: ${cloned.out}`).toBe(0);
+  assert.strictEqual(cloned.code, 0, `the home is cloned, got: ${cloned.out}`);
   // The cache kit's own home program seeds it, as the engine's seed step starts it.
   const seeded = spawnSync(process.execPath, [path.join(path.dirname(script), 'home.js'), 'seed-runner'], {
     cwd: world.root, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
-  expect(seeded.status, `the clone is seeded, got: ${seeded.stdout}${seeded.stderr}`).toBe(0);
+  assert.strictEqual(seeded.status, 0, `the clone is seeded, got: ${seeded.stdout}${seeded.stderr}`);
 };
 
 describe('workkit from the plugin cache', () => {
@@ -44,13 +45,13 @@ describe('workkit from the plugin cache', () => {
     const world = mkWorld({ pluginInstalled: true, binOnPath: true });
     const { kit, script } = mkCacheKit(world);
     const { code, said } = runCli(world, ['setup'], { script });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const engine = fs.lstatSync(world.engineLink, { throwIfNoEntry: false });
-    expect(!!engine && engine.isSymbolicLink(), `the engine address is a symlink, got: ${said}`).toBeTruthy();
-    expect(fs.realpathSync(world.engineLink), 'and it points at the cached engine').toBe(fs.realpathSync(path.join(kit, 'workflow')));
+    assert.ok(!!engine && engine.isSymbolicLink(), `the engine address is a symlink, got: ${said}`);
+    assert.strictEqual(fs.realpathSync(world.engineLink), fs.realpathSync(path.join(kit, 'workflow')), 'and it points at the cached engine');
     const command = fs.lstatSync(world.link, { throwIfNoEntry: false });
-    expect(!!command && command.isSymbolicLink(), `the workkit command is a symlink, got: ${said}`).toBeTruthy();
-    expect(fs.realpathSync(world.link), 'and it points at the cached entry').toBe(fs.realpathSync(script));
+    assert.ok(!!command && command.isSymbolicLink(), `the workkit command is a symlink, got: ${said}`);
+    assert.strictEqual(fs.realpathSync(world.link), fs.realpathSync(script), 'and it points at the cached entry');
     cleanup(world.root);
   });
 
@@ -62,11 +63,11 @@ describe('workkit from the plugin cache', () => {
     const lines = said.split('\n');
     const engineDir = gitPath(fs.realpathSync(path.join(kit, 'workflow')));
     const engine = lines.find((l) => l.includes('engine:')) || '';
-    expect(engine.includes(`→ ${engineDir}`), `the engine reads as current, got: ${engine}`).toBeTruthy();
+    assert.ok(engine.includes(`→ ${engineDir}`), `the engine reads as current, got: ${engine}`);
     const command = lines.find((l) => l.includes('command:')) || '';
-    expect(command.includes(`→ ${engineDir}/workkit.js`), `and the command too, got: ${command}`).toBeTruthy();
+    assert.ok(command.includes(`→ ${engineDir}/workkit.js`), `and the command too, got: ${command}`);
     const checkout = lines.filter((l) => /checkout/i.test(l));
-    expect(checkout.join('\n'), 'a plugin install is never named a checkout').toBe('');
+    assert.deepStrictEqual(checkout, [], 'a plugin install is never named a checkout');
     cleanup(world.root);
   });
 
@@ -79,10 +80,10 @@ describe('workkit from the plugin cache', () => {
     const { said } = runCli(world, ['doctor'], { script });
     const lines = said.split('\n');
     const runner = lines.find((l) => l.includes('runner:')) || '';
-    expect(/is current/.test(runner), `the runner was compared, and is current, got: ${runner}`).toBeTruthy();
-    expect(lines.some((l) => /home: owner\/home/.test(l)), `the home clone is read, got: ${said}`).toBeTruthy();
+    assert.match(runner, /is current/, `the runner was compared, and is current, got: ${runner}`);
+    assert.match(said, /home: owner\/home/, `the home clone is read, got: ${said}`);
     const checkout = lines.filter((l) => /checkout/i.test(l));
-    expect(checkout.join('\n'), 'a plugin install is never named a checkout').toBe('');
+    assert.deepStrictEqual(checkout, [], 'a plugin install is never named a checkout');
     cleanup(world.root);
   });
 
@@ -93,18 +94,19 @@ describe('workkit from the plugin cache', () => {
     const clone = mkKit('owner/workkit');
     fs.mkdirSync(world.claudeHome, { recursive: true });
     runCli(world, ['setup'], { script: clone.script });
-    expect(fs.readlinkSync(world.link), 'the clone owns the command to begin with').toBe(clone.script);
-    expect(fs.realpathSync(world.engineLink), 'and the engine address').toBe(fs.realpathSync(path.join(clone.kit, 'workflow')));
+    assert.strictEqual(fs.readlinkSync(world.link), clone.script, 'the clone owns the command to begin with');
+    assert.strictEqual(fs.realpathSync(world.engineLink), fs.realpathSync(path.join(clone.kit, 'workflow')), 'and the engine address');
     const { script } = mkCacheKit(world);
     const update = runCli(world, ['update'], { script });
-    expect(update.code, `exit 0, got: ${update.said}`).toBe(0);
-    expect(fs.readlinkSync(world.link), `the command still names the clone, got: ${update.said}`).toBe(clone.script);
-    expect(fs.realpathSync(world.engineLink), 'and so does the engine address').toBe(fs.realpathSync(path.join(clone.kit, 'workflow')));
+    assert.strictEqual(update.code, 0, `exit 0, got: ${update.said}`);
+    assert.strictEqual(fs.readlinkSync(world.link), clone.script, `the command still names the clone, got: ${update.said}`);
+    assert.strictEqual(fs.realpathSync(world.engineLink), fs.realpathSync(path.join(clone.kit, 'workflow')), 'and so does the engine address');
     const { said } = runCli(world, ['doctor'], { script });
     const lines = said.split('\n');
     for (const name of ['engine:', 'command:']) {
       const line = lines.find((l) => l.includes(name)) || '';
-      expect(line.includes('✓') && !/does not point|points elsewhere/.test(line), `${name} reads as current, got: ${line}`).toBeTruthy();
+      assert.ok(line.includes('✓'), `${name} reads as current, got: ${line}`);
+    assert.doesNotMatch(line, /does not point|points elsewhere/, `${name} reads as current, got: ${line}`);
     }
     cleanup(world.root); cleanup(clone.kit);
   });

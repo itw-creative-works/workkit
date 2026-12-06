@@ -29,7 +29,7 @@ const CHECKOUT = path.join(__dirname, '..', '..', '..');
  * The feeds one server reads from, each closure over its own cache slot.
  * @param {object} deps
  * @param {object} deps.opts createServer's opts, passed straight through to the libs
- * @param {Function} deps.exec the git/gh/ps seam
+ * @param {Function} deps.exec the git/gh seam
  * @param {object} deps.seam `{ exec }`, the shape the sweep and health take
  * @param {object} deps.log the process's logger
  * @returns {object} the reads the router and the writes call
@@ -119,20 +119,16 @@ const createFeeds = ({ opts, exec, seam, log }) => {
     return settle(sweep);
   };
   const sessions = cached(LIVE_TTL, () => listSessions({
-    markerDir: opts.markerDir,
+    workflowHome: opts.workflowHome,
     home: opts.home,
-    stateDir: opts.stateDir,
     idleMinutes: opts.idleMinutes,
-    exec,
   }));
   // The drill-down reads this same slot rather than sweeping again: one session
   // is a row of the whole answer, and the whole answer was just computed.
   const telemetry = cached(LIVE_TTL, () => collectTelemetry({
-    markerDir: opts.markerDir,
+    workflowHome: opts.workflowHome,
     home: opts.home,
-    stateDir: opts.stateDir,
     idleMinutes: opts.idleMinutes,
-    exec,
   }));
   const health = cached(LIVE_TTL, () => {
     const out = {};

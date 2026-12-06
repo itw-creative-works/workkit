@@ -2,7 +2,8 @@
 // reading the origin remote into the GitHub slug its links are built from.
 // The shared prologue is ./helpers.js.
 
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const {
   repoSlug, cleanup, git,
 } = require('./helpers');
@@ -12,15 +13,15 @@ describe('changelog-links: reading the remote', () => {
     const dir = mkTmp('cll-');
     git(dir, 'init', '-q', '-b', 'main');
     git(dir, 'remote', 'add', 'origin', 'git@github.com:alice/.dotfiles.git');
-    expect(repoSlug(dir), 'ssh form').toBe('alice/.dotfiles');
+    assert.strictEqual(repoSlug(dir), 'alice/.dotfiles', 'ssh form');
     git(dir, 'remote', 'set-url', 'origin', 'https://github.com/alice/.dotfiles.git');
-    expect(repoSlug(dir), 'https form').toBe('alice/.dotfiles');
+    assert.strictEqual(repoSlug(dir), 'alice/.dotfiles', 'https form');
     git(dir, 'remote', 'set-url', 'origin', 'https://gitlab.com/alice/x.git');
-    expect(repoSlug(dir), 'a non-GitHub remote has nothing to link to').toBe(null);
+    assert.strictEqual(repoSlug(dir), null, 'a non-GitHub remote has nothing to link to');
     git(dir, 'remote', 'set-url', 'origin', 'https://github.com/alice/.dotfiles/');
-    expect(repoSlug(dir), 'a trailing slash is tolerated').toBe('alice/.dotfiles');
+    assert.strictEqual(repoSlug(dir), 'alice/.dotfiles', 'a trailing slash is tolerated');
     git(dir, 'remote', 'remove', 'origin');
-    expect(repoSlug(dir), 'no origin remote resolves to no slug').toBe(null);
+    assert.strictEqual(repoSlug(dir), null, 'no origin remote resolves to no slug');
     cleanup(dir);
   });
 
@@ -31,13 +32,13 @@ describe('changelog-links: reading the remote', () => {
     const dir = mkTmp('cll-');
     git(dir, 'init', '-q', '-b', 'main');
     git(dir, 'remote', 'add', 'origin', 'https://github.com/alice/.dotfiles//');
-    expect(repoSlug(dir), 'every trailing slash, not one').toBe('alice/.dotfiles');
+    assert.strictEqual(repoSlug(dir), 'alice/.dotfiles', 'every trailing slash, not one');
     git(dir, 'remote', 'set-url', 'origin', 'https://github.com/alice/.dotfiles/');
-    expect(repoSlug(dir), 'and one is still tolerated').toBe('alice/.dotfiles');
+    assert.strictEqual(repoSlug(dir), 'alice/.dotfiles', 'and one is still tolerated');
     git(dir, 'remote', 'set-url', 'origin', 'C:\\Users\\x\\theirs.git');
-    expect(repoSlug(dir), 'a local path names a repo, but not one on GitHub').toBe(null);
+    assert.strictEqual(repoSlug(dir), null, 'a local path names a repo, but not one on GitHub');
     git(dir, 'remote', 'set-url', 'origin', 'https://gitlab.com/alice/x.git');
-    expect(repoSlug(dir), 'and neither does another host').toBe(null);
+    assert.strictEqual(repoSlug(dir), null, 'and neither does another host');
     cleanup(dir);
   });
 });

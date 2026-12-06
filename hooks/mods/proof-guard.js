@@ -98,7 +98,7 @@ async function checkQa(root, facts) {
       rooted += ` proved by the root run alone (settings proof.rootOnly): ${pkg}.`;
       continue;
     }
-    // A package's line is keyed to its own id: the tree less the members it cannot see.
+    // A package's line is keyed to its own id: the tree less the workspace packages it cannot see.
     const { id: own, note } = pkg === '.' ? { id: tree, note: null } : await factOf(facts.pkgTree, root, pkg);
     if (!own) {
       return { deny: `proof-guard: BLOCKED this flip to status:qa: the tree of ${label(pkg)} in ${root} could not be hashed, so its test record cannot be read. Fix what stops git hashing the tree (git add -A into a throwaway index, then git write-tree), then flip again.` };

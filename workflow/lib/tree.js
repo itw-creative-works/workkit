@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
 
 const PLATFORM = process.platform;
@@ -20,16 +21,12 @@ const POLL_MS = 200;
 // How long the Windows end waits on each table read before it counts as not run.
 const READ_MS = 60000;
 
-// The most output a process table read may print.
-const TABLE_BUFFER = 64 * 1024 * 1024;
-
 // Each Windows table reader's options: its output as text, bounded at READ_MS.
 const READ_OPTIONS = {
   encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: true,
   timeout: READ_MS,
-  maxBuffer: TABLE_BUFFER,
 };
 
 // The Windows table as a JSON array, one row per process, its creation time in
@@ -121,7 +118,6 @@ const tableOf = () => {
   const ps = spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'stat=', '-o', 'time=', '-o', 'command='], {
     encoding: 'utf8',
     windowsHide: true,
-    maxBuffer: TABLE_BUFFER,
   });
   if (ps.error) throw ps.error;
   if (ps.status !== 0) throw new Error(`tree.js: ps exited ${ps.status}: ${ps.stderr.trim()}`);
@@ -250,14 +246,12 @@ const signalEach = (pids, signal, refused) => {
   }
 };
 
-const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
 /** Whether `left()` comes back empty within `ms`, asked every POLL_MS. */
 const goneWithin = async (left, ms) => {
   const until = Date.now() + ms;
   while (left().length > 0) {
     if (Date.now() >= until) return false;
-    await pause(POLL_MS);
+    await sleep(POLL_MS);
   }
   return true;
 };

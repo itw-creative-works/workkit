@@ -5,8 +5,9 @@
 
 const path = require('path');
 const { Writable } = require('stream');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, before, after, until, start,
+  describe, test, before, after, start, SPAWN_DEADLINE,
 } = require('./lib/harness');
 const { aloneEnv } = require('./lib/alone-env');
 const { savedEnv } = require('./lib/under-env');
@@ -41,31 +42,31 @@ describe('paint: a line on a stream that takes color', () => {
   after(() => restore());
 
   test('`  ✓ adds`: the mark wrapped in green, the indent and the name unchanged', () => {
-    expect(JSON.stringify(paint('  ✓ adds', terminal()))).toBe(JSON.stringify(`  ${GREEN}✓${COLOR_OFF} adds`));
+    assert.strictEqual(paint('  ✓ adds', terminal()), `  ${GREEN}✓${COLOR_OFF} adds`);
   });
 
   test('`  ✗ adds`: the line after its indent red', () => {
-    expect(JSON.stringify(paint('  ✗ adds', terminal()))).toBe(JSON.stringify(`  ${RED}✗ adds${COLOR_OFF}`));
+    assert.strictEqual(paint('  ✗ adds', terminal()), `  ${RED}✗ adds${COLOR_OFF}`);
   });
 
   test('`  ⊘ adds: later`: the line after its indent gray', () => {
-    expect(JSON.stringify(paint('  ⊘ adds: later', terminal()))).toBe(JSON.stringify(`  ${GRAY}⊘ adds: later${COLOR_OFF}`));
+    assert.strictEqual(paint('  ⊘ adds: later', terminal()), `  ${GRAY}⊘ adds: later${COLOR_OFF}`);
   });
 
   test('a ▶ heading, a [describe › path] heading, the totals line and Failures: bold; slowest: gray', () => {
     for (const line of BOLD_LINES) {
-      expect(JSON.stringify(paint(line, terminal())), `bold: ${line}`).toBe(JSON.stringify(`${BOLD}${line}${BOLD_OFF}`));
+      assert.strictEqual(paint(line, terminal()), `${BOLD}${line}${BOLD_OFF}`, `bold: ${line}`);
     }
-    expect(JSON.stringify(paint('slowest: a 1.2s', terminal())), 'gray: slowest:').toBe(JSON.stringify(`${GRAY}slowest: a 1.2s${COLOR_OFF}`));
+    assert.strictEqual(paint('slowest: a 1.2s', terminal()), `${GRAY}slowest: a 1.2s${COLOR_OFF}`, 'gray: slowest:');
   });
 
   test('a stack frame and a closing line: the same bytes back', () => {
-    for (const line of PLAIN_LINES) expect(JSON.stringify(paint(line, terminal())), line).toBe(JSON.stringify(line));
+    for (const line of PLAIN_LINES) assert.strictEqual(paint(line, terminal()), line, line);
   });
 
   test('a stream that is no terminal, with no FORCE_COLOR: every line above comes back as the same bytes', () => {
     const lines = ['  ✓ adds', '  ✗ adds', '  ⊘ adds: later', ...BOLD_LINES, 'slowest: a 1.2s', ...PLAIN_LINES];
-    for (const line of lines) expect(JSON.stringify(paint(line, sink())), line).toBe(JSON.stringify(line));
+    for (const line of lines) assert.strictEqual(paint(line, sink()), line, line);
   });
 });
 
@@ -83,13 +84,12 @@ describe('paint.js run as the filter', () => {
     const first = Buffer.from('  ✓ adds\n');
     filter.child.stdin.write(first.subarray(0, 4));
     filter.child.stdin.write(Buffer.concat([first.subarray(4), Buffer.from('  ✗ br')]));
-    expect(await until(() => filter.stdout().includes('adds\n')), `the first line never came out; stdout: ${JSON.stringify(filter.stdout())}, stderr: ${filter.stderr()}`).toBeTruthy();
-    expect(JSON.stringify(filter.stdout()), 'the first line alone, painted, nothing of the second yet').toBe(JSON.stringify(`  ${GREEN}✓${COLOR_OFF} adds\n`));
+    await t.waitFor(() => assert.ok(filter.stdout().includes('adds\n'), `the first line never came out; stdout: ${JSON.stringify(filter.stdout())}, stderr: ${filter.stderr()}`), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(filter.stdout(), `  ${GREEN}✓${COLOR_OFF} adds\n`, 'the first line alone, painted, nothing of the second yet');
 
     filter.child.stdin.end('oke\nsupervise: exit 0');
-    expect(await until(() => exit !== null), `the filter never ended at the end of its input; stderr: ${filter.stderr()}`).toBeTruthy();
-    expect(exit.status, `the filter's exit, stderr: ${filter.stderr()}`).toBe(0);
-    expect(JSON.stringify(filter.stdout()), 'each line once, whole; the last one at the end of input')
-      .toBe(JSON.stringify(`  ${GREEN}✓${COLOR_OFF} adds\n  ${RED}✗ broke${COLOR_OFF}\nsupervise: exit 0`));
+    await t.waitFor(() => assert.notStrictEqual(exit, null, `the filter never ended at the end of its input; stderr: ${filter.stderr()}`), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(exit.status, 0, `the filter's exit, stderr: ${filter.stderr()}`);
+    assert.strictEqual(filter.stdout(), `  ${GREEN}✓${COLOR_OFF} adds\n  ${RED}✗ broke${COLOR_OFF}\nsupervise: exit 0`, 'each line once, whole; the last one at the end of input');
   });
 });

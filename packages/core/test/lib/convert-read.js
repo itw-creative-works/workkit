@@ -7,7 +7,7 @@ import { maskSpans } from './lexer.js';
 
 // The harness words the door does not carry: a use the mapping leaves keeps
 // the file as it is.
-export const REMOVED = ['group', 'assert', 'assertEq', 'failureOf', 'skip', 'testUnless', 'skipSuite', 'summary', 'selfRun', 'log', 'stripAnsi'];
+export const REMOVED = ['group', 'assert', 'assertEq', 'expect', 'failureOf', 'skip', 'testUnless', 'skipSuite', 'summary', 'selfRun', 'log', 'stripAnsi'];
 // The words a call statement of the runner may open with to be a case.
 const CASE_CALL = /(?<![\w$.])(test|skip|testUnless)\s*\(/;
 const ASSERT_CALL = /(?<![\w$.])(assertEq|assert)\s*\(/g;
@@ -430,20 +430,6 @@ export const strayWord = (code, allowed, dropped) => {
     .filter(({ at, word }) => !(word === 'log' && own.some(([s, e]) => at >= s && at < e)))
     .filter(({ at }) => !allowed.has(at) && !dropped.some(([s, e]) => at >= s && at < e))
     .sort((a, b) => a.at - b.at)[0] ?? null;
-};
-
-/**
- * The first `expect(...)` call in the masked code with no matcher after it
- * (no `.` follows its close), or -1: an assertion that can never fail.
- * @param {string} code the masked code
- * @returns {number}
- */
-export const matcherlessExpect = (code) => {
-  for (const m of code.matchAll(/(?<![\w$.])expect\s*\(/g)) {
-    const close = closeOf(code, m.index + m[0].length - 1);
-    if (close === -1 || code[skipSpace(code, close + 1)] !== '.') return m.index;
-  }
-  return -1;
 };
 
 /**

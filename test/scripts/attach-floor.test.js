@@ -4,8 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, seeded, run,
+  describe, test, mkTmp, seeded, run,
 } = require('../lib/harness');
 const { NODE_DIR, jsPath, systemPathWith, homeEnv } = require('../lib/platform');
 const { COLOR_ON } = require('../lib/supervise-world');
@@ -41,16 +42,16 @@ const attachedOutput = (engines) => {
     `const { attachRun } = require(${jsPath(path.join(kit, 'workflow', 'lib', 'attach.js'))});`,
     `attachRun(${jsPath(log)}, ${jsPath(lock)}, ${pid}, 0).then((done) => { process.exitCode = done.rc; });`,
   ].join('\n')], { env: homeEnv(mkTmp('attach-floor-home-'), { PATH: systemPathWith(NODE_DIR), ...COLOR_ON }) });
-  expect(res.status, `the call returned the run's code, got: ${res.output}`).toBe(0);
+  assert.strictEqual(res.status, 0, `the call returned the run's code, got: ${res.output}`);
   return res.stdout;
 };
 
 describe('attach.js: the view by the kit\'s floor', () => {
   test('a kit whose floor this node meets paints the pass line', () => {
-    expect(attachedOutput('>=22.22'), 'the mark painted green').toBe(`  ${ESC}[32m✓${ESC}[39m done\n`);
+    assert.strictEqual(attachedOutput('>=22.22'), `  ${ESC}[32m✓${ESC}[39m done\n`, 'the mark painted green');
   });
 
   test('a kit whose engines.node names a floor above this node shows the plain line', () => {
-    expect(attachedOutput('>=99.0'), 'the line as the log holds it').toBe('  ✓ done\n');
+    assert.strictEqual(attachedOutput('>=99.0'), '  ✓ done\n', 'the line as the log holds it');
   });
 });

@@ -23,15 +23,22 @@
 - **`.workkit/` splits by owner**. Its top is a closed list of four entries, and nothing else:
   - `settings.json`, the tracked opt-in;
   - `capture.md`, the ONE owner-editable file (§ Capture);
-  - `agents/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), the `docs:change-tracker` fingerprint, and any scratch an agent makes for one job.
+  - `agents/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), and any scratch an agent makes for one job.
     - A set-aside folder (a backup, a patch, the scripts that park and restore files) is `.workkit/agents/held/<number>/`, the issue number alone.
   - `logs/`, the repo's log folder by default. The logs are the kit's own, the owner's and the agents' alike to read and neither's to write:
     - `suite.log`, a root `npm test`'s output;
     - `run.log`, a `workkit supervise` run's;
-    - `test.log.<pid>`, a narrowed `npm test`'s, one per run, named by the pid of the Node process of npm's script shell (`workflow/script-shell.js`);
+    - `test.log.<pid>`, a narrowed `npm test`'s while it runs, named by the pid of the Node process of npm's script shell (`workflow/script-shell.js`);
+    - `test-run.log.<start>-<pid>`, one per test run, holding its whole output: each `npm test` the script shell ran, the root's or a narrowed one, and each `workkit prove`. `<start>` is its start in UTC (`20261204T101530123Z`), so the names sort by it;
+      - A run is saved however it ends: green or red, by Ctrl-C, at a look (exit 125), with its call cut off, or under a supervisor already (`workkit supervise`).
+      - A run whose call did not read its end is saved whole once `workkit watch` or a later run reads it, under the start recorded when it launched.
+      - A root run's `suite.log` is copied there and stays, since the commit gate's bounce and `workkit watch` read it by name.
+      - The one run never saved is a root run stopped before it launched, whose `suite.log` still holds the run before it.
+      - A workspace package a root run started saves no run of its own: the root's saved run holds its output. A package run by hand saves its own.
+      - Each save keeps the repo's newest 20 and removes the rest.
     - `ci.log`, the ship's CI watch's;
     - `ship-<step>.log` for each other ship step and `proof-red.log`, a repo command's plain run (`workflow/README.md` § The one command).
-    - Each is replaced per run and written there only where git ignores it, else under `~/.workkit/markers`, so a log never changes the tree.
+    - Each but the saved runs is replaced per run, and each is written there only where git ignores it, else under `~/.workkit/markers`, so a log never changes the tree.
     - `logs.dir` in the repo's settings names the folder, a path from the repo root, default `.workkit/logs`; an empty value reads as that default.
       - A repo can name its own `logs/`. An absolute value, or one that leaves the repo, stops the command with one line naming the key.
       - When `logs.dir` names a folder under `.workkit/` other than `logs`, its first part there joins the closed list.
@@ -54,16 +61,17 @@
 | The tower clone at `~/.workkit/tower` | Silent, always. It is engine territory: never offered, never healed, never registered, and `--enable` refuses it |
 
 - **A repo that is not a yes gets none of the hooks.** No workkit hook runs for it, the safety guards and the manager's included.
-  - Four run everywhere, since they speak to the machine or the session:
+  - Five run everywhere, since they speak to the machine or the session:
     - `workflow:standards`, the source of the setup reminder and the offer line above (its own gate keeps the heal to a yes);
     - `workflow:reload-guard`, the restart notice;
+    - `workflow:crew`, the session's crew record, which the tower lists the machine's sessions from;
     - `safety:owner-pass`, the session's findings and ship passes under the machine folder, which `safety:findings-guard` and `safety:ship-guard` read only for a repo that is a yes;
     - `safety:issue-guard`, which the `gh` shim runs on every `gh` call, the owner's own included, to keep the machine's secrets out of every `gh` write.
   - The guards that judge a commit, a `gh` write or a discarding `git` call run where the real action is visible:
     - the commit's and the push's in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, on the staged tree and the message;
     - the `gh` write's in the `gh` shim, on the expanded argv;
     - the shared-tree guard's in the `git` shim, on git's real arguments.
-    - All three sit behind one gate, a Claude session in a repo that is a yes (`sessionJudges`: [`hooks.md`](hooks.md) § Where every hook stands down).
+    - All three sit behind one gate, a Claude session in a repo that is a yes (`sessionJudges`: [`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for `safety:reach-guard` the session's own project root too, whatever folder the call runs from.
   - Every Bash call's changed files are checked on disk after it runs.
   - No guard reads a command's text. The one match left is whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no.
   - How a hook in the hooks module finds the repo it acts on: [`hooks.md`](hooks.md) § Where every hook stands down.
@@ -142,8 +150,8 @@
 
 | Label | Meaning |
 |---|---|
-| `status:inbox` | Captured, nothing authorized. Raw notes, half-thoughts, and accepted-but-unspecced items all sit here. Triage is the ACTION that drains it, not a state. |
-| `status:specced` | The issue's `## Spec` is written AND accepted. The label flip IS the authorization to build: the only stage builds start from. Where the repo has a batch plan, the build also waits for its batch (§ Queue semantics, the Batches bullet). |
+| `status:inbox` | Captured, no Spec written yet. Raw notes, half-thoughts, items the owner wants whose Spec is not written, and an issue whose Spec he rejected all sit here. Triage is the ACTION that drains it, not a state. |
+| `status:specced` | The issue's `## Spec` is written, its `### Contract` included (or the literal `None needed: small item.`), and the issue waits for the owner's go. The flip authorizes nothing (§ Queue semantics, the Batches bullet). It is the only stage builds start from. |
 | `status:building` | Authorized and in flight. The work has started. Carried through build and verify, then the flip to `status:qa`, on an `agent:ok` issue too, where the agent performs the check itself, moves it to `status:complete` and ships in the same run. |
 | `status:qa` | Built, tests green, review passed. WAITING on the check: the owner's normally, the agent's own on an `agent:ok` issue. The work sits in the working tree; a passing check moves it to `status:complete`, a failing one leaves it here. |
 | `status:complete` | The check PASSED: QA'd, ready to ship. The verdict is the owner's: only their explicit word flips `qa` → `complete`, or the agent's own check on an `agent:ok` issue. The ship reads from this stage, and the ship close ends it. |
@@ -164,6 +172,19 @@
   - The assignee is a person's mark, never the claim: the bot that posts the agent's bookkeeping cannot be an assignee.
   - The standards heal flips a `status:specced` issue carrying it to `status:building`, and releases a claim idle for 24 hours.
 - **Exactly one `status:` label per open issue.** Every relabel removes the old one in the same command: `gh issue edit <N> --remove-label status:inbox --add-label status:specced`.
+- **A new issue or pull request on a repo other than the session's own waits for the owner's word; every issue write there runs through `workkit issue`**: a comment, a new issue, a label or body change, a close, a move.
+  - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
+  - The word is in his current message, and lasts until his next one: his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit` or `push` for the repo being shipped.
+  - A yes or a named repo opens one new issue or pull request: the creation uses it up. Two new issues there take two asks. A step's word covers every creation its step makes.
+  - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
+  - The ask: the agent records it with `workkit issue ask <owner/name> <what>`, one for each new issue or pull request, then asks him in chat for permission. A no, or a message that does not answer it, grants nothing. He never has to type a slug or a line of names.
+  - `file` alone grants no repo; `agent:ok` on another repo's issue grants nothing. The agent never hands him the command or writes the content on its own repo instead.
+  - The public repo paired with the session's repo counts as its own.
+  - `safety:reach-guard` holds it in the `gh` shim, so a bare `gh issue create --repo <other>` meets it as the verb does (`docs/hooks.md` § `safety:reach-guard`).
+  - The call is `cd <session repo root> && workkit issue comment|create|edit|close|transfer|ask <owner/name> ...`, the body on stdin as a quoted here-doc; a ship's writes on the repo it ships run from that repo's root (`cd <shipped root> && workkit issue ...`), where the owner's ship word covers them.
+  - Every rule a bare `gh issue` call meets binds it, judged on the target repo's own settings: the secrets scan, the proof and spec gates, the findings route; and the prose rules, the search first and the litmus run on the target repo.
+  - The verb reaches this repo, an opted-in repo on this machine's roster and the home repo (`site.repo`), and refuses any other before a `gh` call. An unreachable repo's entry stays local, the skip named.
+  - Reads (`gh issue list --repo`, `gh issue view --repo`) and every write on the session's own repo stay bare `gh` calls.
 - The four groups are orthogonal and compose: `status:specced` + `priority:high` + `agent:ok` on one issue is legal and means exactly what it says.
 - `area:*` is deliberately NOT bootstrapped. It is project-specific; a repo adds its own if it wants one. Adopt a group deliberately, never speculatively.
 - **A label rename is applied once, at rename time.**
@@ -173,7 +194,7 @@
 
 - **The statuses read as a PIPELINE**, intent to implemented:
   - `status:inbox` → `status:specced` → `status:building` (build → verify) → `status:qa` (waiting on the check: the owner's, or the agent's own under `agent:ok`) → `status:complete` (the check passed) → closed against the CHANGELOG entry.
-  - `blocked` and `backlog` are side pockets. An answered `blocked` issue rejoins at `status:specced`, a revived `backlog` one re-enters triage.
+  - `blocked` and `backlog` are side pockets. An answered `blocked` issue rejoins at `status:specced` once its finished Spec is on it (a spec-pass question's answer goes back to that pass first), a revived `backlog` one re-enters triage.
   - The flip to `building` happens the moment work starts, and it carries the claim: `agent:claimed` goes on in the same edit.
     - The status label is what makes in-flight work visible on a board.
   - No stage label comes off by hand:
@@ -191,10 +212,10 @@ flowchart TB
     Triage -->|needs shaping| Spec["Write the spec"]
     Triage -->|not now| Backlog([status:backlog])
     Backlog -.->|revived| Triage
-    Spec -->|accepted, or a small item| Specced([status:specced])
+    Spec -->|written, or a small item| Specced([status:specced])
     Spec -->|a call to make| Blocked([status:blocked])
-    Blocked -.->|answered| Specced
-    Specced -->|claim: agent:claimed| Building([status:building])
+    Blocked -.->|answered: back to the spec pass| Spec
+    Specced -->|the batch go or agent:ok, then the claim: agent:claimed| Building([status:building])
     Building --> Build["Build<br>/workkit:feature"]
     Build --> Verify["Verify"]
     Verify -.->|findings| Build
@@ -205,12 +226,8 @@ flowchart TB
     Ship --> Closed([closed])
 ```
 
-- The one gate is the flip from `inbox` to `specced`, and it is a deliberate act. Nobody flips it casually.
-  - It says the `## Spec` is written, it is accepted, and building this is now authorized.
-  - A small item is specced the moment someone accepts it with the literal Spec `None needed: small item.`
-  - A large one is specced when its implementation layer and its `### Contract` are written and accepted.
-  - "Accepted but not yet specced" is deliberately NOT a visible stage.
-    - It stays `status:inbox`, with a triage comment or a `priority:` label carrying that signal.
+- The two first stages are the table's `status:inbox` and `status:specced` rows.
+  - At `status:inbox`, a triage comment or a `priority:` label carries that the owner wants the item.
   - The `workkit:feature` skill refuses to build an issue that is not `status:specced`.
 - The road is drawn above; the crew that works it is drawn in [`agents.md`](agents.md) § Classes.
 
@@ -220,7 +237,7 @@ flowchart TB
   - What checking looks like varies per item too: a visual pass on one, reading the diff and the verification comment on another.
   - A passing check does not ship the item. It moves it one stage on, to `status:complete`, the stage a ship reads from.
 
-- **The park.** Build done, tests green, review passed → the work STAYS IN THE WORKING TREE, uncommitted until the owner's pass.
+- **The park.** Build done, tests green, review passed → the work STAYS IN THE WORKING TREE until the owner's word commits it: a "commit" before the pass carries it as code only.
   - `safety:commit-gate` check 7 bounces a commit naming an open issue that is not at `status:complete`.
   - Then the agent flips `building` → `qa` and comments naming what to check and where.
   - That flip is MECHANICAL: no human moves a status, and the agent never asks in chat whether to ship.
@@ -252,7 +269,7 @@ flowchart TB
     - Bare, it is that package's whole suite.
     - With arguments (`npm test -- <what>`) it is narrowed, and the package's runner decides what the arguments mean.
     - A repo's root `test` script is the whole definition of its tests; a nested package's suite is that script's job.
-      - On the kit's runner a bare root run starts each workspace member's own `npm test` after the root's suites (`docs/tests.md` § The kit's runner); the records each writes are below.
+      - On the kit's runner a bare root run starts each workspace package's own `npm test` after the root's suites (`docs/tests.md` § The kit's runner); the records each writes are below.
     - A run under the runner's `--filter=<text>` left cases out, so it writes no record: a green one says so in one `script-shell:` line and exits 0.
       - Only a `--filter=` npm appended to the package's own script counts, so a script's own `--filter=` for another tool still records.
   - A tree is proved by running `npm test` at the repo root, by anyone (the owner in a terminal, the agent, a background run), with `CI` unset or empty.
@@ -316,8 +333,8 @@ flowchart TB
       - The form is `"proof": { "rootOnly": ["<folder>"] }`, with `.` for the root.
       - The park needs no record for it, and the root run before the commit is its proof.
     - npm's script shell is the one writer of the package record. The suite record keeps its two writers, the script shell and `workkit prove`.
-      - A green bare root run writes the suite record, which stands for the root's suites and every workspace member it started.
-      - Every other green `test` run (narrowed anywhere, or a nested package's bare run, each member a root run starts included) writes the package record, unless it ran under the runner's `--filter` or with `CI` set.
+      - A green bare root run writes the suite record, which stands for the root's suites and every workspace package it started.
+      - Every other green `test` run (narrowed anywhere, or a nested package's bare run, each workspace package a root run starts included) writes the package record, unless it ran under the runner's `--filter` or with `CI` set.
       - That is one line per package folder, on that package's own id: the code it can see.
       - The rule: [`hooks.md`](hooks.md) § `safety:proof-guard`, the package id bullet.
     - A run that changed its id, one with `CI` set, or one under the runner's `--filter`, records nothing.
@@ -344,7 +361,9 @@ flowchart TB
   - the commit;
   - the close of each issue against its entry, which releases the label.
   - The owner's "commit", "commit and push" and "push" take the ship's handoff with a shorter reach (`skills/ship/SKILL.md`, its reach table).
-    - A "commit" makes the commit, carrying only the `status:complete` items, and closes nothing.
+    - A "commit" commits the whole tree whatever the qa or complete stage of its items, closing nothing: the `status:complete` items get their `Fixes` lines and every other item rides as code only.
+      - An item still at `status:building` holds its root run until it parks (the full-suite hold, § The proof).
+    - A pass is never asked for to unblock a commit; it stays the owner's to give when the owner chooses.
     - A "commit and push" or a "push" lands the `Fixes` lines, so it runs the close as a ship does.
   - Only that close ends a complete stage: a ship's, or the one after a "commit and push" or a "push".
 - **A failed check** is fixed in place and re-commented on the same issue. The label does not move; qa is where the item stays until it passes.
@@ -452,7 +471,7 @@ flowchart TB
 | Section | Holds |
 |---|---|
 | `## Description` | What the thing is and why, in prose, never restating the title. Background, evidence, links, and success criteria all live here. |
-| `## Spec` | How it will be built: the editable, single-current-version part. Specs are for BIG items; a small item's Spec is the literal line `None needed: small item.` An agent that picks up a "None needed" issue and finds real complexity writes the spec in before building. A written Spec carries a `### Contract` part (§ Specs). Accepting what is written here is what earns `status:specced`. |
+| `## Spec` | How it will be built: the editable, single-current-version part. Specs are for BIG items; a small item's Spec is the literal line `None needed: small item.` An agent finding real complexity behind "None needed" writes the spec in before building. A written Spec carries a `### Contract` (§ Specs). Writing both earns `status:specced`; the owner's go authorizes the build. |
 
 - The body is the current version of the thinking; comments are the trail of how it got there.
 
@@ -476,27 +495,27 @@ flowchart TB
   - A cold reader is someone who never opened the issue and does not know what its codename means.
   - Outside its own page means: the status digest, the triage and checkpoint Filed trails, the review report's findings, the build and verify handoff lines, the ship report, the owner's end-of-turn summaries.
 
-- One item is exactly ONE bullet, and its BOLD LEAD opens it. The lead holds, in this order:
+- Every item is exactly ONE bullet, numbered, no exceptions, and its BOLD LEAD opens it. An issue line reads `- **N. [repo#N](url) [status]: short summary:** longer summary`, on one line, its lead holding, in this order:
   - the item's number first: 1 restarting every reply; a number the owner called by keeps it, and new items follow the highest of those;
-  - then the issue link when one applies;
+  - then the issue link, its text `<repo>#N`;
   - then the issue's status in square brackets, `[qa]`, read from its `status:` label when the reply is written (the token, below);
-  - then five words naming the thing (eight at the very most);
-  - then a colon. The owner replies by number, and the bold words say what the number is about.
+  - then a colon and the short summary: five words naming the thing, eight at the very most;
+  - then a colon closing the bold. The longer summary follows it. The owner replies by number, and the bold words say what the number is about.
   - The token:
     - `[closed]` for a closed issue, `[merged]` for a merged pull request, the same `[closed]` for one closed unmerged;
     - an open pull request carries the status of the issue it closes, never `[open]`, since an open issue carries its label.
     - Every lead with a link carries the token, one whose link sits inside a question included. A lead with no link carries none.
   - A bullet, never a numbered list: an ordered list starting past 1 right under a heading line renders flat.
-  - Sub-bullets under it are fine when they make it easier to read; the item stays one bullet.
+  - Sub-bullets nest under an item, and sub-bullets under those. A sub-bullet that is an issue line takes the next number of the same running sequence; a question takes its item's number and its own, `12.1`, `12.2` (the question shape, below); a plain part stays a plain sub-bullet.
 - An open linked issue with no `status:` label to read carries `[unlabeled]`.
   - That is an issue in a repo that does not use the status labels, one that lost its label, an open pull request that closes no issue.
   - `[closed]` and `[merged]` win whenever they apply.
   - The token is a nudge to give the lead a status to read, by labeling the issue or linking the pull request to one.
     - It goes once the label lands.
-- Each item gets one to three sentences, one when one says it, three the cap.
+- An item about no issue leads `- **N. five words**: the item`, its number from the same sequence.
+- Each item's longer summary is one to three sentences, one when one says it, three the cap.
   - In this order: what was wrong (or what the thing is), what changed, how to check it or what is needed.
-- The link text is `#N` when every issue in the reply belongs to the session repo.
-  - When the reply names issues from more than one repo, EVERY link carries its repo as `<repo>#N` (`workkit#385`, `dotfiles#273`), the session repo's included.
+- Every issue link's text is `<repo>#N`, in every reply, one repo or many (`workkit#385`, `dotfiles#273`).
   - So the reader never has to open a link to learn whose number it is.
   - The repo word is the last path segment of the repo's slug without a leading dot.
   - The prefix rides the link text only: the URL is unchanged.
@@ -505,7 +524,8 @@ flowchart TB
   - The QA section restates only the items parked that turn.
   - When an ask covers earlier parks too, each earlier item is its own bullet, restated the same way.
   - Never a deferral ("check the comments", "each park comment says what to check") followed by a list of links: the restatement IS the ask.
-- Right: "- **3. [#158](url) [qa] tower filter**: `npm run tower` used to dump omega's whole startup wall or hide everything. Now it prints a starting line, hides the boot chatter, and shows the web server's live request logs. Check by running it." Wrong: "#158 (the tower filter work) is parked at status:qa waiting on your check."
+- A decision put to the owner takes the question shape of `skills/interview/SKILL.md` § How questions are asked; about an issue, its issue line is the subject.
+- Right: "- **3. [workkit#158](url) [qa]: tower filter:** `npm run tower` used to dump omega's whole startup wall or hide everything. Now it prints a starting line, hides the boot chatter, and shows the web server's live request logs. Check by running it." Wrong: "#158 (the tower filter work) is parked at status:qa waiting on your check."
 
 - This section is the rule's ONE home.
   - The skills and the owner's personal output style point here and carry no wording of their own.
@@ -562,6 +582,7 @@ flowchart TB
     - The bullet reads in the cold-reader line (§ Restating an issue).
     - The owner answers file or drop. The agent files nothing on its own.
   - **File an issue** only on the owner's "file", or at once when `findings.file` is true; the owner's order to file opens one ship's review-notes create per filing ordered (`docs/hooks.md` § `safety:owner-pass`).
+    - `file` alone files on the session's own repo. Filing on another repo needs his word for that repo too (his yes to the agent's ask, or "file it in workkit"), and runs on that repo's `findings.file` (§ Labels, the cross-repo bullet).
     - `~/.workkit/settings.json` holds the setting, and a repo's `.workkit/settings.json` overrides it under the same key.
   - The litmus question decides where a filed finding lands. It is asked every time an issue is about to be created.
     - The question: *would closing an OPEN issue automatically mean this is done too?*
@@ -595,9 +616,9 @@ flowchart TB
 - **Polish, docs nits, and cosmetic findings ROLL UP** onto one issue per surface, titled `polish: <surface>`.
   - A surface is what one look verifies (the tower, a theme, the docs).
   - Search the titles first, since an open `polish: tower` wins over inventing a synonym.
-  - It carries `status:inbox` + `type:enhancement` while it collects, which authorizes nothing.
+  - It carries `status:inbox` + `type:enhancement` as its collecting state.
   - Each nit is one checklist line in the `## Spec` with its pointer (page or file): the ship-together part list, not work-state.
-  - The owner's go on the pass IS the acceptance: the list as it stands flips to `status:specced`.
+  - The owner's word to work the pass is its go: the list as it stands flips to `status:specced` and its batch starts.
     - One worker works every line in one sitting, one look verifies, one CHANGELOG entry closes it.
   - At that flip the list FREEZES.
     - A nit arriving mid-build that the fix-or-file rule does not keep in the batch starts the NEXT rolling issue for that surface.
@@ -621,9 +642,11 @@ flowchart TB
   - `_attic/inbox.md` (kept but rejected).
 
 - **Three modes, one table**: the bare word drains everything (the cwd repo's inbox, the capture file, the HQ pass), issue numbers in the ask scope the run to ONLY those issues, and `merge` sweeps the open board proposing merges. Only the entries read differ; routing is the same table every time.
-- **Search first, open AND closed** (`gh issue list --state all --search ...`). A closed **not planned** issue is the rejection record. Cite it instead of re-pitching.
+- **Search first, open AND closed** (`gh issue list --state all --search ...`), on the repo the entry lands in (`--repo <owner/name>` for another). A closed **not planned** issue is the rejection record, the only one. Cite it instead of re-pitching; a closed duplicate is no rejection.
 - **The Filed trail is mandatory**: triage ends by printing it, one bullet per entry leading with where it landed, in the shape § Restating an issue sets. On a dump issue, that trail is the closing comment. Capture is only trusted when filing is visible.
-- **Route by authorization, not by enthusiasm**: `status:specced` is only for work whose `## Spec` is written and accepted (a small item's accepted Spec is the literal `None needed: small item.`). Anything still needing design stays `status:inbox` with whatever spec exists drafted into `## Spec` or a comment. Accepting it later is its own act.
+- **Route by the Spec, not by enthusiasm**: `status:specced` is only for work whose `## Spec` is written with its `### Contract` (a small item's Spec is the literal `None needed: small item.`).
+  - Anything still needing design stays `status:inbox` with whatever spec exists drafted into `## Spec` or a comment.
+  - The flip authorizes nothing (§ Queue semantics, the Batches bullet).
 - **The repo an entry belongs to is RESOLVED, never guessed**: a project name becomes an `owner/name` slug.
   - The slug comes through this machine's roster (`~/.workkit/.repos.json`) and that checkout's `git remote get-url origin`.
   - An entry naming a kit skill, hook, agent or engine file reads the plugin's own checkout the same way.
@@ -653,9 +676,10 @@ flowchart TB
   - There is no per-person queue: the assignee is a person's mark, not the claim.
     - So no query by assignee lists anyone's work.
 - **Done** = closed `completed`. **Rejected** = closed `not planned`: the institutional no, and the thing triage cites.
+  - **Duplicate** = closed `duplicate`: nothing was built on it, and its content lives on in another issue or issues; `--duplicate-of` names the one that holds it. Never a rejection, and never cited as one: triage's dump, graduation and merge closes are duplicates.
 - Queue order: `priority:high`, then unlabeled (= normal), then `priority:low`. GitHub has no manual ordering; `priority:` is the substitute.
-  - The batch plan holds the build order (the Batches bullet), stored so the same ask gives the same order until an issue opens or closes or the owner moves a batch.
-  - `workkit batch fill` stores each new issue by priority, then repo, then number; a join (`workkit batch add <issue> --batch <n>`) and `workkit batch move` change it.
+  - The batch plan holds the build order (the Batches bullet), stored so the order stays the same until an issue is added or closes, or a batch moves; a catch-up from GitHub that turns a batch complete or back puts every complete batch ahead of every batch not complete, each group in its own order.
+  - A new issue is stored where `workkit batch add` puts it: a new last batch, or batch n with `--batch <n>`; `workkit batch move` changes the order.
   - No code orders the plan by dependency: a blocker is put ahead of its dependent by a move.
 - **Within one priority, order by dependency, risk, and reviewability**:
   - blockers first (work other issues wait on), then bugs;
@@ -676,13 +700,16 @@ flowchart TB
   - The work decides the size, never a number: fewer larger batches over more smaller ones.
   - An issue alone is a batch of one.
   - When a batch starts and grows is the start rule bullet of `agents.md` § Batches.
-  - The batch plan holds them: `.workkit/agents/batch.json`, every open issue that is work to do (`status:inbox` through `status:complete`) in build order, each issue by its repo and number.
+  - The batch plan holds them: `.workkit/agents/batch.json`, each open issue the owner gave (`status:inbox` through `status:complete`) in build order, each issue by its repo and number.
     - Each batch is `waiting` for the owner's go, `building` or `complete`; a batch whose every issue closed leaves the plan.
-    - `workkit batch` fills and changes it, and the `workflow:batch` hook gives every prompt its `[Batch N/M <status>]` line (`docs/hooks.md` § `workflow:batch`).
+    - `workkit batch` adds to it and changes it, and the `workflow:batch` hook gives its `[Batch N/M • <status>]` line on every prompt whose repo has a plan (`docs/hooks.md` § `workflow:batch`).
     - How a batch starts, and when the next one builds: `agents.md` § Batches.
-  - What authorizes a build, its one home: the flip to `status:specced` authorizes the issue's build.
-    - Where the repo has a batch plan, the build starts once the issue's batch is `building`: by the owner's go (`workkit batch go <n>`), or by the claim of an issue carrying `agent:ok`, which needs no go.
-    - Work is "authorized" in the manager's standing instruction when both hold.
+  - What authorizes a build, its one home: the owner's go on the issue's batch, which accepts its Specs (`workkit batch go <n>`).
+    - For an issue that joined a batch already building, his go on that issue once its Spec is shown to him.
+    - Or the claim of an issue carrying `agent:ok`, which needs no go and moves it into a batch of its own at `building`.
+    - The flip to `status:specced` authorizes nothing: it says only that the Spec is written.
+    - Work is "authorized" in the manager's standing instruction when it is specced and its Spec is covered by one of those.
+    - The flow itself, from the ask to the ship: `agents.md` § Batches.
 - **`agent:claimed` is the claim; the assignee is a person.**
   - An agent session claims an issue by adding `agent:claimed` in the edit that moves it to `status:building`.
   - Every other session skips an issue already carrying it.
@@ -735,7 +762,7 @@ flowchart TB
   - The push that brings a release commit to the default branch, direct or a PR's merge, runs the caller's `release` job.
     - That job makes the GitHub release; `workkit ship cut` only waits for it.
     - So a cloud session releases the way a machine does.
-  - The standards heal also asks GitHub to REQUIRE the `checks / test` check (branch protection), as a best effort.
+  - The standards heal also asks GitHub to REQUIRE the check the default branch reports (branch protection), as a best effort: `checks / test` once the default branch carries the caller, else `test`.
     - That check is the suite the caller runs.
     - It is applied where the plan allows it, and quietly skipped where it does not (free-plan private repos).
   - The protection guards a pull request from anyone else.
@@ -761,16 +788,20 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - `[@who]` is a markdown shortcut reference. Its one definition sits at the bottom of the file, however many entries a person appears in.
   - The depth assumes a CHANGELOG at the repo root.
 - **Nobody types the metadata.** During ordinary work you write only the issue link and the sentence.
-  - The commit link and the handle are filled in at release time by `~/.claude/workkit/changelog/changelog-links.js`.
+  - The commit link and the handle are filled in at release time by `~/.claude/workkit/changelog/changelog-links.js`, which `workkit ship release` runs through its own functions.
   - It finds each entry's commits through the closing trailer they already carry (`Fixes #N`, or any keyword the commit gate reads).
+  - The release links an entry no such commit closes to the commit that wrote its `[Unreleased]` line, the commit a code-only item's code rode.
+    - That link needs the owner's pass: the release reads the issue, and one not at `status:complete` and not closed refuses the release, naming the entry and its stage.
+    - A `--keep` entry takes no such link; its link waits for the release that moves it.
+  - The release refuses, writing nothing, a moved entry with neither a closing commit nor a committed line, and an issue stage gh cannot read.
+  - The `changelog-links.js` command line links through closing trailers alone, and names each entry no commit closes ("add a `Fixes #N` trailer").
   - Re-running it is a no-op.
   - The commit link is derivable offline (remote URL plus sha).
   - The handle needs the GitHub API, so it is written when resolvable and never demanded.
-    - An offline release still produces a valid CHANGELOG.
+    - An offline release still produces a valid CHANGELOG; only an entry linked by its line needs gh, for its stage.
 - It fills **`[Unreleased]` entries only**.
   - That is why the ship skill runs it BEFORE moving them into the version section.
   - A released section is history and is never rewritten.
-  - An entry whose issue no commit closes is named in the output ("add a `Fixes #N` trailer"), never skipped in silence.
 - The rules, with `~/.claude/workkit/changelog/lint.js` (`workkit changelog lint`) as their machine SSOT:
 
 | Rule | What it asks |
@@ -798,7 +829,10 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 
 - **Editing beats appending.** The body carries the current version of the proposal; a superseded paragraph is rewritten, not struck through. The comments carry the trail: what changed, why, and who called it.
 - Specs are PROPOSALS. **No checkboxes, no work-state inside the `## Spec` section**: state is the issue's labels and open/closed; an assignee names a person, never a state. The one carve-out is the ship-together part list (§ How big is one issue): parts, never work-state.
-- **Accepting the spec is the authorization**, and it is one act: the `## Spec` is agreed and the label goes to `status:specced` in the same moment. Without `agent:ok` that act is the owner's; with it, an agent may write a spec and accept its own. When the build starts under a batch plan is § Queue semantics, the Batches bullet.
+- **Writing the Spec earns `status:specced`; the owner's go is the authorization.**
+  - The manager flips the issue to `status:specced` the moment the spec pass has finished its draft and the body is on the issue, so a specced issue never carries an open owner decision. No accept is asked for.
+  - The go is the owner's recognition pass over the Specs it covers (§ Queue semantics, the Batches bullet).
+  - With `agent:ok`, an agent writes the Spec, flips it, claims it and builds it, with no go.
 - **A written Spec opens with one plain sentence stating the behaviour rule, and carries a `### Contract` part below it**.
   - A `None needed: small item.` spec is exempt.
   - The Contract has three parts: **Files** (the paths that change or appear), **Names** (functions, flags, fields, messages), and **Cases** (one line each: given X, then Y).
@@ -808,15 +842,15 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - and the verifier maps Cases to tests (`agents.md` § Crew sizing).
   - The `safety:spec-guard` hook holds the flip to `status:specced` while a written Spec has no Contract (`hooks.md` § `safety:spec-guard`).
   - The tower Board's own move of a card to Specced applies the same rule, on the machine and in a published copy alike.
-- **A real spec is built WITH the owner, before acceptance is asked for.**
+- **A real spec is built WITH the owner, before the flip to specced.**
   - Any Spec beyond the literal `None needed: small item.` is designed in conversation.
   - The open decisions are put one at a time, each with a recommendation (the `workkit:interview` skill is the mechanism).
   - A spec the owner designed in live chat already satisfies this.
-  - What the rule forbids is a spec drafted whole and handed over for a bare yes, which makes the gate a rubber stamp.
+  - What the rule forbids is a draft flipped to specced and left for the go to rubber-stamp.
   - `agent:ok` issues are exempt: self-ratification is exactly what that grant means (see the label table above).
 - **The draft is one worker's**: the spec pass, `skills/feature/SKILL.md` § 0a.
 - **Promotion**: when a spec's content is validated in practice, its durable parts move to `docs/<topic>.md` (with `AGENTS.md` pointing at them), and the issue closes citing that path. Docs follow validation, never intentions.
-- **Rejection** is closing the issue as **not planned**: the institutional no, at every scale. Nothing turned down leaves a file behind; the closed issue IS the record, and triage cites it instead of re-pitching (`gh issue list --state all --search ...`).
+- **Rejection** is closing the issue as **not planned**, the one rejection record (a duplicate close is none): the institutional no, at every scale. Nothing turned down leaves a file behind; the closed issue IS the record, and triage cites it instead of re-pitching (`gh issue list --state all --search ...`).
 - A design too large for one issue splits into sub-issues, each carrying its own `## Spec`. A design worth keeping but not now is `status:backlog`, body intact.
 
 ## Handoffs
@@ -1024,7 +1058,9 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - A repo with no origin remote gets no caller.
   - The commit gate holds a staged `checks.yml` it cannot judge.
 - Once the default branch on GitHub carries the caller, a protection still requiring the copy's `test` check has that one check swapped for `checks / test`.
-  - Before then it is left as it is.
+  - A branch carries the caller when its `checks.yml` has a top-level `checks` job calling the kit's `ci.yml`, any version of the file: that job is what GitHub reports as `checks / test`. A read that fails counts as not carrying it.
+  - Before then it is left as it is, and the heal says so in one line naming the wait and what ends it, in place of `already protected`.
+  - The ship ends that wait on the pull request path: right before it merges a pull request that brings the caller, `workkit ship protect <branch>` makes the same swap, the caller read on the pull request's branch.
 - Someone without the local layer files issues through the templates, branches, and opens PRs like on any normal repo.
   - Their work meets the bar through CI instead of the hooks.
 - Cloud Claude (claude-code-action) is just such a contributor.
@@ -1045,13 +1081,13 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - `agent:ok` = standing, provider-agnostic permission for the WHOLE pipeline.
   - It is the owner's to grant, never applied on their behalf.
 - **It means fully autonomous, every step, the ship included**:
-  - on an issue carrying it, an agent writes the `## Spec`, accepts its own spec (flip to `status:specced`), builds, verifies and parks at `status:qa`;
+  - on an issue carrying it, an agent writes the `## Spec`, flips it to `status:specced`, builds with no go, verifies and parks at `status:qa`;
   - then it performs the check itself, flips it to `status:complete`, ships and closes: no human touch anywhere.
 - The two labels COMPOSE: an issue wearing both is an autonomous run at its checking stage.
   - The qa check is one more step the grant covers.
 - The label IS the owner's gate, exercised in advance at labeling time; applying it says "ship this without me".
 - Without it the owner personally carries the item across every decision point (§ Labels holds that rule):
-  - the spec accept;
+  - the go, which accepts its Spec;
   - the qa check that grants `status:complete`;
   - the word "ship".
 - Self-ratification is the defined meaning of the grant, given per issue with that understanding.
@@ -1076,7 +1112,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - creates every label from `labels.json` and corrects description/color drift;
     - installs the issue templates;
     - keeps the required-checks CI workflow (`.github/workflows/checks.yml`, the kit's caller, rewritten whenever it differs: § The system works without the harness);
-    - asks GitHub for branch protection on the `checks / test` check (best effort, quietly skipped where the plan refuses);
+    - asks GitHub for branch protection on the check the default branch reports, `checks / test` once it carries the caller, else `test` (best effort, quietly skipped where the plan refuses);
     - seeds `.workkit/capture.md` and `.workkit/agents/session.md`;
     - removes the kit's own log names left at the top of `.workkit/` (`removeTopLogs`), and nothing when the repo's `logs.dir` is `.workkit` itself;
     - registers the repo in this machine's roster (`repos` in `~/.workkit/.repos.json`, pruning the entries that went away);
@@ -1096,7 +1132,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - Standing rule: every new doctrine gets its detection added here (or to the guard) the same turn it is adopted.
 - **`docs:session`** (SessionStart, every source): injects `.workkit/agents/session.md` in a participating repo so a compacted or restarted session reads its own task state first, and says so when the file has grown past the ~40-line light bar. Silent for a header-only or absent file.
 - **`docs:session-guard`** (PostToolUse): bounces a `.workkit/agents/session.md` write that leaves the file over 40 content lines or any bullet over 350 characters: the write-time enforcement of the same bar `docs:session` warns about, with the `workkit:ship` close step (delete the entries a ship completed) as the workflow fix.
-- **`docs:change-tracker`** (Stop of a turn that parked, blocked or closed an issue, with uncommitted work): re-injects the three obligations: keep the issue true, promote durable findings out of `.workkit/`, doc parity on finalized work. Once per change: it fingerprints the state it nags about and remembers it in `.workkit/agents/`, so the endpoints over an unchanged tree are silent.
+- **`docs:change-tracker`** (after the Bash call that parks, blocks or closes an issue, with uncommitted work): re-injects the three obligations as that call's context, before the final reply: keep the issue true, promote durable findings out of `.workkit/`, doc parity on finalized work.
+  - Once per change: it fingerprints the state it nags about and remembers it in the machine's markers folder, one marker per repo root, so the endpoints over an unchanged tree are silent.
 - **`docs:board-guard`** (PostToolUse): validates `AGENTS.md` (≤250 lines, and no line over 400 bytes) and the markdown shape below.
   - A `CLAUDE.md` write passes, since `docs:state-check` names its fix.
   - Violations bounce to the writing agent with a precise fix-list while the context that produced them is still loaded.

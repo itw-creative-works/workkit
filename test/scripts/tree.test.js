@@ -6,13 +6,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until, start, pidIn, alive,
-  endTree,
+  describe, test, mkTmp, start, pidIn, alive,
+  endTree, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { pathWith, windowsTables, PS_HEADER, samePath, spawn } = require('../lib/platform');
 const { skipOnWindows, reap } = require('../lib/supervise');
-const { caught } = require('../lib/caught');
 const { savedEnv, underEnv } = require('../lib/under-env');
 
 const TREE = path.join(__dirname, '..', '..', 'workflow', 'lib', 'tree.js');
@@ -44,8 +44,9 @@ const RECORDED = [
   { pid: 8748, ppid: 1252, created: at('02:51:04.1234567'), ps: '     1589    1563    1530       8748  ?         197108 02:51:04 /c/hostedtoolcache/windows/node/26.13.1/x64/node' },
 ];
 
-/** End `pid`'s tree on the Windows arm against `world`'s tables and signals. */
-const endIn = (world, pid, seams = { systemRoot: SYSTEM_ROOT }) => world.during(
+/** End `pid`'s tree on the Windows arm against `world`'s tables and signals, through the case's `t.mock`. */
+const endIn = (t, world, pid, seams = { systemRoot: SYSTEM_ROOT }) => world.during(
+  t,
   () => endTreeOf(pid, { platform: 'win32', run: world.run, ...seams }),
 );
 
@@ -55,7 +56,7 @@ const signalled = (world) => world.signals.map((s) => s.pid);
 /** Every call `world` saw to the program `name` (any folder, `.exe` or not), at least one. */
 const callsTo = (world, name) => {
   const found = world.calls.filter((c) => c.file.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '') === name);
-  expect(found.length > 0, `${name} was run, got: ${JSON.stringify(world.calls)}`).toBeTruthy();
+  assert.ok(found.length > 0, `${name} was run, got: ${JSON.stringify(world.calls)}`);
   return found;
 };
 
@@ -78,49 +79,50 @@ const NODE = [
 
 /**
  * The tree <kids> describes under a root named `root`, started from <dir>, and
- * the pids of <names> once each has written its own.
+ * the pids of <names> once each has written its own, waited on through the
+ * case's context <t>.
  */
-const startTree = async (dir, kids, names) => {
+const startTree = async (t, dir, kids, names) => {
   const program = path.join(dir, 'node.js');
   fs.writeFileSync(program, NODE);
   const handle = start(process.execPath, [program, dir, 'root', JSON.stringify(kids)]);
   const pidOf = (name) => pidIn(path.join(dir, name));
-  expect(await until(() => names.every(pidOf)), `every process wrote its pid: ${names.filter((n) => !pidOf(n)).join(', ')} did not`).toBeTruthy();
+  await t.waitFor(() => assert.ok(names.every(pidOf), `every process wrote its pid: ${names.filter((n) => !pidOf(n)).join(', ')} did not`), { timeout: SPAWN_DEADLINE });
   return { handle, pids: Object.fromEntries(names.map((name) => [name, pidOf(name)])) };
 };
 
 describe('tree: treeOf', () => {
-  test('a grandchild and a child in its own session are listed, each by its parent; an unrelated process is not', { skip: skipOnWindows() }, async () => {
+  test('a grandchild and a child in its own session are listed, each by its parent; an unrelated process is not', { skip: skipOnWindows() }, async (t) => {
     const dir = mkTmp('tree-list-');
     const other = mkTmp('tree-other-');
     const kids = [['child', false, [['grandchild', false, []]]], ['session', true, []]];
-    const { handle, pids } = await startTree(dir, kids, ['root', 'child', 'grandchild', 'session']);
-    const unrelated = await startTree(other, [], ['root']);
+    const { handle, pids } = await startTree(t, dir, kids, ['root', 'child', 'grandchild', 'session']);
+    const unrelated = await startTree(t, other, [], ['root']);
     try {
       const entries = treeOf(pids.root);
       const byPid = (pid) => entries.find((e) => e.pid === pid);
       const listed = entries.map((e) => e.pid).join(', ');
-      expect(byPid(pids.grandchild), `the grandchild ${pids.grandchild} is listed, got: ${listed}`).toBeTruthy();
-      expect(byPid(pids.grandchild).ppid, 'the grandchild\'s parent is the child').toBe(pids.child);
-      expect(byPid(pids.session), `the child in its own session ${pids.session} is listed, got: ${listed}`).toBeTruthy();
-      expect(byPid(pids.session).ppid, 'its parent is the root').toBe(pids.root);
-      expect(!byPid(unrelated.pids.root), `the unrelated ${unrelated.pids.root} is not listed, got: ${listed}`).toBeTruthy();
+      assert.ok(byPid(pids.grandchild), `the grandchild ${pids.grandchild} is listed, got: ${listed}`);
+      assert.strictEqual(byPid(pids.grandchild).ppid, pids.child, 'the grandchild\'s parent is the child');
+      assert.ok(byPid(pids.session), `the child in its own session ${pids.session} is listed, got: ${listed}`);
+      assert.strictEqual(byPid(pids.session).ppid, pids.root, 'its parent is the root');
+      assert.ok(!byPid(unrelated.pids.root), `the unrelated ${unrelated.pids.root} is not listed, got: ${listed}`);
       const named = entries.filter((e) => typeof e.command === 'string' && e.command.includes('node'));
-      expect(named.length, `every entry names its command, got: ${JSON.stringify(entries)}`).toBe(entries.length);
+      assert.strictEqual(named.length, entries.length, `every entry names its command, got: ${JSON.stringify(entries)}`);
     } finally {
       reap(...Object.values(pids), unrelated.pids.root);
       await Promise.all([handle.end('SIGKILL'), unrelated.handle.end('SIGKILL')]);
     }
   });
 
-  test('a process that keeps a processor busy shows a growing cpu', { skip: skipOnWindows() }, async () => {
+  test('a process that keeps a processor busy shows a growing cpu', { skip: skipOnWindows() }, async (t) => {
     const dir = mkTmp('tree-busy-');
-    const { handle, pids } = await startTree(dir, [['busy', false, []]], ['root', 'busy']);
+    const { handle, pids } = await startTree(t, dir, [['busy', false, []]], ['root', 'busy']);
     try {
       const cpuOf = () => (treeOf(pids.root).find((e) => e.pid === pids.busy) || {}).cpu;
       const first = cpuOf();
-      expect(typeof first, `the busy process is listed with a cpu, got: ${JSON.stringify(treeOf(pids.root))}`).toBe('number');
-      expect(await until(() => cpuOf() > first), `its cpu never grew past ${first}`).toBeTruthy();
+      assert.strictEqual(typeof first, 'number', `the busy process is listed with a cpu, got: ${JSON.stringify(treeOf(pids.root))}`);
+      await t.waitFor(() => assert.ok(cpuOf() > first, `its cpu never grew past ${first}`), { timeout: SPAWN_DEADLINE });
     } finally {
       reap(...Object.values(pids));
       await handle.end('SIGKILL');
@@ -129,39 +131,35 @@ describe('tree: treeOf', () => {
 });
 
 describe('tree: endTreeOf on the Windows arm', () => {
-  test('rows recorded from a supervised npm test on Windows: the end of the body shell signals every process of the run, the suite\'s node included, and none outside it', async () => {
+  test('rows recorded from a supervised npm test on Windows: the end of the body shell signals every process of the run, the suite\'s node included, and none outside it', async (t) => {
     const world = windowsTables(RECORDED);
-    const err = await caught(() => endIn(world, 872));
-    expect(err?.message, 'the end resolves').toBe(undefined);
+    await assert.doesNotReject(endIn(t, world,872), 'the end resolves');
     const got = [...signalled(world)].sort((a, b) => a - b);
-    expect(JSON.stringify(got), 'the body shell, its conhost, npm\'s bash and node, the script shell and its bash, the suite-body bash, tee and the suite node, each once')
-      .toBe(JSON.stringify([872, 3512, 3804, 6116, 6660, 7196, 7612, 7652, 8748]));
-    expect(world.signals.every((s) => s.signal === 'SIGKILL'), `each a forced end, got: ${JSON.stringify(world.signals)}`).toBeTruthy();
+    assert.deepStrictEqual(got, [872, 3512, 3804, 6116, 6660, 7196, 7612, 7652, 8748], 'the body shell, its conhost, npm\'s bash and node, the script shell and its bash, the suite-body bash, tee and the suite node, each once');
+    assert.ok(world.signals.every((s) => s.signal === 'SIGKILL'), `each a forced end, got: ${JSON.stringify(world.signals)}`);
   });
 
-  test('a ps row led by a state letter still links its process into the tree', async () => {
+  test('a ps row led by a state letter still links its process into the tree', async (t) => {
     // 300's Windows parent is gone, so only its Git Bash row, waiting on the terminal, links it.
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000'), ps: '       10       1      10        100  pty0      197108 03:00:00 /usr/bin/bash' },
       { pid: 300, ppid: 999, created: at('03:00:01.0000000'), ps: 'I      11      10      10        300  pty0      197108 03:00:01 /usr/bin/bash' },
     ]);
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify([...signalled(world)].sort((a, b) => a - b)), 'the root and its Git Bash child 300').toBe(JSON.stringify([100, 300]));
+    await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
+    assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 300], 'the root and its Git Bash child 300');
   });
 
-  test('a process whose Windows parent pid names a member but that is older than it is not signalled', async () => {
+  test('a process whose Windows parent pid names a member but that is older than it is not signalled', async (t) => {
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
       { pid: 200, ppid: 100, created: at('03:00:01.0000000') },
       { pid: 300, ppid: 100, created: at('02:59:59.0000000') },
     ]);
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify([...signalled(world)].sort((a, b) => a - b)), 'the root and its child, never the older 300').toBe(JSON.stringify([100, 200]));
+    await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
+    assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 200], 'the root and its child, never the older 300');
   });
 
-  test('a newer process holding a gone member\'s pid is not signalled, nor its child; the member\'s own child still is', async () => {
+  test('a newer process holding a gone member\'s pid is not signalled, nor its child; the member\'s own child still is', async (t) => {
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
       { pid: 200, ppid: 100, created: at('03:00:01.0000000') },
@@ -177,13 +175,11 @@ describe('tree: endTreeOf on the Windows arm', () => {
         );
       },
     });
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify([...signalled(world)].sort((a, b) => a - b)), 'the root, the member 200 once, and its child 300; never the newer 200 or its 400')
-      .toBe(JSON.stringify([100, 200, 300]));
+    await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
+    assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 200, 300], 'the root, the member 200 once, and its child 300; never the newer 200 or its 400');
   });
 
-  test('a process first seen after a read found its parent member gone is not signalled', async () => {
+  test('a process first seen after a read found its parent member gone is not signalled', async (t) => {
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
       { pid: 200, ppid: 100, created: at('03:00:01.0000000') },
@@ -195,39 +191,34 @@ describe('tree: endTreeOf on the Windows arm', () => {
         if (n === 3) w.add({ pid: 300, ppid: 200, created: at('03:00:02.0000000') });
       },
     });
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify([...signalled(world)].sort((a, b) => a - b)), 'the root, 150 and 200, never the later 300').toBe(JSON.stringify([100, 150, 200]));
-    expect(callsTo(world, 'powershell').length, 'the end read the table that showed 300').toBe(3);
+    await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
+    assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 150, 200], 'the root, 150 and 200, never the later 300');
+    assert.strictEqual(callsTo(world, 'powershell').length, 3, 'the end read the table that showed 300');
   });
 
-  test('a Windows child of a member with no creation time is not signalled', async () => {
+  test('a Windows child of a member with no creation time is not signalled', async (t) => {
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
       { pid: 200, ppid: 100, created: at('03:00:01.0000000') },
       { pid: 300, ppid: 100, created: '' },
     ]);
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify([...signalled(world)].sort((a, b) => a - b)), 'the root and its timed child, never 300').toBe(JSON.stringify([100, 200]));
+    await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
+    assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 200], 'the root and its timed child, never 300');
   });
 
-  test('a tree whose every member goes at its signal: the end reads each table twice and resolves', async () => {
+  test('a tree whose every member goes at its signal: the end reads each table twice and resolves', async (t) => {
     const world = windowsTables(RECORDED);
-    const err = await caught(() => endIn(world, 872));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify([callsTo(world, 'powershell').length, callsTo(world, 'bash').length]),
-      'one read to find the tree, one to find it gone').toBe('[2,2]');
+    await assert.doesNotReject(endIn(t, world,872), 'the end resolves');
+    assert.deepStrictEqual([callsTo(world, 'powershell').length, callsTo(world, 'bash').length], [2, 2], 'one read to find the tree, one to find it gone');
   });
 
-  test('a root not in the Windows table is a tree already gone: the end resolves and signals nothing', async () => {
+  test('a root not in the Windows table is a tree already gone: the end resolves and signals nothing', async (t) => {
     const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }]);
-    const err = await caught(() => endIn(world, 4242));
-    expect(err?.message, 'the end resolves').toBe(undefined);
-    expect(JSON.stringify(world.signals), 'nothing is signalled').toBe('[]');
+    await assert.doesNotReject(endIn(t, world,4242), 'the end resolves');
+    assert.deepStrictEqual(world.signals, [], 'nothing is signalled');
   });
 
-  test('a process a member starts between two reads is signalled after the next read, each member once, and the end resolves on a read with no member', async () => {
+  test('a process a member starts between two reads is signalled after the next read, each member once, and the end resolves on a read with no member', async (t) => {
     // 200 outlives its signal for two asks, and starts 300 meanwhile.
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
@@ -235,43 +226,41 @@ describe('tree: endTreeOf on the Windows arm', () => {
     ], {
       onSignal: (pid, w) => { if (pid === 200) w.add({ pid: 300, ppid: 200, created: at('03:00:02.0000000') }); },
     });
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the end resolves').toBe(undefined);
+    await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
     const got = signalled(world);
-    expect(JSON.stringify([...got].sort((a, b) => a - b)), 'each member signalled once').toBe(JSON.stringify([100, 200, 300]));
-    expect(got.indexOf(300), `the new process is signalled after the first two, got: ${got.join(', ')}`).toBe(2);
-    expect(JSON.stringify([callsTo(world, 'powershell').length, callsTo(world, 'bash').length]),
-      'three reads of each table: the first, the one that finds 300, the one that finds no member').toBe('[3,3]');
+    assert.deepStrictEqual([...got].sort((a, b) => a - b), [100, 200, 300], 'each member signalled once');
+    assert.strictEqual(got.indexOf(300), 2, `the new process is signalled after the first two, got: ${got.join(', ')}`);
+    assert.deepStrictEqual([callsTo(world, 'powershell').length, callsTo(world, 'bash').length], [3, 3], 'three reads of each table: the first, the one that finds 300, the one that finds no member');
   });
 
-  test('one member\'s refused signal: every other member gets its own, and the end rejects naming the refused pid', async () => {
+  test('one member\'s refused signal: every other member gets its own, and the end rejects naming the refused pid', async (t) => {
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
       { pid: 200, ppid: 100, created: at('03:00:01.0000000'), refuse: 'EPERM' },
       { pid: 300, ppid: 100, created: at('03:00:02.0000000') },
     ]);
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the reject line').toBe('could not signal 200 (kill EPERM)');
-    expect(JSON.stringify([...signalled(world)].sort((a, b) => a - b)), 'each member was signalled').toBe(JSON.stringify([100, 200, 300]));
+    await assert.rejects(endIn(t, world,100), { message: 'could not signal 200 (kill EPERM)' }, 'the reject line');
+    assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 200, 300], 'each member was signalled');
   });
 
   for (const [how, answer, code] of [['cannot start', null, 'ENOENT'], ['runs to its timeout', 'hang', 'ETIMEDOUT']]) {
-    test(`a PowerShell that ${how} rejects the end, naming why, and signals nothing`, async () => {
+    test(`a PowerShell that ${how} rejects the end, naming why, and signals nothing`, async (t) => {
       const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }], { answers: { powershell: answer } });
-      const err = await caught(() => endIn(world, 100));
-      const cause = `spawnSync ${callsTo(world, 'powershell')[0].file} ${code}`;
-      expect(err?.message, 'the reject line carries the start error').toBe(`tree.js: powershell could not run (${cause})`);
-      expect(JSON.stringify(world.signals), 'nothing is signalled').toBe('[]');
+      await assert.rejects(endIn(t, world,100), (err) => {
+        const cause = `spawnSync ${callsTo(world, 'powershell')[0].file} ${code}`;
+        assert.strictEqual(err.message, `tree.js: powershell could not run (${cause})`, 'the reject line carries the start error');
+        return true;
+      });
+      assert.deepStrictEqual(world.signals, [], 'nothing is signalled');
     });
   }
 
-  test('a ps that exits nonzero with three stderr lines rejects the end on one line with its code and the first of them, and signals nothing', async () => {
+  test('a ps that exits nonzero with three stderr lines rejects the end on one line with its code and the first of them, and signals nothing', async (t) => {
     const stderr = 'ps: cannot read the process table\n  at /proc/1530/stat\nps: giving up\n';
     const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }],
       { answers: { ps: { status: 1, stderr } } });
-    const err = await caught(() => endIn(world, 100));
-    expect(err?.message, 'the one reject line').toBe('tree.js: ps exited 1: ps: cannot read the process table');
-    expect(JSON.stringify(world.signals), 'nothing is signalled').toBe('[]');
+    await assert.rejects(endIn(t, world,100), { message: 'tree.js: ps exited 1: ps: cannot read the process table' }, 'the one reject line');
+    assert.deepStrictEqual(world.signals, [], 'nothing is signalled');
   });
 
   const BAD_ROW = '     1530       -    1530       7612  ?         197108 02:51:03 /usr/bin/bash';
@@ -280,59 +269,59 @@ describe('tree: endTreeOf on the Windows arm', () => {
     ['one process as a JSON object, not an array', 'powershell', { powershell: { status: 0, stdout: '{"pid":100,"ppid":4,"created":"2026-11-15T03:00:00.0000000Z"}\r\n' } }, null],
     ['a ps row whose PPID is no number', 'ps', { ps: { status: 0, stdout: `${[PS_HEADER, BAD_ROW].join('\n')}\n` } }, BAD_ROW.trim()],
   ]) {
-    test(`${what}: the end rejects with ${program}'s unreadable-table line and signals nothing`, async () => {
+    test(`${what}: the end rejects with ${program}'s unreadable-table line and signals nothing`, async (t) => {
       const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }], { answers });
-      const err = await caught(() => endIn(world, 100));
       const prefix = `tree.js: ${program} printed a table it cannot read: `;
-      expect(err?.message?.startsWith(prefix), `the reject line starts ${JSON.stringify(prefix)}, got: ${err?.message}`).toBeTruthy();
-      if (holds) expect(err.message.includes(holds), `the line names the row, got: ${err.message}`).toBeTruthy();
-      expect(JSON.stringify(world.signals), 'nothing is signalled').toBe('[]');
+      await assert.rejects(endIn(t, world,100), (err) => {
+        assert.ok(err.message.startsWith(prefix), `the reject line starts ${JSON.stringify(prefix)}, got: ${err.message}`);
+        if (holds) assert.ok(err.message.includes(holds), `the line names the row, got: ${err.message}`);
+        return true;
+      });
+      assert.deepStrictEqual(world.signals, [], 'nothing is signalled');
     });
   }
 
-  test('with no SystemRoot the end rejects with the line that names it and starts no program', async () => {
+  test('with no SystemRoot the end rejects with the line that names it and starts no program', async (t) => {
     const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }]);
     const restore = savedEnv(['SystemRoot']);
     delete process.env.SystemRoot;
     try {
-      const err = await caught(() => endIn(world, 100, {}));
-      expect(err?.message, 'the reject names SystemRoot').toBe('tree.js: SystemRoot is not set, so powershell cannot be found');
+      await assert.rejects(endIn(t, world,100, {}), { message: 'tree.js: SystemRoot is not set, so powershell cannot be found' }, 'the reject names SystemRoot');
     } finally {
       restore();
     }
-    expect(JSON.stringify(world.calls), 'no program was started').toBe('[]');
-    expect(JSON.stringify(world.signals), 'nothing is signalled').toBe('[]');
+    assert.deepStrictEqual(world.calls, [], 'no program was started');
+    assert.deepStrictEqual(world.signals, [], 'nothing is signalled');
   });
 
-  test('PowerShell runs from System32 under SystemRoot whatever PATH holds, ps through bash, each read bounded at 60 seconds', async () => {
+  test('PowerShell runs from System32 under SystemRoot whatever PATH holds, ps through bash, each read bounded at 60 seconds', async (t) => {
     const shadow = mkTmp('tree-path-');
     fs.writeFileSync(path.join(shadow, 'powershell.exe'), '');
     const world = windowsTables([{ pid: 100, ppid: 4, created: at('03:00:00.0000000') }]);
-    await underEnv({ PATH: pathWith(shadow) }, () => endIn(world, 100));
+    await underEnv({ PATH: pathWith(shadow) }, () => endIn(t, world,100));
     for (const call of callsTo(world, 'powershell')) {
-      expect(samePath(call.file, POWERSHELL, 'win32'), `the program is ${POWERSHELL}, got: ${call.file}`).toBeTruthy();
-      expect(JSON.stringify(call.args.slice(0, 5)), 'no profile, no prompt, no policy, then the encoded script')
-        .toBe(JSON.stringify(['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand']));
-      expect(call.args.length, `the encoded script is the last argument, got: ${JSON.stringify(call.args)}`).toBe(6);
+      assert.ok(samePath(call.file, POWERSHELL, 'win32'), `the program is ${POWERSHELL}, got: ${call.file}`);
+      assert.deepStrictEqual(call.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand'], 'no profile, no prompt, no policy, then the encoded script');
+      assert.strictEqual(call.args.length, 6, `the encoded script is the last argument, got: ${JSON.stringify(call.args)}`);
       const script = Buffer.from(call.args[5], 'base64').toString('utf16le');
-      expect(script.includes('Win32_Process'), `the script reads as UTF-16LE and asks Win32_Process, got: ${JSON.stringify(script)}`).toBeTruthy();
+      assert.ok(script.includes('Win32_Process'), `the script reads as UTF-16LE and asks Win32_Process, got: ${JSON.stringify(script)}`);
     }
     for (const call of callsTo(world, 'bash')) {
-      expect(JSON.stringify(call.args), 'Git Bash\'s own ps, no rc files').toBe(JSON.stringify(['--noprofile', '--norc', '-c', '/usr/bin/ps -el']));
+      assert.deepStrictEqual(call.args, ['--noprofile', '--norc', '-c', '/usr/bin/ps -el'], 'Git Bash\'s own ps, no rc files');
     }
     const unbounded = world.calls.filter((c) => c.options.timeout !== 60000);
-    expect(JSON.stringify(unbounded), 'every read runs under a 60000 ms timeout').toBe('[]');
+    assert.deepStrictEqual(unbounded, [], 'every read runs under a 60000 ms timeout');
   });
 });
 
 describe('tree: endTreeOf on this machine', () => {
-  test('endTreeOf of a live process: it is gone and the end resolves', async () => {
-    // No start() watchdog: it would end the child at the deadline `until` waits on.
+  test('endTreeOf of a live process: it is gone and the end resolves', async (t) => {
+    // No start() watchdog: it would end the child at the `SPAWN_DEADLINE` the `t.waitFor` below waits on.
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);'], { detached: true, stdio: 'ignore' });
     try {
-      expect(alive(child.pid), 'the process is alive before the end').toBeTruthy();
+      assert.ok(alive(child.pid), 'the process is alive before the end');
       await endTreeOf(child.pid);
-      expect(await until(() => !alive(child.pid)), `the process ${child.pid} is gone`).toBeTruthy();
+      await t.waitFor(() => assert.ok(!alive(child.pid), `the process ${child.pid} is gone`), { timeout: SPAWN_DEADLINE });
     } finally {
       endTree(child.pid, 'SIGKILL');
     }

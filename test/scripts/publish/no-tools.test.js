@@ -6,7 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   joinPath, which, spawnSync, stubToolJs,
 } = require('../../lib/platform');
@@ -64,30 +65,30 @@ const mkBareWorld = () => {
 describe('workflow/publish: no jq, awk, tar, find or cp', () => {
   test('a whole publish runs every step and the site is published', () => {
     const world = mkBareWorld();
-    expect(GONE.filter((tool) => which(tool, world.PATH)).join(','), 'the PATH holds none of the five').toBe('');
+    assert.deepStrictEqual(GONE.filter((tool) => which(tool, world.PATH)), [], 'the PATH holds none of the five');
 
     const { code, out, err } = publish(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
 
     const pages = fromPages(world);
-    expect(pages, `the site published: ${out}${err}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(pages, 'index.html'), 'utf8'), 'the page is the synced app\'s, built and mirrored').toBe('<html>the current board</html>\n');
-    expect(fs.existsSync(path.join(pages, '.nojekyll')), 'with the mirror\'s .nojekyll').toBeTruthy();
-    expect(fs.readFileSync(path.join(pages, 'data', 'home.json'), 'utf8'), 'the home pointer').toBe('{"home":"owner/workkit","branch":"main"}\n');
-    expect(fs.readFileSync(path.join(pages, 'CNAME'), 'utf8'), 'the custom URL').toBe('board.example.com\n');
+    assert.ok(pages, `the site published: ${out}${err}`);
+    assert.strictEqual(fs.readFileSync(path.join(pages, 'index.html'), 'utf8'), '<html>the current board</html>\n', 'the page is the synced app\'s, built and mirrored');
+    assert.ok(fs.existsSync(path.join(pages, '.nojekyll')), 'with the mirror\'s .nojekyll');
+    assert.strictEqual(fs.readFileSync(path.join(pages, 'data', 'home.json'), 'utf8'), '{"home":"owner/workkit","branch":"main"}\n', 'the home pointer');
+    assert.strictEqual(fs.readFileSync(path.join(pages, 'CNAME'), 'utf8'), 'board.example.com\n', 'the custom URL');
 
     const main = path.join(world.root, 'main-check');
     spawnSync('git', ['clone', '-q', world.bare, main], { encoding: 'utf8' });
-    expect(JSON.parse(fs.readFileSync(path.join(main, 'data', 'repos.json'), 'utf8')).repos, 'the roster on the default branch').toEqual(['owner/workkit']);
-    expect(fs.readFileSync(path.join(main, 'targets', 'web', 'src', 'index.html'), 'utf8'), 'the synced project pushed to it').toBe('<html>the current board</html>\n');
-    expect(spawnSync('git', ['-C', main, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).stdout.trim(), 'under the sync\'s subject').toBe('chore(home): sync the tower project');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(main, 'data', 'repos.json'), 'utf8')).repos, ['owner/workkit'], 'the roster on the default branch');
+    assert.strictEqual(fs.readFileSync(path.join(main, 'targets', 'web', 'src', 'index.html'), 'utf8'), '<html>the current board</html>\n', 'the synced project pushed to it');
+    assert.strictEqual(spawnSync('git', ['-C', main, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).stdout.trim(), 'chore(home): sync the tower project', 'under the sync\'s subject');
 
-    expect(world.ghCalls().some((call) => isCall(call, 'label', 'list')), `the heal ran: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(world.npms().filter((call) => eqArgv(call.slice(1), ['install'])).length, `one install: ${fmtCalls(world.npms())}`).toBe(1);
-    expect(world.npms().filter((call) => eqArgv(call.slice(-2), ['run', 'build'])).length, `one build: ${fmtCalls(world.npms())}`).toBe(1);
-    expect(world.mints().length, `one mint: ${fmtCalls(world.mints())}`).toBe(1);
+    assert.ok(world.ghCalls().some((call) => isCall(call, 'label', 'list')), `the heal ran: ${fmtCalls(world.ghCalls())}`);
+    assert.strictEqual(world.npms().filter((call) => eqArgv(call.slice(1), ['install'])).length, 1, `one install: ${fmtCalls(world.npms())}`);
+    assert.strictEqual(world.npms().filter((call) => eqArgv(call.slice(-2), ['run', 'build'])).length, 1, `one build: ${fmtCalls(world.npms())}`);
+    assert.strictEqual(world.mints().length, 1, `one mint: ${fmtCalls(world.mints())}`);
     const worktrees = spawnSync('git', ['-C', world.tower, 'worktree', 'list'], { encoding: 'utf8' }).stdout;
-    expect(worktrees.trim().split('\n').length, `the published branch's worktree is gone: ${worktrees}`).toBe(1);
+    assert.strictEqual(worktrees.trim().split('\n').length, 1, `the published branch's worktree is gone: ${worktrees}`);
     cleanup(world.root);
   });
 });

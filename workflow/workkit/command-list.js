@@ -24,17 +24,21 @@ const COMMANDS = [
   { command: 'tools', permission: 'allow' },
   { command: 'convert', permission: 'allow' },
   { command: 'public', permission: 'allow', verbs: ['intake', 'mirror', 'close'] },
+  { command: 'issue', permission: 'allow', verbs: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'] },
   { command: 'ship items', permission: 'allow' },
+  { command: 'ship commit', permission: 'allow' },
+  { command: 'ship push', permission: 'allow' },
   { command: 'ship release', permission: 'allow' },
   { command: 'ship watch', permission: 'allow' },
+  { command: 'ship protect', permission: 'allow' },
+  { command: 'ship close', permission: 'allow' },
   { command: 'ship cut', permission: 'allow' },
   { command: 'ship plan', permission: 'allow' },
   { command: 'ship publish', permission: 'allow' },
   { command: 'ship deploy', permission: 'ask' },
   { command: 'review', permission: 'allow', verbs: ['covers', 'mark'] },
   { command: 'triage', permission: 'allow', verbs: ['mark'] },
-  { command: 'checkpoint', permission: 'allow', verbs: ['safe'] },
-  { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'remove', 'fill', 'move', 'go'] },
+  { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'remove', 'move', 'go'] },
   { command: 'proof red', permission: 'none' },
   { command: 'changelog', permission: 'allow', verbs: ['lint'] },
   { command: 'tower', permission: 'none' },
@@ -66,7 +70,7 @@ const commandListed = (word) => COMMANDS.some((entry) => entry.command.split(' '
 /**
  * The verbs of <word>: its entry's `verbs` (`batch`), else the second word of
  * each entry whose first word is <word>, in the list's order (`ship` gives its
- * seven); `setup` none.
+ * eleven); `setup` none.
  * @param {string} word
  * @returns {string[]}
  */
@@ -79,7 +83,7 @@ const commandVerbs = (word) => {
 };
 
 /**
- * The first words that have verbs, in the list's order: `public`, `ship`, ...
+ * The first words that have verbs, in the list's order: `public`, `issue`, `ship`, ...
  * @returns {string[]}
  */
 const verbCommands = () => [...new Set(COMMANDS.map((entry) => entry.command.split(' ')[0]))]

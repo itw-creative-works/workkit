@@ -17,6 +17,9 @@ const PLATFORM = process.platform;
 // The order a bare name is tried in, in each PATH dir.
 const WINDOWS_EXTS = ['', '.exe', '.com', '.cmd', '.bat'];
 
+// The most output a sync start keeps, 64 MiB: past it the run fails, never cut quietly.
+const MAX_BUFFER = 64 * 1024 * 1024;
+
 // What a child on Windows needs to start cmd.exe or find its temp dir.
 const WINDOWS_KEPT = ['ComSpec', 'SystemRoot', 'PATHEXT', 'TEMP', 'TMP'];
 
@@ -242,16 +245,21 @@ const unstarted = (error) => ({
   error, status: null, signal: null, output: null, pid: 0, stdout: undefined, stderr: undefined,
 });
 
-/** child_process.spawnSync through launchOf; a refused launch answers as a failed start does. */
+/** `args` and `options` (or the options in place of `args`) with `maxBuffer` set to MAX_BUFFER, unless the caller's options name one. */
+const buffered = (args, options) => (args !== null && typeof args === 'object' && !Array.isArray(args)
+  ? [{ maxBuffer: MAX_BUFFER, ...args }, options]
+  : [args, { maxBuffer: MAX_BUFFER, ...options }]);
+
+/** child_process.spawnSync through launchOf, output kept to MAX_BUFFER; a refused launch answers as a failed start does. */
 const spawnSync = (cmd, args, options) => {
-  const { launch, refusal } = attempt(cmd, args, options);
+  const { launch, refusal } = attempt(cmd, ...buffered(args, options));
   if (refusal) return unstarted(refusal);
   return childProcess.spawnSync(launch.file, launch.args, launch.options);
 };
 
-/** child_process.execFileSync through launchOf; a refused launch throws its error, the failed start's answer on it, as Node does. */
+/** child_process.execFileSync through launchOf, output kept to MAX_BUFFER; a refused launch throws its error, the failed start's answer on it, as Node does. */
 const execFileSync = (cmd, args, options) => {
-  const { launch, refusal } = attempt(cmd, args, options);
+  const { launch, refusal } = attempt(cmd, ...buffered(args, options));
   if (refusal) throw Object.assign(refusal, unstarted(refusal));
   return childProcess.execFileSync(launch.file, launch.args, launch.options);
 };
@@ -269,5 +277,5 @@ const spawn = (cmd, args, options) => {
 };
 
 module.exports = {
-  spawnSync, spawn, execFileSync, launchOf, windowsQuoted, onPath, keyOf, pathDirs,
+  spawnSync, spawn, execFileSync, launchOf, windowsQuoted, onPath, keyOf, pathDirs, MAX_BUFFER,
 };

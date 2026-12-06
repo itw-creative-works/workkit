@@ -6,7 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { IS_WINDOWS, gitPath } = require('../lib/platform');
 const { takeSnapshot, snapshotDir } = require('../lib/red-snapshot');
 const { homeOf } = require('../lib/workflow-home');
@@ -30,8 +31,8 @@ describe('proof red: a green over a snapshot that already held the named paths',
   test('a named file changed at the take: green, exit 1, the late-claim line right before the verdict', () => {
     const w = lateClaim();
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).slice(-2), `the last two stdout lines: ${out}`).toEqual([HELD_AT_TAKE('src/x.js'), GREEN('src/x.js')]);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.deepStrictEqual(lines(out).slice(-2), [HELD_AT_TAKE('src/x.js'), GREEN('src/x.js')], `the last two stdout lines: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -40,16 +41,16 @@ describe('proof red: a green over a snapshot that already held the named paths',
     const w = lateClaim();
     w.write('src/y.js', 'module.exports = 20;\n');
     const { code, out, err } = runScript(w, ['src/x.js', 'src/y.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).slice(-2), `the last two stdout lines: ${out}`).toEqual([HELD_AT_TAKE('src/x.js'), GREEN('src/x.js src/y.js')]);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.deepStrictEqual(lines(out).slice(-2), [HELD_AT_TAKE('src/x.js'), GREEN('src/x.js src/y.js')], `the last two stdout lines: ${out}`);
     cleanup(w.dir);
   });
 
   test('a named folder holding a file changed at the take: the line names the folder as given', () => {
     const w = lateClaim();
     const { code, out, err } = runScript(w, ['src', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).slice(-2), `the last two stdout lines: ${out}`).toEqual([HELD_AT_TAKE('src'), GREEN('src')]);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.deepStrictEqual(lines(out).slice(-2), [HELD_AT_TAKE('src'), GREEN('src')], `the last two stdout lines: ${out}`);
     cleanup(w.dir);
   });
 
@@ -58,8 +59,8 @@ describe('proof red: a green over a snapshot that already held the named paths',
     w.write('src/x.js', 'module.exports = 3;\n');
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, ['--live', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).slice(-2), `the last two stdout lines: ${out}`).toEqual([HELD_AT_TAKE('src/x.js'), GREEN('src/x.js')]);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.deepStrictEqual(lines(out).slice(-2), [HELD_AT_TAKE('src/x.js'), GREEN('src/x.js')], `the last two stdout lines: ${out}`);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
   });
@@ -69,10 +70,10 @@ describe('proof red: a green over a snapshot that already held the named paths',
     w.write('src/x.js', 'module.exports = 3;\n');
     w.write('tests/x.test.js', TEST_OF(3));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(err.includes('x is 2'), `the snapshot's src/x.js ran in the copy: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(lines(out).some((l) => l.includes('the snapshot was taken on a tree that already held changes')), `no late-claim line: ${out}`).toBe(false);
+    assert.ok(err.includes('x is 2'), `the snapshot's src/x.js ran in the copy: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.strictEqual(lines(out).some((l) => l.includes('the snapshot was taken on a tree that already held changes')), false, `no late-claim line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -90,9 +91,9 @@ describe('proof red: a snapshot whose paths cannot be read', () => {
   test('the copy mode: exit 2 with the no-record line whole, no verdict, nothing left', () => {
     const { w, snap } = noPaths();
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(lines(err), `the one stderr line: ${err}`).toEqual([`red-proof: the snapshot at ${gitPath(snap)} records no head or no paths`]);
-    expect(out, 'nothing on stdout, no verdict').toBe('');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.deepStrictEqual(lines(err), [`red-proof: the snapshot at ${gitPath(snap)} records no head or no paths`], `the one stderr line: ${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout, no verdict');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -102,9 +103,9 @@ describe('proof red: a snapshot whose paths cannot be read', () => {
     w.write('src/x.js', 'module.exports = 3;\n');
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, ['--live', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(lines(err), `the one stderr line: ${err}`).toEqual([`red-proof: the snapshot at ${gitPath(snap)} records no head or no paths`]);
-    expect(out, 'nothing on stdout, no verdict').toBe('');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.deepStrictEqual(lines(err), [`red-proof: the snapshot at ${gitPath(snap)} records no head or no paths`], `the one stderr line: ${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout, no verdict');
     assertNoWorktree(w);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
@@ -116,11 +117,11 @@ describe('proof red --head: the copy', () => {
     const w = lateClaim();
     const status = w.git('status', '--short');
     const { code, out, err } = runScript(w, ['--head', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(err.includes('x is 1'), `HEAD's src/x.js ran in the copy: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(w.git('status', '--short'), 'git status --short is unchanged').toBe(status);
-    expect(fs.readFileSync(path.join(w.repo, 'src', 'x.js'), 'utf8'), 'the live edit is still there').toBe('module.exports = 2;\n');
+    assert.ok(err.includes('x is 1'), `HEAD's src/x.js ran in the copy: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.strictEqual(w.git('status', '--short'), status, 'git status --short is unchanged');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'src', 'x.js'), 'utf8'), 'module.exports = 2;\n', 'the live edit is still there');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -130,9 +131,9 @@ describe('proof red --head: the copy', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['--head', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(!err.includes('no snapshot'), `never the no-snapshot stop: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(!err.includes('no snapshot'), `never the no-snapshot stop: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -143,10 +144,10 @@ describe('proof red --head: the copy', () => {
     w.write('tests/x.test.js', "console.log('new', require('fs').existsSync('src/new.js'));\nif (require('../src/new') !== 3) throw new Error('new');\n");
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['--head', 'src/new.js', '--', 'node', 'tests/x.test.js']);
-    expect(field(out, 'new'), `src/new.js is absent in the copy: ${out}${err}`).toBe('false');
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(fs.existsSync(path.join(w.repo, 'src', 'new.js')), 'the shared tree keeps it').toBe(true);
+    assert.strictEqual(field(out, 'new'), 'false', `src/new.js is absent in the copy: ${out}${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.strictEqual(fs.existsSync(path.join(w.repo, 'src', 'new.js')), true, 'the shared tree keeps it');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -159,10 +160,10 @@ describe('proof red --head: the copy', () => {
     const check = "console.log('extra', require('fs').existsSync('src/extra.js'));"
       + " const x = require('./src/x'); console.log('pair', x, require('./src/y')); process.exit(x === 2 ? 0 : 1);";
     const { code, out, err } = runScript(w, ['--head', 'src', '--', 'node', '-e', check]);
-    expect(field(out, 'extra'), `the new file is absent in the copy: ${out}${err}`).toBe('false');
-    expect(field(out, 'pair'), `HEAD's files under src: ${out}${err}`).toBe('1 10');
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(field(out, 'extra'), 'false', `the new file is absent in the copy: ${out}${err}`);
+    assert.strictEqual(field(out, 'pair'), '1 10', `HEAD's files under src: ${out}${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -178,10 +179,10 @@ describe('proof red --head: the copy', () => {
       + " console.log('test', JSON.stringify(fs.readFileSync('tests/y.test.js', 'utf8')));"
       + " console.log('env', JSON.stringify(fs.readFileSync('.env', 'utf8')));";
     const { code, out, err } = runScript(w, ['--head', 'src/x.js', '--', 'node', '-e', check]);
-    expect(field(out, 'y'), `the live src/y.js: ${out}${err}`).toBe('20');
-    expect(field(out, 'test'), `the untracked test file: ${out}${err}`).toBe(JSON.stringify("console.log('y test');\n"));
-    expect(field(out, 'env'), `the gitignored .env: ${out}${err}`).toBe(JSON.stringify('KEY="live-env"\n'));
-    expect(code, `exit 1, the check passed: ${out}${err}`).toBe(1);
+    assert.strictEqual(field(out, 'y'), '20', `the live src/y.js: ${out}${err}`);
+    assert.strictEqual(field(out, 'test'), JSON.stringify("console.log('y test');\n"), `the untracked test file: ${out}${err}`);
+    assert.strictEqual(field(out, 'env'), JSON.stringify('KEY="live-env"\n'), `the gitignored .env: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1, the check passed: ${out}${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -192,9 +193,9 @@ describe('proof red --head: the copy', () => {
     w.write('tests/x.test.js', "require('../src/x');\nconsole.log('always fine');\n");
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['--head', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe(GREEN('src/x.js'));
-    expect(!out.includes('red-proof: the snapshot was taken'), `no late-claim line: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), GREEN('src/x.js'), `the last stdout line: ${out}`);
+    assert.ok(!out.includes('red-proof: the snapshot was taken'), `no late-claim line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -208,10 +209,10 @@ describe('proof red --live --head', () => {
     w.write('tests/x.test.js', LIVE_TEST_OF(2));
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, [...flags, 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(field(out, 'cwd'), `the command ran in the live tree: ${out}${err}`).toBe(fs.realpathSync(w.repo));
-    expect(err.includes('x is 1'), `HEAD's src/x.js was live for the run: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(field(out, 'cwd'), fs.realpathSync(w.repo), `the command ran in the live tree: ${out}${err}`);
+    assert.ok(err.includes('x is 1'), `HEAD's src/x.js was live for the run: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertRestored(w, 'src/x.js', before);
     assertNoWorktree(w);
     cleanup(w.dir);
@@ -231,8 +232,8 @@ describe('proof red --live --head', () => {
     const before = liveState(w, 'src/new.js');
     const check = "console.log('new', require('fs').existsSync('src/new.js'));";
     const { code, out, err } = runScript(w, ['--live', '--head', 'src/new.js', '--', 'node', '-e', check]);
-    expect(field(out, 'new'), `the command saw it absent: ${out}${err}`).toBe('false');
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
+    assert.strictEqual(field(out, 'new'), 'false', `the command saw it absent: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assertRestored(w, 'src/new.js', before);
     assertNoWorktree(w);
     cleanup(w.dir);
@@ -250,13 +251,13 @@ describe('proof red --live --head', () => {
     for (const [named, rel, line] of refusals) {
       const before = liveState(w, rel);
       const { code, out, err } = runScript(w, ['--live', '--head', named, '--', 'node', 'tests/x.test.js']);
-      expect(code, `exit 2 for ${named}: ${out}${err}`).toBe(2);
-      expect(lines(err), `the one stderr line for ${named}: ${err}`).toEqual([line]);
-      expect(out, `nothing on stdout for ${named}, no verdict`).toBe('');
+      assert.strictEqual(code, 2, `exit 2 for ${named}: ${out}${err}`);
+      assert.deepStrictEqual(lines(err), [line], `the one stderr line for ${named}: ${err}`);
+      assert.strictEqual(out, '', `nothing on stdout for ${named}, no verdict`);
       assertNoWorktree(w);
       assertRestored(w, rel, before);
     }
-    expect(fs.readFileSync(path.join(w.repo, 'pkg', 'node_modules', 'dep', 'index.js'), 'utf8'), 'the live node_modules is intact').toBe('module.exports = 7;\n');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'pkg', 'node_modules', 'dep', 'index.js'), 'utf8'), 'module.exports = 7;\n', 'the live node_modules is intact');
     cleanup(w.dir);
   });
 
@@ -268,10 +269,9 @@ describe('proof red --live --head', () => {
     const here = path.join(w.repo, 'src', 'new');
     const before = liveState(w, 'src/new/a.js');
     const { code, out, err } = runScript(w, ['--live', '--head', '.', '--', 'node', '-e', '0'], here);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(lines(err), `the one stderr line: ${err}`)
-      .toEqual([`red-proof: could not enter ${gitPath(fs.realpathSync(here))} with HEAD's paths in place`]);
-    expect(out, 'nothing on stdout, no verdict').toBe('');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.deepStrictEqual(lines(err), [`red-proof: could not enter ${gitPath(fs.realpathSync(here))} with HEAD's paths in place`], `the one stderr line: ${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout, no verdict');
     assertNoWorktree(w);
     assertRestored(w, 'src/new/a.js', before);
     cleanup(w.dir);
@@ -282,10 +282,9 @@ describe('proof red --head: usage', () => {
   test('--head with no path before --: exit 2 with the usage line naming --head', () => {
     const w = mkWorld();
     const { code, out, err } = runScript(w, ['--head', '--', 'node', 't.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(lines(err), `the one stderr line: ${err}`)
-      .toEqual(['red-proof: no path before -- (usage: workkit proof red [--live] [--head] <path>... -- <command>...)']);
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.deepStrictEqual(lines(err), ['red-proof: no path before -- (usage: workkit proof red [--live] [--head] <path>... -- <command>...)'], `the one stderr line: ${err}`);
     cleanup(w.dir);
   });
 });

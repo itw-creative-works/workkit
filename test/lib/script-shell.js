@@ -12,7 +12,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { expect, mkTmp, SPAWN_DEADLINE } = require('./harness');
+const assert = require('node:assert/strict');
+const { mkTmp, SPAWN_DEADLINE } = require('./harness');
 const {
   IS_WINDOWS, NODE_DIR, NO_RC, SYSTEM_PATH, WINDOWS_CSC, shellPath, jsPath, gitPath, which, joinPath, homeEnv,
   spawnBash,
@@ -141,13 +142,13 @@ const mkWorld = () => {
  * npm run in <cwd> with <args>, through the world's script shell unless `shell`
  * names another, with <extra> merged over the world's env. The flag goes first:
  * after a `--` npm hands it to the script instead. Started through run.js, so a
- * Windows child keeps the ComSpec a member's `npm test` starts through.
+ * Windows child keeps the ComSpec a workspace package's `npm test` starts through.
  */
 const npm = (world, cwd, args, shell = world.wrapper, extra = {}) => {
   const res = spawnBash([...NO_RC, '-c', 'exec npm "$@"', 'npm', `--script-shell=${shell}`, ...args], {
     cwd, env: { ...world.env, ...extra }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `npm ${args.join(' ')} finished: ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `npm ${args.join(' ')} finished: ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
@@ -160,11 +161,12 @@ const recorded = (world, repo) => {
 /** Assert <text> is the record of a green root run on <tree>: the tree, then `ms=<n>`. */
 const assertRecord = (text, tree, msg) => {
   const [first, second] = (text || '').split('\n');
-  expect(first === tree && /^ms=\d+$/.test(second || ''), `${msg}: the tree then ms=<n>, got ${JSON.stringify(text)}`).toBeTruthy();
+  assert.strictEqual(first, tree, `${msg}: the tree then ms=<n>, got ${JSON.stringify(text)}`);
+  assert.match(second, /^ms=\d+$/, `${msg}: the tree then ms=<n>, got ${JSON.stringify(text)}`);
 };
 
-/** The package record's lines for <repo> in <world>, as JSON so a case compares them whole. */
-const packaged = (world, repo) => JSON.stringify(pkgRecord(world.workflowHome, repo));
+/** The package record's lines for <repo> in <world>, or undefined. */
+const packaged = (world, repo) => pkgRecord(world.workflowHome, repo);
 
 /**
  * The env a `workkit` verb runs npm under in <world> (a script-shell world or a

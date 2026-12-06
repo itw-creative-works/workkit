@@ -7,8 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, seeded,
+  describe, test, mkTmp, seeded,
 } = require('../../lib/harness');
 const { homeEnv, shellPath, spawnSync } = require('../../lib/platform');
 const { mods, textOf } = require('../../lib/mods-inputs');
@@ -84,14 +85,14 @@ const mkWorld = async ({ markerAgeS = null, drive = false } = {}) => {
 /** The chain's answer for a call from the world's folder whose command does or does not name the capture file. */
 const judged = async (world, namesCapture) => {
   const entry = mods('guards').BASH_GUARDS.filter((g) => g.hook === HOOK);
-  expect(entry.length, `${HOOK} is on the Bash chain once`).toBe(1);
+  assert.strictEqual(entry.length, 1, `${HOOK} is on the Bash chain once`);
   return mods('guards').runChain(world.io, world.env, entry, { cwd: world.cwd, background: false, namesCapture });
 };
 
 /** The Read chain's answer for a Read of the capture file spelled with backslashes, its facts as register.js gathers them. */
 const readJudged = async (world) => {
   const entry = mods('guards').READ_GUARDS.filter((g) => g.hook === HOOK);
-  expect(entry.length, `${HOOK} is on the Read chain once`).toBe(1);
+  assert.strictEqual(entry.length, 1, `${HOOK} is on the Read chain once`);
   const folded = `${DRIVE_TOP}/.workkit/capture.md`;
   return mods('guards').runChain(world.io, world.env, entry, {
     tool: 'Read', input: { file_path: DRIVE_CAPTURE }, cwd: world.cwd, file: folded, typed: folded, dir: `${DRIVE_TOP}/.workkit`, gateDir: world.cwd,
@@ -103,35 +104,35 @@ const denied = (chain) => (chain && typeof chain.deny === 'string' ? chain.deny 
 describe('capture-guard: a Bash command naming the capture file', () => {
   test('no triage marker: refused before it runs', async () => {
     const deny = denied(await judged(await mkWorld(), true));
-    expect(deny !== null && deny.startsWith('capture-guard: BLOCKED'), `refused, got: ${deny}`).toBeTruthy();
+    assert.ok(deny !== null && deny.startsWith('capture-guard: BLOCKED'), `refused, got: ${deny}`);
   });
 
   test('a marker 31 minutes old is no triage run: refused', async () => {
     const deny = denied(await judged(await mkWorld({ markerAgeS: 31 * 60 }), true));
-    expect(deny !== null && deny.startsWith('capture-guard: BLOCKED'), `refused, got: ${deny}`).toBeTruthy();
+    assert.ok(deny !== null && deny.startsWith('capture-guard: BLOCKED'), `refused, got: ${deny}`);
   });
 
   test('a fresh marker: it runs', async () => {
-    expect(denied(await judged(await mkWorld({ markerAgeS: 0 }), true)), 'no deny').toBe(null);
+    assert.strictEqual(denied(await judged(await mkWorld({ markerAgeS: 0 }), true)), null, 'no deny');
   });
 
   test('a command that does not name the capture file runs, saying nothing', async () => {
     const chain = await judged(await mkWorld(), false);
-    expect(denied(chain), 'no deny').toBe(null);
-    expect(textOf(chain.notice), 'nothing said').toBe('');
+    assert.strictEqual(denied(chain), null, 'no deny');
+    assert.strictEqual(textOf(chain.notice), '', 'nothing said');
   });
 });
 
 describe('capture-guard: the same call from a drive-letter folder', () => {
   test('a fresh marker for that repo: it runs', async () => {
     const chain = await judged(await mkWorld({ markerAgeS: 0, drive: true }), true);
-    expect(chain.fires, 'the guard ran, never stood down').toEqual([[HOOK, 'run']]);
-    expect(denied(chain), 'no deny').toBe(null);
+    assert.deepStrictEqual(chain.fires, [[HOOK, 'run']], 'the guard ran, never stood down');
+    assert.strictEqual(denied(chain), null, 'no deny');
   });
 
   test('no marker: refused before it runs', async () => {
     const deny = denied(await judged(await mkWorld({ drive: true }), true));
-    expect(deny !== null && deny.startsWith('capture-guard: BLOCKED'), `refused, got: ${deny}`).toBeTruthy();
+    assert.ok(deny !== null && deny.startsWith('capture-guard: BLOCKED'), `refused, got: ${deny}`);
   });
 });
 
@@ -139,9 +140,9 @@ describe('capture-guard: a Read of the capture file spelled with backslashes, fr
   // The refusal with no marker shows the Read is gated here, so the pass is the marker's.
   test('a fresh marker for that repo lets it run; none refuses it', async () => {
     const without = denied(await readJudged(await mkWorld({ drive: true })));
-    expect(without?.replace(/\n$/, ''), 'no marker: the read refusal').toBe(READ);
+    assert.strictEqual(without?.replace(/\n$/, ''), READ, 'no marker: the read refusal');
     const chain = await readJudged(await mkWorld({ markerAgeS: 0, drive: true }));
-    expect(chain.fires, 'the guard ran, never stood down').toEqual([[HOOK, 'run']]);
-    expect(denied(chain), 'a fresh marker: no deny').toBe(null);
+    assert.deepStrictEqual(chain.fires, [[HOOK, 'run']], 'the guard ran, never stood down');
+    assert.strictEqual(denied(chain), null, 'a fresh marker: no deny');
   });
 });

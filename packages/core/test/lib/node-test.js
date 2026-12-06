@@ -73,14 +73,31 @@ const thrownOf = (stderr, code) => {
 // Whether the suite process run() started still runs: its handle is the worker's one ProcessWrap.
 const suiteRunning = () => process.getActiveResourcesInfo().includes('ProcessWrap');
 
-// The first stack frame of a failure that names the suite file, an ES suite's
-// file:// URL put in path form; the thrown error is the failure's cause.
+// A failure's error and each `cause` under it, outermost first; a cause that is
+// no object ends the chain, and one already in it closes a loop.
+const causeChain = (error) => {
+  const chain = [];
+  for (let at = error; typeof at === 'object' && at !== null && !chain.includes(at); at = at.cause) chain.push(at);
+  return chain;
+};
+
+// Each distinct message down a failure's chain, in order: the failure's own,
+// then each cause's that is a string. A timed-out `t.waitFor` gives its own and its last look's.
+const chainMessages = (error) => [...new Set(causeChain(error)
+  .filter((at, i) => i === 0 || typeof at.message === 'string')
+  .map((at) => stripVTControlCharacters(String(at.message))))];
+
+// The first stack frame naming the suite file, an ES suite's file:// URL put in
+// path form, searched down the thrown error's causes, then the failure's own.
 const suiteFrame = (error, suite) => {
   const url = pathToFileURL(suite).href;
-  const stack = stripVTControlCharacters(String(error.cause?.stack ?? error.stack ?? ''));
-  const frame = stack.split('\n').map((line) => line.trim())
-    .find((line) => line.startsWith('at ') && (line.includes(`${suite}:`) || line.includes(`${url}:`)));
-  return frame?.replace(url, suite);
+  const [failure, ...thrown] = causeChain(error);
+  for (const at of [...thrown, failure]) {
+    const frame = stripVTControlCharacters(String(at.stack ?? '')).split('\n').map((line) => line.trim())
+      .find((line) => line.startsWith('at ') && (line.includes(`${suite}:`) || line.includes(`${url}:`)));
+    if (frame) return frame.replace(url, suite);
+  }
+  return undefined;
 };
 
 /**
@@ -224,15 +241,11 @@ export const runNodeTest = (suite, rel, filter = null) => new Promise((resolve, 
       // A hook's failure says only which hook; why is the thrown error's own message.
       // Node colors an assertion's diff under FORCE_COLOR; the runner's lines stay plain.
       const { error } = data.details;
-      const message = stripVTControlCharacters(String(error.message));
-      const cause = typeof error.cause?.message === 'string' ? stripVTControlCharacters(error.cause.message) : null;
-      const why = cause !== null && cause !== message ? cause : null;
+      const messages = chainMessages(error);
       result.failed++;
-      result.failures.push({ name: fullName(data), message: why === null ? message : `${message}: ${why}` });
+      result.failures.push({ name: fullName(data), message: messages.join(': ') });
       mark(data, `✗ ${data.name}`);
-      for (const text of why === null ? [message] : [message, why]) {
-        write(`${CASE_INDENT}${indentRest(String(text).trimEnd())}\n`);
-      }
+      for (const text of messages) write(`${CASE_INDENT}${indentRest(text.trimEnd())}\n`);
       const frame = suiteFrame(error, suite);
       if (frame) write(`${CASE_INDENT}${frame}\n`);
     }

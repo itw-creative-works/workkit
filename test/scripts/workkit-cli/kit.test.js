@@ -6,8 +6,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, start, until,
+  describe, test, mkTmp, run, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, shellPath, skipWithoutCaughtSignal,
@@ -22,14 +23,14 @@ const REAL_ENGINE = path.join(REAL_ROOT, 'workflow');
 const kitsUnder = (env, ...overs) => kitUnder(env, '../workkit/kit.js', 'kitOf', overs.map((over) => [over]));
 
 const same = (actual, wanted, what) => {
-  expect(samePath(String(actual), wanted, process.platform), `${what}: ${actual} names ${wanted}`).toBe(true);
+  assert.strictEqual(samePath(String(actual), wanted, process.platform), true, `${what}: ${actual} names ${wanted}`);
 };
 
 describe('kitOf: the fields of a fixed env', () => {
   test('the home and the addresses under it; with no WORKFLOW_CLAUDE_HOME the Claude home is <home>/.claude', () => {
     const home = mkTmp('wk-kit-home-');
     const [kit] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH }, { platform: 'linux' });
-    expect(kit.platform, 'the platform given').toBe('linux');
+    assert.strictEqual(kit.platform, 'linux', 'the platform given');
     same(kit.home, home, 'home');
     same(kit.binDir, `${home}/.local/bin`, 'binDir');
     same(kit.binLink, `${home}/.local/bin/workkit`, 'binLink');
@@ -40,7 +41,7 @@ describe('kitOf: the fields of a fixed env', () => {
     same(kit.userDir, `${home}/.workkit`, 'userDir, the machine folder');
     same(kit.shellExe, `${home}/.workkit/script-shell.exe`, 'shellExe');
     same(kit.hooksLog, `${home}/.workkit/hooks.log`, 'hooksLog');
-    expect(kit.interactive, 'stdin is no terminal here').toBe(false);
+    assert.strictEqual(kit.interactive, false, 'stdin is no terminal here');
   });
 
   test('WORKFLOW_HOME is the machine folder, and the files in it follow', () => {
@@ -78,26 +79,27 @@ describe('kitOf: the fields of a fixed env', () => {
   test('the two waits: 10 and 180 seconds by default, WORKKIT_GH_TIMEOUT and WORKKIT_PAGES_WAIT when set', () => {
     const home = mkTmp('wk-kit-home-');
     const [plain] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH }, {});
-    expect(plain.secrets.timeout, 'the gh timeout by default').toBe(10);
-    expect(plain.pagesWait, 'the Pages wait by default').toBe(180);
+    assert.strictEqual(plain.secrets.timeout, 10, 'the gh timeout by default');
+    assert.strictEqual(plain.pagesWait, 180, 'the Pages wait by default');
     const [set] = kitsUnder({
       HOME: home, PATH: SYSTEM_PATH, WORKKIT_GH_TIMEOUT: '3', WORKKIT_PAGES_WAIT: '7',
     }, {});
-    expect(set.secrets.timeout, 'WORKKIT_GH_TIMEOUT').toBe(3);
-    expect(set.pagesWait, 'WORKKIT_PAGES_WAIT').toBe(7);
+    assert.strictEqual(set.secrets.timeout, 3, 'WORKKIT_GH_TIMEOUT');
+    assert.strictEqual(set.pagesWait, 7, 'WORKKIT_PAGES_WAIT');
   });
 
   test('the Pages wait: 0 is kept, a junk, negative or blank WORKKIT_PAGES_WAIT is 180', () => {
     const home = mkTmp('wk-kit-home-');
     const waits = ['0', 'soon', '-5', ' '].map((wait) => kitsUnder({ HOME: home, PATH: SYSTEM_PATH, WORKKIT_PAGES_WAIT: wait }, {})[0].pagesWait);
-    expect(waits, '0 skips at once; junk, a negative and a blank wait the default').toEqual([0, 180, 180, 180]);
+    assert.deepStrictEqual(waits, [0, 180, 180, 180], '0 skips at once; junk, a negative and a blank wait the default');
   });
 
   test('the names the steps share: the plugin, the daily job and the two secrets', () => {
     const [kit] = kitsUnder({ HOME: mkTmp('wk-kit-home-'), PATH: SYSTEM_PATH }, {});
-    expect(kit.PLUGIN_ID).toBe('workkit@workkit');
-    expect(kit.DAILY_LABEL).toBe('com.workkit.claude-daily');
-    expect(kit.secrets).toMatchObject({ claude: 'CLAUDE_CODE_OAUTH_TOKEN', home: 'WORKKIT_GITHUB_TOKEN', maxAgeDays: 330 });
+    assert.strictEqual(kit.PLUGIN_ID, 'workkit@workkit');
+    assert.strictEqual(kit.DAILY_LABEL, 'com.workkit.claude-daily');
+    const { claude, home, maxAgeDays } = kit.secrets;
+    assert.deepStrictEqual({ claude, home, maxAgeDays }, { claude: 'CLAUDE_CODE_OAUTH_TOKEN', home: 'WORKKIT_GITHUB_TOKEN', maxAgeDays: 330 });
   });
 
   test('an override is deep-merged: the field given wins and its siblings stay', () => {
@@ -108,13 +110,14 @@ describe('kitOf: the fields of a fixed env', () => {
     });
     same(kit.home, other, 'the home of the env given');
     same(kit.binLink, `${other}/.local/bin/workkit`, 'and the addresses under it');
-    expect(kit.secrets, 'the secret name given, its siblings kept').toMatchObject({
+    const { claude, home: secret, maxAgeDays } = kit.secrets;
+    assert.deepStrictEqual({ claude, home: secret, maxAgeDays }, {
       claude: 'CLAUDE_CODE_OAUTH_TOKEN', home: 'GITHUB_TOKEN', maxAgeDays: 330,
-    });
-    expect(kit.secrets.timeout, 'the gh wait kept').toBe(10);
-    expect(kit.files.entry, 'the entry given').toBe('/x/program.js');
+    }, 'the secret name given, its siblings kept');
+    assert.strictEqual(kit.secrets.timeout, 10, 'the gh wait kept');
+    assert.strictEqual(kit.files.entry, '/x/program.js', 'the entry given');
     same(kit.files.installer, path.join(REAL_ROOT, 'jobs', 'install.js'), 'the installer kept');
-    expect(kit.interactive, 'the terminal answer given').toBe(true);
+    assert.strictEqual(kit.interactive, true, 'the terminal answer given');
   });
 
   // The scratch home is under TEMP, so its shell spelling is `/tmp/...`, which Node
@@ -125,10 +128,10 @@ describe('kitOf: the fields of a fixed env', () => {
     const home = mkTmp('wk-kit-home-');
     const native = home.replace(/\\/g, '/');
     const [kit] = kitsUnder({ HOME: shellPath(home), USERPROFILE: home, PATH: SYSTEM_PATH }, {});
-    expect(kit.home, 'home, the native folder in / separators').toBe(native);
-    expect(kit.binLink, 'binLink').toBe(`${native}/.local/bin/workkit`);
-    expect(kit.engineLink, 'engineLink').toBe(`${native}/.claude/workkit`);
-    expect(kit.userDir, 'userDir, the machine folder').toBe(`${native}/.workkit`);
+    assert.strictEqual(kit.home, native, 'home, the native folder in / separators');
+    assert.strictEqual(kit.binLink, `${native}/.local/bin/workkit`, 'binLink');
+    assert.strictEqual(kit.engineLink, `${native}/.claude/workkit`, 'engineLink');
+    assert.strictEqual(kit.userDir, `${native}/.workkit`, 'userDir, the machine folder');
   });
 
   // The same `/tmp/...` spelling, handed as the Claude home this time.
@@ -139,8 +142,8 @@ describe('kitOf: the fields of a fixed env', () => {
     const claude = mkTmp('wk-kit-claude-');
     const native = claude.replace(/\\/g, '/');
     const [kit] = kitsUnder({ HOME: home, WORKFLOW_CLAUDE_HOME: shellPath(claude), PATH: SYSTEM_PATH }, {});
-    expect(kit.claudeHome, 'claudeHome, the native folder in / separators').toBe(native);
-    expect(kit.engineLink, 'engineLink').toBe(`${native}/workkit`);
+    assert.strictEqual(kit.claudeHome, native, 'claudeHome, the native folder in / separators');
+    assert.strictEqual(kit.engineLink, `${native}/workkit`, 'engineLink');
   });
 });
 
@@ -168,10 +171,10 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
     return start(process.execPath, [caller], { env: nodeHomeEnv(mkTmp('wk-kit-int-home-'), { PATH: SYSTEM_PATH }), detached: true });
   };
 
-  /** SIGINT to <call>'s whole group once its program said ready; what the call ended with. */
-  const interrupt = async (call) => {
+  /** SIGINT to <call>'s whole group once its program said ready, waited on through <t>; what the call ended with. */
+  const interrupt = async (t, call) => {
     try {
-      expect(await until(() => call.stdout().includes('ready\n')), `the program started, got: ${call.output()}`).toBe(true);
+      await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
       process.kill(-call.pid, 'SIGINT');
       return await call.done;
     } finally {
@@ -179,18 +182,18 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
     }
   };
 
-  test('a program SIGINT ends: the caller does not go on, and ends by that INT', async () => {
+  test('a program SIGINT ends: the caller does not go on, and ends by that INT', async (t) => {
     const call = startCaller(false);
-    const end = await interrupt(call);
-    expect(end.signal === 'SIGINT' || end.status === 130, `a death by SIGINT or 130, got: ${JSON.stringify(end)} ${call.output()}`).toBe(true);
-    expect(call.stdout().includes('after'), `the caller printed nothing after the call, got: ${call.stdout()}`).toBe(false);
+    const end = await interrupt(t, call);
+    assert.strictEqual(end.signal === 'SIGINT' || end.status === 130, true, `a death by SIGINT or 130, got: ${JSON.stringify(end)} ${call.output()}`);
+    assert.strictEqual(call.stdout().includes('after'), false, `the caller printed nothing after the call, got: ${call.stdout()}`);
   });
 
-  test('a program that catches SIGINT and ends 0 by itself: the caller goes on with 0', async () => {
+  test('a program that catches SIGINT and ends 0 by itself: the caller goes on with 0', async (t) => {
     const call = startCaller(true);
-    const end = await interrupt(call);
-    expect(end.status, `exit 0, got: ${call.output()}`).toBe(0);
-    expect(call.stdout(), 'the caller went on past the call').toBe('ready\nafter 0\n');
+    const end = await interrupt(t, call);
+    assert.strictEqual(end.status, 0, `exit 0, got: ${call.output()}`);
+    assert.strictEqual(call.stdout(), 'ready\nafter 0\n', 'the caller went on past the call');
   });
 });
 
@@ -207,8 +210,8 @@ describe('workkit.js through a linked engine folder', () => {
     const res = run(process.execPath, [path.join(link, 'workkit.js'), 'help'], {
       env: { HOME: mkTmp('wk-kit-home-'), PATH: SYSTEM_PATH },
     });
-    expect(res.status, `exit 0, got: ${res.output}`).toBe(0);
-    expect(res.stdout.startsWith('workkit: an agent orchestration and issue pipeline workflow system, one command.\n'), `the help, got: ${res.output}`).toBe(true);
+    assert.strictEqual(res.status, 0, `exit 0, got: ${res.output}`);
+    assert.strictEqual(res.stdout.startsWith('workkit: an agent orchestration and issue pipeline workflow system, one command.\n'), true, `the help, got: ${res.output}`);
   });
 
   test('kitOf loaded through the link names the real kit\'s installer, tower and core program', () => {
@@ -217,7 +220,7 @@ describe('workkit.js through a linked engine folder', () => {
       `const kit = require(${jsPath(path.join(link, 'workkit', 'kit.js'))}).kitOf({});`,
       'process.stdout.write(JSON.stringify({ engine: kit.engine, root: kit.root, files: kit.files }));',
     ].join('\n')], { env: { HOME: mkTmp('wk-kit-home-'), PATH: SYSTEM_PATH } });
-    expect(res.status, `kitOf answered, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `kitOf answered, stderr: ${res.stderr}`);
     const kit = JSON.parse(res.stdout);
     same(kit.engine, REAL_ENGINE, 'engine');
     same(kit.root, REAL_ROOT, 'root');

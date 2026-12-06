@@ -25,6 +25,7 @@
 ## Task
 
 - Run your own steps, as the skill's § The handoff names them, in the skill's order, from the repo root, and stop at your reach's last step.
+  - Your folder resets between Bash calls, so each call chains the repo in, `cd {{repo}} && <command>`, and the kit's verbs run as the skill's § The kit's verbs run as one call says.
 - This brief asks for the commits, the pushes, the root `npm test` and the release steps your reach holds: they are yours to run, and no step past it is.
 - Never ask the owner, never spawn an agent, and never widen what this brief settled: no other reach, bump, scope, issue or deploy answer.
 - Run `workkit ship deploy` only on a yes above; Claude Code's own prompt at the call still reaches the owner.

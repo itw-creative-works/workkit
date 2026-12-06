@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, start, until, alive,
+  describe, test, mkTmp, run, start, alive, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   recordArgvJs, readArgv, fmtCalls,
@@ -173,16 +174,16 @@ const runJob = (world, args = []) => run(process.execPath, [SCRIPT, ...args], { 
 
 describe('jobs/claude-nightly', () => {
   describe('jobs/claude-nightly: no home repo is a named skip', () => {
-    test('no home repo configured: it skips and says so', async () => {
+    test('no home repo configured: it skips and says so', async (t) => {
       const world = mkWorld();
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(/summaries: no home repo configured; skipped/.test(world.log()), `the log names the reason: ${world.log()}`).toBeTruthy();
-      expect(world.calls().length, `nothing was sent: ${fmtCalls(world.calls())}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.match(world.log(), /summaries: no home repo configured; skipped/, `the log names the reason: ${world.log()}`);
+      assert.strictEqual(world.calls().length, 0, `nothing was sent: ${fmtCalls(world.calls())}`);
       // The notification would be fired detached, so its absence needs a moment of
       // waiting to mean anything: an assertion made immediately would pass even on a
       // job that did notify.
-      expect(!(await until(() => world.notifs().length > 0, 500)), 'and nothing interrupted anyone').toBeTruthy();
+      await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { timeout: 500 }), waitTimedOut, 'and nothing interrupted anyone');
       cleanup(world.root);
     });
   });
@@ -191,13 +192,13 @@ describe('jobs/claude-nightly', () => {
     test('a home repo IS configured: the summary is written and posted', () => {
       const world = mkWorld({ home: 'owner/private-home' });
       const res = runJob(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const logText = world.log();
-      expect(/posted the daily summary/.test(logText), `the log says it published: ${logText}`).toBeTruthy();
-      expect(/discussions\/7/.test(logText), 'and names the discussion it created').toBeTruthy();
-      expect(world.calls().length, `Claude wrote it once: ${fmtCalls(world.calls())}`).toBe(1);
+      assert.match(logText, /posted the daily summary/, `the log says it published: ${logText}`);
+      assert.match(logText, /discussions\/7/, 'and names the discussion it created');
+      assert.strictEqual(world.calls().length, 1, `Claude wrote it once: ${fmtCalls(world.calls())}`);
       const created = world.ghCalls().filter((c) => c.join(' ').includes('createDiscussion'));
-      expect(created.length, `one createDiscussion mutation: ${fmtCalls(world.ghCalls())}`).toBe(1);
+      assert.strictEqual(created.length, 1, `one createDiscussion mutation: ${fmtCalls(world.ghCalls())}`);
       cleanup(world.root);
     });
 
@@ -206,16 +207,16 @@ describe('jobs/claude-nightly', () => {
       // in the hand-edited settings.json beside it.
       const world = mkWorld({ home: 'owner/private-home' });
       runJob(world);
-      expect(!('homeCache' in world.settings()), 'the hand-edited file carries no cache').toBeTruthy();
+      assert.ok(!('homeCache' in world.settings()), 'the hand-edited file carries no cache');
       const cache = world.cache().homeCache['owner/private-home'];
-      expect(cache.repositoryId, 'the repo node id is cached').toBe('R_kdt');
-      expect(cache.categories.Daily, 'and every category by name').toBe('DIC_0');
+      assert.strictEqual(cache.repositoryId, 'R_kdt', 'the repo node id is cached');
+      assert.strictEqual(cache.categories.Daily, 'DIC_0', 'and every category by name');
 
       // A second run reads the cache instead of asking again.
       const before = world.ghCalls().filter((c) => c.join(' ').includes('discussionCategories')).length;
       runJob(world);
       const after = world.ghCalls().filter((c) => c.join(' ').includes('discussionCategories')).length;
-      expect(after, `the cached ids are not re-fetched: ${fmtCalls(world.ghCalls())}`).toBe(before);
+      assert.strictEqual(after, before, `the cached ids are not re-fetched: ${fmtCalls(world.ghCalls())}`);
       cleanup(world.root);
     });
 
@@ -224,53 +225,52 @@ describe('jobs/claude-nightly', () => {
       // a fallback is the only honest behavior, and it is never silent.
       const world = mkWorld({ home: 'owner/private-home', categories: ['General'] });
       const res = runJob(world);
-      expect(res.status, 'exit 0').toBe(0);
+      assert.strictEqual(res.status, 0, 'exit 0');
       const logText = world.log();
-      expect(/posted the daily summary in General/.test(logText), `it names the category it used: ${logText}`).toBeTruthy();
-      expect(/no API that creates one/.test(logText), 'and why it was not the Daily one').toBeTruthy();
+      assert.match(logText, /posted the daily summary in General/, `it names the category it used: ${logText}`);
+      assert.match(logText, /no API that creates one/, 'and why it was not the Daily one');
       cleanup(world.root);
     });
 
     test('an API that refuses is logged, and the step still exits 0', () => {
       const world = mkWorld({ home: 'owner/private-home', ghFails: true });
       const res = runJob(world);
-      expect(res.status, 'a summary that cannot be posted never fails the morning').toBe(0);
+      assert.strictEqual(res.status, 0, 'a summary that cannot be posted never fails the morning');
       const logText = world.log();
-      expect(/skipped/.test(logText), `the log says what happened: ${logText}`).toBeTruthy();
-      expect(/nothing was written to disk/.test(logText), 'and that no file was left behind instead').toBeTruthy();
-      expect(!/posted the daily summary/.test(logText), 'and never claims to have published').toBeTruthy();
+      assert.match(logText, /skipped/, `the log says what happened: ${logText}`);
+      assert.match(logText, /nothing was written to disk/, 'and that no file was left behind instead');
+      assert.doesNotMatch(logText, /posted the daily summary/, 'and never claims to have published');
       cleanup(world.root);
     });
 
     test('a Claude that answers with nothing posts nothing', () => {
       const world = mkWorld({ home: 'owner/private-home', summary: '' });
       const res = runJob(world);
-      expect(res.status, 'exit 0').toBe(0);
-      expect(/was not written/.test(world.log()), `the log says the summary never existed: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, 'exit 0');
+      assert.match(world.log(), /was not written/, `the log says the summary never existed: ${world.log()}`);
       const created = world.ghCalls().filter((c) => c.join(' ').includes('createDiscussion'));
-      expect(created.length, `and an empty summary is never posted: ${fmtCalls(world.ghCalls())}`).toBe(0);
+      assert.strictEqual(created.length, 0, `and an empty summary is never posted: ${fmtCalls(world.ghCalls())}`);
       cleanup(world.root);
     });
 
     test('no settings file at all reads as no home repo, not as a failure', () => {
       const world = mkWorld({ settings: null });
       const res = runJob(world);
-      expect(res.status, 'a machine that has never healed anything is not broken').toBe(0);
-      expect(/no home repo configured/.test(world.log()), `the log says which reason: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, 'a machine that has never healed anything is not broken');
+      assert.match(world.log(), /no home repo configured/, `the log says which reason: ${world.log()}`);
       cleanup(world.root);
     });
 
     test('the log block is timestamped, and --now stamps it manual', () => {
       const world = mkWorld();
       runJob(world);
-      expect(/--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ---/.test(world.log()), `one timestamped block: ${world.log()}`).toBeTruthy();
+      assert.match(world.log(), /--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ---/, `one timestamped block: ${world.log()}`);
       cleanup(world.root);
 
       const manual = mkWorld();
       runJob(manual, ['--now']);
-      expect(/--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(manual\) ---/.test(manual.log()),
-        `stamped manual: ${manual.log().slice(0, 120)}`).toBeTruthy();
-      expect(manual.calls().length, 'and the manual trigger sends nothing either').toBe(0);
+      assert.match(manual.log(), /--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \(manual\) ---/, `stamped manual: ${manual.log().slice(0, 120)}`);
+      assert.strictEqual(manual.calls().length, 0, 'and the manual trigger sends nothing either');
       cleanup(manual.root);
     });
   });
@@ -283,12 +283,11 @@ describe('jobs/claude-nightly', () => {
       const world = mkWorld({ home: 'owner/private-home' });
       runJob(world);
       const argv = world.calls()[0];
-      expect(argv, `the send happened: ${fmtCalls(world.calls())}`).toBeTruthy();
+      assert.ok(argv, `the send happened: ${fmtCalls(world.calls())}`);
       const tools = argv.indexOf('--tools');
-      expect(tools !== -1 && argv[tools + 1] === 'Read,Grep,Glob', `the three read tools: ${JSON.stringify(argv)}`).toBeTruthy();
+      assert.ok(tools !== -1 && argv[tools + 1] === 'Read,Grep,Glob', `the three read tools: ${JSON.stringify(argv)}`);
       const dir = argv.indexOf('--add-dir');
-      expect(argv[dir + 1],
-        'and the SAME root the payload indexed: the grant and the index cannot disagree').toBe(path.join(world.root, 'projects'));
+      assert.strictEqual(argv[dir + 1], path.join(world.root, 'projects'), 'and the SAME root the payload indexed: the grant and the index cannot disagree');
       cleanup(world.root);
     });
 
@@ -301,8 +300,8 @@ describe('jobs/claude-nightly', () => {
       fs.writeFileSync(path.join(projects, 'a-repo', 'session.jsonl'), '{"type":"user"}\n');
       runJob(world);
       const argv = world.calls()[0];
-      expect(argv, `the index found the day under ${projects}, so it was sent: ${world.log()}`).toBeTruthy();
-      expect(argv[argv.indexOf('--add-dir') + 1], 'and the grant names that root').toBe(projects);
+      assert.ok(argv, `the index found the day under ${projects}, so it was sent: ${world.log()}`);
+      assert.strictEqual(argv[argv.indexOf('--add-dir') + 1], projects, 'and the grant names that root');
       cleanup(world.root);
     });
 
@@ -312,8 +311,8 @@ describe('jobs/claude-nightly', () => {
       const world = mkWorld({ home: 'owner/private-home' });
       runJob(world);
       const cwd = world.cwds()[0];
-      expect(cwd && cwd !== '/' && cwd !== world.home, `it worked from a scratch dir, got: ${cwd}`).toBeTruthy();
-      expect(fs.existsSync(cwd), 'which went away with the run').toBe(false);
+      assert.ok(cwd && cwd !== '/' && cwd !== world.home, `it worked from a scratch dir, got: ${cwd}`);
+      assert.strictEqual(fs.existsSync(cwd), false, 'which went away with the run');
       cleanup(world.root);
     });
 
@@ -332,11 +331,11 @@ describe('jobs/claude-nightly', () => {
 
       const job = start(process.execPath, [SCRIPT], { env: world.env });
       t.after(() => job.end('SIGKILL'));
-      expect(await until(() => send() !== null), `the send started: ${job.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.notStrictEqual(send(), null, `the send started: ${job.output()}`), { timeout: SPAWN_DEADLINE });
       const scratches = () => fs.readdirSync(temp).filter((name) => name.startsWith('claude-nightly.'));
-      expect(scratches().length, `the run's scratch folder is there while it sends: ${fs.readdirSync(temp).join(', ')}`).toBe(1);
+      assert.strictEqual(scratches().length, 1, `the run's scratch folder is there while it sends: ${fs.readdirSync(temp).join(', ')}`);
       await job.end('SIGTERM');
-      expect(scratches(), `and gone once TERM ended the run: ${job.output()}`).toEqual([]);
+      assert.deepStrictEqual(scratches(), [], `and gone once TERM ended the run: ${job.output()}`);
       cleanup(world.root);
     });
 
@@ -344,9 +343,9 @@ describe('jobs/claude-nightly', () => {
       const world = mkWorld({ home: 'owner/private-home', claudeStderr: 'warning: a deprecated flag\n' });
       runJob(world);
       const body = world.postedBody();
-      expect(/The suite is green/.test(body), `the summary is what was published: ${body}`).toBeTruthy();
-      expect(!/deprecated flag/.test(body), `and the noise is not part of it: ${body}`).toBeTruthy();
-      expect(/deprecated flag/.test(world.log()), `it is in the log instead: ${world.log()}`).toBeTruthy();
+      assert.match(body, /The suite is green/, `the summary is what was published: ${body}`);
+      assert.doesNotMatch(body, /deprecated flag/, `and the noise is not part of it: ${body}`);
+      assert.match(world.log(), /deprecated flag/, `it is in the log instead: ${world.log()}`);
       cleanup(world.root);
     });
   });
@@ -357,8 +356,8 @@ describe('jobs/claude-nightly', () => {
       const world = mkWorld({ home: 'owner/private-home' });
       runJob(world);
       const seen = world.sendPaths();
-      expect(seen.length, `the send happened once: ${fmtCalls(world.calls())}`).toBe(1);
-      expect(seen[0].split(':').includes('/usr/local/bin'), `the job's own PATH adds it: ${seen[0]}`).toBeTruthy();
+      assert.strictEqual(seen.length, 1, `the send happened once: ${fmtCalls(world.calls())}`);
+      assert.ok(seen[0].split(':').includes('/usr/local/bin'), `the job's own PATH adds it: ${seen[0]}`);
       cleanup(world.root);
     });
   });
@@ -367,18 +366,18 @@ describe('jobs/claude-nightly', () => {
     test('a day already published is not published twice', () => {
       const world = mkWorld({ home: 'owner/private-home', posted: allPostedToday() });
       const res = runJob(world);
-      expect(res.status, 'exit 0').toBe(0);
-      expect(/already carries the daily summary/.test(world.log()), `it says so: ${world.log()}`).toBeTruthy();
-      expect(world.calls().length, 'nothing was composed').toBe(0);
+      assert.strictEqual(res.status, 0, 'exit 0');
+      assert.match(world.log(), /already carries the daily summary/, `it says so: ${world.log()}`);
+      assert.strictEqual(world.calls().length, 0, 'nothing was composed');
       const created = world.ghCalls().filter((c) => c.join(' ').includes('createDiscussion'));
-      expect(created.length, `and nothing was posted: ${fmtCalls(world.ghCalls())}`).toBe(0);
+      assert.strictEqual(created.length, 0, `and nothing was posted: ${fmtCalls(world.ghCalls())}`);
       cleanup(world.root);
     });
 
     test('--now posts anyway: a manual run is an explicit ask', () => {
       const world = mkWorld({ home: 'owner/private-home', posted: [`daily: ${today()}`] });
       runJob(world, ['--now']);
-      expect(/posted the daily summary/.test(world.log()), `it published: ${world.log()}`).toBeTruthy();
+      assert.match(world.log(), /posted the daily summary/, `it published: ${world.log()}`);
       cleanup(world.root);
     });
 
@@ -388,19 +387,19 @@ describe('jobs/claude-nightly', () => {
       // the rollups read.
       const world = mkWorld({ home: 'owner/private-home', quiet: true });
       const res = runJob(world);
-      expect(res.status, 'exit 0').toBe(0);
-      expect(/a quiet day/.test(world.log()), `it names the reason: ${world.log()}`).toBeTruthy();
-      expect(world.calls().length, `nothing was sent: ${fmtCalls(world.calls())}`).toBe(0);
+      assert.strictEqual(res.status, 0, 'exit 0');
+      assert.match(world.log(), /a quiet day/, `it names the reason: ${world.log()}`);
+      assert.strictEqual(world.calls().length, 0, `nothing was sent: ${fmtCalls(world.calls())}`);
       const created = world.ghCalls().filter((c) => c.join(' ').includes('createDiscussion'));
-      expect(created.length, `and nothing was posted: ${fmtCalls(world.ghCalls())}`).toBe(0);
+      assert.strictEqual(created.length, 0, `and nothing was posted: ${fmtCalls(world.ghCalls())}`);
       cleanup(world.root);
     });
 
     test('--now sends on a quiet day too', () => {
       const world = mkWorld({ home: 'owner/private-home', quiet: true });
       runJob(world, ['--now']);
-      expect(world.calls().length, `the manual trigger overrides: ${fmtCalls(world.calls())}`).toBe(1);
-      expect(/posted the daily summary/.test(world.log()), `and it published: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(world.calls().length, 1, `the manual trigger overrides: ${fmtCalls(world.calls())}`);
+      assert.match(world.log(), /posted the daily summary/, `and it published: ${world.log()}`);
       cleanup(world.root);
     });
   });
@@ -422,15 +421,15 @@ describe('jobs/claude-nightly', () => {
       const logFile = path.join(world.home, 'Library', 'Logs', 'claude-nightly.log');
       // The shims the fixture itself put in ~/.local/bin are not the run's doing.
       const written = found.filter((f) => !f.startsWith(path.join(world.home, '.local', 'bin')));
-      expect(written.join(','), `the log and nothing else, got: ${written.join(', ')}`).toBe(logFile);
+      assert.deepStrictEqual(written, [logFile], `the log and nothing else, got: ${written.join(', ')}`);
       cleanup(world.root);
     });
 
     test('a home with no Library/Logs gets one: the log line still lands', () => {
       const world = mkWorld({ logsDir: false });
       const res = runJob(world);
-      expect(res.status, `the append cannot fail the step: ${res.stderr}`).toBe(0);
-      expect(/no home repo configured/.test(world.log()), `the log says which reason: ${world.log()}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `the append cannot fail the step: ${res.stderr}`);
+      assert.match(world.log(), /no home repo configured/, `the log says which reason: ${world.log()}`);
       cleanup(world.root);
     });
   });
@@ -444,11 +443,11 @@ describe('jobs/claude-nightly', () => {
       const world = mkWorld();
       const home = shellPath(world.home);
       const res = run(process.execPath, [SCRIPT], { env: { ...world.env, HOME: home, PATH: NODE_DIR } });
-      expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-      expect(res.stdout, 'nothing on stdout').toBe('');
-      expect(res.stderr, 'the one line').toBe(`workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`);
-      expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
-      expect(world.log(), 'and no log line').toBe('');
+      assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+      assert.strictEqual(res.stdout, '', 'nothing on stdout');
+      assert.strictEqual(res.stderr, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');
+      assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
+      assert.strictEqual(world.log(), '', 'and no log line');
       cleanup(world.root);
     });
   });
@@ -460,21 +459,20 @@ describe('jobs/lib/machine: enterMachine', () => {
     const home = mkTmp('machine-home-');
     const env = { USERPROFILE: home, PATH: '/usr/bin' };
     require('../../jobs/lib/machine').enterMachine(env);
-    expect(env.PATH.split(path.delimiter)[0], `the first PATH entry, got: ${env.PATH}`).toBe(path.join(home, '.local', 'bin'));
+    assert.strictEqual(env.PATH.split(path.delimiter)[0], path.join(home, '.local', 'bin'), `the first PATH entry, got: ${env.PATH}`);
   });
 
   test('on Windows the two home folders and the running node\'s lead the PATH key the env already holds', () => {
     const env = { USERPROFILE: 'C:\\Users\\Ada', Path: 'C:\\Windows' };
     require('../../jobs/lib/machine').enterMachine(env, { platform: 'win32', node: 'C:\\Program Files\\nodejs\\node.exe' });
-    expect(env.Path, 'no Homebrew folder, the old value last')
-      .toBe('C:\\Users\\Ada\\.local\\bin;C:\\Users\\Ada\\.nvm\\default-bin;C:\\Program Files\\nodejs;C:\\Windows');
-    expect(Object.keys(env).filter((key) => key.toUpperCase() === 'PATH'), 'and no second spelling of the key').toEqual(['Path']);
+    assert.strictEqual(env.Path, 'C:\\Users\\Ada\\.local\\bin;C:\\Users\\Ada\\.nvm\\default-bin;C:\\Program Files\\nodejs;C:\\Windows', 'no Homebrew folder, the old value last');
+    assert.deepStrictEqual(Object.keys(env).filter((key) => key.toUpperCase() === 'PATH'), ['Path'], 'and no second spelling of the key');
   });
 
   test('on a Mac the PATH leads with the two home folders and the two Homebrew ones', () => {
     const env = { HOME: '/Users/ada', PATH: '/usr/bin' };
     require('../../jobs/lib/machine').enterMachine(env, { platform: 'darwin' });
-    expect(env.PATH).toBe('/Users/ada/.local/bin:/Users/ada/.nvm/default-bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin');
+    assert.strictEqual(env.PATH, '/Users/ada/.local/bin:/Users/ada/.nvm/default-bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin');
   });
 
   test('with neither HOME nor USERPROFILE, the PATH still starts from an absolute home', () => {
@@ -482,6 +480,6 @@ describe('jobs/lib/machine: enterMachine', () => {
     require('../../jobs/lib/machine').enterMachine(env, { platform: 'darwin' });
     // Cut at the folder's own name, not at `:`, which a Windows home's drive letter holds.
     const first = env.PATH.slice(0, env.PATH.indexOf('.local/bin') + '.local/bin'.length);
-    expect(path.isAbsolute(first) && first.endsWith('/.local/bin'), `the first PATH entry, got: ${env.PATH}`).toBe(true);
+    assert.strictEqual(path.isAbsolute(first) && first.endsWith('/.local/bin'), true, `the first PATH entry, got: ${env.PATH}`);
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Route each entry to one home, then print the Filed trail. - Use on "triage", "file my notes", "empty the inbox" (the bare word drains everything), numbers with a triage word ("215 211 triage", "accept 215") for those only, a merge or dedupe ask, or when state-check reports inbox items.
+description: Route each entry to one home, then print the Filed trail. - Use on "triage", "file my notes", "empty the inbox" (the bare word drains everything), numbers with a triage word ("215 211 triage", "spec 215") for those only, a merge or dedupe ask, or when state-check reports inbox items.
 argument-hint: "[merge | <issue numbers>]"
 ---
 
@@ -9,7 +9,7 @@ argument-hint: "[merge | <issue numbers>]"
 - Work items live as **GitHub issues**. Triage is the ACTION that drains `status:inbox`, not a state.
 - Labels (SSOT: `~/.claude/workkit/labels.json`, and every repo's own `gh label list`):
   - `status:inbox|specced|building|qa|complete|blocked|backlog`: the PIPELINE, drawn in the workkit plugin's `docs/project-state.md` § Labels, one per issue (§ Rules) · `type:bug|enhancement|idea` · `priority:high|low` (absence = normal).
-  - `agent:ok`: an agent may work it autonomously at every stage: spec, accept, build, the `status:qa` check that grants `status:complete`, ship.
+  - `agent:ok`: an agent may work it autonomously at every stage: spec, build with no go, the `status:qa` check that grants `status:complete`, ship.
 
 ## Marker (opens the capture file)
 
@@ -33,35 +33,40 @@ workkit triage mark
 3. **Mid-chat note dumps**: same routing, no file needed first.
 4. **The HQ pass**: the home repo's open `status:inbox` issues, routed with the same table, from any repo: `gh issue list --repo <site.repo> --state open --label status:inbox ... --limit 1000` (`site.repo` from `~/.workkit/settings.json`).
    - This is how the nursery drains, since no session ever opens in the clone. `workkit note` files a capture made outside every participating repo straight onto the home repo, so it drains here. Captures cluster around one project: propose graduation (§ Graduation).
+   - Its relabels and comments on home-repo issues are `workkit issue edit <site.repo> <N> ...` and `workkit issue comment <site.repo> <N>` (`docs/project-state.md` § Labels).
 
 - Split every source into discrete entries. A wall of mixed notes fans out to MANY destinations, never one blob.
-- A dump issue fans out to N new issues and comments. Then close it with the Filed trail as its closing comment.
+- A dump issue fans out to N new issues and comments. Then close it as a duplicate, its content living on in the issues it fanned out to, the Filed trail as its closing comment: `gh issue close <N> --reason duplicate --comment ...` on the session's own repo.
+  - The HQ pass's close of a home-repo dump is `workkit issue close <site.repo> <N> --reason duplicate`, the Filed trail on stdin: nothing was built on the dump itself, so `safety:proof-guard` wants no `Proof:` line.
 
 ## Route each entry to exactly ONE home
 
-1. **Search first**, open AND closed: `gh issue list --state all --search "<key words>" --limit 1000`.
+1. **Search first**, open AND closed, on the repo the entry lands in: `gh issue list --state all --search "<key words>" --limit 1000`, with `--repo <owner/name>` for another repo.
 2. **Filing litmus test**: *would closing an OPEN issue automatically mean this entry is done too?* Yes: it goes on THAT issue, as a Spec checklist line or a comment. Only a no earns a new issue (spec § How big is one issue). Then route by the table.
 
 | Entry is... | Route |
 |---|---|
-| Already covered by an existing issue | `gh issue comment <N>` on that issue, never a duplicate |
+| Already covered by an existing issue | `gh issue comment <N>` on that issue, never a duplicate; on another repo's issue, `workkit issue comment <owner/name> <N>` |
 | Already rejected (a closed **not planned** issue) | Cite the rejection in the Filed trail; do NOT re-file |
-| Actionable, spec written with its `### Contract` and accepted (or a small item: Spec is `None needed: small item.`) | Relabel `status:specced` (+ `type:`, + `priority:` if clearly high/low). The flip AUTHORIZES the build: make it only on a genuinely accepted spec |
-| Actionable, but still needs design or detail | Stays `status:inbox`; the draft of its `## Spec` is the spec pass (`skills/feature/SKILL.md` § 0a). QUEUE the interview and say so. Never show a whole drafted spec for a bare yes (spec § Specs, the collaborative rule). Its later acceptance, its `### Contract` written, earns `status:specced` |
+| Actionable, spec written with its `### Contract` (or a small item: Spec is `None needed: small item.`) | Relabel `status:specced` (+ `type:`, + `priority:` if clearly high/low). The flip authorizes nothing (spec § Queue semantics, the Batches bullet) |
+| Actionable, but still needs design or detail | Stays `status:inbox`; the draft of its `## Spec` is the spec pass (`skills/feature/SKILL.md` § 0a). QUEUE the interview and say so. Never flip a drafted spec to specced for the go to rubber-stamp (spec § Specs, the collaborative rule). Its Spec written, its `### Contract` included, earns `status:specced` |
 | A polish nit, docs nit, or cosmetic finding | A checklist line in the `## Spec` of the surface's open `polish: <surface>` issue. None open: open one (`status:inbox` + `type:enhancement`). Mechanics, the freeze rule and "bugs never batch" included: spec § How big is one issue. An agent's own finding lands here only once filed: `findings.file` on, or the owner's "file" |
-| Waiting on the owner's decision, or needs their yes/no before it is even accepted | `status:blocked` + a comment naming the question, `agent:claimed` off in the same edit (a block releases the claim). The yes/no case first drafts the proposal into `## Spec` through the spec pass (`skills/feature/SKILL.md` § 0a) |
+| Waiting on the owner's decision, or needs their yes/no before it is worth a Spec | `status:blocked` + a comment naming the question, `agent:claimed` off in the same edit (a block releases the claim). The yes/no case first drafts the proposal into `## Spec` through the spec pass (`skills/feature/SKILL.md` § 0a) |
 | Worth keeping, deliberately not now | `status:backlog` |
-| Cross-project / business / no single repo, and no repo on this machine owns it | An issue on the **home repo**, the `site.repo` in `~/.workkit/settings.json` (`docs/project-state.md` § The global layer). Last resort: the rows below resolve FIRST |
-| Names a workkit skill, hook, agent, or engine file | An issue on the KIT'S OWN repo (below), from any session, never the home repo. Never a hardcoded slug |
-| Belongs to a DIFFERENT project | An issue on that repo, RESOLVED, never guessed: its checkout from the roster (`~/.workkit/.repos.json`, each enabled repo's absolute path), its slug from `git -C <path> remote get-url origin`, then `gh issue create --repo <owner/name>` |
-| An idea for a project that has no repo yet | A `type:idea` issue on the **home repo**; later notes are comments on it. Never create a repo or a folder here. Graduation: § Graduation |
+| Cross-project / business / no single repo, and no repo on this machine owns it | An issue on the **home repo**, the `site.repo` in `~/.workkit/settings.json` (`docs/project-state.md` § The global layer), filed with `workkit issue create <site.repo>`. Last resort: the rows below resolve FIRST |
+| Names a workkit skill, hook, agent, or engine file | An issue on the KIT'S OWN repo (below), from any opted-in repo's session, on a machine whose roster opts the kit's repo in, never the home repo, filed with `workkit issue create`. Never a hardcoded slug |
+| Belongs to a DIFFERENT project | An issue on that repo, RESOLVED, never guessed: its checkout from the roster (`~/.workkit/.repos.json`, each enabled repo's absolute path), its slug from `git -C <path> remote get-url origin`, then `workkit issue create <owner/name>` |
+| An idea for a project that has no repo yet | A `type:idea` issue on the **home repo** (`workkit issue create`); later notes are comments on it (`workkit issue comment`). Never create a repo or a folder here. Graduation: § Graduation |
 | A durable fact about how things work | The right `docs/*.md` (or AGENTS.md if doctrinal), then close the issue pointing at it |
 
 - **The kit's own repo** resolves from the plugin's own checkout, a CHAIN, not a default: `[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && git -C "${CLAUDE_PLUGIN_ROOT}" remote get-url origin || git -C ~/.claude/workkit remote get-url origin`.
   - The variable is set only inside hook commands. An empty `-C` would answer with the session's own repo, so the guard makes the second link run.
   - A published install's plugin root is a cache folder with no git, and the second link takes over there too.
-  - `gh issue create --repo` accepts the URL git prints as is.
+  - `workkit issue` takes `owner/name`, read off the URL git prints.
+- Every write this skill makes on a repo other than the session's own (a comment, a new issue, a relabel, a close, a move) runs through `workkit issue comment|create|edit|close|transfer`, from the session's repo root, the body on stdin as a quoted here-doc; the owner's `triage` order is his word for each repo in reach (`docs/project-state.md` § Labels).
 - **A destination that cannot be reached** keeps the entry local, the skip named in the Filed trail. Never drop it or invent a destination.
+  - The verb's out-of-reach refusal (`<owner/name> is not in reach: ...`) is such a destination: the entry kept local and the skip named, never a bare `gh` call instead.
+  - So is `safety:reach-guard`'s refusal of a new issue on a repo the owner did not grant (a triage the reader did not take as his order): record one ask for each such entry (`workkit issue ask <owner/name> <what>`), since one yes opens one new issue, and ask him in chat once, the entries kept local until his yes.
   - The home repo is optional. With no `site.repo`, or a failed `gh` call against it, an entry routed there stays in `.workkit/capture.md`.
   - The HQ pass names its skip the same way; its entries already live on HQ, so nothing is held locally.
   - Unresolvable kit repo, or a different project with no roster match: never fall back to the home repo.
@@ -79,18 +84,21 @@ workkit triage mark
   - A cluster is several issues or comments naming the same not-yet-project.
 - No standing "ripe for graduation" surface exists: this proposal is the mechanism, and the tower Board shows HQ's issues.
 
-- **To an existing repo**: `gh issue transfer <n> <owner>/<repo>` where GitHub allows it (same owner or org). Otherwise recreate the issue on the target with pointers both ways. Either way the HQ issue closes with a comment naming where it went.
+- **To an existing repo**: the proposal names the destination and records an ask for it (`workkit issue ask`), since a move lands the issue there as a new one; his yes opens that one move. Then `workkit issue transfer <site.repo> <n> <owner>/<repo>` where GitHub allows it (same owner or org).
+  - The moved issue IS the HQ issue, so a transfer needs no close: its timeline shows where it went.
+  - Otherwise recreate the issue on the target with pointers both ways, then close the HQ issue as a duplicate of the new one: `workkit issue close <site.repo> <N> --duplicate-of <the new issue's URL>`, the comment naming it on stdin.
+    - Nothing was built on the HQ issue itself, so `safety:proof-guard` wants no `Proof:` line.
 - **To a project with no repo**: the proposal asks three things in chat. The repo name; the OWNER, never assumed (the personal account or an org the owner belongs to); the visibility (private default).
 - On that yes: `gh repo create <owner>/<name>`, then clone beside the machine's other checkouts (read the roster, `~/.workkit/.repos.json`, to learn the layout). Ask the participation question (`workkit enable`), never assuming the opt-in. Then transfer the issues as above.
 
 ## Always end with the Filed trail
 
 - The trail IS the reply's `**🗂️ Filed**` section: the same heading and bullet shape as every other Filed section the owner reads.
-- Each bullet's bold lead carries its number, the issue link, the issue's status in square brackets and five words. The bullet reads in the cold-reader line (`docs/project-state.md` § Restating an issue). An entry that landed with no issue (a docs page, another repo's path) leads with that destination instead.
+- Each bullet is an issue line. The bullet reads in the cold-reader line (`docs/project-state.md` § Restating an issue). An entry that landed with no issue (a docs page, another repo's path) leads with that destination instead.
 
 ```
 **🗂️ Filed**
-- **1. [#N](url) [<status>] <five words>**: <what the entry is, what this run did with it, what is needed next>
+- **1. [repo#N](url) [<status>]: <five words>:** <what the entry is, what this run did with it, what is needed next>
 - **2. <repo or docs path>**: <what the entry is and why it landed there>
 - ...
 ```
@@ -99,18 +107,18 @@ workkit triage mark
 
 - Numbers in the ask mean SCOPED: only the named issues are read, nothing else is touched.
   - The `#` is optional (`215`, `#215`).
-  - Plain words mean the same: "215 211 triage", "triage 215", "accept 215", "spec 215 and 211".
+  - Plain words mean the same: "215 211 triage", "triage 215", "spec 215 and 211".
 - The FULL drain needs the bare word with NO numbers ("triage", "empty the inbox").
 
 1. Read only the named issues (`gh issue view <N> --comments`). One already past `status:inbox` is REPORTED as it stands, never re-routed. Only the owner's word in the same ask moves a label it already carries.
 2. Route each through the SAME table. Scoped changes only WHICH entries are read, never how. A named issue still parks to `status:backlog`, goes `status:blocked` with its question in a comment, or becomes a polish line or a fold into another issue, whichever it is.
 3. End with the Filed trail, listing only the numbers named. Nothing else runs: no capture-file drain, no HQ pass, and no marker, since the capture file is never read.
 
-- **"Accept" flips only on a real spec.**
-  - `accept 215` earns `status:specced` only on a `## Spec` with content: a spec the owner accepted AND its `### Contract`, or the table's literal small-item line, which passes as is.
+- **The flip follows the written Spec, never a yes.**
+  - A named issue earns `status:specced` only on a `## Spec` with content: a written Spec AND its `### Contract`, or the table's literal small-item line, which passes as is.
   - An issue that still needs real design takes the table's interview row instead (spec § Specs).
-  - An empty Spec or a `None yet` placeholder: draft one from the body and comments through the spec pass (`skills/feature/SKILL.md` § 0a), print it, and wait for the owner's yes.
-  - The flip follows the yes, never the draft. The ask itself is the accept, so a small drafted spec shown in chat flips on that yes.
+  - An empty Spec or a `None yet` placeholder: draft one from the body and comments through the spec pass (`skills/feature/SKILL.md` § 0a), its owner decisions asked in chat; it flips once the finished Spec is on the issue.
+  - No yes is asked for the flip; what authorizes the build is spec § Queue semantics, the Batches bullet.
 
 ## Merge mode (`/workkit:triage merge`)
 
@@ -119,8 +127,8 @@ workkit triage mark
 
 1. List and read the open issues (`gh issue list --state open --json number,title,labels,body --limit 1000`). Group them by the test: *would closing one of these automatically mean the other is done too?*
 2. Present a merge PLAN and stop: **merge these** (which survives, which closes, what moves), **attach that** (an issue that becomes a checklist line or a comment on another), **keep these separate**. Every group gets one line of why, separations included.
-3. Execute ONLY on the owner's approval, group by group. Content moves to the survivor BEFORE the close: `gh issue comment <N> --body "Merged into #<survivor>."` then `gh issue close <N> --reason "not planned"`.
-   - GitHub files a duplicate under that reason, and nothing was built on the duplicate. So `safety:proof-guard` passes the close without a `Proof:` line. End with the Filed trail.
+3. Execute ONLY on the owner's approval, group by group. Content moves to the survivor BEFORE the close: `gh issue comment <N> --body "Merged into #<survivor>."` then `gh issue close <N> --duplicate-of <survivor>`.
+   - Nothing was built on the duplicate, so `safety:proof-guard` passes the close without a `Proof:` line. End with the Filed trail.
 
 ## Rules
 

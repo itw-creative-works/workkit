@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { pathWith } = require('../lib/platform');
 const { schtasksStub } = require('../lib/schtasks-stub');
 const { underEnv } = require('../lib/under-env');
@@ -97,35 +98,35 @@ const isQuery = (call) => call.length === 3 && call[0] === '/query' && call[1] =
 describe('jobs/lib/task-scheduler: the task file', () => {
   test('for a fixed Node, home and user the task file is the text written out here', () => {
     const text = renderTask(fs.readFileSync(TEMPLATE, 'utf8'), ADA);
-    expect(text).toBe(ADA_TASK);
+    assert.strictEqual(text, ADA_TASK);
   });
 
   test('a home holding & and a user holding < and " are escaped in the task file', () => {
     const text = renderTask(fs.readFileSync(TEMPLATE, 'utf8'), { ...ADA, home: 'C:\\Users\\A&B', user: 'Ada<"x' });
-    expect(text, 'the home').toContain('"C:\\Users\\A&amp;B\\.claude\\workkit\\morning-task.js"');
-    expect(text, 'the user').toContain('<UserId>Ada&lt;&quot;x</UserId>');
-    expect(text, 'no raw & is left').not.toContain('A&B');
-    expect(text, 'no raw < or " is left').not.toContain('Ada<"x');
+    assert.ok(text.includes('"C:\\Users\\A&amp;B\\.claude\\workkit\\morning-task.js"'), 'the home');
+    assert.ok(text.includes('<UserId>Ada&lt;&quot;x</UserId>'), 'the user');
+    assert.ok(!text.includes('A&B'), 'no raw & is left');
+    assert.ok(!text.includes('Ada<"x'), 'no raw < or " is left');
   });
 
   test('the bytes handed to schtasks are the byte order mark, then the text as UTF-16LE', () => {
     const bytes = encodeTask(SHORT);
-    expect(bytes.subarray(0, 2).toString('hex'), 'the first two bytes').toBe('fffe');
-    expect(bytes.toString('hex'), 'every byte').toBe(SHORT_BYTES);
-    expect(bytes.subarray(2).toString('utf16le'), 'and they decode back to the text').toBe(SHORT);
+    assert.strictEqual(bytes.subarray(0, 2).toString('hex'), 'fffe', 'the first two bytes');
+    assert.strictEqual(bytes.toString('hex'), SHORT_BYTES, 'every byte');
+    assert.strictEqual(bytes.subarray(2).toString('utf16le'), SHORT, 'and they decode back to the text');
   });
 });
 
 describe('jobs/lib/task-scheduler: the install', () => {
   test('a first install: one /create of the task from a UTF-16LE file, the copy kept, the installed line', async () => {
     const world = mkWorld({ exists: false, create: 0 });
-    expect(await install(world, SHORT)).toEqual({ code: 0, line: INSTALLED });
+    assert.deepStrictEqual(await install(world, SHORT), { code: 0, line: INSTALLED });
     const creates = world.stub.creates();
-    expect(creates.length, `one /create: ${JSON.stringify(world.stub.calls())}`).toBe(1);
+    assert.strictEqual(creates.length, 1, `one /create: ${JSON.stringify(world.stub.calls())}`);
     const [verb, tn, task, xml, , force] = creates[0];
-    expect([verb, tn, task, xml, force, creates[0].length], 'the call').toEqual(['/create', '/tn', TASK, '/xml', '/f', 6]);
-    expect(world.stub.kept().toString('hex'), 'the file it named holds the encoded text').toBe(SHORT_BYTES);
-    expect(fs.readFileSync(world.copy, 'utf8'), 'and the copy keeps the text').toBe(SHORT);
+    assert.deepStrictEqual([verb, tn, task, xml, force, creates[0].length], ['/create', '/tn', TASK, '/xml', '/f', 6], 'the call');
+    assert.strictEqual(world.stub.kept().toString('hex'), SHORT_BYTES, 'the file it named holds the encoded text');
+    assert.strictEqual(fs.readFileSync(world.copy, 'utf8'), SHORT, 'and the copy keeps the text');
   });
 
   test('a second run with the task registered: no /create, the already-installed line', async () => {
@@ -133,10 +134,10 @@ describe('jobs/lib/task-scheduler: the install', () => {
     await install(world, SHORT);
     world.stub.set({ exists: true, create: 0 });
     const before = world.stub.calls().length;
-    expect(await install(world, SHORT)).toEqual({ code: 0, line: `${LABEL} → already installed` });
+    assert.deepStrictEqual(await install(world, SHORT), { code: 0, line: `${LABEL} → already installed` });
     const added = world.stub.calls().slice(before);
-    expect(added.some((c) => c[0] === '/create'), `no /create: ${JSON.stringify(added)}`).toBe(false);
-    expect(added.some(isQuery), `the task is asked for: ${JSON.stringify(added)}`).toBe(true);
+    assert.strictEqual(added.some((c) => c[0] === '/create'), false, `no /create: ${JSON.stringify(added)}`);
+    assert.strictEqual(added.some(isQuery), true, `the task is asked for: ${JSON.stringify(added)}`);
   });
 
   // A new template and another Node both reach installTask as another text.
@@ -144,9 +145,9 @@ describe('jobs/lib/task-scheduler: the install', () => {
     const world = mkWorld({ exists: false, create: 0 });
     await install(world, SHORT);
     world.stub.set({ exists: true, create: 0 });
-    expect(await install(world, '<T>other</T>')).toEqual({ code: 0, line: INSTALLED });
-    expect(world.stub.creates().length, `a second /create: ${JSON.stringify(world.stub.calls())}`).toBe(2);
-    expect(world.stub.kept().subarray(2).toString('utf16le'), 'of the new text').toBe('<T>other</T>');
+    assert.deepStrictEqual(await install(world, '<T>other</T>'), { code: 0, line: INSTALLED });
+    assert.strictEqual(world.stub.creates().length, 2, `a second /create: ${JSON.stringify(world.stub.calls())}`);
+    assert.strictEqual(world.stub.kept().subarray(2).toString('utf16le'), '<T>other</T>', 'of the new text');
   });
 
   test('a task removed by hand: /create again and the registered-again line', async () => {
@@ -154,19 +155,19 @@ describe('jobs/lib/task-scheduler: the install', () => {
     await install(world, SHORT);
     world.stub.set({ exists: false, create: 0 });
     const before = world.stub.calls().length;
-    expect(await install(world, SHORT)).toEqual({ code: 0, line: `${LABEL} → registered again (task file unchanged)` });
+    assert.deepStrictEqual(await install(world, SHORT), { code: 0, line: `${LABEL} → registered again (task file unchanged)` });
     const added = world.stub.calls().slice(before);
-    expect(added.some(isQuery), `the task is asked for: ${JSON.stringify(added)}`).toBe(true);
-    expect(added.filter((c) => c[0] === '/create').length, `and made again: ${JSON.stringify(added)}`).toBe(1);
+    assert.strictEqual(added.some(isQuery), true, `the task is asked for: ${JSON.stringify(added)}`);
+    assert.strictEqual(added.filter((c) => c[0] === '/create').length, 1, `and made again: ${JSON.stringify(added)}`);
   });
 
   test('a /create that fails: its code, no copy, so the next run tries again', async () => {
     const world = mkWorld({ exists: false, create: 5 });
-    expect(await install(world, SHORT)).toEqual({ code: 5, line: `${LABEL} → the task was not registered (schtasks exit 5)` });
-    expect(fs.existsSync(world.copy), 'no copy is written').toBe(false);
+    assert.deepStrictEqual(await install(world, SHORT), { code: 5, line: `${LABEL} → the task was not registered (schtasks exit 5)` });
+    assert.strictEqual(fs.existsSync(world.copy), false, 'no copy is written');
     world.stub.set({ exists: false, create: 0 });
-    expect(await install(world, SHORT)).toEqual({ code: 0, line: INSTALLED });
-    expect(world.stub.creates().length, 'the next run asked again').toBe(2);
+    assert.deepStrictEqual(await install(world, SHORT), { code: 0, line: INSTALLED });
+    assert.strictEqual(world.stub.creates().length, 2, 'the next run asked again');
   });
 
   test('a /create that fails saying why: the line ends on the last line it wrote to stderr', async () => {
@@ -175,11 +176,11 @@ describe('jobs/lib/task-scheduler: the install', () => {
       create: 1,
       createErr: 'WARNING: first\r\n  ERROR: The task XML contains a value which is incorrectly formatted.  \r\n\r\n',
     });
-    expect(await install(world, SHORT)).toEqual({
+    assert.deepStrictEqual(await install(world, SHORT), {
       code: 1,
       line: `${LABEL} → the task was not registered (schtasks exit 1: ERROR: The task XML contains a value which is incorrectly formatted.)`,
     });
-    expect(fs.existsSync(world.copy), 'no copy is written').toBe(false);
+    assert.strictEqual(fs.existsSync(world.copy), false, 'no copy is written');
   });
 
   test('a schtasks that cannot start: the code of a command that never started, and no copy', async () => {
@@ -187,19 +188,19 @@ describe('jobs/lib/task-scheduler: the install', () => {
     const empty = path.join(world.root, 'empty');
     fs.mkdirSync(empty);
     const res = await install(world, SHORT, { env: { ...process.env, PATH: empty } });
-    expect(res).toEqual({ code: 127, line: `${LABEL} → the task was not registered (schtasks exit 127)` });
-    expect(fs.existsSync(world.copy), 'no copy is written').toBe(false);
+    assert.deepStrictEqual(res, { code: 127, line: `${LABEL} → the task was not registered (schtasks exit 127)` });
+    assert.strictEqual(fs.existsSync(world.copy), false, 'no copy is written');
   });
 
   test('a home that is not the account\'s: no schtasks call, no copy, the would-register line', async () => {
     const world = mkWorld({ exists: false, create: 0 });
-    expect(await install(world, SHORT, { scheduleOk: false })).toEqual({
+    assert.deepStrictEqual(await install(world, SHORT, { scheduleOk: false }), {
       code: 0,
       line: `${LABEL} → would register it (skipped: HOME is not this account's home; set WORKKIT_SCHEDULE_OK=1 to force)`,
     });
-    expect(world.stub.calls(), 'not one schtasks call').toEqual([]);
-    expect(world.stub.kept(), 'nothing handed over').toBe(null);
-    expect(fs.existsSync(world.copy), 'and no copy').toBe(false);
+    assert.deepStrictEqual(world.stub.calls(), [], 'not one schtasks call');
+    assert.strictEqual(world.stub.kept(), null, 'nothing handed over');
+    assert.strictEqual(fs.existsSync(world.copy), false, 'and no copy');
   });
 });
 
@@ -215,10 +216,10 @@ describe('jobs/lib/task-scheduler: --check', () => {
       const current = await check(world, SHORT);
       return { none, drifted, current, noneCalls, added: world.stub.calls().slice(before) };
     });
-    expect(answers.none, 'no copy').toBe(`${LABEL} → not installed`);
-    expect(answers.drifted, 'a copy of another text').toBe(`${LABEL} → out of date for this kit`);
-    expect(answers.current, 'a copy of this text').toBe('');
-    expect(answers.noneCalls, 'no schtasks call for a missing copy').toEqual([]);
-    expect(answers.added, 'nor for a copy').toEqual([]);
+    assert.strictEqual(answers.none, `${LABEL} → not installed`, 'no copy');
+    assert.strictEqual(answers.drifted, `${LABEL} → out of date for this kit`, 'a copy of another text');
+    assert.strictEqual(answers.current, '', 'a copy of this text');
+    assert.deepStrictEqual(answers.noneCalls, [], 'no schtasks call for a missing copy');
+    assert.deepStrictEqual(answers.added, [], 'nor for a copy');
   });
 });

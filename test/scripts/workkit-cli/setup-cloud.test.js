@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const { stubToolJs } = require('../../lib/platform');
 const { IDENTITY_NA } = require('../../lib/identity');
@@ -39,22 +40,22 @@ const cloudSetup = ({ localBin = true } = {}, fn) => {
 describe('workkit setup --cloud', () => {
   test('the identity step is one not-applicable line and no warning, exit 0', () => {
     cloudSetup({}, ({ code, out, said }) => {
-      expect(code, `exit 0, got: ${said}`).toBe(0);
-      expect(out.includes(IDENTITY_NA), `the not-applicable line prints, got: ${said}`).toBeTruthy();
-      expect(!said.includes('not signed in'), `and no sign-in warning, got: ${said}`).toBeTruthy();
+      assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+      assert.ok(out.includes(IDENTITY_NA), `the not-applicable line prints, got: ${said}`);
+      assert.ok(!said.includes('not signed in'), `and no sign-in warning, got: ${said}`);
     });
   });
 
   test('case 3: a machine with no ~/.local/bin gets the folder, the workkit command link and the gh shim link', () => {
     cloudSetup({ localBin: false }, ({ world, kit, said }) => {
-      expect(fs.existsSync(world.localBin), `~/.local/bin is made, got: ${said}`).toBeTruthy();
+      assert.ok(fs.existsSync(world.localBin), `~/.local/bin is made, got: ${said}`);
       const target = (name) => {
         const link = path.join(world.localBin, name);
-        expect(fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink(), `${name} is a link in ~/.local/bin, got: ${said}`).toBeTruthy();
+        assert.ok(fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink(), `${name} is a link in ~/.local/bin, got: ${said}`);
         return fs.realpathSync(link);
       };
-      expect(target('workkit'), 'the workkit command resolves to the kit\'s').toBe(fs.realpathSync(path.join(kit, 'workflow', 'workkit.js')));
-      expect(target('gh'), 'the gh shim resolves to the kit\'s').toBe(fs.realpathSync(path.join(kit, 'workflow', 'identity', 'gh')));
+      assert.strictEqual(target('workkit'), fs.realpathSync(path.join(kit, 'workflow', 'workkit.js')), 'the workkit command resolves to the kit\'s');
+      assert.strictEqual(target('gh'), fs.realpathSync(path.join(kit, 'workflow', 'identity', 'gh')), 'the gh shim resolves to the kit\'s');
     });
   });
 });

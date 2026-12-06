@@ -1,9 +1,9 @@
 /**
  * hooks/mods/guards.js: the guard chains the hooks module runs, each an
  * ordered list of `{ hook, run }`, `run(facts)` async answering null,
- * `{ deny }` or `{ context }`, and the one runner every chain shares: the
- * gate, each guard in order, the first deny ending the chain, the notices
- * joined (docs/hooks.md § The hooks module), and the gh journal lines a Bash
+ * `{ deny }` or `{ context, say? }`, and the one runner every chain shares: the
+ * gate, each guard in order, the first deny ending the chain, the notices and
+ * their owner lines joined (docs/hooks.md § The hooks module), and the gh journal lines a Bash
  * call left. It gathers through the engine calls register.js hands it as
  * plain functions.
  */
@@ -11,12 +11,11 @@
 import { backgroundGuardGuard } from './background-guard.js';
 import { batchGuard } from './batch-hook.js';
 import { captureGuardGuard } from './capture-guard.js';
+import { changeTrackerGuard } from './change-tracker.js';
 import { bashFacts, guardEnv } from './facts.js';
 import { rootOptedIn } from './gate.js';
 import { userDirOf } from './log.js';
-import {
-  callStartOf, callStartPath, callStartText, journalMarkPath, journalMarkText, journalMarks, journalSizes, journalTail, journalsGrown,
-} from './markers.js';
+import { journalSizes, journalTail, journalsGrown } from './markers.js';
 import { rootOf } from './optin.js';
 import { publicMirrorGuard } from './public-mirror.js';
 import { scriptWriteGuard } from './script-write.js';
@@ -48,6 +47,7 @@ export const POST_BASH_GUARDS = [
   { hook: 'workflow:public-mirror', run: publicMirrorGuard },
   { hook: 'safety:script-write', run: scriptWriteGuard },
   { hook: 'workflow:batch', run: batchGuard },
+  { hook: 'docs:change-tracker', run: changeTrackerGuard },
 ];
 
 /** The refusal a chain that failed before its answer leads with; the failure's kind follows. */
@@ -75,7 +75,7 @@ export async function folderOpted(io, dir) {
  * when it has no `cwd`.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @param {{journal: string, bytes: number}[]} marks the call's mark (journalMarks)
+ * @param {{journal: string, bytes: number}[]} marks the journals and lengths the call's record holds (markCall)
  * @param {function} size async, a journal's length in bytes
  * @returns {Promise<object[]>} journalLines entries
  */
@@ -103,33 +103,32 @@ export async function journalSize(io, journal) {
   return (await io.stat(journal))?.size ?? 0;
 }
 
+// The session store's name of a Bash call's record; storeKey adds the session's prefix.
+const callKey = (toolUseId) => `call:${toolUseId}`;
+
 /**
- * Before a Bash call runs: its journal mark holds every gh journal on the
- * machine and its length (journalSizes), written before any git call; then
- * its start (callStartText) holds the time taken first and its folder's repo root.
- * Each write makes a missing folder itself, so nothing starts to make one.
- * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
+ * Before a Bash call runs: its one record in the session's store (callKey),
+ * `{ ms, root, journals }`: the time taken first, every gh journal on the
+ * machine and its length (journalSizes), then its folder's repo root, one git
+ * call, null outside a repo. No file is written for it.
+ * @param {object} io the engine calls register.js hands over (`ioLoud`), its `storeSet` one that rejects on a failure
  * @param {object} env the variables the module read
- * @param {string|undefined} id the call's tool_use_id; none leaves no mark
+ * @param {string|undefined} id the call's tool_use_id; none stores nothing
  * @param {string} cwd the call's folder
- * @returns {Promise<void>} rejected when a mark could not be written
+ * @returns {Promise<void>} rejected when the record could not be stored
  */
 export async function markCall(io, env, id, cwd) {
   if (!id) return;
-  const home = userDirOf(env);
   const ms = await io.now();
-  const [sized, mark, start] = await Promise.all([
-    journalSizes(io.list, (journal) => journalSize(io, journal), home), journalMarkPath(id, home), callStartPath(id, home),
-  ]);
-  await io.write(mark, journalMarkText(sized));
-  await io.write(start, callStartText({ ms, root: cwd ? await io.top(cwd) : null }));
+  const journals = await journalSizes(io.list, (journal) => journalSize(io, journal), userDirOf(env));
+  const root = cwd ? await io.top(cwd) : null;
+  await io.storeSet(callKey(id), { ms, root, journals });
 }
 
 /**
- * After it ran: the call's mark and start read and ended, each written empty,
+ * After it ran: the call's record read and dropped from the session's store,
  * and the opted-in lines of each journal the call changed, oldest first
- * (grownLines); no mark, no lines, and no start, no start time. An empty one
- * is no marker, as one never written is: a live one is never empty.
+ * (grownLines); no record, no lines, no start time and no root.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} env the variables the module read
  * @param {string|undefined} id the call's tool_use_id
@@ -137,15 +136,11 @@ export async function markCall(io, env, id, cwd) {
  */
 export async function callSince(io, env, id) {
   if (!id) return { lines: [], since: null, began: null };
-  const home = userDirOf(env);
-  const [mark, startPath] = await Promise.all([journalMarkPath(id, home), callStartPath(id, home)]);
-  const [held, started] = (await Promise.all([io.read(mark), io.read(startPath)])).map((text) => text || null);
-  if (started !== null) await io.write(startPath, '');
-  const { ms, root } = started === null ? { ms: null, root: null } : callStartOf(started);
-  if (held === null) return { lines: [], since: ms, began: root };
-  await io.write(mark, '');
-  const lines = await grownLines(io, home, journalMarks(held), (journal) => journalSize(io, journal));
-  return { lines, since: ms, began: root };
+  const record = await io.storeGet(callKey(id));
+  if (!record) return { lines: [], since: null, began: null };
+  await io.storeDrop(callKey(id));
+  const lines = await grownLines(io, userDirOf(env), record.journals, (journal) => journalSize(io, journal));
+  return { lines, since: record.ms, began: record.root };
 }
 
 /**
@@ -153,7 +148,7 @@ export async function callSince(io, env, id) {
  * the root of the folder it ended in, each once; runChain keeps those that
  * opted in.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
- * @param {string|null} began the root the call's mark recorded, null outside a repo
+ * @param {string|null} began the root the call's record holds, null outside a repo
  * @param {string} ended the folder the call ended in, the event's `cwd`
  * @returns {Promise<string[]>}
  */
@@ -173,14 +168,14 @@ async function optedRoots(io, roots) {
  * or when the call left a journal line (grownLines kept only opted-in ones).
  * Before a call a Bash chain is gated by its real folder's repo, a file
  * chain by `gateDir`'s (folderOpted); a guard outside it stands down. A throw ends the chain, for the handler to rethrow.
- * @param {object} io the engine calls register.js hands over (`ioOf`); no guard writes through it
+ * @param {object} io the engine calls register.js hands over (`ioOf`, its `write` from `ioLoud` after a call); only docs:change-tracker writes through it, its fingerprint
  * @param {object} env the variables the module read
  * @param {Array<{hook: string, run: function}>} guards the chain, in order
  * @param {object} facts `{ cwd, background, agent, namesCapture }` before a Bash call, `{ cwd, lines, since, roots, session }` after, or a file's
- * @returns {Promise<{fires: Array<[string, string]>, deny: string|null, notice: string|null, error: *}>}
+ * @returns {Promise<{fires: Array<[string, string]>, deny: string|null, notice: string|null, say: string|null, error: *}>} `say` each verdict's `say`, else its `context`
  */
 export async function runChain(io, env, guards, facts) {
-  const chain = { fires: [], deny: null, notice: null, error: null };
+  const chain = { fires: [], deny: null, notice: null, say: null, error: null };
   if (guards.length === 0) return chain;
   const after = Array.isArray(facts.lines);
   const isBash = after || typeof facts.tool !== 'string';
@@ -190,6 +185,7 @@ export async function runChain(io, env, guards, facts) {
     ...facts, env: guardEnv(io, env), read: io.read, run: io.run, top: io.top, stat: io.stat, now: io.now, pluginRoot: io.pluginRoot,
   };
   const notices = [];
+  const says = [];
   for (const { hook, run } of guards) {
     if (!opted) {
       chain.fires.push([hook, 'stood-down']);
@@ -204,7 +200,10 @@ export async function runChain(io, env, guards, facts) {
     }
     chain.fires.push([hook, 'run']);
     if (verdict?.deny) return { ...chain, deny: verdict.deny };
-    if (verdict?.context) notices.push(verdict.context);
+    if (verdict?.context) {
+      notices.push(verdict.context);
+      says.push(verdict.say ?? verdict.context);
+    }
   }
-  return { ...chain, notice: notices.length > 0 ? notices.join('\n') : null };
+  return { ...chain, notice: notices.length > 0 ? notices.join('\n') : null, say: says.length > 0 ? says.join('\n') : null };
 }

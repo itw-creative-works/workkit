@@ -4,8 +4,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W,
+  describe, test, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const { recordArgvJs, readArgv, fmtCalls } = require('../../lib/argv-log');
@@ -23,14 +24,13 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     const world = mkWorld({ secrets: BOTH_SECRETS });
     seedSettings(world, { repo: 'owner/private-home', publish: false, url: null });
     const { code, out } = runCli(world, ['brief']);
-    expect(code, `exit 0, got: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${out}`);
     const sent = world.ghCalls().filter((c) => c[0] === 'workflow' && c[1] === 'run');
-    expect(sent.length, `one workflow run: ${fmtCalls(world.ghCalls())}`).toBe(1);
-    expect(sent[0][2], 'the brief workflow').toBe('brief.yml');
-    expect(sent[0][4], 'on the home repo, where the secrets live').toBe('owner/private-home');
-    expect(/dispatched brief\.yml on owner\/private-home/.test(out), `it says the day went over: ${out}`).toBeTruthy();
-    expect(out.includes('https://github.com/owner/private-home/actions/workflows/brief.yml'),
-      `and where to watch it: ${out}`).toBeTruthy();
+    assert.strictEqual(sent.length, 1, `one workflow run: ${fmtCalls(world.ghCalls())}`);
+    assert.strictEqual(sent[0][2], 'brief.yml', 'the brief workflow');
+    assert.strictEqual(sent[0][4], 'owner/private-home', 'on the home repo, where the secrets live');
+    assert.match(out, /dispatched brief\.yml on owner\/private-home/, `it says the day went over: ${out}`);
+    assert.ok(out.includes('https://github.com/owner/private-home/actions/workflows/brief.yml'), `and where to watch it: ${out}`);
     cleanup(world.root);
   });
 
@@ -40,9 +40,9 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     const world = mkWorld({ secrets: [{ name: 'WORKKIT_GITHUB_TOKEN', days: 30 }] });
     seedSettings(world, { repo: 'owner/private-home', publish: false, url: null });
     const { code, said } = runCli(world, ['brief']);
-    expect(code, `exit 1, got: ${said}`).toBe(1);
-    expect(/does not carry CLAUDE_CODE_OAUTH_TOKEN/.test(said), `naming the reason: ${said}`).toBeTruthy();
-    expect(world.ghCalls().filter((c) => c[0] === 'workflow').length, 'and no day went over').toBe(0);
+    assert.strictEqual(code, 1, `exit 1, got: ${said}`);
+    assert.match(said, /does not carry CLAUDE_CODE_OAUTH_TOKEN/, `naming the reason: ${said}`);
+    assert.strictEqual(world.ghCalls().filter((c) => c[0] === 'workflow').length, 0, 'and no day went over');
     cleanup(world.root);
   });
 
@@ -56,9 +56,9 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     fs.mkdirSync(path.join(kit, 'jobs'), { recursive: true });
     fs.writeFileSync(path.join(kit, 'jobs', 'morning.js'), `${recordArgvJs(JSON.stringify(morningLog))}\n`);
     const { code } = runCli(world, ['brief', '--local'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(readArgv(morningLog).map((c) => c.join(' ')).join('; '), 'the rehearsal: composed here, publishing nothing').toBe('--now');
-    expect(world.ghCalls().filter((c) => c[0] === 'workflow').length, 'and nothing was handed to a runner').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.deepStrictEqual(readArgv(morningLog), [['--now']], 'the rehearsal: composed here, publishing nothing');
+    assert.strictEqual(world.ghCalls().filter((c) => c[0] === 'workflow').length, 0, 'and nothing was handed to a runner');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -66,8 +66,8 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     const world = mkWorld({ secrets: BOTH_SECRETS });
     const { kit, script } = mkPartialKit();
     const { code, err } = runCli(world, ['brief'], { script });
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('needs the whole kit'), `the error names the kit as the cause, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('needs the whole kit'), `the error names the kit as the cause, got: ${err}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -75,17 +75,17 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     const world = mkWorld({ secrets: BOTH_SECRETS });
     const { kit, script } = mkPartialKit();
     const { code, err } = runCli(world, ['brief', '--local'], { script });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
     const line = `✖ no morning job beside this engine (${gitPath(path.join(kit, 'jobs', 'morning.js'))}), and this command needs the whole kit`;
-    expect(err.split('\n').includes(line), `the line naming morning.js, got: ${err}`).toBeTruthy();
+    assert.ok(err.split('\n').includes(line), `the line naming morning.js, got: ${err}`);
     cleanup(world.root); cleanup(kit);
   });
 
   test('brief takes --local or nothing at all', () => {
     const world = mkWorld({ secrets: BOTH_SECRETS });
     const { code, err } = runCli(world, ['brief', '--cloud']);
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('--local'), `and says what it does take, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('--local'), `and says what it does take, got: ${err}`);
     cleanup(world.root);
   });
 
@@ -109,8 +109,8 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
       // Ports emptied so a test run never reclaims this machine's real tower.
       env: { WORKKIT_TOWER_API_CMD: half(api, app), WORKKIT_TOWER_APP_CMD: half(app, api), WORKKIT_TOWER_PORTS: '' },
     });
-    expect(code, 'exit 0 once both halves ended').toBe(0);
-    expect(fs.existsSync(api) && fs.existsSync(app), 'both halves were started through the wrapper').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0 once both halves ended');
+    assert.ok(fs.existsSync(api) && fs.existsSync(app), 'both halves were started through the wrapper');
     cleanup(world.root);
   });
 
@@ -118,8 +118,8 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     const world = mkWorld();
     const { script } = mkPartialKit();
     const { code, err } = runCli(world, ['tower'], { script });
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('needs the whole kit'), `the error names the kit as the cause, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('needs the whole kit'), `the error names the kit as the cause, got: ${err}`);
     cleanup(world.root);
   });
 
@@ -127,10 +127,10 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     const world = mkWorld();
     const repo = mkRepo();
     const { code } = runCli(world, ['decline', repo]);
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const user = JSON.parse(fs.readFileSync(path.join(world.workflowHome, '.repos.json'), 'utf8'));
-    expect(user.repos[gitPath(fs.realpathSync(repo))] || user.repos[gitPath(repo)], 'the personal file carries it').toBe('declined');
-    expect(!fs.existsSync(path.join(repo, W)), 'and the repo is never written to').toBeTruthy();
+    assert.strictEqual(user.repos[gitPath(fs.realpathSync(repo))] || user.repos[gitPath(repo)], 'declined', 'the personal file carries it');
+    assert.ok(!fs.existsSync(path.join(repo, W)), 'and the repo is never written to');
     cleanup(world.root); cleanup(repo);
   });
 });

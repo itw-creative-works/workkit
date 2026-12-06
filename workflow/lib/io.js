@@ -29,6 +29,11 @@ const runIn = (env) => async (argv, init = {}) => {
     cwd: init.cwd, input: init.stdin, env: { ...env, ...(init.env || {}) }, encoding: 'utf8', timeout: init.timeoutMs,
   };
   const res = spawnSync(argv[0] === 'node' ? process.execPath : argv[0], argv.slice(1), opts);
+  // Output past run.js's cap fails the run, as the engine's run answers a cut one.
+  if (res.error?.code === 'ENOBUFS') {
+    const { outputCut } = require('../../hooks/mods/text.js');
+    return { ...runResult({ exitCode: 1, stderr: outputCut(argv[0]) }), isStarted: true };
+  }
   // A run that did not start (isStarted false) carries its error as stderr, as the
   // engine's does; a null exitCode means that, or a child ended by a signal.
   const stderr = res.stderr || (res.error ? res.error.message : '');
@@ -75,10 +80,10 @@ const ioIn = (env) => ({
   },
   // A marker's locked edit (lib/lock.js), over the machine folder a guard reads
   // from these variables (guardEnv); the hooks' modules load only when it runs.
-  editMarker: async (p, edit) => {
+  editMarker: async (p, edit, options) => {
     const { guardEnv } = require('../../hooks/mods/facts.js');
     const { userDirOf } = require('../../hooks/mods/log.js');
-    return editMarker(p, userDirOf(guardEnv({ pluginRoot: KIT }, env)), edit);
+    return editMarker(p, userDirOf(guardEnv({ pluginRoot: KIT }, env)), edit, options);
   },
   now: () => Date.now(),
 });

@@ -5,8 +5,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W, mkTmp, start,
+  describe, test, WORKKIT_DIR: W, mkTmp, start,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, joinPath,
@@ -25,9 +26,9 @@ describe('standards.js: the roster', () => {
     const home = mkTmp('wf-std-');
     const stub = makeGhStub({ authed: false });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
-    expect(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'keyed by the absolute repo root').toBe('enabled');
-    expect(!/roster/.test(output), `registration is silent, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'enabled', 'keyed by the absolute repo root');
+    assert.doesNotMatch(output, /roster/, `registration is silent, got: ${output}`);
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -39,8 +40,8 @@ describe('standards.js: the roster', () => {
     const file = path.join(home, '.repos.json');
     const first = fs.readFileSync(file, 'utf8');
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(fs.readFileSync(file, 'utf8'), 'an up-to-date roster is not written again').toBe(first);
-    expect(Object.keys(rosterOf(home)).length, 'and the repo appears once').toBe(1);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), first, 'an up-to-date roster is not written again');
+    assert.strictEqual(Object.keys(rosterOf(home)).length, 1, 'and the repo appears once');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -49,7 +50,7 @@ describe('standards.js: the roster', () => {
     const home = mkTmp('wf-std-');
     const stub = makeGhStub({ authed: false });
     runScript(repo, { args: ['--enable'], pathPrefix: stub.binDir, workflowHome: home });
-    expect(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'joining and being indexed are one act').toBe('enabled');
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'enabled', 'joining and being indexed are one act');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -83,32 +84,32 @@ describe('standards.js: the roster', () => {
         .then((exit) => exit.status))),
       start(process.execPath, [path.join(WORKFLOW_DIR, 'home.js'), 'set-slug', 'owner/workkit'], { env }).done.then((exit) => exit.status),
     ]);
-    expect(codes.join(','), `every session finished, none of them ended on a step another one won: ${codes.join(',')}`).toBe('0,0,0');
+    assert.deepStrictEqual(codes, [0, 0, 0], `every session finished, none of them ended on a step another one won: ${codes.join(',')}`);
     // Swept before it is asserted on, never after: a regression here writes a
     // link inside the tracked engine folder, and one left lying there is a
     // loop the next run of this suite walks into.
     const stray = path.join(WORKFLOW_DIR, 'workflow');
     const strayed = fs.existsSync(stray);
     if (strayed) fs.rmSync(stray, { recursive: true, force: true });
-    expect(!strayed, 'and none of them wrote the address INSIDE the engine folder').toBeTruthy();
+    assert.ok(!strayed, 'and none of them wrote the address INSIDE the engine folder');
     // The address itself is what they were racing over, so it is asserted on
     // directly: writing it by unlinking and re-creating leaves a gap where a
     // second session finds nothing there, and the roster count cannot see that.
     const address = path.join(claudeHome, 'workkit');
     const made = fs.lstatSync(address, { throwIfNoEntry: false });
-    expect(!!made && made.isSymbolicLink(), 'the address they all wrote is a symlink, neither gone nor a copy').toBeTruthy();
-    expect(fs.realpathSync(address), 'and it resolves to this engine').toBe(fs.realpathSync(WORKFLOW_DIR));
+    assert.ok(!!made && made.isSymbolicLink(), 'the address they all wrote is a symlink, neither gone nor a copy');
+    assert.strictEqual(fs.realpathSync(address), fs.realpathSync(WORKFLOW_DIR), 'and it resolves to this engine');
     const roster = rosterOf(home);
     for (const repo of repos) {
-      expect(roster[gitPath(fs.realpathSync(repo))], `${path.basename(repo)} survived the concurrent write`).toBe('enabled');
+      assert.strictEqual(roster[gitPath(fs.realpathSync(repo))], 'enabled', `${path.basename(repo)} survived the concurrent write`);
     }
     // The writer's own status, read rather than dropped: a slug writer that
     // died says so here, instead of arriving as a null on the next line with
     // nothing to account for it.
-    expect(slugCode, 'the slug writer finished').toBe(0);
+    assert.strictEqual(slugCode, 0, 'the slug writer finished');
     const settings = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
-    expect(settings.site.repo, 'and so did the home slug written beside them').toBe('owner/workkit');
-    expect(!fs.existsSync(path.join(home, '.state.lock')), 'and the lock is released, not left behind').toBeTruthy();
+    assert.strictEqual(settings.site.repo, 'owner/workkit', 'and so did the home slug written beside them');
+    assert.ok(!fs.existsSync(path.join(home, '.state.lock')), 'and the lock is released, not left behind');
     for (const repo of repos) cleanup(repo);
     cleanup(home); cleanup(stub.dir);
   });
@@ -121,11 +122,11 @@ describe('standards.js: the roster', () => {
     const home = mkTmp('wf-std-');
     const stub = makeGhStub({ authed: false });
     const { code } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
 
     const left = fs.readdirSync(home).sort();
-    expect(left.join(','), `only the machine state: ${left.join(', ')}`).toBe('.repos.json,settings.json');
-    expect(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'and the roster is the thing it wrote').toBe('enabled');
+    assert.deepStrictEqual(left, ['.repos.json', 'settings.json'], `only the machine state: ${left.join(', ')}`);
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'enabled', 'and the roster is the thing it wrote');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -146,9 +147,9 @@ describe('standards.js: the roster', () => {
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     const status = spawnSync('git', ['-C', tower, 'status', '--short'], { encoding: 'utf8' }).stdout;
-    expect(status.trim(), `nothing was written into the clone: ${status}`).toBe('');
+    assert.strictEqual(status.trim(), '', `nothing was written into the clone: ${status}`);
     const gitLog = spawnSync('git', ['-C', tower, 'log', '--oneline'], { encoding: 'utf8' });
-    expect(!gitLog.stdout.trim(), `and nothing was committed there: ${gitLog.stdout}`).toBeTruthy();
+    assert.ok(!gitLog.stdout.trim(), `and nothing was committed there: ${gitLog.stdout}`);
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -166,9 +167,9 @@ describe('standards.js: the roster', () => {
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     const roster = rosterOf(home);
-    expect(roster[gone], 'the path that no longer exists is dropped').toBe(undefined);
-    expect(roster[gitPath(fs.realpathSync(off))], 'and so is the repo whose committed file now says no').toBe(undefined);
-    expect(roster[gitPath(fs.realpathSync(repo))], 'while the repo being healed is registered').toBe('enabled');
+    assert.strictEqual(roster[gone], undefined, 'the path that no longer exists is dropped');
+    assert.strictEqual(roster[gitPath(fs.realpathSync(off))], undefined, 'and so is the repo whose committed file now says no');
+    assert.strictEqual(roster[gitPath(fs.realpathSync(repo))], 'enabled', 'while the repo being healed is registered');
     cleanup(repo); cleanup(off); cleanup(home); cleanup(stub.dir);
   });
 
@@ -186,7 +187,7 @@ describe('standards.js: the roster', () => {
 
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(rosterOf(home)[gitPath(fs.realpathSync(left))], 'no committed answer, no membership').toBe(undefined);
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(left))], undefined, 'no committed answer, no membership');
     cleanup(repo); cleanup(left); cleanup(home); cleanup(stub.dir);
   });
 
@@ -203,7 +204,7 @@ describe('standards.js: the roster', () => {
 
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(rosterOf(home)[gitPath(fs.realpathSync(unanswered))], 'no enabled answer, no membership').toBe(undefined);
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(unanswered))], undefined, 'no enabled answer, no membership');
     cleanup(repo); cleanup(unanswered); cleanup(home); cleanup(stub.dir);
   });
 
@@ -221,8 +222,8 @@ describe('standards.js: the roster', () => {
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     const parsed = JSON.parse(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'));
-    expect(parsed.repos[gitPath(declined)], 'the decline survives a vanished path').toBe('declined');
-    expect(parsed.editor, 'and every other key survives the write').toBe('code');
+    assert.strictEqual(parsed.repos[gitPath(declined)], 'declined', 'the decline survives a vanished path');
+    assert.strictEqual(parsed.editor, 'code', 'and every other key survives the write');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -231,7 +232,7 @@ describe('standards.js: the roster', () => {
     const home = mkTmp('wf-std-');
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(Object.keys(rosterOf(home)).length, 'the offer writes nothing, here included').toBe(0);
+    assert.strictEqual(Object.keys(rosterOf(home)).length, 0, 'the offer writes nothing, here included');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -241,10 +242,10 @@ describe('standards.js: the roster', () => {
     fs.writeFileSync(path.join(home, '.repos.json'), '{ not json');
     const stub = makeGhStub({ authed: false });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(code, 'a broken index never fails a heal').toBe(0);
-    expect(output.includes('cannot be read as JSON (unreadable or not valid JSON)'), `it says what is wrong, got: ${output}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'), 'and the file is left alone').toBe('{ not json');
-    expect(fs.readdirSync(home).sort().join(','), 'with no temp file left behind').toBe('.repos.json,settings.json');
+    assert.strictEqual(code, 0, 'a broken index never fails a heal');
+    assert.ok(output.includes('cannot be read as JSON (unreadable or not valid JSON)'), `it says what is wrong, got: ${output}`);
+    assert.strictEqual(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'), '{ not json', 'and the file is left alone');
+    assert.deepStrictEqual(fs.readdirSync(home).sort(), ['.repos.json', 'settings.json'], 'with no temp file left behind');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -258,10 +259,10 @@ describe('standards.js: the roster', () => {
     const home = mkTmp('wf-std-');
     const stub = makeGhStub({ authed: false });
     const { code } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const keys = Object.keys(rosterOf(home));
-    expect(keys.length, `one repo, one key, got: ${keys.join(' + ')}`).toBe(1);
-    expect(keys[0], 'spelled the way git spells it, C:/ and never Git Bash\'s /c/').toBe(winRosterKey(repo));
+    assert.strictEqual(keys.length, 1, `one repo, one key, got: ${keys.join(' + ')}`);
+    assert.strictEqual(keys[0], winRosterKey(repo), 'spelled the way git spells it, C:/ and never Git Bash\'s /c/');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -272,10 +273,10 @@ describe('standards.js: the roster', () => {
     const opts = { pathPrefix: stub.binDir, workflowHome: home };
     runScript(repo, { ...opts, args: ['--decline'] });
     const keys = Object.keys(rosterOf(home));
-    expect(keys.length, `the decline wrote one key, got: ${keys.join(' + ')}`).toBe(1);
-    expect(keys[0], 'git\'s spelling, the one every lookup asks for').toBe(winRosterKey(repo));
+    assert.strictEqual(keys.length, 1, `the decline wrote one key, got: ${keys.join(' + ')}`);
+    assert.strictEqual(keys[0], winRosterKey(repo), 'git\'s spelling, the one every lookup asks for');
     const { stdout } = runScript(repo, { ...opts, args: ['--state'] });
-    expect(stdout.trim(), 'and the lookup finds what the write left').toBe('declined');
+    assert.strictEqual(stdout.trim(), 'declined', 'and the lookup finds what the write left');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 });

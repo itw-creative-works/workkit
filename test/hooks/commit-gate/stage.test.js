@@ -3,7 +3,8 @@
 // `issueView`, beside check 6's proof read.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   T, stage, judge, blocks, passes, shipReadyRepo,
 } = require('./helpers');
@@ -31,7 +32,7 @@ describe('commit-gate: check 7, a named issue is at status:complete', () => {
   test('one read per issue serves the stage and the proof, however often it is named', async () => {
     const { r, v } = await commit('feat: a thing for #4\n\nFixes #4\nRefs #4', { issues: { 4: { comments: PROVED } } });
     passes(v, '', 'a proved, passed issue commits');
-    expect(r.calls.issueView.join('; '), 'one view of #4').toBe('4');
+    assert.deepStrictEqual(r.calls.issueView, ['4'], 'one view of #4');
   });
 
   test('an issue at status:complete passes', async () => {
@@ -60,7 +61,7 @@ describe('commit-gate: check 7, a named issue is at status:complete', () => {
   test('owner/repo#N is another repo and is never read', async () => {
     const { r, v } = await commit('feat: a thing\n\nRefs ITW-Creative-Works/other#12', { issues: { 12: { labels: ['status:qa'] } } });
     passes(v, '', "another repo's issue is not checked");
-    expect(r.calls.issueView.length, 'and never read').toBe(0);
+    assert.strictEqual(r.calls.issueView.length, 0, 'and never read');
   });
 
   test('a #N inside a URL or after a $ is not an issue; one in a code span is', async () => {

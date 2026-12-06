@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, mergedSettings } = require('../lib/mods-inputs');
 
 const DEFAULTS_PATH = path.join(__dirname, '..', '..', 'defaults', 'settings.json');
@@ -23,21 +24,21 @@ const settings = (manager) => ({ enabled: true, manager });
 
 describe('manager-resolver: ladder manifest shape', () => {
   test('ladder.json carries note and the two maps', () => {
-    expect(typeof ladder.note === 'string' && ladder.note.length > 0, 'note missing').toBeTruthy();
-    expect(ladder.ladder && ladder.classes, 'a map is missing').toBeTruthy();
+    assert.ok(typeof ladder.note === 'string' && ladder.note.length > 0, 'note missing');
+    assert.ok(ladder.ladder && ladder.classes, 'a map is missing');
   });
   test('ladder is ordered strongest first (fable at the top)', () => {
-    expect(Object.keys(ladder.ladder)[0]).toBe('fable');
+    assert.strictEqual(Object.keys(ladder.ladder)[0], 'fable');
   });
 });
 
 describe('manager-resolver: the family matcher', () => {
   test('modelTier reads the rung off a session model id, a [1m] suffix included', () => {
-    expect(mods('manager').modelTier(MODELS.fable)).toBe('fable');
-    expect(mods('manager').modelTier(MODELS.opus)).toBe('opus');
-    expect(mods('manager').modelTier(MODELS.sonnet)).toBe('sonnet');
-    expect(mods('manager').modelTier(MODELS.haiku)).toBe('haiku');
-    expect(!mods('manager').modelTier('gpt-4o'), 'an unknown family has no rung').toBeTruthy();
+    assert.strictEqual(mods('manager').modelTier(MODELS.fable), 'fable');
+    assert.strictEqual(mods('manager').modelTier(MODELS.opus), 'opus');
+    assert.strictEqual(mods('manager').modelTier(MODELS.sonnet), 'sonnet');
+    assert.strictEqual(mods('manager').modelTier(MODELS.haiku), 'haiku');
+    assert.ok(!mods('manager').modelTier('gpt-4o'), 'an unknown family has no rung');
   });
 });
 
@@ -48,32 +49,32 @@ describe('manager-resolver: decision table (rewrite)', () => {
     ['verifier', 'sonnet', 'sonnet'], ['verifier', 'fable', 'opus'],
   ]) {
     test(`${cls} under a ${sessionRung} session → ${expected}`, () => {
-      expect(resolve(`workkit:${cls}`, MODELS[sessionRung])).toBe(id(expected));
+      assert.strictEqual(resolve(`workkit:${cls}`, MODELS[sessionRung]), id(expected));
     });
   }
   test('unknown session (no cache, no transcript) → worker gets the workhorse default', () => {
-    expect(resolve('workkit:worker', '')).toBe(id('opus'));
+    assert.strictEqual(resolve('workkit:worker', ''), id('opus'));
   });
 });
 
 describe('manager-resolver: both class spellings', () => {
   for (const [cls, expected] of [['advisor', 'fable'], ['scout', FAST], ['worker', 'opus']]) {
     test(`workkit:${cls} resolves like ${cls}`, () => {
-      expect(resolve(cls, MODELS.fable), 'the bare name').toBe(id(expected));
-      expect(resolve(`workkit:${cls}`, MODELS.fable), 'the prefixed name').toBe(id(expected));
+      assert.strictEqual(resolve(cls, MODELS.fable), id(expected), 'the bare name');
+      assert.strictEqual(resolve(`workkit:${cls}`, MODELS.fable), id(expected), 'the prefixed name');
     });
   }
   test('a workkit: prefix on a non-class type still passes through', () => {
-    expect(!resolve('workkit:reviewer', MODELS.fable), 'no model for a non-class type').toBeTruthy();
+    assert.ok(!resolve('workkit:reviewer', MODELS.fable), 'no model for a non-class type');
   });
 });
 
 describe('manager-resolver: layered overrides (repo > user > ladder)', () => {
   test('an override of one tier leaves the others alone', () => {
-    expect(resolve('workkit:scout', MODELS.fable, config(undefined, settings({ tiers: { workhorse: 'haiku' } })))).toBe(id(FAST));
+    assert.strictEqual(resolve('workkit:scout', MODELS.fable, config(undefined, settings({ tiers: { workhorse: 'haiku' } }))), id(FAST));
   });
   test('a repo cannot redefine the ladder or the class map', () => {
     const cfg = config(undefined, settings({ classes: { worker: 'fast' }, ladder: { opus: 'haiku' } }));
-    expect(resolve('workkit:worker', MODELS.fable, cfg)).toBe(id('opus'));
+    assert.strictEqual(resolve('workkit:worker', MODELS.fable, cfg), id('opus'));
   });
 });

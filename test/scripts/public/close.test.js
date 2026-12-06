@@ -3,8 +3,9 @@
 // then the public issue closed, one already closed skipped. Each case runs the
 // verb whole against the fake GitHub in ./helpers.js.
 
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const {
   mkPublicWorld, publicLine, said, PUBLIC,
@@ -26,15 +27,15 @@ describe('workkit public close', () => {
       },
     });
     const res = world.run(['close', '1.4.0', '12']);
-    expect(res.code, `close exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `close exits 0 (${said(res)})`);
 
     const pub = world.gh.issue(PUBLIC, 44);
-    expect(JSON.stringify(pub.comments.map((c) => c.body.trim())), 'one comment on the public issue, the close wording with v1.4.0 and #12\'s entry').toBe(JSON.stringify([CLOSE]));
-    expect(pub.state, 'the public issue is closed').toBe('closed');
+    assert.deepStrictEqual(pub.comments.map((c) => c.body.trim()), [CLOSE], 'one comment on the public issue, the close wording with v1.4.0 and #12\'s entry');
+    assert.strictEqual(pub.state, 'closed', 'the public issue is closed');
 
     // One call, so a comment never lands on an issue the close then missed.
     const writes = world.gh.calls().filter((argv) => argv.includes(PUBLIC) && argv[1] !== 'view');
-    expect(JSON.stringify(writes), 'the public issue is commented and closed in one gh issue close').toBe(JSON.stringify([['issue', 'close', '44', '--repo', PUBLIC, '--comment', CLOSE]]));
+    assert.deepStrictEqual(writes, [['issue', 'close', '44', '--repo', PUBLIC, '--comment', CLOSE]], 'the public issue is commented and closed in one gh issue close');
   });
 
   test('a public issue already closed is a quiet skip, even with no CHANGELOG entry to read', () => {
@@ -49,9 +50,9 @@ describe('workkit public close', () => {
       },
     });
     const res = world.run(['close', '1.4.0', '14']);
-    expect(res.code, `close exits 0 (${said(res)})`).toBe(0);
-    expect(res.err.trim(), 'no warning').toBe('');
-    expect(JSON.stringify(world.gh.writes()), 'nothing was written').toBe('[]');
+    assert.strictEqual(res.code, 0, `close exits 0 (${said(res)})`);
+    assert.strictEqual(res.err.trim(), '', 'no warning');
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written');
   });
 
   test('a gh slower than the bound on its issue view: close warns the issue was not closed and exits 1, before the slow view answers', () => {
@@ -63,9 +64,9 @@ describe('workkit public close', () => {
       },
     });
     const res = world.run(['close', '1.4.0', '12']);
-    expect(res.code, `close exits 1 (${said(res)})`).toBe(1);
-    expect(res.err, said(res)).toContain('public: the public issue of #12 was not closed');
-    expect(world.gh.issue(PUBLIC, 44).state, 'the public issue is still open').toBe('open');
-    expect(world.gh.answered(), 'no slow view had answered when close ended').toEqual([]);
+    assert.strictEqual(res.code, 1, `close exits 1 (${said(res)})`);
+    assert.ok(res.err.includes('public: the public issue of #12 was not closed'), said(res));
+    assert.strictEqual(world.gh.issue(PUBLIC, 44).state, 'open', 'the public issue is still open');
+    assert.deepStrictEqual(world.gh.answered(), [], 'no slow view had answered when close ended');
   });
 });

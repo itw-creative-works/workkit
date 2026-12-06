@@ -4,7 +4,8 @@
 //
 
 const path = require('path');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 
 const { buildBrief, headlineFor } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'brief.js'));
 
@@ -44,20 +45,20 @@ describe('tower/brief: the six sections', () => {
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
 
-    expect(out.waiting.length, 'one decision is waiting').toBe(1);
-    expect(out.waiting[0].number, 'the blocked one').toBe(1);
+    assert.strictEqual(out.waiting.length, 1, 'one decision is waiting');
+    assert.strictEqual(out.waiting[0].number, 1, 'the blocked one');
     // The status label is the whole answer: a claimed spec is a transient the
     // standards sweep flips to building, not a second in-flight shape.
-    expect(out.ready.map((i) => i.number).sort().join(','), 'both specced issues are ready').toBe('2,3');
-    expect(out.inFlight.length, 'nothing carries the label that says work started').toBe(0);
-    expect(out.inbox.length, 'the inbox is its own section').toBe(1);
+    assert.deepStrictEqual(out.ready.map((i) => i.number).sort(), [2, 3], 'both specced issues are ready');
+    assert.strictEqual(out.inFlight.length, 0, 'nothing carries the label that says work started');
+    assert.strictEqual(out.inbox.length, 1, 'the inbox is its own section');
     // qa is built work waiting on the owner: the same kind of fact as `waiting`
     // and the opposite of "somebody is on it".
-    expect(out.qa.map((i) => i.number).join(','), 'a built item waiting on a check is its own section').toBe('6');
-    expect(out.counts.qa, 'and its own count').toBe(1);
-    expect(out.counts.backlog, 'backlog is counted but not listed - it is nobody’s morning').toBe(1);
-    expect(out.complete.length, 'and nothing has passed its check yet').toBe(0);
-    expect(out.generatedAt, 'the stamp is the one passed in').toBe(STAMP);
+    assert.deepStrictEqual(out.qa.map((i) => i.number), [6], 'a built item waiting on a check is its own section');
+    assert.strictEqual(out.counts.qa, 1, 'and its own count');
+    assert.strictEqual(out.counts.backlog, 1, 'backlog is counted but not listed - it is nobody’s morning');
+    assert.strictEqual(out.complete.length, 0, 'and nothing has passed its check yet');
+    assert.strictEqual(out.generatedAt, STAMP, 'the stamp is the one passed in');
   });
 
   // The stage above qa: the check passed, so the item waits on the ship and
@@ -69,12 +70,11 @@ describe('tower/brief: the six sections', () => {
       issue(3, { status: 'complete', priority: 'high' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.complete.map((i) => i.number).join(','), 'both, in the urgency order every section uses').toBe('3,2');
-    expect(out.counts.complete, 'and its own count').toBe(2);
-    expect(out.qa.map((i) => i.number).join(','), 'the item still waiting on its check stays where it is').toBe('1');
-    expect(out.ready.length + out.inFlight.length + out.inbox.length, 'and it is in no other section').toBe(0);
-    expect(/2 issues are QA-passed and ready to ship/.test(out.headline),
-      `the morning leads with them over the check still to give, got: ${out.headline}`).toBeTruthy();
+    assert.deepStrictEqual(out.complete.map((i) => i.number), [3, 2], 'both, in the urgency order every section uses');
+    assert.strictEqual(out.counts.complete, 2, 'and its own count');
+    assert.deepStrictEqual(out.qa.map((i) => i.number), [1], 'the item still waiting on its check stays where it is');
+    assert.strictEqual(out.ready.length + out.inFlight.length + out.inbox.length, 0, 'and it is in no other section');
+    assert.match(out.headline, /2 issues are QA-passed and ready to ship/, `the morning leads with them over the check still to give, got: ${out.headline}`);
   });
 
   test('a building issue is in flight on its label alone, claimed or not', () => {
@@ -83,10 +83,10 @@ describe('tower/brief: the six sections', () => {
       issue(2, { status: 'building' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.inFlight.map((i) => i.number).sort().join(','), 'the label is what says work has started - the assignee only says who holds it').toBe('1,2');
-    expect(out.counts.inFlight, 'and the count the headline reads agrees').toBe(2);
-    expect(out.ready.length, 'work already started is never offered as ready').toBe(0);
-    expect(/2 issues are in flight/.test(out.headline), `the morning leads with them, got: ${out.headline}`).toBeTruthy();
+    assert.deepStrictEqual(out.inFlight.map((i) => i.number).sort(), [1, 2], 'the label is what says work has started - the assignee only says who holds it');
+    assert.strictEqual(out.counts.inFlight, 2, 'and the count the headline reads agrees');
+    assert.strictEqual(out.ready.length, 0, 'work already started is never offered as ready');
+    assert.match(out.headline, /2 issues are in flight/, `the morning leads with them, got: ${out.headline}`);
   });
 
   test('a claim of any kind is not a status - the label alone sorts the issue', () => {
@@ -98,8 +98,8 @@ describe('tower/brief: the six sections', () => {
       issue(8, { status: 'building', agentClaimed: true }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.ready.map((i) => i.number).join(','), 'the spec is still a spec').toBe('7');
-    expect(out.inFlight.map((i) => i.number).join(','), 'and only the label says otherwise').toBe('8');
+    assert.deepStrictEqual(out.ready.map((i) => i.number), [7], 'the spec is still a spec');
+    assert.deepStrictEqual(out.inFlight.map((i) => i.number), [8], 'and only the label says otherwise');
   });
 
   test('the claim label reaches every list the brief draws a row from', () => {
@@ -112,12 +112,12 @@ describe('tower/brief: the six sections', () => {
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
     const ready = Object.fromEntries(out.ready.map((i) => [i.number, i]));
-    expect(ready[7].agentClaimed, 'a claimed spec in the ready list carries the claim').toBe(true);
-    expect(ready[9].agentClaimed, 'an assigned one carries none').toBe(false);
-    expect(out.inFlight[0].agentClaimed, 'and so does a building issue in flight').toBe(true);
+    assert.strictEqual(ready[7].agentClaimed, true, 'a claimed spec in the ready list carries the claim');
+    assert.strictEqual(ready[9].agentClaimed, false, 'an assigned one carries none');
+    assert.strictEqual(out.inFlight[0].agentClaimed, true, 'and so does a building issue in flight');
     const next = Object.fromEntries(out.nextUp[0].items.map((i) => [i.number, i]));
-    expect(next[7].agentClaimed, 'the next-up item keeps the claim too').toBe(true);
-    expect(next[9].agentClaimed, 'and an assigned one keeps none').toBe(false);
+    assert.strictEqual(next[7].agentClaimed, true, 'the next-up item keeps the claim too');
+    assert.strictEqual(next[9].agentClaimed, false, 'and an assigned one keeps none');
   });
 
   test('high priority leads, then the issue that has waited longest', () => {
@@ -128,7 +128,7 @@ describe('tower/brief: the six sections', () => {
       issue(4, { status: 'specced', priority: 'low', updatedAt: '2026-06-01T00:00:00Z' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.ready.map((i) => i.number).join(','), 'high, then oldest first, low last').toBe('3,2,1,4');
+    assert.deepStrictEqual(out.ready.map((i) => i.number), [3, 2, 1, 4], 'high, then oldest first, low last');
   });
 });
 
@@ -142,12 +142,12 @@ describe('tower/brief: what to work on next', () => {
       issue(5, { status: 'blocked', priority: 'high' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp.length, 'one repo has actionable work').toBe(1);
-    expect(out.nextUp[0].repo, 'named by the slug the sweep carried').toBe('owner/repo');
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the decisions first, highest priority leading, then the top spec').toBe('5,3,1');
-    expect(out.nextUp[0].items[0].status, 'each item says which it is').toBe('blocked');
-    expect(out.nextUp[0].items[0].priority, 'and how urgent').toBe('high');
-    expect(out.nextUp[0].items[0].url.includes('/issues/5'), 'and links to itself').toBeTruthy();
+    assert.strictEqual(out.nextUp.length, 1, 'one repo has actionable work');
+    assert.strictEqual(out.nextUp[0].repo, 'owner/repo', 'named by the slug the sweep carried');
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [5, 3, 1], 'the decisions first, highest priority leading, then the top spec');
+    assert.strictEqual(out.nextUp[0].items[0].status, 'blocked', 'each item says which it is');
+    assert.strictEqual(out.nextUp[0].items[0].priority, 'high', 'and how urgent');
+    assert.ok(out.nextUp[0].items[0].url.includes('/issues/5'), 'and links to itself');
   });
 
   test('every repo gets its own short list, in the order its leading item ranks', () => {
@@ -157,8 +157,8 @@ describe('tower/brief: what to work on next', () => {
       issue(3, { repo: 'owner/second', status: 'specced', priority: 'high' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp.map((r) => r.repo).join(','), 'the repo holding a decision comes first').toBe('owner/first,owner/second');
-    expect(out.nextUp[1].items.map((i) => i.number).join(','), 'and each list is ranked on its own').toBe('3,1');
+    assert.deepStrictEqual(out.nextUp.map((r) => r.repo), ['owner/first', 'owner/second'], 'the repo holding a decision comes first');
+    assert.deepStrictEqual(out.nextUp[1].items.map((i) => i.number), [3, 1], 'and each list is ranked on its own');
   });
 
   // A qa item is a check the owner gives, the work parked in the tree until then.
@@ -171,8 +171,8 @@ describe('tower/brief: what to work on next', () => {
       issue(3, { status: 'blocked' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the decision, then the check, then the spec - even with the spec priority:high').toBe('3,2,1');
-    expect(out.nextUp[0].items[1].status, 'and the check says which it is').toBe('qa');
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [3, 2, 1], 'the decision, then the check, then the spec - even with the spec priority:high');
+    assert.strictEqual(out.nextUp[0].items[1].status, 'qa', 'and the check says which it is');
   });
 
   // A complete item is one act from released (the ship), so it ranks under the
@@ -185,8 +185,8 @@ describe('tower/brief: what to work on next', () => {
       issue(4, { status: 'complete' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the decision, then the ship, then the check - and the spec is off the end of the three').toBe('3,4,2');
-    expect(out.nextUp[0].items[1].status, 'and the ready-to-ship item says which it is').toBe('complete');
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [3, 4, 2], 'the decision, then the ship, then the check - and the spec is off the end of the three');
+    assert.strictEqual(out.nextUp[0].items[1].status, 'complete', 'and the ready-to-ship item says which it is');
   });
 
   test('a repo with nothing actionable is left out, never listed empty', () => {
@@ -196,7 +196,7 @@ describe('tower/brief: what to work on next', () => {
       issue(3, { status: 'backlog' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp.length, 'work in flight is already somebody’s, and an inbox item is not a decision').toBe(0);
+    assert.strictEqual(out.nextUp.length, 0, 'work in flight is already somebody’s, and an inbox item is not a decision');
   });
 });
 
@@ -216,9 +216,9 @@ describe('tower/brief: what a morning waits on', () => {
       issue(9, { status: 'building' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the decision would have led, but nothing can move it until #9 does').toBe('2,1');
-    expect(out.nextUp[0].items[1].waitsOn.join(','), 'and it says what it waits for').toBe('owner/repo#9');
-    expect(out.nextUp[0].items[0].waitsOn.length, 'an unblocked item waits on nothing, never undefined').toBe(0);
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [2, 1], 'the decision would have led, but nothing can move it until #9 does');
+    assert.deepStrictEqual(out.nextUp[0].items[1].waitsOn, ['owner/repo#9'], 'and it says what it waits for');
+    assert.strictEqual(out.nextUp[0].items[0].waitsOn.length, 0, 'an unblocked item waits on nothing, never undefined');
   });
 
   test('a blocker is matched on the repo and the number together, never the number alone', () => {
@@ -229,9 +229,9 @@ describe('tower/brief: what a morning waits on', () => {
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
     const items = out.nextUp.find((entry) => entry.repo === 'owner/repo').items;
-    expect(items.map((i) => i.number).join(','), 'the one whose blocker is really open is demoted').toBe('2,1');
-    expect(items[1].waitsOn.join(','), 'named across repos, the way the board keys an issue').toBe('owner/other#9');
-    expect(items[0].waitsOn.length, 'and owner/elsewhere#9 is a different issue from owner/other#9').toBe(0);
+    assert.deepStrictEqual(items.map((i) => i.number), [2, 1], 'the one whose blocker is really open is demoted');
+    assert.deepStrictEqual(items[1].waitsOn, ['owner/other#9'], 'named across repos, the way the board keys an issue');
+    assert.strictEqual(items[0].waitsOn.length, 0, 'and owner/elsewhere#9 is a different issue from owner/other#9');
   });
 
   test('a blocker spelled in another case still counts - repo names are case-insensitive', () => {
@@ -241,8 +241,8 @@ describe('tower/brief: what a morning waits on', () => {
       issue(9, { status: 'building' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the hand-typed spelling is the same issue').toBe('2,1');
-    expect(out.nextUp[0].items[1].waitsOn.join(','), 'and waitsOn answers in the sweep’s spelling, not the hand-typed one').toBe('owner/repo#9');
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [2, 1], 'the hand-typed spelling is the same issue');
+    assert.deepStrictEqual(out.nextUp[0].items[1].waitsOn, ['owner/repo#9'], 'and waitsOn answers in the sweep’s spelling, not the hand-typed one');
   });
 
   test('an edge pointing outside the sweep neither demotes nor is listed', () => {
@@ -253,8 +253,8 @@ describe('tower/brief: what a morning waits on', () => {
       issue(2, { status: 'specced' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the order the board gave them').toBe('1,2');
-    expect(out.nextUp[0].items[0].waitsOn.length, 'and nothing is claimed about an unknown edge').toBe(0);
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [1, 2], 'the order the board gave them');
+    assert.strictEqual(out.nextUp[0].items[0].waitsOn.length, 0, 'and nothing is claimed about an unknown edge');
   });
 
   test('the three a repo offers are the three that can move - a waiting item gives up its place', () => {
@@ -266,7 +266,7 @@ describe('tower/brief: what a morning waits on', () => {
       issue(9, { status: 'building' }),
     ]);
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.nextUp[0].items.map((i) => i.number).join(','), 'the cap is applied after the ordering, so the item held back is the blocked one').toBe('2,3,4');
+    assert.deepStrictEqual(out.nextUp[0].items.map((i) => i.number), [2, 3, 4], 'the cap is applied after the ordering, so the item held back is the blocked one');
   });
 });
 
@@ -277,10 +277,10 @@ describe('tower/brief: warnings', () => {
       '/repos/local-only': { unpushed: 0, uncommitted: 0, unreleasedEntries: 9, lastTag: null, error: null },
     };
     const out = buildBrief(boardOf([]), health, ROSTER, STAMP);
-    expect(out.warnings.length, 'both repos have something sitting').toBe(2);
-    expect(out.warnings[0].repo, 'the heaviest leads (9 beats 6)').toBe('local-only');
-    expect(out.warnings[1].repo, 'and a repo with a slug is named by it').toBe('owner/workkit');
-    expect(out.warnings[1].unreleased, 'the CHANGELOG entries carry through').toBe(3);
+    assert.strictEqual(out.warnings.length, 2, 'both repos have something sitting');
+    assert.strictEqual(out.warnings[0].repo, 'local-only', 'the heaviest leads (9 beats 6)');
+    assert.strictEqual(out.warnings[1].repo, 'owner/workkit', 'and a repo with a slug is named by it');
+    assert.strictEqual(out.warnings[1].unreleased, 3, 'the CHANGELOG entries carry through');
   });
 
   test('a clean repo and an unreadable one both stay out of the warnings', () => {
@@ -289,7 +289,7 @@ describe('tower/brief: warnings', () => {
       '/repos/local-only': { unpushed: null, uncommitted: null, unreleasedEntries: 0, lastTag: null, error: 'not a git repo' },
     };
     const out = buildBrief(boardOf([]), health, ROSTER, STAMP);
-    expect(out.warnings.length, 'nothing to say is better than something to ignore').toBe(0);
+    assert.strictEqual(out.warnings.length, 0, 'nothing to say is better than something to ignore');
   });
 });
 
@@ -308,10 +308,10 @@ describe('tower/brief: what the sweep counted, per repo', () => {
       ],
     };
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.closedDay, 'three and two closed yesterday').toBe(5);
-    expect(out.repoCounts.length, 'one entry per repo the sweep answered for').toBe(2);
-    expect(out.repoCounts[0].slug, 'named by slug, the way the stats line keys them').toBe('owner/workkit');
-    expect(out.repoCounts[0].closedDay, 'each repo keeps its own count').toBe(3);
+    assert.strictEqual(out.closedDay, 5, 'three and two closed yesterday');
+    assert.strictEqual(out.repoCounts.length, 2, 'one entry per repo the sweep answered for');
+    assert.strictEqual(out.repoCounts[0].slug, 'owner/workkit', 'named by slug, the way the stats line keys them');
+    assert.strictEqual(out.repoCounts[0].closedDay, 3, 'each repo keeps its own count');
   });
 
   test('a repo the sweep could not read contributes no counts at all', () => {
@@ -327,9 +327,9 @@ describe('tower/brief: what the sweep counted, per repo', () => {
       ],
     };
     const out = buildBrief(board, {}, ROSTER, STAMP);
-    expect(out.repoCounts.length, 'only the repo the sweep answered for').toBe(1);
-    expect(out.repoCounts[0].slug, 'the readable one').toBe('owner/workkit');
-    expect(out.closedDay, 'and the sum is over what was actually read').toBe(3);
+    assert.strictEqual(out.repoCounts.length, 1, 'only the repo the sweep answered for');
+    assert.strictEqual(out.repoCounts[0].slug, 'owner/workkit', 'the readable one');
+    assert.strictEqual(out.closedDay, 3, 'and the sum is over what was actually read');
   });
 
   test('a repo over the page cap is still that many issues open', () => {
@@ -338,48 +338,48 @@ describe('tower/brief: what the sweep counted, per repo', () => {
       issues: [],
       repos: [{ slug: 'owner/workkit', count: 100, totalCount: 137, truncated: true, closedDay: 0, error: null }],
     };
-    expect(buildBrief(board, {}, ROSTER, STAMP).repoCounts[0].open, 'the open count is the totalCount - a series that dipped at the cap would be a lie about the day').toBe(137);
+    assert.strictEqual(buildBrief(board, {}, ROSTER, STAMP).repoCounts[0].open, 137, 'the open count is the totalCount - a series that dipped at the cap would be a lie about the day');
   });
 
   test('a sweep that carries no counts at all reads as zero, never undefined', () => {
     const out = buildBrief(boardOf([]), {}, ROSTER, STAMP);
-    expect(out.closedDay, 'nothing closed').toBe(0);
-    expect(out.repoCounts.length, 'and no repo entries to draw').toBe(0);
+    assert.strictEqual(out.closedDay, 0, 'nothing closed');
+    assert.strictEqual(out.repoCounts.length, 0, 'and no repo entries to draw');
     const older = buildBrief({ ok: true, issues: [], repos: [{ slug: 'owner/workkit', count: 2 }] }, {}, ROSTER, STAMP);
-    expect(older.repoCounts[0].open, 'a repo entry without a totalCount falls back to what it returned').toBe(2);
-    expect(older.repoCounts[0].closedDay, 'and one without a closed count closed nothing').toBe(0);
+    assert.strictEqual(older.repoCounts[0].open, 2, 'a repo entry without a totalCount falls back to what it returned');
+    assert.strictEqual(older.repoCounts[0].closedDay, 0, 'and one without a closed count closed nothing');
   });
 });
 
 describe('tower/brief: the headline and the failed sweep', () => {
   test('the headline names the most consequential fact, in order', () => {
-    expect(/waiting on a decision/.test(headlineFor({ waiting: 2, complete: 1, qa: 4, inFlight: 5, ready: 3, inbox: 1 })), 'a decision leads').toBeTruthy();
-    expect(/QA-passed and ready to ship/.test(headlineFor({ waiting: 0, complete: 1, qa: 4, inFlight: 5, ready: 3, inbox: 1 })),
-      'then work that is finished and simply not out (#196)').toBeTruthy();
-    expect(/waiting on your check/.test(headlineFor({ waiting: 0, complete: 0, qa: 4, inFlight: 5, ready: 3, inbox: 1 })), 'then the checks the owner owes').toBeTruthy();
-    expect(/in flight/.test(headlineFor({ waiting: 0, inFlight: 1, ready: 3, inbox: 1 })), 'then what is running').toBeTruthy();
-    expect(/ready to start/.test(headlineFor({ waiting: 0, inFlight: 0, ready: 3, inbox: 1 })), 'then what may be started').toBeTruthy();
-    expect(/inbox/.test(headlineFor({ waiting: 0, inFlight: 0, ready: 0, inbox: 4 })), 'then the inbox').toBeTruthy();
-    expect(/empty/.test(headlineFor({ waiting: 0, inFlight: 0, ready: 0, inbox: 0 })), 'and an empty board says so').toBeTruthy();
+    assert.match(headlineFor({ waiting: 2, complete: 1, qa: 4, inFlight: 5, ready: 3, inbox: 1 }), /waiting on a decision/, 'a decision leads');
+    assert.match(headlineFor({ waiting: 0, complete: 1, qa: 4, inFlight: 5, ready: 3, inbox: 1 }), /QA-passed and ready to ship/, 'then work that is finished and simply not out (#196)');
+    assert.match(headlineFor({ waiting: 0, complete: 0, qa: 4, inFlight: 5, ready: 3, inbox: 1 }), /waiting on your check/, 'then the checks the owner owes');
+    assert.match(headlineFor({ waiting: 0, inFlight: 1, ready: 3, inbox: 1 }), /in flight/, 'then what is running');
+    assert.strictEqual(headlineFor({ waiting: 0, inFlight: 0, ready: 3, inbox: 1 }), 'Nothing is blocked: 3 issues are specced and waiting on your go.', 'then the specs waiting on the go');
+    assert.match(headlineFor({ waiting: 0, inFlight: 0, ready: 0, inbox: 4 }), /inbox/, 'then the inbox');
+    assert.match(headlineFor({ waiting: 0, inFlight: 0, ready: 0, inbox: 0 }), /empty/, 'and an empty board says so');
   });
 
   test('one issue reads as singular, two as plural', () => {
-    expect(/1 issue is waiting/.test(headlineFor({ waiting: 1 })), 'singular').toBeTruthy();
-    expect(/2 issues are waiting/.test(headlineFor({ waiting: 2 })), 'plural').toBeTruthy();
+    assert.match(headlineFor({ waiting: 1 }), /1 issue is waiting/, 'singular');
+    assert.match(headlineFor({ waiting: 2 }), /2 issues are waiting/, 'plural');
+    assert.strictEqual(headlineFor({ waiting: 0, inFlight: 0, ready: 1, inbox: 1 }), 'Nothing is blocked: 1 issue is specced and waiting on your go.', 'one spec waiting on the go');
   });
 
   test('a failed sweep is reported as a failure, never as a quiet morning', () => {
     const out = buildBrief({ ok: false, reason: 'gh is not authenticated', issues: [] }, {}, ROSTER, STAMP);
-    expect(out.ok, 'the brief is not ok').toBe(false);
-    expect(out.reason, 'and says why').toBe('gh is not authenticated');
-    expect(out.counts.open, 'with no invented work').toBe(0);
+    assert.strictEqual(out.ok, false, 'the brief is not ok');
+    assert.strictEqual(out.reason, 'gh is not authenticated', 'and says why');
+    assert.strictEqual(out.counts.open, 0, 'with no invented work');
   });
 
   test('missing arguments degrade to an empty brief rather than throwing', () => {
     const out = buildBrief(null, null, null, STAMP);
-    expect(out.ok, 'no board is not an ok brief').toBe(false);
-    expect(out.waiting.length, 'nothing waiting').toBe(0);
-    expect(out.warnings.length, 'nothing on the table').toBe(0);
-    expect(typeof out.headline === 'string' && out.headline.length > 0, 'and still a sentence to print').toBeTruthy();
+    assert.strictEqual(out.ok, false, 'no board is not an ok brief');
+    assert.strictEqual(out.waiting.length, 0, 'nothing waiting');
+    assert.strictEqual(out.warnings.length, 0, 'nothing on the table');
+    assert.ok(typeof out.headline === 'string' && out.headline.length > 0, 'and still a sentence to print');
   });
 });

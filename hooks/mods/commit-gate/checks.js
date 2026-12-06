@@ -54,7 +54,7 @@ const parsedObject = (text) => {
 };
 
 // `strip` over the object, and over a lockfile's other version spots: each
-// local package's entry (the root, a workspace member), never a dependency's.
+// local package's entry (the root, a workspace package), never a dependency's.
 function stamps(object, strip) {
   const top = strip(object);
   if (object.lockfileVersion === undefined || !isPlain(object.packages)) return top;

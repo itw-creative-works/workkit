@@ -7,7 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { spawnSync } = require('child_process');
-const { expect, mkTmp, seeded, run } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { mkTmp, seeded, run } = require('../../lib/harness');
 const {
   SYSTEM_PATH, NODE_DIR, gitPath, nodeHomeEnv, mirrorPathWithout, stubToolJs, joinPath,
 } = require('../../lib/platform');
@@ -249,7 +250,7 @@ const publishArgv = (world, args = [], preload = null) => [
 
 const publish = (world, args = [], { preload } = {}) => {
   const res = run(process.execPath, publishArgv(world, args, preload), { env: world.env });
-  expect(res.status !== null, `publish finished (no timeout): ${res.output}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `publish finished (no timeout): ${res.output}`);
   // `out` is both streams in the order a terminal shows them, since what these
   // tests read is what the run said; `err` stays separate for the checks about
   // the stream.

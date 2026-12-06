@@ -73,8 +73,6 @@ flowchart TB
   - They are asked per group, each group's verifier over its group's diff.
   - The batch's one review panel carries the check across groups through its Parity lens (§ Batches).
 - The worker carries the other half of the same ruling (`../agents/worker.md`, fix the class).
-  - A hand-typed thing found wrong once is grepped across every package.
-  - It is fixed at the sites the brief covers, and every other site is NAMED in the report.
 - The wider counterpart is per SHIP, not per batch: `workkit:ship` reviews the whole ship diff every time.
   - It is light when the full-panel review marker already covers it, and full otherwise.
   - The rule: `../skills/ship/SKILL.md` step 3.2b.
@@ -187,7 +185,7 @@ flowchart TB
     - Node's block counts a skipped case as a test, and the runner's line counts only passed and failed, so a run whose every case is skipped reads `no test ran` on the kit's runner only.
   - A failing run whose summary counts no failed test exits 2, never red.
     - The line: `red-proof: not runnable: no test failed; the command stopped another way`.
-- The summary file is workkit-core's runner's, one line `{"passed":<n>,"failed":<n>}` per run, a monorepo root's counting its members (`tests.md` § The kit's runner).
+- The summary file is workkit-core's runner's, one line `{"passed":<n>,"failed":<n>}` per run, a monorepo root's counting its workspace packages (`tests.md` § The kit's runner).
   - `workkit proof red` names it `summary`, in the run's own folder.
   - It hands the path to the command in `WORKKIT_TEST_SUMMARY`, in the platform's native form.
   - The lines are summed, so a command that starts the runner more than once (a repo with several packages) counts every run.
@@ -254,36 +252,46 @@ flowchart TB
 
 ### Batches
 
-- Several authorized issues are always one batch when related, and several batches otherwise.
-  - Related is as `project-state.md` § Queue semantics defines it.
-  - Every batch is built in parallel groups, never asked about.
+- **The flow of an ask.** This block is its one home; the manager's per-prompt reminder (`hooks.md` § `manager:profile`) carries it.
+  1. The owner asks for work.
+  2. The manager files its issues and sorts them into batches at once, reading each (`workkit batch add`): related issues one batch, others several. The manager judges which batch and the order of the batches; the owner's word overrides either.
+  3. The manager writes their Specs: the spec pass (`../skills/feature/SKILL.md` § 0a), its owner decisions asked in chat. Each issue flips to `status:specced` as its Spec lands.
+  4. The owner's go on a batch accepts its Specs and starts it. Before the go he may reject a Spec: the issue goes back to `status:inbox`, the spec pass revises it with his words, and `workkit batch go` refuses its batch until the revised Spec lands and the issue is `status:specced` again.
+  5. The batch builds and parks at `status:qa`, where the owner checks it.
+  6. The owner says ship, or first gives the go on the next batch, which builds on top and rides the same ship.
+  - On an issue carrying `agent:ok`, the agent runs every step for that issue itself.
+  - Asks arrive at any time, a build running included. Each ask runs its own flow while the running work goes on: a new ask never pauses running work, and never waits for it. Its issues join a running batch or a later one (the late member below).
+- Related, in step 2, is as `project-state.md` § Queue semantics defines it.
+- Every batch is built in parallel groups, never asked about.
 - Inside a batch every issue builds at once.
   - The manager never serializes the issues of a batch unless the owner asks.
   - A shared seam is handled by grouping, never by waiting.
-- The manager builds the batches at `building` in plan order, from the one the `[Batch N/M <status>]` line names.
+- The manager builds the batches at `building` in plan order, from the one the `[Batch N/M • <status>]` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
-- A waiting batch is not built: the manager names it and asks the owner for the go.
-  - An issue carrying `agent:ok` needs no go: its claim sets its batch `building` (`project-state.md` § Queue semantics, the Batches bullet).
-  - On the owner's go, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
-  - The go authorizes no build without an accepted Spec: an inbox issue in a started batch gets its spec pass first.
+  - With every batch complete, the manager suggests the next step and starts none of it: a ship of what is parked, then the next batch it proposes from the open issues, triaged, specced and grouped on the owner's word (`hooks.md` § `workflow:batch`, the prompt's context line).
+- A waiting batch is not built: once its Specs are written, the manager names it and asks the owner for the go.
+  - The go is the owner's word to start a batch ("go 3", "build it"). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
+  - `workkit batch go` starts each named batch whose every issue is specced and refuses only a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).
+  - An issue carrying `agent:ok` needs no go: its claim moves it into a batch of its own at `building`, so the rest of the batch it left still waits for the go (`project-state.md` § Queue semantics, the Batches bullet).
 - The plan holds the order of the batches (`project-state.md` § Queue semantics, the queue order bullet).
-  - The manager's one judgment is placing an issue the fill appended: it joins a related batch of one into its batch with `workkit batch add <issue> --batch <n>`.
+  - The owner's word on which batch an issue joins (step 2) runs `workkit batch add <issue> --batch <n>`.
   - A blocker and its dependent ride one batch.
   - The owner moves a batch (`workkit batch move <n> <place>`, `last` for the end).
   - The manager's own earlier plan, order, or session file never serializes a batch.
   - Order belongs to batches and ships, never to the issues inside one.
 - The plan is the file `workkit batch` keeps (`hooks.md` § `workflow:batch`).
   - It directs the order of the manager's issue work, and is never a gate or a label.
-  - `workkit batch fill`, naming each other repo the session works in, appends every open issue the plan lacks, `status:inbox` included, each a waiting batch of one.
-  - `workkit batch show` prints the plan, every batch with its status. The `next` owner word asks for both (`hooks.md` § `workflow:next`).
+  - The plan holds only the issues the owner gives. With no plan, the first issue he names starts it, as batch 1 (`workkit batch add <issue>`); no step puts every open issue into it.
+  - `workkit batch show` prints the plan, every batch with its status. "What's next" runs the `workkit:status` skill, whose digest reads it (`../skills/status/SKILL.md` § Rules).
   - A claim puts an unplanned issue in a new last batch by itself, at `building`.
-- The start rule: inside a started batch, an issue is built the moment it is specced and authorized and the manager has hands free, and it spawns then.
+- The start rule: inside a started batch, an issue is built the moment it is specced, its Spec covered by a go (its batch's, or its own for a late member), and the manager has hands free, and it spawns then.
   - A specced issue never waits for another issue's Spec.
   - Nor for an answer to a question about other work, or for a ship question about a parked batch.
-- A member may arrive while the batch builds (a new Spec accepted, an inbox item the owner dictates).
-  - It joins the batch as a new group when its seams are free of every running group's files.
-  - Else it is a new last batch of the plan: `waiting` when added with `workkit batch add`, `building` when it arrives by its claim.
-  - The grouping comment on its claim says which.
+- A late member: the manager places an issue that arrives while a batch builds in the running batch when it belongs there, else in a later batch or a new last one. The owner's word overrides the placement.
+  - It belongs in the running batch when it is related to that batch's work (`project-state.md` § Queue semantics) and its seams are free of every running group's files, so it builds there as a new group. Else it goes to a later batch. The grouping comment on its claim says which.
+  - It joins with `workkit batch add <issue> --batch <n>`, a building batch taking it at any stage the plan holds, `status:inbox` included; a new last batch is `workkit batch add <issue>`.
+  - Its Spec is still shown to the owner before it builds. In the running batch, the manager shows the Spec in chat once it is written and asks for its go; the owner's go on it accepts the Spec and starts its build. Before that go he may reject the Spec, as in step 4.
+  - In a later batch, the go on that batch covers it, as any member.
 - A parked batch on the tree is no reason to wait.
   - The next batch builds on top of it, and the ship carries what passed.
 - The one hold is the full-suite hold's, an issue at `status:building` holding the root `npm test` (`project-state.md` § The proof).
@@ -309,6 +317,7 @@ flowchart TB
 - Once every group's verifier has reported and its fix round has landed, ONE `workkit:review` full panel reads the whole batch diff.
   - It is never one per issue.
   - Its marker is what the commit's gate reads.
+  - While it runs, the manager may start the next batch's spec pass, so the one summary at the park comes last and finds the next batch's Specs ready for its go.
 - Then, in order:
   - one light verification pass over the panel's fixes;
   - one worker round;
@@ -328,7 +337,6 @@ flowchart TB
   - The background: what the item is, why it needs a decision now, and what each choice means in consequence.
   - It is written for an owner who has read nothing else this session.
 - The shape of the question itself is the `workkit:interview` skill's, § How questions are asked.
-  - The shape: numbered, a plain paragraph first, options as nested bullets with the recommended one first and bold.
   - It binds every decision put to the owner.
 - Unrelated decisions still batch into one pass: the questions arrive together, each standing alone.
 - A question in the owner's prompt is answered first in the reply.
@@ -365,7 +373,7 @@ flowchart TB
 - `safety:background-guard` enforces the first half for every subagent (`hooks.md` § `safety:background-guard`):
   - a subagent's background Bash call is refused;
   - a subagent that stops while a command it started still runs is sent back once, and the command is marked left behind at that same stop;
-  - the manager's stop is told once of each left-behind command still running, to stop it or say why it runs.
+  - the manager's stop shows a note naming each left-behind command still running once, to stop it or say why it runs, and carries the note to the next prompt.
 - The search half stays a rule line, since no guard reads a command's text.
 
 ## Agents from other repos
@@ -421,7 +429,7 @@ flowchart TB
 | A range of a CHANGELOG rewrite (`../skills/migrate/SKILL.md` § Split the work by version section) | `workkit:worker` | `briefs/docs-developer.md` |
 | A group's blind verify | `workkit:verifier` | `briefs/group-verifier.md` |
 | The light pass over a review's fixes | `workkit:verifier` | `briefs/fix-verifier.md` |
-| Recon: a question the accepted Spec left open at build time (`../skills/feature/SKILL.md` § 1), or any question the manager asks | `workkit:scout` | `briefs/recon-scout.md` |
+| Recon: a question the Spec left open at build time (`../skills/feature/SKILL.md` § 1), or any question the manager asks | `workkit:scout` | `briefs/recon-scout.md` |
 | The sweep of a finding's whole class (`../skills/feature/SKILL.md` § Crew staging) | `workkit:scout` | `briefs/recon-scout.md` |
 | The Spec draft (`../skills/feature/SKILL.md` § 0a) | `workkit:worker` | `briefs/spec-worker.md` |
 | The status brief (`../skills/status/SKILL.md` § The handoff) | `workkit:scout` | `briefs/status-scout.md` |

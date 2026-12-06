@@ -3,8 +3,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, until, start,
+  describe, test, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const { IS_WINDOWS, skipWithoutCaughtSignal, removeStubTool } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
@@ -42,42 +43,41 @@ describe('workkit setup: the token handover', () => {
   test('the token reaches the browser in a file, never in an argument', async (t) => {
     const world = mkPagesWorld(PUBLISHED);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
-    expect(code, `exit 0, got: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${out}`);
     const polls = pagesPolls(world);
-    expect(polls.length, `it polled until Pages had served the push: ${fmtCalls(polls)}`).toBe(2);
+    assert.strictEqual(polls.length, 2, `it polled until Pages had served the push: ${fmtCalls(polls)}`);
     const calls = world.openerCalls();
-    expect(calls.length, `the opener ran once: ${fmtCalls(calls)}`).toBe(1);
-    expect(calls[0].length, 'with one argument, the page and nothing beside it').toBe(1);
-    expect(calls[0][0].endsWith('.html'), `under a name a browser will take: ${calls[0][0]}`).toBeTruthy();
+    assert.strictEqual(calls.length, 1, `the opener ran once: ${fmtCalls(calls)}`);
+    assert.strictEqual(calls[0].length, 1, 'with one argument, the page and nothing beside it');
+    assert.ok(calls[0][0].endsWith('.html'), `under a name a browser will take: ${calls[0][0]}`);
     const page = world.openedPage();
     // Windows carries no POSIX mode, so the file it reports says nothing about
     // who can read the page: the question is asked where it can be answered.
     if (IS_WINDOWS) await t.test('the page is readable by this user and nobody else', { skip: 'Windows keeps no POSIX file mode' });
-    else expect(page.mode, 'the page is readable by this user and nobody else').toBe(0o600);
-    expect(page.text.includes(`${SETTINGS_URL}#token=${HANDOVER}`), `and redirects to Settings with the token in the fragment, got: ${page.text}`).toBeTruthy();
-    expect(!out.includes(HANDOVER), `no line of output carries the token, got: ${out}`).toBeTruthy();
-    expect(!fmtCalls(calls).includes(HANDOVER), `and no argument carries it either: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(/the browser now holds it/.test(out), `the run says what happened, got: ${out}`).toBeTruthy();
-    expect(world.tmpFiles().join(','), 'and the page is gone by the time the run ends').toBe('');
+    else assert.strictEqual(page.mode, 0o600, 'the page is readable by this user and nobody else');
+    assert.ok(page.text.includes(`${SETTINGS_URL}#token=${HANDOVER}`), `and redirects to Settings with the token in the fragment, got: ${page.text}`);
+    assert.ok(!out.includes(HANDOVER), `no line of output carries the token, got: ${out}`);
+    assert.ok(!fmtCalls(calls).includes(HANDOVER), `and no argument carries it either: ${fmtCalls(calls)}`);
+    assert.match(out, /the browser now holds it/, `the run says what happened, got: ${out}`);
+    assert.deepStrictEqual(world.tmpFiles(), [], 'and the page is gone by the time the run ends');
     cleanup(world.root);
   });
 
-  test('the page outlives the step while the run ends, so the browser can read it, and is gone once the run ended', async () => {
+  test('the page outlives the step while the run ends, so the browser can read it, and is gone once the run ended', async (t) => {
     const world = mkPagesWorld(PUBLISHED, [['built', PUSHED]]);
     const call = startInNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
     let during;
     let end;
     try {
-      const handed = await until(() => call.stdout().includes('the browser now holds it'));
-      expect(handed, `the step handed the token over, got: ${call.output()}`).toBe(true);
+      await t.waitFor(() => assert.ok(call.stdout().includes('the browser now holds it'), `the step handed the token over, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
       during = world.tmpFiles();
       end = await call.done;
     } finally {
       await call.end('SIGKILL');
     }
-    expect(end.status, `exit 0, got: ${call.output()}`).toBe(0);
-    expect(during.some((f) => f.endsWith('.html')), `the page was still on disk after the step answered, got: ${during.join(',')}`).toBeTruthy();
-    expect(world.tmpFiles().join(','), 'and it is gone once the run ended').toBe('');
+    assert.strictEqual(end.status, 0, `exit 0, got: ${call.output()}`);
+    assert.ok(during.some((f) => f.endsWith('.html')), `the page was still on disk after the step answered, got: ${during.join(',')}`);
+    assert.deepStrictEqual(world.tmpFiles(), [], 'and it is gone once the run ended');
     cleanup(world.root);
   });
 
@@ -92,8 +92,8 @@ describe('workkit setup: the token handover', () => {
       const world = mkPagesWorld(site, [['built', PUSHED]]);
       const { out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
       const page = world.openedPage();
-      expect(page && page.text.includes(`${expected}#token=${HANDOVER}`), `${expected} is what was opened, got: ${page ? page.text : out}`).toBeTruthy();
-      expect(!out.includes(HANDOVER), 'and no line of output carries the token').toBeTruthy();
+      assert.ok(page && page.text.includes(`${expected}#token=${HANDOVER}`), `${expected} is what was opened, got: ${page ? page.text : out}`);
+      assert.ok(!out.includes(HANDOVER), 'and no line of output carries the token');
       cleanup(world.root);
     }
   });
@@ -101,12 +101,12 @@ describe('workkit setup: the token handover', () => {
   test('a publish Pages has not served yet prints the URL and opens nothing', () => {
     const world = mkPagesWorld(PUBLISHED, [['building', '']]);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: { WORKKIT_PAGES_WAIT: '0' } });
-    expect(code, 'a wait that ran out is not a failure').toBe(0);
-    expect(/GitHub Pages has not served the publish/.test(out), `it names what it was waiting for, got: ${out}`).toBeTruthy();
-    expect(out.includes(SETTINGS_URL), 'and the page to hand the token over on by hand').toBeTruthy();
-    expect(!out.includes('#token='), `with no fragment on that URL, got: ${out}`).toBeTruthy();
-    expect(world.openerCalls().length, 'nothing was opened').toBe(0);
-    expect(world.openedPage(), 'and no page was written').toBe(undefined);
+    assert.strictEqual(code, 0, 'a wait that ran out is not a failure');
+    assert.match(out, /GitHub Pages has not served the publish/, `it names what it was waiting for, got: ${out}`);
+    assert.ok(out.includes(SETTINGS_URL), 'and the page to hand the token over on by hand');
+    assert.ok(!out.includes('#token='), `with no fragment on that URL, got: ${out}`);
+    assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');
+    assert.strictEqual(world.openedPage(), undefined, 'and no page was written');
     cleanup(world.root);
   });
 
@@ -119,10 +119,10 @@ describe('workkit setup: the token handover', () => {
     const { code, out } = inNode(world, {
       ...HANDOVER_CALL, kit: { interactive: true, platform: 'linux' }, env: { PATH: world.bin },
     });
-    expect(code, 'exit 0').toBe(0);
-    expect(/the token handover needs a browser opener/.test(out), `the skip names what is missing, got: ${out}`).toBeTruthy();
-    expect(out.includes(SETTINGS_URL), 'and where to do it instead').toBeTruthy();
-    expect(!world.ghCalls().some((c) => isCall(c, 'api')), `no read was made at all: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /the token handover needs a browser opener/, `the skip names what is missing, got: ${out}`);
+    assert.ok(out.includes(SETTINGS_URL), 'and where to do it instead');
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'api')), `no read was made at all: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root);
   });
 
@@ -133,12 +133,12 @@ describe('workkit setup: the token handover', () => {
     const world = mkPagesWorld(PUBLISHED, [['built', PUSHED]]);
     const { kit, script } = mkSetupKit();
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const published = out.indexOf('publish: ');
     const handed = out.indexOf('the browser now holds it');
-    expect(published !== -1, `the publish ran, got: ${out}`).toBeTruthy();
-    expect(handed > published, `and the handover came after it, got: ${out}`).toBeTruthy();
-    expect(!out.includes(HANDOVER), `no line of output carries the token, got: ${out}`).toBeTruthy();
+    assert.notStrictEqual(published, -1, `the publish ran, got: ${out}`);
+    assert.ok(handed > published, `and the handover came after it, got: ${out}`);
+    assert.ok(!out.includes(HANDOVER), `no line of output carries the token, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -149,9 +149,9 @@ describe('workkit setup: the token handover', () => {
       // has to remove it too.
       const world = mkPagesWorld(PUBLISHED, [['built', PUSHED]]);
       const res = inNode(world, { ...HANDOVER_CALL, env: WAIT_60, thenSignal: signal });
-      expect(res.code, `the signal is not swallowed: 128 plus its number, got: ${res.said}`).toBe(code);
-      expect(world.openedPage() !== undefined, 'the page was written and opened before the signal').toBeTruthy();
-      expect(world.tmpFiles().join(','), 'and it is gone after it').toBe('');
+      assert.strictEqual(res.code, code, `the signal is not swallowed: 128 plus its number, got: ${res.said}`);
+      assert.notStrictEqual(world.openedPage(), undefined, 'the page was written and opened before the signal');
+      assert.deepStrictEqual(world.tmpFiles(), [], 'and it is gone after it');
       cleanup(world.root);
     });
   }
@@ -161,7 +161,7 @@ describe('workkit setup: the token handover', () => {
   const SETUP_DONE = 'Setup is idempotent: re-run it any time.';
 
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
-    test(`${signal} in setup's last seconds, its closing line printed and the page lingering, removes it at once, and the run ends ${code}`, { skip: skipWithoutCaughtSignal() }, async () => {
+    test(`${signal} in setup's last seconds, its closing line printed and the page lingering, removes it at once, and the run ends ${code}`, { skip: skipWithoutCaughtSignal() }, async (t) => {
       // A command under a logged one runs in place, so the signal reaches the
       // process that holds the page, as a Ctrl-C at the terminal does.
       const world = mkPagesWorld(PUBLISHED, [['built', PUSHED]]);
@@ -169,18 +169,16 @@ describe('workkit setup: the token handover', () => {
       const run = start(process.execPath, [script, 'setup'], {
         cwd: world.root, env: { ...world.env, WK_COMMAND_LOGGED: path.join(world.root, 'outer-raw.log') },
       });
-      let lingering;
       let end;
       try {
-        lingering = await until(() => run.stdout().includes(SETUP_DONE) && htmlLeft(world));
-        if (lingering) process.kill(run.pid, signal);
+        await t.waitFor(() => assert.ok(run.stdout().includes(SETUP_DONE) && htmlLeft(world), `setup's closing line printed with the page still on disk, got: ${run.output()}`), { timeout: SPAWN_DEADLINE });
+        process.kill(run.pid, signal);
         end = await run.done;
       } finally {
         await run.end('SIGKILL');
       }
-      expect(lingering, `setup's closing line printed with the page still on disk, got: ${run.output()}`).toBe(true);
-      expect(end.status, `the signal ends the run ${code}, got: status ${end.status}, signal ${end.signal}: ${run.output()}`).toBe(code);
-      expect(world.tmpFiles().join(','), 'and the page is gone').toBe('');
+      assert.strictEqual(end.status, code, `the signal ends the run ${code}, got: status ${end.status}, signal ${end.signal}: ${run.output()}`);
+      assert.deepStrictEqual(world.tmpFiles(), [], 'and the page is gone');
       cleanup(world.root); cleanup(kit);
     });
   }
@@ -193,10 +191,10 @@ describe('workkit setup: the token handover', () => {
     const { kit, script } = mkKit('owner/kit');
     fs.writeFileSync(path.join(kit, 'workflow', 'publish.js'), "process.stderr.write('publish: this one broke\\n');\nprocess.exit(1);\n");
     const { code, said } = runCli(world, ['setup'], { script });
-    expect(code, 'setup still finishes').toBe(0);
-    expect(/site: the publish did not finish/.test(said), `the publish named its own failure, got: ${said}`).toBeTruthy();
-    expect(/the token handover waits for a publish that finished/.test(said), `and the handover says what it waits for, got: ${said}`).toBeTruthy();
-    expect(pagesPolls(world).length, `Pages was never polled: ${fmtCalls(world.ghCalls())}`).toBe(0);
+    assert.strictEqual(code, 0, 'setup still finishes');
+    assert.match(said, /site: the publish did not finish/, `the publish named its own failure, got: ${said}`);
+    assert.match(said, /the token handover waits for a publish that finished/, `and the handover says what it waits for, got: ${said}`);
+    assert.strictEqual(pagesPolls(world).length, 0, `Pages was never polled: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -207,12 +205,12 @@ describe('workkit setup: the token handover', () => {
     // them as fact.
     const world = mkPagesWorld(PUBLISHED, []);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes("three reads of owner/home's latest Pages build came back with nothing"), `it says what happened, got: ${out}`).toBeTruthy();
-    expect(out.includes('Pages may be off (https://github.com/owner/home/settings/pages) or unreachable'), 'and names both causes, neither as the answer').toBeTruthy();
-    expect(out.includes(SETTINGS_URL), 'with the by-hand URL beside them').toBeTruthy();
-    expect(pagesPolls(world).length, `the read got three tries: ${fmtCalls(pagesPolls(world))}`).toBe(3);
-    expect(world.openerCalls().length, 'and nothing was opened').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes("three reads of owner/home's latest Pages build came back with nothing"), `it says what happened, got: ${out}`);
+    assert.ok(out.includes('Pages may be off (https://github.com/owner/home/settings/pages) or unreachable'), 'and names both causes, neither as the answer');
+    assert.ok(out.includes(SETTINGS_URL), 'with the by-hand URL beside them');
+    assert.strictEqual(pagesPolls(world).length, 3, `the read got three tries: ${fmtCalls(pagesPolls(world))}`);
+    assert.strictEqual(world.openerCalls().length, 0, 'and nothing was opened');
     cleanup(world.root);
   });
 
@@ -223,10 +221,10 @@ describe('workkit setup: the token handover', () => {
     for (const url of ['tower.example.com/"onerror="x', 'tower.example.com/#board']) {
       const world = mkPagesWorld({ repo: 'owner/home', publish: true, url });
       const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
-      expect(code, 'exit 0').toBe(0);
-      expect(out.includes('cannot be put in a URL as it stands'), `${url} is refused, got: ${out}`).toBeTruthy();
-      expect(world.openerCalls().length, 'nothing was opened').toBe(0);
-      expect(pagesPolls(world).length, 'and Pages was never polled').toBe(0);
+      assert.strictEqual(code, 0, 'exit 0');
+      assert.ok(out.includes('cannot be put in a URL as it stands'), `${url} is refused, got: ${out}`);
+      assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');
+      assert.strictEqual(pagesPolls(world).length, 0, 'and Pages was never polled');
       cleanup(world.root);
     }
   });
@@ -238,12 +236,12 @@ describe('workkit setup: the token handover', () => {
     const world = mkWorld({ pagesRef: PUSHED, pagesBuilds: [['built', PUSHED]] });
     seedSettings(world, PUBLISHED);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes('`gh auth token` returned nothing, so there was no token to hand over'), `the skip names what was missing, got: ${out}`).toBeTruthy();
-    expect(out.includes('run `gh auth login`'), 'with the command that makes one').toBeTruthy();
-    expect(out.includes(SETTINGS_URL), 'and the Settings URL for the paste by hand').toBeTruthy();
-    expect(world.openerCalls().length, 'nothing was opened').toBe(0);
-    expect(world.openedPage(), 'and no page was written').toBe(undefined);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes('`gh auth token` returned nothing, so there was no token to hand over'), `the skip names what was missing, got: ${out}`);
+    assert.ok(out.includes('run `gh auth login`'), 'with the command that makes one');
+    assert.ok(out.includes(SETTINGS_URL), 'and the Settings URL for the paste by hand');
+    assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');
+    assert.strictEqual(world.openedPage(), undefined, 'and no page was written');
     cleanup(world.root);
   });
 
@@ -254,11 +252,11 @@ describe('workkit setup: the token handover', () => {
     const world = mkWorld({ authToken: 'gho_a/b', pagesRef: PUSHED, pagesBuilds: [['built', PUSHED]] });
     seedSettings(world, PUBLISHED);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes('characters a URL fragment would have to escape'), `the shape is refused, got: ${out}`).toBeTruthy();
-    expect(out.includes(SETTINGS_URL), 'and the Settings URL is printed for the paste by hand').toBeTruthy();
-    expect(world.openerCalls().length, 'nothing was opened').toBe(0);
-    expect(!out.includes('gho_a/b'), 'the value itself is never printed').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes('characters a URL fragment would have to escape'), `the shape is refused, got: ${out}`);
+    assert.ok(out.includes(SETTINGS_URL), 'and the Settings URL is printed for the paste by hand');
+    assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');
+    assert.ok(!out.includes('gho_a/b'), 'the value itself is never printed');
     cleanup(world.root);
   });
 });

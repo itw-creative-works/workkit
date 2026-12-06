@@ -3,19 +3,18 @@
 // The kit's test runner, over the repo at the cwd: the suites lib/pick.js
 // picks, each in a worker process on Node's own runner, a parallel wave then
 // the serial tail (the suites named `*.serial.test.js`), then the workspace
-// members' own `npm test`, a pool then the run-alone tail, totalled; non-zero on
-// any failure. Suite paths after `--` narrow the run, `--filter=<text>` its cases
-// and each member's, `--pool=<n>` how many suites or members run at once (else
-// POOL), never inside a member, `--alone=<names>` the members that run one at a
-// time after the pool. A repo reaches it through `workkit test`, the package's bin.
+// packages' own `npm test` in a pool, totalled; non-zero on any failure. Suite
+// paths after `--` narrow the run, `--filter=<text>` its cases and each
+// package's, `--pool=<n>` how many suites or packages run at once (else POOL),
+// never inside a package. A repo reaches it through `workkit test`, the package's bin.
 
 import fs from 'node:fs';
 import { constants } from 'node:os';
 import { fork } from 'node:child_process';
 import { suiteName, POOL } from './lib/suites.js';
-import { readFilter, readPool, readAlone, writtenPaths } from './lib/suite-path.js';
+import { readFilter, readPool, writtenPaths } from './lib/suite-path.js';
 import { pickSuites } from './lib/pick.js';
-import { membersOf, aloneMembers, runMember, memberOutcome, PlanError } from './lib/members.js';
+import { packagesOf, runPackage, packageOutcome, PlanError } from './lib/workspace-packages.js';
 import { runNodeTest, endedMessage, howEnded } from './lib/node-test.js';
 import { heldOutput } from './lib/held-output.js';
 import { suiteDeadline } from './lib/suite-deadline.js';
@@ -39,20 +38,18 @@ let stopping = false;
 let ending = [];
 
 // The repo the run covers, the cwd, the filter text (null without the flag),
-// the pool's width (POOL without the flag), the run-alone names (none without
-// it) and the suite paths it was handed: `--` dropped, every other argument a
-// suite path. A misused flag ends the run before any suite.
+// the pool's width (POOL without the flag) and the suite paths it was handed:
+// `--` dropped, every other argument a suite path. A misused flag ends the run before any suite.
 const parseArgs = (argv) => {
   const filtered = readFilter(argv);
   const pooled = readPool(filtered.rest);
-  const named = readAlone(pooled.rest);
-  const error = filtered.error ?? pooled.error ?? named.error;
+  const error = filtered.error ?? pooled.error;
   if (error !== null) {
     console.error(error);
     process.exit(1);
   }
   return {
-    root: process.cwd(), paths: writtenPaths(named.rest), filter: filtered.filter, pool: pooled.pool ?? POOL, alone: named.alone ?? [],
+    root: process.cwd(), paths: writtenPaths(pooled.rest), filter: filtered.filter, pool: pooled.pool ?? POOL,
   };
 };
 
@@ -67,11 +64,11 @@ const deadlineOf = () => {
   return deadline;
 };
 
-// The workspace members of <root>; a pattern the expansion refuses ends the
+// The workspace packages of <root>; a pattern the expansion refuses ends the
 // run with the publish plan's own line, a package.json that does not parse by its path.
-const membersIn = (root) => {
+const packagesIn = (root) => {
   try {
-    return membersOf(root);
+    return packagesOf(root);
   } catch (err) {
     if (!(err instanceof PlanError)) throw err;
     console.error(err.message);
@@ -80,27 +77,20 @@ const membersIn = (root) => {
 };
 
 // What one run covers, or the line that ends it before any suite: the suites
-// lib/pick.js picks, and the members with a `test` script that a run with no
-// suite path starts, under a filter too, split into the pooled and the run-alone,
-// each in folder order. A run with suite paths sets the run-alone names aside.
-const startOf = ({ root, paths, alone: names }) => {
+// lib/pick.js picks, and the workspace packages with a `test` script that a run
+// with no suite path starts, under a filter too, in folder order.
+const startOf = ({ root, paths }) => {
   const picked = pickSuites({ root, paths });
   if (picked.error !== undefined) {
     console.error(picked.error);
     process.exit(1);
   }
-  const listed = paths.length === 0 ? membersIn(root) : [];
-  const { alone, error } = aloneMembers(listed, paths.length === 0 ? names : []);
-  if (error !== null) {
-    console.error(error);
-    process.exit(1);
-  }
-  const members = listed.filter((member) => member.tested);
-  if (picked.suites.length === 0 && members.length === 0) {
+  const packages = paths.length === 0 ? packagesIn(root).filter((pkg) => pkg.tested) : [];
+  if (picked.suites.length === 0 && packages.length === 0) {
     console.error('No test file found (*.test.js, *.test.mjs, *.test.cjs)');
     process.exit(1);
   }
-  return { ...picked, pooled: members.filter((member) => !alone.has(member)), alone: members.filter((member) => alone.has(member)) };
+  return { ...picked, packages };
 };
 
 /**
@@ -131,12 +121,8 @@ const inOrder = async (items, width, start, report) => {
 
 // <text> on stdout, painted by Node's rule for it (lib/paint.js): the workers
 // write plain text, so every color the run shows is put on here.
-const show = (text, done) => process.stdout.write(paint(text, process.stdout), done);
+const show = (text) => process.stdout.write(paint(text, process.stdout));
 const showLine = (line) => show(`${line}\n`);
-
-// <text> shown, resolved once written: a member's output goes to the same
-// place straight from its own process, so nothing of ours may still be queued.
-const say = (text) => new Promise((resolve) => { show(text, resolve); });
 
 // Worker mode: runs one suite on Node's runner and sends its result as ONE
 // message, then exits 0 once its output is flushed.
@@ -219,7 +205,7 @@ const crashMessage = ({ output, code, signal, error, timedOut }, deadline) => {
 
 /**
  * One run over a repo: the whole of what `npm test` prints and exits with.
- * @param {string[]} argv `[--] [--filter=<text>] [--pool=<n>] [--alone=<names>] [suite paths...]`, or a
+ * @param {string[]} argv `[--] [--filter=<text>] [--pool=<n>] [suite paths...]`, or a
  *   worker's `--worker <suite> <start folder> [<filter text>]`
  * @returns {Promise<void>}
  */
@@ -231,7 +217,7 @@ export const main = async (argv) => {
   // run a suite starts writes no line of its own.
   const summaryFile = process.env.WORKKIT_TEST_SUMMARY;
   delete process.env.WORKKIT_TEST_SUMMARY;
-  // The file a root run names for a member's no-match line, taken out alike.
+  // The file a root run names for a package's no-match line, taken out alike.
   const noMatchFile = process.env.WORKKIT_TEST_NO_MATCH;
   delete process.env.WORKKIT_TEST_NO_MATCH;
   if (argv[0] === '--worker') {
@@ -260,7 +246,7 @@ export const main = async (argv) => {
   const start = Date.now();
   const args = parseArgs(argv);
   const { root, filter } = args;
-  const { suites, serial, pooled, alone } = startOf(args);
+  const { suites, serial, packages } = startOf(args);
 
   const allFailures = [];
   const skippedCases = [];
@@ -307,46 +293,39 @@ export const main = async (argv) => {
   }
 
   // A worker that ended while a signal is ending the run lets the wave finish:
-  // the signal's handler exits the run, so no member or totals follow.
+  // the signal's handler exits the run, so no package or totals follow.
   if (stopping) return;
 
   // Whether a case of the root's own matched the filter, skipped ones included.
   const rootMatched = passed + failed + skippedCases.length > 0;
 
   const rows = [];
-  let membersMatched = false;
-  // One finished member: its held block printed whole when it has one, then its
-  // row, counts and failure. One that ends while a signal is ending the run prints nothing.
-  const reportMember = (member, end) => {
+  let packagesMatched = false;
+  // One finished package: its held block printed whole, then its row, counts
+  // and failure. One that ends while a signal is ending the run prints nothing.
+  const reportPackage = (pkg, end) => {
     if (stopping) return;
-    if (end.output !== undefined) show(`\n▶ ${member.name}: npm test\n${end.output}`);
-    if (!end.noMatch) membersMatched = true;
-    const outcome = memberOutcome(member.name, end);
+    show(`\n▶ ${pkg.name}: npm test\n${end.output}`);
+    if (!end.noMatch) packagesMatched = true;
+    const outcome = packageOutcome(pkg.name, end);
     rows.push(outcome.row);
     passed += outcome.passed;
     failed += outcome.failed;
     if (outcome.failure) allFailures.push(outcome.failure);
   };
 
-  // The pooled members, the pool's width at a time, each on its own runner, its
+  // The packages, the pool's width at a time, each on its own runner, its
   // output held and printed in folder order as the wave's blocks are. A run a
-  // signal is ending starts no more members; its exit ends the wait.
-  const startHeld = (member) => (stopping ? new Promise(() => {}) : runMember(member, { filter, held: true }, { spawn, live }));
-  await inOrder(pooled, args.pool, startHeld, reportMember);
-
-  // Then the run-alone members, one at a time in folder order, their output live.
-  for (const member of alone) {
-    if (stopping) return;
-    await say(`\n▶ ${member.name}: npm test\n`);
-    reportMember(member, await runMember(member, { filter, held: false }, { spawn, live }));
-  }
+  // signal is ending starts no more packages; its exit ends the wait.
+  const startPackage = (pkg) => (stopping ? new Promise(() => {}) : runPackage(pkg, filter, { spawn, live }));
+  await inOrder(packages, args.pool, startPackage, reportPackage);
   if (stopping) return;
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);
   const caseNote = skippedCases.length ? `, ${skippedCases.length} case${skippedCases.length === 1 ? '' : 's'} skipped` : '';
-  const memberNote = rows.length ? `, ${rows.length} member${rows.length === 1 ? '' : 's'}` : '';
+  const packageNote = rows.length ? `, ${rows.length} package${rows.length === 1 ? '' : 's'}` : '';
   if (rows.length) showLine(`\n${rows.join('\n')}`);
-  showLine(`\n${passed} passed, ${failed} failed${caseNote} (${elapsed}s, ${reported} suite${reported === 1 ? '' : 's'}${memberNote})`);
+  showLine(`\n${passed} passed, ${failed} failed${caseNote} (${elapsed}s, ${reported} suite${reported === 1 ? '' : 's'}${packageNote})`);
   if (timings.length) {
     const slowest = timings.sort((a, b) => b.ms - a.ms).slice(0, SLOWEST);
     showLine(`slowest: ${slowest.map(({ rel, ms }) => `${rel} ${(ms / 1000).toFixed(1)}s`).join(', ')}`);
@@ -365,8 +344,8 @@ export const main = async (argv) => {
     }
   }
   // A filter that matched no case anywhere proves nothing, so it is no pass:
-  // no case of the root's own, and every member it started wrote the no-match line.
-  const noMatch = filter !== null && !rootMatched && !membersMatched;
+  // no case of the root's own, and every package it started wrote the no-match line.
+  const noMatch = filter !== null && !rootMatched && !packagesMatched;
   if (noMatch) {
     console.error(`No case matches ${filter}`);
     if (noMatchFile) fs.appendFileSync(noMatchFile, `${JSON.stringify(filter)}\n`);

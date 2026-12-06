@@ -4,8 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../../lib/harness');
 const {
   SYSTEM_PATH, which, stubToolJs, joinPath,
@@ -33,31 +34,30 @@ describe('workflow/home: the clone’s own heal', () => {
   test('the home repo gets the labels and the forms, and they are pushed', () => {
     const world = cloned();
     const { code, out, err } = heal(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
 
     const names = world.labels().map((l) => l.name);
     for (const label of ['status:inbox', 'type:idea']) {
-      expect(names.includes(label), `${label} was created on the home repo, got: ${names.join(', ')}`).toBeTruthy();
+      assert.ok(names.includes(label), `${label} was created on the home repo, got: ${names.join(', ')}`);
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(WORKFLOW_DIR, 'labels.json'), 'utf8'));
     const wanted = Object.entries(manifest.groups)
       .flatMap(([group_, spec]) => Object.keys(spec.values).map((v) => `${group_}:${v}`));
-    expect(names.length, 'the whole manifest, not a subset').toBe(wanted.length);
+    assert.strictEqual(names.length, wanted.length, 'the whole manifest, not a subset');
     const inbox = world.labels().find((l) => l.name === 'status:inbox');
-    expect(inbox.description, 'with the manifest’s own description').toBe(manifest.groups.status.values.inbox.description);
+    assert.strictEqual(inbox.description, manifest.groups.status.values.inbox.description, 'with the manifest’s own description');
 
     for (const form of forms) {
-      expect(fs.existsSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', `${form}.md`)),
-        `${form}.md landed in the clone`).toBeTruthy();
+      assert.ok(fs.existsSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', `${form}.md`)), `${form}.md landed in the clone`);
     }
 
     // The forms are files, so they are committed and pushed: a template only
     // this machine can see applies to nothing filed from a phone.
     const check = path.join(world.root, 'check');
     spawnSync('git', ['clone', '-q', world.env.WORKKIT_HOME_REMOTE, check], { encoding: 'utf8' });
-    expect(fs.existsSync(path.join(check, '.github', 'ISSUE_TEMPLATE', 'idea.md')), 'the push landed the forms').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(check, '.github', 'ISSUE_TEMPLATE', 'idea.md')), 'the push landed the forms');
     const subject = spawnSync('git', ['-C', world.tower, 'log', '-1', '--pretty=%s'], { encoding: 'utf8' }).stdout.trim();
-    expect(subject, 'in a commit that says what it is').toBe('chore(home): install the issue templates');
+    assert.strictEqual(subject, 'chore(home): install the issue templates', 'in a commit that says what it is');
     cleanup(world.root);
   });
 
@@ -74,12 +74,12 @@ describe('workflow/home: the clone’s own heal', () => {
       ].join('\n'));
     }
     const { code, out, err } = heal({ ...world, env: { ...world.env, PATH: joinPath(starts, world.env.PATH) } });
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(world.labels().some((l) => l.name === 'status:inbox'), `the heal ran: the labels were made, got: ${out}${err}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(world.labels().some((l) => l.name === 'status:inbox'), true, `the heal ran: the labels were made, got: ${out}${err}`);
     // The world's own stand-ins are Node, so any bash start at all is the kit's.
-    expect(fmtCalls(readArgv(logOf('bash'))), 'no bash was started').toBe(fmtCalls([]));
+    assert.strictEqual(fmtCalls(readArgv(logOf('bash'))), fmtCalls([]), 'no bash was started');
     const byName = readArgv(logOf('node')).filter((argv) => argv.some((a) => /standards\.(js|sh)$/.test(a)));
-    expect(fmtCalls(byName), 'and the engine was never started by a node found on PATH').toBe(fmtCalls([]));
+    assert.strictEqual(fmtCalls(byName), fmtCalls([]), 'and the engine was never started by a node found on PATH');
     cleanup(world.root);
   });
 
@@ -96,18 +96,16 @@ describe('workflow/home: the clone’s own heal', () => {
     const trace = path.join(world.root, 'git-trace.log');
     world.env.GIT_TRACE = trace;
     const { code, out } = heal(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const traced = fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8') : '';
-    expect(/built-in: git /.test(traced), 'the trace recorded the run').toBeTruthy();
-    expect(!/built-in: git (commit|push)\b/.test(traced),
-      `nothing was committed or pushed: ${traced.split('\n').filter((l) => /git (commit|push)/.test(l)).join(' | ')}`).toBeTruthy();
-    expect(spawnSync('git', ['-C', world.tower, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout, 'the clone is exactly where the first run left it').toBe(head);
-    expect(fs.readFileSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', 'bug.md'), 'utf8'), 'and an existing form is never rewritten').toBe(body);
+    assert.match(traced, /built-in: git /, 'the trace recorded the run');
+    assert.doesNotMatch(traced, /built-in: git (commit|push)\b/, `nothing was committed or pushed: ${traced.split('\n').filter((l) => /git (commit|push)/.test(l)).join(' | ')}`);
+    assert.strictEqual(spawnSync('git', ['-C', world.tower, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout, head, 'the clone is exactly where the first run left it');
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE', 'bug.md'), 'utf8'), body, 'and an existing form is never rewritten');
 
     const second = world.ghCalls().slice(before).map((c) => c.join(' '));
-    expect(second.some((c) => c.startsWith('label list')), `it still diffs the labels: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(!second.some((c) => c.startsWith('label create') || c.startsWith('label edit')),
-      `and finds nothing to create or correct: ${second.join(' | ')}`).toBeTruthy();
+    assert.ok(second.some((c) => c.startsWith('label list')), `it still diffs the labels: ${fmtCalls(world.ghCalls())}`);
+    assert.ok(!second.some((c) => c.startsWith('label create') || c.startsWith('label edit')), `and finds nothing to create or correct: ${second.join(' | ')}`);
     cleanup(world.root);
   });
 
@@ -119,16 +117,15 @@ describe('workflow/home: the clone’s own heal', () => {
     const remote = world.env.WORKKIT_HOME_REMOTE;
     fs.renameSync(remote, `${remote}.away`);
     const first = heal(world);
-    expect(first.code, `the morning carries on: ${first.out}${first.err}`).toBe(0);
-    expect(/could not push/.test(`${first.out}${first.err}`), `the failed push is named, got: ${first.out}${first.err}`).toBeTruthy();
+    assert.strictEqual(first.code, 0, `the morning carries on: ${first.out}${first.err}`);
+    assert.match(`${first.out}${first.err}`, /could not push/, `the failed push is named, got: ${first.out}${first.err}`);
     fs.renameSync(`${remote}.away`, remote);
 
     const { code, out, err } = heal(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
     const check = path.join(world.root, 'check-stranded');
     spawnSync('git', ['clone', '-q', remote, check], { encoding: 'utf8' });
-    expect(fs.existsSync(path.join(check, '.github', 'ISSUE_TEMPLATE', 'idea.md')),
-      'the stranded templates commit landed on the remote').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(check, '.github', 'ISSUE_TEMPLATE', 'idea.md')), 'the stranded templates commit landed on the remote');
     cleanup(world.root);
   });
 
@@ -139,10 +136,10 @@ describe('workflow/home: the clone’s own heal', () => {
     });
     // A step after the heal, so the caller running on is a step that ran.
     const { answers, out } = runHomeSteps(world, [['install', 'heal'], ['options', 'homeState']]);
-    expect(/nothing is cloned at .*tower/.test(out), `it names the missing clone, got: ${out}`).toBeTruthy();
-    expect(/not healed/.test(out), 'and what went unhealed is named').toBeTruthy();
-    expect(answers.length, `a heal that cannot run never stops its caller: ${JSON.stringify(answers)}`).toBe(2);
-    expect(!world.ghCalls().some((c) => c[0] === 'label'), 'nothing was asked of GitHub').toBeTruthy();
+    assert.match(out, /nothing is cloned at .*tower/, `it names the missing clone, got: ${out}`);
+    assert.match(out, /not healed/, 'and what went unhealed is named');
+    assert.strictEqual(answers.length, 2, `a heal that cannot run never stops its caller: ${JSON.stringify(answers)}`);
+    assert.ok(!world.ghCalls().some((c) => c[0] === 'label'), 'nothing was asked of GitHub');
     cleanup(world.root);
   });
 
@@ -154,9 +151,9 @@ describe('workflow/home: the clone’s own heal', () => {
     fs.mkdirSync(other, { recursive: true });
     spawnSync('git', ['init', '-q', other], { encoding: 'utf8' });
     const res = run(process.execPath, [path.join(WORKFLOW_DIR, 'standards.js'), '--home', other], { env: world.env });
-    expect(res.status, 'it refuses').toBe(1);
-    expect(/not the tower clone/.test(res.stderr || ''), `and says why, got: ${res.stderr}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(other, '.github')), 'nothing was written into it').toBeTruthy();
+    assert.strictEqual(res.status, 1, 'it refuses');
+    assert.match(res.stderr, /not the tower clone/, `and says why, got: ${res.stderr}`);
+    assert.ok(!fs.existsSync(path.join(other, '.github')), 'nothing was written into it');
     cleanup(world.root);
   });
 
@@ -170,10 +167,10 @@ describe('workflow/home: the clone’s own heal', () => {
     const world = cloned();
     fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, ...FORM.split('/')), EDIT);
     const { code, out } = heal(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const body = fs.readFileSync(healedBug(world), 'utf8');
-    expect(body, 'the clone holds the kit’s committed bug form, byte for byte').toBe(kitCommitted(world, FORM));
-    expect(!body.includes('not yet committed'), 'and the edit stayed in the kit folder').toBeTruthy();
+    assert.strictEqual(body, kitCommitted(world, FORM), 'the clone holds the kit’s committed bug form, byte for byte');
+    assert.ok(!body.includes('not yet committed'), 'and the edit stayed in the kit folder');
     cleanup(world.root);
   });
 
@@ -182,9 +179,8 @@ describe('workflow/home: the clone’s own heal', () => {
     world.env.WORKKIT_KIT_DIR = mkKitCopy(world.root);
     fs.appendFileSync(path.join(world.env.WORKKIT_KIT_DIR, ...FORM.split('/')), EDIT);
     const { code, out } = heal(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(fs.readFileSync(healedBug(world), 'utf8').includes('not yet committed'),
-      'the folder’s bug form, edit included, reached the clone').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.ok(fs.readFileSync(healedBug(world), 'utf8').includes('not yet committed'), 'the folder’s bug form, edit included, reached the clone');
     cleanup(world.root);
   });
 
@@ -198,20 +194,19 @@ describe('workflow/home: the clone’s own heal', () => {
     git(holder, 'init', '-q', '-b', 'main');
     git(holder, 'add', 'README.md');
     const res = git(holder, '-c', 'user.name=kit', '-c', 'user.email=kit@localhost', 'commit', '-q', '-m', 'chore: a readme');
-    expect(res.status, `the holder committed: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the holder committed: ${res.stderr}`);
     git(holder, 'add', 'kit');
     world.env.WORKKIT_KIT_DIR = kit;
     const head = git(world.tower, 'rev-parse', 'HEAD').stdout;
     const before = world.ghCalls().length;
 
     const { code, out } = heal(world);
-    expect(code, `a heal that cannot run never stops its caller: ${out}`).toBe(0);
-    expect(out.includes('labels and issue templates were not healed'), `it names what went unhealed, got: ${out}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE')), 'no form was written').toBeTruthy();
-    expect(git(world.tower, 'rev-parse', 'HEAD').stdout, 'and nothing was committed').toBe(head);
+    assert.strictEqual(code, 0, `a heal that cannot run never stops its caller: ${out}`);
+    assert.ok(out.includes('labels and issue templates were not healed'), `it names what went unhealed, got: ${out}`);
+    assert.ok(!fs.existsSync(path.join(world.tower, '.github', 'ISSUE_TEMPLATE')), 'no form was written');
+    assert.strictEqual(git(world.tower, 'rev-parse', 'HEAD').stdout, head, 'and nothing was committed');
     const calls = world.ghCalls().slice(before).map((c) => c.join(' '));
-    expect(!calls.some((c) => c.startsWith('label create') || c.startsWith('label edit')),
-      `and no label was written, got: ${calls.join(' | ')}`).toBeTruthy();
+    assert.ok(!calls.some((c) => c.startsWith('label create') || c.startsWith('label edit')), `and no label was written, got: ${calls.join(' | ')}`);
     cleanup(world.root);
   });
 });

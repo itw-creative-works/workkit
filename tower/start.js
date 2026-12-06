@@ -20,7 +20,7 @@ if (require.main === module) {
 }
 
 const path = require('path');
-const { setTimeout: delay } = require('timers/promises');
+const { setTimeout: sleep } = require('timers/promises');
 const { holdSignals } = require('../workflow/lib/interrupt');
 const { portPids, endPid } = require('../workflow/lib/ports');
 const { spawn } = require('../workflow/lib/run');
@@ -108,11 +108,11 @@ const endOf = (stream) => new Promise((resolve) => {
 
 /** Settles once every one of <streams> has ended, or after DRAIN_MS, whichever comes first. */
 const drained = (streams) => {
-  let bound;
+  const bound = new AbortController();
   return Promise.race([
     Promise.all(streams.map(endOf)),
-    new Promise((resolve) => { bound = setTimeout(resolve, DRAIN_MS); }),
-  ]).finally(() => clearTimeout(bound));
+    sleep(DRAIN_MS, undefined, { signal: bound.signal }),
+  ]).finally(() => bound.abort());
 };
 
 /**
@@ -194,7 +194,11 @@ const endListener = async (pid, signal) => {
 const freeWithin = async (port, ms, run) => {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline && (await portPids(port)).length > 0) {
-    await Promise.race([delay(PORT_POLL_MS), run.woken]);
+    const bound = new AbortController();
+    await Promise.race([
+      sleep(PORT_POLL_MS, undefined, { signal: bound.signal }),
+      run.woken,
+    ]).finally(() => bound.abort());
     if (await run.hold.interrupted()) return;
   }
 };

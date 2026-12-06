@@ -1,12 +1,14 @@
 // The ship commands' world: a committed repo whose `.workkit/settings.json`
 // turns workkit on and declares hooks, and `node workflow/ship/<name>.js` run
 // under a scratch home with only node and the system tools on PATH. Consumers:
-// test/scripts/ship-cut.test.js and test/scripts/ship-deploy.test.js;
-// ship-hooks, publish-plan and ci-scripts its `enabledWith`, ship-hooks its `lines`.
+// test/scripts/ship-cut, ship-deploy, ship-commit, ship-push, ship-close and
+// githooks, ship-commit, ship-push and ship-close its `OPT_OUTS` too; ship-hooks,
+// publish-plan and ci-scripts its `enabledWith`, ship-hooks its `lines`.
 
 const fs = require('fs');
 const path = require('path');
-const { expect, SPAWN_DEADLINE } = require('./harness');
+const assert = require('node:assert/strict');
+const { SPAWN_DEADLINE } = require('./harness');
 const {
   NODE_DIR, SYSTEM_PATH, joinPath, shellPath, spawnSync,
 } = require('./platform');
@@ -40,9 +42,9 @@ const mkShipRepo = (files) => {
 
 /**
  * `node workflow/ship/<name>.js <args>` from `cwd` under the repo's scratch
- * home, PATH being `binDirs`, node (npm beside it) and the system tools.
+ * home, PATH being `binDirs`, node (npm beside it) and the system tools, `input` on its stdin.
  */
-const runShip = (g, name, args = [], { cwd = g.repo, binDirs = [] } = {}) => {
+const runShip = (g, name, args = [], { cwd = g.repo, binDirs = [], input = '' } = {}) => {
   const res = spawnSync(process.execPath, [path.join(SHIP, `${name}.js`), ...args], {
     cwd,
     env: {
@@ -50,16 +52,29 @@ const runShip = (g, name, args = [], { cwd = g.repo, binDirs = [] } = {}) => {
       PATH: joinPath(...binDirs, NODE_DIR, SYSTEM_PATH),
       NPM_CONFIG_UPDATE_NOTIFIER: 'false',
     },
-    input: '',
+    input,
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `ship ${name} finished (no timeout, no signal): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `ship ${name} finished (no timeout, no signal): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
 const lines = (text) => text.split('\n').filter(Boolean);
 
+// The two repos that have not opted in, each a step committing it onto a ship
+// world: no `.workkit/settings.json`, and one saying `"enabled": false`.
+const OPT_OUTS = [
+  ['no .workkit/settings.json', (g) => g.git('rm', '-q', '.workkit/settings.json')],
+  ['"enabled": false', (g) => {
+    g.write('.workkit/settings.json', '{\n  "enabled": false\n}\n');
+    g.git('add', '.workkit/settings.json');
+  }],
+].map(([name, step]) => [name, (g) => {
+  step(g);
+  g.git('commit', '-q', '-m', 'chore: opt out');
+}]);
+
 module.exports = {
-  enabledWith, mkShipRepo, runShip, lines,
+  enabledWith, mkShipRepo, runShip, lines, OPT_OUTS,
 };

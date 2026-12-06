@@ -3,7 +3,8 @@
 // The shared prologue (the world factory, the server start, the request helpers) is ./helpers.js.
 //
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { underEnv } = require('../../lib/under-env');
 const {
   cleanup, SLUG, mkWorld, start, raw, ghCalls,
@@ -15,14 +16,14 @@ describe('tower/api/server: who may reach the tower', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const res = await raw(c, { path: '/api/repos', headers: { host: 'evil.example.com' } });
-    expect(res.status, 'a page that resolved its own name here gets nothing').toBe(403);
-    expect(/host not allowed/.test(res.text), 'the reason names it').toBeTruthy();
+    assert.strictEqual(res.status, 403, 'a page that resolved its own name here gets nothing');
+    assert.match(res.text, /host not allowed/, 'the reason names it');
     const ok = await raw(c, { path: '/api/repos', headers: { host: `localhost:${c.port}` } });
-    expect(ok.status, 'localhost is on the list, port and all').toBe(200);
+    assert.strictEqual(ok.status, 200, 'localhost is on the list, port and all');
     // The IPv6 loopback arrives bracketed - the allowlist must survive its own
     // URL-parse normalization (a bare ::1 in the constant silently drops out).
     const six = await raw(c, { path: '/api/repos', headers: { host: `[::1]:${c.port}` } });
-    expect(six.status, 'the IPv6 loopback is local too').toBe(200);
+    assert.strictEqual(six.status, 200, 'the IPv6 loopback is local too');
     cleanup(w.root);
   });
 
@@ -34,15 +35,15 @@ describe('tower/api/server: who may reach the tower', () => {
     // `evil.com@localhost` would answer `localhost` and pass an allowlist that
     // has never heard of evil.com. Neither header has a userinfo component.
     const host = await raw(c, { path: '/api/repos', headers: { host: 'evil.com@localhost' } });
-    expect(host.status, 'the Host gate is not walked through').toBe(403);
-    expect(!/"slug"/.test(host.text), 'and no roster leaked').toBeTruthy();
+    assert.strictEqual(host.status, 403, 'the Host gate is not walked through');
+    assert.doesNotMatch(host.text, /"slug"/, 'and no roster leaked');
 
     const origin = await raw(c, {
       path: '/api/repos',
       headers: { host: `127.0.0.1:${c.port}`, origin: 'http://evil.com@localhost' },
     });
-    expect(origin.status, 'the Origin gate is not either').toBe(403);
-    expect(origin.headers['access-control-allow-origin'], 'and nothing is echoed back').toBe(undefined);
+    assert.strictEqual(origin.status, 403, 'the Origin gate is not either');
+    assert.strictEqual(origin.headers['access-control-allow-origin'], undefined, 'and nothing is echoed back');
     cleanup(w.root);
   });
 
@@ -55,8 +56,8 @@ describe('tower/api/server: who may reach the tower', () => {
       path: '/api/intake',
       headers: { host: `127.0.0.1:${c.port}` },
     });
-    expect(res.status, 'it falls through to the method check like any other verb').toBe(405);
-    expect(res.headers['access-control-allow-methods'], 'no preflight answer').toBe(undefined);
+    assert.strictEqual(res.status, 405, 'it falls through to the method check like any other verb');
+    assert.strictEqual(res.headers['access-control-allow-methods'], undefined, 'no preflight answer');
     cleanup(w.root);
   });
 
@@ -65,15 +66,15 @@ describe('tower/api/server: who may reach the tower', () => {
     const c = await start(w, { allowHosts: ['tower.tailnet.ts.net'] });
     t.after(() => c.stop());
     const res = await raw(c, { path: '/api/repos', headers: { host: 'tower.tailnet.ts.net' } });
-    expect(res.status, 'tailscale serve fronts the tower under its own name').toBe(200);
+    assert.strictEqual(res.status, 200, 'tailscale serve fronts the tower under its own name');
 
     await underEnv({ TOWER_ALLOW_HOST: 'mac.tailnet.ts.net, other.example' }, async () => {
       const env = await start(w);
       t.after(() => env.stop());
       const viaEnv = await raw(env, { path: '/api/repos', headers: { host: 'mac.tailnet.ts.net' } });
-      expect(viaEnv.status, 'TOWER_ALLOW_HOST is the deployment knob').toBe(200);
+      assert.strictEqual(viaEnv.status, 200, 'TOWER_ALLOW_HOST is the deployment knob');
       const off = await raw(env, { path: '/api/repos', headers: { host: 'nope.example' } });
-      expect(off.status, 'and it extends the list rather than opening it').toBe(403);
+      assert.strictEqual(off.status, 403, 'and it extends the list rather than opening it');
     });
     cleanup(w.root);
   });
@@ -88,9 +89,9 @@ describe('tower/api/server: who may reach the tower', () => {
       headers: { host: `127.0.0.1:${c.port}`, origin: 'https://evil.example.com', 'content-type': 'application/json' },
       body: JSON.stringify({ repo: SLUG, title: 'Cross-site' }),
     });
-    expect(res.status, 'refused').toBe(403);
-    expect(/origin not allowed/.test(res.text), 'the reason names it').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'gh never ran').toBe(0);
+    assert.strictEqual(res.status, 403, 'refused');
+    assert.match(res.text, /origin not allowed/, 'the reason names it');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran');
     cleanup(w.root);
   });
 
@@ -104,8 +105,8 @@ describe('tower/api/server: who may reach the tower', () => {
       headers: { host: `127.0.0.1:${c.port}`, origin: `http://127.0.0.1:${c.port}`, 'content-type': 'application/json' },
       body: JSON.stringify({ repo: SLUG, title: 'From the page' }),
     });
-    expect(same.status, 'a browser sends Origin on a same-origin POST').toBe(200);
-    expect(/"ok":true/.test(same.text), 'filed').toBeTruthy();
+    assert.strictEqual(same.status, 200, 'a browser sends Origin on a same-origin POST');
+    assert.match(same.text, /"ok":true/, 'filed');
 
     const curl = await raw(c, {
       method: 'POST',
@@ -113,8 +114,8 @@ describe('tower/api/server: who may reach the tower', () => {
       headers: { host: `127.0.0.1:${c.port}`, 'content-type': 'application/json' },
       body: JSON.stringify({ repo: SLUG, title: 'From curl' }),
     });
-    expect(curl.status, 'no Origin at all is a non-browser client').toBe(200);
-    expect(ghCalls(w, 'issue').length, 'both filings went through').toBe(2);
+    assert.strictEqual(curl.status, 200, 'no Origin at all is a non-browser client');
+    assert.strictEqual(ghCalls(w, 'issue').length, 2, 'both filings went through');
     cleanup(w.root);
   });
 });
@@ -128,10 +129,10 @@ describe('tower/api/server: CORS for the dashboard origin', () => {
       path: '/api/repos',
       headers: { host: `127.0.0.1:${c.port}`, origin: 'https://localhost:4300' },
     });
-    expect(res.status, 'the dashboard reads the board').toBe(200);
-    expect(res.headers['access-control-allow-origin'], 'echoed, so the browser keeps the body').toBe('https://localhost:4300');
-    expect(res.headers.vary, 'and a shared cache cannot mix two origins up').toBe('Origin');
-    expect(/"slug"/.test(res.text), 'the body is the real answer').toBeTruthy();
+    assert.strictEqual(res.status, 200, 'the dashboard reads the board');
+    assert.strictEqual(res.headers['access-control-allow-origin'], 'https://localhost:4300', 'echoed, so the browser keeps the body');
+    assert.strictEqual(res.headers.vary, 'Origin', 'and a shared cache cannot mix two origins up');
+    assert.match(res.text, /"slug"/, 'the body is the real answer');
     cleanup(w.root);
   });
 
@@ -143,9 +144,9 @@ describe('tower/api/server: CORS for the dashboard origin', () => {
       path: '/api/repos',
       headers: { host: `127.0.0.1:${c.port}`, origin: 'https://evil.example.com' },
     });
-    expect(res.status, 'refused outright').toBe(403);
-    expect(res.headers['access-control-allow-origin'], 'no header').toBe(undefined);
-    expect(!/"slug"/.test(res.text), 'and no board in the body').toBeTruthy();
+    assert.strictEqual(res.status, 403, 'refused outright');
+    assert.strictEqual(res.headers['access-control-allow-origin'], undefined, 'no header');
+    assert.doesNotMatch(res.text, /"slug"/, 'and no board in the body');
     cleanup(w.root);
   });
 
@@ -163,11 +164,11 @@ describe('tower/api/server: CORS for the dashboard origin', () => {
         'access-control-request-headers': 'content-type',
       },
     });
-    expect(res.status, 'answered, not 405').toBe(204);
-    expect(res.headers['access-control-allow-origin'], 'for this origin').toBe('https://localhost:4300');
-    expect(/POST/.test(res.headers['access-control-allow-methods']), 'the write method is allowed').toBeTruthy();
-    expect(/content-type/.test(res.headers['access-control-allow-headers']), 'and the JSON content type').toBeTruthy();
-    expect(Number(res.headers['access-control-max-age']) > 0, 'cached, so every filing is not two round trips').toBeTruthy();
+    assert.strictEqual(res.status, 204, 'answered, not 405');
+    assert.strictEqual(res.headers['access-control-allow-origin'], 'https://localhost:4300', 'for this origin');
+    assert.match(res.headers['access-control-allow-methods'], /POST/, 'the write method is allowed');
+    assert.match(res.headers['access-control-allow-headers'], /content-type/, 'and the JSON content type');
+    assert.ok(Number(res.headers['access-control-max-age']) > 0, 'cached, so every filing is not two round trips');
     cleanup(w.root);
   });
 
@@ -180,8 +181,8 @@ describe('tower/api/server: CORS for the dashboard origin', () => {
       path: '/api/intake',
       headers: { host: `127.0.0.1:${c.port}`, origin: 'https://evil.example.com', 'access-control-request-method': 'POST' },
     });
-    expect(res.status, 'the preflight is judged by the same allowlist').toBe(403);
-    expect(res.headers['access-control-allow-origin'], 'and says nothing else').toBe(undefined);
+    assert.strictEqual(res.status, 403, 'the preflight is judged by the same allowlist');
+    assert.strictEqual(res.headers['access-control-allow-origin'], undefined, 'and says nothing else');
     cleanup(w.root);
   });
 
@@ -199,9 +200,9 @@ describe('tower/api/server: CORS for the dashboard origin', () => {
       },
       body: JSON.stringify({ repo: SLUG, title: 'From the dashboard' }),
     });
-    expect(res.status, 'filed').toBe(200);
-    expect(res.headers['access-control-allow-origin'], 'and the answer is readable to the page').toBe('https://localhost:4300');
-    expect(ghCalls(w, 'issue').length, 'gh ran once').toBe(1);
+    assert.strictEqual(res.status, 200, 'filed');
+    assert.strictEqual(res.headers['access-control-allow-origin'], 'https://localhost:4300', 'and the answer is readable to the page');
+    assert.strictEqual(ghCalls(w, 'issue').length, 1, 'gh ran once');
     cleanup(w.root);
   });
 });

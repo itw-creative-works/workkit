@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../lib/harness');
 const { homeEnv, samePath } = require('../lib/platform');
 const { proofBase, plantRun } = require('../lib/workflow-home');
@@ -22,14 +23,14 @@ const kit = require('../../workflow/lib/proof-dir');
 describe('proofDir', () => {
   test('two calls each make their own new folder under <HOME>/.cache/workkit/proof, which proofBase names; none under WORKFLOW_HOME', async () => {
     const base = proofBase(HOME);
-    expect(samePath(await kit.proofBase(), base, process.platform), `proofBase names ${base}`).toBe(true);
+    assert.strictEqual(samePath(await kit.proofBase(), base, process.platform), true, `proofBase names ${base}`);
     const [a, b] = [await kit.proofDir(), await kit.proofDir()];
     for (const made of [a, b]) {
-      expect(samePath(path.dirname(made), base, process.platform), `${made} sits directly under ${base}`).toBe(true);
-      expect(fs.statSync(made).isDirectory(), `${made} was made`).toBe(true);
+      assert.strictEqual(samePath(path.dirname(made), base, process.platform), true, `${made} sits directly under ${base}`);
+      assert.strictEqual(fs.statSync(made).isDirectory(), true, `${made} was made`);
     }
-    expect(samePath(a, b, process.platform), `two folders: ${a} and ${b}`).toBe(false);
-    expect(fs.readdirSync(WORKFLOW_HOME).join(','), 'nothing made in the WORKFLOW_HOME folder').toBe('');
+    assert.strictEqual(samePath(a, b, process.platform), false, `two folders: ${a} and ${b}`);
+    assert.deepStrictEqual(fs.readdirSync(WORKFLOW_HOME), [], 'nothing made in the WORKFLOW_HOME folder');
   });
 
   test('a run folder changed over a day ago is removed first; one changed within the day and an old one holding live/ stay', async () => {
@@ -38,9 +39,9 @@ describe('proofDir', () => {
     plantRun(HOME, 'kept1', 2, 'live/x');
     const made = await kit.proofDir();
     const base = proofBase(HOME);
-    expect(fs.existsSync(path.join(base, 'stale1')), 'the stale run folder is gone').toBe(false);
-    expect(fs.readFileSync(path.join(base, 'fresh1', 'copy', 'left.js'), 'utf8'), 'the fresh run folder is whole').toBe('');
-    expect(fs.readFileSync(path.join(base, 'kept1', 'live', 'x'), 'utf8'), 'the old folder holding live/ is whole').toBe('');
-    expect(samePath(path.dirname(made), base, process.platform), `the new folder ${made} sits under ${base}`).toBe(true);
+    assert.strictEqual(fs.existsSync(path.join(base, 'stale1')), false, 'the stale run folder is gone');
+    assert.strictEqual(fs.readFileSync(path.join(base, 'fresh1', 'copy', 'left.js'), 'utf8'), '', 'the fresh run folder is whole');
+    assert.strictEqual(fs.readFileSync(path.join(base, 'kept1', 'live', 'x'), 'utf8'), '', 'the old folder holding live/ is whole');
+    assert.strictEqual(samePath(path.dirname(made), base, process.platform), true, `the new folder ${made} sits under ${base}`);
   });
 });

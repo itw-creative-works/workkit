@@ -13,8 +13,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  endTree, until, expect, pidIn, alive, start, mkTmp,
+  endTree, pidIn, alive, start, mkTmp, SPAWN_DEADLINE,
 } = require('./harness');
 const {
   IS_WINDOWS, jsPath, spawnSync, RUN_JS,
@@ -53,9 +54,9 @@ const rootHolding = (body) => {
 /** A scratch folder whose `.workkit/settings.json` sets `tests.check` to <check>. */
 const rootWith = (check) => rootHolding(checkSettings(check));
 
-/** The pid <file> holds, once the command has written it. */
-const pidOf = async (file) => {
-  expect(await until(() => pidIn(file) > 0), `no pid was written to ${file}`).toBeTruthy();
+/** The pid <file> holds, once the command has written it; <t> the case's context, whose waitFor waits. */
+const pidOf = async (t, file) => {
+  await t.waitFor(() => assert.ok(pidIn(file) > 0, `no pid was written to ${file}`), { timeout: SPAWN_DEADLINE });
   return pidIn(file);
 };
 
@@ -118,12 +119,12 @@ const writesAfter = (trigger, file, ms, text, stays = false) => {
 /** A pid no process can hold: the <nth> one (0 the first), each another, for a case that needs two. */
 const deadPid = (nth = 0) => {
   const pid = NO_PID + 4 * nth;
-  expect(!alive(pid), `the pid ${pid} is gone`).toBeTruthy();
+  assert.ok(!alive(pid), `the pid ${pid} is gone`);
   return pid;
 };
 
-/** The names <lock> holds, sorted, as one comparable string; `(none)` once the folder is gone. */
-const holding = (lock) => (fs.existsSync(lock) ? fs.readdirSync(lock).sort().join(' ') : '(none)');
+/** The names <lock> holds, sorted; null once the folder is gone. */
+const holding = (lock) => (fs.existsSync(lock) ? fs.readdirSync(lock).sort() : null);
 
 /**
  * The node argv of a call attached to supervisor <pid>'s run through attachRun
@@ -165,7 +166,7 @@ const nodeBody = (pidFile, command, cleanup = '() => {}') => [process.execPath, 
 const launchBody = (dir, argv, { root, env = process.env, cwd } = {}) => {
   const res = spawnSync(process.execPath, [path.join(LIB, 'detach.js'), path.join(dir, 'log'), path.join(dir, 'done'),
     ...(root ? ['--root', root] : []), '--', ...argv], { env, cwd, encoding: 'utf8' });
-  expect(res.status, `detach.js exits 0, stderr: ${res.stderr}`).toBe(0);
+  assert.strictEqual(res.status, 0, `detach.js exits 0, stderr: ${res.stderr}`);
   return Number(res.stdout.trim());
 };
 

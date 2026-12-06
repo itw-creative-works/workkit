@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf, mergedSettings } = require('../lib/mods-inputs');
 
 const REPO = path.join(__dirname, '..', '..');
@@ -19,26 +20,26 @@ const settings = (manager) => ({ enabled: true, manager });
 describe('manager-profile: injection by session tier', () => {
   test('frontier session injects the profile with the advisor-redundant clause', () => {
     const ctx = ctxFor(MODELS.fable);
-    expect(ctx.includes('MANAGER'), 'no MANAGER block').toBeTruthy();
-    expect(ctx.includes('never pass a model param'), 'missing the resolver rule').toBeTruthy();
-    expect(ctx.includes('redundant'), 'frontier session should get the redundant clause').toBeTruthy();
-    expect(!ctx.includes('Consult the workkit:advisor'), 'frontier session must not be told to consult').toBeTruthy();
-    expect(ctx.includes('workkit:scout') && ctx.includes('workkit:worker') && ctx.includes('workkit:verifier'), 'crew names must be plugin-namespaced').toBeTruthy();
-    expect(!ctx.includes('agents/README.md'), 'no personal-tree citation').toBeTruthy();
-    expect(ctx.includes('write the brief to a file'), 'handoff convention inlined').toBeTruthy();
-    expect(ctx.includes('chat summary, never a file'), 'brief files gated on an actual dispatch').toBeTruthy();
+    assert.ok(ctx.includes('MANAGER'), 'no MANAGER block');
+    assert.ok(ctx.includes('never pass a model param'), 'missing the resolver rule');
+    assert.ok(ctx.includes('redundant'), 'frontier session should get the redundant clause');
+    assert.ok(!ctx.includes('Consult the workkit:advisor'), 'frontier session must not be told to consult');
+    assert.ok(ctx.includes('workkit:scout') && ctx.includes('workkit:worker') && ctx.includes('workkit:verifier'), 'crew names must be plugin-namespaced');
+    assert.ok(!ctx.includes('agents/README.md'), 'no personal-tree citation');
+    assert.ok(ctx.includes('write the brief to a file'), 'handoff convention inlined');
+    assert.ok(ctx.includes('chat summary, never a file'), 'brief files gated on an actual dispatch');
   });
   test('workhorse session injects with the consult clause', () => {
     const ctx = ctxFor(MODELS.opus);
-    expect(ctx.includes('Consult the workkit:advisor'), 'workhorse session should consult the advisor').toBeTruthy();
-    expect(!ctx.includes('redundant'), 'workhorse session must not get the redundant clause').toBeTruthy();
+    assert.ok(ctx.includes('Consult the workkit:advisor'), 'workhorse session should consult the advisor');
+    assert.ok(!ctx.includes('redundant'), 'workhorse session must not get the redundant clause');
   });
   test('unknown session injects (default-frontier rationale)', () => {
-    expect(ctxFor('').includes('MANAGER'), 'an unknown tier still injects').toBeTruthy();
+    assert.ok(ctxFor('').includes('MANAGER'), 'an unknown tier still injects');
   });
   for (const rung of ['sonnet', 'haiku']) {
     test(`${rung} session is solo: no output at all`, () => {
-      expect(ctxFor(MODELS[rung]), 'solo').toBe('');
+      assert.strictEqual(ctxFor(MODELS[rung]), '', 'solo');
     });
   }
 });
@@ -47,46 +48,60 @@ describe('manager-profile: the injection is the delegation core only', () => {
   test('the injection stays under 1800 characters on both rungs', () => {
     for (const rung of ['fable', 'opus']) {
       const ctx = ctxFor(MODELS[rung]);
-      expect(ctx.length < 1800, `${rung} injection is ${ctx.length} chars`).toBeTruthy();
+      assert.ok(ctx.length < 1800, `${rung} injection is ${ctx.length} chars`);
     }
   });
   test('the watching clause names docs/agents.md § Watching a run on both rungs', () => {
     const clause = 'docs/agents.md § Watching a run';
-    expect(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the watching clause').toBeTruthy();
-    expect(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the watching clause').toBeTruthy();
+    assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the watching clause');
+    assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the watching clause');
   });
   test('the one-shape clause names docs/agents.md § File-handoff convention on both rungs', () => {
     const clause = 'docs/agents.md § File-handoff convention';
-    expect(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-shape clause').toBeTruthy();
-    expect(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-shape clause').toBeTruthy();
+    assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-shape clause');
+    assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-shape clause');
+  });
+  test('both rungs carry the item line and the question shape', () => {
+    const SHAPE = ['Every item a numbered bullet', '**N. [repo#N](url) [status]: five words:**', 'lettered choices', '(Recommended)'];
+    for (const rung of ['fable', 'opus']) {
+      const missing = SHAPE.filter((part) => !ctxFor(MODELS[rung]).includes(part));
+      assert.deepStrictEqual(missing, [], `${rung} injection lacks these parts`);
+    }
+  });
+  test('the ask-flow clause names docs/agents.md § Batches on both rungs', () => {
+    const PARTS = ['Each owner ask, even mid-build, runs its own flow beside the running work', 'docs/agents.md § Batches'];
+    for (const rung of ['fable', 'opus']) {
+      const missing = PARTS.filter((part) => !ctxFor(MODELS[rung]).includes(part));
+      assert.deepStrictEqual(missing, [], `${rung} injection lacks these parts`);
+    }
   });
   test('the one-time clause follows the findings sentence on both rungs', () => {
     const clause = 'findings.file is on. A one-time problem';
-    expect(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-time clause').toBeTruthy();
-    expect(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-time clause').toBeTruthy();
+    assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the one-time clause');
+    assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-time clause');
   });
 });
 
 describe('manager-profile: layered overrides (repo > user > ladder)', () => {
   test('enabled: false silences a frontier session', () => {
-    expect(ctxFor(MODELS.fable, config(undefined, settings({ enabled: false }))), 'silenced').toBe('');
+    assert.strictEqual(ctxFor(MODELS.fable, config(undefined, settings({ enabled: false }))), '', 'silenced');
   });
   test('a repo workhorse override makes a sonnet session manager-capable', () => {
     const ctx = ctxFor(MODELS.sonnet, config(undefined, settings({ tiers: { workhorse: 'sonnet' } })));
-    expect(ctx.includes('MANAGER'), 'the overridden workhorse tier should inject').toBeTruthy();
-    expect(ctx.includes('Consult the workkit:advisor'), 'a workhorse session should consult the advisor').toBeTruthy();
+    assert.ok(ctx.includes('MANAGER'), 'the overridden workhorse tier should inject');
+    assert.ok(ctx.includes('Consult the workkit:advisor'), 'a workhorse session should consult the advisor');
   });
   test('a user-layer frontier override drives the advisor clause', () => {
     const user = { version: 1, repos: {}, manager: { tiers: { frontier: 'opus' } } };
-    expect(ctxFor(MODELS.opus, config(user, undefined)).includes('redundant'), 'an opus session under a frontier: opus override IS the advisor').toBeTruthy();
+    assert.ok(ctxFor(MODELS.opus, config(user, undefined)).includes('redundant'), 'an opus session under a frontier: opus override IS the advisor');
   });
   test('a repo without a manager block changes nothing', () => {
-    expect(ctxFor(MODELS.fable, config(undefined, { version: 1, enabled: false })).includes('MANAGER'), 'the workflow key is not the manager key').toBeTruthy();
+    assert.ok(ctxFor(MODELS.fable, config(undefined, { version: 1, enabled: false })).includes('MANAGER'), 'the workflow key is not the manager key');
   });
 });
 
 describe('manager-profile: robustness', () => {
   test('missing ladder still injects, the tiers coming from the kit defaults', () => {
-    expect(ctxFor(MODELS.fable, config(undefined, undefined, null)).includes('MANAGER'), 'the defaults\' tier names').toBeTruthy();
+    assert.ok(ctxFor(MODELS.fable, config(undefined, undefined, null)).includes('MANAGER'), 'the defaults\' tier names');
   });
 });

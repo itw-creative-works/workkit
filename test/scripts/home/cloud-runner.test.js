@@ -4,8 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, SPAWN_DEADLINE,
+  describe, test, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   NODE_DIR, joinPath, spawnSync,
@@ -60,12 +61,12 @@ describe('workflow/home: the cloud brief runner', () => {
     const world = mkWorld();
     Object.assign(world.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true' });
     const { code, out } = seeded(world);
-    expect(code, `it wrote something: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `it wrote something: ${out}`);
     for (const { src, dest } of runnerPairs()) {
-      expect(fs.existsSync(path.join(world.tower, dest)), `${dest} is in the clone`).toBeTruthy();
-      expect(fs.readFileSync(path.join(world.tower, dest), 'utf8'), `${dest} is the kit's committed ${src}, byte for byte`).toBe(kitCommitted(world, src));
+      assert.ok(fs.existsSync(path.join(world.tower, dest)), `${dest} is in the clone`);
+      assert.strictEqual(fs.readFileSync(path.join(world.tower, dest), 'utf8'), kitCommitted(world, src), `${dest} is the kit's committed ${src}, byte for byte`);
     }
-    expect(fs.existsSync(path.join(world.tower, '.github', 'workflows', 'brief.yml')), 'the workflow is where Actions looks for it').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(world.tower, '.github', 'workflows', 'brief.yml')), 'the workflow is where Actions looks for it');
     cleanup(world.root);
   });
 
@@ -75,7 +76,7 @@ describe('workflow/home: the cloud brief runner', () => {
     // brief without the block and a history that quietly stops accruing.
     const dests = runnerPairs().map((pair) => pair.dest);
     for (const dest of ['brief/jobs/morning/brief/stats.js', 'brief/tower/api/lib/history.js']) {
-      expect(dests.includes(dest), `${dest} is on the runner's list`).toBeTruthy();
+      assert.ok(dests.includes(dest), `${dest} is on the runner's list`);
     }
   });
 
@@ -89,7 +90,7 @@ describe('workflow/home: the cloud brief runner', () => {
     const res = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(entry)})`], {
       encoding: 'utf8', timeout: SPAWN_DEADLINE,
     });
-    expect(res.status, `the seeded composer loads from the clone alone: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the seeded composer loads from the clone alone: ${res.stderr}`);
     cleanup(world.root);
   });
 
@@ -102,8 +103,8 @@ describe('workflow/home: the cloud brief runner', () => {
     const res = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify([...require(${JSON.stringify(board)}).labelGroups()]))`], {
       encoding: 'utf8', timeout: SPAWN_DEADLINE,
     });
-    expect(res.status, `the seeded board loads from the clone alone: ${res.stderr}`).toBe(0);
-    expect(JSON.parse(res.stdout).includes('status'), `the copy's board reads the status group: ${res.stdout}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the seeded board loads from the clone alone: ${res.stderr}`);
+    assert.ok(JSON.parse(res.stdout).includes('status'), `the copy's board reads the status group: ${res.stdout}`);
     cleanup(world.root);
   });
 
@@ -117,15 +118,15 @@ describe('workflow/home: the cloud brief runner', () => {
     // The runner's node, after the fake tools so a global `claude` beside it stays hidden.
     const env = { ...cloud.env, PATH: joinPath(path.join(cloud.root, 'bin'), NODE_DIR, cloud.env.PATH) };
     const command = composeRun(world.tower);
-    expect(/^\S+( \S+)*$/.test(command), `the step is one program start, its words plain, got: ${command}`).toBeTruthy();
+    assert.match(command, /^\S+( \S+)*$/, `the step is one program start, its words plain, got: ${command}`);
     const [program, ...args] = command.split(' ');
     const res = spawnSync(program, args, {
       cwd: world.tower, encoding: 'utf8', timeout: SPAWN_DEADLINE, env,
     });
-    expect(res.status, `the seeded morning ran: ${res.stdout}${res.stderr}`).toBe(0);
-    expect(cloud.calls().length, 'the brief was composed and sent').toBe(1);
-    expect(cloud.created().length, 'and posted as a Discussion').toBe(1);
-    expect(res.stdout.includes(`posted brief: ${today()}`), `which the run says: ${res.stdout}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the seeded morning ran: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(cloud.calls().length, 1, 'the brief was composed and sent');
+    assert.strictEqual(cloud.created().length, 1, 'and posted as a Discussion');
+    assert.ok(res.stdout.includes(`posted brief: ${today()}`), `which the run says: ${res.stdout}`);
     cleanup(cloud.root);
     cleanup(world.root);
   });
@@ -134,10 +135,10 @@ describe('workflow/home: the cloud brief runner', () => {
     const pairs = runnerPairs();
     const onTheList = (src) => {
       const pair = pairs.find((p) => p.src === src);
-      expect(pair, `${src} is on the runner's list`).toBeTruthy();
+      assert.ok(pair, `${src} is on the runner's list`);
       // The entry loads the piece beside itself, so the copy must land at the
       // same relative place under brief/.
-      expect(pair.dest, `${src} lands beside its entry`).toBe(`brief/${src}`);
+      assert.strictEqual(pair.dest, `brief/${src}`, `${src} lands beside its entry`);
     };
 
     // Read off the run itself: every node the morning starts
@@ -148,12 +149,12 @@ describe('workflow/home: the cloud brief runner', () => {
     fs.writeFileSync(recorder, `process.on('exit', () => require('fs').appendFileSync(${JSON.stringify(loaded)}, JSON.stringify(Object.keys(require.cache)) + '\\n'));\n`);
     cloud.env.NODE_OPTIONS = `--require ${recorder}`;
     const res = runCloud(cloud);
-    expect(res.status, `the cloud morning ran: ${res.stdout}${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the cloud morning ran: ${res.stdout}${res.stderr}`);
     const kitFiles = [...new Set(fs.readFileSync(loaded, 'utf8').split('\n').filter(Boolean).flatMap((line) => JSON.parse(line)))]
       .map((file) => path.relative(KIT_DIR, file))
       .filter((rel) => !rel.startsWith('..') && !path.isAbsolute(rel))
       .map((rel) => rel.split(path.sep).join('/'));
-    expect(kitFiles.includes('jobs/morning.js'), `the recorder saw the morning: ${kitFiles.join(', ')}`).toBeTruthy();
+    assert.ok(kitFiles.includes('jobs/morning.js'), `the recorder saw the morning: ${kitFiles.join(', ')}`);
     for (const rel of kitFiles) onTheList(rel);
     cleanup(cloud.root);
   });
@@ -168,12 +169,12 @@ describe('workflow/home: the cloud brief runner', () => {
     }
 
     const { code, out } = seeded(world);
-    expect(code, `the removal counts as a change: ${out}`).toBe(0);
-    expect(out.includes(`${RETIRED_SHELL.length} retired`), `and each is counted: ${out}`).toBeTruthy();
-    expect(!out.includes('missing'), `with no missing warning: ${out}`).toBeTruthy();
-    for (const file of old) expect(!fs.existsSync(file), `${path.relative(world.tower, file)} is gone`).toBeTruthy();
+    assert.strictEqual(code, 0, `the removal counts as a change: ${out}`);
+    assert.ok(out.includes(`${RETIRED_SHELL.length} retired`), `and each is counted: ${out}`);
+    assert.ok(!out.includes('missing'), `with no missing warning: ${out}`);
+    for (const file of old) assert.ok(!fs.existsSync(file), `${path.relative(world.tower, file)} is gone`);
     const shell = filesUnder(path.join(world.tower, 'brief')).filter((rel) => rel.endsWith('.sh'));
-    expect(shell, 'the runner the seed leaves is Node alone').toEqual([]);
+    assert.deepStrictEqual(shell, [], 'the runner the seed leaves is Node alone');
     cleanup(world.root);
   });
 
@@ -191,10 +192,10 @@ describe('workflow/home: the cloud brief runner', () => {
     }
 
     const { code, out } = seeded(world);
-    expect(code, `the removal counts as a change: ${out}`).toBe(0);
-    expect(out.includes('9 retired'), `and each is counted: ${out}`).toBeTruthy();
-    expect(!out.includes('missing'), `with no missing warning: ${out}`).toBeTruthy();
-    for (const file of old) expect(!fs.existsSync(file), `${path.basename(file)} is gone`).toBeTruthy();
+    assert.strictEqual(code, 0, `the removal counts as a change: ${out}`);
+    assert.ok(out.includes('9 retired'), `and each is counted: ${out}`);
+    assert.ok(!out.includes('missing'), `with no missing warning: ${out}`);
+    for (const file of old) assert.ok(!fs.existsSync(file), `${path.basename(file)} is gone`);
     cleanup(world.root);
   });
 
@@ -205,16 +206,16 @@ describe('workflow/home: the cloud brief runner', () => {
     const before = fs.statSync(dest).mtimeMs;
 
     const again = seeded(world);
-    expect(again.code, `nothing was written the second time: ${again.out}`).toBe(2);
-    expect(/is current/.test(again.out), `and it says so: ${again.out}`).toBeTruthy();
-    expect(fs.statSync(dest).mtimeMs, 'the file was not rewritten').toBe(before);
+    assert.strictEqual(again.code, 2, `nothing was written the second time: ${again.out}`);
+    assert.match(again.out, /is current/, `and it says so: ${again.out}`);
+    assert.strictEqual(fs.statSync(dest).mtimeMs, before, 'the file was not rewritten');
 
     // Drift, the only reason the copy is ever touched again: the file in the
     // clone differs from the checkout it came from.
     fs.writeFileSync(dest, '# an older runner\n');
     const refreshed = seeded(world);
-    expect(refreshed.code, `the drift is healed: ${refreshed.out}`).toBe(0);
-    expect(fs.readFileSync(dest, 'utf8'), 'back to the kit’s committed copy').toBe(kitCommitted(world, 'jobs/morning.js'));
+    assert.strictEqual(refreshed.code, 0, `the drift is healed: ${refreshed.out}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), kitCommitted(world, 'jobs/morning.js'), 'back to the kit’s committed copy');
     cleanup(world.root);
   });
 
@@ -230,17 +231,17 @@ describe('workflow/home: the cloud brief runner', () => {
     fs.writeFileSync(retiredDeep, '// also gone\n');
 
     const pruned = seeded(world);
-    expect(pruned.code, `the removal counts as a change: ${pruned.out}`).toBe(0);
-    expect(!fs.existsSync(retired), 'the retired script is gone').toBeTruthy();
-    expect(!fs.existsSync(retiredDeep), 'and so is one under a folder of its own').toBeTruthy();
-    expect(!fs.existsSync(path.join(world.tower, 'brief', 'gone')), 'the folder it emptied went with it').toBeTruthy();
+    assert.strictEqual(pruned.code, 0, `the removal counts as a change: ${pruned.out}`);
+    assert.ok(!fs.existsSync(retired), 'the retired script is gone');
+    assert.ok(!fs.existsSync(retiredDeep), 'and so is one under a folder of its own');
+    assert.ok(!fs.existsSync(path.join(world.tower, 'brief', 'gone')), 'the folder it emptied went with it');
     for (const { dest } of runnerPairs()) {
-      expect(fs.existsSync(path.join(world.tower, dest)), `${dest}, which the manifest names, survived`).toBeTruthy();
+      assert.ok(fs.existsSync(path.join(world.tower, dest)), `${dest}, which the manifest names, survived`);
     }
 
     // Idempotent: with nothing left to prune the run is a no-op again.
     const again = seeded(world);
-    expect(again.code, `a second run removes nothing: ${again.out}`).toBe(2);
+    assert.strictEqual(again.code, 2, `a second run removes nothing: ${again.out}`);
     cleanup(world.root);
   });
 
@@ -253,9 +254,9 @@ describe('workflow/home: the cloud brief runner', () => {
     fs.writeFileSync(path.join(world.tower, 'README.md'), '# the home repo\n');
 
     const again = seeded(world);
-    expect(again.code, `nothing in the clone counted as a change: ${again.out}`).toBe(2);
-    expect(fs.readFileSync(mine, 'utf8'), 'the project’s file is untouched').toBe('# the project’s own\n');
-    expect(fs.existsSync(path.join(world.tower, 'README.md')), 'and so is what sits at the root').toBeTruthy();
+    assert.strictEqual(again.code, 2, `nothing in the clone counted as a change: ${again.out}`);
+    assert.strictEqual(fs.readFileSync(mine, 'utf8'), '# the project’s own\n', 'the project’s file is untouched');
+    assert.ok(fs.existsSync(path.join(world.tower, 'README.md')), 'and so is what sits at the root');
     cleanup(world.root);
   });
 
@@ -268,9 +269,9 @@ describe('workflow/home: the cloud brief runner', () => {
     world.env.WORKKIT_KIT_DIR = partial;
 
     const { out } = seeded(world);
-    expect(/runner is incomplete/.test(out), `it names the state: ${out}`).toBeTruthy();
-    expect(/brief-payload\.js/.test(out), `and what is missing: ${out}`).toBeTruthy();
-    expect(fs.existsSync(path.join(world.tower, 'brief', 'jobs', 'morning.js')), 'what was there still landed').toBeTruthy();
+    assert.match(out, /runner is incomplete/, `it names the state: ${out}`);
+    assert.match(out, /brief-payload\.js/, `and what is missing: ${out}`);
+    assert.ok(fs.existsSync(path.join(world.tower, 'brief', 'jobs', 'morning.js')), 'what was there still landed');
     cleanup(world.root);
   });
 
@@ -279,14 +280,14 @@ describe('workflow/home: the cloud brief runner', () => {
     const script = path.join(world.env.WORKKIT_KIT_DIR, 'jobs', 'morning.js');
     const before = fs.readFileSync(script, 'utf8');
     const first = seeded(world);
-    expect(first.code, `the first seed wrote the runner: ${first.out}`).toBe(0);
+    assert.strictEqual(first.code, 0, `the first seed wrote the runner: ${first.out}`);
 
     fs.appendFileSync(script, '# an edit not yet committed\n');
     const again = seeded(world);
-    expect(again.code, `the refresh is already current: ${again.out}`).toBe(2);
+    assert.strictEqual(again.code, 2, `the refresh is already current: ${again.out}`);
     const clone = fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8');
-    expect(!clone.includes('# an edit not yet committed'), 'the edit stayed in the kit folder').toBeTruthy();
-    expect(clone, 'the clone holds the committed bytes').toBe(before);
+    assert.ok(!clone.includes('# an edit not yet committed'), 'the edit stayed in the kit folder');
+    assert.strictEqual(clone, before, 'the clone holds the committed bytes');
     cleanup(world.root);
   });
 
@@ -297,9 +298,9 @@ describe('workflow/home: the cloud brief runner', () => {
     fs.writeFileSync(path.join(world.env.WORKKIT_KIT_DIR, 'jobs', 'morning.js'), '# a committed runner\n');
     commitKit(world.env.WORKKIT_KIT_DIR, 'fix: a newer runner');
     const { code, out } = seeded(world);
-    expect(code, `the refresh wrote it: ${out}`).toBe(0);
-    expect(/seeded the cloud brief/.test(out), `and said so: ${out}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), 'the clone holds the new commit').toBe('# a committed runner\n');
+    assert.strictEqual(code, 0, `the refresh wrote it: ${out}`);
+    assert.match(out, /seeded the cloud brief/, `and said so: ${out}`);
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), '# a committed runner\n', 'the clone holds the new commit');
     cleanup(world.root);
   });
 
@@ -308,7 +309,7 @@ describe('workflow/home: the cloud brief runner', () => {
     // until the kit is whole again.
     const world = mkWorld();
     const first = seeded(world);
-    expect(first.code, `the whole kit seeded first: ${first.out}`).toBe(0);
+    assert.strictEqual(first.code, 0, `the whole kit seeded first: ${first.out}`);
     const retired = path.join(world.tower, 'brief', 'jobs', 'claude-cloud.sh');
     fs.writeFileSync(retired, '# last month’s runner\n');
     const kit = world.env.WORKKIT_KIT_DIR;
@@ -317,11 +318,11 @@ describe('workflow/home: the cloud brief runner', () => {
     commitKit(kit, 'chore: a kit missing a file');
 
     const { out } = seeded(world);
-    expect(out.includes('this kit is missing'), `it warns: ${out}`).toBeTruthy();
-    expect(out.includes('stats.js'), `and names what is missing: ${out}`).toBeTruthy();
-    expect(fs.existsSync(retired), 'the retired file is still there: the prune waited').toBeTruthy();
-    expect(fs.readFileSync(retired, 'utf8'), 'untouched').toBe('# last month’s runner\n');
-    expect(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), 'what the kit has still landed').toBe('# a committed runner\n');
+    assert.ok(out.includes('this kit is missing'), `it warns: ${out}`);
+    assert.ok(out.includes('stats.js'), `and names what is missing: ${out}`);
+    assert.ok(fs.existsSync(retired), 'the retired file is still there: the prune waited');
+    assert.strictEqual(fs.readFileSync(retired, 'utf8'), '# last month’s runner\n', 'untouched');
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), '# a committed runner\n', 'what the kit has still landed');
     cleanup(world.root);
   });
 
@@ -332,15 +333,16 @@ describe('workflow/home: the cloud brief runner', () => {
   test('a git-backed kit: a list line dropped but not committed retires nothing', () => {
     const world = mkWorld();
     const first = seeded(world);
-    expect(first.code, `the whole kit seeded first: ${first.out}`).toBe(0);
+    assert.strictEqual(first.code, 0, `the whole kit seeded first: ${first.out}`);
     dropRunnerLine(world.env.WORKKIT_KIT_DIR, STATS);
 
     const { code, out } = seeded(world);
-    expect(code === 2 && /is current/.test(out), `the refresh is current: ${out}`).toBeTruthy();
-    expect(!out.includes('missing'), `with no missing warning: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 2, `the refresh is current: ${out}`);
+    assert.match(out, /is current/, `the refresh is current: ${out}`);
+    assert.ok(!out.includes('missing'), `with no missing warning: ${out}`);
     const copy = path.join(world.tower, 'brief', 'jobs', 'morning', 'brief', 'stats.js');
-    expect(fs.existsSync(copy), 'the clone keeps the copy HEAD still ships').toBeTruthy();
-    expect(fs.readFileSync(copy, 'utf8'), 'byte for byte as committed').toBe(kitCommitted(world, STATS));
+    assert.ok(fs.existsSync(copy), 'the clone keeps the copy HEAD still ships');
+    assert.strictEqual(fs.readFileSync(copy, 'utf8'), kitCommitted(world, STATS), 'byte for byte as committed');
     cleanup(world.root);
   });
 
@@ -353,11 +355,10 @@ describe('workflow/home: the cloud brief runner', () => {
     commitKit(kit, 'refactor: retire the stats module');
 
     const { code, out } = seeded(world);
-    expect(code, `the removal counts as a change: ${out}`).toBe(0);
-    expect(out.includes('1 retired'), `and is counted: ${out}`).toBeTruthy();
-    expect(!out.includes('missing'), `with no missing warning: ${out}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(world.tower, 'brief', 'jobs', 'morning', 'brief', 'stats.js')),
-      'the clone’s copy is gone').toBeTruthy();
+    assert.strictEqual(code, 0, `the removal counts as a change: ${out}`);
+    assert.ok(out.includes('1 retired'), `and is counted: ${out}`);
+    assert.ok(!out.includes('missing'), `with no missing warning: ${out}`);
+    assert.ok(!fs.existsSync(path.join(world.tower, 'brief', 'jobs', 'morning', 'brief', 'stats.js')), 'the clone’s copy is gone');
     cleanup(world.root);
   });
 
@@ -370,17 +371,17 @@ describe('workflow/home: the cloud brief runner', () => {
 
     const check = path.join(world.root, 'check');
     spawnSync('git', ['clone', '-q', remote, check], { encoding: 'utf8' });
-    expect(fs.existsSync(path.join(check, '.github', 'workflows', 'brief.yml')), 'the workflow reached the home repo').toBeTruthy();
-    expect(fs.existsSync(path.join(check, 'brief', 'jobs', 'morning.js')), 'and the script it runs').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(check, '.github', 'workflows', 'brief.yml')), 'the workflow reached the home repo');
+    assert.ok(fs.existsSync(path.join(check, 'brief', 'jobs', 'morning.js')), 'and the script it runs');
 
     // The checkout moves on, the way it does between releases. The next setup
     // finds a seeded clone, refreshes the copy, and pushes that on its own.
     fs.writeFileSync(path.join(world.env.WORKKIT_KIT_DIR, 'jobs', 'morning.js'), '# a newer runner\n');
     const { out } = setup(world);
-    expect(/seeded the cloud brief/.test(out), `the refresh happened: ${out}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), 'the clone carries the new one').toBe('# a newer runner\n');
+    assert.match(out, /seeded the cloud brief/, `the refresh happened: ${out}`);
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), '# a newer runner\n', 'the clone carries the new one');
     const subject = spawnSync('git', ['-C', world.tower, 'log', '-1', '--pretty=%s'], { encoding: 'utf8' }).stdout.trim();
-    expect(subject, 'in a commit that says what it is').toBe('chore(home): refresh the cloud brief runner');
+    assert.strictEqual(subject, 'chore(home): refresh the cloud brief runner', 'in a commit that says what it is');
     cleanup(world.root);
   });
 });

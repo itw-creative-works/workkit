@@ -3,8 +3,9 @@
 // for the route is the wiring's, in test/mods/guards-capture-guard.test.ts. A Bash write is the disk
 // check's, after the call: test/mods/guards-script-write.test.ts. Shared facts: ./helpers.js.
 
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W,
+  describe, test, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
   REPO, CAPTURE, DRIVE_CAPTURE, DRIVE_FACTS, FRESH, ROUTE_ON, REWRITE, edit, write, denyOf, refuses, allows,
@@ -35,7 +36,7 @@ describe('capture-guard: the Edit and Write path', () => {
 describe('capture-guard: where a finding goes instead follows the route', () => {
   test('findings.file on: the refusal names the status:inbox route', async () => {
     const deny = denyOf(await edit(CAPTURE, { route: ROUTE_ON }));
-    expect(deny, 'must block: an Edit of the capture file').toBe(REWRITE(ROUTE_ON));
-    expect(deny.includes('status:inbox'), 'points at the issue').toBeTruthy();
+    assert.strictEqual(deny, REWRITE(ROUTE_ON), 'must block: an Edit of the capture file');
+    assert.ok(deny.includes('status:inbox'), 'points at the issue');
   });
 });

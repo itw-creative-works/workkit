@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const { fmtCalls } = require('../../lib/argv-log');
 const {
@@ -25,8 +26,8 @@ describe('workkit publish', () => {
     // The engine's reason, printed in this voice.
     const world = mkWorld();
     const { code, out } = runCli(world, ['publish']);
-    expect(code, 'a machine that publishes nothing is not broken').toBe(0);
-    expect(/publish: no home repo/.test(out), `the engine's own reason comes through, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'a machine that publishes nothing is not broken');
+    assert.match(out, /publish: no home repo/, `the engine's own reason comes through, got: ${out}`);
     cleanup(world.root);
   });
 });
@@ -35,12 +36,12 @@ describe('workkit doctor', () => {
   test('a bare machine hears what is missing and how to fix each', () => {
     const world = mkWorld({ pluginInstalled: false, ghAuthed: false });
     const { code, said } = runCli(world, ['doctor']);
-    expect(code, 'a report is a report: exit 0').toBe(0);
-    expect(said.includes('plugin:') && said.includes('workkit setup'), `the plugin is missing, got: ${said}`).toBeTruthy();
-    expect(said.includes('gh auth login'), 'gh is not authenticated').toBeTruthy();
-    expect(said.includes('engine:'), 'the engine address is reported').toBeTruthy();
-    expect(said.includes('command:'), 'and the symlink').toBeTruthy();
-    expect(/\d+ item\(s\) need attention/.test(said), `it counts them, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'a report is a report: exit 0');
+    assert.ok(said.includes('plugin:') && said.includes('workkit setup'), `the plugin is missing, got: ${said}`);
+    assert.ok(said.includes('gh auth login'), 'gh is not authenticated');
+    assert.ok(said.includes('engine:'), 'the engine address is reported');
+    assert.ok(said.includes('command:'), 'and the symlink');
+    assert.match(said, /\d+ item\(s\) need attention/, `it counts them, got: ${said}`);
     cleanup(world.root);
   });
 
@@ -54,7 +55,7 @@ describe('workkit doctor', () => {
     // no installation is asked.
     signIn(world);
     const { out } = runCli(world, ['doctor'], { cwd: repo, script });
-    expect(out.includes('Everything this command can see is current'), `no drift after a setup, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes('Everything this command can see is current'), `no drift after a setup, got: ${out}`);
     cleanup(world.root); cleanup(kit); cleanup(repo);
   });
 
@@ -65,24 +66,25 @@ describe('workkit doctor', () => {
     // count to read rather than a seeded one.
     runCli(world, ['enable', repo]);
     const { said } = runCli(world, ['doctor'], { cwd: repo });
-    expect(/roster: 1 repo\(s\) registered/.test(said), `it counts the roster, got: ${said}`).toBeTruthy();
-    expect(/home: not set/.test(said) && said.includes('workkit setup'), `and says which command makes one, got: ${said}`).toBeTruthy();
+    assert.match(said, /roster: 1 repo\(s\) registered/, `it counts the roster, got: ${said}`);
+    assert.match(said, /home: not set/, `and says which command makes one, got: ${said}`);
+    assert.ok(said.includes('workkit setup'), `and says which command makes one, got: ${said}`);
 
     const settings = path.join(world.workflowHome, 'settings.json');
     const parsed = JSON.parse(fs.readFileSync(settings, 'utf8'));
     parsed.site = { ...(parsed.site || {}), repo: 'owner/private-home' };
     fs.writeFileSync(settings, JSON.stringify(parsed, null, 2));
     const named = runCli(world, ['doctor'], { cwd: repo }).said;
-    expect(/home: owner\/private-home/.test(named), `it reports the home repo once it is named, got: ${named}`).toBeTruthy();
-    expect(/nothing is cloned at/.test(named), `and that the tower is not cloned yet, got: ${named}`).toBeTruthy();
-    expect(/tower/.test(named), 'naming the path setup would clone it into').toBeTruthy();
+    assert.match(named, /home: owner\/private-home/, `it reports the home repo once it is named, got: ${named}`);
+    assert.match(named, /nothing is cloned at/, `and that the tower is not cloned yet, got: ${named}`);
+    assert.match(named, /tower/, 'naming the path setup would clone it into');
     cleanup(world.root); cleanup(repo);
   });
 
   test('a machine with no user settings yet is told the first heal writes it', () => {
     const world = mkWorld();
     const { out } = runCli(world, ['doctor']);
-    expect(/roster: .*does not exist yet/.test(out), `no invented count, got: ${out}`).toBeTruthy();
+    assert.match(out, /roster: .*does not exist yet/, `no invented count, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -91,11 +93,11 @@ describe('workkit doctor', () => {
     const world = mkWorld();
     const { kit, script } = mkPartialKit();
     const { code, err, said } = runCli(world, ['doctor'], { script });
-    expect(code, `doctor still finishes, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `doctor still finishes, got: ${said}`);
     const home = err.split('\n').filter((l) => /^ +⚠ home: /.test(l));
-    expect(home.length, `one home warning, got: ${said}`).toBe(1);
-    expect(home[0].includes('home.js') && home[0].includes('the kit is incomplete'), `it names home.js and the incomplete kit, got: ${home[0]}`).toBeTruthy();
-    expect(/\d+ item\(s\) need attention/.test(said), `and it is counted, got: ${said}`).toBeTruthy();
+    assert.strictEqual(home.length, 1, `one home warning, got: ${said}`);
+    assert.ok(home[0].includes('home.js') && home[0].includes('the kit is incomplete'), `it names home.js and the incomplete kit, got: ${home[0]}`);
+    assert.match(said, /\d+ item\(s\) need attention/, `and it is counted, got: ${said}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -110,8 +112,9 @@ describe('workkit doctor', () => {
     );
     const { out } = runCli(world, ['doctor']);
     const line = out.split('\n').find((l) => l.includes('roster:'));
-    expect(line && !/repo\(s\) registered/.test(line), `an empty roster never reads as a count, got: ${line}`).toBeTruthy();
-    expect(/fills as a session opens/.test(line), `and it says how it fills, got: ${line}`).toBeTruthy();
+    assert.ok(line, `an empty roster never reads as a count, got: ${line}`);
+    assert.doesNotMatch(line, /repo\(s\) registered/, `an empty roster never reads as a count, got: ${line}`);
+    assert.match(line, /fills as a session opens/, `and it says how it fills, got: ${line}`);
     cleanup(world.root);
   });
 });
@@ -126,18 +129,18 @@ describe('workkit doctor: the schedule on each system', () => {
       const world = mkWorld();
       const sched = mkScheduleKit('');
       const current = doctorOn(world, platform, { script: sched.script }).said;
-      expect(current.includes(`schedule: ${LABEL} is installed and current`), `current, got: ${current}`).toBeTruthy();
+      assert.ok(current.includes(`schedule: ${LABEL} is installed and current`), `current, got: ${current}`);
 
       sched.check(`${LABEL} → not installed`);
       const missing = doctorOn(world, platform, { script: sched.script }).said;
-      expect(missing.includes('schedule: the 9am job is not installed; run `workkit setup`'), `not installed, got: ${missing}`).toBeTruthy();
-      expect(attention(missing), `one more item than a current job: ${missing}`).toBe(attention(current) + 1);
+      assert.ok(missing.includes('schedule: the 9am job is not installed; run `workkit setup`'), `not installed, got: ${missing}`);
+      assert.strictEqual(attention(missing), attention(current) + 1, `one more item than a current job: ${missing}`);
 
       sched.check(`${LABEL} → out of date for this kit`);
       const drifted = doctorOn(world, platform, { script: sched.script }).said;
-      expect(drifted.includes(`schedule: ${LABEL} → out of date for this kit; run \`workkit update\``), `out of date, got: ${drifted}`).toBeTruthy();
-      expect(attention(drifted), `one more item than a current job: ${drifted}`).toBe(attention(current) + 1);
-      expect(sched.installs(), `the doctor installs nothing: ${fmtCalls(sched.runs())}`).toEqual([]);
+      assert.ok(drifted.includes(`schedule: ${LABEL} → out of date for this kit; run \`workkit update\``), `out of date, got: ${drifted}`);
+      assert.strictEqual(attention(drifted), attention(current) + 1, `one more item than a current job: ${drifted}`);
+      assert.deepStrictEqual(sched.installs(), [], `the doctor installs nothing: ${fmtCalls(sched.runs())}`);
       cleanup(world.root); cleanup(sched.kit);
     });
   }
@@ -146,9 +149,9 @@ describe('workkit doctor: the schedule on each system', () => {
     const world = mkWorld();
     const sched = mkScheduleKit(`${LABEL} → not installed`);
     const { code, said } = doctorOn(world, 'linux', { script: sched.script });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(said.split('\n').some((l) => / schedule: the 9am job runs on macOS and Windows$/.test(l)), `the skip line, got: ${said}`).toBeTruthy();
-    expect(sched.runs(), `no installer run at all: ${fmtCalls(sched.runs())}`).toEqual([]);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(said.split('\n').some((l) => / schedule: the 9am job runs on macOS and Windows$/.test(l)), `the skip line, got: ${said}`);
+    assert.deepStrictEqual(sched.runs(), [], `no installer run at all: ${fmtCalls(sched.runs())}`);
     cleanup(world.root); cleanup(sched.kit);
   });
 });
@@ -177,15 +180,14 @@ describe('workkit doctor on each system: workkit.cmd and the PATH line', () => {
     const shim = at((l) => /^\S+ gh shim: /.test(l));
     const cmd = at((l) => l === `⚠ command: ${gitPath(path.join(win.world.localBin, 'workkit.cmd'))} is missing or differs; run \`workkit update\``);
     const onPath = at((l) => l.startsWith('⚠ command:') && l.includes(windowsForm(win.world.localBin)) && l.includes('PATH'));
-    expect(machine >= 0 && home > machine && link > machine, `the sections and the command link's line, got: ${win.res.said}`).toBe(true);
-    expect(cmd > link && cmd < shim && shim < home, `the workkit.cmd line follows the command link, before the gh shim, got: ${win.res.said}`).toBe(true);
-    expect(onPath > link && onPath < shim, `the PATH line follows the command link, before the gh shim, got: ${win.res.said}`).toBe(true);
+    assert.strictEqual(machine >= 0 && home > machine && link > machine, true, `the sections and the command link's line, got: ${win.res.said}`);
+    assert.strictEqual(cmd > link && cmd < shim && shim < home, true, `the workkit.cmd line follows the command link, before the gh shim, got: ${win.res.said}`);
+    assert.strictEqual(onPath > link && onPath < shim, true, `the PATH line follows the command link, before the gh shim, got: ${win.res.said}`);
 
     const mac = doctorLines('darwin');
-    expect(mac.lines.some((l) => l.includes('workkit.cmd')), `a Mac's doctor names no workkit.cmd, got: ${mac.res.said}`).toBe(false);
-    expect(mac.lines.some((l) => l.includes(windowsForm(mac.world.localBin))), `nor the folder in its Windows form, got: ${mac.res.said}`).toBe(false);
-    expect(mac.lines.includes(`⚠ command: ${gitPath(mac.world.localBin)} is not on your PATH; add \`export PATH="$HOME/.local/bin:$PATH"\` to your shell rc`),
-      `its PATH line is the shell rc line, got: ${mac.res.said}`).toBe(true);
+    assert.strictEqual(mac.lines.some((l) => l.includes('workkit.cmd')), false, `a Mac's doctor names no workkit.cmd, got: ${mac.res.said}`);
+    assert.strictEqual(mac.lines.some((l) => l.includes(windowsForm(mac.world.localBin))), false, `nor the folder in its Windows form, got: ${mac.res.said}`);
+    assert.strictEqual(mac.lines.includes(`⚠ command: ${gitPath(mac.world.localBin)} is not on your PATH; add \`export PATH="$HOME/.local/bin:$PATH"\` to your shell rc`), true, `its PATH line is the shell rc line, got: ${mac.res.said}`);
   });
 });
 
@@ -205,12 +207,11 @@ describe('workkit-cli: the output contract (#237)', () => {
       // check below without meaning any of them.
       fs.mkdirSync(world.localBin, { recursive: true });
       const { out, err, said } = runCli(world, args);
-      expect(said.trim().length > 0, `${name} said something, got: ${JSON.stringify(said)}`).toBeTruthy();
-      expect(!OLD_TAG.test(said), `no timestamp and no module tag, got: ${JSON.stringify(said)}`).toBeTruthy();
+      assert.ok(said.trim().length > 0, `${name} said something, got: ${JSON.stringify(said)}`);
+      assert.doesNotMatch(said, OLD_TAG, `no timestamp and no module tag, got: ${JSON.stringify(said)}`);
       for (const [stream, text] of [['stdout', out], ['stderr', err]]) {
         for (const line of text.split('\n').filter(Boolean)) {
-          expect(LEVEL.test(line) || HEADING.test(line),
-            `every line on ${stream} is a glyph line or a heading, got: ${JSON.stringify(line)}`).toBeTruthy();
+          assert.ok(LEVEL.test(line) || HEADING.test(line), `every line on ${stream} is a glyph line or a heading, got: ${JSON.stringify(line)}`);
         }
       }
       cleanup(world.root);

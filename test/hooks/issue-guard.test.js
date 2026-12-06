@@ -4,7 +4,8 @@
 // them, is the shim gate's, and so is the wiring: test/scripts/identity/gh-shim.test.js.
 
 const { parseEnv } = require('util');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
 
 const CWD = '/w/work';
@@ -41,14 +42,14 @@ const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '
 
 const blocks = async (argv, expected, facts) => {
   const deny = denyOf(await judge(argv, facts));
-  expect(deny, `must block: gh ${argv.join(' ')}`).toBe(expected);
+  assert.strictEqual(deny, expected, `must block: gh ${argv.join(' ')}`);
   return deny;
 };
 
 const passes = async (argv, facts) => {
   const r = await judge(argv, facts);
-  expect(denyOf(r), `must pass: gh ${argv.join(' ')}`).toBe(null);
-  expect(r ?? null, `silently: gh ${argv.join(' ')}`).toBe(null);
+  assert.strictEqual(denyOf(r), null, `must pass: gh ${argv.join(' ')}`);
+  assert.strictEqual(r ?? null, null, `silently: gh ${argv.join(' ')}`);
 };
 
 // The argv `create` of workflow/lib/discussions.js sends, with the body inline.
@@ -68,12 +69,12 @@ const mutation = (body) => [
 describe('issue-guard: blocked outbound text', () => {
   test('gh issue create carrying a .env value: exit 2, names the KEY not the value', async () => {
     const deny = await blocks(['issue', 'create', '--title', 'auth fails', '--body', `the token is ${SECRET}`], ENV_VALUE('API_SECRET'));
-    expect(!deny.includes(SECRET), 'never echoes the value').toBeTruthy();
+    assert.ok(!deny.includes(SECRET), 'never echoes the value');
   });
 
   test('GitHub token shape: exit 2, names the kind not the match', async () => {
     const deny = await blocks(['issue', 'comment', '12', '--body', `use ${TOKEN} to retry`], GITHUB);
-    expect(!deny.includes(TOKEN), 'never echoes the match').toBeTruthy();
+    assert.ok(!deny.includes(TOKEN), 'never echoes the match');
   });
 
   test('other token shapes: exit 2', async () => {
@@ -117,7 +118,7 @@ describe('issue-guard: the GraphQL door', () => {
 describe('issue-guard: the repo root .env', () => {
   test('a root .env value, from a subdirectory cwd: exit 2, names the KEY', async () => {
     const deny = await blocks(['issue', 'comment', '12', '--body', `it failed with ${ROOT_SECRET}`], ENV_VALUE('ROOT_TOKEN'), { envFiles: [SUB_ENV, ROOT_ENV] });
-    expect(!deny.includes(ROOT_SECRET), 'never echoes the value').toBeTruthy();
+    assert.ok(!deny.includes(ROOT_SECRET), 'never echoes the value');
   });
 
   test('the subdirectory\'s own .env is still scanned: exit 2', async () => {
@@ -175,14 +176,14 @@ describe('issue-guard: prose-shaped .env values', () => {
     const value = 'Tide4Harbor92';
     const envFiles = [{ path: `${CWD}/.env`, text: `HARBOR_KEY=${value}\n` }];
     const deny = await blocks(['issue', 'comment', '12', '--body', `it failed with ${value} today`], ENV_VALUE('HARBOR_KEY'), { envFiles });
-    expect(!deny.includes(value), 'never echoes the value').toBeTruthy();
+    assert.ok(!deny.includes(value), 'never echoes the value');
   });
 
   test('a lowercase value carrying a digit, and a comment containing it: refused naming the key', async () => {
     const value = 'lighthouse7';
     const envFiles = [{ path: `${CWD}/.env`, text: `BEACON_ID=${value}\n` }];
     const deny = await blocks(['issue', 'comment', '12', '--body', `it failed with ${value} today`], ENV_VALUE('BEACON_ID'), { envFiles });
-    expect(!deny.includes(value), 'never echoes the value').toBeTruthy();
+    assert.ok(!deny.includes(value), 'never echoes the value');
   });
 });
 
@@ -192,7 +193,7 @@ describe('issue-guard: a value under a key naming a secret', () => {
 
   test('one lowercase word under DB_PASSWORD, and a comment using that word: refused naming the key', async () => {
     const deny = await blocks(comment('sunflowers'), ENV_VALUE('DB_PASSWORD'), { envFiles: envOf('DB_PASSWORD', 'sunflowers') });
-    expect(!deny.includes('sunflowers'), 'never echoes the value').toBeTruthy();
+    assert.ok(!deny.includes('sunflowers'), 'never echoes the value');
   });
 
   test('one lowercase word under each key piece, in any case: refused naming that key', async () => {
@@ -242,7 +243,7 @@ describe('issue-guard: public GitHub names', () => {
 
   test('the org named with no slug in the text, from another origin: refused naming ORG', async () => {
     const deny = await blocks(ORG_BODY, ENV_VALUE('ORG'), { envFiles: ORG_ENV, slug: 'alice/dotfiles' });
-    expect(!deny.includes('itw-creative-works'), 'never echoes the value').toBeTruthy();
+    assert.ok(!deny.includes('itw-creative-works'), 'never echoes the value');
   });
 
   test('the same text from a repo whose origin owner is the org: the write passes', async () => {
@@ -285,8 +286,8 @@ const failedWith = (value) => ['issue', 'comment', '12', '--body', `it failed wi
 const refused = async (rows) => {
   for (const [line, value, argv = failedWith(value)] of rows) {
     const deny = denyOf(await judge(argv, { envFiles: envHolding(line) }));
-    expect(deny, `must block: ${JSON.stringify(line)}`).toBe(ENV_VALUE('SERVICE_ID'));
-    expect(!deny.includes(value), `never echoes the value: ${JSON.stringify(line)}`).toBeTruthy();
+    assert.strictEqual(deny, ENV_VALUE('SERVICE_ID'), `must block: ${JSON.stringify(line)}`);
+    assert.ok(!deny.includes(value), `never echoes the value: ${JSON.stringify(line)}`);
   }
 };
 
@@ -396,6 +397,6 @@ describe('issue-guard: a .env file read the way an app reads it, and line by lin
   });
 
   test('no parseEnv handed in: it throws, naming parseEnv', () => {
-    expect(() => mods('issue-guard').leakVerdict({ text: 'x', envFiles: [], slug: null })).toThrow('parseEnv');
+    assert.throws(() => mods('issue-guard').leakVerdict({ text: 'x', envFiles: [], slug: null }), /parseEnv/);
   });
 });

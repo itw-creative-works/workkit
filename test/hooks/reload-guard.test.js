@@ -3,7 +3,8 @@
 // change, the stamp, and nagging once are test/mods/user-prompt-submit.test.ts; the events the module registers on,
 // test/scripts/hooks-index.test.js.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
 const STAMP = 'hooks.json:3f1c|agents/worker.md:1700000000000|skills/ship/SKILL.md:1700000000000';
@@ -12,16 +13,16 @@ const say = (stamp, fingerprint) => textOf(mods('reload-guard').reloadGuardConte
 
 describe('reload-guard: an unchanged checkout is silent', () => {
   test('prompt after a stamp with nothing touched: no output', () => {
-    expect(say(STAMP, STAMP), 'nothing changed, nothing to say').toBe('');
+    assert.strictEqual(say(STAMP, STAMP), '', 'nothing changed, nothing to say');
   });
 });
 
 describe('reload-guard: a change nags', () => {
   test('the notice is valid UserPromptSubmit context: one line naming /reload-plugins', () => {
     const out = say(STAMP, CHANGED);
-    expect(out.includes('/reload-plugins'), `the change is announced, got: ${out}`).toBeTruthy();
-    expect(out.includes('already live'), 'and says what does NOT need a reload').toBeTruthy();
-    expect(out.split('\n').length, 'exactly one line').toBe(1);
+    assert.ok(out.includes('/reload-plugins'), `the change is announced, got: ${out}`);
+    assert.ok(out.includes('already live'), 'and says what does NOT need a reload');
+    assert.strictEqual(out.split('\n').length, 1, 'exactly one line');
   });
 });
 
@@ -37,6 +38,6 @@ describe('reload-guard.js: surfacePaths', () => {
     const paths = await mods('reload-guard').surfacePaths(async (dir) => tree[dir] ?? []);
     const want = ['agents/worker.md', 'skills/ship/SKILL.md', 'hooks/register.js', 'hooks/engine.js', 'packages/core/test/lib/lexer.js',
       'packages/core/test/lib/serial-name.js', 'hooks/mods/a.js', 'hooks/mods/commit-gate/checks.js', 'hooks/mods/commit-gate/deep/prompt.md'];
-    expect(JSON.stringify([...paths].sort()), 'the surfaces, a non-.md agent file left out').toBe(JSON.stringify([...want].sort()));
+    assert.deepStrictEqual([...paths].sort(), [...want].sort(), 'the surfaces, a non-.md agent file left out');
   });
 });

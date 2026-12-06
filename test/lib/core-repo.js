@@ -3,13 +3,14 @@
 // kit's packages/core, a test/lib/harness.js re-exporting `workkit-core/test`,
 // and two suites, a and b. Consumers: test/scripts/workkit-core.test.js,
 // test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
-// test/scripts/red-proof.test.js (the npm precondition and env alone), test/members.test.js
+// test/scripts/red-proof.test.js (the npm precondition and env alone), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
 // (CORE, the npm precondition and the npm call) and test/runner-pool.test.js (the precondition and the call).
 
 const fs = require('fs');
 const path = require('path');
-const { expect, mkTmp, seeded, SPAWN_DEADLINE } = require('./harness');
+const assert = require('node:assert/strict');
+const { mkTmp, seeded, SPAWN_DEADLINE } = require('./harness');
 const {
   NO_RC, NODE_DIR, SYSTEM_PATH, which, joinPath, homeEnv, spawnSync, spawnBash,
 } = require('./platform');
@@ -57,7 +58,7 @@ const npmIn = (cwd, args, { bins = [] } = {}) => {
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });
-  expect(res.status, `npm ${args.join(' ')} finished: ${res.error || ''}`).not.toBeNull();
+  assert.notStrictEqual(res.status, null, `npm ${args.join(' ')} finished: ${res.error || ''}`);
   return { code: res.status, output: `${res.stdout || ''}${res.stderr || ''}` };
 };
 
@@ -74,7 +75,7 @@ const copyCoreRepo = seeded((seed) => {
   write('test/a.test.js', SUITE('a case'));
   write('test/b.test.js', SUITE('b case'));
   const installed = npmIn(seed, ['install', '--offline', '--no-audit', '--no-fund', '--no-package-lock']);
-  expect(installed.code, `npm install links workkit-core, got: ${installed.output}`).toBe(0);
+  assert.strictEqual(installed.code, 0, `npm install links workkit-core, got: ${installed.output}`);
   // Each copy links the package itself: npm links relative here, which a copy at
   // another depth breaks, and on Windows a copy of npm's junction is a copy of the
   // package's files, away from the kit checkout its runner reads.
@@ -92,9 +93,9 @@ const mkCoreRepo = () => {
 };
 
 // The totals line: `passed` passing cases, `failed` failed (none unless given),
-// across `suites` suites, and `members` workspace members when given.
-const TOTALS = (passed, suites, { failed = 0, members } = {}) => {
-  const tail = members === undefined ? '' : `, ${members} members?`;
+// across `suites` suites, and `packages` workspace packages when given.
+const TOTALS = (passed, suites, { failed = 0, packages } = {}) => {
+  const tail = packages === undefined ? '' : `, ${packages} packages?`;
   return new RegExp(`^${passed} passed, ${failed} failed \\(\\d+(?:\\.\\d+)?s, ${suites} suites?${tail}\\)$`);
 };
 

@@ -46,6 +46,19 @@ export function viewStage(view) {
 }
 
 /**
+ * The owner's pass, the one home of the rule the commit gate and the release
+ * share: an issue at a viewStage stage is passed when closed, or open at
+ * `status:complete`; else the line saying why not. A pull request, no work item, needs no pass.
+ * @param {string} n the issue's number
+ * @param {string} stage viewStage's answer
+ * @returns {string|null} null when the owner passed it, or it is a pull request
+ */
+export function unpassedOf(n, stage) {
+  if (stage === 'pull' || stage === 'closed' || stage === 'status:complete') return null;
+  return stage === 'none' ? `#${n} has no status label` : `#${n} is at ${stage}`;
+}
+
+/**
  * Whether an issue gh answered carries a label of this name; an issue that is
  * no object, or holds no labels, does not.
  * @param {*} issue one issue of gh's parsed `--json labels` answer

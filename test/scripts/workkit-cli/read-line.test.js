@@ -4,8 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const { SYSTEM_PATH, nodeHomeEnv, jsPath, spawnSync } = require('../../lib/platform');
 const { WORKFLOW_DIR } = require('./helpers');
@@ -30,20 +31,20 @@ const asked = (input) => {
     env: nodeHomeEnv(dir, { PATH: SYSTEM_PATH }), stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
   fs.closeSync(fd);
-  expect(res.status, `the caller ends clean, got: ${res.stdout}${res.stderr}`).toBe(0);
+  assert.strictEqual(res.status, 0, `the caller ends clean, got: ${res.stdout}${res.stderr}`);
   return JSON.parse(res.stdout);
 };
 
 describe('flows.js: readLine after askYes', () => {
   test('the line after the yes is the answer', () => {
-    expect(asked('y\ntower.example.com\n')).toEqual({ yes: true, line: 'tower.example.com' });
+    assert.deepStrictEqual(asked('y\ntower.example.com\n'), { yes: true, line: 'tower.example.com' });
   });
 
   test('a last line with no newline is still answered whole', () => {
-    expect(asked('y\ntower.example.com')).toEqual({ yes: true, line: 'tower.example.com' });
+    assert.deepStrictEqual(asked('y\ntower.example.com'), { yes: true, line: 'tower.example.com' });
   });
 
   test('at the end of input with nothing left it answers an empty line', () => {
-    expect(asked('y\n')).toEqual({ yes: true, line: '' });
+    assert.deepStrictEqual(asked('y\n'), { yes: true, line: '' });
   });
 });

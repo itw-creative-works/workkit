@@ -3,7 +3,7 @@
  * from leaving a command running behind it: its background Bash call is
  * refused, a task recorded under it that still runs at its stop is marked left
  * behind there and the stop sent back once, and the manager's stop names a
- * marked task that still runs. The record is one session store key per task,
+ * marked task that still runs in a note. The record is one session store key per task,
  * `background:<task id>`, holding `{ agent, left }`, so two agents recording
  * at once never overwrite each other (docs/hooks.md § safety:background-guard).
  * It reads no command text.
@@ -53,19 +53,19 @@ export function backgroundStopVerdict({ owned, live, active }) {
 /**
  * The verdict at the manager's stop over the tasks marked left behind: each
  * still in the event's list is named once, by its id and description, in one
- * line, and dropped then; one gone from the list is dropped. A stop the
- * hook already continued (`active`) passes.
+ * note, and dropped then; one gone from the list is dropped. A stop the
+ * hook already continued (`active`) adds no note.
  * @param {{left: string[], live: Array<{id: string, description: string}>, active: boolean}} facts
  *   the ids marked left behind, the event's `background_tasks`, its `stop_hook_active`
- * @returns {{block: string|null, drop: string[]}}
+ * @returns {{note: string|null, drop: string[]}}
  */
 export function backgroundLeftVerdict({ left, live, active }) {
   const running = liveOf(left, live);
   const ended = left.filter((id) => !running.some((task) => task.id === id));
-  if (running.length === 0 || active) return { block: null, drop: ended };
+  if (running.length === 0 || active) return { note: null, drop: ended };
   const named = running.map((task) => `${task.id} (${task.description})`).join('; ');
   return {
-    block: `background-guard: a subagent stopped while a command it started still ran, and it still runs: ${named}. Stop it (TaskStop), or say why it runs.`,
+    note: `background-guard: a subagent stopped while a command it started still ran, and it still runs: ${named}. Stop it (TaskStop), or say why it runs.`,
     drop: left,
   };
 }
@@ -126,10 +126,10 @@ export async function backgroundStopGather(io, e) {
 
 /**
  * The manager's stop (`classic.Stop`): the verdict over the tasks marked left
- * behind, the record settled, the block answered.
+ * behind, the record settled, the note answered.
  * @param {object} io the engine calls register.js hands over (`ioOf`), its store the session's
  * @param {object} e the Stop event's input
- * @returns {Promise<{block: string}|null>}
+ * @returns {Promise<{note: string}|null>}
  */
 export async function backgroundLeftGather(io, e) {
   const record = await recordOf(io);
@@ -137,5 +137,5 @@ export async function backgroundLeftGather(io, e) {
   if (left.length === 0) return null;
   const verdict = backgroundLeftVerdict({ left, live: e.background_tasks ?? [], active: stopContinued(e) });
   await settle(io, record, verdict);
-  return verdict.block ? { block: verdict.block } : null;
+  return verdict.note ? { note: verdict.note } : null;
 }

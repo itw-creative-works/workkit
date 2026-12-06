@@ -7,8 +7,9 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, run, pidIn, mkTmp, until,
+  describe, test, run, pidIn, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, SYSTEM_PATH, joinPath, which, stubToolJs, handOverJs, basePathWithout, skipWithoutCaughtSignal,
@@ -161,12 +162,12 @@ const chainUpTo = (pid, match) => {
 };
 
 const assertUnchanged = (before, after, label) => {
-  expect(after.status, `${label}: git status --porcelain is unchanged`).toBe(before.status);
-  expect(after.index, `${label}: the index tree is unchanged`).toBe(before.index);
-  expect(after.worktrees, `${label}: the worktree list is unchanged, the copy removed`).toBe(before.worktrees);
-  expect(after.runs, `${label}: proof/ holds no run folder`).toBe(before.runs);
-  expect(after.tmp, `${label}: TMPDIR holds no throwaway folder`).toBe(before.tmp);
-  expect(JSON.stringify(after.files, null, 1), `${label}: every file in the folder hashes the same`).toBe(JSON.stringify(before.files, null, 1));
+  assert.strictEqual(after.status, before.status, `${label}: git status --porcelain is unchanged`);
+  assert.strictEqual(after.index, before.index, `${label}: the index tree is unchanged`);
+  assert.strictEqual(after.worktrees, before.worktrees, `${label}: the worktree list is unchanged, the copy removed`);
+  assert.strictEqual(after.runs, before.runs, `${label}: proof/ holds no run folder`);
+  assert.strictEqual(after.tmp, before.tmp, `${label}: TMPDIR holds no throwaway folder`);
+  assert.deepStrictEqual(after.files, before.files, `${label}: every file in the folder hashes the same`);
 };
 
 describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
@@ -175,18 +176,18 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const w = mkWorld();
       stagePassing(w);
       holdBreaking(w);
-      expect(folderRun(w) !== 0, 'the folder itself is red, so only a run on the staged tree is green').toBeTruthy();
+      assert.notStrictEqual(folderRun(w), 0, 'the folder itself is red, so only a run on the staged tree is green');
       const index = indexTree(w);
       const res = prove(w);
-      expect(res.code, `the staged tree is green, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `the staged tree is green, got: ${res.said}`);
       assertRecord(recorded(w), index, 'the record holds the index tree');
 
       const review = reviewMarkerPath(w.workflowHome, w.repo);
       fs.mkdirSync(path.dirname(review), { recursive: true });
       fs.writeFileSync(review, '');
       const out = await gateOn(w.repo, wiredNpmEnv(w));
-      expect(out.deny, 'the commit of the staged tree passes the gate').toBe(null);
-      expect(out.context.includes('suite proved'), `check 5 stands down on the record, got: ${out.context}`).toBeTruthy();
+      assert.strictEqual(out.deny, null, 'the commit of the staged tree passes the gate');
+      assert.ok(out.context.includes('suite proved'), `check 5 stands down on the record, got: ${out.context}`);
       cleanup(w.dir);
     });
 
@@ -200,8 +201,8 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       w.write('.workkit/settings.json', OPT_IN_SHAPES.current);
       w.git('add', '.workkit/settings.json');
       const out = await gateOn(w.repo, wiredNpmEnv(w));
-      expect(out.deny, 'the commit passes the gate').toBe(null);
-      expect(out.context.includes('suite proved'), `check 5 stands down on the record, got: ${out.context}`).toBeTruthy();
+      assert.strictEqual(out.deny, null, 'the commit passes the gate');
+      assert.ok(out.context.includes('suite proved'), `check 5 stands down on the record, got: ${out.context}`);
       cleanup(w.dir);
     });
 
@@ -212,9 +213,9 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const lock = path.join(w.repo, '.git', 'index.lock');
       fs.writeFileSync(lock, '');
       const res = prove(w);
-      expect(res.code, `a held index lock blocks no read, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `a held index lock blocks no read, got: ${res.said}`);
       assertRecord(recorded(w), index, 'the record holds the index tree');
-      expect(fs.existsSync(lock), 'the other git\'s lock stands').toBeTruthy();
+      assert.ok(fs.existsSync(lock), 'the other git\'s lock stands');
       cleanup(w.dir);
     });
 
@@ -223,11 +224,11 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       w.write('app.js', 'module.exports = 2;\n');
       w.git('add', 'app.js');
       w.write('app.js', 'module.exports = 1;\n');
-      expect(folderRun(w), 'the folder itself is green, so only a run on the staged tree is red').toBe(0);
+      assert.strictEqual(folderRun(w), 0, 'the folder itself is green, so only a run on the staged tree is red');
       const res = prove(w);
-      expect(res.code !== 0, `the staged tree is red, got exit ${res.code}: ${res.said}`).toBeTruthy();
-      expect(res.said.includes('2 !== 1'), `the suite's own failure reaches the caller, got: ${res.said}`).toBeTruthy();
-      expect(recorded(w), 'a red run records nothing').toBe(undefined);
+      assert.notStrictEqual(res.code, 0, `the staged tree is red, got exit ${res.code}: ${res.said}`);
+      assert.ok(res.said.includes('2 !== 1'), `the suite's own failure reaches the caller, got: ${res.said}`);
+      assert.strictEqual(recorded(w), undefined, 'a red run records nothing');
       cleanup(w.dir);
     });
 
@@ -237,7 +238,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       stagePassing(green);
       holdBreaking(green);
       const greenBefore = stateOf(green);
-      expect(prove(green).code, 'the green run').toBe(0);
+      assert.strictEqual(prove(green).code, 0, 'the green run');
       assertUnchanged(greenBefore, stateOf(green), 'green');
       cleanup(green.dir);
 
@@ -247,7 +248,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       red.git('add', 'app.js');
       red.write('test/held.test.js', "throw new Error('held work');\n");
       const redBefore = stateOf(red);
-      expect(prove(red).code !== 0, 'the red run').toBeTruthy();
+      assert.notStrictEqual(prove(red).code, 0, 'the red run');
       assertUnchanged(redBefore, stateOf(red), 'red');
       cleanup(red.dir);
     });
@@ -258,9 +259,9 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       stagePassing(w);
       const index = indexTree(w);
       const res = prove(w);
-      expect(res.code, `the copy reaches node_modules, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `the copy reaches node_modules, got: ${res.said}`);
       assertRecord(recorded(w), index, 'the record holds the index tree');
-      expect(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'the live node_modules is intact').toBe('module.exports = 5;\n');
+      assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules is intact');
       cleanup(w.dir);
     });
 
@@ -276,10 +277,10 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const w = mkWorld({ '.gitignore': 'node_modules/\ncache/\n', 'test/cache.test.js': check });
       w.write('cache/app/package.json', `${JSON.stringify({ name: 'app' })}\n`);
       w.write('cache/app/node_modules/x/index.js', 'module.exports = 9;\n');
-      expect(folderRun(w), 'the check passes in the folder itself').toBe(0);
+      assert.strictEqual(folderRun(w), 0, 'the check passes in the folder itself');
       stagePassing(w);
       const res = prove(w);
-      expect(res.code, `the copy holds the ignored folder's module as it is, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `the copy holds the ignored folder's module as it is, got: ${res.said}`);
       cleanup(w.dir);
     });
   });
@@ -296,12 +297,14 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const { w, seen, env } = seeingWorld();
       stagePassing(w);
       const res = prove(w, env);
-      expect(res.code, `green, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
       const { parts, tmp } = seenBy(w, seen);
-      expect(parts.length === 3 && parts[0] === 'proof' && /^[^/\\]{6}$/.test(parts[1]) && parts[2] === 'copy',
-        `the copy is proof/<six characters>/copy under the home's .cache/workkit, got: ${parts.join('/')}`).toBeTruthy();
-      expect(!tmp.some((name) => name.startsWith('prove.')), `no prove.* in TMPDIR while the suite ran: ${tmp.join(', ')}`).toBeTruthy();
-      expect(runFolders(homeOf(w)).join(', '), 'the run folder is gone').toBe('');
+      assert.strictEqual(parts.length, 3, `the copy is proof/<six characters>/copy under the home's .cache/workkit, got: ${parts.join('/')}`);
+      assert.strictEqual(parts[0], 'proof', `the copy is proof/<six characters>/copy under the home's .cache/workkit, got: ${parts.join('/')}`);
+      assert.match(parts[1], /^[^/\\]{6}$/, `the copy is proof/<six characters>/copy under the home's .cache/workkit, got: ${parts.join('/')}`);
+      assert.strictEqual(parts[2], 'copy', `the copy is proof/<six characters>/copy under the home's .cache/workkit, got: ${parts.join('/')}`);
+      assert.ok(!tmp.some((name) => name.startsWith('prove.')), `no prove.* in TMPDIR while the suite ran: ${tmp.join(', ')}`);
+      assert.deepStrictEqual(runFolders(homeOf(w)), [], 'the run folder is gone');
       cleanup(w.dir);
     });
 
@@ -321,14 +324,16 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       fs.mkdirSync(caller);
       stagePassing(w);
       const res = prove(w, { PROVE_SEEN: seen, WORKFLOW_CLAUDE_HOME: caller });
-      expect(res.code, `green, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
       const report = JSON.parse(fs.readFileSync(seen, 'utf8'));
-      expect(report.entries, `an existing empty folder, got: ${JSON.stringify(report)}`).toEqual([]);
+      assert.deepStrictEqual(report.entries, [], `an existing empty folder, got: ${JSON.stringify(report)}`);
       const parts = path.relative(cacheBase(fs.realpathSync(homeOf(w))), report.real).split(path.sep);
-      expect(parts.length === 3 && parts[0] === 'proof' && /^[^/\\]{6}$/.test(parts[1]) && parts[2] !== 'copy',
-        `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`).toBeTruthy();
-      expect(report.real === fs.realpathSync(caller), 'not the caller\'s').toBe(false);
-      expect(fs.existsSync(report.home), 'gone after the run').toBe(false);
+      assert.strictEqual(parts.length, 3, `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
+      assert.strictEqual(parts[0], 'proof', `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
+      assert.match(parts[1], /^[^/\\]{6}$/, `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
+      assert.notStrictEqual(parts[2], 'copy', `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
+      assert.notStrictEqual(report.real, fs.realpathSync(caller), 'not the caller\'s');
+      assert.strictEqual(fs.existsSync(report.home), false, 'gone after the run');
       cleanup(w.dir);
     });
 
@@ -338,8 +343,8 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       plantRun(homeOf(w), 'fresh1', 1 / 24);
       stagePassing(w);
       const res = prove(w);
-      expect(res.code, `green, got: ${res.said}`).toBe(0);
-      expect(runFolders(homeOf(w)).join(', '), 'the stale folder removed, the fresh one and nothing else left').toBe('fresh1');
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      assert.deepStrictEqual(runFolders(homeOf(w)), ['fresh1'], 'the stale folder removed, the fresh one and nothing else left');
       cleanup(w.dir);
     });
 
@@ -348,9 +353,9 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       stagePassing(w);
       fs.mkdirSync(suiteMarkerPath(w.workflowHome, w.repo), { recursive: true });
       const res = prove(w, env);
-      expect(res.code, `the failed record write, got: ${res.said}`).toBe(1);
-      expect(seenBy(w, seen).parts[0], `the suite ran in a run folder first: ${res.said}`).toBe('proof');
-      expect(runFolders(homeOf(w)).join(', '), 'the run folder is gone').toBe('');
+      assert.strictEqual(res.code, 1, `the failed record write, got: ${res.said}`);
+      assert.strictEqual(seenBy(w, seen).parts[0], 'proof', `the suite ran in a run folder first: ${res.said}`);
+      assert.deepStrictEqual(runFolders(homeOf(w)), [], 'the run folder is gone');
       cleanup(w.dir);
     });
 
@@ -360,10 +365,10 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       fs.mkdirSync(path.dirname(proofBase(homeOf(w))), { recursive: true });
       fs.writeFileSync(proofBase(homeOf(w)), '');
       const res = prove(w);
-      expect(res.code, `exit 1, got: ${res.said}`).toBe(1);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
       const line = res.said.split('\n').find((l) => l.startsWith('prove: could not make a run folder under ')) || '';
-      expect(line.endsWith('.cache/workkit/proof'), `the line names the folder, got: ${res.said}`).toBeTruthy();
-      expect(recorded(w), 'nothing recorded').toBe(undefined);
+      assert.ok(line.endsWith('.cache/workkit/proof'), `the line names the folder, got: ${res.said}`);
+      assert.strictEqual(recorded(w), undefined, 'nothing recorded');
       cleanup(w.dir);
     });
   });
@@ -371,16 +376,16 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
   describe('workkit prove: the stops before a run', () => {
     // Nothing started: no run folder, no worktree beside the repo's own, no record.
     const assertNothingRun = (w, label) => {
-      expect(runFolders(homeOf(w)).join(', '), `${label}: no run folder`).toBe('');
-      expect(worktreeCount(w), `${label}: no worktree added`).toBe(1);
-      expect(recorded(w), `${label}: nothing recorded`).toBe(undefined);
+      assert.deepStrictEqual(runFolders(homeOf(w)), [], `${label}: no run folder`);
+      assert.strictEqual(worktreeCount(w), 1, `${label}: no worktree added`);
+      assert.strictEqual(recorded(w), undefined, `${label}: nothing recorded`);
     };
 
     test('any argument: the usage line, exit 2', () => {
       const w = mkWorld();
       const res = runCli(w, ['prove', 'now'], { cwd: w.repo, env: wiredNpmEnv(w) });
-      expect(res.code, `exit 2, got: ${res.said}`).toBe(2);
-      expect(res.err, 'the usage line').toBe('prove: takes no arguments (usage: workkit prove)\n');
+      assert.strictEqual(res.code, 2, `exit 2, got: ${res.said}`);
+      assert.strictEqual(res.err, 'prove: takes no arguments (usage: workkit prove)\n', 'the usage line');
       assertNothingRun(w, 'usage');
       cleanup(w.dir);
     });
@@ -388,19 +393,18 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
     test('outside a git repository, with no test script, with no npm on PATH: its prove: line each, exit 1', () => {
       const w = mkWorld();
       const outside = runCli(w, ['prove'], { cwd: mkTmp('prove-outside-'), env: wiredNpmEnv(w) });
-      expect(outside.code, `outside a repo: exit 1, got: ${outside.said}`).toBe(1);
-      expect(lastOf(outside.err), 'outside a repo').toBe('prove: not inside a git repository');
+      assert.strictEqual(outside.code, 1, `outside a repo: exit 1, got: ${outside.said}`);
+      assert.strictEqual(lastOf(outside.err), 'prove: not inside a git repository', 'outside a repo');
 
       const bare = mkWorld({ 'package.json': `${JSON.stringify({ name: 'fixture', version: '1.0.0' })}\n` });
       const noScript = prove(bare);
-      expect(noScript.code, `no test script: exit 1, got: ${noScript.said}`).toBe(1);
-      expect(lastOf(noScript.err), 'no test script')
-        .toBe(`prove: ${topOf(bare)} declares no test script, so there is no suite to prove`);
+      assert.strictEqual(noScript.code, 1, `no test script: exit 1, got: ${noScript.said}`);
+      assert.strictEqual(lastOf(noScript.err), `prove: ${topOf(bare)} declares no test script, so there is no suite to prove`, 'no test script');
       assertNothingRun(bare, 'no test script');
 
       const noNpm = prove(w, { PATH: basePathWithout(w.dir, 'npm') });
-      expect(noNpm.code, `no npm: exit 1, got: ${noNpm.said}`).toBe(1);
-      expect(lastOf(noNpm.err), 'no npm').toBe('prove: npm is not on PATH');
+      assert.strictEqual(noNpm.code, 1, `no npm: exit 1, got: ${noNpm.said}`);
+      assert.strictEqual(lastOf(noNpm.err), 'prove: npm is not on PATH', 'no npm');
       assertNothingRun(w, 'no npm');
       cleanup(w.dir);
       cleanup(bare.dir);
@@ -410,16 +414,16 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const w = mkWorld({ '.workkit/settings.json': `${JSON.stringify({ enabled: true, logs: { dir: '../x' } })}\n` });
       stagePassing(w);
       const res = prove(w);
-      expect(res.code, `exit 1, got: ${res.said}`).toBe(1);
-      expect(res.said.split('\n').filter((l) => l.includes('logs.dir') && l.includes('../x')).length, `one line names logs.dir, got: ${res.said}`).toBe(1);
-      expect(fs.existsSync(path.join(w.dir, 'x')), 'nothing written outside the repo').toBe(false);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
+      assert.strictEqual(res.said.split('\n').filter((l) => l.includes('logs.dir') && l.includes('../x')).length, 1, `one line names logs.dir, got: ${res.said}`);
+      assert.strictEqual(fs.existsSync(path.join(w.dir, 'x')), false, 'nothing written outside the repo');
       assertNothingRun(w, 'logs.dir');
       cleanup(w.dir);
     });
   });
 
   describe('workkit prove: a root suite run already live', () => {
-    test('a second prove while one runs: the line names the pid and the suite log, exit 1; the first goes on green', async () => {
+    test('a second prove while one runs: the line names the pid and the suite log, exit 1; the first goes on green', async (t) => {
       const w = mkWorld({ 'test/wait.test.js': WAITS });
       stagePassing(w);
       const started = path.join(w.dir, 'started');
@@ -427,15 +431,15 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const env = { ...wiredNpmEnv(w), PROVE_STARTED: started, PROVE_GO: go };
       const first = workkitStart(['prove'], { cwd: w.repo, env });
       try {
-        expect(await until(() => fs.existsSync(started)), `the first suite never started: ${first.output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(fs.existsSync(started), `the first suite never started: ${first.output()}`), { timeout: SPAWN_DEADLINE });
         const second = prove(w, { PROVE_STARTED: started, PROVE_GO: go });
-        expect(second.code, `exit 1, got: ${second.said}`).toBe(1);
+        assert.strictEqual(second.code, 1, `exit 1, got: ${second.said}`);
         const said = second.err.match(/^prove: a root suite run is already running \(pid (\d+)\); its output is in (.+)$/m);
-        expect(Boolean(said) && Number(said[1]) > 0, `the line with a pid, got: ${second.err}`).toBe(true);
-        expect(realOf(said[2]), `the line names the suite log, got: ${second.err}`).toBe(realOf(suiteLogPath(w.workflowHome, w.repo)));
+        assert.strictEqual(Boolean(said) && Number(said[1]) > 0, true, `the line with a pid, got: ${second.err}`);
+        assert.strictEqual(realOf(said[2]), realOf(suiteLogPath(w.workflowHome, w.repo)), `the line names the suite log, got: ${second.err}`);
         fs.writeFileSync(go, '');
         const { status } = await first.done;
-        expect(status, `the first run is green: ${first.output()}`).toBe(0);
+        assert.strictEqual(status, 0, `the first run is green: ${first.output()}`);
       } finally {
         await first.end('SIGKILL');
       }
@@ -446,11 +450,11 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
   describe('workkit prove: a body that cannot go on', () => {
     // A stop inside the body: its line, exit 1, the worktree and the run folder removed, no record.
     const assertStopped = (w, res, line, label) => {
-      expect(res.code, `${label}: exit 1, got: ${res.said}`).toBe(1);
-      expect(res.said.split('\n').includes(line), `${label}: the line, got: ${res.said}`).toBe(true);
-      expect(runFolders(homeOf(w)).join(', '), `${label}: the run folder is gone`).toBe('');
-      expect(worktreeCount(w), `${label}: the worktree is gone`).toBe(1);
-      expect(recorded(w), `${label}: nothing recorded`).toBe(undefined);
+      assert.strictEqual(res.code, 1, `${label}: exit 1, got: ${res.said}`);
+      assert.strictEqual(res.said.split('\n').includes(line), true, `${label}: the line, got: ${res.said}`);
+      assert.deepStrictEqual(runFolders(homeOf(w)), [], `${label}: the run folder is gone`);
+      assert.strictEqual(worktreeCount(w), 1, `${label}: the worktree is gone`);
+      assert.strictEqual(recorded(w), undefined, `${label}: nothing recorded`);
     };
 
     test('an unmerged path in the index: the could-not-write line, exit 1, nothing left', () => {
@@ -461,7 +465,7 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       w.git('checkout', '-q', 'main');
       w.write('app.js', 'module.exports = 6;\n');
       w.git('commit', '-q', '-am', 'main');
-      expect(threw(() => w.git('merge', '-q', 'other')), 'the merge stops on a conflict').toBe(true);
+      assert.strictEqual(threw(() => w.git('merge', '-q', 'other')), true, 'the merge stops on a conflict');
       const res = prove(w);
       assertStopped(w, res, "prove: could not write the whole index's tree for the copy (an unmerged path blocks it); resolve it and stage again", 'unmerged');
       cleanup(w.dir);
@@ -485,23 +489,23 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
 
     test('a body ended by TERM: exit 143, prove: exit 143 last, the worktree and the run folder gone, no record', {
       skip: skipWithoutCaughtSignal(),
-    }, async () => {
+    }, async (t) => {
       const hang = "require('fs').writeFileSync(process.env.PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
       const w = mkWorld({ 'test/hang.test.js': hang });
       const pidFile = path.join(w.dir, 'hang.pid');
       const call = workkitStart(['prove'], { cwd: w.repo, env: { ...wiredNpmEnv(w), PROVE_PID: pidFile } });
       try {
-        expect(await until(() => pidIn(pidFile) > 0), `the suite never started: ${call.output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the suite never started: ${call.output()}`), { timeout: SPAWN_DEADLINE });
         // The body and every process between it and the suite, as an end of the run's tree reaches them.
         const chain = chainUpTo(pidIn(pidFile), (command) => command.includes('prove.js') && command.includes('--body'));
-        expect(chain.length > 1, `the body is among the suite's ancestors: ${call.output()}`).toBe(true);
+        assert.strictEqual(chain.length > 1, true, `the body is among the suite's ancestors: ${call.output()}`);
         for (const pid of chain) process.kill(pid, 'SIGTERM');
         const { status } = await call.done;
-        expect(status, `exit 143: ${call.output()}`).toBe(143);
-        expect(lastOf(call.output().replace(/\r/g, '')), 'the last line').toBe('prove: exit 143');
-        expect(runFolders(homeOf(w)).join(', '), 'the run folder is gone').toBe('');
-        expect(worktreeCount(w), 'the worktree is gone').toBe(1);
-        expect(recorded(w), 'nothing recorded').toBe(undefined);
+        assert.strictEqual(status, 143, `exit 143: ${call.output()}`);
+        assert.strictEqual(lastOf(call.output().replace(/\r/g, '')), 'prove: exit 143', 'the last line');
+        assert.deepStrictEqual(runFolders(homeOf(w)), [], 'the run folder is gone');
+        assert.strictEqual(worktreeCount(w), 1, 'the worktree is gone');
+        assert.strictEqual(recorded(w), undefined, 'nothing recorded');
       } finally {
         await call.end('SIGKILL');
         reap(pidIn(pidFile));
@@ -525,9 +529,9 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
 
     test('a proved index tree in a Claude session: the hold\'s line, exit 1, the record as it was', () => {
       const { w, tree, res } = heldProve();
-      expect(res.status, `refused with exit 1, got: ${res.status} ${res.stdout}${res.stderr}`).toBe(1);
-      expect(res.stderr.includes('suite-hold: this tree is already proved'), `the hold's line, got: ${res.stderr}`).toBe(true);
-      expect(recorded(w), 'the record as it was').toBe(`${tree}\n`);
+      assert.strictEqual(res.status, 1, `refused with exit 1, got: ${res.status} ${res.stdout}${res.stderr}`);
+      assert.strictEqual(res.stderr.includes('suite-hold: this tree is already proved'), true, `the hold's line, got: ${res.stderr}`);
+      assert.strictEqual(recorded(w), `${tree}\n`, 'the record as it was');
       cleanup(w.dir);
     });
 
@@ -541,8 +545,8 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const starts = path.join(bin, 'starts.log');
       stubToolJs(bin, 'bash', [recordArgvJs(JSON.stringify(starts)), handOverJs(which('bash', SYSTEM_PATH))].join('\n'));
       const { w, res } = heldProve(bin);
-      expect(res.status, `refused with exit 1, got: ${res.status} ${res.stdout}${res.stderr}`).toBe(1);
-      expect(fmtCalls(readArgv(starts)), 'no bash was started').toBe(fmtCalls([]));
+      assert.strictEqual(res.status, 1, `refused with exit 1, got: ${res.status} ${res.stdout}${res.stderr}`);
+      assert.strictEqual(fmtCalls(readArgv(starts)), fmtCalls([]), 'no bash was started');
       cleanup(w.dir);
     });
   });
@@ -552,12 +556,11 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const { w, seen, env } = seeingWorld();
       stagePassing(w);
       const res = prove(w, { ...env, CI: 'true' });
-      expect(res.code, `exit 1, got: ${res.code} ${res.said}`).toBe(1);
-      expect(res.err.split(/\r?\n/).includes('prove: CI is set, so no record would be written; run workkit prove again without CI'),
-        `the line on stderr, got stderr: ${res.err} stdout: ${res.out}`).toBeTruthy();
-      expect(runFolders(homeOf(w)).join(', '), 'no run folder, so no copy, was made').toBe('');
-      expect(fs.existsSync(seen), 'the suite never ran').toBe(false);
-      expect(recorded(w), 'nothing recorded').toBe(undefined);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.code} ${res.said}`);
+      assert.ok(res.err.split(/\r?\n/).includes('prove: CI is set, so no record would be written; run workkit prove again without CI'), `the line on stderr, got stderr: ${res.err} stdout: ${res.out}`);
+      assert.deepStrictEqual(runFolders(homeOf(w)), [], 'no run folder, so no copy, was made');
+      assert.strictEqual(fs.existsSync(seen), false, 'the suite never ran');
+      assert.strictEqual(recorded(w), undefined, 'nothing recorded');
       cleanup(w.dir);
     });
   });
@@ -570,9 +573,9 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const pidFile = path.join(w.dir, 'hang.pid');
       try {
         const res = prove(w, { PROVE_PID: pidFile });
-        expect(res.code, `the frozen run's code, got: ${res.said}`).toBe(124);
-        expect(recorded(w), 'a frozen run records nothing').toBe(undefined);
-        expect(runFolders(homeOf(w)).join(', '), 'the run folder is gone').toBe('');
+        assert.strictEqual(res.code, 124, `the frozen run's code, got: ${res.said}`);
+        assert.strictEqual(recorded(w), undefined, 'a frozen run records nothing');
+        assert.deepStrictEqual(runFolders(homeOf(w)), [], 'the run folder is gone');
       } finally {
         reap(pidIn(pidFile));
       }

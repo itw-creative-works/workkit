@@ -230,9 +230,10 @@ const unstartedOf = (cmd, err) => {
 /**
  * <argv> run here, its code once every holder of its output is gone: its
  * output on stdout and in <log> when <teed>, else on this process's own stdio.
- * A start that fails, thrown or as an `error`, is one line and a shell's code.
+ * A start that fails, thrown or as an `error`, is one line and a shell's code,
+ * `<unstartedLine>(cmd, err)`'s: unstartedOf's `detach:` line unless the caller has its own.
  */
-const runHere = ([cmd, ...args], log, teed) => new Promise((resolve) => {
+const runHere = ([cmd, ...args], log, teed, unstartedLine = unstartedOf) => new Promise((resolve) => {
   const out = teed ? fs.openSync(log, 'w') : null;
   // A stdout whose reader went away leaves the log, and the command, going.
   if (teed) process.stdout.on('error', () => {});
@@ -248,7 +249,7 @@ const runHere = ([cmd, ...args], log, teed) => new Promise((resolve) => {
     resolve(code);
   };
   const unstarted = (err) => {
-    const { code, line } = unstartedOf(cmd, err);
+    const { code, line } = unstartedLine(cmd, err);
     if (teed) both(line);
     else process.stderr.write(line);
     settle(code);
@@ -283,10 +284,11 @@ const samePath = (a, b) => {
  * @param {string} log
  * @param {string} lock
  * @param {string[]} argv
+ * @param {function(): Promise<void>} [onTaken] run once the lock is taken, before the log is written
  * @returns {Promise<{rc: number, code: (number|null), held?: number}>} the command's
  *   code, or 3 with a live holder's pid, or 1 when the lock cannot be made
  */
-const runForeground = async (log, lock, argv) => {
+const runForeground = async (log, lock, argv, onTaken = async () => {}) => {
   const enclosing = process.env.WK_RUN_LOCK || '';
   for (const signal of END_SIGNALS) process.on(signal, () => {});
   if (samePath(lock, enclosing)) {
@@ -298,6 +300,7 @@ const runForeground = async (log, lock, argv) => {
   // Before the pid, so no watch reads this lock unmarked: no supervisor reads its end file.
   fs.writeFileSync(path.join(lock, 'foreground'), `${enclosing}\n`);
   writePid(lock, process.pid);
+  await onTaken();
   try {
     fs.mkdirSync(path.dirname(log), { recursive: true });
   } catch { /* the open below says why */ }

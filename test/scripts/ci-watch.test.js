@@ -6,8 +6,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, alive, until, pidIn, start, endTree, SPAWN_DEADLINE,
+  describe, test, mkTmp, alive, pidIn, start, endTree, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NODE_DIR, NO_RC, shellPath, gitPath, homeEnv, stubToolJs, systemPathWith, spawnSync: startSync,
@@ -171,8 +172,8 @@ const startWatch = (w, args = [SHA], { cmd = process.execPath, argv = [SCRIPT, .
 const answered = ({ code, out, err }, sha = SHA) => {
   const firstLine = `ci-watch: watching ${sha}\n`;
   const exitLine = `ci-watch: exit ${code}\n`;
-  expect(out.startsWith(firstLine), `stdout opens with ${JSON.stringify(firstLine)}, got: ${JSON.stringify(out)} (stderr: ${err})`).toBeTruthy();
-  expect(out.endsWith(exitLine), `stdout ends with ${JSON.stringify(exitLine)}, got: ${JSON.stringify(out)} (stderr: ${err})`).toBeTruthy();
+  assert.ok(out.startsWith(firstLine), `stdout opens with ${JSON.stringify(firstLine)}, got: ${JSON.stringify(out)} (stderr: ${err})`);
+  assert.ok(out.endsWith(exitLine), `stdout ends with ${JSON.stringify(exitLine)}, got: ${JSON.stringify(out)} (stderr: ${err})`);
   return out.slice(firstLine.length, -exitLine.length) + err;
 };
 
@@ -190,7 +191,7 @@ const commitOne = (w) => {
   git('add', 'empty');
   git('commit', '-q', '-m', 'chore: seed');
   const full = git('rev-parse', 'HEAD').stdout.trim();
-  expect(/^[0-9a-f]{40}$/.test(full), `the world's repo holds a commit, got: ${JSON.stringify(full)}`).toBeTruthy();
+  assert.match(full, /^[0-9a-f]{40}$/, `the world's repo holds a commit, got: ${JSON.stringify(full)}`);
   return full;
 };
 
@@ -208,7 +209,7 @@ const PUSH_TOO = { 'checks.yml': 'name: Checks\non:\n  pull_request:\n  push:\n 
 const onPrBranch = (w) => {
   const full = commitOne(w);
   const r = gitIn(w, 'checkout', '-q', '-b', PR_BRANCH);
-  expect(r.status, `the branch is made: ${r.stderr}`).toBe(0);
+  assert.strictEqual(r.status, 0, `the branch is made: ${r.stderr}`);
   return full;
 };
 
@@ -216,24 +217,24 @@ describe('ship watch: green', () => {
   test('one green run prints one line naming the workflow and the URL, exit 0', async () => {
     const w = makeWorld({ runs: [runRow(11, 'Checks')] });
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 0 (stderr: ${r.err})`).toBe(0);
-    expect(answered(r), 'the one line, and nothing of the watch').toBe('ci-watch: green: Checks https://github.com/o/r/actions/runs/11\n');
+    assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
+    assert.strictEqual(answered(r), 'ci-watch: green: Checks https://github.com/o/r/actions/runs/11\n', 'the one line, and nothing of the watch');
     const watched = watchCalls(w);
-    expect(watched.length, 'one watch').toBe(1);
-    expect(eqArgv(watched[0], ['run', 'watch', '11', '--exit-status']), `the watch argv: ${fmtCalls(watched)}`).toBeTruthy();
+    assert.strictEqual(watched.length, 1, 'one watch');
+    assert.ok(eqArgv(watched[0], ['run', 'watch', '11', '--exit-status']), `the watch argv: ${fmtCalls(watched)}`);
     cleanup(w.dir);
   });
 
   test('two green runs are both watched, in order, one line each', async () => {
     const w = makeWorld({ runs: [runRow(21, 'Checks'), runRow(22, 'CHANGELOG')] });
     const r = runWatch(w, [SHA]);
-    expect(r.code, 'exit 0').toBe(0);
-    expect(answered(r), 'one line per run').toBe([
+    assert.strictEqual(r.code, 0, 'exit 0');
+    assert.strictEqual(answered(r), [
       'ci-watch: green: Checks https://github.com/o/r/actions/runs/21',
       'ci-watch: green: CHANGELOG https://github.com/o/r/actions/runs/22',
       '',
-    ].join('\n'));
-    expect(watchCalls(w).map((c) => c[2]).join(','), 'both watched in list order').toBe('21,22');
+    ].join('\n'), 'one line per run');
+    assert.deepStrictEqual(watchCalls(w).map((c) => c[2]), ['21', '22'], 'both watched in list order');
     cleanup(w.dir);
   });
 });
@@ -248,15 +249,15 @@ describe('ship watch: red', () => {
       logs: { 32: `${tail}\n` },
     });
     const r = runWatch(w, [SHA]);
-    expect(r.code, 'exit 1').toBe(1);
+    assert.strictEqual(r.code, 1, 'exit 1');
     const shown = answered(r);
     const lines = shown.split('\n');
-    expect(lines[0], 'the green run still reports').toBe('ci-watch: green: Checks https://github.com/o/r/actions/runs/31');
-    expect(lines[1], `the RED line, got: ${shown}`).toBe('ci-watch: RED: CHANGELOG, job changelog: https://github.com/o/r/actions/runs/32');
-    expect(lines[2], 'the tail starts 40 lines from the end').toBe('log line 11');
-    expect(shown.includes('log line 50'), 'and runs to the last line').toBeTruthy();
-    expect(!/log line 10\n/.test(shown), 'nothing before the last 40 lines').toBeTruthy();
-    expect(watchCalls(w).map((c) => c[2]).join(','), 'each run watched once, the red one never again').toBe('31,32');
+    assert.strictEqual(lines[0], 'ci-watch: green: Checks https://github.com/o/r/actions/runs/31', 'the green run still reports');
+    assert.strictEqual(lines[1], 'ci-watch: RED: CHANGELOG, job changelog: https://github.com/o/r/actions/runs/32', `the RED line, got: ${shown}`);
+    assert.strictEqual(lines[2], 'log line 11', 'the tail starts 40 lines from the end');
+    assert.ok(shown.includes('log line 50'), 'and runs to the last line');
+    assert.doesNotMatch(shown, /log line 10\n/, 'nothing before the last 40 lines');
+    assert.deepStrictEqual(watchCalls(w).map((c) => c[2]), ['31', '32'], 'each run watched once, the red one never again');
     cleanup(w.dir);
   });
 
@@ -268,41 +269,41 @@ describe('ship watch: red', () => {
       logs: { 33: '' },
     });
     const r = runWatch(w, [SHA]);
-    expect(r.code, 'exit 1').toBe(1);
+    assert.strictEqual(r.code, 1, 'exit 1');
     const shown = answered(r);
-    expect(shown.split('\n')[0], `the RED line, got: ${shown}`).toBe('ci-watch: RED: Checks, job unknown: https://github.com/o/r/actions/runs/33');
+    assert.strictEqual(shown.split('\n')[0], 'ci-watch: RED: Checks, job unknown: https://github.com/o/r/actions/runs/33', `the RED line, got: ${shown}`);
     const views = w.calls().filter((c) => isCall(c, 'run', 'view') && !c.includes('--log-failed'));
-    expect(views.length, `one view answers the conclusion and the job: ${fmtCalls(views)}`).toBe(1);
-    expect(eqArgv(views[0], ['run', 'view', '33', '--json', 'conclusion,jobs']), `the view argv: ${fmtCalls(views)}`).toBeTruthy();
+    assert.strictEqual(views.length, 1, `one view answers the conclusion and the job: ${fmtCalls(views)}`);
+    assert.ok(eqArgv(views[0], ['run', 'view', '33', '--json', 'conclusion,jobs']), `the view argv: ${fmtCalls(views)}`);
     cleanup(w.dir);
   });
 
   test('a watch that fails for want of GitHub on every try is a gh failure, exit 4, never red', async () => {
     const w = makeWorld({ runs: [runRow(34, 'Checks')], down: [34] });
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 4 (stderr: ${r.err})`).toBe(4);
-    expect(answered(r), 'the watch again line, then the one gh line').toBe([
+    assert.strictEqual(r.code, 4, `exit 4 (stderr: ${r.err})`);
+    assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 34 failed: error connecting to api.github.com; watching again (2 of 2)',
       'ci-watch: gh run watch 34 failed: error connecting to api.github.com',
       '',
-    ].join('\n'));
-    expect(watchCalls(w).length, `two tries, two watches: ${fmtCalls(watchCalls(w))}`).toBe(2);
+    ].join('\n'), 'the watch again line, then the one gh line');
+    assert.strictEqual(watchCalls(w).length, 2, `two tries, two watches: ${fmtCalls(watchCalls(w))}`);
     cleanup(w.dir);
   });
 
   test('a watch that fails on every try while its run is still going is a gh failure after exactly the tries, exit 4', async () => {
     const w = makeWorld({ runs: [runRow(35, 'Checks')], watches: { 35: [1] }, views: { 35: { conclusion: '', jobs: [] } } });
     const r = runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
-    expect(r.code, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`).toBe(4);
-    expect(answered(r), 'a watch again line before each new watch, then the gh line naming the first line of the error').toBe([
+    assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway; watching again (2 of 3)',
       'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway; watching again (3 of 3)',
       'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway',
       '',
-    ].join('\n'));
+    ].join('\n'), 'a watch again line before each new watch, then the gh line naming the first line of the error');
     const watched = watchCalls(w);
-    expect(watched.length, `three tries, three watches: ${fmtCalls(watched)}`).toBe(3);
-    expect(watched.every((c) => eqArgv(c, ['run', 'watch', '35', '--exit-status'])), `each the same run: ${fmtCalls(watched)}`).toBeTruthy();
+    assert.strictEqual(watched.length, 3, `three tries, three watches: ${fmtCalls(watched)}`);
+    assert.ok(watched.every((c) => eqArgv(c, ['run', 'watch', '35', '--exit-status'])), `each the same run: ${fmtCalls(watched)}`);
     cleanup(w.dir);
   });
 });
@@ -311,13 +312,13 @@ describe('ship watch: a watch that fails', () => {
   test('a run still going is watched again, and the next watch answers green, exit 0', async () => {
     const w = makeWorld({ runs: [runRow(36, 'Checks')], watches: { 36: [1, 0] }, views: { 36: { conclusion: '', jobs: [] } } });
     const r = runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
-    expect(answered(r), 'one watch again line, then the green line').toBe([
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 36 failed: HTTP 502: Bad Gateway; watching again (2 of 3)',
       'ci-watch: green: Checks https://github.com/o/r/actions/runs/36',
       '',
-    ].join('\n'));
-    expect(watchCalls(w).length, `two watches: ${fmtCalls(watchCalls(w))}`).toBe(2);
+    ].join('\n'), 'one watch again line, then the green line');
+    assert.strictEqual(watchCalls(w).length, 2, `two watches: ${fmtCalls(watchCalls(w))}`);
     cleanup(w.dir);
   });
 
@@ -328,22 +329,22 @@ describe('ship watch: a watch that fails', () => {
       views: { 37: { conclusion: 'success', jobs: [{ name: 'test', conclusion: 'success' }] } },
     });
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
-    expect(answered(r), 'the green line alone, no RED line').toBe('ci-watch: green: Checks https://github.com/o/r/actions/runs/37\n');
-    expect(watchCalls(w).length, `one watch: ${fmtCalls(watchCalls(w))}`).toBe(1);
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r), 'ci-watch: green: Checks https://github.com/o/r/actions/runs/37\n', 'the green line alone, no RED line');
+    assert.strictEqual(watchCalls(w).length, 1, `one watch: ${fmtCalls(watchCalls(w))}`);
     cleanup(w.dir);
   });
 
   test('a run whose view fails too is watched again, and the next watch answers green, exit 0', async () => {
     const w = makeWorld({ runs: [runRow(38, 'Checks')], watches: { 38: [1, 0] }, viewFails: [38] });
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
-    expect(answered(r), 'one watch again line, then the green line').toBe([
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 38 failed: HTTP 502: Bad Gateway; watching again (2 of 2)',
       'ci-watch: green: Checks https://github.com/o/r/actions/runs/38',
       '',
-    ].join('\n'));
-    expect(watchCalls(w).length, `two watches: ${fmtCalls(watchCalls(w))}`).toBe(2);
+    ].join('\n'), 'one watch again line, then the green line');
+    assert.strictEqual(watchCalls(w).length, 2, `two watches: ${fmtCalls(watchCalls(w))}`);
     cleanup(w.dir);
   });
 
@@ -356,12 +357,12 @@ describe('ship watch: a watch that fails', () => {
       await watch.end('SIGKILL');
       const supervisor = pidIn(pidFile);
       if (supervisor > 0) endTree(supervisor, 'SIGKILL');
-      expect(await until(() => !alive(supervisor)), `the watch's body (pid ${supervisor}) outlived the case`).toBeTruthy();
+      await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_DEADLINE });
       cleanup(w.dir);
     });
     const again = 'ci-watch: gh run watch 39 failed: HTTP 502: Bad Gateway; watching again (2 of 2)\n';
-    expect(await until(() => (readLog(w) || '').includes(again) && pidIn(pidFile) > 0), `the watch again line reached the log: ${JSON.stringify(readLog(w))}`).toBeTruthy();
-    expect(await until(() => watchCalls(w).length >= 2, 500), `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`).toBe(false);
+    await t.waitFor(() => assert.ok((readLog(w) || '').includes(again) && pidIn(pidFile) > 0, `the watch again line reached the log: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
+    await assert.rejects(t.waitFor(() => assert.ok(watchCalls(w).length >= 2), { timeout: 500 }), waitTimedOut, `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`);
   });
 });
 
@@ -369,19 +370,19 @@ describe('ship watch: finding the run', () => {
   test('a list that is empty first is asked again, and the run it then finds is watched', async () => {
     const w = makeWorld({ runs: [runRow(41, 'Checks')], empty: 1 });
     const { code, out } = runWatch(w, [SHA]);
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes('ci-watch: green: Checks'), `green, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes('ci-watch: green: Checks'), `green, got: ${out}`);
     const lists = listCalls(w);
-    expect(lists.length, `two list calls: ${fmtCalls(lists)}`).toBe(2);
-    expect(lists.every((c) => eqArgv(c, LIST_ARGV)), `the list argv: ${fmtCalls(lists)}`).toBeTruthy();
+    assert.strictEqual(lists.length, 2, `two list calls: ${fmtCalls(lists)}`);
+    assert.ok(lists.every((c) => eqArgv(c, LIST_ARGV)), `the list argv: ${fmtCalls(lists)}`);
     cleanup(w.dir);
   });
 
   test('a run that never shows up is asked for exactly the retry count', async () => {
     const w = makeWorld({ empty: 99 });
     runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
-    expect(listCalls(w).length, 'three tries reach the stub').toBe(3);
-    expect(watchCalls(w).length, 'nothing watched').toBe(0);
+    assert.strictEqual(listCalls(w).length, 3, 'three tries reach the stub');
+    assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
     cleanup(w.dir);
   });
 
@@ -389,7 +390,7 @@ describe('ship watch: finding the run', () => {
     for (const tries of ['abc', '0', '2.5']) {
       const w = makeWorld({ empty: 99 });
       runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: tries } });
-      expect(listCalls(w).length, `${JSON.stringify(tries)}: six tries reach the stub`).toBe(6);
+      assert.strictEqual(listCalls(w).length, 6, `${JSON.stringify(tries)}: six tries reach the stub`);
       cleanup(w.dir);
     }
   });
@@ -403,11 +404,11 @@ describe('ship watch: finding the run', () => {
       await watch.end('SIGKILL');
       const supervisor = pidIn(pidFile);
       if (supervisor > 0) endTree(supervisor, 'SIGKILL');
-      expect(await until(() => !alive(supervisor)), `the watch's body (pid ${supervisor}) outlived the case`).toBeTruthy();
+      await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_DEADLINE });
       cleanup(w.dir);
     });
-    expect(await until(() => listCalls(w).length >= 1 && pidIn(pidFile) > 0), `the first ask reached the stub, the body's pid in the lock: ${watch.output()}`).toBeTruthy();
-    expect(await until(() => listCalls(w).length >= 2, 500), `the second ask waits out the default: ${fmtCalls(listCalls(w))}`).toBe(false);
+    await t.waitFor(() => assert.ok(listCalls(w).length >= 1 && pidIn(pidFile) > 0, `the first ask reached the stub, the body's pid in the lock: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
+    await assert.rejects(t.waitFor(() => assert.ok(listCalls(w).length >= 2), { timeout: 500 }), waitTimedOut, `the second ask waits out the default: ${fmtCalls(listCalls(w))}`);
   });
 });
 
@@ -416,12 +417,12 @@ describe('ship watch: a short sha', () => {
     const w = makeWorld({ runs: [runRow(91, 'Checks')] });
     const full = commitOne(w);
     const r = runWatch(w, [full.slice(0, 7)]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     const lists = listCalls(w);
-    expect(lists.length >= 1, `gh run list was asked: ${fmtCalls(w.calls())}`).toBeTruthy();
+    assert.ok(lists.length >= 1, `gh run list was asked: ${fmtCalls(w.calls())}`);
     const fullArgv = ['run', 'list', '--commit', full, '--json', 'databaseId,name,status,conclusion,url'];
-    expect(lists.every((c) => eqArgv(c, fullArgv)), `every list asks for the full sha ${full}: ${fmtCalls(lists)}`).toBeTruthy();
-    expect((readLog(w) || '').split('\n')[0], 'the log opens naming the full sha').toBe(`ci-watch: watching ${full}`);
+    assert.ok(lists.every((c) => eqArgv(c, fullArgv)), `every list asks for the full sha ${full}: ${fmtCalls(lists)}`);
+    assert.strictEqual((readLog(w) || '').split('\n')[0], `ci-watch: watching ${full}`, 'the log opens naming the full sha');
     cleanup(w.dir);
   });
 
@@ -431,9 +432,9 @@ describe('ship watch: a short sha', () => {
     // Seven hex characters that cannot open the one commit's id.
     const unknown = `${full[0] === 'a' ? 'b' : 'a'}${full.slice(1, 7)}`;
     const r = runWatch(w, [unknown]);
-    expect(r.code, `exit 2 (stdout: ${r.out}, stderr: ${r.err})`).toBe(2);
-    expect(r.err, 'the one line on stderr').toBe(`ci-watch: ${unknown} is not a commit this clone knows; fetch it or pass the full sha\n`);
-    expect(w.calls().length, `gh never asked: ${fmtCalls(w.calls())}`).toBe(0);
+    assert.strictEqual(r.code, 2, `exit 2 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(r.err, `ci-watch: ${unknown} is not a commit this clone knows; fetch it or pass the full sha\n`, 'the one line on stderr');
+    assert.strictEqual(w.calls().length, 0, `gh never asked: ${fmtCalls(w.calls())}`);
     cleanup(w.dir);
   });
 });
@@ -451,8 +452,8 @@ describe('ship watch: no run', () => {
     test(`${label}: no CI configured for push, exit 0`, async () => {
       const w = makeWorld({ empty: 99, workflows });
       const r = runWatch(w, [SHA]);
-      expect(r.code, `exit 0 (stderr: ${r.err})`).toBe(0);
-      expect(answered(r), 'the one quiet line').toBe('ci-watch: no CI configured for push\n');
+      assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
+      assert.strictEqual(answered(r), 'ci-watch: no CI configured for push\n', 'the one quiet line');
       cleanup(w.dir);
     });
   }
@@ -461,8 +462,8 @@ describe('ship watch: no run', () => {
     const w = makeWorld({ empty: 99, workflows: {} });
     fs.mkdirSync(path.join(w.repo, '.github', 'workflows', 'ci.yml'));
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 0 (stderr: ${r.err})`).toBe(0);
-    expect(answered(r), 'the one quiet line').toBe('ci-watch: no CI configured for push\n');
+    assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
+    assert.strictEqual(answered(r), 'ci-watch: no CI configured for push\n', 'the one quiet line');
     cleanup(w.dir);
   });
 
@@ -472,6 +473,7 @@ describe('ship watch: no run', () => {
     ['`on: [pull_request, push]`', { 'ci.yml': 'name: CI\non: [pull_request, push]\njobs: {}\n' }],
     ['the list form beside a dispatch-only file', { 'a.yml': DISPATCH, 'b.yml': 'on:\n  - push\n' }],
     ["a CRLF file with a quoted 'on': key", { 'crlf.yml': "name: CI\r\n'on':\r\n  push:\r\n    branches: [main]\r\njobs: {}\r\n" }],
+    ['a quoted `"on" :` key, a space before its colon (case 26)', { 'ci.yml': 'name: CI\n"on" :\n  push:\njobs: {}\n' }],
     ['a block whose first lines are a comment and a blank', { 'ci.yml': 'name: CI\non:\n# the triggers\n\n      # one deeper\n  push:\njobs: {}\n' }],
   ];
   for (const [label, workflows] of pushForms) {
@@ -479,8 +481,8 @@ describe('ship watch: no run', () => {
       const w = makeWorld({ empty: 99, workflows });
       // From a subdirectory, since the workflows are the repo's, not the cwd's.
       const r = runWatch(w, [SHA], { cwd: w.sub });
-      expect(r.code, `exit 3 (stdout: ${r.out})`).toBe(3);
-      expect(answered(r), 'the line names the sha').toBe(`ci-watch: run not queued yet for ${SHA}\n`);
+      assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out})`);
+      assert.strictEqual(answered(r), `ci-watch: run not queued yet for ${SHA}\n`, 'the line names the sha');
       cleanup(w.dir);
     });
   }
@@ -492,16 +494,16 @@ describe('ship watch: a branch with an open PR', () => {
     const w = makeWorld({ runs: [runRow(61, 'Checks')], empty: 2, prs: [OPEN_PR], workflows: PR_ONLY });
     const full = onPrBranch(w);
     const r = runWatch(w, [full]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
-    expect(answered(r, full), 'the waiting line, then the run watched as any other').toBe([
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r, full), [
       `ci-watch: waiting for PR #7's run for ${full}`,
       'ci-watch: green: Checks https://github.com/o/r/actions/runs/61',
       '',
-    ].join('\n'));
+    ].join('\n'), 'the waiting line, then the run watched as any other');
     const prs = prCalls(w);
-    expect(prs.length, `one PR lookup: ${fmtCalls(prs)}`).toBe(1);
-    expect(eqArgv(prs[0], ['pr', 'list', '--head', PR_BRANCH, '--state', 'open', '--json', 'number,url', '--limit', '1']), `the lookup argv: ${fmtCalls(prs)}`).toBeTruthy();
-    expect(listCalls(w).length, `the list asked past the first round's two tries: ${fmtCalls(listCalls(w))}`).toBe(3);
+    assert.strictEqual(prs.length, 1, `one PR lookup: ${fmtCalls(prs)}`);
+    assert.ok(eqArgv(prs[0], ['pr', 'list', '--head', PR_BRANCH, '--state', 'open', '--json', 'number,url', '--limit', '1']), `the lookup argv: ${fmtCalls(prs)}`);
+    assert.strictEqual(listCalls(w).length, 3, `the list asked past the first round's two tries: ${fmtCalls(listCalls(w))}`);
     cleanup(w.dir);
   });
 
@@ -509,14 +511,14 @@ describe('ship watch: a branch with an open PR', () => {
     const w = makeWorld({ empty: 99, prs: [OPEN_PR], workflows: PR_ONLY });
     const full = onPrBranch(w);
     const r = runWatch(w, [full]);
-    expect(r.code, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`).toBe(3);
-    expect(answered(r, full), 'the waiting line, then the not-queued line naming the PR').toBe([
+    assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r, full), [
       `ci-watch: waiting for PR #7's run for ${full}`,
       `ci-watch: run not queued yet for ${full} (PR #7)`,
       '',
-    ].join('\n'));
-    expect(listCalls(w).length, `two rounds of two tries: ${fmtCalls(listCalls(w))}`).toBe(4);
-    expect(watchCalls(w).length, 'nothing watched').toBe(0);
+    ].join('\n'), 'the waiting line, then the not-queued line naming the PR');
+    assert.strictEqual(listCalls(w).length, 4, `two rounds of two tries: ${fmtCalls(listCalls(w))}`);
+    assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
     cleanup(w.dir);
   });
 
@@ -524,9 +526,9 @@ describe('ship watch: a branch with an open PR', () => {
     const w = makeWorld({ empty: 99, prs: [OPEN_PR], workflows: PR_ONLY });
     const full = onPrBranch(w);
     const r = runWatch(w, [full.slice(0, 7)]);
-    expect(r.code, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`).toBe(3);
-    expect(prCalls(w).length, `the PR looked up: ${fmtCalls(w.calls())}`).toBe(1);
-    expect(`${r.out}${r.err}`.includes(`ci-watch: run not queued yet for ${full} (PR #7)`), `the PR's not-queued line, got: ${r.out} ${r.err}`).toBeTruthy();
+    assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(prCalls(w).length, 1, `the PR looked up: ${fmtCalls(w.calls())}`);
+    assert.ok(`${r.out}${r.err}`.includes(`ci-watch: run not queued yet for ${full} (PR #7)`), `the PR's not-queued line, got: ${r.out} ${r.err}`);
     cleanup(w.dir);
   });
 
@@ -536,7 +538,7 @@ describe('ship watch: a branch with an open PR', () => {
     ['no open PR for the branch', { prs: [] }, (w) => onPrBranch(w), 1],
     ['a detached HEAD at the sha', { prs: [OPEN_PR] }, (w) => {
       const full = onPrBranch(w);
-      expect(gitIn(w, 'checkout', '-q', '--detach').status, 'HEAD detached').toBe(0);
+      assert.strictEqual(gitIn(w, 'checkout', '-q', '--detach').status, 0, 'HEAD detached');
       return full;
     }, 0],
     ['a branch whose tip is not the sha', { prs: [OPEN_PR] }, (w) => { onPrBranch(w); return SHA; }, 0],
@@ -546,10 +548,10 @@ describe('ship watch: a branch with an open PR', () => {
       const w = makeWorld({ empty: 99, workflows: PUSH_TOO, ...world });
       const sha = setup(w);
       const r = runWatch(w, [sha]);
-      expect(r.code, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`).toBe(3);
-      expect(answered(r, sha), 'the one line, no PR named').toBe(`ci-watch: run not queued yet for ${sha}\n`);
-      expect(prCalls(w).length, `PR lookups: ${fmtCalls(prCalls(w))}`).toBe(lookups);
-      expect(listCalls(w).length, `one round of tries: ${fmtCalls(listCalls(w))}`).toBe(2);
+      assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`);
+      assert.strictEqual(answered(r, sha), `ci-watch: run not queued yet for ${sha}\n`, 'the one line, no PR named');
+      assert.strictEqual(prCalls(w).length, lookups, `PR lookups: ${fmtCalls(prCalls(w))}`);
+      assert.strictEqual(listCalls(w).length, 2, `one round of tries: ${fmtCalls(listCalls(w))}`);
       cleanup(w.dir);
     });
   }
@@ -558,9 +560,9 @@ describe('ship watch: a branch with an open PR', () => {
     const w = makeWorld({ empty: 99, workflows: PR_ONLY });
     const full = onPrBranch(w);
     const r = runWatch(w, [full]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
-    expect(answered(r, full), 'the one quiet line').toBe('ci-watch: no CI configured for push\n');
-    expect(prCalls(w).length, `the PR looked up: ${fmtCalls(prCalls(w))}`).toBe(1);
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r, full), 'ci-watch: no CI configured for push\n', 'the one quiet line');
+    assert.strictEqual(prCalls(w).length, 1, `the PR looked up: ${fmtCalls(prCalls(w))}`);
     cleanup(w.dir);
   });
 
@@ -575,10 +577,10 @@ describe('ship watch: a branch with an open PR', () => {
       const w = makeWorld({ empty: 99, prs: [OPEN_PR], workflows });
       const full = onPrBranch(w);
       const r = runWatch(w, [full]);
-      expect(r.code, `exit ${code} (stdout: ${r.out}, stderr: ${r.err})`).toBe(code);
-      expect(answered(r, full), 'the one line, no PR wait').toBe(line || `ci-watch: run not queued yet for ${full}\n`);
-      expect(prCalls(w).length, `no PR lookup: ${fmtCalls(prCalls(w))}`).toBe(0);
-      expect(listCalls(w).length, `one round of tries: ${fmtCalls(listCalls(w))}`).toBe(2);
+      assert.strictEqual(r.code, code, `exit ${code} (stdout: ${r.out}, stderr: ${r.err})`);
+      assert.strictEqual(answered(r, full), line || `ci-watch: run not queued yet for ${full}\n`, 'the one line, no PR wait');
+      assert.strictEqual(prCalls(w).length, 0, `no PR lookup: ${fmtCalls(prCalls(w))}`);
+      assert.strictEqual(listCalls(w).length, 2, `one round of tries: ${fmtCalls(listCalls(w))}`);
       cleanup(w.dir);
     });
   }
@@ -587,9 +589,9 @@ describe('ship watch: a branch with an open PR', () => {
     const w = makeWorld({ empty: 99, prFails: true, workflows: PUSH_TOO });
     const full = onPrBranch(w);
     const r = runWatch(w, [full]);
-    expect(r.code, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`).toBe(4);
-    expect(answered(r, full), 'the one gh line').toBe(`ci-watch: gh pr list --head ${PR_BRANCH} failed: HTTP 403: Resource not accessible by integration\n`);
-    expect(watchCalls(w).length, 'nothing watched').toBe(0);
+    assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(answered(r, full), `ci-watch: gh pr list --head ${PR_BRANCH} failed: HTTP 403: Resource not accessible by integration\n`, 'the one gh line');
+    assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
     cleanup(w.dir);
   });
 
@@ -598,9 +600,9 @@ describe('ship watch: a branch with an open PR', () => {
       const w = makeWorld({ empty: 99, prRaw: `${raw}\n`, workflows: PUSH_TOO });
       const full = onPrBranch(w);
       const r = runWatch(w, [full]);
-      expect(r.code, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`).toBe(4);
-      expect(answered(r, full), 'the one gh line').toBe(`ci-watch: gh pr list --head ${PR_BRANCH} answered no PR list: ${raw}\n`);
-      expect(watchCalls(w).length, 'nothing watched').toBe(0);
+      assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
+      assert.strictEqual(answered(r, full), `ci-watch: gh pr list --head ${PR_BRANCH} answered no PR list: ${raw}\n`, 'the one gh line');
+      assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
       cleanup(w.dir);
     });
   }
@@ -611,32 +613,32 @@ describe('ship watch: refusals', () => {
     const w = makeWorld({ runs: [runRow(51, 'Checks')] });
     for (const args of [[], ['main'], ['abc123'], [`${SHA}0`], [SHA, 'extra']]) {
       const { code, err } = runWatch(w, args);
-      expect(code, `exit 2 for [${args}]`).toBe(2);
-      expect(/usage: .*<sha>/.test(err), `usage on stderr for [${args}], got: ${err}`).toBeTruthy();
+      assert.strictEqual(code, 2, `exit 2 for [${args}]`);
+      assert.match(err, /usage: .*<sha>/, `usage on stderr for [${args}], got: ${err}`);
     }
-    expect(w.calls().length, 'gh never asked').toBe(0);
+    assert.strictEqual(w.calls().length, 0, 'gh never asked');
     cleanup(w.dir);
   });
 
   test('a failing `gh run list` is one ci-watch: gh line, exit 4', async () => {
     const w = makeWorld({ listFails: true });
     const r = runWatch(w, [SHA]);
-    expect(r.code, 'exit 4').toBe(4);
+    assert.strictEqual(r.code, 4, 'exit 4');
     const shown = answered(r);
-    expect(shown.startsWith('ci-watch: gh '), `the line, got: ${shown}`).toBeTruthy();
-    expect(shown.includes('HTTP 401: Bad credentials'), 'carrying what gh said').toBeTruthy();
-    expect(shown.trim().split('\n').length, 'one line').toBe(1);
-    expect(listCalls(w).length, 'not retried: a failure is not an empty list').toBe(1);
+    assert.ok(shown.startsWith('ci-watch: gh '), `the line, got: ${shown}`);
+    assert.ok(shown.includes('HTTP 401: Bad credentials'), 'carrying what gh said');
+    assert.strictEqual(shown.trim().split('\n').length, 1, 'one line');
+    assert.strictEqual(listCalls(w).length, 1, 'not retried: a failure is not an empty list');
     cleanup(w.dir);
   });
 
   test('a `gh run list` answer that is not a run list is a gh failure too, exit 4', async () => {
     const w = makeWorld({ listRaw: 'Welcome to GitHub CLI!\n' });
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 4 (stderr: ${r.err})`).toBe(4);
+    assert.strictEqual(r.code, 4, `exit 4 (stderr: ${r.err})`);
     const shown = answered(r);
-    expect(shown.startsWith('ci-watch: gh ') && shown.includes('Welcome to GitHub CLI!'), `the line, got: ${shown}`).toBeTruthy();
-    expect(shown.trim().split('\n').length, 'one line').toBe(1);
+    assert.ok(shown.startsWith('ci-watch: gh ') && shown.includes('Welcome to GitHub CLI!'), `the line, got: ${shown}`);
+    assert.strictEqual(shown.trim().split('\n').length, 1, 'one line');
     cleanup(w.dir);
   });
 });
@@ -651,11 +653,11 @@ describe('ship watch: the detached watch', () => {
       'ci-watch: exit 0',
       '',
     ].join('\n');
-    expect(code, `exit 0 (stderr: ${err})`).toBe(0);
-    expect(out, 'stdout is the watching line, the green line and the exit line').toBe(lines);
+    assert.strictEqual(code, 0, `exit 0 (stderr: ${err})`);
+    assert.strictEqual(out, lines, 'stdout is the watching line, the green line and the exit line');
     const logText = readLog(w);
-    expect(logText !== null, `the log is at ${w.ciLog}`).toBeTruthy();
-    expect(logText, 'the log holds the same lines').toBe(lines);
+    assert.notStrictEqual(logText, null, `the log is at ${w.ciLog}`);
+    assert.strictEqual(logText, lines, 'the log holds the same lines');
     cleanup(w.dir);
   });
 
@@ -665,11 +667,11 @@ describe('ship watch: the detached watch', () => {
     fs.mkdirSync(path.join(w.repo, '.workkit'), { recursive: true });
     fs.writeFileSync(path.join(w.repo, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     const logFile = path.join(w.repo, 'logs', 'ci.log');
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : null;
-    expect(logText, `the log is ${logFile}, holding what stdout showed`).toBe(r.out);
-    expect(readLog(w), 'nothing at .workkit/logs/ci.log').toBe(null);
+    assert.strictEqual(logText, r.out, `the log is ${logFile}, holding what stdout showed`);
+    assert.strictEqual(readLog(w), null, 'nothing at .workkit/logs/ci.log');
     cleanup(w.dir);
   });
 
@@ -678,13 +680,13 @@ describe('ship watch: the detached watch', () => {
     fs.mkdirSync(path.join(w.repo, '.workkit'), { recursive: true });
     fs.writeFileSync(path.join(w.repo, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
     const r = runWatch(w, [SHA]);
-    expect(r.code, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`).toBe(0);
+    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     // The CI log's marker, shaped as the suite log's: <machine folder>/markers/claude-ci.log/<sha1 of the root>.
     const suite = suiteLogPath(path.join(w.home, '.workkit'), w.repo);
     const marker = path.join(path.dirname(path.dirname(suite)), 'claude-ci.log', path.basename(suite));
-    expect(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : null, `the log is ${marker}, holding what stdout showed`).toBe(r.out);
-    expect(fs.existsSync(path.join(w.repo, 'logs')), 'nothing in logs/').toBe(false);
-    expect(readLog(w), 'nothing at .workkit/logs/ci.log').toBe(null);
+    assert.strictEqual(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : null, r.out, `the log is ${marker}, holding what stdout showed`);
+    assert.strictEqual(fs.existsSync(path.join(w.repo, 'logs')), false, 'nothing in logs/');
+    assert.strictEqual(readLog(w), null, 'nothing at .workkit/logs/ci.log');
     cleanup(w.dir);
   });
 
@@ -700,11 +702,11 @@ describe('ship watch: the detached watch', () => {
       detached: true,
     });
     t.after(() => shell.end('SIGKILL'));
-    expect(await until(() => watchCalls(w).length === 1), 'the watch never reached gh').toBeTruthy();
+    await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the watch never reached gh'), { timeout: SPAWN_DEADLINE });
     process.kill(-shell.child.pid, 'SIGTERM');
-    expect(await until(() => shell.child.signalCode !== null || shell.child.exitCode !== null), 'the invoking shell never ended').toBeTruthy();
-    expect(shell.child.signalCode, 'the invoking shell died of the TERM, not of the watch ending').toBe('SIGTERM');
-    expect(await until(() => (readLog(w) || '').endsWith('ci-watch: exit 0\n')), `the log never ended with the exit line, got: ${JSON.stringify(readLog(w))}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(shell.child.signalCode !== null || shell.child.exitCode !== null, 'the invoking shell never ended'), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(shell.child.signalCode, 'SIGTERM', 'the invoking shell died of the TERM, not of the watch ending');
+    await t.waitFor(() => assert.ok((readLog(w) || '').endsWith('ci-watch: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
     await shell.result();
     cleanup(w.dir);
   });
@@ -713,42 +715,41 @@ describe('ship watch: the detached watch', () => {
     const w = makeWorld({ runs: [runRow(83, 'Checks')], watchSleep: 2 });
     const first = startWatch(w);
     t.after(() => first.end('SIGKILL'));
-    expect(await until(() => watchCalls(w).length === 1), 'the first watch never reached gh').toBeTruthy();
+    await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the first watch never reached gh'), { timeout: SPAWN_DEADLINE });
     // The same sha, then another: both refusals name the sha being watched.
     for (const sha of [SHA, OTHER_SHA]) {
       const second = runWatch(w, [sha]);
-      expect(second.code, `exit 5 for ${sha} (stdout: ${second.out}, stderr: ${second.err})`).toBe(5);
+      assert.strictEqual(second.code, 5, `exit 5 for ${sha} (stdout: ${second.out}, stderr: ${second.err})`);
       const line = /^ci-watch: a watch is already running for (\S+) \(pid (\d+)\); its output is in (.+)\n$/.exec(second.err);
-      expect(line, `the already-running line on stderr for ${sha}, got: ${JSON.stringify(second.err)}`).toBeTruthy();
-      expect(line[1], `asked for ${sha}, it names the watched sha`).toBe(SHA);
-      expect([w.ciLog, shellPath(w.ciLog), gitPath(w.ciLog)].includes(line[3]), `it names the log ${w.ciLog}, got: ${line[3]}`).toBeTruthy();
+      assert.ok(line, `the already-running line on stderr for ${sha}, got: ${JSON.stringify(second.err)}`);
+      assert.strictEqual(line[1], SHA, `asked for ${sha}, it names the watched sha`);
+      assert.ok([w.ciLog, shellPath(w.ciLog), gitPath(w.ciLog)].includes(line[3]), `it names the log ${w.ciLog}, got: ${line[3]}`);
     }
     const r = await first.result();
-    expect(r !== null, 'the first watch never answered').toBeTruthy();
-    expect(r.code, `the first watch still answers green (stderr: ${r.err})`).toBe(0);
-    expect(watchCalls(w).length, `one run watch reached gh: ${fmtCalls(watchCalls(w))}`).toBe(1);
+    assert.notStrictEqual(r, null, 'the first watch never answered');
+    assert.strictEqual(r.code, 0, `the first watch still answers green (stderr: ${r.err})`);
+    assert.strictEqual(watchCalls(w).length, 1, `one run watch reached gh: ${fmtCalls(watchCalls(w))}`);
     cleanup(w.dir);
   });
 
   test('an INT to the foreground ends the watch, exit 130', {
     skip: IS_WINDOWS && 'Node cannot deliver TERM or INT to a Git Bash process on Windows',
-  }, async () => {
+  }, async (t) => {
     // The watch outsleeps the poll's bound, so only the INT can end it in time.
     const w = makeWorld({ runs: [runRow(84, 'Checks')], watchSleep: 120 });
     const fg = startWatch(w);
     const pidFile = path.join(w.fx, 'watch-84.pid');
     let stub = null;
     try {
-      expect(await until(() => pidIn(pidFile) > 0), 'the watch never reached gh').toBeTruthy();
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the watch never reached gh'), { timeout: SPAWN_DEADLINE });
       stub = pidIn(pidFile);
       fg.child.kill('SIGINT');
-      expect(await until(() => !alive(stub)), `the stub's run watch (pid ${stub}) outlived the INT`).toBeTruthy();
+      await t.waitFor(() => assert.ok(!alive(stub), `the stub's run watch (pid ${stub}) outlived the INT`), { timeout: SPAWN_DEADLINE });
       const r = await fg.result();
-      expect(r !== null, 'the foreground never exited after the INT').toBeTruthy();
-      expect(r.code, `exit 130 (signal: ${r.signal}, stderr: ${r.err})`).toBe(130);
+      assert.notStrictEqual(r, null, 'the foreground never exited after the INT');
+      assert.strictEqual(r.code, 130, `exit 130 (signal: ${r.signal}, stderr: ${r.err})`);
       const ending = 'ci-watch: exit 143\ndetach: the run was ended on request (exit 143)\n';
-      expect(await until(() => (readLog(w) || '').endsWith(ending)),
-        `the log never ended with the exit line and then the request line, got: ${JSON.stringify(readLog(w))}`).toBeTruthy();
+      await t.waitFor(() => assert.ok((readLog(w) || '').endsWith(ending), `the log never ended with the exit line and then the request line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
     } finally {
       if (stub) endTree(stub, 'SIGKILL');
       await fg.end('SIGKILL');
@@ -764,12 +765,11 @@ describe('ship watch: the detached watch', () => {
     fs.writeFileSync(path.join(w.repo, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
     fs.writeFileSync(path.join(w.repo, 'logs'), 'not a folder\n');
     const r = runWatch(w, [SHA]);
-    expect(r.code !== null, `the watch finished (no timeout), stderr: ${r.err}`).toBeTruthy();
-    expect(r.code !== 1, `never the red code, stderr: ${r.err}`).toBeTruthy();
-    expect(r.code, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`).toBe(4);
-    expect(r.err.includes('ci-watch: the watch did not finish, so there is no answer; its output is in '),
-      `the line says there is no answer, got: ${JSON.stringify(r.err)}`).toBeTruthy();
-    expect(watchCalls(w).length, 'no watch ran').toBe(0);
+    assert.notStrictEqual(r.code, null, `the watch finished (no timeout), stderr: ${r.err}`);
+    assert.notStrictEqual(r.code, 1, `never the red code, stderr: ${r.err}`);
+    assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.ok(r.err.includes('ci-watch: the watch did not finish, so there is no answer; its output is in '), `the line says there is no answer, got: ${JSON.stringify(r.err)}`);
+    assert.strictEqual(watchCalls(w).length, 0, 'no watch ran');
     cleanup(w.dir);
   });
 
@@ -782,10 +782,10 @@ describe('ship watch: the detached watch', () => {
     fs.mkdirSync(path.dirname(w.ciLog), { recursive: true });
     fs.writeFileSync(w.ciLog, `ci-watch: watching ${OTHER_SHA}\nci-watch: exit 1\n`);
     const r = runWatch(w, [SHA]);
-    expect(r.code !== 1, `never the red code (stdout: ${r.out}, stderr: ${r.err})`).toBeTruthy();
-    expect(r.code, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`).toBe(4);
-    expect(r.err.includes('the watch did not finish'), `the line says the watch did not finish, got: ${JSON.stringify(r.err)}`).toBeTruthy();
-    expect(watchCalls(w).length, 'no watch ran').toBe(0);
+    assert.notStrictEqual(r.code, 1, `never the red code (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.ok(r.err.includes('the watch did not finish'), `the line says the watch did not finish, got: ${JSON.stringify(r.err)}`);
+    assert.strictEqual(watchCalls(w).length, 0, 'no watch ran');
     cleanup(w.dir);
   });
 });

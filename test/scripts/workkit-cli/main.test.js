@@ -6,8 +6,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, joinPath, shellPath, samePath, skipWithoutFileLink, spawn,
@@ -74,7 +75,7 @@ usage: workkit <command> [args]
                        declined, undecided, home or nogit
   note <text...>       append one bullet to the nearest capture file, or file it
                        as an issue on the home repo outside every project
-  test [paths] [--filter=<text>] [--pool=<n>] [--alone=<names>]
+  test [paths] [--filter=<text>] [--pool=<n>]
                        hand the paths and the flags to this repo's npm test, run
                        at its root, so the script shell records the run
   tools                print each command this repo's suites name through
@@ -101,13 +102,48 @@ usage: workkit <command> [args]
   public close <version> <N>...
                        close each linked public issue with the version and its
                        CHANGELOG entry
+  issue comment <owner/name> <N>
+                       comment on an issue of an opted-in repo on this machine's
+                       roster, this repo or the home repo, the body read whole
+                       from stdin
+  issue create <owner/name> --title <title> [--label <labels>]
+                       file an issue on such a repo, the body read from stdin,
+                       and print its URL; a repo other than the session's own
+                       only on the owner's word (issue ask)
+  issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]
+                       change the labels of issues on such a repo, or with
+                       --body the body, read from stdin
+  issue close <owner/name> <N> [--reason "not planned"|duplicate] [--duplicate-of <M>]
+                       close an issue on such a repo with the closing comment
+                       read from stdin; a close with no reason needs the issue's
+                       Proof: line
+  issue transfer <owner/name> <N> <owner/name>
+                       move an issue between two such repos; into a repo other
+                       than the session's own only on the owner's word (issue
+                       ask)
+  issue ask <owner/name> <what>
+                       record an ask for the owner's permission to make a new
+                       issue or pull request on such a repo, then ask him in
+                       chat; one ask opens one, so his yes in his next message
+                       opens one there for this ask
   ship items           list the open issues at qa then complete, each with
                        whether it carries its Proof: line
+  ship commit          commit what is staged, the message read whole from
+                       stdin; git's hooks judge it as any commit
+  ship push            push the current branch to origin (its upstream set
+                       when it has none) and print the sha pushed
   ship release <x.y.z> [--keep N,M]
                        the release: the bump, the [Unreleased] move and the
                        entry backfill, every check before any write
   ship watch <sha>     watch every CI run for a pushed sha and answer green or
                        red by exit code
+  ship protect <branch>
+                       when <branch> carries the kit's caller, any version,
+                       swap the default branch's required test for
+                       checks / test; a refused swap is one line and exit 1
+  ship close <x.y.z|sha> <N>...
+                       close each named issue still open with the shipped
+                       comment, then take the work labels off them all
   ship cut <x.y.z>     wait for the GitHub release CI's release job makes (any
                        earlier unreleased ones first), then run the repo's
                        afterRelease hooks; a caller with no release job, or no
@@ -124,10 +160,8 @@ usage: workkit <command> [args]
                        the full panel too
   triage mark          record that a triage drain is under way, so the capture
                        guard lets it read the capture file
-  checkpoint safe      record that a checkpoint put every item on the board,
-                       keyed by this session, for a harness to read
   batch show           print the batch plan, each batch's status, each issue's
-                       stage on GitHub, and its [Batch N/M <status>] line,
+                       stage on GitHub, and its [Batch N/M • <status>] line,
                        after bringing it up to date
   batch add <issue>... [--batch <n>] [--name <words>]
                        put open issues in a new last batch, or in batch n not
@@ -135,14 +169,11 @@ usage: workkit <command> [args]
                        <n> here or owner/name#<n> elsewhere
   batch remove <issue>...
                        take issues out of the plan
-  batch fill [<owner/name>...]
-                       append each open issue of this repo and each named repo
-                       the plan lacks, a waiting batch of one each, in a fixed
-                       order
   batch move <n> <place>
                        move batch n to a place: a number or last
   batch go <n>...      on the owner's go, set each named waiting batch to
-                       building
+                       building; one holding an issue not yet specced is
+                       refused
   proof red [--live] [--head] <path>... -- <command>...
                        run the command against the paths as the claim found
                        them, or as HEAD has them with --head, so the tests must
@@ -161,18 +192,18 @@ describe('workkit: the help', () => {
     const world = mkWorld();
     for (const args of [[], ['help'], ['-h'], ['--help'], ['']]) {
       const { code, out, err } = runCli(world, args);
-      expect(code, `[${args.join(' ')}] exits 0, got: ${out}${err}`).toBe(0);
-      expect(out, `[${args.join(' ')}] prints the help`).toBe(HELP);
-      expect(err, `[${args.join(' ')}] prints nothing on stderr`).toBe('');
+      assert.strictEqual(code, 0, `[${args.join(' ')}] exits 0, got: ${out}${err}`);
+      assert.strictEqual(out, HELP, `[${args.join(' ')}] prints the help`);
+      assert.strictEqual(err, '', `[${args.join(' ')}] prints nothing on stderr`);
     }
   });
 
   test('an unknown word: the error, an empty line and the help on stderr, nothing on stdout, exit 1', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['nope']);
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the error, the empty line, the help').toBe(`✖ unknown command nope\n\n${HELP}`);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, `✖ unknown command nope\n\n${HELP}`, 'the error, the empty line, the help');
   });
 });
 
@@ -193,11 +224,11 @@ describe('workkit: the arguments a routed program gets', () => {
     fs.symlinkSync(path.join(world.engineLink, 'workkit.js'), world.link, 'file');
     const typed = ['a b', "it's", '', 'say "hi"', '$HOME', '*'];
     const { code, out, err } = runCli(world, ['prove', ...typed], { script: world.link });
-    expect(code, `the program's own code, got: ${out}${err}`).toBe(3);
-    expect(readArgv(argvLog), 'each argument as typed, one call').toEqual([typed]);
+    assert.strictEqual(code, 3, `the program's own code, got: ${out}${err}`);
+    assert.deepStrictEqual(readArgv(argvLog), [typed], 'each argument as typed, one call');
     const ran = fs.readFileSync(whereLog, 'utf8');
     const wanted = fs.realpathSync(path.join(kit, 'workflow', 'prove.js'));
-    expect(samePath(ran, wanted, process.platform), `the kit behind the links ran, got: ${ran}`).toBe(true);
+    assert.strictEqual(samePath(ran, wanted, process.platform), true, `the kit behind the links ran, got: ${ran}`);
   });
 });
 
@@ -208,15 +239,15 @@ describe('workkit: a kit missing one of the command\'s own files', () => {
     const missing = path.join(kit, 'workflow', 'workkit', 'verbs.js');
     fs.rmSync(missing);
     const { code, out, err } = runCli(world, ['prove'], { script });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(lines(err).length, `one line, got: ${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(lines(err).length, 1, `one line, got: ${err}`);
     const said = lines(err)[0].replace(/^✖ /, '').match(/^workkit: the kit is incomplete: (.+) is missing$/);
-    expect(said !== null, `the incomplete-kit line, got: ${err}`).toBe(true);
-    expect(samePath(said[1], missing, process.platform), `it names ${missing}, got: ${said[1]}`).toBe(true);
+    assert.notStrictEqual(said, null, `the incomplete-kit line, got: ${err}`);
+    assert.strictEqual(samePath(said[1], missing, process.platform), true, `it names ${missing}, got: ${said[1]}`);
     const help = runCli(world, ['help'], { script });
-    expect(help.code, `help exits 0, got: ${help.said}`).toBe(0);
-    expect(help.out, 'and prints the help').toBe(HELP);
+    assert.strictEqual(help.code, 0, `help exits 0, got: ${help.said}`);
+    assert.strictEqual(help.out, HELP, 'and prints the help');
   });
 });
 
@@ -228,10 +259,10 @@ describe('workkit: a HOME no cygpath can read', () => {
     const world = mkWorld();
     const home = shellPath(world.home);
     const { code, out, err } = runCli(world, ['help'], { env: { HOME: home, PATH: NODE_DIR } });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the one line').toBe(`workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(err), `no stack line, got: ${err}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
   });
 });
 
@@ -254,11 +285,11 @@ describe('workkit: a kit under a folder whose name holds an apostrophe', () => {
     const missing = path.join(moved, 'workflow', 'workkit', 'verbs.js');
     fs.rmSync(missing);
     const { code, out, err } = runCli(world, ['prove'], { script: path.join(moved, 'workflow', 'workkit.js') });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(lines(err).length, `one line and no stack, got: ${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(lines(err).length, 1, `one line and no stack, got: ${err}`);
     const said = lines(err)[0].replace(/^✖ /, '').match(/^workkit: the kit is incomplete: (.+) is missing$/);
-    expect(said !== null, `the incomplete-kit line, got: ${err}`).toBe(true);
-    expect(samePath(said[1], missing, process.platform), `it names ${missing}, got: ${said[1]}`).toBe(true);
+    assert.notStrictEqual(said, null, `the incomplete-kit line, got: ${err}`);
+    assert.strictEqual(samePath(said[1], missing, process.platform), true, `it names ${missing}, got: ${said[1]}`);
   });
 });
 
@@ -270,10 +301,10 @@ describe('workkit: the caller\'s environment and its reader', () => {
     const plain = runCli(world, ['log']);
     const quieted = runCli(world, ['log'], { env: { QUIET: '1' } });
     for (const [what, res] of [['plain', plain], ['QUIET=1', quieted]]) {
-      expect(res.code, `${what}: exit 0, got: ${res.said}`).toBe(0);
+      assert.strictEqual(res.code, 0, `${what}: exit 0, got: ${res.said}`);
       const named = res.out.match(NO_LOG);
-      expect(named !== null, `${what}: the skip line, got: ${JSON.stringify(res.out)}`).toBe(true);
-      expect(samePath(named[1], path.join(world.workflowHome, 'hooks.log'), process.platform), `${what}: it names the hooks log, got: ${named[1]}`).toBe(true);
+      assert.notStrictEqual(named, null, `${what}: the skip line, got: ${JSON.stringify(res.out)}`);
+      assert.strictEqual(samePath(named[1], path.join(world.workflowHome, 'hooks.log'), process.platform), true, `${what}: it names the hooks log, got: ${named[1]}`);
     }
   });
 
@@ -288,9 +319,9 @@ describe('workkit: the caller\'s environment and its reader', () => {
     child.stderr.on('data', (chunk) => { err += chunk; });
     child.stdout.once('data', () => child.stdout.destroy());
     const end = await new Promise((resolve) => { child.once('close', (status, signal) => resolve({ status, signal })); });
-    expect(end.status, `exit 141, got: ${JSON.stringify(end)}, stderr: ${err}`).toBe(141);
-    expect(err.includes('EPIPE'), `no EPIPE on stderr, got: ${err}`).toBe(false);
-    expect(/^\s+at /m.test(err), `no stack on stderr, got: ${err}`).toBe(false);
+    assert.strictEqual(end.status, 141, `exit 141, got: ${JSON.stringify(end)}, stderr: ${err}`);
+    assert.strictEqual(err.includes('EPIPE'), false, `no EPIPE on stderr, got: ${err}`);
+    assert.doesNotMatch(err, /^\s+at /m, `no stack on stderr, got: ${err}`);
   });
 });
 
@@ -302,8 +333,8 @@ describe('workkit.js started by its own path', () => {
     const log = path.join(bin, 'node-argv.log');
     recordingNode(bin, { log });
     const res = run(CLI, ['help'], { env: { HOME: mkTmp('wk-main-home-'), PATH: joinPath(bin, SYSTEM_PATH) } });
-    expect(res.status, `exit 0, got: ${res.output}`).toBe(0);
-    expect(res.stdout, 'the help').toBe(HELP);
-    expect(readArgv(log), 'the node first on PATH ran the entry, once').toEqual([[CLI, 'help']]);
+    assert.strictEqual(res.status, 0, `exit 0, got: ${res.output}`);
+    assert.strictEqual(res.stdout, HELP, 'the help');
+    assert.deepStrictEqual(readArgv(log), [[CLI, 'help']], 'the node first on PATH ran the entry, once');
   });
 });

@@ -8,14 +8,16 @@
 const fs = require('fs');
 const { spawnSync } = require('../lib/run');
 const { writeErr } = require('../lib/say');
-const { subAt } = require('./argv');
+const {
+  subAt, subOf, flagWord, asksHelp,
+} = require('./argv');
 
 const HOST = 'https://github.com';
 const NOT_LOGGED_IN = 'You are not logged into any GitHub hosts. To log in, run: gh auth login';
 // gh's own default for `--limit` on both lists.
 const DEFAULT_LIMIT = 30;
 const STATES = ['open', 'closed', 'all'];
-const CLOSE_REASONS = { completed: 'completed', 'not planned': 'not_planned' };
+const CLOSE_REASONS = { completed: 'completed', 'not planned': 'not_planned', duplicate: 'duplicate' };
 // REST's reaction keys as gh's reactionGroups spell them.
 const REACTIONS = {
   '+1': 'THUMBS_UP', '-1': 'THUMBS_DOWN', laugh: 'LAUGH', hooray: 'HOORAY',
@@ -67,7 +69,7 @@ const field = (key, value) => (Array.isArray(value)
  */
 const api = (ctx, method, route, extra = []) => {
   const argv = ['api', ...(method === 'GET' ? [] : ['-X', method]), route, ...extra];
-  const result = spawnSync(ctx.gh, argv, { encoding: 'utf8', maxBuffer: 1 << 28, env: ctx.env });
+  const result = spawnSync(ctx.gh, argv, { encoding: 'utf8', env: ctx.env });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new GhFailure(result);
   return result.stdout;
@@ -110,18 +112,14 @@ const parse = (argv, specs) => {
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i];
     if (!word.startsWith('-') || word === '-') { args.push(word); continue; }
-    const long = word.startsWith('--');
-    const eq = word.indexOf('=');
-    const name = long ? word.slice(2, eq > 0 ? eq : undefined) : word.slice(1, 2);
-    const spec = all.find(([l, s]) => (long ? l === name : s === name));
+    const { name, joined } = flagWord(word);
+    const spec = all.find(([l, s]) => name === (name.startsWith('--') ? `--${l}` : `-${s}`));
     if (!spec) throw new UsageError(`gh: ${word} is not served in a cloud session, where gh reaches GitHub through REST alone`);
     const [key, , kind] = spec;
     if (kind === 'bool') { flags[key] = true; continue; }
-    let value;
-    if (long && eq > 0) value = word.slice(eq + 1);
-    else if (!long && word.length > 2) value = word.slice(2);
-    else if (i + 1 < argv.length) value = argv[++i];
-    else throw new UsageError(`gh: flag needs an argument: ${word}`);
+    let value = joined;
+    if (value === null && i + 1 < argv.length) value = argv[++i];
+    else if (value === null) throw new UsageError(`gh: flag needs an argument: ${word}`);
     flags[key] = kind === 'list' ? [...(flags[key] || []), ...value.split(',').filter(Boolean)] : value;
   }
   return { flags, args };
@@ -479,15 +477,22 @@ const issueComment = (ctx, argv) => {
 };
 
 /**
- * `issue close`: the comment first when one is given, then the PATCH to closed.
+ * `issue close`: the comment first when one is given, then the PATCH to
+ * closed. `--duplicate-of` closes as a duplicate; REST takes no link, so the
+ * link to the other issue is the closing comment's.
  * @returns {number}
  */
 const issueClose = (ctx, argv) => {
-  const { flags, args } = parse(argv, [['comment', 'c', 'value'], ['reason', 'r', 'value']]);
+  const { flags, args } = parse(argv, [['comment', 'c', 'value'], ['reason', 'r', 'value'], ['duplicate-of', null, 'value']]);
   repoOf(ctx);
   if (args.length !== 1) throw new UsageError('gh: issue close takes one issue number or URL');
-  const reason = flags.reason !== undefined ? CLOSE_REASONS[flags.reason] : undefined;
-  if (flags.reason !== undefined && !reason) throw new UsageError(`gh: invalid reason: ${flags.reason}; use completed or "not planned"`);
+  const given = flags.reason !== undefined ? CLOSE_REASONS[flags.reason] : undefined;
+  if (flags.reason !== undefined && !given) throw new UsageError(`gh: invalid reason: ${flags.reason}; use completed, "not planned" or duplicate`);
+  if (flags['duplicate-of'] !== undefined) {
+    if (given !== undefined && given !== CLOSE_REASONS.duplicate) throw new UsageError('gh: --duplicate-of can only be used with --reason duplicate');
+    numberOf(flags['duplicate-of']);
+  }
+  const reason = flags['duplicate-of'] !== undefined ? CLOSE_REASONS.duplicate : given;
   const n = numberOf(args[0]);
   if (flags.comment !== undefined) postComment(ctx, n, flags.comment);
   send(ctx, 'PATCH', `repos/${ctx.repo}/issues/${n}`, [...field('state', 'closed'), ...(reason ? field('state_reason', reason) : [])]);
@@ -601,8 +606,8 @@ const passThrough = (gh, argv, env) => {
 
 /**
  * Serves one gh call: its verb, its subcommand (the first word after the verb
- * that is no flag and no `--repo` value) and the rest as that verb's arguments.
- * A call `verbs()` does not name, or one asking `-h`/`--help`, goes to the real gh.
+ * that is no flag and no `--repo` value, under its real name: subOf) and the rest as that verb's arguments.
+ * A call `verbs()` does not name, or one asking for help (asksHelp), goes to the real gh.
  * @param {string[]} argv gh's argv, the verb first
  * @param {{gh: string, repo?: string, env?: object}} opts the real gh's path, the
  *   repo the shim resolved, and the variables every real gh it starts gets
@@ -612,8 +617,7 @@ const run = (argv, { gh, repo = '', env = process.env }) => {
   if (!gh) throw new Error('rest.js: no real gh to run; the shim hands its path over in WORKKIT_REAL_GH');
   const [verb, ...rest] = argv;
   const at = subAt(rest);
-  const help = rest.includes('-h') || rest.includes('--help');
-  const serve = !help && at >= 0 && verbs()[`${verb} ${rest[at]}`];
+  const serve = !asksHelp(rest) && at >= 0 && verbs()[`${verb} ${subOf(argv)}`];
   if (!serve) return passThrough(gh, argv, env);
   try {
     return serve({ gh, repo, env }, rest.filter((_, i) => i !== at));

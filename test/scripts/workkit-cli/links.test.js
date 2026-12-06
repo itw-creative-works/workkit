@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { gitPath, skipWithoutFileLink } = require('../../lib/platform');
 const {
   WORKFLOW_DIR, cleanup, mkWorld, mkKit, mkCacheKit, machineLinks, lines,
@@ -21,10 +22,9 @@ describe('workkit: the command link', () => {
       fs.symlinkSync(path.join(engine, 'workkit.sh'), world.link);
       const res = machineLinks(world, { engine, quiet });
       const target = path.join(engine, 'workkit.js');
-      expect(res.code, `quiet ${quiet}: exit 0, got: ${res.said}`).toBe(0);
-      expect(fs.realpathSync(world.link), `quiet ${quiet}: the link names the kit's workkit.js, got: ${res.said}`).toBe(fs.realpathSync(target));
-      expect(lines(res.out).includes(`✓ command: repointed ${gitPath(world.link)} → ${gitPath(target)}`),
-        `quiet ${quiet}: and says so, got: ${res.said}`).toBe(true);
+      assert.strictEqual(res.code, 0, `quiet ${quiet}: exit 0, got: ${res.said}`);
+      assert.strictEqual(fs.realpathSync(world.link), fs.realpathSync(target), `quiet ${quiet}: the link names the kit's workkit.js, got: ${res.said}`);
+      assert.strictEqual(lines(res.out).includes(`✓ command: repointed ${gitPath(world.link)} → ${gitPath(target)}`), true, `quiet ${quiet}: and says so, got: ${res.said}`);
       cleanup(world.root); cleanup(kit);
     }
   });
@@ -39,10 +39,9 @@ describe('workkit: the command link', () => {
     const { kit } = mkCacheKit(world);
     const res = machineLinks(world, { engine: fs.realpathSync(path.join(kit, 'workflow')) });
     const target = path.join(cloneEngine, 'workkit.js');
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-    expect(fs.realpathSync(world.link), `the link names the clone's workkit.js, not the cache's, got: ${res.said}`).toBe(fs.realpathSync(target));
-    expect(lines(res.out).includes(`✓ command: repointed ${gitPath(world.link)} → ${gitPath(target)}`),
-      `and the repointed line names it, got: ${res.said}`).toBe(true);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+    assert.strictEqual(fs.realpathSync(world.link), fs.realpathSync(target), `the link names the clone's workkit.js, not the cache's, got: ${res.said}`);
+    assert.strictEqual(lines(res.out).includes(`✓ command: repointed ${gitPath(world.link)} → ${gitPath(target)}`), true, `and the repointed line names it, got: ${res.said}`);
     cleanup(world.root); cleanup(clone.kit);
   });
 });
@@ -56,11 +55,10 @@ describe('workkit: the gh shim link', () => {
     fs.mkdirSync(world.localBin, { recursive: true });
     fs.symlinkSync(other, shimLink(world));
     const res = machineLinks(world);
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-    expect(fs.readlinkSync(shimLink(world)), `the link is left as it is, got: ${res.said}`).toBe(other);
-    expect(lines(res.err).includes(`⚠ gh shim: ${gitPath(shimLink(world))} is someone else's link to ${gitPath(other)}; move it aside, then re-run \`workkit update\``),
-      `the warning names it, got: ${res.said}`).toBe(true);
-    expect(res.said.includes('gh shim: repointed'), `and nothing is repointed, got: ${res.said}`).toBe(false);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+    assert.strictEqual(fs.readlinkSync(shimLink(world)), other, `the link is left as it is, got: ${res.said}`);
+    assert.strictEqual(lines(res.err).includes(`⚠ gh shim: ${gitPath(shimLink(world))} is someone else's link to ${gitPath(other)}; move it aside, then re-run \`workkit update\``), true, `the warning names it, got: ${res.said}`);
+    assert.strictEqual(res.said.includes('gh shim: repointed'), false, `and nothing is repointed, got: ${res.said}`);
     cleanup(world.root);
   });
 
@@ -70,10 +68,9 @@ describe('workkit: the gh shim link', () => {
     fs.symlinkSync(path.join(world.root, 'other-kit', 'workflow', 'identity', 'gh'), shimLink(world));
     const res = machineLinks(world);
     const target = path.join(fs.realpathSync(WORKFLOW_DIR), 'identity', 'gh');
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-    expect(fs.realpathSync(shimLink(world)), `the link names this kit's shim, got: ${res.said}`).toBe(fs.realpathSync(target));
-    expect(lines(res.out).includes(`✓ gh shim: repointed ${gitPath(shimLink(world))} → ${gitPath(target)}`),
-      `and says so, got: ${res.said}`).toBe(true);
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+    assert.strictEqual(fs.realpathSync(shimLink(world)), fs.realpathSync(target), `the link names this kit's shim, got: ${res.said}`);
+    assert.strictEqual(lines(res.out).includes(`✓ gh shim: repointed ${gitPath(shimLink(world))} → ${gitPath(target)}`), true, `and says so, got: ${res.said}`);
     cleanup(world.root);
   });
 });

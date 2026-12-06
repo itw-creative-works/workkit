@@ -7,8 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { spawnSync, basePathWithout } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
@@ -105,10 +106,10 @@ const run = (w, { event = 'push', before, cwd = w.repo } = {}) => {
 const answers = (w, before, line, what) => {
   const pushed = w.git('rev-parse', 'HEAD').trim();
   const out = run(w, { before });
-  expect(out.code, `${what}: exit code (stderr: ${out.stderr})`).toBe(0);
-  expect(out.output, `${what}: the line appended to GITHUB_OUTPUT`).toBe(`${SEEDED}${line}\n`);
-  expect(w.git('rev-parse', 'HEAD').trim(), `${what}: HEAD is back at the pushed commit`).toBe(pushed);
-  expect(w.git('status', '--porcelain'), `${what}: the tree is clean`).toBe('');
+  assert.strictEqual(out.code, 0, `${what}: exit code (stderr: ${out.stderr})`);
+  assert.strictEqual(out.output, `${SEEDED}${line}\n`, `${what}: the line appended to GITHUB_OUTPUT`);
+  assert.strictEqual(w.git('rev-parse', 'HEAD').trim(), pushed, `${what}: HEAD is back at the pushed commit`);
+  assert.strictEqual(w.git('status', '--porcelain'), '', `${what}: the tree is clean`);
 };
 
 // The release stamp a ship commits beside its CHANGELOG move.
@@ -129,8 +130,8 @@ describe('release-push.js: an event that is not a push runs', () => {
     const bare = mkTmp('release-push-bare-');
     for (const [event, cwd, what] of [['pull_request', w.repo, 'a stamp\'s before'], ['pull_request', bare, 'no checkout'], ['workflow_dispatch', w.repo, 'a dispatch']]) {
       const out = run(w, { event, before, cwd });
-      expect(out.code, `${what}: exit code (stderr: ${out.stderr})`).toBe(0);
-      expect(out.output, `${what}: the line appended to GITHUB_OUTPUT`).toBe(`${SEEDED}run=true\n`);
+      assert.strictEqual(out.code, 0, `${what}: exit code (stderr: ${out.stderr})`);
+      assert.strictEqual(out.output, `${SEEDED}run=true\n`, `${what}: the line appended to GITHUB_OUTPUT`);
     }
   });
 });
@@ -214,16 +215,16 @@ describe('release-push.js: a <before> the shallow CI clone lacks', () => {
   });
 });
 
-const member = (name, version, deps) => json({ name, version, ...(deps ? { dependencies: deps } : {}) });
-/** A workspace's package files at `version`, member a pinning its sibling b at `pin`. */
+const packageFile = (name, version, deps) => json({ name, version, ...(deps ? { dependencies: deps } : {}) });
+/** A workspace's package files at `version`, package a pinning its sibling b at `pin`. */
 const workspace = (version, pin = version) => ({
   'package.json': json({ name: 'fixture', version, private: true, workspaces: ['packages/*'] }),
-  'packages/a/package.json': member('@fixture/a', version, { '@fixture/b': pin }),
-  'packages/b/package.json': member('@fixture/b', version),
+  'packages/a/package.json': packageFile('@fixture/a', version, { '@fixture/b': pin }),
+  'packages/b/package.json': packageFile('@fixture/b', version),
 });
 
 describe('release-push.js: a workspace whose packages release together', () => {
-  test('the CHANGELOG, each member\'s version and its sibling pin moving to that version prints run=false; a pin to another number runs', () => {
+  test('the CHANGELOG, each workspace package\'s version and its sibling pin moving to that version prints run=false; a pin to another number runs', () => {
     for (const [pin, line, what] of [['1.0.1', 'run=false', 'pins equal to the version'], ['2.0.0', 'run=true', 'a pin off the version']]) {
       const w = mkRepo('release-push-', { 'CHANGELOG.md': CHANGELOG, ...workspace('1.0.0') });
       const before = w.git('rev-parse', 'HEAD').trim();
@@ -270,10 +271,10 @@ describe('release-push.js: the checkout is left as it was', () => {
       dirty(world.w);
       const was = checkoutState(world.w);
       const out = run(world.w, { before: given === null ? world.before : given });
-      expect(out.code, `${what}: exit code (stderr: ${out.stderr})`).toBe(0);
-      expect(out.output, `${what}: the line appended to GITHUB_OUTPUT`).toBe(`${SEEDED}${line}\n`);
+      assert.strictEqual(out.code, 0, `${what}: exit code (stderr: ${out.stderr})`);
+      assert.strictEqual(out.output, `${SEEDED}${line}\n`, `${what}: the line appended to GITHUB_OUTPUT`);
       const now = checkoutState(world.w);
-      for (const key of Object.keys(was)) expect(now[key], `${what}: ${key} as it was`).toBe(was[key]);
+      for (const key of Object.keys(was)) assert.strictEqual(now[key], was[key], `${what}: ${key} as it was`);
     }
   });
 });
@@ -286,8 +287,8 @@ describe('release-push.js: no output file', () => {
       cwd: w.repo, env: { ...w.env, PATH: noJqPath(), GITHUB_EVENT_NAME: 'push', BEFORE: before }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
     });
     const all = `${res.stdout || ''}${res.stderr || ''}`;
-    expect(res.status, `exit code, got: ${all}`).toBe(1);
-    expect(all.split(/\r?\n/).includes('release-push: GITHUB_OUTPUT names no file'), `the line naming the variable, got: ${all}`).toBeTruthy();
-    expect(!/run=/.test(all), `no run= answer anywhere: ${all}`).toBeTruthy();
+    assert.strictEqual(res.status, 1, `exit code, got: ${all}`);
+    assert.ok(all.split(/\r?\n/).includes('release-push: GITHUB_OUTPUT names no file'), `the line naming the variable, got: ${all}`);
+    assert.doesNotMatch(all, /run=/, `no run= answer anywhere: ${all}`);
   });
 });

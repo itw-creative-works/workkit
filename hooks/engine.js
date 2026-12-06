@@ -3,7 +3,7 @@
  * hooks module: the variables, files, programs, clock, session and store, each
  * failing quietly where its caller expects it, the hooks log writer, and
  * `ioOf`, the engine calls a mods gatherer gets as plain functions (`ioLoud`
- * the same with a write that throws). With
+ * the same with a write and a store write that throw). With
  * hooks/register.js, one of the two files that touch `$`; nothing under
  * hooks/mods/ does (docs/hooks.md § The hooks module).
  */
@@ -13,6 +13,7 @@ import { appendLog, hooksLogOf, logLine, userDirOf } from './mods/log.js';
 import { managerConfig } from './mods/manager.js';
 import { sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
 import { loadSettings } from './mods/settings.js';
+import { outputCut } from './mods/text.js';
 
 export const storeKey = (sid, name) => `workkit:${sid}:${name}`;
 const failedRun = (err) => ({ exitCode: 1, stdout: '', stderr: String(err?.message ?? err), isStarted: false });
@@ -94,13 +95,17 @@ export async function realPath($, path) {
   }
 }
 
-// A command that cannot start, or outlives its timeout, reads as a failed run.
+// A command that cannot start, or outlives its timeout, reads as a failed run;
+// so does one whose output the engine cut, never read as the whole of it.
 export async function run($, argv, init) {
+  let res;
   try {
-    return await $.process.run(argv, init);
+    res = await $.process.run(argv, init);
   } catch (err) {
     return failedRun(err);
   }
+  if (!res.isStdoutTruncated && !res.isStderrTruncated) return res;
+  return { ...failedRun(outputCut(argv[0])), isStarted: true };
 }
 
 export async function gitTop($, cwd) {
@@ -181,10 +186,15 @@ export async function storeDrop($, key) {
   }
 }
 
+// The store write both io shapes share: it rejects with no session, or with the engine's refusal.
+async function storeSetLoud($, sid, name, value) {
+  if (!sid) throw new Error('no session id');
+  await $.store.set(storeKey(sid, name), value);
+}
+
 export async function storeSet($, sid, name, value) {
-  if (!sid) return;
   try {
-    await $.store.set(storeKey(sid, name), value);
+    await storeSetLoud($, sid, name, value);
   } catch {
     // A lost marker costs one repeated line, never the hook.
   }
@@ -268,9 +278,14 @@ export function ioOf($, env, sid) {
   };
 }
 
-// ioOf with a `write` that throws on a failure, for a caller that reports its
-// own failed write: a Bash call's mark, and workflow:batch's two markers, the
-// session's marker and the refresh marker.
+// ioOf with a `write` and a `storeSet` that reject on a failure, for a caller
+// that reports its own failed write: a Bash call's record in the store,
+// workflow:batch's markers, workflow:crew's record of the session, and the
+// after-Bash chain's write alone (docs:change-tracker's fingerprint).
 export function ioLoud($, env, sid) {
-  return { ...ioOf($, env, sid), write: (path, text) => $.fs.write(path, text) };
+  return {
+    ...ioOf($, env, sid),
+    write: (path, text) => $.fs.write(path, text),
+    storeSet: (name, value) => storeSetLoud($, sid, name, value),
+  };
 }

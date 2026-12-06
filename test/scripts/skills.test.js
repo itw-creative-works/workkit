@@ -3,7 +3,8 @@
 // nothing that ships still points at the dotfiles they came from.
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 
 const REPO = path.join(__dirname, '..', '..');
 const SKILLS_DIR = path.join(REPO, 'skills');
@@ -15,9 +16,9 @@ const SKILLS = ['feature', 'interview', 'diagnose', 'review', 'triage', 'status'
 const frontmatterField = (file, field) => {
   const text = fs.readFileSync(file, 'utf8');
   const match = text.match(/^---\n([\s\S]*?)\n---/);
-  expect(match, `${file} has no frontmatter`).toBeTruthy();
+  assert.ok(match, `${file} has no frontmatter`);
   const value = match[1].match(new RegExp(`^${field}:\\s*(.+)$`, 'm'));
-  expect(value, `${file} frontmatter has no ${field}`).toBeTruthy();
+  assert.ok(value, `${file} frontmatter has no ${field}`);
   return value[1].trim();
 };
 
@@ -38,8 +39,8 @@ describe('skills: the nine folders', () => {
   for (const name of SKILLS) {
     test(`${name}/SKILL.md exists and its frontmatter name matches the folder`, () => {
       const file = path.join(SKILLS_DIR, name, 'SKILL.md');
-      expect(fs.existsSync(file), `missing ${file}`).toBeTruthy();
-      expect(frontmatterField(file, 'name'), `${name} frontmatter name`).toBe(name);
+      assert.ok(fs.existsSync(file), `missing ${file}`);
+      assert.strictEqual(frontmatterField(file, 'name'), name, `${name} frontmatter name`);
     });
   }
 });
@@ -54,7 +55,7 @@ describe('skills: frontmatter is strict YAML', () => {
     for (const name of skillFolders()) {
       const file = path.join(SKILLS_DIR, name, 'SKILL.md');
       const block = fs.readFileSync(file, 'utf8').match(/^---\n([\s\S]*?)\n---/);
-      expect(block, `${file} has no frontmatter`).toBeTruthy();
+      assert.ok(block, `${file} has no frontmatter`);
       for (const line of block[1].split('\n')) {
         const field = line.match(/^([\w-]+):\s*(.*)$/);
         if (!field) continue;
@@ -63,7 +64,7 @@ describe('skills: frontmatter is strict YAML', () => {
         if (/^[[{]/.test(value) || value.includes(': ') || value.includes(' #')) bad.push(`${name} ${field[1]}`);
       }
     }
-    expect(bad.join(', '), 'plain scalars a strict YAML loader refuses').toBe('');
+    assert.deepStrictEqual(bad, [], 'plain scalars a strict YAML loader refuses');
   });
 });
 
@@ -93,7 +94,7 @@ describe('skills + agents + docs: portability', () => {
   test('no machine-specific path appears in shipped content', () => {
     const bad = portable().filter((file) => machineSpecific(fs.readFileSync(file, 'utf8')))
       .map((file) => path.relative(REPO, file));
-    expect(bad.join(', '), 'files carrying a machine-specific path').toBe('');
+    assert.deepStrictEqual(bad, [], 'files carrying a machine-specific path');
   });
 
   test('no shipped agent or skill reaches into a personal ~/.claude directory', () => {
@@ -105,6 +106,6 @@ describe('skills + agents + docs: portability', () => {
       const text = fs.readFileSync(file, 'utf8');
       if (/~\/\.claude\/(agents|skills|hooks)\b/.test(text)) bad.push(path.relative(REPO, file));
     }
-    expect(bad.join(', '), 'files reaching into a personal ~/.claude directory').toBe('');
+    assert.deepStrictEqual(bad, [], 'files reaching into a personal ~/.claude directory');
   });
 });

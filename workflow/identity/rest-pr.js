@@ -4,6 +4,7 @@
 
 const { spawnSync } = require('../lib/run');
 const { pause } = require('../lib/pause');
+const { ghRepoIsHere } = require('../../hooks/mods/optin.js');
 const {
   api, getJson, send, parse, repoOf, matchNumber, limitOf, bodyOf, fieldsOf, pick, printJson, field, enc, GhFailure, UsageError,
 } = require('./rest');
@@ -230,7 +231,7 @@ const prMerge = (ctx, argv) => {
   send(ctx, 'PUT', `repos/${ctx.repo}/pulls/${number}/merge`, [...field('merge_method', methods[0]),
     ...(flags.subject !== undefined ? field('commit_title', flags.subject) : []),
     ...(body !== undefined ? field('commit_message', body) : [])]);
-  if (!flags['delete-branch'] || p.head.repo?.full_name.toLowerCase() !== ctx.repo.toLowerCase()) return 0;
+  if (!flags['delete-branch'] || !ghRepoIsHere(ctx.repo, p.head.repo?.full_name ?? '')) return 0;
   try {
     api(ctx, 'DELETE', `repos/${ctx.repo}/git/refs/heads/${p.head.ref}`);
   } catch (err) {

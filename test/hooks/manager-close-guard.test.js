@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const {
   mods, textOf, MODELS, row,
 } = require('../lib/mods-inputs');
@@ -30,89 +31,89 @@ describe('manager-close-guard: rule 3, the frontier model implementing itself', 
   test('6 edits and no worker in a frontier session warns', () => {
     const msg = warn([row.user(), ...edits(6)]);
     const rule3 = 'the frontier model made 6 edits itself this turn with no worker spawn: implementation belongs with workkit:worker';
-    expect(msg.includes(rule3), `rule 3, in its own words: ${msg}`).toBeTruthy();
+    assert.ok(msg.includes(rule3), `rule 3, in its own words: ${msg}`);
   });
 
   test('6 edits WITH a worker spawn is silent on rule 3', () => {
     const rows = [row.user(), ...edits(6), spawn('worker'), row.result(), spawn('verifier'), row.result()];
-    expect(warn(rows), 'a worker spawn clears rule 3, a verifier clears rule 4').toBe('');
+    assert.strictEqual(warn(rows), '', 'a worker spawn clears rule 3, a verifier clears rule 4');
   });
 
   test('4 edits stays under the default threshold', () => {
-    expect(warn([row.user(), ...edits(4)]), 'four is under five').toBe('');
+    assert.strictEqual(warn([row.user(), ...edits(4)]), '', 'four is under five');
   });
 
   test('five edits is the default threshold', () => {
-    expect(warn([row.user(), ...edits(5)]).includes('made 5 edits'), 'five warns').toBeTruthy();
+    assert.ok(warn([row.user(), ...edits(5)]).includes('made 5 edits'), 'five warns');
   });
 
   test('a sonnet session doing the same editing is silent', () => {
-    expect(warn([row.user(), ...edits(6)], { model: MODELS.sonnet }), 'rule 3 is the frontier model\'s').toBe('');
+    assert.strictEqual(warn([row.user(), ...edits(6)], { model: MODELS.sonnet }), '', 'rule 3 is the frontier model\'s');
   });
 
   test('MANAGER_CLOSE_EDITS lowers the threshold', () => {
     const rows = [row.user(), ...edits(2)];
-    expect(warn(rows), 'two is under the default').toBe('');
-    expect(warn(rows, { closeEdits: 2 }).includes('2 edits'), 'and at a threshold of two it warns').toBeTruthy();
+    assert.strictEqual(warn(rows), '', 'two is under the default');
+    assert.ok(warn(rows, { closeEdits: 2 }).includes('2 edits'), 'and at a threshold of two it warns');
   });
 
   test('a Write call counts as an edit', () => {
     const rows = [row.user(), row.tool('Write', { file_path: '/x', content: 'y' })];
-    expect(warn(rows, { closeEdits: 1 }).includes('1 edits'), 'a Write is an edit').toBeTruthy();
+    assert.ok(warn(rows, { closeEdits: 1 }).includes('1 edits'), 'a Write is an edit');
   });
 
   test('a Read call does not', () => {
-    expect(warn([row.user(), row.tool('Read', { file_path: '/x' })], { closeEdits: 1 }), 'a Read is no edit').toBe('');
+    assert.strictEqual(warn([row.user(), row.tool('Read', { file_path: '/x' })], { closeEdits: 1 }), '', 'a Read is no edit');
   });
 
   test('a spawn naming no subagent_type is no worker: rule 3 still warns', () => {
-    expect(warn([row.user(), ...edits(6), spawn(undefined), row.result()]).includes('6 edits'), 'an untyped spawn clears nothing').toBeTruthy();
+    assert.ok(warn([row.user(), ...edits(6), spawn(undefined), row.result()]).includes('6 edits'), 'an untyped spawn clears nothing');
   });
 });
 
 describe('manager-close-guard: rule 4, built work ending unreviewed', () => {
   test('a worker with no verifier warns', () => {
     const msg = warn([row.user(), spawn('worker'), row.result()]);
-    expect(msg.includes('verifier'), msg).toBeTruthy();
-    expect(msg.includes('consider'), `the wording should suggest, not scold: ${msg}`).toBeTruthy();
+    assert.ok(msg.includes('verifier'), msg);
+    assert.ok(msg.includes('consider'), `the wording should suggest, not scold: ${msg}`);
   });
 
   test('workkit:worker (the prefixed spelling) reads the same', () => {
-    expect(warn([row.user(), spawn('workkit:worker'), row.result()]).includes('verifier'), 'the prefix is stripped').toBeTruthy();
+    assert.ok(warn([row.user(), spawn('workkit:worker'), row.result()]).includes('verifier'), 'the prefix is stripped');
   });
 
   test('an Agent tool use is a spawn as a Task one is', () => {
-    expect(warn([row.user(), spawn('workkit:worker', 'Agent'), row.result()]).includes('verifier'), 'an Agent worker arms rule 4').toBeTruthy();
-    expect(warn([row.user(), spawn('worker', 'Agent'), row.result(), spawn('workkit:verifier', 'Agent'), row.result()]), 'and an Agent verifier clears it').toBe('');
+    assert.ok(warn([row.user(), spawn('workkit:worker', 'Agent'), row.result()]).includes('verifier'), 'an Agent worker arms rule 4');
+    assert.strictEqual(warn([row.user(), spawn('worker', 'Agent'), row.result(), spawn('workkit:verifier', 'Agent'), row.result()]), '', 'and an Agent verifier clears it');
   });
 
   test('a worker followed by a verifier is silent', () => {
-    expect(warn([row.user(), spawn('worker'), row.result(), spawn('workkit:verifier'), row.result()]), 'reviewed').toBe('');
+    assert.strictEqual(warn([row.user(), spawn('worker'), row.result(), spawn('workkit:verifier'), row.result()]), '', 'reviewed');
   });
 
   test('a scout alone is silent', () => {
-    expect(warn([row.user(), spawn('scout'), row.result()]), 'a scout builds nothing').toBe('');
+    assert.strictEqual(warn([row.user(), spawn('scout'), row.result()]), '', 'a scout builds nothing');
   });
 
   test('rule 4 fires in a sonnet session too', () => {
-    expect(warn([row.user(), spawn('worker'), row.result()], { model: MODELS.sonnet }).includes('verifier'), 'any tier').toBeTruthy();
+    assert.ok(warn([row.user(), spawn('worker'), row.result()], { model: MODELS.sonnet }).includes('verifier'), 'any tier');
   });
 
   test('a heavy-editing turn that DID spawn a worker warns once, on rule 4', () => {
     const msg = warn([row.user(), ...edits(6), spawn('worker'), row.result()]);
-    expect(msg.split('\n').length, `one line per stop: ${msg}`).toBe(1);
-    expect(msg.includes('verifier'), msg).toBeTruthy();
-    expect(!msg.includes('6 edits'), msg).toBeTruthy();
+    assert.strictEqual(msg.split('\n').length, 1, `one line per stop: ${msg}`);
+    assert.ok(msg.includes('verifier'), msg);
+    assert.ok(!msg.includes('6 edits'), msg);
   });
 });
 
 describe('manager-close-guard: the turn window', () => {
   test('a previous turn\'s edits do not count', () => {
-    expect(warn([row.user(), ...edits(6), row.user('and now something else'), ...edits(1)]), 'the window opens at the last prompt').toBe('');
+    assert.strictEqual(warn([row.user(), ...edits(6), row.user('and now something else'), ...edits(1)]), '', 'the window opens at the last prompt');
   });
 
   test('a previous turn\'s worker does not count', () => {
-    expect(warn([row.user(), spawn('worker'), row.result(), row.user('next'), ...edits(1)]), 'the worker was last turn\'s').toBe('');
+    assert.strictEqual(warn([row.user(), spawn('worker'), row.result(), row.user('next'), ...edits(1)]), '', 'the worker was last turn\'s');
   });
 
   // The IDE injects these constantly mid-turn; counting one as a prompt would
@@ -130,42 +131,42 @@ describe('manager-close-guard: the turn window', () => {
   test('<tag> mid-turn does not reset the window, each of the eight tags', () => {
     for (const text of PSEUDO) {
       const tag = text.slice(0, text.indexOf('>') + 1);
-      expect(warn([row.user(), ...edits(3), row.user(text), ...edits(3)]).includes('6 edits'), `window was reset by ${tag}`).toBeTruthy();
+      assert.ok(warn([row.user(), ...edits(3), row.user(text), ...edits(3)]).includes('6 edits'), `window was reset by ${tag}`);
     }
   });
 
   test('a pseudo-prompt between a worker and the stop still leaves rule 4 armed', () => {
-    expect(warn([row.user(), spawn('worker'), row.result(), row.user(PSEUDO[2])]).includes('verifier'), 'the notification is no prompt').toBeTruthy();
+    assert.ok(warn([row.user(), spawn('worker'), row.result(), row.user(PSEUDO[2])]).includes('verifier'), 'the notification is no prompt');
   });
 
   test('a subagent hand-back after the edits does not reset the window', () => {
     const handBack = row.user('[Subagent hand-back]\nDONE: the brief is built.');
-    expect(warn([row.user(), ...edits(5), handBack]).includes('5 edits'), 'the hand-back started a new turn').toBeTruthy();
+    assert.ok(warn([row.user(), ...edits(5), handBack]).includes('5 edits'), 'the hand-back started a new turn');
   });
 
   test('an owner paste opening with <pasted_content counts as the turn\'s prompt', () => {
     for (const open of ['<pasted_content>', '<pasted_content lines="2">']) {
       const paste = row.user(`${open}\nline one\nline two\n</pasted_content>\nwhat does this do?`);
-      expect(warn([paste, ...edits(6)]).includes('6 edits'), `${open}: the paste was read as no prompt`).toBeTruthy();
+      assert.ok(warn([paste, ...edits(6)]).includes('6 edits'), `${open}: the paste was read as no prompt`);
     }
   });
 
   test('a real prompt that merely MENTIONS a tag still resets the window', () => {
-    expect(warn([row.user(), ...edits(6), row.user('why does <ide_opened_file> show up?'), ...edits(1)]), 'a new turn').toBe('');
+    assert.strictEqual(warn([row.user(), ...edits(6), row.user('why does <ide_opened_file> show up?'), ...edits(1)]), '', 'a new turn');
   });
 
   test('a user row answering a tool is no prompt, whatever its text', () => {
     const answered = { ...row.result(), text: 'tool output that reads like a prompt' };
-    expect(warn([row.user(), ...edits(3), answered, ...edits(3)]).includes('6 edits'), 'the window stays open').toBeTruthy();
+    assert.ok(warn([row.user(), ...edits(3), answered, ...edits(3)]).includes('6 edits'), 'the window stays open');
   });
 
   test('a transcript with no user prompt in view is silent', () => {
-    expect(warn(edits(6)), 'no owner prompt, no turn').toBe('');
+    assert.strictEqual(warn(edits(6)), '', 'no owner prompt, no turn');
   });
 });
 
 describe('manager-close-guard: the session model', () => {
   test('no model anywhere is silent on rule 3', () => {
-    expect(warn([row.user(), ...edits(6)], { model: '' }), 'an unknown model is no frontier model').toBe('');
+    assert.strictEqual(warn([row.user(), ...edits(6)], { model: '' }), '', 'an unknown model is no frontier model');
   });
 });

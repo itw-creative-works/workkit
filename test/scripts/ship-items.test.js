@@ -6,7 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp, run } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, run } = require('../lib/harness');
 const {
   homeEnv, stubToolJs, pathWith, joinPath, which, basePathWithout,
 } = require('../lib/platform');
@@ -59,14 +60,11 @@ const mkWorld = ({ qa = [], complete = [], fail = false } = {}) => {
 // `PATH` is the stub's folder ahead of the rest, this machine's PATH unless one is given.
 const runScript = (w, args = [], { PATH = pathWith(w.bin) } = {}) => {
   const res = run(process.execPath, [SCRIPT, ...args], { cwd: w.dir, env: homeEnv(w.home, { PATH }) });
-  expect(res.status !== null, `the program finished (no timeout): ${res.signal || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `the program finished (no timeout): ${res.signal || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
 const lines = (out) => out.split('\n').filter(Boolean);
-
-// The harness compares with `===`, so a list is compared in its JSON form.
-const assertList = (actual, expected, msg) => expect(JSON.stringify(actual), msg).toBe(JSON.stringify(expected));
 
 describe('ship items: the lines', () => {
   test('qa lines first, then complete, each by number ascending', () => {
@@ -75,8 +73,8 @@ describe('ship items: the lines', () => {
       complete: [issue(40, 'complete forty', 'Proof: unit'), issue(7, 'complete seven', 'Proof: unit')],
     });
     const { code, out, err } = runScript(w);
-    expect(code, `exit 0: ${err}`).toBe(0);
-    assertList(lines(out), [
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    assert.deepStrictEqual(lines(out), [
       'qa #3 proved qa three',
       'qa #12 proved qa twelve',
       'complete #7 proved complete seven',
@@ -89,8 +87,8 @@ describe('ship items: the lines', () => {
     const title = 'ship:  two  spaces, a "quote", $HOME and a `tick`';
     const w = mkWorld({ complete: [issue(5, title, 'Proof: unit')] });
     const { code, out } = runScript(w);
-    expect(code, 'exit 0').toBe(0);
-    expect(out, 'the title untouched').toBe(`complete #5 proved ${title}\n`);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(out, `complete #5 proved ${title}\n`, 'the title untouched');
     cleanup(w.dir);
   });
 
@@ -100,10 +98,10 @@ describe('ship items: the lines', () => {
       complete: [issue(7, 'complete seven', 'no proof yet')],
     });
     const base = basePathWithout(w.dir, 'jq');
-    expect(!which('jq', base), 'the PATH holds no jq').toBeTruthy();
+    assert.ok(!which('jq', base), 'the PATH holds no jq');
     const { code, out, err } = runScript(w, [], { PATH: joinPath(w.bin, base) });
-    expect(code, `exit 0: ${err}`).toBe(0);
-    assertList(lines(out), ['qa #3 proved qa three', 'complete #7 unproved complete seven'], 'both stages read without jq');
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    assert.deepStrictEqual(lines(out), ['qa #3 proved qa three', 'complete #7 unproved complete seven'], 'both stages read without jq');
     cleanup(w.dir);
   });
 });
@@ -111,7 +109,7 @@ describe('ship items: the lines', () => {
 describe('ship items: the proof call', () => {
   test('a comment opening with Proof: is proved', () => {
     const w = mkWorld({ complete: [issue(1, 'one', 'looks good', 'Proof: unit: node tests/x.test.js')] });
-    expect(runScript(w).out, 'proved').toBe('complete #1 proved one\n');
+    assert.strictEqual(runScript(w).out, 'complete #1 proved one\n', 'proved');
     cleanup(w.dir);
   });
 
@@ -122,7 +120,7 @@ describe('ship items: the proof call', () => {
         issue(2, 'indented', 'notes first\n  \tProof: integration: node tests/y.js'),
       ],
     });
-    assertList(lines(runScript(w).out), ['complete #1 proved mid', 'complete #2 proved indented'], 'both proved');
+    assert.deepStrictEqual(lines(runScript(w).out), ['complete #1 proved mid', 'complete #2 proved indented'], 'both proved');
     cleanup(w.dir);
   });
 
@@ -135,7 +133,7 @@ describe('ship items: the proof call', () => {
         issue(3, 'mid-line', 'the Proof: line is still to come'),
       ],
     });
-    assertList(lines(runScript(w).out), [
+    assert.deepStrictEqual(lines(runScript(w).out), [
       'qa #4 unproved no comments',
       'complete #1 unproved lowercase',
       'complete #2 unproved proof of',
@@ -149,41 +147,41 @@ describe('ship items: nothing, a failure, and the repo', () => {
   test('nothing at either stage prints the one line and exits 0', () => {
     const w = mkWorld();
     const { code, out, err } = runScript(w);
-    expect(code, 'exit 0').toBe(0);
-    expect(out, 'the empty line').toBe('ship-items: nothing at qa or complete\n');
-    expect(err, 'nothing on stderr').toBe('');
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(out, 'ship-items: nothing at qa or complete\n', 'the empty line');
+    assert.strictEqual(err, '', 'nothing on stderr');
     cleanup(w.dir);
   });
 
   test('a failing gh gives one ship-items: stderr line and exit 1', () => {
     const w = mkWorld({ fail: true });
     const { code, out, err } = runScript(w);
-    expect(code, 'exit 1').toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(lines(err).length, `one stderr line, got: ${err}`).toBe(1);
-    expect(err.startsWith('ship-items: '), `the line is the script's: ${err}`).toBeTruthy();
-    expect(err.includes('error connecting to api.github.com'), `gh's reason rides along: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(lines(err).length, 1, `one stderr line, got: ${err}`);
+    assert.ok(err.startsWith('ship-items: '), `the line is the script's: ${err}`);
+    assert.ok(err.includes('error connecting to api.github.com'), `gh's reason rides along: ${err}`);
     cleanup(w.dir);
   });
 
   test('a failure on the second call leaves stdout empty and exits 1', () => {
     const w = mkWorld({ qa: [issue(3, 'qa three', 'Proof: unit')], fail: 'complete' });
     const { code, out, err } = runScript(w);
-    expect(code, 'exit 1').toBe(1);
-    expect(out, 'no half list: the qa line is not printed').toBe('');
-    expect(lines(err).length, `one stderr line, got: ${err}`).toBe(1);
-    expect(err.startsWith('ship-items: ') && err.includes('status:complete'), `the line names the stage: ${err}`).toBeTruthy();
-    expect(w.calls().length, `both calls were made: ${fmtCalls(w.calls())}`).toBe(2);
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.strictEqual(out, '', 'no half list: the qa line is not printed');
+    assert.strictEqual(lines(err).length, 1, `one stderr line, got: ${err}`);
+    assert.ok(err.startsWith('ship-items: ') && err.includes('status:complete'), `the line names the stage: ${err}`);
+    assert.strictEqual(w.calls().length, 2, `both calls were made: ${fmtCalls(w.calls())}`);
     cleanup(w.dir);
   });
 
   test('a gh answer that is not JSON gives one ship-items: stderr line and exit 1', () => {
     const w = mkWorld({ qa: '<html>rate limited</html>' });
     const { code, out, err } = runScript(w);
-    expect(code, 'exit 1').toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(lines(err).length, `one stderr line, got: ${err}`).toBe(1);
-    expect(err.startsWith('ship-items: ') && err.includes('status:qa'), `the line names the stage: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(lines(err).length, 1, `one stderr line, got: ${err}`);
+    assert.ok(err.startsWith('ship-items: ') && err.includes('status:qa'), `the line names the stage: ${err}`);
     cleanup(w.dir);
   });
 
@@ -192,16 +190,16 @@ describe('ship items: nothing, a failure, and the repo', () => {
     runScript(w);
     const listArgs = (stage) => ['issue', 'list', '--state', 'open', '--label', `status:${stage}`,
       '--json', 'number,title,comments', '--limit', '1000'];
-    assertList(w.calls(), [listArgs('qa'), listArgs('complete')], `no --repo without one: ${fmtCalls(w.calls())}`);
+    assert.deepStrictEqual(w.calls(), [listArgs('qa'), listArgs('complete')], `no --repo without one: ${fmtCalls(w.calls())}`);
     fs.rmSync(path.join(w.dir, 'gh-argv.log'));
 
     runScript(w, ['--repo', 'owner/name']);
     const calls = w.calls();
-    expect(calls.length, `two calls: ${fmtCalls(calls)}`).toBe(2);
+    assert.strictEqual(calls.length, 2, `two calls: ${fmtCalls(calls)}`);
     for (const call of calls) {
-      expect(isCall(call, 'issue', 'list'), `an issue list: ${fmtCalls([call])}`).toBeTruthy();
+      assert.ok(isCall(call, 'issue', 'list'), `an issue list: ${fmtCalls([call])}`);
       const at = call.indexOf('--repo');
-      expect(at !== -1 && call[at + 1] === 'owner/name', `--repo owner/name reached gh: ${fmtCalls([call])}`).toBeTruthy();
+      assert.ok(at !== -1 && call[at + 1] === 'owner/name', `--repo owner/name reached gh: ${fmtCalls([call])}`);
     }
     cleanup(w.dir);
   });
@@ -209,9 +207,9 @@ describe('ship items: nothing, a failure, and the repo', () => {
   test('an unknown argument is refused with a ship-items: line and exit 2, the usage code', () => {
     const w = mkWorld();
     const { code, err } = runScript(w, ['--nope']);
-    expect(code, 'exit 2').toBe(2);
-    expect(err.startsWith('ship-items: '), `the line is the script's: ${err}`).toBeTruthy();
-    assertList(w.calls(), [], 'gh was never asked');
+    assert.strictEqual(code, 2, 'exit 2');
+    assert.ok(err.startsWith('ship-items: '), `the line is the script's: ${err}`);
+    assert.deepStrictEqual(w.calls(), [], 'gh was never asked');
     cleanup(w.dir);
   });
 
@@ -219,11 +217,11 @@ describe('ship items: nothing, a failure, and the repo', () => {
     const w = mkWorld();
     for (const args of [['--repo'], ['--repo', '']]) {
       const { code, out, err } = runScript(w, args);
-      expect(code, `exit 2 for ${JSON.stringify(args)}`).toBe(2);
-      expect(out, 'nothing on stdout').toBe('');
-      expect(err.startsWith('ship-items: '), `the line is the script's: ${err}`).toBeTruthy();
+      assert.strictEqual(code, 2, `exit 2 for ${JSON.stringify(args)}`);
+      assert.strictEqual(out, '', 'nothing on stdout');
+      assert.ok(err.startsWith('ship-items: '), `the line is the script's: ${err}`);
     }
-    assertList(w.calls(), [], 'gh was never asked');
+    assert.deepStrictEqual(w.calls(), [], 'gh was never asked');
     cleanup(w.dir);
   });
 });

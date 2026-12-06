@@ -18,9 +18,6 @@ const { chomp } = require('../../hooks/mods/text.js');
 
 const PAYLOAD = path.join(__dirname, 'brief', 'brief-payload.js');
 
-// A payload or a digest is text, never near this, and a cap must not cut one.
-const MAX_BUFFER = 64 * 1024 * 1024;
-
 // The send's rails, written in this one place.
 const SEND_RAILS = ['--model', 'haiku', '--effort', 'low', '--safe-mode', '--no-session-persistence', '--tools', '', '--max-budget-usd', '0.25'];
 
@@ -29,7 +26,7 @@ const QUOTED_CHARS = 200;
 
 /** A child's output read whole, stdout and stderr apart, stdin closed. */
 const read = (cmd, args) => spawnSync(cmd, args, {
-  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: MAX_BUFFER, windowsHide: true,
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
 });
 
 /**

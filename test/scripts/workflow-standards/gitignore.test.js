@@ -5,8 +5,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W,
+  describe, test, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
   IGNORE_GLOB, IGNORE_GLOB_ALL, IGNORE_NEGATION, cleanup, makeRepo, makeGhStub,
@@ -22,8 +23,8 @@ describe('standards.js: .workkit/ in .gitignore', () => {
     fs.writeFileSync(path.join(repo, W, 'settings.json'), '{ "version": 1 }\n');
     fs.writeFileSync(path.join(repo, W, 'capture.md'), '- a note\n');
     const ignored = (rel) => spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: repo }).status === 0;
-    expect(!ignored(`${W}/settings.json`), 'settings.json is committable').toBeTruthy();
-    expect(ignored(`${W}/capture.md`), 'the local capture file stays untracked').toBeTruthy();
+    assert.ok(!ignored(`${W}/settings.json`), 'settings.json is committable');
+    assert.ok(ignored(`${W}/capture.md`), 'the local capture file stays untracked');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -34,9 +35,9 @@ describe('standards.js: .workkit/ in .gitignore', () => {
     const first = readFile(path.join(repo, '.gitignore'));
     const { output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
     const second = readFile(path.join(repo, '.gitignore'));
-    expect(second, 'file untouched on re-run').toBe(first);
-    expect((second.match(IGNORE_GLOB_ALL) || []).length, `exactly one ${W}/* line`).toBe(1);
-    expect(stdout.includes('already ignored'), `reports the existing state, got: ${stdout}`).toBeTruthy();
+    assert.strictEqual(second, first, 'file untouched on re-run');
+    assert.strictEqual((second.match(IGNORE_GLOB_ALL) || []).length, 1, `exactly one ${W}/* line`);
+    assert.ok(stdout.includes('already ignored'), `reports the existing state, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -46,8 +47,8 @@ describe('standards.js: .workkit/ in .gitignore', () => {
     fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/');
     runScript(repo, { pathPrefix: stub.binDir });
     const ignore = readFile(path.join(repo, '.gitignore'));
-    expect(/^node_modules\/$/m.test(ignore), `existing entry intact, got: ${ignore}`).toBeTruthy();
-    expect(IGNORE_GLOB.test(ignore), `${W}/* appended on its own line`).toBeTruthy();
+    assert.match(ignore, /^node_modules\/$/m, `existing entry intact, got: ${ignore}`);
+    assert.match(ignore, IGNORE_GLOB, `${W}/* appended on its own line`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -60,12 +61,12 @@ describe('standards.js: .workkit/ in .gitignore', () => {
     fs.writeFileSync(path.join(repo, '.gitignore'), `node_modules\n${W}/*\n`);
     const { output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
     const ignore = readFile(path.join(repo, '.gitignore'));
-    expect(IGNORE_NEGATION.test(ignore), `negation added, got: ${ignore}`).toBeTruthy();
-    expect((ignore.match(IGNORE_GLOB_ALL) || []).length, `no duplicate ${W}/* line`).toBe(1);
+    assert.match(ignore, IGNORE_NEGATION, `negation added, got: ${ignore}`);
+    assert.strictEqual((ignore.match(IGNORE_GLOB_ALL) || []).length, 1, `no duplicate ${W}/* line`);
     const ignored = (rel) => spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: repo }).status === 0;
-    expect(!ignored(`${W}/settings.json`), 'the opt-in file is committable').toBeTruthy();
-    expect(ignored(`${W}/capture.md`), 'session state still ignored').toBeTruthy();
-    expect(!stdout.includes('already ignored'), `the broken state is not reported as correct, got: ${stdout}`).toBeTruthy();
+    assert.ok(!ignored(`${W}/settings.json`), 'the opt-in file is committable');
+    assert.ok(ignored(`${W}/capture.md`), 'session state still ignored');
+    assert.ok(!stdout.includes('already ignored'), `the broken state is not reported as correct, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -77,12 +78,12 @@ describe('standards.js: .workkit/ in .gitignore', () => {
     // Non-zero means "not fully standardized", which is what lets the hook retry
     // next session instead of caching a half-heal. The hook handles it and still
     // exits 0, so a session start is never wedged.
-    expect(code, 'a heal needing a human reports itself as unfinished').toBe(1);
+    assert.strictEqual(code, 1, 'a heal needing a human reports itself as unfinished');
     const ignored = spawnSync('git', ['check-ignore', '-q', '--', `${W}/settings.json`], { cwd: repo }).status === 0;
-    expect(ignored, 'git cannot descend into an excluded directory, still ignored').toBeTruthy();
-    expect(stdout.includes('STILL ignored'), `the run says so plainly, got: ${stdout}`).toBeTruthy();
-    expect(stdout.includes(`.gitignore:1:${W}/`), `and names the offending line, got: ${stdout}`).toBeTruthy();
-    expect(stdout.includes('not fully standardized'), `the run reports the repo as needing attention, got: ${stdout}`).toBeTruthy();
+    assert.ok(ignored, 'git cannot descend into an excluded directory, still ignored');
+    assert.ok(stdout.includes('STILL ignored'), `the run says so plainly, got: ${stdout}`);
+    assert.ok(stdout.includes(`.gitignore:1:${W}/`), `and names the offending line, got: ${stdout}`);
+    assert.ok(stdout.includes('not fully standardized'), `the run reports the repo as needing attention, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });
@@ -99,10 +100,9 @@ describe('standards.js: the .gitignore basics', () => {
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
     const ignore = readFile(path.join(repo, '.gitignore'));
     for (const entry of BASICS) {
-      expect(countLine(ignore, entry), `${entry} written once, got: ${ignore}`).toBe(1);
+      assert.strictEqual(countLine(ignore, entry), 1, `${entry} written once, got: ${ignore}`);
     }
-    expect(output.includes(`gitignore: added ${BASICS.join(' ')}`),
-      `the run reports what it added, got: ${output}`).toBeTruthy();
+    assert.ok(output.includes(`gitignore: added ${BASICS.join(' ')}`), `the run reports what it added, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -112,11 +112,10 @@ describe('standards.js: the .gitignore basics', () => {
     fs.writeFileSync(path.join(repo, '.gitignore'), `node_modules\n${BASICS[0]}\n`);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
     const ignore = readFile(path.join(repo, '.gitignore'));
-    expect(countLine(ignore, BASICS[0]), `${BASICS[0]} not duplicated, got: ${ignore}`).toBe(1);
-    expect(countLine(ignore, BASICS[1]), `${BASICS[1]} appended, got: ${ignore}`).toBe(1);
-    expect(output.includes(`gitignore: added ${BASICS[1]}`),
-      `only the missing one is reported, got: ${output}`).toBeTruthy();
-    expect(!output.includes(`added ${BASICS[0]}`), 'the present one is not claimed').toBeTruthy();
+    assert.strictEqual(countLine(ignore, BASICS[0]), 1, `${BASICS[0]} not duplicated, got: ${ignore}`);
+    assert.strictEqual(countLine(ignore, BASICS[1]), 1, `${BASICS[1]} appended, got: ${ignore}`);
+    assert.ok(output.includes(`gitignore: added ${BASICS[1]}`), `only the missing one is reported, got: ${output}`);
+    assert.ok(!output.includes(`added ${BASICS[0]}`), 'the present one is not claimed');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -128,13 +127,12 @@ describe('standards.js: the .gitignore basics', () => {
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
     const ignore = readFile(path.join(repo, '.gitignore'));
     for (const entry of BASICS) {
-      expect(countLine(ignore, entry), `${entry} not appended over a covering glob, got: ${ignore}`).toBe(0);
+      assert.strictEqual(countLine(ignore, entry), 0, `${entry} not appended over a covering glob, got: ${ignore}`);
     }
-    expect(output.includes(`${BASICS.join(' ')} already ignored`),
-      `the run reports the existing state, got: ${output}`).toBeTruthy();
+    assert.ok(output.includes(`${BASICS.join(' ')} already ignored`), `the run reports the existing state, got: ${output}`);
     const { output: second } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(readFile(path.join(repo, '.gitignore')), 'second run leaves the file alone').toBe(ignore);
-    expect(second.includes('already ignored'), `and says so, got: ${second}`).toBeTruthy();
+    assert.strictEqual(readFile(path.join(repo, '.gitignore')), ignore, 'second run leaves the file alone');
+    assert.ok(second.includes('already ignored'), `and says so, got: ${second}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });

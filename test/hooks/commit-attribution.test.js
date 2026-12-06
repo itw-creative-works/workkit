@@ -4,7 +4,8 @@
 // Claude-Session link and the word Claude in a subject pass. The setting that turns the check on
 // is attributionOff (test/hooks/settings.test.js); the real commit-msg run is test/scripts/githooks.test.js.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
 const judge = (message) => mods('commit-attribution').commitAttributionVerdict(message);
@@ -16,15 +17,15 @@ const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny : null);
 // A refusal opens with the check's prefix and quotes the attribution line.
 const refuses = async (message, line) => {
   const deny = denyOf(await judge(message));
-  expect(deny !== null, `must refuse: ${message}`).toBeTruthy();
-  expect(deny.startsWith(PREFIX), `opens with the prefix: ${message}, got: ${deny}`).toBeTruthy();
-  expect(deny.includes(line), `quotes the line ${line}, got: ${deny}`).toBeTruthy();
+  assert.notStrictEqual(deny, null, `must refuse: ${message}`);
+  assert.ok(deny.startsWith(PREFIX), `opens with the prefix: ${message}, got: ${deny}`);
+  assert.ok(deny.includes(line), `quotes the line ${line}, got: ${deny}`);
 };
 
 const passes = async (message) => {
   const r = await judge(message);
-  expect(denyOf(r), `must pass: ${message}`).toBe(null);
-  expect(textOf(r), `silently: ${message}`).toBe('');
+  assert.strictEqual(denyOf(r), null, `must pass: ${message}`);
+  assert.strictEqual(textOf(r), '', `silently: ${message}`);
 };
 
 describe('commit-attribution: refused', () => {

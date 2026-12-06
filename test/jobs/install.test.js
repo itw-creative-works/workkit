@@ -6,7 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
 const {
   recordArgvJs, readArgv, isCall, fmtCalls,
 } = require('../lib/argv-log');
@@ -214,9 +215,8 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
     test('the daily agent for a home and a Node folder is its whole text, starting the engine address\'s starter', () => {
       const world = mkWorld();
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(fs.readFileSync(world.plist(LABEL), 'utf8'), 'the installed plist')
-        .toBe(dailyAgent({ home: world.env.HOME, nodeDir: NODE_DIR }));
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(fs.readFileSync(world.plist(LABEL), 'utf8'), dailyAgent({ home: world.env.HOME, nodeDir: NODE_DIR }), 'the installed plist');
       cleanup(world.root);
     });
 
@@ -230,9 +230,8 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
           fs.symlinkSync(target, path.join(world.home, '.claude', 'workkit'));
         }
         const res = install(world);
-        expect(res.status, `${state}: exit 0, stderr: ${res.stderr}`).toBe(0);
-        expect(fs.readFileSync(world.plist(LABEL), 'utf8'), `${state}: the installed plist`)
-          .toBe(dailyAgent({ home: world.env.HOME, nodeDir: NODE_DIR }));
+        assert.strictEqual(res.status, 0, `${state}: exit 0, stderr: ${res.stderr}`);
+        assert.strictEqual(fs.readFileSync(world.plist(LABEL), 'utf8'), dailyAgent({ home: world.env.HOME, nodeDir: NODE_DIR }), `${state}: the installed plist`);
         cleanup(world.root);
       }
       cleanup(path.dirname(other));
@@ -242,9 +241,8 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
     test('a home whose path holds & renders it as &amp; in every line that names it', () => {
       const world = mkWorld({ homeName: 'a&b' });
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(fs.readFileSync(world.plist(LABEL), 'utf8'), 'the installed plist')
-        .toBe(dailyAgent({ home: `${world.root}/a&amp;b`, nodeDir: NODE_DIR }));
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(fs.readFileSync(world.plist(LABEL), 'utf8'), dailyAgent({ home: `${world.root}/a&amp;b`, nodeDir: NODE_DIR }), 'the installed plist');
       cleanup(world.root);
     });
 
@@ -253,18 +251,18 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       install(world);
       const file = world.plist(LABEL);
       const lint = spawnSync('plutil', ['-lint', file], { encoding: 'utf8' });
-      expect(lint.status, `plutil -lint: ${lint.stdout}${lint.stderr}`).toBe(0);
+      assert.strictEqual(lint.status, 0, `plutil -lint: ${lint.stdout}${lint.stderr}`);
       const key = (name) => spawnSync('/usr/libexec/PlistBuddy', ['-c', `Print :${name}`, file], { encoding: 'utf8' }).stdout.trim();
-      expect(key('Label'), 'the label').toBe(LABEL);
-      expect(key('StartCalendarInterval:Hour'), `it runs at ${AGENT.hour}`).toBe(AGENT.hour);
-      expect(key('StartCalendarInterval:Minute'), 'o’clock').toBe('0');
+      assert.strictEqual(key('Label'), LABEL, 'the label');
+      assert.strictEqual(key('StartCalendarInterval:Hour'), AGENT.hour, `it runs at ${AGENT.hour}`);
+      assert.strictEqual(key('StartCalendarInterval:Minute'), '0', 'o’clock');
       cleanup(world.root);
     });
 
     test('it is the only agent installed: one job, one cron', () => {
       const world = mkWorld();
       install(world);
-      expect(world.rendered().join(','), 'nothing else is rendered into LaunchAgents').toBe(`${LABEL}.plist`);
+      assert.deepStrictEqual(world.rendered(), [`${LABEL}.plist`], 'nothing else is rendered into LaunchAgents');
       cleanup(world.root);
     });
 
@@ -275,12 +273,12 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const link = `${world.home}/.claude/workkit`;
       const unreached = (text) => text.split('\n').some((l) => l.includes('⚠') && l.includes(link) && l.includes('cannot reach'));
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const said = `${res.stdout}${res.stderr}`;
-      expect(unreached(said), `install warns, naming ${link}: ${said}`).toBeTruthy();
+      assert.ok(unreached(said), `install warns, naming ${link}: ${said}`);
       const checked = check(world);
       const checkSaid = `${checked.stdout}${checked.stderr}`;
-      expect(unreached(checkSaid), `and so does --check: ${checkSaid}`).toBeTruthy();
+      assert.ok(unreached(checkSaid), `and so does --check: ${checkSaid}`);
       cleanup(world.root);
     });
 
@@ -289,10 +287,10 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const link = `${world.home}/.claude/workkit`;
       const res = install(world);
       const checked = check(world);
-      expect(res.status, `install exits 0, stderr: ${res.stderr}`).toBe(0);
-      expect(checked.status, `--check exits 0, stderr: ${checked.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `install exits 0, stderr: ${res.stderr}`);
+      assert.strictEqual(checked.status, 0, `--check exits 0, stderr: ${checked.stderr}`);
       const said = `${res.stdout}${res.stderr}${checked.stdout}${checked.stderr}`;
-      expect(!said.includes(link), `no line names the link: ${said}`).toBeTruthy();
+      assert.ok(!said.includes(link), `no line names the link: ${said}`);
       cleanup(world.root);
     });
 
@@ -302,9 +300,9 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       fs.mkdirSync(path.join(world.home, '.claude'), { recursive: true });
       fs.symlinkSync(other, path.join(world.home, '.claude', 'workkit'));
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const said = `${res.stdout}${res.stderr}`;
-      expect(said.split('\n').some((l) => l.includes('⚠') && l.includes(other)), `a warn names ${other}: ${said}`).toBeTruthy();
+      assert.ok(said.split('\n').some((l) => l.includes('⚠') && l.includes(other)), `a warn names ${other}: ${said}`);
       cleanup(world.root); cleanup(path.dirname(other));
     });
 
@@ -321,10 +319,10 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const cache = path.join(claude, 'plugins', 'cache', 'workkit', 'workkit', '0.0.0');
       mkPluginCopy(cache, { dirs: ['workflow', 'jobs', 'hooks'] });
       const res = runInstaller(path.join(cache, 'jobs', 'install.js'), [], world.env);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const said = `${res.stdout}${res.stderr}`;
-      expect(!said.includes('⚠'), `the clone outranks the cache copy, so nothing is wrong: ${said}`).toBeTruthy();
-      expect(fs.existsSync(world.installed), 'and the schedule is installed').toBeTruthy();
+      assert.ok(!said.includes('⚠'), `the clone outranks the cache copy, so nothing is wrong: ${said}`);
+      assert.ok(fs.existsSync(world.installed), 'and the schedule is installed');
       cleanup(world.root); cleanup(cloneRoot);
     });
   });
@@ -335,9 +333,9 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const world = mkWorld();
       install(world);
       const loads = bootCalls(world.calls());
-      expect(loads.length, `one bootout, one bootstrap: ${fmtCalls(loads)}`).toBe(2);
-      expect(isCall(loads[0], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the old one goes first: ${fmtCalls(loads)}`).toBeTruthy();
-      expect(isCall(loads[1], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then the new one loads: ${fmtCalls(loads)}`).toBeTruthy();
+      assert.strictEqual(loads.length, 2, `one bootout, one bootstrap: ${fmtCalls(loads)}`);
+      assert.ok(isCall(loads[0], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the old one goes first: ${fmtCalls(loads)}`);
+      assert.ok(isCall(loads[1], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then the new one loads: ${fmtCalls(loads)}`);
       cleanup(world.root);
     });
 
@@ -350,8 +348,8 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
         "process.exitCode = verb === 'print' ? 1 : verb === 'bootstrap' ? 5 : 0;",
       ].join('\n'));
       const res = install(world);
-      expect(bootCalls(world.calls()).some((c) => isCall(c, 'bootstrap')), `the load was asked for: ${fmtCalls(world.calls())}`).toBeTruthy();
-      expect(res.status, `the refused load's code, stderr: ${res.stderr}`).toBe(5);
+      assert.ok(bootCalls(world.calls()).some((c) => isCall(c, 'bootstrap')), `the load was asked for: ${fmtCalls(world.calls())}`);
+      assert.strictEqual(res.status, 5, `the refused load's code, stderr: ${res.stderr}`);
       cleanup(world.root);
     });
 
@@ -362,13 +360,13 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const before = world.calls().length;
 
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(new RegExp(`✓ ${LABEL} → already installed and loaded`).test(res.stdout), `it says so: ${res.stdout}`).toBeTruthy();
-      expect(fs.readFileSync(world.installed, 'utf8'), 'the plist is untouched').toBe(first);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.match(res.stdout, new RegExp(`✓ ${LABEL} → already installed and loaded`), `it says so: ${res.stdout}`);
+      assert.strictEqual(fs.readFileSync(world.installed, 'utf8'), first, 'the plist is untouched');
 
       const added = world.calls().slice(before);
-      expect(added.length, `only the print check: ${fmtCalls(added)}`).toBe(1);
-      expect(added.every((c) => isCall(c, 'print')), 'and it was the print check').toBeTruthy();
+      assert.strictEqual(added.length, 1, `only the print check: ${fmtCalls(added)}`);
+      assert.ok(added.every((c) => isCall(c, 'print')), 'and it was the print check');
       cleanup(world.root);
     });
 
@@ -378,11 +376,11 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const before = world.calls().length;
 
       const res = install(world);
-      expect(/loaded \(plist unchanged\)/.test(res.stdout), `it says what it did: ${res.stdout}`).toBeTruthy();
+      assert.match(res.stdout, /loaded \(plist unchanged\)/, `it says what it did: ${res.stdout}`);
       const added = world.calls().slice(before);
-      expect(added.length, `print, then bootstrap: ${fmtCalls(added)}`).toBe(2);
-      expect(isCall(added[1], 'bootstrap'), 'no bootout: there was nothing to remove').toBeTruthy();
-      expect(!added.some((c) => isCall(c, 'bootout')), `and nothing was booted out: ${fmtCalls(added)}`).toBeTruthy();
+      assert.strictEqual(added.length, 2, `print, then bootstrap: ${fmtCalls(added)}`);
+      assert.ok(isCall(added[1], 'bootstrap'), 'no bootout: there was nothing to remove');
+      assert.ok(!added.some((c) => isCall(c, 'bootout')), `and nothing was booted out: ${fmtCalls(added)}`);
       cleanup(world.root);
     });
 
@@ -393,11 +391,11 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const before = world.calls().length;
 
       install(world);
-      expect(!fs.readFileSync(world.installed, 'utf8').includes('stale'), 'the stale copy is replaced').toBeTruthy();
+      assert.ok(!fs.readFileSync(world.installed, 'utf8').includes('stale'), 'the stale copy is replaced');
       const loads = bootCalls(world.calls().slice(before));
-      expect(loads.length, `one bootout, one bootstrap: ${fmtCalls(loads)}`).toBe(2);
-      expect(isCall(loads[0], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the running agent is booted out first: ${fmtCalls(loads)}`).toBeTruthy();
-      expect(isCall(loads[1], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then the new copy loads: ${fmtCalls(loads)}`).toBeTruthy();
+      assert.strictEqual(loads.length, 2, `one bootout, one bootstrap: ${fmtCalls(loads)}`);
+      assert.ok(isCall(loads[0], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the running agent is booted out first: ${fmtCalls(loads)}`);
+      assert.ok(isCall(loads[1], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then the new copy loads: ${fmtCalls(loads)}`);
       cleanup(world.root);
     });
 
@@ -409,13 +407,12 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       fs.writeFileSync(world.installed, shellAgent(world.env.HOME));
 
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(fs.readFileSync(world.installed, 'utf8'), 'the file is the agent this kit renders')
-        .toBe(dailyAgent({ home: world.env.HOME, nodeDir: NODE_DIR }));
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(fs.readFileSync(world.installed, 'utf8'), dailyAgent({ home: world.env.HOME, nodeDir: NODE_DIR }), 'the file is the agent this kit renders');
       const loads = bootCalls(world.calls());
-      expect(loads.length, `one bootout, one bootstrap: ${fmtCalls(loads)}`).toBe(2);
-      expect(isCall(loads[0], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the running agent goes first: ${fmtCalls(loads)}`).toBeTruthy();
-      expect(isCall(loads[1], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then the new file loads: ${fmtCalls(loads)}`).toBeTruthy();
+      assert.strictEqual(loads.length, 2, `one bootout, one bootstrap: ${fmtCalls(loads)}`);
+      assert.ok(isCall(loads[0], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the running agent goes first: ${fmtCalls(loads)}`);
+      assert.ok(isCall(loads[1], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then the new file loads: ${fmtCalls(loads)}`);
       cleanup(world.root);
     });
 
@@ -425,13 +422,13 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const before = world.calls().length;
 
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(/reloaded \(was registered from \/somewhere\/stale\.plist\)/.test(res.stdout), `it names the stray path: ${res.stdout}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.match(res.stdout, /reloaded \(was registered from \/somewhere\/stale\.plist\)/, `it names the stray path: ${res.stdout}`);
 
       const added = world.calls().slice(before);
-      expect(added.length, `print, bootout, bootstrap: ${fmtCalls(added)}`).toBe(3);
-      expect(isCall(added[1], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the stray registration goes first: ${fmtCalls(added)}`).toBeTruthy();
-      expect(isCall(added[2], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then this checkout’s plist loads: ${fmtCalls(added)}`).toBeTruthy();
+      assert.strictEqual(added.length, 3, `print, bootout, bootstrap: ${fmtCalls(added)}`);
+      assert.ok(isCall(added[1], 'bootout', `gui/${process.getuid()}/${LABEL}`), `the stray registration goes first: ${fmtCalls(added)}`);
+      assert.ok(isCall(added[2], 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL)), `then this checkout’s plist loads: ${fmtCalls(added)}`);
       cleanup(world.root);
     });
 
@@ -441,9 +438,9 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const before = world.calls().length;
 
       const res = install(world);
-      expect(/reloaded \(was registered from an unreadable path\)/.test(res.stdout), `it says what it could not read: ${res.stdout}`).toBeTruthy();
+      assert.match(res.stdout, /reloaded \(was registered from an unreadable path\)/, `it says what it could not read: ${res.stdout}`);
       const added = world.calls().slice(before);
-      expect(added.some((c) => isCall(c, 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL))), `and loads this one: ${fmtCalls(added)}`).toBeTruthy();
+      assert.ok(added.some((c) => isCall(c, 'bootstrap', `gui/${process.getuid()}`, world.plist(LABEL))), `and loads this one: ${fmtCalls(added)}`);
       cleanup(world.root);
     });
   });
@@ -453,12 +450,10 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
     test('a run under a scratch home asks launchd for nothing', () => {
       const world = mkWorld({ scheduleOk: false });
       const res = install(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(fmtCalls(world.calls()), 'not one launchctl call: the gui domain is the whole machine’s').toBe('');
-      expect(res.stdout.split('\n'), `and it says what it would have done: ${res.stdout}`).toContain(
-        `✓ ${LABEL} → would bootout and bootstrap it (skipped: HOME is not this account's home; set WORKKIT_SCHEDULE_OK=1 to force)`,
-      );
-      expect(fs.existsSync(world.installed), 'the plist is still rendered into the scratch home').toBeTruthy();
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(fmtCalls(world.calls()), '', 'not one launchctl call: the gui domain is the whole machine’s');
+      assert.ok(res.stdout.split('\n').includes(`✓ ${LABEL} → would bootout and bootstrap it (skipped: HOME is not this account's home; set WORKKIT_SCHEDULE_OK=1 to force)`), `and it says what it would have done: ${res.stdout}`);
+      assert.ok(fs.existsSync(world.installed), 'the plist is still rendered into the scratch home');
       cleanup(world.root);
     });
 
@@ -468,9 +463,9 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       const before = world.calls().length;
 
       const res = runInstaller(SCRIPT, [], { ...world.env, WORKKIT_SCHEDULE_OK: '' });
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(fmtCalls(world.calls().slice(before)), 'launchd is not even asked whether it is loaded').toBe('');
-      expect(/would bootstrap it \(plist unchanged\)/.test(res.stdout), `it says so: ${res.stdout}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(fmtCalls(world.calls().slice(before)), '', 'launchd is not even asked whether it is loaded');
+      assert.match(res.stdout, /would bootstrap it \(plist unchanged\)/, `it says so: ${res.stdout}`);
       cleanup(world.root);
     });
   });
@@ -479,9 +474,9 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
     test('a machine with nothing installed says the agent is not installed', () => {
       const world = mkWorld();
       const res = check(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(res.stdout, 'it says so, in the one line the update relays').toBe(`✓ ${LABEL} → not installed\n`);
-      expect(world.rendered().join(','), 'and writes nothing').toBe('');
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(res.stdout, `✓ ${LABEL} → not installed\n`, 'it says so, in the one line the update relays');
+      assert.deepStrictEqual(world.rendered(), [], 'and writes nothing');
       cleanup(world.root);
     });
 
@@ -493,10 +488,10 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       fs.writeFileSync(world.installed, old);
 
       const res = check(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(res.stdout, 'the one line the update relays').toBe(`✓ ${LABEL} → out of date for this kit\n`);
-      expect(fs.readFileSync(world.installed, 'utf8'), 'the installed file is as it was').toBe(old);
-      expect(fmtCalls(world.calls()), 'and launchd was never asked').toBe('');
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(res.stdout, `✓ ${LABEL} → out of date for this kit\n`, 'the one line the update relays');
+      assert.strictEqual(fs.readFileSync(world.installed, 'utf8'), old, 'the installed file is as it was');
+      assert.strictEqual(fmtCalls(world.calls()), '', 'and launchd was never asked');
       cleanup(world.root);
     });
 
@@ -505,9 +500,9 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       install(world);
       const before = world.calls().length;
       const res = check(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(res.stdout, `silence is "current": ${res.stdout}`).toBe('');
-      expect(world.calls().length, `no launchctl call at all: ${fmtCalls(world.calls().slice(before))}`).toBe(before);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(res.stdout, '', `silence is "current": ${res.stdout}`);
+      assert.strictEqual(world.calls().length, before, `no launchctl call at all: ${fmtCalls(world.calls().slice(before))}`);
       cleanup(world.root);
     });
 
@@ -519,11 +514,11 @@ describe('jobs/install', { skip: process.platform !== 'darwin' && 'launchd and p
       fs.unlinkSync(link);
       fs.symlinkSync(other, link);
       const res = check(world);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       // A matching machine prints nothing; the one line left is the link's own warning.
       const said = `${res.stdout}${res.stderr}`;
       const rest = said.split('\n').filter(Boolean).filter((l) => !(l.includes('⚠') && l.includes(other)));
-      expect(rest, `nothing but the warning naming where the link points: ${said}`).toEqual([]);
+      assert.deepStrictEqual(rest, [], `nothing but the warning naming where the link points: ${said}`);
       cleanup(world.root); cleanup(path.dirname(other));
     });
   });
@@ -566,16 +561,16 @@ describe('jobs/install on Windows, reached through the system argument', () => {
   test('a first run registers the task through the starter and keeps its copy', () => {
     const world = mkTaskWorld();
     const res = installWin(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.split('\n'), `the installed line: ${res.stdout}`).toContain(`✓ ${LABEL} → installed (9:00 AM daily)`);
-    expect(world.stub.creates().length, `one /create: ${fmtCalls(world.stub.calls())}`).toBe(1);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.ok(res.stdout.split('\n').includes(`✓ ${LABEL} → installed (9:00 AM daily)`), `the installed line: ${res.stdout}`);
+    assert.strictEqual(world.stub.creates().length, 1, `one /create: ${fmtCalls(world.stub.calls())}`);
     const task = world.stub.kept().subarray(2).toString('utf16le');
     // The task names the home in the Windows spelling, which a Mac's home is not.
     const winHome = world.home.split(path.sep).join('\\');
-    expect(task, 'the task starts the starter through the engine address').toContain(`${winHome}\\.claude\\workkit\\morning-task.js`);
-    expect(task, 'under the Node that ran the installer').toContain(fs.realpathSync(process.execPath));
-    expect(task, 'only while the person is signed in').toContain('InteractiveToken');
-    expect(fs.readFileSync(world.copy, 'utf8'), `the machine folder keeps the task text at ${world.copy}`).toBe(task);
+    assert.ok(task.includes(`${winHome}\\.claude\\workkit\\morning-task.js`), 'the task starts the starter through the engine address');
+    assert.ok(task.includes(fs.realpathSync(process.execPath)), 'under the Node that ran the installer');
+    assert.ok(task.includes('InteractiveToken'), 'only while the person is signed in');
+    assert.strictEqual(fs.readFileSync(world.copy, 'utf8'), task, `the machine folder keeps the task text at ${world.copy}`);
     cleanup(world.root);
   });
 
@@ -584,20 +579,18 @@ describe('jobs/install on Windows, reached through the system argument', () => {
     installWin(world);
     const before = world.stub.calls().length;
     const res = checkWin(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout, 'silence is "current"').toBe('');
-    expect(world.stub.calls().length, `no schtasks call: ${fmtCalls(world.stub.calls().slice(before))}`).toBe(before);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'silence is "current"');
+    assert.strictEqual(world.stub.calls().length, before, `no schtasks call: ${fmtCalls(world.stub.calls().slice(before))}`);
     cleanup(world.root);
   });
 
   test('a scratch home asks schtasks for nothing, and says what it would have done', () => {
     const world = mkTaskWorld({ scheduleOk: false });
     const res = installWin(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(fmtCalls(world.stub.calls()), 'not one schtasks call').toBe('');
-    expect(res.stdout.split('\n'), `the would-register line: ${res.stdout}`).toContain(
-      `✓ ${LABEL} → would register it (skipped: HOME is not this account's home; set WORKKIT_SCHEDULE_OK=1 to force)`,
-    );
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(fmtCalls(world.stub.calls()), '', 'not one schtasks call');
+    assert.ok(res.stdout.split('\n').includes(`✓ ${LABEL} → would register it (skipped: HOME is not this account's home; set WORKKIT_SCHEDULE_OK=1 to force)`), `the would-register line: ${res.stdout}`);
     cleanup(world.root);
   });
 
@@ -606,8 +599,8 @@ describe('jobs/install on Windows, reached through the system argument', () => {
     const link = gitPath(path.join(world.home, '.claude', 'workkit'));
     for (const [mode, res] of [['install', installWin(world)], ['--check', checkWin(world)]]) {
       const said = `${res.stdout}${res.stderr}`;
-      expect(res.status, `${mode} exits 0, stderr: ${res.stderr}`).toBe(0);
-      expect(said.split('\n').some((l) => l.includes('⚠') && l.includes(link)), `${mode} warns, naming ${link}: ${said}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `${mode} exits 0, stderr: ${res.stderr}`);
+      assert.ok(said.split('\n').some((l) => l.includes('⚠') && l.includes(link)), `${mode} warns, naming ${link}: ${said}`);
     }
     cleanup(world.root);
   });
@@ -617,10 +610,10 @@ describe('jobs/install on another system, reached through the system argument', 
   test('linux: exit 1, one line naming the two systems it knows, and no scheduler asked', () => {
     const world = mkTaskWorld({ platform: 'linux' });
     const res = runInstaller(world.entry, [], world.env);
-    expect(res.status, `exit 1, stdout: ${res.stdout}`).toBe(1);
-    expect(res.stderr, 'the refusal, whole').toBe('✖ install: the 9am job runs on macOS and Windows; linux has no scheduler it knows\n');
-    expect(fmtCalls(world.stub.calls()), 'not one schtasks call').toBe('');
-    expect(fs.existsSync(world.copy), 'and no copy').toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, stdout: ${res.stdout}`);
+    assert.strictEqual(res.stderr, '✖ install: the 9am job runs on macOS and Windows; linux has no scheduler it knows\n', 'the refusal, whole');
+    assert.strictEqual(fmtCalls(world.stub.calls()), '', 'not one schtasks call');
+    assert.strictEqual(fs.existsSync(world.copy), false, 'and no copy');
     cleanup(world.root);
   });
 });
@@ -633,9 +626,8 @@ describe('jobs/lib/machine: jobPath', { skip: IS_WINDOWS && 'a launchd PATH is a
     enterMachine(env, { platform: 'darwin' });
     const entered = env.PATH.split(':');
     const front = entered.slice(0, entered.length - LAUNCHD_PATH.length);
-    expect(front.length > 0, `enterMachine put folders in front: ${env.PATH}`).toBeTruthy();
-    expect(jobPath('/Users/ada', '/opt/node/bin').split(':'), 'the launchd file\'s PATH')
-      .toEqual(['/opt/node/bin', ...front, ...LAUNCHD_PATH]);
+    assert.ok(front.length > 0, `enterMachine put folders in front: ${env.PATH}`);
+    assert.deepStrictEqual(jobPath('/Users/ada', '/opt/node/bin').split(':'), ['/opt/node/bin', ...front, ...LAUNCHD_PATH], 'the launchd file\'s PATH');
   });
 });
 
@@ -648,11 +640,11 @@ describe('jobs/install: a HOME no cygpath can read', () => {
     const world = mkTaskWorld();
     const home = shellPath(world.home);
     const res = runInstaller(SCRIPT, [], { ...world.env, HOME: home, PATH: NODE_DIR });
-    expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(res.stderr, 'the one line').toBe(`workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
-    expect(fs.existsSync(world.copy), 'and no copy').toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.strictEqual(res.stderr, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
+    assert.strictEqual(fs.existsSync(world.copy), false, 'and no copy');
     cleanup(world.root);
   });
 });

@@ -7,8 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, seeded, SPAWN_DEADLINE,
+  describe, test, mkTmp, seeded, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { NO_RC, homeEnv, spawnBash, spawnSync } = require('../lib/platform');
 const { mods, textOf } = require('../lib/mods-inputs');
@@ -64,9 +65,9 @@ const mkWorld = () => {
 const callThen = async (world, line, { from = world.repo, cwd = from, roots = [from] } = {}) => {
   const since = Date.now() - 1000;
   const res = spawnBash([...NO_RC, '-c', line], { cwd: from, env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-  expect(res.status, `the call ran: ${line}, stderr: ${res.stderr}`).toBe(0);
+  assert.strictEqual(res.status, 0, `the call ran: ${line}, stderr: ${res.stderr}`);
   const entry = mods('guards').POST_BASH_GUARDS.filter((g) => g.hook === HOOK);
-  expect(entry.length, `${HOOK} is on the after-call chain once`).toBe(1);
+  assert.strictEqual(entry.length, 1, `${HOOK} is on the after-call chain once`);
   const chain = await mods('guards').runChain(ioIn(world.env), world.env, entry, { cwd, background: false, since, roots });
   return { notice: textOf(chain.notice), deny: chain.deny, error: chain.error };
 };
@@ -83,12 +84,12 @@ describe('script-write: a bad CHANGELOG entry, however the call wrote it', () =>
     ]) {
       const world = mkWorld();
       const r = await callThen(world, line);
-      expect(!r.deny && !r.error, `${label}: neither a deny nor a crash, got: ${r.deny || r.error}`).toBeTruthy();
-      expect(r.notice.includes('CHANGELOG.md'), `${label}: the notice names the file, got: ${r.notice}`).toBeTruthy();
-      expect(r.notice.includes('docs:changelog-guard'), `${label}: and the check, got: ${r.notice}`).toBeTruthy();
-      expect(r.notice.includes('changed during this Bash call'), `${label}: says the file changed during the call, got: ${r.notice}`).toBeTruthy();
-      expect(!r.notice.includes('a Bash call changed'), `${label}: never that this call wrote it, got: ${r.notice}`).toBeTruthy();
-      expect(changelog(world.repo).includes(BAD), `${label}: the file stays as written`).toBeTruthy();
+      assert.ok(!r.deny && !r.error, `${label}: neither a deny nor a crash, got: ${r.deny || r.error}`);
+      assert.ok(r.notice.includes('CHANGELOG.md'), `${label}: the notice names the file, got: ${r.notice}`);
+      assert.ok(r.notice.includes('docs:changelog-guard'), `${label}: and the check, got: ${r.notice}`);
+      assert.ok(r.notice.includes('changed during this Bash call'), `${label}: says the file changed during the call, got: ${r.notice}`);
+      assert.ok(!r.notice.includes('a Bash call changed'), `${label}: never that this call wrote it, got: ${r.notice}`);
+      assert.ok(changelog(world.repo).includes(BAD), `${label}: the file stays as written`);
     }
   });
 });
@@ -96,23 +97,23 @@ describe('script-write: a bad CHANGELOG entry, however the call wrote it', () =>
 describe('script-write: where it looks', () => {
   test('a call that changes no file: no notice', async () => {
     const r = await callThen(mkWorld(), 'ls > /dev/null');
-    expect(r.notice, 'nothing said').toBe('');
+    assert.strictEqual(r.notice, '', 'nothing said');
   });
 
   test('a call that starts in one opted-in repo and writes in a second: the second repo\'s file is checked', async () => {
     const world = mkWorld();
     const r = await callThen(world, `cd ../../b/repo && printf '%s\\n' '- ${BAD}' >> CHANGELOG.md`,
       { cwd: world.other, roots: [world.repo, world.other] });
-    expect(r.notice.includes('docs:changelog-guard'), `the second repo's CHANGELOG is checked, got: ${r.notice}`).toBeTruthy();
+    assert.ok(r.notice.includes('docs:changelog-guard'), `the second repo's CHANGELOG is checked, got: ${r.notice}`);
   });
 });
 
 describe('script-write: a new entry at the top of .workkit/', () => {
   test('a call that makes .workkit/scratch/: the note names the entry and its home under agents/', async () => {
     const r = await callThen(mkWorld(), 'mkdir .workkit/scratch');
-    expect(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`).toBeTruthy();
-    expect(r.notice.includes('scratch'), `the note names the entry, got: ${r.notice}`).toBeTruthy();
-    expect(r.notice.includes('.workkit/agents/scratch'), `and its home, .workkit/agents/scratch, got: ${r.notice}`).toBeTruthy();
+    assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
+    assert.ok(r.notice.includes('scratch'), `the note names the entry, got: ${r.notice}`);
+    assert.ok(r.notice.includes('.workkit/agents/scratch'), `and its home, .workkit/agents/scratch, got: ${r.notice}`);
   });
 
   test('a repo whose logs.dir is .workkit/runs: a call that makes .workkit/runs/ earns no note', async () => {
@@ -122,7 +123,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     const before = new Date(Date.now() - 60000);
     fs.utimesSync(settings, before, before);
     const r = await callThen(world, 'mkdir -p .workkit/runs && printf x > .workkit/runs/x.log');
-    expect(r.notice, 'nothing said').toBe('');
+    assert.strictEqual(r.notice, '', 'nothing said');
   });
 
   test('a call that writes .workkit/logs/x.log, .workkit/agents/y or .workkit/suite.log: no note', async () => {
@@ -132,7 +133,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
       'printf x > .workkit/suite.log',
     ]) {
       const r = await callThen(mkWorld(), line);
-      expect(r.notice, `${line}: nothing said`).toBe('');
+      assert.strictEqual(r.notice, '', `${line}: nothing said`);
     }
   });
 });

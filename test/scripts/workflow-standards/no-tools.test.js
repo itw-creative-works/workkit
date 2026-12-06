@@ -3,7 +3,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect, WORKKIT_DIR: W, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, WORKKIT_DIR: W, mkTmp } = require('../../lib/harness');
 const {
   toolStem, which, joinPath, gitPath, mirrorDirOf,
 } = require('../../lib/platform');
@@ -55,19 +56,19 @@ describe('standards.js: a heal with no jq, perl, awk or sed', () => {
       env: { PATH: joinPath(stub.binDir, mirror) },
     });
     // The customised copy's own step is named for a person to move, which flags the run.
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(output.includes('checks.yml: replaced by the kit\'s caller; '), `the replaced step is named, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(output.includes('checks.yml: replaced by the kit\'s caller; '), `the replaced step is named, got: ${output}`);
 
-    expect(rosterOf(home)[gitPath(fs.realpathSync(repo))], `the roster holds the repo, got: ${output}`).toBe('enabled');
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'enabled', `the roster holds the repo, got: ${output}`);
     const creates = ghCalls(stub).filter((c) => isCall(c, 'label', 'create'));
-    expect(creates.map((c) => c[2]).join(','), `the labels are synced, got: ${fmtCalls(ghCalls(stub))}`).toBe(missing.name);
+    assert.deepStrictEqual(creates.map((c) => c[2]), [missing.name], `the labels are synced, got: ${fmtCalls(ghCalls(stub))}`);
     const releases = ghCalls(stub).filter((c) => isCall(c, 'issue', 'edit') && c[2] === '8' && c.includes(CLAIM));
-    expect(releases.length, `the stale claim is released, got: ${fmtCalls(ghCalls(stub))}`).toBe(1);
+    assert.strictEqual(releases.length, 1, `the stale claim is released, got: ${fmtCalls(ghCalls(stub))}`);
 
-    expect(readFile(checks).includes(CALLER_USES), `the copy is replaced by the caller with no awk, got: ${readFile(checks)}`).toBeTruthy();
-    expect(IGNORE_GLOB.test(readFile(path.join(repo, '.gitignore'))), `the ignore lines, got: ${output}`).toBeTruthy();
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the issue forms').toBeTruthy();
-    expect(fs.existsSync(path.join(repo, W, 'capture.md')), 'and the working files').toBeTruthy();
+    assert.ok(readFile(checks).includes(CALLER_USES), `the copy is replaced by the caller with no awk, got: ${readFile(checks)}`);
+    assert.match(readFile(path.join(repo, '.gitignore')), IGNORE_GLOB, `the ignore lines, got: ${output}`);
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the issue forms');
+    assert.ok(fs.existsSync(path.join(repo, W, 'capture.md')), 'and the working files');
     cleanup(repo); cleanup(home); cleanup(stub.dir); cleanup(mirrorDirOf(mirror));
   });
 });

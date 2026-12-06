@@ -2,9 +2,9 @@
 // starts it: suites on the door, suites that meet across processes, a leftover list file,
 // a plugin's files, a recording `claude`, and the run with its exit and output. Consumers:
 // test/runner-folders.test.js, runner-filter.test.js, runner-skip.test.js, runner-color.test.js, runner-pool.test.js,
-// members.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
-// (SUITE, RUNNER), runner-skip.test.js (listFile), test/runner.test.js (MEET, stamped, MOD_FILES, listFile, claudeStub),
-// runner-pool.test.js (MEET, meetCase, stamped), members.test.js (MEET, meetCase, stamped), test/mod-case.test.js (MOD_FILES, claudeStub),
+// workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
+// (SUITE, RUNNER), runner-folders.test.js (stamped), runner-skip.test.js (listFile), test/runner.test.js (MEET, stamped, MOD_FILES, listFile, claudeStub),
+// runner-pool.test.js (MEET, meetCase, stamped), workspace-packages.test.js (MEET, meetCase, stamped), test/mod-case.test.js (MOD_FILES, claudeStub),
 // runner-narrow.test.js (SUITE), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
 
 const fs = require('fs');
@@ -20,47 +20,55 @@ const CORE_TEST = path.join(__dirname, '..', '..', 'packages', 'core', 'test');
 const RUNNER = path.join(CORE_TEST, 'run.js');
 const HARNESS = path.join(CORE_TEST, 'lib', 'harness.js');
 
-/** A suite on the door, its top level `inner`. */
-const SUITE = (inner) => `const { describe, test, expect } = require(${JSON.stringify(HARNESS)});\n${inner}\n`;
+/** A suite on the door, its checks Node's own, its top level `inner`. */
+const SUITE = (inner) => `const assert = require('node:assert/strict');\nconst { describe, test, SPAWN_DEADLINE } = require(${JSON.stringify(HARNESS)});\n${inner}\n`;
 
 // Fixture-side helpers for suites that meet across processes: the fixture
-// root, a sleep, a marker file, and a wait for another suite's marker that
-// gives up (false) at the shared deadline, so a runner that never overlaps them fails.
+// root, Node's promise sleep, a marker file, and whether another suite's marker
+// is there, for a case to wait on with its own `t.waitFor` up to the shared deadline.
 const MEET = `
 const fs = require('fs');
 const path = require('path');
-const { until } = require(${JSON.stringify(path.join(CORE_TEST, 'lib', 'process.js'))});
 const root = path.join(__dirname, '..');
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const { setTimeout: sleep } = require('node:timers/promises');
 const mark = (name, text = '') => fs.appendFileSync(path.join(root, name), text);
-const waitFor = (name) => until(() => fs.existsSync(path.join(root, name)));
+const seen = (name) => fs.existsSync(path.join(root, name));
 `;
 
 /**
- * A case over MEET: it marks `<me>-ready` and waits for `<other>-ready`, each
- * marker path led by `prefix`, failing when the other never ran alongside it.
+ * A case over MEET, on its context `t`: it marks `<me>-ready` and waits for
+ * `<other>-ready`, each marker path led by `prefix`, failing when the other
+ * never ran alongside it.
  * @param {string} me this case's name in its marker and its title
  * @param {string} other the name whose marker it waits for
  * @param {string} [prefix] the path before each marker, from the fixture root
  * @returns {string} the case's text
  */
-const meetCase = (me, other, prefix = '') => `test('${me} meets ${other}', async () => {
+const meetCase = (me, other, prefix = '') => `test('${me} meets ${other}', async (t) => {
   mark('${prefix}${me}-ready');
-  expect(await waitFor('${prefix}${other}-ready'), '${other} never ran alongside ${me}').toBe(true);
+  await t.waitFor(() => assert.ok(seen('${prefix}${other}-ready'), '${other} never ran alongside ${me}'), { timeout: SPAWN_DEADLINE });
 });`;
+
+// How long a stamped suite watches inside its span, the short bound of its negative wait.
+const WATCH_MS = 400;
 
 /**
  * A suite over MEET whose one case stamps `start <name>` and `end <name>` to the
- * root's stamps.txt, pausing `ms` inside its span, so a suite started beside it
- * stamps inside that span.
+ * root's stamps.txt. Between the two it watches, up to WATCH_MS, for a `start` stamp of
+ * any suite in `watched`, failing on one, so a watched suite started beside it fails the run.
  * @param {string} name the suite's name in its stamps and its case
- * @param {number} [ms] the pause inside the span
+ * @param {string[]} [watched] the suites that must not start inside this span; none, no watch
  * @returns {string} the suite's text
  */
-const stamped = (name, ms = 400) => SUITE(`${MEET}
-test('${name} stamps its span', async () => {
+const stamped = (name, watched = []) => SUITE(`${MEET}
+const { waitTimedOut } = require(${JSON.stringify(HARNESS)});
+const watched = ${JSON.stringify(watched.map((other) => `start ${other}`))};
+const startedIn = () => seen('stamps.txt') && fs.readFileSync(path.join(root, 'stamps.txt'), 'utf8').split('\\n').some((line) => watched.includes(line));
+test('${name} stamps its span', async (t) => {
   mark('stamps.txt', 'start ${name}\\n');
-  await sleep(${ms});
+  if (watched.length > 0) {
+    await assert.rejects(t.waitFor(() => assert.ok(startedIn()), { timeout: ${WATCH_MS} }), waitTimedOut, 'a watched suite started inside ${name}\\'s span');
+  }
   mark('stamps.txt', 'end ${name}\\n');
 });
 `);
@@ -79,7 +87,7 @@ const MOD_FILES = {
 /**
  * The runner's env: this process's less what a run must not inherit. npm's own
  * config of the run that started this suite goes (its local prefix would send a
- * member's `npm test` to this repo), and `CI` unless the case sets it.
+ * workspace package's `npm test` to this repo), and `CI` unless the case sets it.
  */
 const runEnv = (home, extra) => {
   const env = homeEnv(home, aloneEnv(extra));

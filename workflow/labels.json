@@ -8,11 +8,11 @@
       "color": "1D76DB",
       "values": {
         "inbox": {
-          "description": "Captured, nothing authorized. Triage drains this state. Exactly one status: label per open issue.",
+          "description": "Captured, no Spec written yet. Triage drains this state. Exactly one status: label per open issue.",
           "color": "0F8FA9"
         },
         "specced": {
-          "description": "Spec written and accepted. Building is authorized. Exactly one status: label per open issue.",
+          "description": "Spec written with its Contract; waits for the owner's go. Exactly one status: label per open issue.",
           "color": "7A45B5"
         },
         "building": {

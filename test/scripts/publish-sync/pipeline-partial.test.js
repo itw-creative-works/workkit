@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { cleanup, write, mkSyncWorld, sync, mkPublishWorld, publish } = require('./helpers');
 
 describe('workflow/publish: a partial write', () => {
@@ -18,7 +19,7 @@ describe('workflow/publish: a partial write', () => {
     fs.rmSync(path.join(world.app, 'targets', 'web', 'src', 'index.html'));
     write(path.join(world.app, 'targets', 'web', 'src', 'index.html', 'a.txt'), 'now a dir\n');
     const { rc, out, err } = sync(world);
-    expect(rc, `a partial write is rc=3, distinct from the skip: ${out}${err}`).toBe(3);
+    assert.strictEqual(rc, 3, `a partial write is rc=3, distinct from the skip: ${out}${err}`);
     cleanup(world.root);
 
     // Wiring layer: publish stops on it, and the half-copied tree is never
@@ -29,9 +30,9 @@ describe('workflow/publish: a partial write', () => {
     fs.rmSync(path.join(pworld.app, 'targets', 'web', 'src', 'index.html'));
     write(path.join(pworld.app, 'targets', 'web', 'src', 'index.html', 'a.txt'), 'now a dir\n');
     const aborted = publish(pworld);
-    expect(aborted.code !== 0, `the publish aborts on a part-refreshed clone, got exit ${aborted.code}`).toBeTruthy();
+    assert.notStrictEqual(aborted.code, 0, `the publish aborts on a part-refreshed clone, got exit ${aborted.code}`);
     const mainAfter = spawnSync('git', ['ls-remote', pworld.bare, 'main'], { encoding: 'utf8' }).stdout;
-    expect(mainAfter, 'and the partial tree was never committed').toBe(mainBefore);
+    assert.strictEqual(mainAfter, mainBefore, 'and the partial tree was never committed');
     cleanup(pworld.root);
   });
 });

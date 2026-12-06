@@ -2,10 +2,12 @@
 // an `issue create` step whose title starts "review notes from" bounces unless findings.file reads true, `route` being
 // findingsRoute's answer over the repo and machine settings. How an argv spells the title is the caller's; the wiring,
 // a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js.
-// spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up.
+// spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up;
+// giveBackFindingsPass: a grant a later spend refused held again.
 
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const {
   mods, textOf, mergedSettings, chainFacts,
 } = require('../lib/mods-inputs');
@@ -24,11 +26,11 @@ const judge = (steps, { repo = null, user = null } = {}) => mods('findings-guard
 });
 const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '') : null);
 
-const bounces = async (steps, layers, what) => expect(denyOf(await judge(steps, layers)), `${what} must bounce`).toBe(BLOCK);
+const bounces = async (steps, layers, what) => assert.strictEqual(denyOf(await judge(steps, layers)), BLOCK, `${what} must bounce`);
 const passes = async (steps, layers, what) => {
   const r = await judge(steps, layers);
-  expect(denyOf(r), `${what} must pass`).toBe(null);
-  expect(textOf(r), `${what} passes silently`).toBe('');
+  assert.strictEqual(denyOf(r), null, `${what} must pass`);
+  assert.strictEqual(textOf(r), '', `${what} passes silently`);
 };
 
 const NO_KEY = { user: { version: 1 }, repo: { enabled: true } };
@@ -62,14 +64,27 @@ describe('findings-guard: spendFindingsPass, one grant for one create', () => {
   test('a pass with no file line: a create the grant was needed for gets the deny that another call used the grant; one it was not needed for passes', async () => {
     const { facts } = chainFacts('findings', '');
     const line = denyOf(await spend(facts, true));
-    expect(typeof line === 'string' && USED_FIRST.test(line), `the line says another call used the grant, got: ${line}`).toBe(true);
-    expect(await spend(facts, false), 'a create the grant was not needed for').toBe(null);
+    assert.match(line, USED_FIRST, `the line says another call used the grant, got: ${line}`);
+    assert.strictEqual(await spend(facts, false), null, 'a create the grant was not needed for');
   });
 
-  test('a pass holding one file: the needed create passes and the pass is left without file', async () => {
+  test('case 3.3: a pass holding one file: the needed create passes and the pass file is gone; one holding file twice keeps one file', async () => {
+    const once = chainFacts('findings', 'file');
+    assert.deepStrictEqual(await spend(once.facts, true), { spent: true }, 'the create the grant was needed for');
+    assert.strictEqual(fs.existsSync(once.file), false, 'the emptied pass removed');
+    const twice = chainFacts('findings', 'file\nfile');
+    assert.deepStrictEqual(await spend(twice.facts, true), { spent: true }, 'the first of two creates');
+    assert.strictEqual(fs.readFileSync(twice.file, 'utf8'), 'file', 'one file line left');
+  });
+
+  test('a grant a later spend refused is given back: the emptied pass holds file again; a pass it cannot write says the grant is lost', async () => {
+    const giveBack = (facts) => mods('findings-guard').giveBackFindingsPass(facts);
     const { facts, file } = chainFacts('findings', 'file');
-    expect(await spend(facts, true), 'the create the grant was needed for').toBe(null);
-    expect(fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()), 'the file line used up').not.toContain('file');
+    await spend(facts, false);
+    assert.strictEqual(await giveBack(facts), null, 'the give-back written');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'file', 'the grant held again');
+    const unwritable = { ...facts, editMarker: async () => { throw new Error('EACCES'); } };
+    assert.match(await giveBack(unwritable) ?? '', /^findings-guard: the file grant this create used is lost, since the findings pass at .* could not be written \(EACCES\)\.$/, 'the lost grant named');
   });
 });
 

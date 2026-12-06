@@ -1,7 +1,7 @@
 // The types of `workkit-core/test`, the door: Node's own case functions keep
 // Node's types (`node:test`), and each kit helper is typed from its JSDoc in
 // `test/lib/`. Every value the door exports is declared here, and no other;
-// the one type exported is `Matchers`, for a suite to augment.
+// the door exports no type.
 
 import type { ChildProcess } from 'node:child_process';
 
@@ -31,56 +31,6 @@ interface Started {
   end(signal?: Rung): Promise<void>;
 }
 
-// The matchers on every expectation. A suite types the ones it adds with `expect.extend` by
-// augmenting it: `declare module 'workkit-core/test' { interface Matchers<R> { toBeFoo(): R } }`.
-export interface Matchers<R> {
-  toBe(expected: unknown): R;
-  toEqual(expected: unknown): R;
-  toStrictEqual(expected: unknown): R;
-  toMatchObject(expected: object): R;
-  toBeTruthy(): R;
-  toBeFalsy(): R;
-  toBeDefined(): R;
-  toBeUndefined(): R;
-  toBeNull(): R;
-  toBeNaN(): R;
-  toContain(expected: unknown): R;
-  toHaveLength(expected: number): R;
-  toHaveProperty(path: string | Array<string | number>, value?: unknown): R;
-  toMatch(expected: string | RegExp): R;
-  toBeInstanceOf(expected: Function): R;
-  toBeTypeOf(expected: string): R;
-  toBeGreaterThan(expected: number | bigint): R;
-  toBeGreaterThanOrEqual(expected: number | bigint): R;
-  toBeLessThan(expected: number | bigint): R;
-  toBeLessThanOrEqual(expected: number | bigint): R;
-  toBeCloseTo(expected: number, digits?: number): R;
-  toThrow(expected?: string | RegExp | Function | Error): R;
-}
-
-interface Settled extends Matchers<Promise<void>> {
-  readonly not: Matchers<Promise<void>>;
-}
-
-interface Expectation extends Matchers<void> {
-  readonly not: Matchers<void>;
-  readonly resolves: Settled;
-  readonly rejects: Settled;
-}
-
-// An added matcher: `this` says how it was called, `message` gives the failure text.
-type Matcher = (
-  this: { isNot: boolean; promise: '' | 'resolves' | 'rejects' },
-  actual: any,
-  ...args: any[]
-) => { pass: boolean; message: () => string } | Promise<{ pass: boolean; message: () => string }>;
-
-interface Expect {
-  (actual: unknown, message?: string): Expectation;
-  fail(message: string): never;
-  extend(added: Record<string, Matcher>): void;
-}
-
 interface AppEvent {
   id: string;
   name: string;
@@ -88,6 +38,7 @@ interface AppEvent {
   durationMs: number;
   reason?: string;
   error?: { message: string; stack?: string };
+  value?: unknown;
 }
 
 export declare const WORKKIT_DIR: string;
@@ -100,14 +51,12 @@ export declare const CASE_INDENT: string;
 export declare const EVENT_PREFIX: string;
 
 export declare function needs(...tools: string[]): string | false;
-export declare function hasLaunchd(): boolean;
 export declare function noDisplay(seams?: { platform?: string; env?: Env }): string | false;
 
 export declare function alive(pid: number): boolean;
-export declare function until(predicate: () => unknown, ms?: number): Promise<boolean>;
-export declare function elapsedUntil(predicate: () => unknown, ms?: number): Promise<number>;
 export declare function readPid(file: string): number;
 export declare function pidIn(file: string): number;
+export declare function waitTimedOut(err: Error): boolean;
 
 export declare function mkTmp(prefix: string): string;
 export declare function seeded<S = null>(build: (dir: string, shape: S) => void): (dir: string, shape?: S) => void;
@@ -136,12 +85,10 @@ export declare function endTree(
 export declare function endGroup(pid: number): Promise<void>;
 export declare function groupLives(pid: number): boolean;
 
-export declare const expect: Expect;
-
 export declare function eventLine(event: AppEvent): string;
 export declare function parseEventLine(line: string): AppEvent | null;
 export declare function appCases(
-  cases: Array<{ id: string; name: string }>,
+  cases: Array<{ id: string; name: string; check?: (value: unknown) => unknown }>,
   drive: (onLine: (line: string) => void) => Promise<void>,
   options?: { timeout?: number },
 ): void;

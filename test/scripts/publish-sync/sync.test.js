@@ -5,32 +5,33 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { shellPath, samePath, skipWithoutModes } = require('../../lib/platform');
 const { STAMP, kitVersion } = require('../../lib/version-stamp');
 const {
   cleanup, git, write, mkSyncWorld, commitCheckout, sync, seed, mtimes,
 } = require('./helpers');
 
-// A missing file reads as null, so its expect names what was expected.
+// A missing file reads as null, so Node's `assert` names what was expected.
 const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 
 describe('workflow/home: the tower sync', () => {
   test('a clone that carries nothing gets the project, and none of the accretions', () => {
     const world = mkSyncWorld();
     const { rc, out, err } = sync(world);
-    expect(rc, `something changed: ${out}${err}`).toBe(0);
-    expect(fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'index.html')), 'the app travelled').toBeTruthy();
-    expect(fs.existsSync(path.join(world.clone, 'config', 'omega.json5')), 'and its config').toBeTruthy();
-    expect(fs.existsSync(path.join(world.clone, 'assets', 'logo', 'brandmark.svg')), 'and the authored mark').toBeTruthy();
-    expect(fs.existsSync(path.join(world.clone, '.env.example')), 'and the example env, which is not a secret').toBeTruthy();
+    assert.strictEqual(rc, 0, `something changed: ${out}${err}`);
+    assert.ok(fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'index.html')), 'the app travelled');
+    assert.ok(fs.existsSync(path.join(world.clone, 'config', 'omega.json5')), 'and its config');
+    assert.ok(fs.existsSync(path.join(world.clone, 'assets', 'logo', 'brandmark.svg')), 'and the authored mark');
+    assert.ok(fs.existsSync(path.join(world.clone, '.env.example')), 'and the example env, which is not a secret');
 
     for (const gone of [
       'node_modules/.bin/omega', 'targets/web/node_modules/x.js', 'package-lock.json',
       '.omega/runs/one.json', 'targets/web/dist/index.html', '.env', '.env.production',
       '.cache/one.json', '.temp/scratch.txt', '.DS_Store',
     ]) {
-      expect(!fs.existsSync(path.join(world.clone, gone)), `${gone} is never copied`).toBeTruthy();
+      assert.ok(!fs.existsSync(path.join(world.clone, gone)), `${gone} is never copied`);
     }
     cleanup(world.root);
   });
@@ -39,8 +40,8 @@ describe('workflow/home: the tower sync', () => {
     const world = mkSyncWorld();
     seed(world);
     const { rc, out, err } = sync(world);
-    expect(rc, `nothing to do: ${out}${err}`).toBe(2);
-    expect(/already current/.test(out + err), `and it says so, got: ${out}${err}`).toBeTruthy();
+    assert.strictEqual(rc, 2, `nothing to do: ${out}${err}`);
+    assert.match(out + err, /already current/, `and it says so, got: ${out}${err}`);
     cleanup(world.root);
   });
 
@@ -56,12 +57,12 @@ describe('workflow/home: the tower sync', () => {
 
     write(path.join(world.app, 'targets', 'web', 'src', 'index.html'), '<html>a newer board</html>\n');
     const { rc, out, err } = sync(world);
-    expect(rc, `the change is a change: ${out}${err}`).toBe(0);
-    expect(fs.readFileSync(path.join(world.clone, 'targets', 'web', 'src', 'index.html'), 'utf8'), 'the edited file landed').toBe('<html>a newer board</html>\n');
+    assert.strictEqual(rc, 0, `the change is a change: ${out}${err}`);
+    assert.strictEqual(fs.readFileSync(path.join(world.clone, 'targets', 'web', 'src', 'index.html'), 'utf8'), '<html>a newer board</html>\n', 'the edited file landed');
 
     const after = mtimes(world.clone);
     const rewritten = Object.keys(after).filter((rel) => after[rel] !== backdated[rel]);
-    expect(rewritten.map(shellPath).join(','), `and nothing else was written at all: ${rewritten.join(', ')}`).toBe('targets/web/src/index.html');
+    assert.deepStrictEqual(rewritten.map(shellPath), ['targets/web/src/index.html'], `and nothing else was written at all: ${rewritten.join(', ')}`);
     cleanup(world.root);
   });
 
@@ -76,12 +77,11 @@ describe('workflow/home: the tower sync', () => {
     write(path.join(world.clone, 'data', 'repos.json'), '{"repos":[]}\n');
 
     const { rc, out, err } = sync(world);
-    expect(rc, `the removal is a change: ${out}${err}`).toBe(0);
-    expect(!fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'pages', 'retired.js')),
-      'the retired page is gone').toBeTruthy();
-    expect(fs.existsSync(path.join(world.clone, 'brief', 'jobs', 'morning.sh')), 'the runner is not the sync’s').toBeTruthy();
-    expect(fs.existsSync(path.join(world.clone, '.github', 'workflows', 'brief.yml')), 'nor the workflow').toBeTruthy();
-    expect(fs.existsSync(path.join(world.clone, 'data', 'repos.json')), 'nor the roster').toBeTruthy();
+    assert.strictEqual(rc, 0, `the removal is a change: ${out}${err}`);
+    assert.ok(!fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'pages', 'retired.js')), 'the retired page is gone');
+    assert.ok(fs.existsSync(path.join(world.clone, 'brief', 'jobs', 'morning.sh')), 'the runner is not the sync’s');
+    assert.ok(fs.existsSync(path.join(world.clone, '.github', 'workflows', 'brief.yml')), 'nor the workflow');
+    assert.ok(fs.existsSync(path.join(world.clone, 'data', 'repos.json')), 'nor the roster');
     cleanup(world.root);
   });
 
@@ -90,9 +90,9 @@ describe('workflow/home: the tower sync', () => {
     sync(world);
     const before = mtimes(world.clone);
     const { rc, out, err } = sync(world, { env: { WORKKIT_TOWER_APP: path.join(world.root, 'nowhere') } });
-    expect(rc, `the caller can tell it did not run: ${out}${err}`).toBe(1);
-    expect(/tower app/.test(out + err), `it names what is missing, got: ${out}${err}`).toBeTruthy();
-    expect(JSON.stringify(mtimes(world.clone)), 'and wrote nothing').toBe(JSON.stringify(before));
+    assert.strictEqual(rc, 1, `the caller can tell it did not run: ${out}${err}`);
+    assert.match(out + err, /tower app/, `it names what is missing, got: ${out}${err}`);
+    assert.deepStrictEqual(mtimes(world.clone), before, 'and wrote nothing');
     cleanup(world.root);
   });
 
@@ -109,12 +109,12 @@ describe('workflow/home: the tower sync', () => {
 
     const { rc, out, err } = sync(world);
     const said = out + err;
-    expect(rc, `the caller can tell it did not run: ${said}`).toBe(1);
-    expect(said.includes('carries workkit 99.0.0'), `it names what the clone carries: ${said}`).toBeTruthy();
-    expect(said.includes(`this kit is ${kitVersion()}`), `and what this kit is: ${said}`).toBeTruthy();
-    expect(/not downgrading/.test(said), `and what it refused to do: ${said}`).toBeTruthy();
-    expect(/workkit update/.test(said), `with the command that fixes it: ${said}`).toBeTruthy();
-    expect(JSON.stringify(mtimes(world.clone)), 'and wrote nothing at all').toBe(JSON.stringify(before));
+    assert.strictEqual(rc, 1, `the caller can tell it did not run: ${said}`);
+    assert.ok(said.includes('carries workkit 99.0.0'), `it names what the clone carries: ${said}`);
+    assert.ok(said.includes(`this kit is ${kitVersion()}`), `and what this kit is: ${said}`);
+    assert.match(said, /not downgrading/, `and what it refused to do: ${said}`);
+    assert.match(said, /workkit update/, `with the command that fixes it: ${said}`);
+    assert.deepStrictEqual(mtimes(world.clone), before, 'and wrote nothing at all');
     cleanup(world.root);
   });
 });
@@ -127,12 +127,12 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     const checkout = commitCheckout(world);
     write(path.join(world.app, 'README.md'), '# an uncommitted edit\n');
     const before = porcelain(checkout);
-    expect(before, 'the fixture checkout is dirty in one tracked file').toBe(' M tower/app/README.md\n');
+    assert.strictEqual(before, ' M tower/app/README.md\n', 'the fixture checkout is dirty in one tracked file');
 
     const { rc, out, err } = sync(world);
-    expect(rc, `something changed: ${out}${err}`).toBe(0);
-    expect(read(path.join(world.clone, 'README.md')), 'the clone holds the committed bytes').toBe('# the tower\n');
-    expect(porcelain(checkout), 'the checkout status is unchanged by the run').toBe(' M tower/app/README.md\n');
+    assert.strictEqual(rc, 0, `something changed: ${out}${err}`);
+    assert.strictEqual(read(path.join(world.clone, 'README.md')), '# the tower\n', 'the clone holds the committed bytes');
+    assert.strictEqual(porcelain(checkout), ' M tower/app/README.md\n', 'the checkout status is unchanged by the run');
     cleanup(world.root);
   });
 
@@ -143,10 +143,10 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     const page = path.join(world.clone, 'targets', 'web', 'src', 'pages', 'board.js');
 
     const first = sync(world);
-    expect(first.rc, `something changed: ${first.out}${first.err}`).toBe(0);
-    expect(read(page), 'the clone received the committed page').toBe('export default 1;\n');
+    assert.strictEqual(first.rc, 0, `something changed: ${first.out}${first.err}`);
+    assert.strictEqual(read(page), 'export default 1;\n', 'the clone received the committed page');
     const second = sync(world);
-    expect(read(page), `and the second run kept it: ${second.out}${second.err}`).toBe('export default 1;\n');
+    assert.strictEqual(read(page), 'export default 1;\n', `and the second run kept it: ${second.out}${second.err}`);
     cleanup(world.root);
   });
 
@@ -157,11 +157,10 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     write(path.join(world.app, 'NOTES.md'), 'a scratch note\n');
 
     const { rc, out, err } = sync(world);
-    expect(rc, `something changed: ${out}${err}`).toBe(0);
-    expect(fs.existsSync(path.join(world.clone, 'README.md')), 'the committed app travelled').toBeTruthy();
-    expect(!fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'pages', 'draft.js')),
-      'the untracked page never reached the clone').toBeTruthy();
-    expect(!fs.existsSync(path.join(world.clone, 'NOTES.md')), 'nor the untracked note at the app root').toBeTruthy();
+    assert.strictEqual(rc, 0, `something changed: ${out}${err}`);
+    assert.ok(fs.existsSync(path.join(world.clone, 'README.md')), 'the committed app travelled');
+    assert.ok(!fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'pages', 'draft.js')), 'the untracked page never reached the clone');
+    assert.ok(!fs.existsSync(path.join(world.clone, 'NOTES.md')), 'nor the untracked note at the app root');
     cleanup(world.root);
   });
 
@@ -172,9 +171,9 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     write(path.join(world.app, 'targets', 'web', 'src', 'index.html'), '<html>an uncommitted board</html>\n');
 
     const { rc, out, err } = seed(world);
-    expect(rc, `the seed ran: ${out}${err}`).toBe(0);
-    expect(read(path.join(world.clone, 'README.md')), 'the seeded readme is the committed one').toBe('# the tower\n');
-    expect(read(path.join(world.clone, 'targets', 'web', 'src', 'index.html')), 'and so is the seeded page').toBe('<html>the board</html>\n');
+    assert.strictEqual(rc, 0, `the seed ran: ${out}${err}`);
+    assert.strictEqual(read(path.join(world.clone, 'README.md')), '# the tower\n', 'the seeded readme is the committed one');
+    assert.strictEqual(read(path.join(world.clone, 'targets', 'web', 'src', 'index.html')), '<html>the board</html>\n', 'and so is the seeded page');
     cleanup(world.root);
   });
 
@@ -182,18 +181,18 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     const world = mkSyncWorld();
     commitCheckout(world);
     const { rc, out, err } = sync(world);
-    expect(rc, `something changed: ${out}${err}`).toBe(0);
+    assert.strictEqual(rc, 0, `something changed: ${out}${err}`);
     const packages = fs.realpathSync(path.join(world.root, 'omega', 'packages'));
     const rootText = read(path.join(world.clone, 'package.json'));
     const webText = read(path.join(world.clone, 'targets', 'web', 'package.json'));
-    expect(rootText !== null && webText !== null, 'both manifests reached the clone').toBeTruthy();
+    assert.ok(rootText !== null && webText !== null, 'both manifests reached the clone');
     const root = JSON.parse(rootText);
     const web = JSON.parse(webText);
     // The spec holds the folder in the machine's own spelling, so the two are compared as paths.
     const managerSpec = root.devDependencies['@omega.js/manager'];
     const webSpec = web.dependencies['@omega.js/web'];
-    expect(managerSpec.startsWith('file:') && samePath(managerSpec.slice(5), path.join(packages, 'manager'), process.platform), `the root spec resolves from the checkout, not a scratch copy, got: ${managerSpec}`).toBe(true);
-    expect(webSpec.startsWith('file:') && samePath(webSpec.slice(5), path.join(packages, 'web'), process.platform), `and so does the nested one, got: ${webSpec}`).toBe(true);
+    assert.strictEqual(managerSpec.startsWith('file:') && samePath(managerSpec.slice(5), path.join(packages, 'manager'), process.platform), true, `the root spec resolves from the checkout, not a scratch copy, got: ${managerSpec}`);
+    assert.strictEqual(webSpec.startsWith('file:') && samePath(webSpec.slice(5), path.join(packages, 'web'), process.platform), true, `and so does the nested one, got: ${webSpec}`);
     cleanup(world.root);
   });
 
@@ -201,11 +200,11 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     const world = mkSyncWorld();
     commitCheckout(world);
     const first = sync(world);
-    expect(first.rc, `the first run synced: ${first.out}${first.err}`).toBe(0);
-    expect(read(path.join(world.clone, 'README.md')), 'the first run carried the app').toBe('# the tower\n');
+    assert.strictEqual(first.rc, 0, `the first run synced: ${first.out}${first.err}`);
+    assert.strictEqual(read(path.join(world.clone, 'README.md')), '# the tower\n', 'the first run carried the app');
     const { rc, out, err } = sync(world);
-    expect(rc, `nothing to do: ${out}${err}`).toBe(2);
-    expect(/already current/.test(out + err), `and it says so, got: ${out}${err}`).toBeTruthy();
+    assert.strictEqual(rc, 2, `nothing to do: ${out}${err}`);
+    assert.match(out + err, /already current/, `and it says so, got: ${out}${err}`);
     cleanup(world.root);
   });
 
@@ -215,9 +214,9 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
       commitCheckout(world, { app: false });
       write(path.join(world.app, 'README.md'), '# an edit no repo tracks\n');
       const { rc, out, err } = copy === 'sync' ? sync(world) : seed(world);
-      expect(rc, `the ${copy} ran: ${out}${err}`).toBe(0);
-      expect(read(path.join(world.clone, 'README.md')), `the ${copy} carried the folder's readme, edit included`).toBe('# an edit no repo tracks\n');
-      expect(read(path.join(world.clone, 'config', 'omega.json5')), `and the ${copy} carried the config`).toBe('{ brand: { id: "workkit" } }\n');
+      assert.strictEqual(rc, 0, `the ${copy} ran: ${out}${err}`);
+      assert.strictEqual(read(path.join(world.clone, 'README.md')), '# an edit no repo tracks\n', `the ${copy} carried the folder's readme, edit included`);
+      assert.strictEqual(read(path.join(world.clone, 'config', 'omega.json5')), '{ brand: { id: "workkit" } }\n', `and the ${copy} carried the config`);
       cleanup(world.root);
     }
   });
@@ -227,15 +226,15 @@ describe('workflow/home: a checkout in a git repo copies its committed tree', ()
     const checkout = commitCheckout(world, { app: false });
     git(checkout, 'add', 'tower/app');
     const { rc, out, err } = sync(world);
-    expect(rc, `the caller can tell it did not run: ${out}${err}`).toBe(1);
-    expect((out + err).includes('could not export the committed'), `it names the failure, got: ${out}${err}`).toBeTruthy();
-    expect(read(path.join(world.clone, 'README.md')), 'the clone received no readme').toBe(null);
-    expect(read(path.join(world.clone, 'config', 'omega.json5')), 'nor the config').toBe(null);
+    assert.strictEqual(rc, 1, `the caller can tell it did not run: ${out}${err}`);
+    assert.ok((out + err).includes('could not export the committed'), `it names the failure, got: ${out}${err}`);
+    assert.strictEqual(read(path.join(world.clone, 'README.md')), null, 'the clone received no readme');
+    assert.strictEqual(read(path.join(world.clone, 'config', 'omega.json5')), null, 'nor the config');
 
     const seedRun = seed(world);
-    expect(seedRun.rc, `the seed stops too: ${seedRun.out}${seedRun.err}`).toBe(1);
-    expect(read(path.join(world.clone, 'README.md')), 'and the clone stays empty of the readme').toBe(null);
-    expect(read(path.join(world.clone, 'config', 'omega.json5')), 'and of the config').toBe(null);
+    assert.strictEqual(seedRun.rc, 1, `the seed stops too: ${seedRun.out}${seedRun.err}`);
+    assert.strictEqual(read(path.join(world.clone, 'README.md')), null, 'and the clone stays empty of the readme');
+    assert.strictEqual(read(path.join(world.clone, 'config', 'omega.json5')), null, 'and of the config');
     cleanup(world.root);
   });
 });
@@ -256,9 +255,9 @@ describe('workflow/home: a top-level folder the app dropped', () => {
       write(path.join(world.app, name, 'deep', 'two.js'), 'export default 2;\n');
     }
     const first = sync(world);
-    expect(first.rc, `the first sync ran: ${first.out}${first.err}`).toBe(0);
+    assert.strictEqual(first.rc, 0, `the first sync ran: ${first.out}${first.err}`);
     for (const name of names) {
-      expect(fs.existsSync(path.join(world.clone, name, 'deep', 'two.js')), `${name}/ reached the clone first`).toBeTruthy();
+      assert.ok(fs.existsSync(path.join(world.clone, name, 'deep', 'two.js')), `${name}/ reached the clone first`);
       fs.rmSync(path.join(world.app, name), { recursive: true, force: true });
     }
     return world;
@@ -268,9 +267,9 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     const world = dropAfterSync(['legacy']);
     write(path.join(world.clone, 'notes', 'todo.md'), 'the clone’s own\n');
     const { rc, out, err } = sync(world);
-    expect(rc, `the sync ran: ${out}${err}`).toBe(0);
-    expect(!fs.existsSync(path.join(world.clone, 'legacy')), 'the listed folder went in the same run').toBeTruthy();
-    expect(read(path.join(world.clone, 'notes', 'todo.md')), 'and the unlisted folder stayed, its file intact').toBe('the clone’s own\n');
+    assert.strictEqual(rc, 0, `the sync ran: ${out}${err}`);
+    assert.ok(!fs.existsSync(path.join(world.clone, 'legacy')), 'the listed folder went in the same run');
+    assert.strictEqual(read(path.join(world.clone, 'notes', 'todo.md')), 'the clone’s own\n', 'and the unlisted folder stayed, its file intact');
     cleanup(world.root);
   });
 
@@ -283,11 +282,11 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     // logs/ and .omega/ listed by the stamp, as a stamp from elsewhere could.
     fs.appendFileSync(path.join(world.clone, STAMP), '\nlogs\n.omega\n');
     const { rc, out, err } = sync(world);
-    expect(rc, `the sync ran: ${out}${err}`).toBe(0);
-    expect(!fs.existsSync(path.join(world.clone, 'legacy')), 'the retirement ran: legacy/ went').toBeTruthy();
-    expect(read(path.join(world.clone, 'logs', 'deep', 'two.js')), 'the stamp-listed excluded folder stayed').toBe('export default 2;\n');
-    expect(read(path.join(world.clone, '.omega', 'runs', 'one.json')), 'the stamp-listed dotted excluded folder stayed').toBe('{}\n');
-    expect(read(path.join(world.clone, 'node_modules', '.bin', 'omega')), 'and the unlisted excluded folder stayed').toBe('the installed omega\n');
+    assert.strictEqual(rc, 0, `the sync ran: ${out}${err}`);
+    assert.ok(!fs.existsSync(path.join(world.clone, 'legacy')), 'the retirement ran: legacy/ went');
+    assert.strictEqual(read(path.join(world.clone, 'logs', 'deep', 'two.js')), 'export default 2;\n', 'the stamp-listed excluded folder stayed');
+    assert.strictEqual(read(path.join(world.clone, '.omega', 'runs', 'one.json')), '{}\n', 'the stamp-listed dotted excluded folder stayed');
+    assert.strictEqual(read(path.join(world.clone, 'node_modules', '.bin', 'omega')), 'the installed omega\n', 'and the unlisted excluded folder stayed');
     cleanup(world.root);
   });
 
@@ -297,8 +296,8 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     write(path.join(world.clone, STAMP), `${kitVersion()}\n`);
     write(path.join(world.clone, 'apps', 'web', 'index.js'), 'the old layout\n');
     const { rc, out, err } = sync(world);
-    expect(rc, `the sync ran: ${out}${err}`).toBe(0);
-    expect(!fs.existsSync(path.join(world.clone, 'apps')), `apps/ is removed: ${out}${err}`).toBeTruthy();
+    assert.strictEqual(rc, 0, `the sync ran: ${out}${err}`);
+    assert.ok(!fs.existsSync(path.join(world.clone, 'apps')), `apps/ is removed: ${out}${err}`);
     cleanup(world.root);
   });
 
@@ -306,10 +305,10 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     const world = dropAfterSync(['legacy']);
     const { rc, out, err } = sync(world);
     const said = out + err;
-    expect(rc, `the retirement is a change: ${said}`).toBe(0);
-    expect(!/already current/.test(said), `and it is not reported as current: ${said}`).toBeTruthy();
-    expect(retiredCount(said), `the ok line counts the one folder: ${said}`).toBe(1);
-    expect(!fs.existsSync(path.join(world.clone, 'legacy')), 'and the folder is gone').toBeTruthy();
+    assert.strictEqual(rc, 0, `the retirement is a change: ${said}`);
+    assert.doesNotMatch(said, /already current/, `and it is not reported as current: ${said}`);
+    assert.strictEqual(retiredCount(said), 1, `the ok line counts the one folder: ${said}`);
+    assert.ok(!fs.existsSync(path.join(world.clone, 'legacy')), 'and the folder is gone');
     cleanup(world.root);
   });
 
@@ -319,11 +318,11 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     write(path.join(world.app, 'legacy', 'deep', 'two.js'), 'export default 2;\n');
     const checkout = commitCheckout(world);
     const first = sync(world);
-    expect(first.rc, `the first sync ran: ${first.out}${first.err}`).toBe(0);
+    assert.strictEqual(first.rc, 0, `the first sync ran: ${first.out}${first.err}`);
     git(checkout, 'rm', '-rq', 'tower/app/legacy');
     const res = git(checkout, '-c', 'user.name=checkout', '-c', 'user.email=checkout@localhost',
       'commit', '-q', '-m', 'chore: drop legacy');
-    expect(res.status === 0, `the fixture dropped legacy/: ${res.stdout}${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the fixture dropped legacy/: ${res.stdout}${res.stderr}`);
 
     const locked = path.join(world.clone, 'legacy', 'deep');
     const tmp = path.join(world.root, 'tmp');
@@ -332,9 +331,9 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     const { rc, out, err } = sync(world, { env: { TMPDIR: tmp } });
     fs.chmodSync(locked, 0o755);
     const said = out + err;
-    expect(rc, `a failed removal is rc=3: ${said}`).toBe(3);
-    expect(said.includes('legacy'), `the warning names the folder: ${said}`).toBeTruthy();
-    expect(fs.readdirSync(tmp).join(','), 'and the temp folder is cleaned').toBe('');
+    assert.strictEqual(rc, 3, `a failed removal is rc=3: ${said}`);
+    assert.ok(said.includes('legacy'), `the warning names the folder: ${said}`);
+    assert.deepStrictEqual(fs.readdirSync(tmp), [], 'and the temp folder is cleaned');
     cleanup(world.root);
   });
 });

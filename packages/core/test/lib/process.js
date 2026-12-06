@@ -1,17 +1,18 @@
 /**
  * Watching a process a suite started without waiting for it: whether a pid is
- * alive, a bounded poll for a condition, a pid read from the file a script
- * left (at once, or as none until it is whole), and the deadlines: the spawn
- * deadline, the case deadline, the suite deadline and the pipe grace.
+ * alive, a pid read from the file a script left (at once, or as none until it
+ * is whole), the deadlines: the spawn deadline, the case deadline, the
+ * suite deadline and the pipe grace, and whether a wait on one timed out.
  */
 
 import fs from 'node:fs';
+import { AssertionError } from 'node:assert';
 import { ended } from './proc-state.js';
 
 /**
  * The cap every spawn a suite makes carries (`timeout:` on spawnSync, the
- * `until` bound a case leaves unset): wide enough for a loaded pool, since a
- * case asserts order and never a duration.
+ * `timeout` a positive `t.waitFor` passes): wide enough for a loaded pool,
+ * since a case asserts order and never a duration.
  */
 export const SPAWN_DEADLINE = 60000;
 
@@ -26,7 +27,14 @@ export const SUITE_DEADLINE = 600000;
 // holding them; the child's own output is already in the pipe by then.
 export const PIPE_GRACE_MS = 1000;
 
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+/**
+ * Whether <err>, a `t.waitFor` rejection, timed out on an assertion: its last
+ * look's error, the `cause`, is Node's AssertionError. A negative wait passes it
+ * as `assert.rejects`' validation, so a condition that threw anything else fails.
+ * @param {Error} err
+ * @returns {boolean}
+ */
+export const waitTimedOut = (err) => err.cause instanceof AssertionError;
 
 /**
  * Whether <pid> names a live process this user may signal; false for anything
@@ -37,38 +45,6 @@ export const alive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); } catch { return false; }
   return !ended(pid);
-};
-
-/**
- * Poll <predicate> every 100 ms until it holds or <ms> pass; the caller's
- * assert names what never appeared.
- * @param {Function} predicate
- * @param {number} [ms]
- * @returns {Promise<boolean>} whether it held
- */
-export const until = async (predicate, ms = SPAWN_DEADLINE) => {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (predicate()) return true;
-    await sleep(100);
-  }
-  return Boolean(predicate());
-};
-
-/**
- * Poll <predicate> every millisecond until it holds or <ms> pass, for a spawn
- * a case must catch on sight: until's 100 ms step is too coarse.
- * @param {Function} predicate
- * @param {number} [ms]
- * @returns {Promise<number>} the milliseconds it took, or Infinity if it never held
- */
-export const elapsedUntil = async (predicate, ms = SPAWN_DEADLINE) => {
-  const begin = Date.now();
-  while (Date.now() - begin < ms) {
-    if (predicate()) return Date.now() - begin;
-    await new Promise((resolve) => { setTimeout(resolve, 1); });
-  }
-  return predicate() ? Date.now() - begin : Infinity;
 };
 
 /** The pid a script wrote to <file>, as a number. */

@@ -4,7 +4,8 @@
 // through only when its own edit used the word up. The wiring, a real commit and push in git's own hooks:
 // test/scripts/githooks.test.js.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, passFacts, chainFacts } = require('../lib/mods-inputs');
 const { NOT_WRITTEN, USED_FIRST } = require('../lib/ship-pass');
 
@@ -17,30 +18,30 @@ const text = (...lines) => lines.join('\n');
 
 // The refusal's line, after a check that the verdict is `{ deny }` and nothing else.
 const denied = (r, what) => {
-  expect(r !== null && typeof r === 'object' && Object.keys(r).join(','), `${what}: the verdict is { deny }, got ${JSON.stringify(r)}`).toBe('deny');
-  expect(typeof r.deny, `${what}: the line is text`).toBe('string');
+  assert.deepStrictEqual(Object.keys(r ?? {}), ['deny'], `${what}: the verdict is { deny }, got ${JSON.stringify(r)}`);
+  assert.strictEqual(typeof r.deny, 'string', `${what}: the line is text`);
   return r.deny;
 };
 
 describe('ship-guard: through', () => {
   test('case 17: held null, no pass file or no session id, lets a commit and a push through', () => {
-    for (const kind of ['commit', 'push']) expect(verdict({ kind, held: null }), `a ${kind} with no pass`).toBe(null);
+    for (const kind of ['commit', 'push']) assert.strictEqual(verdict({ kind, held: null }), null, `a ${kind} with no pass`);
   });
 
   test('case 18: ship lets either kind through using nothing up, unless a shipped line names the repo; the call\'s own word is spent', () => {
     for (const kind of ['commit', 'push']) {
-      expect(verdict({ kind, held: 'ship' }), `a ${kind} under ship`).toBe(null);
-      expect(verdict({ kind, held: text('ship', kind) }), `a ${kind} under ship and ${kind}: ship covers it`).toBe(null);
+      assert.strictEqual(verdict({ kind, held: 'ship' }), null, `a ${kind} under ship`);
+      assert.strictEqual(verdict({ kind, held: text('ship', kind) }), null, `a ${kind} under ship and ${kind}: ship covers it`);
       denied(verdict({ kind, held: text('ship', 'shipped /a'), root: '/a' }), `a ${kind} at /a after its ship ended`);
-      expect(verdict({ kind, held: text('ship', 'shipped /a'), root: '/b' }), `a ${kind} at /b, whose ship goes on`).toBe(null);
-      expect(verdict({ kind, held: kind }), `a ${kind} under its own word`).toEqual({ spend: true });
+      assert.strictEqual(verdict({ kind, held: text('ship', 'shipped /a'), root: '/b' }), null, `a ${kind} at /b, whose ship goes on`);
+      assert.deepStrictEqual(verdict({ kind, held: kind }), { spend: true }, `a ${kind} under its own word`);
     }
   });
 
   test('case 20: in a cloud session nothing is judged, whatever is held', () => {
     for (const kind of ['commit', 'push']) {
       for (const held of [null, '', 'push', 'commit', '1764331200000', text('ship', 'shipped /a')]) {
-        expect(verdict({ kind, held, cloud: true }), `a cloud ${kind} over ${JSON.stringify(held)}`).toBe(null);
+        assert.strictEqual(verdict({ kind, held, cloud: true }), null, `a cloud ${kind} over ${JSON.stringify(held)}`);
       }
     }
   });
@@ -54,9 +55,10 @@ describe('ship-guard: refused', () => {
     ];
     for (const [kind, held] of tries) {
       const line = denied(verdict({ kind, held }), `a ${kind} over ${JSON.stringify(held)}`);
-      expect(new RegExp(`\\b${kind}\\b`).test(line), `the line names the ${kind}, got: ${line}`).toBe(true);
-      expect(/\bship\b/.test(line), `the line names ship, got: ${line}`).toBe(true);
-      expect(/owner/i.test(line) && /message/i.test(line), `the line points at the owner's own message, got: ${line}`).toBe(true);
+      assert.match(line, new RegExp(`\\b${kind}\\b`), `the line names the ${kind}, got: ${line}`);
+      assert.match(line, /\bship\b/, `the line names ship, got: ${line}`);
+      assert.match(line, /owner/i, `the line points at the owner's own message, got: ${line}`);
+    assert.match(line, /message/i, `the line points at the owner's own message, got: ${line}`);
     }
   });
 });
@@ -67,25 +69,25 @@ describe('ship-guard: settleShipPass, one word for one call', () => {
   test('a spend with no pass file left at the settle: the deny that another call used the word', async () => {
     const { facts, root } = chainFacts('ship', null);
     const line = denied(await settle(facts, root, { spend: true }), 'a spend over no pass file');
-    expect(USED_FIRST.test(line), `the line says another call used the word, got: ${line}`).toBe(true);
+    assert.match(line, USED_FIRST, `the line says another call used the word, got: ${line}`);
   });
 
   test('a grant over a pass already holding ship, twice: both let through', async () => {
     const { facts, root } = chainFacts('ship', 'ship');
-    expect(await settle(facts, root, { grant: true }), 'the first grant').toBe(null);
-    expect(await settle(facts, root, { grant: true }), 'the second grant, its edit writing nothing').toBe(null);
+    assert.strictEqual(await settle(facts, root, { grant: true }), null, 'the first grant');
+    assert.strictEqual(await settle(facts, root, { grant: true }), null, 'the second grant, its edit writing nothing');
   });
 
   test('a spend whose editMarker rejects: the deny that the pass could not be written', async () => {
     const { facts } = passFacts({ text: 'commit', writeFails: true });
     const line = denied(await settle(facts, '/w/repo', { spend: true }), 'a spend over a pass that cannot be written');
-    expect(NOT_WRITTEN.test(line), `the line says the pass could not be written, got: ${line}`).toBe(true);
+    assert.match(line, NOT_WRITTEN, `the line says the pass could not be written, got: ${line}`);
   });
 });
 
 describe('ship-guard: the owner\'s agent:ok', () => {
   test('case 21: a commit no word covers whose issues all carry agent:ok is granted; a push never is', () => {
-    expect(verdict({ kind: 'commit', held: '', agentOk: true }), 'a commit over an empty pass').toEqual({ grant: true });
+    assert.deepStrictEqual(verdict({ kind: 'commit', held: '', agentOk: true }), { grant: true }, 'a commit over an empty pass');
     denied(verdict({ kind: 'push', held: '', agentOk: true }), 'a push over an empty pass with agentOk');
   });
 });

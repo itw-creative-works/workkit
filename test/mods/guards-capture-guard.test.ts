@@ -6,11 +6,11 @@
 // The guard on its boolean is test/hooks/capture-guard/bash-path.test.js.
 
 import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, hooksLog, TOOL_SPY, REPO, bash, denyOf } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, TOOL_SPY, REPO, HOME, REPO_SHA1, bash, denyOf } from '../lib/mod-world.ts'
 
 const NOW = 1800000000000
 const TMPDIR = '/w/tmp'
-const REPO_MARKER = '/w/home/.workkit/markers/claude-triage-marker/2d98e56dc36b7431b8f668bf4d7715c564698d73'
+const REPO_MARKER = `${HOME}/.workkit/markers/claude-triage-marker/${REPO_SHA1}`
 
 const verdicts = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:capture-guard').map((l: any) => l.verdict)
 const refused = (w: any, i = 0) => denyOf(w, i)?.startsWith('capture-guard: BLOCKED') ?? false

@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { samePath } = require('../../lib/platform');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
 const { omegaStub } = require('../publish/helpers');
@@ -16,10 +17,10 @@ describe('workflow/publish: the mint after any change', () => {
     const world = mkPublishWorld();
     publish(world);
     const mints = world.mints();
-    expect(mints.length, `one mint: ${fmtCalls(mints)}`).toBe(1);
+    assert.strictEqual(mints.length, 1, `one mint: ${fmtCalls(mints)}`);
     // The stand-in records its own cwd, native on Windows.
     const [cwd, ...argv] = mints[0];
-    expect(samePath(cwd, world.tower, process.platform) && eqArgv(argv, ['manage', '--service=assets']), `the assets service, run at the clone’s brand root, got: ${fmtCalls(mints)}`).toBe(true);
+    assert.strictEqual(samePath(cwd, world.tower, process.platform) && eqArgv(argv, ['manage', '--service=assets']), true, `the assets service, run at the clone’s brand root, got: ${fmtCalls(mints)}`);
     cleanup(world.root);
   });
 
@@ -28,23 +29,23 @@ describe('workflow/publish: the mint after any change', () => {
     publish(world);
     // Everything is current now, and the first run left the minted tree.
     const { code, out, err } = publish(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(world.mints().length, 'the second run has nothing to mint for').toBe(1);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(world.mints().length, 1, 'the second run has nothing to mint for');
 
     fs.rmSync(path.join(world.tower, '.omega'), { recursive: true, force: true });
     publish(world);
-    expect(world.mints().length, 'a clone with no minted assets mints anyway: the tags reference them').toBe(2);
+    assert.strictEqual(world.mints().length, 2, 'a clone with no minted assets mints anyway: the tags reference them');
     cleanup(world.root);
   });
 
   test('a mint that fails aborts the publish before the build, and says why', () => {
     const world = mkPublishWorld({ mintFails: true });
     const { code, out, err } = publish(world);
-    expect(code !== 0, `the caller can tell a failure from a skip: ${out}${err}`).toBeTruthy();
-    expect(/mint/.test(out + err), `it names the step, got: ${out}${err}`).toBeTruthy();
-    expect(/brandmark could not be read/.test(out + err), `and what the mint said, got: ${out}${err}`).toBeTruthy();
-    expect(fs.existsSync(world.dist), 'nothing was built on top of it').toBe(false);
-    expect(fromPages(world), 'and a stale site beats one with a broken logo').toBe(null);
+    assert.notStrictEqual(code, 0, `the caller can tell a failure from a skip: ${out}${err}`);
+    assert.match(out + err, /mint/, `it names the step, got: ${out}${err}`);
+    assert.match(out + err, /brandmark could not be read/, `and what the mint said, got: ${out}${err}`);
+    assert.strictEqual(fs.existsSync(world.dist), false, 'nothing was built on top of it');
+    assert.strictEqual(fromPages(world), null, 'and a stale site beats one with a broken logo');
     cleanup(world.root);
   });
 
@@ -52,13 +53,12 @@ describe('workflow/publish: the mint after any change', () => {
     const world = mkPublishWorld();
     omegaStub(world.tower, path.join(world.root, 'mint.log'), 'nothing');
     const { code, out, err } = publish(world);
-    expect(code !== 0, `a mint that minted nothing is a failure: ${out}${err}`).toBeTruthy();
-    expect(world.mints().length, 'the mint ran').toBe(1);
-    expect(world.npms().filter((call) => eqArgv(call.slice(-2), ['run', 'build'])).length, 'and the build never did').toBe(0);
-    expect(fs.existsSync(world.dist), 'so nothing was built').toBe(false);
-    expect(fromPages(world), 'nor published').toBe(null);
-    expect(fs.existsSync(path.join(world.tower, '.omega', '.mint-failed')),
-      'and the failed-mint marker is set, so the next run mints again').toBeTruthy();
+    assert.notStrictEqual(code, 0, `a mint that minted nothing is a failure: ${out}${err}`);
+    assert.strictEqual(world.mints().length, 1, 'the mint ran');
+    assert.strictEqual(world.npms().filter((call) => eqArgv(call.slice(-2), ['run', 'build'])).length, 0, 'and the build never did');
+    assert.strictEqual(fs.existsSync(world.dist), false, 'so nothing was built');
+    assert.strictEqual(fromPages(world), null, 'nor published');
+    assert.ok(fs.existsSync(path.join(world.tower, '.omega', '.mint-failed')), 'and the failed-mint marker is set, so the next run mints again');
     cleanup(world.root);
   });
 
@@ -68,17 +68,16 @@ describe('workflow/publish: the mint after any change', () => {
     // marker keeps the abort until a mint goes green.
     const world = mkPublishWorld({ mintFails: true, minted: true });
     const first = publish(world);
-    expect(first.code !== 0, 'run 1 aborts on the failing mint').toBeTruthy();
+    assert.notStrictEqual(first.code, 0, 'run 1 aborts on the failing mint');
 
     const second = publish(world);
-    expect(second.code !== 0, `run 2 aborts too: the failure is sticky, got exit ${second.code}`).toBeTruthy();
-    expect(fromPages(world), 'and nothing was published over it').toBe(null);
+    assert.notStrictEqual(second.code, 0, `run 2 aborts too: the failure is sticky, got exit ${second.code}`);
+    assert.strictEqual(fromPages(world), null, 'and nothing was published over it');
 
     omegaStub(world.tower, path.join(world.root, 'mint.log'), 'logo');
     const third = publish(world);
-    expect(third.code, `a repaired mint publishes again: ${third.out}${third.err}`).toBe(0);
-    expect(!fs.existsSync(path.join(world.tower, '.omega', '.mint-failed')),
-      'and the green mint cleared the marker').toBeTruthy();
+    assert.strictEqual(third.code, 0, `a repaired mint publishes again: ${third.out}${third.err}`);
+    assert.ok(!fs.existsSync(path.join(world.tower, '.omega', '.mint-failed')), 'and the green mint cleared the marker');
     cleanup(world.root);
   });
 });

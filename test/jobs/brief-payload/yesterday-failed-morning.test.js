@@ -2,7 +2,8 @@
 // to Claude: yesterday and the week, and a failed morning that is still a morning.
 // The shared prologue (fixture worlds, composer seam) is ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   composeBrief, SLUG, STAMP, cleanup, mkWorld, captureStderr, composeIn, nameHomeRepo, discussion, MONDAY, TUESDAY,
 } = require('./helpers');
@@ -17,9 +18,9 @@ describe('jobs/brief-payload: yesterday and the week', () => {
       discussion('weekly: 2026-08-02', '2026-08-02'),
     ];
     const out = composeIn(world, TUESDAY);
-    expect(out.findings.title, 'what yesterday produced, said by the artifact that recorded it').toBe('daily: 2026-08-02');
-    expect(out.findings.url.includes('/discussions/'), `and its link: ${out.findings.url}`).toBeTruthy();
-    expect(!('week' in out), 'and a Tuesday carries no rollup at all').toBeTruthy();
+    assert.strictEqual(out.findings.title, 'daily: 2026-08-02', 'what yesterday produced, said by the artifact that recorded it');
+    assert.ok(out.findings.url.includes('/discussions/'), `and its link: ${out.findings.url}`);
+    assert.ok(!('week' in out), 'and a Tuesday carries no rollup at all');
     cleanup(world.root);
   });
 
@@ -28,35 +29,35 @@ describe('jobs/brief-payload: yesterday and the week', () => {
     nameHomeRepo(world);
     world.discussions = [discussion('daily: 2026-08-02', '2026-08-02'), discussion('weekly: 2026-08-02', '2026-08-02')];
     const monday = composeIn(world, MONDAY);
-    expect(monday.week.title, 'one brief a day, richer on a Monday').toBe('weekly: 2026-08-02');
-    expect(monday.findings.title, 'beside the day before').toBe('daily: 2026-08-02');
-    expect(!('week' in composeIn(world, TUESDAY)), 'the day after asks for no rollup').toBeTruthy();
+    assert.strictEqual(monday.week.title, 'weekly: 2026-08-02', 'one brief a day, richer on a Monday');
+    assert.strictEqual(monday.findings.title, 'daily: 2026-08-02', 'beside the day before');
+    assert.ok(!('week' in composeIn(world, TUESDAY)), 'the day after asks for no rollup');
     cleanup(world.root);
   });
 
-  test('unreachable Discussions still compose a brief, and the gap is named', () => {
+  test('unreachable Discussions still compose a brief, and the gap is named', (t) => {
     const world = mkWorld();
     nameHomeRepo(world);
     world.discussionsError = new Error('gh: not authenticated');
     let out;
-    const stderr = captureStderr(() => { out = composeIn(world, MONDAY); });
-    expect(out.ok, 'the morning is not lost to a summary nobody could read').toBe(true);
-    expect(out.counts.open, 'and the board is all there').toBe(2);
-    expect(out.findings, 'the key says there was nothing to read').toBe(null);
-    expect(out.week, 'and so does the rollup').toBe(null);
+    const stderr = captureStderr(t, () => { out = composeIn(world, MONDAY); });
+    assert.strictEqual(out.ok, true, 'the morning is not lost to a summary nobody could read');
+    assert.strictEqual(out.counts.open, 2, 'and the board is all there');
+    assert.strictEqual(out.findings, null, 'the key says there was nothing to read');
+    assert.strictEqual(out.week, null, 'and so does the rollup');
     // The line carries the read's own reason, so the gap never reads as a
     // night that produced nothing.
-    expect(/^brief: no daily summary could be read from owner\/private-home: gh graphql failed: /m.test(stderr), `the skip is named, with why: ${JSON.stringify(stderr)}`).toBeTruthy();
-    expect(/^brief: it is Monday and no weekly rollup could be read from owner\/private-home: gh graphql failed: /m.test(stderr), `both of them: ${JSON.stringify(stderr)}`).toBeTruthy();
+    assert.match(stderr, /^brief: no daily summary could be read from owner\/private-home: gh graphql failed: /m, `the skip is named, with why: ${JSON.stringify(stderr)}`);
+    assert.match(stderr, /^brief: it is Monday and no weekly rollup could be read from owner\/private-home: gh graphql failed: /m, `both of them: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 
-  test('a machine with no home repo says nothing about summaries', () => {
+  test('a machine with no home repo says nothing about summaries', (t) => {
     // It has no board to have read: a fact about the machine, not a gap in
     // this morning, and a line every day would be noise.
     const world = mkWorld();
-    const stderr = captureStderr(() => composeIn(world, MONDAY));
-    expect(stderr, `nothing is said: ${JSON.stringify(stderr)}`).toBe('');
+    const stderr = captureStderr(t, () => composeIn(world, MONDAY));
+    assert.strictEqual(stderr, '', `nothing is said: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 });
@@ -66,13 +67,13 @@ describe('jobs/brief-payload: a failed morning is still a morning', () => {
     const world = mkWorld();
     world.ghMissing = true;
     const out = composeIn(world);
-    expect(out.ok, 'the brief is not ok').toBe(false);
-    expect(out.reason, 'and says why').toBe('gh not found');
-    expect(out.counts.open, 'with no invented work').toBe(0);
+    assert.strictEqual(out.ok, false, 'the brief is not ok');
+    assert.strictEqual(out.reason, 'gh not found', 'and says why');
+    assert.strictEqual(out.counts.open, 0, 'with no invented work');
     cleanup(world.root);
   });
 
-  test('a repo the sweep could not read is named on stderr', () => {
+  test('a repo the sweep could not read is named on stderr', (t) => {
     // The shape a short token scope takes: the board answers, ok stays true, and
     // the repo it could not read is a per-repo error the payload never carries.
     const world = mkWorld();
@@ -81,16 +82,16 @@ describe('jobs/brief-payload: a failed morning is still a morning', () => {
       errors: [{ type: 'NOT_FOUND', path: ['r0'], message: 'Could not resolve to a Repository' }],
     };
     let out;
-    const stderr = captureStderr(() => { out = composeIn(world); });
-    expect(out.ok, 'the sweep itself answered: this is not a failed morning').toBe(true);
-    expect(stderr, `the gap is said out loud: ${JSON.stringify(stderr)}`).toBe(`brief: 1 repos unreadable: ${SLUG}\n`);
+    const stderr = captureStderr(t, () => { out = composeIn(world); });
+    assert.strictEqual(out.ok, true, 'the sweep itself answered: this is not a failed morning');
+    assert.strictEqual(stderr, `brief: 1 repos unreadable: ${SLUG}\n`, `the gap is said out loud: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 
-  test('a clean sweep says nothing', () => {
+  test('a clean sweep says nothing', (t) => {
     const world = mkWorld();
-    const stderr = captureStderr(() => composeIn(world));
-    expect(stderr, `no line when every repo answered: ${JSON.stringify(stderr)}`).toBe('');
+    const stderr = captureStderr(t, () => composeIn(world));
+    assert.strictEqual(stderr, '', `no line when every repo answered: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 
@@ -102,7 +103,7 @@ describe('jobs/brief-payload: a failed morning is still a morning', () => {
       // the argument itself: a getter is the one seam that reaches inside.
       get workflowHome() { throw new Error('the workflow home could not be read'); },
     });
-    expect(out.ok, 'the brief is not ok').toBe(false);
-    expect(/roster read failed/.test(out.reason), `and names the read: ${out.reason}`).toBeTruthy();
+    assert.strictEqual(out.ok, false, 'the brief is not ok');
+    assert.match(out.reason, /roster read failed/, `and names the read: ${out.reason}`);
   });
 });

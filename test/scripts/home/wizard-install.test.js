@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { samePath } = require('../../lib/platform');
 const { fmtCalls } = require('../../lib/argv-log');
 const { cleanup, mkWorld, setup } = require('./helpers');
@@ -20,13 +21,12 @@ describe('workflow/home: the wizard, the install', () => {
     world.env.WORKFLOW_HOME = link;
 
     const { code, out } = setup(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const cwds = world.npmCwds();
-    expect(cwds.length, `one install, and its cwd recorded: ${cwds.join(' | ')}`).toBe(1);
+    assert.strictEqual(cwds.length, 1, `one install, and its cwd recorded: ${cwds.join(' | ')}`);
     // The stand-in's $PWD is the spelling Node handed it, native on Windows.
-    expect(samePath(cwds[0], world.tower, process.platform), `the cwd is the clone with its links resolved, got: ${cwds[0]}`).toBe(true);
-    expect(!world.npmCalls().some((c) => c.includes('--prefix')),
-      `and no --prefix keys the tree from elsewhere: ${fmtCalls(world.npmCalls())}`).toBeTruthy();
+    assert.strictEqual(samePath(cwds[0], world.tower, process.platform), true, `the cwd is the clone with its links resolved, got: ${cwds[0]}`);
+    assert.ok(!world.npmCalls().some((c) => c.includes('--prefix')), `and no --prefix keys the tree from elsewhere: ${fmtCalls(world.npmCalls())}`);
     cleanup(world.root);
   });
 
@@ -35,19 +35,19 @@ describe('workflow/home: the wizard, the install', () => {
     // install that a second one fills. One retry makes that machine publishable.
     const world = mkWorld({ login: 'owner', npmLinksOn: 2 });
     const { code, out } = setup(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(/the tower project can build here/.test(out), `the retry is what proved it, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(path.join(world.tower, 'node_modules', '.bin', 'omega')), 'and the bin is linked').toBeTruthy();
-    expect(world.npmCalls().filter((c) => /install/.test(c)).length, 'two passes, never more').toBe(2);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.match(out, /the tower project can build here/, `the retry is what proved it, got: ${out}`);
+    assert.ok(fs.existsSync(path.join(world.tower, 'node_modules', '.bin', 'omega')), 'and the bin is linked');
+    assert.strictEqual(world.npmCalls().filter((c) => /install/.test(c)).length, 2, 'two passes, never more');
     cleanup(world.root);
   });
 
   test('a tree that never links its bins warns once, after the retry', () => {
     const world = mkWorld({ login: 'owner', npmLinksOn: 0 });
     const { code, out } = setup(world);
-    expect(code, `the setup still finishes: ${out}`).toBe(0);
-    expect(world.npmCalls().filter((c) => /install/.test(c)).length, 'it retried once and stopped').toBe(2);
-    expect(/build tooling did not install/.test(out), `and says so plainly, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, `the setup still finishes: ${out}`);
+    assert.strictEqual(world.npmCalls().filter((c) => /install/.test(c)).length, 2, 'it retried once and stopped');
+    assert.match(out, /build tooling did not install/, `and says so plainly, got: ${out}`);
     cleanup(world.root);
   });
 });

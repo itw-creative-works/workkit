@@ -4,8 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   nodeHomeEnv, jsPath, samePath, spawnSync, stubToolJs,
@@ -48,15 +49,15 @@ describe('workflow/morning-task: the starter', () => {
     const log = logIn(dir);
 
     const code = await starter().morningTask({ job, log });
-    expect(code, 'the job started').toBe(0);
-    expect(fs.existsSync(done), 'and the answer came while the job still waited').toBe(false);
+    assert.strictEqual(code, 0, 'the job started');
+    assert.strictEqual(fs.existsSync(done), false, 'and the answer came while the job still waited');
 
     release();
-    expect(await until(() => fs.existsSync(done)), 'the job ended once the case let it').toBeTruthy();
+    await t.waitFor(() => assert.ok(fs.existsSync(done), 'the job ended once the case let it'), { timeout: SPAWN_DEADLINE });
     const lines = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
     const at = ['first: on stdout', 'second: on stderr', 'last: after the answer'].map((line) => lines.indexOf(line));
-    expect(at.every((i) => i >= 0), `the log holds both streams' lines, the one after the answer too: ${lines.join(' | ')}`).toBeTruthy();
-    expect(at[0] < at[1] && at[1] < at[2], `in the order the job wrote them: ${lines.join(' | ')}`).toBeTruthy();
+    assert.ok(at.every((i) => i >= 0), `the log holds both streams' lines, the one after the answer too: ${lines.join(' | ')}`);
+    assert.ok(at[0] < at[1] && at[1] < at[2], `in the order the job wrote them: ${lines.join(' | ')}`);
   });
 
   test('a job that cannot start is one line in the log, and 1', async () => {
@@ -66,8 +67,8 @@ describe('workflow/morning-task: the starter', () => {
     const log = logIn(dir);
 
     const code = await starter().morningTask({ job, log, node: path.join(dir, 'no-such-node') });
-    expect(code, 'nothing started').toBe(1);
-    expect(fs.readFileSync(log, 'utf8'), 'one line, naming the job and why').toMatch(new RegExp(`^morning-task: could not start ${escapeRegex(job)}: \\S[^\\n]*\\n$`));
+    assert.strictEqual(code, 1, 'nothing started');
+    assert.match(fs.readFileSync(log, 'utf8'), new RegExp(`^morning-task: could not start ${escapeRegex(job)}: \\S[^\\n]*\\n$`), 'one line, naming the job and why');
   });
 
   test('a job that is not a file is one line in the log, and 1, with no child started', async () => {
@@ -78,15 +79,15 @@ describe('workflow/morning-task: the starter', () => {
     const log = logIn(dir);
 
     const code = await starter().morningTask({ job, log, node });
-    expect(code, 'nothing started').toBe(1);
+    assert.strictEqual(code, 1, 'nothing started');
     const last = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).pop();
-    expect(last, 'the last line names the job and why').toMatch(new RegExp(`^morning-task: could not start ${escapeRegex(job)}: \\S`));
-    expect(fs.existsSync(mark), 'and no node was started').toBe(false);
+    assert.match(last, new RegExp(`^morning-task: could not start ${escapeRegex(job)}: \\S`), 'the last line names the job and why');
+    assert.strictEqual(fs.existsSync(mark), false, 'and no node was started');
   });
 
   test('the log under a home is its Library/Logs/com.workkit.claude-daily.log', () => {
     const home = path.join(mkTmp('morning-task-'), 'home');
-    expect(starter().logFile(home)).toBe(path.join(home, 'Library', 'Logs', 'com.workkit.claude-daily.log'));
+    assert.strictEqual(starter().logFile(home), path.join(home, 'Library', 'Logs', 'com.workkit.claude-daily.log'));
   });
 
   test('loaded through a link to the kit\'s workflow folder, it names the real kit\'s jobs/morning.js', () => {
@@ -104,12 +105,12 @@ describe('workflow/morning-task: the starter', () => {
       timeout: SPAWN_DEADLINE,
       env: nodeHomeEnv(home, { ...process.env, WORKFLOW_HOME: path.join(home, '.workkit') }),
     });
-    expect(res.status, `the starter loads through the link: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the starter loads through the link: ${res.stderr}`);
     const real = fs.realpathSync(path.join(KIT, 'jobs', 'morning.js'));
-    expect(samePath(res.stdout, real, process.platform), `the real kit's job, got: ${res.stdout}`).toBeTruthy();
+    assert.ok(samePath(res.stdout, real, process.platform), `the real kit's job, got: ${res.stdout}`);
   });
 
-  test('run as a program under a Node below the floor: the floor line and 1, with no log written and no morning started', async () => {
+  test('run as a program under a Node below the floor: the floor line and 1, with no log written and no morning started', async (t) => {
     const dir = mkTmp('morning-task-floor-');
     const home = path.join(dir, 'home');
     fs.mkdirSync(home);
@@ -129,10 +130,10 @@ describe('workflow/morning-task: the starter', () => {
         ...process.env, WORKFLOW_HOME: path.join(home, '.workkit'), NODE_OPTIONS: `--require ${older} --require ${marker}`,
       }),
     });
-    expect(res.status, `the floor's code, stdout: ${res.stdout} stderr: ${res.stderr}`).toBe(1);
-    expect(res.stderr, 'the one line').toBe('workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n');
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(fs.existsSync(logIn(dir)), 'no log was written under the home').toBe(false);
-    expect(await until(() => fs.existsSync(mark), 1000), 'and no morning started').toBe(false);
+    assert.strictEqual(res.status, 1, `the floor's code, stdout: ${res.stdout} stderr: ${res.stderr}`);
+    assert.strictEqual(res.stderr, 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n', 'the one line');
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.strictEqual(fs.existsSync(logIn(dir)), false, 'no log was written under the home');
+    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(mark)), { timeout: 1000 }), waitTimedOut, 'and no morning started');
   });
 });

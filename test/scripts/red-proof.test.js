@@ -8,8 +8,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, SPAWN_DEADLINE, alive, pidIn,
+  describe, test, SPAWN_DEADLINE, alive, pidIn,
 } = require('../lib/harness');
 const {
   RUN_JS, jsPath, gitPath, joinPath, spawn, skipWithoutModes, skipWithoutCaughtSignal, nodeTempEnv,
@@ -162,33 +163,23 @@ const mkBuilt = () => {
 
 /**
  * Run the script in the background and send it TERM once `marker` exists,
- * which the command writes; resolves with its exit once it has gone.
+ * which the command writes; resolves with its exit once it has gone, each
+ * wait through the case's context `t`.
  */
-const termMidRun = (w, args, marker) => new Promise((resolve, reject) => {
+const termMidRun = async (t, w, args, marker) => {
   const child = spawn(process.execPath, [SCRIPT, ...args], { cwd: w.repo, env: w.env });
+  t.after(() => child.kill('SIGKILL'));
   let said = '';
+  let exit = null;
   child.stdout.on('data', (d) => { said += d; });
   child.stderr.on('data', (d) => { said += d; });
-  const started = Date.now();
-  const poll = setInterval(() => {
-    if (fs.existsSync(marker)) {
-      clearInterval(poll);
-      child.kill('SIGTERM');
-    } else if (Date.now() - started > SPAWN_DEADLINE) {
-      clearInterval(poll);
-      child.kill('SIGKILL');
-    }
-  }, 50);
-  const deadline = setTimeout(() => {
-    child.kill('SIGKILL');
-    reject(new Error(`the script did not exit after TERM: ${said}`));
-  }, SPAWN_DEADLINE);
-  child.on('exit', (code, signal) => {
-    clearInterval(poll);
-    clearTimeout(deadline);
-    resolve({ code, signal, said, marked: fs.existsSync(marker) });
-  });
-});
+  child.on('exit', (code, signal) => { exit = { code, signal }; });
+  await t.waitFor(() => assert.ok(exit !== null || fs.existsSync(marker), `the command wrote no marker: ${said}`), { timeout: SPAWN_DEADLINE });
+  assert.ok(fs.existsSync(marker), `the command started and wrote its marker before the script exited: ${said}`);
+  child.kill('SIGTERM');
+  await t.waitFor(() => assert.notStrictEqual(exit, null, `the script did not exit after TERM: ${said}`), { timeout: SPAWN_DEADLINE });
+  return { ...exit, said };
+};
 
 // A command that prints a megabyte to stdout, then fails: a red on an open stdout.
 const LOUD_FAIL = "process.stdout.write('x'.repeat(1 << 20)); process.exitCode = 1;";
@@ -197,22 +188,19 @@ const STDOUT_CLOSED = 'red-proof: stopped: its stdout was closed';
 /**
  * Run the script with its stdout's reading end closed at the start, as a reader
  * that quits early leaves it; resolves with its exit and its stderr once every
- * stream has closed.
+ * stream has closed, the wait through the case's context `t`.
  */
-const closedReader = (w, args) => new Promise((resolve, reject) => {
+const closedReader = async (t, w, args) => {
   const child = spawn(process.execPath, [SCRIPT, ...args], { cwd: w.repo, env: w.env });
+  t.after(() => child.kill('SIGKILL'));
   child.stdout.destroy();
   let err = '';
+  let closed = null;
   child.stderr.on('data', (d) => { err += d; });
-  const deadline = setTimeout(() => {
-    child.kill('SIGKILL');
-    reject(new Error(`the script did not end with its stdout closed: ${err}`));
-  }, SPAWN_DEADLINE);
-  child.on('close', (code, signal) => {
-    clearTimeout(deadline);
-    resolve({ code, signal, err });
-  });
-});
+  child.on('close', (code, signal) => { closed = { code, signal }; });
+  await t.waitFor(() => assert.ok(closed, `the script did not end with its stdout closed: ${err}`), { timeout: SPAWN_DEADLINE });
+  return { ...closed, err };
+};
 
 // A command that prints its folder, the run folders under proof/ and the
 // TMPDIR entries as the run sees them, then passes.
@@ -231,12 +219,12 @@ describe('proof red: the verdict', () => {
     w.write('tests/x.test.js', TEST_OF(2));
     const before = w.git('status', '--short');
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 0: ${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(err.includes('x is 1'), `the command's own stderr passed through: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.ok(err.includes('x is 1'), `the command's own stderr passed through: ${err}`);
     assertNoWorktree(w);
-    expect(w.git('status', '--short'), 'git status --short is unchanged').toBe(before);
-    expect(fs.readFileSync(path.join(w.repo, 'src', 'x.js'), 'utf8'), 'the edit is still there').toBe('module.exports = 2;\n');
+    assert.strictEqual(w.git('status', '--short'), before, 'git status --short is unchanged');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'src', 'x.js'), 'utf8'), 'module.exports = 2;\n', 'the edit is still there');
     cleanup(w.dir);
   });
 
@@ -246,9 +234,9 @@ describe('proof red: the verdict', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', "require('../src/x');\nconsole.log('always fine');\n");
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 1: ${err}`).toBe(1);
-    expect(out.includes('always fine'), `the command's stdout passed through: ${out}`).toBeTruthy();
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+    assert.strictEqual(code, 1, `exit 1: ${err}`);
+    assert.ok(out.includes('always fine'), `the command's stdout passed through: ${out}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -260,9 +248,9 @@ describe('proof red: no snapshot', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe(NO_SNAPSHOT);
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), NO_SNAPSHOT, `the last stderr line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -275,9 +263,9 @@ describe('proof red: no snapshot', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect((lines(err).pop() || '').startsWith('red-proof: '), `a red-proof: line last: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.ok((lines(err).pop() || '').startsWith('red-proof: '), `a red-proof: line last: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -296,9 +284,9 @@ describe('proof red: the snapshot', () => {
     const check = "const s = require('fs').readFileSync('.env', 'utf8'); console.log('env', s.trim());"
       + " process.exit(s === 'KEY=\"root-env\"\\n' ? 0 : 1);";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(out.includes('env KEY="root-env"'), `the root .env read in the copy: ${out}${err}`).toBeTruthy();
-    expect(code, `exit 1, the check passed: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+    assert.ok(out.includes('env KEY="root-env"'), `the root .env read in the copy: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1, the check passed: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -310,9 +298,9 @@ describe('proof red: the snapshot', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(err.includes('x is 3'), `the snapshot's version ran: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes('x is 3'), `the snapshot's version ran: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -323,10 +311,10 @@ describe('proof red: the snapshot', () => {
     w.write('src/new.js', 'module.exports = 3;\n');
     w.write('tests/x.test.js', "if (require('../src/new') !== 3) throw new Error('new');\n");
     const { code, out, err } = runScript(w, ['src/new.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 0: ${err}`).toBe(0);
-    expect(lines(out).pop(), `red: ${out}`).toBe('red-proof: red');
-    expect(err.includes('src/new'), `node could not find it: ${err}`).toBeTruthy();
-    expect(fs.existsSync(path.join(w.repo, 'src', 'new.js')), 'the shared tree keeps it').toBe(true);
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `red: ${out}`);
+    assert.ok(err.includes('src/new'), `node could not find it: ${err}`);
+    assert.strictEqual(fs.existsSync(path.join(w.repo, 'src', 'new.js')), true, 'the shared tree keeps it');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -338,9 +326,9 @@ describe('proof red: the snapshot', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     const check = "console.log('helper', require('./src/helper'));";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(field(out, 'helper'), `HEAD's src/helper.js loaded in the copy: ${out}${err}`).toBe('0');
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+    assert.strictEqual(field(out, 'helper'), '0', `HEAD's src/helper.js loaded in the copy: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -356,10 +344,10 @@ describe('proof red: the snapshot', () => {
       + " console.log('helper', require('fs').existsSync('src/helper.js'));"
       + " console.log('w', require('./src/w'));";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(field(out, 'y'), `the changed file is live: ${out}${err}`).toBe('20');
-    expect(field(out, 'helper'), `the deleted file is absent: ${out}${err}`).toBe('false');
-    expect(field(out, 'w'), `the reverted file is HEAD's: ${out}${err}`).toBe('100');
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
+    assert.strictEqual(field(out, 'y'), '20', `the changed file is live: ${out}${err}`);
+    assert.strictEqual(field(out, 'helper'), 'false', `the deleted file is absent: ${out}${err}`);
+    assert.strictEqual(field(out, 'w'), '100', `the reverted file is HEAD's: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -376,10 +364,10 @@ describe('proof red: the snapshot', () => {
       + " console.log('added', require('./src/added'));"
       + " console.log('helper', require('fs').existsSync('src/helper.js'));";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(field(out, 'y'), `the committed change is live: ${out}${err}`).toBe('30');
-    expect(field(out, 'added'), `the committed new file is there: ${out}${err}`).toBe('4');
-    expect(field(out, 'helper'), `the committed removal is absent: ${out}${err}`).toBe('false');
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
+    assert.strictEqual(field(out, 'y'), '30', `the committed change is live: ${out}${err}`);
+    assert.strictEqual(field(out, 'added'), '4', `the committed new file is there: ${out}${err}`);
+    assert.strictEqual(field(out, 'helper'), 'false', `the committed removal is absent: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -393,13 +381,12 @@ describe('proof red: the snapshot', () => {
     const status = w.git('status', '--short', '--ignored');
     const held = treeOf(snap);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'git', 'rev-parse', '--show-toplevel']);
-    expect(code, `exit 1, git answered in the copy: ${out}${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, git answered in the copy: ${out}${err}`);
     const top = lines(out)[0] || '';
-    expect(top !== '' && top !== gitPath(w.repo) && !top.startsWith(`${gitPath(w.repo)}/`),
-      `the copy's own toplevel, not the live repo: ${out}`).toBeTruthy();
-    expect(JSON.stringify(treeOf(w.repo)), 'no file in the real tree added, removed or altered').toBe(JSON.stringify(tree));
-    expect(w.git('status', '--short', '--ignored'), 'git status --short --ignored is unchanged').toBe(status);
-    expect(JSON.stringify(treeOf(snap)), 'the snapshot is unchanged').toBe(JSON.stringify(held));
+    assert.ok(top !== '' && top !== gitPath(w.repo) && !top.startsWith(`${gitPath(w.repo)}/`), `the copy's own toplevel, not the live repo: ${out}`);
+    assert.deepStrictEqual(treeOf(w.repo), tree, 'no file in the real tree added, removed or altered');
+    assert.strictEqual(w.git('status', '--short', '--ignored'), status, 'git status --short --ignored is unchanged');
+    assert.deepStrictEqual(treeOf(snap), held, 'the snapshot is unchanged');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -417,13 +404,13 @@ describe('proof red: the snapshot', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', `console.log('tiny', require('tiny'));\nconsole.log('dep', require('../pkg/use'));\n${TEST_OF(2)}`);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(field(out, 'tiny'), `the root node_modules reached: ${out}${err}`).toBe('5');
-    expect(field(out, 'dep'), `the nested node_modules reached: ${out}${err}`).toBe('7');
-    expect(err.includes('x is 1'), `the assertion ran: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(Object.keys(treeOf(snap)).filter((k) => k.split(path.sep).includes('node_modules')).join(','), 'the snapshot still holds no node_modules').toBe('');
-    expect(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'the real node_modules is intact').toBe('module.exports = 5;\n');
+    assert.strictEqual(field(out, 'tiny'), '5', `the root node_modules reached: ${out}${err}`);
+    assert.strictEqual(field(out, 'dep'), '7', `the nested node_modules reached: ${out}${err}`);
+    assert.ok(err.includes('x is 1'), `the assertion ran: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.deepStrictEqual(Object.keys(treeOf(snap)).filter((k) => k.split(path.sep).includes('node_modules')), [], 'the snapshot still holds no node_modules');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the real node_modules is intact');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -441,10 +428,10 @@ describe('proof red: the snapshot', () => {
       + " console.log('inside', fs.realpathSync(rel) === path.join(fs.realpathSync('.'), rel));"
       + " console.log('body', JSON.stringify(fs.readFileSync(rel, 'utf8')));";
     const { code, out, err } = runScript(w, ['src/y.js', '--', 'node', '-e', check]);
-    expect(field(out, 'inside'), `the file is the copy's own, through no link: ${out}${err}`).toBe('true');
-    expect(field(out, 'body'), `the live content: ${out}${err}`).toBe(JSON.stringify('module.exports = 9;\n'));
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(JSON.stringify(treeOf(path.join(w.repo, 'cache'))), 'the live cache/ is untouched').toBe(JSON.stringify(live));
+    assert.strictEqual(field(out, 'inside'), 'true', `the file is the copy's own, through no link: ${out}${err}`);
+    assert.strictEqual(field(out, 'body'), JSON.stringify('module.exports = 9;\n'), `the live content: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.deepStrictEqual(treeOf(path.join(w.repo, 'cache')), live, 'the live cache/ is untouched');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -465,20 +452,20 @@ describe('proof red: the snapshot', () => {
     const { code, out, err } = runScript(w, ['packages/a/index.js', '--', 'node', 'tests/ab.test.js']);
     const live = fs.realpathSync(w.repo);
     const root = field(out, 'root');
-    expect(root !== '' && root !== live, `the test ran in a copy, not the live root: ${out}${err}`).toBeTruthy();
+    assert.ok(root !== '' && root !== live, `the test ran in a copy, not the live root: ${out}${err}`);
     const [a, tiny, ext] = ['@scope/a', 'tiny', '@scope/ext'].map((name) => field(out, name).split(' '));
-    expect(a[0].startsWith(`${root}${path.sep}`), `the workspace link resolved inside the copy ${root}: ${a[0]}`).toBeTruthy();
-    expect(a[1], `the copy's package loaded, not the live one: ${out}`).toBe('1');
-    expect(tiny[1], `the plain entry reached: ${out}${err}`).toBe('5');
-    expect(tiny[0].startsWith(`${live}${path.sep}`), `the plain entry is the live repo's: ${tiny[0]}`).toBeTruthy();
-    expect(ext[1], `the scoped entry reached: ${out}${err}`).toBe('6');
-    expect(ext[0].startsWith(`${live}${path.sep}`), `the scoped entry is the live repo's: ${ext[0]}`).toBeTruthy();
-    expect(out.includes('b old 1'), `the snapshot's build of @scope/b loaded the copy's @scope/a: ${out}${err}`).toBeTruthy();
-    expect(err.includes('a via b is 1'), `the assertion ran: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(fs.readFileSync(path.join(w.repo, 'packages', 'b', 'dist', 'index.js'), 'utf8'), 'the live build is intact').toBe(BUILT('new'));
-    expect(fs.lstatSync(path.join(w.repo, 'node_modules', '@scope', 'a')).isSymbolicLink(), 'the live workspace link is intact').toBeTruthy();
+    assert.ok(a[0].startsWith(`${root}${path.sep}`), `the workspace link resolved inside the copy ${root}: ${a[0]}`);
+    assert.strictEqual(a[1], '1', `the copy's package loaded, not the live one: ${out}`);
+    assert.strictEqual(tiny[1], '5', `the plain entry reached: ${out}${err}`);
+    assert.ok(tiny[0].startsWith(`${live}${path.sep}`), `the plain entry is the live repo's: ${tiny[0]}`);
+    assert.strictEqual(ext[1], '6', `the scoped entry reached: ${out}${err}`);
+    assert.ok(ext[0].startsWith(`${live}${path.sep}`), `the scoped entry is the live repo's: ${ext[0]}`);
+    assert.ok(out.includes('b old 1'), `the snapshot's build of @scope/b loaded the copy's @scope/a: ${out}${err}`);
+    assert.ok(err.includes('a via b is 1'), `the assertion ran: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'packages', 'b', 'dist', 'index.js'), 'utf8'), BUILT('new'), 'the live build is intact');
+    assert.ok(fs.lstatSync(path.join(w.repo, 'node_modules', '@scope', 'a')).isSymbolicLink(), 'the live workspace link is intact');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -493,9 +480,9 @@ describe('proof red: the copy', () => {
     const check = "const x = require('./src/x'), y = require('./src/y'); console.log('pair', x, y);"
       + ' process.exit(x === 1 && y === 10 ? 0 : 1);';
     const { code, out, err } = runScript(w, ['src/', '--', 'node', '-e', check]);
-    expect(code, `exit 1, the check passed on the snapshot's values: ${out}${err}`).toBe(1);
-    expect(out.includes('pair 1 10'), `both the snapshot's: ${out}`).toBeTruthy();
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/');
+    assert.strictEqual(code, 1, `exit 1, the check passed on the snapshot's values: ${out}${err}`);
+    assert.ok(out.includes('pair 1 10'), `both the snapshot's: ${out}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/', `the last stdout line: ${out}`);
     cleanup(w.dir);
   });
 
@@ -509,11 +496,11 @@ describe('proof red: the copy', () => {
     const check = "const fs = require('fs'); console.log('extra', fs.existsSync('src/extra.js'));"
       + " console.log('pair', require('./src/x'), require('./src/y')); require('./src/extra');";
     const { code, out, err } = runScript(w, ['src', '--', 'node', '-e', check]);
-    expect(field(out, 'extra'), `HEAD's src/extra.js is absent in the copy: ${out}${err}`).toBe('false');
-    expect(field(out, 'pair'), `the snapshot's own files under src are there: ${out}${err}`).toBe('1 10');
-    expect(err.includes('src/extra'), `the require saw it missing: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(field(out, 'extra'), 'false', `HEAD's src/extra.js is absent in the copy: ${out}${err}`);
+    assert.strictEqual(field(out, 'pair'), '1 10', `the snapshot's own files under src are there: ${out}${err}`);
+    assert.ok(err.includes('src/extra'), `the require saw it missing: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -537,9 +524,9 @@ describe('proof red: the copy', () => {
       takeSnapshot(w);
       w.write('src/x.js', 'module.exports = 2;\n');
       const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-      expect(field(out, 'kind'), `the command saw the claim's kind: ${out}${err}`).toBe(want);
-      expect(code, `exit 1, never a stop from the fill: ${out}${err}`).toBe(1);
-      expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+      assert.strictEqual(field(out, 'kind'), want, `the command saw the claim's kind: ${out}${err}`);
+      assert.strictEqual(code, 1, `exit 1, never a stop from the fill: ${out}${err}`);
+      assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
       assertNoWorktree(w);
       cleanup(w.dir);
     });
@@ -558,8 +545,8 @@ describe('proof red: the copy', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     const check = "const fs = require('fs'); console.log('kind', fs.statSync('src/a').isDirectory(), require('./src/a/inner'));";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(field(out, 'kind'), `the copy holds the committed folder: ${out}${err}`).toBe('true 3');
-    expect(code === 0 || code === 1, `a verdict, exit 0 or 1: ${code} ${out}${err}`).toBeTruthy();
+    assert.strictEqual(field(out, 'kind'), 'true 3', `the copy holds the committed folder: ${out}${err}`);
+    assert.ok(code === 0 || code === 1, `a verdict, exit 0 or 1: ${code} ${out}${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -573,8 +560,8 @@ describe('proof red: the copy', () => {
     w.write('src/a b.txt', 'new\n');
     const check = "process.exit(require('fs').readFileSync('src/a b.txt', 'utf8') === 'new\\n' ? 0 : 1)";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(code, `exit 1, the copy holds the edit: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+    assert.strictEqual(code, 1, `exit 1, the copy holds the edit: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     cleanup(w.dir);
   });
 
@@ -584,8 +571,8 @@ describe('proof red: the copy', () => {
     w.git('mv', 'src/helper.js', 'src/moved.js');
     const check = "const fs = require('fs'); process.exit(fs.existsSync('src/moved.js') && !fs.existsSync('src/helper.js') ? 0 : 1)";
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', check]);
-    expect(code, `exit 1, the copy holds the rename whole: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+    assert.strictEqual(code, 1, `exit 1, the copy holds the rename whole: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     cleanup(w.dir);
   });
 
@@ -595,8 +582,8 @@ describe('proof red: the copy', () => {
     fs.symlinkSync('x.js', path.join(w.repo, 'src', 'link.js'));
     const check = "process.exit(require('fs').lstatSync('src/link.js').isSymbolicLink() ? 0 : 1)";
     const { code, out, err } = runScript(w, ['src/y.js', '--', 'node', '-e', check]);
-    expect(code, `exit 1, the copy holds the link: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/y.js');
+    assert.strictEqual(code, 1, `exit 1, the copy holds the link: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/y.js', `the last stdout line: ${out}`);
     cleanup(w.dir);
   });
 
@@ -606,8 +593,8 @@ describe('proof red: the copy', () => {
     fs.symlinkSync('nowhere.js', path.join(w.repo, 'src', 'dead.js'));
     const check = "process.exit(require('fs').lstatSync('src/dead.js').isSymbolicLink() ? 0 : 1)";
     const { code, out, err } = runScript(w, ['src/y.js', '--', 'node', '-e', check]);
-    expect(code, `exit 1, the copy holds the dangling link: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the green verdict, never node's own exit 1: ${out}${err}`).toBe('red-proof: green: the tests pass without src/y.js');
+    assert.strictEqual(code, 1, `exit 1, the copy holds the dangling link: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/y.js', `the green verdict, never node's own exit 1: ${out}${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -619,11 +606,10 @@ describe('proof red: workspaces', () => {
     takeSnapshot(w);
     w.write('packages/a/index.js', 'module.exports = 2;\n');
     const { code, out, err } = runScript(w, ['packages/a/index.js', '--', 'node', 'packages/a/dep.test.js']);
-    expect(out.includes('dep 7 '), `dep resolved through packages/a/node_modules: ${out}${err}`).toBeTruthy();
-    expect(field(out, 'dep').endsWith(path.join('packages', 'a', 'node_modules', 'dep', 'index.js')),
-      `the nested package's file: ${out}`).toBeTruthy();
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without packages/a/index.js');
+    assert.ok(out.includes('dep 7 '), `dep resolved through packages/a/node_modules: ${out}${err}`);
+    assert.ok(field(out, 'dep').endsWith(path.join('packages', 'a', 'node_modules', 'dep', 'index.js')), `the nested package's file: ${out}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without packages/a/index.js', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -648,10 +634,10 @@ describe('proof red: workspaces', () => {
     takeSnapshot(w);
     w.write('packages/cli/lib.js', 'module.exports = 2;\n');
     const { code, out, err } = runScript(w, ['packages/cli/lib.js', '--', 'node', 'node_modules/.bin/cli']);
-    expect(field(out, 'lib'), `the bin loaded the snapshot's lib: ${out}${err}`).toBe('1');
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(fs.readFileSync(path.join(w.repo, 'packages', 'cli', 'lib.js'), 'utf8'), 'the live lib is intact').toBe('module.exports = 2;\n');
+    assert.strictEqual(field(out, 'lib'), '1', `the bin loaded the snapshot's lib: ${out}${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'packages', 'cli', 'lib.js'), 'utf8'), 'module.exports = 2;\n', 'the live lib is intact');
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -662,9 +648,9 @@ describe('proof red: a command that cannot run', () => {
     const w = mkWorld();
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'definitely-not-a-command']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: command not runnable: definitely-not-a-command');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: command not runnable: definitely-not-a-command', `the last stderr line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -673,9 +659,9 @@ describe('proof red: a command that cannot run', () => {
     const w = mkWorld();
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '--test', 'nope.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: test file not in the copy: nope.test.js');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: test file not in the copy: nope.test.js', `the last stderr line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -690,8 +676,8 @@ describe('proof red: naming a path', () => {
     // Git Bash hands a native program a typed path in git's spelling.
     const abs = gitPath(path.join(w.repo, 'src', 'x.js'));
     const { code, out, err } = runScript(w, [abs, '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -702,8 +688,8 @@ describe('proof red: naming a path', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['../src/x.js', '--', 'node', 'x.test.js'], path.join(w.repo, 'tests'));
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -712,9 +698,9 @@ describe('proof red: naming a path', () => {
     const w = mkWorld();
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['src/typo.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(out, 'nothing on stdout, the command never ran').toBe('');
-    expect(err, `the one line: ${err}`).toBe("red-proof: src/typo.js is not in this repo's tree or working diff\n");
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout, the command never ran');
+    assert.strictEqual(err, "red-proof: src/typo.js is not in this repo's tree or working diff\n", `the one line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -724,8 +710,8 @@ describe('proof red: naming a path', () => {
     takeSnapshot(w);
     const outside = gitPath(w.tmp);
     const { code, out, err } = runScript(w, [outside, '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(err, `the one line: ${err}`).toBe(`red-proof: ${outside} is not in this repo's tree or working diff\n`);
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.strictEqual(err, `red-proof: ${outside} is not in this repo's tree or working diff\n`, `the one line: ${err}`);
     cleanup(w.dir);
   });
 });
@@ -736,10 +722,10 @@ describe('proof red: usage', () => {
     takeSnapshot(w);
     for (const args of [['src/x.js', 'node', 'tests/x.test.js'], ['--', 'node', 'tests/x.test.js'], ['src/x.js', '--']]) {
       const { code, out, err } = runScript(w, args);
-      expect(code, `exit 2 for ${args.join(' ')}: ${err}`).toBe(2);
-      expect(out, `nothing on stdout for ${args.join(' ')}`).toBe('');
-      expect(lines(err).length, `one stderr line for ${args.join(' ')}: ${err}`).toBe(1);
-      expect(err.startsWith('red-proof: '), `a red-proof: line: ${err}`).toBeTruthy();
+      assert.strictEqual(code, 2, `exit 2 for ${args.join(' ')}: ${err}`);
+      assert.strictEqual(out, '', `nothing on stdout for ${args.join(' ')}`);
+      assert.strictEqual(lines(err).length, 1, `one stderr line for ${args.join(' ')}: ${err}`);
+      assert.ok(err.startsWith('red-proof: '), `a red-proof: line: ${err}`);
     }
     assertNoWorktree(w);
     cleanup(w.dir);
@@ -748,8 +734,8 @@ describe('proof red: usage', () => {
   test('outside a git repo: exit 2 with a red-proof: line', () => {
     const w = mkWorld();
     const { code, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js'], w.tmp);
-    expect(code, `exit 2: ${err}`).toBe(2);
-    expect(lines(err).length === 1 && err.startsWith('red-proof: '), `one red-proof: line: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${err}`);
+    assert.ok(lines(err).length === 1 && err.startsWith('red-proof: '), `one red-proof: line: ${err}`);
     cleanup(w.dir);
   });
 
@@ -759,9 +745,9 @@ describe('proof red: usage', () => {
     const only = path.join(w.repo, 'new');
     fs.mkdirSync(only);
     const { code, out, err } = runScript(w, ['../src/x.js', '--', 'false'], only);
-    expect(code, `exit 2, an internal failure: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: green') && !out.includes('red-proof: red'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop().startsWith('red-proof: '), `a red-proof: line last: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2, an internal failure: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: green') && !out.includes('red-proof: red'), `no verdict: ${out}`);
+    assert.ok(lines(err).pop().startsWith('red-proof: '), `a red-proof: line last: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -773,10 +759,10 @@ describe('proof red: a module that fails to load', () => {
     takeSnapshot(w);
     w.write('tests/x.test.js', `require('nope-missing');\n${TEST_OF(1)}`);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(err.includes("Cannot find module 'nope-missing'"), `the command's output still printed: ${err}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: not runnable: a module failed to load: nope-missing');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.ok(err.includes("Cannot find module 'nope-missing'"), `the command's output still printed: ${err}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: not runnable: a module failed to load: nope-missing', `the last stderr line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -794,9 +780,9 @@ describe('proof red: a module that fails to load', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', `console.error(${JSON.stringify(quoted)});\n${TEST_OF(2)}`);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(err.includes('MODULE_NOT_FOUND') && err.includes('x is 1'), `both the quoted text and the assertion printed: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes('MODULE_NOT_FOUND') && err.includes('x is 1'), `both the quoted text and the assertion printed: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -808,12 +794,11 @@ describe('proof red: a module that fails to load', () => {
     w.git('commit', '-q', '-m', 'esm');
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/esm.test.mjs']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(err.includes('ERR_MODULE_NOT_FOUND'), `the command's output still printed: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.ok(err.includes('ERR_MODULE_NOT_FOUND'), `the command's output still printed: ${err}`);
     const last = lines(err).pop();
-    expect(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith('gone.mjs'),
-      `the last stderr line names the module: ${err}`).toBeTruthy();
+    assert.ok(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith('gone.mjs'), `the last stderr line names the module: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -824,9 +809,9 @@ describe('proof red: a module that fails to load', () => {
     w.write('packages/a/src/new.js', 'module.exports = 3;\n');
     w.write('tests/new.test.js', LOADS('@scope/a/new'));
     const { code, out, err } = runScript(w, ['packages/a/src/new.js', '--', 'node', 'tests/new.test.js']);
-    expect(err.includes(path.join('node_modules', '@scope', 'a', 'src', 'new.js')), `node named it through the workspace link: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes(path.join('node_modules', '@scope', 'a', 'src', 'new.js')), `node named it through the workspace link: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -837,9 +822,9 @@ describe('proof red: a module that fails to load', () => {
     w.write('packages/a/new.js', 'module.exports = 3;\n');
     w.write('tests/new.test.js', LOADS('@scope/a/new'));
     const { code, out, err } = runScript(w, ['packages/a/new.js', '--', 'node', 'tests/new.test.js']);
-    expect(err.includes("Cannot find module '@scope/a/new'"), `node named the bare specifier: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes("Cannot find module '@scope/a/new'"), `node named the bare specifier: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -850,9 +835,9 @@ describe('proof red: a module that fails to load', () => {
     w.write('src/new.js', 'module.exports = 3;\n');
     w.write('tests/new.test.js', LINKED_LOADS('new.js'));
     const { code, out, err } = runScript(w, ['src/new.js', '--', 'node', 'tests/new.test.js']);
-    expect(err.includes(path.join('src', 'new.js')), `node named it through the scratch link: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes(path.join('src', 'new.js')), `node named it through the scratch link: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -863,9 +848,9 @@ describe('proof red: a module that fails to load', () => {
     w.write('src/new.js', 'module.exports = 3;\n');
     w.write('tests/new.test.js', LINKED_LOADS('new'));
     const { code, out, err } = runScript(w, ['src/new.js', '--', 'node', 'tests/new.test.js']);
-    expect(err.includes(path.join('src', 'new')), `node named it through the scratch link: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes(path.join('src', 'new')), `node named it through the scratch link: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -876,11 +861,10 @@ describe('proof red: a module that fails to load', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/held.test.js', GONE_LOADS('lib/x.js'));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/held.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
     const last = lines(err).pop() || '';
-    expect(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('lib', 'x.js')),
-      `the last stderr line names the module: ${err}`).toBeTruthy();
+    assert.ok(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('lib', 'x.js')), `the last stderr line names the module: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -891,11 +875,10 @@ describe('proof red: a module that fails to load', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/gone.test.js', LINKED_LOADS('gone.js'));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/gone.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
     const last = lines(err).pop() || '';
-    expect(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('src', 'gone.js')),
-      `the last stderr line names the module: ${err}`).toBeTruthy();
+    assert.ok(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('src', 'gone.js')), `the last stderr line names the module: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -910,11 +893,10 @@ describe('proof red: a module that fails to load', () => {
       w.write('src/new.js', 'module.exports = 3;\n');
       w.write('tests/beside.test.js', "if (require(require('path').join(__dirname, '..', '..', 'lib', 'new.js')) !== 3) throw new Error('not 3');\n");
       const { code, out, err } = runScript(w, ['src/new.js', '--', 'node', 'tests/beside.test.js'], w.repo, nodeTempEnv(tmpOf(w), w.env));
-      expect(code, `exit 2: ${out}${err}`).toBe(2);
-      expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
+      assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+      assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
       const last = lines(err).pop() || '';
-      expect(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('lib', 'new.js')),
-        `the last stderr line names the module: ${err}`).toBeTruthy();
+      assert.ok(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('lib', 'new.js')), `the last stderr line names the module: ${err}`);
       assertNoWorktree(w);
       cleanup(w.dir);
     });
@@ -931,11 +913,10 @@ describe('proof red: a module that fails to load', () => {
       w.write('packages/a/index.js', 'module.exports = 2;\n');
       w.write('tests/gone.test.js', LOADS('@scope/a/gone'));
       const { code, out, err } = runScript(w, ['packages/a/index.js', '--', 'node', 'tests/gone.test.js']);
-      expect(code, `exit 2: ${out}${err}`).toBe(2);
-      expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
+      assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+      assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
       const last = lines(err).pop() || '';
-      expect(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(module),
-        `the last stderr line names the module: ${err}`).toBeTruthy();
+      assert.ok(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(module), `the last stderr line names the module: ${err}`);
       assertNoWorktree(w);
       cleanup(w.dir);
     });
@@ -947,9 +928,9 @@ describe('proof red: the test summary', () => {
     const w = mkWorld();
     takeSnapshot(w);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '--test', '--test-reporter=spec', 'tests/none/*.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: not runnable: no test ran');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: not runnable: no test ran', `the last stderr line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -959,9 +940,9 @@ describe('proof red: the test summary', () => {
     takeSnapshot(w);
     w.write('tests/x.test.js', NODE_TEST_OF(1));
     const { code, out, err } = runScript(w, ['src/x.js', '--', ...WRAPPER("go(process.execPath, ['--test', 'tests/x.test.js']);\nprocess.exit(3);")]);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: not runnable: no test failed; the command stopped another way');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: not runnable: no test failed; the command stopped another way', `the last stderr line: ${err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -972,9 +953,9 @@ describe('proof red: the test summary', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', NODE_TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '--test', 'tests/x.test.js']);
-    expect(/^# fail 1$|^ℹ fail 1$/m.test(out), `the summary counted one failed test: ${out}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.match(out, /^# fail 1$|^ℹ fail 1$/m, `the summary counted one failed test: ${out}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -985,9 +966,10 @@ describe('proof red: the test summary', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', `${PRINTS(['# tests 1', '# fail 0'])}${TEST_OF(2)}`);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(/^# tests 1$/m.test(out) && /^# fail 0$/m.test(out), `the fragment printed at column zero: ${out}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.match(out, /^# tests 1$/m, `the fragment printed at column zero: ${out}`);
+    assert.match(out, /^# fail 0$/m, `the fragment printed at column zero: ${out}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -998,9 +980,9 @@ describe('proof red: the test summary', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', `${PRINTS(TAP_BLOCK.map((l) => `  ${l}`))}${TEST_OF(2)}`);
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(/^  # fail 0$/m.test(out), `the indented block printed: ${out}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.match(out, /^  # fail 0$/m, `the indented block printed: ${out}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -1015,10 +997,10 @@ describe('proof red: the test summary', () => {
       '',
     ].join('\n'));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '--test', 'tests/x.test.js']);
-    expect(/^# fail 0$|^ℹ fail 0$/m.test(out), `the summary counted no failed test: ${out}`).toBeTruthy();
-    expect(/^# cancelled 1$|^ℹ cancelled 1$/m.test(out), `the summary counted one cancelled test: ${out}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.match(out, /^# fail 0$|^ℹ fail 0$/m, `the summary counted no failed test: ${out}`);
+    assert.match(out, /^# cancelled 1$|^ℹ cancelled 1$/m, `the summary counted one cancelled test: ${out}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -1036,9 +1018,9 @@ describe('proof red: the kit runner\'s summary file', () => {
 
   // No verdict line on stdout, and `want` the last stderr line.
   const assertStop = (code, out, err, want) => {
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe(want);
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), want, `the last stderr line: ${err}`);
   };
 
   test('a runner case that fails without the source: red, exit 0', () => {
@@ -1047,9 +1029,9 @@ describe('proof red: the kit runner\'s summary file', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', NODE_TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', RUNNER]);
-    expect(totalsAt(`${out}${err}`, 0, 1) >= 0, `the kit's runner ran the case and failed it: ${out}${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(totalsAt(`${out}${err}`, 0, 1) >= 0, `the kit's runner ran the case and failed it: ${out}${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -1060,7 +1042,7 @@ describe('proof red: the kit runner\'s summary file', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', NODE_TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', RUNNER], w.repo, { ...w.env, TEST_DEADLINE: 'abc' });
-    expect(`${out}${err}`.includes('TEST_DEADLINE must be a positive number of seconds, got abc'), `the runner stopped at its start: ${out}${err}`).toBeTruthy();
+    assert.ok(`${out}${err}`.includes('TEST_DEADLINE must be a positive number of seconds, got abc'), `the runner stopped at its start: ${out}${err}`);
     assertStop(code, out, err, NO_TEST_RAN);
     assertNoWorktree(w);
     cleanup(w.dir);
@@ -1071,7 +1053,7 @@ describe('proof red: the kit runner\'s summary file', () => {
     takeSnapshot(w);
     w.write('tests/x.test.js', NODE_TEST_OF(1));
     const { code, out, err } = runScript(w, ['src/x.js', '--', ...WRAPPER('process.exit(go(process.execPath, [process.argv[1]]) || 3);'), RUNNER]);
-    expect(totalsAt(`${out}${err}`, 1, 0) >= 0, `the runner passed its one case: ${out}${err}`).toBeTruthy();
+    assert.ok(totalsAt(`${out}${err}`, 1, 0) >= 0, `the runner passed its one case: ${out}${err}`);
     assertStop(code, out, err, NO_TEST_FAILED);
     assertNoWorktree(w);
     cleanup(w.dir);
@@ -1087,7 +1069,7 @@ describe('proof red: the kit runner\'s summary file', () => {
       '',
     ].join('\n'));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', RUNNER]);
-    expect(`${out}${err}`.includes('not here'), `the runner listed the skip: ${out}${err}`).toBeTruthy();
+    assert.ok(`${out}${err}`.includes('not here'), `the runner listed the skip: ${out}${err}`);
     assertStop(code, out, err, NO_TEST_RAN);
     assertNoWorktree(w);
     cleanup(w.dir);
@@ -1109,38 +1091,38 @@ describe('proof red: the kit runner\'s summary file', () => {
     const { code, out, err } = runScript(w, ['src/x.js', '--', ...both, RUNNER]);
     const said = `${out}${err}`;
     const [failing, passing] = [totalsAt(said, 0, 1), totalsAt(said, 1, 0)];
-    expect(failing >= 0 && passing > failing, `both runs ran, the failing one first: ${said}`).toBeTruthy();
-    expect(code, `exit 0: ${said}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(failing >= 0 && passing > failing, `both runs ran, the failing one first: ${said}`);
+    assert.strictEqual(code, 0, `exit 0: ${said}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
 
   /**
    * `workkit proof red` on src/x.js around the kit's runner, started with `runnerArgs`, at a
-   * root holding cases `shared root` and `other root` and member m on `workkit test` holding
+   * root holding cases `shared root` and `other root` and workspace package m on `workkit test` holding
    * `shared m`, which fails without the source, and `other m`. The command copies the summary
    * file before red.js reads it, so the case sees the run's lines.
    */
-  const redOverMember = (runnerArgs) => {
-    const memberTestOf = (value) => [
+  const redOverPackage = (runnerArgs) => {
+    const packageTestOf = (value) => [
       "const test = require('node:test');",
       "const x = require('../../../src/x');",
       `test('shared m', () => { if (x !== ${value}) throw new Error('x is ' + x); });`,
       "test('other m', () => {});",
       '',
     ].join('\n');
-    const w = mkRepo('red-proof-members-', {
+    const w = mkRepo('red-proof-packages-', {
       'package.json': `${JSON.stringify({ name: 'root', private: true, workspaces: ['packages/*'] })}\n`,
       '.gitignore': 'node_modules/\n',
       'src/x.js': 'module.exports = 1;\n',
       'tests/root.test.js': "const test = require('node:test');\ntest('shared root', () => {});\ntest('other root', () => {});\n",
       'packages/m/package.json': `${JSON.stringify({ name: 'm', private: true, scripts: { test: 'workkit test' } })}\n`,
-      'packages/m/test/m.test.js': memberTestOf(1),
+      'packages/m/test/m.test.js': packageTestOf(1),
     }, undefined, FOR_NODE);
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
-    w.write('packages/m/test/m.test.js', memberTestOf(2));
+    w.write('packages/m/test/m.test.js', packageTestOf(2));
     const copy = path.join(w.dir, 'summary.copy');
     const command = WRAPPER([
       'const [runner, copy, ...rest] = process.argv.slice(1);',
@@ -1155,18 +1137,18 @@ describe('proof red: the kit runner\'s summary file', () => {
     return { ...res, summary };
   };
 
-  test('a root run whose member fails a test without the source: red, exit 0, its one line summing the root\'s counts and the member\'s', { skip: skipWithoutNpm() }, () => {
-    const { code, out, err, summary } = redOverMember([]);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(summary, `the root's two passes and the member's pass and failure, one line: ${out}${err}`).toEqual(['{"passed":3,"failed":1}']);
+  test('a root run whose workspace package fails a test without the source: red, exit 0, its one line summing the root\'s counts and the package\'s', { skip: skipWithoutNpm() }, () => {
+    const { code, out, err, summary } = redOverPackage([]);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.deepStrictEqual(summary, ['{"passed":3,"failed":1}'], `the root's two passes and the package's pass and failure, one line: ${out}${err}`);
   });
 
-  test('a filtered root run whose member\'s matching case fails without the source: red, its one line summing the root\'s matched counts and the member\'s', { skip: skipWithoutNpm() }, () => {
-    const { code, out, err, summary } = redOverMember(['--filter=shared']);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(summary, `shared root's pass and shared m's failure, one line: ${out}${err}`).toEqual(['{"passed":1,"failed":1}']);
+  test('a filtered root run whose workspace package\'s matching case fails without the source: red, its one line summing the root\'s matched counts and the package\'s', { skip: skipWithoutNpm() }, () => {
+    const { code, out, err, summary } = redOverPackage(['--filter=shared']);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.deepStrictEqual(summary, ['{"passed":1,"failed":1}'], `shared root's pass and shared m's failure, one line: ${out}${err}`);
   });
 
   test('a summary file holding a line that is not the counts JSON: exit 2, the summary cannot be read, never red', () => {
@@ -1190,10 +1172,10 @@ describe('proof red --live', () => {
     w.write('tests/x.test.js', LIVE_TEST_OF(2));
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, ['--live', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(field(out, 'cwd'), `the command ran where the caller stands: ${out}${err}`).toBe(fs.realpathSync(w.repo));
-    expect(err.includes('x is 1'), `the snapshot's version ran in the live tree: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(field(out, 'cwd'), fs.realpathSync(w.repo), `the command ran where the caller stands: ${out}${err}`);
+    assert.ok(err.includes('x is 1'), `the snapshot's version ran in the live tree: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
   });
@@ -1205,9 +1187,9 @@ describe('proof red --live', () => {
     w.write('tests/x.test.js', "console.log('x', require('../src/x'));\n");
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, ['--live', 'src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(field(out, 'x'), `the snapshot's version was in the live tree for the run: ${out}${err}`).toBe('1');
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: green: the tests pass without src/x.js');
+    assert.strictEqual(field(out, 'x'), '1', `the snapshot's version was in the live tree for the run: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: green: the tests pass without src/x.js', `the last stdout line: ${out}`);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
   });
@@ -1219,8 +1201,8 @@ describe('proof red --live', () => {
     const before = liveState(w, 'src/new.js');
     const check = "console.log('new', require('fs').existsSync('src/new.js'));";
     const { code, out, err } = runScript(w, ['--live', 'src/new.js', '--', 'node', '-e', check]);
-    expect(field(out, 'new'), `the command saw it absent: ${out}${err}`).toBe('false');
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
+    assert.strictEqual(field(out, 'new'), 'false', `the command saw it absent: ${out}${err}`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assertRestored(w, 'src/new.js', before);
     cleanup(w.dir);
   });
@@ -1232,9 +1214,9 @@ describe('proof red --live', () => {
     w.write('tests/new.test.js', LOADS('@scope/a/new'));
     const before = liveState(w, 'packages/a/src/new.js');
     const { code, out, err } = runScript(w, ['--live', 'packages/a/src/new.js', '--', 'node', 'tests/new.test.js']);
-    expect(err.includes(path.join('node_modules', '@scope', 'a', 'src', 'new.js')), `node named it through the workspace link: ${err}`).toBeTruthy();
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.ok(err.includes(path.join('node_modules', '@scope', 'a', 'src', 'new.js')), `node named it through the workspace link: ${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertRestored(w, 'packages/a/src/new.js', before);
     cleanup(w.dir);
   });
@@ -1245,10 +1227,10 @@ describe('proof red --live', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, ['--live', 'src/x.js', '--', 'definitely-not-a-command']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
     const last = lines(err).pop() || '';
-    expect(last.startsWith('red-proof: ') && last.includes('definitely-not-a-command'), `a red-proof: line naming the command last: ${err}`).toBeTruthy();
+    assert.ok(last.startsWith('red-proof: ') && last.includes('definitely-not-a-command'), `a red-proof: line naming the command last: ${err}`);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
   });
@@ -1260,12 +1242,11 @@ describe('proof red --live', () => {
     const tree = treeOf(w.repo);
     const status = w.git('status', '--short');
     const { code, out, err } = runScript(w, ['--live', 'packages/a', '--', 'node', 'tests/a.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect((lines(err).pop() || '').startsWith('red-proof: --live cannot name a folder holding node_modules'),
-      `the last stderr line: ${err}`).toBeTruthy();
-    expect(JSON.stringify(treeOf(w.repo)), 'no file in the live tree added, removed or altered').toBe(JSON.stringify(tree));
-    expect(w.git('status', '--short'), 'git status --short is unchanged').toBe(status);
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.ok((lines(err).pop() || '').startsWith('red-proof: --live cannot name a folder holding node_modules'), `the last stderr line: ${err}`);
+    assert.deepStrictEqual(treeOf(w.repo), tree, 'no file in the live tree added, removed or altered');
+    assert.strictEqual(w.git('status', '--short'), status, 'git status --short is unchanged');
     cleanup(w.dir);
   });
 
@@ -1280,17 +1261,17 @@ describe('proof red --live', () => {
     const before = liveState(w, 'tools/run.js');
     const check = "const v = require('./tools/run'); console.log('run', v); if (v !== 2) process.exit(1);";
     const { code, out, err } = runScript(w, ['--live', 'tools', '--', 'node', '-e', check]);
-    expect(field(out, 'run'), `the snapshot's tools/ was in the live tree for the run: ${out}${err}`).toBe('1');
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
+    assert.strictEqual(field(out, 'run'), '1', `the snapshot's tools/ was in the live tree for the run: ${out}${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertRestored(w, 'tools/run.js', before);
-    expect(fs.readFileSync(path.join(w.repo, 'tools', 'node_modules', 'x', 'index.js'), 'utf8'), 'the live node_modules under tools/ is intact').toBe('module.exports = 9;\n');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'tools', 'node_modules', 'x', 'index.js'), 'utf8'), 'module.exports = 9;\n', 'the live node_modules under tools/ is intact');
     cleanup(w.dir);
   });
 
   test('--live and a TERM to the script mid-run: exit 143, the file back', {
     skip: skipWithoutCaughtSignal(),
-  }, async () => {
+  }, async (t) => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
@@ -1299,10 +1280,9 @@ describe('proof red --live', () => {
     // The command records the file it sees, then sleeps past the TERM.
     const command = `require('fs').writeFileSync(${jsPath(marker)}, require('fs').readFileSync('src/x.js'));`
       + ' setTimeout(() => {}, 5000);';
-    const res = await termMidRun(w, ['--live', 'src/x.js', '--', 'node', '-e', command], marker);
-    expect(res.marked, `the command started and wrote its marker: ${res.said}`).toBeTruthy();
-    expect(fs.readFileSync(marker, 'utf8'), 'the snapshot\'s version was live when TERM came').toBe('module.exports = 1;\n');
-    expect(res.code, `exit 143: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.said}`).toBe(143);
+    const res = await termMidRun(t, w, ['--live', 'src/x.js', '--', 'node', '-e', command], marker);
+    assert.strictEqual(fs.readFileSync(marker, 'utf8'), 'module.exports = 1;\n', 'the snapshot\'s version was live when TERM came');
+    assert.strictEqual(res.code, 143, `exit 143: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.said}`);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
   });
@@ -1313,10 +1293,10 @@ describe('proof red --live', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     const tree = treeOf(w.repo);
     const { code, out, err } = runScript(w, ['--live', '.', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: --live cannot swap the repo root; name the source paths');
-    expect(JSON.stringify(treeOf(w.repo)), 'no file in the live tree added, removed or altered').toBe(JSON.stringify(tree));
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: --live cannot swap the repo root; name the source paths', `the last stderr line: ${err}`);
+    assert.deepStrictEqual(treeOf(w.repo), tree, 'no file in the live tree added, removed or altered');
     cleanup(w.dir);
   });
 
@@ -1326,9 +1306,9 @@ describe('proof red --live', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     const before = liveState(w, 'src/x.js');
     const { code, out, err } = runScript(w, ['--live', 'src/x.js', '--', 'node', '--test', 'nope.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red'), `no verdict: ${out}`).toBeTruthy();
-    expect(lines(err).pop(), `the last stderr line: ${err}`).toBe('red-proof: test file not in the repo: nope.test.js');
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red'), `no verdict: ${out}`);
+    assert.strictEqual(lines(err).pop(), 'red-proof: test file not in the repo: nope.test.js', `the last stderr line: ${err}`);
     assertRestored(w, 'src/x.js', before);
     cleanup(w.dir);
   });
@@ -1348,37 +1328,36 @@ describe('proof red --live', () => {
       fs.chmodSync(path.join(w.repo, 'src'), 0o755);
     }
     const { code, out, err } = res;
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(lines(err).some((l) => l.startsWith('red-proof: could not put src/x.js back')), `the line naming src/x.js: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.match(err, /^red-proof: could not put src\/x\.js back/m, `the line naming src/x.js: ${err}`);
     const runs = runFolders(homeOf(w));
-    expect(runs.length, `one run folder kept: ${runs}`).toBe(1);
-    expect(fs.readFileSync(path.join(proofBase(homeOf(w)), runs[0], 'live', 'src', 'x.js'), 'utf8'), 'the live version is in the kept folder')
-      .toBe('module.exports = 2;\n');
+    assert.strictEqual(runs.length, 1, `one run folder kept: ${runs}`);
+    assert.strictEqual(fs.readFileSync(path.join(proofBase(homeOf(w)), runs[0], 'live', 'src', 'x.js'), 'utf8'), 'module.exports = 2;\n', 'the live version is in the kept folder');
     cleanup(w.dir);
   });
 
-  test('--live whose stdout reader has closed: exit 2, the live tree as it was, no run folder left', async () => {
+  test('--live whose stdout reader has closed: exit 2, the live tree as it was, no run folder left', async (t) => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
     const before = liveState(w, 'src/x.js');
-    const res = await closedReader(w, ['--live', 'src/x.js', '--', 'node', '-e', LOUD_FAIL]);
-    expect(res.code, `the proof's own exit 2: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.err}`).toBe(2);
-    expect(lines(res.err).pop(), `the last stderr line: ${res.err}`).toBe(STDOUT_CLOSED);
+    const res = await closedReader(t, w, ['--live', 'src/x.js', '--', 'node', '-e', LOUD_FAIL]);
+    assert.strictEqual(res.code, 2, `the proof's own exit 2: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.err}`);
+    assert.strictEqual(lines(res.err).pop(), STDOUT_CLOSED, `the last stderr line: ${res.err}`);
     assertRestored(w, 'src/x.js', before);
-    expect(runFolders(homeOf(w)).join(', '), 'no run folder left').toBe('');
+    assert.deepStrictEqual(runFolders(homeOf(w)), [], 'no run folder left');
     cleanup(w.dir);
   });
 });
 
 describe('proof red: a closed stdout in the copy mode', () => {
-  test('the copy mode whose stdout reader has closed: exit 2, the worktree and the run folder gone', async () => {
+  test('the copy mode whose stdout reader has closed: exit 2, the worktree and the run folder gone', async (t) => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
-    const res = await closedReader(w, ['src/x.js', '--', 'node', '-e', LOUD_FAIL]);
-    expect(res.code, `the proof's own exit 2: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.err}`).toBe(2);
-    expect(lines(res.err).pop(), `the last stderr line: ${res.err}`).toBe(STDOUT_CLOSED);
+    const res = await closedReader(t, w, ['src/x.js', '--', 'node', '-e', LOUD_FAIL]);
+    assert.strictEqual(res.code, 2, `the proof's own exit 2: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.err}`);
+    assert.strictEqual(lines(res.err).pop(), STDOUT_CLOSED, `the last stderr line: ${res.err}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -1387,19 +1366,18 @@ describe('proof red: a closed stdout in the copy mode', () => {
 describe('proof red: a signal in the copy mode', () => {
   test('a TERM to the script mid-run: the command gone, the worktree and the run folder gone, the call ended by TERM', {
     skip: skipWithoutCaughtSignal(),
-  }, async () => {
+  }, async (t) => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
     const marker = path.join(w.dir, 'running');
     // The command records its pid, then lives on past the TERM unless it is ended.
     const command = `require('fs').writeFileSync(${jsPath(marker)}, String(process.pid)); setTimeout(() => {}, 30000);`;
-    const res = await termMidRun(w, ['src/x.js', '--', 'node', '-e', command], marker);
+    const res = await termMidRun(t, w, ['src/x.js', '--', 'node', '-e', command], marker);
     const commandPid = pidIn(marker);
     try {
-      expect(res.marked, `the command started and wrote its marker: ${res.said}`).toBeTruthy();
-      expect(res.signal, `ended by TERM: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.said}`).toBe('SIGTERM');
-      expect(alive(commandPid), `the command ${commandPid} is gone once the proof has ended`).toBe(false);
+      assert.strictEqual(res.signal, 'SIGTERM', `ended by TERM: ${JSON.stringify({ code: res.code, signal: res.signal })} ${res.said}`);
+      assert.strictEqual(alive(commandPid), false, `the command ${commandPid} is gone once the proof has ended`);
       assertNoWorktree(w);
     } finally {
       if (alive(commandPid)) process.kill(commandPid, 'SIGKILL');
@@ -1416,13 +1394,13 @@ describe('proof red: the run folder', () => {
       w.write('src/x.js', 'module.exports = 2;\n');
       const { out, err } = runScript(w, [...flags, 'src/x.js', '--', 'node', '-e', WHERE(w)]);
       const runs = JSON.parse(field(out, 'runs') || 'null');
-      expect(Array.isArray(runs) && runs.length === 1 && /^[^/\\]{6}$/.test(runs[0]),
-        `one six-character run folder under proof/ while the command ran: ${out}${err}`).toBeTruthy();
+      assert.strictEqual(runs?.length, 1, `one six-character run folder under proof/ while the command ran: ${out}${err}`);
+      assert.match(runs[0], /^[^/\\]{6}$/, `one six-character run folder under proof/ while the command ran: ${out}${err}`);
       const tmp = JSON.parse(field(out, 'tmp') || 'null');
-      expect(Array.isArray(tmp) && !tmp.some((name) => name.startsWith('red-proof.')), `no red-proof.* in TMPDIR while the command ran: ${out}`).toBeTruthy();
+      assert.ok(Array.isArray(tmp) && !tmp.some((name) => name.startsWith('red-proof.')), `no red-proof.* in TMPDIR while the command ran: ${out}`);
       if (!flags.length) {
         const rel = path.relative(path.join(fs.realpathSync(proofBase(homeOf(w))), runs[0]), field(out, 'cwd'));
-        expect(rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel), `the command ran in a copy inside the run folder: ${out}`).toBeTruthy();
+        assert.ok(rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel), `the command ran in a copy inside the run folder: ${out}`);
       }
       assertNoWorktree(w);
       cleanup(w.dir);
@@ -1447,11 +1425,13 @@ describe('proof red: the run folder', () => {
     fs.mkdirSync(caller);
     const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, { ...w.env, WORKFLOW_CLAUDE_HOME: caller });
     const seen = JSON.parse(field(out, 'claude') || 'null');
-    expect(seen?.entries, `an existing empty folder: ${out}${err}`).toEqual([]);
+    assert.deepStrictEqual(seen?.entries, [], `an existing empty folder: ${out}${err}`);
     const rel = path.relative(fs.realpathSync(proofBase(homeOf(w))), seen.real).split(path.sep);
-    expect(rel.length === 2 && /^[^/\\]{6}$/.test(rel[0]) && rel[1] !== 'copy', `a folder of its own in the run folder, beside the copy: ${seen.real}`).toBeTruthy();
-    expect(seen.real === fs.realpathSync(caller), 'not the caller\'s').toBe(false);
-    expect(fs.existsSync(seen.home), 'gone after the run').toBe(false);
+    assert.strictEqual(rel.length, 2, `a folder of its own in the run folder, beside the copy: ${seen.real}`);
+    assert.match(rel[0], /^[^/\\]{6}$/, `a folder of its own in the run folder, beside the copy: ${seen.real}`);
+    assert.notStrictEqual(rel[1], 'copy', `a folder of its own in the run folder, beside the copy: ${seen.real}`);
+    assert.notStrictEqual(seen.real, fs.realpathSync(caller), 'not the caller\'s');
+    assert.strictEqual(fs.existsSync(seen.home), false, 'gone after the run');
     cleanup(w.dir);
   });
 
@@ -1463,10 +1443,11 @@ describe('proof red: the run folder', () => {
     const env = { ...w.env, npm_config_script_shell: path.join(w.dir, 'caller-shell') };
     const copy = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, env);
     const shell = JSON.parse(field(copy.out, 'shell') || 'null');
-    expect(typeof shell === 'string' && /^sh(\.exe)?$/i.test(path.basename(shell)) && fs.statSync(shell).isFile(),
-      `the copy's command names an existing sh: ${copy.out}${copy.err}`).toBeTruthy();
+    assert.strictEqual(typeof shell, 'string', `the copy's command names an existing sh: ${copy.out}${copy.err}`);
+    assert.match(path.basename(shell), /^sh(\.exe)?$/i, `the copy's command names an existing sh: ${copy.out}${copy.err}`);
+    assert.ok(fs.statSync(shell).isFile(), `the copy's command names an existing sh: ${copy.out}${copy.err}`);
     const live = runScript(w, ['--live', 'src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, env);
-    expect(JSON.parse(field(live.out, 'shell') || 'null'), `the --live command keeps the caller's: ${live.out}${live.err}`).toBe(env.npm_config_script_shell);
+    assert.strictEqual(JSON.parse(field(live.out, 'shell') || 'null'), env.npm_config_script_shell, `the --live command keeps the caller's: ${live.out}${live.err}`);
     cleanup(w.dir);
   });
 
@@ -1478,9 +1459,9 @@ describe('proof red: the run folder', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(lines(out).pop(), `the last stdout line: ${out}`).toBe('red-proof: red');
-    expect(runFolders(homeOf(w)).join(', '), 'the stale folder removed, the fresh one and nothing else left').toBe('fresh1');
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    assert.deepStrictEqual(runFolders(homeOf(w)), ['fresh1'], 'the stale folder removed, the fresh one and nothing else left');
     cleanup(w.dir);
   });
 
@@ -1492,9 +1473,9 @@ describe('proof red: the run folder', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(runFolders(homeOf(w)).join(', '), 'the folder holding live/ left, the other stale one removed').toBe('kept1');
-    expect(fs.existsSync(path.join(proofBase(homeOf(w)), 'kept1', 'live', 'x')), 'the kept live file is still there').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.deepStrictEqual(runFolders(homeOf(w)), ['kept1'], 'the folder holding live/ left, the other stale one removed');
+    assert.ok(fs.existsSync(path.join(proofBase(homeOf(w)), 'kept1', 'live', 'x')), 'the kept live file is still there');
     cleanup(w.dir);
   });
 
@@ -1506,11 +1487,10 @@ describe('proof red: the run folder', () => {
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', TEST_OF(2));
     const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js']);
-    expect(code, `exit 2: ${out}${err}`).toBe(2);
-    expect(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
     const last = lines(err).pop() || '';
-    expect(last.startsWith('red-proof: could not make a run folder under ') && last.endsWith('.cache/workkit/proof'),
-      `the last stderr line names the folder: ${err}`).toBeTruthy();
+    assert.ok(last.startsWith('red-proof: could not make a run folder under ') && last.endsWith('.cache/workkit/proof'), `the last stderr line names the folder: ${err}`);
     cleanup(w.dir);
   });
 });

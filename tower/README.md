@@ -110,7 +110,7 @@ workkit tower    # the API on http://127.0.0.1:8693 + the dashboard on https://l
 | `TOWER_PORT` | `8693` (TOWER on a phone keypad) | listen port |
 | `TOWER_BIND` | `127.0.0.1` | bind address: keep it loopback; front it with Tailscale for the phone |
 | `TOWER_ALLOW_HOST` | (empty) | comma-separated extra hostnames the Host and Origin gate admits: put the tailnet name here |
-| `KEEP_AWAKE_IDLE_MINUTES` | `45` | when a quiet session counts as idle, matching the keep-awake hook |
+| `TOWER_IDLE_MINUTES` | `45` | when a quiet session counts as idle |
 
 - The dashboard finds the API at `http://127.0.0.1:8693`.
 - Two overrides, neither needing a rebuild:
@@ -188,7 +188,7 @@ workkit tower    # the API on http://127.0.0.1:8693 + the dashboard on https://l
     - The list itself is private.
   - For `/api/board`, the sweep is one shared module (`libs/tower/github/sweep.js`) rather than a second copy of the tower's.
     - The reason: the sweep's pure half has no transport in it, and the app's side of the copy boundary is the side that travels.
-  - Crew, Usage and Health read this machine (its processes, transcripts and working copies).
+  - Crew, Usage and Health read this machine (its crew records, transcripts and working copies).
     - So a published copy says exactly that instead of drawing an empty page, and so do the Overview's crew and health panels.
   - It WRITES the same way: the Board's drag and the intake dialog reach GitHub with the same token.
     - They go through the same two paths the tower has.
@@ -645,7 +645,7 @@ tailscale serve --bg http://127.0.0.1:8693
 |---|---|
 | `GET /api/repos` | the roster: the repos this machine has registered in `~/.workkit/.repos.json` that still carry their committed opt-in, plus the home clone at `~/.workkit/tower`, which carries no opt-in of its own and is recognized by path; the settings location is a library option, not an environment knob (cache 60s, `?fresh=1` bypasses) |
 | `GET /api/board` | the GraphQL sweep, normalized to the label vocabulary (cache 60s, `?fresh=1` bypasses) |
-| `GET /api/sessions` | live sessions from the keep-awake markers (cache 5s) |
+| `GET /api/sessions` | live sessions from the kit's crew records (cache 5s) |
 | `GET /api/health` | git health per roster repo, plus a `meta` block beside the per-repo map: `bootCommit`, `startedAt` and the live `currentHead` of the checkout this process runs from (cache 5s) |
 | `GET /api/telemetry` | token accounting and subagent attribution (cache 5s) |
 | `GET /api/telemetry/<id>` | one session's row of that same answer |
@@ -683,9 +683,12 @@ tailscale serve --bg http://127.0.0.1:8693
   - Each session carries its transcript path and the two file times a page ages: `lastActivity` and `aliveSince`, ms epochs.
   - `cwd` is published in git's spelling, the one a roster key is written in.
     - So the app places a session in its repo by a plain compare.
-  - Both marker shapes are read.
-    - A Windows marker is named for the session rather than a pid, so `claudePid` is null there.
-    - It names its own transcript, and its hold is judged by the holder's heartbeat.
+  - Each row is one crew record, the file the `workflow:crew` hook keeps per session under the machine folder's `markers/claude-crew-record/` (`docs/hooks.md` § `workflow:crew`).
+    - The record names the session, its project root, its transcript, its model and its effort; an empty, unparseable or partial one is not listed.
+    - No program is started to list the crew: no process is probed, on any platform.
+  - `state` is judged by how long the transcript has been quiet: `working` inside the idle window (`TOWER_IDLE_MINUTES`), `idle` past it, `stale` past one day.
+    - A stale row carries no chat name.
+    - A session that ended leaves the list at once; one that died without ending reads `idle`, then `stale`, until the marker sweep takes its record after seven days unwritten.
 - **`GET /api/telemetry`**:
   - It carries `byModel`, `byClass` and thirty days of history (`overTime`, quiet days at zero).
   - Every row also says its last tool call and where its transcript is.
@@ -773,7 +776,7 @@ tower/
 │   └── lib/
 │       ├── repos.js    # the roster from ~/.workkit/.repos.json, plus the home clone
 │       ├── board.js    # the machine's transport for the sweep: `gh api graphql`, batched per six repos, paged per repo, over the app's shared sweep.js
-│       ├── sessions.js # keep-awake markers + transcripts + statusline cache
+│       ├── sessions.js # crew records + transcripts
 │       ├── health.js   # unpushed / uncommitted / unreleased / last tag
 │       ├── telemetry.js# token accounting and subagent attribution: the payload assembly, re-exporting the pieces below
 │       ├── telemetry/  # its pieces, one module per concern, none requiring telemetry.js

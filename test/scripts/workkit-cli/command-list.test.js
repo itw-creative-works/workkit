@@ -6,10 +6,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const {
-  WORKFLOW_DIR, COMMAND_TABLE: TABLE, SHIP_WORKER, expectRules, cleanup, mkWorld, runCli, mkPartialKit, mkSetupKit,
+  WORKFLOW_DIR, COMMAND_TABLE: TABLE, cleanup, mkWorld, runCli, mkPartialKit, mkSetupKit,
 } = require('./helpers');
 
 const {
@@ -26,37 +27,38 @@ const BATCH_ENTRY_UP_TO_GO =/(command:\s*(['"])batch\2[^}]*?verbs:\s*\[[^\]]*?([
 
 describe('command-list.js', () => {
   test('the list holds exactly the table\'s entries, in its order, each { command, permission }, verbs on the six commands only', () => {
-    expect(COMMANDS).toEqual(TABLE.map(([command, permission, verbs]) => (verbs ? { command, permission, verbs } : { command, permission })));
+    assert.deepStrictEqual(COMMANDS, TABLE.map(([command, permission, verbs]) => (verbs ? { command, permission, verbs } : { command, permission })));
   });
 
   test('commandVerbs answers an entry\'s verbs, else the second words of the entries a command starts, in order, else none', () => {
-    expect(commandVerbs('batch'), 'batch\'s verbs').toEqual(['show', 'add', 'remove', 'fill', 'move', 'go']);
-    expect(commandVerbs('ship'), 'ship\'s second words').toEqual(['items', 'release', 'watch', 'cut', 'plan', 'publish', 'deploy']);
-    expect(commandVerbs('proof'), 'proof\'s second words').toEqual(['red']);
-    expect(commandVerbs('setup'), 'a command with none').toEqual([]);
+    assert.deepStrictEqual(commandVerbs('batch'), ['show', 'add', 'remove', 'move', 'go'], 'batch\'s verbs');
+    assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer', 'ask'], 'issue\'s verbs');
+    assert.deepStrictEqual(commandVerbs('ship'), ['items', 'commit', 'push', 'release', 'watch', 'protect', 'close', 'cut', 'plan', 'publish', 'deploy'], 'ship\'s second words');
+    assert.deepStrictEqual(commandVerbs('proof'), ['red'], 'proof\'s second words');
+    assert.deepStrictEqual(commandVerbs('setup'), [], 'a command with none');
   });
 
   test('verbCommands answers the first words with verbs, in the list\'s order', () => {
-    expect(verbCommands()).toEqual(['public', 'ship', 'review', 'triage', 'checkpoint', 'batch', 'proof', 'changelog']);
+    assert.deepStrictEqual(verbCommands(), ['public', 'issue', 'ship', 'review', 'triage', 'batch', 'proof', 'changelog']);
   });
 
   test('commandsWith(allow) holds each command with verbs once, by its one word and never a verb of its own, and ship deploy is still the one ask', () => {
     const allowed = commandsWith('allow');
-    expect(allowed, 'the allow commands, in order').toEqual(tableWith('allow'));
+    assert.deepStrictEqual(allowed, tableWith('allow'), 'the allow commands, in order');
     for (const [command, , verbs] of TABLE.filter(([, , v]) => v)) {
-      expect(allowed.filter((c) => c === command).length, `${command} once`).toBe(1);
+      assert.strictEqual(allowed.filter((c) => c === command).length, 1, `${command} once`);
       const own = verbs.map((verb) => `${command} ${verb}`).filter((c) => allowed.includes(c));
-      expect(own.join(', '), `the verbs of ${command} the allow list names`).toBe('');
+      assert.deepStrictEqual(own, [], `the verbs of ${command} the allow list names`);
     }
-    expect(commandsWith('ask')).toEqual(['ship deploy']);
+    assert.deepStrictEqual(commandsWith('ask'), ['ship deploy']);
   });
 
   test('the readers answer from the list: the none commands in order, a permission no entry has, and which first words have an entry', () => {
-    expect(commandsWith('none'), 'the none commands, in order').toEqual(tableWith('none'));
-    expect(commandsWith('deny'), 'a permission no entry has').toEqual([]);
+    assert.deepStrictEqual(commandsWith('none'), tableWith('none'), 'the none commands, in order');
+    assert.deepStrictEqual(commandsWith('deny'), [], 'a permission no entry has');
     // `red` is a second word and `shi` a prefix: neither is an entry's first word.
     for (const [word, listed] of [['ship', true], ['proof', true], ['help', true], ['nope', false], ['red', false], ['shi', false], ['', false]]) {
-      expect(commandListed(word), `commandListed(${JSON.stringify(word)})`).toBe(listed);
+      assert.strictEqual(commandListed(word), listed, `commandListed(${JSON.stringify(word)})`);
     }
   });
 });
@@ -66,43 +68,54 @@ describe('workkit: the dispatch reads the list', () => {
     const world = mkWorld();
     const { kit, script } = mkPartialKit();
     const copy = path.join(kit, 'workflow', 'workkit', 'command-list.js');
-    expect(fs.existsSync(copy), 'the kit copy holds the list file').toBeTruthy();
+    assert.ok(fs.existsSync(copy), 'the kit copy holds the list file');
     const text = fs.readFileSync(copy, 'utf8');
     const edited = text.replace(entryOf('doctor', 'allow'), '');
-    expect(edited !== text, `the copy's doctor entry was taken out, got: ${text}`).toBeTruthy();
+    assert.notStrictEqual(edited, text, `the copy's doctor entry was taken out, got: ${text}`);
     fs.writeFileSync(copy, edited);
     const { code, out, err } = runCli(world, ['doctor'], { script });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(err.includes('unknown command doctor'), `names the command, got: ${err}`).toBeTruthy();
-    expect(err.includes('usage: workkit'), `and shows the map, got: ${err}`).toBeTruthy();
-    expect(out, 'no report on stdout').toBe('');
-    expect(world.ghCalls().length + world.claudeCalls().length, 'and none of doctor\'s checks asked gh or claude').toBe(0);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.ok(err.includes('unknown command doctor'), `names the command, got: ${err}`);
+    assert.ok(err.includes('usage: workkit'), `and shows the map, got: ${err}`);
+    assert.strictEqual(out, '', 'no report on stdout');
+    assert.strictEqual(world.ghCalls().length + world.claudeCalls().length, 0, 'and none of doctor\'s checks asked gh or claude');
     cleanup(world.root); cleanup(kit);
   });
 
   test('every way to ask for the map prints it, and a word with no entry is refused with it', () => {
     const world = mkWorld();
     const map = runCli(world, []);
-    expect(map.code, `no arguments exit 0, got: ${map.said}`).toBe(0);
-    expect(map.out.includes('usage: workkit'), `and print the map, got: ${map.said}`).toBeTruthy();
+    assert.strictEqual(map.code, 0, `no arguments exit 0, got: ${map.said}`);
+    assert.ok(map.out.includes('usage: workkit'), `and print the map, got: ${map.said}`);
     for (const args of [['help'], ['-h'], ['--help']]) {
       const { code, out, said } = runCli(world, args);
-      expect(code, `${args[0]} exits 0, got: ${said}`).toBe(0);
-      expect(out, `${args[0]} prints the same map`).toBe(map.out);
+      assert.strictEqual(code, 0, `${args[0]} exits 0, got: ${said}`);
+      assert.strictEqual(out, map.out, `${args[0]} prints the same map`);
     }
     const { code, out, err, said } = runCli(world, ['nope']);
-    expect(code, `nope exits 1, got: ${said}`).toBe(1);
-    expect(err.includes('unknown command nope'), `names the word, got: ${err}`).toBeTruthy();
-    expect(err.includes('usage: workkit'), `beside the map, got: ${err}`).toBeTruthy();
-    expect(out, 'and nothing on stdout').toBe('');
+    assert.strictEqual(code, 1, `nope exits 1, got: ${said}`);
+    assert.ok(err.includes('unknown command nope'), `names the word, got: ${err}`);
+    assert.ok(err.includes('usage: workkit'), `beside the map, got: ${err}`);
+    assert.strictEqual(out, '', 'and nothing on stdout');
     cleanup(world.root);
   });
 
-  test('an unknown ship verb names the seven verbs in their order', () => {
+  test('case 20: an unknown ship verb is one line naming the eleven verbs in their order', () => {
     const world = mkWorld();
     const { code, err, said } = runCli(world, ['ship', 'nope']);
-    expect(code, `exit 1, got: ${said}`).toBe(1);
-    expect(err.includes('items, release, watch, cut, plan, publish or deploy'), `the verbs in order, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${said}`);
+    assert.strictEqual(err.split('\n').filter(Boolean).length, 1, `one line, got: ${err}`);
+    assert.ok(err.includes('items, commit, push, release, watch, protect, close, cut, plan, publish or deploy'), `the verbs in order, got: ${err}`);
+    cleanup(world.root);
+  });
+
+  test('case 44: an unknown issue verb is one line naming comment, create, edit, close, transfer and ask in their order, exit 1', () => {
+    const world = mkWorld();
+    const { code, out, err } = runCli(world, ['issue', 'nope']);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err.split('\n').filter(Boolean).length, 1, `one line, got: ${err}`);
+    assert.ok(err.includes('comment, create, edit, close, transfer or ask'), `the verbs in order, got: ${err}`);
     cleanup(world.root);
   });
 });
@@ -114,7 +127,7 @@ describe('workkit: the route reads each command\'s verbs from the list', () => {
     const copy = path.join(kit, 'workflow', 'workkit', 'command-list.js');
     const text = fs.readFileSync(copy, 'utf8');
     const edited = text.replace(BATCH_ENTRY_UP_TO_GO,'$1, \'dance\'');
-    expect(edited !== text, `the copy's batch verbs gained dance, got: ${text}`).toBeTruthy();
+    assert.notStrictEqual(edited, text, `the copy's batch verbs gained dance, got: ${text}`);
     fs.writeFileSync(copy, edited);
     return { kit, script };
   };
@@ -123,9 +136,9 @@ describe('workkit: the route reads each command\'s verbs from the list', () => {
     const world = mkWorld();
     const { kit, script } = danceKit();
     const { code, out, err } = runCli(world, ['batch', 'nope'], { script });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the one refusal line').toBe('✖ batch: unknown subcommand nope; use show, add, remove, fill, move, go or dance\n');
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, '✖ batch: unknown subcommand nope; use show, add, remove, move, go or dance\n', 'the one refusal line');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -133,9 +146,9 @@ describe('workkit: the route reads each command\'s verbs from the list', () => {
     const world = mkWorld();
     const { kit, script } = danceKit();
     const { code, out, err } = runCli(world, ['batch', 'dance'], { script });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     const file = gitPath(path.join(kit, 'workflow', 'batch', 'dance.js'));
-    expect(err, 'the one line').toBe(`✖ batch dance: dance.js is missing at ${file}; the kit is incomplete\n`);
+    assert.strictEqual(err, `✖ batch dance: dance.js is missing at ${file}; the kit is incomplete\n`, 'the one line');
     cleanup(world.root); cleanup(kit);
   });
 });
@@ -150,18 +163,18 @@ describe('workkit setup: a list with no ask entry', () => {
     const copy = path.join(kit, 'workflow', 'workkit', 'command-list.js');
     const text = fs.readFileSync(copy, 'utf8');
     const deploy = text.match(entryOf('ship deploy', 'ask'));
-    expect(deploy !== null, `the copy holds the deploy's ask entry, got: ${text}`).toBeTruthy();
+    assert.notStrictEqual(deploy, null, `the copy holds the deploy's ask entry, got: ${text}`);
     fs.writeFileSync(copy, text.replace(deploy[0], deploy[0].replace(/(['"])ask\1/, '$1allow$1')));
     const { code, said } = runCli(world, ['setup'], { script });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const moved = TABLE.map(([c, p]) => [c, c === 'ship deploy' ? 'allow' : p]);
     const written = JSON.parse(fs.readFileSync(settings, 'utf8'));
-    expect(Array.isArray(written.permissions && written.permissions.allow), `an allow list is written, got: ${said}`).toBeTruthy();
-    expectRules(written.permissions.allow, [...tableWith('allow', moved).map((c) => `Bash(workkit ${c}:*)`), ...SHIP_WORKER],
+    assert.ok(Array.isArray(written.permissions && written.permissions.allow), `an allow list is written, got: ${said}`);
+    assert.deepStrictEqual(written.permissions.allow, tableWith('allow', moved).map((c) => `Bash(workkit ${c}:*)`),
       `every allow rule, the deploy's among them, got: ${said}`);
     const warned = said.split('\n').filter((l) => l.includes('⚠') && l.includes('allow:'));
-    expect(JSON.stringify(warned), 'no warning about the rules').toBe('[]');
-    expect(JSON.stringify(Object.keys(written.permissions)), 'and no permissions.ask key').toBe('["allow"]');
+    assert.deepStrictEqual(warned, [], 'no warning about the rules');
+    assert.deepStrictEqual(Object.keys(written.permissions), ['allow'], 'and no permissions.ask key');
     cleanup(world.root); cleanup(kit);
   });
 });

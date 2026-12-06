@@ -4,7 +4,8 @@
 // commitMsgVerdict). The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 // The check's stand-downs run the real gate over a real scratch repo (test/lib/real-gate.js).
 
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const { basePathWithout } = require('../../lib/platform');
 const { mkRepo: mkGitRepo } = require('../../lib/git-repo');
 const { gateOn } = require('../../lib/real-gate');
@@ -16,7 +17,7 @@ const {
 const LINT = `${PREFIX}${T.lint}`;
 const lintBlocks = (v, what) => {
   const deny = denyOf(v);
-  expect(deny !== null && deny.startsWith(LINT), `${what}: the gate's wording, got: ${deny}`).toBeTruthy();
+  assert.ok(deny !== null && deny.startsWith(LINT), `${what}: the gate's wording, got: ${deny}`);
   return deny;
 };
 
@@ -35,7 +36,7 @@ describe('commit-gate: CHANGELOG entry format', () => {
     const r = mkRepo();
     stage(r, 'CHANGELOG.md', CHANGELOG(`- ${ISSUE} - ${new Array(61).fill('word').join(' ')} end.`));
     const deny = lintBlocks(await judge(r, 'docs: changelog'), 'blocked');
-    expect(deny.includes('[word-cap] 62 words (max 50)'), `with the linter's line, got: ${deny}`).toBeTruthy();
+    assert.ok(deny.includes('[word-cap] 62 words (max 50)'), `with the linter's line, got: ${deny}`);
   });
 
   test('a staged entry in the format commits', async () => {
@@ -72,7 +73,7 @@ describe('commit-gate: check 3 under the gate\'s own node', () => {
     const w = entryStaged(CHANGELOG(`- ${ISSUE} - ${new Array(61).fill('word').join(' ')} end.`));
     const v = await gateOn(w.repo, { ...w.env, PATH: basePathWithout(mkTmp('cg-lint-no-node-'), 'node') });
     const deny = lintBlocks(v, 'the linter ran and blocked');
-    expect(deny.includes('[word-cap] 62 words (max 50)'), `with the linter's line, got: ${deny}`).toBeTruthy();
+    assert.ok(deny.includes('[word-cap] 62 words (max 50)'), `with the linter's line, got: ${deny}`);
   });
 });
 
@@ -82,16 +83,15 @@ describe('commit-gate: check 3 stands down out loud', () => {
 
     const noStart = entryStaged();
     const unstarted = await gateOn(noStart.repo, noStart.env, { unstarted: (argv) => argv.some((a) => a.endsWith('lint.js')) });
-    expect(unstarted.deny, 'a linter that never started is no deny').toBe(null);
+    assert.strictEqual(unstarted.deny, null, 'a linter that never started is no deny');
     const lines = stoodDown(unstarted);
-    expect(lines.length, `one stand-down line, got: ${unstarted.context}`).toBe(1);
-    expect(lines[0].startsWith('commit-gate: check 3 stood down: the CHANGELOG linter did not start (') && lines[0].endsWith(')'),
-      `naming the linter and why, got: ${lines[0]}`).toBeTruthy();
+    assert.strictEqual(lines.length, 1, `one stand-down line, got: ${unstarted.context}`);
+    assert.ok(lines[0].startsWith('commit-gate: check 3 stood down: the CHANGELOG linter did not start (') && lines[0].endsWith(')'), `naming the linter and why, got: ${lines[0]}`);
 
     const absent = entryStaged();
     const skipped = await gateOn(absent.repo, { ...absent.env, WORKFLOW_DIR: mkTmp('cg-no-engine-') });
-    expect(skipped.deny, 'no linter there is no deny').toBe(null);
-    expect(stoodDown(skipped).length, `and no stand-down line, got: ${skipped.context}`).toBe(0);
+    assert.strictEqual(skipped.deny, null, 'no linter there is no deny');
+    assert.strictEqual(stoodDown(skipped).length, 0, `and no stand-down line, got: ${skipped.context}`);
   });
 });
 

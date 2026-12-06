@@ -5,12 +5,13 @@
 // with CLAUDE_CODE_REMOTE=true against a stub gh answering `gh api` routes from
 // fixtures shaped like GitHub's REST answers, then reads the requests and output.
 
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
 const {
-  cloudWorld, assertSame, assertOk, printedJson, routes,
+  cloudWorld, assertOk, printedJson, routes,
 } = require('../../lib/identity');
 
 const RELEASES = 'repos/acme/rostered/releases';
@@ -43,8 +44,8 @@ describe('identity/gh in a cloud session: release view', () => {
     const api = { [`GET ${RELEASES}/tags/v1.2.0`]: { body: restRelease('v1.2.0', { prerelease: true }) } };
     const res = runCloud(['release', 'view', 'v1.2.0', '--json', FIELDS], { api });
     assertOk(res, 'release view v1.2.0');
-    assertSame(routes(res.requests), [['GET', `${RELEASES}/tags/v1.2.0`]], 'one read of the tag\'s release');
-    assertSame(printedJson(res, 'release view'), {
+    assert.deepStrictEqual(routes(res.requests), [['GET', `${RELEASES}/tags/v1.2.0`]], 'one read of the tag\'s release');
+    assert.deepStrictEqual(printedJson(res, 'release view'), {
       tagName: 'v1.2.0',
       name: 'Release v1.2.0',
       url: 'https://github.com/acme/rostered/releases/tag/v1.2.0',
@@ -61,14 +62,14 @@ describe('identity/gh in a cloud session: release view', () => {
     const api = { [`GET ${RELEASES}/latest`]: { body: restRelease('v1.3.0') } };
     const res = runCloud(['release', 'view', '--json', 'tagName'], { api });
     assertOk(res, 'release view');
-    assertSame(routes(res.requests), [['GET', `${RELEASES}/latest`]], 'one read of the latest');
-    assertSame(printedJson(res, 'release view'), { tagName: 'v1.3.0' }, 'its tag');
+    assert.deepStrictEqual(routes(res.requests), [['GET', `${RELEASES}/latest`]], 'one read of the latest');
+    assert.deepStrictEqual(printedJson(res, 'release view'), { tagName: 'v1.3.0' }, 'its tag');
   });
 
   test('release view of a tag with no release prints gh\'s release not found, exit 1', async () => {
     const res = runCloud(['release', 'view', 'v9.9.9', '--json', 'tagName'], { api: {} });
-    expect(res.code, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`).toBe(1);
-    expect(res.stderr.includes('release not found'), `gh's line, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.code, 1, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`);
+    assert.ok(res.stderr.includes('release not found'), `gh's line, got: ${res.stderr}`);
   });
 
   test('release view -q .<field> naming an asked field prints its value raw, as gh prints a string', async () => {
@@ -76,7 +77,7 @@ describe('identity/gh in a cloud session: release view', () => {
     for (const flag of ['-q', '--jq']) {
       const res = runCloud(['release', 'view', 'v1.2.0', '--json', 'tagName', flag, '.tagName'], { api });
       assertOk(res, `release view ${flag} .tagName`);
-      expect(res.stdout, `${flag}: the tag, raw`).toBe('v1.2.0\n');
+      assert.strictEqual(res.stdout, 'v1.2.0\n', `${flag}: the tag, raw`);
     }
   });
 
@@ -84,9 +85,9 @@ describe('identity/gh in a cloud session: release view', () => {
     const api = { [`GET ${RELEASES}/tags/v1.2.0`]: { body: restRelease('v1.2.0') } };
     for (const expr of ['.tagName | ascii_downcase', '.name']) {
       const res = runCloud(['release', 'view', 'v1.2.0', '--json', 'tagName', '-q', expr], { api });
-      expect(res.code !== 0, `${expr}: a refusal, got exit ${res.code}, stdout: ${res.stdout}`).toBeTruthy();
-      expect(res.stdout, `${expr}: nothing printed`).toBe('');
-      expect(res.stderr.trim().length > 0, `${expr}: a line on stderr`).toBeTruthy();
+      assert.notStrictEqual(res.code, 0, `${expr}: a refusal, got exit ${res.code}, stdout: ${res.stdout}`);
+      assert.strictEqual(res.stdout, '', `${expr}: nothing printed`);
+      assert.ok(res.stderr.trim().length > 0, `${expr}: a line on stderr`);
     }
   });
 
@@ -98,7 +99,7 @@ describe('identity/gh in a cloud session: release view', () => {
       'title:\tRelease v1.2.0', 'tag:\tv1.2.0', 'draft:\tfalse', 'prerelease:\tfalse', 'published:\t2026-11-04T09:05:00Z',
       'url:\thttps://github.com/acme/rostered/releases/tag/v1.2.0', '--', '### Added\n\n- A thing.',
     ].join('\n');
-    expect(res.stdout.startsWith(head), `gh's header then the body, got: ${JSON.stringify(res.stdout)}`).toBeTruthy();
+    assert.ok(res.stdout.startsWith(head), `gh's header then the body, got: ${JSON.stringify(res.stdout)}`);
   });
 });
 
@@ -106,9 +107,9 @@ describe('identity/gh in a cloud session: release create', () => {
   test('release create is refused with its line, exit 1, before any gh call', async () => {
     const api = { [`POST ${RELEASES}`]: { status: 201, body: restRelease('v1.4.0') } };
     const res = runCloud(['release', 'create', 'v1.4.0', '--title', 'v1.4.0', '--notes', 'x', '--target', 'abc1234'], { api });
-    expect(res.code, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`).toBe(1);
-    expect(res.stderr.split('\n').includes(REFUSED), `the refusal line, got: ${res.stderr}`).toBeTruthy();
-    assertSame([res.calls, res.requests], [[], []], 'no gh call and no request');
+    assert.strictEqual(res.code, 1, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`);
+    assert.ok(res.stderr.split('\n').includes(REFUSED), `the refusal line, got: ${res.stderr}`);
+    assert.deepStrictEqual([res.calls, res.requests], [[], []], 'no gh call and no request');
   });
 });
 
@@ -117,8 +118,8 @@ describe('identity/gh in a cloud session: release subcommands REST does not serv
     const argv = ['release', 'list', '--limit', '5'];
     const res = runCloud(argv, { api: {} });
     assertOk(res, 'release list');
-    expect(res.calls.length, `the real gh runs once, got ${fmtCalls(res.calls)}`).toBe(1);
-    expect(eqArgv(res.calls[0], argv), `every argument passed through, got ${fmtCalls(res.calls)}`).toBeTruthy();
-    expect(res.requests.length, `no gh api call, got: ${JSON.stringify(res.requests)}`).toBe(0);
+    assert.strictEqual(res.calls.length, 1, `the real gh runs once, got ${fmtCalls(res.calls)}`);
+    assert.ok(eqArgv(res.calls[0], argv), `every argument passed through, got ${fmtCalls(res.calls)}`);
+    assert.strictEqual(res.requests.length, 0, `no gh api call, got: ${JSON.stringify(res.requests)}`);
   });
 });

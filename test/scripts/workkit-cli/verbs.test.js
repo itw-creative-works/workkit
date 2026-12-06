@@ -9,8 +9,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../../lib/harness');
 const { NODE_DIR, joinPath } = require('../../lib/platform');
 const { fmtCalls } = require('../../lib/argv-log');
@@ -23,11 +24,11 @@ const { cleanup, mkWorld, runCli, mkRepo } = require('./helpers');
 // Each verb and every subcommand it runs.
 const VERBS = {
   public: ['intake', 'mirror', 'close'],
-  ship: ['items', 'release', 'watch', 'plan', 'publish', 'cut', 'deploy'],
+  issue: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'],
+  ship: ['items', 'commit', 'push', 'release', 'watch', 'protect', 'close', 'plan', 'publish', 'cut', 'deploy'],
   review: ['covers', 'mark'],
   triage: ['mark'],
-  checkpoint: ['safe'],
-  batch: ['show', 'add', 'remove', 'fill', 'move', 'go'],
+  batch: ['show', 'add', 'remove', 'move', 'go'],
   proof: ['red'],
   changelog: ['lint'],
 };
@@ -43,7 +44,7 @@ const withNode = (world, ...first) => ({ PATH: joinPath(...first, NODE_DIR, worl
 // A chain the plan orders c after b after a, whatever order the folders list in.
 const chain = () => mkPackages({
   root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-  members: {
+  packages: {
     'packages/c': pub('@s/c', '1.0.0', { dependencies: { '@s/b': '1.0.0' } }),
     'packages/b': pub('@s/b', '1.0.0', { dependencies: { '@s/a': '1.0.0' } }),
     'packages/a': pub('@s/a', '1.0.0'),
@@ -55,9 +56,9 @@ describe('workkit ship', () => {
   test('ship items hands its arguments to the script: an unknown one is its usage refusal, exit 2', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['ship', 'items', '--nope'], { env: withNode(world) });
-    expect(code, `exit 2, got: ${out}${err}`).toBe(2);
-    expect(err.startsWith('ship-items: '), `the script's own line, got: ${err}`).toBeTruthy();
-    expect(world.ghCalls().length, `gh never asked, got: ${fmtCalls(world.ghCalls())}`).toBe(0);
+    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
+    assert.ok(err.startsWith('ship-items: '), `the script's own line, got: ${err}`);
+    assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root);
   });
 
@@ -69,11 +70,11 @@ describe('workkit ship', () => {
     });
     const before = fs.readFileSync(path.join(g.repo, 'package.json'), 'utf8');
     const { code, out, err } = runCli(world, ['ship', 'release', '1.3', '--dir', g.repo], { cwd: g.repo, env: withNode(world) });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(lines(err).length, `one line, got: ${err}`).toBe(1);
-    expect(err.startsWith('release: ') && err.includes('not a semver version'), `the refusal names why, got: ${err}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(g.repo, 'package.json'), 'utf8'), 'package.json untouched').toBe(before);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(lines(err).length, 1, `one line, got: ${err}`);
+    assert.ok(err.startsWith('release: ') && err.includes('not a semver version'), `the refusal names why, got: ${err}`);
+    assert.strictEqual(fs.readFileSync(path.join(g.repo, 'package.json'), 'utf8'), before, 'package.json untouched');
     cleanup(g.dir);
     cleanup(world.root);
   });
@@ -81,9 +82,20 @@ describe('workkit ship', () => {
   test('ship watch hands its sha to the script: one that is no sha is usage, exit 2, gh never asked', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['ship', 'watch', 'main'], { env: withNode(world) });
-    expect(code, `exit 2, got: ${out}${err}`).toBe(2);
-    expect(/usage: .*<sha>/.test(err), `the script's usage, got: ${err}`).toBeTruthy();
-    expect(world.ghCalls().length, `gh never asked, got: ${fmtCalls(world.ghCalls())}`).toBe(0);
+    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
+    assert.match(err, /usage: .*<sha>/, `the script's usage, got: ${err}`);
+    assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
+    cleanup(world.root);
+  });
+
+  test('case 21: ship protect with no branch reaches the script\'s usage, exit 2, gh never asked', () => {
+    const world = mkWorld();
+    const repo = mkRepo({ optIn: true });
+    const { code, out, err } = runCli(world, ['ship', 'protect'], { cwd: repo, env: withNode(world) });
+    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
+    assert.ok(err.includes('usage: workkit ship protect <branch>'), `the script's usage, got: ${err}`);
+    assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
+    cleanup(repo);
     cleanup(world.root);
   });
 
@@ -92,9 +104,9 @@ describe('workkit ship', () => {
     const dir = chain();
     const npm = makeNpmStub();
     const { code, out, err } = runCli(world, ['ship', 'plan', '--dir', dir], { cwd: dir, env: withNode(world, npm.binDir) });
-    expect(code, `exit 0, stderr: ${err}`).toBe(0);
-    expect(out, 'the plan, and nothing after it').toBe(CHAIN_PLAN);
-    expect(npm.calls().length, `npm never spawned, got: ${fmtCalls(npm.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${err}`);
+    assert.strictEqual(out, CHAIN_PLAN, 'the plan, and nothing after it');
+    assert.strictEqual(npm.calls().length, 0, `npm never spawned, got: ${fmtCalls(npm.calls())}`);
     cleanup(npm.dir);
     cleanup(dir);
     cleanup(world.root);
@@ -107,8 +119,8 @@ describe('workkit ship', () => {
     const dir = chain();
     const npm = makeNpmStub({ failPublish: '@s/b' });
     const { code, out, err } = runCli(world, ['ship', 'publish', '--dir', dir], { cwd: dir, env: withNode(world, npm.binDir) });
-    expect(code, `a failed publish is exit 1, got: ${out}${err}`).toBe(1);
-    expect(out.endsWith('published @s/a 1.0.0\n'), `the published line, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 1, `a failed publish is exit 1, got: ${out}${err}`);
+    assert.ok(out.endsWith('published @s/a 1.0.0\n'), `the published line, got: ${out}`);
     cleanup(npm.dir);
     cleanup(dir);
     cleanup(world.root);
@@ -118,9 +130,9 @@ describe('workkit ship', () => {
     const world = mkWorld();
     const g = mkGitRepo('wk-cut-', { 'CHANGELOG.md': '# Changelog\n\n## [1.2.3] - 2026-11-01\n\n### Added\n\n- A thing.\n' });
     const { code, out, err } = runCli(world, ['ship', 'cut', '1.2'], { cwd: g.repo, env: withNode(world) });
-    expect(code, `exit 2, got: ${out}${err}`).toBe(2);
-    expect(/usage/i.test(err), `the script's usage, got: ${err}`).toBeTruthy();
-    expect(world.ghCalls().length, `gh never asked, got: ${fmtCalls(world.ghCalls())}`).toBe(0);
+    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
+    assert.match(err, /usage/i, `the script's usage, got: ${err}`);
+    assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
     cleanup(g.dir);
     cleanup(world.root);
   });
@@ -129,8 +141,8 @@ describe('workkit ship', () => {
     const world = mkWorld();
     const g = mkGitRepo('wk-deploy-', { 'package.json': '{ "name": "scratch", "scripts": { "test": "true" } }\n' });
     const { code, out, err } = runCli(world, ['ship', 'deploy'], { cwd: g.repo, env: withNode(world) });
-    expect(code, `exit 0, got: ${out}${err}`).toBe(0);
-    expect(lines(err).includes('ship-deploy: no deploy or release script'), `the script's own line, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    assert.ok(lines(err).includes('ship-deploy: no deploy or release script'), `the script's own line, got: ${err}`);
     cleanup(g.dir);
     cleanup(world.root);
   });
@@ -144,13 +156,13 @@ describe('workkit review', () => {
     g.write('src/x.js', "module.exports = 'changed';\n", PAST);
     const opts = { cwd: g.repo, env: withNode(world) };
     const before = runCli(world, ['review', 'covers'], opts);
-    expect(before.code, `stale is exit 1, got: ${before.said}`).toBe(1);
-    expect(before.out, 'no marker yet').toBe('review-covers: stale: no full-panel marker\n');
+    assert.strictEqual(before.code, 1, `stale is exit 1, got: ${before.said}`);
+    assert.strictEqual(before.out, 'review-covers: stale: no full-panel marker\n', 'no marker yet');
     const mark = runCli(world, ['review', 'mark', 'full'], opts);
-    expect(mark.code, `the marker is written, got: ${mark.said}`).toBe(0);
+    assert.strictEqual(mark.code, 0, `the marker is written, got: ${mark.said}`);
     const after = runCli(world, ['review', 'covers'], opts);
-    expect(after.code, `covered is exit 0, got: ${after.said}`).toBe(0);
-    expect(after.out, 'the full marker covers the diff').toBe('review-covers: covered\n');
+    assert.strictEqual(after.code, 0, `covered is exit 0, got: ${after.said}`);
+    assert.strictEqual(after.out, 'review-covers: covered\n', 'the full marker covers the diff');
     cleanup(g.dir);
     cleanup(world.root);
   });
@@ -160,10 +172,10 @@ describe('workkit proof', () => {
   test('proof red hands its arguments to the script: outside a git repo it is not runnable, exit 2', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['proof', 'red', 'src/x.js', '--', 'true'], { env: withNode(world) });
-    expect(code, `exit 2, got: ${out}${err}`).toBe(2);
-    expect(out, 'no verdict').toBe('');
-    expect(lines(err).length, `one line, got: ${err}`).toBe(1);
-    expect(err.startsWith('red-proof: ') && !err.includes('no node at or above'), `the script's own line, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'no verdict');
+    assert.strictEqual(lines(err).length, 1, `one line, got: ${err}`);
+    assert.ok(err.startsWith('red-proof: ') && !err.includes('no node at or above'), `the script's own line, got: ${err}`);
     cleanup(world.root);
   });
 });
@@ -177,11 +189,11 @@ describe('workkit changelog', () => {
       '## [1.0.0] - 2026-01-01', '', '### Added', '', '- A released entry with no issue link.', '',
     ].join('\n'));
     const whole = runCli(world, ['changelog', 'lint', file], { env: withNode(world) });
-    expect(whole.code, `the released entry violates, got: ${whole.said}`).toBe(1);
-    expect(/line \d+ \[issue-link\]/.test(whole.said), `names the line and the rule, got: ${whole.said}`).toBeTruthy();
+    assert.strictEqual(whole.code, 1, `the released entry violates, got: ${whole.said}`);
+    assert.match(whole.said, /line \d+ \[issue-link\]/, `names the line and the rule, got: ${whole.said}`);
     const unreleased = runCli(world, ['changelog', 'lint', file, '--unreleased-only'], { env: withNode(world) });
-    expect(unreleased.code, `--unreleased-only reached the linter, got: ${unreleased.said}`).toBe(0);
-    expect(unreleased.said.trim(), 'and a clean answer says nothing').toBe('');
+    assert.strictEqual(unreleased.code, 0, `--unreleased-only reached the linter, got: ${unreleased.said}`);
+    assert.strictEqual(unreleased.said.trim(), '', 'and a clean answer says nothing');
     cleanup(world.root);
   });
 });
@@ -191,10 +203,10 @@ describe('workkit state', () => {
     const world = mkWorld();
     const repo = mkRepo({ optIn: true });
     const named = runCli(world, ['state', repo], { env: withNode(world) });
-    expect(named.code, `exit 0, got: ${named.said}`).toBe(0);
-    expect(named.out, 'an opted-in repo').toBe('enabled\n');
+    assert.strictEqual(named.code, 0, `exit 0, got: ${named.said}`);
+    assert.strictEqual(named.out, 'enabled\n', 'an opted-in repo');
     const here = runCli(world, ['state'], { cwd: mkTmp('workkit-cli-'), env: withNode(world) });
-    expect(here.out, `a folder outside every repo, got: ${here.said}`).toBe('nogit\n');
+    assert.strictEqual(here.out, 'nogit\n', `a folder outside every repo, got: ${here.said}`);
     cleanup(repo);
     cleanup(world.root);
   });
@@ -206,11 +218,11 @@ describe('workkit: a verb\'s subcommands', () => {
       const world = mkWorld();
       for (const args of [[verb, 'dance'], [verb]]) {
         const { code, out, err } = runCli(world, args);
-        expect(code, `exit 1 for [${args}], got: ${out}${err}`).toBe(1);
-        expect(out, `nothing on stdout for [${args}]`).toBe('');
-        expect(lines(err).length, `one line for [${args}], got: ${err}`).toBe(1);
+        assert.strictEqual(code, 1, `exit 1 for [${args}], got: ${out}${err}`);
+        assert.strictEqual(out, '', `nothing on stdout for [${args}]`);
+        assert.strictEqual(lines(err).length, 1, `one line for [${args}], got: ${err}`);
         const missing = subs.filter((sub) => !new RegExp(`\\b${sub}\\b`).test(err));
-        expect(missing.join(', '), `the subcommands the line leaves out for [${args}], got: ${err}`).toBe('');
+        assert.deepStrictEqual(missing, [], `the subcommands the line leaves out for [${args}], got: ${err}`);
       }
       cleanup(world.root);
     });

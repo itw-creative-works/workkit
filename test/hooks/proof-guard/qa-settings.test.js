@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { mkRepo } = require('../../lib/script-shell');
 const {
   ROOT, packagesOf, pkgRecord, judge, denyOf, QA, QA_BLOCK, assertBlocks, passText, flip: realFlip, sessionOf,
@@ -42,19 +43,19 @@ describe('proof-guard: a settings value the merge set aside rides the qa flip', 
   test('case 8: every package proved and a fault on the repo file or the proof key: the flip passes, its context carrying the line', async () => {
     for (const fault of [PROOF_FAULT, REPO_BROKEN, MACHINE_PROOF]) {
       const msg = passText(await flip([fault], true), fault.line);
-      expect(msg.includes(fault.line), `the context carries the line, got: ${msg}`).toBeTruthy();
+      assert.ok(msg.includes(fault.line), `the context carries the line, got: ${msg}`);
     }
   });
 
   test('case 9: the same fault on a flip that blocks: the deny is the block, the line beside it', async () => {
     const deny = denyOf(await flip([PROOF_FAULT], false)) || '';
-    expect(deny.startsWith(`${BLOCKED}\n`), `the block first, got: ${deny}`).toBeTruthy();
-    expect(deny.includes(PROOF_FAULT.line), `the deny carries the line, got: ${deny}`).toBeTruthy();
+    assert.ok(deny.startsWith(`${BLOCKED}\n`), `the block first, got: ${deny}`);
+    assert.ok(deny.includes(PROOF_FAULT.line), `the deny carries the line, got: ${deny}`);
   });
 
   test('case 10: a fault on manager from the machine file alone: neither the pass nor the block carries it', async () => {
     const msg = passText(await flip([MACHINE_MANAGER], true), 'proved');
-    expect(!msg.includes(MACHINE_MANAGER.line), `the context leaves it out, got: ${msg}`).toBeTruthy();
+    assert.ok(!msg.includes(MACHINE_MANAGER.line), `the context leaves it out, got: ${msg}`);
     assertBlocks(await flip([MACHINE_MANAGER], false), BLOCKED, 'the block alone');
   });
 });

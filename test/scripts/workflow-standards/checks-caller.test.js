@@ -7,7 +7,8 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync, skipWithoutModes } = require('../../lib/platform');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { block, inlineValue, listValue, isContent } = require('../../lib/workflow-yaml');
 const { OLD_CHECKS, withSteps, withCloneStep } = require('../../lib/checks-template');
 const { cleanup, makeRepo, makeGhStub, readFile, runScript } = require('./helpers');
@@ -27,7 +28,7 @@ const trunkWorld = () => {
   const stub = makeGhStub({ repoRead: true, defaultBranch: 'trunk' });
   for (const args of [['symbolic-ref', 'HEAD', 'refs/heads/trunk'], ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk']]) {
     const res = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-    expect(res.status, `git ${args.join(' ')}: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `git ${args.join(' ')}: ${res.stderr}`);
   }
   const file = path.join(repo, '.github', 'workflows', 'checks.yml');
   const write = (body) => {
@@ -49,34 +50,34 @@ const trunkWorld = () => {
 const assertCaller = (body, output) => {
   const lines = body.split(/\r?\n/);
   const on = block(lines, 'on', 0);
-  expect(on, `a top-level on:, got: ${body}\n${output}`).toBeTruthy();
-  expect(block(on, 'pull_request', 2), `on: lists pull_request:, got: ${on.join('\n')}`).toBeTruthy();
+  assert.ok(on, `a top-level on:, got: ${body}\n${output}`);
+  assert.ok(block(on, 'pull_request', 2), `on: lists pull_request:, got: ${on.join('\n')}`);
   const push = block(on, 'push', 2);
-  expect(push, `on: lists push:, got: ${on.join('\n')}`).toBeTruthy();
+  assert.ok(push, `on: lists push:, got: ${on.join('\n')}`);
   const branches = block(push, 'branches', 4);
-  expect(branches, `on.push carries branches, got: ${push.join('\n')}`).toBeTruthy();
-  expect(listValue(branches).join(','), 'the push runs on the repo\'s default branch').toBe('trunk');
-  expect(block(push, 'paths-ignore', 4), 'and every push runs, the release commit\'s included').toBe(null);
+  assert.ok(branches, `on.push carries branches, got: ${push.join('\n')}`);
+  assert.deepStrictEqual(listValue(branches), ['trunk'], 'the push runs on the repo\'s default branch');
+  assert.strictEqual(block(push, 'paths-ignore', 4), null, 'and every push runs, the release commit\'s included');
   const jobs = block(lines, 'jobs', 0);
-  expect(jobs, `a top-level jobs:, got: ${body}`).toBeTruthy();
+  assert.ok(jobs, `a top-level jobs:, got: ${body}`);
   const names = jobs.slice(1).filter((l) => isContent(l) && /^ {2}\S/.test(l)).map((l) => l.trim().replace(/:.*$/, ''));
-  expect(names.join(','), 'two jobs, checks and release').toBe('checks,release');
+  assert.deepStrictEqual(names, ['checks', 'release'], 'two jobs, checks and release');
   const job = block(jobs, 'checks', 2);
   const uses = block(job, 'uses', 4);
   const secrets = block(job, 'secrets', 4);
-  expect(uses && secrets, `the job carries uses: and secrets:, got: ${job.join('\n')}`).toBeTruthy();
-  expect(inlineValue(uses), 'it calls the kit\'s ci.yml at main').toBe(USES);
-  expect(inlineValue(secrets), 'with the caller\'s secrets').toBe('inherit');
+  assert.ok(uses && secrets, `the job carries uses: and secrets:, got: ${job.join('\n')}`);
+  assert.strictEqual(inlineValue(uses), USES, 'it calls the kit\'s ci.yml at main');
+  assert.strictEqual(inlineValue(secrets), 'inherit', 'with the caller\'s secrets');
   const release = block(jobs, 'release', 2);
   const gate = block(release, 'if', 4);
   const perms = block(release, 'permissions', 4);
   const releaseUses = block(release, 'uses', 4);
-  expect(gate && perms && releaseUses, `the release job carries if:, permissions: and uses:, got: ${release.join('\n')}`).toBeTruthy();
-  expect(inlineValue(gate), 'the release job runs on a push alone').toBe("github.event_name == 'push'");
-  const granted = perms.slice(1).filter(isContent).map((l) => l.trim()).sort().join(',');
-  expect(granted, 'its token writes contents and actions, nothing else').toBe('actions: write,contents: write');
-  expect(inlineValue(releaseUses), 'it calls the kit\'s release.yml at main').toBe(RELEASE_USES);
-  expect(block(release, 'secrets', 4), 'and hands it no secrets, since it runs on the job\'s token alone').toBe(null);
+  assert.ok(gate && perms && releaseUses, `the release job carries if:, permissions: and uses:, got: ${release.join('\n')}`);
+  assert.strictEqual(inlineValue(gate), "github.event_name == 'push'", 'the release job runs on a push alone');
+  const granted = perms.slice(1).filter(isContent).map((l) => l.trim()).toSorted();
+  assert.deepStrictEqual(granted, ['actions: write', 'contents: write'], 'its token writes contents and actions, nothing else');
+  assert.strictEqual(inlineValue(releaseUses), RELEASE_USES, 'it calls the kit\'s release.yml at main');
+  assert.strictEqual(block(release, 'secrets', 4), null, 'and hands it no secrets, since it runs on the job\'s token alone');
 };
 
 const warnings = (output) => output.split('\n').filter((l) => l.includes(RUN_ADVICE) || l.includes(USES_ADVICE));
@@ -94,7 +95,7 @@ describe('standards.js: the checks.yml caller', () => {
     w.write(OLD_CHECKS);
     const output = w.heal();
     assertCaller(w.read(), output);
-    expect(warnings(output).length, `no step to move, got: ${warnings(output).join('\n')}`).toBe(0);
+    assert.strictEqual(warnings(output).length, 0, `no step to move, got: ${warnings(output).join('\n')}`);
     w.done();
   });
 
@@ -109,10 +110,10 @@ describe('standards.js: the checks.yml caller', () => {
     const output = w.heal();
     assertCaller(w.read(), output);
     const got = warnings(output);
-    expect(got.length, `one line per extra step, got: ${got.join('\n')}`).toBe(2);
+    assert.strictEqual(got.length, 2, `one line per extra step, got: ${got.join('\n')}`);
     const line = (step) => `checks.yml: replaced by the kit's caller; ${RUN_ADVICE}: ${step}`;
-    expect(got[0].endsWith(line('Install Hugo: sudo snap install hugo')), `the Hugo step, got: ${got[0]}`).toBeTruthy();
-    expect(got[1].endsWith(line('Install ffmpeg: sudo apt-get install -y ffmpeg')), `the ffmpeg step, got: ${got[1]}`).toBeTruthy();
+    assert.ok(got[0].endsWith(line('Install Hugo: sudo snap install hugo')), `the Hugo step, got: ${got[0]}`);
+    assert.ok(got[1].endsWith(line('Install ffmpeg: sudo apt-get install -y ffmpeg')), `the ffmpeg step, got: ${got[1]}`);
     w.done();
   });
 
@@ -123,9 +124,9 @@ describe('standards.js: the checks.yml caller', () => {
     const past = new Date('2001-01-01T00:00:00Z');
     fs.utimesSync(w.file, past, past);
     const output = w.heal();
-    expect(w.read(), 'the same bytes').toBe(once);
-    expect(fs.statSync(w.file).mtimeMs, `the file was never rewritten, got: ${output}`).toBe(past.getTime());
-    expect(warnings(output).length, 'and nothing to move').toBe(0);
+    assert.strictEqual(w.read(), once, 'the same bytes');
+    assert.strictEqual(fs.statSync(w.file).mtimeMs, past.getTime(), `the file was never rewritten, got: ${output}`);
+    assert.strictEqual(warnings(output).length, 0, 'and nothing to move');
     w.done();
   });
 
@@ -141,9 +142,9 @@ describe('standards.js: the checks.yml caller', () => {
     } finally {
       fs.chmodSync(folder, 0o755);
     }
-    expect(w.read(), 'the same bytes').toBe(once);
-    expect(output.includes('checks: could not'), `nothing was tried, so nothing failed, got: ${output}`).toBe(false);
-    expect(fs.readdirSync(folder), 'and no temp file appeared').toEqual(['checks.yml']);
+    assert.strictEqual(w.read(), once, 'the same bytes');
+    assert.strictEqual(output.includes('checks: could not'), false, `nothing was tried, so nothing failed, got: ${output}`);
+    assert.deepStrictEqual(fs.readdirSync(folder), ['checks.yml'], 'and no temp file appeared');
     w.done();
   });
 
@@ -154,12 +155,12 @@ describe('standards.js: the checks.yml caller', () => {
     const lines = res.output.split('\n').map((l) => l.trimEnd());
     const forms = lines.findIndex((l) => l.endsWith('issue forms: could not write .github/ISSUE_TEMPLATE'));
     const checks = lines.findIndex((l) => l.endsWith('checks: could not write .github/workflows/checks.yml'));
-    expect(forms, `the issue forms step says it could not write its folder, got: ${res.output}`).not.toBe(-1);
-    expect(checks > forms, `then the checks step, later in the same heal, says it could not write the caller, got: ${res.output}`).toBe(true);
-    expect(res.code, `the run is flagged, got: ${res.output}`).toBe(1);
+    assert.notStrictEqual(forms, -1, `the issue forms step says it could not write its folder, got: ${res.output}`);
+    assert.strictEqual(checks > forms, true, `then the checks step, later in the same heal, says it could not write the caller, got: ${res.output}`);
+    assert.strictEqual(res.code, 1, `the run is flagged, got: ${res.output}`);
     const left = fs.readdirSync(w.repo, { recursive: true }).filter((p) => p.split(path.sep)[0] !== '.git' && p.includes('.tmp'));
-    expect(JSON.stringify(left), 'no temp file anywhere in the repo').toBe('[]');
-    expect(fs.readFileSync(path.join(w.repo, '.github'), 'utf8'), 'and the file stands as it was').toBe('a file\n');
+    assert.deepStrictEqual(left, [], 'no temp file anywhere in the repo');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, '.github'), 'utf8'), 'a file\n', 'and the file stands as it was');
     w.done();
   });
 
@@ -168,10 +169,10 @@ describe('standards.js: the checks.yml caller', () => {
     w.heal();
     const once = w.read();
     const edited = once.replace('ci.yml@main', 'ci.yml@v9');
-    expect(edited !== once, `the caller names ci.yml@main to edit, got: ${once}`).toBeTruthy();
+    assert.notStrictEqual(edited, once, `the caller names ci.yml@main to edit, got: ${once}`);
     w.write(edited);
     w.heal();
-    expect(w.read(), 'the caller as the kit wrote it').toBe(once);
+    assert.strictEqual(w.read(), once, 'the caller as the kit wrote it');
     w.done();
   });
 });
@@ -183,7 +184,7 @@ describe('standards.js: every other customization a replaced copy held is named'
   const after = (anchor, lines) => {
     const all = ON_TRUNK.split('\n');
     const at = all.indexOf(anchor);
-    expect(at >= 0, `the old template carries ${JSON.stringify(anchor)}`).toBeTruthy();
+    assert.ok(at >= 0, `the old template carries ${JSON.stringify(anchor)}`);
     return [...all.slice(0, at + 1), ...lines, ...all.slice(at + 1)].join('\n');
   };
   // ON_TRUNK with the line equal to `from` swapped for `lines`.
@@ -232,8 +233,8 @@ describe('standards.js: every other customization a replaced copy held is named'
       const output = w.heal();
       assertCaller(w.read(), output);
       const got = output.split('\n').filter((l) => l.includes('checks.yml: replaced by the kit\'s caller; '));
-      expect(got.length, `one line, got: ${got.join('\n')}`).toBe(1);
-      expect(got[0].endsWith(`checks.yml: replaced by the kit's caller; ${line}`), `the line, got: ${got[0]}`).toBeTruthy();
+      assert.strictEqual(got.length, 1, `one line, got: ${got.join('\n')}`);
+      assert.ok(got[0].endsWith(`checks.yml: replaced by the kit's caller; ${line}`), `the line, got: ${got[0]}`);
       w.done();
     });
   }
@@ -244,7 +245,7 @@ describe('standards.js: every other customization a replaced copy held is named'
       w.write(body);
       const output = w.heal();
       assertCaller(w.read(), output);
-      expect(!output.includes('checks.yml: replaced by the kit\'s caller; '), `nothing named, got: ${output}`).toBeTruthy();
+      assert.ok(!output.includes('checks.yml: replaced by the kit\'s caller; '), `nothing named, got: ${output}`);
       w.done();
     }
   });
@@ -259,11 +260,11 @@ describe('standards.js: a default branch nothing names', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, OLD_CHECKS);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(readFile(file), 'the copy as it was').toBe(OLD_CHECKS);
+    assert.strictEqual(readFile(file), OLD_CHECKS, 'the copy as it was');
     const said = output.split('\n').filter((l) => l.includes('cannot tell the default branch'));
-    expect(said.length, `one warning, got: ${output}`).toBe(1);
-    expect(said[0].includes('git remote set-head origin -a'), `it names the fix, got: ${said[0]}`).toBeTruthy();
-    expect(output.includes('not fully standardized'), 'the run is flagged').toBeTruthy();
+    assert.strictEqual(said.length, 1, `one warning, got: ${output}`);
+    assert.ok(said[0].includes('git remote set-head origin -a'), `it names the fix, got: ${said[0]}`);
+    assert.ok(output.includes('not fully standardized'), 'the run is flagged');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -271,9 +272,9 @@ describe('standards.js: a default branch nothing names', () => {
     const repo = makeRepo({ remote: false });
     const stub = makeGhStub();
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(!fs.existsSync(path.join(repo, '.github', 'workflows', 'checks.yml')), 'no checks.yml').toBeTruthy();
-    expect(output.includes('checks: no origin remote'), `a skip, got: ${output}`).toBeTruthy();
-    expect(!output.includes('cannot tell the default branch'), 'no warning').toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(repo, '.github', 'workflows', 'checks.yml')), 'no checks.yml');
+    assert.ok(output.includes('checks: no origin remote'), `a skip, got: ${output}`);
+    assert.ok(!output.includes('cannot tell the default branch'), 'no warning');
     cleanup(repo); cleanup(stub.dir);
   });
 });
@@ -285,9 +286,9 @@ describe('standards.js: the kit\'s own checkout', () => {
     const own = withSteps(OLD_CHECKS, ['      - name: Windows leg', '        run: echo win']);
     w.write(own);
     const output = w.heal();
-    expect(w.read(), 'the file as it was').toBe(own);
-    expect(output.includes('checks: this is the workkit kit'), `a skip naming why, got: ${output}`).toBeTruthy();
-    expect(warnings(output).length, 'and nothing to move').toBe(0);
+    assert.strictEqual(w.read(), own, 'the file as it was');
+    assert.ok(output.includes('checks: this is the workkit kit'), `a skip naming why, got: ${output}`);
+    assert.strictEqual(warnings(output).length, 0, 'and nothing to move');
     w.done();
   });
 });

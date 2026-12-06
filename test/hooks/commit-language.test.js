@@ -3,7 +3,8 @@
 // subject is not Conventional Commits or carries a version outside a release commit, is denied. The real
 // commit-msg run is test/scripts/githooks.test.js.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
 const judge = (message) => mods('commit-language').commitLanguageVerdict(message);
@@ -18,13 +19,13 @@ const LENGTH = (n) => `commit-language: BLOCKED this commit: the subject line is
 const VERSION = (subject) => `commit-language: BLOCKED this commit: the subject line carries a version number: ${subject}\nOnly the release commit names a version, as chore(release): <x.y.z>. Describe the change instead; the version bump is its own commit.`;
 
 const bounces = async (message, want) => {
-  expect(denyOf(await judge(message)), `must bounce: ${message}`).toBe(want);
+  assert.strictEqual(denyOf(await judge(message)), want, `must bounce: ${message}`);
 };
 
 const passes = async (message) => {
   const r = await judge(message);
-  expect(denyOf(r), `must pass: ${message}`).toBe(null);
-  expect(textOf(r), `silently: ${message}`).toBe('');
+  assert.strictEqual(denyOf(r), null, `must pass: ${message}`);
+  assert.strictEqual(textOf(r), '', `silently: ${message}`);
 };
 
 describe('commit-language: bounced messages', () => {
@@ -112,7 +113,7 @@ describe('commit-language: subject format hardening', () => {
 
   test('72 characters of multi-byte text under LC_ALL=C: exit 0: characters, not bytes', async () => {
     const subject = `feat: ${'a'.repeat(62)} ${String.fromCharCode(0x2026)} b`;
-    expect([...subject].length, 'the fixture is exactly at the limit').toBe(72);
+    assert.strictEqual([...subject].length, 72, 'the fixture is exactly at the limit');
     await passes(subject);
   });
 

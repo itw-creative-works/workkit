@@ -8,8 +8,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('../lib/run');
 const { bounded } = require('../lib/bounded');
+const { pause } = require('../lib/pause');
 const {
   ok, skip, info, warn,
 } = require('../lib/voice');
@@ -96,7 +98,7 @@ const pagesServed = async (kit, slug, sha, url) => {
       skip(`site: GitHub Pages has not served the publish after ${kit.pagesWait}s, so the token was not handed over; open ${url} and paste \`gh auth token\` on its Settings page`);
       return false;
     }
-    await new Promise((resolve) => { setTimeout(resolve, PAGES_EVERY_S * 1000); });
+    await sleep(PAGES_EVERY_S * 1000);
     waited += PAGES_EVERY_S;
   }
 };
@@ -121,13 +123,13 @@ const guardPage = (kit, page) => {
   const linger = () => {
     if (waited) return waited;
     until = Date.now() + PAGE_LINGER_MS;
-    waited = new Promise((resolve) => { setTimeout(resolve, PAGE_LINGER_MS); }).then(done);
+    waited = sleep(PAGE_LINGER_MS).then(done);
     return waited;
   };
   // An end by process.exit that no timer reached waits blocked, for what is left of the wait.
   function atExit() {
     const left = until === null ? PAGE_LINGER_MS : Math.max(0, until - Date.now());
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, left);
+    pause(left / 1000);
     remove();
   }
   const ending = (code) => () => {

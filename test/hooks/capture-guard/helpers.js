@@ -4,7 +4,8 @@
 // hooks/mods/capture-guard.js takes, the two refusals, and the two route
 // sentences findingsRoute in hooks/mods/settings.js answers.
 
-const { expect, WORKKIT_DIR: W } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { WORKKIT_DIR: W } = require('../../lib/harness');
 const { mods } = require('../../lib/mods-inputs');
 // The read refusal, shared with the wiring suites.
 const { CAPTURE_READ: READ } = require('../../lib/mod-fixtures.mjs');
@@ -44,14 +45,14 @@ const grep = (input, facts) => judge('Grep', input, facts);
 
 /** Asserts the call is refused with exactly `expected`. */
 const refuses = async (call, expected, label) => {
-  expect(denyOf(await call), `must block: ${label}`).toBe(expected);
+  assert.strictEqual(denyOf(await call), expected, `must block: ${label}`);
 };
 
 /** Asserts the call passes, saying nothing. */
 const allows = async (call, label) => {
   const r = await call;
-  expect(denyOf(r), `must pass: ${label}`).toBe(null);
-  expect(r ?? null, `silently: ${label}`).toBe(null);
+  assert.strictEqual(denyOf(r), null, `must pass: ${label}`);
+  assert.strictEqual(r ?? null, null, `silently: ${label}`);
 };
 
 module.exports = {

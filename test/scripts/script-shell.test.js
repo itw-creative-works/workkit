@@ -8,11 +8,12 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, SPAWN_DEADLINE,
+  describe, test, run, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, NO_RC, shellPath, which, joinPath, stubToolJs, handOverJs, spawnBash, NODE_DIR, SYSTEM_PATH,
+  IS_WINDOWS, NO_RC, shellPath, which, joinPath, stubToolJs, handOverJs, linkTool, spawnBash, NODE_DIR, SYSTEM_PATH,
 } = require('../lib/platform');
 const { reviewMarkerPath, suiteLogPath, suiteMarkerPath, treeHash } = require('../lib/suite-record');
 const { recordingNode } = require('../lib/node-fakes');
@@ -77,7 +78,7 @@ const DUMPING = 'node dump.js && echo ran-$((1+1)) && node -e "process.exit(Numb
 const npmCall = (world, repo, extra, args = ['test']) => {
   const dump = path.join(world.root, `npm-env-${path.basename(repo)}.json`);
   const res = npm(world, repo, args, 'sh', { ...extra, WK_DUMP: dump });
-  expect(res.code, `the plain run read npm's env, got: ${res.out} ${res.err}`).toBe(0);
+  assert.strictEqual(res.code, 0, `the plain run read npm's env, got: ${res.out} ${res.err}`);
   return JSON.parse(fs.readFileSync(dump, 'utf8'));
 };
 
@@ -89,7 +90,7 @@ const asNpm = (repo, call, over = {}, args = '') => {
   const res = spawnBash([...NO_RC, shellPath(path.join(ROOT, 'workflow', 'script-shell.sh')), '-c', `${call.npm_lifecycle_script}${args}`], {
     cwd: repo, env: { ...call, ...over }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `the wrapper finished: ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `the wrapper finished: ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
@@ -140,10 +141,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { test: 'node -e "console.log(\'streamed-green\')"' } });
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test']);
-      expect(res.code, `exit 0, got: ${res.err}`).toBe(0);
-      expect(res.out.includes('streamed-green'), `the script's output reaches the caller, got: ${res.out}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
+      assert.ok(res.out.includes('streamed-green'), `the script's output reaches the caller, got: ${res.out}`);
       assertRecord(recorded(world, repo), tree, 'the record holds the working tree it proved');
-      expect(packaged(world, repo), 'the whole root suite never writes the package record').toBe(undefined);
+      assert.strictEqual(packaged(world, repo), undefined, 'the whole root suite never writes the package record');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -151,9 +152,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'echo streamed-red && exit 3' } });
       const res = npm(world, repo, ['test']);
-      expect(res.code, `the script's code comes back, got: ${res.code} ${res.err}`).toBe(3);
-      expect(res.out.includes('streamed-red'), `the failure output reaches the caller, got: ${res.out}`).toBeTruthy();
-      expect(recorded(world, repo), 'a red run proves nothing').toBe(undefined);
+      assert.strictEqual(res.code, 3, `the script's code comes back, got: ${res.code} ${res.err}`);
+      assert.ok(res.out.includes('streamed-red'), `the failure output reaches the caller, got: ${res.out}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'a red run proves nothing');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -161,10 +162,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'echo edited > app.js' } });
       const res = npm(world, repo, ['test']);
-      expect(res.code, 'the run itself is green').toBe(0);
-      expect(recorded(world, repo), 'the tree it ended on is not the tree it proved').toBe(undefined);
-      expect(res.out.includes('script-shell: the suite passed, but the tree changed during the run, so no record was written; run npm test again\n'),
-        `one line on the terminal says why, got: ${res.out}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, 'the run itself is green');
+      assert.strictEqual(recorded(world, repo), undefined, 'the tree it ended on is not the tree it proved');
+      assert.ok(res.out.includes('script-shell: the suite passed, but the tree changed during the run, so no record was written; run npm test again\n'), `one line on the terminal says why, got: ${res.out}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -183,12 +183,12 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       ].join('\n'));
       const repo = mkRepo({ scripts: { test: ': > "$WK_FLAG"' } });
       const res = npm(world, repo, ['test'], world.wrapper, { PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH), WK_FLAG: shellPath(flag) });
-      expect(fs.existsSync(flag), 'the suite ran and left its flag').toBeTruthy();
-      expect(res.code, `a green run with no hash is not green, got: ${res.code} ${res.out} ${res.err}`).toBe(1);
-      expect(res.out.includes('script-shell: the suite passed, but the tree of ')
-        && res.out.includes(' could not be hashed, so no record was written\n'), `the line names the hash, got: ${res.out}`).toBeTruthy();
-      expect(!res.out.includes('the tree changed during the run'), `never read as a changed tree, got: ${res.out}`).toBeTruthy();
-      expect(recorded(world, repo), 'no record was written').toBe(undefined);
+      assert.ok(fs.existsSync(flag), 'the suite ran and left its flag');
+      assert.strictEqual(res.code, 1, `a green run with no hash is not green, got: ${res.code} ${res.out} ${res.err}`);
+      assert.ok(res.out.includes('script-shell: the suite passed, but the tree of ')
+        && res.out.includes(' could not be hashed, so no record was written\n'), `the line names the hash, got: ${res.out}`);
+      assert.ok(!res.out.includes('the tree changed during the run'), `never read as a changed tree, got: ${res.out}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'no record was written');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -207,17 +207,17 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       fs.rmSync(onPath, { force: true });
 
       const byName = asNpm(repo, call, { npm_node_execpath: npmNode });
-      expect(byName.code, `exit 0, got: ${byName.out} ${byName.err}`).toBe(0);
-      expect(shellStarts(named).length, `script-shell.js ran under the named node, its starts: ${JSON.stringify(readArgv(named))}`).toBe(1);
-      expect(shellStarts(onPath), 'and never under the node on PATH').toEqual([]);
+      assert.strictEqual(byName.code, 0, `exit 0, got: ${byName.out} ${byName.err}`);
+      assert.strictEqual(shellStarts(named).length, 1, `script-shell.js ran under the named node, its starts: ${JSON.stringify(readArgv(named))}`);
+      assert.deepStrictEqual(shellStarts(onPath), [], 'and never under the node on PATH');
       assertRecord(recorded(world, repo), tree, 'the run under the named node records the tree');
 
       fs.rmSync(suiteMarkerPath(world.workflowHome, repo));
       fs.rmSync(named, { force: true });
       const byPath = asNpm(repo, call, { npm_node_execpath: undefined });
-      expect(byPath.code, `exit 0, got: ${byPath.out} ${byPath.err}`).toBe(0);
-      expect(shellStarts(onPath).length, `script-shell.js ran under the node on PATH, its starts: ${JSON.stringify(readArgv(onPath))}`).toBe(1);
-      expect(shellStarts(named), 'and never under the one no longer named').toEqual([]);
+      assert.strictEqual(byPath.code, 0, `exit 0, got: ${byPath.out} ${byPath.err}`);
+      assert.strictEqual(shellStarts(onPath).length, 1, `script-shell.js ran under the node on PATH, its starts: ${JSON.stringify(readArgv(onPath))}`);
+      assert.deepStrictEqual(shellStarts(named), [], 'and never under the one no longer named');
       assertRecord(recorded(world, repo), tree, 'the run under the node on PATH records the tree');
       cleanup(world.root); cleanup(repo);
     });
@@ -240,14 +240,13 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
           for (const code of ['0', '3']) {
             const res = asNpm(repo, call, { npm_node_execpath: older, WK_CODE: code, ...env }, args);
             const said = linesOfBoth(res);
-            expect(res.code, `${label}, exit ${code}: the script's own code, got: ${res.out} ${res.err}`).toBe(Number(code));
-            expect(said.filter((line) => line === 'ran-2').length, `${label}, exit ${code}: the script ran once, got: ${res.out} ${res.err}`).toBe(1);
-            expect(said.filter((line) => line === LINE).length, `${label}, exit ${code}: the unrecorded line ${settings ? 'once' : 'never'}, got: ${res.out} ${res.err}`)
-              .toBe(settings ? 1 : 0);
+            assert.strictEqual(res.code, Number(code), `${label}, exit ${code}: the script's own code, got: ${res.out} ${res.err}`);
+            assert.strictEqual(said.filter((line) => line === 'ran-2').length, 1, `${label}, exit ${code}: the script ran once, got: ${res.out} ${res.err}`);
+            assert.strictEqual(said.filter((line) => line === LINE).length, settings ? 1 : 0, `${label}, exit ${code}: the unrecorded line ${settings ? 'once' : 'never'}, got: ${res.out} ${res.err}`);
           }
         }
-        expect(recorded(world, repo), `${kind}: no record was written`).toBe(undefined);
-        expect(packaged(world, repo), `${kind}: and no package record`).toBe(undefined);
+        assert.strictEqual(recorded(world, repo), undefined, `${kind}: no record was written`);
+        assert.strictEqual(packaged(world, repo), undefined, `${kind}: and no package record`);
         cleanup(repo);
       }
       cleanup(world.root);
@@ -263,10 +262,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       git(repo, 'config', '--local', '--unset', 'core.hooksPath');
       const res = asNpm(repo, call, { npm_node_execpath: older, WK_CODE: '3' });
       const said = linesOfBoth(res);
-      expect(res.code, `the script's own code, got: ${res.out} ${res.err}`).toBe(3);
-      expect(said.filter((line) => line === 'ran-2').length, `the script ran once, got: ${res.out} ${res.err}`).toBe(1);
-      expect(said.filter((line) => line === FLOOR).length, `the floor line once, got: ${res.out} ${res.err}`).toBe(1);
-      expect(hooksPathOf(repo), 'core.hooksPath is the script\'s, never put back').toBe('.husky/_');
+      assert.strictEqual(res.code, 3, `the script's own code, got: ${res.out} ${res.err}`);
+      assert.strictEqual(said.filter((line) => line === 'ran-2').length, 1, `the script ran once, got: ${res.out} ${res.err}`);
+      assert.strictEqual(said.filter((line) => line === FLOOR).length, 1, `the floor line once, got: ${res.out} ${res.err}`);
+      assert.strictEqual(hooksPathOf(repo), '.husky/_', 'core.hooksPath is the script\'s, never put back');
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -280,13 +279,13 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       } });
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test'], kit.shell, { ...kit.env, WK_COPY: shellPath(kit.file) });
-      expect(res.code, `exit 0, got: ${res.code} ${res.err}`).toBe(0);
-      expect(res.out.includes('rewrote'), `the suite ran to its end, got: ${res.out}`).toBeTruthy();
-      expect(fs.readFileSync(kit.file, 'utf8').split('\n')[0], 'the wrapper on disk was rewritten while it ran').toBe('# a line added while the suite ran');
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
+      assert.ok(res.out.includes('rewrote'), `the suite ran to its end, got: ${res.out}`);
+      assert.strictEqual(fs.readFileSync(kit.file, 'utf8').split('\n')[0], '# a line added while the suite ran', 'the wrapper on disk was rewritten while it ran');
       // The body's lines reach stdout through the log; its closing line is the one expected.
       const shellLines = res.out.split('\n').filter((l) => l.startsWith('script-shell:'));
-      expect(!`${res.out}${res.err}`.includes('command not found') && !res.err.includes('script-shell:')
-        && shellLines.every((l) => l === 'script-shell: exit 0'), `the running shell read no fragment, got: ${res.out} ${res.err}`).toBeTruthy();
+      assert.ok(!`${res.out}${res.err}`.includes('command not found') && !res.err.includes('script-shell:')
+        && shellLines.every((l) => l === 'script-shell: exit 0'), `the running shell read no fragment, got: ${res.out} ${res.err}`);
       assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       cleanup(world.root); cleanup(repo);
     });
@@ -298,10 +297,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       fs.mkdirSync(path.join(world.workflowHome, 'markers'), { recursive: true });
       fs.writeFileSync(path.join(world.workflowHome, 'markers', 'claude-suite-marker'), '');
       const res = npm(world, repo, ['test'], kit.shell, kit.env);
-      expect(res.code, `a green run with no record is not green, got: ${res.code} ${res.err}`).toBe(1);
-      expect(res.out.includes('script-shell: the suite passed, but the record of ')
-        && res.out.includes(' could not be written'), `the script-shell line says why, got: ${res.out}`).toBeTruthy();
-      expect(recorded(world, repo), 'no record was written').toBe(undefined);
+      assert.strictEqual(res.code, 1, `a green run with no record is not green, got: ${res.code} ${res.err}`);
+      assert.ok(res.out.includes('script-shell: the suite passed, but the record of ')
+        && res.out.includes(' could not be written'), `the script-shell line says why, got: ${res.out}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'no record was written');
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -312,9 +311,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { test: 'node -e "process.exit(0)"' } });
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test', '--', 'only/one.test.js']);
-      expect(res.code, `exit 0, got: ${res.err}`).toBe(0);
-      expect(packaged(world, repo), 'the tree it ran on, then the root package').toBe(JSON.stringify([`${tree} .`]));
-      expect(recorded(world, repo), 'a narrowed run never touches the suite record').toBe(undefined);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
+      assert.deepStrictEqual(packaged(world, repo), [`${tree} .`], 'the tree it ran on, then the root package');
+      assert.strictEqual(recorded(world, repo), undefined, 'a narrowed run never touches the suite record');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -325,24 +324,24 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       });
       const tree = treeHash(repo);
       const res = npm(world, path.join(repo, 'packages', 'foo'), ['test']);
-      expect(res.code, `exit 0, got: ${res.err}`).toBe(0);
-      expect(res.out.includes('nested-ran'), `the nested script ran, got: ${res.out}`).toBeTruthy();
-      expect(packaged(world, repo), 'the folder relative to the root').toBe(JSON.stringify([`${tree} packages/foo`]));
-      expect(recorded(world, repo), 'a nested suite is not the root suite').toBe(undefined);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
+      assert.ok(res.out.includes('nested-ran'), `the nested script ran, got: ${res.out}`);
+      assert.deepStrictEqual(packaged(world, repo), [`${tree} packages/foo`], 'the folder relative to the root');
+      assert.strictEqual(recorded(world, repo), undefined, 'a nested suite is not the root suite');
       cleanup(world.root); cleanup(repo);
     });
 
-    test('a workspace member run from the root (-w) green: the package record holds its folder', () => {
+    test('a workspace package run from the root (-w) green: the package record holds its folder', () => {
       const world = mkWorld();
       const repo = mkRepo({ workspaces: ['packages/*'], scripts: { test: 'exit 0' } }, {
-        'packages/foo/package.json': { name: 'foo', scripts: { test: 'echo member-ran' } },
+        'packages/foo/package.json': { name: 'foo', scripts: { test: 'echo package-ran' } },
       });
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test', '-w', 'foo']);
-      expect(res.code, `exit 0, got: ${res.err}`).toBe(0);
-      expect(res.out.includes('member-ran'), `the member's script ran, got: ${res.out}`).toBeTruthy();
-      expect(packaged(world, repo), "the member's folder, never the root").toBe(JSON.stringify([`${tree} packages/foo`]));
-      expect(recorded(world, repo), "a member's suite is not the root suite").toBe(undefined);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
+      assert.ok(res.out.includes('package-ran'), `the workspace package's script ran, got: ${res.out}`);
+      assert.deepStrictEqual(packaged(world, repo), [`${tree} packages/foo`], "the workspace package's folder, never the root");
+      assert.strictEqual(recorded(world, repo), undefined, "a workspace package's suite is not the root suite");
       cleanup(world.root); cleanup(repo);
     });
 
@@ -350,9 +349,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'node -e "process.exit(3)"' } });
       const res = npm(world, repo, ['test', '--', 'only/one.test.js']);
-      expect(res.code, `the script's code comes back, got: ${res.code} ${res.err}`).toBe(3);
-      expect(packaged(world, repo), 'a red run proves nothing').toBe(undefined);
-      expect(recorded(world, repo), 'and no suite record either').toBe(undefined);
+      assert.strictEqual(res.code, 3, `the script's code comes back, got: ${res.code} ${res.err}`);
+      assert.strictEqual(packaged(world, repo), undefined, 'a red run proves nothing');
+      assert.strictEqual(recorded(world, repo), undefined, 'and no suite record either');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -360,11 +359,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'echo edited > app.js' } });
       const res = npm(world, repo, ['test', '--', 'only/one.test.js']);
-      expect(fs.readFileSync(path.join(repo, 'app.js'), 'utf8').startsWith('edited'), 'the script edited the file').toBe(true);
-      expect(packaged(world, repo), 'the tree it ended on is not the tree it ran on').toBe(undefined);
-      expect(res.code, `a green run whose tree changed still exits 0, got: ${res.code} ${res.err}`).toBe(0);
-      expect(/^script-shell: the run passed, but the tree changed during it, /m.test(`${res.out}\n${res.err}`),
-        `the package run's line says the tree changed, got: ${res.out} ${res.err}`).toBeTruthy();
+      assert.strictEqual(fs.readFileSync(path.join(repo, 'app.js'), 'utf8').startsWith('edited'), true, 'the script edited the file');
+      assert.strictEqual(packaged(world, repo), undefined, 'the tree it ended on is not the tree it ran on');
+      assert.strictEqual(res.code, 0, `a green run whose tree changed still exits 0, got: ${res.code} ${res.err}`);
+      assert.match(`${res.out}\n${res.err}`, /^script-shell: the run passed, but the tree changed during it, /m, `the package run's line says the tree changed, got: ${res.out} ${res.err}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -374,33 +372,33 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         'packages/foo/package.json': { name: 'foo', scripts: { test: 'exit 0' } },
       });
       const tree = treeHash(repo);
-      expect(npm(world, repo, ['test', '--', 'only/one.test.js']).code, 'the narrowed root run is green').toBe(0);
-      expect(npm(world, path.join(repo, 'packages', 'foo'), ['test']).code, 'the nested run is green').toBe(0);
-      expect(packaged(world, repo), 'one line per package, each on the tree').toBe(JSON.stringify([`${tree} .`, `${tree} packages/foo`]));
+      assert.strictEqual(npm(world, repo, ['test', '--', 'only/one.test.js']).code, 0, 'the narrowed root run is green');
+      assert.strictEqual(npm(world, path.join(repo, 'packages', 'foo'), ['test']).code, 0, 'the nested run is green');
+      assert.deepStrictEqual(packaged(world, repo), [`${tree} .`, `${tree} packages/foo`], 'one line per package, each on the tree');
       cleanup(world.root); cleanup(repo);
     });
 
-    test("workspace members run with -w each record on their own id: an edit in one leaves the other's line proved", () => {
+    test("workspace packages run with -w each record on their own id: an edit in one leaves the other's line proved", () => {
       const world = mkWorld();
-      const member = (name, extra = {}) => ({ name, version: '1.0.0', scripts: { test: 'exit 0' }, ...extra });
+      const packageFile = (name, extra = {}) => ({ name, version: '1.0.0', scripts: { test: 'exit 0' }, ...extra });
       const repo = mkRepo({ private: true, workspaces: ['packages/*'], scripts: { test: 'exit 0' } }, {
-        'packages/a/package.json': member('a'),
+        'packages/a/package.json': packageFile('a'),
         'packages/a/index.js': 'module.exports = 1;\n',
-        'packages/b/package.json': member('b'),
+        'packages/b/package.json': packageFile('b'),
         'packages/b/index.js': 'module.exports = 2;\n',
-        'packages/c/package.json': member('c', { dependencies: { a: '1.0.0' } }),
+        'packages/c/package.json': packageFile('c', { dependencies: { a: '1.0.0' } }),
       });
-      // Each member's id: the tree less the members it neither is nor depends on.
+      // Each package's id: the tree less the workspace packages it neither is nor depends on.
       const aId = treeHash(repo, ['packages/b', 'packages/c']);
-      expect(npm(world, repo, ['test', '-w', 'a']).code, 'a is green').toBe(0);
-      expect(npm(world, repo, ['test', '-w', 'b']).code, 'b is green').toBe(0);
+      assert.strictEqual(npm(world, repo, ['test', '-w', 'a']).code, 0, 'a is green');
+      assert.strictEqual(npm(world, repo, ['test', '-w', 'b']).code, 0, 'b is green');
       fs.writeFileSync(path.join(repo, 'packages', 'b', 'index.js'), 'module.exports = 20;\n');
       const bId = treeHash(repo, ['packages/a', 'packages/c']);
-      expect(npm(world, repo, ['test', '-w', 'b']).code, 'b is green after its edit').toBe(0);
-      expect(JSON.stringify(JSON.parse(packaged(world, repo)).sort()), "a's line unchanged, b's on its new id").toBe(JSON.stringify([`${aId} packages/a`, `${bId} packages/b`].sort()));
+      assert.strictEqual(npm(world, repo, ['test', '-w', 'b']).code, 0, 'b is green after its edit');
+      assert.deepStrictEqual(packaged(world, repo).sort(), [`${aId} packages/a`, `${bId} packages/b`].sort(), "a's line unchanged, b's on its new id");
       const root = git(repo, 'rev-parse', '--show-toplevel');
       const [proved] = kitUnder(world.env, 'records.js', 'pkgHolds', [[root, treeId(root, 'packages/a'), 'packages/a']]);
-      expect(proved, 'a is still proved on the tree as it is now').toBe(true);
+      assert.strictEqual(proved, true, 'a is still proved on the tree as it is now');
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -410,11 +408,11 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'node -e "console.log(\'streamed-green\')"' } });
       const res = npm(world, repo, ['test'], world.wrapper, { CI: 'true' });
-      expect(res.code, `exit 0, got: ${res.code} ${res.err}`).toBe(0);
-      expect(res.out.includes('streamed-green'), `the suite ran as today, got: ${res.out}`).toBeTruthy();
-      expect(recorded(world, repo), 'a run with CI set records nothing').toBe(undefined);
-      expect(res.out.split(/\r?\n/).includes(CI_SUITE_LINE), `the suite line on stdout, got: ${res.out}`).toBeTruthy();
-      expect(res.err.includes('CI is set'), `never on stderr, got: ${res.err}`).toBe(false);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
+      assert.ok(res.out.includes('streamed-green'), `the suite ran as today, got: ${res.out}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'a run with CI set records nothing');
+      assert.ok(res.out.split(/\r?\n/).includes(CI_SUITE_LINE), `the suite line on stdout, got: ${res.out}`);
+      assert.strictEqual(res.err.includes('CI is set'), false, `never on stderr, got: ${res.err}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -422,11 +420,11 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'node -e "process.exit(0)"' } });
       const res = npm(world, repo, ['test', '--', 'only/one.test.js'], world.wrapper, { CI: 'true' });
-      expect(res.code, `exit 0, got: ${res.code} ${res.err}`).toBe(0);
-      expect(packaged(world, repo), 'a run with CI set writes no package record').toBe(undefined);
-      expect(recorded(world, repo), 'and no suite record').toBe(undefined);
-      expect(res.out.split(/\r?\n/).includes(CI_RUN_LINE), `the run line on stdout, got: ${res.out}`).toBeTruthy();
-      expect(res.err.includes('CI is set'), `never on stderr, got: ${res.err}`).toBe(false);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
+      assert.strictEqual(packaged(world, repo), undefined, 'a run with CI set writes no package record');
+      assert.strictEqual(recorded(world, repo), undefined, 'and no suite record');
+      assert.ok(res.out.split(/\r?\n/).includes(CI_RUN_LINE), `the run line on stdout, got: ${res.out}`);
+      assert.strictEqual(res.err.includes('CI is set'), false, `never on stderr, got: ${res.err}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -434,9 +432,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'node -e "process.exit(0)"' } });
       const res = npm(world, repo, ['test', '--', 'only/one.test.js'], world.wrapper, { CI: 'false' });
-      expect(res.code, `exit 0, got: ${res.code} ${res.err}`).toBe(0);
-      expect(packaged(world, repo), 'CI=false writes no package record').toBe(undefined);
-      expect(linesOfBoth(res).includes(CI_RUN_LINE), `the run line, got: ${res.out} ${res.err}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
+      assert.strictEqual(packaged(world, repo), undefined, 'CI=false writes no package record');
+      assert.ok(linesOfBoth(res).includes(CI_RUN_LINE), `the run line, got: ${res.out} ${res.err}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -445,10 +443,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         const world = mkWorld();
         const repo = mkRepo({ scripts: { test: 'echo edited > app.js' } });
         const res = npm(world, repo, args, world.wrapper, { CI: 'true' });
-        expect(res.code, `${label}: exit 0, got: ${res.code} ${res.err}`).toBe(0);
-        expect(linesOfBoth(res).includes(line), `${label}: the CI line, got: ${res.out} ${res.err}`).toBeTruthy();
-        expect(`${res.out}${res.err}`.includes('the tree changed during'), `${label}: no tree-changed line, got: ${res.out} ${res.err}`).toBe(false);
-        expect(recorded(world, repo) === undefined && packaged(world, repo) === undefined, `${label}: no record of either kind`).toBe(true);
+        assert.strictEqual(res.code, 0, `${label}: exit 0, got: ${res.code} ${res.err}`);
+        assert.ok(linesOfBoth(res).includes(line), `${label}: the CI line, got: ${res.out} ${res.err}`);
+        assert.strictEqual(`${res.out}${res.err}`.includes('the tree changed during'), false, `${label}: no tree-changed line, got: ${res.out} ${res.err}`);
+        assert.deepStrictEqual({ recorded: recorded(world, repo), packaged: packaged(world, repo) }, { recorded: undefined, packaged: undefined }, `${label}: no record of either kind`);
         cleanup(world.root); cleanup(repo);
       }
     });
@@ -458,9 +456,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         const world = mkWorld();
         const repo = mkRepo({ scripts: { test: 'exit 0' } });
         const res = npm(world, repo, ['test'], world.wrapper, { CI: value });
-        expect(res.code, `CI=${value}: exit 0, got: ${res.code} ${res.err}`).toBe(0);
-        expect(recorded(world, repo), `CI=${value}: no record`).toBe(undefined);
-        expect(linesOfBoth(res).includes(CI_SUITE_LINE), `CI=${value}: the line, got: ${res.out} ${res.err}`).toBeTruthy();
+        assert.strictEqual(res.code, 0, `CI=${value}: exit 0, got: ${res.code} ${res.err}`);
+        assert.strictEqual(recorded(world, repo), undefined, `CI=${value}: no record`);
+        assert.ok(linesOfBoth(res).includes(CI_SUITE_LINE), `CI=${value}: the line, got: ${res.out} ${res.err}`);
         cleanup(world.root); cleanup(repo);
       }
     });
@@ -471,9 +469,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         const repo = mkRepo({ scripts: { test: 'exit 0' } });
         const tree = treeHash(repo);
         const res = npm(world, repo, ['test'], world.wrapper, ci);
-        expect(res.code, `${label}: exit 0, got: ${res.code} ${res.err}`).toBe(0);
+        assert.strictEqual(res.code, 0, `${label}: exit 0, got: ${res.code} ${res.err}`);
         assertRecord(recorded(world, repo), tree, `${label}: the record holds the tree`);
-        expect(saysCi(res), `${label}: no CI line, got: ${res.out} ${res.err}`).toBe(false);
+        assert.strictEqual(saysCi(res), false, `${label}: no CI line, got: ${res.out} ${res.err}`);
         cleanup(world.root); cleanup(repo);
       }
     });
@@ -482,9 +480,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'exit 3' } });
       const res = npm(world, repo, ['test'], world.wrapper, { CI: 'true' });
-      expect(res.code, `the script's code comes back, got: ${res.code} ${res.err}`).toBe(3);
-      expect(saysCi(res), `a red run says nothing of CI, got: ${res.out} ${res.err}`).toBe(false);
-      expect(recorded(world, repo), 'a red run proves nothing').toBe(undefined);
+      assert.strictEqual(res.code, 3, `the script's code comes back, got: ${res.code} ${res.err}`);
+      assert.strictEqual(saysCi(res), false, `a red run says nothing of CI, got: ${res.out} ${res.err}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'a red run proves nothing');
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -494,10 +492,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'echo ran' } });
       const res = npm(world, repo, ['test', '--', '--filter=alpha']);
-      expect(res.code, `exit 0, got: ${res.code} ${res.err}`).toBe(0);
-      expect(packaged(world, repo), 'a filtered run writes no package line').toBe(undefined);
-      expect(recorded(world, repo), 'and no suite record').toBe(undefined);
-      expect(linesOfBoth(res).includes(FILTER_LINE), `the filter line, got: ${res.out} ${res.err}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
+      assert.strictEqual(packaged(world, repo), undefined, 'a filtered run writes no package line');
+      assert.strictEqual(recorded(world, repo), undefined, 'and no suite record');
+      assert.ok(linesOfBoth(res).includes(FILTER_LINE), `the filter line, got: ${res.out} ${res.err}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -509,52 +507,72 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       });
       const tree = treeHash(repo);
       const res = npm(world, path.join(repo, 'packages', 'foo'), ['test'], world.wrapper, { PATH: joinPath(coreBin(), NODE_DIR, SYSTEM_PATH) });
-      expect(res.code, `exit 0, got: ${res.out} ${res.err}`).toBe(0);
-      expect(res.out.includes('the foo case'), `the runner ran the package's suite, got: ${res.out}`).toBeTruthy();
-      expect(packaged(world, repo), 'the package line on the tree').toBe(JSON.stringify([`${tree} packages/foo`]));
-      expect(linesOfBoth(res).includes(FILTER_LINE), `no filter line, got: ${res.out} ${res.err}`).toBe(false);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.out} ${res.err}`);
+      assert.ok(res.out.includes('the foo case'), `the runner ran the package's suite, got: ${res.out}`);
+      assert.deepStrictEqual(packaged(world, repo), [`${tree} packages/foo`], 'the package line on the tree');
+      assert.strictEqual(linesOfBoth(res).includes(FILTER_LINE), false, `no filter line, got: ${res.out} ${res.err}`);
       cleanup(world.root); cleanup(repo);
     });
   });
 
-  describe('script-shell: a root run over workspace members', () => {
-    // A committed root on `workkit test` with its own suite and members a and b, each one case `the <name> case`.
-    const membersRepo = () => {
-      const member = (name) => ({
+  describe('script-shell: a root run over workspace packages', () => {
+    // A committed root on `workkit test` with its own suite and packages a and b, each one case `the <name> case`.
+    const packagesRepo = () => {
+      const pkg = (name) => ({
         [`packages/${name}/package.json`]: { name, private: true, scripts: { test: 'workkit test' } },
         [`packages/${name}/test/${name}.test.js`]: SUITE(`test('the ${name} case', () => {});`),
       });
       return mkRepo({ private: true, workspaces: ['packages/*'], scripts: { test: 'workkit test' } }, {
         'test/root.test.js': SUITE("test('the root case', () => {});"),
-        ...member('a'),
-        ...member('b'),
+        ...pkg('a'),
+        ...pkg('b'),
       });
     };
 
-    test('a green filtered root run whose filter matches a member\'s case: that case ran, no suite record and no member\'s package line', () => {
+    test('a green filtered root run whose filter matches a package\'s case: that case ran, no suite record and no package line', () => {
       const world = mkWorld();
-      const repo = membersRepo();
+      const repo = packagesRepo();
       const res = npm(world, repo, ['test', '--', '--filter=a case'], world.wrapper, { PATH: joinPath(coreBin(), NODE_DIR, SYSTEM_PATH) });
-      expect(res.code, `exit 0, got: ${res.out} ${res.err}`).toBe(0);
-      expect(linesOfBoth(res).map((line) => line.trim()).includes('✓ the a case'), `a's case ran, got: ${res.out} ${res.err}`).toBe(true);
-      expect(recorded(world, repo), 'a filtered run writes no suite record').toBe(undefined);
-      expect(packaged(world, repo), 'and no member writes its package line').toBe(undefined);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.out} ${res.err}`);
+      assert.strictEqual(linesOfBoth(res).map((line) => line.trim()).includes('✓ the a case'), true, `a's case ran, got: ${res.out} ${res.err}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'a filtered run writes no suite record');
+      assert.strictEqual(packaged(world, repo), undefined, 'and no package writes its package line');
       cleanup(world.root); cleanup(repo);
     });
 
-    test('green: the suite record holds the tree, and each member\'s package line is on its own id', () => {
+    test('green: the suite record holds the tree, and each package\'s line is on its own id', () => {
       const world = mkWorld();
-      const repo = membersRepo();
+      const repo = packagesRepo();
       const tree = treeHash(repo);
-      // Each member's id: the tree less the member it neither is nor depends on.
+      // Each package's id: the tree less the package it neither is nor depends on.
       const aId = treeHash(repo, ['packages/b']);
       const bId = treeHash(repo, ['packages/a']);
       const res = npm(world, repo, ['test'], world.wrapper, { PATH: joinPath(coreBin(), NODE_DIR, SYSTEM_PATH) });
-      expect(res.code, `exit 0, got: ${res.out} ${res.err}`).toBe(0);
-      expect(res.out.includes('the a case') && res.out.includes('the b case'), `both members ran, got: ${res.out}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.out} ${res.err}`);
+      assert.ok(res.out.includes('the a case') && res.out.includes('the b case'), `both packages ran, got: ${res.out}`);
       assertRecord(recorded(world, repo), tree, 'the record holds the tree the root run proved');
-      expect(JSON.stringify(JSON.parse(packaged(world, repo) || '[]').sort()), 'one line per member, each on its own id')
-        .toBe(JSON.stringify([`${aId} packages/a`, `${bId} packages/b`].sort()));
+      assert.deepStrictEqual((packaged(world, repo) || []).sort(), [`${aId} packages/a`, `${bId} packages/b`].sort(), 'one line per package, each on its own id');
+      cleanup(world.root); cleanup(repo);
+    });
+  });
+
+  describe('script-shell: a package run under a supervisor already', () => {
+    test('no sh on PATH: the script shell\'s own line, script-shell: could not start sh, and 127', () => {
+      const world = mkWorld();
+      const repo = mkRepo({ private: true }, { 'packages/foo/package.json': { name: 'foo', scripts: { test: 'exit 0' } } });
+      const bin = path.join(world.root, 'git-only');
+      fs.mkdirSync(bin);
+      linkTool(bin, which('git'));
+      const pkg = path.join(repo, 'packages', 'foo');
+      const res = run(process.execPath, [path.join(ROOT, 'workflow', 'script-shell.js'), '-c', 'exit 0'], {
+        cwd: pkg,
+        env: {
+          ...world.env, PATH: bin, WORKKIT_SUPERVISED: '1', npm_package_json: path.join(pkg, 'package.json'), npm_lifecycle_script: 'exit 0',
+        },
+      });
+      assert.strictEqual(res.status, 127, `a shell's code for a program it cannot start, got: ${res.output}`);
+      assert.match(res.output, /^script-shell: could not start sh: /m, `the script shell's line, got: ${res.output}`);
+      assert.strictEqual(res.output.includes('detach:'), false, `no detach line, got: ${res.output}`);
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -565,10 +583,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { build: 'echo built && exit 4', test: 'exit 0' } });
       const wrapped = npm(world, repo, ['run', 'build']);
       const plain = npm(world, repo, ['run', 'build'], 'sh');
-      expect(wrapped.code, `the script's code comes back, got: ${wrapped.code}`).toBe(4);
-      expect(wrapped.out, 'the wrapper adds nothing to stdout').toBe(plain.out);
-      expect(recorded(world, repo), 'only the test event records').toBe(undefined);
-      expect(packaged(world, repo), 'and only the test event writes the package record').toBe(undefined);
+      assert.strictEqual(wrapped.code, 4, `the script's code comes back, got: ${wrapped.code}`);
+      assert.strictEqual(wrapped.out, plain.out, 'the wrapper adds nothing to stdout');
+      assert.strictEqual(recorded(world, repo), undefined, 'only the test event records');
+      assert.strictEqual(packaged(world, repo), undefined, 'and only the test event writes the package record');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -582,19 +600,19 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { build: 'echo built && exit 4', test: 'exit 0' } });
       const wrapped = npm(world, repo, ['run', 'build'], kit.shell, { ...kit.env, PATH });
       const plain = npm(world, repo, ['run', 'build'], 'sh', { PATH });
-      expect(wrapped.code, `the script's code comes back, got: ${wrapped.code} ${wrapped.err}`).toBe(4);
-      expect(wrapped.out, 'the wrapper adds nothing to stdout').toBe(plain.out);
-      expect(readArgv(starts), 'no node was started').toEqual([]);
+      assert.strictEqual(wrapped.code, 4, `the script's code comes back, got: ${wrapped.code} ${wrapped.err}`);
+      assert.strictEqual(wrapped.out, plain.out, 'the wrapper adds nothing to stdout');
+      assert.deepStrictEqual(readArgv(starts), [], 'no node was started');
       cleanup(world.root); cleanup(repo);
     });
 
     test('a narrowed root run and another script: no suite log', () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { build: 'echo built', test: 'echo ran' } });
-      expect(npm(world, repo, ['test', '--', 'only/one.test.js']).code, 'the narrowed run is green').toBe(0);
-      expect(npm(world, repo, ['run', 'build']).code, 'the other script is green').toBe(0);
-      expect(!fs.existsSync(suiteLogPath(world.workflowHome, repo)), 'no suite log under the workflow home').toBeTruthy();
-      expect(!fs.existsSync(path.join(repo, '.workkit', 'logs', 'suite.log')), 'no suite log in the repo').toBeTruthy();
+      assert.strictEqual(npm(world, repo, ['test', '--', 'only/one.test.js']).code, 0, 'the narrowed run is green');
+      assert.strictEqual(npm(world, repo, ['run', 'build']).code, 0, 'the other script is green');
+      assert.ok(!fs.existsSync(suiteLogPath(world.workflowHome, repo)), 'no suite log under the workflow home');
+      assert.ok(!fs.existsSync(path.join(repo, '.workkit', 'logs', 'suite.log')), 'no suite log in the repo');
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -604,12 +622,11 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = repoWith({ prepare: HUSKY });
       const res = install(world, repo);
-      expect(res.code, `npm install exits 0, got: ${res.out}${res.err}`).toBe(0);
-      expect(isOurs(hooksPathOf(repo)), `core.hooksPath is the kit's githooks, got: ${hooksPathOf(repo)}`).toBeTruthy();
-      expect(git(repo, 'config', '--local', '--get', 'workkit.hooksPath'), 'the repo\'s own folder is saved for ours to chain to').toBe('.husky/_');
-      expect(kitLines(res.err), `the set line on stderr, flush left, got: ${res.err}; stdout: ${res.out}`)
-        .toEqual([`✓ git hooks: set core.hooksPath → ${hooksPathOf(repo)}; the repo's own hooks in .husky/_ run after ours`]);
-      expect(kitLines(res.out), `no line of ours on stdout, got: ${res.out}`).toEqual([]);
+      assert.strictEqual(res.code, 0, `npm install exits 0, got: ${res.out}${res.err}`);
+      assert.ok(isOurs(hooksPathOf(repo)), `core.hooksPath is the kit's githooks, got: ${hooksPathOf(repo)}`);
+      assert.strictEqual(git(repo, 'config', '--local', '--get', 'workkit.hooksPath'), '.husky/_', 'the repo\'s own folder is saved for ours to chain to');
+      assert.deepStrictEqual(kitLines(res.err), [`✓ git hooks: set core.hooksPath → ${hooksPathOf(repo)}; the repo's own hooks in .husky/_ run after ours`], `the set line on stderr, flush left, got: ${res.err}; stdout: ${res.out}`);
+      assert.deepStrictEqual(kitLines(res.out), [], `no line of ours on stdout, got: ${res.out}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -619,10 +636,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = repoWith({ prepare: 'echo prepared > "$WK_MARK"' });
       git(repo, 'config', 'core.hooksPath', KIT_HOOKS);
       const res = install(world, repo, { WK_MARK: shellPath(mark) });
-      expect(res.code, `npm install exits 0, got: ${res.out}${res.err}`).toBe(0);
-      expect(fs.readFileSync(mark, 'utf8'), 'the prepare script ran').toBe('prepared\n');
-      expect(kitLines(`${res.out}\n${res.err}`), `no line of ours, got: ${res.out} ${res.err}`).toEqual([]);
-      expect(hooksPathOf(repo), 'core.hooksPath left as it was').toBe(KIT_HOOKS);
+      assert.strictEqual(res.code, 0, `npm install exits 0, got: ${res.out}${res.err}`);
+      assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'prepared\n', 'the prepare script ran');
+      assert.deepStrictEqual(kitLines(`${res.out}\n${res.err}`), [], `no line of ours, got: ${res.out} ${res.err}`);
+      assert.strictEqual(hooksPathOf(repo), KIT_HOOKS, 'core.hooksPath left as it was');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -633,9 +650,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const starts = path.join(world.root, 'node-starts.log');
       const PATH = joinPath(npmOnOwnNode(world), recordingNode(path.join(world.root, 'stand-in'), { log: starts }), SYSTEM_PATH);
       const res = install(world, repo, { PATH, WK_MARK: shellPath(mark) });
-      expect(res.code, `npm install exits 0, got: ${res.out}${res.err}`).toBe(0);
-      expect(fs.readFileSync(mark, 'utf8'), 'the prepare script ran').toBe('prepared\n');
-      expect(readArgv(starts), 'no node was started').toEqual([]);
+      assert.strictEqual(res.code, 0, `npm install exits 0, got: ${res.out}${res.err}`);
+      assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'prepared\n', 'the prepare script ran');
+      assert.deepStrictEqual(readArgv(starts), [], 'no node was started');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -643,8 +660,8 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = repoWith({ prepare: `${HUSKY} && exit 3` });
       const res = npm(world, repo, ['run', 'prepare'], world.wrapper, { CLAUDECODE: undefined });
-      expect(res.code, `the script's own code comes back, got: ${res.code} ${res.out} ${res.err}`).toBe(3);
-      expect(isOurs(hooksPathOf(repo)), `core.hooksPath is the kit's githooks, got: ${hooksPathOf(repo)}`).toBeTruthy();
+      assert.strictEqual(res.code, 3, `the script's own code comes back, got: ${res.code} ${res.out} ${res.err}`);
+      assert.ok(isOurs(hooksPathOf(repo)), `core.hooksPath is the kit's githooks, got: ${hooksPathOf(repo)}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -652,8 +669,8 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = repoWith({ prepare: `${HUSKY} && exit 3` });
       const res = install(world, repo);
-      expect(res.code !== 0, `npm install fails with its script, got: ${res.code}`).toBeTruthy();
-      expect(isOurs(hooksPathOf(repo)), `core.hooksPath is the kit's githooks, got: ${hooksPathOf(repo)}`).toBeTruthy();
+      assert.notStrictEqual(res.code, 0, `npm install fails with its script, got: ${res.code}`);
+      assert.ok(isOurs(hooksPathOf(repo)), `core.hooksPath is the kit's githooks, got: ${hooksPathOf(repo)}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -661,8 +678,8 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       for (const [label, settings] of [['no .workkit/settings.json', null], ['a declined repo', DECLINED]]) {
         const world = mkWorld();
         const repo = repoWith({ prepare: HUSKY }, settings);
-        expect(install(world, repo).code, `${label}: npm install exits 0`).toBe(0);
-        expect(hooksPathOf(repo), `${label}: nothing re-pointed`).toBe('.husky/_');
+        assert.strictEqual(install(world, repo).code, 0, `${label}: npm install exits 0`);
+        assert.strictEqual(hooksPathOf(repo), '.husky/_', `${label}: nothing re-pointed`);
         cleanup(world.root); cleanup(repo);
       }
     });
@@ -673,9 +690,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const repo = repoWith({ build: 'echo built > "$WK_MARK"' });
       git(repo, 'config', 'core.hooksPath', '.husky/_');
       const res = npm(world, repo, ['run', 'build'], world.wrapper, { WK_MARK: shellPath(mark) });
-      expect(res.code, `npm run build exits 0, got: ${res.err}`).toBe(0);
-      expect(fs.readFileSync(mark, 'utf8'), 'the build script ran').toBe('built\n');
-      expect(hooksPathOf(repo), 'a script outside install time re-points nothing').toBe('.husky/_');
+      assert.strictEqual(res.code, 0, `npm run build exits 0, got: ${res.err}`);
+      assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'built\n', 'the build script ran');
+      assert.strictEqual(hooksPathOf(repo), '.husky/_', 'a script outside install time re-points nothing');
       cleanup(world.root); cleanup(repo);
     });
   });
@@ -691,12 +708,12 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       fs.mkdirSync(path.dirname(review), { recursive: true });
       fs.writeFileSync(review, '');
       const before = await gateOn(world, repo);
-      expect(before.deny !== null, `no green run yet, so the commit is denied, got: ${before.context}`).toBeTruthy();
-      expect(before.deny.includes('Run `npm test` at the repo root'), `naming the fix, got: ${before.deny}`).toBeTruthy();
-      expect(npm(world, repo, ['test']).code, 'the root suite ran green').toBe(0);
+      assert.notStrictEqual(before.deny, null, `no green run yet, so the commit is denied, got: ${before.context}`);
+      assert.ok(before.deny.includes('Run `npm test` at the repo root'), `naming the fix, got: ${before.deny}`);
+      assert.strictEqual(npm(world, repo, ['test']).code, 0, 'the root suite ran green');
       const after = await gateOn(world, repo);
-      expect(after.deny, 'the record proves the staged tree').toBe(null);
-      expect(after.context, 'the stand-down line').toBe('commit-gate: suite proved: a green root `npm test` recorded this tree.');
+      assert.strictEqual(after.deny, null, 'the record proves the staged tree');
+      assert.strictEqual(after.context, 'commit-gate: suite proved: a green root `npm test` recorded this tree.', 'the stand-down line');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -708,10 +725,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const review = reviewMarkerPath(world.workflowHome, repo);
       fs.mkdirSync(path.dirname(review), { recursive: true });
       fs.writeFileSync(review, '');
-      expect(npm(world, repo, ['test'], world.wrapper, { CI: 'true' }).code, 'the root suite ran green').toBe(0);
+      assert.strictEqual(npm(world, repo, ['test'], world.wrapper, { CI: 'true' }).code, 0, 'the root suite ran green');
       const verdict = await gateOn(world, repo);
-      expect(verdict.deny !== null, `no record, so the commit is denied, got: ${verdict.context}`).toBeTruthy();
-      expect(verdict.deny.includes('Run `npm test` at the repo root'), `naming the fix, got: ${verdict.deny}`).toBeTruthy();
+      assert.notStrictEqual(verdict.deny, null, `no record, so the commit is denied, got: ${verdict.context}`);
+      assert.ok(verdict.deny.includes('Run `npm test` at the repo root'), `naming the fix, got: ${verdict.deny}`);
       cleanup(world.root); cleanup(repo);
     });
   });

@@ -8,10 +8,10 @@
 import { isPlain, repoSettingsFile } from './settings.js';
 
 // The hooks that run in every repo, opted in or not: each speaks to the
-// machine (the setup reminder, the restart notice) or the session (the
-// owner passes, read by guards that judge the gh or git call's own repo),
-// never to a repo.
-const EXEMPT = new Set(['workflow:standards', 'workflow:reload-guard', 'safety:owner-pass']);
+// machine (the setup reminder, the restart notice, the crew record the
+// tower lists the machine's sessions from) or the session (the owner passes,
+// read by guards that judge the gh or git call's own repo), never to a repo.
+const EXEMPT = new Set(['workflow:standards', 'workflow:reload-guard', 'safety:owner-pass', 'workflow:crew']);
 
 /**
  * A settings text's top-level `enabled`, the whole text parsed once: `true` or

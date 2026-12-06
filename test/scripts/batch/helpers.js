@@ -7,8 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start, until,
+  WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, gitPath, homeEnv, joinPath,
@@ -35,13 +36,13 @@ const SESSION = 'sess1';
 
 /**
  * The plan lock held by a node of its own under `env`, from `cwd`, until its `release()`, so any run under the
- * same machine folder finds it taken.
+ * same machine folder finds it taken; `t` the case's context, whose waitFor waits.
  */
-const holdPlanLock = async (env, cwd) => {
+const holdPlanLock = async (t, env, cwd) => {
   const holder = start(process.execPath, ['-e', HOLDER], { cwd, env, stdin: 'open' });
   let ended = false;
   holder.done.then(() => { ended = true; });
-  await until(() => ended || /held|not taken/.test(holder.stdout()));
+  await t.waitFor(() => assert.ok(ended || /held|not taken/.test(holder.stdout()), `the holder answered, got: ${holder.output()}`), { timeout: SPAWN_DEADLINE });
   if (!holder.stdout().includes('held')) throw new Error(`the holder did not take the plan lock: ${holder.output()}`);
   return { release: () => { holder.child.stdin.end(); return holder.done; } };
 };
@@ -87,7 +88,7 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
  * @returns {object} `run(args, { cwd, session })` runs `workkit batch <args>` from a
  *   repo's folder (`app` by default), `startRun` without waiting; `feed(request)`
  *   runs the hook's program from `app` (a string request as given, else its JSON),
- *   `startFeed` without waiting; `plan(name)`, `planText(name)` read a plan back; `holdLock()` is holdPlanLock under its env
+ *   `startFeed` without waiting; `plan(name)`, `planText(name)` read a plan back; `holdLock(t)` is holdPlanLock under its env
  */
 const mkBatchWorld = ({
   issues = {}, unreadable = [], plans = {}, roster = ['app', 'lib'], viewWaitMs = 0,
@@ -130,7 +131,7 @@ const mkBatchWorld = ({
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(marker, `${gitPath(roots[name])}\n`);
   };
-  const holdLock = () => holdPlanLock(env, roots.app);
+  const holdLock = (t) => holdPlanLock(t, env, roots.app);
   return {
     roots, gh, run, startRun, feed, startFeed, plan, planText, markHome, holdLock, workflowHome, homeOf: (name) => gitPath(roots[name]),
   };

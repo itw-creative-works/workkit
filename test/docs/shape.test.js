@@ -3,7 +3,8 @@
 // no prose line and no dense line.
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect, run } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, run } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
 
 const REPO = path.join(__dirname, '..', '..');
@@ -12,7 +13,7 @@ const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
 
 const tracked = ({ SHAPE_EXEMPT, SHAPE_EXEMPT_DIRS }) => {
   const r = run('git', ['ls-files', '-z', '--', '*.md'], { cwd: REPO });
-  expect(r.status, `git ls-files failed: ${r.stderr}`).toBe(0);
+  assert.strictEqual(r.status, 0, `git ls-files failed: ${r.stderr}`);
   return r.stdout.split('\0').filter(Boolean)
     .filter((rel) => !SHAPE_EXEMPT.includes(path.posix.basename(rel)))
     .filter((rel) => !SHAPE_EXEMPT_DIRS.includes(path.posix.basename(path.posix.dirname(rel))));
@@ -26,11 +27,11 @@ describe('docs: the markdown shape', () => {
     const guard = mods('board-guard');
     const { docShape } = guard;
     const files = tracked(guard);
-    expect(files.length > 0, 'git ls-files listed no markdown').toBeTruthy();
+    assert.ok(files.length > 0, 'git ls-files listed no markdown');
     const failing = files
       .map((rel) => ({ rel, ...docShape(read(rel)) }))
       .filter((s) => s.prose.length || s.dense.length)
       .map((s) => `${s.rel}: ${half('prose', s.prose)}, ${half('dense', s.dense)}`);
-    expect(failing.length === 0, `${failing.length} of ${files.length} files break the markdown shape:\n${failing.join('\n')}`).toBeTruthy();
+    assert.strictEqual(failing.length, 0, `${failing.length} of ${files.length} files break the markdown shape:\n${failing.join('\n')}`);
   });
 });

@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   createServer, cleanup, mkWorld, listen, worldOpts, start, getJson, ghCalls,
 } = require('./helpers');
@@ -17,7 +18,7 @@ describe('tower/api/server: caching', () => {
     t.after(() => c.stop());
     await getJson(c, '/api/board');
     await getJson(c, '/api/board');
-    expect(ghCalls(w, 'api').length, 'the second read was served from memory').toBe(1);
+    assert.strictEqual(ghCalls(w, 'api').length, 1, 'the second read was served from memory');
     cleanup(w.root);
   });
 
@@ -29,7 +30,7 @@ describe('tower/api/server: caching', () => {
     await getJson(c, '/api/board');
     await getJson(c, '/api/health');
     const remotes = w.calls.filter((c2) => c2[0] === 'git' && c2.includes('get-url'));
-    expect(remotes.length, 'discovery ran once for all three endpoints').toBe(1);
+    assert.strictEqual(remotes.length, 1, 'discovery ran once for all three endpoints');
     cleanup(w.root);
   });
 
@@ -39,11 +40,11 @@ describe('tower/api/server: caching', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const first = await getJson(c, '/api/board');
-    expect(first.body.ok, 'the failure is served').toBe(false);
+    assert.strictEqual(first.body.ok, false, 'the failure is served');
     w.ghMissing = false;
     const second = await getJson(c, '/api/board');
-    expect(second.body.ok, 'the recovery is immediate, not a minute away').toBe(true);
-    expect(second.body.issues.length, 'and it carries the real data').toBe(2);
+    assert.strictEqual(second.body.ok, true, 'the recovery is immediate, not a minute away');
+    assert.strictEqual(second.body.issues.length, 2, 'and it carries the real data');
     cleanup(w.root);
   });
 
@@ -56,11 +57,11 @@ describe('tower/api/server: caching', () => {
     const c = await listen(createServer(opts));
     t.after(() => c.stop());
     const broken = await getJson(c, '/api/repos');
-    expect(broken.status, 'the client is never handed an error page').toBe(200);
-    expect(broken.body.length, 'an empty roster is what it sees').toBe(0);
+    assert.strictEqual(broken.status, 200, 'the client is never handed an error page');
+    assert.strictEqual(broken.body.length, 0, 'an empty roster is what it sees');
     opts.workflowHome = path.join(w.root, 'workflow-home');
     const fixed = await getJson(c, '/api/repos');
-    expect(fixed.body.length, 'the repaired roster is read at once').toBe(1);
+    assert.strictEqual(fixed.body.length, 1, 'the repaired roster is read at once');
     cleanup(w.root);
   });
 
@@ -72,7 +73,7 @@ describe('tower/api/server: caching', () => {
     await getJson(c, '/api/repos');
     const before = w.calls.length;
     await getJson(c, '/api/repos');
-    expect(w.calls.length, 'the second read asked git nothing').toBe(before);
+    assert.strictEqual(w.calls.length, before, 'the second read asked git nothing');
     cleanup(w.root);
   });
 
@@ -82,16 +83,16 @@ describe('tower/api/server: caching', () => {
     t.after(() => c.stop());
     await getJson(c, '/api/board');
     await getJson(c, '/api/board');
-    expect(ghCalls(w, 'api').length, 'cached so far').toBe(1);
+    assert.strictEqual(ghCalls(w, 'api').length, 1, 'cached so far');
     await getJson(c, '/api/board?fresh=1');
-    expect(ghCalls(w, 'api').length, 'the forced read went out').toBe(2);
+    assert.strictEqual(ghCalls(w, 'api').length, 2, 'the forced read went out');
     await getJson(c, '/api/board');
-    expect(ghCalls(w, 'api').length, 'and it repopulated the slot').toBe(2);
+    assert.strictEqual(ghCalls(w, 'api').length, 2, 'and it repopulated the slot');
 
     const walks = () => w.calls.filter((call) => call[0] === 'git' && call.includes('get-url')).length;
     const before = walks();
     await getJson(c, '/api/repos?fresh=1');
-    expect(walks(), 'the roster takes the same flag').toBe(before + 1);
+    assert.strictEqual(walks(), before + 1, 'the roster takes the same flag');
     cleanup(w.root);
   });
 });

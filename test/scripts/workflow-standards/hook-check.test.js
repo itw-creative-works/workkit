@@ -5,8 +5,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   WORKFLOW_DIR, cleanup, makeRepo, makeGhStub, runScript,
@@ -32,11 +33,11 @@ describe('standards.js: the hook layer self-check', () => {
     const stub = makeGhStub();
     const hooks = makeHooksDir();
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir, hooksDir: hooks });
-    expect(code, 'exit 0').toBe(0);
-    expect(!output.includes('⚠'), `a live layer is not news, and no loader is no fault, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!output.includes('⚠'), `a live layer is not news, and no loader is no fault, got: ${output}`);
     // Each line naming the module, from its `hooks: ` on, past the mark the voice puts before it.
     const said = output.split('\n').filter((l) => l.includes('hooks module')).map((l) => l.slice(l.indexOf('hooks: ')).trimEnd());
-    expect(JSON.stringify(said), `the one line, got: ${output}`).toBe(JSON.stringify(['hooks: the hooks module loads']));
+    assert.deepStrictEqual(said, ['hooks: the hooks module loads'], `the one line, got: ${output}`);
     cleanup(repo); cleanup(stub.dir); cleanup(hooks);
   });
 
@@ -46,9 +47,9 @@ describe('standards.js: the hook layer self-check', () => {
     const repo = makeRepo();
     const stub = makeGhStub();
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit 0').toBe(0);
-    expect(!output.includes('⚠'), `the module loads and every tool is here, got: ${output}`).toBeTruthy();
-    expect(output.includes('the hooks module loads'), `and the module is named as loading, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!output.includes('⚠'), `the module loads and every tool is here, got: ${output}`);
+    assert.ok(output.includes('the hooks module loads'), `and the module is named as loading, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -61,8 +62,8 @@ describe('standards.js: the hook layer self-check', () => {
       '-e', 'const { pathToFileURL } = await import("node:url"); await import(pathToFileURL(process.argv[1]).href);',
       registerJs,
     ], { encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `the module imports, stderr: ${res.stderr}`).toBe(0);
-    expect(!res.stderr.includes('MODULE_TYPELESS'), `and node knows its type up front, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the module imports, stderr: ${res.stderr}`);
+    assert.ok(!res.stderr.includes('MODULE_TYPELESS'), `and node knows its type up front, got: ${res.stderr}`);
   });
 
   test('a hooks module that does not load is flagged, with its first stderr line', () => {
@@ -70,11 +71,11 @@ describe('standards.js: the hook layer self-check', () => {
     const stub = makeGhStub();
     const hooks = makeHooksDir({ badModule: true });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir, hooksDir: hooks });
-    expect(code, 'a module that cannot load is a dead safety layer: attention is set').toBe(1);
+    assert.strictEqual(code, 1, 'a module that cannot load is a dead safety layer: attention is set');
     const line = output.split('\n').find((l) => l.includes('hooks: the hooks module fails to load:')) || '';
-    expect(line, `the flag line names the module, got: ${output}`).toBeTruthy();
-    expect(line.replace(/.*hooks: the hooks module fails to load:/, '').trim().length > 0, `and carries a stderr line, got: ${line}`).toBeTruthy();
-    expect(!output.includes('the hooks module loads'), `and no line calls it loaded, got: ${output}`).toBeTruthy();
+    assert.ok(line, `the flag line names the module, got: ${output}`);
+    assert.ok(line.replace(/.*hooks: the hooks module fails to load:/, '').trim().length > 0, `and carries a stderr line, got: ${line}`);
+    assert.ok(!output.includes('the hooks module loads'), `and no line calls it loaded, got: ${output}`);
     cleanup(repo); cleanup(stub.dir); cleanup(hooks);
   });
 
@@ -83,8 +84,8 @@ describe('standards.js: the hook layer self-check', () => {
     const stub = makeGhStub();
     const empty = mkTmp('wf-std-');
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir, hooksDir: empty });
-    expect(code, 'exit 0').toBe(0);
-    expect(!/(?<!git )hooks:/.test(output), `no hooks.json means no hook layer to judge, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.doesNotMatch(output, /(?<!git )hooks:/, `no hooks.json means no hook layer to judge, got: ${output}`);
     cleanup(repo); cleanup(stub.dir); cleanup(empty);
   });
 });

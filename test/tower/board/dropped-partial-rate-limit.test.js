@@ -3,7 +3,8 @@
 // node, a kept partial) and a rate limit that says when it lifts. See ./helpers.js.
 //
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { httpAnswer, execError, resetIn, clockAt } = require('../../lib/gh');
 const {
   fetchBoard, splitResponse, rateLimitReason, labels, issue, fakeGh, ROSTER,
@@ -25,9 +26,9 @@ describe('tower/board: a dropped issue node', () => {
         ],
       }),
     });
-    expect(res.ok, 'the board still renders').toBe(true);
-    expect(res.issues.map((i) => i.number).join(','), 'the issues that arrived are normalized as usual').toBe('17,22');
-    expect(res.repos[0].count, 'a dropped node is not an issue on the board').toBe(1);
+    assert.strictEqual(res.ok, true, 'the board still renders');
+    assert.deepStrictEqual(res.issues.map((i) => i.number), [17, 22], 'the issues that arrived are normalized as usual');
+    assert.strictEqual(res.repos[0].count, 1, 'a dropped node is not an issue on the board');
   });
 
   test('the repo it happened to says how much was dropped, so the Overview warns', () => {
@@ -43,8 +44,8 @@ describe('tower/board: a dropped issue node', () => {
         ],
       }),
     });
-    expect(res.repos[0].error, 'the count and GitHub’s first word on it - the 464th says nothing the first did not').toBe('GitHub dropped 2 of 3 issues: the query exceeded a limit');
-    expect(res.repos[1].error, 'and the repo that answered whole carries none').toBe(null);
+    assert.strictEqual(res.repos[0].error, 'GitHub dropped 2 of 3 issues: the query exceeded a limit', 'the count and GitHub’s first word on it - the 464th says nothing the first did not');
+    assert.strictEqual(res.repos[1].error, null, 'and the repo that answered whole carries none');
   });
 
   test('a null node INSIDE an issue is skipped too - the drop is not only the issue list', () => {
@@ -57,8 +58,8 @@ describe('tower/board: a dropped issue node', () => {
         },
       }),
     });
-    expect(res.ok, 'the board still renders').toBe(true);
-    expect(res.issues[0].assignees.join(','), 'the assignee that arrived is carried, the hole is not').toBe('alice');
+    assert.strictEqual(res.ok, true, 'the board still renders');
+    assert.deepStrictEqual(res.issues[0].assignees, ['alice'], 'the assignee that arrived is carried, the hole is not');
   });
 });
 
@@ -79,12 +80,12 @@ describe('tower/board: a partial answer is kept', () => {
         graphqlError: execError('Command failed: gh api graphql', { stdout: partial, stderr: 'gh: Could not resolve to a Repository' }),
       }),
     });
-    expect(res.ok, 'the board still renders').toBe(true);
-    expect(res.issues.length, 'the repo that resolved keeps its issues').toBe(1);
-    expect(res.issues[0].repo, 'and they are attributed correctly').toBe('alice/.dotfiles');
-    expect(res.issues[0].status, 'normalized as usual').toBe('inbox');
-    expect(/Could not resolve/.test(res.repos[0].error), 'the unresolved repo carries its reason').toBeTruthy();
-    expect(res.repos[1].error, 'the healthy repo carries none').toBe(null);
+    assert.strictEqual(res.ok, true, 'the board still renders');
+    assert.strictEqual(res.issues.length, 1, 'the repo that resolved keeps its issues');
+    assert.strictEqual(res.issues[0].repo, 'alice/.dotfiles', 'and they are attributed correctly');
+    assert.strictEqual(res.issues[0].status, 'inbox', 'normalized as usual');
+    assert.match(res.repos[0].error, /Could not resolve/, 'the unresolved repo carries its reason');
+    assert.strictEqual(res.repos[1].error, null, 'the healthy repo carries none');
   });
 
   test('an errors array on a clean exit still lands on the repo it names', () => {
@@ -97,19 +98,19 @@ describe('tower/board: a partial answer is kept', () => {
         errors: [{ path: ['r1'], message: 'Resource not accessible by integration' }],
       }),
     });
-    expect(res.ok, 'ok').toBe(true);
-    expect(res.issues.length, 'r0 survives').toBe(1);
-    expect(res.repos[0].error, 'r0 is fine').toBe(null);
-    expect(res.repos[1].error, 'r1 says why').toBe('Resource not accessible by integration');
+    assert.strictEqual(res.ok, true, 'ok');
+    assert.strictEqual(res.issues.length, 1, 'r0 survives');
+    assert.strictEqual(res.repos[0].error, null, 'r0 is fine');
+    assert.strictEqual(res.repos[1].error, 'Resource not accessible by integration', 'r1 says why');
   });
 
   test('an alias that is simply absent reports "not resolved"', () => {
     const res = fetchBoard(ROSTER, {
       exec: fakeGh({ data: { r0: { issues: { totalCount: 0, nodes: [] } } } }),
     });
-    expect(res.ok, 'ok').toBe(true);
-    expect(res.repos[0].error, 'present and empty is not an error').toBe(null);
-    expect(res.repos[1].error, 'absent is').toBe('not resolved');
+    assert.strictEqual(res.ok, true, 'ok');
+    assert.strictEqual(res.repos[0].error, null, 'present and empty is not an error');
+    assert.strictEqual(res.repos[1].error, 'not resolved', 'absent is');
   });
 
   test('a non-zero exit whose stdout has no data is a real failure', () => {
@@ -118,8 +119,8 @@ describe('tower/board: a partial answer is kept', () => {
         graphqlError: execError('Command failed', { stdout: '{"errors":[{"message":"Bad credentials"}]}', stderr: '' }),
       }),
     });
-    expect(res.ok, 'nothing usable came back').toBe(false);
-    expect(res.issues.length, 'no issues').toBe(0);
+    assert.strictEqual(res.ok, false, 'nothing usable came back');
+    assert.strictEqual(res.issues.length, 0, 'no issues');
   });
 });
 
@@ -136,7 +137,7 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
     const calls = [];
     fetchBoard(ROSTER, { exec: fakeRaw(httpAnswer(200, { 'x-ratelimit-remaining': '4999' }, { data: { r0: { issues: { totalCount: 0, nodes: [] } }, r1: { issues: { totalCount: 0, nodes: [] } } } }), { calls }) });
     const graphql = calls.find((c) => c[1] === 'api');
-    expect(graphql.includes('--include'), `the call carries --include, got: ${graphql.join(' ')}`).toBeTruthy();
+    assert.ok(graphql.includes('--include'), `the call carries --include, got: ${graphql.join(' ')}`);
   });
 
   test('a 403 with the budget spent reports the reset time in the local clock', () => {
@@ -147,8 +148,8 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
         'X-RateLimit-Reset': String(reset),
       }, { message: 'API rate limit exceeded for user ID 7562803.' }), { fails: true }),
     });
-    expect(res.ok, 'nothing came back').toBe(false);
-    expect(res.reason, 'the sentence names the limit and when it lifts').toBe(`GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 18 min).`);
+    assert.strictEqual(res.ok, false, 'nothing came back');
+    assert.strictEqual(res.reason, `GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 18 min).`, 'the sentence names the limit and when it lifts');
   });
 
   test('a limit lifting inside the minute says so rather than counting to zero', () => {
@@ -156,7 +157,7 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
     const res = fetchBoard(ROSTER, {
       exec: fakeRaw(httpAnswer(429, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) }, { message: 'Too many requests' }), { fails: true }),
     });
-    expect(/\(in under a minute\)\.$/.test(res.reason), `the wait reads as a wait, got: ${res.reason}`).toBeTruthy();
+    assert.match(res.reason, /\(in under a minute\)\.$/, `the wait reads as a wait, got: ${res.reason}`);
   });
 
   test('a normal answer with the header block in front of it still yields the payload', () => {
@@ -171,9 +172,9 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
         },
       })),
     });
-    expect(res.ok, 'the header block is not mistaken for the body').toBe(true);
-    expect(res.issues.length, 'and the issues arrive as they always did').toBe(1);
-    expect(res.issues[0].status, 'normalized as usual').toBe('inbox');
+    assert.strictEqual(res.ok, true, 'the header block is not mistaken for the body');
+    assert.strictEqual(res.issues.length, 1, 'and the issues arrive as they always did');
+    assert.strictEqual(res.issues[0].status, 'inbox', 'normalized as usual');
   });
 
   test('a bad token is still a bad token, headers or not', () => {
@@ -183,26 +184,24 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
         'X-RateLimit-Reset': String(resetIn(30)),
       }, { message: 'Bad credentials', status: '401' }), { fails: true }),
     });
-    expect(res.reason, 'the auth failure keeps its own reason').toBe('gh not authenticated');
+    assert.strictEqual(res.reason, 'gh not authenticated', 'the auth failure keeps its own reason');
   });
 
   test('the reading of a limit is pure, and everything else reads as no limit', () => {
     const now = Date.UTC(2026, 7, 28, 3, 0, 0);
     const at = (seconds) => String(Math.floor(now / 1000) + seconds);
     const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': at(300) };
-    expect(/\(in 5 min\)\.$/.test(rateLimitReason(403, headers, now)), 'five minutes out reads as five').toBeTruthy();
-    expect(rateLimitReason(500, headers, now), 'a server failure is not a limit').toBe(null);
-    expect(rateLimitReason(403, { 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': at(300) }, now), 'budget left is not a limit').toBe(null);
-    expect(rateLimitReason(403, { 'x-ratelimit-remaining': '0' }, now), 'and a limit with no reset time has nothing to say').toBe(null);
-    expect(rateLimitReason(403, { 'x-ratelimit-reset': at(300) }, now, { message: 'API rate limit exceeded' }) !== null,
-      'the body says it when the counter did not survive').toBeTruthy();
-    expect(rateLimitReason(200, {}, now, { errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }) === null,
-      'the GraphQL tell with no reset time still has nothing to say').toBeTruthy();
+    assert.match(rateLimitReason(403, headers, now), /\(in 5 min\)\.$/, 'five minutes out reads as five');
+    assert.strictEqual(rateLimitReason(500, headers, now), null, 'a server failure is not a limit');
+    assert.strictEqual(rateLimitReason(403, { 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': at(300) }, now), null, 'budget left is not a limit');
+    assert.strictEqual(rateLimitReason(403, { 'x-ratelimit-remaining': '0' }, now), null, 'and a limit with no reset time has nothing to say');
+    assert.notStrictEqual(rateLimitReason(403, { 'x-ratelimit-reset': at(300) }, now, { message: 'API rate limit exceeded' }), null, 'the body says it when the counter did not survive');
+    assert.strictEqual(rateLimitReason(200, {}, now, { errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }), null, 'the GraphQL tell with no reset time still has nothing to say');
     // The wire as observed live: a 200 whose error type is RATE_LIMIT (not the
     // documented RATE_LIMITED), with the budget headers beside it.
     const live = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor((now + 34 * 60000) / 1000)) };
     const seen = rateLimitReason(200, live, now, { errors: [{ type: "RATE_LIMIT", code: "graphql_rate_limit", message: "API rate limit already exceeded for user ID 1." }] });
-    expect(seen && seen.includes("(in 34 min)"), "the live RATE_LIMIT shape is read as the limit it is, got " + seen).toBeTruthy();
+    assert.ok(seen && seen.includes("(in 34 min)"), `the live RATE_LIMIT shape is read as the limit it is, got ${seen}`);
   });
 
   test('a secondary limit is measured by what it was told to wait, not the shared reset', () => {
@@ -214,9 +213,9 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
       'x-ratelimit-reset': String(Math.floor(now / 1000) + (60 * 60)),
       'retry-after': '120',
     }, now, { message: 'You have exceeded a secondary rate limit' });
-    expect(/\(in 2 min\)\.$/.test(said), `the seconds it was handed win, got: ${said}`).toBeTruthy();
+    assert.match(said, /\(in 2 min\)\.$/, `the seconds it was handed win, got: ${said}`);
     const spentAlready = rateLimitReason(429, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(now / 1000)) }, now);
-    expect(/\(now\)\.$/.test(spentAlready), `a window that has already turned reads as now, got: ${spentAlready}`).toBeTruthy();
+    assert.match(spentAlready, /\(now\)\.$/, `a window that has already turned reads as now, got: ${spentAlready}`);
   });
 
   test('the GraphQL limit arrives as an ordinary 200 and is read as the limit it is', () => {
@@ -229,14 +228,14 @@ describe('tower/board: a spent rate limit says when it lifts', () => {
         errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }],
       })),
     });
-    expect(res.ok, 'a 200 with nothing in it is still a failed sweep').toBe(false);
-    expect(res.reason, 'and it says when it lifts rather than "returned no data"').toBe(`GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 9 min).`);
+    assert.strictEqual(res.ok, false, 'a 200 with nothing in it is still a failed sweep');
+    assert.strictEqual(res.reason, `GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 9 min).`, 'and it says when it lifts rather than "returned no data"');
   });
 
   test('a bare body with no header block parses exactly as it did before', () => {
     const { status, headers, body } = splitResponse('{"data":{"r0":null}}');
-    expect(status, 'no status line, no status').toBe(null);
-    expect(Object.keys(headers).length, 'no headers').toBe(0);
-    expect(body, 'and the body is the whole of it').toBe('{"data":{"r0":null}}');
+    assert.strictEqual(status, null, 'no status line, no status');
+    assert.strictEqual(Object.keys(headers).length, 0, 'no headers');
+    assert.strictEqual(body, '{"data":{"r0":null}}', 'and the body is the whole of it');
   });
 });

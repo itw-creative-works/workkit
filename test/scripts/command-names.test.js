@@ -4,12 +4,13 @@
 // verbs line of docs/hooks.md, and each verb's file. A gap line names the place.
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
+const { mdSection } = require('../lib/md-section');
 
 const REPO = path.join(__dirname, '..', '..');
 const WORKFLOW_DIR = path.join(REPO, 'workflow');
 const { verbCommands, commandVerbs } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
-const { SUB_FILES } = require(path.join(WORKFLOW_DIR, 'workkit', 'verbs.js'));
 const { HELP } = require(path.join(WORKFLOW_DIR, 'workkit', 'help.js'));
 
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
@@ -26,7 +27,7 @@ const ONE_COMMAND = '## The one command';
 const BATCH_SECTION = '### `workflow:batch`';
 
 // batch's verbs, typed here so a gap case's list is the case's own.
-const BATCH = ['show', 'add', 'remove', 'fill', 'move', 'go'];
+const BATCH = ['show', 'add', 'remove', 'move', 'go'];
 const DANCE = [...BATCH, 'dance'];
 const NO_GO = BATCH.filter((verb) => verb !== 'go');
 
@@ -41,15 +42,8 @@ const lineHolding = (text, marker, file) => {
   return { gap: held.length === 0 ? `${file}: no line holds "${marker}"` : `${file}: ${held.length} lines hold "${marker}"` };
 };
 
-/** The text from the line that starts `heading` to the next heading of its level or higher; '' with no such line. */
-const section = (text, heading) => {
-  const lines = text.split('\n');
-  const level = heading.match(/^#+/)[0].length;
-  const start = lines.findIndex((l) => l.startsWith(heading));
-  if (start < 0) return '';
-  const next = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && l.match(/^#+/)[0].length <= level);
-  return lines.slice(start, next < 0 ? lines.length : next).join('\n');
-};
+/** The text of the section `heading` opens in `text`. */
+const section = (text, heading) => mdSection(text, heading).lines.join('\n');
 
 /** The verbs of `command` the help text names: each line `  <command> <verb>`. */
 const helpVerbs = (help, command) => [...help.matchAll(new RegExp(`^  ${command} ([a-z]+)\\b`, 'gm'))].map((m) => m[1]);
@@ -81,7 +75,7 @@ const hooksVerbs = (text) => {
 };
 
 /** The path under workflow/ that `<command> <verb>` runs. */
-const verbFile = (command, verb, subFiles) => subFiles[`${command} ${verb}`] || `${command}/${verb}.js`;
+const verbFile = (command, verb) => `${command}/${verb}.js`;
 
 /** No line when `listed` and `named` hold the same verbs, else a line for each way they differ. */
 const gaps = (place, command, listed, named) => {
@@ -112,88 +106,80 @@ const PLACES = {
 };
 
 /** The file check: a line for each listed verb with no file. */
-const fileGaps = (command, listed, subFiles) => listed
-  .filter((verb) => !fs.existsSync(path.join(WORKFLOW_DIR, verbFile(command, verb, subFiles))))
-  .map((verb) => `workflow/${verbFile(command, verb, subFiles)}: no file for ${command} ${verb}`);
+const fileGaps = (command, listed) => listed
+  .filter((verb) => !fs.existsSync(path.join(WORKFLOW_DIR, verbFile(command, verb))))
+  .map((verb) => `workflow/${verbFile(command, verb)}: no file for ${command} ${verb}`);
 
 describe('command names: each typed place against COMMANDS', () => {
   test('the tree: every command with verbs is named whole in the help text, each doc place and its files, with no gap line', () => {
     const commands = verbCommands();
-    expect(commands.length > 0, 'COMMANDS names a command with verbs').toBeTruthy();
+    assert.ok(commands.length > 0, 'COMMANDS names a command with verbs');
     // The docs/hooks.md line lists batch's verbs alone.
     const found = commands.flatMap((command) => [
       ...Object.entries(PLACES)
         .filter(([place]) => place !== 'hooks' || command === 'batch')
         .flatMap(([, check]) => check(TREE, command, commandVerbs(command))),
-      ...fileGaps(command, commandVerbs(command), SUB_FILES),
+      ...fileGaps(command, commandVerbs(command)),
     ]);
-    expect(found.join('\n'), 'the gap lines of the tree').toBe('');
+    assert.deepStrictEqual(found, [], 'the gap lines of the tree');
   });
 
   test('batch with dance added: the help text lacks it', () => {
-    expect(PLACES.help(TREE, 'batch', DANCE)).toEqual(['workflow/workkit/help.js HELP: lacks batch dance']);
+    assert.deepStrictEqual(PLACES.help(TREE, 'batch', DANCE), ['workflow/workkit/help.js HELP: lacks batch dance']);
   });
 
   test('batch with dance added: the AGENTS.md verbs line lacks it', () => {
-    expect(PLACES.agents(TREE, 'batch', DANCE)).toEqual(['AGENTS.md verbs line: lacks batch dance']);
+    assert.deepStrictEqual(PLACES.agents(TREE, 'batch', DANCE), ['AGENTS.md verbs line: lacks batch dance']);
   });
 
   test('batch with dance added: the workflow/README.md verbs line lacks it', () => {
-    expect(PLACES.readmeLine(TREE, 'batch', DANCE)).toEqual(['workflow/README.md verbs line: lacks batch dance']);
+    assert.deepStrictEqual(PLACES.readmeLine(TREE, 'batch', DANCE), ['workflow/README.md verbs line: lacks batch dance']);
   });
 
   test('batch with dance added: the workflow/README.md commands table lacks it', () => {
-    expect(PLACES.table(TREE, 'batch', DANCE)).toEqual(['workflow/README.md commands table: lacks batch dance']);
+    assert.deepStrictEqual(PLACES.table(TREE, 'batch', DANCE), ['workflow/README.md commands table: lacks batch dance']);
   });
 
   test('batch with dance added: the docs/hooks.md verbs line lacks it', () => {
-    expect(PLACES.hooks(TREE, 'batch', DANCE)).toEqual(['docs/hooks.md workflow:batch verbs line: lacks batch dance']);
+    assert.deepStrictEqual(PLACES.hooks(TREE, 'batch', DANCE), ['docs/hooks.md workflow:batch verbs line: lacks batch dance']);
   });
 
   test('batch with dance added: the file check names the file that is not there', () => {
-    expect(fileGaps('batch', DANCE, SUB_FILES)).toEqual(['workflow/batch/dance.js: no file for batch dance']);
+    assert.deepStrictEqual(fileGaps('batch', DANCE),['workflow/batch/dance.js: no file for batch dance']);
   });
 
   test('batch with go taken out: each of the five places names go, which COMMANDS does not, and the file check gives no line', () => {
     const found = Object.values(PLACES).flatMap((check) => check(TREE, 'batch', NO_GO));
-    expect(found).toEqual([
+    assert.deepStrictEqual(found, [
       'workflow/workkit/help.js HELP: names batch go, which COMMANDS does not',
       'AGENTS.md verbs line: names batch go, which COMMANDS does not',
       'workflow/README.md verbs line: names batch go, which COMMANDS does not',
       'workflow/README.md commands table: names batch go, which COMMANDS does not',
       'docs/hooks.md workflow:batch verbs line: names batch go, which COMMANDS does not',
     ]);
-    expect(fileGaps('batch', NO_GO, SUB_FILES), 'the file check').toEqual([]);
+    assert.deepStrictEqual(fileGaps('batch', NO_GO), [], 'the file check');
   });
 
   test('public\'s row, whose cell holds an escaped pipe, reads intake, mirror and close from the one row', () => {
-    expect(tableVerbs(section(TREE.readme, ONE_COMMAND), 'public')).toEqual({ named: ['intake', 'mirror', 'close'] });
-  });
-
-  test('checkpoint safe: SUB_FILES points the file check at checkpoint/mark.js, and with no entry it names checkpoint/safe.js', () => {
-    expect(verbFile('checkpoint', 'safe', SUB_FILES), 'the file SUB_FILES names').toBe('checkpoint/mark.js');
-    expect(fileGaps('checkpoint', ['safe'], SUB_FILES), 'with SUB_FILES').toEqual([]);
-    expect(fileGaps('checkpoint', ['safe'], {}), 'with no entry').toEqual(['workflow/checkpoint/safe.js: no file for checkpoint safe']);
+    assert.deepStrictEqual(tableVerbs(section(TREE.readme, ONE_COMMAND), 'public'), { named: ['intake', 'mirror', 'close'] });
   });
 
   test('an AGENTS.md with its verbs line taken out, or held twice: the check names the file and the marker', () => {
     const lines = TREE.agents.split('\n');
     const without = lines.filter((l) => !l.includes(AGENTS_MARKER)).join('\n');
     const twice = lines.flatMap((l) => (l.includes(AGENTS_MARKER) ? [l, l] : [l])).join('\n');
-    expect(PLACES.agents({ ...TREE, agents: without }, 'batch', BATCH), 'taken out')
-      .toEqual(['AGENTS.md: no line holds "the verbs with subcommands, each running"']);
-    expect(PLACES.agents({ ...TREE, agents: twice }, 'batch', BATCH), 'held twice')
-      .toEqual(['AGENTS.md: 2 lines hold "the verbs with subcommands, each running"']);
+    assert.deepStrictEqual(PLACES.agents({ ...TREE, agents: without }, 'batch', BATCH), ['AGENTS.md: no line holds "the verbs with subcommands, each running"'], 'taken out');
+    assert.deepStrictEqual(PLACES.agents({ ...TREE, agents: twice }, 'batch', BATCH), ['AGENTS.md: 2 lines hold "the verbs with subcommands, each running"'], 'held twice');
   });
 
   test('a workflow/README.md that also quotes "- And: `" mid-line still reads its verbs line, with no gap line', () => {
     const quoted = `${TREE.readme}\n- The verbs line is the one that starts - And: \`batch show\`, never one quoting it.\n`;
-    expect(PLACES.readmeLine({ ...TREE, readme: quoted }, 'batch', BATCH)).toEqual([]);
+    assert.deepStrictEqual(PLACES.readmeLine({ ...TREE, readme: quoted }, 'batch', BATCH), []);
   });
 
   test('a workflow/README.md with the batch row of its commands table taken out: the check names no row for batch', () => {
     const without = TREE.readme.split('\n').filter((l) => !l.startsWith('| `workkit batch ')).join('\n');
-    expect(without !== TREE.readme, 'the batch row was taken out').toBeTruthy();
-    expect(PLACES.table({ ...TREE, readme: without }, 'batch', BATCH)).toEqual(['workflow/README.md commands table: no row for batch']);
+    assert.notStrictEqual(without, TREE.readme, 'the batch row was taken out');
+    assert.deepStrictEqual(PLACES.table({ ...TREE, readme: without }, 'batch', BATCH), ['workflow/README.md commands table: no row for batch']);
   });
 });

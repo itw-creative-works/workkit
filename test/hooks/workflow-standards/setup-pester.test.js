@@ -3,7 +3,8 @@
 // non-git and declined cases and the wording anywhere else are
 // test/mods/session-start.test.ts. The shared prologue is ./helpers.js.
 
-const { describe, test, after, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, after } = require('../../lib/harness');
 const { say, dropPathWithoutGh } = require('./helpers');
 
 describe('workflow:standards: the setup pester', () => {
@@ -13,7 +14,7 @@ describe('workflow:standards: the setup pester', () => {
     const engine = '/w/home/.claude/plugins/cache/workkit/workkit/0.0.0/workflow';
     const ctx = say({ participation: 'enabled', isSetUp: false, engine, isInCache: true });
     const line = ctx.split('\n').find((l) => l.startsWith('SETUP:')) || '';
-    expect(line.includes('plugin cache'), `the nudge names the plugin cache, got: ${line}`).toBeTruthy();
-    expect(line.includes(`\`node ${engine}/workkit.js setup\``), `and still hands over the command, got: ${line}`).toBeTruthy();
+    assert.ok(line.includes('plugin cache'), `the nudge names the plugin cache, got: ${line}`);
+    assert.ok(line.includes(`\`node ${engine}/workkit.js setup\``), `and still hands over the command, got: ${line}`);
   });
 });

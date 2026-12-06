@@ -1,12 +1,14 @@
 /**
  * hooks/mods/batch.js: the batch plan's rules, pure: the plan file's place and
- * text, each batch's status, the batch in hand, its `[Batch N/M <status>]` line and
+ * text, each batch's status, the batch in hand, its `[Batch N/M • <status>]` line and
  * the next, the journal's events and the plan after them, the plan after a catch-up
- * from GitHub, the issues `workkit batch add` admits, the fill, the move and the go,
- * and the prompt's line and the stop's block.
+ * from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, the
+ * issues `workkit batch add` admits, the move, the go and its refusal of a batch
+ * holding an issue not yet specced, and the prompt's line and the stop's note.
  */
 
 import { onIssue } from './markers.js';
+import { ghRepoIsHere } from './optin.js';
 
 // The labels that take an issue out of the plan.
 const LEAVING = ['status:backlog', 'status:blocked'];
@@ -14,7 +16,8 @@ const LEAVING = ['status:backlog', 'status:blocked'];
 const PARKING = ['status:qa', 'status:complete'];
 // The labels that bring a complete batch back to building.
 const WORKING = ['status:specced', 'status:building'];
-// The status labels the plan holds an issue at, so `workkit batch add` and the fill take it.
+// The status labels the plan holds an issue at, so `workkit batch add` takes it; the go refuses a
+// waiting batch holding one at the first (unspecced), and a claim moves `agent:ok` work apart.
 const READY = ['status:inbox', ...WORKING, ...PARKING];
 
 /** A batch's statuses: waiting for the owner's go, building, complete. */
@@ -67,7 +70,7 @@ export const planText = (plan) => `${JSON.stringify(plan, null, 2)}\n`;
 export const shortForm = ({ repo, number }) => `${repo.split('/').pop()}#${number}`;
 
 // Whether two issues are one: the same repo in any letter case, the same number.
-const sameIssue = (a, b) => a.repo.toLowerCase() === b.repo.toLowerCase() && Number(a.number) === Number(b.number);
+const sameIssue = (a, b) => ghRepoIsHere(a.repo, b.repo) && Number(a.number) === Number(b.number);
 
 /**
  * The index of the batch holding an issue, or -1 when the plan does not list it.
@@ -124,11 +127,11 @@ export function nextIndex(plan) {
   return at === -1 ? -1 : workFrom(plan, at + 1);
 }
 
-// The `[Batch N/M <status>]` line of the batch at an index.
-const lineAt = (plan, at) => `[Batch ${at + 1}/${plan.batches.length} ${plan.batches[at].status}]`;
+// The `[Batch N/M • <status>]` line of the batch at an index.
+const lineAt = (plan, at) => `[Batch ${at + 1}/${plan.batches.length} • ${plan.batches[at].status}]`;
 
 /**
- * The plan's line, `[Batch N/M <status>]` of the batch at lineIndex, or null
+ * The plan's line, `[Batch N/M • <status>]` of the batch at lineIndex, or null
  * only for an empty plan.
  * @param {{batches: object[]}} plan
  * @returns {string|null}
@@ -148,11 +151,15 @@ export const issuesText = (batch) => batch.issues.map(shortForm).join(', ');
 // The batch at an index as the prompt's line names it: its line, name and issues.
 const batchText = (plan, at) => `${lineAt(plan, at)} ${plan.batches[at].name}: ${issuesText(plan.batches[at])}`;
 
+// With every batch complete: the next step is the owner's to take, so it is suggested, never started.
+const SUGGEST = "Unless the owner's message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, triaged, specced and grouped on the owner's word.";
+
 /**
  * The context line a prompt gets, or null only for an empty plan: the batch
  * the line names and its issues, what its status asks (build it, or wait for
- * the owner's go), then the next batch or that none is left; with every batch
- * complete, that it is. Then where to put the line.
+ * the owner's go), then the next batch or that none is left, then where to put
+ * the line. With every batch complete, that it is and the suggestion in place
+ * of the two.
  * @param {{batches: object[]}} plan
  * @returns {string|null}
  */
@@ -160,7 +167,7 @@ export function contextLine(plan) {
   const at = lineIndex(plan);
   if (at === -1) return null;
   const put = `Put ${lineAt(plan, at)} on its own line at the top of your reply, under the stamp line when your output style opens with one.`;
-  if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at)}. Every batch of the plan is complete. ${put}`;
+  if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at)}. Every batch of the plan is complete. ${SUGGEST} ${put}`;
   const hand = plan.batches[at].status === 'building'
     ? 'It is the batch in hand: build its issues in parallel groups and park them together.'
     : `It waits for the owner's go (workkit batch go ${at + 1}): build none of it before then.`;
@@ -170,18 +177,18 @@ export function contextLine(plan) {
 }
 
 /**
- * The stop check: the block for a final reply that does not hold the plan's
- * line, or null when it holds it, the plan is empty, or the stop was
- * already continued.
+ * The stop check: the note for a final reply that does not hold the plan's
+ * line as read at the stop, or null when it holds it, the plan is empty, or
+ * the stop was already continued.
  * @param {{batches: object[]}} plan
  * @param {string} message the final reply's text
  * @param {boolean} active the event's `stop_hook_active`
  * @returns {string|null}
  */
-export function stopBlock(plan, message, active) {
+export function stopNote(plan, message, active) {
   const line = batchLine(plan);
   if (active || line === null || String(message ?? '').includes(line)) return null;
-  return `workflow:batch: this reply does not hold the batch line. Send it again with ${line} on its own line at the top, under the stamp line when there is one.`;
+  return `workflow:batch: the reply did not hold ${line}, the plan's line at this stop.`;
 }
 
 // The plan with an issue taken out, and its batch with it when that leaves it empty.
@@ -296,12 +303,43 @@ const statusBy = (batch, seen) => {
 // Whether every issue of a batch was read closed.
 const shipped = (batch, seen) => batch.issues.every((issue) => isClosed(answerOf(seen, issue)?.state));
 
+// Whether an answer is open at `status:building` carrying `agent:ok`: a claim needing no go.
+const claimedOk = (answer) => answer !== undefined && openAt(answer, ['status:building']) && labelNames(answer.labels).includes('agent:ok');
+
+/**
+ * The plan with each issue read open at `status:building` carrying `agent:ok`,
+ * in a batch at `waiting` that holds another issue, moved out to a new last
+ * batch of its own at `building` named by its short form, in the plan's order;
+ * so the rest of the batch still waits for the owner's go.
+ * @param {{batches: object[]}} plan
+ * @param {object[]} seen GitHub's answers
+ * @returns {{batches: object[]}} a new plan
+ */
+const agentOkApart = (plan, seen) => {
+  const next = shaped(plan);
+  for (const batch of next.batches.slice()) {
+    for (const issue of batch.issues.slice()) {
+      if (batch.status !== 'waiting' || batch.issues.length < 2 || !claimedOk(answerOf(seen, issue))) continue;
+      batch.issues = batch.issues.filter((held) => held !== issue);
+      next.batches.push({ name: shortForm(issue), status: 'building', issues: [issue] });
+    }
+  }
+  return next;
+};
+
+// The plan with every complete batch ahead of every batch not complete, each group in its own order.
+const completeFirst = (plan) => ({
+  batches: [...plan.batches.filter((batch) => batch.status === 'complete'), ...plan.batches.filter((batch) => batch.status !== 'complete')],
+});
+
 /**
  * The plan brought up to GitHub's answers: an issue read open at
  * `status:backlog`, `status:blocked` or no status label leaves (an emptied
- * batch with it); each batch whose every issue was read closed is dropped, the
- * batches behind it moving up; then each batch's status is set from the
- * answers (statusBy). An issue with no answer stays as it is.
+ * batch with it); each batch whose every issue was read closed is dropped, the batches behind it
+ * moving up; then a claimed `agent:ok` issue moves apart from its waiting batch (agentOkApart);
+ * then each batch's status is set from the answers (statusBy); then, only when that turned a batch
+ * complete or back, the complete batches move ahead of the rest, each group keeping its order
+ * (completeFirst), so a `workkit batch move` holds until then. An issue with no answer stays as it is.
  * @param {{batches: object[]}} plan
  * @param {Array<{repo: string, number: number, state: string, labels: Array<{name: string}>}>} seen
  * @returns {{batches: object[]}} a new plan
@@ -309,8 +347,35 @@ const shipped = (batch, seen) => batch.issues.every((issue) => isClosed(answerOf
 export function planCaughtUp(plan, seen) {
   const kept = seen.filter(leaves).reduce(without, shaped(plan));
   kept.batches = kept.batches.filter((batch) => !shipped(batch, seen));
-  for (const batch of kept.batches) batch.status = statusBy(batch, seen);
-  return kept;
+  const apart = agentOkApart(kept, seen);
+  let crossed = false;
+  for (const batch of apart.batches) {
+    const status = statusBy(batch, seen);
+    if ((status === 'complete') !== (batch.status === 'complete')) crossed = true;
+    batch.status = status;
+  }
+  return crossed ? completeFirst(apart) : apart;
+}
+
+/**
+ * The issues that hold a go back, pure: for each number in <numbers> whose
+ * batch is `waiting`, in that order, each issue of the batch, in its order,
+ * whose stage (seenStage) is `inbox` or `?` (not read). A number the plan
+ * lacks is batchRefusal's, checked first by the caller.
+ * @param {{batches: object[]}} plan
+ * @param {number[]} numbers the batches, from 1
+ * @param {Array<{repo: string, number: number, state: string, labels: Array<{name: string}>}>} seen
+ * @returns {Array<{repo: string, number: number, batch: number, stage: 'inbox'|'?'}>} [] when there is none
+ */
+export function unspecced(plan, numbers, seen) {
+  return numbers.flatMap((n) => {
+    const batch = plan.batches[n - 1];
+    if (batch.status !== 'waiting') return [];
+    return batch.issues.flatMap((issue) => {
+      const stage = seenStage(issue, seen);
+      return stage === 'inbox' || stage === '?' ? [{ repo: issue.repo, number: issue.number, batch: n, stage }] : [];
+    });
+  });
 }
 
 /**
@@ -394,37 +459,6 @@ export function admit(plan, issues, target = {}) {
   if (!target.batch) next.batches.push(aimed);
   aimed.issues.push(...entries);
   return next;
-}
-
-// An issue's place in the fill's order by its labels: `priority:high`, then none, then `priority:low`.
-const priorityRank = (labels) => {
-  const names = labelNames(labels);
-  if (names.includes('priority:high')) return 0;
-  return names.includes('priority:low') ? 2 : 1;
-};
-
-// The fill's order: by priority, then by repo with letter case ignored, A to Z, then by number.
-const fillOrder = (a, b) => {
-  const [x, y] = [a.repo.toLowerCase(), b.repo.toLowerCase()];
-  return priorityRank(a.labels) - priorityRank(b.labels) || Number(x > y) - Number(x < y) || Number(a.number) - Number(b.number);
-};
-
-/**
- * The plan with each open issue it lacks at a stage it holds appended, a new
- * last batch of one at `waiting` named by its short form, in the fill's order
- * (fillOrder); the same answers give the same plan.
- * @param {{batches: object[]}} plan
- * @param {Array<{repo: string, number: number, state: string, labels: Array<{name: string}>}>} open the listed answers
- * @returns {{batches: object[]}} a new plan
- */
-export function planFilled(plan, open) {
-  const fits = (issue) => !isClosed(issue.state) && READY.includes(statusOf(issue.labels));
-  return open.filter(fits).sort(fillOrder).reduce((next, issue) => {
-    if (batchIndexOf(next, issue) !== -1) return next;
-    const entry = { repo: issue.repo, number: Number(issue.number) };
-    next.batches.push({ name: shortForm(entry), status: 'waiting', issues: [entry] });
-    return next;
-  }, shaped(plan));
 }
 
 /**

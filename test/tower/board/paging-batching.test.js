@@ -3,7 +3,8 @@
 // ceiling, the loops that stop) and the batched sweep. Prologue: ./helpers.js.
 //
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { execError } = require('../../lib/gh');
 const {
   fetchBoard, PAGE_SIZE, MAX_OPEN_ISSUES, REPOS_PER_REQUEST, issue, ROSTER,
@@ -53,13 +54,12 @@ describe('tower/board: paging past the first page', () => {
       }, calls),
     });
     const queries = calls.filter((c) => c[1] === 'api').map((c) => c[c.length - 1]);
-    expect(queries.length, 'the batch, then one continuation').toBe(2);
-    expect(queries[1].includes('after: "CUR1"'), 'the second ask carries the cursor the first page ended on').toBeTruthy();
-    expect(queries[1].includes('name: "workkit"') && !queries[1].includes('name: ".dotfiles"'),
-      'and names only the repo that had more').toBeTruthy();
-    expect(res.repos[0].count, 'both pages are on the board').toBe(4);
-    expect(res.repos[0].truncated, 'a repo swept to the end is not truncated').toBe(false);
-    expect(res.issues.map((i) => i.number).join(','), 'a repo\u2019s pages stay together, and the roster order is kept').toBe('1,2,3,4,9');
+    assert.strictEqual(queries.length, 2, 'the batch, then one continuation');
+    assert.ok(queries[1].includes('after: "CUR1"'), 'the second ask carries the cursor the first page ended on');
+    assert.ok(queries[1].includes('name: "workkit"') && !queries[1].includes('name: ".dotfiles"'), 'and names only the repo that had more');
+    assert.strictEqual(res.repos[0].count, 4, 'both pages are on the board');
+    assert.strictEqual(res.repos[0].truncated, false, 'a repo swept to the end is not truncated');
+    assert.deepStrictEqual(res.issues.map((i) => i.number), [1, 2, 3, 4, 9], 'a repo\u2019s pages stay together, and the roster order is kept');
   });
 
   test('a total ahead of the count is no longer truncation - only the ceiling is', () => {
@@ -69,9 +69,9 @@ describe('tower/board: paging past the first page', () => {
         'alice/.dotfiles': [conn([9], { total: 1 })],
       }),
     });
-    expect(res.repos[0].truncated, 'GitHub said there was no next page, whatever the total claims').toBe(false);
-    expect(res.repos[0].totalCount, 'the real total is still reported').toBe(140);
-    expect(res.repos[0].count, 'and what actually came back').toBe(3);
+    assert.strictEqual(res.repos[0].truncated, false, 'GitHub said there was no next page, whatever the total claims');
+    assert.strictEqual(res.repos[0].totalCount, 140, 'the real total is still reported');
+    assert.strictEqual(res.repos[0].count, 3, 'and what actually came back');
   });
 
   test('the ceiling stops the sweep and the repo says it was cut', () => {
@@ -79,10 +79,10 @@ describe('tower/board: paging past the first page', () => {
     // Every page says another follows, so nothing but the ceiling can end it.
     const endless = { shift: () => conn(Array.from({ length: PAGE_SIZE }, (_, i) => i + 1), { total: 5000, next: 'MORE' }) };
     const res = fetchBoard([ROSTER[0]], { exec: fakePaged({ 'ITW-Creative-Works/workkit': endless }, calls) });
-    expect(MAX_OPEN_ISSUES, 'the ceiling both halves of the sweep hold').toBe(1000);
-    expect(res.repos[0].count, 'the sweep stops at it rather than paging forever').toBe(MAX_OPEN_ISSUES);
-    expect(res.repos[0].truncated, 'and the repo says there is more it did not carry').toBe(true);
-    expect(calls.filter((c) => c[1] === 'api').length, 'no request past the ceiling').toBe(MAX_OPEN_ISSUES / PAGE_SIZE);
+    assert.strictEqual(MAX_OPEN_ISSUES, 1000, 'the ceiling both halves of the sweep hold');
+    assert.strictEqual(res.repos[0].count, MAX_OPEN_ISSUES, 'the sweep stops at it rather than paging forever');
+    assert.strictEqual(res.repos[0].truncated, true, 'and the repo says there is more it did not carry');
+    assert.strictEqual(calls.filter((c) => c[1] === 'api').length, MAX_OPEN_ISSUES / PAGE_SIZE, 'no request past the ceiling');
   });
 
   test('an answer claiming more pages without saying where stops rather than looping', () => {
@@ -101,8 +101,8 @@ describe('tower/board: paging past the first page', () => {
         });
       },
     });
-    expect(asked, 'asked once and stopped - there was nowhere to resume from').toBe(1);
-    expect(res.repos[0].truncated, 'and the repo still says there is more it did not carry').toBe(true);
+    assert.strictEqual(asked, 1, 'asked once and stopped - there was nowhere to resume from');
+    assert.strictEqual(res.repos[0].truncated, true, 'and the repo still says there is more it did not carry');
   });
 
   test('a page that resumes where the last one did stops rather than looping', () => {
@@ -125,9 +125,9 @@ describe('tower/board: paging past the first page', () => {
         });
       },
     });
-    expect(asked, 'the first page, one continuation, and no more - the cursor had not moved').toBe(2);
-    expect(res.repos[0].count, 'the page that arrived is kept').toBe(1);
-    expect(res.repos[0].truncated, 'and the repo still says there is more it did not carry').toBe(true);
+    assert.strictEqual(asked, 2, 'the first page, one continuation, and no more - the cursor had not moved');
+    assert.strictEqual(res.repos[0].count, 1, 'the page that arrived is kept');
+    assert.strictEqual(res.repos[0].truncated, true, 'and the repo still says there is more it did not carry');
   });
 
   test('a continuation that fails keeps the pages that arrived and says why', () => {
@@ -149,10 +149,10 @@ describe('tower/board: paging past the first page', () => {
         throw execError('HTTP 502', { stderr: 'gateway' });
       },
     });
-    expect(res.ok, 'the board still renders').toBe(true);
-    expect(res.repos[0].count, 'the page that arrived is kept').toBe(2);
-    expect(/502/.test(res.repos[0].error), `the repo carries the reason, got: ${res.repos[0].error}`).toBeTruthy();
-    expect(res.repos[1].error, 'and the repo that answered whole carries none').toBe(null);
+    assert.strictEqual(res.ok, true, 'the board still renders');
+    assert.strictEqual(res.repos[0].count, 2, 'the page that arrived is kept');
+    assert.match(res.repos[0].error, /502/, `the repo carries the reason, got: ${res.repos[0].error}`);
+    assert.strictEqual(res.repos[1].error, null, 'and the repo that answered whole carries none');
   });
 });
 
@@ -184,19 +184,19 @@ describe('tower/board: the sweep is batched', () => {
   test('a roster longer than one batch is swept in one request per batch', () => {
     const calls = [];
     const res = fetchBoard(bigRoster(13), { exec: fakeBatched(calls) });
-    expect(REPOS_PER_REQUEST, 'the measured batch size (issue #202)').toBe(6);
+    assert.strictEqual(REPOS_PER_REQUEST, 6, 'the measured batch size (issue #202)');
     const queries = calls.filter((c) => c[1] === 'api');
-    expect(queries.length, '13 repos at 6 a request is three requests, never one').toBe(3);
-    expect((queries[0][queries[0].length - 1].match(/repository\(/g) || []).length, 'the first request carries a full batch').toBe(REPOS_PER_REQUEST);
-    expect((queries[2][queries[2].length - 1].match(/repository\(/g) || []).length, 'and the last carries the remainder').toBe(1);
-    expect(res.ok, 'ok').toBe(true);
+    assert.strictEqual(queries.length, 3, '13 repos at 6 a request is three requests, never one');
+    assert.strictEqual((queries[0][queries[0].length - 1].match(/repository\(/g) || []).length, REPOS_PER_REQUEST, 'the first request carries a full batch');
+    assert.strictEqual((queries[2][queries[2].length - 1].match(/repository\(/g) || []).length, 1, 'and the last carries the remainder');
+    assert.strictEqual(res.ok, true, 'ok');
   });
 
   test('the batches merge back in roster order, each issue on the repo that answered it', () => {
     const res = fetchBoard(bigRoster(13), { exec: fakeBatched([]) });
-    expect(res.repos.map((r) => r.slug).join(','), 'every repo is reported once, in the order the roster names them').toBe(bigRoster(13).map((r) => r.slug).join(','));
-    expect(res.issues.length, 'and no batch was dropped').toBe(13);
-    expect(res.issues.map((i) => `${i.repo}#${i.number}`).join(' '), 'the aliases restart per request, so this is what proves the offset is applied').toBe(bigRoster(13).map((r, i) => `${r.slug}#${i}`).join(' '));
+    assert.deepStrictEqual(res.repos.map((r) => r.slug), bigRoster(13).map((r) => r.slug), 'every repo is reported once, in the order the roster names them');
+    assert.strictEqual(res.issues.length, 13, 'and no batch was dropped');
+    assert.deepStrictEqual(res.issues.map((i) => `${i.repo}#${i.number}`), bigRoster(13).map((r, i) => `${r.slug}#${i}`), 'the aliases restart per request, so this is what proves the offset is applied');
   });
 
   test('a request that fails outright still fails the sweep, batches or not', () => {
@@ -206,7 +206,7 @@ describe('tower/board: the sweep is batched', () => {
         throw execError('HTTP 502', { stderr: 'gateway' });
       },
     });
-    expect(res.ok, 'nothing usable came back').toBe(false);
-    expect(/502/.test(res.reason), 'and the underlying message survives').toBeTruthy();
+    assert.strictEqual(res.ok, false, 'nothing usable came back');
+    assert.match(res.reason, /502/, 'and the underlying message survives');
   });
 });

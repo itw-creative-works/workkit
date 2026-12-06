@@ -12,17 +12,18 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { expect, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
 const { stubToolJs, joinPath } = require('../../lib/platform');
 const { mods, textOf, runResult } = require('../../lib/mods-inputs');
 const { mkRepo: mkGitRepo, FIXTURE_ORIGIN, OPT_IN_SHAPES } = require('../../lib/git-repo');
+const { TEMPLATE } = require('../../lib/checks-template');
 
 const KIT = fs.realpathSync(path.join(__dirname, '..', '..', '..'));
 const WORKFLOW_DIR = path.join(KIT, 'workflow');
 const JOB = path.join(WORKFLOW_DIR, 'changelog', 'job.js');
 /** Whether `argv` starts the changelog job with node, the one form the gate uses. */
 const startsJob = (argv) => /^node(\.exe)?$/i.test(path.basename(argv[0])) && argv[1] !== undefined && path.resolve(argv[1]) === JOB;
-const TEMPLATE = path.join(WORKFLOW_DIR, 'templates', 'github-workflows', 'checks.yml');
 const LINTER = path.join(WORKFLOW_DIR, 'changelog', 'lint.js');
 // npm's script-shell as setup wires it: the wrapper beside this checkout's engine.
 const WRAPPER = fs.realpathSync(path.join(WORKFLOW_DIR, 'script-shell.sh'));
@@ -41,7 +42,7 @@ const T = {
   stale: "the review marker predates the last commit. This commit's code has not been reviewed. Run the workkit:review skill again, then commit.",
   lint: 'the CHANGELOG entry does not match the format (see docs/project-state.md). ',
   fixes: 'the message closes an issue (Fixes/Closes/Resolves #N) but no CHANGELOG.md is staged. An issue closes against its CHANGELOG entry (docs/project-state.md): add the entry under [Unreleased], stage CHANGELOG.md, then commit.',
-  unpassed: (list) => `the message names issues the owner has not passed: ${list}. The owner's pass moves an issue to status:complete before a commit names it (docs/project-state.md, "The park"): leave the work uncommitted until then, or drop the reference.`,
+  unpassed: (list) => `the message names issues the owner has not passed: ${list}. Drop each reference and commit again: the work rides as code only, and a commit never waits on a pass. A message names an issue once the owner's pass moves it to status:complete (docs/project-state.md, "The park").`,
   unproved: (list) => `the message closes${list}, and no comment there opens with a \`Proof:\` line. A proof is a hard gate (docs/project-state.md, "The proof"): the agent that built the item comments the Proof: line first, one entry per layer with the command or the reason it was skipped, and only then does the trailer close the issue.`,
   disk: 'the green run proved the tree on disk, and this commit carries a different one (an untracked file or an unstaged edit the commit leaves out): stage everything that ran (`git add -A`), or run `workkit prove` to prove the staged tree alone (the suite runs on a copy of the index, and the folder stays as it is), then commit.',
   unwired: "the commit carries code and no green run proves this tree, and npm's script-shell does not point at the kit's wrapper, so a root `npm test` writes no record. Run `workkit setup` once, then `npm test` at the repo root, then commit.",
@@ -216,7 +217,7 @@ const rewriteRoot = (branch) => {
   const bin = path.join(root, '.bin');
   fs.mkdirSync(bin);
   stubToolJs(bin, 'gh', 'process.exit(1);');
-  const git = (...args) => expect(spawnSync('git', args, { cwd: root, encoding: 'utf8' }).status, `git ${args.join(' ')}`).toBe(0);
+  const git = (...args) => assert.strictEqual(spawnSync('git', args, { cwd: root, encoding: 'utf8' }).status, 0, `git ${args.join(' ')}`);
   git('init', '-q');
   if (branch !== null) git('symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${branch}`);
   return { root, PATH: joinPath(bin, process.env.PATH) };
@@ -371,7 +372,7 @@ const factsOf = (r) => {
     hashOf: async (p, text) => {
       scratch ??= materialize(r);
       const res = spawnSync('git', ['-c', `core.autocrlf=${r.autocrlf}`, 'hash-object', `--path=${relOf(p)}`, '--stdin'], { cwd: scratch, input: text, encoding: 'utf8' });
-      expect(res.status, `git hash-object answers, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `git hash-object answers, stderr: ${res.stderr}`);
       return res.stdout.trim();
     },
   };
@@ -398,16 +399,16 @@ const denyOf = (v) => (v && typeof v.deny === 'string' ? v.deny.replace(/\n$/, '
 const contextOf = (v) => (v && v.context !== undefined ? textOf(v.context) : '');
 
 /** The verdict denies with exactly PREFIX + `text`. */
-const blocks = (v, text, what) => expect(denyOf(v), what || 'the block').toBe(`${PREFIX}${text}`);
+const blocks = (v, text, what) => assert.strictEqual(denyOf(v), `${PREFIX}${text}`, what || 'the block');
 /** The verdict lets the commit through, saying `notice` (none by default). */
 const passes = (v, notice = '', what) => {
-  expect(denyOf(v), what || 'no block').toBe(null);
-  expect(contextOf(v), `${what || 'the pass'}: its notice`).toBe(notice);
+  assert.strictEqual(denyOf(v), null, what || 'no block');
+  assert.strictEqual(contextOf(v), notice, `${what || 'the pass'}: its notice`);
 };
 /** The record block, its log path anywhere in between. */
 const recordBlocks = (v) => {
   const deny = denyOf(v);
-  expect(deny !== null && deny.startsWith(`${PREFIX}${T.recordHead}`) && deny.endsWith(T.recordTail), `the record block, got: ${deny}`).toBeTruthy();
+  assert.ok(deny !== null && deny.startsWith(`${PREFIX}${T.recordHead}`) && deny.endsWith(T.recordTail), `the record block, got: ${deny}`);
 };
 /** Whether the gate ran a suite: it never may. */
 const suiteRan = (r) => r.calls.run.some((c) => /^(npm|node)$/.test(path.basename(c.argv[0])) && c.argv.includes('test'));

@@ -11,10 +11,10 @@ const { stubToolJs } = require('./platform');
 const { recordArgvJs, readArgv } = require('./argv-log');
 const { mkRepo } = require('./git-repo');
 
-/** The files of a package repo: `root` the root package.json, `members` a relative directory to its package.json. */
-const packageFiles = ({ root, members = {} }) => ({
+/** The files of a package repo: `root` the root package.json, `packages` a relative directory to its package.json. */
+const packageFiles = ({ root, packages = {} }) => ({
   'package.json': JSON.stringify(root),
-  ...Object.fromEntries(Object.entries(members).map(([rel, pkg]) => [`${rel}/package.json`, JSON.stringify(pkg)])),
+  ...Object.fromEntries(Object.entries(packages).map(([rel, pkg]) => [`${rel}/package.json`, JSON.stringify(pkg)])),
 });
 
 /** A fixture package repo in a scratch folder outside any git repo. */
@@ -100,7 +100,7 @@ const pub = (name, version = '0.5.0', extra = {}) => ({ name, version, private: 
 // (c needs b, b needs a), one private workspace, one with no publish signal.
 const SPEC = {
   root: { name: 'family', version: '0.5.0', private: true, workspaces: ['packages/*'] },
-  members: {
+  packages: {
     'packages/c': pub('@s/c', '0.5.0', { dependencies: { '@s/b': '0.5.0' } }),
     'packages/b': pub('@s/b', '0.5.0', { dependencies: { '@s/a': '0.5.0' } }),
     'packages/a': pub('@s/a'),

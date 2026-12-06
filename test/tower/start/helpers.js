@@ -6,8 +6,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  SPAWN_DEADLINE, alive, until, elapsedUntil, pidIn, mkTmp, run, start: startHandle,
+  SPAWN_DEADLINE, alive, pidIn, mkTmp, run, start: startHandle, waitTimedOut,
 } = require('../../lib/harness');
 const { IS_WINDOWS, which, stubToolJs, nodeHomeEnv } = require('../../lib/platform');
 
@@ -52,9 +53,12 @@ const HOLD = half([]);
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
 // The pid in <file> the moment it is written, so a signal sent on sight lands
-// right after the writer spawned. 0 if never.
-const pidOnSight = async (file) => (
-  (await elapsedUntil(() => pidIn(file) > 0)) === Infinity ? 0 : pidIn(file));
+// right after the writer spawned; <t> the case's context, whose waitFor waits.
+// No pid by the deadline answers 0, the caller's to read, so a timed-out wait stands.
+const pidOnSight = async (t, file) => {
+  await t.waitFor(() => assert.ok(pidIn(file) > 0), { interval: 1, timeout: SPAWN_DEADLINE }).catch((err) => { if (!waitTimedOut(err)) throw err; });
+  return pidIn(file);
+};
 
 // The port takeover is aimed at nothing unless a test says otherwise, so a
 // run here never touches whatever this machine really has on 8693/4300. The
@@ -274,7 +278,7 @@ const skipWithoutExpect = () => !which('expect') && 'expect is not installed';
 const skipOnWindowsTerm = () => IS_WINDOWS && 'Windows ends a process on TERM before it can answer the signal';
 
 module.exports = {
-  SCRIPT, cleanup, alive, until, pidIn, pidOnSight, start, standIn, nodeCmd, half, HOLD, nodeHalf, QUIET_PORTS,
+  SCRIPT, cleanup, alive, pidIn, pidOnSight, start, standIn, nodeCmd, half, HOLD, nodeHalf, QUIET_PORTS,
   NOISY_APP, FAILURE_SHAPES, FAILING_APP, REFUSING_APP, REFUSING_API, ANNOUNCED_APP, ANNOUNCING_APP,
   BENIGN_APP, WEB_APP, PHASED_APP, CHATTY_API, BUMPED_APP, STARTING, RED, CYAN, OFF, COLORED_APP,
   probeStub, ptyRun, skipWithoutExpect, skipOnWindowsTerm,

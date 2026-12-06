@@ -14,14 +14,15 @@ const path = require('path');
  * @template T
  * @param {(scratch: string) => T} run
  * @param {string} [prefix] the folder's name before mkdtemp's random tail
- * @returns {T|null} what `run` handed back; null, `run` never called, when no folder could be made
+ * @param {(err: Error) => *} [unmade] the answer, given mkdtemp's error, when no folder could be made
+ * @returns {T|*} what `run` handed back; when no folder could be made, `run` never called, what `unmade` answered (null by default)
  */
-const withScratch = (run, prefix = 'workkit.') => {
+const withScratch = (run, prefix = 'workkit.', unmade = () => null) => {
   let scratch;
   try {
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  } catch {
-    return null;
+  } catch (err) {
+    return unmade(err);
   }
   const remove = () => fs.rmSync(scratch, { recursive: true, force: true });
   let out;

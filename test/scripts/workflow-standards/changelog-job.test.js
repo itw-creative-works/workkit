@@ -5,7 +5,8 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { cleanup, makeRepo, makeGhStub, readFile, runScript } = require('./helpers');
 const { skipWithoutModes } = require('../../lib/platform');
 
@@ -30,12 +31,11 @@ describe('standards.js: the retired CHANGELOG linter copy', () => {
     git(repo, 'add', '.github/changelog-lint.cjs');
     git(repo, 'commit', '-q', '-m', 'the vendored copy');
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(!fs.existsSync(cjs), `the tracked copy is gone, got: ${output}`).toBeTruthy();
-    expect(!fs.existsSync(js), `and so is the untracked legacy one, got: ${output}`).toBeTruthy();
-    expect(git(repo, 'status', '--porcelain', '--', '.github/changelog-lint.cjs').stdout, 'the deletion is in the working tree, never staged').toBe(' D .github/changelog-lint.cjs\n');
-    expect(output.includes('changelog lint: removed .github/changelog-lint.cjs, CI runs the kit\'s workflow now; commit it'),
-      `the tracked removal is reported, got: ${output}`).toBeTruthy();
-    expect(output.includes('changelog lint: removed .github/changelog-lint.js'), `and the untracked one, got: ${output}`).toBeTruthy();
+    assert.ok(!fs.existsSync(cjs), `the tracked copy is gone, got: ${output}`);
+    assert.ok(!fs.existsSync(js), `and so is the untracked legacy one, got: ${output}`);
+    assert.strictEqual(git(repo, 'status', '--porcelain', '--', '.github/changelog-lint.cjs').stdout, ' D .github/changelog-lint.cjs\n', 'the deletion is in the working tree, never staged');
+    assert.ok(output.includes('changelog lint: removed .github/changelog-lint.cjs, CI runs the kit\'s workflow now; commit it'), `the tracked removal is reported, got: ${output}`);
+    assert.ok(output.includes('changelog lint: removed .github/changelog-lint.js'), `and the untracked one, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -44,9 +44,9 @@ describe('standards.js: the retired CHANGELOG linter copy', () => {
     const stub = makeGhStub();
     writeCopy(repo, 'changelog-lint.cjs', VENDORED_COPY);
     const once = runScript(repo, { pathPrefix: stub.binDir }).output;
-    expect(once.includes('changelog lint: removed'), `the first heal removed it, got: ${once}`).toBeTruthy();
+    assert.ok(once.includes('changelog lint: removed'), `the first heal removed it, got: ${once}`);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(!output.includes('changelog lint'), `nothing to say the second time, got: ${output}`).toBeTruthy();
+    assert.ok(!output.includes('changelog lint'), `nothing to say the second time, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -57,8 +57,8 @@ describe('standards.js: the retired CHANGELOG linter copy', () => {
       const owned = '#!/usr/bin/env node\n// a linter someone here wrote\n';
       const file = writeCopy(repo, name, owned);
       const { output } = runScript(repo, { pathPrefix: stub.binDir });
-      expect(readFile(file), `${name}: a file without the vendor header is left exactly as found`).toBe(owned);
-      expect(output.includes(`.github/${name} is not the kit's copy`), `${name}: and reported, got: ${output}`).toBeTruthy();
+      assert.strictEqual(readFile(file), owned, `${name}: a file without the vendor header is left exactly as found`);
+      assert.ok(output.includes(`.github/${name} is not the kit's copy`), `${name}: and reported, got: ${output}`);
       cleanup(repo); cleanup(stub.dir);
     }
   });
@@ -67,9 +67,9 @@ describe('standards.js: the retired CHANGELOG linter copy', () => {
     const repo = makeRepo();
     const stub = makeGhStub();
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(!fs.existsSync(path.join(repo, '.github', 'changelog-lint.cjs')), 'no copy is vendored').toBeTruthy();
-    expect(!fs.existsSync(path.join(repo, '.github', 'changelog-lint.js')), 'under either name').toBeTruthy();
-    expect(!output.includes('changelog lint'), `and the step is silent, got: ${output}`).toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(repo, '.github', 'changelog-lint.cjs')), 'no copy is vendored');
+    assert.ok(!fs.existsSync(path.join(repo, '.github', 'changelog-lint.js')), 'under either name');
+    assert.ok(!output.includes('changelog lint'), `and the step is silent, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });
@@ -108,9 +108,9 @@ describe('standards.js: a checks.yml job running the copy', () => {
     git(repo, 'add', '.github');
     git(repo, 'commit', '-q', '-m', 'the vendored copy and the job running it');
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(isCaller(readFile(file)), `checks.yml is the caller, got: ${readFile(file)}\n${output}`).toBeTruthy();
-    expect(!fs.existsSync(cjs), `and the copy is gone in the same heal, got: ${output}`).toBeTruthy();
-    expect(git(repo, 'status', '--porcelain', '--', '.github/changelog-lint.cjs').stdout, 'the deletion is left unstaged').toBe(' D .github/changelog-lint.cjs\n');
+    assert.ok(isCaller(readFile(file)), `checks.yml is the caller, got: ${readFile(file)}\n${output}`);
+    assert.ok(!fs.existsSync(cjs), `and the copy is gone in the same heal, got: ${output}`);
+    assert.strictEqual(git(repo, 'status', '--porcelain', '--', '.github/changelog-lint.cjs').stdout, ' D .github/changelog-lint.cjs\n', 'the deletion is left unstaged');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -126,11 +126,10 @@ describe('standards.js: a checks.yml job running the copy', () => {
     const owned = 'name: release\n\non:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node .github/changelog-lint.cjs CHANGELOG.md\n';
     fs.writeFileSync(other, owned);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(isCaller(readFile(checks)), `the file the heal owns is the caller, got: ${readFile(checks)}\n${output}`).toBeTruthy();
-    expect(readFile(cjs), 'the copy stays, since deleting it would break release.yml').toBe(VENDORED_COPY);
-    expect(readFile(other), 'and the workflow the heal does not own is untouched').toBe(owned);
-    expect(output.includes('changelog lint: kept .github/changelog-lint.cjs: a workflow under .github/workflows still runs it'),
-      `the keep is reported, got: ${output}`).toBeTruthy();
+    assert.ok(isCaller(readFile(checks)), `the file the heal owns is the caller, got: ${readFile(checks)}\n${output}`);
+    assert.strictEqual(readFile(cjs), VENDORED_COPY, 'the copy stays, since deleting it would break release.yml');
+    assert.strictEqual(readFile(other), owned, 'and the workflow the heal does not own is untouched');
+    assert.ok(output.includes('changelog lint: kept .github/changelog-lint.cjs: a workflow under .github/workflows still runs it'), `the keep is reported, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -143,10 +142,9 @@ describe('standards.js: a checks.yml job running the copy', () => {
     fs.mkdirSync(path.dirname(lint), { recursive: true });
     fs.writeFileSync(lint, 'jobs:\n  x:\n    steps:\n      - run: node .github/changelog-lint.js\n');
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(readFile(js), `the copy lint.yml runs stays, got: ${output}`).toBe(VENDORED_COPY);
-    expect(output.includes('changelog lint: kept .github/changelog-lint.js: a workflow under .github/workflows still runs it'),
-      `and its keep is reported, got: ${output}`).toBeTruthy();
-    expect(!fs.existsSync(cjs), `the copy no workflow names is gone, got: ${output}`).toBeTruthy();
+    assert.strictEqual(readFile(js), VENDORED_COPY, `the copy lint.yml runs stays, got: ${output}`);
+    assert.ok(output.includes('changelog lint: kept .github/changelog-lint.js: a workflow under .github/workflows still runs it'), `and its keep is reported, got: ${output}`);
+    assert.ok(!fs.existsSync(cjs), `the copy no workflow names is gone, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -156,7 +154,7 @@ describe('standards.js: a checks.yml job running the copy', () => {
     const stub = makeGhStub();
     const cjs = writeCopy(repo, 'changelog-lint.cjs', VENDORED_COPY);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(!fs.existsSync(cjs), `the copy is gone, got: ${output}`).toBeTruthy();
+    assert.ok(!fs.existsSync(cjs), `the copy is gone, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -168,9 +166,8 @@ describe('standards.js: a checks.yml job running the copy', () => {
     fs.mkdirSync(path.dirname(locked), { recursive: true });
     fs.writeFileSync(locked, 'jobs:\n', { mode: 0o000 });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(readFile(cjs), `nothing proves the copy unused, so it stays, got: ${output}`).toBe(VENDORED_COPY);
-    expect(output.includes('changelog lint: kept .github/changelog-lint.cjs: .github/workflows could not be read'),
-      `the keep names the unread folder, got: ${output}`).toBeTruthy();
+    assert.strictEqual(readFile(cjs), VENDORED_COPY, `nothing proves the copy unused, so it stays, got: ${output}`);
+    assert.ok(output.includes('changelog lint: kept .github/changelog-lint.cjs: .github/workflows could not be read'), `the keep names the unread folder, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -184,9 +181,8 @@ describe('standards.js: a checks.yml job running the copy', () => {
     fs.chmodSync(locked, 0o000);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
     fs.chmodSync(locked, 0o755);
-    expect(readFile(cjs), `the unread folder may still run the copy, so it stays, got: ${output}`).toBe(VENDORED_COPY);
-    expect(output.includes('changelog lint: kept .github/changelog-lint.cjs: .github/workflows could not be read'),
-      `the keep names the unread folder, got: ${output}`).toBeTruthy();
+    assert.strictEqual(readFile(cjs), VENDORED_COPY, `the unread folder may still run the copy, so it stays, got: ${output}`);
+    assert.ok(output.includes('changelog lint: kept .github/changelog-lint.cjs: .github/workflows could not be read'), `the keep names the unread folder, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });

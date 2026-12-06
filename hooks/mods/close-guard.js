@@ -1,6 +1,6 @@
 /**
- * hooks/mods/close-guard.js: manager:close-guard's warning, never a block,
- * over the turn that just ended: rule 3, a frontier session making the edits
+ * hooks/mods/close-guard.js: manager:close-guard's warning, a stop note and
+ * never a block, over the turn that just ended: rule 3, a frontier session making the edits
  * itself with no worker; rule 4, a worker spawned with no verifier
  * (docs/hooks.md § manager:close-guard).
  */
@@ -55,20 +55,21 @@ export function closeGuardWarning(facts, { tier, frontier, closeEdits }) {
 }
 
 /**
- * The hook: the turn read from the session and its warning logged, never a
- * block or a context. A stop already continuing for a Stop hook was judged once.
+ * The hook: the turn read from the session and its warning answered as the
+ * `note` the Stop holds; it logs nothing. A stop already continuing for a
+ * Stop hook was judged once.
  * @param {object} io the engine calls as plain functions: `config(cwd)` (the
- *   effective manager config), `model()`, `messages()`, `log(text)`
+ *   effective manager config), `model()`, `messages()`
  * @param {object} env the variables the module read, for MANAGER_CLOSE_EDITS
  * @param {object} e the Stop input
- * @returns {Promise<void>}
+ * @returns {Promise<{note: string}|null>}
  */
 export async function closeGuardGather(io, env, e) {
-  if (stopContinued(e)) return;
+  if (stopContinued(e)) return null;
   const config = await io.config(e.cwd);
-  if (config.enabled === false) return;
+  if (config.enabled === false) return null;
   const [model, messages] = await Promise.all([io.model(), io.messages()]);
   const facts = turnFacts(messages, isSystemPrompt);
-  const warning = closeGuardWarning(facts, { tier: modelTier(model), frontier: config.tiers?.frontier, closeEdits: env.MANAGER_CLOSE_EDITS });
-  if (warning) io.log(warning);
+  const note = closeGuardWarning(facts, { tier: modelTier(model), frontier: config.tiers?.frontier, closeEdits: env.MANAGER_CLOSE_EDITS });
+  return note ? { note } : null;
 }

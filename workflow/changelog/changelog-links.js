@@ -16,7 +16,9 @@ const { execFileSync } = require('../lib/run');
 // What an entry is, and what "already linked" means, come from lint.js,
 // the same shapes the guards enforce. A second copy here would drift, and the
 // two files would disagree about which entries still need filling.
-const { COMMIT_RE, ISSUE_LINK_RE, META_RE, parseEntries } = require('./lint');
+const {
+  COMMIT_RE, ISSUE_LINK_RE, META_RE, parseEntries, leadIssue,
+} = require('./lint');
 
 // What a repo is called comes from ../slug.js, the kit's one slug rule, for the
 // same reason.
@@ -94,6 +96,31 @@ const commitsByIssue = (range, cwd) => {
 };
 
 /**
+ * The commit each committed line of a file came from, by blame of the working
+ * tree: a line not committed yet is absent, and `-M` follows a line moved
+ * within the file back to the commit that wrote it.
+ * @param {string} file the file, absolute or from `cwd`
+ * @param {string} cwd repo directory
+ * @returns {Map<number, string>} 1-based line number → short sha
+ */
+const commitsByLine = (file, cwd) => {
+  // A file git does not track yet has no committed line.
+  if (run('git', ['ls-files', '--', file], cwd) === '') return new Map();
+  const full = new Map();
+  for (const line of run('git', ['blame', '-M', '--porcelain', '--', file], cwd).split('\n')) {
+    const head = /^([0-9a-f]{40}) \d+ (\d+)/.exec(line);
+    if (head && !/^0+$/.test(head[1])) full.set(Number(head[2]), head[1]);
+  }
+  if (full.size === 0) return full;
+  // The shas go on stdin: hundreds of them as arguments would pass Windows' command-line cap.
+  const shas = execFileSync('git', ['log', '--no-walk=unsorted', '--format=%H %h', '--stdin'], {
+    cwd, input: [...new Set(full.values())].join('\n'), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'],
+  }).trim();
+  const short = new Map(shas.split('\n').map((l) => l.split(' ')));
+  return new Map([...full].map(([n, sha]) => [n, short.get(sha)]));
+};
+
+/**
  * The GitHub login that authored a commit, or null when it cannot be resolved
  * (no `gh`, no network, an unauthenticated machine, an unmatched email).
  * @param {string} slug owner/name
@@ -119,11 +146,14 @@ const authorHandle = (slug, sha, cwd, cache) => {
  * Rewrite the entries that are missing their generated metadata. Only entries
  * the parser reports under `[Unreleased]` are candidates: a raw line-walk would
  * also corrupt a fenced example and a released entry whose issue recurs.
+ * An entry links to the commits closing its issue, else to the commit `byLine`
+ * gives for its line: the one that carried a code-only item's code.
  * @param {string} text the CHANGELOG
- * @param {object} ctx { byIssue, resolve }
- * @returns {{text: string, filled: number, unmatched: string[]}}
+ * @param {object} ctx { byIssue, byLine: commitsByLine's map, none by default, resolve }
+ * @returns {{text: string, filled: number, unmatched: string[], fromLine: string[]}}
+ *   `fromLine` names each issue linked through `byLine`, no closing commit found
  */
-const fill = (text, { byIssue, resolve }) => {
+const fill = (text, { byIssue, byLine = new Map(), resolve }) => {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   // The file's dominant line ending, detected once and used for the one join
   // below. A CRLF file must come back CRLF, not silently rewritten line by
@@ -132,6 +162,7 @@ const fill = (text, { byIssue, resolve }) => {
   const eol = crlf > lines.length - 1 - crlf ? '\r\n' : '\n';
   const contributors = new Set();
   const unmatched = [];
+  const fromLine = [];
   let filled = 0;
 
   for (const entry of parseEntries(text)) {
@@ -145,16 +176,20 @@ const fill = (text, { byIssue, resolve }) => {
     const meta = META_RE.exec(entry.prose);
     if (meta && COMMIT_RE.test(meta[0])) continue;
 
-    const issue = ISSUE_LINK_RE.exec(line);
-    if (!issue) continue;
+    // Only an entry opening with its issue link is for that issue: a link in
+    // the prose of a `(no issue)` entry is not one to fill after.
+    const n = leadIssue(entry);
+    if (n === null) continue;
 
-    const shas = byIssue.get(issue[1]);
-    if (!shas || shas.length === 0) {
-      // No commit in this range closed it. The entry names an issue whose
-      // commit carries no closing trailer. Reported, never silently passed.
-      unmatched.push(issue[1]);
+    const byLineOnly = !byIssue.has(n) && byLine.has(entry.line);
+    const shas = byIssue.get(n) || (byLineOnly ? [byLine.get(entry.line)] : []);
+    if (shas.length === 0) {
+      // No commit in this range closed it, and no commit wrote its line.
+      // Reported, never silently passed.
+      unmatched.push(n);
       continue;
     }
+    if (byLineOnly) fromLine.push(n);
 
     // Relative link: GitHub resolves it against the blob path, so the repo URL
     // never appears in the file and a fork's CHANGELOG points at the fork.
@@ -167,12 +202,16 @@ const fill = (text, { byIssue, resolve }) => {
       ? ` Thanks ${handles.map((h) => `[@${h}]`).join(' ')}!`
       : '';
 
+    // The opening link leads the line too, so its end is where the links go.
+    const issue = ISSUE_LINK_RE.exec(line);
     const at = issue.index + issue[0].length;
     lines[index] = `${line.slice(0, at)} ${links}${thanks}${line.slice(at)}`;
     filled++;
   }
 
-  return { text: defineContributors(lines, contributors).join(eol), filled, unmatched };
+  return {
+    text: defineContributors(lines, contributors).join(eol), filled, unmatched, fromLine,
+  };
 };
 
 const CONTRIBUTORS_HEADING = '## Contributors';
@@ -341,5 +380,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  repoSlug, commitsByIssue, authorHandle, fill, defaultRange, defineContributors,
+  repoSlug, commitsByIssue, commitsByLine, authorHandle, fill, defaultRange, defineContributors,
 };

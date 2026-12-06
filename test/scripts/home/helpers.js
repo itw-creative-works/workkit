@@ -9,8 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 // Aliased: `seeded` here is the runner-seeded world below.
+const assert = require('node:assert/strict');
 const {
-  expect, mkTmp, run, start, seeded: seedOnce,
+  mkTmp, run, start, seeded: seedOnce,
 } = require('../../lib/harness');
 const { SYSTEM_PATH, NODE_DIR, homeEnv, stubToolJs, joinPath } = require('../../lib/platform');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
@@ -239,7 +240,7 @@ const inHome = (world, args, { input = '' } = {}) => {
   const res = run(process.execPath, [path.join(WORKFLOW_DIR, 'home.js'), ...args], {
     cwd: world.root, env: { ...world.env, WK_LOG_STDERR: '0', WK_LOG_INDENT: '', QUIET: '0' }, input,
   });
-  expect(res.status !== null, `home.js finished (no timeout): ${res.stderr}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `home.js finished (no timeout): ${res.stderr}`);
   // `out` is both streams in the order a terminal shows them, since what these
   // tests read is what the user was told; `err` stays separate for the checks
   // about the stream.
@@ -298,7 +299,7 @@ const stepCall = (world, steps, terminal) => {
 
 /** inHome's shape from a finished step node: its answers, the last one's code. */
 const stepsResult = (status, stdout, stderr, answerFile) => {
-  expect(status === 0 && fs.existsSync(answerFile), `the steps answered (exit ${status}): ${stdout}${stderr}`).toBeTruthy();
+  assert.ok(status === 0 && fs.existsSync(answerFile), `the steps answered (exit ${status}): ${stdout}${stderr}`);
   const answers = JSON.parse(fs.readFileSync(answerFile, 'utf8'));
   return {
     code: codeOf(answers[answers.length - 1]), answers, out: `${stdout}${stderr}`, err: stderr,
@@ -363,7 +364,7 @@ const listOf = (loaded) => (Array.isArray(loaded) ? loaded : Object.values(loade
 /** The src:dest pairs the library ships, read from it rather than restated. */
 const runnerPairs = () => {
   const list = listOf(require(path.join(KIT_DIR, RUNNER_FILES)));
-  expect(Array.isArray(list) && list.length > 0, `${RUNNER_FILES} holds the list`).toBeTruthy();
+  assert.ok(Array.isArray(list) && list.length > 0, `${RUNNER_FILES} holds the list`);
   return list.map(([src, dest]) => ({ src, dest }));
 };
 
@@ -403,7 +404,7 @@ const mkKitCopy = (root, name = 'kit-copy') => {
 const commitKit = (kit, subject) => {
   git(kit, 'add', '-A');
   const res = git(kit, '-c', 'user.name=kit', '-c', 'user.email=kit@localhost', 'commit', '-q', '-m', subject);
-  expect(res.status === 0, `the kit copy committed: ${res.stdout}${res.stderr}`).toBeTruthy();
+  assert.strictEqual(res.status, 0, `the kit copy committed: ${res.stdout}${res.stderr}`);
 };
 
 // The folder a world's committed kit sits in, under the world's root.
@@ -436,7 +437,7 @@ const mkKitRepo = (root) => {
 /** A file as the world's kit committed it: what the runner is read from. */
 const kitCommitted = (world, src) => {
   const res = git(world.env.WORKKIT_KIT_DIR, 'show', `HEAD:${src}`);
-  expect(res.status === 0, `${src} is in the kit's HEAD: ${res.stderr}`).toBeTruthy();
+  assert.strictEqual(res.status, 0, `${src} is in the kit's HEAD: ${res.stderr}`);
   return res.stdout;
 };
 
@@ -445,7 +446,7 @@ const dropRunnerLine = (kit, src) => {
   const file = path.join(kit, RUNNER_FILES);
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   const kept = lines.filter((l) => ![`['${src}',`, `["${src}",`].some((lead) => l.trim().startsWith(lead)));
-  expect(kept.length === lines.length - 1, `the kit's list named ${src} once, on a line of its own`).toBeTruthy();
+  assert.strictEqual(kept.length, lines.length - 1, `the kit's list named ${src} once, on a line of its own`);
   fs.writeFileSync(file, kept.join('\n'));
 };
 

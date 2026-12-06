@@ -1,9 +1,9 @@
 /* eslint-disable no-console */
-// workflow/lib/workspaces.js: a repo's npm workspace members and their links,
+// workflow/lib/workspaces.js: a repo's npm workspace packages and their links,
 // read by the one expansion the publish plan uses (expand-workspaces.js), and
-// the members a package cannot see, which its record's tree id leaves out
+// the packages a package cannot see, which its record's tree id leaves out
 // (treeId in tree-hash.js).
-// Usage: const { membersOf, excludedFor } = require('./workspaces');
+// Usage: const { packageGraphOf, excludedFor } = require('./workspaces');
 
 const fs = require('fs');
 const path = require('path');
@@ -14,14 +14,14 @@ const { depNamesOf, readJson } = require('../ship/plan');
 const holds = (outer, inner) => outer === inner || inner.startsWith(`${outer}/`);
 
 /**
- * The workspace members the root package.json declares, expanded by
- * expand-workspaces.js.
+ * The workspace packages the root package.json declares, expanded by
+ * expand-workspaces.js, each with the workspace packages it depends on.
  * @param {string} root the repo root
  * @returns {Array<{name: string, dir: string, deps: string[]}>} `dir` relative
- *   to the root, `deps` the member names it depends on; [] with no `workspaces`
+ *   to the root, `deps` the workspace package names it depends on; [] with no `workspaces`
  * @throws {PlanError} a package.json or a pattern plan.js refuses, its message plan.js's
  */
-const membersOf = (root) => {
+const packageGraphOf = (root) => {
   const rootFile = path.join(root, 'package.json');
   if (!fs.existsSync(rootFile)) return [];
   const { workspaces } = readJson(rootFile);
@@ -29,24 +29,24 @@ const membersOf = (root) => {
     const pkg = readJson(path.join(abs, 'package.json'));
     return { name: pkg.name, dir: path.relative(root, abs).split(path.sep).join('/'), deps: depNamesOf(pkg) };
   });
-  const names = new Set(found.map((m) => m.name));
-  return found.map((m) => ({ ...m, deps: m.deps.filter((n) => names.has(n)) }));
+  const names = new Set(found.map((p) => p.name));
+  return found.map((p) => ({ ...p, deps: p.deps.filter((n) => names.has(n)) }));
 };
 
 /**
- * The members `pkg` neither is, holds, sits in, nor depends on (directly or
- * through other members), less any holding a kept member's folder: the
- * folders its tree id leaves out.
+ * The workspace packages `pkg` neither is, holds, sits in, nor depends on
+ * (directly or through other packages), less any holding a kept package's
+ * folder: the folders its tree id leaves out.
  * @param {string} root the repo root
  * @param {string} pkg a package folder relative to the root, `.` for the root
- * @returns {string[]} the member folders, sorted; [] for `.` or a PlanError, its message on stderr
+ * @returns {string[]} the package folders, sorted; [] for `.` or a PlanError, its message on stderr
  */
 const excludedFor = (root, pkg) => {
   if (pkg === '.') return [];
-  let members;
+  let packages;
   let ownDeps = [];
   try {
-    members = membersOf(root);
+    packages = packageGraphOf(root);
     const file = path.join(root, pkg, 'package.json');
     if (fs.existsSync(file)) ownDeps = depNamesOf(readJson(file));
   } catch (err) {
@@ -54,22 +54,22 @@ const excludedFor = (root, pkg) => {
     console.error(`workspaces: ${err.message.replace(/\.$/, '')}; ${pkg} keyed to the whole tree`);
     return [];
   }
-  const byName = new Map(members.map((m) => [m.name, m]));
-  const near = members.filter((m) => holds(m.dir, pkg) || holds(pkg, m.dir));
+  const byName = new Map(packages.map((p) => [p.name, p]));
+  const near = packages.filter((p) => holds(p.dir, pkg) || holds(pkg, p.dir));
   const kept = new Set(near);
-  const queue = [...ownDeps, ...near.flatMap((m) => m.deps)].filter((n) => byName.has(n));
+  const queue = [...ownDeps, ...near.flatMap((p) => p.deps)].filter((n) => byName.has(n));
   while (queue.length > 0) {
-    const member = byName.get(queue.pop());
-    if (kept.has(member)) continue;
-    kept.add(member);
-    queue.push(...member.deps);
+    const dep = byName.get(queue.pop());
+    if (kept.has(dep)) continue;
+    kept.add(dep);
+    queue.push(...dep.deps);
   }
-  // Dropping a folder drops every folder in it, so a member holding a kept one stays.
-  const keptDirs = [...kept].map((m) => m.dir);
-  return members
-    .filter((m) => !kept.has(m) && !keptDirs.some((dir) => holds(m.dir, dir)))
-    .map((m) => m.dir)
+  // Dropping a folder drops every folder in it, so a package holding a kept one stays.
+  const keptDirs = [...kept].map((p) => p.dir);
+  return packages
+    .filter((p) => !kept.has(p) && !keptDirs.some((dir) => holds(p.dir, dir)))
+    .map((p) => p.dir)
     .sort();
 };
 
-module.exports = { membersOf, excludedFor };
+module.exports = { packageGraphOf, excludedFor };

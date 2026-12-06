@@ -4,8 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, run, mkTmp,
+  describe, test, run, mkTmp,
 } = require('./lib/harness');
 const { which } = require('./lib/platform');
 const { CORE, skipWithoutNpm, npmIn } = require('./lib/core-repo');
@@ -44,21 +45,12 @@ describe('the door\'s types', () => {
       undeclared: exported.filter((name) => !declared.includes(name)),
       unexported: declared.filter((name) => !exported.includes(name)),
     };
-    expect(declared, `the two lists differ: ${JSON.stringify(gap)}`).toEqual(exported);
-  });
-
-  test('the matchers index.d.ts declares are the built-in matchers expect.js answers', () => {
-    const { expect: realExpect } = require(path.join(CORE, 'test', 'lib', 'expect.js'));
-    const { code } = maskSpans(fs.readFileSync(TYPES, 'utf8'), { comment: ' ', literal: '#' });
-    const body = code.match(/\binterface\s+Matchers<R>\s*\{([^}]*)\}/)[1];
-    const declared = [...body.matchAll(/^\s*([\w$]+)\(/gm)].map((m) => m[1]).sort();
-    // `.not` holds the matchers alone, the forms being its siblings; this process adds none.
-    expect(declared, 'the declared matchers').toEqual(Object.keys(realExpect(0).not).sort());
+    assert.deepStrictEqual(declared, exported, `the two lists differ: ${JSON.stringify(gap)}`);
   });
 
   // Proves the kit helpers' declarations and the toolCase(1) error; not index.d.ts's own errors or Node's types (lib checks off, no @types/node).
   test(
-    'a TypeScript suite using test, start, toolCase, noDisplay, modCase and a matcher it adds type-checks clean; toolCase(1) is an error',
+    'a TypeScript suite using test, start, toolCase, noDisplay and modCase type-checks clean; toolCase(1) is an error',
     { skip: !which('tsc') && 'no tsc on PATH, so the shipped types cannot be type-checked' },
     () => {
       const repo = mkTmp('door-types-');
@@ -72,11 +64,7 @@ describe('the door\'s types', () => {
         files: ['good.ts', 'bad.ts'],
       })}\n`);
       fs.writeFileSync(path.join(repo, 'good.ts'), [
-        "import { test, start, toolCase, modCase, noDisplay, expect } from 'workkit-core/test';",
-        "declare module 'workkit-core/test' { interface Matchers<R> { toBeFoo(): R; } }",
-        "expect.extend({ toBeFoo(actual) { return { pass: actual === 'foo', message: () => 'expected foo' }; } });",
-        "expect('foo').toBeFoo();",
-        "void expect(Promise.resolve('bar')).resolves.not.toBeFoo();",
+        "import { test, start, toolCase, modCase, noDisplay } from 'workkit-core/test';",
         "test('a case', () => {});",
         "const tool = start('node', ['-e', '']);",
         'void tool.done;',
@@ -88,9 +76,9 @@ describe('the door\'s types', () => {
       fs.writeFileSync(path.join(repo, 'bad.ts'), "import { toolCase } from 'workkit-core/test';\ntoolCase(1);\n");
       const res = run('tsc', ['-p', 'tsconfig.json'], { cwd: repo });
       const errors = res.output.split(/\r?\n/).filter((line) => line.includes('error TS'));
-      expect(res.status, `tsc fails on bad.ts, got: ${res.output}`).not.toBe(0);
-      expect(errors.length, `an error, got: ${res.output}`).toBeGreaterThan(0);
-      expect(errors.filter((line) => !line.startsWith('bad.ts(2,')), `every error is the toolCase(1) line, got: ${res.output}`).toEqual([]);
+      assert.notStrictEqual(res.status, 0, `tsc fails on bad.ts, got: ${res.output}`);
+      assert.ok(errors.length > 0, `an error, got: ${res.output}`);
+      assert.deepStrictEqual(errors.filter((line) => !line.startsWith('bad.ts(2,')), [], `every error is the toolCase(1) line, got: ${res.output}`);
     },
   );
 
@@ -98,8 +86,8 @@ describe('the door\'s types', () => {
     // --ignore-scripts, so the prepack's copies are never written into the kit's checkout;
     // --no-update-notifier, since npm's notice lands on the stream after the JSON.
     const packed = npmIn(CORE, ['pack', '--dry-run', '--json', '--ignore-scripts', '--offline', '--no-update-notifier']);
-    expect(packed.code, `npm pack, got: ${packed.output}`).toBe(0);
+    assert.strictEqual(packed.code, 0, `npm pack, got: ${packed.output}`);
     const [{ files }] = JSON.parse(packed.output);
-    expect(files.map((file) => file.path), 'the packed files').toContain('test/index.d.ts');
+    assert.ok(files.map((file) => file.path).includes('test/index.d.ts'), 'the packed files');
   });
 });

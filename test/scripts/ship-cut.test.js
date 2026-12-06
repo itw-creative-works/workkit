@@ -7,8 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../lib/harness');
 const { fmtCalls, isCall } = require('../lib/argv-log');
 const {
@@ -127,10 +128,10 @@ describe('ship cut: refusals', () => {
       const g = mkCutRepo();
       const gh = commitGh({ tags: ['v1.2.3'] });
       const { code, out, err } = runShip(waiting(g), 'cut', args, { binDirs: [gh.binDir] });
-      expect(code, `exit 2 for ${JSON.stringify(args)}, got: ${out}${err}`).toBe(2);
-      expect(/usage/i.test(err), `a usage line for ${JSON.stringify(args)}, got: ${err}`).toBeTruthy();
-      expect(gh.calls().length, `gh never asked for ${JSON.stringify(args)}, got: ${fmtCalls(gh.calls())}`).toBe(0);
-      expect(g.order(), `no hook for ${JSON.stringify(args)}`).toBe(null);
+      assert.strictEqual(code, 2, `exit 2 for ${JSON.stringify(args)}, got: ${out}${err}`);
+      assert.match(err, /usage/i, `a usage line for ${JSON.stringify(args)}, got: ${err}`);
+      assert.strictEqual(gh.calls().length, 0, `gh never asked for ${JSON.stringify(args)}, got: ${fmtCalls(gh.calls())}`);
+      assert.strictEqual(g.order(), null, `no hook for ${JSON.stringify(args)}`);
     }
   });
 
@@ -138,10 +139,10 @@ describe('ship cut: refusals', () => {
     const g = mkCutRepo();
     const gh = commitGh();
     const { code, err } = runShip(waiting(g, '1'), 'cut', ['1.2.4'], { binDirs: [gh.binDir] });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
-    expect(lines(err).some((l) => l.startsWith('ship-cut: ')), `a ship-cut line, got: ${err}`).toBeTruthy();
-    expect(creates(gh).length, `no gh create, got: ${fmtCalls(gh.calls())}`).toBe(0);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
+    assert.match(err, /^ship-cut: /m, `a ship-cut line, got: ${err}`);
+    assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 
   test('no release job at HEAD nor on disk, and no caller at all: the standards line, exit 1, no gh call and no hook', () => {
@@ -149,10 +150,10 @@ describe('ship cut: refusals', () => {
       const g = mkCutRepo(undefined, checks);
       const gh = commitGh({ tags: ['v1.2.3'] });
       const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-      expect(code, `${shape}: exit 1, got: ${err}`).toBe(1);
-      expect(lines(err).includes(NO_RELEASE_JOB), `${shape}: the no-release-job line, got: ${err}`).toBeTruthy();
-      expect(gh.calls().length, `${shape}: no gh call, got: ${fmtCalls(gh.calls())}`).toBe(0);
-      expect(g.order(), `${shape}: no hook`).toBe(null);
+      assert.strictEqual(code, 1, `${shape}: exit 1, got: ${err}`);
+      assert.ok(lines(err).includes(NO_RELEASE_JOB), `${shape}: the no-release-job line, got: ${err}`);
+      assert.strictEqual(gh.calls().length, 0, `${shape}: no gh call, got: ${fmtCalls(gh.calls())}`);
+      assert.strictEqual(g.order(), null, `${shape}: no hook`);
     }
   });
 
@@ -161,10 +162,10 @@ describe('ship cut: refusals', () => {
     g.write(CALLER, caller());
     const gh = commitGh({ tags: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
-    expect(lines(err).includes(NOT_COMMITTED), `the not-committed line, got: ${err}`).toBeTruthy();
-    expect(gh.calls().length, `no gh call, got: ${fmtCalls(gh.calls())}`).toBe(0);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
+    assert.ok(lines(err).includes(NOT_COMMITTED), `the not-committed line, got: ${err}`);
+    assert.strictEqual(gh.calls().length, 0, `no gh call, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 
   test('no caller at HEAD, an untracked one on disk with a release job: the not-committed line, exit 1, no gh call and no hook', () => {
@@ -172,10 +173,10 @@ describe('ship cut: refusals', () => {
     g.write(CALLER, caller());
     const gh = commitGh({ tags: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
-    expect(lines(err).includes(NOT_COMMITTED), `the not-committed line, got: ${err}`).toBeTruthy();
-    expect(gh.calls().length, `no gh call, got: ${fmtCalls(gh.calls())}`).toBe(0);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
+    assert.ok(lines(err).includes(NOT_COMMITTED), `the not-committed line, got: ${err}`);
+    assert.strictEqual(gh.calls().length, 0, `no gh call, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 });
 
@@ -189,8 +190,8 @@ describe('ship cut: HEAD decides the caller', () => {
       change(g);
       const gh = commitGh({ tags: ['v1.2.3'] });
       const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-      expect(code, `${shape}: exit 0, got: ${err}`).toBe(0);
-      expect(g.order(), `${shape}: the afterRelease hook ran`).toBe('hook\n');
+      assert.strictEqual(code, 0, `${shape}: exit 0, got: ${err}`);
+      assert.strictEqual(g.order(), 'hook\n', `${shape}: the afterRelease hook ran`);
     }
   });
 });
@@ -200,19 +201,19 @@ describe('ship cut: the wait', () => {
     const g = mkCutRepo();
     const gh = commitGh({ late: { 'v1.2.3': 3 }, onView: viewNote(g) });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { cwd: g.sub, binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(g.order(), `three misses, the release, then the afterRelease hook, got: ${fmtCalls(gh.calls())}`).toBe('view\nview\nview\nview\nhook\n');
-    expect(creates(gh).length, `no gh create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), 'view\nview\nview\nview\nhook\n', `three misses, the release, then the afterRelease hook, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('no release within the wait: the line naming the run, a non-zero exit, no gh create and no hook', () => {
     const g = mkCutRepo();
     const gh = commitGh({ runs: RUNS });
     const { code, err } = runShip(waiting(g, '1'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${err}`).toBeTruthy();
-    expect(lines(err).includes(`ship-cut: no release v1.2.3 after 1s; check the release job: ${RUN_URL}`), `the wait line, got: ${err}`).toBeTruthy();
-    expect(creates(gh).length, `no gh create, got: ${fmtCalls(gh.calls())}`).toBe(0);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.ok(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${err}`);
+    assert.ok(lines(err).includes(`ship-cut: no release v1.2.3 after 1s; check the release job: ${RUN_URL}`), `the wait line, got: ${err}`);
+    assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 
   test('a WORKKIT_CUT_RELEASE_TIMEOUT that is no number of 0 or more is the default: a release on the second view is waited for, exit 0', () => {
@@ -220,8 +221,8 @@ describe('ship cut: the wait', () => {
       const g = mkCutRepo();
       const gh = commitGh({ late: { 'v1.2.3': 1 }, onView: viewNote(g) });
       const { code, err } = runShip(waiting(g, timeout), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-      expect(code, `${timeout}: exit 0, got: ${err}`).toBe(0);
-      expect(g.order(), `${timeout}: one miss, the release, then the hook, got: ${fmtCalls(gh.calls())}`).toBe('view\nview\nhook\n');
+      assert.strictEqual(code, 0, `${timeout}: exit 0, got: ${err}`);
+      assert.strictEqual(g.order(), 'view\nview\nhook\n', `${timeout}: one miss, the release, then the hook, got: ${fmtCalls(gh.calls())}`);
     }
   });
 
@@ -231,8 +232,8 @@ describe('ship cut: the wait', () => {
       const gh = commitGh({ runs: RUNS });
       const env = { ...g.env, WORKKIT_CUT_RELEASE_TIMEOUT: '1', WORKKIT_CUT_RELEASE_POLL: poll };
       const { err } = runShip({ ...g, env }, 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-      expect(lines(err).includes(`ship-cut: no release v1.2.3 after 1s; check the release job: ${RUN_URL}`), `${poll}: the wait line, got: ${err}`).toBeTruthy();
-      expect(views(gh) <= 2, `${poll}: a first view and one after the gap, got: ${fmtCalls(gh.calls())}`).toBeTruthy();
+      assert.ok(lines(err).includes(`ship-cut: no release v1.2.3 after 1s; check the release job: ${RUN_URL}`), `${poll}: the wait line, got: ${err}`);
+      assert.ok(views(gh) <= 2, `${poll}: a first view and one after the gap, got: ${fmtCalls(gh.calls())}`);
     }
   });
 
@@ -240,38 +241,37 @@ describe('ship cut: the wait', () => {
     const g = mkCutRepo();
     const gh = commitGh({ fails: true });
     const { code, err } = runShip(waiting(g, '5'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
-    expect(lines(err).includes('ship-cut: gh release view v1.2.3 failed: gh: To get started with GitHub CLI, please run: gh auth login'),
-      `the gh failure line, got: ${err}`).toBeTruthy();
-    expect(views(gh), `one release view, no wait, got: ${fmtCalls(gh.calls())}`).toBe(1);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
+    assert.ok(lines(err).includes('ship-cut: gh release view v1.2.3 failed: gh: To get started with GitHub CLI, please run: gh auth login'), `the gh failure line, got: ${err}`);
+    assert.strictEqual(views(gh), 1, `one release view, no wait, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 
   test('no chore(release): 1.2.3 commit and no release: the no-release-commit line at once, exit 1, no hook', () => {
     const g = mkCutRepo(undefined, caller(), 'docs: add the 1.2.3 notes');
     const gh = commitGh();
     const { code, err } = runShip(waiting(g, '5'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
-    expect(lines(err).includes('ship-cut: v1.2.3 has no release commit; nothing for CI to release'), `the no-release-commit line, got: ${err}`).toBeTruthy();
-    expect(views(gh), `one release view, no wait, got: ${fmtCalls(gh.calls())}`).toBe(1);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
+    assert.ok(lines(err).includes('ship-cut: v1.2.3 has no release commit; nothing for CI to release'), `the no-release-commit line, got: ${err}`);
+    assert.strictEqual(views(gh), 1, `one release view, no wait, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 
   test('no chore(release): 1.2.3 commit but v1.2.3 already released: the hooks run, exit 0', () => {
     const g = mkCutRepo(undefined, caller(), 'docs: add the 1.2.3 notes');
     const gh = commitGh({ tags: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g, '5'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
   });
 
   test('a failing afterRelease hook after the release: its line, exit 1, the hooks after it never run', () => {
     const g = mkCutRepo((w) => ['exit 3', w.note('later')]);
     const gh = commitGh({ tags: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 1, got: ${err}`).toBe(1);
-    expect(lines(err).includes('ship-cut: v1.2.3 was released; an afterRelease hook failed'), `the released-but line, got: ${err}`).toBeTruthy();
-    expect(g.order(), 'the hook after the failure never ran').toBe(null);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
+    assert.ok(lines(err).includes('ship-cut: v1.2.3 was released; an afterRelease hook failed'), `the released-but line, got: ${err}`);
+    assert.strictEqual(g.order(), null, 'the hook after the failure never ran');
   });
 });
 
@@ -280,40 +280,38 @@ describe('ship cut: earlier versions without a release', () => {
     const { g, shas } = mkHistoryRepo([['0.9.0', null], ['1.0.0', null], ['1.1.0', null], ['1.2.3', null]]);
     const gh = commitGh({ tags: ['v1.0.0', 'v1.2.3'], late: { 'v1.1.0': 2 } });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(JSON.stringify(waitLines(err)),
-      `one wait line, for v1.1.0 and not v0.9.0 below the released v1.0.0, got: ${err}`).toBe(JSON.stringify([`ship-cut: v1.1.0 has a release commit but no release; waiting for CI to release it at ${shas['1.1.0'].slice(0, 7)}`]));
-    expect(g.order(), 'the hooks ran for v1.1.0, then for v1.2.3').toBe('hook\nhook\n');
-    expect(creates(gh).length, `no gh create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.deepStrictEqual(waitLines(err), [`ship-cut: v1.1.0 has a release commit but no release; waiting for CI to release it at ${shas['1.1.0'].slice(0, 7)}`], `one wait line, for v1.1.0 and not v0.9.0 below the released v1.0.0, got: ${err}`);
+    assert.strictEqual(g.order(), 'hook\nhook\n', 'the hooks ran for v1.1.0, then for v1.2.3');
+    assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('an older version shipped with Release: none is passed over, never waited for', () => {
     const { g } = mkHistoryRepo([['1.0.0', null], ['1.1.0', 'Release: none'], ['1.2.3', null]]);
     const gh = commitGh({ tags: ['v1.0.0', 'v1.2.3'] });
     const { code, err } = runShip(waiting(g, '1'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(waitLines(err).length, `no wait line, got: ${err}`).toBe(0);
-    expect(g.order(), 'the hooks ran once, for v1.2.3').toBe('hook\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(waitLines(err).length, 0, `no wait line, got: ${err}`);
+    assert.strictEqual(g.order(), 'hook\n', 'the hooks ran once, for v1.2.3');
   });
 
   test('a history with no release at all waits for no earlier version', () => {
     const { g } = mkHistoryRepo([['1.0.0', null], ['1.1.0', null], ['1.2.3', null]]);
     const gh = commitGh({ tags: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g, '1'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(waitLines(err).length, `no wait line, got: ${err}`).toBe(0);
-    expect(g.order(), 'the hooks ran once, for v1.2.3').toBe('hook\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(waitLines(err).length, 0, `no wait line, got: ${err}`);
+    assert.strictEqual(g.order(), 'hook\n', 'the hooks ran once, for v1.2.3');
   });
 
   test('the version\'s own release commit carries Release: none: one line, exit 0, no release view and no hook', () => {
     const { g } = mkHistoryRepo([['1.2.3', 'Release: none']]);
     const gh = commitGh();
     const { code, err } = runShip(waiting(g, '5'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(lines(err).includes('ship-cut: the chore(release): 1.2.3 commit carries Release: none, so there is no v1.2.3 to wait for and no hook ran'),
-      `the Release: none line, got: ${err}`).toBeTruthy();
-    expect(gh.calls().filter((c) => isCall(c, 'release', 'view')).length, `no release view, got: ${fmtCalls(gh.calls())}`).toBe(0);
-    expect(g.order(), 'no hook').toBe(null);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.ok(lines(err).includes('ship-cut: the chore(release): 1.2.3 commit carries Release: none, so there is no v1.2.3 to wait for and no hook ran'), `the Release: none line, got: ${err}`);
+    assert.strictEqual(gh.calls().filter((c) => isCall(c, 'release', 'view')).length, 0, `no release view, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(g.order(), null, 'no hook');
   });
 });
 
@@ -325,19 +323,19 @@ describe('ship cut: the session\'s ship pass', () => {
     const root = g.git('rev-parse', '--show-toplevel').trim();
     plantPass(g, 'ship');
     const done = runShip(inSession(waiting(g)), 'cut', ['1.2.3'], { binDirs: [commitGh({ tags: ['v1.2.3'] }).binDir] });
-    expect(done.code, `exit 0, got: ${done.err}`).toBe(0);
-    expect(heldLines(g), 'the pass holds ship and the repo\'s shipped line').toEqual(['ship', `shipped ${root}`]);
+    assert.strictEqual(done.code, 0, `exit 0, got: ${done.err}`);
+    assert.deepStrictEqual(heldLines(g), ['ship', `shipped ${root}`], 'the pass holds ship and the repo\'s shipped line');
 
     const failed = mkCutRepo();
     plantPass(failed, 'ship');
     const refused = runShip(inSession(waiting(failed, '1')), 'cut', ['1.2.4'], { binDirs: [commitGh().binDir] });
-    expect(refused.code, `exit 1, got: ${refused.err}`).toBe(1);
-    expect(heldLines(failed), 'the pass is as it was').toEqual(['ship']);
+    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.err}`);
+    assert.deepStrictEqual(heldLines(failed), ['ship'], 'the pass is as it was');
 
     const none = mkCutRepo();
     const bare = runShip(inSession(waiting(none)), 'cut', ['1.2.3'], { binDirs: [commitGh({ tags: ['v1.2.3'] }).binDir] });
-    expect(bare.code, `exit 0, got: ${bare.err}`).toBe(0);
-    expect(fs.existsSync(passFile(none)), 'no pass file is made').toBe(false);
+    assert.strictEqual(bare.code, 0, `exit 0, got: ${bare.err}`);
+    assert.strictEqual(fs.existsSync(passFile(none)), false, 'no pass file is made');
   });
 
   test('case 40: a cut exiting 0 in a session whose pass holds ship in a file that can be read and not written still exits 0, one ship-cut line saying so', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
@@ -346,11 +344,11 @@ describe('ship cut: the session\'s ship pass', () => {
     const unlock = lockPass(g);
     try {
       const { code, err } = runShip(inSession(waiting(g)), 'cut', ['1.2.3'], { binDirs: [commitGh({ tags: ['v1.2.3'] }).binDir] });
-      expect(code, `exit 0, got: ${err}`).toBe(0);
-      expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
+      assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+      assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
       const said = lines(err).filter((l) => l.startsWith('ship-cut: ') && /grant|pass/i.test(l));
-      expect(said.length, `one ship-cut line says the grant could not be ended, got: ${err}`).toBe(1);
-      expect(heldLines(g), 'the pass is as it was').toEqual(['ship']);
+      assert.strictEqual(said.length, 1, `one ship-cut line says the grant could not be ended, got: ${err}`);
+      assert.deepStrictEqual(heldLines(g), ['ship'], 'the pass is as it was');
     } finally {
       unlock();
     }
@@ -400,10 +398,10 @@ describe('ship cut: the batch plans on the machine', () => {
     const { g, other } = mkPlansWorld();
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
-    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN_COMPLETE);
-    expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER_COMPLETE);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
+    assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan');
+    assert.deepStrictEqual(readPlan(other), OTHER_COMPLETE, 'the other repo\'s plan');
   });
 
   test('a cut exiting 0 with every issue of a roster plan\'s first batch closed: that batch is gone, and the batch behind it is batch 1', () => {
@@ -416,8 +414,8 @@ describe('ship cut: the batch plans on the machine', () => {
     };
     const gh = mkGhWorld(shipped, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(readPlan(other), 'the other repo\'s plan').toEqual({ batches: [next] });
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.deepStrictEqual(readPlan(other), { batches: [next] }, 'the other repo\'s plan');
   });
 
   test('a cut exiting 0 with every listed issue closed: every plan is empty after its catch-up', () => {
@@ -428,20 +426,24 @@ describe('ship cut: the batch plans on the machine', () => {
     };
     const gh = mkGhWorld(closed, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual({ batches: [] });
-    expect(readPlan(other), 'the other repo\'s plan').toEqual({ batches: [] });
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.deepStrictEqual(readPlan(g.repo), { batches: [] }, 'the cut repo\'s plan');
+    assert.deepStrictEqual(readPlan(other), { batches: [] }, 'the other repo\'s plan');
   });
 
-  test('a GitHub that cannot be read there leaves the plans as they are, says one line per issue, and the cut still exits 0', () => {
+  test('a GitHub that cannot be read there leaves the plans as they are, says one line for the two-issue plan and repo#8\'s own line, and the cut still exits 0', () => {
     const { g, other } = mkPlansWorld();
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'], unreadable: ['owner/repo', 'owner/other'] });
     const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
-    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN);
-    expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER);
-    for (const short of ['repo#8', 'other#3', 'other#4']) expect(`${out}${err}`, short).toContain(UNREAD(short));
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
+    assert.deepStrictEqual(readPlan(g.repo), OWN, 'the cut repo\'s plan');
+    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
+    const unread = `${out}${err}`.split('\n').map((l) => l.trim()).filter((l) => l.includes('GitHub could not be read')).sort();
+    assert.deepStrictEqual(unread, [
+      'batch: GitHub could not be read for any of the 2 planned issues, so the batch plan stays as it is.',
+      'batch: GitHub could not be read for repo#8; its batch stays as it is. If the issue is gone: workkit batch remove owner/repo#8',
+    ], `${out}${err}`);
   });
 
   test('one issue GitHub cannot read: its batch keeps its status and its line is said, the other plan\'s batch is complete, and the cut still exits 0', () => {
@@ -449,36 +451,36 @@ describe('ship cut: the batch plans on the machine', () => {
     const gone = { ...GITHUB, 'owner/other': GITHUB['owner/other'].filter((i) => i.number !== 4) };
     const gh = mkGhWorld(gone, { releases: ['v1.2.3'] });
     const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(readPlan(g.repo), 'the cut repo\'s plan').toEqual(OWN_COMPLETE);
-    expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER);
-    expect(`${out}${err}`).toContain(UNREAD('other#4'));
-    expect(`${out}${err}`, 'no line for an issue it read').not.toContain(UNREAD('other#3'));
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan');
+    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
+    assert.ok(`${out}${err}`.includes(UNREAD('other#4')));
+    assert.ok(!`${out}${err}`.includes(UNREAD('other#3')), 'no line for an issue it read');
   });
 
   test('a roster repo enabled there but not opted in: its plan is never read from GitHub or written', () => {
     const { g, other } = mkPlansWorld(`${JSON.stringify({ version: 1, enabled: false })}\n`);
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(readPlan(other), 'the other repo\'s plan').toEqual(OTHER);
-    expect(gh.calls().filter((argv) => argv.includes('owner/other')), 'no read of its issues').toEqual([]);
-    expect(readPlan(g.repo), 'the cut repo\'s plan still moves').toEqual(OWN_COMPLETE);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
+    assert.deepStrictEqual(gh.calls().filter((argv) => argv.includes('owner/other')), [], 'no read of its issues');
+    assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan still moves');
   });
 
   test('the plan lock held by another process past the wait: the lock\'s line, every plan file as it was, and the cut still exits 0', async (t) => {
     const { g, other } = mkPlansWorld();
     const before = [g.repo, other].map((root) => fs.readFileSync(planFile(root), 'utf8'));
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
-    const lock = await holdPlanLock(g.env, g.repo);
+    const lock = await holdPlanLock(t, g.env, g.repo);
     t.after(() => lock.release());
     const res = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(res.code, `exit 0, got: ${res.err}`).toBe(0);
-    expect(g.order(), 'the afterRelease hook ran').toBe('hook\n');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
+    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
     const named = lockNamed(res.err, 'no batch plan was brought up to date');
-    expect(named !== null, `the lock's line, got: ${res.out}${res.err}`).toBe(true);
-    expect(samePath(named, path.join(g.workflowHome, '.batch.lock'), process.platform), `the lock in the machine folder, got ${named}`).toBe(true);
-    expect([g.repo, other].map((root) => fs.readFileSync(planFile(root), 'utf8')), 'both plan files byte for byte').toEqual(before);
+    assert.notStrictEqual(named, null, `the lock's line, got: ${res.out}${res.err}`);
+    assert.strictEqual(samePath(named, path.join(g.workflowHome, '.batch.lock'), process.platform), true, `the lock in the machine folder, got ${named}`);
+    assert.deepStrictEqual([g.repo, other].map((root) => fs.readFileSync(planFile(root), 'utf8')), before, 'both plan files byte for byte');
   });
 });
 
@@ -487,8 +489,8 @@ describe('ship cut: a cloud session', () => {
     const g = mkCutRepo();
     const gh = commitGh({ late: { 'v1.2.3': 1 }, onView: viewNote(g) });
     const { code, err } = runShip(inCloud(waiting(g)), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    expect(code, `exit 0, got: ${err}`).toBe(0);
-    expect(g.order(), `a miss, the release, then the hook, got: ${fmtCalls(gh.calls())}`).toBe('view\nview\nhook\n');
-    expect(creates(gh).length, `no gh create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), 'view\nview\nhook\n', `a miss, the release, then the hook, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
   });
 });

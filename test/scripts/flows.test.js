@@ -3,8 +3,9 @@
 // and keys, the opener's choice and the first frames drawn are test/hooks/twins.test.js's.
 
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, before, after, until,
+  describe, test, mkTmp, before, after, waitTimedOut,
 } = require('../lib/harness');
 const {
   SYSTEM_PATH, stubToolJs, joinPath, homeEnv,
@@ -37,8 +38,8 @@ const checkOf = (answers) => {
 
 describe('flows: interactive', () => {
   test('a stdin that is a terminal is interactive, a pipe is not', async () => {
-    expect(await interactive(ioOf('', { tty: true }).io), 'the terminal').toBe(true);
-    expect(await interactive(ioOf('').io), 'the pipe').toBe(false);
+    assert.strictEqual(await interactive(ioOf('', { tty: true }).io), true, 'the terminal');
+    assert.strictEqual(await interactive(ioOf('').io), false, 'the pipe');
   });
 });
 
@@ -46,14 +47,14 @@ describe('flows: askYes', () => {
   test('it asks with its default in the hint, and Enter takes the default', async () => {
     for (const [fallback, hint, answer] of [['n', '[y/N]', false], ['y', '[Y/n]', true]]) {
       const { io, said } = ioOf('\n');
-      expect(await askYes('Create the home repo?', fallback, io), `Enter under the default ${fallback}`).toBe(answer);
-      expect(said(), `the question on the stderr it was handed, the hint by the default ${fallback}`).toBe(`Create the home repo? ${hint} `);
+      assert.strictEqual(await askYes('Create the home repo?', fallback, io), answer, `Enter under the default ${fallback}`);
+      assert.strictEqual(said(), `Create the home repo? ${hint} `, `the question on the stderr it was handed, the hint by the default ${fallback}`);
     }
   });
 
   test('y is yes and n is no, whatever the default', async () => {
-    expect(await askYes('Create the home repo?', 'n', ioOf('y\n').io), 'y under the default no').toBe(true);
-    expect(await askYes('Create the home repo?', 'y', ioOf('n\n').io), 'n under the default yes').toBe(false);
+    assert.strictEqual(await askYes('Create the home repo?', 'n', ioOf('y\n').io), true, 'y under the default no');
+    assert.strictEqual(await askYes('Create the home repo?', 'y', ioOf('n\n').io), false, 'n under the default yes');
   });
 });
 
@@ -68,57 +69,55 @@ describe('flows: enterToOpen', () => {
     const url = 'https://example.invalid/owner/workkit/discussions/categories';
     const { io, said } = ioOf('', { open: true });
     const opening = enterToOpen(url, 'the categories page', 'Make the Daily category on this page.', io);
-    expect(await until(() => readArgv(log).length > 0, 500), 'nothing opens before Enter').toBe(false);
+    await assert.rejects(t.waitFor(() => assert.ok(readArgv(log).length > 0), { timeout: 500 }), waitTimedOut, 'nothing opens before Enter');
     io.stdin.write('\n');
     await opening;
-    expect(readArgv(log), `on Enter the opener got the URL alone, stderr: ${said()}`).toEqual([[url]]);
+    assert.deepStrictEqual(readArgv(log), [[url]], `on Enter the opener got the URL alone, stderr: ${said()}`);
   });
 });
 
 describe('flows: poll', () => {
   test('a check that fails waits, Enter checks again at once, and a check that passes answers true', async () => {
     const check = checkOf([false, true]);
-    expect(await poll('Waiting for the categories', NEVER, check, ioOf('\n', { open: true }).io), 'the second check passed').toBe(true);
-    expect(check.asked, 'asked once, then again on Enter').toBe(2);
+    assert.strictEqual(await poll('Waiting for the categories', NEVER, check, ioOf('\n', { open: true }).io), true, 'the second check passed');
+    assert.strictEqual(check.asked, 2, 'asked once, then again on Enter');
   });
 
   test('s skips: false, and the check is not asked again', async () => {
     const check = checkOf([false]);
-    expect(await poll('Waiting for the categories', NEVER, check, ioOf('s', { open: true }).io), 'skipped').toBe(false);
-    expect(check.asked, 'the one check before the key').toBe(1);
+    assert.strictEqual(await poll('Waiting for the categories', NEVER, check, ioOf('s', { open: true }).io), false, 'skipped');
+    assert.strictEqual(check.asked, 1, 'the one check before the key');
   });
 
   for (const [name, key, answer] of [['Enter', '\n', true], ['s', 's', false]]) {
-    test(`with the frames forced, the countdown draws <message>... (<seconds left>s) counting down, and ${name} stops it and clears the line before poll answers ${answer}`, async () => {
+    test(`with the frames forced, the countdown draws <message>... (<seconds left>s) counting down, and ${name} stops it and clears the line before poll answers ${answer}`, async (t) => {
       const env = homeEnv(mkTmp('flows-poll-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1' });
-      const res = await drivePoll(key, { env, frames: 2, counts: 2 });
+      const res = await drivePoll(t, key, { env, frames: 2, counts: 2 });
       const seconds = res.frames.map(secondsOf);
-      expect(seconds.every((s, i) => s <= POLL_SECONDS && (i === 0 || s <= seconds[i - 1])), `the seconds left never go up, got: ${JSON.stringify(seconds)}`).toBe(true);
-      expect(new Set(seconds).size >= 2, `and they went down while it waited, got: ${JSON.stringify(seconds)}`).toBe(true);
+      assert.strictEqual(seconds.every((s, i) => s <= POLL_SECONDS && (i === 0 || s <= seconds[i - 1])), true, `the seconds left never go up, got: ${JSON.stringify(seconds)}`);
+      assert.strictEqual(new Set(seconds).size >= 2, true, `and they went down while it waited, got: ${JSON.stringify(seconds)}`);
       const tail = `${CLEAR}answer: ${answer}\n`;
-      expect(res.stderr.endsWith(tail), `the line cleared, then the answer, got: ${JSON.stringify(res.stderr.slice(-200))}`).toBe(true);
+      assert.strictEqual(res.stderr.endsWith(tail), true, `the line cleared, then the answer, got: ${JSON.stringify(res.stderr.slice(-200))}`);
       const before = res.stderr.slice(0, -tail.length);
-      expect(before.slice(before.lastIndexOf('\r') + 1), 'a frame is the last thing before the clear').toBe(res.frames[res.frames.length - 1]);
+      assert.strictEqual(before.slice(before.lastIndexOf('\r') + 1), res.frames[res.frames.length - 1], 'a frame is the last thing before the clear');
     });
   }
 
-  test('WK_COMMAND_TERMINAL naming a file, the frames forced: the countdown\'s frames and its clear land in that file, and none reach stderr', async () => {
+  test('WK_COMMAND_TERMINAL naming a file, the frames forced: the countdown\'s frames and its clear land in that file, and none reach stderr', async (t) => {
     const terminal = path.join(mkTmp('flows-poll-device-'), 'tty');
     const env = homeEnv(mkTmp('flows-poll-home-'), {
       PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', WK_COMMAND_LOGGED: path.join(mkTmp('flows-poll-log-'), 'setup.log.raw'),
     });
-    const res = await drivePoll('\n', { env, frames: 2, terminal });
-    expect(res.drawn.endsWith(CLEAR), `the device ends on the clear, got: ${JSON.stringify(res.drawn.slice(-200))}`).toBe(true);
+    const res = await drivePoll(t, '\n', { env, frames: 2, terminal });
+    assert.strictEqual(res.drawn.endsWith(CLEAR), true, `the device ends on the clear, got: ${JSON.stringify(res.drawn.slice(-200))}`);
     const before = res.drawn.slice(0, -CLEAR.length);
-    expect(res.frames.length >= 2 && before.split('\r').length - 1 === res.frames.length,
-      `the device holds the countdown's frames and nothing else before the clear, got: ${JSON.stringify(before.slice(-200))}`).toBe(true);
-    expect(res.stderr, 'stderr, the stream the log reads, holds the key hint and the answer, no frame and no clear')
-      .toBe('\n(enter)=check now, (s)=skip\n\nanswer: true\n');
+    assert.strictEqual(res.frames.length >= 2 && before.split('\r').length - 1 === res.frames.length, true, `the device holds the countdown's frames and nothing else before the clear, got: ${JSON.stringify(before.slice(-200))}`);
+    assert.strictEqual(res.stderr, '\n(enter)=check now, (s)=skip\n\nanswer: true\n', 'stderr, the stream the log reads, holds the key hint and the answer, no frame and no clear');
   });
 
   test('a closed stdin skips', async () => {
     const check = checkOf([false]);
-    expect(await poll('Waiting for the categories', NEVER, check, ioOf('').io), 'skipped').toBe(false);
-    expect(check.asked, 'the one check before the stdin closed').toBe(1);
+    assert.strictEqual(await poll('Waiting for the categories', NEVER, check, ioOf('').io), false, 'skipped');
+    assert.strictEqual(check.asked, 1, 'the one check before the stdin closed');
   });
 });

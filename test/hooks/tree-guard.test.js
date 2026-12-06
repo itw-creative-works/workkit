@@ -4,7 +4,8 @@
 // clean, reset --hard) bounce; `allow`, WORKKIT_ALLOW_DISCARD=1 in the shim's environment, stands aside and says so.
 // The shim through a real PATH and a real repo is test/scripts/gitshim.test.js.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
 // The folder the shim runs in, as the path probe answers for it: `src/app.js` exists, so
@@ -27,13 +28,13 @@ const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '
 const shown = (argv) => `git ${argv.join(' ')}`;
 
 const blocks = async (argv, found) => {
-  expect(denyOf(await judge(argv)), `must block: ${shown(argv)}`).toBe(BLOCK(found));
+  assert.strictEqual(denyOf(await judge(argv)), BLOCK(found), `must block: ${shown(argv)}`);
 };
 
 const passes = async (argv) => {
   const r = await judge(argv);
-  expect(denyOf(r), `must pass: ${shown(argv)}`).toBe(null);
-  expect(textOf(r), `silently: ${shown(argv)}`).toBe('');
+  assert.strictEqual(denyOf(r), null, `must pass: ${shown(argv)}`);
+  assert.strictEqual(textOf(r), '', `silently: ${shown(argv)}`);
 };
 
 describe('tree-guard: git checkout', () => {
@@ -152,16 +153,16 @@ describe('tree-guard: the deliberate discard', () => {
   test('allow passes a discard and says it stood aside, naming the form', async () => {
     for (const [a, found] of [[['checkout', '--', '.'], CHECKOUT], [['stash', 'pop'], STASH], [['reset', '--hard'], RESET]]) {
       const r = await judge(a, true);
-      expect(denyOf(r), `the escape passes: ${shown(a)}`).toBe(null);
+      assert.strictEqual(denyOf(r), null, `the escape passes: ${shown(a)}`);
       const said = textOf(r);
-      expect(said.startsWith('tree-guard: stood aside'), `and says so: ${shown(a)}, got: ${said}`).toBeTruthy();
-      expect(said.includes(found), `naming ${found}: got: ${said}`).toBeTruthy();
+      assert.ok(said.startsWith('tree-guard: stood aside'), `and says so: ${shown(a)}, got: ${said}`);
+      assert.ok(said.includes(found), `naming ${found}: got: ${said}`);
     }
   });
 
   test('allow with no discard is silent', async () => {
     const r = await judge(['status'], true);
-    expect(denyOf(r), 'nothing to stand aside from').toBe(null);
-    expect(textOf(r), 'and nothing said').toBe('');
+    assert.strictEqual(denyOf(r), null, 'nothing to stand aside from');
+    assert.strictEqual(textOf(r), '', 'and nothing said');
   });
 });

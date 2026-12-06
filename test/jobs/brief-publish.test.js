@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
 const {
   homeEnv, stubToolJs, systemPathWith, joinPath, basePathWithout,
@@ -86,17 +87,17 @@ describe('jobs/morning/brief-publish: the brief the dashboard reads', () => {
     const world = mkWorld();
     const stats = '<!-- workkit-stats: {"v":1,"date":"2026-08-03","totals":{"open":12,"waiting":1,"ready":2,"inFlight":0,"inbox":3,"backlog":0},"closedDay":4,"repos":{"owner/repo":{"open":12}}} -->';
     const { code, line } = await publish(world, `HEADLINE: one thing today.\n\n${stats}`, '<!-- cc-news: 2.1.220 -->');
-    expect(code, `posted: ${line}`).toBe(0);
+    assert.strictEqual(code, 0, `posted: ${line}`);
     const created = world.created();
-    expect(created.length, `one createDiscussion mutation: ${fmtCalls(world.ghCalls())}`).toBe(1);
+    assert.strictEqual(created.length, 1, `one createDiscussion mutation: ${fmtCalls(world.ghCalls())}`);
     const title = created[0].find((a) => a.startsWith('title=')).slice('title='.length);
     const nodes = [{ title, body: world.postedBody() }];
     const out = briefHistory({
       workflowHome: world.workflowHome,
       exec: () => JSON.stringify({ data: { repository: { discussions: { nodes } } } }),
     });
-    expect(out.length, `the post is read as a brief: ${JSON.stringify(nodes)}`).toBe(1);
-    expect(out[0].totals.open, 'with the board it carried').toBe(12);
+    assert.strictEqual(out.length, 1, `the post is read as a brief: ${JSON.stringify(nodes)}`);
+    assert.strictEqual(out[0].totals.open, 12, 'with the board it carried');
   });
 });
 
@@ -104,19 +105,19 @@ describe('jobs/morning/brief-publish: nothing to post is 2', () => {
   test('today’s brief already on the board, no home repo, or no gh: 2, a line, and nothing posted', async () => {
     const twice = mkWorld({ posted: [`brief: ${today()}`] });
     const again = await publish(twice, 'HEADLINE: one thing today.');
-    expect(again.code, `already posted: ${again.line}`).toBe(2);
-    expect(again.line.includes(`already carries brief: ${today()}`), `and it says so: ${again.line}`).toBeTruthy();
-    expect(twice.created().length, `nothing was posted: ${fmtCalls(twice.ghCalls())}`).toBe(0);
+    assert.strictEqual(again.code, 2, `already posted: ${again.line}`);
+    assert.ok(again.line.includes(`already carries brief: ${today()}`), `and it says so: ${again.line}`);
+    assert.strictEqual(twice.created().length, 0, `nothing was posted: ${fmtCalls(twice.ghCalls())}`);
 
     const homeless = mkWorld({ home: null });
     const nowhere = await publish(homeless, 'HEADLINE: one thing today.');
-    expect(nowhere.code, `no home repo: ${nowhere.line}`).toBe(2);
-    expect(/no home repo configured/.test(nowhere.line), `and it says so: ${nowhere.line}`).toBeTruthy();
-    expect(homeless.ghCalls().length, `GitHub was never asked: ${fmtCalls(homeless.ghCalls())}`).toBe(0);
+    assert.strictEqual(nowhere.code, 2, `no home repo: ${nowhere.line}`);
+    assert.match(nowhere.line, /no home repo configured/, `and it says so: ${nowhere.line}`);
+    assert.strictEqual(homeless.ghCalls().length, 0, `GitHub was never asked: ${fmtCalls(homeless.ghCalls())}`);
 
     const ghless = mkWorld({ gh: false });
     const untold = await publish(ghless, 'HEADLINE: one thing today.');
-    expect(untold.code, `no gh: ${untold.line}`).toBe(2);
-    expect(untold.line.includes('nothing published'), `and it says so: ${untold.line}`).toBeTruthy();
+    assert.strictEqual(untold.code, 2, `no gh: ${untold.line}`);
+    assert.ok(untold.line.includes('nothing published'), `and it says so: ${untold.line}`);
   });
 });

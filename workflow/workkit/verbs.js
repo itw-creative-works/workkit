@@ -4,7 +4,7 @@
  * `<verb> <sub>` its `<verb>/<sub>.js`, and `tower`, `enable`, `decline`,
  * `heal`, `state`, `prove`, `supervise`, `watch` and `note`. Each program
  * speaks for itself, and its code is the command's.
- * Usage: const { route, SUB_FILES } = require('./verbs');
+ * Usage: const { route } = require('./verbs');
  */
 
 const path = require('path');
@@ -16,9 +16,6 @@ const { isFile } = require('../lib/lock');
 
 // Each verb's subcommands, read from COMMANDS, in the order its refusal names them.
 const SUBCOMMANDS = Object.fromEntries(verbCommands().map((command) => [command, commandVerbs(command)]));
-
-// The program a subcommand runs, where it is not `<verb>/<sub>.js`.
-const SUB_FILES = { 'checkpoint safe': 'checkpoint/mark.js' };
 
 // The standards heal's flag for each verb that hands it the repo.
 const STANDARDS_FLAGS = {
@@ -43,8 +40,7 @@ const runSub = (kit, verb, [sub = '', ...args]) => {
     error(`${verb}: unknown subcommand ${sub || '(none)'}; use ${listed(SUBCOMMANDS[verb])}`);
     return 1;
   }
-  const step = `${verb} ${sub}`;
-  return runProgram(kit, step, path.join(kit.engine, SUB_FILES[step] || path.join(verb, `${sub}.js`)), args);
+  return runProgram(kit, `${verb} ${sub}`, path.join(kit.engine, verb, `${sub}.js`), args);
 };
 
 /** The tower, which lives in the kit beside the engine: a copy of the engine alone has none. */
@@ -74,4 +70,4 @@ const route = (kit, verb, args) => {
   throw new Error(`workkit: no route for the command ${verb}`);
 };
 
-module.exports = { route, SUB_FILES };
+module.exports = { route };

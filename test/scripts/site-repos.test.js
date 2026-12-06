@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, gitPath, shellPath,
 } = require('../lib/platform');
@@ -65,15 +66,13 @@ const dropFromRoster = (workflowHome, name) => {
   fs.writeFileSync(file, `${JSON.stringify(roster, null, 2)}\n`);
 };
 
-const keysOf = (machines) => Object.keys(machines).sort().join(',');
-
 describe('workflow/site-repos: what the list says', () => {
   test('every registered repo is a slug, and the home repo rides along', () => {
     const tmp = mkTmp('workkit-site-repos-');
     const workflowHome = mkWorkflowHome(tmp, ['omega', 'dotfiles']);
     const list = composeSlugs({ workflowHome, home: tmp });
-    expect(list.repos.sort().join(','), 'the roster plus the home repo').toBe('owner/dotfiles,owner/omega,owner/workkit');
-    expect(list.home, 'named again, because the summaries are Discussions on that one').toBe('owner/workkit');
+    assert.deepStrictEqual(list.repos.sort(), ['owner/dotfiles', 'owner/omega', 'owner/workkit'], 'the roster plus the home repo');
+    assert.strictEqual(list.home, 'owner/workkit', 'named again, because the summaries are Discussions on that one');
     cleanup(tmp);
   });
 });
@@ -85,11 +84,11 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     const tmp = mkTmp('workkit-site-repos-');
     const workflowHome = mkWorkflowHome(tmp, [], { homeSlug: null, roster: null });
     const outfile = path.join(tmp, 'data', 'repos.json');
-    expect(writeSlugs(outfile, { workflowHome, home: tmp, hostname: MAC }), 'the file was written').toBe(true);
+    assert.strictEqual(writeSlugs(outfile, { workflowHome, home: tmp, hostname: MAC }), true, 'the file was written');
     const written = JSON.parse(fs.readFileSync(outfile, 'utf8'));
-    expect(JSON.stringify(written.repos), 'and it says there are no repos').toBe('[]');
-    expect(written.home, 'and no home repo').toBe(null);
-    expect(JSON.stringify(written.machines), 'this machine, with nothing in its entry').toBe('{"ians-macbook-pro":[]}');
+    assert.deepStrictEqual(written.repos, [], 'and it says there are no repos');
+    assert.strictEqual(written.home, null, 'and no home repo');
+    assert.deepStrictEqual(written.machines, { 'ians-macbook-pro': [] }, 'this machine, with nothing in its entry');
     cleanup(tmp);
   });
 
@@ -97,17 +96,12 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     const tmp = mkTmp('workkit-site-repos-');
     const outfile = path.join(tmp, 'data', 'repos.json');
     const workflowHome = mkWorkflowHome(tmp, ['omega']);
-    expect(writeSlugs(outfile, { workflowHome, home: tmp }), 'a good roster writes the list').toBe(true);
+    assert.strictEqual(writeSlugs(outfile, { workflowHome, home: tmp }), true, 'a good roster writes the list');
     const before = fs.readFileSync(outfile, 'utf8');
 
     fs.writeFileSync(path.join(workflowHome, '.repos.json'), '{ not json');
-    try {
-      writeSlugs(outfile, { workflowHome, home: tmp });
-      expect(false, 'the write should have raised').toBeTruthy();
-    } catch (err) {
-      expect(/could not be read/.test(err.message), `raised for the roster, got: ${err.message}`).toBeTruthy();
-    }
-    expect(fs.readFileSync(outfile, 'utf8'), 'and the file on disk is exactly what it was').toBe(before);
+    assert.throws(() => writeSlugs(outfile, { workflowHome, home: tmp }), /could not be read/, 'raised for the roster');
+    assert.strictEqual(fs.readFileSync(outfile, 'utf8'), before, 'and the file on disk is exactly what it was');
     cleanup(tmp);
   });
 
@@ -117,10 +111,10 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     const workflowHome = mkWorkflowHome(tmp, ['omega'], { roster: '{ not json' });
     const script = path.join(__dirname, '..', '..', 'workflow', 'publish', 'site-repos.js');
     const res = spawnSync(process.execPath, [script, outfile, workflowHome], { encoding: 'utf8' });
-    expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(/^site-repos: [^\n]*could not be read[^\n]*; nothing was written\n$/.test(res.stderr), `the one line, got: ${res.stderr}`).toBe(true);
-    expect(fs.existsSync(outfile), 'and nothing was written where the list goes').toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.match(res.stderr, /^site-repos: [^\n]*could not be read[^\n]*; nothing was written\n$/, `the one line, got: ${res.stderr}`);
+    assert.strictEqual(fs.existsSync(outfile), false, 'and nothing was written where the list goes');
     cleanup(tmp);
   });
 
@@ -136,20 +130,20 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     const res = spawnSync(process.execPath, [script, outfile], {
       encoding: 'utf8', env: { ...process.env, PATH: NODE_DIR, WORKFLOW_HOME: folder },
     });
-    expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(res.stderr, 'the one line').toBe(`workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
-    expect(fs.existsSync(outfile), 'and nothing was written where the list goes').toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
+    assert.strictEqual(fs.existsSync(outfile), false, 'and nothing was written where the list goes');
     cleanup(tmp);
   });
 });
 
 describe('workflow/site-repos: every machine owns its own entry', () => {
   test('a machine key is the hostname\'s first label, lowercased', () => {
-    expect(machineKey('Ians-MacBook-Pro.local'), 'the Mac').toBe('ians-macbook-pro');
-    expect(machineKey('DESKTOP-IFL07VG'), 'the Windows machine').toBe('desktop-ifl07vg');
-    expect(machineKey('my-mac.lan'), 'a router-given domain dropped too').toBe('my-mac');
+    assert.strictEqual(machineKey('Ians-MacBook-Pro.local'), 'ians-macbook-pro', 'the Mac');
+    assert.strictEqual(machineKey('DESKTOP-IFL07VG'), 'desktop-ifl07vg', 'the Windows machine');
+    assert.strictEqual(machineKey('my-mac.lan'), 'my-mac', 'a router-given domain dropped too');
   });
 
   test('two machines with different rosters publish the sorted union, both entries kept', () => {
@@ -161,11 +155,11 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
     const fromMac = composeSlugs({ workflowHome: macHome, home: tmpMac, hostname: MAC, previous: null });
     const both = composeSlugs({ workflowHome: winHome, home: tmpWin, hostname: WIN, previous: fromMac });
 
-    expect(both.repos.join(','), 'the union sorted without regard to case, the home repo appended').toBe('owner/alpha,owner/dotfiles,owner/omega,owner/shared,owner/Zeta,owner/workkit');
-    expect(both.home, 'the home repo named').toBe('owner/workkit');
-    expect(keysOf(both.machines), 'one entry per machine').toBe('desktop-ifl07vg,ians-macbook-pro');
-    expect(both.machines['ians-macbook-pro'].join(','), 'the Mac entry, in the order the roster reader lists it (by path)').toBe('owner/dotfiles,owner/omega,owner/shared');
-    expect(both.machines['desktop-ifl07vg'].join(','), 'the Windows entry, in the order the roster reader lists it (by path)').toBe('owner/alpha,owner/shared,owner/Zeta');
+    assert.deepStrictEqual(both.repos, ['owner/alpha', 'owner/dotfiles', 'owner/omega', 'owner/shared', 'owner/Zeta', 'owner/workkit'], 'the union sorted without regard to case, the home repo appended');
+    assert.strictEqual(both.home, 'owner/workkit', 'the home repo named');
+    assert.deepStrictEqual(Object.keys(both.machines).toSorted(), ['desktop-ifl07vg', 'ians-macbook-pro'], 'one entry per machine');
+    assert.deepStrictEqual(both.machines['ians-macbook-pro'], ['owner/dotfiles', 'owner/omega', 'owner/shared'], 'the Mac entry, in the order the roster reader lists it (by path)');
+    assert.deepStrictEqual(both.machines['desktop-ifl07vg'], ['owner/alpha', 'owner/shared', 'owner/Zeta'], 'the Windows entry, in the order the roster reader lists it (by path)');
     cleanup(tmpMac);
     cleanup(tmpWin);
   });
@@ -183,9 +177,9 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
     dropFromRoster(macHome, 'shared');
     const again = composeSlugs({ workflowHome: macHome, home: tmpMac, hostname: MAC, previous: both });
 
-    expect(again.machines['ians-macbook-pro'].join(','), 'the Mac entry lost both repos').toBe('owner/omega');
-    expect(again.machines['desktop-ifl07vg'].join(','), 'the Windows entry is untouched').toBe('owner/shared,owner/Zeta');
-    expect(again.repos.join(','), 'dotfiles is gone, shared stays because Windows lists it').toBe('owner/omega,owner/shared,owner/Zeta,owner/workkit');
+    assert.deepStrictEqual(again.machines['ians-macbook-pro'], ['owner/omega'], 'the Mac entry lost both repos');
+    assert.deepStrictEqual(again.machines['desktop-ifl07vg'], ['owner/shared', 'owner/Zeta'], 'the Windows entry is untouched');
+    assert.deepStrictEqual(again.repos, ['owner/omega', 'owner/shared', 'owner/Zeta', 'owner/workkit'], 'dotfiles is gone, shared stays because Windows lists it');
     cleanup(tmpMac);
     cleanup(tmpWin);
   });
@@ -197,9 +191,9 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
 
     const list = composeSlugs({ workflowHome, home: tmp, hostname: WIN, previous: legacy });
 
-    expect(keysOf(list.machines), 'only this machine has an entry').toBe('desktop-ifl07vg');
-    expect(list.machines['desktop-ifl07vg'].join(','), 'its roster').toBe('owner/dotfiles,owner/omega');
-    expect(list.repos.join(','), 'its list plus the home repo, the old list dropped').toBe('owner/dotfiles,owner/omega,owner/workkit');
+    assert.deepStrictEqual(Object.keys(list.machines), ['desktop-ifl07vg'], 'only this machine has an entry');
+    assert.deepStrictEqual(list.machines['desktop-ifl07vg'], ['owner/dotfiles', 'owner/omega'], 'its roster');
+    assert.deepStrictEqual(list.repos, ['owner/dotfiles', 'owner/omega', 'owner/workkit'], 'its list plus the home repo, the old list dropped');
     cleanup(tmp);
   });
 
@@ -215,16 +209,16 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
     fs.mkdirSync(path.dirname(outfile), { recursive: true });
     fs.writeFileSync(outfile, `${JSON.stringify(fromWin, null, 2)}\n`);
 
-    expect(writeSlugs(outfile, { workflowHome: macHome, home: tmpMac, hostname: MAC }), 'the Mac entry is new, so the file is written').toBe(true);
+    assert.strictEqual(writeSlugs(outfile, { workflowHome: macHome, home: tmpMac, hostname: MAC }), true, 'the Mac entry is new, so the file is written');
     const first = JSON.parse(fs.readFileSync(outfile, 'utf8'));
-    expect(keysOf(first.machines), 'the entry read from disk survives').toBe('desktop-ifl07vg,ians-macbook-pro');
-    expect(first.repos.join(','), 'the union').toBe('owner/dotfiles,owner/omega,owner/shared,owner/workkit');
+    assert.deepStrictEqual(Object.keys(first.machines).toSorted(), ['desktop-ifl07vg', 'ians-macbook-pro'], 'the entry read from disk survives');
+    assert.deepStrictEqual(first.repos, ['owner/dotfiles', 'owner/omega', 'owner/shared', 'owner/workkit'], 'the union');
 
     const before = fs.readFileSync(outfile, 'utf8');
     const mtime = fs.statSync(outfile).mtimeMs;
-    expect(writeSlugs(outfile, { workflowHome: macHome, home: tmpMac, hostname: MAC }), 'the same roster again writes nothing').toBe(false);
-    expect(fs.readFileSync(outfile, 'utf8'), 'the bytes are what they were').toBe(before);
-    expect(fs.statSync(outfile).mtimeMs, 'and the file was never rewritten').toBe(mtime);
+    assert.strictEqual(writeSlugs(outfile, { workflowHome: macHome, home: tmpMac, hostname: MAC }), false, 'the same roster again writes nothing');
+    assert.strictEqual(fs.readFileSync(outfile, 'utf8'), before, 'the bytes are what they were');
+    assert.strictEqual(fs.statSync(outfile).mtimeMs, mtime, 'and the file was never rewritten');
     cleanup(tmpMac);
     cleanup(tmpWin);
   });
@@ -238,9 +232,9 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
     const fromMac = composeSlugs({ workflowHome: macHome, home: tmpMac, hostname: MAC, previous: null });
     const both = composeSlugs({ workflowHome: winHome, home: tmpWin, hostname: WIN, previous: fromMac });
 
-    expect(both.repos.join(','), 'the home repo once, after the sorted union').toBe('owner/alpha,owner/omega,owner/shared,owner/zeta,owner/hub');
-    expect(both.machines['ians-macbook-pro'].includes('owner/hub'), 'and in no machine entry').toBe(false);
-    expect(both.machines['desktop-ifl07vg'].includes('owner/hub'), 'on either machine').toBe(false);
+    assert.deepStrictEqual(both.repos, ['owner/alpha', 'owner/omega', 'owner/shared', 'owner/zeta', 'owner/hub'], 'the home repo once, after the sorted union');
+    assert.strictEqual(both.machines['ians-macbook-pro'].includes('owner/hub'), false, 'and in no machine entry');
+    assert.strictEqual(both.machines['desktop-ifl07vg'].includes('owner/hub'), false, 'on either machine');
     cleanup(tmpMac);
     cleanup(tmpWin);
   });
@@ -257,9 +251,9 @@ describe('workflow/site-repos: every machine owns its own entry', () => {
     const both = composeSlugs({ workflowHome: macHome, home: tmpMac, hostname: MAC, previous: fromWin });
 
     const spelled = (slug) => both.repos.filter((s) => s.toLowerCase() === slug);
-    expect(spelled('owner/x').join(','), 'one x, the first spelling').toBe('Owner/x');
-    expect(spelled('owner/home').length, `one home spelling, got ${both.repos.join(',')}`).toBe(1);
-    expect(both.repos.length, `x, home and omega, got ${both.repos.join(',')}`).toBe(3);
+    assert.deepStrictEqual(spelled('owner/x'), ['Owner/x'], 'one x, the first spelling');
+    assert.strictEqual(spelled('owner/home').length, 1, `one home spelling, got ${both.repos.join(',')}`);
+    assert.strictEqual(both.repos.length, 3, `x, home and omega, got ${both.repos.join(',')}`);
     cleanup(tmpMac);
     cleanup(tmpWin);
   });

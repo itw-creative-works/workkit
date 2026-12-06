@@ -5,7 +5,8 @@
 // roster, rootOnly, settingsFaults }: the steps, the issue-view stub, the facts' defaults, the
 // package lookup, the real-facts flip and its session, and the hook's exact texts.
 
-const { expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const {  } = require('../../lib/harness');
 const { mods, textOf } = require('../../lib/mods-inputs');
 const { NODE_DIR, joinPath, spawnSync } = require('../../lib/platform');
 const { scratchWorkflowHome } = require('../../lib/workflow-home');
@@ -126,11 +127,11 @@ const HASH_BLOCK = (root) => `proof-guard: BLOCKED this flip to status:qa: the w
 const ROOT_ONLY = 'proved by the root run alone (settings proof.rootOnly)';
 
 /** The verdict blocked with exactly `text`. */
-const assertBlocks = (r, text, what) => expect(denyOf(r), what).toBe(text);
+const assertBlocks = (r, text, what) => assert.strictEqual(denyOf(r), text, what);
 
 /** The verdict passed, and its one notice (empty when silent) is handed back. */
 const passText = (r, what) => {
-  expect(denyOf(r), `must pass: ${what}`).toBe(null);
+  assert.strictEqual(denyOf(r), null, `must pass: ${what}`);
   return textOf(r);
 };
 

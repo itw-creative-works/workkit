@@ -5,8 +5,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE, start,
+  describe, test, mkTmp, SPAWN_DEADLINE, start,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, joinPath, execFileSync,
@@ -36,9 +37,9 @@ describe("standards.js: the engine's address", () => {
     const { claude } = claudeHomeWith();
     const { output } = runScript(repo, { claudeHome: claude });
     const link = path.join(claude, 'workkit');
-    expect(fs.realpathSync(link), 'the address points at this engine').toBe(fs.realpathSync(ENGINE));
-    expect(fs.lstatSync(link).isSymbolicLink(), 'and it is a symlink, not a copy').toBeTruthy();
-    expect(output.includes('engine: linked'), `says so once, got: ${output}`).toBeTruthy();
+    assert.strictEqual(fs.realpathSync(link), fs.realpathSync(ENGINE), 'the address points at this engine');
+    assert.ok(fs.lstatSync(link).isSymbolicLink(), 'and it is a symlink, not a copy');
+    assert.ok(output.includes('engine: linked'), `says so once, got: ${output}`);
     cleanup(repo); cleanup(claude);
   });
 
@@ -47,8 +48,8 @@ describe("standards.js: the engine's address", () => {
     const { claude } = claudeHomeWith();
     runScript(repo, { claudeHome: claude });
     const { output } = runScript(repo, { claudeHome: claude });
-    expect(!output.includes('engine:'), `a correct address says nothing, got: ${output}`).toBeTruthy();
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'and stays put').toBe(fs.realpathSync(ENGINE));
+    assert.ok(!output.includes('engine:'), `a correct address says nothing, got: ${output}`);
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(ENGINE), 'and stays put');
     cleanup(repo); cleanup(claude);
   });
 
@@ -58,8 +59,8 @@ describe("standards.js: the engine's address", () => {
     const stale = mkTmp('wf-std-');
     fs.symlinkSync(stale, path.join(claude, 'workkit'));
     const { output } = runScript(repo, { claudeHome: claude });
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'repointed at this engine').toBe(fs.realpathSync(ENGINE));
-    expect(output.includes('engine: repointed'), `and says so, got: ${output}`).toBeTruthy();
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(ENGINE), 'repointed at this engine');
+    assert.ok(output.includes('engine: repointed'), `and says so, got: ${output}`);
     cleanup(repo); cleanup(claude); cleanup(stale);
   });
 
@@ -76,13 +77,13 @@ describe("standards.js: the engine's address", () => {
       // eslint-disable-next-line no-await-in-loop
       await Promise.all([0, 1, 2].map(() => start(process.execPath, [SCRIPT, '--engine-link'], { env }).done));
       const made = fs.lstatSync(address, { throwIfNoEntry: false });
-      expect(!!made && made.isSymbolicLink(), `round ${round}: the address is a symlink, not gone`).toBeTruthy();
-      expect(fs.realpathSync(address), `round ${round}: and it resolves to this engine`).toBe(fs.realpathSync(ENGINE));
+      assert.ok(!!made && made.isSymbolicLink(), `round ${round}: the address is a symlink, not gone`);
+      assert.strictEqual(fs.realpathSync(address), fs.realpathSync(ENGINE), `round ${round}: and it resolves to this engine`);
     }
     const stray = path.join(ENGINE, 'workflow');
     const strayed = fs.existsSync(stray);
     if (strayed) fs.rmSync(stray, { recursive: true, force: true });
-    expect(!strayed, 'and no round wrote a link inside the engine folder').toBeTruthy();
+    assert.ok(!strayed, 'and no round wrote a link inside the engine folder');
     cleanup(claude);
   });
 
@@ -103,10 +104,10 @@ describe("standards.js: the engine's address", () => {
     } finally {
       execFileSync(icacls, [claude, '/remove:d', everyone], { timeout: SPAWN_DEADLINE });
     }
-    expect(res.code, `the heal carries on: ${res.output}`).toBe(0);
-    expect(fs.lstatSync(path.join(claude, 'workkit'), { throwIfNoEntry: false }), 'no link and no copy at the address').toBe(undefined);
+    assert.strictEqual(res.code, 0, `the heal carries on: ${res.output}`);
+    assert.strictEqual(fs.lstatSync(path.join(claude, 'workkit'), { throwIfNoEntry: false }), undefined, 'no link and no copy at the address');
     const line = res.output.split('\n').find((l) => l.includes('engine:'));
-    expect(!!line && line.includes('turn on Developer Mode or run as administrator'), `one engine line names the fix, got: ${res.output}`).toBeTruthy();
+    assert.ok(!!line && line.includes('turn on Developer Mode or run as administrator'), `one engine line names the fix, got: ${res.output}`);
     cleanup(repo); cleanup(claude);
   });
 
@@ -117,9 +118,9 @@ describe("standards.js: the engine's address", () => {
     fs.mkdirSync(real);
     fs.writeFileSync(path.join(real, 'keep.txt'), 'mine\n');
     const { output } = runScript(repo, { claudeHome: claude });
-    expect(fs.statSync(real).isDirectory() && !fs.lstatSync(real).isSymbolicLink(), 'the directory survives').toBeTruthy();
-    expect(fs.readFileSync(path.join(real, 'keep.txt'), 'utf8'), 'with its contents').toBe('mine\n');
-    expect(output.includes('is a real file or directory'), `and the human is told, got: ${output}`).toBeTruthy();
+    assert.ok(fs.statSync(real).isDirectory() && !fs.lstatSync(real).isSymbolicLink(), 'the directory survives');
+    assert.strictEqual(fs.readFileSync(path.join(real, 'keep.txt'), 'utf8'), 'mine\n', 'with its contents');
+    assert.ok(output.includes('is a real file or directory'), `and the human is told, got: ${output}`);
     cleanup(repo); cleanup(claude);
   });
 
@@ -128,8 +129,8 @@ describe("standards.js: the engine's address", () => {
     const home = mkTmp('wf-std-');
     const claude = path.join(home, '.claude');
     const { output } = runScript(repo, { claudeHome: claude });
-    expect(!fs.existsSync(claude), 'the engine creates no agent directory of its own').toBeTruthy();
-    expect(!output.includes('engine:'), `and says nothing about it, got: ${output}`).toBeTruthy();
+    assert.ok(!fs.existsSync(claude), 'the engine creates no agent directory of its own');
+    assert.ok(!output.includes('engine:'), `and says nothing about it, got: ${output}`);
     cleanup(repo); cleanup(home);
   });
 
@@ -141,8 +142,8 @@ describe("standards.js: the engine's address", () => {
       const repo = makeRepo();
       const { claude } = claudeHomeWith();
       const { output } = runScript(repo, { args, claudeHome: claude });
-      expect(!fs.existsSync(path.join(claude, 'workkit')), `${args[0]} asked a question and wrote nothing`).toBeTruthy();
-      expect(!output.includes('engine:'), `and said nothing about the address, got: ${output}`).toBeTruthy();
+      assert.ok(!fs.existsSync(path.join(claude, 'workkit')), `${args[0]} asked a question and wrote nothing`);
+      assert.ok(!output.includes('engine:'), `and said nothing about the address, got: ${output}`);
       cleanup(repo); cleanup(claude);
     }
   });
@@ -153,8 +154,8 @@ describe("standards.js: the engine's address", () => {
     const repo = makeRepo();
     const { claude } = claudeHomeWith();
     const { output } = runScript(repo, { args: ['--engine-link'], claudeHome: claude });
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'the address points at this engine').toBe(fs.realpathSync(ENGINE));
-    expect(!output.includes('standards:'), `and nothing else ran, got: ${output}`).toBeTruthy();
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(ENGINE), 'the address points at this engine');
+    assert.ok(!output.includes('standards:'), `and nothing else ran, got: ${output}`);
     cleanup(repo); cleanup(claude);
   });
 
@@ -164,7 +165,7 @@ describe("standards.js: the engine's address", () => {
     const other = mkTmp('wf-std-');
     fs.symlinkSync(other, path.join(claude, 'workkit'));
     runScript(repo, { args: ['--state'], claudeHome: claude });
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'the address a probe found is the address it leaves').toBe(fs.realpathSync(other));
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(other), 'the address a probe found is the address it leaves');
     cleanup(repo); cleanup(claude); cleanup(other);
   });
 
@@ -172,7 +173,7 @@ describe("standards.js: the engine's address", () => {
     const repo = makeRepo({ settings: null });
     const { claude } = claudeHomeWith();
     runScript(repo, { claudeHome: claude, workflowHome: path.join(mkTmp('wf-std-'), 'wh') });
-    expect(!fs.existsSync(path.join(claude, 'workkit')), 'an undecided repo is offered, and nothing else happens').toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(claude, 'workkit')), 'an undecided repo is offered, and nothing else happens');
     cleanup(repo); cleanup(claude);
   });
 
@@ -187,9 +188,9 @@ describe("standards.js: the engine's address", () => {
     fs.cpSync(WORKFLOW_DIR, copy, { recursive: true });
     copyKitSiblings(copyRoot);
     const res = heal([repo], healEnv(claude), { engine: path.join(copy, 'standards.js') });
-    expect(res.status, `the heal itself still runs: ${res.stderr}`).toBe(0);
-    expect(!fs.existsSync(path.join(claude, 'workkit')), 'a copy is not the machine engine and takes no address').toBeTruthy();
-    expect(!(res.stdout + res.stderr).includes('engine:'), `and says nothing: it is a skip, not a fault, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the heal itself still runs: ${res.stderr}`);
+    assert.ok(!fs.existsSync(path.join(claude, 'workkit')), 'a copy is not the machine engine and takes no address');
+    assert.ok(!(res.stdout + res.stderr).includes('engine:'), `and says nothing: it is a skip, not a fault, got: ${res.stderr}`);
     cleanup(repo); cleanup(claude); cleanup(copyRoot);
   });
 
@@ -204,8 +205,8 @@ describe("standards.js: the engine's address", () => {
     copyKitSiblings(copyRoot);
     mkOriginRepo(copyRoot, 'https://github.com/someone/not-the-kit.git');
     const res = heal([repo], healEnv(claude), { engine: path.join(copy, 'standards.js') });
-    expect(res.status, `the heal itself still runs: ${res.stderr}`).toBe(0);
-    expect(!fs.existsSync(path.join(claude, 'workkit')), 'the origin is what makes a checkout the machine engine').toBeTruthy();
+    assert.strictEqual(res.status, 0, `the heal itself still runs: ${res.stderr}`);
+    assert.ok(!fs.existsSync(path.join(claude, 'workkit')), 'the origin is what makes a checkout the machine engine');
     cleanup(repo); cleanup(claude); cleanup(copyRoot);
   });
 
@@ -220,8 +221,8 @@ describe("standards.js: the engine's address", () => {
     mkOriginRepo(copyRoot, 'git@github.com:ITW-Creative-Works/workkit.git');
     runScript(repo, { claudeHome: claude });   // prime it with THIS engine first
     const res = heal([repo], healEnv(claude), { engine: path.join(copy, 'standards.js') });
-    expect(res.status, `the heal runs: ${res.stderr}`).toBe(0);
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'a second real checkout is still a real checkout: the address follows the one that ran').toBe(fs.realpathSync(copy));
+    assert.strictEqual(res.status, 0, `the heal runs: ${res.stderr}`);
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(copy), 'a second real checkout is still a real checkout: the address follows the one that ran');
     cleanup(repo); cleanup(claude); cleanup(copyRoot);
   });
 
@@ -234,11 +235,11 @@ describe("standards.js: the engine's address", () => {
     const { claude } = claudeHomeWith();
     const copy = mkPluginCopy(path.join(claude, 'plugins', 'cache', 'workkit', 'workkit', '0.0.0'));
     const res = engineLinkFrom(copy, claude);
-    expect(res.status, `the step runs: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the step runs: ${res.stderr}`);
     const link = path.join(claude, 'workkit');
-    expect(fs.existsSync(link) && fs.lstatSync(link).isSymbolicLink(), `the address is a symlink, got: ${res.stderr}`).toBeTruthy();
-    expect(fs.realpathSync(link), 'and it resolves to the cached engine').toBe(fs.realpathSync(copy));
-    expect(res.stderr.includes('engine: linked'), `and says so, got: ${res.stderr}`).toBeTruthy();
+    assert.ok(fs.existsSync(link) && fs.lstatSync(link).isSymbolicLink(), `the address is a symlink, got: ${res.stderr}`);
+    assert.strictEqual(fs.realpathSync(link), fs.realpathSync(copy), 'and it resolves to the cached engine');
+    assert.ok(res.stderr.includes('engine: linked'), `and says so, got: ${res.stderr}`);
     cleanup(claude);
   });
 
@@ -250,10 +251,10 @@ describe("standards.js: the engine's address", () => {
     fs.symlinkSync(real, claude);
     const copy = mkPluginCopy(path.join(real, 'plugins', 'cache', 'workkit', 'workkit', '0.0.0'));
     const res = engineLinkFrom(copy, claude);
-    expect(res.status, `the step runs: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the step runs: ${res.stderr}`);
     const link = path.join(claude, 'workkit');
-    expect(fs.existsSync(link) && fs.lstatSync(link).isSymbolicLink(), `the address is a symlink, got: ${res.stderr}`).toBeTruthy();
-    expect(fs.realpathSync(link), 'and it resolves to the cached engine').toBe(fs.realpathSync(copy));
+    assert.ok(fs.existsSync(link) && fs.lstatSync(link).isSymbolicLink(), `the address is a symlink, got: ${res.stderr}`);
+    assert.strictEqual(fs.realpathSync(link), fs.realpathSync(copy), 'and it resolves to the cached engine');
     cleanup(real); cleanup(path.dirname(claude));
   });
 
@@ -268,9 +269,9 @@ describe("standards.js: the engine's address", () => {
     fs.symlinkSync(clone, path.join(claude, 'workkit'));
     const copy = mkPluginCopy(path.join(claude, 'plugins', 'cache', 'workkit', 'workkit', '0.0.0'));
     const res = engineLinkFrom(copy, claude);
-    expect(res.status, `the step runs: ${res.stderr}`).toBe(0);
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'the address still resolves to the clone').toBe(fs.realpathSync(clone));
-    expect(!(res.stdout + res.stderr).includes('engine:'), `and nothing is said about it, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the step runs: ${res.stderr}`);
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(clone), 'the address still resolves to the clone');
+    assert.ok(!(res.stdout + res.stderr).includes('engine:'), `and nothing is said about it, got: ${res.stderr}`);
     cleanup(claude); cleanup(cloneRoot);
   });
 
@@ -278,9 +279,9 @@ describe("standards.js: the engine's address", () => {
     const { claude } = claudeHomeWith();
     const copy = mkPluginCopy(path.join(mkTmp('wf-std-'), 'workkit', 'workkit', '0.0.0'));
     const res = engineLinkFrom(copy, claude);
-    expect(res.status, `the step runs: ${res.stderr}`).toBe(0);
-    expect(!fs.existsSync(path.join(claude, 'workkit')), 'a manifest alone does not make a copy the machine engine').toBeTruthy();
-    expect(!(res.stdout + res.stderr).includes('engine:'), `and says nothing: a skip, not a fault, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the step runs: ${res.stderr}`);
+    assert.ok(!fs.existsSync(path.join(claude, 'workkit')), 'a manifest alone does not make a copy the machine engine');
+    assert.ok(!(res.stdout + res.stderr).includes('engine:'), `and says nothing: a skip, not a fault, got: ${res.stderr}`);
     cleanup(claude);
   });
 
@@ -295,11 +296,11 @@ describe("standards.js: the engine's address", () => {
     const { claude } = claudeHomeWith();
     const copy = mkPluginCopy(path.join(claude, 'plugins', 'cache', 'workkit', 'workkit', '0.0.0'));
     const cached = inCacheFrom(copy, claude);
-    expect(cached.status, `the cached copy answers: ${cached.stderr}`).toBe(0);
-    expect(cached.stdout, 'the cached copy is the cache').toBe('yes\n');
+    assert.strictEqual(cached.status, 0, `the cached copy answers: ${cached.stderr}`);
+    assert.strictEqual(cached.stdout, 'yes\n', 'the cached copy is the cache');
     const here = inCacheFrom(ENGINE, claude);
-    expect(here.status, `this checkout answers: ${here.stderr}`).toBe(0);
-    expect(here.stdout, 'this checkout is not').toBe('no\n');
+    assert.strictEqual(here.status, 0, `this checkout answers: ${here.stderr}`);
+    assert.strictEqual(here.stdout, 'no\n', 'this checkout is not');
     cleanup(claude);
   });
 
@@ -312,9 +313,9 @@ describe("standards.js: the engine's address", () => {
       WORKFLOW_HOME: path.join(scratch, 'wh'),
       WORKFLOW_CLAUDE_HOME: path.join(scratch, 'claude'),
     }, { engine: path.join(copy, 'standards.js') });
-    expect(res.status, `the step runs: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the step runs: ${res.stderr}`);
     const hooksPath = spawnSync('git', ['config', '--local', '--get', 'core.hooksPath'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
-    expect(hooksPath, 'core.hooksPath is the copy\'s own githooks').toBe(gitPath(path.join(fs.realpathSync(copy), 'githooks')));
+    assert.strictEqual(hooksPath, gitPath(path.join(fs.realpathSync(copy), 'githooks')), 'core.hooksPath is the copy\'s own githooks');
     cleanup(repo);
   });
 });

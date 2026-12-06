@@ -8,7 +8,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { expect, mkTmp, seeded, run } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { mkTmp, seeded, run } = require('../../lib/harness');
 const {
   SYSTEM_PATH, NODE_DIR, jsPath, homeEnv, nodeHomeEnv, stubToolJs, joinPath,
 } = require('../../lib/platform');
@@ -128,7 +129,7 @@ const commitCheckout = (world, { app = true } = {}) => {
   git(checkout, 'add', ...(app ? ['-A'] : ['.gitignore']));
   const res = git(checkout, '-c', 'user.name=checkout', '-c', 'user.email=checkout@localhost',
     'commit', '-q', '-m', 'chore: the tower app');
-  expect(res.status === 0, `the fixture checkout committed: ${res.stdout}${res.stderr}`).toBeTruthy();
+  assert.strictEqual(res.status, 0, `the fixture checkout committed: ${res.stdout}${res.stderr}`);
   return checkout;
 };
 
@@ -149,7 +150,7 @@ const inHome = (world, name, { env = {} } = {}) => {
     '})();',
   ].join('\n');
   const res = run(process.execPath, ['-e', script], { env: { ...world.env, ...env }, input: '' });
-  expect(!res.timedOut, `the ${name} call finished (no timeout)`).toBeTruthy();
+  assert.ok(!res.timedOut, `the ${name} call finished (no timeout)`);
   const stdout = res.stdout || '';
   const at = stdout.lastIndexOf(ANSWER);
   return {
@@ -328,7 +329,7 @@ const publish = (world, args = []) => {
   const res = run(process.execPath, [path.join(world.kit, 'workflow', 'publish.js'), ...args], {
     cwd: world.root, env: world.env,
   });
-  expect(res.status !== null, `publish finished (no timeout): ${res.output}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `publish finished (no timeout): ${res.output}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 

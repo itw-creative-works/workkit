@@ -6,8 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 const { Writable } = require('stream');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, start, until, mkTmp, needs,
+  describe, test, start, mkTmp, needs, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { IS_WINDOWS, BASH, NO_RC, spawnSync } = require('../lib/platform');
 
@@ -60,37 +61,37 @@ describe('say.js: sayAs on a full stderr pipe', {
   test('after a burst that fills the pipe, the line arrives whole and once when the reader drains, and the child exits 0', async (t) => {
     const fifo = path.join(mkTmp('say-'), 'stderr');
     const made = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
-    expect(made.status, `mkfifo ${fifo}: ${made.stderr}`).toBe(0);
+    assert.strictEqual(made.status, 0, `mkfifo ${fifo}: ${made.stderr}`);
     // Nothing reads this end until the child says the pipe is full.
     const fd = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     t.after(() => fs.closeSync(fd));
     const child = start(BASH, [...NO_RC, '-c', 'exec "$0" -e "$1" 2>"$2"', process.execPath, CHILD, fifo]);
     t.after(() => child.end('SIGKILL'));
 
-    expect(await until(() => /^\d+\n/.test(child.stdout())), `the child filled its stderr and said how much, got: ${child.output()}`).toBe(true);
+    await t.waitFor(() => assert.match(child.stdout(), /^\d+\n/, `the child filled its stderr and said how much, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
     const burst = Number(child.stdout().split('\n')[0]);
     const chunks = [];
-    expect(await until(() => drain(fd, chunks)), 'the reader drained the pipe to its close').toBe(true);
+    await t.waitFor(() => assert.ok(drain(fd, chunks), 'the reader drained the pipe to its close'), { timeout: SPAWN_DEADLINE });
     const { status } = await child.done;
 
     const tail = Buffer.concat(chunks).subarray(burst).toString();
     const seen = `${tail.length} characters after the ${burst}-byte burst, starting ${JSON.stringify(tail.slice(0, 120))}`;
-    expect(status, `the child's exit, sayAs throwing nothing; ${seen}`).toBe(0);
-    expect(tail === `probe: ${LINE}\n`, `the line whole and once after the burst; ${seen}`).toBe(true);
+    assert.strictEqual(status, 0, `the child's exit, sayAs throwing nothing; ${seen}`);
+    assert.strictEqual(tail, `probe: ${LINE}\n`, `the line whole and once after the burst; ${seen}`);
   });
 });
 
 describe('say.js: lastErrLine', () => {
   test('a stderr in CRLF lines ending on a blank one: its last line with words, trimmed; none at all: the empty string', () => {
     const res = { status: 1, stderr: 'WARNING: first\r\n  ERROR: the value is incorrectly formatted.  \r\n\r\n' };
-    expect(lastErrLine(res), 'the last line that says something').toBe('ERROR: the value is incorrectly formatted.');
-    expect(lastErrLine({ status: 1, stderr: ' \r\n\r\n' }), 'a stderr of blank lines').toBe('');
-    expect(lastErrLine({ status: null, stderr: null }), 'a child that never started').toBe('');
+    assert.strictEqual(lastErrLine(res), 'ERROR: the value is incorrectly formatted.', 'the last line that says something');
+    assert.strictEqual(lastErrLine({ status: 1, stderr: ' \r\n\r\n' }), '', 'a stderr of blank lines');
+    assert.strictEqual(lastErrLine({ status: null, stderr: null }), '', 'a child that never started');
   });
 });
 
 describe('say.js: drained', () => {
-  test('one small chunk still being written: pending until the stream takes it, then settled', async () => {
+  test('one small chunk still being written: pending until the stream takes it, then settled', async (t) => {
     // The first chunk is held until released; any later one is taken at once.
     let release = null;
     const stream = new Writable({
@@ -99,14 +100,14 @@ describe('say.js: drained', () => {
         else release = done;
       },
     });
-    expect(stream.write('x'), 'the chunk is under the high-water mark').toBe(true);
+    assert.strictEqual(stream.write('x'), true, 'the chunk is under the high-water mark');
     let settled = false;
     const flushed = Promise.resolve(drained(stream)).then(() => { settled = true; });
     for (let i = 0; i < 3; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
-    expect(settled, 'pending while the chunk is held').toBe(false);
-    expect(typeof release, 'the stream holds the chunk').toBe('function');
+    assert.strictEqual(settled, false, 'pending while the chunk is held');
+    assert.strictEqual(typeof release, 'function', 'the stream holds the chunk');
     release();
-    expect(await until(() => settled), 'settled once the stream has taken the chunk').toBeTruthy();
+    await t.waitFor(() => assert.ok(settled, 'settled once the stream has taken the chunk'), { timeout: SPAWN_DEADLINE });
     await flushed;
   });
 });

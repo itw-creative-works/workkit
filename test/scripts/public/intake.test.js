@@ -3,8 +3,9 @@
 // intake comment and status:inbox on the public one. Each case runs the verb
 // whole against the fake GitHub in ./helpers.js.
 
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const {
   mkPublicWorld, publicLine, said, PRIVATE, PUBLIC,
@@ -28,35 +29,34 @@ describe('workkit public intake', () => {
   test('intake takes an open public issue with no status: label: one private inbox issue with the Public: line and the quoted report, one intake comment, status:inbox on the public issue', () => {
     const world = mkPublicWorld({ issues: { public: [REPORT], private: [PRIVATE_OPEN] } });
     const res = world.run(['intake']);
-    expect(res.code, `intake exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `intake exits 0 (${said(res)})`);
 
     const made = madeIssues(world);
-    expect(made.length, `one private issue, got: ${JSON.stringify(made)}`).toBe(1);
+    assert.strictEqual(made.length, 1, `one private issue, got: ${JSON.stringify(made)}`);
     const [issue] = made;
-    expect(JSON.stringify([...issue.labels].sort()), 'it carries status:inbox and type:idea, as every capture does').toBe(JSON.stringify(['status:inbox', 'type:idea']));
+    assert.deepStrictEqual([...issue.labels].sort(), ['status:inbox', 'type:idea'], 'it carries status:inbox and type:idea, as every capture does');
     const lines = issue.body.split('\n');
-    expect(lines[0], 'its first body line is the Public: link').toBe(publicLine(44));
-    expect(issue.body.includes(REPORT.author), `the reporter's login is named, got: ${issue.body}`).toBeTruthy();
+    assert.strictEqual(lines[0], publicLine(44), 'its first body line is the Public: link');
+    assert.ok(issue.body.includes(REPORT.author), `the reporter's login is named, got: ${issue.body}`);
     const quoted = lines.filter((l) => l.startsWith('>'));
     for (const want of [REPORT.title, ...REPORT.body.split('\n')]) {
-      expect(quoted.some((l) => l.includes(want)), `the report's ${JSON.stringify(want)} is quoted, got: ${issue.body}`).toBeTruthy();
+      assert.ok(quoted.some((l) => l.includes(want)), `the report's ${JSON.stringify(want)} is quoted, got: ${issue.body}`);
     }
 
     const pub = world.gh.issue(PUBLIC, 44);
-    expect(pub.comments.length, `one comment on the public issue, got: ${JSON.stringify(pub.comments)}`).toBe(1);
-    expect(pub.comments[0].body.trim(), 'the intake wording, naming no private repo').toBe(INTAKE_WORDING);
-    expect(pub.labels.includes('status:inbox'), `the public issue carries status:inbox, got: ${pub.labels}`).toBeTruthy();
-    expect(pub.labels.includes('bug'), `and keeps its own label, got: ${pub.labels}`).toBeTruthy();
-    expect(pub.state, 'the public issue stays open').toBe('open');
+    assert.strictEqual(pub.comments.length, 1, `one comment on the public issue, got: ${JSON.stringify(pub.comments)}`);
+    assert.strictEqual(pub.comments[0].body.trim(), INTAKE_WORDING, 'the intake wording, naming no private repo');
+    assert.ok(pub.labels.includes('status:inbox'), `the public issue carries status:inbox, got: ${pub.labels}`);
+    assert.ok(pub.labels.includes('bug'), `and keeps its own label, got: ${pub.labels}`);
+    assert.strictEqual(pub.state, 'open', 'the public issue stays open');
   });
 
   test('intake names the reporter as a bare mention: Reported by @octo on the public repo#N, no backticks', () => {
     const world = mkPublicWorld({ issues: { public: [{ ...REPORT, author: 'octo' }], private: [PRIVATE_OPEN] } });
     const res = world.run(['intake']);
-    expect(res.code, `intake exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `intake exits 0 (${said(res)})`);
     const [issue] = madeIssues(world);
-    expect(issue.body.split('\n').includes(`Reported by @octo on ${PUBLIC}#44:`),
-      `the body carries the bare mention line, got: ${issue.body}`).toBeTruthy();
+    assert.ok(issue.body.split('\n').includes(`Reported by @octo on ${PUBLIC}#44:`), `the body carries the bare mention line, got: ${issue.body}`);
   });
 
   test('intake skips a public issue that already has a status: label', () => {
@@ -65,25 +65,25 @@ describe('workkit public intake', () => {
     };
     const world = mkPublicWorld({ issues: { public: [REPORT, labelled], private: [PRIVATE_OPEN] } });
     const res = world.run(['intake']);
-    expect(res.code, `intake exits 0 (${said(res)})`).toBe(0);
+    assert.strictEqual(res.code, 0, `intake exits 0 (${said(res)})`);
 
     const made = madeIssues(world);
-    expect(JSON.stringify(made.map((i) => i.body.split('\n')[0])), 'only the unrouted issue is taken in').toBe(JSON.stringify([publicLine(44)]));
+    assert.deepStrictEqual(made.map((i) => i.body.split('\n')[0]), [publicLine(44)], 'only the unrouted issue is taken in');
     const writes = world.gh.writes().filter((w) => w.slug === PUBLIC && w.number === 45);
-    expect(writes.length, `public #45 is left alone, got: ${JSON.stringify(writes)}`).toBe(0);
+    assert.strictEqual(writes.length, 0, `public #45 is left alone, got: ${JSON.stringify(writes)}`);
   });
 
   test('intake run twice takes nothing the second time', () => {
     const world = mkPublicWorld({ issues: { public: [REPORT], private: [PRIVATE_OPEN] } });
     const first = world.run(['intake']);
-    expect(first.code, `the first intake exits 0 (${said(first)})`).toBe(0);
+    assert.strictEqual(first.code, 0, `the first intake exits 0 (${said(first)})`);
     const writesAfterFirst = world.gh.writes().length;
-    expect(writesAfterFirst > 0, 'the first run took the issue in').toBeTruthy();
+    assert.ok(writesAfterFirst > 0, 'the first run took the issue in');
     const second = world.run(['intake']);
-    expect(second.code, `the second intake exits 0 (${said(second)})`).toBe(0);
-    expect(madeIssues(world).length, 'still one private issue').toBe(1);
-    expect(world.gh.issue(PUBLIC, 44).comments.length, 'still one intake comment').toBe(1);
-    expect(JSON.stringify(world.gh.writes().slice(writesAfterFirst)), 'the second run wrote nothing').toBe('[]');
+    assert.strictEqual(second.code, 0, `the second intake exits 0 (${said(second)})`);
+    assert.strictEqual(madeIssues(world).length, 1, 'still one private issue');
+    assert.strictEqual(world.gh.issue(PUBLIC, 44).comments.length, 1, 'still one intake comment');
+    assert.deepStrictEqual(world.gh.writes().slice(writesAfterFirst), [], 'the second run wrote nothing');
   });
 
   test('a retry after a failed public label edit makes no second private issue', () => {
@@ -91,16 +91,16 @@ describe('workkit public intake', () => {
       issues: { public: [REPORT], private: [PRIVATE_OPEN] }, fail: [{ slug: PUBLIC, number: 44, op: 'labels' }],
     });
     const first = world.run(['intake']);
-    expect(first.code, `the first intake exits 1 on the refused label edit (${said(first)})`).toBe(1);
-    expect(madeIssues(world).length, 'the first run made the private issue').toBe(1);
+    assert.strictEqual(first.code, 1, `the first intake exits 1 on the refused label edit (${said(first)})`);
+    assert.strictEqual(madeIssues(world).length, 1, 'the first run made the private issue');
     const retry = world.run(['intake']);
-    expect(retry.code, `the retry exits 0 (${said(retry)})`).toBe(0);
+    assert.strictEqual(retry.code, 0, `the retry exits 0 (${said(retry)})`);
 
     const made = madeIssues(world);
-    expect(made.length, `still one private issue, got: ${JSON.stringify(made.map((i) => i.number))}`).toBe(1);
+    assert.strictEqual(made.length, 1, `still one private issue, got: ${JSON.stringify(made.map((i) => i.number))}`);
     const pub = world.gh.issue(PUBLIC, 44);
-    expect(pub.labels.includes('status:inbox'), `the retry labelled the public issue, got: ${pub.labels}`).toBeTruthy();
-    expect(JSON.stringify(pub.comments.map((c) => c.body.trim())), 'one intake comment, after the private issue the first run made').toBe(JSON.stringify([INTAKE_WORDING]));
+    assert.ok(pub.labels.includes('status:inbox'), `the retry labelled the public issue, got: ${pub.labels}`);
+    assert.deepStrictEqual(pub.comments.map((c) => c.body.trim()), [INTAKE_WORDING], 'one intake comment, after the private issue the first run made');
   });
 
   test('a comment refused once, then a retry, ends with one comment and the label', () => {
@@ -108,26 +108,26 @@ describe('workkit public intake', () => {
       issues: { public: [REPORT], private: [PRIVATE_OPEN] }, fail: [{ slug: PUBLIC, number: 44, op: 'comment' }],
     });
     const first = world.run(['intake']);
-    expect(first.code, `the first intake exits 1 on the refused comment (${said(first)})`).toBe(1);
-    expect((first.err.match(/public:/g) || []).length, `the warning names public: once (${said(first)})`).toBe(1);
+    assert.strictEqual(first.code, 1, `the first intake exits 1 on the refused comment (${said(first)})`);
+    assert.strictEqual((first.err.match(/public:/g) || []).length, 1, `the warning names public: once (${said(first)})`);
     const retry = world.run(['intake']);
-    expect(retry.code, `the retry exits 0 (${said(retry)})`).toBe(0);
+    assert.strictEqual(retry.code, 0, `the retry exits 0 (${said(retry)})`);
 
     const made = madeIssues(world);
-    expect(made.length, `one private issue, got: ${JSON.stringify(made.map((i) => i.number))}`).toBe(1);
+    assert.strictEqual(made.length, 1, `one private issue, got: ${JSON.stringify(made.map((i) => i.number))}`);
     const pub = world.gh.issue(PUBLIC, 44);
-    expect(JSON.stringify(pub.comments.map((c) => c.body.trim())), 'one intake comment').toBe(JSON.stringify([INTAKE_WORDING]));
-    expect(pub.labels.includes('status:inbox'), `the public issue carries status:inbox, got: ${pub.labels}`).toBeTruthy();
+    assert.deepStrictEqual(pub.comments.map((c) => c.body.trim()), [INTAKE_WORDING], 'one intake comment');
+    assert.ok(pub.labels.includes('status:inbox'), `the public issue carries status:inbox, got: ${pub.labels}`);
   });
 
   test('a gh slower than the bound on its issue view of a report already filed: intake warns it was not fully taken in and exits 1, before the slow view answers', () => {
     const filed = { number: 8, title: REPORT.title, body: `${publicLine(44)}\n\nThe report.`, labels: ['status:inbox'] };
     const world = mkPublicWorld({ viewWaitMs: 10000, issues: { public: [REPORT], private: [PRIVATE_OPEN, filed] } });
     const res = world.run(['intake']);
-    expect(res.code, `intake exits 1 (${said(res)})`).toBe(1);
-    expect(res.err, said(res)).toContain(`public: ${PUBLIC}#44 was not fully taken in`);
-    expect(world.gh.issue(PUBLIC, 44).labels, 'the public issue is not marked taken').toEqual(['bug']);
-    expect(world.gh.answered(), 'no slow view had answered when intake ended').toEqual([]);
+    assert.strictEqual(res.code, 1, `intake exits 1 (${said(res)})`);
+    assert.ok(res.err.includes(`public: ${PUBLIC}#44 was not fully taken in`), said(res));
+    assert.deepStrictEqual(world.gh.issue(PUBLIC, 44).labels, ['bug'], 'the public issue is not marked taken');
+    assert.deepStrictEqual(world.gh.answered(), [], 'no slow view had answered when intake ended');
   });
 });
 
@@ -141,9 +141,9 @@ describe('workkit public: a repo with no public key', () => {
       issues: { public: [{ ...REPORT, labels: ['status:building'] }, { ...REPORT, number: 47, labels: [] }], private: [linked] },
     });
     const intake = world.run(['intake']);
-    expect(intake.code, `intake exits 0 (${said(intake)})`).toBe(0);
+    assert.strictEqual(intake.code, 0, `intake exits 0 (${said(intake)})`);
     const mirror = world.run(['mirror', '12']);
-    expect(mirror.code, `mirror exits 0 (${said(mirror)})`).toBe(0);
-    expect(JSON.stringify(world.gh.writes()), 'nothing was written on either repo').toBe('[]');
+    assert.strictEqual(mirror.code, 0, `mirror exits 0 (${said(mirror)})`);
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written on either repo');
   });
 });

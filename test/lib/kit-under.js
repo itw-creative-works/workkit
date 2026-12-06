@@ -9,8 +9,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  run, start, mkTmp, expect,
+  run, start, mkTmp,
 } = require('./harness');
 const { jsPath } = require('./platform');
 
@@ -35,7 +36,7 @@ const askScript = (file, name) => [
 
 /** The answers an askScript node printed; a call that threw there throws here, with its message. */
 const answersOf = (status, stdout, stderr, file, name) => {
-  expect(status, `${name} of ${file} answered under the world's env, stderr: ${stderr}`).toBe(0);
+  assert.strictEqual(status, 0, `${name} of ${file} answered under the world's env, stderr: ${stderr}`);
   const { answers, thrown } = JSON.parse(stdout);
   if (thrown !== undefined) throw new Error(`${name} of ${file} threw: ${thrown}`);
   return answers;

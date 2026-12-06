@@ -13,12 +13,16 @@ const {
 const { attachRun, runForeground } = require('./attach');
 const { retireLock } = require('./lock');
 const runLock = require('./run-lock');
+const { markStart, saveLeft } = require('./saved-runs');
+const { sayAs } = require('./say');
 
 const {
   takeRunLock, writePid, leaveRecord, dropRunLock, askEnd, doneCode,
 } = runLock;
 
 const DETACH = path.join(__dirname, 'detach.js');
+
+const say = sayAs('detach');
 
 /**
  * The launcher in a process of its own, `node detach.js`, gone once it printed
@@ -72,20 +76,24 @@ const answered = (rc, answers = {}) => ({
 /**
  * `run`: the lock taken, the supervisor launched and attached to from the log's first byte.
  * Until the pid is written a HUP, INT or TERM retires the pidless lock and ends the process
- * with its code, an INT once run has handed its caller `int`; after it, INT ends the whole
- * run, HUP and TERM the process alone. Under a supervisor already the command runs here.
- * @param {{log: string, lock: string, root: (string|null), argv: string[]}} job
+ * with its code, an INT once run has handed its caller `int`; after it, INT ends the whole run,
+ * HUP and TERM the process alone. Under a supervisor already the command runs here. A test
+ * run's `start`, its id: at the take the run left on the lock is saved, at launch the id recorded.
+ * @param {{log: string, lock: string, root: (string|null), argv: string[], start?: string}} job
  * @param {{launch?: function(string[], object): ({code: number, pid?: number}|Promise<object>), endRun?: function}} [seams]
- *   the launcher, `node detach.js` apart by default (one that answers a promise holds the run
- *   between the take and the pid write), and the interrupt's endRun (endOnInt's)
+ *   the launcher, `node detach.js` apart by default (one that answers a promise holds the run between the take and the pid write), and the interrupt's endRun (endOnInt's)
  * @returns {Promise<{rc: number, held: (number|null), code: (number|null), look: boolean, int: boolean}>}
  *   the exit code; a live holder's pid with 3; the code the command recorded; a look; an interrupt
  */
 const run = async ({
-  log, lock, root, argv,
+  log, lock, root, argv, start,
 }, { launch = launchApart, endRun = runLock.endRun } = {}) => {
+  const leftSaved = () => (start ? saveLeft(root, { log, lock }, say) : null);
   if (isSupervised(process.env)) {
-    const done = await runForeground(log, lock, argv);
+    const done = await runForeground(log, lock, argv, async () => {
+      await leftSaved();
+      if (start) markStart(lock, start);
+    });
     return answered(done.rc, { held: done.held ?? null, code: done.code });
   }
   const state = { mark: null, pid: null, ending: null };
@@ -112,6 +120,7 @@ const run = async ({
     const taken = await takeRunLock(lock);
     if (taken.code !== 0) return answered(taken.code, { held: taken.held ?? null });
     state.mark = taken.mark;
+    await leftSaved();
     let started = { code: 1 };
     try {
       fs.mkdirSync(path.dirname(log), { recursive: true });
@@ -127,6 +136,7 @@ const run = async ({
       return answered(started.code);
     }
     writePid(lock, started.pid);
+    if (start) markStart(lock, start);
     state.pid = started.pid;
     const done = await attachRun(log, lock, started.pid, 0, { signal: stop.signal });
     if (state.ending !== null) {

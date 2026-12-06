@@ -1,23 +1,22 @@
-// classic.UserPromptSubmit through the hooks module: manager:profile, workflow:reload-guard, docs:checkpoint,
-// workflow:feature, workflow:pass, workflow:next and safety:owner-pass on the prompt's one read of the owner's words,
-// the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
+// classic.UserPromptSubmit through the hooks module: the Stop's notes carried first, then manager:profile,
+// workflow:reload-guard, docs:checkpoint, workflow:feature, workflow:pass and safety:owner-pass on the
+// prompt's one read of the owner's words (its passes written by the pass program the hook runs), the opt-in gate and
+// its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, hooksLog, contextOf, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, passRequests, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
 })
 const sessionStart = ($: any, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO, ...extra })
-const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass', 'workflow:next']
-const REMINDERS = 'compact the chat, then work on #12\npass\nwhat\'s next'
+const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
+const REMINDERS = 'compact the chat, then work on #12\npass'
 const LINE = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]'
-const NEXT = '[Owner asks what is next: run workkit batch fill, naming each other repo this session works in (workkit batch fill <owner/name>...), then workkit batch show. Answer from the plan: every batch in plan order with its status. Join related batches of one issue with workkit batch add <issue> --batch <n>. Start a batch only on the owner\'s go (workkit batch go <n>). Put the [Batch N/M status] line workkit batch show prints last on its own line at the top of your reply.]'
 const FULL = 'run the workkit:checkpoint skill before anything else'
 const noticed = (r: any) => contextOf(r).includes('/reload-plugins')
 const feature = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Issue work detected'))
 const passed = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Owner pass detected'))
-const nexts = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Owner asks what is next'))
 
 // Each pass file of SID `sess-1`, every character not a letter or digit turned into `_`.
 const MARKERS = `${HOME}/.workkit/markers`
@@ -46,7 +45,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
     })
   }
 
-  test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, pass, next, each line reading run', async ($, on) => {
+  test('an opted-in repo: the contexts arrive in the order profile, reload-guard, checkpoint, feature, pass, each line reading run', async ($, on) => {
     const w = mkWorld(on, { model: MODELS.fable })
     await sessionStart($)
     w.touchKit('agents/scout.md', '# scout\n')
@@ -57,7 +56,6 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
       text.indexOf('workkit:checkpoint skill'),
       text.indexOf('load the workkit:feature skill'),
       text.indexOf('Owner pass detected'),
-      text.indexOf('Owner asks what is next'),
     ]
     expect(at.every((i) => i >= 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
@@ -120,12 +118,11 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
 })
 
 describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () => {
-  const passWrites = (w: any) => w.fsOps.filter((op: any) => op.op === 'write' && /\/markers\/claude-[a-z]+-pass\//.test(op.path))
-
   test('case 14: "ship" alone puts ship in the ship pass with no model asked; a later "what next" leaves it; "no dont ship", read as a no, empties it', async ($, on) => {
     const w = mkWorld(on, { reader: (e: any) => (e.prompt === 'no dont ship' ? reply({ ship: 0 }, ['ship']) : reply({})) })
     await prompt($, 'hello')
     expect(w.files.get(SHIP)).toBe('')
+    expect(w.files.has(FINDINGS)).toBe(false)
     await prompt($, 'ship')
     expect(w.files.get(SHIP)).toBe('ship')
     expect(w.modelCalls).toHaveLength(0)
@@ -133,6 +130,27 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(SHIP)).toBe('ship')
     await prompt($, 'no dont ship')
     expect(w.files.get(SHIP)).toBe('')
+  })
+
+  test('the agent\'s ask: a yes in any words grants the asked repo for that message; a no, a message that does not answer and an unanswered read grant nothing', async ($, on) => {
+    const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
+    const ASK = 'ask me/there comment the ruling on #5'
+    const answers: Record<string, string> = {
+      'sure, go ahead': JSON.stringify({ approved: true, no: [] }),
+      'no, keep it here': JSON.stringify({ approved: false, no: [] }),
+      'what does the build say': JSON.stringify({ approved: false, no: [] }),
+    }
+    const w = mkWorld(on, { reader: (e: any) => answers[e.prompt] })
+    w.files.set(REPOS, ASK)
+    await prompt($, 'sure, go ahead')
+    expect(w.files.get(REPOS)).toBe('me/there')
+    expect(w.modelCalls).toHaveLength(1)
+    expect(String(w.modelCalls[0].system)).toContain('me/there: comment the ruling on #5')
+    for (const text of ['no, keep it here', 'what does the build say', 'yes']) {
+      w.files.set(REPOS, ASK)
+      await prompt($, text)
+      expect(w.files.has(REPOS)).toBe(false)
+    }
   })
 
   test('case 15: "file it", read as one filing, puts file in the findings pass, and a next prompt without the word leaves it', async ($, on) => {
@@ -143,15 +161,49 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(FINDINGS)).toBe('file')
   })
 
-  test('case 16: in a folder that did not opt in, no session id or a harness frame writes no pass and asks no model, and the owner\'s order still writes both', async ($, on) => {
+  // The reader's reply to each prompt of the findings cases: one filing, a no to filing, or nothing.
+  const filings = (e: any) => {
+    if (e.prompt === 'file it') return reply({ file: 1 })
+    if (e.prompt === 'no dont file') return reply({ file: 0 }, ['file'])
+    return reply({})
+  }
+
+  test('case 3.2: "file it" writes the findings pass file; "no dont file" removes it; a later "hello" makes none', async ($, on) => {
+    const w = mkWorld(on, { reader: filings })
+    await prompt($, 'file it')
+    expect(w.files.get(FINDINGS)).toBe('file')
+    await prompt($, 'no dont file')
+    expect(w.files.has(FINDINGS)).toBe(false)
+    await prompt($, 'hello')
+    expect(w.files.has(FINDINGS)).toBe(false)
+  })
+
+  test('case 16: in a folder that did not opt in, no session id or a harness frame runs no pass program and asks no model, and the owner\'s order still writes both', async ($, on) => {
     const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, reader: () => reply({ file: 1, ship: 1 }) })
     await prompt($, 'file it, then ship', { session_id: '' })
     await prompt($, '<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said: file it, then ship</summary>\n</task-notification>')
-    expect(passWrites(w)).toEqual([])
+    expect(passRequests(w)).toEqual([])
     expect(w.modelCalls).toHaveLength(0)
     await prompt($, 'file it, then ship')
     expect(w.files.get(FINDINGS)).toBe('file')
     expect(w.files.get(SHIP)).toBe('ship')
+  })
+
+  test('each owner prompt hands its read to one run of the pass program; the hook writes no pass or stamp itself', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({}) })
+    await prompt($, 'ship')
+    const requests = passRequests(w)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ session: SID, home: `${HOME}/.workkit`, said: { counts: { ship: 1 }, repos: [] } })
+    expect(w.fsOps.filter((op: any) => op.op === 'write' && /\/markers\/claude-(?:[a-z]+-pass|pass-stamp)\//.test(op.path))).toEqual([])
+  })
+
+  test('a pass program that fails: one owner line naming the hook and its why, and the prompt goes on with its contexts', async ($, on) => {
+    const w = mkWorld(on, { model: MODELS.fable, reader: () => reply({}), passWrite: { exitCode: 1, stderr: 'pass-write: the ship pass could not be written\n' } })
+    const r = await prompt($, 'ship')
+    expect(w.logs.filter((l: string) => l.startsWith('safety:owner-pass:'))).toEqual(['safety:owner-pass: the passes were not all written (pass-write: the ship pass could not be written)'])
+    expect(contextOf(r)).toContain('MANAGER')
+    expect(w.files.has(SHIP)).toBe(false)
   })
 
   test('case 44: "ship the code" with no answer from the reader twice (an API error, the time limit, a reply that is no object) keeps the held commit, one log line each', async ($, on) => {
@@ -261,6 +313,33 @@ describe('classic.UserPromptSubmit: every owner word on the one read (triggers s
   })
 })
 
+// Two notes a Stop left in the session's store, and the entry the next prompt carries for them.
+const NOTES_KEY = stopNotesKey()
+const HELD = [
+  'manager:close-guard: workkit:worker ran this turn with no workkit:verifier pass after it: consider one.',
+  'workflow:batch: the reply did not hold [Batch 2/3 • building], the plan\'s line at this stop.',
+]
+const CARRIED = `[workkit, at your last stop: ${HELD[0]} ${HELD[1]} Act on each in this turn; never send that reply again, whole or corrected.]`
+
+describe('classic.UserPromptSubmit: the Stop\'s notes carried to the next prompt', () => {
+  for (const [what, text] of [
+    ['an owner prompt', 'what did the verifier say?'],
+    ['a subagent hand-back', '[Subagent hand-back]\nDONE: the tests pass.'],
+  ] as const) {
+    test(`stop-notes holding two notes and ${what}: the first context entry carries both, and the key is gone after`, async ($, on) => {
+      const w = mkWorld(on, { model: MODELS.fable, store: { [NOTES_KEY]: HELD } })
+      const r = await prompt($, text)
+      expect(r.additionalContext?.[0]).toBe(CARRIED)
+      expect(w.store.has(NOTES_KEY)).toBe(false)
+    })
+  }
+
+  test('no stop-notes: no entry for them', async ($, on) => {
+    mkWorld(on, { model: MODELS.fable })
+    expect(contextOf(await prompt($, 'what did the verifier say?'))).not.toContain('at your last stop')
+  })
+})
+
 describe('classic.UserPromptSubmit: workflow:feature markers (workflow-feature suite)', () => {
   test('a task notification holding "work on #12" prints nothing; the owner\'s line fires', async ($, on) => {
     mkWorld(on, { reader: () => reply({ issue: 1 }) })
@@ -285,35 +364,6 @@ describe('classic.UserPromptSubmit: workflow:feature markers (workflow-feature s
     const w = mkWorld(on)
     for (let i = 0; i < 2; i++) expect(feature(await prompt($, 'continue', { session_id: '' }))).toEqual([LINE])
     expect([...w.store.keys()].some((k: string) => k.startsWith('workkit::'))).toBe(false)
-  })
-})
-
-describe('classic.UserPromptSubmit: workflow:next (workflow-next suite)', () => {
-  test('two bare "what\'s next" prompts in one session each hand over the next context, and neither the feature line', async ($, on) => {
-    mkWorld(on)
-    for (let i = 0; i < 2; i++) {
-      const r = await prompt($, 'what\'s next')
-      expect(nexts(r)).toEqual([NEXT])
-      expect(feature(r)).toEqual([])
-    }
-  })
-
-  test('the feature reminder already given this session: a bare "what\'s next" after a bare "continue" still hands over the next context', async ($, on) => {
-    mkWorld(on)
-    expect(feature(await prompt($, 'continue'))).toEqual([LINE])
-    expect(nexts(await prompt($, 'what\'s next'))).toEqual([NEXT])
-  })
-
-  test('a repo that has not opted in: "what\'s next" adds no context, workflow:next logs stood-down, and the reader is never asked about next', async ($, on) => {
-    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, reader: () => reply({ next: 1, commit: 1 }) })
-    expect(contextOf(await prompt($, 'what\'s next'))).toBe('')
-    const lines = hooksLog(w).filter((l: any) => l.hook === 'workflow:next')
-    expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatchObject({ event: 'UserPromptSubmit', sid: SID, cwd: REPO, verdict: 'stood-down' })
-    expect(w.modelCalls).toHaveLength(0)
-    await prompt($, 'ok whats next? then commit')
-    expect(w.modelCalls).toHaveLength(1)
-    expect(w.modelCalls[0].system).toMatch(/The words asked about: commit\.$/)
   })
 })
 

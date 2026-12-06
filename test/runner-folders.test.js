@@ -4,11 +4,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('./lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('./lib/harness');
 const { skipWithoutFileLink } = require('./lib/platform');
 const { linesOf, headingsOf } = require('./lib/run-lists');
 const { TOTALS } = require('./lib/core-repo');
-const { SUITE, mkWorld } = require('./lib/runner-world');
+const { SUITE, stamped, mkWorld } = require('./lib/runner-world');
 
 // Whether the run's totals line reads `passed` passing cases across `suites` suites.
 const counted = (output, passed, suites) => linesOf(output).some((line) => TOTALS(passed, suites).test(line));
@@ -28,12 +29,12 @@ describe('run.js: a folder after --', () => {
     const w = mkWorld();
     w.write(HOOKS);
     const { code, output } = w.run(['test/hooks']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     for (const name of ['test/hooks/x.test.js', 'test/hooks/y.test.js']) {
-      expect(linesOf(output), `the heading of ${name}, got: ${output}`).toContain(`▶ ${name}`);
+      assert.ok(linesOf(output).includes(`▶ ${name}`), `the heading of ${name}, got: ${output}`);
     }
-    expect(output.includes('other case'), `the suite elsewhere never ran, got: ${output}`).toBe(false);
-    expect(counted(output, 2, 2), `the totals count the two, got: ${output}`).toBe(true);
+    assert.strictEqual(output.includes('other case'), false, `the suite elsewhere never ran, got: ${output}`);
+    assert.strictEqual(counted(output, 2, 2), true, `the totals count the two, got: ${output}`);
   });
 
   test('test/hooks/ and test\\hooks run the same two suites', () => {
@@ -41,9 +42,11 @@ describe('run.js: a folder after --', () => {
       const w = mkWorld();
       w.write(HOOKS);
       const { code, output } = w.run([arg]);
-      expect(code, `${arg}: exit 0, got: ${output}`).toBe(0);
-      expect(output.includes('x case') && output.includes('y case') && !output.includes('other case'), `${arg}: the two ran, got: ${output}`).toBe(true);
-      expect(counted(output, 2, 2), `${arg}: the totals count the two, got: ${output}`).toBe(true);
+      assert.strictEqual(code, 0, `${arg}: exit 0, got: ${output}`);
+      assert.ok(output.includes('x case'), `${arg}: x ran, got: ${output}`);
+      assert.ok(output.includes('y case'), `${arg}: y ran, got: ${output}`);
+      assert.ok(!output.includes('other case'), `${arg}: the other did not, got: ${output}`);
+      assert.strictEqual(counted(output, 2, 2), true, `${arg}: the totals count the two, got: ${output}`);
     }
   });
 
@@ -51,27 +54,28 @@ describe('run.js: a folder after --', () => {
     const w = mkWorld();
     w.write(HOOKS);
     const { code, output } = w.run(['test/hooks/x.test.js', 'test/hooks/x.test.js']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(headingsOf(output).filter((name) => name === 'test/hooks/x.test.js'), `one heading for x.test.js, got: ${output}`).toHaveLength(1);
-    expect(counted(output, 1, 1), `the totals count it once, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(headingsOf(output).filter((name) => name === 'test/hooks/x.test.js').length, 1, `one heading for x.test.js, got: ${output}`);
+    assert.strictEqual(counted(output, 1, 1), true, `the totals count it once, got: ${output}`);
   });
 
   test('a folder that holds no suite exits 1 with No suite matches <arg>, and nothing runs', () => {
     const w = mkWorld();
     w.write({ ...HOOKS, 'test/empty/notes.md': 'no suite here\n' });
     const { code, output } = w.run(['test/other.test.js', 'test/empty']);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No suite matches test/empty')), `the line naming it, got: ${output}`).toBe(true);
-    expect(!output.includes('▶') && !output.includes('other case'), `no suite ran, the named good one included, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(output, /No suite matches test\/empty$/m, `the line naming it, got: ${output}`);
+    assert.ok(!output.includes('▶'), `no suite heading, got: ${output}`);
+    assert.ok(!output.includes('other case'), `the named good one did not run, got: ${output}`);
   });
 
   test('a folder below the start folder that holds its own package.json and a suite exits 1 with No suite matches <arg>', () => {
     const w = mkWorld();
     w.write({ ...HOOKS, 'test/pkg/package.json': { name: 'pkg', private: true }, 'test/pkg/a.test.js': NEVER });
     const { code, output } = w.run(['test/pkg']);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No suite matches test/pkg')), `the line naming it, got: ${output}`).toBe(true);
-    expect(output.includes('never read'), `the package's suite never ran, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.strictEqual(linesOf(output).some((line) => line.endsWith('No suite matches test/pkg')), true, `the line naming it, got: ${output}`);
+    assert.strictEqual(output.includes('never read'), false, `the package's suite never ran, got: ${output}`);
   });
 
   test('a named folder runs its suites but none under _fixtures/, a git-ignored dist/ or a nested package', () => {
@@ -85,23 +89,23 @@ describe('run.js: a folder after --', () => {
       'test/hooks/nested/c.test.js': NEVER,
     });
     const { code, output } = w.run(['test/hooks']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(output.includes('never read'), `none of the three ran, got: ${output}`).toBe(false);
-    expect(counted(output, 2, 2), `x and y ran, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(output.includes('never read'), false, `none of the three ran, got: ${output}`);
+    assert.strictEqual(counted(output, 2, 2), true, `x and y ran, got: ${output}`);
   });
 
   test('.. names no suite: exit 1 with No suite matches .., and nothing runs; . runs every suite of the start folder', () => {
     const above = mkWorld();
     above.write(HOOKS);
     const up = above.run(['..']);
-    expect(up.code, `..: exit 1, got: ${up.output}`).toBe(1);
-    expect(linesOf(up.output).some((line) => line.endsWith('No suite matches ..')), `..: the line naming it, got: ${up.output}`).toBe(true);
-    expect(up.output.includes('▶'), `..: no suite ran, got: ${up.output}`).toBe(false);
+    assert.strictEqual(up.code, 1, `..: exit 1, got: ${up.output}`);
+    assert.strictEqual(linesOf(up.output).some((line) => line.endsWith('No suite matches ..')), true, `..: the line naming it, got: ${up.output}`);
+    assert.strictEqual(up.output.includes('▶'), false, `..: no suite ran, got: ${up.output}`);
     const here = mkWorld();
     here.write(HOOKS);
     const all = here.run(['.']);
-    expect(all.code, `.: exit 0, got: ${all.output}`).toBe(0);
-    expect(counted(all.output, 3, 3), `.: all three ran, got: ${all.output}`).toBe(true);
+    assert.strictEqual(all.code, 0, `.: exit 0, got: ${all.output}`);
+    assert.strictEqual(counted(all.output, 3, 3), true, `.: all three ran, got: ${all.output}`);
   });
 });
 
@@ -120,37 +124,37 @@ describe('run.js: a git-ignored path after --', () => {
     const w = mkWorld();
     w.write(OUT);
     const { code, output } = w.run(['out']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(ran(output, 'out/a.test.js'), `out/a.test.js ran, got: ${output}`).toBe(true);
-    expect(ran(output, 'test/b.test.js'), `test/b.test.js never ran, got: ${output}`).toBe(false);
-    expect(counted(output, 1, 1), `the totals count the one, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/a.test.js'), true, `out/a.test.js ran, got: ${output}`);
+    assert.strictEqual(ran(output, 'test/b.test.js'), false, `test/b.test.js never ran, got: ${output}`);
+    assert.strictEqual(counted(output, 1, 1), true, `the totals count the one, got: ${output}`);
   });
 
   test('out/a.test.js runs that one suite, exit 0', () => {
     const w = mkWorld();
     w.write(OUT);
     const { code, output } = w.run(['out/a.test.js']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(ran(output, 'out/a.test.js'), `out/a.test.js ran, got: ${output}`).toBe(true);
-    expect(counted(output, 1, 1), `the totals count the one, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/a.test.js'), true, `out/a.test.js ran, got: ${output}`);
+    assert.strictEqual(counted(output, 1, 1), true, `the totals count the one, got: ${output}`);
   });
 
   test('a bare run runs test/b.test.js and never out/a.test.js', () => {
     const w = mkWorld();
     w.write(OUT);
     const { code, output } = w.run([]);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(ran(output, 'test/b.test.js'), `test/b.test.js ran, got: ${output}`).toBe(true);
-    expect(ran(output, 'out/a.test.js'), `out/a.test.js never ran, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(ran(output, 'test/b.test.js'), true, `test/b.test.js ran, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/a.test.js'), false, `out/a.test.js never ran, got: ${output}`);
   });
 
   test('. runs test/b.test.js and never out/a.test.js', () => {
     const w = mkWorld();
     w.write(OUT);
     const { code, output } = w.run(['.']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(ran(output, 'test/b.test.js'), `test/b.test.js ran, got: ${output}`).toBe(true);
-    expect(ran(output, 'out/a.test.js'), `out/a.test.js never ran, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(ran(output, 'test/b.test.js'), true, `test/b.test.js ran, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/a.test.js'), false, `out/a.test.js never ran, got: ${output}`);
   });
 
   test('out runs none under out/node_modules, out/_skip, out/.hid or the nested package out/pkg, and runs out/a.test.js', () => {
@@ -164,19 +168,19 @@ describe('run.js: a git-ignored path after --', () => {
       'out/pkg/w.test.js': NEVER,
     });
     const { code, output } = w.run(['out']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(output.includes('never read'), `none of the four ran, got: ${output}`).toBe(false);
-    expect(ran(output, 'out/a.test.js'), `out/a.test.js ran, got: ${output}`).toBe(true);
-    expect(counted(output, 1, 1), `the totals count out/a.test.js alone, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(output.includes('never read'), false, `none of the four ran, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/a.test.js'), true, `out/a.test.js ran, got: ${output}`);
+    assert.strictEqual(counted(output, 1, 1), true, `the totals count out/a.test.js alone, got: ${output}`);
   });
 
   test('out/deep, inside the ignored out/, runs out/deep/c.test.js alone', () => {
     const w = mkWorld();
     w.write({ ...OUT, 'out/deep/c.test.js': SUITE("test('c case', () => {});") });
     const { code, output } = w.run(['out/deep']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(ran(output, 'out/deep/c.test.js'), `out/deep/c.test.js ran, got: ${output}`).toBe(true);
-    expect(counted(output, 1, 1), `it ran alone, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/deep/c.test.js'), true, `out/deep/c.test.js ran, got: ${output}`);
+    assert.strictEqual(counted(output, 1, 1), true, `it ran alone, got: ${output}`);
   });
 
   test('test skips the ignored test/gen/d.test.js under it; test/gen runs it', () => {
@@ -188,38 +192,33 @@ describe('run.js: a git-ignored path after --', () => {
     const parent = mkWorld();
     parent.write(files);
     const wide = parent.run(['test']);
-    expect(wide.code, `test: exit 0, got: ${wide.output}`).toBe(0);
-    expect(ran(wide.output, 'test/b.test.js'), `test: test/b.test.js ran, got: ${wide.output}`).toBe(true);
-    expect(ran(wide.output, 'test/gen/d.test.js'), `test: test/gen/d.test.js never ran, got: ${wide.output}`).toBe(false);
+    assert.strictEqual(wide.code, 0, `test: exit 0, got: ${wide.output}`);
+    assert.strictEqual(ran(wide.output, 'test/b.test.js'), true, `test: test/b.test.js ran, got: ${wide.output}`);
+    assert.strictEqual(ran(wide.output, 'test/gen/d.test.js'), false, `test: test/gen/d.test.js never ran, got: ${wide.output}`);
     const named = mkWorld();
     named.write(files);
     const gen = named.run(['test/gen']);
-    expect(gen.code, `test/gen: exit 0, got: ${gen.output}`).toBe(0);
-    expect(ran(gen.output, 'test/gen/d.test.js'), `test/gen: test/gen/d.test.js ran, got: ${gen.output}`).toBe(true);
+    assert.strictEqual(gen.code, 0, `test/gen: exit 0, got: ${gen.output}`);
+    assert.strictEqual(ran(gen.output, 'test/gen/d.test.js'), true, `test/gen: test/gen/d.test.js ran, got: ${gen.output}`);
   });
 
   test('an ignored empty/ holding no suite exits 1 with No suite matches empty', () => {
     const w = mkWorld();
     w.write({ ...OUT, '.gitignore': 'out/\nempty/\n', 'empty/notes.md': 'no suite here\n' });
     const { code, output } = w.run(['empty']);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No suite matches empty')), `the line naming it, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.strictEqual(linesOf(output).some((line) => line.endsWith('No suite matches empty')), true, `the line naming it, got: ${output}`);
   });
 
-  // The wave suite marks its end late, so a serial suite run in the wave beside it finds no mark.
+  // The wave suite watches its span for the serial suite's start, so a serial suite run in the
+  // wave beside it fails the wave.
   test('out runs out/s.serial.test.js in the serial tail, after out/a.test.js', () => {
     const w = mkWorld();
-    const MEET = "const fs = require('fs');\nconst path = require('path');\nconst done = path.join(__dirname, 'a.done');";
-    w.write({
-      ...OUT,
-      'out/a.test.js': SUITE(`${MEET}
-test('a case', async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); fs.writeFileSync(done, ''); });`),
-      'out/s.serial.test.js': SUITE(`${MEET}
-test('s case', () => { expect(fs.existsSync(done), 'out/a.test.js had not ended').toBe(true); });`),
-    });
+    w.write({ ...OUT, 'out/a.test.js': stamped('a', ['s']), 'out/s.serial.test.js': stamped('s') });
     const { code, output } = w.run(['out']);
-    expect(code, `exit 0, so the serial suite saw out/a.test.js done, got: ${output}`).toBe(0);
-    expect(ran(output, 'out/s.serial.test.js'), `out/s.serial.test.js ran, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(w.read('stamps.txt'), 'start a\nend a\nstart s\nend s\n', `out/a.test.js's span, then the serial one's, got: ${output}`);
+    assert.strictEqual(ran(output, 'out/s.serial.test.js'), true, `out/s.serial.test.js ran, got: ${output}`);
   });
 
   // The runner never follows a symlinked folder, so a path through one names no suite.
@@ -228,17 +227,17 @@ test('s case', () => { expect(fs.existsSync(done), 'out/a.test.js had not ended'
     w.write({ ...OUT, 'real/r.test.js': SUITE("test('r case', () => {});") });
     fs.symlinkSync(path.join(w.root, 'real'), path.join(w.root, 'lnk'), 'dir');
     const { code, output } = w.run(['lnk/r.test.js']);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No suite matches lnk/r.test.js')), `the line naming it, got: ${output}`).toBe(true);
-    expect(linesOf(output).some((line) => /^\s+at /.test(line)), `no stack line, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.strictEqual(linesOf(output).some((line) => line.endsWith('No suite matches lnk/r.test.js')), true, `the line naming it, got: ${output}`);
+    assert.doesNotMatch(output, /^\s+at /m, `no stack line, got: ${output}`);
   });
 
   test('from a start folder inside the ignored out/, i.test.js names no suite: exit 1 with No suite matches i.test.js', () => {
     const w = mkWorld();
     w.write({ ...OUT, 'out/inner/i.test.js': NEVER });
     const { code, output } = w.run(['i.test.js'], { cwd: 'out/inner' });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No suite matches i.test.js')), `the line naming it, got: ${output}`).toBe(true);
-    expect(output.includes('never read'), `the suite never ran, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.strictEqual(linesOf(output).some((line) => line.endsWith('No suite matches i.test.js')), true, `the line naming it, got: ${output}`);
+    assert.strictEqual(output.includes('never read'), false, `the suite never ran, got: ${output}`);
   });
 });

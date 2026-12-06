@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, SPAWN_DEADLINE } = require('../lib/harness');
 const { execFileSync } = require('../lib/platform');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -12,7 +13,7 @@ const RUN_HOME = 'workflow/lib/run.js';
 const SOURCE = /\.(js|mjs|cjs|ts)$/;
 const TEST_SIDE = /^test\//;
 // The workkit-core files that keep child_process: run.js forks its suite workers, which
-// workflow/lib/run.js does not have (each member's `npm` starts through that starter), and
+// workflow/lib/run.js does not have (each workspace package's `npm` starts through that starter), and
 // lib/stdout-guard.js wraps the starters and starts no program.
 const PUBLISHED_RUNNER = ['packages/core/test/run.js', 'packages/core/test/lib/stdout-guard.js'];
 const IMPORTS = /(?:require\s*\(\s*|from\s+|import\s*\(\s*)['"](?:node:)?child_process['"]/;
@@ -123,58 +124,58 @@ describe('run-home: the check on a fixture tree', () => {
   test('a shipped file importing child_process fails, naming it', () => {
     const [files, read] = treeOf({ 'workflow/ship/cut.js': USES, 'workflow/lib/io.js': "require('./run');\n" });
     const faults = faultsOf(files, read, []);
-    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
-    expect(faults[0].startsWith('workflow/ship/cut.js:'), `it names the file, got: ${faults[0]}`).toBeTruthy();
+    assert.strictEqual(faults.length, 1, `one fault, got: ${faults.join(' | ')}`);
+    assert.ok(faults[0].startsWith('workflow/ship/cut.js:'), `it names the file, got: ${faults[0]}`);
   });
 
   test('a shipped file under a package test/ folder is no test file: importing child_process fails, naming it', () => {
     const [files, read] = treeOf({ 'packages/core/test/lib/other.js': USES });
     const faults = faultsOf(files, read, []);
-    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
-    expect(faults[0].startsWith('packages/core/test/lib/other.js: starts a program'), `it names the file as shipped, got: ${faults[0]}`).toBeTruthy();
+    assert.strictEqual(faults.length, 1, `one fault, got: ${faults.join(' | ')}`);
+    assert.ok(faults[0].startsWith('packages/core/test/lib/other.js: starts a program'), `it names the file as shipped, got: ${faults[0]}`);
   });
 
   test('the published runner imports child_process and passes', () => {
     const [files, read] = treeOf({ 'packages/core/test/run.js': USES });
-    expect(faultsOf(files, read, []).join(' | '), 'the named exception').toBe('');
+    assert.deepStrictEqual(faultsOf(files, read, []), [], 'the named exception');
   });
 
   test('run.js itself imports child_process and passes', () => {
     const [files, read] = treeOf({ [RUN_HOME]: USES });
-    expect(faultsOf(files, read, []).join(' | '), 'the one home is allowed the import').toBe('');
+    assert.deepStrictEqual(faultsOf(files, read, []), [], 'the one home is allowed the import');
   });
 
   test('a test file importing child_process off the list fails, naming it; a listed one passes', () => {
     const [files, read] = treeOf({ 'test/scripts/new.test.js': `import { spawn } from 'node:${CP}';\n`, 'test/lib/old.js': USES });
     const faults = faultsOf(files, read, ['test/lib/old.js']);
-    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
-    expect(faults[0].startsWith('test/scripts/new.test.js:'), `it names the new file, got: ${faults[0]}`).toBeTruthy();
+    assert.strictEqual(faults.length, 1, `one fault, got: ${faults.join(' | ')}`);
+    assert.ok(faults[0].startsWith('test/scripts/new.test.js:'), `it names the new file, got: ${faults[0]}`);
   });
 
   test('a shipped .ts file whose only child_process import is import type passes', () => {
     const [files, read] = treeOf({ 'packages/core/test/index.d.ts': `import type { ChildProcess } from 'node:${CP}';\nexport declare const child: ChildProcess;\n` });
-    expect(faultsOf(files, read, []).join(' | '), 'a type-only import starts nothing').toBe('');
+    assert.deepStrictEqual(faultsOf(files, read, []), [], 'a type-only import starts nothing');
   });
 
   test('a shipped .ts file with a type import and a real import of child_process fails, naming it', () => {
     const [files, read] = treeOf({ 'workflow/lib/new.ts': `import type { ChildProcess } from 'node:${CP}';\nimport { spawn } from 'node:${CP}';\n` });
     const faults = faultsOf(files, read, []);
-    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
-    expect(faults[0].startsWith('workflow/lib/new.ts: starts a program'), `it names the file, got: ${faults[0]}`).toBeTruthy();
+    assert.strictEqual(faults.length, 1, `one fault, got: ${faults.join(' | ')}`);
+    assert.ok(faults[0].startsWith('workflow/lib/new.ts: starts a program'), `it names the file, got: ${faults[0]}`);
   });
 
   test('a type alias above a real import of child_process, in a file with no semicolons, still fails', () => {
     const [files, read] = treeOf({ 'workflow/lib/loose.ts': `export type Opts = { a: number }\nimport { spawn } from "node:${CP}"\n` });
     const faults = faultsOf(files, read, []);
-    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
-    expect(faults[0].startsWith('workflow/lib/loose.ts: starts a program'), `it names the file, got: ${faults[0]}`).toBeTruthy();
+    assert.strictEqual(faults.length, 1, `one fault, got: ${faults.join(' | ')}`);
+    assert.ok(faults[0].startsWith('workflow/lib/loose.ts: starts a program'), `it names the file, got: ${faults[0]}`);
   });
 
   test('a listed test file that no longer imports child_process fails, naming it', () => {
     const [files, read] = treeOf({ 'test/lib/old.js': "const { spawnSync } = require('../lib/platform');\n" });
     const faults = faultsOf(files, read, ['test/lib/old.js']);
-    expect(faults.length, `one fault, got: ${faults.join(' | ')}`).toBe(1);
-    expect(faults[0].startsWith('test/lib/old.js:'), `it names the listed file, got: ${faults[0]}`).toBeTruthy();
+    assert.strictEqual(faults.length, 1, `one fault, got: ${faults.join(' | ')}`);
+    assert.ok(faults[0].startsWith('test/lib/old.js:'), `it names the listed file, got: ${faults[0]}`);
   });
 });
 
@@ -185,6 +186,6 @@ describe('run-home: the check on this tree', () => {
       .split('\0');
     const files = [...listed(), ...listed('--others', '--exclude-standard')].filter((f) => f && fs.existsSync(path.join(ROOT, f)));
     const faults = faultsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'), STILL_IMPORTING);
-    expect(faults.join('\n'), 'no file starts a program around run.js').toBe('');
+    assert.deepStrictEqual(faults, [], 'no file starts a program around run.js');
   });
 });

@@ -8,8 +8,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
+  describe, test, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { IS_WINDOWS, SYSTEM_PATH, homeEnv } = require('../lib/platform');
 const { enabledWith, lines } = require('../lib/ship-world');
@@ -64,19 +65,16 @@ const run = (w, event = 'afterPublish', PATH = SYSTEM_PATH, env = {}) => {
   } finally {
     fs.closeSync(fd);
   }
-  expect(res.status !== null, `the driver finished (no timeout): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `the driver finished (no timeout): ${res.error || ''}`);
   return { code: res.status, all: fs.readFileSync(outFile, 'utf8') };
 };
 
 /** runHooks with its two streams apart. */
 const runPiped = (w, event = 'afterPublish') => {
   const res = spawnDriver(w, event, ['ignore', 'pipe', 'pipe'], SYSTEM_PATH);
-  expect(res.status !== null, `the driver finished (no timeout): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `the driver finished (no timeout): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
-
-// The harness compares with `===`, so a list is compared in its JSON form.
-const assertList = (actual, expected, msg) => expect(JSON.stringify(actual), msg).toBe(JSON.stringify(expected));
 
 const NOT_ENABLED = (event) => `ship-hooks: ${event}: hooks run only where .workkit/settings.json says "enabled": true`;
 
@@ -98,9 +96,9 @@ describe('ship hooks: a repo not enabled', () => {
     for (const [name, settings] of Object.entries(shapes)) {
       const w = mkWorld(settings);
       const { code, all } = run(w);
-      expect(code, `${name}: 0, got: ${all}`).toBe(0);
-      expect(all, `${name}: nothing printed`).toBe('');
-      expect(w.mark('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(code, 0, `${name}: 0, got: ${all}`);
+      assert.strictEqual(all, '', `${name}: nothing printed`);
+      assert.strictEqual(w.mark('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 
@@ -109,9 +107,9 @@ describe('ship hooks: a repo not enabled', () => {
     for (const [name, settings] of Object.entries({ '"enabled": false': { enabled: false, hooks }, 'no enabled key': { hooks } })) {
       const w = mkWorld(settings);
       const { code, all } = run(w);
-      expect(code, `${name}: 0, got: ${all}`).toBe(0);
-      expect(all, `${name}: the one line`).toBe(`${NOT_ENABLED('afterPublish')}\n`);
-      expect(w.mark('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(code, 0, `${name}: 0, got: ${all}`);
+      assert.strictEqual(all, `${NOT_ENABLED('afterPublish')}\n`, `${name}: the one line`);
+      assert.strictEqual(w.mark('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 
@@ -120,9 +118,9 @@ describe('ship hooks: a repo not enabled', () => {
     fs.mkdirSync(path.join(w.home, WORKKIT_DIR), { recursive: true });
     fs.writeFileSync(path.join(w.home, WORKKIT_DIR, 'settings.json'), '{ "enabled": true }\n');
     const { code, all } = run(w);
-    expect(code, `0, got: ${all}`).toBe(0);
-    expect(all, 'the one line').toBe(`${NOT_ENABLED('afterPublish')}\n`);
-    expect(w.mark('ran.txt'), 'nothing ran').toBe(null);
+    assert.strictEqual(code, 0, `0, got: ${all}`);
+    assert.strictEqual(all, `${NOT_ENABLED('afterPublish')}\n`, 'the one line');
+    assert.strictEqual(w.mark('ran.txt'), null, 'nothing ran');
   });
 });
 
@@ -138,21 +136,21 @@ describe('ship hooks: an enabled repo', () => {
     for (const [name, settings] of Object.entries(shapes)) {
       const w = mkWorld(settings);
       const { code, out, err } = runPiped(w);
-      expect(code, `${name}: 0, got: ${err}`).toBe(0);
-      expect(err, `${name}: the one line`).toBe('ship-hooks: no afterPublish hooks\n');
-      expect(out, `${name}: nothing on stdout`).toBe('');
-      expect(w.mark('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(code, 0, `${name}: 0, got: ${err}`);
+      assert.strictEqual(err, 'ship-hooks: no afterPublish hooks\n', `${name}: the one line`);
+      assert.strictEqual(out, '', `${name}: nothing on stdout`);
+      assert.strictEqual(w.mark('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 
   test('each of the three events runs its own hooks and no other event\'s', () => {
-    assertList([...require(LIB).EVENTS].sort(), ['afterDeploy', 'afterPublish', 'afterRelease'], 'the events');
+    assert.deepStrictEqual([...require(LIB).EVENTS].sort(), ['afterDeploy', 'afterPublish', 'afterRelease'], 'the events');
     const settings = enabledWith(Object.fromEntries(['afterRelease', 'afterPublish', 'afterDeploy'].map((e) => [e, [`echo ${e} >> ran.txt`]])));
     for (const event of ['afterRelease', 'afterPublish', 'afterDeploy']) {
       const w = mkWorld(settings);
       const { code, all } = run(w, event);
-      expect(code, `${event}: 0, got: ${all}`).toBe(0);
-      expect(w.mark('ran.txt'), `${event}: its hook alone ran`).toBe(`${event}\n`);
+      assert.strictEqual(code, 0, `${event}: 0, got: ${all}`);
+      assert.strictEqual(w.mark('ran.txt'), `${event}\n`, `${event}: its hook alone ran`);
     }
   });
 
@@ -164,9 +162,9 @@ describe('ship hooks: an enabled repo', () => {
     for (const event of ['afterRelease', 'afterPublish', 'afterDeploy']) {
       const w = mkWorld(settings);
       const { code, all } = run(w, event);
-      expect(code, `${event}: 0, got: ${all}`).toBe(0);
-      expect(w.mark('ci.txt'), `${event}: the ciSetup command never ran`).toBe(null);
-      expect(w.mark('ran.txt'), `${event}: its own hooks alone ran`).toBe(event === 'afterRelease' ? 'afterRelease\n' : null);
+      assert.strictEqual(code, 0, `${event}: 0, got: ${all}`);
+      assert.strictEqual(w.mark('ci.txt'), null, `${event}: the ciSetup command never ran`);
+      assert.strictEqual(w.mark('ran.txt'), event === 'afterRelease' ? 'afterRelease\n' : null, `${event}: its own hooks alone ran`);
     }
   });
 
@@ -175,22 +173,22 @@ describe('ship hooks: an enabled repo', () => {
     const second = 'printf "%s\\n" two | cat >> order.txt; echo out-two';
     const w = mkWorld(enabledWith({ afterPublish: [first, second] }));
     const { code, all } = run(w);
-    expect(code, `0, got: ${all}`).toBe(0);
-    assertList(lines(all), [
+    assert.strictEqual(code, 0, `0, got: ${all}`);
+    assert.deepStrictEqual(lines(all), [
       `ship-hooks: afterPublish [1/2] ${first}`,
       'out-one',
       'err-one',
       `ship-hooks: afterPublish [2/2] ${second}`,
       'out-two',
     ], 'each [i/n] line before its command\'s output');
-    expect(w.mark('order.txt'), 'both ran, in order, at the root').toBe('one\ntwo\n');
-    expect(fs.existsSync(path.join(w.sub, 'order.txt')), 'nothing ran in the folder the caller stood in').toBe(false);
+    assert.strictEqual(w.mark('order.txt'), 'one\ntwo\n', 'both ran, in order, at the root');
+    assert.strictEqual(fs.existsSync(path.join(w.sub, 'order.txt')), false, 'nothing ran in the folder the caller stood in');
 
     const apart = mkWorld(enabledWith({ afterPublish: ['echo out-mark; echo err-mark >&2'] }));
     const piped = runPiped(apart);
-    expect(piped.code, `0, got: ${piped.err}`).toBe(0);
-    expect(piped.out, 'stdout is the command\'s alone').toBe('out-mark\n');
-    assertList(lines(piped.err), ['ship-hooks: afterPublish [1/1] echo out-mark; echo err-mark >&2', 'err-mark'], 'the hooks line and the command\'s stderr on stderr');
+    assert.strictEqual(piped.code, 0, `0, got: ${piped.err}`);
+    assert.strictEqual(piped.out, 'out-mark\n', 'stdout is the command\'s alone');
+    assert.deepStrictEqual(lines(piped.err), ['ship-hooks: afterPublish [1/1] echo out-mark; echo err-mark >&2', 'err-mark'], 'the hooks line and the command\'s stderr on stderr');
   });
 });
 
@@ -198,18 +196,18 @@ describe('ship hooks: a command failing', () => {
   test('a command exiting non-zero: its line, 1, the later commands never run', () => {
     const w = mkWorld(enabledWith({ afterPublish: ['echo one >> order.txt', 'exit 3', 'echo three >> order.txt'] }));
     const { code, all } = run(w);
-    expect(code, `1, got: ${all}`).toBe(1);
-    expect(lines(all).includes('ship-hooks: afterPublish exit 3 exited 3'), `the failure line, got: ${all}`).toBeTruthy();
-    expect(w.mark('order.txt'), 'the first ran, the third did not').toBe('one\n');
+    assert.strictEqual(code, 1, `1, got: ${all}`);
+    assert.ok(lines(all).includes('ship-hooks: afterPublish exit 3 exited 3'), `the failure line, got: ${all}`);
+    assert.strictEqual(w.mark('order.txt'), 'one\n', 'the first ran, the third did not');
   });
 
   test('a command ended by a signal: its did-not-finish line names the signal, 1, the later commands never run', { skip: IS_WINDOWS && 'Node sees no signal from a Git Bash process that ends itself on Windows' }, () => {
     const killed = 'kill -TERM $$';
     const w = mkWorld(enabledWith({ afterPublish: [killed, 'echo two >> order.txt'] }));
     const { code, all } = run(w);
-    expect(code, `1, got: ${all}`).toBe(1);
-    expect(lines(all).includes(`ship-hooks: afterPublish ${killed} did not finish (SIGTERM)`), `the failure line, got: ${all}`).toBeTruthy();
-    expect(w.mark('order.txt'), 'the second never ran').toBe(null);
+    assert.strictEqual(code, 1, `1, got: ${all}`);
+    assert.ok(lines(all).includes(`ship-hooks: afterPublish ${killed} did not finish (SIGTERM)`), `the failure line, got: ${all}`);
+    assert.strictEqual(w.mark('order.txt'), null, 'the second never ran');
   });
 
   test('a command that cannot start (no bash on PATH): its could-not-be-run line, 1, the later commands never run', () => {
@@ -217,9 +215,9 @@ describe('ship hooks: a command failing', () => {
     const empty = path.join(w.dir, 'bin');
     fs.mkdirSync(empty);
     const { code, all } = run(w, 'afterPublish', empty);
-    expect(code, `1, got: ${all}`).toBe(1);
-    expect(lines(all).includes('ship-hooks: afterPublish echo one >> order.txt could not be run, ENOENT'), `the failure line, got: ${all}`).toBeTruthy();
-    expect(w.mark('order.txt'), 'neither command ran').toBe(null);
+    assert.strictEqual(code, 1, `1, got: ${all}`);
+    assert.ok(lines(all).includes('ship-hooks: afterPublish echo one >> order.txt could not be run, ENOENT'), `the failure line, got: ${all}`);
+    assert.strictEqual(w.mark('order.txt'), null, 'neither command ran');
   });
 });
 
@@ -239,12 +237,12 @@ describe('ship hooks: a bad declaration', () => {
     for (const [name, settings] of Object.entries(shapes)) {
       const w = mkWorld(settings);
       const { code, all } = run(w);
-      expect(code, `${name}: 1, got: ${all}`).toBe(1);
+      assert.strictEqual(code, 1, `${name}: 1, got: ${all}`);
       const got = lines(all);
-      expect(got.length, `${name}: one line, got: ${all}`).toBe(1);
-      expect(got[0].startsWith('ship-hooks: '), `${name}: the line is the library's, got: ${got[0]}`).toBeTruthy();
-      if (name.startsWith('the hooks block')) expect(got[0].includes('hooks in .workkit/settings.json is not an object'), `${name}: the line names the file, got: ${got[0]}`).toBeTruthy();
-      expect(w.mark('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(got.length, 1, `${name}: one line, got: ${all}`);
+      assert.ok(got[0].startsWith('ship-hooks: '), `${name}: the line is the library's, got: ${got[0]}`);
+      if (name.startsWith('the hooks block')) assert.ok(got[0].includes('hooks in .workkit/settings.json is not an object'), `${name}: the line names the file, got: ${got[0]}`);
+      assert.strictEqual(w.mark('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 
@@ -254,9 +252,9 @@ describe('ship hooks: a bad declaration', () => {
     fs.mkdirSync(path.dirname(machine), { recursive: true });
     fs.writeFileSync(machine, JSON.stringify({ hooks: ['echo other'] }));
     const { code, all } = run(w);
-    expect(code, `1, got: ${all}`).toBe(1);
-    expect(lines(all).join('\n')).toBe(`ship-hooks: hooks in ${machine} is not an object, so no afterPublish hook ran`);
-    expect(w.mark('ran.txt'), 'nothing ran').toBe(null);
+    assert.strictEqual(code, 1, `1, got: ${all}`);
+    assert.deepStrictEqual(lines(all), [`ship-hooks: hooks in ${machine} is not an object, so no afterPublish hook ran`]);
+    assert.strictEqual(w.mark('ran.txt'), null, 'nothing ran');
   });
 
   test('a machine hooks block that is no object leaves a repo without "enabled": true alone: nothing printed, 0', () => {
@@ -265,8 +263,8 @@ describe('ship hooks: a bad declaration', () => {
     fs.mkdirSync(path.dirname(machine), { recursive: true });
     fs.writeFileSync(machine, JSON.stringify({ hooks: ['echo other'] }));
     const { code, all } = run(w);
-    expect(code, `0, got: ${all}`).toBe(0);
-    expect(all, 'nothing printed').toBe('');
+    assert.strictEqual(code, 0, `0, got: ${all}`);
+    assert.strictEqual(all, '', 'nothing printed');
   });
 });
 
@@ -280,13 +278,13 @@ describe('ship hooks: a local-only entry', () => {
     for (const [name, env] of Object.entries({ 'no CLAUDE_CODE_REMOTE': {}, 'CLAUDE_CODE_REMOTE=false': { CLAUDE_CODE_REMOTE: 'false' } })) {
       const w = mkWorld(enabledEntries('afterRelease', entries));
       const { code, all } = run(w, 'afterRelease', SYSTEM_PATH, env);
-      expect(code, `${name}: 0, got: ${all}`).toBe(0);
-      assertList(lines(all), [
+      assert.strictEqual(code, 0, `${name}: 0, got: ${all}`);
+      assert.deepStrictEqual(lines(all), [
         'ship-hooks: afterRelease [1/3] echo one >> order.txt',
         'ship-hooks: afterRelease [2/3] echo local >> order.txt',
         'ship-hooks: afterRelease [3/3] echo three >> order.txt',
       ], `${name}: every entry announced and run`);
-      expect(w.mark('order.txt'), `${name}: all three ran, in order`).toBe('one\nlocal\nthree\n');
+      assert.strictEqual(w.mark('order.txt'), 'one\nlocal\nthree\n', `${name}: all three ran, in order`);
     }
   });
 
@@ -298,13 +296,13 @@ describe('ship hooks: a local-only entry', () => {
         { command: 'echo three >> order.txt', local: false },
       ]));
       const { code, all } = run(w, event, SYSTEM_PATH, CLOUD);
-      expect(code, `${event}: 0, got: ${all}`).toBe(0);
-      assertList(lines(all), [
+      assert.strictEqual(code, 0, `${event}: 0, got: ${all}`);
+      assert.deepStrictEqual(lines(all), [
         `ship-hooks: ${event} [1/3] echo one >> order.txt`,
         `ship-hooks: ${event} [2/3] echo local >> order.txt ${SKIPPED}`,
         `ship-hooks: ${event} [3/3] echo three >> order.txt`,
       ], `${event}: the skip line in the local entry's place, its index and the total`);
-      expect(w.mark('order.txt'), `${event}: the local entry alone did not run`).toBe('one\nthree\n');
+      assert.strictEqual(w.mark('order.txt'), 'one\nthree\n', `${event}: the local entry alone did not run`);
     }
   });
 
@@ -315,19 +313,19 @@ describe('ship hooks: a local-only entry', () => {
       { command: 'echo three >> order.txt' },
     ]));
     const inCloud = run(cloud, 'afterRelease', SYSTEM_PATH, CLOUD);
-    expect(inCloud.code, `cloud: 1, got: ${inCloud.all}`).toBe(1);
-    expect(lines(inCloud.all).includes(`ship-hooks: afterRelease [1/3] echo local >> order.txt ${SKIPPED}`), `cloud: the skip line, got: ${inCloud.all}`).toBeTruthy();
-    expect(lines(inCloud.all).includes('ship-hooks: afterRelease exit 3 exited 3'), `cloud: the failure line, got: ${inCloud.all}`).toBeTruthy();
-    expect(cloud.mark('order.txt'), 'cloud: neither the skipped entry nor the one after the failure ran').toBe(null);
+    assert.strictEqual(inCloud.code, 1, `cloud: 1, got: ${inCloud.all}`);
+    assert.ok(lines(inCloud.all).includes(`ship-hooks: afterRelease [1/3] echo local >> order.txt ${SKIPPED}`), `cloud: the skip line, got: ${inCloud.all}`);
+    assert.ok(lines(inCloud.all).includes('ship-hooks: afterRelease exit 3 exited 3'), `cloud: the failure line, got: ${inCloud.all}`);
+    assert.strictEqual(cloud.mark('order.txt'), null, 'cloud: neither the skipped entry nor the one after the failure ran');
 
     const machine = mkWorld(enabledEntries('afterRelease', [
       { command: 'exit 4', local: true },
       { command: 'echo two >> order.txt' },
     ]));
     const onMachine = run(machine, 'afterRelease');
-    expect(onMachine.code, `machine: 1, got: ${onMachine.all}`).toBe(1);
-    expect(lines(onMachine.all).includes('ship-hooks: afterRelease exit 4 exited 4'), `machine: the local entry's failure line, got: ${onMachine.all}`).toBeTruthy();
-    expect(machine.mark('order.txt'), 'machine: the entry after the failing local one never ran').toBe(null);
+    assert.strictEqual(onMachine.code, 1, `machine: 1, got: ${onMachine.all}`);
+    assert.ok(lines(onMachine.all).includes('ship-hooks: afterRelease exit 4 exited 4'), `machine: the local entry's failure line, got: ${onMachine.all}`);
+    assert.strictEqual(machine.mark('order.txt'), null, 'machine: the entry after the failing local one never ran');
   });
 
   test('a local that is neither true nor false is a shape error on a machine and in the cloud: one line, nothing run, 1', () => {
@@ -337,12 +335,12 @@ describe('ship hooks: a local-only entry', () => {
       for (const [where, env] of Object.entries({ machine: {}, cloud: CLOUD })) {
         const w = mkWorld(enabledEntries('afterPublish', [{ command: marker }, { command: marker, local }]));
         const { code, all } = run(w, 'afterPublish', SYSTEM_PATH, env);
-        expect(code, `${name}, ${where}: 1, got: ${all}`).toBe(1);
+        assert.strictEqual(code, 1, `${name}, ${where}: 1, got: ${all}`);
         const got = lines(all);
-        expect(got.length, `${name}, ${where}: one line, got: ${all}`).toBe(1);
-        expect(got[0].startsWith('ship-hooks: hooks.afterPublish['), `${name}, ${where}: the line names the entry, got: ${got[0]}`).toBeTruthy();
-        expect(got[0].endsWith('in the settings has a local that is not true or false, so no afterPublish hook ran'), `${name}, ${where}: the line says what is wrong, got: ${got[0]}`).toBeTruthy();
-        expect(w.mark('ran.txt'), `${name}, ${where}: the valid entry before it did not run either`).toBe(null);
+        assert.strictEqual(got.length, 1, `${name}, ${where}: one line, got: ${all}`);
+        assert.ok(got[0].startsWith('ship-hooks: hooks.afterPublish['), `${name}, ${where}: the line names the entry, got: ${got[0]}`);
+        assert.ok(got[0].endsWith('in the settings has a local that is not true or false, so no afterPublish hook ran'), `${name}, ${where}: the line says what is wrong, got: ${got[0]}`);
+        assert.strictEqual(w.mark('ran.txt'), null, `${name}, ${where}: the valid entry before it did not run either`);
       }
     }
   });

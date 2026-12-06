@@ -56,14 +56,14 @@ const npmStub = (binDir, { npmTaken = [], npmKnown = [], npmFails = false }) => 
 
 /**
  * The release commit's verdict on `subject` over a scratch repo: `pkg` its
- * package.json (null for none), `members` the workspace package files by folder
+ * package.json (null for none), `packages` the workspace package files by folder
  * from the root, written where they stand, `origin` the remote url (null for no
  * origin); the rest is the stub providers' world: `npmTaken` the specs npm has,
  * `npmKnown` the names it knows, `tags` the GitHub releases, and `npmFails` /
  * `ghFails` a provider that answers as an offline one does.
  */
 const judgeRelease = async (subject, {
-  pkg = PKG, members = {}, origin = 'https://github.com/acme/widgets.git', npmTaken, npmKnown, npmFails, tags = [], ghFails = false,
+  pkg = PKG, packages = {}, origin = 'https://github.com/acme/widgets.git', npmTaken, npmKnown, npmFails, tags = [], ghFails = false,
 } = {}) => {
   const dir = mkTmp('release-taken-');
   const root = path.join(dir, 'repo');
@@ -73,9 +73,9 @@ const judgeRelease = async (subject, {
   if (origin) mkOriginRepo(root, origin);
   else spawnSync('git', ['init', '-q'], { cwd: root });
   if (pkg) fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg, null, 2));
-  for (const [rel, member] of Object.entries(members)) {
+  for (const [rel, file] of Object.entries(packages)) {
     fs.mkdirSync(path.join(root, rel), { recursive: true });
-    fs.writeFileSync(path.join(root, rel, 'package.json'), JSON.stringify(member, null, 2));
+    fs.writeFileSync(path.join(root, rel, 'package.json'), JSON.stringify(file, null, 2));
   }
   const gh = commitGh({ tags, fails: ghFails });
   const npmBin = path.join(dir, 'npm-bin');

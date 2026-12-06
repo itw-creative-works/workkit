@@ -2,7 +2,8 @@
 // what it must never rewrite, and the refusals that stop it writing at all.
 // The shared prologue is ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   cleanup, git, makeGhStub, CHANGELOG, mkRepo, runScript, readLog,
 } = require('./helpers');
@@ -26,7 +27,7 @@ describe('changelog-links: what it must never rewrite', () => {
     ].join('\n'), ['feat: x\n\nFixes #4']);
     const stub = makeGhStub();
     runScript(dir, stub);
-    expect(readLog(dir).includes(fenced), 'the documented example is not an entry').toBeTruthy();
+    assert.ok(readLog(dir).includes(fenced), 'the documented example is not an entry');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -60,9 +61,9 @@ describe('changelog-links: what it must never rewrite', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const text = readLog(dir);
-    expect(text.includes('## [1.0.0] - 2020-01-01'), `the released section survives, got: ${text}`).toBeTruthy();
-    expect(text.includes('- (no issue) - The first release.'), 'its entry survives').toBeTruthy();
-    expect((text.match(/```/g) || []).length, 'the fence is still closed').toBe(2);
+    assert.ok(text.includes('## [1.0.0] - 2020-01-01'), `the released section survives, got: ${text}`);
+    assert.ok(text.includes('- (no issue) - The first release.'), 'its entry survives');
+    assert.strictEqual((text.match(/```/g) || []).length, 2, 'the fence is still closed');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -84,7 +85,7 @@ describe('changelog-links: what it must never rewrite', () => {
     const stub = makeGhStub({ login: 'who' });
     runScript(dir, stub);
     const text = readLog(dir);
-    expect((text.match(/^---$/gm) || []).length, `the original rule plus the section's, got: ${text}`).toBe(2);
+    assert.strictEqual((text.match(/^---$/gm) || []).length, 2, `the original rule plus the section's, got: ${text}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -108,7 +109,7 @@ describe('changelog-links: what it must never rewrite', () => {
     ].join('\n'), ['feat: x\n\nFixes #4']);
     const stub = makeGhStub();
     runScript(dir, stub);
-    expect(readLog(dir).includes(old), 'history is not rewritten').toBeTruthy();
+    assert.ok(readLog(dir).includes(old), 'history is not rewritten');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -119,8 +120,8 @@ describe('changelog-links: what it must never rewrite', () => {
     );
     const stub = makeGhStub();
     const { out } = runScript(dir, stub);
-    expect(out.includes('#99 has no closing commit'), `reports it, got: ${out}`).toBeTruthy();
-    expect(out.includes('Fixes #99'), `says how to fix it, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes('#99 has no closing commit'), `reports it, got: ${out}`);
+    assert.ok(out.includes('Fixes #99'), `says how to fix it, got: ${out}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -129,9 +130,9 @@ describe('changelog-links: what it must never rewrite', () => {
     const stub = makeGhStub();
     for (const flag of ['--file', '--range']) {
       const { code, out } = runScript(dir, stub, [flag]);
-      expect(code, `${flag} exits 2`).toBe(2);
-      expect(out.includes(`${flag} needs a value`), `names the flag, got: ${out}`).toBeTruthy();
-      expect(!out.includes('TypeError'), `no stack trace, got: ${out}`).toBeTruthy();
+      assert.strictEqual(code, 2, `${flag} exits 2`);
+      assert.ok(out.includes(`${flag} needs a value`), `names the flag, got: ${out}`);
+      assert.ok(!out.includes('TypeError'), `no stack trace, got: ${out}`);
     }
     cleanup(dir); cleanup(stub.dir);
   });
@@ -140,8 +141,8 @@ describe('changelog-links: what it must never rewrite', () => {
     const { dir } = mkRepo(CHANGELOG('- [#4](x) - Text.'), ['feat: x\n\nFixes #4']);
     const stub = makeGhStub();
     const { code, out } = runScript(dir, stub, ['--range', 'v9.9.9..HEAD']);
-    expect(code, 'exit 1').toBe(1);
-    expect(out.includes('cannot read the range'), `says so, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(out.includes('cannot read the range'), `says so, got: ${out}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -153,8 +154,8 @@ describe('changelog-links: what it must never rewrite', () => {
     const before = readLog(dir);
     const stub = makeGhStub();
     const { out } = runScript(dir, stub, ['--dry-run']);
-    expect(out.includes('would fill 1'), `reports the count, got: ${out}`).toBeTruthy();
-    expect(readLog(dir), 'file untouched').toBe(before);
+    assert.ok(out.includes('would fill 1'), `reports the count, got: ${out}`);
+    assert.strictEqual(readLog(dir), before, 'file untouched');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -165,7 +166,7 @@ describe('changelog-links: what it must never rewrite', () => {
     );
     const stub = makeGhStub();
     const { out } = runScript(dir, stub, ['--range', 'HEAD~1..HEAD', '--dry-run']);
-    expect(out.includes('nothing to fill in'), `the closing commit is outside the range, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes('nothing to fill in'), `the closing commit is outside the range, got: ${out}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -174,8 +175,8 @@ describe('changelog-links: what it must never rewrite', () => {
     git(dir, 'remote', 'set-url', 'origin', 'https://gitlab.com/o/r.git');
     const stub = makeGhStub();
     const { code, out } = runScript(dir, stub);
-    expect(code, 'exit 1').toBe(1);
-    expect(out.includes('not a GitHub remote'), `says why, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(out.includes('not a GitHub remote'), `says why, got: ${out}`);
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -186,9 +187,9 @@ describe('changelog-links: what it must never rewrite', () => {
     git(dir, 'remote', 'remove', 'origin');
     const stub = makeGhStub();
     const { code, out } = runScript(dir, stub);
-    expect(code, 'exit 1').toBe(1);
-    expect(out.includes('no origin remote'), `says so, got: ${out}`).toBeTruthy();
-    expect(!out.includes('not a GitHub remote'), `not the wrong message, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(out.includes('no origin remote'), `says so, got: ${out}`);
+    assert.ok(!out.includes('not a GitHub remote'), `not the wrong message, got: ${out}`);
     cleanup(dir); cleanup(stub.dir);
   });
 });

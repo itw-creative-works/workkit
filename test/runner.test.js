@@ -10,8 +10,9 @@ const path = require('path');
 const fs = require('fs');
 const { stripVTControlCharacters } = require('util');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, suiteName, POOL, mkTmp, SPAWN_DEADLINE, until, alive, pidIn, start, endTree,
+  describe, test, suiteName, POOL, mkTmp, SPAWN_DEADLINE, alive, pidIn, start, endTree,
 } = require('./lib/harness');
 const {
   joinPath, homeEnv, nodeTempEnv, IS_WINDOWS,
@@ -88,9 +89,10 @@ const runSuites = (suites, {
   return { code: res.status, output: (res.stdout || '') + (res.stderr || ''), stderr: res.stderr || '', files };
 };
 
-// A suite on the door at `harness`, its top level `inner`.
-const SUITE = (inner, harness = './lib/harness') => `const {
-  describe, test, before, after, expect,
+// A suite on the door at `harness`, its checks Node's own, its top level `inner`.
+const SUITE = (inner, harness = './lib/harness') => `const assert = require('node:assert/strict');
+const {
+  describe, test, before, after, SPAWN_DEADLINE,
 } = require(${JSON.stringify(harness)});
 ${inner}
 `;
@@ -112,9 +114,18 @@ const OLD_SHAPE = (runsAlone) => [
 const blockOf = (output, name) => {
   const lines = linesOf(output);
   const at = lines.indexOf(`▶ ${name}`);
-  expect(at >= 0, `prints the heading "▶ ${name}", got: ${output}`).toBeTruthy();
+  assert.ok(at >= 0, `prints the heading "▶ ${name}", got: ${output}`);
   const end = lines.findIndex((line, i) => i > at && (line.startsWith('▶ ') || TOTALS_LINE.test(line)));
   return lines.slice(at + 1, end < 0 ? undefined : end);
+};
+
+// The trimmed lines of a suite's block after the case line `mark`, up to the next case mark.
+const afterCase = (block, mark) => {
+  const at = block.indexOf(mark);
+  assert.ok(at >= 0, `the case line "${mark}", got: ${block.join('\n')}`);
+  const rest = block.slice(at + 1);
+  const end = rest.findIndex((line) => /^\s*[✓✗⊘] /.test(line));
+  return rest.slice(0, end < 0 ? undefined : end).map((line) => line.trim());
 };
 
 describe('run.js: suite paths narrow the run', () => {
@@ -134,20 +145,20 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
   // One path relative to the repo root, one absolute: the two forms the runner takes.
   test('two paths run only those two suites and the totals count only them', () => {
     const { code, output } = runSuites(three, { args: (root) => ['test/alpha.test.js', path.join(root, 'test', 'beta.test.js')] });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     for (const ran of ['alpha case', 'beta case one', 'beta case two']) {
-      expect(output.includes(ran), `ran "${ran}", got: ${output}`).toBeTruthy();
+      assert.ok(output.includes(ran), `ran "${ran}", got: ${output}`);
     }
-    expect(!output.includes('gamma'), `the unnamed suite never ran, got: ${output}`).toBeTruthy();
-    expect(output.includes('3 passed, 0 failed'), `totals count only the two, got: ${output}`).toBeTruthy();
-    expect(output.includes('2 suites)'), `names two suites, got: ${output}`).toBeTruthy();
+    assert.ok(!output.includes('gamma'), `the unnamed suite never ran, got: ${output}`);
+    assert.ok(output.includes('3 passed, 0 failed'), `totals count only the two, got: ${output}`);
+    assert.ok(output.includes('2 suites)'), `names two suites, got: ${output}`);
   });
 
   test('a path written with a backslash, test\\alpha.test.js, runs only that suite', () => {
     const { code, output } = runSuites(three, { args: () => ['test\\alpha.test.js'] });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(output.includes('alpha case') && !output.includes('beta case') && !output.includes('gamma'), `only alpha ran, got: ${output}`).toBeTruthy();
-    expect(output.includes('1 suite)'), `names one suite, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.ok(output.includes('alpha case') && !output.includes('beta case') && !output.includes('gamma'), `only alpha ran, got: ${output}`);
+    assert.ok(output.includes('1 suite)'), `names one suite, got: ${output}`);
   });
 
   test('of a.test.js, b.serial.test.js and c.serial.test.js, the path test/b.serial.test.js runs that suite alone, exit 0', () => {
@@ -156,22 +167,20 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
       'b.serial.test.js': SUITE("test('case of b', () => {});"),
       'c.serial.test.js': SUITE("test('case of c', () => {});"),
     }, { args: () => ['test/b.serial.test.js'] });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(output.includes('case of b'), `b ran, got: ${output}`).toBe(true);
-    expect(output.includes('case of a') || output.includes('case of c'), `a and c never ran, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(output.includes('case of b'), true, `b ran, got: ${output}`);
+    assert.strictEqual(output.includes('case of a') || output.includes('case of c'), false, `a and c never ran, got: ${output}`);
   });
 
-  // A tail suite sorts first, so it sees the wave's mark only when held until the wave ends.
+  // A tail suite sorts first, so its span lands after the wave's only when held until the wave ends;
+  // one started beside the wave starts inside the wave's watch, failing the wave.
   test('a narrowed run naming a.serial.test.js and a wave suite runs the serial one after the wave', () => {
-    const { code, output } = runSuites({
-      'a.serial.test.js': SUITE(`${MEET}
-test('the tail sees the wave done', () => { expect(fs.existsSync(path.join(root, 'wave.done')), 'the wave had not finished').toBe(true); });
-`),
-      'wave.test.js': SUITE(`${MEET}
-test('the wave writes its file', async () => { await sleep(400); mark('wave.done'); });
-`),
-    }, { args: () => ['test/a.serial.test.js', 'test/wave.test.js'] });
-    expect(code, `exit 0, so the serial suite saw the wave done, got: ${output}`).toBe(0);
+    const { code, output, files } = runSuites({
+      'a.serial.test.js': stamped('a'),
+      'wave.test.js': stamped('wave', ['a']),
+    }, { args: () => ['test/a.serial.test.js', 'test/wave.test.js'], read: ['stamps.txt'] });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(files['stamps.txt'], 'start wave\nend wave\nstart a\nend a\n', `the wave's span, then the serial one's, got: ${output}`);
   });
 
   // _fixtures/x.test.js is a file, but under a folder no suite is read from.
@@ -179,50 +188,63 @@ test('the wave writes its file', async () => { await sleep(400); mark('wave.done
     const unread = { '_fixtures/x.test.js': SUITE("test('fixture case', () => {});", HARNESS) };
     for (const arg of ['_fixtures/x.test.js', 'test/missing.test.js']) {
       const { code, output } = runSuites(three, { files: unread, args: () => ['test/alpha.test.js', arg] });
-      expect(code, `${arg}: exit 1, got: ${output}`).toBe(1);
-      expect(linesOf(output).some((line) => line.endsWith(`No suite matches ${arg}`)), `${arg}: the line naming it, got: ${output}`).toBeTruthy();
-      expect(!output.includes('alpha case') && !output.includes('fixture case'), `${arg}: no suite ran, the named good one included, got: ${output}`).toBeTruthy();
+      assert.strictEqual(code, 1, `${arg}: exit 1, got: ${output}`);
+      assert.ok(linesOf(output).some((line) => line.endsWith(`No suite matches ${arg}`)), `${arg}: the line naming it, got: ${output}`);
+      assert.ok(!output.includes('alpha case') && !output.includes('fixture case'), `${arg}: no suite ran, the named good one included, got: ${output}`);
     }
   });
 
   test('a folder with no suite exits 1 with the No test file found line', () => {
     const { code, output } = runSuites({});
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No test file found (*.test.js, *.test.mjs, *.test.cjs)')), `the start failure, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(linesOf(output).some((line) => line.endsWith('No test file found (*.test.js, *.test.mjs, *.test.cjs)')), `the start failure, got: ${output}`);
   });
 
   test('no arguments runs every suite as before', () => {
     const { code, output } = runSuites(three);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     for (const ran of ['alpha case', 'beta case two', 'gamma case 4']) {
-      expect(output.includes(ran), `ran "${ran}", got: ${output}`).toBeTruthy();
+      assert.ok(output.includes(ran), `ran "${ran}", got: ${output}`);
     }
-    expect(output.includes('7 passed, 0 failed'), `totals count all three, got: ${output}`).toBeTruthy();
-    expect(output.includes('3 suites)'), `names three suites, got: ${output}`).toBeTruthy();
+    assert.ok(output.includes('7 passed, 0 failed'), `totals count all three, got: ${output}`);
+    assert.ok(output.includes('3 suites)'), `names three suites, got: ${output}`);
   });
 
-  // The sleeper sorts last, so only its time can put it first on the line.
+  // The sleeper sorts last, so only its time can put it first on the line. It waits for the quick
+  // worker (its suite process's parent, the one the runner times) to end, then holds again for as
+  // long as the run had gone by then: RUN_BEGAN, set before the run starts, is before either fork.
   test('the run names its slowest suites, the slowest first', () => {
     const { code, output } = runSuites({
-      'a-quick.test.js': SUITE("test('quick case', () => {});"),
-      'z-sleeper.test.js': SUITE(`
-test('sleeper case', async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+      'a-quick.test.js': SUITE(`${MEET}
+mark('quick.pid', String(process.ppid));
+test('quick case', () => {});
 `),
-    });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+      'z-sleeper.test.js': SUITE(`${MEET}
+const { alive, pidIn } = require('./lib/harness');
+test('sleeper case', async (t) => {
+  await t.waitFor(() => {
+    const pid = pidIn(path.join(root, 'quick.pid'));
+    assert.ok(pid > 0 && !alive(pid), 'the quick suite never ended');
+  }, { timeout: SPAWN_DEADLINE });
+  const began = Number(process.env.RUN_BEGAN);
+  assert.ok(began > 0, 'RUN_BEGAN never reached the suite');
+  await sleep(Date.now() - began);
+});
+`),
+    }, { env: { RUN_BEGAN: String(Date.now()) } });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const line = linesOf(output).find((l) => l.startsWith('slowest: '));
-    expect(/^slowest: test\/z-sleeper\.test\.js \d+\.\ds, test\/a-quick\.test\.js \d+\.\ds$/.test(line || ''),
-      `names both suites, the sleeper first, got: ${output}`).toBeTruthy();
+    assert.match(line, /^slowest: test\/z-sleeper\.test\.js \d+\.\ds, test\/a-quick\.test\.js \d+\.\ds$/, `names both suites, the sleeper first, got: ${output}`);
   });
 
   test('a repo with a test/lib/serial.js: exit 1 with the line naming the file rule, and no suite runs', () => {
     const { code, output } = runSuites({
       'alpha.test.js': SUITE("test('alpha case', () => {});"),
     }, { files: { 'test/lib/serial.js': listFile({ SERIAL: ['test/alpha.test.js'] }) } });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const line = 'test/lib/serial.js is no longer read: name a suite *.serial.test.js to run it alone';
-    expect(linesOf(output).some((l) => l.endsWith(line)), `the leftover line, got: ${output}`).toBe(true);
-    expect(output.includes('▶') || output.includes('alpha case'), `no suite ran, got: ${output}`).toBe(false);
+    assert.strictEqual(linesOf(output).some((l) => l.endsWith(line)), true, `the leftover line, got: ${output}`);
+    assert.strictEqual(output.includes('▶') || output.includes('alpha case'), false, `no suite ran, got: ${output}`);
   });
 });
 
@@ -232,29 +254,31 @@ describe('run.js: suites run in parallel workers', () => {
   test('two suites printing at once never interleave, each block whole under its header', { skip: POOL < 2 && `a pool of ${POOL} cannot run two suites at once` }, () => {
     const { code, output } = runSuites({
       'left.test.js': SUITE(`${MEET}
-test('left meets right', async () => {
+test('left meets right', async (t) => {
   console.log('left 1');
   mark('left-ready');
-  expect(await waitFor('right-ready'), 'right never ran alongside left').toBeTruthy();
-  await sleep(200);
+  await t.waitFor(() => assert.ok(seen('right-ready'), 'right never ran alongside left'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('right-2'), 'right never printed its second line'), { timeout: SPAWN_DEADLINE });
   console.log('left 2');
-  await sleep(200);
+  mark('left-2');
+  await t.waitFor(() => assert.ok(seen('right-3'), 'right never printed its third line'), { timeout: SPAWN_DEADLINE });
   console.log('left 3');
 });
 `),
       'right.test.js': SUITE(`${MEET}
-test('right meets left', async () => {
+test('right meets left', async (t) => {
   console.log('right 1');
   mark('right-ready');
-  expect(await waitFor('left-ready'), 'left never ran alongside right').toBeTruthy();
-  await sleep(100);
+  await t.waitFor(() => assert.ok(seen('left-ready'), 'left never ran alongside right'), { timeout: SPAWN_DEADLINE });
   console.log('right 2');
-  await sleep(200);
+  mark('right-2');
+  await t.waitFor(() => assert.ok(seen('left-2'), 'left never printed its second line'), { timeout: SPAWN_DEADLINE });
   console.log('right 3');
+  mark('right-3');
 });
 `),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const lines = linesOf(output);
     const blocks = {
       left: ['▶ test/left.test.js', '    left 1', '    left 2', '    left 3', '  ✓ left meets right'],
@@ -262,43 +286,47 @@ test('right meets left', async () => {
     };
     for (const block of Object.values(blocks)) {
       const at = lines.indexOf(block[0]);
-      expect(at >= 0, `prints the header "${block[0]}", got: ${output}`).toBeTruthy();
-      expect(lines.slice(at, at + block.length).join('\n'), `the block under "${block[0]}" is whole, got: ${output}`).toBe(block.join('\n'));
+      assert.ok(at >= 0, `prints the header "${block[0]}", got: ${output}`);
+      assert.deepStrictEqual(lines.slice(at, at + block.length), block, `the block under "${block[0]}" is whole, got: ${output}`);
     }
   });
 
+  // Fast marks its worker's pid (its suite process's parent), so slow prints only once that worker has ended.
   test('a slow suite that sorts first prints before a fast one that finished earlier', { skip: POOL < 2 && `a pool of ${POOL} cannot run two suites at once` }, () => {
     const { code, output } = runSuites({
       'a-slow.test.js': SUITE(`${MEET}
-test('slow outlasts fast', async () => {
-  expect(await waitFor('fast-done'), 'fast never ran alongside slow').toBeTruthy();
-  await sleep(300);
+const { alive, pidIn } = require('./lib/harness');
+test('slow outlasts fast', async (t) => {
+  await t.waitFor(() => {
+    const pid = pidIn(path.join(root, 'fast.pid'));
+    assert.ok(pid > 0 && !alive(pid), 'fast never ended alongside slow');
+  }, { timeout: SPAWN_DEADLINE });
   console.log('slow finished');
 });
 `),
       'b-fast.test.js': SUITE(`${MEET}
 test('fast ends first', () => {
   console.log('fast finished');
-  mark('fast-done');
+  mark('fast.pid', String(process.ppid));
 });
 `),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const lines = linesOf(output);
     const order = ['▶ test/a-slow.test.js', '    slow finished', '▶ test/b-fast.test.js', '    fast finished'].map((line) => lines.indexOf(line));
-    expect(order.every((at) => at >= 0), `prints both blocks, got: ${output}`).toBeTruthy();
-    expect(order.every((at, i) => i === 0 || at > order[i - 1]), `the slow block prints whole before the fast one, got: ${output}`).toBeTruthy();
+    assert.ok(order.every((at) => at >= 0), `prints both blocks, got: ${output}`);
+    assert.ok(order.every((at, i) => i === 0 || at > order[i - 1]), `the slow block prints whole before the fast one, got: ${output}`);
   });
 
-  // The wave suite pauses inside its span, so a tail suite started beside it stamps inside a's span.
+  // a watches its span for b and c, and b for c, so a tail suite started beside one fails it.
   test('of a.test.js, b.serial.test.js and c.serial.test.js: b and c start only after a has ended, and c only after b has ended', () => {
     const { code, output, files } = runSuites({
-      'a.test.js': stamped('a', 400),
-      'b.serial.test.js': stamped('b', 200),
-      'c.serial.test.js': stamped('c', 200),
+      'a.test.js': stamped('a', ['b', 'c']),
+      'b.serial.test.js': stamped('b', ['c']),
+      'c.serial.test.js': stamped('c'),
     }, { read: ['stamps.txt'] });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(files['stamps.txt'], `three closed spans in order, got: ${output}`).toBe('start a\nend a\nstart b\nend b\nstart c\nend c\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(files['stamps.txt'], 'start a\nend a\nstart b\nend b\nstart c\nend c\n', `three closed spans in order, got: ${output}`);
   });
 
   test('a worker that exits without reporting fails the run as "run <suite>"', () => {
@@ -312,44 +340,46 @@ after(() => {
 `),
       'steady.test.js': SUITE("test('steady case', () => {});"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(output.includes('steady case'), `the other suite still ran, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(output.includes('steady case'), `the other suite still ran, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
-    expect(failures.includes('run test/crash.test.js'), `names the suite as "run test/crash.test.js", got: ${failures}`).toBeTruthy();
-    expect(/\b3\b/.test(failures), `gives the exit code, got: ${failures}`).toBeTruthy();
-    expect(failures.includes('about to die'), `quotes the last thing it wrote, got: ${failures}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
+    assert.ok(failures.includes('run test/crash.test.js'), `names the suite as "run test/crash.test.js", got: ${failures}`);
+    assert.match(failures, /\b3\b/, `gives the exit code, got: ${failures}`);
+    assert.ok(failures.includes('about to die'), `quotes the last thing it wrote, got: ${failures}`);
   });
 
   // Each suite prints an error it never threw, then exits 3: the exit is the failure, never the print.
-  test('a suite that prints an error and then exits 3, after a case, after a slow case or at load, fails as run <suite>, exited with code 3', () => {
+  test('a suite that prints an error and then exits 3, after a case, after an async case or at load, fails as run <suite>, exited with code 3', () => {
     const logged = "test('logs', () => { console.error(new Error('handled and logged')); });";
     const exits = 'after(() => { process.exit(3); });';
     const { code, output } = runSuites({
       'logged.test.js': SUITE(`${logged}\n${exits}`),
-      'slow.test.js': SUITE(`${logged}\ntest('waits', async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });\n${exits}`),
+      'async.test.js': SUITE(`${logged}\ntest('waits', async () => { await require('node:timers/promises').setTimeout(0); });\n${exits}`),
       'printed.test.js': SUITE("console.error('Error: printed not thrown');\nprocess.exit(3);\ntest('never reached', () => {});"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
-    for (const suite of ['test/logged.test.js', 'test/slow.test.js', 'test/printed.test.js']) {
+    assert.ok(failures, `a Failures: list, got: ${output}`);
+    for (const suite of ['test/logged.test.js', 'test/async.test.js', 'test/printed.test.js']) {
       const line = failures.split('\n').find((l) => l.includes(`run ${suite}`));
-      expect(line, `${suite}: named run with its exit, got: ${failures}`).toContain('exited with code 3');
-      expect(line, `${suite}: the print is not the failure's message`).not.toMatch(new RegExp(`run ${suite}: (?:Error: )?(?:handled and logged|printed not thrown)`));
-      expect(failures, `${suite}: never named load`).not.toContain(`load ${suite}`);
+      assert.ok(line.includes('exited with code 3'), `${suite}: named run with its exit, got: ${failures}`);
+      assert.doesNotMatch(line, new RegExp(`run ${suite}: (?:Error: )?(?:handled and logged|printed not thrown)`), `${suite}: the print is not the failure's message`);
+      assert.ok(!failures.includes(`load ${suite}`), `${suite}: never named load`);
     }
   });
 
   // A clean exit with cases still owed is a death, never a pass. An exit before Node
   // reports any case leaves the same events as a file with no case, so it reads as one.
-  test('a suite that calls process.exit(0) mid-run fails the run: as run <suite> once a slow case has passed, from a case or from an after hook beside a second slow case, and as one whole-suite failure right after a quick pass', () => {
-    const slow = "test('waits', async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });";
+  // The async case's turn lets Node report the case before it; the held case waits until the exit.
+  test('a suite that calls process.exit(0) mid-run fails the run: as run <suite> once an async case has passed, from a case or from an after hook beside a case still held, and as one whole-suite failure right after a quick pass', () => {
+    const turn = "test('waits', async () => { await require('node:timers/promises').setTimeout(0); });";
+    const held = "test('held', (t) => t.waitFor(() => assert.fail('held until the exit'), { timeout: SPAWN_DEADLINE }));";
     const shapes = {
-      'mid.test.js': SUITE(`test('first', () => {});\n${slow}\ntest('exits', () => { process.exit(0); });\ntest('never', () => { throw new Error('must not run'); });`),
-      'hook.test.js': SUITE(`${slow}
+      'mid.test.js': SUITE(`test('first', () => {});\n${turn}\ntest('exits', () => { process.exit(0); });\ntest('never', () => { throw new Error('must not run'); });`),
+      'hook.test.js': SUITE(`${turn}
 describe('both', { concurrency: true }, () => {
-  ${slow.replace("'waits'", "'waits more'")}
+  ${held}
   describe('quick', () => {
     after(() => { process.exit(0); });
     test('quick case', () => {});
@@ -360,19 +390,19 @@ describe('both', { concurrency: true }, () => {
     for (const [file, body] of Object.entries(shapes)) {
       const suite = `test/${file}`;
       const { code, output } = runSuites({ [file]: body });
-      expect(code, `${suite}: exit 1, got: ${output}`).toBe(1);
+      assert.strictEqual(code, 1, `${suite}: exit 1, got: ${output}`);
       const failures = failuresOf(output);
-      expect(failures, `${suite}: a Failures: list, got: ${output}`).toBeTruthy();
+      assert.ok(failures, `${suite}: a Failures: list, got: ${output}`);
       if (file === 'quick.test.js') {
         const named = failures.split('\n').filter((l) => l.includes(suite));
-        expect(named, `${suite}: named once, got: ${failures}`).toHaveLength(1);
-        expect(named[0], `${suite}: a whole-suite failure, no case's`).not.toContain(`${suite} ›`);
+        assert.strictEqual(named.length, 1, `${suite}: named once, got: ${failures}`);
+        assert.ok(!named[0].includes(`${suite} ›`), `${suite}: a whole-suite failure, no case's`);
         continue;
       }
       const line = failures.split('\n').find((l) => l.includes(`run ${suite}`));
-      expect(line, `${suite}: named run, got: ${failures}`).toMatch(/exited|without a result/);
-      expect(failures, `${suite}: never named empty`).not.toContain(`empty ${suite}`);
-      if (file === 'mid.test.js') expect(blockOf(output, suite), `${suite}: the first case still passed`).toContain('  ✓ first');
+      assert.match(line, /exited|without a result/, `${suite}: named run, got: ${failures}`);
+      assert.ok(!failures.includes(`empty ${suite}`), `${suite}: never named empty`);
+      if (file === 'mid.test.js') assert.ok(blockOf(output, suite).includes('  ✓ first'), `${suite}: the first case still passed`);
     }
   });
 
@@ -380,13 +410,13 @@ describe('both', { concurrency: true }, () => {
     const { code, output } = runSuites({
       'two.test.js': SUITE("test('two lines', () => { throw new Error('first line\\nsecond line'); });"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     const lines = failures.split('\n');
     const at = lines.findIndex((line) => line.includes('test/two.test.js › two lines: first line'));
-    expect(at >= 0, `names the failure with its first line, got: ${failures}`).toBeTruthy();
-    expect(lines[at + 1], `the second line is indented under it, got: ${failures}`).toBe('    second line');
+    assert.ok(at >= 0, `names the failure with its first line, got: ${failures}`);
+    assert.strictEqual(lines[at + 1], '    second line', `the second line is indented under it, got: ${failures}`);
   });
 
   // The totals line splits the run: a suite's own block prints above it, the
@@ -396,15 +426,15 @@ describe('both', { concurrency: true }, () => {
       'broken.test.js': "throw new Error('load first line\\nload second line');\n",
       'parked.test.js': SUITE("test('parked', { skip: 'skip first line\\nskip second line' }, () => {});"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const lines = linesOf(output);
     const totals = lines.findIndex((line) => TOTALS_LINE.test(line));
-    expect(totals >= 0, `a totals line, got: ${output}`).toBeTruthy();
+    assert.ok(totals >= 0, `a totals line, got: ${output}`);
     for (const second of ['load second line', 'skip second line']) {
       const indented = (line) => new RegExp(`^\\s+${second}$`).test(line);
-      expect(lines.slice(0, totals).some(indented), `"${second}" indented in the suite's block, got: ${output}`).toBeTruthy();
-      expect(lines.slice(totals).some(indented), `"${second}" indented in the end-of-run list, got: ${output}`).toBeTruthy();
-      expect(!lines.some((line) => line.startsWith(second)), `"${second}" never at column zero, got: ${output}`).toBeTruthy();
+      assert.ok(lines.slice(0, totals).some(indented), `"${second}" indented in the suite's block, got: ${output}`);
+      assert.ok(lines.slice(totals).some(indented), `"${second}" indented in the end-of-run list, got: ${output}`);
+      assert.doesNotMatch(stripVTControlCharacters(output), new RegExp(`^${second}`, 'm'), `"${second}" never at column zero, got: ${output}`);
     }
   });
 
@@ -426,14 +456,14 @@ test('leaves a sleeper behind', () => {});
     // A pid of 0 would signal this process group, so only a written pid is probed and killed.
     const sleeperAlive = pid > 0 && alive(pid);
     if (pid > 0) endTree(pid);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(sleeperAlive, `the run ended while the sleeper still held its pipes: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.ok(sleeperAlive, `the run ended while the sleeper still held its pipes: ${output}`);
   });
 
   // SIGKILL leaves the runner no way to pass the end on, so each worker must
   // notice its parent is gone and end rather than finish its suite, even
   // between synchronous cases, as the real suites' are.
-  test('a runner killed alone takes its workers with it', async () => {
+  test('a runner killed alone takes its workers with it', async (t) => {
     const { root } = mkFixture({
       'waiter.test.js': SUITE(`
 const fs = require('fs');
@@ -452,14 +482,12 @@ for (let n = 1; n <= 10; n++) {
     const pidFile = path.join(root, 'worker.pid');
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      const wrote = await until(() => pidIn(pidFile) > 0);
-      expect(wrote, 'the worker wrote its pid').toBeTruthy();
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the worker wrote its pid'), { timeout: SPAWN_DEADLINE });
       const pid = pidIn(pidFile);
-      expect(pid !== runner.pid, 'the suite ran in a worker, not in the runner itself').toBeTruthy();
+      assert.notStrictEqual(pid, runner.pid, 'the suite ran in a worker, not in the runner itself');
+      t.after(() => { if (alive(pid)) endTree(pid); });
       runner.child.kill('SIGKILL');
-      const gone = await until(() => !alive(pid));
-      if (!gone) endTree(pid);
-      expect(gone, `worker ${pid} outlived its runner`).toBeTruthy();
+      await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_DEADLINE });
     } finally {
       await runner.end('SIGKILL');
       fs.rmSync(root, { recursive: true, force: true });
@@ -469,7 +497,7 @@ for (let n = 1; n <= 10; n++) {
   // Off Windows a worker leads its own group, which a signal to the runner's
   // never reaches, and a worker spinning in a synchronous loop never hears its
   // disconnect: only the runner can end it and the child its suite started.
-  test('a runner ended by SIGTERM ends each worker and its suite\'s child, and exits 143', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async () => {
+  test('a runner ended by SIGTERM ends each worker and its suite\'s child, and exits 143', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async (t) => {
     const { root } = mkFixture({
       'spinner.test.js': SUITE(`
 const { spawn } = require('child_process');
@@ -484,17 +512,15 @@ for (;;) {}
     const pidOf = (name) => pidIn(path.join(root, name));
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      expect(await until(() => pidOf('worker.pid') > 0), 'the worker wrote its pid').toBeTruthy();
+      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0, 'the worker wrote its pid'), { timeout: SPAWN_DEADLINE });
       // A pid of 0 would signal this process group, so only written pids are probed and ended.
       const pids = [pidOf('worker.pid'), pidOf('child.pid')];
-      expect(pids[1] > 0, 'the suite wrote its child\'s pid').toBeTruthy();
+      assert.ok(pids[1] > 0, 'the suite wrote its child\'s pid');
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
-      const gone = await until(() => pids.every((pid) => !alive(pid)));
-      const survivors = pids.filter(alive);
-      for (const pid of survivors) endTree(pid);
-      expect(gone, `outlived their runner: ${survivors.join(', ')}`).toBeTruthy();
-      expect(status, 'the runner\'s exit code').toBe(143);
+      t.after(() => { for (const pid of pids.filter(alive)) endTree(pid); });
+      await t.waitFor(() => assert.ok(pids.every((pid) => !alive(pid)), `outlived their runner: ${pids.filter(alive).join(', ')}`), { timeout: SPAWN_DEADLINE });
+      assert.strictEqual(status, 143, 'the runner\'s exit code');
     } finally {
       await runner.end('SIGKILL');
       fs.rmSync(root, { recursive: true, force: true });
@@ -503,7 +529,7 @@ for (;;) {}
 
   // The worker ignores INT and TERM and never ends itself on its parent's exit,
   // so it goes only by the runner's KILL; the TERM lands while the ladder climbs.
-  test('a second signal while the runner is stopping KILLs each worker at once, and the runner exits by that signal', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async () => {
+  test('a second signal while the runner is stopping KILLs each worker at once, and the runner exits by that signal', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async (t) => {
     const { root } = mkFixture({
       'stubborn.test.js': SUITE(`
 const fs = require('fs');
@@ -521,17 +547,16 @@ test('holds its worker', () => new Promise(() => {
     const pidFile = path.join(root, 'worker.pid');
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      expect(await until(() => pidIn(pidFile) > 0), 'the worker wrote its pid').toBeTruthy();
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the worker wrote its pid'), { timeout: SPAWN_DEADLINE });
       // A pid of 0 would signal this process group, so only a written pid is probed and ended.
       const pid = pidIn(pidFile);
       runner.child.kill('SIGINT');
-      expect(await until(() => fs.existsSync(path.join(root, 'interrupted'))), 'the runner\'s ladder sent the worker SIGINT').toBeTruthy();
+      await t.waitFor(() => assert.ok(fs.existsSync(path.join(root, 'interrupted')), 'the runner\'s ladder sent the worker SIGINT'), { timeout: SPAWN_DEADLINE });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
-      const gone = await until(() => !alive(pid));
-      if (!gone) endTree(pid, 'SIGKILL');
-      expect(gone, `worker ${pid} outlived its runner`).toBeTruthy();
-      expect(status, 'the runner exits by the second signal').toBe(143);
+      t.after(() => { if (alive(pid)) endTree(pid, 'SIGKILL'); });
+      await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_DEADLINE });
+      assert.strictEqual(status, 143, 'the runner exits by the second signal');
     } finally {
       await runner.end('SIGKILL');
       fs.rmSync(root, { recursive: true, force: true });
@@ -540,7 +565,7 @@ test('holds its worker', () => new Promise(() => {
 
   // The worker ends on the first SIGINT and leaves the live set, while the child
   // it started in its group ignores INT and TERM, so the group outlives the worker.
-  test('a second signal KILLs the group of a worker that already exited on the first, and the runner exits by that signal', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async () => {
+  test('a second signal KILLs the group of a worker that already exited on the first, and the runner exits by that signal', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async (t) => {
     const { root } = mkFixture({
       'leaver.test.js': SUITE(`
 const { spawn } = require('child_process');
@@ -561,18 +586,17 @@ test('holds its worker', () => new Promise(() => { setInterval(() => {}, 1000); 
     const pidOf = (name) => pidIn(path.join(root, name));
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      expect(await until(() => pidOf('worker.pid') > 0 && pidOf('child.pid') > 0), 'the worker and its child wrote their pids').toBeTruthy();
+      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0 && pidOf('child.pid') > 0, 'the worker and its child wrote their pids'), { timeout: SPAWN_DEADLINE });
       // A pid of 0 would signal this process group, so only written pids are probed and ended.
       const [worker, child] = [pidOf('worker.pid'), pidOf('child.pid')];
       runner.child.kill('SIGINT');
-      expect(await until(() => fs.existsSync(path.join(root, 'interrupted'))), 'the runner\'s ladder sent the child SIGINT').toBeTruthy();
-      expect(await until(() => !alive(worker)), `worker ${worker} ended on SIGINT`).toBeTruthy();
+      await t.waitFor(() => assert.ok(fs.existsSync(path.join(root, 'interrupted')), 'the runner\'s ladder sent the child SIGINT'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(worker), `worker ${worker} ended on SIGINT`), { timeout: SPAWN_DEADLINE });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
-      const gone = await until(() => !alive(child));
-      if (!gone) endTree(child, 'SIGKILL');
-      expect(gone, `child ${child} outlived its runner`).toBeTruthy();
-      expect(status, 'the runner exits by the second signal').toBe(143);
+      t.after(() => { if (alive(child)) endTree(child, 'SIGKILL'); });
+      await t.waitFor(() => assert.ok(!alive(child), `child ${child} outlived its runner`), { timeout: SPAWN_DEADLINE });
+      assert.strictEqual(status, 143, 'the runner exits by the second signal');
     } finally {
       await runner.end('SIGKILL');
       fs.rmSync(root, { recursive: true, force: true });
@@ -581,7 +605,7 @@ test('holds its worker', () => new Promise(() => { setInterval(() => {}, 1000); 
 
   // The worker ends on the ladder's SIGINT while the child in its group ignores
   // it, so the worker's end reaches the runner while its signal is still ending the run.
-  test('a worker that ends while the signal\'s ladder still climbs: no block for its suite, no totals line, exit 143', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async () => {
+  test('a worker that ends while the signal\'s ladder still climbs: no block for its suite, no totals line, exit 143', { skip: IS_WINDOWS && 'a Windows worker shares the runner\'s console, not a process group' }, async (t) => {
     const { root } = mkFixture({
       'leaver.test.js': SUITE(`
 const { spawn } = require('child_process');
@@ -603,13 +627,13 @@ test('holds its worker', () => new Promise(() => {
     const pidOf = (name) => pidIn(path.join(root, name));
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      expect(await until(() => pidOf('worker.pid') > 0 && pidOf('child.pid') > 0), 'the worker and its child wrote their pids').toBeTruthy();
+      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0 && pidOf('child.pid') > 0, 'the worker and its child wrote their pids'), { timeout: SPAWN_DEADLINE });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       const output = runner.output();
-      expect(status, `the runner's exit, got: ${output}`).toBe(143);
-      expect(linesOf(output).some((line) => line.startsWith('▶ test/leaver.test.js')), `no block for the suite, got: ${output}`).toBe(false);
-      expect(totalsOf(output) === '', `no totals line, got: ${output}`).toBe(true);
+      assert.strictEqual(status, 143, `the runner's exit, got: ${output}`);
+      assert.strictEqual(linesOf(output).some((line) => line.startsWith('▶ test/leaver.test.js')), false, `no block for the suite, got: ${output}`);
+      assert.strictEqual(totalsOf(output), '', `no totals line, got: ${output}`);
     } finally {
       await runner.end('SIGKILL');
       // A pid of 0 would signal this process group, so only a written pid is ended.
@@ -635,18 +659,18 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
 
   test('the totals line sums every worker in its usual shape and a failure exits 1', () => {
     const { code, output } = runSuites(COUNTED);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(TOTALS.test(stripVTControlCharacters(output)), `"7 passed, 1 failed (Ns, 3 suites)", got: ${output}`).toBeTruthy();
-    expect(stripVTControlCharacters(output).includes('test/beta.test.js › beta case three: beta breaks'), `lists the failure, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), TOTALS, `"7 passed, 1 failed (Ns, 3 suites)", got: ${output}`);
+    assert.ok(stripVTControlCharacters(output).includes('test/beta.test.js › beta case three: beta breaks'), `lists the failure, got: ${output}`);
   });
 
   test('a failing case c in test/hooks/x.test.js: the heading and the failure list name the suite by its path from the start folder', () => {
     const { code, output } = runSuites({
       'hooks/x.test.js': SUITE("test('c', () => { throw new Error('c breaks'); });", '../lib/harness'),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).includes('▶ test/hooks/x.test.js'), `the heading, got: ${output}`).toBeTruthy();
-    expect(listsOf(output).some((line) => line.includes('test/hooks/x.test.js › c: c breaks')), `the failure list, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(linesOf(output).includes('▶ test/hooks/x.test.js'), `the heading, got: ${output}`);
+    assert.ok(listsOf(output).some((line) => line.includes('test/hooks/x.test.js › c: c breaks')), `the failure list, got: ${output}`);
   });
 });
 
@@ -665,18 +689,18 @@ test('never ends', () => new Promise(() => { setInterval(() => {}, 1000); }));
       'b-after.serial.test.js': SUITE("test('after case', () => {});"),
     }, { env: { TEST_DEADLINE: '2' } });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(plain.includes('after case'), `the file after it ran, got: ${output}`).toBeTruthy();
-    expect(/^1 passed, 1 failed \(/m.test(plain), `the hung file is one failure, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(plain.includes('after case'), `the file after it ran, got: ${output}`);
+    assert.match(plain, /^1 passed, 1 failed \(/m, `the hung file is one failure, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     const timedOut = failures.split('\n').find((line) => line.includes('timed out after 2s without a result'));
-    expect(timedOut && timedOut.includes('test/a-hang.serial.test.js'), `names test/a-hang.serial.test.js as timed out after 2s, got: ${failures}`).toBeTruthy();
-    expect(failures.includes('still waiting'), `quotes the last thing it wrote, got: ${failures}`).toBeTruthy();
+    assert.ok(timedOut && timedOut.includes('test/a-hang.serial.test.js'), `names test/a-hang.serial.test.js as timed out after 2s, got: ${failures}`);
+    assert.ok(failures.includes('still waiting'), `quotes the last thing it wrote, got: ${failures}`);
   });
 
   // The child holds no pipe of the worker's, so only an end of the worker's group ends it.
-  test('a timed-out suite\'s own child process is ended with it', async () => {
+  test('a timed-out suite\'s own child process is ended with it', async (t) => {
     const { code, output, files } = runSuites({
       'hang.test.js': HANGS(`
 const { spawn } = require('child_process');
@@ -688,11 +712,10 @@ fs.writeFileSync(path.join(__dirname, '..', 'child.pid'), String(child.pid));
     }, { env: { TEST_DEADLINE: '2' }, read: ['child.pid'] });
     const pid = Number(files['child.pid']);
     // A pid of 0 would signal this process group, so only a written pid is probed and killed.
-    expect(pid > 0, `the suite wrote its child's pid, got: ${output}`).toBeTruthy();
-    const gone = await until(() => !alive(pid));
-    if (!gone) endTree(pid);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(gone, `child ${pid} outlived its timed-out suite`).toBeTruthy();
+    assert.ok(pid > 0, `the suite wrote its child's pid, got: ${output}`);
+    t.after(() => { if (alive(pid)) endTree(pid); });
+    await t.waitFor(() => assert.ok(!alive(pid), `child ${pid} outlived its timed-out suite`), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
   });
 
   // Read as milliseconds, 120 would end the suite mid-pause; a deadline timer
@@ -700,14 +723,14 @@ fs.writeFileSync(path.join(__dirname, '..', 'child.pid'), String(child.pid));
   test('a suite that ends inside its deadline reports its own result', () => {
     const { code, output } = runSuites({
       'steady.test.js': SUITE(`
-test('passes after a pause', async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+test('passes after a pause', async () => { await require('node:timers/promises').setTimeout(300); });
 test('breaks', () => { throw new Error('steady breaks'); });
 `),
     }, { env: { TEST_DEADLINE: '120' } });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(/^1 passed, 1 failed \(/m.test(plain), `"1 passed, 1 failed", got: ${output}`).toBeTruthy();
-    expect(plain.includes('test/steady.test.js › breaks: steady breaks'), `lists its own failure, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(plain, /^1 passed, 1 failed \(/m, `"1 passed, 1 failed", got: ${output}`);
+    assert.ok(plain.includes('test/steady.test.js › breaks: steady breaks'), `lists its own failure, got: ${output}`);
   });
 
   // 2147484 seconds is past the longest delay a node timer holds.
@@ -717,9 +740,9 @@ test('breaks', () => { throw new Error('steady breaks'); });
         'alpha.test.js': SUITE("test('alpha case', () => {});"),
       }, { env: { TEST_DEADLINE: value } });
       const plain = stripVTControlCharacters(output);
-      expect(code !== 0 && code !== null, `${value}: a non-zero exit, got ${code}: ${output}`).toBeTruthy();
-      expect(plain.includes(`TEST_DEADLINE must be a positive number of seconds, got ${value}`), `${value}: the start failure line, got: ${output}`).toBeTruthy();
-      expect(!plain.includes('▶') && !plain.includes('alpha case'), `${value}: no suite ran, got: ${output}`).toBeTruthy();
+      assert.ok(code !== 0 && code !== null, `${value}: a non-zero exit, got ${code}: ${output}`);
+      assert.ok(plain.includes(`TEST_DEADLINE must be a positive number of seconds, got ${value}`), `${value}: the start failure line, got: ${output}`);
+      assert.ok(!plain.includes('▶') && !plain.includes('alpha case'), `${value}: no suite ran, got: ${output}`);
     }
   });
 });
@@ -739,7 +762,7 @@ describe('run.js: the summary file', () => {
   // The counts line a run's totals line reads as.
   const countsOf = (output) => {
     const totals = totalsOf(output);
-    expect(totals, `a totals line, got: ${output}`).toBeTruthy();
+    assert.ok(totals, `a totals line, got: ${output}`);
     const [, passed, failed] = totals.match(/^(\d+) passed, (\d+) failed/);
     return `{"passed":${passed},"failed":${failed}}`;
   };
@@ -748,11 +771,11 @@ describe('run.js: the summary file', () => {
     const { root, home } = mkFixture({ 'alpha.test.js': SUITE("test('alpha case', () => {});") });
     const tmp = mkTmp('runner-tmpdir-');
     const env = homeEnv(home, aloneEnv(nodeTempEnv(tmp)));
-    const before = [root, home, tmp].map((dir) => JSON.stringify(treeOf(dir)));
+    const before = [root, home, tmp].map((dir) => treeOf(dir));
     const res = spawnSync('node', [RUNNER], { cwd: root, encoding: 'utf8', env, timeout: SPAWN_DEADLINE });
     const output = (res.stdout || '') + (res.stderr || '');
-    expect(res.status, `exit 0, got: ${output}`).toBe(0);
-    expect([root, home, tmp].map((dir) => JSON.stringify(treeOf(dir))), 'no file added under the root, the home or TMPDIR').toEqual(before);
+    assert.strictEqual(res.status, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual([root, home, tmp].map((dir) => treeOf(dir)), before, 'no file added under the root, the home or TMPDIR');
   });
 
   test('a file holding one line already: the run adds one line of its totals and keeps the first', () => {
@@ -764,8 +787,8 @@ test('two passes', () => {});
 test('three breaks', () => { throw new Error('three breaks'); });
 `),
     }, { held: `${held}\n` });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(lines, `two lines, got: ${output}`).toEqual([held, countsOf(output)]);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(lines, [held, countsOf(output)], `two lines, got: ${output}`);
   });
 
   // The inner runner starts in a folder with its own package.json, which the outer run never reads.
@@ -777,8 +800,8 @@ const path = require('path');
 test('starts a runner of its own', () => {
   const res = spawnSync(process.execPath, [${JSON.stringify(RUNNER)}], { cwd: path.join(__dirname, '..', 'inner'), encoding: 'utf8' });
   const said = (res.stdout || '') + (res.stderr || '');
-  expect(res.status, 'the inner run passed: ' + said).toBe(0);
-  expect(said.includes('inner case 3'), 'the inner run ran its cases: ' + said).toBe(true);
+  assert.strictEqual(res.status, 0, 'the inner run passed: ' + said);
+  assert.strictEqual(said.includes('inner case 3'), true, 'the inner run ran its cases: ' + said);
 });
 `),
     }, {
@@ -787,17 +810,17 @@ test('starts a runner of its own', () => {
         'inner/x.test.js': SUITE("for (const n of [1, 2, 3]) test(`inner case ${n}`, () => {});", HARNESS),
       },
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(lines, `one line, the outer run's, got: ${output}`).toEqual([countsOf(output)]);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(lines, [countsOf(output)], `one line, the outer run's, got: ${output}`);
   });
 
   test('a run stopped before any suite ran: the file holds one line with both counts 0', () => {
     const { code, output, lines } = runSummed({
       'alpha.test.js': SUITE("test('alpha case', () => {});"),
     }, { env: { TEST_DEADLINE: 'abc' } });
-    expect(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${output}`).toBeTruthy();
-    expect(!output.includes('alpha case'), `no suite ran, got: ${output}`).toBeTruthy();
-    expect(lines, `one zero line, got: ${output}`).toEqual(['{"passed":0,"failed":0}']);
+    assert.ok(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${output}`);
+    assert.ok(!output.includes('alpha case'), `no suite ran, got: ${output}`);
+    assert.deepStrictEqual(lines, ['{"passed":0,"failed":0}'], `one zero line, got: ${output}`);
   });
 });
 
@@ -824,30 +847,62 @@ describe('all good', () => {
 });`),
     });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(/^2 passed, 0 failed \(/m.test(plain), `"2 passed, 0 failed", got: ${output}`).toBeTruthy();
-    expect(plain, 'no skip note when nothing skipped').not.toContain('skipped');
-    expect(plain, 'no Failures: block').not.toContain('Failures:');
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(plain, /^2 passed, 0 failed \(/m, `"2 passed, 0 failed", got: ${output}`);
+    assert.ok(!plain.includes('skipped'), 'no skip note when nothing skipped');
+    assert.ok(!plain.includes('Failures:'), 'no Failures: block');
   });
 
   test('a passing test a inside describe outer and inner prints the heading [outer › inner] and ✓ a under it', () => {
     const { code, output } = runSuites({ 'a.test.js': NESTED('') });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const block = blockOf(output, 'test/a.test.js');
-    expect(block.filter((line) => line.startsWith('[')).join('\n'), `the one heading, got: ${output}`).toBe('[outer › inner]');
+    assert.deepStrictEqual(block.filter((line) => line.startsWith('[')), ['[outer › inner]'], `the one heading, got: ${output}`);
     const after = block.slice(block.indexOf('[outer › inner]') + 1).filter(Boolean);
-    expect(after[0], `the case line under the heading, got: ${output}`).toBe('  ✓ a');
+    assert.strictEqual(after[0], '  ✓ a', `the case line under the heading, got: ${output}`);
   });
 
   test('that test failing prints ✗ a, its message, then a frame naming the suite file, and the list names it by its whole path', () => {
     const { code, output } = runSuites({ 'a.test.js': NESTED("throw new Error('the widget broke');") });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const block = blockOf(output, 'test/a.test.js');
     const at = block.indexOf('  ✗ a');
-    expect(at >= 0, `the case line, got: ${output}`).toBeTruthy();
-    expect((block[at + 1] || '').trim(), `the message under it, got: ${output}`).toBe('the widget broke');
-    expect(block.slice(at + 2).some((line) => /a\.test\.js:\d+:\d+/.test(line)), `then the suite file's frame, got: ${output}`).toBeTruthy();
-    expect(listsOf(output).some((line) => line.includes('test/a.test.js › outer › inner › a: the widget broke')), `the failure list, got: ${output}`).toBeTruthy();
+    assert.ok(at >= 0, `the case line, got: ${output}`);
+    assert.strictEqual((block[at + 1] || '').trim(), 'the widget broke', `the message under it, got: ${output}`);
+    assert.ok(block.slice(at + 2).some((line) => /a\.test\.js:\d+:\d+/.test(line)), `then the suite file's frame, got: ${output}`);
+    assert.ok(listsOf(output).some((line) => line.includes('test/a.test.js › outer › inner › a: the widget broke')), `the failure list, got: ${output}`);
+  });
+
+  test('a case failing assert.strictEqual(1, 2, \'the answer\') prints the answer and 1 !== 2 under it', () => {
+    const { code, output } = runSuites({ 'a.test.js': SUITE("test('a', () => { assert.strictEqual(1, 2, 'the answer'); });") });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    const under = afterCase(blockOf(output, 'test/a.test.js'), '  ✗ a');
+    assert.ok(under.includes('the answer') && under.includes('1 !== 2'), `the message and Node's diff, got: ${output}`);
+  });
+
+  test('a case whose t.waitFor times out on assert.ok(false, \'no pid was written\'): the timeout, the assertion\'s message, then the frame of the assert.ok line', () => {
+    const suite = SUITE(`test('waits for a pid', async (t) => {
+  await t.waitFor(
+    () => assert.ok(false, 'no pid was written'),
+    { timeout: 100 },
+  );
+});`);
+    const line = suite.split('\n').findIndex((text) => text.includes('assert.ok(false')) + 1;
+    const { code, output } = runSuites({ 'a.test.js': suite });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    const under = afterCase(blockOf(output, 'test/a.test.js'), '  ✗ waits for a pid');
+    const at = ['waitFor() timed out', 'no pid was written'].map((text) => under.indexOf(text));
+    const frame = under.findIndex((text) => text.includes(`a.test.js:${line}:`));
+    assert.ok(at[0] >= 0 && at[0] < at[1] && at[1] < frame, `the timeout, the message, then the frame at line ${line}, got: ${output}`);
+    assert.deepStrictEqual(['waitFor() timed out', 'no pid was written'].map((text) => under.filter((l) => l === text).length), [1, 1], `each message once, got: ${output}`);
+    assert.ok(listsOf(output).some((l) => l.includes('test/a.test.js › waits for a pid: waitFor() timed out: no pid was written')), `the failure list, got: ${output}`);
+  });
+
+  test('a case throwing an Error with no cause prints its message once', () => {
+    const { code, output } = runSuites({ 'a.test.js': SUITE("test('a', () => { throw new Error('plain'); });") });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    const under = afterCase(blockOf(output, 'test/a.test.js'), '  ✗ a');
+    assert.strictEqual(under.filter((text) => text === 'plain').length, 1, `plain once, got: ${output}`);
   });
 
   test('a case skipped with a reason and a todo case each print a ⊘ line with the reason and sit in the skip list by full name', () => {
@@ -860,16 +915,16 @@ describe('outer', () => {
 });`),
     });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(/^1 passed, 0 failed, 2 cases skipped \(/m.test(plain), `"1 passed, 0 failed, 2 cases skipped", got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(plain, /^1 passed, 0 failed, 2 cases skipped \(/m, `"1 passed, 0 failed, 2 cases skipped", got: ${output}`);
     const block = blockOf(output, 'test/a.test.js');
     for (const line of ['  ⊘ gated: no board', '  ⊘ later: todo']) {
-      expect(block.includes(line), `the block holds "${line}", got: ${output}`).toBeTruthy();
+      assert.ok(block.includes(line), `the block holds "${line}", got: ${output}`);
     }
     for (const name of ['test/a.test.js › outer › gated: no board', 'test/a.test.js › outer › later: todo']) {
-      expect(listsOf(output).some((line) => line.includes(name)), `the skip list names "${name}", got: ${output}`).toBeTruthy();
+      assert.ok(listsOf(output).some((line) => line.includes(name)), `the skip list names "${name}", got: ${output}`);
     }
-    expect(!plain.includes('must not run'), 'the skipped case never ran').toBeTruthy();
+    assert.ok(!plain.includes('must not run'), 'the skipped case never ran');
   });
 
   test('a top-level test with no describe prints its line with no heading, and a list names it <suite> › name', () => {
@@ -878,11 +933,11 @@ describe('outer', () => {
 test('a', () => {});
 test('b', () => { throw new Error('b broke'); });`),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const block = blockOf(output, 'test/a.test.js');
-    expect(block.includes('  ✓ a'), `the case line, got: ${output}`).toBeTruthy();
-    expect(!block.some((line) => line.startsWith('[')), `no heading, got: ${output}`).toBeTruthy();
-    expect(listsOf(output).some((line) => line.includes('test/a.test.js › b: b broke')), `the failure list, got: ${output}`).toBeTruthy();
+    assert.ok(block.includes('  ✓ a'), `the case line, got: ${output}`);
+    assert.doesNotMatch(block.join('\n'), /^\[/m, `no heading, got: ${output}`);
+    assert.ok(listsOf(output).some((line) => line.includes('test/a.test.js › b: b broke')), `the failure list, got: ${output}`);
   });
 
   test('a heading prints each time the describe path changes, and a top-level case after a headed one gets a blank line and no heading', () => {
@@ -895,19 +950,19 @@ describe('outer', () => {
 });
 test('z', () => {});`),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const read = readBlock(blockOf(output, 'test/a.test.js'));
-    expect(read.join('\n'), `the block, got: ${output}`).toBe(['[outer]', '  ✓ x', '[outer › inner]', '  ✓ a', '[outer]', '  ✓ y', '', '  ✓ z'].join('\n'));
+    assert.deepStrictEqual(read, ['[outer]', '  ✓ x', '[outer › inner]', '  ✓ a', '[outer]', '  ✓ y', '', '  ✓ z'], `the block, got: ${output}`);
   });
 
   test('a test holding a subtest heads it [parent], then ✓ kid, a blank line, ✓ parent, and counts 2 passed', () => {
     const { code, output } = runSuites({
       'a.test.js': SUITE("test('parent', async (t) => { await t.test('kid', () => {}); });"),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const read = readBlock(blockOf(output, 'test/a.test.js'));
-    expect(read.join('\n'), `the block, got: ${output}`).toBe(['[parent]', '  ✓ kid', '', '  ✓ parent'].join('\n'));
-    expect(/^2 passed, 0 failed \(/m.test(stripVTControlCharacters(output)), `"2 passed, 0 failed", got: ${output}`).toBeTruthy();
+    assert.deepStrictEqual(read, ['[parent]', '  ✓ kid', '', '  ✓ parent'], `the block, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^2 passed, 0 failed \(/m, `"2 passed, 0 failed", got: ${output}`);
   });
 
   // Node fails the parent too, for the subtest's sake; that is no second failure.
@@ -915,11 +970,11 @@ test('z', () => {});`),
     const { code, output } = runSuites({
       'a.test.js': SUITE("test('parent', async (t) => { await t.test('kid', () => { throw new Error('kid broke'); }); });"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(stripVTControlCharacters(output), 'the totals').toMatch(/^0 passed, 1 failed \(/m);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^0 passed, 1 failed \(/m, 'the totals');
     const named = listsOf(output).filter((line) => line.includes('test/a.test.js ›'));
-    expect(named, `one failure line, got: ${output}`).toHaveLength(1);
-    expect(named[0], 'it names the subtest under its parent').toContain('test/a.test.js › parent › kid: kid broke');
+    assert.strictEqual(named.length, 1, `one failure line, got: ${output}`);
+    assert.ok(named[0].includes('test/a.test.js › parent › kid: kid broke'), 'it names the subtest under its parent');
   });
 
   test('a test holding two subtests, one failing, counts one failure and the passing subtest as passed', () => {
@@ -930,11 +985,11 @@ test('parent', async (t) => {
   await t.test('kid two', () => { throw new Error('kid two broke'); });
 });`),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(stripVTControlCharacters(output), 'the totals').toMatch(/^1 passed, 1 failed \(/m);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^1 passed, 1 failed \(/m, 'the totals');
     const named = listsOf(output).filter((line) => line.includes('test/a.test.js ›'));
-    expect(named, `one failure line, got: ${output}`).toHaveLength(1);
-    expect(named[0], 'it names the failing subtest').toContain('kid two broke');
+    assert.strictEqual(named.length, 1, `one failure line, got: ${output}`);
+    assert.ok(named[0].includes('kid two broke'), 'it names the failing subtest');
   });
 
   test('a case\'s t.diagnostic(\'note\') prints in the block under that case\'s line, and Node\'s own totals lines do not print', () => {
@@ -943,10 +998,10 @@ test('parent', async (t) => {
 test('a', (t) => { t.diagnostic('note'); });
 test('b', () => {});`),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(blockOf(output, 'test/a.test.js').filter(Boolean), `the block, got: ${output}`).toEqual(['  ✓ a', '    note', '  ✓ b']);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(blockOf(output, 'test/a.test.js').filter(Boolean), ['  ✓ a', '    note', '  ✓ b'], `the block, got: ${output}`);
     const nodeTotals = linesOf(output).filter((line) => /^\W*(?:tests|pass) \d+$/.test(line.trim()));
-    expect(nodeTotals, `no tests or pass line of Node's, got: ${output}`).toEqual([]);
+    assert.deepStrictEqual(nodeTotals, [], `no tests or pass line of Node's, got: ${output}`);
   });
 
   test('a describe whose before hook throws prints the hook\'s message in the block and in the failure list', () => {
@@ -957,23 +1012,23 @@ describe('hooked', () => {
   test('a', () => {});
 });`),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(blockOf(output, 'test/a.test.js').some((line) => line.includes('before blew')), `the block, got: ${output}`).toBeTruthy();
-    expect(listsOf(output).some((line) => line.includes('test/a.test.js') && line.includes('before blew')), `the failure list, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(blockOf(output, 'test/a.test.js').some((line) => line.includes('before blew')), `the block, got: ${output}`);
+    assert.ok(listsOf(output).some((line) => line.includes('test/a.test.js') && line.includes('before blew')), `the failure list, got: ${output}`);
   });
 
   test('a suite whose only case is skipped with a reason does not fail', () => {
     const { code, output } = runSuites({ 'a.test.js': SUITE("test('gated', { skip: 'no board' }, () => {});") });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(/^0 passed, 0 failed, 1 case skipped \(/m.test(stripVTControlCharacters(output)), `the one skip, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^0 passed, 0 failed, 1 case skipped \(/m, `the one skip, got: ${output}`);
   });
 
   test('a suite file that registers no case exits 1 and is listed as empty <suite>, registered no test', () => {
     const { code, output } = runSuites({ 'empty.test.js': SUITE('') });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(stripVTControlCharacters(output), 'the totals').toMatch(/^0 passed, 1 failed \(/m);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^0 passed, 1 failed \(/m, 'the totals');
     const listed = listsOf(output).find((line) => line.includes('empty test/empty.test.js'));
-    expect(listed, `the failure list names "empty test/empty.test.js", got: ${output}`).toContain('registered no test');
+    assert.ok(listed.includes('registered no test'), `the failure list names "empty test/empty.test.js", got: ${output}`);
   });
 
   test('a suite in the old shape, one ending on the old self-run line and one only exporting its runner, is listed as a failure and counts no pass', () => {
@@ -981,14 +1036,14 @@ describe('hooked', () => {
       'old-self-run.test.js': OLD_SHAPE(true),
       'old-export.test.js': OLD_SHAPE(false),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(stripVTControlCharacters(output), 'the totals').toMatch(/^0 passed, 2 failed \(/m);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^0 passed, 2 failed \(/m, 'the totals');
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     for (const name of ['test/old-self-run.test.js', 'test/old-export.test.js']) {
-      expect(failures, `the failure list names ${name}`).toContain(name);
+      assert.ok(failures.includes(name), `the failure list names ${name}`);
     }
-    expect(stripVTControlCharacters(output), 'no old case ran').not.toContain('✓ an old case');
+    assert.ok(!stripVTControlCharacters(output).includes('✓ an old case'), 'no old case ran');
   });
 
   test('a suite that throws at load, or will not parse, is one failure named load with its message', () => {
@@ -998,12 +1053,12 @@ throw new Error('broke before any test');
 test('never reached', () => {});`),
       'unparsed.test.js': 'const value = {\n',
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     const load = failures.split('\n').find((line) => line.includes('load test/throws.test.js'));
-    expect(load, `names "load test/throws.test.js" with the message, got: ${failures}`).toContain('broke before any test');
-    expect(failures, 'names the unparsed file as load').toContain('load test/unparsed.test.js');
+    assert.ok(load.includes('broke before any test'), `names "load test/throws.test.js" with the message, got: ${failures}`);
+    assert.ok(failures.includes('load test/unparsed.test.js'), 'names the unparsed file as load');
   });
 
   test('a load error thrown as a class whose name does not end in Error is load <suite> with its message', () => {
@@ -1013,11 +1068,11 @@ class FooFailure extends Error { constructor(m) { super(m); this.name = 'FooFail
 throw new FooFailure('custom');
 test('never reached', () => {});`),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     const load = failures.split('\n').find((line) => line.includes('load test/foo.test.js'));
-    expect(load, `names "load test/foo.test.js" with the message, got: ${failures}`).toMatch(/load test\/foo\.test\.js: .*custom/);
+    assert.match(load, /load test\/foo\.test\.js: .*custom/, `names "load test/foo.test.js" with the message, got: ${failures}`);
   });
 
   // Each throw comes from a timer that fires once its case has ended.
@@ -1026,17 +1081,17 @@ test('never reached', () => {});`),
       'timer.test.js': SUITE("test('passes', () => { setTimeout(() => { throw new Error('a timer blew late'); }); });"),
       'rejects.test.js': SUITE("test('passes', () => { setTimeout(() => { Promise.reject(new Error('a promise rejected late')); }); });"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(stripVTControlCharacters(output), 'the totals').toMatch(/^2 passed, 2 failed \(/m);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^2 passed, 2 failed \(/m, 'the totals');
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     for (const [suite, message] of [['test/timer.test.js', 'a timer blew late'], ['test/rejects.test.js', 'a promise rejected late']]) {
       const block = blockOf(output, suite);
-      expect(block, `${suite}: its case passed`).toContain('  ✓ passes');
-      expect(block.some((line) => line.includes(message)), `${suite}: the message in its block, got: ${output}`).toBeTruthy();
+      assert.ok(block.includes('  ✓ passes'), `${suite}: its case passed`);
+      assert.ok(block.some((line) => line.includes(message)), `${suite}: the message in its block, got: ${output}`);
       const line = failures.split('\n').find((l) => l.includes(`run ${suite}`));
-      expect(line, `${suite}: named run with the message, got: ${failures}`).toContain(message);
-      expect(failures, `${suite}: never named load`).not.toContain(`load ${suite}`);
+      assert.ok(line.includes(message), `${suite}: named run with the message, got: ${failures}`);
+      assert.ok(!failures.includes(`load ${suite}`), `${suite}: never named load`);
     }
   });
 
@@ -1044,13 +1099,13 @@ test('never reached', () => {});`),
     const { code, output } = runSuites({
       'late.test.js': SUITE("test('passes', () => { setTimeout(() => { throw new Error('late one\\nlate two'); }); });"),
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     const lines = failures.split('\n');
     const at = lines.findIndex((line) => line.includes('run test/late.test.js'));
-    expect(lines[at], `the failure line, got: ${failures}`).toMatch(/run test\/late\.test\.js: late one$/);
-    expect(lines[at + 1], `the second line is indented under it, got: ${failures}`).toBe('    late two');
+    assert.match(lines[at], /run test\/late\.test\.js: late one$/, `the failure line, got: ${failures}`);
+    assert.strictEqual(lines[at + 1], '    late two', `the second line is indented under it, got: ${failures}`);
   });
 
   test('a suite\'s stdout and stderr print under its header at the case indent', () => {
@@ -1061,12 +1116,12 @@ test('talks', () => {
   console.error('said on stderr');
 });`),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const lines = linesOf(output);
     const header = lines.indexOf('▶ test/a.test.js');
-    expect(header >= 0, `prints the header, got: ${output}`).toBeTruthy();
+    assert.ok(header >= 0, `prints the header, got: ${output}`);
     for (const said of ['said on stdout', 'said on stderr']) {
-      expect(lines.indexOf(`    ${said}`) > header, `"${said}" prints under the header at the case indent, got: ${output}`).toBeTruthy();
+      assert.ok(lines.indexOf(`    ${said}`) > header, `"${said}" prints under the header at the case indent, got: ${output}`);
     }
   });
 
@@ -1079,12 +1134,12 @@ test('prints a block', () => {
   console.log(${JSON.stringify(block.join('\n'))});
 });`),
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const lines = linesOf(output);
     for (const line of block) {
-      expect(lines.includes(`    ${line}`), `"${line}" at the case indent, got: ${output}`).toBeTruthy();
+      assert.ok(lines.includes(`    ${line}`), `"${line}" at the case indent, got: ${output}`);
     }
-    expect(!lines.some((line) => line.startsWith('# tests')), `no line starts with "# tests", got: ${output}`).toBeTruthy();
+    assert.doesNotMatch(stripVTControlCharacters(output), /^# tests/m, `no line starts with "# tests", got: ${output}`);
   });
 
   test('a todo test that throws is a case skip named todo, never a failure', () => {
@@ -1094,9 +1149,9 @@ test('works', () => {});
 test.todo('pending case', () => { throw new Error('not built yet'); });`),
     });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(/^1 passed, 0 failed, 1 case skipped \(/m.test(plain), `"1 passed, 0 failed, 1 case skipped", got: ${output}`).toBeTruthy();
-    expect(plain.includes('test/a.test.js › pending case: todo'), `lists the todo, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(plain, /^1 passed, 0 failed, 1 case skipped \(/m, `"1 passed, 0 failed, 1 case skipped", got: ${output}`);
+    assert.ok(plain.includes('test/a.test.js › pending case: todo'), `lists the todo, got: ${output}`);
   });
 
   test('a describe body that throws is one failure named by the describe', () => {
@@ -1107,12 +1162,12 @@ describe('the broken group', () => {
 });`),
     });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(/^0 passed, 1 failed \(/m.test(plain), `"0 passed, 1 failed", got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.match(plain, /^0 passed, 1 failed \(/m, `"0 passed, 1 failed", got: ${output}`);
     const failures = failuresOf(output);
-    expect(failures, `a Failures: list, got: ${output}`).toBeTruthy();
+    assert.ok(failures, `a Failures: list, got: ${output}`);
     const broke = failures.split('\n').find((line) => line.includes('test/a.test.js › the broken group'));
-    expect(broke && broke.includes('group exploded'), `names the describe with the message, got: ${failures}`).toBeTruthy();
+    assert.ok(broke && broke.includes('group exploded'), `names the describe with the message, got: ${failures}`);
   });
 
   test('a todo describe is no skip itself; its passing test is one case skip named todo', () => {
@@ -1123,10 +1178,10 @@ describe('the pending group', { todo: true }, () => {
 });`),
     });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(/^0 passed, 0 failed, 1 case skipped \(/m.test(plain), `"0 passed, 0 failed, 1 case skipped", got: ${output}`).toBeTruthy();
-    expect(plain.includes('test/a.test.js › the pending group › inner case: todo'), `lists the inner test as todo, got: ${output}`).toBeTruthy();
-    expect(!listsOf(output).some((line) => line.includes('› the pending group:')), `no skip named by the describe, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(plain, /^0 passed, 0 failed, 1 case skipped \(/m, `"0 passed, 0 failed, 1 case skipped", got: ${output}`);
+    assert.ok(plain.includes('test/a.test.js › the pending group › inner case: todo'), `lists the inner test as todo, got: ${output}`);
+    assert.ok(!listsOf(output).some((line) => line.includes('› the pending group:')), `no skip named by the describe, got: ${output}`);
   });
 
   test('a describe skipped with a reason prints one ⊘ line carrying it, and the totals count none of its cases as passed or failed', () => {
@@ -1138,12 +1193,12 @@ describe('the parked group', { skip: 'no board' }, () => {
 });`),
     });
     const plain = stripVTControlCharacters(output);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(/^0 passed, 0 failed, 1 case skipped \(/m.test(plain), `"0 passed, 0 failed, 1 case skipped", got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(plain, /^0 passed, 0 failed, 1 case skipped \(/m, `"0 passed, 0 failed, 1 case skipped", got: ${output}`);
     const skipped = blockOf(output, 'test/a.test.js').filter((line) => line.includes('⊘'));
-    expect(skipped.length, `one ⊘ line in the block, got: ${output}`).toBe(1);
-    expect(skipped[0].includes('no board'), `it carries the reason, got: ${output}`).toBeTruthy();
-    expect(!plain.includes('parked one') && !plain.includes('parked two'), `its tests are named nowhere, got: ${output}`).toBeTruthy();
+    assert.strictEqual(skipped.length, 1, `one ⊘ line in the block, got: ${output}`);
+    assert.ok(skipped[0].includes('no board'), `it carries the reason, got: ${output}`);
+    assert.ok(!plain.includes('parked one') && !plain.includes('parked two'), `its tests are named nowhere, got: ${output}`);
   });
 
   // Node's runner runs nothing when started inside one of its own test files,
@@ -1156,15 +1211,15 @@ const { spawnSync } = require('child_process');
 test('starts a second run', () => {
   const res = spawnSync(process.execPath, [${JSON.stringify(CORE_BIN)}, 'test'], { cwd: ${JSON.stringify(inner.root)}, encoding: 'utf8' });
   require('fs').writeFileSync(require('path').join(__dirname, '..', 'nested.out'), String(res.stdout) + String(res.stderr));
-  expect(res.status, 'the nested run exits 0').toBe(0);
+  assert.strictEqual(res.status, 0, 'the nested run exits 0');
 });`),
     }, { read: ['nested.out'] });
     fs.rmSync(inner.root, { recursive: true, force: true });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const nested = linesOf(files['nested.out'] || '');
-    expect(nested, `the nested run's heading, got: ${files['nested.out']}`).toContain('▶ test/inner.test.js');
-    expect(nested, 'the nested case ran').toContain('  ✓ the inner case');
-    expect(nested.some((line) => /^1 passed, 0 failed \(/.test(line)), `the nested totals, got: ${files['nested.out']}`).toBeTruthy();
+    assert.ok(nested.includes('▶ test/inner.test.js'), `the nested run's heading, got: ${files['nested.out']}`);
+    assert.ok(nested.includes('  ✓ the inner case'), 'the nested case ran');
+    assert.match(stripVTControlCharacters(files['nested.out'] || ''), /^1 passed, 0 failed \(/m, `the nested totals, got: ${files['nested.out']}`);
   });
 });
 
@@ -1181,11 +1236,11 @@ describe('run.js: finding suites', () => {
         'test/c.test.cjs': "const { test } = require('node:test');\ntest('the cjs case', () => {});\n",
       },
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     for (const name of ['src/checks/a.test.js', 'scripts/b.test.mjs', 'test/c.test.cjs']) {
-      expect(linesOf(output).includes(`▶ ${name}`), `${name} ran, got: ${output}`).toBeTruthy();
+      assert.ok(linesOf(output).includes(`▶ ${name}`), `${name} ran, got: ${output}`);
     }
-    expect(/^3 passed, 0 failed \(\d+(?:\.\d+)?s, 3 suites\)$/m.test(stripVTControlCharacters(output)), `all three counted, got: ${output}`).toBeTruthy();
+    assert.match(stripVTControlCharacters(output), /^3 passed, 0 failed \(\d+(?:\.\d+)?s, 3 suites\)$/m, `all three counted, got: ${output}`);
   });
 
   test('a suite under node_modules/, _fixtures/ or .cache/, and one named _draft.test.js, never run', () => {
@@ -1197,9 +1252,9 @@ describe('run.js: finding suites', () => {
         'node_modules/x.test.js': never, '_fixtures/x.test.js': never, '.cache/x.test.js': never, 'test/_draft.test.js': never,
       },
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(!output.includes('never read'), `none of the four ran, got: ${output}`).toBeTruthy();
-    expect(/^1 passed, 0 failed \(\d+(?:\.\d+)?s, 1 suite\)$/m.test(stripVTControlCharacters(output)), `the one suite counted, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.ok(!output.includes('never read'), `none of the four ran, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^1 passed, 0 failed \(\d+(?:\.\d+)?s, 1 suite\)$/m, `the one suite counted, got: ${output}`);
   });
 
   test('a sub-folder holding its own package.json: its suite never runs from the parent, and runs when the runner starts in it', () => {
@@ -1209,12 +1264,12 @@ describe('run.js: finding suites', () => {
     };
     const ok = { 'ok.test.js': SUITE("test('ok case', () => {});") };
     const parent = runSuites(ok, { files });
-    expect(parent.code, `from the parent: exit 0, got: ${parent.output}`).toBe(0);
-    expect(parent.output.includes('ok case') && !parent.output.includes('the nested case'), `from the parent: only its own suite, got: ${parent.output}`).toBeTruthy();
+    assert.strictEqual(parent.code, 0, `from the parent: exit 0, got: ${parent.output}`);
+    assert.ok(parent.output.includes('ok case') && !parent.output.includes('the nested case'), `from the parent: only its own suite, got: ${parent.output}`);
     const inside = runSuites(ok, { files, cwd: 'sub' });
-    expect(inside.code, `from sub/: exit 0, got: ${inside.output}`).toBe(0);
-    expect(linesOf(inside.output).includes('▶ x.test.js'), `from sub/: the nested suite, named from sub/, got: ${inside.output}`).toBeTruthy();
-    expect(!inside.output.includes('ok case'), `from sub/: nothing above it, got: ${inside.output}`).toBeTruthy();
+    assert.strictEqual(inside.code, 0, `from sub/: exit 0, got: ${inside.output}`);
+    assert.ok(linesOf(inside.output).includes('▶ x.test.js'), `from sub/: the nested suite, named from sub/, got: ${inside.output}`);
+    assert.ok(!inside.output.includes('ok case'), `from sub/: nothing above it, got: ${inside.output}`);
   });
 
   test('dist/x.test.js never runs in a git work tree whose .gitignore names dist/, and runs outside any work tree', () => {
@@ -1224,11 +1279,11 @@ describe('run.js: finding suites', () => {
     };
     const ok = { 'ok.test.js': SUITE("test('ok case', () => {});") };
     const tracked = runSuites(ok, { files });
-    expect(tracked.code, `in git: exit 0, got: ${tracked.output}`).toBe(0);
-    expect(tracked.output.includes('ok case') && !tracked.output.includes('the built case'), `in git: the ignored suite never ran, got: ${tracked.output}`).toBeTruthy();
+    assert.strictEqual(tracked.code, 0, `in git: exit 0, got: ${tracked.output}`);
+    assert.ok(tracked.output.includes('ok case') && !tracked.output.includes('the built case'), `in git: the ignored suite never ran, got: ${tracked.output}`);
     const loose = runSuites(ok, { files, git: false });
-    expect(loose.code, `outside git: exit 0, got: ${loose.output}`).toBe(0);
-    expect(loose.output.includes('ok case') && loose.output.includes('the built case'), `outside git: both ran, got: ${loose.output}`).toBeTruthy();
+    assert.strictEqual(loose.code, 0, `outside git: exit 0, got: ${loose.output}`);
+    assert.ok(loose.output.includes('ok case') && loose.output.includes('the built case'), `outside git: both ran, got: ${loose.output}`);
   });
 
   // git's own wording for the broken index is read from git itself, in the C locale the runner reads it in.
@@ -1242,10 +1297,10 @@ describe('run.js: finding suites', () => {
         said = (git.stderr || '').trim().split(/\r?\n/).pop().replace(/^fatal: /, '');
       },
     });
-    expect(said !== '', 'git itself refused the junk index').toBeTruthy();
-    expect(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${output}`).toBeTruthy();
-    expect(output.includes(said), `names git's message "${said}", got: ${output}`).toBeTruthy();
-    expect(!output.includes('the built case') && !output.includes('ok case'), `no suite ran, got: ${output}`).toBeTruthy();
+    assert.notStrictEqual(said, '', 'git itself refused the junk index');
+    assert.ok(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${output}`);
+    assert.ok(output.includes(said), `names git's message "${said}", got: ${output}`);
+    assert.ok(!output.includes('the built case') && !output.includes('ok case'), `no suite ran, got: ${output}`);
   });
 
   test('a start folder inside a git-ignored folder, one level or two down, holds no suite: No test file found and no stack', () => {
@@ -1256,29 +1311,29 @@ describe('run.js: finding suites', () => {
     };
     for (const cwd of ['ignoredroot', 'ignoredroot/sub']) {
       const { code, output } = runSuites({}, { folder: null, files, cwd });
-      expect(code, `${cwd}: exit 1, got: ${output}`).toBe(1);
-      expect(linesOf(output).some((line) => line.endsWith('No test file found (*.test.js, *.test.mjs, *.test.cjs)')), `${cwd}: the start failure, got: ${output}`).toBeTruthy();
-      expect(!linesOf(output).some((line) => line.trimStart().startsWith('at ')), `${cwd}: no stack line, got: ${output}`).toBeTruthy();
-      expect(!output.includes('level case'), `${cwd}: no suite ran, got: ${output}`).toBeTruthy();
+      assert.strictEqual(code, 1, `${cwd}: exit 1, got: ${output}`);
+      assert.ok(linesOf(output).some((line) => line.endsWith('No test file found (*.test.js, *.test.mjs, *.test.cjs)')), `${cwd}: the start failure, got: ${output}`);
+      assert.ok(!linesOf(output).some((line) => line.trimStart().startsWith('at ')), `${cwd}: no stack line, got: ${output}`);
+      assert.ok(!output.includes('level case'), `${cwd}: no suite ran, got: ${output}`);
     }
   });
 
   test('suiteName over a Windows root and file is the path from the root with forward slashes', () => {
-    expect(suiteName('C:\\repo', 'C:\\repo\\test\\hooks\\x.test.js', path.win32)).toBe('test/hooks/x.test.js');
+    assert.strictEqual(suiteName('C:\\repo', 'C:\\repo\\test\\hooks\\x.test.js', path.win32), 'test/hooks/x.test.js');
   });
 
   test('test/lib/x.test.js runs', () => {
     const { code, output } = runSuites({ 'lib/x.test.js': SUITE("test('the lib case', () => {});", './harness') });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(linesOf(output).includes('▶ test/lib/x.test.js') && output.includes('the lib case'), `the lib suite ran, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.ok(linesOf(output).includes('▶ test/lib/x.test.js') && output.includes('the lib case'), `the lib suite ran, got: ${output}`);
   });
 
   test('suites under tests/ run', () => {
     const { code, output } = runSuites({
       'legacy.test.js': SUITE("test('the tests/ case', () => {});"),
     }, { folder: 'tests' });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(linesOf(output).includes('▶ tests/legacy.test.js') && output.includes('the tests/ case'), `the suite under tests/ ran, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.ok(linesOf(output).includes('▶ tests/legacy.test.js') && output.includes('the tests/ case'), `the suite under tests/ ran, got: ${output}`);
   });
 });
 
@@ -1289,16 +1344,16 @@ describe('run.js: a plugin repo with no host suite', () => {
     const { code, output } = runSuites({ 'node.test.js': SUITE("test('the node case', () => {});") }, {
       files: MOD_FILES, env: { PATH: joinPath(claude.bin, process.env.PATH) },
     });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(claude.started(), `claude was never started, got: ${output}`).toBe(false);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(claude.started(), false, `claude was never started, got: ${output}`);
   });
 
   test('the path test/mods/a.test.ts: exit 1 with No suite matches test/mods/a.test.ts', () => {
     const { code, output } = runSuites({ 'node.test.js': SUITE("test('the node case', () => {});") }, {
       files: MOD_FILES, args: () => ['test/mods/a.test.ts'],
     });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(linesOf(output).some((line) => line.endsWith('No suite matches test/mods/a.test.ts')), `the line naming it, got: ${output}`).toBe(true);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.strictEqual(linesOf(output).some((line) => line.endsWith('No suite matches test/mods/a.test.ts')), true, `the line naming it, got: ${output}`);
   });
 });
 
@@ -1314,10 +1369,10 @@ describe('run.js: a suite runs alone by file', () => {
 
   test('a suite run as node <file> runs its cases, exits 0 when all pass and 1 when one fails', () => {
     const passing = alone(SUITE("test('first case', () => {});\ntest('second case', () => {});"));
-    expect(passing.code, `all pass: exit 0, got: ${passing.output}`).toBe(0);
-    for (const name of ['first case', 'second case']) expect(passing.output, `all pass: ${name} ran`).toContain(name);
+    assert.strictEqual(passing.code, 0, `all pass: exit 0, got: ${passing.output}`);
+    for (const name of ['first case', 'second case']) assert.ok(passing.output.includes(name), `all pass: ${name} ran`);
     const failing = alone(SUITE("test('fine case', () => {});\ntest('broken case', () => { throw new Error('the case broke'); });"));
-    expect(failing.code, `one fails: exit 1, got: ${failing.output}`).toBe(1);
-    expect(failing.output, 'one fails: its message printed').toContain('the case broke');
+    assert.strictEqual(failing.code, 1, `one fails: exit 1, got: ${failing.output}`);
+    assert.ok(failing.output.includes('the case broke'), 'one fails: its message printed');
   });
 });

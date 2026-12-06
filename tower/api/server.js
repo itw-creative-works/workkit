@@ -37,12 +37,10 @@ const CORS_MAX_AGE = 600;
  * The tower server.
  * @param {object} [opts]
  * @param {string} [opts.workflowHome] the user's ~/.workkit
- * @param {string} [opts.markerDir] the keep-awake marker directory
- * @param {string} [opts.stateDir] the statusline cache directory
  * @param {string} [opts.home] overrides ~ for the libs that resolve it
  * @param {number} [opts.idleMinutes] the working/idle threshold
  * @param {string[]} [opts.allowHosts] extra hostnames this tower answers to
- * @param {Function} [opts.exec] (cmd, args) => stdout: the git/gh/ps seam
+ * @param {Function} [opts.exec] (cmd, args) => stdout: the git/gh seam
  * @returns {import('http').Server}
  */
 const createServer = (opts = {}) => {

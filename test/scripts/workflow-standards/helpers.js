@@ -72,6 +72,23 @@ const makeRepo = ({ remote = true, settings = OPT_IN_SHAPES.current } = {}) => {
   return dir;
 };
 
+// A repo whose origin names the kit, so the heal and the ship read it as the kit's own checkout.
+const kitRepo = () => {
+  const repo = makeRepo();
+  spawnSync('git', ['remote', 'set-url', 'origin', 'https://example.invalid/acme/workkit.git'], { cwd: repo });
+  return repo;
+};
+
+// A protection as GitHub answers it: `test` from Actions beside a check of the repo's own.
+const PROTECTED = JSON.stringify({
+  required_status_checks: {
+    strict: true,
+    contexts: ['test', 'lint'],
+    checks: [{ context: 'test', app_id: 15368 }, { context: 'lint', app_id: null }],
+  },
+  enforce_admins: { enabled: true },
+});
+
 // PATH shim: records each `gh` invocation with its argument boundaries (a label
 // description has spaces, so an unquoted expansion must not pass) and answers
 // `label list` and `issue list` from fixtures, through answerStandards.
@@ -93,6 +110,8 @@ const makeGhStub = ({
   const dir = mkTmp('wf-std-');
   const logFile = path.join(dir, 'gh.log');
   const binDir = path.join(dir, 'bin');
+  const putBody = path.join(dir, 'put-body.json');
+  const patchBody = path.join(dir, 'patch-body.json');
   fs.mkdirSync(binDir, { recursive: true });
   writeGh(binDir, {
     log: logFile,
@@ -104,15 +123,17 @@ const makeGhStub = ({
       labeled: Object.fromEntries(Object.entries(labeled).map(([label, numbers]) => [
         label, numbers.map((n) => (typeof n === 'object' ? n : { number: n })),
       ])),
-      protection, protectionBody, patchFails, remoteChecks, repoRead, defaultBranch,
-      putBody: path.join(dir, 'put-body.json'),
-      patchBody: path.join(dir, 'patch-body.json'),
+      protection, protectionBody, patchFails, remoteChecks, repoRead, defaultBranch, putBody, patchBody,
     },
   });
-  return { binDir, logFile, dir };
+  return { binDir, logFile, dir, putBody, patchBody };
 };
 
 const readFile = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+// The body the stub's protection PUT or PATCH sent, parsed, or null when none was sent.
+const bodyOf = (file) => (fs.existsSync(file) ? JSON.parse(readFile(file)) : null);
+const putOf = (stub) => bodyOf(stub.putBody);
+const patchOf = (stub) => bodyOf(stub.patchBody);
 // One argv array per recorded `gh` invocation.
 const ghCalls = (stub) => readArgv(stub.logFile);
 
@@ -219,6 +240,6 @@ const copyKitSiblings = (root) => {
 
 module.exports = {
   copyKitSiblings, WORKFLOW_DIR, SCRIPT, MANIFEST, IGNORE_GLOB, IGNORE_GLOB_ALL, IGNORE_NEGATION,
-  desiredLabels, cleanup, rosterOf, winRosterKey, makeRepo, makeGhStub, readFile, ghCalls,
-  pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome,
+  desiredLabels, cleanup, rosterOf, winRosterKey, makeRepo, kitRepo, PROTECTED, makeGhStub, readFile, ghCalls,
+  putOf, patchOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome,
 };

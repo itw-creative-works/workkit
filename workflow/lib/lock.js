@@ -292,15 +292,16 @@ const holderGone = (dir, first) => {
 
 /**
  * Take the mutex <dir>: its parent made, then a tagged claimDir tried 50 times
- * 100ms apart, or not taken at once when this process cannot write the parent.
- * A failed try retires a lock whose holder ended (retireJudged, holderGone) and
- * claims it on the same try; a folder naming no holder only on the last try,
- * and only when its names are the ones the first failed try saw. Only a caller
- * that took it drops it.
+ * 100ms apart, or until <deadline> where it comes first, or not taken at once
+ * when this process cannot write the parent. A failed try retires a lock whose
+ * holder ended (retireJudged, holderGone) and claims it on the same try; a
+ * folder naming no holder only on the 50th try, and only when its names are the
+ * ones the first failed try saw. Only a caller that took it drops it.
  * @param {string} dir
+ * @param {{deadline?: number}} [options] `deadline`: the time (`Date.now()`'s) past which no try waits, none by default
  * @returns {Promise<boolean>} whether it is held: false after the wait, or at once for a parent it cannot write
  */
-const takeLock = async (dir) => {
+const takeLock = async (dir, { deadline = Infinity } = {}) => {
   const parent = path.dirname(dir);
   try {
     fs.mkdirSync(parent, { recursive: true });
@@ -314,8 +315,9 @@ const takeLock = async (dir) => {
     if (tries === 1 && markPid(lockMark(dir)) === null) first = lockFiles(dir).join(' ');
     const waited = tries >= LOCK_TRIES;
     if (await retireJudged(dir, (at) => holderGone(at, waited ? first : null)) === true && claimTagged(dir)) return true;
-    if (waited) return false;
-    await sleep(LOCK_PAUSE_MS);
+    const left = deadline - Date.now();
+    if (waited || left <= 0) return false;
+    await sleep(Math.min(LOCK_PAUSE_MS, left));
   }
 };
 
@@ -378,24 +380,32 @@ const writeMarker = (file, home, text = '') => {
 };
 
 /**
- * Change the marker <file>'s text under `<file>.lock`: its text read, <edit>
- * applied, and a changed text written through writeMarker, so the sweep runs.
- * With no file there nothing is taken, made or written; a lock not taken in
- * time edits anyway, and a lock taken is dropped on every way out.
+ * Change the marker <file>'s text under `<file>.lock`: its text read, <edit> applied and its answer awaited, a
+ * changed text written through writeMarker (the sweep runs), an edit answering null removing the file.
+ * With no file nothing is taken, made or written, unless `create` hands the edit null under the
+ * lock; a file there it cannot read then rejects, never written over. A lock not taken in time
+ * (takeLock's wait, or by `deadline`) edits anyway; one taken is dropped on every way out.
  * @param {string} file the marker's path (sessionMarkerPath of hooks/mods/markers.js)
  * @param {string} home the machine folder
- * @param {(text: string) => string} edit the text edit
- * @returns {Promise<boolean>} whether it wrote
+ * @param {(text: string|null) => string|null|Promise<string|null>} edit the text edit, null for no file
+ * @param {{create?: boolean, deadline?: number}} [options] `create`: a missing file is made from the edit of null; `deadline`: takeLock's
+ * @returns {Promise<boolean>} whether it wrote or removed, false for an unreadable file without `create`; a failed write or removal rejects
  */
-const editMarker = async (file, home, edit) => {
-  if (!isFile(file)) return false;
+const editMarker = async (file, home, edit, { create = false, deadline } = {}) => {
+  if (!create && !isFile(file)) return false;
   const lock = `${file}.lock`;
-  const locked = await takeLock(lock);
+  const locked = await takeLock(lock, { deadline });
   try {
     const held = readOrNull(file);
-    if (held === null) return false;
-    const text = edit(held);
+    if (held === null && !create) return false;
+    if (held === null && fs.existsSync(file)) throw new Error(`${file} is there but could not be read`);
+    const text = await edit(held);
     if (text === held) return false;
+    if (text === null) {
+      fs.rmSync(file);
+      sweepMarkers(home);
+      return true;
+    }
     writeMarker(file, home, text);
     return true;
   } finally {
@@ -405,5 +415,5 @@ const editMarker = async (file, home, edit) => {
 
 module.exports = {
   claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, sweepMarkers, writeMarker, editMarker,
-  lockTag, markPid, pidAlive, isFile, isDir, DAY_MS,
+  lockTag, markPid, pidAlive, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
 };

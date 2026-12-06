@@ -3,7 +3,8 @@
 // an issue as a list item, and a published document. Prologue: ./helpers.js.
 //
 
-const { describe, before, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, before, test } = require('../../lib/harness');
 const { loadLibs } = require('./helpers');
 
 const ISSUE = {
@@ -38,46 +39,45 @@ before(async () => { ({ format, modal } = await loadLibs()); });
 describe('tower/app: modal - the issue dialog', () => {
   test('a trigger carries the key and the keyboard affordance a div needs', () => {
     const attrs = modal.issueTrigger(ISSUE);
-    expect(attrs.includes('data-issue="ITW/workkit#31"'), 'the repo and number are the key').toBeTruthy();
-    expect(attrs.includes('role="button"') && attrs.includes('tabindex="0"'), 'and it is reachable without a mouse').toBeTruthy();
+    assert.ok(attrs.includes('data-issue="ITW/workkit#31"'), 'the repo and number are the key');
+    assert.ok(attrs.includes('role="button"') && attrs.includes('tabindex="0"'), 'and it is reachable without a mouse');
     // The Board reads that same attribute back off a dragged card to find which
     // issue was moved, so the key has exactly one spelling - format.js's.
-    expect(attrs.includes(`data-issue="${format.issueKey(ISSUE)}"`), 'and the shared key is what the attribute carries').toBeTruthy();
+    assert.ok(attrs.includes(`data-issue="${format.issueKey(ISSUE)}"`), 'and the shared key is what the attribute carries');
   });
 
   test('the external link is the only thing that leaves for GitHub', () => {
     const link = modal.externalLink(ISSUE.url, 'ms-2');
-    expect(link.includes(`href="${ISSUE.url}"`), 'it points at the issue').toBeTruthy();
-    expect(link.includes('target="_blank"') && link.includes('rel="noopener"'), 'in a new tab, safely').toBeTruthy();
-    expect(link.includes('aria-label="Open on GitHub"'), 'and says what it does').toBeTruthy();
-    expect(link.includes('class="omega-tower-external ms-2"'), 'the caller can place it').toBeTruthy();
-    expect(link.includes('<i class="fa-solid fa-arrow-up-right-from-square"'), 'the glyph is the framework\'s one icon mechanism').toBeTruthy();
-    expect(!link.includes('<svg'), 'and not a hand-drawn one the renderer never sees').toBeTruthy();
+    assert.ok(link.includes(`href="${ISSUE.url}"`), 'it points at the issue');
+    assert.ok(link.includes('target="_blank"') && link.includes('rel="noopener"'), 'in a new tab, safely');
+    assert.ok(link.includes('aria-label="Open on GitHub"'), 'and says what it does');
+    assert.ok(link.includes('class="omega-tower-external ms-2"'), 'the caller can place it');
+    assert.ok(link.includes('<i class="fa-solid fa-arrow-up-right-from-square"'), 'the glyph is the framework\'s one icon mechanism');
+    assert.ok(!link.includes('<svg'), 'and not a hand-drawn one the renderer never sees');
   });
 
   test('the dialog says everything the issue knows', () => {
     const parts = modal.issueDialog(ISSUE, render);
-    expect(parts.title.includes('ITW/workkit #31'), 'repo and number').toBeTruthy();
-    expect(parts.title.includes('Issues open in a modal'), 'and the title').toBeTruthy();
-    expect(parts.actions.includes('target="_blank"'), 'the external button is the header action').toBeTruthy();
-    expect(parts.body.includes('>specced<'), 'the status').toBeTruthy();
-    expect(parts.body.includes('>enhancement<') && parts.body.includes('agent:ok'), 'and the chips').toBeTruthy();
-    expect(parts.body.includes('unclaimed') && !parts.body.includes('held by'),
-      'an assignee without agent:claimed holds nothing: an assignee is a person, not the claim').toBeTruthy();
-    expect(/filed .* · updated /.test(parts.body), 'both dates').toBeTruthy();
-    expect(rendered[rendered.length - 1], 'the renderer is handed the raw body, markdown and all').toBe(ISSUE.body);
-    expect(parts.body.includes(`<div class="omega-tower-issue__body"><p data-rendered>${ISSUE.body}</p></div>`), 'and what it answers is the body of the dialog').toBeTruthy();
-    expect(parts.body.includes('2 comments on GitHub'), 'and where the conversation is').toBeTruthy();
+    assert.ok(parts.title.includes('ITW/workkit #31'), 'repo and number');
+    assert.ok(parts.title.includes('Issues open in a modal'), 'and the title');
+    assert.ok(parts.actions.includes('target="_blank"'), 'the external button is the header action');
+    assert.ok(parts.body.includes('>specced<'), 'the status');
+    assert.ok(parts.body.includes('>enhancement<') && parts.body.includes('agent:ok'), 'and the chips');
+    assert.ok(parts.body.includes('unclaimed') && !parts.body.includes('held by'), 'an assignee without agent:claimed holds nothing: an assignee is a person, not the claim');
+    assert.match(parts.body, /filed .* · updated /, 'both dates');
+    assert.strictEqual(rendered[rendered.length - 1], ISSUE.body, 'the renderer is handed the raw body, markdown and all');
+    assert.ok(parts.body.includes(`<div class="omega-tower-issue__body"><p data-rendered>${ISSUE.body}</p></div>`), 'and what it answers is the body of the dialog');
+    assert.ok(parts.body.includes('2 comments on GitHub'), 'and where the conversation is');
   });
 
   test('the held line is the agent:claimed label, never an assignee', () => {
     for (const status of ['specced', 'building']) {
       const claimed = modal.issueDialog({ ...ISSUE, status, agentClaimed: true, assignees: [] }, render);
-      expect(claimed.body.includes('held by workkit-agent[bot]'), `a ${status} issue carrying the label is held by the agent`).toBeTruthy();
-      expect(!claimed.body.includes('unclaimed'), `and a ${status} claim never also reads as unclaimed`).toBeTruthy();
+      assert.ok(claimed.body.includes('held by workkit-agent[bot]'), `a ${status} issue carrying the label is held by the agent`);
+      assert.ok(!claimed.body.includes('unclaimed'), `and a ${status} claim never also reads as unclaimed`);
       const assigned = modal.issueDialog({ ...ISSUE, status, agentClaimed: false, assignees: ['alice'] }, render);
-      expect(assigned.body.includes('unclaimed'), `a ${status} issue with an assignee alone is unclaimed`).toBeTruthy();
-      expect(!assigned.body.includes('held by'), `and its assignee is never named as the holder on a ${status} issue`).toBeTruthy();
+      assert.ok(assigned.body.includes('unclaimed'), `a ${status} issue with an assignee alone is unclaimed`);
+      assert.ok(!assigned.body.includes('held by'), `and its assignee is never named as the holder on a ${status} issue`);
     }
   });
 
@@ -85,40 +85,37 @@ describe('tower/app: modal - the issue dialog', () => {
     // The shared formatter leaves an unreadable date as nothing by default, but
     // a row labelled "filed" has to say something, so the dialog asks for a dash.
     const parts = modal.issueDialog({ ...ISSUE, createdAt: '', updatedAt: '' }, render);
-    expect(parts.body.includes('filed -') && parts.body.includes('updated -'),
-      'a labelled row says a dash rather than trailing off into nothing').toBeTruthy();
+    assert.ok(parts.body.includes('filed -') && parts.body.includes('updated -'), 'a labelled row says a dash rather than trailing off into nothing');
   });
 
   test('the dialog’s status chip is the colour of the column the card came from', () => {
     const parts = modal.issueDialog(ISSUE, render);
-    expect(parts.body.includes(format.statusChip('specced')), 'the dialog draws format.js’s status chip').toBeTruthy();
-    expect(parts.body.includes(`--omega-tone: ${format.statusColor('specced')}`),
-      'so the dialog and the Board column header say specced in one colour').toBeTruthy();
+    assert.ok(parts.body.includes(format.statusChip('specced')), 'the dialog draws format.js’s status chip');
+    assert.ok(parts.body.includes(`--omega-tone: ${format.statusColor('specced')}`), 'so the dialog and the Board column header say specced in one colour');
     const bare = modal.issueDialog({ ...ISSUE, status: '', priority: '', type: '' }, render);
-    expect(!bare.body.includes('omega-badge-tone'), 'and an issue with no status carries no status chip').toBeTruthy();
+    assert.ok(!bare.body.includes('omega-badge-tone'), 'and an issue with no status carries no status chip');
   });
 
   test('the dialog’s type and priority chips wear the card’s glyphs (#136)', () => {
     const parts = modal.issueDialog({ ...ISSUE, type: 'idea', priority: 'low' }, render);
-    expect(parts.body.includes('<i class="fa-solid fa-lightbulb me-1" aria-hidden="true"></i>idea'), 'the type, glyph then word').toBeTruthy();
-    expect(parts.body.includes('<i class="fa-solid fa-angles-down me-1" aria-hidden="true"></i>low'), 'and the priority the same way').toBeTruthy();
-    expect(parts.body.includes(format.typeChip('idea')) && parts.body.includes(format.priorityChip('low')),
-      'both are format.js’s own chips, so the dialog and the card cannot draw one thing two ways').toBeTruthy();
+    assert.ok(parts.body.includes('<i class="fa-solid fa-lightbulb me-1" aria-hidden="true"></i>idea'), 'the type, glyph then word');
+    assert.ok(parts.body.includes('<i class="fa-solid fa-angles-down me-1" aria-hidden="true"></i>low'), 'and the priority the same way');
+    assert.ok(parts.body.includes(format.typeChip('idea')) && parts.body.includes(format.priorityChip('low')), 'both are format.js’s own chips, so the dialog and the card cannot draw one thing two ways');
     const glyphs = Object.values(format.CHIP_GLYPHS).filter((glyph) => parts.body.includes(glyph));
-    expect(glyphs.length, 'and exactly those three - the status chip sitting with them wears its own glyph (#149)').toBe(3);
+    assert.strictEqual(glyphs.length, 3, 'and exactly those three - the status chip sitting with them wears its own glyph (#149)');
   });
 
   test('an issue with nothing on it still opens', () => {
     const bare = modal.issueDialog({ repo: 'r', number: 1, url: 'https://example.com/1', title: 'bare' }, render);
-    expect(bare.body.includes('No description.'), 'an empty body says so').toBeTruthy();
-    expect(bare.body.includes('unclaimed'), 'and nobody holding it says that').toBeTruthy();
-    expect(bare.body.includes('0 comments'), 'a missing count is zero, not undefined').toBeTruthy();
-    expect(bare.body.includes('-'), 'and a missing date is a dash').toBeTruthy();
+    assert.ok(bare.body.includes('No description.'), 'an empty body says so');
+    assert.ok(bare.body.includes('unclaimed'), 'and nobody holding it says that');
+    assert.ok(bare.body.includes('0 comments'), 'a missing count is zero, not undefined');
+    assert.ok(bare.body.includes('-'), 'and a missing date is a dash');
   });
 
   test('a truncated body admits it', () => {
     const cut = modal.issueDialog({ ...ISSUE, bodyTruncated: true }, render);
-    expect(cut.body.includes('the rest is on GitHub'), 'the dialog says what it is not showing').toBeTruthy();
+    assert.ok(cut.body.includes('the rest is on GitHub'), 'the dialog says what it is not showing');
   });
 
   test('a blocked issue’s dialog says the question it is waiting on, and no other one does (#205)', () => {
@@ -126,33 +123,27 @@ describe('tower/app: modal - the issue dialog', () => {
     // signal the sweep carries. Only `blocked` draws it: the newest comment on a
     // moving issue is not a question anybody waits on.
     const blocked = modal.issueDialog({ ...ISSUE, status: 'blocked', lastComment: 'Which of the two?' }, render);
-    expect(blocked.body.includes('Which of the two?'), 'the question is in the dialog').toBeTruthy();
-    expect(blocked.body.includes('<strong>Open question</strong>'), 'labelled as what it is').toBeTruthy();
+    assert.ok(blocked.body.includes('Which of the two?'), 'the question is in the dialog');
+    assert.ok(blocked.body.includes('<strong>Open question</strong>'), 'labelled as what it is');
     const alertBlock = (blocked.body.match(/<div class="alert alert-danger[^>]*>[\s\S]*?<\/div>/) || [''])[0];
-    expect(alertBlock.includes('omega-tower-issue__question') && !alertBlock.includes('omega-micro'),
-      'in a danger alert with plain-case text, never the muted small-caps line').toBeTruthy();
+    assert.ok(alertBlock.includes('omega-tower-issue__question') && !alertBlock.includes('omega-micro'), 'in a danger alert with plain-case text, never the muted small-caps line');
     const moving = modal.issueDialog({ ...ISSUE, status: 'qa', lastComment: 'shipped it' }, render);
-    expect(!moving.body.includes('shipped it') && !moving.body.includes('omega-tower-issue__question'),
-      'an issue that is moving draws none - its last comment is not a question').toBeTruthy();
+    assert.ok(!moving.body.includes('shipped it') && !moving.body.includes('omega-tower-issue__question'), 'an issue that is moving draws none - its last comment is not a question');
     const silent = modal.issueDialog({ ...ISSUE, status: 'blocked', lastComment: '' }, render);
-    expect(!silent.body.includes('omega-tower-issue__question'),
-      'and a blocked issue nobody has commented on draws none either').toBeTruthy();
+    assert.ok(!silent.body.includes('omega-tower-issue__question'), 'and a blocked issue nobody has commented on draws none either');
     const hostile = modal.issueDialog({ ...ISSUE, status: 'blocked', lastComment: '<img src=x onerror=alert(1)>' }, render);
-    expect(!hostile.body.includes('<img'), 'a comment is remote text like every other value here').toBeTruthy();
-    expect(hostile.body.includes('&lt;img src=x'), 'and shows as what it says').toBeTruthy();
+    assert.ok(!hostile.body.includes('<img'), 'a comment is remote text like every other value here');
+    assert.ok(hostile.body.includes('&lt;img src=x'), 'and shows as what it says');
   });
 
   test('a mount without a renderer fails there, not at the first click', () => {
-    let thrown = null;
-    try {
-      // The scope stub keeps Node's missing `document` (the destructuring
-      // default) out of the way - the guard is what is under test.
-      modal.mountIssueModal({ scope: {} });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown, 'the missing renderer is refused at the mount').toBeTruthy();
-    expect(thrown.message.includes('render'), 'and the error names what is missing').toBeTruthy();
+    // The scope stub keeps Node's missing `document` (the destructuring
+    // default) out of the way - the guard is what is under test.
+    assert.throws(
+      () => modal.mountIssueModal({ scope: {} }),
+      { message: /render/ },
+      'the missing renderer is refused at the mount, and the error names what is missing',
+    );
   });
 
   test('every field the dialog writes itself reaches it as text', () => {
@@ -162,9 +153,9 @@ describe('tower/app: modal - the issue dialog', () => {
       assignees: ['<b>me</b>'],
       status: '<i>x</i>',
     }, render);
-    expect(!nasty.title.includes('<img'), 'the title is escaped').toBeTruthy();
-    expect(!nasty.body.includes('<b>me</b>'), 'the handle is escaped').toBeTruthy();
-    expect(!nasty.body.includes('<i>x</i>'), 'and so is the status chip').toBeTruthy();
+    assert.ok(!nasty.title.includes('<img'), 'the title is escaped');
+    assert.ok(!nasty.body.includes('<b>me</b>'), 'the handle is escaped');
+    assert.ok(!nasty.body.includes('<i>x</i>'), 'and so is the status chip');
     // The body is the one field this file does not escape itself: it is the
     // renderer's, which escapes first (@omega.js/client's utilities suite).
   });
@@ -186,13 +177,13 @@ describe('tower/app: modal - what an issue depends on', () => {
 
   test('the board’s edges read both ways - what an issue waits on, and what waits on it', () => {
     const waiting = modal.dependencies(WAITER, BOARD);
-    expect(waiting.waitsOn.length, 'the waiter waits on one issue').toBe(1);
-    expect(waiting.waitsOn[0].number, 'the blocker, as the board’s own object').toBe(10);
-    expect(waiting.blocks.length, 'and nothing waits on it').toBe(0);
+    assert.strictEqual(waiting.waitsOn.length, 1, 'the waiter waits on one issue');
+    assert.strictEqual(waiting.waitsOn[0].number, 10, 'the blocker, as the board’s own object');
+    assert.strictEqual(waiting.blocks.length, 0, 'and nothing waits on it');
 
     const blocker = modal.dependencies(BLOCKER, BOARD);
-    expect(blocker.waitsOn.length, 'the blocker waits on nothing').toBe(0);
-    expect(blocker.blocks.map((one) => one.number).join(','), 'and the inverse is read off the same payload - both of them, the cross-repo one included').toBe('11,12');
+    assert.strictEqual(blocker.waitsOn.length, 0, 'the blocker waits on nothing');
+    assert.deepStrictEqual(blocker.blocks.map((one) => one.number), [11, 12], 'and the inverse is read off the same payload - both of them, the cross-repo one included');
   });
 
   test('a blocker the board is no longer carrying is satisfied, exactly as on a card', () => {
@@ -200,21 +191,20 @@ describe('tower/app: modal - what an issue depends on', () => {
     // because a closed one is nothing to wait for. The dialog may not answer that
     // question a second way.
     const gone = modal.dependencies({ ...ISSUE, number: 13, blockedBy: [{ repo: 'ITW/workkit', number: 999 }] }, BOARD);
-    expect(gone.waitsOn.length, 'nothing to wait for').toBe(0);
-    expect(modal.dependencies(WAITER, []).waitsOn.length, 'and a board that answered with nothing says nothing either').toBe(0);
+    assert.strictEqual(gone.waitsOn.length, 0, 'nothing to wait for');
+    assert.strictEqual(modal.dependencies(WAITER, []).waitsOn.length, 0, 'and a board that answered with nothing says nothing either');
   });
 
   test('the dialog names both directions, each one opening the issue it names', () => {
     const waiting = modal.issueDialog(WAITER, render, BOARD);
-    expect(waiting.body.includes('waits on'), 'the waiter says what it waits on').toBeTruthy();
-    expect(!waiting.body.includes('blocks'), 'and says nothing about blocking, since it blocks nothing').toBeTruthy();
-    expect(/data-issue="ITW\/workkit#10" role="button" tabindex="0">#10</.test(waiting.body),
-      'the blocker is named the short way in its own repo, and is the trigger that opens ITS dialog').toBeTruthy();
+    assert.ok(waiting.body.includes('waits on'), 'the waiter says what it waits on');
+    assert.ok(!waiting.body.includes('blocks'), 'and says nothing about blocking, since it blocks nothing');
+    assert.match(waiting.body, /data-issue="ITW\/workkit#10" role="button" tabindex="0">#10</, 'the blocker is named the short way in its own repo, and is the trigger that opens ITS dialog');
 
     const blocker = modal.issueDialog(BLOCKER, render, BOARD);
-    expect(blocker.body.includes('blocks'), 'the blocker says what it is holding up').toBeTruthy();
-    expect(/data-issue="ITW\/workkit#11"[^>]*>#11</.test(blocker.body), 'the issue in the same repo, the short way').toBeTruthy();
-    expect(/data-issue="ITW\/other#12"[^>]*>ITW\/other#12</.test(blocker.body), 'and the one in another repo with its slug - `#12` there is a different issue').toBeTruthy();
+    assert.ok(blocker.body.includes('blocks'), 'the blocker says what it is holding up');
+    assert.match(blocker.body, /data-issue="ITW\/workkit#11"[^>]*>#11</, 'the issue in the same repo, the short way');
+    assert.match(blocker.body, /data-issue="ITW\/other#12"[^>]*>ITW\/other#12</, 'and the one in another repo with its slug - `#12` there is a different issue');
   });
 
   test('a dependency opens in the tower, never in a new tab', () => {
@@ -223,45 +213,43 @@ describe('tower/app: modal - what an issue depends on', () => {
     // GitHub page instead of the dialog it is there to open.
     const blocker = modal.issueDialog(BLOCKER, render, BOARD);
     const start = blocker.body.indexOf('blocks');
-    expect(start > 0, 'the line is drawn').toBeTruthy();
+    assert.ok(start > 0, 'the line is drawn');
     const line = blocker.body.slice(start, blocker.body.indexOf('omega-tower-issue__body'));
-    expect(line.includes('#11'), 'and it is the one carrying the references').toBeTruthy();
-    expect(!line.includes('<a '), 'no anchor in it - an anchor would leave for GitHub instead').toBeTruthy();
+    assert.ok(line.includes('#11'), 'and it is the one carrying the references');
+    assert.ok(!line.includes('<a '), 'no anchor in it - an anchor would leave for GitHub instead');
   });
 
   test('an issue that neither waits nor blocks draws no line at all', () => {
     const alone = modal.issueDialog(ISSUE, render, BOARD);
-    expect(!alone.body.includes('waits on'), 'no label with nothing under it').toBeTruthy();
-    expect(!alone.body.includes('blocks'), 'in either direction').toBeTruthy();
-    expect(!alone.body.includes('gap-1 mb-3'),
-      'and no empty row where the line would have been - omission is the container, not just the words').toBeTruthy();
-    expect(!modal.issueDialog(WAITER, render).body.includes('waits on'),
-      'and a dialog handed no board at all says nothing rather than guessing').toBeTruthy();
+    assert.ok(!alone.body.includes('waits on'), 'no label with nothing under it');
+    assert.ok(!alone.body.includes('blocks'), 'in either direction');
+    assert.ok(!alone.body.includes('gap-1 mb-3'), 'and no empty row where the line would have been - omission is the container, not just the words');
+    assert.ok(!modal.issueDialog(WAITER, render).body.includes('waits on'), 'and a dialog handed no board at all says nothing rather than guessing');
   });
 
   test('a hostile repo name reaches the dependency line as text', () => {
     const nasty = modal.issueDialog(BLOCKER, render, [
       BLOCKER, { ...WAITER, repo: '<img src=x onerror=alert(1)>' },
     ]);
-    expect(!nasty.body.includes('<img'), 'the slug is escaped like every other remote value').toBeTruthy();
+    assert.ok(!nasty.body.includes('<img'), 'the slug is escaped like every other remote value');
   });
 });
 
 describe('tower/app: modal - an issue as a list item', () => {
   test('a list item keeps its list semantics and puts the button inside it', () => {
     const item = modal.issueItem(ISSUE, '<span>body</span>', { item: 'py-1', inner: 'd-flex gap-2' });
-    expect(/^<li class="omega-tower-issue py-1">/.test(item), 'the li carries the card class and the row\'s spacing').toBeTruthy();
+    assert.match(item, /^<li class="omega-tower-issue py-1">/, 'the li carries the card class and the row\'s spacing');
     // The whole point: an <li> given a role stops being a list item, so the
     // role, the tab stop and the key the dialog opens on all sit one level in.
-    expect(!/<li[^>]*role=/.test(item), 'and no role at all - the list stays a list').toBeTruthy();
-    expect(/<div class="omega-interactive d-flex gap-2" data-issue="ITW\/workkit#31" role="button" tabindex="0">/.test(item), 'the inner element is the click target, with the layout classes on it').toBeTruthy();
-    expect(item.includes('<span>body</span>'), 'and the content is inside that').toBeTruthy();
+    assert.doesNotMatch(item, /<li[^>]*role=/, 'and no role at all - the list stays a list');
+    assert.match(item, /<div class="omega-interactive d-flex gap-2" data-issue="ITW\/workkit#31" role="button" tabindex="0">/, 'the inner element is the click target, with the layout classes on it');
+    assert.ok(item.includes('<span>body</span>'), 'and the content is inside that');
   });
 
   test('an item given no classes draws neither a dangling space nor an empty attribute', () => {
     const bare = modal.issueItem(ISSUE, 'x');
-    expect(bare.includes('class="omega-tower-issue"'), 'the li is just the card class').toBeTruthy();
-    expect(bare.includes('class="omega-interactive"'), 'and the trigger just the affordance').toBeTruthy();
+    assert.ok(bare.includes('class="omega-tower-issue"'), 'the li is just the card class');
+    assert.ok(bare.includes('class="omega-interactive"'), 'and the trigger just the affordance');
   });
 });
 
@@ -279,45 +267,44 @@ describe('tower/app: modal - a published brief or summary', () => {
 
   test('a document card opens the dialog, names the post and links it', () => {
     const item = modal.documentItem(DOCUMENT);
-    expect(/^<li class="omega-tower-issue">/.test(item), 'the card wears the class the stylesheet reveals the external link from').toBeTruthy();
-    expect(!/<li[^>]*role=/.test(item), 'and carries no role of its own - the archive stays a list').toBeTruthy();
-    expect(item.includes(`data-document="${DOCUMENT.url}" role="button" tabindex="0"`), 'the whole card is the trigger, keyed by the post it opens').toBeTruthy();
-    expect(item.includes(`href="${DOCUMENT.url}"`) && item.includes('omega-tower-external'),
-      'and github.com is reached only through the one button every card leaves by').toBeTruthy();
+    assert.match(item, /^<li class="omega-tower-issue">/, 'the card wears the class the stylesheet reveals the external link from');
+    assert.doesNotMatch(item, /<li[^>]*role=/, 'and carries no role of its own - the archive stays a list');
+    assert.ok(item.includes(`data-document="${DOCUMENT.url}" role="button" tabindex="0"`), 'the whole card is the trigger, keyed by the post it opens');
+    assert.ok(item.includes(`href="${DOCUMENT.url}"`) && item.includes('omega-tower-external'), 'and github.com is reached only through the one button every card leaves by');
   });
 
   test('a card is never a bare title row - it says what it is, when, and how it opens', () => {
     const item = modal.documentItem({ ...DOCUMENT, kind: 'summary', title: 'daily: 2026-08-18' });
-    expect(item.includes('daily: 2026-08-18'), 'the title is on it').toBeTruthy();
-    expect(/summary · /.test(item), 'beside what kind of document it is and the day it was published').toBeTruthy();
-    expect(item.includes('HEADLINE: two issues are waiting on you.'), 'and its own first line, which is the only honest summary of it').toBeTruthy();
+    assert.ok(item.includes('daily: 2026-08-18'), 'the title is on it');
+    assert.match(item, /summary · /, 'beside what kind of document it is and the day it was published');
+    assert.ok(item.includes('HEADLINE: two issues are waiting on you.'), 'and its own first line, which is the only honest summary of it');
   });
 
   test('the dialog is the whole text, through the renderer that escapes first', () => {
     const seen = [];
     const parts = modal.documentDialog(DOCUMENT, (text) => { seen.push(text); return '<p>rendered</p>'; });
-    expect(seen[0], 'the body is handed to the renderer whole - the card excerpt is not what opens').toBe(DOCUMENT.body);
-    expect(parts.body.includes('<p>rendered</p>'), 'and what comes back is what the dialog shows').toBeTruthy();
-    expect(parts.body.includes('omega-tower-issue__body'), 'in the surface the stylesheet gives a rendered body').toBeTruthy();
-    expect(parts.actions.includes(DOCUMENT.url), 'the header carries the one link that leaves for GitHub').toBeTruthy();
-    expect(parts.title.includes('brief: 2026-08-19'), 'and the title is the post’s own').toBeTruthy();
+    assert.strictEqual(seen[0], DOCUMENT.body, 'the body is handed to the renderer whole - the card excerpt is not what opens');
+    assert.ok(parts.body.includes('<p>rendered</p>'), 'and what comes back is what the dialog shows');
+    assert.ok(parts.body.includes('omega-tower-issue__body'), 'in the surface the stylesheet gives a rendered body');
+    assert.ok(parts.actions.includes(DOCUMENT.url), 'the header carries the one link that leaves for GitHub');
+    assert.ok(parts.title.includes('brief: 2026-08-19'), 'and the title is the post’s own');
   });
 
   test('a hostile title is text on the card and text in the dialog', () => {
     const nasty = { ...DOCUMENT, title: '<img src=x onerror=alert(1)>', body: '' };
-    expect(!modal.documentItem(nasty).includes('<img'), 'a title off a Discussion is escaped on the card').toBeTruthy();
+    assert.ok(!modal.documentItem(nasty).includes('<img'), 'a title off a Discussion is escaped on the card');
     const parts = modal.documentDialog(nasty, () => '');
-    expect(!parts.title.includes('<img'), 'and in the dialog').toBeTruthy();
-    expect(parts.body.includes('published with nothing in it'), 'while a post with no text says so rather than opening blank').toBeTruthy();
+    assert.ok(!parts.title.includes('<img'), 'and in the dialog');
+    assert.ok(parts.body.includes('published with nothing in it'), 'while a post with no text says so rather than opening blank');
   });
 
   test('the card’s line is the document’s first line, plain and short', () => {
-    expect(modal.excerpt('# The heading\n\nthe rest of it'), 'the markdown that made it a heading is not drawn as text').toBe('The heading');
-    expect(modal.excerpt('> what somebody said'), 'nor the quote mark').toBe('what somebody said');
-    expect(modal.excerpt('\n\n   spaced    out   \nsecond line'), 'the first line with something on it, whitespace collapsed').toBe('spaced out');
-    expect(modal.excerpt(''), 'and nothing at all where there is nothing to say').toBe('');
+    assert.strictEqual(modal.excerpt('# The heading\n\nthe rest of it'), 'The heading', 'the markdown that made it a heading is not drawn as text');
+    assert.strictEqual(modal.excerpt('> what somebody said'), 'what somebody said', 'nor the quote mark');
+    assert.strictEqual(modal.excerpt('\n\n   spaced    out   \nsecond line'), 'spaced out', 'the first line with something on it, whitespace collapsed');
+    assert.strictEqual(modal.excerpt(''), '', 'and nothing at all where there is nothing to say');
     const long = modal.excerpt(`${'x'.repeat(400)}\nsecond`);
-    expect(long.length <= 180, `a card stays a card: ${long.length} characters`).toBeTruthy();
-    expect(long.endsWith('…'), 'and says that it trailed off').toBeTruthy();
+    assert.ok(long.length <= 180, `a card stays a card: ${long.length} characters`);
+    assert.ok(long.endsWith('…'), 'and says that it trailed off');
   });
 });

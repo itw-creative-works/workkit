@@ -6,12 +6,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../../lib/harness');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
 const {
-  cloudWorld, assertSame, assertOk, printedJson, writes, routes,
+  cloudWorld, assertOk, printedJson, writes, routes,
 } = require('../../lib/identity');
 
 const CREATED = '2026-10-20T08:00:00Z';
@@ -103,14 +104,13 @@ describe('identity/gh in a cloud session: auth', () => {
     const res = runCloud(['auth', 'status'], { api: { 'GET user': { body: { login: 'octocat', id: 583231, type: 'User' } } } });
     assertOk(res, 'auth status with a login');
     const lines = `${res.stdout}${res.stderr}`.split('\n').filter((l) => l.trim());
-    expect(lines.length, `one line, got: ${JSON.stringify(lines)}`).toBe(1);
-    expect(lines[0].includes('octocat'), `the line names the login, got: ${lines[0]}`).toBeTruthy();
-    expect(res.requests.some((r) => r.method === 'GET' && r.path === 'user'), `it asked gh api user, got: ${JSON.stringify(res.requests)}`).toBeTruthy();
+    assert.strictEqual(lines.length, 1, `one line, got: ${JSON.stringify(lines)}`);
+    assert.ok(lines[0].includes('octocat'), `the line names the login, got: ${lines[0]}`);
+    assert.ok(res.requests.some((r) => r.method === 'GET' && r.path === 'user'), `it asked gh api user, got: ${JSON.stringify(res.requests)}`);
 
     const none = runCloud(['auth', 'status'], { api: { 'GET user': { body: { login: '' } } } });
-    expect(none.code, `an empty login exits 1, stdout: ${none.stdout}, stderr: ${none.stderr}`).toBe(1);
-    expect(none.stderr.includes('You are not logged into any GitHub hosts. To log in, run: gh auth login'),
-      `with gh's not-logged-in line, got: ${none.stderr}`).toBeTruthy();
+    assert.strictEqual(none.code, 1, `an empty login exits 1, stdout: ${none.stdout}, stderr: ${none.stderr}`);
+    assert.ok(none.stderr.includes('You are not logged into any GitHub hosts. To log in, run: gh auth login'), `with gh's not-logged-in line, got: ${none.stderr}`);
   });
 });
 
@@ -124,20 +124,20 @@ describe('identity/gh in a cloud session: issue reads', () => {
 
     const res = runCloud(list('1000'), { api });
     assertOk(res, 'issue list');
-    expect(res.requests.length > 0, 'it asked gh api').toBeTruthy();
+    assert.ok(res.requests.length > 0, 'it asked gh api');
     const first = res.requests[0];
-    assertSame([first.method, first.path], ['GET', 'repos/acme/rostered/issues'], 'the issues route of the cwd\'s repo');
-    assertSame([first.query.state, first.query.labels, first.query.per_page], ['open', 'status:building', '100'],
+    assert.deepStrictEqual([first.method, first.path], ['GET', 'repos/acme/rostered/issues'], 'the issues route of the cwd\'s repo');
+    assert.deepStrictEqual([first.query.state, first.query.labels, first.query.per_page], ['open', 'status:building', '100'],
       `with state, labels and per_page, got: ${JSON.stringify(first.query)}`);
     const printed = printedJson(res, 'issue list');
-    assertSame(printed.map((i) => i.number), LISTED, 'every issue on both pages, in order, #250 the pull request dropped');
-    assertSame(printed[0].labels.map((l) => l.name), ['status:building', 'agent:claimed'], 'labels[].name');
-    expect(printed[0].updatedAt, 'updatedAt is the issue\'s updated_at').toBe('2026-10-27T09:15:00Z');
-    expect(printed[101].updatedAt, 'and on the second page too').toBe(UPDATED);
+    assert.deepStrictEqual(printed.map((i) => i.number), LISTED, 'every issue on both pages, in order, #250 the pull request dropped');
+    assert.deepStrictEqual(printed[0].labels.map((l) => l.name), ['status:building', 'agent:claimed'], 'labels[].name');
+    assert.strictEqual(printed[0].updatedAt, '2026-10-27T09:15:00Z', 'updatedAt is the issue\'s updated_at');
+    assert.strictEqual(printed[101].updatedAt, UPDATED, 'and on the second page too');
 
     const capped = runCloud(list('5'), { api });
     assertOk(capped, 'issue list --limit 5');
-    assertSame(printedJson(capped, '--limit 5').map((i) => i.number), [300, 299, 298, 297, 296], '--limit caps the array');
+    assert.deepStrictEqual(printedJson(capped, '--limit 5').map((i) => i.number), [300, 299, 298, 297, 296], '--limit caps the array');
 
     for (const [label, args, env] of [
       ['--repo', [...list('1000'), '--repo', 'other/rostered'], {}],
@@ -145,8 +145,8 @@ describe('identity/gh in a cloud session: issue reads', () => {
     ]) {
       const other = runCloud(args, { api, env });
       assertOk(other, `issue list, repo from ${label}`);
-      assertSame(other.requests.map((r) => r.path), ['repos/other/rostered/issues'], `${label} picks the repo`);
-      assertSame(printedJson(other, label).map((i) => i.number), [12], `${label}: that repo's issues`);
+      assert.deepStrictEqual(other.requests.map((r) => r.path), ['repos/other/rostered/issues'], `${label} picks the repo`);
+      assert.deepStrictEqual(printedJson(other, label).map((i) => i.number), [12], `${label}: that repo's issues`);
     }
   });
 
@@ -157,14 +157,14 @@ describe('identity/gh in a cloud session: issue reads', () => {
     const api = { 'GET search/issues': { pages: [page([12, 11]), page([10])] } };
     const res = runCloud(['issue', 'list', '--search', 'no:assignee sort:created-asc', '--json', 'number,labels'], { api });
     assertOk(res, 'issue list --search');
-    assertSame(res.requests.map((r) => [r.method, r.path]), [['GET', 'search/issues']], 'one search request');
+    assert.deepStrictEqual(res.requests.map((r) => [r.method, r.path]), [['GET', 'search/issues']], 'one search request');
     const terms = res.requests[0].query.q.split(/\s+/);
     for (const term of ['repo:acme/rostered', 'is:issue', 'state:open', 'no:assignee', 'sort:created-asc']) {
-      expect(terms.includes(term), `the query carries ${term}, got: ${res.requests[0].query.q}`).toBeTruthy();
+      assert.ok(terms.includes(term), `the query carries ${term}, got: ${res.requests[0].query.q}`);
     }
     const printed = printedJson(res, 'issue list --search');
-    assertSame(printed.map((i) => i.number), [12, 11, 10], 'every page\'s items, in order');
-    assertSame(printed[0].labels.map((l) => l.name), ['status:qa'], 'labels[].name');
+    assert.deepStrictEqual(printed.map((i) => i.number), [12, 11, 10], 'every page\'s items, in order');
+    assert.deepStrictEqual(printed[0].labels.map((l) => l.name), ['status:qa'], 'labels[].name');
   });
 
   test('case 2: issue list with no --json prints gh\'s plain rows: number, state, title, labels in their order, updatedAt', async () => {
@@ -179,11 +179,11 @@ describe('identity/gh in a cloud session: issue reads', () => {
     };
     const res = runCloud(['issue', 'list'], { api });
     assertOk(res, 'issue list');
-    expect(res.stdout, 'gh\'s rows, the pull request dropped').toBe([
+    assert.strictEqual(res.stdout, [
       '9\tOPEN\tItem 9\ttype:bug, status:qa\t2026-10-28T21:38:46Z',
       '8\tOPEN\tItem 8\tstatus:building\t2026-10-27T09:15:00Z',
       '',
-    ].join('\n'));
+    ].join('\n'), 'gh\'s rows, the pull request dropped');
   });
 
   test('case 3: issue view reads the issue and its comments and prints them with gh\'s field names, state upper-cased', async () => {
@@ -201,18 +201,18 @@ describe('identity/gh in a cloud session: issue reads', () => {
     const res = runCloud(['issue', 'view', '7', '--json', 'state,labels,comments,url,body'], { api });
     assertOk(res, 'issue view');
     const view = printedJson(res, 'issue view');
-    expect(view.state, 'state as gh prints it').toBe('OPEN');
-    expect(view.url, 'url is the issue\'s page').toBe('https://github.com/acme/rostered/issues/7');
-    expect(view.body, 'body').toBe('The body of #7.\n\n## Spec\nIt works.');
-    assertSame(view.labels.map((l) => l.name), ['status:qa', 'type:bug'], 'labels[].name');
-    assertSame(view.comments.map((c) => [c.body, c.author.login, c.createdAt]), [
+    assert.strictEqual(view.state, 'OPEN', 'state as gh prints it');
+    assert.strictEqual(view.url, 'https://github.com/acme/rostered/issues/7', 'url is the issue\'s page');
+    assert.strictEqual(view.body, 'The body of #7.\n\n## Spec\nIt works.', 'body');
+    assert.deepStrictEqual(view.labels.map((l) => l.name), ['status:qa', 'type:bug'], 'labels[].name');
+    assert.deepStrictEqual(view.comments.map((c) => [c.body, c.author.login, c.createdAt]), [
       ['Claimed.', 'octocat', '2026-10-28T20:00:00Z'],
       ['Parked.\nProof: green.', 'hubot', '2026-10-28T21:00:00Z'],
     ], 'comments[].body, author.login and createdAt');
 
     const bare = runCloud(['issue', 'view', '7', '--json', 'state,labels'], { api });
     assertOk(bare, 'issue view without comments');
-    assertSame(bare.requests.map((r) => r.path), ['repos/acme/rostered/issues/7'], 'no comments asked, no /comments request');
+    assert.deepStrictEqual(bare.requests.map((r) => r.path), ['repos/acme/rostered/issues/7'], 'no comments asked, no /comments request');
   });
 
   test('case 3: issue view and issue view --comments with no --json print gh\'s plain text', async () => {
@@ -231,18 +231,18 @@ describe('identity/gh in a cloud session: issue reads', () => {
     };
     const view = runCloud(['issue', 'view', '7'], { api });
     assertOk(view, 'issue view');
-    expect(view.stdout, 'gh\'s header, labels sorted, then the body').toBe([
+    assert.strictEqual(view.stdout, [
       'title:\tItem 7', 'state:\tOPEN', 'author:\toctocat', 'labels:\tstatus:qa, type:bug', 'comments:\t2',
       'assignees:\t', 'projects:\t', 'milestone:\t', 'issue-type:\t', 'parent:\t', 'sub-issues:\t',
       'sub-issues-completed:\t', 'blocked-by:\t', 'blocking:\t', 'number:\t7', '--', 'The body of #7.', '', '',
-    ].join('\n'));
+    ].join('\n'), 'gh\'s header, labels sorted, then the body');
 
     const comments = runCloud(['issue', 'view', '7', '--comments'], { api });
     assertOk(comments, 'issue view --comments');
-    expect(comments.stdout, 'each comment\'s header, its body, and the rule').toBe([
+    assert.strictEqual(comments.stdout, [
       'author:\toctocat', 'association:\towner', 'edited:\tfalse', 'status:\tnone', '--', 'Claimed.', '--',
       'author:\thubot', 'association:\tnone', 'edited:\tfalse', 'status:\tnone', '--', 'Parked.', 'Proof: green.', '--', '',
-    ].join('\n'));
+    ].join('\n'), 'each comment\'s header, its body, and the rule');
   });
 });
 
@@ -258,38 +258,38 @@ describe('identity/gh in a cloud session: issue writes', () => {
     };
     const flip = runCloud(['issue', 'edit', '7', '--add-label', 'status:qa', '--remove-label', 'status:building,agent:claimed'], { api });
     assertOk(flip, 'issue edit --add-label --remove-label');
-    assertSame(routes(flip.requests), [
+    assert.deepStrictEqual(routes(flip.requests), [
       ['GET', 'repos/acme/rostered/labels'],
       ['POST', `${base}/labels`], ['DELETE', `${base}/labels/status:building`], ['DELETE', `${base}/labels/agent:claimed`],
     ], 'the repo\'s labels read, then the add, then each removal');
     const added = writes(flip)[0].body;
-    assertSame(Array.isArray(added) ? added : added.labels, ['status:qa'], 'the POST carries the added label');
+    assert.deepStrictEqual(Array.isArray(added) ? added : added.labels, ['status:qa'], 'the POST carries the added label');
 
     const text = runCloud(['issue', 'edit', '7', '--title', 'A new title', '--body', 'A new body.'], { api });
     assertOk(text, 'issue edit --title --body');
-    assertSame(routes(writes(text)), [['PATCH', base]], 'one PATCH');
-    assertSame([writes(text)[0].body.title, writes(text)[0].body.body], ['A new title', 'A new body.'], 'carrying the title and body');
+    assert.deepStrictEqual(routes(writes(text)), [['PATCH', base]], 'one PATCH');
+    assert.deepStrictEqual([writes(text)[0].body.title, writes(text)[0].body.body], ['A new title', 'A new body.'], 'carrying the title and body');
 
     const dir = mkTmp('wk-gh-rest-body-');
     const file = path.join(dir, 'body.md');
     fs.writeFileSync(file, '## Spec\n\nFrom a file.\n');
     const fromFile = runCloud(['issue', 'edit', '7', '--body-file', file], { api });
     assertOk(fromFile, 'issue edit --body-file');
-    assertSame(routes(writes(fromFile)), [['PATCH', base]], 'one PATCH');
-    expect(writes(fromFile)[0].body.body, 'carrying the file\'s text as the body').toBe('## Spec\n\nFrom a file.\n');
+    assert.deepStrictEqual(routes(writes(fromFile)), [['PATCH', base]], 'one PATCH');
+    assert.strictEqual(writes(fromFile)[0].body.body, '## Spec\n\nFrom a file.\n', 'carrying the file\'s text as the body');
   });
 
   test('case 4: issue edit --add-label naming a label the repo lacks exits 1 with gh\'s not-found line and writes nothing; case differs, still found', async () => {
     const base = 'repos/acme/rostered/issues/7';
     const api = { ...REPO_LABELS, [`POST ${base}/labels`]: { body: [restLabel('status:qa')] } };
     const res = runCloud(['issue', 'edit', '7', '--add-label', 'status:qa,status:qq'], { api });
-    expect(res.code, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`).toBe(1);
-    expect(res.stderr.split('\n').includes(NO_LABEL), `stderr carries gh's not-found line, got: ${res.stderr}`).toBeTruthy();
-    assertSame(writes(res), [], 'no label is added');
+    assert.strictEqual(res.code, 1, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`);
+    assert.ok(res.stderr.split('\n').includes(NO_LABEL), `stderr carries gh's not-found line, got: ${res.stderr}`);
+    assert.deepStrictEqual(writes(res), [], 'no label is added');
 
     const cased = runCloud(['issue', 'edit', '7', '--add-label', 'Status:QA'], { api });
     assertOk(cased, 'issue edit --add-label in another case');
-    assertSame(routes(writes(cased)), [['POST', `${base}/labels`]], 'the add goes through, as gh matches a label by name in any case');
+    assert.deepStrictEqual(routes(writes(cased)), [['POST', `${base}/labels`]], 'the add goes through, as gh matches a label by name in any case');
   });
 
   test('case 5: issue comment posts the body, from --body or --body-file, and prints the comment\'s URL', async () => {
@@ -299,17 +299,37 @@ describe('identity/gh in a cloud session: issue writes', () => {
     };
     const res = runCloud(['issue', 'comment', '7', '--body', 'Parked at status:qa.'], { api });
     assertOk(res, 'issue comment --body');
-    assertSame(routes(writes(res)), [['POST', 'repos/acme/rostered/issues/7/comments']], 'one POST to the comments');
-    expect(writes(res)[0].body.body, 'carrying the body').toBe('Parked at status:qa.');
-    expect(res.stdout, 'the comment URL, as gh prints it').toBe(`${url}\n`);
+    assert.deepStrictEqual(routes(writes(res)), [['POST', 'repos/acme/rostered/issues/7/comments']], 'one POST to the comments');
+    assert.strictEqual(writes(res)[0].body.body, 'Parked at status:qa.', 'carrying the body');
+    assert.strictEqual(res.stdout, `${url}\n`, 'the comment URL, as gh prints it');
 
     const dir = mkTmp('wk-gh-rest-comment-');
     const file = path.join(dir, 'comment.md');
     fs.writeFileSync(file, 'Line one.\nProof: green.\n');
     const fromFile = runCloud(['issue', 'comment', '7', '--body-file', file], { api });
     assertOk(fromFile, 'issue comment --body-file');
-    expect(writes(fromFile)[0].body.body, 'the file\'s text is the body').toBe('Line one.\nProof: green.\n');
-    expect(fromFile.stdout, 'and the comment URL prints').toBe(`${url}\n`);
+    assert.strictEqual(writes(fromFile)[0].body.body, 'Line one.\nProof: green.\n', 'the file\'s text is the body');
+    assert.strictEqual(fromFile.stdout, `${url}\n`, 'and the comment URL prints');
+  });
+
+  test('issue comment with -R<value> or -R=<value> before the number reads the repo from the flag alone: the number stays the issue\'s', async () => {
+    const api = {
+      'POST repos/acme/rostered/issues/7/comments': { status: 201, body: restComment(7, 2004, { body: 'x', login: 'octocat', createdAt: UPDATED }) },
+    };
+    for (const flag of ['-Racme/rostered', '-R=acme/rostered']) {
+      const res = runCloud(['issue', 'comment', flag, '7', '--body', 'x'], { api });
+      assertOk(res, `issue comment ${flag} 7`);
+      assert.deepStrictEqual(routes(writes(res)), [['POST', 'repos/acme/rostered/issues/7/comments']], `${flag}: one POST to issue 7's comments`);
+    }
+  });
+
+  test('issue comment with -R given twice posts on the last repo, as gh does', async () => {
+    const api = {
+      'POST repos/acme/rostered/issues/7/comments': { status: 201, body: restComment(7, 2005, { body: 'x', login: 'octocat', createdAt: UPDATED }) },
+    };
+    const res = runCloud(['issue', 'comment', '7', '-R', 'other/x', '-R', 'acme/rostered', '--body', 'x'], { api });
+    assertOk(res, 'issue comment -R other/x -R acme/rostered');
+    assert.deepStrictEqual(routes(writes(res)), [['POST', 'repos/acme/rostered/issues/7/comments']], 'one POST on the last -R\'s repo');
   });
 
   test('case 6: issue close --comment posts the comment, then PATCHes the issue closed', async () => {
@@ -319,18 +339,34 @@ describe('identity/gh in a cloud session: issue writes', () => {
     };
     const res = runCloud(['issue', 'close', '7', '--comment', 'Shipped in 1.2.0.'], { api });
     assertOk(res, 'issue close --comment');
-    assertSame(routes(writes(res)), [['POST', 'repos/acme/rostered/issues/7/comments'], ['PATCH', 'repos/acme/rostered/issues/7']],
+    assert.deepStrictEqual(routes(writes(res)), [['POST', 'repos/acme/rostered/issues/7/comments'], ['PATCH', 'repos/acme/rostered/issues/7']],
       'the comment, then the close');
-    expect(writes(res)[0].body.body, 'the comment\'s body').toBe('Shipped in 1.2.0.');
-    expect(writes(res)[1].body.state, 'the PATCH closes it').toBe('closed');
+    assert.strictEqual(writes(res)[0].body.body, 'Shipped in 1.2.0.', 'the comment\'s body');
+    assert.strictEqual(writes(res)[1].body.state, 'closed', 'the PATCH closes it');
   });
 
   test('case 6: issue close --reason "not planned" PATCHes the issue closed with REST\'s not_planned reason', async () => {
     const api = { 'PATCH repos/acme/rostered/issues/7': { body: restIssue('acme/rostered', 7, { state: 'closed', state_reason: 'not_planned' }) } };
     const res = runCloud(['issue', 'close', '7', '--reason', 'not planned'], { api });
     assertOk(res, 'issue close --reason');
-    assertSame(routes(writes(res)), [['PATCH', 'repos/acme/rostered/issues/7']], 'one PATCH');
-    assertSame([writes(res)[0].body.state, writes(res)[0].body.state_reason], ['closed', 'not_planned'], 'closed, with the reason');
+    assert.deepStrictEqual(routes(writes(res)), [['PATCH', 'repos/acme/rostered/issues/7']], 'one PATCH');
+    assert.deepStrictEqual([writes(res)[0].body.state, writes(res)[0].body.state_reason], ['closed', 'not_planned'], 'closed, with the reason');
+  });
+
+  test('case 42: issue close --reason duplicate and --duplicate-of 7 each PATCH the issue closed with REST\'s duplicate reason; --reason wontfix is the invalid-reason line and writes nothing', async () => {
+    const api = { 'PATCH repos/acme/rostered/issues/9': { body: restIssue('acme/rostered', 9, { state: 'closed', state_reason: 'duplicate' }) } };
+    for (const flags of [['--reason', 'duplicate'], ['--duplicate-of', '7']]) {
+      const res = runCloud(['issue', 'close', '9', ...flags], { api });
+      assertOk(res, `issue close ${flags.join(' ')}`);
+      const patches = writes(res).filter((w) => w.method === 'PATCH');
+      assert.deepStrictEqual(routes(patches), [['PATCH', 'repos/acme/rostered/issues/9']], `${flags.join(' ')}: one PATCH of the issue`);
+      assert.deepStrictEqual([patches[0].body.state, patches[0].body.state_reason], ['closed', 'duplicate'], `${flags.join(' ')}: closed as a duplicate`);
+    }
+    const wontfix = runCloud(['issue', 'close', '9', '--reason', 'wontfix'], { api });
+    assert.strictEqual(wontfix.code, 1, `exit 1, stdout: ${wontfix.stdout}, stderr: ${wontfix.stderr}`);
+    assert.match(wontfix.stderr, /invalid/, `the invalid-reason line, got: ${wontfix.stderr}`);
+    assert.ok(wontfix.stderr.includes('wontfix'), `naming wontfix, got: ${wontfix.stderr}`);
+    assert.deepStrictEqual(writes(wontfix), [], 'nothing is written');
   });
 
   test('case 7: issue create posts the title, body and labels and prints the new issue\'s URL', async () => {
@@ -340,19 +376,22 @@ describe('identity/gh in a cloud session: issue writes', () => {
     };
     const res = runCloud(['issue', 'create', '--title', 'A note', '--body', 'Noted.', '--label', 'status:inbox,type:feature'], { api });
     assertOk(res, 'issue create');
-    assertSame(routes(res.requests), [['GET', 'repos/acme/rostered/labels'], ['POST', 'repos/acme/rostered/issues']],
+    assert.deepStrictEqual(routes(res.requests), [['GET', 'repos/acme/rostered/labels'], ['POST', 'repos/acme/rostered/issues']],
       'the repo\'s labels read, then one POST to the issues');
     const sent = writes(res)[0].body;
-    assertSame([sent.title, sent.body, sent.labels], ['A note', 'Noted.', ['status:inbox', 'type:feature']], 'title, body and labels');
-    expect(res.stdout, 'the issue URL, as gh prints it').toBe('https://github.com/acme/rostered/issues/475\n');
+    assert.deepStrictEqual([sent.title, sent.body, sent.labels], ['A note', 'Noted.', ['status:inbox', 'type:feature']], 'title, body and labels');
+    assert.strictEqual(res.stdout, 'https://github.com/acme/rostered/issues/475\n', 'the issue URL, as gh prints it');
+    const alias = runCloud(['issue', 'new', '--title', 'A note', '--body', 'Noted.'], { api });
+    assertOk(alias, 'issue new');
+    assert.deepStrictEqual(routes(writes(alias)), [['POST', 'repos/acme/rostered/issues']], 'gh\'s alias issue new is the same one POST');
   });
 
   test('case 7: issue create --label naming a label the repo lacks exits 1 with gh\'s not-found line and creates no issue', async () => {
     const api = { ...REPO_LABELS, 'POST repos/acme/rostered/issues': { status: 201, body: restIssue('acme/rostered', 476) } };
     const res = runCloud(['issue', 'create', '--title', 'A note', '--body', 'Noted.', '--label', 'status:qq,type:feature'], { api });
-    expect(res.code, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`).toBe(1);
-    expect(res.stderr, 'gh\'s not-found line').toBe(`${NO_LABEL}\n`);
-    assertSame(writes(res), [], 'no issue is created');
+    assert.strictEqual(res.code, 1, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`);
+    assert.strictEqual(res.stderr, `${NO_LABEL}\n`, 'gh\'s not-found line');
+    assert.deepStrictEqual(writes(res), [], 'no issue is created');
   });
 });
 
@@ -367,28 +406,28 @@ describe('identity/gh in a cloud session: labels', () => {
     const res = runCloud(['label', 'list', '--json', 'name,description,color', '--limit', '300'], { api });
     assertOk(res, 'label list');
     const printed = printedJson(res, 'label list');
-    assertSame(printed.map((l) => l.name), names, 'every label on both pages');
-    assertSame([printed[100].description, printed[100].color], ['The status:qa label.', 'C47206'], 'with its description and color');
+    assert.deepStrictEqual(printed.map((l) => l.name), names, 'every label on both pages');
+    assert.deepStrictEqual([printed[100].description, printed[100].color], ['The status:qa label.', 'C47206'], 'with its description and color');
 
     const created = runCloud(['label', 'create', 'status:new', '--description', 'A new stage.', '--color', '0E8A16'], { api });
     assertOk(created, 'label create');
-    assertSame(routes(writes(created)), [['POST', 'repos/acme/rostered/labels']], 'one POST to the labels');
+    assert.deepStrictEqual(routes(writes(created)), [['POST', 'repos/acme/rostered/labels']], 'one POST to the labels');
     const sent = writes(created)[0].body;
-    assertSame([sent.name, sent.description, sent.color], ['status:new', 'A new stage.', '0E8A16'], 'name, description and color');
+    assert.deepStrictEqual([sent.name, sent.description, sent.color], ['status:new', 'A new stage.', '0E8A16'], 'name, description and color');
 
     const edited = runCloud(['label', 'edit', 'status:qa', '--description', 'Built, checking.', '--color', 'FBCA04'], { api });
     assertOk(edited, 'label edit');
-    assertSame(routes(writes(edited)), [['PATCH', 'repos/acme/rostered/labels/status:qa']], 'one PATCH to the label');
+    assert.deepStrictEqual(routes(writes(edited)), [['PATCH', 'repos/acme/rostered/labels/status:qa']], 'one PATCH to the label');
     const patch = writes(edited)[0].body;
-    assertSame([patch.description, patch.color], ['Built, checking.', 'FBCA04'], 'description and color');
+    assert.deepStrictEqual([patch.description, patch.color], ['Built, checking.', 'FBCA04'], 'description and color');
   });
 
   test('case 8: label edit --name PATCHes the old label with the new name', async () => {
     const api = { 'PATCH repos/acme/rostered/labels/status:qa': { body: restLabel('status:check') } };
     const res = runCloud(['label', 'edit', 'status:qa', '--name', 'status:check'], { api });
     assertOk(res, 'label edit --name');
-    assertSame(routes(writes(res)), [['PATCH', 'repos/acme/rostered/labels/status:qa']], 'one PATCH to the old label');
-    expect(writes(res)[0].body.new_name, 'carrying the new name').toBe('status:check');
+    assert.deepStrictEqual(routes(writes(res)), [['PATCH', 'repos/acme/rostered/labels/status:qa']], 'one PATCH to the old label');
+    assert.strictEqual(writes(res)[0].body.new_name, 'status:check', 'carrying the new name');
   });
 });
 
@@ -397,16 +436,15 @@ describe('identity/gh in a cloud session: the gate runs first', () => {
     const secret = 'sup3rSecretValue_9f2a';
     const files = { '.env': `API_SECRET=${secret}\n` };
     const leak = runCloud(['issue', 'comment', '1', '--body', `the key is ${secret}`], { files });
-    expect(leak.code, `exit 1, stdout: ${leak.stdout}, stderr: ${leak.stderr}`).toBe(1);
-    expect(leak.stderr.includes('issue-guard: BLOCKED this gh command: the outbound text carries the value of API_SECRET from a local .env file.'),
-      `stderr carries the issue-guard bounce, got: ${leak.stderr}`).toBeTruthy();
-    assertSame([leak.calls, leak.requests], [[], []], 'rest.js never ran: no gh call, no request');
+    assert.strictEqual(leak.code, 1, `exit 1, stdout: ${leak.stdout}, stderr: ${leak.stderr}`);
+    assert.ok(leak.stderr.includes('issue-guard: BLOCKED this gh command: the outbound text carries the value of API_SECRET from a local .env file.'), `stderr carries the issue-guard bounce, got: ${leak.stderr}`);
+    assert.deepStrictEqual([leak.calls, leak.requests], [[], []], 'rest.js never ran: no gh call, no request');
 
     const base = 'repos/acme/rostered/issues/7';
     const api = { ...REPO_LABELS, [`POST ${base}/labels`]: { body: [restLabel('status:qa')] } };
     const flip = runCloud(['issue', 'edit', '7', '--add-label', 'status:qa'], { api, files });
     assertOk(flip, 'issue edit --add-label status:qa');
-    assertSame(routes(flip.requests), [['GET', 'repos/acme/rostered/labels'], ['POST', `${base}/labels`]],
+    assert.deepStrictEqual(routes(flip.requests), [['GET', 'repos/acme/rostered/labels'], ['POST', `${base}/labels`]],
       'the repo\'s labels read, then the add');
   });
 });
@@ -415,37 +453,37 @@ describe('identity/gh in a cloud session: the proxy\'s refusal', () => {
   test('case 11: a repo the session has not attached answers the proxy\'s 403, relayed with its message, exit 1', async () => {
     const api = { 'GET repos/other/unattached/issues': { status: 403, body: { message: NOT_ATTACHED } } };
     const res = runCloud(['issue', 'list', '--state', 'open', '--json', 'number', '--repo', 'other/unattached'], { api });
-    expect(res.code, `gh's exit 1, stderr: ${res.stderr}`).toBe(1);
-    expect(res.stderr.includes(NOT_ATTACHED), `stderr carries the proxy's message, got: ${res.stderr}`).toBeTruthy();
-    expect(res.stderr.includes('HTTP 403'), `and its code, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.code, 1, `gh's exit 1, stderr: ${res.stderr}`);
+    assert.ok(res.stderr.includes(NOT_ATTACHED), `stderr carries the proxy's message, got: ${res.stderr}`);
+    assert.ok(res.stderr.includes('HTTP 403'), `and its code, got: ${res.stderr}`);
   });
 });
 
 describe('identity/gh in a cloud session: what REST does not serve', () => {
   test('a --json field the shim does not serve (blockedBy) exits 1 with one line naming it', async () => {
     const res = runCloud(['issue', 'view', '7', '--json', 'state,blockedBy'], { api: {} });
-    expect(res.code, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`).toBe(1);
+    assert.strictEqual(res.code, 1, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`);
     const lines = `${res.stdout}${res.stderr}`.split('\n').filter((l) => l.trim());
-    expect(lines.length, `one line, got: ${JSON.stringify(lines)}`).toBe(1);
-    expect(lines[0].includes('blockedBy'), `the line names the field, got: ${lines[0]}`).toBeTruthy();
+    assert.strictEqual(lines.length, 1, `one line, got: ${JSON.stringify(lines)}`);
+    assert.ok(lines[0].includes('blockedBy'), `the line names the field, got: ${lines[0]}`);
   });
 
   test('issue create --assignee is an unserved flag: exit 1 with one line naming it, and no issue is created', async () => {
     const api = { 'POST repos/acme/rostered/issues': { status: 201, body: restIssue('acme/rostered', 476) } };
     const res = runCloud(['issue', 'create', '--title', 'A note', '--body', 'Noted.', '--assignee', 'x'], { api });
-    expect(res.code, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`).toBe(1);
+    assert.strictEqual(res.code, 1, `exit 1, stdout: ${res.stdout}, stderr: ${res.stderr}`);
     const lines = `${res.stdout}${res.stderr}`.split('\n').filter((l) => l.trim());
-    expect(lines.length, `one line, got: ${JSON.stringify(lines)}`).toBe(1);
-    expect(lines[0].includes('--assignee'), `the line names the flag, got: ${lines[0]}`).toBeTruthy();
-    assertSame(writes(res), [], 'no issue is created');
+    assert.strictEqual(lines.length, 1, `one line, got: ${JSON.stringify(lines)}`);
+    assert.ok(lines[0].includes('--assignee'), `the line names the flag, got: ${lines[0]}`);
+    assert.deepStrictEqual(writes(res), [], 'no issue is created');
   });
 
   test('a subcommand REST does not serve (issue develop) runs the real gh once, whole, with no gh api call', async () => {
     const argv = ['issue', 'develop', '7', '--name', 'fix-7'];
     const res = runCloud(argv, { api: {} });
     assertOk(res, 'issue develop');
-    expect(res.calls.length, `the real gh runs once, got ${fmtCalls(res.calls)}`).toBe(1);
-    expect(eqArgv(res.calls[0], argv), `every argument passed through, got ${fmtCalls(res.calls)}`).toBeTruthy();
-    expect(res.requests.length, `no gh api call, got: ${JSON.stringify(res.requests)}`).toBe(0);
+    assert.strictEqual(res.calls.length, 1, `the real gh runs once, got ${fmtCalls(res.calls)}`);
+    assert.ok(eqArgv(res.calls[0], argv), `every argument passed through, got ${fmtCalls(res.calls)}`);
+    assert.strictEqual(res.requests.length, 0, `no gh api call, got: ${JSON.stringify(res.requests)}`);
   });
 });

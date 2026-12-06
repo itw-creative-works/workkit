@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect, WORKKIT_DIR: W, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, WORKKIT_DIR: W, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, shellPath, gitPath, homeEnv, stubToolJs, basePathWithout,
   systemPathWith, joinPath, spawnSync,
@@ -105,18 +106,18 @@ describe('note.js: which capture file a note lands in', () => {
   test('a note from inside a participating repo lands in the repo capture file', async () => {
     const t = makeTree();
     const { code, out } = runScript(t.repo, ['a repo thought'], t);
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes(gitPath(t.repoCapture)), `names where it filed, got: ${out}`).toBeTruthy();
-    expect(read(t.repoCapture).endsWith('- a repo thought\n'), 'the bullet is there').toBeTruthy();
-    expect(t.ghCalls().length, 'and nothing was filed on the home repo').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes(gitPath(t.repoCapture)), `names where it filed, got: ${out}`);
+    assert.ok(read(t.repoCapture).endsWith('- a repo thought\n'), 'the bullet is there');
+    assert.strictEqual(t.ghCalls().length, 0, 'and nothing was filed on the home repo');
     cleanup(t.dir);
   });
 
   test('the walk up from a subdirectory finds the repo root', async () => {
     const t = makeTree();
-    expect(runScript(t.deep, ['from the depths'], t).code, 'exit 0').toBe(0);
-    expect(read(t.repoCapture).includes('- from the depths\n'), 'filed at the root, not beside the cwd').toBeTruthy();
-    expect(!fs.existsSync(path.join(t.deep, W)), 'nothing created in the subdirectory').toBeTruthy();
+    assert.strictEqual(runScript(t.deep, ['from the depths'], t).code, 0, 'exit 0');
+    assert.ok(read(t.repoCapture).includes('- from the depths\n'), 'filed at the root, not beside the cwd');
+    assert.ok(!fs.existsSync(path.join(t.deep, W)), 'nothing created in the subdirectory');
     cleanup(t.dir);
   });
 
@@ -125,22 +126,21 @@ describe('note.js: which capture file a note lands in', () => {
     // would have put it in.
     const t = makeTree();
     const { code, out } = runScript(t.outside, ['a stray thought'], t);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(out.includes('✓ noted → https://github.com/owner/workkit/issues/7'), `it names the issue, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.ok(out.includes('✓ noted → https://github.com/owner/workkit/issues/7'), `it names the issue, got: ${out}`);
 
     const calls = t.ghCalls();
-    expect(calls.length, `one gh call: ${fmtCalls(calls)}`).toBe(1);
+    assert.strictEqual(calls.length, 1, `one gh call: ${fmtCalls(calls)}`);
     const argv = calls[0];
-    expect(isCall(argv, 'issue', 'create'), `it creates an issue: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(argv[argv.indexOf('--repo') + 1], 'on the home repo').toBe('owner/workkit');
-    expect(argv[argv.indexOf('--title') + 1], 'the note is the title').toBe('a stray thought');
-    expect(argv[argv.indexOf('--label') + 1], 'labelled for triage').toBe('status:inbox,type:idea');
+    assert.ok(isCall(argv, 'issue', 'create'), `it creates an issue: ${fmtCalls(calls)}`);
+    assert.strictEqual(argv[argv.indexOf('--repo') + 1], 'owner/workkit', 'on the home repo');
+    assert.strictEqual(argv[argv.indexOf('--title') + 1], 'a stray thought', 'the note is the title');
+    assert.strictEqual(argv[argv.indexOf('--label') + 1], 'status:inbox,type:idea', 'labelled for triage');
     const body = argv[argv.indexOf('--body') + 1];
-    expect(/^## Description\n\na stray thought\n\n## Spec\n\nNone needed: small item\.$/.test(body),
-      `the body is the spec's issue anatomy, got: ${body}`).toBeTruthy();
+    assert.match(body, /^## Description\n\na stray thought\n\n## Spec\n\nNone needed: small item\.$/, `the body is the spec's issue anatomy, got: ${body}`);
 
-    expect(!fs.existsSync(path.join(t.tower, W)), 'and nothing at all is written into the clone').toBeTruthy();
-    expect(!fs.existsSync(t.repoCapture), 'the repo capture file stayed out of it').toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(t.tower, W)), 'and nothing at all is written into the clone');
+    assert.ok(!fs.existsSync(t.repoCapture), 'the repo capture file stayed out of it');
     cleanup(t.dir);
   });
 
@@ -151,22 +151,22 @@ describe('note.js: which capture file a note lands in', () => {
     const scratch = path.join(t.home, 'Documents', 'scratch');
     fs.mkdirSync(scratch, { recursive: true });
     const { code, out } = runScript(scratch, ['a thought from under home'], t);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(out.includes('✓ noted → https://github.com/owner/workkit/issues/7'), `filed as an issue, got: ${out}`).toBeTruthy();
-    expect(t.ghCalls().length, 'one gh call').toBe(1);
-    expect(!fs.existsSync(path.join(t.home, W, 'capture.md')), 'and no user-level capture file appeared').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.ok(out.includes('✓ noted → https://github.com/owner/workkit/issues/7'), `filed as an issue, got: ${out}`);
+    assert.strictEqual(t.ghCalls().length, 1, 'one gh call');
+    assert.ok(!fs.existsSync(path.join(t.home, W, 'capture.md')), 'and no user-level capture file appeared');
     cleanup(t.dir);
   });
 
   test('a note longer than a title is truncated, and the body keeps it whole', async () => {
     const t = makeTree();
     const long = `the tower poller keeps ${'x'.repeat(90)} losing its place`;
-    expect(runScript(t.outside, [long], t).code, 'exit 0').toBe(0);
+    assert.strictEqual(runScript(t.outside, [long], t).code, 0, 'exit 0');
     const argv = t.ghCalls()[0];
     const title = argv[argv.indexOf('--title') + 1];
-    expect(title.length, `the title is one line: ${title}`).toBe(72);
-    expect(title.endsWith('…'), 'and says it was cut').toBeTruthy();
-    expect(argv[argv.indexOf('--body') + 1].includes(long), 'while the body carries the whole thought').toBeTruthy();
+    assert.strictEqual(title.length, 72, `the title is one line: ${title}`);
+    assert.ok(title.endsWith('…'), 'and says it was cut');
+    assert.ok(argv[argv.indexOf('--body') + 1].includes(long), 'while the body carries the whole thought');
     cleanup(t.dir);
   });
 
@@ -175,7 +175,7 @@ describe('note.js: which capture file a note lands in', () => {
     // character and hand gh a title no API accepts.
     const t = makeTree();
     const long = `${'a'.repeat(70)}→ the rest of the thought`;
-    expect(runScript(t.outside, [long], t, { LC_ALL: 'C' }).code, 'exit 0').toBe(0);
+    assert.strictEqual(runScript(t.outside, [long], t, { LC_ALL: 'C' }).code, 0, 'exit 0');
 
     // Read the log as bytes: a string read would have replaced whatever
     // invalid sequence the cut left behind before the assertion could see it.
@@ -184,9 +184,9 @@ describe('note.js: which capture file a note lands in', () => {
 
     const argv = t.ghCalls()[0];
     const title = argv[argv.indexOf('--title') + 1];
-    expect(title.startsWith('a'.repeat(70)), `the note is still the title: ${title}`).toBeTruthy();
-    expect(title.endsWith('…'), 'and still says it was cut').toBeTruthy();
-    expect(argv[argv.indexOf('--body') + 1].includes(long), 'while the body carries the whole thought').toBeTruthy();
+    assert.ok(title.startsWith('a'.repeat(70)), `the note is still the title: ${title}`);
+    assert.ok(title.endsWith('…'), 'and still says it was cut');
+    assert.ok(argv[argv.indexOf('--body') + 1].includes(long), 'while the body carries the whole thought');
     cleanup(t.dir);
   });
 
@@ -196,24 +196,24 @@ describe('note.js: which capture file a note lands in', () => {
     // Node reads `a short note\xe2\x80` in process.argv as the note ending in one U+FFFD, handed here as such.
     const t = makeTree();
     const { code, out } = runScript(t.outside, ['a short note�'], t);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
 
     const argv = t.ghCalls()[0];
-    expect(argv[argv.indexOf('--title') + 1], 'the title is the note with the severed bytes dropped, once').toBe('a short note');
+    assert.strictEqual(argv[argv.indexOf('--title') + 1], 'a short note', 'the title is the note with the severed bytes dropped, once');
     cleanup(t.dir);
   });
 
   test('a home repo without the labels yet takes the issue unlabelled', async () => {
     const t = makeTree({ gh: 'labels' });
     const { code, out, err } = runScript(t.outside, ['a fresh home'], t);
-    expect(code, `exit 0, the thought is filed either way: ${err}`).toBe(0);
-    expect(out.includes('✓ noted → https://github.com/owner/workkit/issues/7'), `it still names the issue, got: ${out}`).toBeTruthy();
-    expect(/labels could not be applied/.test(err), `and says so once, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, the thought is filed either way: ${err}`);
+    assert.ok(out.includes('✓ noted → https://github.com/owner/workkit/issues/7'), `it still names the issue, got: ${out}`);
+    assert.match(err, /labels could not be applied/, `and says so once, got: ${err}`);
 
     const calls = t.ghCalls();
-    expect(calls.length, 'one labelled attempt, then one without').toBe(2);
-    expect(calls[0].includes('--label'), 'the first try asks for them').toBeTruthy();
-    expect(!calls[1].includes('--label'), 'the retry does not').toBeTruthy();
+    assert.strictEqual(calls.length, 2, 'one labelled attempt, then one without');
+    assert.ok(calls[0].includes('--label'), 'the first try asks for them');
+    assert.ok(!calls[1].includes('--label'), 'the retry does not');
     cleanup(t.dir);
   });
 
@@ -222,10 +222,10 @@ describe('note.js: which capture file a note lands in', () => {
     // anywhere, so the only safe place for the thought is the terminal.
     const t = makeTree({ gh: 'down' });
     const { code, err } = runScript(t.outside, ['not lost, at least'], t);
-    expect(code, 'the caller learns the thought was not filed').toBe(1);
-    expect(/not lost, at least/.test(err), `and gets it back, got: ${err}`).toBeTruthy();
-    expect(/owner\/workkit/.test(err), 'with the repo it could not reach').toBeTruthy();
-    expect(t.ghCalls().length, 'after the unlabelled retry').toBe(2);
+    assert.strictEqual(code, 1, 'the caller learns the thought was not filed');
+    assert.match(err, /not lost, at least/, `and gets it back, got: ${err}`);
+    assert.match(err, /owner\/workkit/, 'with the repo it could not reach');
+    assert.strictEqual(t.ghCalls().length, 2, 'after the unlabelled retry');
     cleanup(t.dir);
   });
 
@@ -233,27 +233,27 @@ describe('note.js: which capture file a note lands in', () => {
     const t = makeTree({ gh: false });
     const { code, err } = runScript(t.outside, ['no tooling here'], t,
       { PATH: joinPath(t.bin, basePathWithout(t.dir, 'gh')) });
-    expect(code, 'exit 1').toBe(1);
-    expect(/gh is not on this machine/.test(err), `it names what is missing, got: ${err}`).toBeTruthy();
-    expect(/no tooling here/.test(err), 'and hands the thought back').toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.match(err, /gh is not on this machine/, `it names what is missing, got: ${err}`);
+    assert.match(err, /no tooling here/, 'and hands the thought back');
     cleanup(t.dir);
   });
 
   test('a repo whose settings say enabled:false is not a participating repo', async () => {
     // The deliberate no. The note still has somewhere to go: the home repo.
     const t = makeTree({ settings: '{ "version": 1, "enabled": false }\n' });
-    expect(runScript(t.deep, ['declined repo'], t).code, 'exit 0').toBe(0);
-    expect(t.ghCalls()[0].includes('declined repo'), 'filed on the home repo').toBeTruthy();
-    expect(!fs.existsSync(t.repoCapture), 'and never into the repo that said no').toBeTruthy();
+    assert.strictEqual(runScript(t.deep, ['declined repo'], t).code, 0, 'exit 0');
+    assert.ok(t.ghCalls()[0].includes('declined repo'), 'filed on the home repo');
+    assert.ok(!fs.existsSync(t.repoCapture), 'and never into the repo that said no');
     cleanup(t.dir);
   });
 
   test('with no tower repo yet, the note is refused rather than written nowhere', async () => {
     const t = makeTree({ tower: false });
     const { code, err } = runScript(t.outside, ['nowhere to go'], t);
-    expect(code, 'the caller learns the thought was not filed').toBe(1);
-    expect(/workkit setup/.test(err), `and which command makes a home, got: ${err}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(t.home, W, 'capture.md')), 'nothing is created at the user level').toBeTruthy();
+    assert.strictEqual(code, 1, 'the caller learns the thought was not filed');
+    assert.match(err, /workkit setup/, `and which command makes a home, got: ${err}`);
+    assert.ok(!fs.existsSync(path.join(t.home, W, 'capture.md')), 'nothing is created at the user level');
     cleanup(t.dir);
   });
 
@@ -262,18 +262,18 @@ describe('note.js: which capture file a note lands in', () => {
     // directory is not the test: being the home repo's clone is.
     const t = makeTree({ tower: 'foreign' });
     const { code, err } = runScript(t.outside, ['not yours'], t);
-    expect(code, 'the caller learns the thought was not filed').toBe(1);
-    expect(/not the home repo/.test(err), `it says whose folder that is not, got: ${err}`).toBeTruthy();
-    expect(t.ghCalls().length, 'and nothing was filed against somebody else’s repo').toBe(0);
+    assert.strictEqual(code, 1, 'the caller learns the thought was not filed');
+    assert.match(err, /not the home repo/, `it says whose folder that is not, got: ${err}`);
+    assert.strictEqual(t.ghCalls().length, 0, 'and nothing was filed against somebody else’s repo');
     cleanup(t.dir);
   });
 
   test('a settings file with no enabled key is not a participating repo', async () => {
     // Only "enabled": true is the repo's yes; the note goes to the home repo.
     const t = makeTree({ settings: '{ "version": 1 }\n' });
-    expect(runScript(t.deep, ['unanswered repo'], t).code, 'exit 0').toBe(0);
-    expect(t.ghCalls()[0].includes('unanswered repo'), 'filed on the home repo').toBeTruthy();
-    expect(!fs.existsSync(t.repoCapture), 'and never into the repo that gave no answer').toBeTruthy();
+    assert.strictEqual(runScript(t.deep, ['unanswered repo'], t).code, 0, 'exit 0');
+    assert.ok(t.ghCalls()[0].includes('unanswered repo'), 'filed on the home repo');
+    assert.ok(!fs.existsSync(t.repoCapture), 'and never into the repo that gave no answer');
     cleanup(t.dir);
   });
 });
@@ -283,8 +283,8 @@ describe('note.js: what it writes', () => {
     const t = makeTree();
     runScript(t.repo, ['first ever'], t);
     const body = read(t.repoCapture);
-    expect(body.startsWith(TEMPLATE), 'the header is the template, byte for byte').toBeTruthy();
-    expect(body.endsWith('- first ever\n'), 'with the bullet appended after it').toBeTruthy();
+    assert.ok(body.startsWith(TEMPLATE), 'the header is the template, byte for byte');
+    assert.ok(body.endsWith('- first ever\n'), 'with the bullet appended after it');
     cleanup(t.dir);
   });
 
@@ -293,7 +293,7 @@ describe('note.js: what it writes', () => {
     fs.mkdirSync(path.join(t.repo, W), { recursive: true });
     fs.writeFileSync(t.repoCapture, '# capture\n\n- an older note\n');
     runScript(t.repo, ['a newer note'], t);
-    expect(read(t.repoCapture), 'appended, nothing lost').toBe('# capture\n\n- an older note\n- a newer note\n');
+    assert.strictEqual(read(t.repoCapture), '# capture\n\n- an older note\n- a newer note\n', 'appended, nothing lost');
     cleanup(t.dir);
   });
 
@@ -302,7 +302,7 @@ describe('note.js: what it writes', () => {
     fs.mkdirSync(path.join(t.repo, W), { recursive: true });
     fs.writeFileSync(t.repoCapture, '- an unterminated note');
     runScript(t.repo, ['the next one'], t);
-    expect(read(t.repoCapture), 'the entries stay separate lines').toBe('- an unterminated note\n- the next one\n');
+    assert.strictEqual(read(t.repoCapture), '- an unterminated note\n- the next one\n', 'the entries stay separate lines');
     cleanup(t.dir);
   });
 
@@ -311,10 +311,10 @@ describe('note.js: what it writes', () => {
     const { kit } = mkKit('checkout/workkit');
     fs.rmSync(path.join(kit, 'workflow', 'templates', 'capture.md'));
     const res = spawnSync(process.execPath, [path.join(kit, 'workflow', 'note.js'), 'no template'], spawnOpts(t.repo, t));
-    expect(res.status, `exit 1, got: ${res.stderr}`).toBe(1);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stderr}`);
     const line = `✖ template missing at ${gitPath(path.join(kit, 'workflow', 'templates'))}/capture.md; reinstall the workflow core`;
-    expect((res.stderr || '').split(/\r?\n/).includes(line), `the template line, got: ${res.stderr}`).toBeTruthy();
-    expect(!fs.existsSync(t.repoCapture), 'no capture file created').toBeTruthy();
+    assert.ok((res.stderr || '').split(/\r?\n/).includes(line), `the template line, got: ${res.stderr}`);
+    assert.ok(!fs.existsSync(t.repoCapture), 'no capture file created');
     cleanup(t.dir); cleanup(kit);
   });
 
@@ -322,7 +322,7 @@ describe('note.js: what it writes', () => {
     // The unquoted call: the shell split it, and the program reassembles it.
     const t = makeTree();
     runScript(t.repo, ['fix', 'the', 'tower', 'poller'], t);
-    expect(read(t.repoCapture).endsWith('- fix the tower poller\n'), 'one bullet, one sentence').toBeTruthy();
+    assert.ok(read(t.repoCapture).endsWith('- fix the tower poller\n'), 'one bullet, one sentence');
     cleanup(t.dir);
   });
 });
@@ -331,19 +331,19 @@ describe('note.js: usage', () => {
   test('an empty note exits 1 with usage on stderr, nothing on stdout, and writes nothing', async () => {
     const t = makeTree();
     const { code, out, err } = runScript(t.repo, [], t);
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('usage: workkit note <text...>'), `usage on stderr, got: ${err}`).toBeTruthy();
-    expect(out, 'and nothing on stdout').toBe('');
-    expect(!fs.existsSync(t.repoCapture), 'no capture file created').toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('usage: workkit note <text...>'), `usage on stderr, got: ${err}`);
+    assert.strictEqual(out, '', 'and nothing on stdout');
+    assert.ok(!fs.existsSync(t.repoCapture), 'no capture file created');
     cleanup(t.dir);
   });
 
   test('a whitespace-only note is an empty note', async () => {
     const t = makeTree();
     const { code, err } = runScript(t.repo, ['   '], t);
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('usage: workkit note <text...>'), `usage on stderr, got: ${err}`).toBeTruthy();
-    expect(!fs.existsSync(t.repoCapture), 'no capture file created').toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('usage: workkit note <text...>'), `usage on stderr, got: ${err}`);
+    assert.ok(!fs.existsSync(t.repoCapture), 'no capture file created');
     cleanup(t.dir);
   });
 });
@@ -357,10 +357,10 @@ describe('note.js: a HOME no cygpath can read', () => {
     const t = makeTree();
     const home = shellPath(t.home);
     const { code, out, err } = runScript(t.repo, ['a thought'], t, { PATH: NODE_DIR });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the one line').toBe(`workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(err), `no stack line, got: ${err}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     cleanup(t.dir);
   });
 });

@@ -19,7 +19,7 @@ const {
 const CLAIM_LABEL = 'agent:claimed';
 const CLAIM_STALE_SECONDS = 86400;
 // The two pipeline states a release moves between: an unclaimed issue whose
-// spec is still accepted is specced, not building.
+// Spec is still written is specced, not building.
 const BUILDING_LABEL = 'status:building';
 const SPECCED_LABEL = 'status:specced';
 
@@ -73,7 +73,7 @@ const sweepStaleClaims = (run) => {
     // failed would record something that did not happen.
     let body = `Released by the standards stale-claim sweep: this issue carried ${CLAIM_LABEL} with no activity for 24 hours, so the label was cleared. Any assignee stays: an assignee is a person, never the claim. It is free to claim again.`;
     if (building) {
-      body = `${body} It also went back from ${BUILDING_LABEL} to ${SPECCED_LABEL}: the spec is still accepted, the work is simply unclaimed; whatever partial progress exists is in this issue's own trail.`;
+      body = `${body} It also went back from ${BUILDING_LABEL} to ${SPECCED_LABEL}: the Spec is still written, the work is simply unclaimed; whatever partial progress exists is in this issue's own trail.`;
     }
     if (!ghStep(run, ['issue', 'comment', `${n}`, '--body', body]).ok) {
       warn(`claims: released #${n} but could not comment on it`);
@@ -116,7 +116,7 @@ const flipClaimedSpecced = (run) => {
       continue;
     }
     // The comment follows the edit: the trail records what happened.
-    const body = `Flipped to ${BUILDING_LABEL} by the standards sweep: this issue was ${SPECCED_LABEL} and carried ${CLAIM_LABEL}, which is a claim on an authorized spec, work in flight. If nobody is working on it, remove ${CLAIM_LABEL} and put ${SPECCED_LABEL} back.`;
+    const body = `Flipped to ${BUILDING_LABEL} by the standards sweep: this issue was ${SPECCED_LABEL} and carried ${CLAIM_LABEL}, which is a claim, so the work is in flight. If nobody is working on it, remove ${CLAIM_LABEL} and put ${SPECCED_LABEL} back.`;
     if (!ghStep(run, ['issue', 'comment', `${n}`, '--body', body]).ok) {
       warn(`claims: flipped #${n} but could not comment on it`);
     }

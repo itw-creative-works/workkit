@@ -1,5 +1,5 @@
 // A child's output held for the runner (test/run.js): a suite worker's and a
-// pooled member's stdout and stderr, read into one buffer in arrival order.
+// workspace package's stdout and stderr, read into one buffer in arrival order.
 // The door does not re-export it.
 
 import { PIPE_GRACE_MS } from './process.js';

@@ -1,7 +1,7 @@
 // workflow/public/lib.js: what the three `workkit public` verbs share: the
 // pairing key, the `Public:` link line, the status labels, the line writers, and
 // `gh` called by name so the shim and a test's stub answer it, its issue view
-// and open-issue list bound to GH_TIMEOUT_MS here alone, `workkit batch` reading both (workflow/README.md, the
+// bound to GH_TIMEOUT_MS here alone, `workkit batch` reading it (workflow/README.md, the
 // public/ row; docs/project-state.md § Capture, the public pairing).
 // Usage: const { pairing, publicLink, gh } = require('./lib');
 
@@ -37,7 +37,7 @@ class PublicError extends Error {
  */
 const runGh = (args, { cwd, input, timeoutMs }) => {
   const r = spawnSync('gh', args, {
-    cwd, input, encoding: 'utf8', maxBuffer: 1 << 28, timeout: timeoutMs,
+    cwd, input, encoding: 'utf8', timeout: timeoutMs,
   });
   const stderr = r.error ? r.error.message : (r.stderr || '');
   return { ok: !r.error && r.status === 0, stdout: r.stdout || '', stderr };
@@ -116,18 +116,6 @@ const boundedJson = async (args, cwd) => {
  */
 const ghViewAsync = (n, fields, repo, cwd) => boundedJson(viewArgs(n, fields, repo), cwd);
 
-/**
- * A repo's open issues, `gh issue list --repo <repo> --state open --json
- * <fields> --limit 1000`, started as a child of its own (bounded) and bound to
- * GH_TIMEOUT_MS, so many lists run at once.
- * @param {string} repo owner/name
- * @param {string} fields the `--json` fields, comma-joined
- * @param {string} cwd
- * @returns {Promise<object[]>} the parsed answer
- * @throws {PublicError} gh's refusal or timeout, or an answer that is no JSON
- */
-const ghListAsync = (repo, fields, cwd) => boundedJson(['issue', 'list', '--repo', repo, '--state', 'open', '--json', fields, '--limit', '1000'], cwd);
-
 /** A verb's default line writer to stdout. */
 const outLine = (line) => process.stdout.write(`${line}\n`);
 
@@ -199,14 +187,34 @@ const linkLine = (url) => `Public: ${url}`;
 const statusLabels = (labels) => (labels || []).map((l) => l.name).filter((n) => n.startsWith(STATUS));
 
 /**
+ * The issue number of an `N` or `#N` argument, or null for anything else.
+ * @param {string} arg
+ * @returns {string|null}
+ */
+const issueNumberOf = (arg) => {
+  const n = String(arg).replace(/^#/, '');
+  return /^[0-9]+$/.test(n) ? n : null;
+};
+
+/**
+ * Issue numbers from `N` or `#N` arguments, as `N`; null when any is neither.
+ * @param {string[]} args
+ * @returns {string[]|null}
+ */
+const numbersOf = (args) => {
+  const numbers = args.map(issueNumberOf);
+  return numbers.includes(null) ? null : numbers;
+};
+
+/**
  * Issue numbers from `N` or `#N` arguments, or a PublicError naming the first
  * that is neither.
  * @param {string[]} args
  * @returns {string[]}
  */
 const issueNumbers = (args) => args.map((a) => {
-  const n = String(a).replace(/^#/, '');
-  if (!/^[0-9]+$/.test(n)) throw new PublicError(`${a} is not an issue number`);
+  const n = issueNumberOf(a);
+  if (n === null) throw new PublicError(`${a} is not an issue number`);
   return n;
 });
 
@@ -231,6 +239,6 @@ const main = (verb) => {
 };
 
 module.exports = {
-  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, ghView, ghViewAsync, ghListAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
-  linkLine, statusLabels, issueNumbers, main,
+  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, ghView, ghViewAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
+  linkLine, statusLabels, issueNumberOf, numbersOf, issueNumbers, main,
 };

@@ -6,8 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../../lib/harness');
 const { NODE_DIR, joinPath, gitPath } = require('../../lib/platform');
 const {
@@ -110,67 +111,69 @@ describe('workkit-core bin: tools', () => {
   test('two suites naming hugo print it once; every Node suite tool, under src/ too, sorted one per line; a helper and test/mods/c.test.ts unread, so no chrome', () => {
     const root = mkSuites(TWO_HUGO);
     const { code, out, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'each Node suite tool once, sorted, nothing from test/lib/seam.js or test/mods/c.test.ts').toBe('ffmpeg\nhugo\nsrc-tool\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'ffmpeg\nhugo\nsrc-tool\n', 'each Node suite tool once, sorted, nothing from test/lib/seam.js or test/mods/c.test.ts');
   });
 
   test('a needs( in a comment or a string, template included, is never listed and never fails: only the real call prints', () => {
     const root = mkSuites({ 'test/a.test.js': NOT_CODE });
     const { code, out, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the one call in code, nothing from the comments or strings').toBe('hugo\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'hugo\n', 'the one call in code, nothing from the comments or strings');
   });
 
   test('a regex after await, throw or void, and a needs function or method definition, are no call: only the real call prints', () => {
     const root = mkSuites({ 'test/a.test.js': NOT_CALLS });
     const { code, out, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the one call, nothing from the regexes or the definitions').toBe('hugo\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'hugo\n', 'the one call, nothing from the regexes or the definitions');
   });
 
   test('a regex literal holding a comment opener on a line before a skip option\'s needs() leaves that needs() read', () => {
     const root = mkSuites({ 'test/a.test.js': REGEX_OPENER });
     const { code, out, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the call after the regex').toBe('ffmpeg\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'ffmpeg\n', 'the call after the regex');
   });
 
   test('a needs() after a division by a postfix ++ on its line is read', () => {
     const root = mkSuites({ 'test/a.test.js': AFTER_STEP });
     const { code, out, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the call after the division').toBe('hugo\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'hugo\n', 'the call after the division');
   });
 
   test('a needs() given as the skip value of a describe and of a case is read in each', () => {
     const root = mkSuites({ 'test/a.test.js': SUITE("needs('ffmpeg')"), 'test/b.test.js': CASE_SKIP });
     const { code, out, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the describe\'s tool and the case\'s').toBe('ffmpeg\nhugo\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'ffmpeg\nhugo\n', 'the describe\'s tool and the case\'s');
   });
 
   test('no needs() in any suite: prints nothing, exit 0', () => {
     const root = mkSuites({ 'test/a.test.js': SUITE('void 0') });
     const { code, said } = coreBin(root, ['tools']);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(said, 'nothing printed').toBe('');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(said, '', 'nothing printed');
   });
 
   test('a needs() argument that is not a quoted string literal exits 1 naming its file:line', () => {
     for (const call of ['needs(tool)', 'needs(`hugo`)', "needs('hugo', tool)"]) {
       const root = mkSuites({ 'test/a.test.js': SUITE("needs('hugo')"), [BAD]: SUITE(call) });
       const { code, said } = coreBin(root, ['tools']);
-      expect(code, `${call}: exit 1, got: ${said}`).toBe(1);
-      expect(said.split(/\r?\n/).includes(literalOnly(2)), `${call}: the file:line error, got: ${said}`).toBeTruthy();
+      assert.strictEqual(code, 1, `${call}: exit 1, got: ${said}`);
+      assert.ok(said.split(/\r?\n/).includes(literalOnly(2)), `${call}: the file:line error, got: ${said}`);
     }
   });
 
   test('the bin with an unknown verb exits 2 and names its three verbs, test, tools and convert', () => {
     const root = mkSuites({ 'test/a.test.js': SUITE("needs('hugo')") });
     const { code, said } = coreBin(root, ['setup']);
-    expect(code, `exit 2, got: ${said}`).toBe(2);
-    expect(/\btest\b/.test(said) && /\btools\b/.test(said) && /\bconvert\b/.test(said), `names test, tools and convert, got: ${said}`).toBeTruthy();
-    expect(!said.split(/\r?\n/).includes('hugo'), `no tool list printed, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2, got: ${said}`);
+    assert.match(said, /\btest\b/, `names test, tools and convert, got: ${said}`);
+    assert.match(said, /\btools\b/, `names test, tools and convert, got: ${said}`);
+    assert.match(said, /\bconvert\b/, `names test, tools and convert, got: ${said}`);
+    assert.ok(!said.split(/\r?\n/).includes('hugo'), `no tool list printed, got: ${said}`);
   });
 });
 
@@ -185,8 +188,8 @@ describe('workkit tools: the global command', () => {
     const { code, out, said } = runCli(world, ['tools'], {
       cwd: path.join(repo, 'packages', 'foo'), env: { PATH: joinPath(NODE_DIR, world.env.PATH) },
     });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the root\'s suites, read without node_modules').toBe('hugo\nnested-only\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'hugo\nnested-only\n', 'the root\'s suites, read without node_modules');
     cleanup(world.root); cleanup(repo);
   });
 
@@ -196,8 +199,8 @@ describe('workkit tools: the global command', () => {
     const { code, out, said } = runCli(world, ['tools'], {
       cwd: dir, env: { PATH: joinPath(NODE_DIR, world.env.PATH), GIT_CEILING_DIRECTORIES: path.dirname(dir) },
     });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(out, 'the current folder\'s suites').toBe('hugo\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(out, 'hugo\n', 'the current folder\'s suites');
     cleanup(world.root); cleanup(dir);
   });
 
@@ -205,8 +208,8 @@ describe('workkit tools: the global command', () => {
     const world = mkWorld({ claude: false });
     const repo = mkSuites({ [BAD]: SUITE('needs(tool)') }, { git: true });
     const { code, said } = runCli(world, ['tools'], { cwd: repo, env: { PATH: joinPath(NODE_DIR, world.env.PATH) } });
-    expect(code, `exit 1, got: ${said}`).toBe(1);
-    expect(stripVTControlCharacters(said).split(/\r?\n/).includes(literalOnly(2)), `the file:line error, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${said}`);
+    assert.ok(stripVTControlCharacters(said).split(/\r?\n/).includes(literalOnly(2)), `the file:line error, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 
@@ -215,10 +218,10 @@ describe('workkit tools: the global command', () => {
     const repo = mkSuites({ 'test/a.test.js': SUITE("needs('hugo')") }, { git: true });
     const { kit, script } = mkPartialKit();
     const { code, out, err } = runCli(world, ['tools'], { cwd: repo, script });
-    expect(code, `exit 1, got: ${out}${err}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     const line = `✖ tools: no workkit-core beside this engine (${gitPath(path.join(kit, 'packages', 'core', 'bin', 'workkit.js'))}), and this command needs the whole kit`;
-    expect(err.split(/\r?\n/).includes(line), `the line naming the program, got: ${err}`).toBeTruthy();
-    expect(out, 'and no tool list').toBe('');
+    assert.ok(err.split(/\r?\n/).includes(line), `the line naming the program, got: ${err}`);
+    assert.strictEqual(out, '', 'and no tool list');
     cleanup(world.root); cleanup(repo); cleanup(kit);
   });
 });

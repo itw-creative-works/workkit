@@ -36,7 +36,7 @@ morning.
 
 \`nextUp\` is the same board asked one question further: per repo, the few open
 items this morning could actually move: decisions first, then what is ready to
-ship, then the checks waiting on the owner, then accepted specs.
+ship, then the checks waiting on the owner, then specs waiting on the owner's go.
 \`findings\` is the newest daily summary published on the home repo (what
 yesterday produced), and \`week\` is the weekly rollup, which rides on Mondays
 only. Either may be null or absent, which means there was none to read.

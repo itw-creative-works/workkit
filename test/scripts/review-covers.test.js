@@ -1,17 +1,17 @@
-// Tests for workflow/review/covers.js (`workkit review covers`): whether the
-// full-panel review marker is newer than every path in the working diff, and
-// workflow/review/mark.js (`workkit review mark [full]`), which writes it. Every
-// case is a real throwaway git repo, each program started under this suite's own
-// node with the case's own workflow home, so the machine's real marker is never touched.
+// Tests for workflow/review/covers.js (`workkit review covers`): whether the full-panel time the review marker
+// holds is newer than every path in the working diff, and workflow/review/mark.js (`workkit review mark [full]`),
+// which writes it. Every case is a real throwaway git repo, each program started under this suite's own node with
+// the case's own workflow home, so the machine's real marker is never touched.
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, run } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, run } = require('../lib/harness');
 const { samePath } = require('../lib/platform');
 const { mkRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
-const { agedFile } = require('../lib/workflow-home');
+const { agedFile, daysAgo } = require('../lib/workflow-home');
 
 const REVIEW = path.join(__dirname, '..', '..', 'workflow', 'review');
 const SCRIPT = path.join(REVIEW, 'covers.js');
@@ -45,17 +45,37 @@ const mkWorld = ({ tracked = true } = {}) => {
 
 const spawnIn = (w, script, cwd = w.repo, args = []) => {
   const res = run(process.execPath, [script, ...args], { cwd, env: w.env });
-  expect(res.status !== null, `the program finished (no timeout): ${res.signal || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `the program finished (no timeout): ${res.signal || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
-const writeMarker = (w, cwd = w.repo) => expect(spawnIn(w, MARKER_SCRIPT, cwd, ['full']).code, 'review mark full wrote the markers').toBe(0);
+const writeMarker = (w, cwd = w.repo) => assert.strictEqual(spawnIn(w, MARKER_SCRIPT, cwd, ['full']).code, 0, 'review mark full wrote the marker');
+const lightMark = (w) => assert.strictEqual(spawnIn(w, MARKER_SCRIPT).code, 0, 'review mark wrote the marker');
 
-/** The one full-panel marker the case's workflow home holds. */
-const fullMarker = (w) => {
-  const dir = path.join(w.workflowHome, 'markers', 'claude-review-full-marker');
-  const [only] = fs.readdirSync(dir);
-  return path.join(dir, only);
+// The file a marker kind holds for the world's repo: its folder under the
+// workflow home's markers, then the sha1 of the root git names.
+const markerFile = (w, kind) => {
+  const root = w.git('rev-parse', '--show-toplevel').trim();
+  return path.join(w.workflowHome, 'markers', kind, crypto.createHash('sha1').update(root).digest('hex'));
+};
+
+/** The review marker of the world's repo. */
+const fullMarker = (w) => markerFile(w, 'claude-review-marker');
+
+/** The review marker written by hand: <text> in it, its file time <at>. */
+const plantMarker = (w, text, at = new Date()) => {
+  const file = fullMarker(w);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  fs.utimesSync(file, at, at);
+  return file;
+};
+
+/** `workkit review covers` in the world's repo answers <line> with <code>. */
+const coversSays = (w, line, code) => {
+  const res = spawnIn(w, SCRIPT);
+  assert.strictEqual(res.out, `review-covers: ${line}\n`, `the line: ${res.out}${res.err}`);
+  assert.strictEqual(res.code, code, `exit ${code}: ${res.out}${res.err}`);
 };
 
 describe('review covers: the verdict', () => {
@@ -70,8 +90,8 @@ describe('review covers: the verdict', () => {
     fs.utimesSync(path.join(w.repo, 'src'), PAST, PAST);
     writeMarker(w);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 0: ${err}`).toBe(0);
-    expect(out, `the covered line: ${out}`).toBe('review-covers: covered\n');
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    assert.strictEqual(out, 'review-covers: covered\n', `the covered line: ${out}`);
     cleanup(w.dir);
   });
 
@@ -81,8 +101,8 @@ describe('review covers: the verdict', () => {
     writeMarker(w);
     w.write('src/x.js', "module.exports = 'x2';\n", FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the stale line: ${out}${err}`).toBe('review-covers: stale: src/x.js\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: src/x.js\n', `the stale line: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -91,8 +111,8 @@ describe('review covers: the verdict', () => {
     writeMarker(w);
     w.write('src/new.js', "module.exports = 'new';\n", FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the stale line: ${out}${err}`).toBe('review-covers: stale: src/new.js\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: src/new.js\n', `the stale line: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -103,46 +123,84 @@ describe('review covers: the verdict', () => {
     // The deletion's own second can be the marker's, so the folder is dated past it.
     fs.utimesSync(path.join(w.repo, 'src'), FUTURE, FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the stale line: ${out}${err}`).toBe('review-covers: stale: src/gone.js\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: src/gone.js\n', `the stale line: ${out}${err}`);
     cleanup(w.dir);
   });
 
   test('an edit stamped the marker\'s own second: stale, naming it', () => {
     const w = mkWorld();
     writeMarker(w);
-    const at = fs.statSync(fullMarker(w)).mtime;
+    const at = new Date(Number(fs.readFileSync(fullMarker(w), 'utf8')));
     w.write('src/x.js', "module.exports = 'x2';\n", at);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the stale line: ${out}${err}`).toBe('review-covers: stale: src/x.js\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: src/x.js\n', `the stale line: ${out}${err}`);
     cleanup(w.dir);
   });
 
   test('no marker: stale, no full-panel marker', () => {
     const w = mkWorld();
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the no-marker line: ${out}${err}`).toBe('review-covers: stale: no full-panel marker\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: no full-panel marker\n', `the no-marker line: ${out}${err}`);
     cleanup(w.dir);
   });
 
-  test('only the plain review marker: stale, no full-panel marker', () => {
+  test('case 2.4: a review marker holding no full-panel time: stale, no full-panel marker', () => {
     const w = mkWorld();
     w.write('src/x.js', "module.exports = 'x2';\n");
-    expect(spawnIn(w, MARKER_SCRIPT).code, 'review mark wrote the plain marker').toBe(0);
+    lightMark(w);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `a lone lens covers nothing: ${out}${err}`).toBe('review-covers: stale: no full-panel marker\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: no full-panel marker\n', `a lone lens covers nothing: ${out}${err}`);
     cleanup(w.dir);
+  });
+
+  test('case 2.3: a marker whose text holds T, its file time now: every path older than T is covered, one changed after T is stale, the file time never read', () => {
+    const w = mkWorld();
+    const T = Date.now() - 1800 * 1000;
+    w.write('src/x.js', "module.exports = 'x2';\n");
+    plantMarker(w, String(T));
+    coversSays(w, 'covered', 0);
+    w.write('src/y.js', "module.exports = 'y2';\n", new Date(T + 600 * 1000));
+    coversSays(w, 'stale: src/y.js', 1);
+    cleanup(w.dir);
+  });
+
+  test('case 2.5: review mark full, nothing edited, then review mark: covered; review mark full, a file edited, then review mark: stale, naming it', () => {
+    const quiet = mkWorld();
+    quiet.write('src/x.js', "module.exports = 'x2';\n");
+    writeMarker(quiet);
+    lightMark(quiet);
+    coversSays(quiet, 'covered', 0);
+    cleanup(quiet.dir);
+
+    const edited = mkWorld();
+    edited.write('src/x.js', "module.exports = 'x2';\n");
+    writeMarker(edited);
+    edited.write('src/y.js', "module.exports = 'y2';\n", FUTURE);
+    lightMark(edited);
+    coversSays(edited, 'stale: src/y.js', 1);
+    cleanup(edited.dir);
+  });
+
+  test('case 2.8: a marker of today whose full-panel time is 8 days old: stale, no full-panel marker; 6 days old: covered', () => {
+    for (const [days, line, code] of [[8, 'stale: no full-panel marker', 1], [6, 'covered', 0]]) {
+      const w = mkWorld();
+      w.write('src/x.js', "module.exports = 'x2';\n", daysAgo(days + 1));
+      plantMarker(w, String(daysAgo(days).getTime()));
+      coversSays(w, line, code);
+      cleanup(w.dir);
+    }
   });
 
   test('an empty working diff: stale, no working diff', () => {
     const w = mkWorld();
     writeMarker(w);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the script cannot see commits: ${out}${err}`).toBe('review-covers: stale: no working diff\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: no working diff\n', `the script cannot see commits: ${out}${err}`);
     cleanup(w.dir);
   });
 });
@@ -154,8 +212,8 @@ describe('review covers: the heal\'s removal of the version key', () => {
     writeMarker(w);
     w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(out, `the removal alone needs no review: ${out}${err}`).toBe('review-covers: covered\n');
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: covered\n', `the removal alone needs no review: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -164,8 +222,8 @@ describe('review covers: the heal\'s removal of the version key', () => {
     writeMarker(w);
     w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the removal is no diff to cover: ${out}${err}`).toBe('review-covers: stale: no working diff\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: no working diff\n', `the removal is no diff to cover: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -175,8 +233,8 @@ describe('review covers: the heal\'s removal of the version key', () => {
     writeMarker(w);
     w.write(SETTINGS, settingsJson({ enabled: false }), FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the stale line: ${out}${err}`).toBe(`review-covers: stale: ${SETTINGS}\n`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, `review-covers: stale: ${SETTINGS}\n`, `the stale line: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -186,8 +244,8 @@ describe('review covers: the heal\'s removal of the version key', () => {
     w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
     w.write('src/x.js', "module.exports = 'x2';\n", FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the settings path sorts first, so it is skipped: ${out}${err}`).toBe('review-covers: stale: src/x.js\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: src/x.js\n', `the settings path sorts first, so it is skipped: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -197,61 +255,54 @@ describe('review covers: the heal\'s removal of the version key', () => {
     writeMarker(w);
     w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `no HEAD copy to diff against: ${out}${err}`).toBe(`review-covers: stale: ${SETTINGS}\n`);
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, `review-covers: stale: ${SETTINGS}\n`, `no HEAD copy to diff against: ${out}${err}`);
     cleanup(w.dir);
   });
 });
 
-describe('review mark: the plain and the full-panel marker', () => {
-  // The markers review mark left under the case's workflow home, by folder.
-  const markersAfter = (args) => {
-    const w = mkWorld();
-    expect(spawnIn(w, MARKER_SCRIPT, w.repo, args).code, `review mark ${args.join(' ')} exits 0`).toBe(0);
-    const markers = path.join(w.workflowHome, 'markers');
-    const count = (dir) => (fs.existsSync(path.join(markers, dir)) ? fs.readdirSync(path.join(markers, dir)).length : 0);
-    const found = { plain: count('claude-review-marker'), full: count('claude-review-full-marker') };
-    cleanup(w.dir);
-    return found;
-  };
-
-  // The file a marker kind holds for the world's repo: its folder under the
-  // workflow home's markers, then the sha1 of the root git names.
-  const markerFile = (w, kind) => {
-    const root = w.git('rev-parse', '--show-toplevel').trim();
-    return path.join(w.workflowHome, 'markers', kind, crypto.createHash('sha1').update(root).digest('hex'));
-  };
-
+describe('review mark: the one review marker', () => {
   // Each printed line names its expected file, in order, in either spelling of the platform.
   const printsFiles = (out, files, what) => {
     const printed = out.split('\n').filter(Boolean);
-    expect(printed.length, `${what}: one line per marker, got: ${out}`).toBe(files.length);
-    files.forEach((file, i) => expect(samePath(printed[i], file, process.platform), `${what}: line ${i + 1} is ${file}, got: ${printed[i]}`).toBeTruthy());
+    assert.strictEqual(printed.length, files.length, `${what}: one line per marker, got: ${out}`);
+    files.forEach((file, i) => assert.ok(samePath(printed[i], file, process.platform), `${what}: line ${i + 1} is ${file}, got: ${printed[i]}`));
   };
 
-  test('review mark full writes both review markers', () => {
-    expect(JSON.stringify(markersAfter(['full'])), 'the plain and the full-panel marker').toBe(JSON.stringify({ plain: 1, full: 1 }));
-  });
-
-  test('review mark with no argument writes the plain marker alone', () => {
-    expect(JSON.stringify(markersAfter([])), 'no full-panel marker').toBe(JSON.stringify({ plain: 1, full: 0 }));
-  });
-
-  test('review mark writes the empty review marker keyed on the repo root and prints its path', () => {
+  test('case 2.2: review mark full writes the one review marker, holding the time in milliseconds, and prints its one path', () => {
     const w = mkWorld();
-    const { code, out, err } = spawnIn(w, MARKER_SCRIPT);
-    expect(code, `exit 0: ${err}`).toBe(0);
-    const file = markerFile(w, 'claude-review-marker');
-    printsFiles(out, [file], 'review mark');
-    expect(fs.readFileSync(file, 'utf8'), 'the marker is an empty file, as any version reads it').toBe('');
+    const before = Date.now();
+    const { code, out, err } = spawnIn(w, MARKER_SCRIPT, w.repo, ['full']);
+    const after = Date.now();
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    const file = fullMarker(w);
+    printsFiles(out, [file], 'review mark full');
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text.trim(), /^\d+$/, `one whole number, got: ${JSON.stringify(text)}`);
+    assert.ok(Number(text) >= before && Number(text) <= after, `a time within the run, ${before} to ${after}, got: ${text}`);
+    assert.deepStrictEqual(fs.readdirSync(path.join(w.workflowHome, 'markers')), ['claude-review-marker'], 'the review marker\'s folder alone');
     cleanup(w.dir);
   });
 
-  test('review mark full prints the review marker\'s path, then the full-panel marker\'s', () => {
+  test('case 2.2: review mark with no marker writes the empty review marker keyed on the repo root and prints its path', () => {
     const w = mkWorld();
-    const { code, out, err } = spawnIn(w, MARKER_SCRIPT, w.repo, ['full']);
-    expect(code, `exit 0: ${err}`).toBe(0);
-    printsFiles(out, [markerFile(w, 'claude-review-marker'), markerFile(w, 'claude-review-full-marker')], 'review mark full');
+    const { code, out, err } = spawnIn(w, MARKER_SCRIPT);
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    const file = fullMarker(w);
+    printsFiles(out, [file], 'review mark');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '', 'no full-panel time');
+    cleanup(w.dir);
+  });
+
+  test('case 2.2: review mark over a marker holding T keeps T and moves the file time forward', () => {
+    const w = mkWorld();
+    const T = PAST.getTime();
+    const file = plantMarker(w, String(T), PAST);
+    const { code, out, err } = spawnIn(w, MARKER_SCRIPT);
+    assert.strictEqual(code, 0, `exit 0: ${err}`);
+    printsFiles(out, [file], 'review mark');
+    assert.strictEqual(fs.readFileSync(file, 'utf8').trim(), String(T), 'the full-panel time kept');
+    assert.ok(fs.statSync(file).mtimeMs > T, 'the file time moved forward');
     cleanup(w.dir);
   });
 
@@ -261,29 +312,29 @@ describe('review mark: the plain and the full-panel marker', () => {
     const old = aged('claude-review-marker', 'old', 8);
     const oldOtherKind = aged('claude-suite-marker', 'old', 8);
     const young = aged('claude-review-marker', 'young', 6);
-    expect(spawnIn(w, MARKER_SCRIPT).code, 'review mark exits 0').toBe(0);
-    expect(!fs.existsSync(old), 'the 8-day-old sibling is swept').toBeTruthy();
-    expect(!fs.existsSync(oldOtherKind), 'and so is an 8-day-old file of another kind').toBeTruthy();
-    expect(fs.existsSync(young), 'the 6-day-old sibling is kept').toBeTruthy();
+    assert.strictEqual(spawnIn(w, MARKER_SCRIPT).code, 0, 'review mark exits 0');
+    assert.ok(!fs.existsSync(old), 'the 8-day-old sibling is swept');
+    assert.ok(!fs.existsSync(oldOtherKind), 'and so is an 8-day-old file of another kind');
+    assert.ok(fs.existsSync(young), 'the 6-day-old sibling is kept');
     cleanup(w.dir);
   });
 
   test('an unknown argument: the usage line on stderr, exit 1, no marker written', () => {
     const w = mkWorld();
     const { code, out, err } = spawnIn(w, MARKER_SCRIPT, w.repo, ['--nope']);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the usage line').toBe('review-marker: unknown argument --nope (usage: workkit review mark [full])\n');
-    expect(!fs.existsSync(path.join(w.workflowHome, 'markers', 'claude-review-marker')), 'no review marker').toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, 'review-marker: unknown argument --nope (usage: workkit review mark [full])\n', 'the usage line');
+    assert.ok(!fs.existsSync(path.join(w.workflowHome, 'markers', 'claude-review-marker')), 'no review marker');
     cleanup(w.dir);
   });
 
   test('outside a git repo: the no-repo line on stderr, exit 1', () => {
     const w = mkWorld();
     const { code, out, err } = spawnIn(w, MARKER_SCRIPT, w.tmp);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err, 'the no-repo line').toBe('review-marker: not inside a git repository, so there is no repo to key the marker to.\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(err, 'review-marker: not inside a git repository, so there is no repo to key the marker to.\n', 'the no-repo line');
     cleanup(w.dir);
   });
 });
@@ -293,7 +344,7 @@ describe('review covers: a repo with no commit yet', () => {
   const unbornMarked = (w) => {
     const fresh = path.join(w.dir, 'fresh');
     fs.mkdirSync(fresh);
-    const git = (...args) => expect(spawnSync('git', args, { cwd: fresh, env: w.env }).status, `git ${args[0]}`).toBe(0);
+    const git = (...args) => assert.strictEqual(spawnSync('git', args, { cwd: fresh, env: w.env }).status, 0, `git ${args[0]}`);
     git('init', '-q', '-b', 'main');
     fs.writeFileSync(path.join(fresh, 'a.js'), 'a\n');
     fs.utimesSync(path.join(fresh, 'a.js'), PAST, PAST);
@@ -306,8 +357,8 @@ describe('review covers: a repo with no commit yet', () => {
     const w = mkWorld();
     const fresh = unbornMarked(w);
     const { code, out, err } = spawnIn(w, SCRIPT, fresh);
-    expect(code, `exit 0, the staged file is the diff: ${out}${err}`).toBe(0);
-    expect(out, `the covered line: ${out}${err}`).toBe('review-covers: covered\n');
+    assert.strictEqual(code, 0, `exit 0, the staged file is the diff: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: covered\n', `the covered line: ${out}${err}`);
     cleanup(w.dir);
   });
 
@@ -317,8 +368,8 @@ describe('review covers: a repo with no commit yet', () => {
     fs.writeFileSync(path.join(fresh, 'a.js'), 'a2\n');
     fs.utimesSync(path.join(fresh, 'a.js'), FUTURE, FUTURE);
     const { code, out, err } = spawnIn(w, SCRIPT, fresh);
-    expect(code, `exit 1: ${out}${err}`).toBe(1);
-    expect(out, `the staged file is never dropped: ${out}${err}`).toBe('review-covers: stale: a.js\n');
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(out, 'review-covers: stale: a.js\n', `the staged file is never dropped: ${out}${err}`);
     cleanup(w.dir);
   });
 });
@@ -327,9 +378,9 @@ describe('review covers: usage', () => {
   test('outside a git repo: exit 2 with one review-covers: line', () => {
     const w = mkWorld();
     const { code, out, err } = spawnIn(w, SCRIPT, w.tmp);
-    expect(code, `exit 2: ${err}`).toBe(2);
-    expect(out, 'nothing on stdout').toBe('');
-    expect(err.split('\n').filter(Boolean).length === 1 && err.startsWith('review-covers: '), `one line: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 2, `exit 2: ${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.ok(err.split('\n').filter(Boolean).length === 1 && err.startsWith('review-covers: '), `one line: ${err}`);
     cleanup(w.dir);
   });
 });

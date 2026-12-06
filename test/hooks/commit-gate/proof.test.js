@@ -3,7 +3,8 @@
 // comment, read through `issueView`.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { mods } = require('../../lib/mods-inputs');
 const {
   T, mkRepo, stage, touchMarker, judge, blocks, passes, shipReadyRepo,
@@ -27,7 +28,7 @@ describe('commit-gate: check 6, a closed issue carries its Proof: comment (issue
     touchMarker(r);
     withComments(r, { 4: ['looks good to me'] });
     passes(await judge(r, 'feat: a thing\n\nFixes #4'), '', 'allowed outside the pipeline');
-    expect(r.calls.issueView.length, 'and gh is never asked').toBe(0);
+    assert.strictEqual(r.calls.issueView.length, 0, 'and gh is never asked');
   });
 
   test('the same commit passes once the issue carries its proof', async () => {
@@ -43,6 +44,6 @@ describe('commit-gate: check 6, a closed issue carries its Proof: comment (issue
   test('no trailer, no proof read', async () => {
     const r = withComments(shipReadyRepo(), {});
     passes(await judge(r, 'feat: a thing that closes nothing'), '', 'a commit closing nothing is never asked for a proof');
-    expect(r.calls.issueView.length, 'and nothing is read').toBe(0);
+    assert.strictEqual(r.calls.issueView.length, 0, 'and nothing is read');
   });
 });

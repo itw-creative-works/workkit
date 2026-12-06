@@ -10,12 +10,12 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
-  run, start, endTree, alive, groupLives, until, readPid, mkTmp,
+  describe, test,
+  run, start, endTree, alive, groupLives, readPid, mkTmp, SPAWN_DEADLINE, waitTimedOut,
 } = require('./lib/harness');
 const { IS_WINDOWS, BASH, NO_RC, RUN_JS, recordingRun, withKill, signalsRefused, samePath } = require('./lib/platform');
-const { caught } = require('./lib/caught');
 const { savedEnv } = require('./lib/under-env');
 const { startNeverCollects, childOf } = require('./lib/never-collects');
 const { survivedText, groupMembers } = require(path.join(__dirname, '..', 'packages', 'core', 'test', 'lib', 'proc-state.js'));
@@ -100,11 +100,11 @@ const SHORT = 300;
 // How late the late KILL lands: past one rung's grace, well inside the wait after KILL.
 const LATE = 2500;
 
-// What `promise` resolved to within the shared deadline, else undefined.
-const settle = async (promise) => {
+// What `promise` resolved to within the shared deadline, waited on through the case's context `t`.
+const settle = async (t, promise) => {
   let value;
   promise.then((v) => { value = v; });
-  await until(() => value !== undefined);
+  await t.waitFor(() => assert.notStrictEqual(value, undefined, 'the promise resolved'), { timeout: SPAWN_DEADLINE });
   return value;
 };
 
@@ -128,52 +128,52 @@ const endAll = (...pids) => {
 describe('spawn: run()', () => {
   test('run keeps both streams, stdout then stderr, and the status; a child past its deadline comes back timedOut with a signal', () => {
     const done = run(process.execPath, ['-e', BOTH]);
-    expect(done.stdout, 'stdout alone').toBe('to stdout\n');
-    expect(done.stderr, 'stderr alone').toBe('to stderr\n');
-    expect(done.output, 'output is stdout, then stderr').toBe('to stdout\nto stderr\n');
-    expect(done.status, 'the exit status').toBe(3);
-    expect(done.timedOut, 'an exit is no timeout').toBe(false);
+    assert.strictEqual(done.stdout, 'to stdout\n', 'stdout alone');
+    assert.strictEqual(done.stderr, 'to stderr\n', 'stderr alone');
+    assert.strictEqual(done.output, 'to stdout\nto stderr\n', 'output is stdout, then stderr');
+    assert.strictEqual(done.status, 3, 'the exit status');
+    assert.strictEqual(done.timedOut, false, 'an exit is no timeout');
     const late = run(process.execPath, ['-e', FOREVER], { deadline: SHORT });
-    expect(late.timedOut, `the deadline ended it, got: ${JSON.stringify(late)}`).toBe(true);
-    expect(late.signal, `a signal is set, got: ${JSON.stringify(late)}`).toBeTruthy();
+    assert.strictEqual(late.timedOut, true, `the deadline ended it, got: ${JSON.stringify(late)}`);
+    assert.ok(late.signal, `a signal is set, got: ${JSON.stringify(late)}`);
   });
 
   test('run hands the test bash an argument holding single quotes and no space whole', () => {
     const quoted = "console.log('kept')";
     const done = run(BASH, [...NO_RC, '-c', 'printf %s "$1"', 'bash', quoted]);
-    expect(done.stdout, `the argument as given, got: ${JSON.stringify(done)}`).toBe(quoted);
+    assert.strictEqual(done.stdout, quoted, `the argument as given, got: ${JSON.stringify(done)}`);
   });
 
   test('run keeps a child\'s stdout past 1 MB whole', () => {
     const done = run(process.execPath, ['-e', 'process.stdout.write("x".repeat(2 * 1024 * 1024));']);
-    expect(done.status, `the exit status, stderr: ${done.stderr}`).toBe(0);
-    expect(done.stdout.length, 'all 2 MB of it').toBe(2097152);
+    assert.strictEqual(done.status, 0, `the exit status, stderr: ${done.stderr}`);
+    assert.strictEqual(done.stdout.length, 2097152, 'all 2 MB of it');
   });
 });
 
 describe('spawn: start()', () => {
-  test('start: output grows while the child runs, done resolves on exit, and end() ends a grandchild too', async () => {
+  test('start: output grows while the child runs, done resolves on exit, and end() ends a grandchild too', async (t) => {
     const dir = mkTmp('spawn-');
     const go = path.join(dir, 'go');
     const stepped = start(process.execPath, ['-e', STEPPED(go)]);
-    expect(await until(() => stepped.output().includes('first')), `the first line arrives while the child runs, got: ${stepped.output()}`).toBeTruthy();
-    expect(!stepped.output().includes('second') && alive(stepped.pid), 'the child is still running, the second line not yet written').toBeTruthy();
+    await t.waitFor(() => assert.ok(stepped.output().includes('first'), `the first line arrives while the child runs, got: ${stepped.output()}`), { timeout: SPAWN_DEADLINE });
+    assert.ok(!stepped.output().includes('second') && alive(stepped.pid), 'the child is still running, the second line not yet written');
     fs.writeFileSync(go, '');
-    const exit = await settle(stepped.done);
-    expect(exit, 'done resolved once the child exited').toBeTruthy();
-    expect(exit.status, 'the exit status').toBe(0);
-    expect(stepped.output(), 'output() grew by the second line').toBe('first\nsecond\n');
+    const exit = await settle(t, stepped.done);
+    assert.ok(exit, 'done resolved once the child exited');
+    assert.strictEqual(exit.status, 0, 'the exit status');
+    assert.strictEqual(stepped.output(), 'first\nsecond\n', 'output() grew by the second line');
 
     const pidFile = path.join(dir, 'grandchild.pid');
     const tree = start(process.execPath, ['-e', PARENT(pidFile)], { detached: true });
     let grand;
     try {
-      expect(await until(() => fs.existsSync(pidFile)), 'the child wrote its grandchild\'s pid').toBeTruthy();
+      await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_DEADLINE });
       grand = readPid(pidFile);
-      expect(alive(tree.pid) && alive(grand), 'child and grandchild both alive before end()').toBeTruthy();
+      assert.ok(alive(tree.pid) && alive(grand), 'child and grandchild both alive before end()');
       await tree.end();
-      expect(!alive(tree.pid), 'the child is gone once end() resolves').toBeTruthy();
-      expect(await until(() => !alive(grand)), 'the grandchild is gone too').toBeTruthy();
+      assert.ok(!alive(tree.pid), 'the child is gone once end() resolves');
+      await t.waitFor(() => assert.ok(!alive(grand), 'the grandchild is gone too'), { timeout: SPAWN_DEADLINE });
     } finally {
       endAll(tree.pid, grand);
     }
@@ -182,21 +182,21 @@ describe('spawn: start()', () => {
   test(
     'end() climbs INT, TERM, KILL while the child lives: a child trapping INT and TERM gets both in order and is ended by KILL; a child that exits on INT is ended by INT',
     { skip: IS_WINDOWS && 'Windows ends a child through one taskkill, no signal ladder' },
-    async () => {
+    async (t) => {
       const record = path.join(mkTmp('spawn-'), 'signals');
       const trapped = start(process.execPath, ['-e', TRAPS(record)]);
       const plain = start(process.execPath, ['-e', FOREVER]);
       try {
-        expect(await until(() => trapped.output().includes('ready')), `the trapping child set its traps, got: ${trapped.output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(trapped.output().includes('ready'), `the trapping child set its traps, got: ${trapped.output()}`), { timeout: SPAWN_DEADLINE });
         await trapped.end();
-        expect(!alive(trapped.pid), 'the trapping child is gone once end() resolves').toBeTruthy();
-        const trappedExit = await settle(trapped.done);
-        expect(trappedExit?.signal, `KILL ended the trapping child, got: ${JSON.stringify(trappedExit)}`).toBe('SIGKILL');
-        expect(fs.readFileSync(record, 'utf8'), 'the child got INT, then TERM, before the KILL').toBe('SIGINT\nSIGTERM\n');
+        assert.ok(!alive(trapped.pid), 'the trapping child is gone once end() resolves');
+        const trappedExit = await settle(t, trapped.done);
+        assert.strictEqual(trappedExit?.signal, 'SIGKILL', `KILL ended the trapping child, got: ${JSON.stringify(trappedExit)}`);
+        assert.strictEqual(fs.readFileSync(record, 'utf8'), 'SIGINT\nSIGTERM\n', 'the child got INT, then TERM, before the KILL');
 
         await plain.end();
-        const plainExit = await settle(plain.done);
-        expect(plainExit?.signal, `INT ended the plain child, the first rung, got: ${JSON.stringify(plainExit)}`).toBe('SIGINT');
+        const plainExit = await settle(t, plain.done);
+        assert.strictEqual(plainExit?.signal, 'SIGINT', `INT ended the plain child, the first rung, got: ${JSON.stringify(plainExit)}`);
       } finally {
         endAll(trapped.pid, plain.pid);
       }
@@ -206,7 +206,7 @@ describe('spawn: start()', () => {
   test(
     'end() waits out a KILL that lands late: a child ended past one rung\'s grace is still ended, and end() resolves',
     { skip: IS_WINDOWS && 'Windows ends a child through one taskkill, no signal ladder' },
-    async () => {
+    async (t) => {
       const child = start(process.execPath, ['-e', FOREVER]);
       // Forwards the child's KILL to the real process.kill LATE on, as a loaded machine ends a process late.
       const realKill = process.kill;
@@ -217,10 +217,9 @@ describe('spawn: start()', () => {
         return true;
       };
       try {
-        const rejected = await withKill(lateKill, () => caught(() => child.end('SIGKILL')));
-        expect(rejected?.message, 'end() resolves once the late KILL lands').toBe(undefined);
-        const exit = await settle(child.done);
-        expect(exit?.signal, `the late KILL ended the child, got: ${JSON.stringify(exit)}`).toBe('SIGKILL');
+        await withKill(t, lateKill, () => assert.doesNotReject(child.end('SIGKILL'), 'end() resolves once the late KILL lands'));
+        const exit = await settle(t, child.done);
+        assert.strictEqual(exit?.signal, 'SIGKILL', `the late KILL ended the child, got: ${JSON.stringify(exit)}`);
       } finally {
         clearTimeout(late);
         endAll(child.pid);
@@ -228,24 +227,19 @@ describe('spawn: start()', () => {
     },
   );
 
-  test('end() on a child already gone, plain or detached, sends nothing: done reports the child\'s own exit and end() resolves', async () => {
+  test('end() on a child already gone, plain or detached, sends nothing: done reports the child\'s own exit and end() resolves', async (t) => {
     for (const detached of [false, true]) {
       const child = start(process.execPath, ['-e', EXITS], { detached });
       try {
-        const exit = await settle(child.done);
-        expect(exit?.status, `the child's own exit status (detached: ${detached}), got: ${JSON.stringify(exit)}`).toBe(4);
-        expect(exit.signal, `no signal ended it (detached: ${detached})`).toBe(null);
+        const exit = await settle(t, child.done);
+        assert.strictEqual(exit?.status, 4, `the child's own exit status (detached: ${detached}), got: ${JSON.stringify(exit)}`);
+        assert.strictEqual(exit.signal, null, `no signal ended it (detached: ${detached})`);
         // Forwards every call to the real process.kill and only records: the one seam that shows nothing was sent.
         const sent = [];
         const realKill = process.kill;
-        process.kill = (pid, signal) => { sent.push({ pid, signal }); return realKill.call(process, pid, signal); };
-        try {
-          await child.end();
-        } finally {
-          process.kill = realKill;
-        }
+        await withKill(t, (pid, signal) => { sent.push({ pid, signal }); return realKill.call(process, pid, signal); }, () => child.end());
         const rungs = sent.filter(({ pid, signal }) => (pid === child.pid || pid === -child.pid) && signal !== 0);
-        expect(JSON.stringify(rungs), `end() sent no signal but the alive probe to the child or its group (detached: ${detached})`).toBe('[]');
+        assert.deepStrictEqual(rungs, [], `end() sent no signal but the alive probe to the child or its group (detached: ${detached})`);
       } finally {
         endAll(child.pid);
       }
@@ -255,79 +249,76 @@ describe('spawn: start()', () => {
   test(
     'end() on a detached child that exited and is not yet reaped resolves, and done reports its exit 0',
     { skip: IS_WINDOWS && 'Windows ends a child through one taskkill, no signal probe' },
-    async () => {
+    async (t) => {
       const child = start(process.execPath, ['-e', EXITS_0], { detached: true });
       // Blocks the loop until the child is a zombie, so the signal probe meets it unreaped.
       const stretch = run(process.execPath, ['-e', UNTIL_ZOMBIE, String(child.pid)]);
-      expect(stretch.status, `the child exited and waits unreaped, got: ${JSON.stringify(stretch)}`).toBe(0);
-      let rejected;
-      await child.end().catch((err) => { rejected = err; });
-      expect(rejected?.message, 'end() resolves on a child that already exited').toBe(undefined);
-      const exit = await settle(child.done);
-      expect(exit?.status, `done reports the child's own exit, got: ${JSON.stringify(exit)}`).toBe(0);
+      assert.strictEqual(stretch.status, 0, `the child exited and waits unreaped, got: ${JSON.stringify(stretch)}`);
+      await assert.doesNotReject(child.end(), 'end() resolves on a child that already exited');
+      const exit = await settle(t, child.done);
+      assert.strictEqual(exit?.status, 0, `done reports the child's own exit, got: ${JSON.stringify(exit)}`);
     },
   );
 
   test(
     'endTree on a detached child that exited and is not yet reaped ends quietly, and done reports its exit 0',
     { skip: IS_WINDOWS && 'Windows ends a tree through taskkill, not a signal' },
-    async () => {
+    async (t) => {
       const child = start(process.execPath, ['-e', EXITS_0], { detached: true });
       // Blocks the loop until the child is a zombie, so endTree meets it unreaped.
       const stretch = run(process.execPath, ['-e', UNTIL_ZOMBIE, String(child.pid)]);
-      expect(stretch.status, `the child exited and waits unreaped, got: ${JSON.stringify(stretch)}`).toBe(0);
-      const threw = await caught(() => endTree(child.pid, 'SIGKILL'));
-      expect(threw?.message, 'endTree does not throw on a leader that already exited').toBe(undefined);
-      const exit = await settle(child.done);
-      expect(exit?.status, `done reports the child's own exit, got: ${JSON.stringify(exit)}`).toBe(0);
+      assert.strictEqual(stretch.status, 0, `the child exited and waits unreaped, got: ${JSON.stringify(stretch)}`);
+      assert.doesNotThrow(() => endTree(child.pid, 'SIGKILL'), 'endTree does not throw on a leader that already exited');
+      const exit = await settle(t, child.done);
+      assert.strictEqual(exit?.status, 0, `done reports the child's own exit, got: ${JSON.stringify(exit)}`);
     },
   );
 
-  test('the watchdog: a child that never exits is ended at its deadline and done reports timedOut', async () => {
+  test('the watchdog: a child that never exits is ended at its deadline and done reports timedOut', async (t) => {
     const forever = start(process.execPath, ['-e', FOREVER], { deadline: SHORT });
-    const exit = await settle(forever.done);
-    expect(exit, 'done resolved').toBeTruthy();
-    expect(exit.timedOut, `done reports timedOut, got: ${JSON.stringify(exit)}`).toBe(true);
-    expect(!alive(forever.pid), 'the child is gone').toBeTruthy();
+    const exit = await settle(t, forever.done);
+    assert.ok(exit, 'done resolved');
+    assert.strictEqual(exit.timedOut, true, `done reports timedOut, got: ${JSON.stringify(exit)}`);
+    assert.ok(!alive(forever.pid), 'the child is gone');
   });
 
-  test('done reports an exit, never timedOut, for a child that exited while its grandchild holds stdout open', async () => {
+  test('done reports an exit, never timedOut, for a child that exited while its grandchild holds stdout open', async (t) => {
     const pidFile = path.join(mkTmp('spawn-'), 'grandchild.pid');
     const child = start(process.execPath, ['-e', LEAVES_STDOUT(pidFile)]);
     let grand;
     try {
-      expect(await until(() => fs.existsSync(pidFile)), 'the child wrote its grandchild\'s pid').toBeTruthy();
+      await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_DEADLINE });
       grand = readPid(pidFile);
-      const exit = await settle(child.done);
-      expect(exit, 'done resolved').toBeTruthy();
-      expect(exit.status, 'the child\'s own exit status').toBe(0);
-      expect(exit.timedOut, `an exit before the deadline is no timeout, got: ${JSON.stringify(exit)}`).toBe(false);
-      expect(alive(grand), 'the grandchild still holds the stdout pipe').toBeTruthy();
-      expect(await until(() => child.output() === 'from the child\n'), `output() holds what the child printed, got: ${JSON.stringify(child.output())}`).toBeTruthy();
+      const exit = await settle(t, child.done);
+      assert.ok(exit, 'done resolved');
+      assert.strictEqual(exit.status, 0, 'the child\'s own exit status');
+      assert.strictEqual(exit.timedOut, false, `an exit before the deadline is no timeout, got: ${JSON.stringify(exit)}`);
+      assert.ok(alive(grand), 'the grandchild still holds the stdout pipe');
+      await t.waitFor(() => assert.strictEqual(child.output(), 'from the child\n', `output() holds what the child printed, got: ${JSON.stringify(child.output())}`), { timeout: SPAWN_DEADLINE });
     } finally {
       endAll(grand);
     }
   });
 
-  test('start with input: the child reads the string on its stdin, then stdin ends', async () => {
+  test('start with input: the child reads the string on its stdin, then stdin ends', async (t) => {
     const child = start(process.execPath, ['-e', ECHOES], { input: 'line one\nline two\n' });
-    const exit = await settle(child.done);
-    expect(exit?.status, `the child exited once its stdin ended, got: ${JSON.stringify(exit)}`).toBe(0);
-    expect(child.stdout(), 'the child echoed its input').toBe('line one\nline two\n');
+    const exit = await settle(t, child.done);
+    assert.strictEqual(exit?.status, 0, `the child exited once its stdin ended, got: ${JSON.stringify(exit)}`);
+    assert.strictEqual(child.stdout(), 'line one\nline two\n', 'the child echoed its input');
   });
 
-  test('start without input: the child sees an empty stdin at once, no hang', async () => {
+  test('start without input: the child sees an empty stdin at once, no hang', async (t) => {
     const child = start(process.execPath, ['-e', ECHOES]);
-    const exit = await settle(child.done);
-    expect(exit?.status, `the child exited on its own, got: ${JSON.stringify(exit)}`).toBe(0);
-    expect(exit.timedOut, 'no deadline ended it').toBe(false);
-    expect(child.stdout(), 'its stdin was empty').toBe('');
+    const exit = await settle(t, child.done);
+    assert.strictEqual(exit?.status, 0, `the child exited on its own, got: ${JSON.stringify(exit)}`);
+    assert.strictEqual(exit.timedOut, false, 'no deadline ended it');
+    assert.strictEqual(child.stdout(), '', 'its stdin was empty');
   });
 
-  test('start with input a child exits without reading: done reports its exit, the unread write no crash', async () => {
+  test('start with input a child exits without reading: done reports its exit, the unread write no crash', async (t) => {
     const child = start(process.execPath, ['-e', EXITS], { input: BIG_INPUT });
-    const exit = await settle(child.done);
-    expect(exit?.status, `the child's own exit status, got: ${JSON.stringify(exit)}`).toBe(4);
+    const exit = await settle(t, child.done);
+    assert.strictEqual(exit?.status, 4, `the child's own exit status, got: ${JSON.stringify(exit)}`);
   });
 
   test('a child that never spawned: end() resolves, done rejects with the spawn error, and the suite goes on', async () => {
@@ -335,9 +326,7 @@ describe('spawn: start()', () => {
     await missing.end();
     // A turn with no handler on done: an unhandled rejection here would end the worker.
     await new Promise((resolve) => setImmediate(resolve));
-    let rejected;
-    await missing.done.catch((err) => { rejected = err; });
-    expect(rejected?.code, `done rejects with the spawn error, got: ${rejected?.message}`).toBe('ENOENT');
+    await assert.rejects(missing.done, { code: 'ENOENT' }, 'done rejects with the spawn error');
   });
 
   test(
@@ -346,20 +335,15 @@ describe('spawn: start()', () => {
     async () => {
       const refused = start('bash', [], { env: { PATH: '' } });
       await refused.end();
-      let rejected;
-      await refused.done.catch((err) => { rejected = err; });
-      expect(rejected?.code, `done rejects with the refusal, got: ${rejected?.message}`).toBe('ENOENT');
-      expect(/Git Bash not found/.test(rejected?.message), `the refusal names Git Bash, got: ${rejected?.message}`).toBeTruthy();
+      await assert.rejects(refused.done, { code: 'ENOENT', message: /Git Bash not found/ }, 'done rejects with the refusal, naming Git Bash');
     },
   );
 
   test('end() rejects a signal off the ladder before it sends anything', async () => {
     const child = start(process.execPath, ['-e', FOREVER]);
     try {
-      let rejected;
-      await child.end('SIGHUP').catch((err) => { rejected = err; });
-      expect(/end: signal must be one of/.test(rejected?.message), `the ladder's own error, got: ${rejected?.message}`).toBeTruthy();
-      expect(alive(child.pid), 'the child is untouched').toBeTruthy();
+      await assert.rejects(child.end('SIGHUP'), /end: signal must be one of/, 'the ladder\'s own error');
+      assert.ok(alive(child.pid), 'the child is untouched');
     } finally {
       await child.end('SIGKILL');
     }
@@ -370,14 +354,14 @@ describe('spawn: start() with stdin open', () => {
   test('stdin open: a line written, a later one written, then stdin ended; both echo in order and done reports 0', async (t) => {
     const child = start(process.execPath, ['-e', ECHO_LINES], { stdin: 'open' });
     t.after(() => child.end('SIGKILL'));
-    expect(await until(() => child.stdout().includes('ready')), `the child is ready, got: ${child.output()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
     child.child.stdin.write('a\n');
-    expect(await until(() => child.stdout().includes('echo a')), `the first line came back, got: ${child.output()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(child.stdout().includes('echo a'), `the first line came back, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
     child.child.stdin.write('b\n');
     child.child.stdin.end();
-    const exit = await settle(child.done);
-    expect(exit?.status, `the child exited 0 once its stdin ended, got: ${JSON.stringify(exit)}`).toBe(0);
-    expect(child.stdout(), 'both lines echoed, in order').toBe('ready\necho a\necho b\n');
+    const exit = await settle(t, child.done);
+    assert.strictEqual(exit?.status, 0, `the child exited 0 once its stdin ended, got: ${JSON.stringify(exit)}`);
+    assert.strictEqual(child.stdout(), 'ready\necho a\necho b\n', 'both lines echoed, in order');
   });
 
   test('stdin open with nothing written: the child still runs after its ready line, and exits 0 once the case ends stdin', async (t) => {
@@ -385,51 +369,50 @@ describe('spawn: start() with stdin open', () => {
     t.after(() => child.end('SIGKILL'));
     let exit;
     child.done.then((value) => { exit = value; });
-    expect(await until(() => child.stdout().includes('ready')), `the child is ready, got: ${child.output()}`).toBeTruthy();
-    expect(await until(() => exit !== undefined, SHORT), `done stayed pending while stdin is open, got: ${JSON.stringify(exit)}`).toBe(false);
-    expect(alive(child.pid), 'the child is still running').toBe(true);
+    await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await assert.rejects(t.waitFor(() => assert.notStrictEqual(exit, undefined), { timeout: SHORT }), waitTimedOut, `done stayed pending while stdin is open, got: ${JSON.stringify(exit)}`);
+    assert.strictEqual(alive(child.pid), true, 'the child is still running');
     child.child.stdin.end();
-    expect(await until(() => exit !== undefined), 'done resolved once stdin ended').toBe(true);
-    expect(exit.status, `the child's own exit, got: ${JSON.stringify(exit)}`).toBe(0);
+    await t.waitFor(() => assert.notStrictEqual(exit, undefined, 'done resolved once stdin ended'), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(exit.status, 0, `the child's own exit, got: ${JSON.stringify(exit)}`);
   });
 
   test('input with stdin open: the child reads the input, and a line written after it reaches the child too', async (t) => {
     const child = start(process.execPath, ['-e', ECHO_LINES], { input: 'x\n', stdin: 'open' });
     t.after(() => child.end('SIGKILL'));
-    expect(await until(() => child.stdout().includes('echo x')), `the child read the input, got: ${child.output()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(child.stdout().includes('echo x'), `the child read the input, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
     child.child.stdin.write('y\n');
-    expect(await until(() => child.stdout().includes('echo y')), `the later line reached the child, got: ${child.output()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(child.stdout().includes('echo y'), `the later line reached the child, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
     child.child.stdin.end();
-    const exit = await settle(child.done);
-    expect(exit?.status, `the child exited 0 once its stdin ended, got: ${JSON.stringify(exit)}`).toBe(0);
-    expect(child.stdout(), 'the input, then the later line').toBe('ready\necho x\necho y\n');
+    const exit = await settle(t, child.done);
+    assert.strictEqual(exit?.status, 0, `the child exited 0 once its stdin ended, got: ${JSON.stringify(exit)}`);
+    assert.strictEqual(child.stdout(), 'ready\necho x\necho y\n', 'the input, then the later line');
   });
 
   test('stdin open and a child that exits without reading: a large write right after the start does not fail done, which reports its own status', async (t) => {
     const child = start(process.execPath, ['-e', EXITS], { stdin: 'open' });
     t.after(() => child.end('SIGKILL'));
     child.child.stdin.write(BIG_INPUT);
-    const exit = await settle(child.done.catch((err) => ({ rejected: err.message })));
-    expect(exit?.rejected, 'done does not reject over the write').toBe(undefined);
-    expect(exit?.status, `the child's own exit status, got: ${JSON.stringify(exit)}`).toBe(4);
+    await assert.doesNotReject(child.done, 'done does not reject over the write');
+    const exit = await child.done;
+    assert.strictEqual(exit?.status, 4, `the child's own exit status, got: ${JSON.stringify(exit)}`);
   });
 
   test('stdin open, a child waiting on its stdin, and a short deadline: done reports timedOut and no exit 0 of the child\'s own, and the child is gone', async (t) => {
     const child = start(process.execPath, ['-e', WAITS_ON_STDIN], { stdin: 'open', deadline: SHORT });
     t.after(() => endAll(child.pid));
-    const exit = await settle(child.done);
-    expect(exit?.timedOut, `the deadline ended it, got: ${JSON.stringify(exit)}`).toBe(true);
+    const exit = await settle(t, child.done);
+    assert.strictEqual(exit?.timedOut, true, `the deadline ended it, got: ${JSON.stringify(exit)}`);
     // A deadline that ended stdin instead would leave the child to exit 0.
     // A signal leaves no status; the Windows tree end leaves status 1.
-    expect(exit.status, `the child did not exit 0 on its own, got: ${JSON.stringify(exit)}`).not.toBe(0);
-    expect(alive(child.pid), 'the child is gone').toBe(false);
+    assert.notStrictEqual(exit.status, 0, `the child did not exit 0 on its own, got: ${JSON.stringify(exit)}`);
+    assert.strictEqual(alive(child.pid), false, 'the child is gone');
   });
 
-  test('a stdin value other than open: start throws, naming stdin', async (t) => {
+  test('a stdin value other than open: start throws, naming stdin', (t) => {
     let child;
     t.after(() => child?.end('SIGKILL'));
-    const threw = await caught(() => { child = start(process.execPath, ['-e', WAITS_ON_STDIN], { stdin: 'bogus' }); });
-    expect(/\bstdin\b/.test(threw?.message), `the throw names stdin, got: ${threw?.message}`).toBe(true);
+    assert.throws(() => { child = start(process.execPath, ['-e', WAITS_ON_STDIN], { stdin: 'bogus' }); }, { message: /\bstdin\b/ }, 'the throw names stdin');
   });
 });
 
@@ -437,53 +420,51 @@ describe('spawn: endTree()', () => {
   test(
     'endTree on a raw pid ends the process group: the detached child and its grandchild',
     { skip: IS_WINDOWS && 'Windows ends a tree through taskkill, not a process group' },
-    async () => {
+    async (t) => {
       const pidFile = path.join(mkTmp('spawn-'), 'grandchild.pid');
       const child = spawn(process.execPath, ['-e', PARENT(pidFile)], { detached: true, stdio: 'ignore' });
       let grand;
       try {
-        expect(await until(() => fs.existsSync(pidFile)), 'the child wrote its grandchild\'s pid').toBeTruthy();
+        await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_DEADLINE });
         grand = readPid(pidFile);
-        expect(alive(child.pid) && alive(grand), 'child and grandchild both alive before endTree()').toBeTruthy();
+        assert.ok(alive(child.pid) && alive(grand), 'child and grandchild both alive before endTree()');
         endTree(child.pid);
-        expect(await until(() => !alive(child.pid) && !alive(grand)), 'endTree() ended the child and its grandchild').toBeTruthy();
+        await t.waitFor(() => assert.ok(!alive(child.pid) && !alive(grand), 'endTree() ended the child and its grandchild'), { timeout: SPAWN_DEADLINE });
       } finally {
         endAll(child.pid, grand);
       }
     },
   );
 
-  test('endTree throws for a pid that is not a positive integer: 0, -1 and 1.5', async () => {
+  test('endTree throws for a pid that is not a positive integer: 0, -1 and 1.5', () => {
     for (const pid of [0, -1, 1.5]) {
       // Signal 0 sends nothing, so a red run signals no process at all.
-      const threw = await caught(() => endTree(pid, 0));
-      expect(/endTree: pid must be a positive integer/.test(threw?.message), `endTree(${pid}) throws the guard's error`).toBeTruthy();
+      assert.throws(() => endTree(pid, 0), { message: /endTree: pid must be a positive integer/ }, `endTree(${pid}) throws the guard's error`);
     }
   });
 
-  test('endTree on its Windows arm runs taskkill from System32, and throws when it cannot start', async () => {
+  test('endTree on its Windows arm runs taskkill from System32, and throws when it cannot start', async (t) => {
     const seamsOf = (recorded) => ({ platform: 'win32', run: recorded.run, systemRoot: 'C:\\Windows' });
     const starts = recordingRun(0);
-    await signalsRefused(() => endTree(4242, 'SIGKILL', seamsOf(starts)));
-    expect(starts.calls.length, `one program was run, got: ${JSON.stringify(starts.calls)}`).toBe(1);
-    expect(samePath(starts.calls[0].file, 'C:\\Windows\\System32\\taskkill.exe', 'win32'),
-      `the program is System32's taskkill, got: ${starts.calls[0].file}`).toBeTruthy();
+    await signalsRefused(t, () => endTree(4242, 'SIGKILL', seamsOf(starts)));
+    assert.strictEqual(starts.calls.length, 1, `one program was run, got: ${JSON.stringify(starts.calls)}`);
+    assert.ok(samePath(starts.calls[0].file, 'C:\\Windows\\System32\\taskkill.exe', 'win32'), `the program is System32's taskkill, got: ${starts.calls[0].file}`);
 
     const missing = recordingRun(null);
-    const err = await signalsRefused(() => caught(() => endTree(4242, 'SIGKILL', seamsOf(missing))));
-    expect(err?.message, 'the throw carries the start error')
-      .toBe(`endTree: taskkill could not run (spawnSync ${missing.calls[0]?.file} ENOENT)`);
+    await signalsRefused(t, () => assert.throws(() => endTree(4242, 'SIGKILL', seamsOf(missing)), (err) => {
+      assert.strictEqual(err.message, `endTree: taskkill could not run (spawnSync ${missing.calls[0]?.file} ENOENT)`, 'the throw carries the start error');
+      return true;
+    }));
   });
 
-  test('endTree on its Windows arm with SystemRoot unset throws naming SystemRoot, and runs nothing', async () => {
+  test('endTree on its Windows arm with SystemRoot unset throws naming SystemRoot, and runs nothing', async (t) => {
     const unset = recordingRun(0);
     // The seam's default is the environment's SystemRoot, which a Windows runner sets, so the case removes it.
     const restore = savedEnv(['SystemRoot']);
     delete process.env.SystemRoot;
     try {
-      const err = await signalsRefused(() => caught(() => endTree(4242, 'SIGKILL', { platform: 'win32', run: unset.run })));
-      expect(/SystemRoot/.test(err?.message), `the throw names SystemRoot, got: ${err?.message}`).toBeTruthy();
-      expect(unset.calls.length, `no program was run, got: ${JSON.stringify(unset.calls)}`).toBe(0);
+      await signalsRefused(t, () => assert.throws(() => endTree(4242, 'SIGKILL', { platform: 'win32', run: unset.run }), { message: /SystemRoot/ }, 'the throw names SystemRoot'));
+      assert.strictEqual(unset.calls.length, 0, `no program was run, got: ${JSON.stringify(unset.calls)}`);
     } finally {
       restore();
     }
@@ -498,38 +479,38 @@ describe('spawn: endTree()', () => {
         : process.getuid() === 0 ? 'root may signal any process, so nothing refuses the signal'
           : 'no process owned by root, pid above 1, is listed whose signal would reach only root\'s processes'),
     },
-    async () => {
+    () => {
       let threw;
       let pid = rootPid;
       const tried = [];
       // A pick can exit between the listing and the signal, so a silent one is drawn again, three in all.
       while (pid !== null && !threw) {
         tried.push(pid);
-        threw = await caught(() => endTree(pid, 'SIGTERM'));
+        try { endTree(pid, 'SIGTERM'); } catch (err) { threw = err; }
         if (threw || tried.length === 3) break;
         pid = rootOwnedPid(tried);
       }
-      expect(/EPERM/.test(threw?.message) && new RegExp(`\\bpid ${pid}\\b`).test(threw?.message),
-        `endTree throws naming EPERM and pid ${pid}, got: ${threw?.message}`).toBeTruthy();
+      assert.match(threw?.message, /EPERM/, 'endTree throws naming EPERM');
+      assert.match(threw?.message, new RegExp(`\\bpid ${pid}\\b`), `and naming pid ${pid}`);
     },
   );
 });
 
 describe('spawn: alive()', () => {
   test('alive is false for 0, -1 and NaN, and true for this process', () => {
-    for (const pid of [0, -1, NaN]) expect(alive(pid), `alive(${pid})`).toBe(false);
-    expect(alive(process.pid), 'alive(process.pid)').toBe(true);
+    for (const pid of [0, -1, NaN]) assert.strictEqual(alive(pid), false, `alive(${pid})`);
+    assert.strictEqual(alive(process.pid), true, 'alive(process.pid)');
   });
 
   test(
     'alive turns false for a child that ended while its parent, which never collects it, still lives',
     { skip: IS_WINDOWS && 'Windows has no ended process left for its parent to collect' },
-    async () => {
+    async (t) => {
       const parent = startNeverCollects();
       try {
-        const child = await childOf(parent);
-        expect(await until(() => !alive(child)), `alive(${child}) turned false once the child ended`).toBe(true);
-        expect(alive(parent.pid), 'the parent that never collects it still lives').toBe(true);
+        const child = await childOf(t, parent);
+        await t.waitFor(() => assert.ok(!alive(child), `alive(${child}) turned false once the child ended`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
       } finally {
         await parent.end('SIGKILL');
       }
@@ -541,21 +522,21 @@ describe('spawn: groupLives()', () => {
   test(
     'groupLives turns false for a group whose one member ended while its parent, which never collects it, still lives',
     { skip: IS_WINDOWS && 'Windows has no process group' },
-    async () => {
+    async (t) => {
       const parent = startNeverCollects('set -m; ');
       try {
-        const leader = await childOf(parent);
-        expect(await until(() => !groupLives(leader)), `groupLives(${leader}) turned false once its member ended`).toBe(true);
-        expect(alive(parent.pid), 'the parent that never collects it still lives').toBe(true);
+        const leader = await childOf(t, parent);
+        await t.waitFor(() => assert.ok(!groupLives(leader), `groupLives(${leader}) turned false once its member ended`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
       } finally {
         await parent.end('SIGKILL');
       }
     },
   );
 
-  test('groupLives is false for a group whose last member is collected between the probe and the read of its members', async () => {
+  test('groupLives is false for a group whose last member is collected between the probe and the read of its members', async (t) => {
     const child = start(process.execPath, ['-e', EXITS_0]);
-    await settle(child.done);
+    await settle(t, child.done);
     // The group's first zero probe answers, as an ended member's still does; every later one finds no such group.
     const realKill = process.kill;
     let probes = 0;
@@ -565,19 +546,18 @@ describe('spawn: groupLives()', () => {
       if (probes > 1) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
       return true;
     };
-    const lives = await withKill(collectedAfterFirst, () => groupLives(child.pid));
-    expect(lives, 'a group gone once its members were read does not live').toBe(false);
+    const lives = await withKill(t, collectedAfterFirst,() => groupLives(child.pid));
+    assert.strictEqual(lives, false, 'a group gone once its members were read does not live');
   });
 });
 
 describe('spawn: the survived error', () => {
   test('survivedText with no member seen is the bare text', () => {
-    expect(survivedText('endGroup', 4242, [])).toBe('endGroup: pid 4242 survived SIGKILL');
+    assert.strictEqual(survivedText('endGroup', 4242, []), 'endGroup: pid 4242 survived SIGKILL');
   });
 
   test('survivedText with members names each pid and its state, in the order given', () => {
-    expect(survivedText('end', 4242, [{ pid: 4242, state: 'D' }, { pid: 4250, state: 'Z' }]))
-      .toBe('end: pid 4242 survived SIGKILL; still in its group: 4242 (D), 4250 (Z)');
+    assert.strictEqual(survivedText('end', 4242, [{ pid: 4242, state: 'D' }, { pid: 4250, state: 'Z' }]), 'end: pid 4242 survived SIGKILL; still in its group: 4242 (D), 4250 (Z)');
   });
 
   test(
@@ -587,8 +567,8 @@ describe('spawn: the survived error', () => {
       const child = start(process.execPath, ['-e', FOREVER], { detached: true });
       t.after(() => child.end('SIGKILL'));
       const members = groupMembers(child.pid);
-      expect(members.map((m) => m.pid), `the group ${child.pid} leads, got: ${JSON.stringify(members)}`).toEqual([child.pid]);
-      expect(members[0].state).toMatch(/^[A-Za-z]$/);
+      assert.deepStrictEqual(members.map((m) => m.pid), [child.pid], `the group ${child.pid} leads, got: ${JSON.stringify(members)}`);
+      assert.match(members[0].state, /^[A-Za-z]$/);
     },
   );
 
@@ -598,7 +578,7 @@ describe('spawn: the survived error', () => {
     (t) => {
       const child = start(process.execPath, ['-e', FOREVER], { detached: true });
       t.after(() => child.end('SIGKILL'));
-      expect(groupMembers(child.pid)).toEqual([]);
+      assert.deepStrictEqual(groupMembers(child.pid), []);
     },
   );
 });

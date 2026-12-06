@@ -3,8 +3,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, start, until,
+  describe, test, mkTmp, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   gitPath, joinPath, stubToolJs, handOverJs, SYSTEM_PATH, NODE_DIR,
@@ -29,20 +30,17 @@ describe('standards.js: labels', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ labels: [] });
     const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const calls = ghCalls(stub).filter((c) => isCall(c, 'label', 'create'));
     const wanted = desiredLabels();
-    expect(calls.length, 'one create per manifest label').toBe(wanted.length);
+    assert.strictEqual(calls.length, wanted.length, 'one create per manifest label');
     for (const { name, description, color } of wanted) {
       // Argument-exact: a description is a phrase, so an unquoted expansion in
       // the script would arrive as several arguments and fail here.
       const want = ['label', 'create', name, '--description', description, '--color', color];
-      expect(
-        calls.some((c) => eqArgv(c, want)),
-        `created ${name} with its description and color as single arguments; calls: ${fmtCalls(calls)}`,
-      ).toBeTruthy();
+      assert.ok(calls.some((c) => eqArgv(c, want)), `created ${name} with its description and color as single arguments; calls: ${fmtCalls(calls)}`);
     }
-    expect(stdout.includes(`created ${wanted.length}`), `reports the count, got: ${stdout}`).toBeTruthy();
+    assert.ok(stdout.includes(`created ${wanted.length}`), `reports the count, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -51,8 +49,8 @@ describe('standards.js: labels', () => {
     const stub = makeGhStub({ labels: desiredLabels() });
     const { output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
     const writes = ghCalls(stub).filter((c) => isCall(c, 'label', 'create') || isCall(c, 'label', 'edit'));
-    expect(writes.length, `no writes, got: ${fmtCalls(writes)}`).toBe(0);
-    expect(stdout.includes(`${desiredLabels().length} already correct`), `reports them correct, got: ${stdout}`).toBeTruthy();
+    assert.strictEqual(writes.length, 0, `no writes, got: ${fmtCalls(writes)}`);
+    assert.ok(stdout.includes(`${desiredLabels().length} already correct`), `reports them correct, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -61,13 +59,10 @@ describe('standards.js: labels', () => {
     const stub = makeGhStub({ labels: desiredLabels().map((l) => ({ ...l, color: l.color.toLowerCase() })) });
     const { output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
     const writes = ghCalls(stub).filter((c) => isCall(c, 'label', 'create') || isCall(c, 'label', 'edit'));
-    expect(writes.length, `hex case ignored, got: ${fmtCalls(writes)}`).toBe(0);
+    assert.strictEqual(writes.length, 0, `hex case ignored, got: ${fmtCalls(writes)}`);
     // Zero writes is also what a label step that never ran produces, so say the
     // comparison actually happened.
-    expect(
-      stdout.includes(`${desiredLabels().length} already correct`),
-      `every label was compared, got: ${stdout}`,
-    ).toBeTruthy();
+    assert.ok(stdout.includes(`${desiredLabels().length} already correct`), `every label was compared, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -87,8 +82,8 @@ describe('standards.js: labels', () => {
     }, { engine: path.join(engine, 'standards.js') });
     const file = gitPath(path.join(fs.realpathSync(kit), 'workflow', 'labels.json'));
     const want = `  ⚠ labels: labels.json at ${file} cannot be read as JSON; reinstall the workflow core`;
-    expect((res.stderr || '').split('\n').includes(want), `the warning on stderr, got: ${res.stderr}`).toBe(true);
-    expect(res.status, `the heal exits 1 so the caller retries, got: ${res.stdout}${res.stderr}`).toBe(1);
+    assert.strictEqual((res.stderr || '').split('\n').includes(want), true, `the warning on stderr, got: ${res.stderr}`);
+    assert.strictEqual(res.status, 1, `the heal exits 1 so the caller retries, got: ${res.stdout}${res.stderr}`);
     cleanup(repo); cleanup(stub.dir); cleanup(kit);
   });
 
@@ -100,13 +95,10 @@ describe('standards.js: labels', () => {
     const stub = makeGhStub({ labels: drifted });
     runScript(repo, { pathPrefix: stub.binDir });
     const edits = ghCalls(stub).filter((c) => isCall(c, 'label', 'edit'));
-    expect(edits.length, `exactly the two drifted labels, got: ${fmtCalls(edits)}`).toBe(2);
+    assert.strictEqual(edits.length, 2, `exactly the two drifted labels, got: ${fmtCalls(edits)}`);
     const first = desiredLabels()[0];
     const want = ['label', 'edit', first.name, '--description', first.description, '--color', first.color];
-    expect(
-      edits.some((c) => eqArgv(c, want)),
-      `restores the manifest wording as single arguments, got: ${fmtCalls(edits)}`,
-    ).toBeTruthy();
+    assert.ok(edits.some((c) => eqArgv(c, want)), `restores the manifest wording as single arguments, got: ${fmtCalls(edits)}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -117,8 +109,8 @@ describe('standards.js: labels', () => {
     const calls = ghCalls(stub);
     // "Never deleted" is vacuously true on an empty log, so prove the label step
     // was reached before proving what it did not do.
-    expect(calls.some((c) => isCall(c, 'label', 'list')), `the label step ran, got: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(!calls.some((c) => isCall(c, 'label', 'delete')), `no deletions, got: ${fmtCalls(calls)}`).toBeTruthy();
+    assert.ok(calls.some((c) => isCall(c, 'label', 'list')), `the label step ran, got: ${fmtCalls(calls)}`);
+    assert.ok(!calls.some((c) => isCall(c, 'label', 'delete')), `no deletions, got: ${fmtCalls(calls)}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -128,9 +120,9 @@ describe('standards.js: labels', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ labels: [], createFails: true });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'a heal that could not finish exits non-zero').toBe(1);
-    expect(output.includes('could not create'), `names the failure, got: ${output}`).toBeTruthy();
-    expect(output.includes('not fully standardized'), `and reports the repo as unfinished, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'a heal that could not finish exits non-zero');
+    assert.ok(output.includes('could not create'), `names the failure, got: ${output}`);
+    assert.ok(output.includes('not fully standardized'), `and reports the repo as unfinished, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -139,8 +131,8 @@ describe('standards.js: labels', () => {
     const drifted = desiredLabels().map((l, i) => (i === 0 ? { ...l, description: 'stale wording' } : l));
     const stub = makeGhStub({ labels: drifted, editFails: true });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit non-zero').toBe(1);
-    expect(output.includes('could not update'), `names the failure, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'exit non-zero');
+    assert.ok(output.includes('could not update'), `names the failure, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -151,10 +143,10 @@ describe('standards.js: labels', () => {
     const calls = ghCalls(stub);
     const onPublic = calls.filter((c) => isCall(c, 'label', 'create') && target(c) === 'acme/public').map((c) => c[2]);
     const statuses = desiredLabels().filter((l) => l.name.startsWith('status:')).map((l) => l.name);
-    expect(JSON.stringify([...onPublic].sort()), `every status: label and nothing else on acme/public; calls: ${fmtCalls(calls)}`).toBe(JSON.stringify([...statuses].sort()));
+    assert.deepStrictEqual([...onPublic].sort(), [...statuses].sort(), `every status: label and nothing else on acme/public; calls: ${fmtCalls(calls)}`);
     for (const { name, description, color } of desiredLabels().filter((l) => statuses.includes(l.name))) {
       const made = calls.find((c) => isCall(c, 'label', 'create', name) && target(c) === 'acme/public');
-      expect(made.includes(description) && made.includes(color), `${name} carries its description and color, got: ${fmtCalls([made])}`).toBeTruthy();
+      assert.ok(made.includes(description) && made.includes(color), `${name} carries its description and color, got: ${fmtCalls([made])}`);
     }
     cleanup(repo); cleanup(stub.dir);
   });
@@ -170,9 +162,9 @@ describe('standards.js: labels', () => {
     });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
     const reads = ghCalls(stub).filter((c) => isCall(c, 'issue', 'view', '44') && target(c) === 'acme/public');
-    expect(reads.length, `the sweep read the public issue of #12, calls: ${fmtCalls(ghCalls(stub))}`).toBe(1);
-    expect(output.includes('the status of #12 did not reach its public issue'), `the failed mirror is a warning, got: ${output}`).toBeTruthy();
-    expect(code, `the heal still exits 0, got: ${output}`).toBe(0);
+    assert.strictEqual(reads.length, 1, `the sweep read the public issue of #12, calls: ${fmtCalls(ghCalls(stub))}`);
+    assert.ok(output.includes('the status of #12 did not reach its public issue'), `the failed mirror is a warning, got: ${output}`);
+    assert.strictEqual(code, 0, `the heal still exits 0, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -185,7 +177,7 @@ describe('standards.js: labels', () => {
     const calls = ghCalls(stub);
     const onPublic = calls.filter((c) => isCall(c, 'label', 'create') && target(c) === 'acme/public').map((c) => c[2]);
     const statuses = desiredLabels().filter((l) => l.name.startsWith('status:')).map((l) => l.name);
-    expect(JSON.stringify([...onPublic].sort()), `the status: labels on the machine's acme/public; calls: ${fmtCalls(calls)}`).toBe(JSON.stringify([...statuses].sort()));
+    assert.deepStrictEqual([...onPublic].sort(), [...statuses].sort(), `the status: labels on the machine's acme/public; calls: ${fmtCalls(calls)}`);
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 
@@ -193,9 +185,9 @@ describe('standards.js: labels', () => {
     const repo = makeRepo({ settings: '{ "enabled": true, "public": "acme public" }\n' });
     const stub = makeGhStub({ labels: desiredLabels() });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(output.includes('public key') && output.includes("'acme public'"), `the warning names the key and its value, got: ${output}`).toBeTruthy();
+    assert.ok(output.includes('public key') && output.includes("'acme public'"), `the warning names the key and its value, got: ${output}`);
     const outside = ghCalls(stub).filter((c) => target(c) !== '' || isCall(c, 'issue', 'view'));
-    expect(outside.length, `no call reaches a public repo, got: ${fmtCalls(outside)}`).toBe(0);
+    assert.strictEqual(outside.length, 0, `no call reaches a public repo, got: ${fmtCalls(outside)}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });
@@ -221,8 +213,8 @@ describe('standards.js: the wait line of a gh call', () => {
   test('off a terminal: the default branch\'s wait line is the one wait line on stderr, and no cursor code', () => {
     const piped = runScript(makeRepo(), { pathPrefix: makeGhStub({ labels: desiredLabels() }).binDir, env: { NO_COLOR: '1' } });
     const waits = piped.stderr.split('\n').filter((l) => l.trimStart().startsWith('⏳'));
-    expect(waits, `one wait line, the default branch's, at the heal's indent, got: ${JSON.stringify(piped.stderr)}`).toEqual([`  ${WAIT}`]);
-    expect(/[\r\x1b]/.test(piped.stderr), `no cursor code, got: ${JSON.stringify(piped.stderr)}`).toBe(false);
+    assert.deepStrictEqual(waits, [`  ${WAIT}`], `one wait line, the default branch's, at the heal's indent, got: ${JSON.stringify(piped.stderr)}`);
+    assert.doesNotMatch(piped.stderr, /[\r\x1b]/, `no cursor code, got: ${JSON.stringify(piped.stderr)}`);
   });
 
   test('at a terminal: the read of the default branch spins, so no wait line, and its line is cleared', { skip: !PTY && 'no `script` here to give the heal a terminal' }, () => {
@@ -230,8 +222,8 @@ describe('standards.js: the wait line of a gh call', () => {
     const stub = makeGhStub({ labels: desiredLabels() });
     const tty = atTerminal([process.execPath, SCRIPT, repo], { env: healEnv(stub), cwd: repo, dir: mkTmp('wf-std-') });
     const waits = tty.terminal.split(/\r?\n/).filter((l) => l.trimStart().startsWith('⏳'));
-    expect(waits, `no wait line at a terminal, got: ${JSON.stringify(tty.terminal)}`).toEqual([]);
-    expect(tty.terminal.includes(CLEAR), `the spinner's line cleared, got: ${JSON.stringify(tty.terminal)}`).toBe(true);
+    assert.deepStrictEqual(waits, [], `no wait line at a terminal, got: ${JSON.stringify(tty.terminal)}`);
+    assert.strictEqual(tty.terminal.includes(CLEAR), true, `the spinner's line cleared, got: ${JSON.stringify(tty.terminal)}`);
   });
 
   test('with the frames forced: frames while the default branch is read, then the line cleared', async (t) => {
@@ -257,24 +249,22 @@ describe('standards.js: the wait line of a gh call', () => {
     const heal = start(process.execPath, [SCRIPT, makeRepo()], {
       env: healEnv({ binDir: joinPath(bin, stub.binDir) }, { WORKKIT_SPIN: '1' }),
     });
-    const seen = await until(() => framesIn(heal.stderr(), 'reading the default branch').length > 0);
+    await t.waitFor(() => assert.ok(framesIn(heal.stderr(), 'reading the default branch').length > 0, `a frame while the read was held, got: ${JSON.stringify(heal.stderr())}`), { timeout: SPAWN_DEADLINE });
     fs.writeFileSync(release, '');
     const { status } = await heal.done;
     const err = heal.stderr();
-    expect(seen, `a frame while the read was held, got: ${JSON.stringify(err)}`).toBe(true);
     const cleared = err.indexOf(CLEAR);
-    expect(cleared > err.lastIndexOf('reading the default branch ('), `the clear after the last frame, got: ${JSON.stringify(err)}`).toBe(true);
-    expect(err.includes(WAIT), `and no wait line, got: ${JSON.stringify(err)}`).toBe(false);
-    expect(status, `the heal ran clean, got: ${heal.output()}`).toBe(0);
+    assert.strictEqual(cleared > err.lastIndexOf('reading the default branch ('), true, `the clear after the last frame, got: ${JSON.stringify(err)}`);
+    assert.strictEqual(err.includes(WAIT), false, `and no wait line, got: ${JSON.stringify(err)}`);
+    assert.strictEqual(status, 0, `the heal ran clean, got: ${heal.output()}`);
   });
 
   test('under QUIET=1: no wait line, and the labels still read', () => {
     const stub = makeGhStub({ labels: desiredLabels() });
     const res = runScript(makeRepo(), { pathPrefix: stub.binDir, env: { QUIET: '1' } });
-    expect(res.code, `the heal runs clean, got: ${res.output}`).toBe(0);
-    expect(res.output.includes('⏳'), `no wait line, got: ${res.output}`).toBe(false);
-    expect(ghCalls(stub).some((c) => c[0] === 'api' && c.some((a) => a.includes('default_branch'))),
-      `the default branch was still asked of GitHub, calls: ${fmtCalls(ghCalls(stub))}`).toBe(true);
+    assert.strictEqual(res.code, 0, `the heal runs clean, got: ${res.output}`);
+    assert.strictEqual(res.output.includes('⏳'), false, `no wait line, got: ${res.output}`);
+    assert.strictEqual(ghCalls(stub).some((c) => c[0] === 'api' && c.some((a) => a.includes('default_branch'))), true, `the default branch was still asked of GitHub, calls: ${fmtCalls(ghCalls(stub))}`);
   });
 });
 
@@ -294,19 +284,19 @@ describe('standards.js: open-issue label report', () => {
       ],
     });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'a label violation flags the run: the day is not cached and the heal re-reports next session').toBe(1);
-    expect(output.includes('#3'), `an issue without a status is named, got: ${output}`).toBeTruthy();
-    expect(output.includes('#4'), `a double status is named, got: ${output}`).toBeTruthy();
-    expect(output.includes('#5'), `priority:high plus priority:low is named, got: ${output}`).toBeTruthy();
-    expect(!output.includes('#6') && !output.includes('#7'), `a conforming issue is not named: priority absence is normal, got: ${output}`).toBeTruthy();
-    expect(output.includes('#8'), `an issue without a type is named: type is required, got: ${output}`).toBeTruthy();
-    expect(output.includes('#9'), `a double type is named: type is exclusive, got: ${output}`).toBeTruthy();
-    expect(output.includes('workkit:triage'), `names the fix, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'a label violation flags the run: the day is not cached and the heal re-reports next session');
+    assert.ok(output.includes('#3'), `an issue without a status is named, got: ${output}`);
+    assert.ok(output.includes('#4'), `a double status is named, got: ${output}`);
+    assert.ok(output.includes('#5'), `priority:high plus priority:low is named, got: ${output}`);
+    assert.ok(!output.includes('#6') && !output.includes('#7'), `a conforming issue is not named: priority absence is normal, got: ${output}`);
+    assert.ok(output.includes('#8'), `an issue without a type is named: type is required, got: ${output}`);
+    assert.ok(output.includes('#9'), `a double type is named: type is exclusive, got: ${output}`);
+    assert.ok(output.includes('workkit:triage'), `names the fix, got: ${output}`);
     // The report's own query is the unscoped one: the label-scoped queries
     // belong to the stale-claim sweep.
     const reportQueries = ghCalls(stub)
       .filter((c) => isCall(c, 'issue', 'list') && !c.includes('--label'));
-    expect(reportQueries.length, 'one gh call for the whole report').toBe(1);
+    assert.strictEqual(reportQueries.length, 1, 'one gh call for the whole report');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -320,7 +310,7 @@ describe('standards.js: open-issue label report', () => {
       ],
     });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(!output.includes('workkit:triage'), `nothing to route, got: ${output}`).toBeTruthy();
+    assert.ok(!output.includes('workkit:triage'), `nothing to route, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });

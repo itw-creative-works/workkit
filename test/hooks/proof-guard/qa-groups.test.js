@@ -3,7 +3,8 @@
 // file needs its own package-record line on its own id, the root's `.` on the
 // whole tree's, and a proof.rootOnly package is proved by the root run alone.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   TREE, OTHER_TREE, packagesOf, pkgRecord, judge, denyOf, QA, QA_BLOCK, ROOT_ONLY, assertBlocks, passText,
 } = require('./helpers');
@@ -18,14 +19,13 @@ describe('proof-guard: every touched package needs its own record on the tree', 
   test('every touched package recorded: exit 0, the notice names each package', async () => {
     const msg = passText(await flip([`${CLIENT}/test/a.test.js`, `${SERVER}/test/b.test.js`], [CLIENT, SERVER],
       { packageRecord: pkgRecord([CLIENT, SERVER]) }), 'both recorded');
-    expect(msg.startsWith(`proof-guard: every touched test file has a green npm test recorded on this tree: ${CLIENT} (1 file(s)), ${SERVER} (1 file(s)).`),
-      `names each package, got: ${msg}`).toBeTruthy();
+    assert.ok(msg.startsWith(`proof-guard: every touched test file has a green npm test recorded on this tree: ${CLIENT} (1 file(s)), ${SERVER} (1 file(s)).`), `names each package, got: ${msg}`);
   });
 
   test('the root and a nested package both recorded: exit 0', async () => {
     const msg = passText(await flip([`${CLIENT}/test/a.test.js`, 'tests/a.test.js'], [CLIENT],
       { packageRecord: pkgRecord(['.', CLIENT]) }), 'both recorded');
-    expect(msg.includes(CLIENT) && msg.includes('the repo root (1 file(s))'), `names both, got: ${msg}`).toBeTruthy();
+    assert.ok(msg.includes(CLIENT) && msg.includes('the repo root (1 file(s))'), `names both, got: ${msg}`);
   });
 
   test('one package missing: exit 2, naming it and its files, with the narrowed npm test as a hint', async () => {
@@ -46,8 +46,7 @@ describe('proof-guard: every touched package needs its own record on the tree', 
     const packages = packagesOf([CLIENT], false);
     assertBlocks(await judge(QA, { touched, packages }), QA_BLOCK(1, `${CLIENT}: test/a.test.js`), 'the root is never asked for');
     const msg = passText(await judge(QA, { touched, packages, packageRecord: pkgRecord([CLIENT]) }), 'the package line');
-    expect(msg.includes('Cannot be proved by npm test, since the repo root has no test script, so not required: tests/a.test.js.'),
-      `the root file is named as not provable by npm test, got: ${msg}`).toBeTruthy();
+    assert.ok(msg.includes('Cannot be proved by npm test, since the repo root has no test script, so not required: tests/a.test.js.'), `the root file is named as not provable by npm test, got: ${msg}`);
   });
 
   test('a touched file whose path holds a space: listed as is, never quoted', async () => {
@@ -85,8 +84,7 @@ describe('proof-guard: each package line is read against that package\'s own id'
 describe('proof-guard: a package declared in settings proof.rootOnly', () => {
   test('a touched test file in a declared package with no record: exit 0, the notice names it as proved by the root run', async () => {
     const msg = passText(await flip([`${BACKEND}/test/a.test.js`], [BACKEND], { rootOnly: [BACKEND] }), 'declared');
-    expect(msg.startsWith(`proof-guard: no touched test file needs a package record on this tree. The root npm test before the commit is the proof of the package(s) the settings declare: ${ROOT_ONLY}: ${BACKEND}.`),
-      `the notice names the declared package, got: ${msg}`).toBe(true);
+    assert.strictEqual(msg.startsWith(`proof-guard: no touched test file needs a package record on this tree. The root npm test before the commit is the proof of the package(s) the settings declare: ${ROOT_ONLY}: ${BACKEND}.`), true, `the notice names the declared package, got: ${msg}`);
   });
 
   test('a declared package beside an undeclared one, neither recorded: exit 2, naming only the undeclared one', async () => {
@@ -101,7 +99,7 @@ describe('proof-guard: a package declared in settings proof.rootOnly', () => {
 
   test('\\".\\" declared covers a test file the root owns: exit 0, the notice names the root', async () => {
     const msg = passText(await flip(['tests/a.test.js'], [], { rootOnly: ['.'] }), 'the root declared');
-    expect(msg.includes(`${ROOT_ONLY}: .`), `the notice names the root, got: ${msg}`).toBeTruthy();
+    assert.ok(msg.includes(`${ROOT_ONLY}: .`), `the notice names the root, got: ${msg}`);
   });
 
   for (const rootOnly of [BACKEND, [BACKEND, 7]]) {
@@ -109,11 +107,10 @@ describe('proof-guard: a package declared in settings proof.rootOnly', () => {
       const touched = [`${BACKEND}/test/a.test.js`];
       const block = denyOf(await flip(touched, [BACKEND], { rootOnly })) || '';
       const [blocked, note, ...rest] = block.split(`${QA_BLOCK(1, `${BACKEND}: test/a.test.js`)}\n`);
-      expect(blocked === '' && note && !rest.length && note.includes('proof.rootOnly') && !note.includes('\n'),
-        `the package is not declared, one note naming the key under the block, got: ${block}`).toBeTruthy();
+      assert.ok(blocked === '' && note && !rest.length && note.includes('proof.rootOnly') && !note.includes('\n'), `the package is not declared, one note naming the key under the block, got: ${block}`);
       const msg = passText(await flip(touched, [BACKEND], { rootOnly, packageRecord: pkgRecord([BACKEND]) }), 'its own line');
-      expect(msg.split('proof.rootOnly').length - 1, `one mention of the key, got: ${msg}`).toBe(1);
-      expect(!msg.includes(ROOT_ONLY), `nothing is named as proved by the root run, got: ${msg}`).toBeTruthy();
+      assert.strictEqual(msg.split('proof.rootOnly').length - 1, 1, `one mention of the key, got: ${msg}`);
+      assert.ok(!msg.includes(ROOT_ONLY), `nothing is named as proved by the root run, got: ${msg}`);
     });
   }
 });

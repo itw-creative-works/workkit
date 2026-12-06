@@ -7,7 +7,8 @@
 const path = require('path');
 const fs = require('fs');
 const { isBuiltin } = require('module');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { spawnSync } = require('../lib/platform');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -48,6 +49,7 @@ const TEST_SHELL = {
   'test/scripts/logs-dir.test.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/pages-workflow.test.js': 'a runner runs a run: line as bash -c',
   'test/scripts/run.test.js': 'the starter\'s bash name, and a #!/bin/sh file its #! rule reads',
+  'test/scripts/saved-runs.test.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/say.test.js': 'a descriptor a shell hands over',
   'test/scripts/script-shell-detached.test.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/script-shell.test.js': 'npm\'s script shell is the subject',
@@ -80,7 +82,6 @@ const ALLOWED_STARTS = {
   ps: 'the only reader of the process table',
   lsof: 'the only reader of who holds a port, off Windows',
   netstat: 'the only reader of who holds a port, on Windows',
-  getconf: 'the only reader of the macOS user temp folder',
   cygpath: 'Git Bash\'s own path spelling',
   plutil: 'the macOS check of a launchd plist',
   launchctl: 'the macOS job scheduler',
@@ -186,8 +187,8 @@ describe('shell list', () => {
   test('every test file using a shell is on the list, and every listed one still does', () => {
     const using = files.filter((rel) => rel.startsWith('test/') && rel !== SELF
       && SHELL_USE.some((re) => re.test(textOf(rel))));
-    expect(using.filter((rel) => !TEST_SHELL[rel]), 'off the list, using a shell').toEqual([]);
-    expect(Object.keys(TEST_SHELL).filter((rel) => !using.includes(rel)), 'on the list, using no shell').toEqual([]);
+    assert.deepStrictEqual(using.filter((rel) => !TEST_SHELL[rel]), [], 'off the list, using a shell');
+    assert.deepStrictEqual(Object.keys(TEST_SHELL).filter((rel) => !using.includes(rel)), [], 'on the list, using no shell');
   });
 
   test('a kit Node file starts only the programs on the list, and every listed one is started', () => {
@@ -200,26 +201,24 @@ describe('shell list', () => {
       return [...programs].map((program) => ({ rel, program }));
     });
     const offList = starts.filter(({ program }) => !Object.hasOwn(ALLOWED_STARTS, program));
-    expect(offList.map(({ rel, program }) => `${rel} starts ${program}`), 'starts off the list').toEqual([]);
-    expect(Object.keys(ALLOWED_STARTS).filter((program) => !starts.some((s) => s.program === program)), 'on the list, started nowhere')
-      .toEqual([]);
+    assert.deepStrictEqual(offList.map(({ rel, program }) => `${rel} starts ${program}`), [], 'starts off the list');
+    assert.deepStrictEqual(Object.keys(ALLOWED_STARTS).filter((program) => !starts.some((s) => s.program === program)), [], 'on the list, started nowhere');
   });
 
   test('the shell files are exactly the ones that stay', () => {
     const found = files.filter(isShellFile).sort();
-    expect(found.filter((rel) => !SHELL_FILES.includes(rel)), 'a shell file off the list').toEqual([]);
-    expect(SHELL_FILES.filter((rel) => !found.includes(rel)), 'a listed shell file gone').toEqual([]);
+    assert.deepStrictEqual(found.filter((rel) => !SHELL_FILES.includes(rel)), [], 'a shell file off the list');
+    assert.deepStrictEqual(SHELL_FILES.filter((rel) => !found.includes(rel)), [], 'a listed shell file gone');
   });
 
   test('an answer module loads no platform, harness or helpers.js file, directly or through what it loads', () => {
     const answers = files.filter((rel) => rel.startsWith('test/') && rel.endsWith('-answers.js'));
-    expect(answers.flatMap((rel) => answerFaults([rel])), 'an answer module reaching what it must not load').toEqual([]);
+    assert.deepStrictEqual(answers.flatMap((rel) => answerFaults([rel])), [], 'an answer module reaching what it must not load');
   });
 
   test('a stand-in answers from a *-answers.js module', () => {
     const named = files.filter((rel) => rel.startsWith('test/') && rel !== SELF && /\.c?js$/.test(rel))
       .flatMap((rel) => [...codeOf(rel).matchAll(ANSWERED)].map(([, expr]) => ({ rel, expr })));
-    expect(named.filter(({ expr }) => !ANSWER_FILE.test(expr)).map(({ rel, expr }) => `${rel}: answers from ${expr}`),
-      'a stand-in answering from a module named otherwise').toEqual([]);
+    assert.deepStrictEqual(named.filter(({ expr }) => !ANSWER_FILE.test(expr)).map(({ rel, expr }) => `${rel}: answers from ${expr}`), [], 'a stand-in answering from a module named otherwise');
   });
 });

@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { resetIn, clockAt, mkLimited, mkRefused } = require('../lib/gh');
 
 const { briefSummaries, newestSummary, isMonday } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'summaries.js'));
@@ -52,12 +53,12 @@ describe('tower/summaries: the newest of a cadence', () => {
   test('the newest daily and the newest weekly are read off one board', () => {
     const home = mkHome();
     const daily = newestSummary('daily', { workflowHome: home, exec: mkExec(BOARD) }).summary;
-    expect(daily.title, 'the newest daily, not the newest post').toBe('daily: 2026-08-02');
-    expect(daily.url.startsWith('https://github.com/'), `and its link: ${daily.url}`).toBeTruthy();
-    expect(daily.createdAt, 'and when it was published').toBe('2026-08-02T09:00:00Z');
+    assert.strictEqual(daily.title, 'daily: 2026-08-02', 'the newest daily, not the newest post');
+    assert.ok(daily.url.startsWith('https://github.com/'), `and its link: ${daily.url}`);
+    assert.strictEqual(daily.createdAt, '2026-08-02T09:00:00Z', 'and when it was published');
 
     const weekly = newestSummary('weekly', { workflowHome: home, exec: mkExec(BOARD) }).summary;
-    expect(weekly.title, 'the rollup is found by its own prefix').toBe('weekly: 2026-08-02');
+    assert.strictEqual(weekly.title, 'weekly: 2026-08-02', 'the rollup is found by its own prefix');
     cleanup(home);
   });
 
@@ -69,8 +70,8 @@ describe('tower/summaries: the newest of a cadence', () => {
       workflowHome: home,
       exec: mkExec([post('brief: 2026-08-03', '2026-08-03'), post('a thread somebody opened', '2026-08-02')]),
     });
-    expect(out.summary, 'nothing on that board is a daily summary').toBe(null);
-    expect(out.reason, 'and nothing went wrong reading it').toBe(null);
+    assert.strictEqual(out.summary, null, 'nothing on that board is a daily summary');
+    assert.strictEqual(out.reason, null, 'and nothing went wrong reading it');
     cleanup(home);
   });
 
@@ -78,10 +79,10 @@ describe('tower/summaries: the newest of a cadence', () => {
     const home = mkHome('owner/other-home');
     const calls = [];
     newestSummary('daily', { workflowHome: home, exec: mkExec(BOARD, calls) });
-    expect(calls.length, 'one round trip').toBe(1);
+    assert.strictEqual(calls.length, 1, 'one round trip');
     const argv = calls[0].join(' ');
-    expect(argv.includes('owner=owner'), `the owner: ${argv}`).toBeTruthy();
-    expect(argv.includes('name=other-home'), `and the repo: ${argv}`).toBeTruthy();
+    assert.ok(argv.includes('owner=owner'), `the owner: ${argv}`);
+    assert.ok(argv.includes('name=other-home'), `and the repo: ${argv}`);
     cleanup(home);
   });
 });
@@ -89,27 +90,27 @@ describe('tower/summaries: the newest of a cadence', () => {
 describe('tower/summaries: nothing to say is never a throw', () => {
   test('an empty board, a machine with no home repo, and a gh that refuses all answer no summary', () => {
     const home = mkHome();
-    expect(newestSummary('daily', { workflowHome: home, exec: mkExec([]) }).summary, 'a board with nothing on it').toBe(null);
-    expect(newestSummary('daily', {
+    assert.strictEqual(newestSummary('daily', { workflowHome: home, exec: mkExec([]) }).summary, null, 'a board with nothing on it');
+    assert.strictEqual(newestSummary('daily', {
       workflowHome: home,
       exec: () => { throw new Error('gh: not authenticated'); },
-    }).summary, 'a read that failed').toBe(null);
-    expect(newestSummary('daily', { workflowHome: home, exec: () => 'not json at all' }).summary, 'an answer of another shape').toBe(null);
+    }).summary, null, 'a read that failed');
+    assert.strictEqual(newestSummary('daily', { workflowHome: home, exec: () => 'not json at all' }).summary, null, 'an answer of another shape');
 
     const noHome = mkHome(null);
-    expect(newestSummary('daily', {
+    assert.strictEqual(newestSummary('daily', {
       workflowHome: noHome,
       exec: () => { throw new Error('gh must not be called at all'); },
-    }).summary, 'a machine with nowhere to read from never asks').toBe(null);
+    }).summary, null, 'a machine with nowhere to read from never asks');
     cleanup(home); cleanup(noHome);
   });
 
   test('a cadence nobody publishes is no summary without a round trip', () => {
     const home = mkHome();
-    expect(newestSummary('yearly', {
+    assert.strictEqual(newestSummary('yearly', {
       workflowHome: home,
       exec: () => { throw new Error('gh must not be called at all'); },
-    }).summary, 'there is no such summary to look for').toBe(null);
+    }).summary, null, 'there is no such summary to look for');
     cleanup(home);
   });
 });
@@ -118,12 +119,12 @@ describe('tower/summaries: the keys a brief carries', () => {
   test('every morning carries the findings; only Monday carries the week', () => {
     const home = mkHome();
     const monday = briefSummaries({ generatedAt: MONDAY, workflowHome: home, exec: mkExec(BOARD) });
-    expect(monday.findings.title, 'yesterday, every day').toBe('daily: 2026-08-02');
-    expect(monday.week.title, 'and the rollup on a Monday').toBe('weekly: 2026-08-02');
+    assert.strictEqual(monday.findings.title, 'daily: 2026-08-02', 'yesterday, every day');
+    assert.strictEqual(monday.week.title, 'weekly: 2026-08-02', 'and the rollup on a Monday');
 
     const tuesday = briefSummaries({ generatedAt: TUESDAY, workflowHome: home, exec: mkExec(BOARD) });
-    expect(tuesday.findings.title, 'the findings still ride').toBe('daily: 2026-08-02');
-    expect(!('week' in tuesday), 'and the week key is absent entirely, not null').toBeTruthy();
+    assert.strictEqual(tuesday.findings.title, 'daily: 2026-08-02', 'the findings still ride');
+    assert.ok(!('week' in tuesday), 'and the week key is absent entirely, not null');
     cleanup(home);
   });
 
@@ -135,10 +136,10 @@ describe('tower/summaries: the keys a brief carries', () => {
     const home = mkHome();
     const calls = [];
     const out = briefSummaries({ generatedAt: MONDAY, workflowHome: home, exec: mkExec(BOARD, calls) });
-    expect(calls.length, 'one round trip, on the day that used to take two').toBe(1);
-    expect(out.findings.title, 'yesterday, off that read').toBe('daily: 2026-08-02');
-    expect(out.week.title, 'and the rollup, off the same one').toBe('weekly: 2026-08-02');
-    expect(out.summariesReason, 'and a board that answered has nothing to explain').toBe(null);
+    assert.strictEqual(calls.length, 1, 'one round trip, on the day that used to take two');
+    assert.strictEqual(out.findings.title, 'daily: 2026-08-02', 'yesterday, off that read');
+    assert.strictEqual(out.week.title, 'weekly: 2026-08-02', 'and the rollup, off the same one');
+    assert.strictEqual(out.summariesReason, null, 'and a board that answered has nothing to explain');
     cleanup(home);
   });
 
@@ -149,8 +150,8 @@ describe('tower/summaries: the keys a brief carries', () => {
       workflowHome: home,
       exec: () => { throw new Error('offline'); },
     });
-    expect(out.findings, 'nothing to say about yesterday').toBe(null);
-    expect(out.week, 'nor about the week').toBe(null);
+    assert.strictEqual(out.findings, null, 'nothing to say about yesterday');
+    assert.strictEqual(out.week, null, 'nor about the week');
     cleanup(home);
   });
 });
@@ -160,16 +161,16 @@ describe('tower/summaries: why the board could not be read', () => {
     const home = mkHome();
     const reset = resetIn(9);
     const out = newestSummary('daily', { workflowHome: home, exec: mkLimited(reset) });
-    expect(out.summary, 'there is nothing to say about yesterday').toBe(null);
-    expect(out.reason, 'and the reason is the board\u2019s own sentence, said when it lifts').toBe(`GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 9 min).`);
+    assert.strictEqual(out.summary, null, 'there is nothing to say about yesterday');
+    assert.strictEqual(out.reason, `GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 9 min).`, 'and the reason is the board\u2019s own sentence, said when it lifts');
     cleanup(home);
   });
 
   test('a refused token wears the same 403 and is told apart from a limit', () => {
     const home = mkHome();
     const out = newestSummary('daily', { workflowHome: home, exec: mkRefused() });
-    expect(out.summary, 'nothing was read').toBe(null);
-    expect(out.reason, 'and a new token, not a wait, is what fixes it').toBe('gh not authenticated');
+    assert.strictEqual(out.summary, null, 'nothing was read');
+    assert.strictEqual(out.reason, 'gh not authenticated', 'and a new token, not a wait, is what fixes it');
     cleanup(home);
   });
 
@@ -177,30 +178,30 @@ describe('tower/summaries: why the board could not be read', () => {
     const home = mkHome();
     const reset = resetIn(9);
     const out = briefSummaries({ generatedAt: MONDAY, workflowHome: home, exec: mkLimited(reset) });
-    expect(out.findings, 'nothing to say about yesterday').toBe(null);
-    expect(out.week, 'nor about the week').toBe(null);
-    expect(/rate limit/.test(out.summariesReason), `and the payload carries why: ${out.summariesReason}`).toBeTruthy();
+    assert.strictEqual(out.findings, null, 'nothing to say about yesterday');
+    assert.strictEqual(out.week, null, 'nor about the week');
+    assert.match(out.summariesReason, /rate limit/, `and the payload carries why: ${out.summariesReason}`);
     cleanup(home);
   });
 
   test('a board that answered carries no reason at all', () => {
     const home = mkHome();
     const out = briefSummaries({ generatedAt: TUESDAY, workflowHome: home, exec: mkExec(BOARD) });
-    expect(out.findings.title, 'the summary is what it always was').toBe('daily: 2026-08-02');
-    expect(out.summariesReason, 'and nothing went wrong to report').toBe(null);
+    assert.strictEqual(out.findings.title, 'daily: 2026-08-02', 'the summary is what it always was');
+    assert.strictEqual(out.summariesReason, null, 'and nothing went wrong to report');
 
     const noHome = mkHome(null);
-    expect(briefSummaries({
+    assert.strictEqual(briefSummaries({
       generatedAt: TUESDAY,
       workflowHome: noHome,
       exec: () => { throw new Error('gh must not be called at all'); },
-    }).summariesReason, 'a machine with no home repo has no board to have failed to read').toBe(null);
+    }).summariesReason, null, 'a machine with no home repo has no board to have failed to read');
     cleanup(home); cleanup(noHome);
   });
 
   test('Monday is read in the local morning the stamp belongs to', () => {
-    expect(isMonday(MONDAY), '2026-08-03 is a Monday').toBeTruthy();
-    expect(!isMonday(TUESDAY), 'the day after is not').toBeTruthy();
-    expect(!isMonday('not a date'), 'and an unparseable stamp is no day at all').toBeTruthy();
+    assert.ok(isMonday(MONDAY), '2026-08-03 is a Monday');
+    assert.ok(!isMonday(TUESDAY), 'the day after is not');
+    assert.ok(!isMonday('not a date'), 'and an unparseable stamp is no day at all');
   });
 });

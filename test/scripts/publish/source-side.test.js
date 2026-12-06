@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { stubToolJs } = require('../../lib/platform');
 const { cleanup, mkWorld, publish, fromPages, onMain } = require('./helpers');
 
@@ -13,10 +14,9 @@ describe('workflow/publish: the source side', () => {
     const world = mkWorld();
     fs.writeFileSync(world.source, '# the tower, edited\n');
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const main = onMain(world);
-    expect(/edited/.test(fs.readFileSync(path.join(main, 'README.md'), 'utf8')),
-      'the source change travelled with the publish').toBeTruthy();
+    assert.match(fs.readFileSync(path.join(main, 'README.md'), 'utf8'), /edited/, 'the source change travelled with the publish');
     cleanup(world.root);
   });
 
@@ -30,19 +30,19 @@ describe('workflow/publish: the source side', () => {
     ].join('\n'));
     fs.writeFileSync(world.source, '# the tower, edited\n');
     const { code, out, err } = publish(world);
-    expect(code, `the failed push surfaces as the exit code: ${out}${err}`).toBe(1);
-    expect(/could not push main/.test(out + err), `the failure is said out loud, got: ${out}${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, `the failed push surfaces as the exit code: ${out}${err}`);
+    assert.match(out + err, /could not push main/, `the failure is said out loud, got: ${out}${err}`);
     const pages = fromPages(world);
-    expect(pages, 'the site still published').toBeTruthy();
-    expect(fs.existsSync(path.join(pages, 'index.html')), 'and carries the build').toBeTruthy();
+    assert.ok(pages, 'the site still published');
+    assert.ok(fs.existsSync(path.join(pages, 'index.html')), 'and carries the build');
     cleanup(world.root);
   });
 
   test('--quiet says nothing when there is nothing to report', () => {
     const world = mkWorld({ home: false });
     const { code, out } = publish(world, ['--quiet']);
-    expect(code, 'exit 0').toBe(0);
-    expect(out, `the daily job's log stays clean, got: ${out}`).toBe('');
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(out, '', `the daily job's log stays clean, got: ${out}`);
     cleanup(world.root);
   });
 });

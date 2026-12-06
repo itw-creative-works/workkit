@@ -2,7 +2,8 @@
 // two files resolves to a real file or folder.
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 
 const REPO = path.join(__dirname, '..', '..');
 const README = path.join(REPO, 'README.md');
@@ -40,13 +41,13 @@ const missing = (file) =>
 
 describe('README: links and images', () => {
   test('every relative link and image path in README.md resolves to a file or folder', () => {
-    expect(missing(README).join(', '), 'README.md links that resolve to nothing').toBe('');
+    assert.deepStrictEqual(missing(README), [], 'README.md links that resolve to nothing');
   });
 });
 
 describe('docs/setup.md: links', () => {
   test('every relative link in docs/setup.md resolves to a file or folder', () => {
-    expect(fs.existsSync(SETUP), 'docs/setup.md does not exist').toBeTruthy();
-    expect(missing(SETUP).join(', '), 'docs/setup.md links that resolve to nothing').toBe('');
+    assert.ok(fs.existsSync(SETUP), 'docs/setup.md does not exist');
+    assert.deepStrictEqual(missing(SETUP), [], 'docs/setup.md links that resolve to nothing');
   });
 });

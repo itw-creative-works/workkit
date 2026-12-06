@@ -4,12 +4,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, SYSTEM_PATH, RUN_JS, joinPath, asWindows,
 } = require('../lib/platform');
 const { launchOf, windowsQuoted, spawnSync, execFileSync } = require('../../workflow/lib/run');
-const { caught } = require('../lib/caught');
 
 // A Windows parent's env: what a child of it needs to start cmd.exe and keep a temp folder.
 const WIN_PARENT = {
@@ -25,12 +25,12 @@ const WIN_PARENT = {
 const onWin32 = (cmd, args, options, parentEnv = WIN_PARENT) => launchOf(cmd, args, options, { platform: 'win32', parentEnv });
 
 /** run.js as Windows loads it: this one on Windows, elsewhere a fresh copy loaded under a faked win32. */
-const win32Run = () => {
+const win32Run = (t) => {
   if (IS_WINDOWS) return require(RUN_JS);
   const kept = require.cache[RUN_JS];
   delete require.cache[RUN_JS];
   try {
-    return asWindows(() => require(RUN_JS));
+    return asWindows(t, () => require(RUN_JS));
   } finally {
     require.cache[RUN_JS] = kept;
   }
@@ -67,7 +67,7 @@ describe('run.js: launchOf off Windows', () => {
     for (const platform of ['darwin', 'linux']) {
       const options = { env: { PATH: dir }, cwd: dir };
       const launch = launchOf('gh', [...ARGS], options, { platform, parentEnv: WIN_PARENT });
-      expect(JSON.stringify(launch), `${platform}: untouched`).toBe(JSON.stringify({ file: 'gh', args: ARGS, options: { env: { PATH: dir }, cwd: dir } }));
+      assert.deepStrictEqual(launch, { file: 'gh', args: ARGS, options: { env: { PATH: dir }, cwd: dir } }, `${platform}: untouched`);
     }
   });
 });
@@ -79,18 +79,18 @@ describe('run.js: launchOf on win32', () => {
     put(path.join(root, 'gh-cli'), 'gh.exe');
     const { dir, bash } = gitBash(root);
     const launch = onWin32('gh', ARGS, { env: { PATH: [path.join(root, 'shim'), path.join(root, 'gh-cli'), dir].join(';') } });
-    expect(launch.file, 'Git Bash starts the shim').toBe(bash);
-    expect(JSON.stringify(launch.args), 'the script path first, every argument quoted').toBe(JSON.stringify([`"${script}"`, ...QUOTED]));
-    expect(launch.options.windowsVerbatimArguments, 'handed over verbatim').toBe(true);
+    assert.strictEqual(launch.file, bash, 'Git Bash starts the shim');
+    assert.deepStrictEqual(launch.args, [`"${script}"`, ...QUOTED], 'the script path first, every argument quoted');
+    assert.strictEqual(launch.options.windowsVerbatimArguments, true, 'handed over verbatim');
   });
 
   test('a dir holding only gh.exe: that file, every argument quoted, verbatim', () => {
     const root = mkTmp('wk-run-');
     const exe = put(path.join(root, 'gh-cli'), 'gh.exe');
     const launch = onWin32('gh', ARGS, { env: { PATH: path.join(root, 'gh-cli') } });
-    expect(launch.file, 'the exe itself').toBe(exe);
-    expect(JSON.stringify(launch.args), 'every argument quoted').toBe(JSON.stringify(QUOTED));
-    expect(launch.options.windowsVerbatimArguments, 'handed over verbatim').toBe(true);
+    assert.strictEqual(launch.file, exe, 'the exe itself');
+    assert.deepStrictEqual(launch.args, QUOTED, 'every argument quoted');
+    assert.strictEqual(launch.options.windowsVerbatimArguments, true, 'handed over verbatim');
   });
 
   test('npm: a #! npm beside npm.cmd runs through Git Bash; npm.cmd alone runs through ComSpec', () => {
@@ -100,14 +100,14 @@ describe('run.js: launchOf on win32', () => {
     const script = put(both, 'npm', SH_SCRIPT);
     put(both, 'npm.cmd');
     const shim = onWin32('npm', ['--version'], { env: { PATH: [both, dir].join(';') } });
-    expect(shim.file, 'the bare name wins its folder, so Git Bash starts it').toBe(bash);
-    expect(JSON.stringify(shim.args), 'the script, then its argument').toBe(JSON.stringify([`"${script}"`, '"--version"']));
+    assert.strictEqual(shim.file, bash, 'the bare name wins its folder, so Git Bash starts it');
+    assert.deepStrictEqual(shim.args, [`"${script}"`, '"--version"'], 'the script, then its argument');
 
     const cmd = put(path.join(root, 'cmd-only'), 'npm.cmd');
     const batch = onWin32('npm', ['--version'], { env: { PATH: path.join(root, 'cmd-only') } });
-    expect(batch.file, "the parent's ComSpec").toBe('C:\\Windows\\system32\\cmd.exe');
-    expect(batch.args.join(' '), 'one quoted line for cmd.exe, the argument escaped twice').toBe(`/d /s /c "${cmd} ^^^"--version^^^""`);
-    expect(batch.options.windowsVerbatimArguments, 'handed over verbatim').toBe(true);
+    assert.strictEqual(batch.file, 'C:\\Windows\\system32\\cmd.exe', "the parent's ComSpec");
+    assert.strictEqual(batch.args.join(' '), `/d /s /c "${cmd} ^^^"--version^^^""`, 'one quoted line for cmd.exe, the argument escaped twice');
+    assert.strictEqual(batch.options.windowsVerbatimArguments, true, 'handed over verbatim');
   });
 
   test("bash is Git Bash: System32's and a WindowsApps bash.exe are passed over", () => {
@@ -120,7 +120,7 @@ describe('run.js: launchOf on win32', () => {
     const { dir, bash } = gitBash(root);
     const launch = onWin32('bash', ['-c', 'true'], { env: { PATH: [system32, apps, dir].join(';') } },
       { ...WIN_PARENT, SystemRoot: systemRoot, LOCALAPPDATA: path.join(root, 'Users', 'x', 'AppData', 'Local') });
-    expect(launch.file, 'the later Git Bash, never WSL').toBe(bash);
+    assert.strictEqual(launch.file, bash, 'the later Git Bash, never WSL');
   });
 
   test('a folder is passed over by its SystemRoot prefix, without case, never by its name', () => {
@@ -132,15 +132,15 @@ describe('run.js: launchOf on win32', () => {
     const bash = put(lookalike, 'bash.exe');
     const launch = onWin32('bash', [], { env: { PATH: [wsl, lookalike].join(';') } },
       { ...WIN_PARENT, SystemRoot: systemRoot.toUpperCase() });
-    expect(launch.file, 'a System32 outside SystemRoot is Git Bash; a folder under it of any name is not').toBe(bash);
+    assert.strictEqual(launch.file, bash, 'a System32 outside SystemRoot is Git Bash; a folder under it of any name is not');
   });
 
   test('a PATH entry in quotes is read without them', () => {
     const root = mkTmp('wk-run-');
     const { dir, bash } = gitBash(root);
-    expect(onWin32('bash', [], { env: { PATH: `"${dir}"` } }).file, 'Git Bash in a quoted entry').toBe(bash);
+    assert.strictEqual(onWin32('bash', [], { env: { PATH: `"${dir}"` } }).file, bash, 'Git Bash in a quoted entry');
     const exe = put(path.join(root, 'gh-cli'), 'gh.exe');
-    expect(onWin32('gh', [], { env: { PATH: `"${path.dirname(exe)}"` } }).file, 'a program in a quoted entry').toBe(exe);
+    assert.strictEqual(onWin32('gh', [], { env: { PATH: `"${path.dirname(exe)}"` } }).file, exe, 'a program in a quoted entry');
   });
 
   test('with no bash.exe on PATH, the bash.exe in bin beside git.exe is Git Bash', () => {
@@ -148,7 +148,7 @@ describe('run.js: launchOf on win32', () => {
     const cmdDir = path.join(root, 'Git', 'cmd');
     put(cmdDir, 'git.exe');
     const bash = put(path.join(root, 'Git', 'bin'), 'bash.exe');
-    expect(onWin32('bash', ['-c', 'true'], { env: { PATH: cmdDir } }).file, 'Git\\cmd gives Git\\bin\\bash.exe').toBe(bash);
+    assert.strictEqual(onWin32('bash', ['-c', 'true'], { env: { PATH: cmdDir } }).file, bash, 'Git\\cmd gives Git\\bin\\bash.exe');
   });
 
   test('with Git Bash nowhere, a #! npm is passed over for the npm.cmd beside it, its argument escaped twice', () => {
@@ -157,19 +157,17 @@ describe('run.js: launchOf on win32', () => {
     put(both, 'npm', SH_SCRIPT);
     const cmd = put(both, 'npm.cmd');
     const launch = onWin32('npm', ['--version'], { env: { PATH: both } });
-    expect(launch.file, 'cmd.exe starts the npm.cmd').toBe(WIN_PARENT.ComSpec);
-    expect(launch.args[3], 'the npm.cmd line').toBe(`"${cmd} ^^^"--version^^^""`);
+    assert.strictEqual(launch.file, WIN_PARENT.ComSpec, 'cmd.exe starts the npm.cmd');
+    assert.strictEqual(launch.args[3], `"${cmd} ^^^"--version^^^""`, 'the npm.cmd line');
   });
 
-  test('with Git Bash nowhere, bash by name and a #! file by path fail loudly, naming Git Bash', async () => {
+  test('with Git Bash nowhere, bash by name and a #! file by path fail loudly, naming Git Bash', () => {
     const root = mkTmp('wk-run-');
     const empty = path.join(root, 'empty');
     fs.mkdirSync(empty);
-    const byName = await caught(() => onWin32('bash', ['-c', 'true'], { env: { PATH: empty } }));
-    expect(byName && /Git Bash not found/.test(byName.message), `bash by name throws, got: ${byName}`).toBeTruthy();
+    assert.throws(() => onWin32('bash', ['-c', 'true'], { env: { PATH: empty } }), { message: /Git Bash not found/ }, 'bash by name throws');
     const script = put(path.join(root, 'kit', 'bin'), 'workkit', SH_SCRIPT);
-    const byPath = await caught(() => onWin32(script, ['test'], { env: { PATH: empty } }));
-    expect(byPath && /Git Bash not found/.test(byPath.message), `a #! file by path throws, got: ${byPath}`).toBeTruthy();
+    assert.throws(() => onWin32(script, ['test'], { env: { PATH: empty } }), { message: /Git Bash not found/ }, 'a #! file by path throws');
   });
 
   test('an extensionless file with no #! line is passed over for the gh.exe beside it', () => {
@@ -177,7 +175,7 @@ describe('run.js: launchOf on win32', () => {
     const dir = path.join(root, 'gh-cli');
     put(dir, 'gh', 'not a script\n');
     const exe = put(dir, 'gh.exe');
-    expect(onWin32('gh', ARGS, { env: { PATH: dir } }).file, 'the exe, not the plain file').toBe(exe);
+    assert.strictEqual(onWin32('gh', ARGS, { env: { PATH: dir } }).file, exe, 'the exe, not the plain file');
   });
 
   test('a #! script and gh.exe in one folder: the bare name wins, through Git Bash', () => {
@@ -187,8 +185,8 @@ describe('run.js: launchOf on win32', () => {
     put(dir, 'gh.exe');
     const { dir: bashDir, bash } = gitBash(root);
     const launch = onWin32('gh', ARGS, { env: { PATH: [dir, bashDir].join(';') } });
-    expect(launch.file, 'Git Bash starts the bare name').toBe(bash);
-    expect(launch.args[0], 'the script first').toBe(`"${script}"`);
+    assert.strictEqual(launch.file, bash, 'Git Bash starts the bare name');
+    assert.strictEqual(launch.args[0], `"${script}"`, 'the script first');
   });
 
   test('a node #! line launches through this node, script first; any other #! through Git Bash', () => {
@@ -201,14 +199,14 @@ describe('run.js: launchOf on win32', () => {
     const other = put(path.join(root, 'other'), 'tool', '#!/usr/bin/env nodejs\n');
     const { dir, bash } = gitBash(root);
     const byEnv = onWin32('tool', ARGS, { env: { PATH: [envDir, dir].join(';') } });
-    expect(byEnv.file, '#!/usr/bin/env node runs under this node').toBe(process.execPath);
-    expect(JSON.stringify(byEnv.args), 'the script first, every argument quoted').toBe(JSON.stringify([`"${viaEnv}"`, ...QUOTED]));
-    expect(onWin32(viaPath, [], { env: { PATH: dir } }).file, 'a path ending /node runs under this node').toBe(process.execPath);
-    expect(onWin32(viaExe, [], { env: { PATH: dir } }).file, 'a path ending /node.exe runs under this node').toBe(process.execPath);
+    assert.strictEqual(byEnv.file, process.execPath, '#!/usr/bin/env node runs under this node');
+    assert.deepStrictEqual(byEnv.args, [`"${viaEnv}"`, ...QUOTED], 'the script first, every argument quoted');
+    assert.strictEqual(onWin32(viaPath, [], { env: { PATH: dir } }).file, process.execPath, 'a path ending /node runs under this node');
+    assert.strictEqual(onWin32(viaExe, [], { env: { PATH: dir } }).file, process.execPath, 'a path ending /node.exe runs under this node');
     const viaUpper = put(path.join(root, 'upper-node'), 'tool', '#!/c/nodejs/NODE.EXE\n');
-    expect(onWin32(viaUpper, [], { env: { PATH: dir } }).file, 'a path ending /NODE.EXE runs under this node').toBe(process.execPath);
-    expect(onWin32(other, [], { env: { PATH: dir } }).file, 'any other #! line runs through Git Bash').toBe(bash);
-    expect(onWin32('tool', [], { env: { PATH: envDir } }).file, 'a node script needs no Git Bash').toBe(process.execPath);
+    assert.strictEqual(onWin32(viaUpper, [], { env: { PATH: dir } }).file, process.execPath, 'a path ending /NODE.EXE runs under this node');
+    assert.strictEqual(onWin32(other, [], { env: { PATH: dir } }).file, bash, 'any other #! line runs through Git Bash');
+    assert.strictEqual(onWin32('tool', [], { env: { PATH: envDir } }).file, process.execPath, 'a node script needs no Git Bash');
   });
 
   test('an env of only PATH takes what a Windows child needs from the parent; a given value wins', () => {
@@ -217,15 +215,15 @@ describe('run.js: launchOf on win32', () => {
     const exe = put(ghDir, 'gh.exe');
     const bare = onWin32('gh', [], { env: { PATH: ghDir } });
     for (const key of ['ComSpec', 'SystemRoot', 'PATHEXT', 'TEMP', 'TMP']) {
-      expect(JSON.stringify(valuesOf(bare.options.env, key)), `${key} from the parent`).toBe(JSON.stringify([WIN_PARENT[key]]));
+      assert.deepStrictEqual(valuesOf(bare.options.env, key), [WIN_PARENT[key]], `${key} from the parent`);
     }
-    expect(JSON.stringify(valuesOf(bare.options.env, 'PATH')), 'the given PATH kept').toBe(JSON.stringify([ghDir]));
+    assert.deepStrictEqual(valuesOf(bare.options.env, 'PATH'), [ghDir], 'the given PATH kept');
 
     const given = onWin32('gh', [], { env: { PATH: ghDir, comspec: 'D:\\mine\\cmd.exe' } });
-    expect(JSON.stringify(valuesOf(given.options.env, 'ComSpec')), 'the given ComSpec, matched without case, wins').toBe(JSON.stringify(['D:\\mine\\cmd.exe']));
+    assert.deepStrictEqual(valuesOf(given.options.env, 'ComSpec'), ['D:\\mine\\cmd.exe'], 'the given ComSpec, matched without case, wins');
 
     const fromParent = onWin32('gh', [], { env: { FOO: '1' } }, { ...WIN_PARENT, Path: ghDir });
-    expect(fromParent.file, "with no PATH given, the parent's Path is searched").toBe(exe);
+    assert.strictEqual(fromParent.file, exe, "with no PATH given, the parent's Path is searched");
   });
 
   test('a name given in two cases is read as Node hands it the child: the first in sorted order', () => {
@@ -234,67 +232,67 @@ describe('run.js: launchOf on win32', () => {
     put(lower, 'gh.exe');
     const upper = path.join(root, 'upper');
     const exe = put(upper, 'gh.exe');
-    expect(onWin32('gh', [], { env: { Path: lower, PATH: upper } }).file, 'PATH sorts before Path').toBe(exe);
-    expect(onWin32('gh', [], { env: { FOO: '1' } }, { ...WIN_PARENT, Path: lower, PATH: upper }).file, "the parent's PATH the same way").toBe(exe);
+    assert.strictEqual(onWin32('gh', [], { env: { Path: lower, PATH: upper } }).file, exe, 'PATH sorts before Path');
+    assert.strictEqual(onWin32('gh', [], { env: { FOO: '1' } }, { ...WIN_PARENT, Path: lower, PATH: upper }).file, exe, "the parent's PATH the same way");
     const tool = path.join(root, 'tool');
     put(tool, 'tool.cmd');
     const batch = onWin32('tool', [], { env: { PATH: tool, comspec: 'D:\\b\\cmd.exe', ComSpec: 'D:\\a\\cmd.exe' } });
-    expect(batch.file, 'ComSpec sorts before comspec').toBe('D:\\a\\cmd.exe');
+    assert.strictEqual(batch.file, 'D:\\a\\cmd.exe', 'ComSpec sorts before comspec');
   });
 
   test('a .cmd line escapes every cmd.exe metacharacter, so no argument ends early or chains a command', () => {
     const root = mkTmp('wk-run-');
     const cmd = put(root, 'tool.cmd');
     const line = onWin32('tool', ['a"b & calc'], { env: { PATH: root } }).args[3];
-    expect(line, 'quoted, then each metacharacter escaped').toBe(`"${cmd} ^"a\\^"b ^& calc^""`);
-    expect(!/[^^]"/.test(line.slice(1, -1)), `no unescaped quote inside the line, got: ${line}`).toBeTruthy();
+    assert.strictEqual(line, `"${cmd} ^"a\\^"b ^& calc^""`, 'quoted, then each metacharacter escaped');
+    assert.doesNotMatch(line.slice(1, -1), /[^^]"/, `no unescaped quote inside the line, got: ${line}`);
   });
 
   test("an npm cmd-shim's argument is escaped twice, since the shim's %* parses the line again", () => {
     const line = onWin32('C:\\p\\node_modules\\.bin\\tool.cmd', ['a"b & calc'], {}).args[3];
-    expect(line, 'each metacharacter carries a doubled caret escape').toBe('"C:\\p\\node_modules\\.bin\\tool.cmd ^^^"a\\^^^"b ^^^& calc^^^""');
+    assert.strictEqual(line, '"C:\\p\\node_modules\\.bin\\tool.cmd ^^^"a\\^^^"b ^^^& calc^^^""', 'each metacharacter carries a doubled caret escape');
   });
 
   test("npm.cmd's argument is escaped twice, since its %* parses the line again", () => {
     const line = onWin32('C:\\Program Files\\nodejs\\npm.cmd', ['a"b & calc'], {}).args[3];
-    expect(line, 'the command escaped once, the argument twice').toBe('"C:\\Program^ Files\\nodejs\\npm.cmd ^^^"a\\^^^"b ^^^& calc^^^""');
+    assert.strictEqual(line, '"C:\\Program^ Files\\nodejs\\npm.cmd ^^^"a\\^^^"b ^^^& calc^^^""', 'the command escaped once, the argument twice');
   });
 
   test("npx.cmd's argument is escaped twice, since its %* parses the line again", () => {
     const line = onWin32('C:\\Program Files\\nodejs\\npx.cmd', ['a"b & calc'], {}).args[3];
-    expect(line, 'the command escaped once, the argument twice').toBe('"C:\\Program^ Files\\nodejs\\npx.cmd ^^^"a\\^^^"b ^^^& calc^^^""');
+    assert.strictEqual(line, '"C:\\Program^ Files\\nodejs\\npx.cmd ^^^"a\\^^^"b ^^^& calc^^^""', 'the command escaped once, the argument twice');
   });
 
   test('npm.cmd is matched by file name in any folder and any letter case', () => {
     const line = onWin32('D:\\tools\\NPM.CMD', ['a"b & calc'], {}).args[3];
-    expect(line, 'the argument escaped twice').toBe('"D:\\tools\\NPM.CMD ^^^"a\\^^^"b ^^^& calc^^^""');
+    assert.strictEqual(line, '"D:\\tools\\NPM.CMD ^^^"a\\^^^"b ^^^& calc^^^""', 'the argument escaped twice');
   });
 
   test('a name only like npm.cmd, npm.bat, and another .cmd beside npm.cmd keep the single escape', () => {
     // A batch file that reads %1 itself would see a second escape's carets.
     for (const file of ['C:\\nodejs\\xnpm.cmd', 'C:\\nodejs\\npm.bat', 'C:\\nodejs\\tool.cmd']) {
       const line = onWin32(file, ['a"b & calc'], {}).args[3];
-      expect(line, `${file}: escaped once`).toBe(`"${file} ^"a\\^"b ^& calc^""`);
+      assert.strictEqual(line, `"${file} ^"a\\^"b ^& calc^""`, `${file}: escaped once`);
     }
   });
 
   test('a .cmd in a folder with a space stays one command word: each space and metacharacter escaped, no quotes', () => {
     const line = onWin32('C:\\Program Files (x86)\\nodejs\\npm.cmd', ['a b'], {}).args[3];
-    expect(line, 'the command escaped, the argument quoted and escaped twice').toBe('"C:\\Program^ Files^ ^(x86^)\\nodejs\\npm.cmd ^^^"a b^^^""');
+    assert.strictEqual(line, '"C:\\Program^ Files^ ^(x86^)\\nodejs\\npm.cmd ^^^"a b^^^""', 'the command escaped, the argument quoted and escaped twice');
   });
 
   test('argv0 is the quoted program unless the caller passes one', () => {
     const root = mkTmp('wk-run-');
     const exe = put(root, 'gh.exe');
-    expect(onWin32('gh', [], { env: { PATH: root } }).options.argv0, 'the program, quoted').toBe(`"${exe}"`);
-    expect(onWin32('gh', [], { env: { PATH: root }, argv0: 'gh' }).options.argv0, "the caller's own").toBe('gh');
+    assert.strictEqual(onWin32('gh', [], { env: { PATH: root } }).options.argv0, `"${exe}"`, 'the program, quoted');
+    assert.strictEqual(onWin32('gh', [], { env: { PATH: root }, argv0: 'gh' }).options.argv0, 'gh', "the caller's own");
   });
 
   test('a name found on no PATH dir is left as given', () => {
     const root = mkTmp('wk-run-');
     put(path.join(root, 'gh-cli'), 'gh.exe');
     const launch = onWin32('no-such-tool', ['x'], { env: { PATH: path.join(root, 'gh-cli') } });
-    expect(launch.file, 'the start fails as it would have').toBe('no-such-tool');
+    assert.strictEqual(launch.file, 'no-such-tool', 'the start fails as it would have');
   });
 
   test('a bare name PATH lacks is never read as a #! script in the current folder', () => {
@@ -304,8 +302,8 @@ describe('run.js: launchOf on win32', () => {
     process.chdir(root);
     try {
       const launch = onWin32('no-such-tool', ['x'], { env: { PATH: path.join(root, 'empty') } });
-      expect(launch.file, 'the bare name, so the start fails as it would have').toBe('no-such-tool');
-      expect(JSON.stringify(launch.args), 'its arguments alone').toBe(JSON.stringify(['"x"']));
+      assert.strictEqual(launch.file, 'no-such-tool', 'the bare name, so the start fails as it would have');
+      assert.deepStrictEqual(launch.args, ['"x"'], 'its arguments alone');
     } finally {
       process.chdir(was);
     }
@@ -316,55 +314,44 @@ describe('run.js: launchOf on win32', () => {
     const script = put(path.join(root, 'kit', 'bin'), 'workkit', SH_SCRIPT);
     const { dir, bash } = gitBash(root);
     const launch = onWin32(script, ['test'], { env: { PATH: dir } });
-    expect(launch.file, 'Git Bash starts it').toBe(bash);
-    expect(JSON.stringify(launch.args), 'the script path first').toBe(JSON.stringify([`"${script}"`, '"test"']));
+    assert.strictEqual(launch.file, bash, 'Git Bash starts it');
+    assert.deepStrictEqual(launch.args, [`"${script}"`, '"test"'], 'the script path first');
   });
 });
 
 describe('run.js: windowsQuoted', () => {
   test('a value comes back one quoted argument, its quotes and trailing backslashes escaped', () => {
-    expect(windowsQuoted('labels[]=x'), 'brackets kept whole').toBe('"labels[]=x"');
-    expect(windowsQuoted('a"b'), 'an inner quote escaped').toBe('"a\\"b"');
-    expect(windowsQuoted('C:\\dir\\'), 'a trailing backslash doubled').toBe('"C:\\dir\\\\"');
+    assert.strictEqual(windowsQuoted('labels[]=x'), '"labels[]=x"', 'brackets kept whole');
+    assert.strictEqual(windowsQuoted('a"b'), '"a\\"b"', 'an inner quote escaped');
+    assert.strictEqual(windowsQuoted('C:\\dir\\'), '"C:\\dir\\\\"', 'a trailing backslash doubled');
   });
 });
 
 describe('run.js: the three calls on a Windows launch with no Git Bash', () => {
-  test('spawnSync answers a failed start, execFileSync throws it and spawn errors, each naming Git Bash', async () => {
+  test('spawnSync answers a failed start, execFileSync throws it and spawn errors, each naming Git Bash', async (t) => {
     // Nothing starts: with no Git Bash on the child PATH, launchOf refuses before any start.
-    const run = win32Run();
+    const run = win32Run(t);
     const options = { env: { PATH: mkTmp('wk-run-') } };
     const res = run.spawnSync('bash', ['-c', 'true'], options);
-    expect(res.error && /Git Bash not found/.test(res.error.message), `the refusal in error, got: ${res.error}`).toBeTruthy();
-    expect(res.error.code, 'its code').toBe('ENOENT');
+    assert.match(res.error?.message, /Git Bash not found/, `the refusal in error, got: ${res.error}`);
+    assert.strictEqual(res.error.code, 'ENOENT', 'its code');
     for (const [key, want] of [['pid', 0], ['status', null], ['signal', null], ['output', null], ['stdout', undefined], ['stderr', undefined]]) {
-      expect(res[key], `${key} as child_process answers a failed start`).toBe(want);
+      assert.strictEqual(res[key], want, `${key} as child_process answers a failed start`);
     }
-    const thrown = await caught(() => run.execFileSync('bash', ['-c', 'true'], options));
-    expect(thrown && /Git Bash not found/.test(thrown.message), `execFileSync throws, got: ${thrown}`).toBeTruthy();
-    expect(thrown.code, 'the thrown code').toBe('ENOENT');
-    expect(thrown.status, 'the result rides the error, as child_process puts it').toBe(null);
+    assert.throws(() => run.execFileSync('bash', ['-c', 'true'], options), { message: /Git Bash not found/, code: 'ENOENT', status: null }, 'execFileSync throws the refusal, its code, and the result riding the error as child_process puts it');
     const err = await new Promise((resolve) => run.spawn('bash', ['-c', 'true'], options).on('error', resolve));
-    expect(/Git Bash not found/.test(err.message), `the child errors, got: ${err.message}`).toBeTruthy();
+    assert.match(err.message, /Git Bash not found/, `the child errors, got: ${err.message}`);
   });
 });
 
 describe('run.js: real starts on this machine', () => {
-  test('the platform is read once at load: faking process.platform later changes no start', async () => {
+  test('the platform is read once at load: faking process.platform later changes no start', (t) => {
     // npm is a #! script beside a .cmd on Windows: the other platform's launch fails it.
     const options = { env: { PATH: joinPath(NODE_DIR, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_DEADLINE };
-    const real = Object.getOwnPropertyDescriptor(process, 'platform');
-    Object.defineProperty(process, 'platform', { ...real, value: IS_WINDOWS ? 'darwin' : 'win32' });
-    let res;
-    let out;
-    try {
-      res = spawnSync('npm', ['--version'], options);
-      out = (await caught(() => execFileSync('npm', ['--version'], options))) || 'ran';
-    } finally {
-      Object.defineProperty(process, 'platform', real);
-    }
-    expect(res.status, `spawnSync took the load-time launch, error: ${res.error || ''} stderr: ${res.stderr}`).toBe(0);
-    expect(String(out), 'execFileSync took the load-time launch').toBe('ran');
+    t.mock.property(process, 'platform', IS_WINDOWS ? 'darwin' : 'win32');
+    const res = spawnSync('npm', ['--version'], options);
+    assert.doesNotThrow(() => execFileSync('npm', ['--version'], options), 'execFileSync took the load-time launch');
+    assert.strictEqual(res.status, 0, `spawnSync took the load-time launch, error: ${res.error || ''} stderr: ${res.stderr}`);
   });
 
   test('an argument reaches node whole, never globbed', () => {
@@ -372,8 +359,8 @@ describe('run.js: real starts on this machine', () => {
     const dir = mkTmp('wk-run-');
     put(dir, 'aXb');
     const res = spawnSync('node', ['-e', 'console.log(process.argv[1])', 'a*b'], { cwd: dir, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `node ran, error: ${res.error || ''} stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.trim(), 'the argument as given').toBe('a*b');
+    assert.strictEqual(res.status, 0, `node ran, error: ${res.error || ''} stderr: ${res.stderr}`);
+    assert.strictEqual(res.stdout.trim(), 'a*b', 'the argument as given');
   });
 
   test('npm starts from an env holding only PATH', () => {
@@ -381,8 +368,8 @@ describe('run.js: real starts on this machine', () => {
     const res = spawnSync('npm', ['--version'], {
       env: { PATH: joinPath(NODE_DIR, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
     });
-    expect(res.status, `npm answered, error: ${res.error || ''} stderr: ${res.stderr}`).toBe(0);
-    expect(/^\d+\.\d+\.\d+/.test(res.stdout.trim()), `a version, got: ${JSON.stringify(res.stdout)}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `npm answered, error: ${res.error || ''} stderr: ${res.stderr}`);
+    assert.match(res.stdout.trim(), /^\d+\.\d+\.\d+/, `a version, got: ${JSON.stringify(res.stdout)}`);
   });
 
   test('with Git Bash hidden, npm.cmd sets a value holding a quote and an ampersand whole',
@@ -393,9 +380,9 @@ describe('run.js: real starts on this machine', () => {
       const options = { cwd: dir, env: { PATH: NODE_DIR, NODE_DISABLE_COMPILE_CACHE: '1' }, encoding: 'utf8', timeout: SPAWN_DEADLINE };
       const args = ['pkg', 'set', 'k=a"b & c'];
       const launch = launchOf('npm', args, options, { platform: 'win32', parentEnv: process.env });
-      expect(/cmd\.exe$/i.test(launch.file), `cmd.exe starts npm.cmd, got: ${launch.file}`).toBeTruthy();
+      assert.match(launch.file, /cmd\.exe$/i, `cmd.exe starts npm.cmd, got: ${launch.file}`);
       const res = spawnSync('npm', args, options);
-      expect(res.status, `npm pkg set ran, error: ${res.error || ''} stderr: ${res.stderr}`).toBe(0);
-      expect(JSON.parse(fs.readFileSync(pkg, 'utf8')).k, 'the value as given').toBe('a"b & c');
+      assert.strictEqual(res.status, 0, `npm pkg set ran, error: ${res.error || ''} stderr: ${res.stderr}`);
+      assert.strictEqual(JSON.parse(fs.readFileSync(pkg, 'utf8')).k, 'a"b & c', 'the value as given');
     });
 });

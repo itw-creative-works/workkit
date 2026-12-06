@@ -10,7 +10,7 @@ import { findSuites, suiteName } from './lib/suites.js';
 import { unmatchedLine, writtenPaths, namedSuites } from './lib/suite-path.js';
 import {
   maskOf, lineOf, pairingBreak, frameOf, harnessRequire, aliasesOf, statementsOf,
-  assertCalls, strayWord, refsOf, crossGroupRead, matcherlessExpect,
+  assertCalls, strayWord, refsOf, crossGroupRead,
 } from './lib/convert-read.js';
 import { nestedTemplateAt } from './lib/lexer.js';
 import { mapAssertions, runnerOut, lineRange, requireLine } from './lib/convert-map.js';
@@ -89,8 +89,6 @@ const convertLines = (text, filename) => {
   out = mapAssertions(`${out}${text.slice(at)}`).replace(/\s*$/, '\n');
   const broken = compileError(out, filename);
   if (broken) return left(runner.start, `the converted text would not parse (${broken})`);
-  // The last guard: an expect the mapping wrote with no matcher after it can never fail.
-  if (matcherlessExpect(maskOf(out).code) !== -1) return left(runner.start, 'the converted text would hold an expect with no matcher');
   return { text: out, cases };
 };
 

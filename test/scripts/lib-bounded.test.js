@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until, alive, pidIn,
+  describe, test, mkTmp, alive, pidIn, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { jsPath } = require('../lib/platform');
 const { bounded, nonNegativeOf } = require('../../workflow/lib/bounded');
@@ -30,14 +31,14 @@ describe('bounded', () => {
       'process.exitCode = 3;',
     ]);
     const res = await bounded(process.execPath, [file], { bound: 60000 });
-    expect(res.status, `its own code, got: ${JSON.stringify(res)}`).toBe(3);
-    expect(res.stdout, 'stdout alone').toBe('the out line\n');
-    expect(res.stderr, 'stderr alone').toBe('the err line\n');
-    expect(res.output.includes('the out line\n') && res.output.includes('the err line\n'), `output holds both, got: ${JSON.stringify(res.output)}`).toBe(true);
-    expect(res.timedOut, 'not timed out').toBe(false);
+    assert.strictEqual(res.status, 3, `its own code, got: ${JSON.stringify(res)}`);
+    assert.strictEqual(res.stdout, 'the out line\n', 'stdout alone');
+    assert.strictEqual(res.stderr, 'the err line\n', 'stderr alone');
+    assert.strictEqual(res.output.includes('the out line\n') && res.output.includes('the err line\n'), true, `output holds both, got: ${JSON.stringify(res.output)}`);
+    assert.strictEqual(res.timedOut, false, 'not timed out');
   });
 
-  test('a program that outlives the bound, with a child that would too: 124, timed out, and the whole tree ended', async () => {
+  test('a program that outlives the bound, with a child that would too: 124, timed out, and the whole tree ended', async (t) => {
     const dir = mkTmp('lib-bounded-');
     const parentPid = path.join(dir, 'parent.pid');
     const childPid = path.join(dir, 'child.pid');
@@ -51,11 +52,11 @@ describe('bounded', () => {
       'setInterval(() => {}, 1000);',
     ]);
     const res = await bounded(process.execPath, [parent], { bound: 3000 });
-    expect(res.status, `the bound's code, got: ${JSON.stringify(res)}`).toBe(124);
-    expect(res.timedOut, 'timed out').toBe(true);
+    assert.strictEqual(res.status, 124, `the bound's code, got: ${JSON.stringify(res)}`);
+    assert.strictEqual(res.timedOut, true, 'timed out');
     const pids = [pidIn(parentPid), pidIn(childPid)];
-    expect(pids.every((pid) => pid > 0), `both started before the bound, got: ${pids}`).toBe(true);
-    expect(await until(() => pids.every((pid) => !alive(pid))), `the program and its child are both gone: ${pids.filter(alive)}`).toBe(true);
+    assert.strictEqual(pids.every((pid) => pid > 0), true, `both started before the bound, got: ${pids}`);
+    await t.waitFor(() => assert.ok(pids.every((pid) => !alive(pid)), `the program and its child are both gone: ${pids.filter(alive)}`), { timeout: SPAWN_DEADLINE });
   });
 
   test('no usable bound: a TypeError naming the value, before anything is started', async () => {
@@ -69,34 +70,31 @@ describe('bounded', () => {
       ['NaN', { bound: NaN }, 'NaN'],
       ['a string', { bound: '1000' }, '1000'],
     ]) {
-      let caught = null;
-      try {
-        await bounded(process.execPath, [file], options);
-      } catch (err) {
-        caught = err;
-      }
-      expect(caught instanceof TypeError, `${what}: a TypeError, got: ${caught}`).toBe(true);
-      expect(caught.message, `${what}: the message`).toBe(`bounded: bound must be a positive number of milliseconds, got ${shown}`);
+      await assert.rejects(
+        async () => bounded(process.execPath, [file], options),
+        { name: 'TypeError', message: `bounded: bound must be a positive number of milliseconds, got ${shown}` },
+        `${what}: a TypeError naming the value`,
+      );
     }
-    expect(fs.existsSync(marker), 'the program never ran').toBe(false);
+    assert.strictEqual(fs.existsSync(marker), false, 'the program never ran');
   });
 
   test('a command that does not exist: 127, and the command named with the reason in stderr and output', async () => {
     const command = 'lib-bounded-no-such-command';
     const res = await bounded(command, [], { bound: 60000 });
-    expect(res.status, `127, got: ${JSON.stringify(res)}`).toBe(127);
-    expect(res.stderr.startsWith(`${command}: `) && res.stderr.trim().length > `${command}:`.length, `stderr names the command and the reason, got: ${JSON.stringify(res.stderr)}`).toBe(true);
-    expect(res.output.includes(res.stderr.trim()), `and output holds the same line, got: ${JSON.stringify(res.output)}`).toBe(true);
+    assert.strictEqual(res.status, 127, `127, got: ${JSON.stringify(res)}`);
+    assert.strictEqual(res.stderr.startsWith(`${command}: `) && res.stderr.trim().length > `${command}:`.length, true, `stderr names the command and the reason, got: ${JSON.stringify(res.stderr)}`);
+    assert.strictEqual(res.output.includes(res.stderr.trim()), true, `and output holds the same line, got: ${JSON.stringify(res.output)}`);
   });
 });
 
 describe('nonNegativeOf', () => {
   test('unset, empty, a word, a negative and an infinite number give the fallback; 0 gives 0; 2.5 gives 2.5', () => {
-    expect(nonNegativeOf(undefined, 30), 'unset').toBe(30);
+    assert.strictEqual(nonNegativeOf(undefined, 30), 30, 'unset');
     for (const value of ['', 'abc', '-1', 'Infinity']) {
-      expect(nonNegativeOf(value, 30), JSON.stringify(value)).toBe(30);
+      assert.strictEqual(nonNegativeOf(value, 30), 30, JSON.stringify(value));
     }
-    expect(nonNegativeOf('0', 30), '"0"').toBe(0);
-    expect(nonNegativeOf('2.5', 30), '"2.5"').toBe(2.5);
+    assert.strictEqual(nonNegativeOf('0', 30), 0, '"0"');
+    assert.strictEqual(nonNegativeOf('2.5', 30), 2.5, '"2.5"');
   });
 });

@@ -8,8 +8,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, shellPath, joinPath,
@@ -53,14 +54,14 @@ const npmRun = (world, cwd, args, gh, { claude = true, env = {} } = {}) => {
 };
 
 const assertRuns = (res, label) => {
-  expect(res.code, `${label}: the run goes on, got: ${res.code} ${res.said}`).toBe(0);
-  expect(res.ran, `${label}: the suite ran, got: ${res.said}`).toBeTruthy();
+  assert.strictEqual(res.code, 0, `${label}: the run goes on, got: ${res.code} ${res.said}`);
+  assert.ok(res.ran, `${label}: the suite ran, got: ${res.said}`);
 };
 
 const assertRefused = (res, text, label) => {
-  expect(res.code, `${label}: refused with exit 1, got: ${res.code} ${res.said}`).toBe(1);
-  expect(res.said.includes(text), `${label}: the refusal says ${JSON.stringify(text)}, got: ${res.said}`).toBeTruthy();
-  expect(!res.ran, `${label}: the suite never ran`).toBeTruthy();
+  assert.strictEqual(res.code, 1, `${label}: refused with exit 1, got: ${res.code} ${res.said}`);
+  assert.ok(res.said.includes(text), `${label}: the refusal says ${JSON.stringify(text)}, got: ${res.said}`);
+  assert.ok(!res.ran, `${label}: the suite never ran`);
 };
 
 // The working tree made to differ from the index, so a record of one is no record of the other.
@@ -73,7 +74,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
       const repo = repoWith();
       const res = npmRun(world, repo, ['test'], makeGhStub({ lists: { repo: [issue(7)] } }));
       assertRefused(res, HELD(7), 'one issue building');
-      expect(recorded(world, repo), 'a refused run writes no record').toBe(undefined);
+      assert.strictEqual(recorded(world, repo), undefined, 'a refused run writes no record');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -101,7 +102,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
         const repo = repoWith(settings);
         const gh = makeGhStub({ lists: { repo: [issue(7)] } });
         assertRuns(npmRun(world, repo, ['test'], gh), label);
-        expect(ghCalls(gh).length, `${label}: no gh call`).toBe(0);
+        assert.strictEqual(ghCalls(gh).length, 0, `${label}: no gh call`);
         cleanup(world.root); cleanup(repo);
       }
     });
@@ -112,7 +113,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
       git(repo, 'remote', 'remove', 'origin');
       const gh = makeGhStub({ lists: { repo: [issue(7)] } });
       assertRuns(npmRun(world, repo, ['test'], gh), 'no origin');
-      expect(ghCalls(gh).length, 'no origin: no gh call').toBe(0);
+      assert.strictEqual(ghCalls(gh).length, 0, 'no origin: no gh call');
       plantRecord(world.workflowHome, repo);
       assertRefused(npmRun(world, repo, ['test'], gh), PROVED, 'no origin, the tree recorded');
       cleanup(world.root); cleanup(repo);
@@ -123,9 +124,9 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
       const repo = repoWith();
       const gh = makeGhStub({ lists: {}, fails: true });
       const res = npmRun(world, repo, ['test'], gh);
-      expect(ghCalls(gh).length > 0, 'the building list was asked for').toBeTruthy();
+      assert.ok(ghCalls(gh).length > 0, 'the building list was asked for');
       assertRuns(res, 'gh failing');
-      expect(/\bgh\b/.test(res.err), `a note naming gh on stderr, got: ${JSON.stringify(res.err)}`).toBeTruthy();
+      assert.match(res.err, /\bgh\b/, `a note naming gh on stderr, got: ${JSON.stringify(res.err)}`);
       cleanup(world.root); cleanup(repo);
     });
 
@@ -154,7 +155,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
 
       const offB = across(OPT_IN, null);
       assertRuns(offB.res, 'B never opted in, A holding #7');
-      expect(ghCalls(gh).length, 'B never opted in: no gh call').toBe(0);
+      assert.strictEqual(ghCalls(gh).length, 0, 'B never opted in: no gh call');
       offB.done();
 
       const provedB = across(OPT_IN, OPT_IN, { aBuilding: false, bRecorded: true });
@@ -163,7 +164,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
 
       const buildingB = across(OPT_IN, OPT_IN, { aBuilding: false });
       assertRefused(buildingB.res, HELD(21), 'B building #21, A nothing');
-      expect(buildingB.recordB, 'the refused run writes B no record').toBe(undefined);
+      assert.strictEqual(buildingB.recordB, undefined, 'the refused run writes B no record');
       buildingB.done();
     });
   });
@@ -198,7 +199,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
 
       const building = prove({ repo: [issue(7)] }, stageThenEdit);
       assertRefused(building.res, HELD(7), 'an issue building');
-      expect(building.record, 'the refused prove writes no record').toBe(undefined);
+      assert.strictEqual(building.record, undefined, 'the refused prove writes no record');
       building.done();
     });
 
@@ -209,7 +210,7 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
       const env = { ...wiredNpmEnv(world), ...sessionEnv(ranFile, makeGhStub({ lists: { repo: [issue(7)] } }), true) };
       const res = judged(ranFile, () => runCli(world, ['test'], { cwd: repo, env }));
       assertRefused(res, HELD(7), 'a bare workkit test, #7 building');
-      expect(recorded(world, repo), 'a refused run writes no record').toBe(undefined);
+      assert.strictEqual(recorded(world, repo), undefined, 'a refused run writes no record');
       cleanup(world.root); cleanup(repo);
     });
   });

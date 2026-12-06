@@ -4,7 +4,8 @@
 //
 
 const path = require('path');
-const { describe, before, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, before, test, mkTmp } = require('../../lib/harness');
 const {
   loadLibs, mkFetch, jsonResponse, SWEEP, SLUGS, CLOSED_NOW, USER_URL,
 } = require('./helpers');
@@ -17,11 +18,11 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
 
   test('the baked list is names only, and junk in it is dropped', () => {
     const parsed = github.parseSlugs({ repos: ['owner/workkit', 'nope', 42, null], home: 'owner/workkit' });
-    expect(parsed.repos.map((repo) => repo.slug).join(','), 'only what is shaped like a slug').toBe('owner/workkit');
-    expect(parsed.repos[0].name, 'named the way the roster names a repo').toBe('workkit');
-    expect(parsed.repos[0].path, 'with no path - a published copy has no machine under it').toBe('');
-    expect(parsed.home, 'and the home repo is named').toBe('owner/workkit');
-    expect(github.parseSlugs(null).home, 'nothing at all parses to nothing, never undefined').toBe('');
+    assert.deepStrictEqual(parsed.repos.map((repo) => repo.slug), ['owner/workkit'], 'only what is shaped like a slug');
+    assert.strictEqual(parsed.repos[0].name, 'workkit', 'named the way the roster names a repo');
+    assert.strictEqual(parsed.repos[0].path, '', 'with no path - a published copy has no machine under it');
+    assert.strictEqual(parsed.home, 'owner/workkit', 'and the home repo is named');
+    assert.strictEqual(github.parseSlugs(null).home, '', 'nothing at all parses to nothing, never undefined');
   });
 
   test('a home repo carrying no roster says so rather than showing an empty board', async () => {
@@ -33,8 +34,9 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
         ? jsonResponse(200, { home: 'owner/workkit' })
         : { ok: false, status: 404, json: async () => ({ message: 'Not Found' }) })),
     });
-    expect(answer.ok, 'a missing list is a failure to report').toBe(false);
-    expect(/404/.test(answer.reason) && /Not Found/.test(answer.reason), `and GitHub’s own sentence survives, got: ${answer.reason}`).toBeTruthy();
+    assert.strictEqual(answer.ok, false, 'a missing list is a failure to report');
+    assert.match(answer.reason, /404/, `and GitHub’s own sentence survives, got: ${answer.reason}`);
+    assert.match(answer.reason, /Not Found/, `and GitHub’s own sentence survives, got: ${answer.reason}`);
   });
 
   test('the roster is never read without a token - the list is private', async () => {
@@ -42,9 +44,9 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
       ? jsonResponse(200, { home: 'owner/workkit' })
       : jsonResponse(200, { repos: ['owner/workkit'], home: 'owner/workkit' })));
     const answer = await github.fetchSlugs({ token: '', fetch: fetchImpl });
-    expect(answer.ok, 'there is nothing to read it with').toBe(false);
-    expect(/no GitHub token/.test(answer.reason), `the refusal is the one the prompt answers, got: ${answer.reason}`).toBeTruthy();
-    expect(fetchImpl.calls.length, 'and the unauthenticated read stopped at the public pointer').toBe(1);
+    assert.strictEqual(answer.ok, false, 'there is nothing to read it with');
+    assert.match(answer.reason, /no GitHub token/, `the refusal is the one the prompt answers, got: ${answer.reason}`);
+    assert.strictEqual(fetchImpl.calls.length, 1, 'and the unauthenticated read stopped at the public pointer');
   });
 
   // The login is remembered per token for the life of the module, and every
@@ -59,64 +61,61 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
 
   test('a login names its home: <login>/workkit on no named branch, and no login names nothing', () => {
     const home = github.homeFromLogin('ianwieds');
-    expect(home.home, 'the viewer’s own workkit repo').toBe('ianwieds/workkit');
-    expect(home.branch, 'with no branch named, so GitHub serves the repo’s default branch').toBe(null);
+    assert.strictEqual(home.home, 'ianwieds/workkit', 'the viewer’s own workkit repo');
+    assert.strictEqual(home.branch, null, 'with no branch named, so GitHub serves the repo’s default branch');
     // parseSlugs' convention for junk: nothing parses to nothing, never a throw
     // and never undefined, so no slug is invented from an empty login.
-    expect(github.homeFromLogin('').home, 'an empty login names no home').toBe('');
+    assert.strictEqual(github.homeFromLogin('').home, '', 'an empty login names no home');
   });
 
   test('a copy with no home pointer reads the roster from the viewer’s own workkit, on its default branch', async () => {
     const fetchImpl = centralFetch(null, jsonResponse(200, { login: 'someone' }));
     const answer = await github.fetchSlugs({ token: 'login-fallback', fetch: fetchImpl });
-    expect(answer.ok, `the central copy draws a board, got: ${answer.reason}`).toBe(true);
-    expect(answer.source, 'and says the home came from the login').toBe('login');
+    assert.strictEqual(answer.ok, true, `the central copy draws a board, got: ${answer.reason}`);
+    assert.strictEqual(answer.source, 'login', 'and says the home came from the login');
     const asked = fetchImpl.calls.find((call) => call.url === USER_URL);
-    expect(asked, `the viewer was asked who they are, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`).toBeTruthy();
-    expect(asked.options.headers.authorization, 'with the viewer’s token - the only thing that knows the login').toBe('Bearer login-fallback');
-    expect(fetchImpl.calls.some((call) => call.url === 'https://api.github.com/repos/someone/workkit/contents/data/repos.json'),
-      `the roster is read from <login>/workkit with no ref, so no branch is assumed, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`).toBeTruthy();
+    assert.ok(asked, `the viewer was asked who they are, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`);
+    assert.strictEqual(asked.options.headers.authorization, 'Bearer login-fallback', 'with the viewer’s token - the only thing that knows the login');
+    assert.ok(fetchImpl.calls.some((call) => call.url === 'https://api.github.com/repos/someone/workkit/contents/data/repos.json'), `the roster is read from <login>/workkit with no ref, so no branch is assumed, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`);
   });
 
   test('a baked home pointer wins, and the login is never asked', async () => {
     const fetchImpl = centralFetch({ home: 'other/workkit' }, jsonResponse(200, { login: 'someone' }));
     const answer = await github.fetchSlugs({ token: 't', fetch: fetchImpl });
-    expect(answer.ok, `the published copy draws its board, got: ${answer.reason}`).toBe(true);
-    expect(answer.source, 'and says the home came from the file').toBe('home.json');
-    expect(!fetchImpl.calls.some((call) => call.url === USER_URL), `the login read is never made, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`).toBeTruthy();
-    expect(fetchImpl.calls.some((call) => call.url === 'https://api.github.com/repos/other/workkit/contents/data/repos.json'),
-      `the roster is read from the repo the file names, with no ref when it names no branch, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`).toBeTruthy();
+    assert.strictEqual(answer.ok, true, `the published copy draws its board, got: ${answer.reason}`);
+    assert.strictEqual(answer.source, 'home.json', 'and says the home came from the file');
+    assert.ok(!fetchImpl.calls.some((call) => call.url === USER_URL), `the login read is never made, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`);
+    assert.ok(fetchImpl.calls.some((call) => call.url === 'https://api.github.com/repos/other/workkit/contents/data/repos.json'), `the roster is read from the repo the file names, with no ref when it names no branch, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`);
   });
 
   test('a home pointer naming a branch reads the roster from that branch', async () => {
     const fetchImpl = centralFetch({ home: 'other/workkit', branch: 'trunk' }, jsonResponse(200, { login: 'someone' }));
     const answer = await github.fetchSlugs({ token: 't', fetch: fetchImpl });
-    expect(answer.ok, `the published copy draws its board, got: ${answer.reason}`).toBe(true);
-    expect(fetchImpl.calls.some((call) => call.url === 'https://api.github.com/repos/other/workkit/contents/data/repos.json?ref=trunk'),
-      `the named branch rides the read as its ref, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`).toBeTruthy();
+    assert.strictEqual(answer.ok, true, `the published copy draws its board, got: ${answer.reason}`);
+    assert.ok(fetchImpl.calls.some((call) => call.url === 'https://api.github.com/repos/other/workkit/contents/data/repos.json?ref=trunk'), `the named branch rides the read as its ref, calls: ${fetchImpl.calls.map((call) => call.url).join(', ')}`);
   });
 
   test('the roster feed carries where its home came from, for Settings to name', async () => {
     const answer = await github.readFeed('/api/repos', { token: 'repos-feed', fetch: centralFetch(null, jsonResponse(200, { login: 'someone' })) });
-    expect(answer.ok, `answered, got: ${answer.reason}`).toBe(true);
-    expect(answer.home, 'the home the roster was read from').toBe('someone/workkit');
-    expect(answer.source, 'and the tier that named it').toBe('login');
+    assert.strictEqual(answer.ok, true, `answered, got: ${answer.reason}`);
+    assert.strictEqual(answer.home, 'someone/workkit', 'the home the roster was read from');
+    assert.strictEqual(answer.source, 'login', 'and the tier that named it');
   });
 
   test('a refused login read is a failure that names the token', async () => {
     const fetchImpl = centralFetch(null, jsonResponse(401, { message: 'Bad credentials' }));
     const answer = await github.fetchSlugs({ token: 'refused-login', fetch: fetchImpl });
-    expect(answer.ok, 'with no login there is no home to read').toBe(false);
-    expect(/token/.test(answer.reason || ''), `and the reason points at the token, got: ${answer.reason}`).toBeTruthy();
+    assert.strictEqual(answer.ok, false, 'with no login there is no home to read');
+    assert.match(answer.reason, /token/, `and the reason points at the token, got: ${answer.reason}`);
   });
 
   test('only a missing pointer falls back to the login - a pointer that errored is a failure', async () => {
     const fetchImpl = centralFetch(null, jsonResponse(200, { login: 'someone' }));
     const down = mkFetch((url, options) => (url === 'data/home.json' ? jsonResponse(503, { message: 'Service Unavailable' }) : fetchImpl(url, options)));
     const answer = await github.fetchSlugs({ token: 'pointer-down', fetch: down });
-    expect(answer.ok, 'a site that did not answer is not a site with no pointer').toBe(false);
-    expect(/503/.test(answer.reason || ''), `the reason names the status, got: ${answer.reason}`).toBeTruthy();
-    expect(!down.calls.some((call) => call.url === USER_URL), `and the login is never asked, calls: ${down.calls.map((call) => call.url).join(', ')}`).toBeTruthy();
+    assert.strictEqual(answer.ok, false, 'a site that did not answer is not a site with no pointer');
+    assert.match(answer.reason, /503/, `the reason names the status, got: ${answer.reason}`);
+    assert.ok(!down.calls.some((call) => call.url === USER_URL), `and the login is never asked, calls: ${down.calls.map((call) => call.url).join(', ')}`);
   });
 
   test('the login is asked once per token, and a new token asks again', async () => {
@@ -124,10 +123,10 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     const logins = () => fetchImpl.calls.filter((call) => call.url === USER_URL).length;
     await github.fetchSlugs({ token: 'once-a', fetch: fetchImpl });
     const again = await github.fetchSlugs({ token: 'once-a', fetch: fetchImpl });
-    expect(again.source, `the second read still names its home from the login, got: ${again.reason}`).toBe('login');
-    expect(logins(), 'two reads with one token ask the login once').toBe(1);
+    assert.strictEqual(again.source, 'login', `the second read still names its home from the login, got: ${again.reason}`);
+    assert.strictEqual(logins(), 1, 'two reads with one token ask the login once');
     await github.fetchSlugs({ token: 'once-b', fetch: fetchImpl });
-    expect(logins(), 'and a different token is a different viewer, asked afresh').toBe(2);
+    assert.strictEqual(logins(), 2, 'and a different token is a different viewer, asked afresh');
   });
 
   test('the brief the browser builds is the brief the tower builds', () => {
@@ -139,15 +138,16 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     // are attached after the build on the tower's side (server/feeds.js) and
     // inside it here, so the comparison lifts those five out; everything
     // buildBrief itself decides is compared.
-    expect(JSON.stringify({
-      ...mine, summaries: undefined, history: undefined, documents: undefined, briefFreshness: undefined, historyReason: undefined,
-    }), 'the same sections, the same order, the same headline').toBe(JSON.stringify(theirs));
-    expect(mine.nextUp[0].items.map((i) => i.number).join(','), 'the blocked item would lead on status, so this order EXISTS only because demotion ran - on both sides').toBe('83,82');
-    expect(mine.nextUp[0].items[1].waitsOn.join(','), 'the item waiting on an issue the sweep is carrying says so (#103)').toBe('ITW-Creative-Works/workkit#81');
-    expect(mine.nextUp[0].items[0].waitsOn.length, 'and an edge into a repo the sweep could not read claims nothing').toBe(0);
-    expect(mine.closedDay, 'the day’s closed count rides the payload, roster wide').toBe(2);
-    expect(mine.repoCounts[0].open, 'and each repo’s open count is its totalCount, cap or no cap').toBe(5);
-    expect(mine.warnings.length, 'the one section a browser cannot answer is empty rather than invented').toBe(0);
+    const {
+      summaries, history, documents, briefFreshness, historyReason, ...built
+    } = mine;
+    assert.deepStrictEqual(built, theirs, 'the same sections, the same order, the same headline');
+    assert.deepStrictEqual(mine.nextUp[0].items.map((i) => i.number), [83, 82], 'the blocked item would lead on status, so this order EXISTS only because demotion ran - on both sides');
+    assert.deepStrictEqual(mine.nextUp[0].items[1].waitsOn, ['ITW-Creative-Works/workkit#81'], 'the item waiting on an issue the sweep is carrying says so (#103)');
+    assert.strictEqual(mine.nextUp[0].items[0].waitsOn.length, 0, 'and an edge into a repo the sweep could not read claims nothing');
+    assert.strictEqual(mine.closedDay, 2, 'the day’s closed count rides the payload, roster wide');
+    assert.strictEqual(mine.repoCounts[0].open, 5, 'and each repo’s open count is its totalCount, cap or no cap');
+    assert.strictEqual(mine.warnings.length, 0, 'the one section a browser cannot answer is empty rather than invented');
   });
 
   test('the history the browser parses is the history the tower parses', async () => {
@@ -165,9 +165,9 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     ];
 
     const mine = github.normalizeHistory({ repository: { discussions: { nodes } } });
-    expect(mine.map((entry) => entry.date).join(','), 'ascending, and the block-less morning is skipped').toBe('2026-08-01,2026-08-03');
-    expect(mine[1].totals.open, 'the totals are read off the line').toBe(12);
-    expect(mine[1].closedDay, 'and what the day closed').toBe(4);
+    assert.deepStrictEqual(mine.map((entry) => entry.date), ['2026-08-01', '2026-08-03'], 'ascending, and the block-less morning is skipped');
+    assert.strictEqual(mine[1].totals.open, 12, 'the totals are read off the line');
+    assert.strictEqual(mine[1].closedDay, 4, 'and what the day closed');
 
     const home = mkTmp('app-history-');
     fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ version: 1, site: { repo: 'owner/private-home' } }));
@@ -176,16 +176,16 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
       exec: () => JSON.stringify({ data: { repository: { discussions: { nodes } } } }),
     });
     fs.rmSync(home, { recursive: true, force: true });
-    expect(JSON.stringify(mine), 'one series, whichever side read it').toBe(JSON.stringify(theirs));
+    assert.deepStrictEqual(mine, theirs, 'one series, whichever side read it');
 
     // The browser's read asks for the body the line lives in, which the
     // summaries query does not, and for each post's URL and day, which the
     // archive riding the same read links back to.
     const fetchImpl = mkFetch(jsonResponse(200, { data: { repository: { discussions: { nodes } } } }));
     const answer = await github.fetchDiscussions('owner/private-home', { token: 't', fetch: fetchImpl });
-    expect(JSON.parse(fetchImpl.calls[0].options.body).query.includes('nodes { title url createdAt body }'), 'the history read asks for the body').toBeTruthy();
-    expect(answer.history.length, 'and it comes back parsed').toBe(2);
-    expect(fetchImpl.calls.length, 'the archive rides that one read - it is not a second round trip').toBe(1);
+    assert.ok(JSON.parse(fetchImpl.calls[0].options.body).query.includes('nodes { title url createdAt body }'), 'the history read asks for the body');
+    assert.strictEqual(answer.history.length, 2, 'and it comes back parsed');
+    assert.strictEqual(fetchImpl.calls.length, 1, 'the archive rides that one read - it is not a second round trip');
   });
 
   test('the archive the browser reads is the archive the tower reads', async () => {
@@ -208,10 +208,10 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     ];
 
     const mine = github.normalizeDocuments({ repository: { discussions: { nodes } } });
-    expect(mine.length, 'a post with no title is no document').toBe(2);
-    expect(mine.map((doc) => doc.kind).join(','), 'the title says which kind each one is, as it does on the other side').toBe('brief,summary');
-    expect(mine[0].body, 'the machine markers come off - a renderer that escapes first would draw them as text').toBe('HEADLINE: today.');
-    expect(mine[0].url, 'and each one links back to the post').toBe('https://github.com/owner/private-home/discussions/9');
+    assert.strictEqual(mine.length, 2, 'a post with no title is no document');
+    assert.deepStrictEqual(mine.map((doc) => doc.kind), ['brief', 'summary'], 'the title says which kind each one is, as it does on the other side');
+    assert.strictEqual(mine[0].body, 'HEADLINE: today.', 'the machine markers come off - a renderer that escapes first would draw them as text');
+    assert.strictEqual(mine[0].url, 'https://github.com/owner/private-home/discussions/9', 'and each one links back to the post');
 
     const home = mkTmp('app-documents-');
     fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ version: 1, site: { repo: 'owner/private-home' } }));
@@ -220,24 +220,24 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
       exec: () => JSON.stringify({ data: { repository: { discussions: { nodes } } } }),
     }).nodes);
     fs.rmSync(home, { recursive: true, force: true });
-    expect(JSON.stringify(mine), 'one archive, whichever side read it').toBe(JSON.stringify(theirs));
+    assert.deepStrictEqual(mine, theirs, 'one archive, whichever side read it');
   });
 
   test('a read that could not be made is null, never an empty series and never an empty archive', async () => {
     // Nothing published yet is a board with no history; a refused read is a
     // history nobody can see. Both halves of the one read answer it the same way.
     const nowhere = await github.fetchDiscussions('', { token: 't', fetch: mkFetch(() => { throw new Error('a request was made'); }) });
-    expect(nowhere.history, 'a site published without a home repo has nowhere to read from').toBe(null);
-    expect(nowhere.documents, 'and no archive to read either').toBe(null);
+    assert.strictEqual(nowhere.history, null, 'a site published without a home repo has nowhere to read from');
+    assert.strictEqual(nowhere.documents, null, 'and no archive to read either');
     const tokenless = await github.fetchDiscussions('owner/workkit', { token: '', fetch: mkFetch(() => { throw new Error('a request was made'); }) });
-    expect(tokenless.history, 'and a browser with no token cannot ask').toBe(null);
-    expect(tokenless.documents, 'for either of them').toBe(null);
+    assert.strictEqual(tokenless.history, null, 'and a browser with no token cannot ask');
+    assert.strictEqual(tokenless.documents, null, 'for either of them');
     const empty = await github.fetchDiscussions('owner/workkit', {
       token: 't',
       fetch: mkFetch(jsonResponse(200, { data: { repository: { discussions: { nodes: [] } } } })),
     });
-    expect(empty.history.length, 'a home repo with no published briefs yet is an empty series, not a failure').toBe(0);
-    expect(empty.documents.length, 'and an empty archive, which is a different sentence from an unreadable one').toBe(0);
+    assert.strictEqual(empty.history.length, 0, 'a home repo with no published briefs yet is an empty series, not a failure');
+    assert.strictEqual(empty.documents.length, 0, 'and an empty archive, which is a different sentence from an unreadable one');
 
     // Where the refusal has a sentence, it rides beside those nulls so the
     // pages can draw it.
@@ -245,17 +245,17 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
       token: 't',
       fetch: mkFetch(jsonResponse(403, { message: 'Bad credentials' })),
     });
-    expect(refused.history, 'a refused token reads no mornings').toBe(null);
-    expect(/refused the token/.test(refused.reason), `and says which of the two problems it is: ${refused.reason}`).toBeTruthy();
-    expect(nowhere.reason, 'while a copy with no home repo has nothing it failed to read').toBe(null);
-    expect(empty.reason, 'and a board that answered has nothing to explain').toBe(null);
+    assert.strictEqual(refused.history, null, 'a refused token reads no mornings');
+    assert.match(refused.reason, /refused the token/, `and says which of the two problems it is: ${refused.reason}`);
+    assert.strictEqual(nowhere.reason, null, 'while a copy with no home repo has nothing it failed to read');
+    assert.strictEqual(empty.reason, null, 'and a board that answered has nothing to explain');
   });
 
   test('a site with no home repo has nowhere to read summaries from, and says so', async () => {
     const answer = await github.fetchSummaries('', { token: 't', fetch: mkFetch(() => { throw new Error('a request was made'); }) });
-    expect(answer.ok, 'not a failure of the read - a fact about the publish').toBe(false);
-    expect(/without a home repo/.test(answer.reason), `named as such, got: ${answer.reason}`).toBeTruthy();
-    expect(answer.items.length, 'and no items').toBe(0);
+    assert.strictEqual(answer.ok, false, 'not a failure of the read - a fact about the publish');
+    assert.match(answer.reason, /without a home repo/, `named as such, got: ${answer.reason}`);
+    assert.strictEqual(answer.items.length, 0, 'and no items');
   });
 
   test('the summaries are the home repo’s latest Discussions', async () => {
@@ -263,9 +263,9 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
       data: { repository: { discussions: { nodes: [{ title: 'Tuesday', url: 'https://github.com/owner/workkit/discussions/4', createdAt: '2026-07-28T09:00:00Z', category: { name: 'Summaries' } }, null] } } },
     }));
     const answer = await github.fetchSummaries('owner/workkit', { token: 't', fetch: fetchImpl });
-    expect(JSON.parse(fetchImpl.calls[0].options.body).query.includes('repository(owner: "owner", name: "workkit")'), 'it asks the home repo').toBeTruthy();
-    expect(answer.items.length, 'a null node is not a summary').toBe(1);
-    expect(answer.items[0].category, 'the category rides along').toBe('Summaries');
+    assert.ok(JSON.parse(fetchImpl.calls[0].options.body).query.includes('repository(owner: "owner", name: "workkit")'), 'it asks the home repo');
+    assert.strictEqual(answer.items.length, 1, 'a null node is not a summary');
+    assert.strictEqual(answer.items[0].category, 'Summaries', 'the category rides along');
   });
 
   test('the morning briefs sharing the board are not summaries', async () => {
@@ -276,9 +276,9 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     for (let i = 0; i < 7; i++) nodes.push(node(`brief: 2026-07-${20 + i}`, i * 2), node(`daily: 2026-07-${20 + i}`, i * 2 + 1));
     const fetchImpl = mkFetch(jsonResponse(200, { data: { repository: { discussions: { nodes } } } }));
     const answer = await github.fetchSummaries('owner/workkit', { token: 't', fetch: fetchImpl });
-    expect(answer.items.length, 'the card still fills, five summaries deep').toBe(5);
-    expect(answer.items.every((item) => /^daily: /.test(item.title)), `and every one of them is a summary: ${answer.items.map((i) => i.title).join(', ')}`).toBeTruthy();
+    assert.strictEqual(answer.items.length, 5, 'the card still fills, five summaries deep');
+    assert.ok(answer.items.every((item) => /^daily: /.test(item.title)), `and every one of them is a summary: ${answer.items.map((i) => i.title).join(', ')}`);
     const asked = Number((JSON.parse(fetchImpl.calls[0].options.body).query.match(/discussions\(first: (\d+)/) || [])[1]);
-    expect(asked > 5, `the read window is wide enough to filter from, got ${asked}`).toBeTruthy();
+    assert.ok(asked > 5, `the read window is wide enough to filter from, got ${asked}`);
   });
 });

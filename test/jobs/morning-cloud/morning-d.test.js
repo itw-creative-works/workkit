@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { cleanup, mkWorld, runJob } = require('./helpers');
 
 describe('jobs/morning (cloud): the morning.d folder', () => {
@@ -16,15 +17,15 @@ describe('jobs/morning (cloud): the morning.d folder', () => {
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, '10-a.sh'), `#!/bin/bash\nprintf 'ran\\n' >> ${JSON.stringify(ran)}\n`, { mode: 0o755 });
     const res = runJob(world);
-    expect(res.status, `the cloud run went through: ${res.stderr}`).toBe(0);
-    expect(!fs.existsSync(ran), 'the script did not run').toBeTruthy();
+    assert.strictEqual(res.status, 0, `the cloud run went through: ${res.stderr}`);
+    assert.ok(!fs.existsSync(ran), 'the script did not run');
     const logFile = path.join(world.home, 'Library', 'Logs', 'claude-daily.log');
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
     // A step that died on the way in also runs nothing: the gate is proved by
     // its own skip line, never by the silence of a crash.
-    expect(!/unbound variable/.test(`${res.stderr}\n${logText}`), `nothing died on an unset name: ${res.stderr}\n${logText}`).toBeTruthy();
+    assert.doesNotMatch(`${res.stderr}\n${logText}`, /unbound variable/, `nothing died on an unset name: ${res.stderr}\n${logText}`);
     const output = [res.stdout, res.stderr, logText].join('\n');
-    expect(output.includes('morning.d: a runner owns no scripts folder; skipped'), `the step names its skip: ${output}`).toBeTruthy();
+    assert.ok(output.includes('morning.d: a runner owns no scripts folder; skipped'), `the step names its skip: ${output}`);
     cleanup(world.root);
   });
 });

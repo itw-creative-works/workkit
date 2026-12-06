@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { META_RE, ISSUE_LINK_RE, parseEntries } = require('../changelog/lint');
+const { META_RE, parseEntries, leadIssue } = require('../changelog/lint');
 const { isSemver } = require('../ship/semver');
 const {
   PublicError, runGh, ghView, ghWrite, outLine, warnLine, pairing, publicLink, issueNumbers, main,
@@ -26,7 +26,7 @@ const closeComment = (version, summary) => `Fixed in v${version}: ${summary.repl
  * @returns {string|null}
  */
 const entrySummary = (text, n, version) => {
-  const mine = parseEntries(text).filter((e) => ISSUE_LINK_RE.exec(e.prose)?.[1] === n && e.prose.startsWith('[#'));
+  const mine = parseEntries(text).filter((e) => leadIssue(e) === n);
   const entry = mine.find((e) => e.section === version) || mine[0];
   return entry ? entry.prose.replace(META_RE, '').replace(/^\s*-\s+/, '').trim() || null : null;
 };

@@ -3,6 +3,7 @@
 // the proof line and the spec test. server.js requires it; no piece requires server.js.
 
 const { LABELS_FILE } = require('../lib/board');
+const { ghRepoIsHere } = require('../../../hooks/mods/optin.js');
 
 const TITLE_MAX = 256;
 const BODY_MAX = 4000;
@@ -74,7 +75,7 @@ const validateIntake = (payload, slugs) => {
   const body = typeof payload.body === 'string' ? payload.body.trim() : '';
   // GitHub names are case-insensitive; the roster's spelling is what gets
   // filed, so `gh` always receives a name this machine actually holds.
-  const repo = slugs.find((slug) => slug.toLowerCase() === asked.toLowerCase()) || '';
+  const repo = slugs.find((slug) => ghRepoIsHere(asked, slug)) || '';
   if (!repo) return { ok: false, reason: `unknown repo: ${asked || '(none)'}` };
   if (!title) return { ok: false, reason: 'title is required' };
   if (title.length > TITLE_MAX) return { ok: false, reason: `title is longer than ${TITLE_MAX} characters` };
@@ -101,7 +102,7 @@ const validateMove = (payload, slugs) => {
   const asked = typeof payload.repo === 'string' ? payload.repo.trim() : '';
   if (!SLUG_SHAPE.test(asked)) return { ok: false, reason: `not a repository slug: ${asked || '(none)'}` };
   // The roster's spelling is what gets edited, as in validateIntake.
-  const repo = slugs.find((slug) => slug.toLowerCase() === asked.toLowerCase()) || '';
+  const repo = slugs.find((slug) => ghRepoIsHere(asked, slug)) || '';
   if (!repo) return { ok: false, reason: `unknown repo: ${asked}` };
 
   const from = typeof payload.from === 'string' ? payload.from.trim() : '';

@@ -3,7 +3,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, stubToolJs, handOverJs, pathWith, linkTool, which, joinPath, samePath, spawnSync,
 } = require('../lib/platform');
@@ -25,9 +26,9 @@ describe('test/lib/platform.js: a hand-over stand-in', () => {
     stubToolJs(bin, 'gh', handOverJs(process.execPath, [real]));
     const res = spawnSync('gh', ['a "b" c', 'd e'],
       { env: { ...process.env, PATH: pathWith(bin) }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `the real program's exit code, error: ${res.error || ''} stderr: ${res.stderr}`).toBe(3);
-    expect(res.stdout, 'each argument whole, quotes and spaces kept').toBe('a "b" c|d e\n');
-    expect(res.stderr, 'its stderr').toBe('to-stderr\n');
+    assert.strictEqual(res.status, 3, `the real program's exit code, error: ${res.error || ''} stderr: ${res.stderr}`);
+    assert.strictEqual(res.stdout, 'a "b" c|d e\n', 'each argument whole, quotes and spaces kept');
+    assert.strictEqual(res.stderr, 'to-stderr\n', 'its stderr');
     cleanup(dir);
   });
 
@@ -36,19 +37,19 @@ describe('test/lib/platform.js: a hand-over stand-in', () => {
   }, () => {
     const dir = mkTmp('wf-platform-');
     linkTool(dir, which('git'));
-    expect(fs.existsSync(path.join(dir, 'git')), 'the mirror holds the stand-in by its stem, ahead of the real git on PATH').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(dir, 'git')), 'the mirror holds the stand-in by its stem, ahead of the real git on PATH');
     const res = spawnSync('git', ['--version'],
       { env: { ...process.env, PATH: joinPath(dir, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `git answered, error: ${res.error || ''} stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.startsWith('git version'), `git's own answer, got: ${JSON.stringify(res.stdout)}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `git answered, error: ${res.error || ''} stderr: ${res.stderr}`);
+    assert.ok(res.stdout.startsWith('git version'), `git's own answer, got: ${JSON.stringify(res.stdout)}`);
     cleanup(dir);
   });
 });
 
 describe('test/lib/platform.js: samePath', () => {
   test('samePath reads a Windows path in any spelling as one path, and nothing else as one', () => {
-    expect(samePath('/d/a/x', 'D:\\a\\X', 'win32'), 'a drive mount, backslashes and case are one path on win32').toBe(true);
-    expect(samePath('/d/a/x', '/d/a/y', 'win32'), 'two files stay two').toBe(false);
-    expect(samePath('/a', '/A', 'darwin'), 'off win32 the case is part of the name').toBe(false);
+    assert.strictEqual(samePath('/d/a/x', 'D:\\a\\X', 'win32'), true, 'a drive mount, backslashes and case are one path on win32');
+    assert.strictEqual(samePath('/d/a/x', '/d/a/y', 'win32'), false, 'two files stay two');
+    assert.strictEqual(samePath('/a', '/A', 'darwin'), false, 'off win32 the case is part of the name');
   });
 });

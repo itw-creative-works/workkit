@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('../../workflow/lib/run');
+const { pause } = require('../../workflow/lib/pause');
 const { ghJq } = require('./gh-jq');
 
 const HOST = 'https://github.com';
@@ -200,7 +201,7 @@ const answerWorld = (stateFile, argv) => {
   const slow = viewWaitMs > 0 && argv[0] === 'issue' && argv[1] === 'view';
   if (slow) {
     record(stateFile, 'asked', JSON.stringify(argv));
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, viewWaitMs);
+    pause(viewWaitMs / 1000);
     record(stateFile, 'answered', String(fs.readdirSync(path.join(path.dirname(stateFile), 'asked')).length));
   }
   // Its own file, so calls at once never lose one another's entry as a shared rewrite would.

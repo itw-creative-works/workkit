@@ -5,7 +5,8 @@
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, homeEnv, shellPath,
 } = require('../../lib/platform');
@@ -15,25 +16,24 @@ const {
 
 describe('jobs/brief-payload: what is printed', () => {
   test('the instruction describes the new keys and gives each one a section', () => {
-    expect(/`nextUp` is the same board asked one question further/.test(INSTRUCTION), 'the payload description explains nextUp').toBeTruthy();
-    expect(/`qa` is built and verified and waiting on the\nowner's check/.test(INSTRUCTION), 'the payload description explains qa (#135)').toBeTruthy();
-    expect(/^WAITING ON YOUR CHECK: every issue in `qa`/m.test(INSTRUCTION), 'and the response shape has its section').toBeTruthy();
-    expect(/`complete` is that check PASSED/.test(INSTRUCTION), 'the payload description explains complete (#196)').toBeTruthy();
-    expect(/^READY TO SHIP: every issue in `complete`/m.test(INSTRUCTION), 'and the response shape has its section too').toBeTruthy();
-    expect(/`findings` is the newest daily summary/.test(INSTRUCTION), 'and the findings').toBeTruthy();
-    expect(/`week` is the weekly rollup, which rides on Mondays/.test(INSTRUCTION), 'and when the week rides').toBeTruthy();
-    expect(/^WORK ON THIS NEXT: `nextUp`/m.test(INSTRUCTION), 'the response shape has its ranked list').toBeTruthy();
-    expect(/waits on/.test(INSTRUCTION), 'and the digest is told to say what an item waits on (#103)').toBeTruthy();
-    expect(/^YESTERDAY: one line/m.test(INSTRUCTION), 'a line for what yesterday produced').toBeTruthy();
-    expect(/^THE WEEK: one line/m.test(INSTRUCTION), 'and one for the week').toBeTruthy();
+    assert.match(INSTRUCTION, /`nextUp` is the same board asked one question further/, 'the payload description explains nextUp');
+    assert.match(INSTRUCTION, /`qa` is built and verified and waiting on the\nowner's check/, 'the payload description explains qa (#135)');
+    assert.match(INSTRUCTION, /^WAITING ON YOUR CHECK: every issue in `qa`/m, 'and the response shape has its section');
+    assert.match(INSTRUCTION, /`complete` is that check PASSED/, 'the payload description explains complete (#196)');
+    assert.match(INSTRUCTION, /^READY TO SHIP: every issue in `complete`/m, 'and the response shape has its section too');
+    assert.match(INSTRUCTION, /`findings` is the newest daily summary/, 'and the findings');
+    assert.match(INSTRUCTION, /`week` is the weekly rollup, which rides on Mondays/, 'and when the week rides');
+    assert.match(INSTRUCTION, /^WORK ON THIS NEXT: `nextUp`/m, 'the response shape has its ranked list');
+    assert.match(INSTRUCTION, /waits on/, 'and the digest is told to say what an item waits on (#103)');
+    assert.match(INSTRUCTION, /^YESTERDAY: one line/m, 'a line for what yesterday produced');
+    assert.match(INSTRUCTION, /^THE WEEK: one line/m, 'and one for the week');
     // Each omit clause is looked for inside its own section: the instruction is
     // split at every labeled header, so a section that lost the clause fails
     // here instead of matching the next section's copy of it further down.
     const chunks = INSTRUCTION.split(/\n(?=[A-Z][A-Z' 0-9]+:)/);
     for (const section of ['READY TO SHIP', 'WAITING ON YOUR CHECK', 'WORK ON THIS NEXT', 'YESTERDAY', 'THE WEEK']) {
       const chunk = chunks.find((part) => part.startsWith(`${section}:`));
-      expect(chunk && /Omit\s+the\s+section\s+entirely/.test(chunk),
-        `${section} is omitted when there is nothing to say`).toBeTruthy();
+      assert.match(chunk, /Omit\s+the\s+section\s+entirely/, `${section} is omitted when there is nothing to say`);
     }
   });
 
@@ -48,11 +48,11 @@ describe('jobs/brief-payload: what is printed', () => {
       env: homeEnv(home, { ...process.env, WORKKIT_CC_CHANGELOG: pathToFileURL(ccFixture(home)).href }),
     });
     cleanup(home);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.startsWith(INSTRUCTION), 'stdout leads with the instruction').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.ok(res.stdout.startsWith(INSTRUCTION), 'stdout leads with the instruction');
     const parsed = JSON.parse(res.stdout.slice(INSTRUCTION.length).split('--- CC NEWS ---')[0]);
-    expect(typeof parsed.headline === 'string' && parsed.headline.length > 0, 'and carries a headline').toBeTruthy();
-    expect(Array.isArray(parsed.waiting), 'and the sections').toBeTruthy();
+    assert.ok(typeof parsed.headline === 'string' && parsed.headline.length > 0, 'and carries a headline');
+    assert.ok(Array.isArray(parsed.waiting), 'and the sections');
   });
 
   // The news reads the machine folder before the board, the CHANGELOG or a repo.
@@ -70,9 +70,9 @@ describe('jobs/brief-payload: what is printed', () => {
       }),
     });
     cleanup(home);
-    expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(res.stderr, 'the one line').toBe(`workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
   });
 });

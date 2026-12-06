@@ -15,7 +15,6 @@ export * from './seed.js';
 export * from './suites.js';
 export * from './log.js';
 export * from './spawn.js';
-export * from './expect.js';
 export * from './events.js';
 export * from './app-cases.js';
 export * from './mods.js';
@@ -39,10 +38,6 @@ export const needs = (...tools) => {
   if (process.env.CLAUDE_CODE_REMOTE === 'true') return reason;
   throw new Error(`${reason}, not installed`);
 };
-
-// Mirrors the engine's `uname -s` question rather than probing PATH for
-// launchctl, so the two never disagree about which branch the code takes.
-export const hasLaunchd = () => process.platform === 'darwin';
 
 // A case that opens a window, as its `skip` value: false on any platform but
 // Linux, and on Linux while DISPLAY or WAYLAND_DISPLAY holds a value.

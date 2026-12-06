@@ -1,6 +1,6 @@
 ---
 name: status
-description: Plain-language brief on the open issues, here or across every project (what each does in the product, the QA walkthrough, the batch plan with each batch's status). - Use when the user asks "where are we", "status", "what am I waiting on", "what do I check", "qa walkthrough", "brief me".
+description: Plain-language brief on the open issues, here or across every project (what each does in the product, the QA walkthrough, the batch plan with each batch's status). - Use when the user asks "what's next", "where are we", "status", "what's left", "what am I waiting on", "what do I check", "qa walkthrough", "brief me".
 disallowed-tools: AskUserQuestion
 ---
 
@@ -17,7 +17,7 @@ disallowed-tools: AskUserQuestion
 
 ## Modes
 
-- **Bare** (the default, and every plain-English ask: "where are we", "brief me"): the full digest.
+- **Bare** (the default, and every plain-English ask: "what's next", "where are we", "brief me"): the full digest.
 - **`qa`** ("what do I check", "qa walkthrough"): the **Waiting on your check** walkthrough alone, commands included.
 - **`build`**: **Up next** plus **The recommendation** alone: the plan's batches and the pick. Reached by the `build` argument or the manager's judgment; it has no auto-trigger phrase of its own.
 - A mode reply carries only the sections it names. The tally opens the full digest alone. Every rule below holds in all three.
@@ -46,7 +46,8 @@ disallowed-tools: AskUserQuestion
    - An empty plan (`batch: no plan`) is said in one line.
 6. **Inbox**: the `status:inbox` count, then offer the `workkit:triage` skill.
 7. **The recommendation**: the digest ENDS with ONE explicit recommendation.
-   - It is the batch the plan's `[Batch N/M <status>]` line names. When that batch is waiting, the recommendation is the ask for its go (`workkit batch go <n>`).
+   - It is the batch the plan's `[Batch N/M • <status>]` line names. When that batch is waiting, the recommendation is the spec pass of each inbox issue it holds, then the ask for its go (`workkit batch go <n>`).
+   - With every batch complete, it is the suggestion `docs/agents.md` § Batches gives.
    - Never cram a batch into one sentence. Each of its issues gets its own bullet with its outcome brief.
    - One recommendation either way, never a second ranked list.
 
@@ -66,10 +67,9 @@ disallowed-tools: AskUserQuestion
 
 ## Rules
 
-- Before the dispatch the manager runs `workkit batch fill`, naming each other repo the session works in (`workkit batch fill <owner/name>...`), then `workkit batch show`, and hands show's lines to the scout in the brief.
-  - That fill is the plan's one write, so the scout stays read-only.
+- Before the dispatch the manager runs `workkit batch show` alone, and hands its lines to the scout in the brief.
   - `qa` mode skips the step, since its walkthrough reads no plan, and the brief's `{{plan}}` says so.
-  - A `fill` that refuses (the repo has not opted in, `gh` offline) hands `{{plan}}` its refusal line, and the digest says the plan was not read.
+  - A `show` that refuses (the repo has not opted in, `gh` offline) hands `{{plan}}` its refusal line, and the digest says the plan was not read.
   - In Global mode `{{plan}}` holds the plan of the repo the session sits in.
 - Never start work, begin the top item, or edit an issue. The scout writes nothing. No digest files: the answer is generated on demand, never stored. `qa` mode never closes an issue: the owner confirms a check in chat and the manager acts on it there.
 - **The reply IS the deliverable.** End with the last section the mode carries, then STOP. In the full digest and `build`, that is the recommendation.
@@ -78,4 +78,4 @@ disallowed-tools: AskUserQuestion
 - Plain sentences over tables; this is the "explain simpler" surface.
 - Offline or no `gh`: say so plainly, then report from `.workkit/` alone. Never guess at the queue.
 - Nothing in flight and nothing blocked: say which batch the plan's line names.
-  - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete.
+  - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete, then make the recommendation's suggestion.

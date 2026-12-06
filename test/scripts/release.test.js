@@ -6,12 +6,17 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
-const { spawnSync, execFileSync } = require('../lib/platform');
+const {
+  spawnSync, execFileSync, joinPath, NODE_DIR, SYSTEM_PATH,
+} = require('../lib/platform');
 const { mods } = require('../lib/mods-inputs');
 const { skipWithoutNpm, npmEnv } = require('../lib/core-repo');
+const { writeGh } = require('../lib/gh-stub');
+const { lintText } = require('../../workflow/changelog/lint');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'ship', 'release.js');
 
@@ -77,9 +82,9 @@ const PLUGIN = [
   '',
 ].join('\n');
 const UNVERSIONED = '{\n  "name": "scratch",\n  "private": true\n}\n';
-// The kit's own shape: an unversioned workspace root over its packages/* members.
+// The kit's own shape: an unversioned workspace root over the packages under packages/*.
 const WORKSPACE_ROOT = '{\n  "name": "scratch",\n  "private": true,\n  "workspaces": ["packages/*"]\n}\n';
-const member = (name, version) => `{\n  "name": "${name}",\n  "version": "${version}",\n  "private": false\n}\n`;
+const packageFile = (name, version) => `{\n  "name": "${name}",\n  "version": "${version}",\n  "private": false\n}\n`;
 const PLUGIN_FILE = path.join('.claude-plugin', 'plugin.json');
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -100,7 +105,7 @@ const LOCK = lockfile('1.2.3', {
 const VERSIONED_ROOT = json({
   name: 'scratch', version: '1.2.3', private: true, workspaces: ['packages/*'],
 });
-/** A workspaces lockfile: the root entry, then each member's link and its own entry. */
+/** A workspaces lockfile: the root entry, then each workspace package's link and its own entry. */
 const workspaceLock = (rootVersion) => lockfile(rootVersion, {
   '': { name: 'scratch', ...(rootVersion ? { version: rootVersion } : {}), workspaces: ['packages/*'] },
   'node_modules/scratch-core': { resolved: 'packages/core', link: true },
@@ -108,9 +113,9 @@ const workspaceLock = (rootVersion) => lockfile(rootVersion, {
   'packages/core': { name: 'scratch-core', version: '1.2.3' },
   'packages/other': { name: 'scratch-other', version: '0.4.0' },
 });
-const MEMBERS = {
-  'packages/core/package.json': member('scratch-core', '1.2.3'),
-  'packages/other/package.json': member('scratch-other', '0.4.0'),
+const PACKAGES = {
+  'packages/core/package.json': packageFile('scratch-core', '1.2.3'),
+  'packages/other/package.json': packageFile('scratch-other', '0.4.0'),
 };
 
 /** The text of a version file with its top-level version bumped to 1.3.0. */
@@ -154,12 +159,25 @@ const mkRepo = ({
   return { dir, shas };
 };
 
-/** The script run from a scratch home against `--dir <repo>`. */
-const release = (dir, args) => {
+/**
+ * A bin folder whose `gh` answers each issue's stage read with `issues[N]`
+ * (`{ state, labels }`), every read failing when `fails` (release-answers.js).
+ */
+const stageGh = (issues, { fails = false } = {}) => {
+  const bin = mkTmp('release-gh-');
+  writeGh(bin, { answer: { module: require.resolve('./release-answers'), name: 'answerStage' }, config: { issues, fails } });
+  return bin;
+};
+
+/** Each issue open at `status:complete`, the owner's pass. */
+const passed = (...numbers) => Object.fromEntries(numbers.map((n) => [n, { state: 'OPEN', labels: [{ name: 'status:complete' }] }]));
+
+/** The script run from a scratch home against `--dir <repo>`, `ghBin` first on its PATH when given. */
+const release = (dir, args, ghBin = null) => {
   const home = mkTmp('release-');
   const res = spawnSync(process.execPath, [SCRIPT, ...args, '--dir', dir], {
     cwd: home,
-    env: npmEnv(home, { npm_config_offline: 'true' }),
+    env: npmEnv(home, { npm_config_offline: 'true', ...(ghBin ? { PATH: joinPath(ghBin, NODE_DIR, SYSTEM_PATH) } : {}) }),
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });
@@ -176,12 +194,12 @@ const linked = (n, sha, text) => `- [#${n}](../../issues/${n}) [\`${sha}\`](../.
 
 /** The refusal shape: exit 1, one `release:` line on stderr, nothing on stdout or disk. */
 const assertRefused = (dir, res, says) => {
-  expect(res.code, `exit 1 (stderr: ${res.stderr})`).toBe(1);
-  expect(res.stdout, 'nothing on stdout').toBe('');
+  assert.strictEqual(res.code, 1, `exit 1 (stderr: ${res.stderr})`);
+  assert.strictEqual(res.stdout, '', 'nothing on stdout');
   const lines = res.stderr.trim().split('\n');
-  expect(lines.length, `one stderr line, got: ${res.stderr}`).toBe(1);
-  expect(lines[0].startsWith('release: '), `the line opens with release:, got: ${lines[0]}`).toBeTruthy();
-  expect(lines[0].includes(says), `names why (${says}), got: ${lines[0]}`).toBeTruthy();
+  assert.strictEqual(lines.length, 1, `one stderr line, got: ${res.stderr}`);
+  assert.ok(lines[0].startsWith('release: '), `the line opens with release:, got: ${lines[0]}`);
+  assert.ok(lines[0].includes(says), `names why (${says}), got: ${lines[0]}`);
 };
 
 describe('release', { skip: skipWithoutNpm() }, () => {
@@ -189,114 +207,114 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     test('a single package moves package.json and both lockfile spots, and names each', () => {
       const { dir } = mkRepo({ files: { 'package-lock.json': LOCK } });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(JSON.stringify(parsed(dir, 'package.json')), 'only the top-level version moved').toBe('{"name":"scratch","version":"1.3.0","description":"a fixture","config":{"version":"1.2.3"}}');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(JSON.stringify(parsed(dir, 'package.json')), '{"name":"scratch","version":"1.3.0","description":"a fixture","config":{"version":"1.2.3"}}', 'only the top-level version moved');
       const lock = parsed(dir, 'package-lock.json');
-      expect(lock.version, 'the lockfile\'s top-level version').toBe('1.3.0');
-      expect(lock.packages[''].version, 'the lockfile\'s root entry').toBe('1.3.0');
-      expect(lock.packages['node_modules/dep'].version, 'a dependency at the old number stays').toBe('1.2.3');
-      expect(res.stdout, 'the line names both').toBe('released 1.3.0 (package.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n');
+      assert.strictEqual(lock.version, '1.3.0', 'the lockfile\'s top-level version');
+      assert.strictEqual(lock.packages[''].version, '1.3.0', 'the lockfile\'s root entry');
+      assert.strictEqual(lock.packages['node_modules/dep'].version, '1.2.3', 'a dependency at the old number stays');
+      assert.strictEqual(res.stdout, 'released 1.3.0 (package.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the line names both');
       cleanup(dir);
     });
 
     test('a plugin manifest alone is bumped, and named', () => {
       const { dir } = mkRepo({ pkg: null, plugin: PLUGIN });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(read(dir, PLUGIN_FILE), 'only the version line changed').toBe(bumped(PLUGIN));
-      expect(!exists(dir, 'package.json'), 'no package.json appears').toBeTruthy();
-      expect(res.stdout, 'the line names it').toBe('released 1.3.0 (.claude-plugin/plugin.json): 3 entries moved, 0 kept under [Unreleased]\n');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(read(dir, PLUGIN_FILE), bumped(PLUGIN), 'only the version line changed');
+      assert.ok(!exists(dir, 'package.json'), 'no package.json appears');
+      assert.strictEqual(res.stdout, 'released 1.3.0 (.claude-plugin/plugin.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the line names it');
       cleanup(dir);
     });
 
     test('a package.json with no version is left alone beside a versioned manifest', () => {
       const { dir } = mkRepo({ pkg: UNVERSIONED, plugin: PLUGIN });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(read(dir, 'package.json'), 'package.json untouched').toBe(UNVERSIONED);
-      expect(read(dir, PLUGIN_FILE), 'the manifest bumped').toBe(bumped(PLUGIN));
-      expect(res.stdout.startsWith('released 1.3.0 (.claude-plugin/plugin.json): '), `names only the manifest, got: ${res.stdout}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(read(dir, 'package.json'), UNVERSIONED, 'package.json untouched');
+      assert.strictEqual(read(dir, PLUGIN_FILE), bumped(PLUGIN), 'the manifest bumped');
+      assert.ok(res.stdout.startsWith('released 1.3.0 (.claude-plugin/plugin.json): '), `names only the manifest, got: ${res.stdout}`);
       cleanup(dir);
     });
 
     test('a plugin manifest moves with package.json and the lockfile, each keeping its own line ending', () => {
       const { dir } = mkRepo({ pkg: PACKAGE.replace(/\n/g, '\r\n'), plugin: PLUGIN, files: { 'package-lock.json': LOCK } });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(read(dir, PLUGIN_FILE), 'the manifest bumped, every other byte kept').toBe(bumped(PLUGIN));
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(read(dir, PLUGIN_FILE), bumped(PLUGIN), 'the manifest bumped, every other byte kept');
       const pkg = read(dir, 'package.json');
-      expect(JSON.parse(pkg).version, 'package.json bumped').toBe('1.3.0');
-      expect(!/(^|[^\r])\n/.test(pkg), `package.json still CRLF, got: ${JSON.stringify(pkg)}`).toBeTruthy();
-      expect(parsed(dir, 'package-lock.json').packages[''].version, 'the lockfile bumped').toBe('1.3.0');
-      expect(res.stdout, 'the line names all three').toBe('released 1.3.0 (package.json, .claude-plugin/plugin.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n');
+      assert.strictEqual(JSON.parse(pkg).version, '1.3.0', 'package.json bumped');
+      assert.doesNotMatch(pkg, /(^|[^\r])\n/, `package.json still CRLF, got: ${JSON.stringify(pkg)}`);
+      assert.strictEqual(parsed(dir, 'package-lock.json').packages[''].version, '1.3.0', 'the lockfile bumped');
+      assert.strictEqual(res.stdout, 'released 1.3.0 (package.json, .claude-plugin/plugin.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the line names all three');
       cleanup(dir);
     });
 
-    test('a workspaces repo moves the root, each lockstep member and their lockfile entries; a member at another version stays', () => {
-      const { dir } = mkRepo({ pkg: VERSIONED_ROOT, files: { ...MEMBERS, 'package-lock.json': workspaceLock('1.2.3') } });
+    test('a workspaces repo moves the root, each lockstep package and their lockfile entries; a package at another version stays', () => {
+      const { dir } = mkRepo({ pkg: VERSIONED_ROOT, files: { ...PACKAGES, 'package-lock.json': workspaceLock('1.2.3') } });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(parsed(dir, 'package.json').version, 'the root bumped').toBe('1.3.0');
-      expect(parsed(dir, 'packages/core/package.json').version, 'the lockstep member bumped').toBe('1.3.0');
-      expect(read(dir, 'packages/other/package.json'), 'the member at its own version untouched').toBe(MEMBERS['packages/other/package.json']);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(parsed(dir, 'package.json').version, '1.3.0', 'the root bumped');
+      assert.strictEqual(parsed(dir, 'packages/core/package.json').version, '1.3.0', 'the lockstep package bumped');
+      assert.strictEqual(read(dir, 'packages/other/package.json'), PACKAGES['packages/other/package.json'], 'the package at its own version untouched');
       const lock = parsed(dir, 'package-lock.json');
-      expect(lock.version, 'the lockfile\'s top-level version').toBe('1.3.0');
-      expect(lock.packages[''].version, 'the lockfile\'s root entry').toBe('1.3.0');
-      expect(lock.packages['packages/core'].version, 'the lockstep member\'s lockfile entry').toBe('1.3.0');
-      expect(lock.packages['packages/other'].version, 'the other member\'s lockfile entry stays').toBe('0.4.0');
-      expect(!exists(dir, 'node_modules'), 'npm installed nothing').toBeTruthy();
-      expect(res.stdout, 'the line names each file').toBe('released 1.3.0 (package.json, packages/core/package.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n');
+      assert.strictEqual(lock.version, '1.3.0', 'the lockfile\'s top-level version');
+      assert.strictEqual(lock.packages[''].version, '1.3.0', 'the lockfile\'s root entry');
+      assert.strictEqual(lock.packages['packages/core'].version, '1.3.0', 'the lockstep package\'s lockfile entry');
+      assert.strictEqual(lock.packages['packages/other'].version, '0.4.0', 'the other package\'s lockfile entry stays');
+      assert.ok(!exists(dir, 'node_modules'), 'npm installed nothing');
+      assert.strictEqual(res.stdout, 'released 1.3.0 (package.json, packages/core/package.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the line names each file');
       cleanup(dir);
     });
 
-    test('an unversioned workspace root under a plugin manifest stays, and its lockstep member moves', () => {
+    test('an unversioned workspace root under a plugin manifest stays, and its lockstep package moves', () => {
       const { dir } = mkRepo({
-        pkg: WORKSPACE_ROOT, plugin: PLUGIN, files: { ...MEMBERS, 'package-lock.json': workspaceLock(null) },
+        pkg: WORKSPACE_ROOT, plugin: PLUGIN, files: { ...PACKAGES, 'package-lock.json': workspaceLock(null) },
       });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(read(dir, PLUGIN_FILE), 'the manifest bumped').toBe(bumped(PLUGIN));
-      expect(read(dir, 'package.json'), 'the unversioned root untouched').toBe(WORKSPACE_ROOT);
-      expect(parsed(dir, 'packages/core/package.json').version, 'the lockstep member bumped').toBe('1.3.0');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(read(dir, PLUGIN_FILE), bumped(PLUGIN), 'the manifest bumped');
+      assert.strictEqual(read(dir, 'package.json'), WORKSPACE_ROOT, 'the unversioned root untouched');
+      assert.strictEqual(parsed(dir, 'packages/core/package.json').version, '1.3.0', 'the lockstep package bumped');
       const lock = parsed(dir, 'package-lock.json');
-      expect(lock.packages['packages/core'].version, 'its lockfile entry bumped').toBe('1.3.0');
-      expect(lock.version, 'the lockfile gains no root version').toBe(undefined);
+      assert.strictEqual(lock.packages['packages/core'].version, '1.3.0', 'its lockfile entry bumped');
+      assert.strictEqual(lock.version, undefined, 'the lockfile gains no root version');
       cleanup(dir);
     });
 
-    test('a lockstep member with no name moves by its folder', () => {
+    test('a lockstep package with no name moves by its folder', () => {
       const nameless = '{\n  "version": "1.2.3",\n  "private": true\n}\n';
       const { dir } = mkRepo({ pkg: WORKSPACE_ROOT, plugin: PLUGIN, files: { 'packages/core/package.json': nameless } });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(parsed(dir, 'packages/core/package.json').version, 'the nameless member bumped').toBe('1.3.0');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(parsed(dir, 'packages/core/package.json').version, '1.3.0', 'the nameless package bumped');
       cleanup(dir);
     });
 
-    test('a workspaces repo with no lockfile gets none, and its lockstep member moves', () => {
-      const { dir } = mkRepo({ pkg: VERSIONED_ROOT, files: MEMBERS });
+    test('a workspaces repo with no lockfile gets none, and its lockstep package moves', () => {
+      const { dir } = mkRepo({ pkg: VERSIONED_ROOT, files: PACKAGES });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(parsed(dir, 'package.json').version, 'the root bumped').toBe('1.3.0');
-      expect(parsed(dir, 'packages/core/package.json').version, 'the lockstep member bumped').toBe('1.3.0');
-      expect(!exists(dir, 'package-lock.json'), 'no lockfile appears').toBeTruthy();
-      expect(res.stdout, 'the line names no lockfile').toBe('released 1.3.0 (package.json, packages/core/package.json): 3 entries moved, 0 kept under [Unreleased]\n');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(parsed(dir, 'package.json').version, '1.3.0', 'the root bumped');
+      assert.strictEqual(parsed(dir, 'packages/core/package.json').version, '1.3.0', 'the lockstep package bumped');
+      assert.ok(!exists(dir, 'package-lock.json'), 'no lockfile appears');
+      assert.strictEqual(res.stdout, 'released 1.3.0 (package.json, packages/core/package.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the line names no lockfile');
       cleanup(dir);
     });
 
-    test('a lockstep member whose folder has a space moves, with its lockfile entry', () => {
+    test('a lockstep package whose folder has a space moves, with its lockfile entry', () => {
       const lock = lockfile('1.2.3', {
         '': { name: 'scratch', version: '1.2.3', workspaces: ['packages/*'] },
         'node_modules/scratch-spaced': { resolved: 'packages/my pkg', link: true },
         'packages/my pkg': { name: 'scratch-spaced', version: '1.2.3' },
       });
-      const files = { 'packages/my pkg/package.json': member('scratch-spaced', '1.2.3'), 'package-lock.json': lock };
+      const files = { 'packages/my pkg/package.json': packageFile('scratch-spaced', '1.2.3'), 'package-lock.json': lock };
       const { dir } = mkRepo({ pkg: VERSIONED_ROOT, files });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(parsed(dir, 'package.json').version, 'the root bumped').toBe('1.3.0');
-      expect(parsed(dir, 'packages/my pkg/package.json').version, 'the spaced member bumped').toBe('1.3.0');
-      expect(parsed(dir, 'package-lock.json').packages['packages/my pkg'].version, 'its lockfile entry bumped').toBe('1.3.0');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(parsed(dir, 'package.json').version, '1.3.0', 'the root bumped');
+      assert.strictEqual(parsed(dir, 'packages/my pkg/package.json').version, '1.3.0', 'the spaced package bumped');
+      assert.strictEqual(parsed(dir, 'package-lock.json').packages['packages/my pkg'].version, '1.3.0', 'its lockfile entry bumped');
       cleanup(dir);
     });
 
@@ -304,10 +322,10 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       const { dir } = mkRepo({ files: { 'package-lock.json': LOCK } });
       const head = git(dir, 'rev-parse', 'HEAD');
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(git(dir, 'rev-parse', 'HEAD'), 'HEAD did not move').toBe(head);
-      expect(git(dir, 'tag', '--list'), 'no tag').toBe('');
-      expect(git(dir, 'status', '--porcelain', '--', 'package.json'), 'the bump waits uncommitted').toBe('M package.json');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(git(dir, 'rev-parse', 'HEAD'), head, 'HEAD did not move');
+      assert.strictEqual(git(dir, 'tag', '--list'), '', 'no tag');
+      assert.strictEqual(git(dir, 'status', '--porcelain', '--', 'package.json'), 'M package.json', 'the bump waits uncommitted');
       cleanup(dir);
     });
   });
@@ -316,7 +334,7 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     test('every entry moves under a dated section, categories kept, each with its commit link', () => {
       const { dir, shas } = mkRepo();
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       const expected = [
         '# Changelog',
         '',
@@ -334,14 +352,14 @@ describe('release', { skip: skipWithoutNpm() }, () => {
         '',
         ...RELEASED,
       ].join('\n');
-      expect(read(dir, 'CHANGELOG.md'), 'the released file').toBe(expected);
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), expected, 'the released file');
       cleanup(dir);
     });
 
     test('--keep leaves the named entry under [Unreleased] and drops the category it emptied', () => {
       const { dir, shas } = mkRepo();
       const res = release(dir, ['1.3.0', '--keep', '3']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       const expected = [
         '# Changelog',
         '',
@@ -359,7 +377,7 @@ describe('release', { skip: skipWithoutNpm() }, () => {
         '',
         ...RELEASED,
       ].join('\n');
-      expect(read(dir, 'CHANGELOG.md'), 'Fixed stays behind, and appears nowhere in the release').toBe(expected);
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), expected, 'Fixed stays behind, and appears nowhere in the release');
       cleanup(dir);
     });
 
@@ -369,7 +387,7 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       const tail = ['---', '', '## Contributors', '', '- [@who]', '', '[@who]: https://github.com/who', ''];
       const { dir, shas } = mkRepo({ changelog: ['# Changelog', '', ...UNRELEASED, ...tail].join('\n') });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       const expected = [
         '# Changelog',
         '',
@@ -387,32 +405,22 @@ describe('release', { skip: skipWithoutNpm() }, () => {
         '',
         ...tail,
       ].join('\n');
-      expect(read(dir, 'CHANGELOG.md'), 'the tail stays last').toBe(expected);
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), expected, 'the tail stays last');
       cleanup(dir);
     });
 
     test('--keep takes a comma list or a repeated flag, alike', () => {
       const comma = mkRepo();
       const repeated = mkRepo();
-      expect(release(comma.dir, ['1.3.0', '--keep', '1,3']).code, 'the comma form exits 0').toBe(0);
-      expect(release(repeated.dir, ['1.3.0', '--keep', '1', '--keep', '3']).code, 'the repeated form exits 0').toBe(0);
+      assert.strictEqual(release(comma.dir, ['1.3.0', '--keep', '1,3']).code, 0, 'the comma form exits 0');
+      assert.strictEqual(release(repeated.dir, ['1.3.0', '--keep', '1', '--keep', '3']).code, 0, 'the repeated form exits 0');
       const text = read(comma.dir, 'CHANGELOG.md');
       const unreleased = text.slice(text.indexOf('## [Unreleased]'), text.indexOf('## [1.3.0]'));
-      expect(unreleased.includes('[#1]') && unreleased.includes('[#3]') && !unreleased.includes('[#2]'), `#1 and #3 stay, got: ${unreleased}`).toBeTruthy();
-      expect(unreleased.includes('### Added') && unreleased.includes('### Fixed'), `both categories stay, got: ${unreleased}`).toBeTruthy();
+      assert.ok(unreleased.includes('[#1]') && unreleased.includes('[#3]') && !unreleased.includes('[#2]'), `#1 and #3 stay, got: ${unreleased}`);
+      assert.ok(unreleased.includes('### Added') && unreleased.includes('### Fixed'), `both categories stay, got: ${unreleased}`);
       const shaFree = (t) => t.replace(/`[0-9a-f]{7,40}`\]\(\.\.\/\.\.\/commit\/[0-9a-f]{7,40}\)/g, 'SHA');
-      expect(shaFree(read(repeated.dir, 'CHANGELOG.md')), 'the two forms write the same file').toBe(shaFree(text));
+      assert.strictEqual(shaFree(read(repeated.dir, 'CHANGELOG.md')), shaFree(text), 'the two forms write the same file');
       cleanup(comma.dir); cleanup(repeated.dir);
-    });
-
-    test('a moved entry with no closing commit moves without a link, and says so', () => {
-      const { dir } = mkRepo({ commits: ['feat: one\n\nFixes #1', 'fix: three\n\nFixes #3'] });
-      const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(read(dir, 'CHANGELOG.md').includes('- [#2](../../issues/2) - Second added thing,'), 'moved unlinked').toBeTruthy();
-      expect(/release: #2 has no closing commit/.test(res.stderr), `named on stderr, got: ${res.stderr}`).toBeTruthy();
-      expect(res.stderr.includes('add a "Fixes #2" trailer, or link it by hand'), `says how to fix it, got: ${res.stderr}`).toBeTruthy();
-      cleanup(dir);
     });
 
     test('a repo with no remote still links every moved entry, with no handle', () => {
@@ -420,28 +428,157 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       // a GitHub one, so without it the attribution is simply absent.
       const { dir, shas } = mkRepo({ remote: false });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       const text = read(dir, 'CHANGELOG.md');
-      expect(text.includes(linked(1, shas[1], 'First added thing.')), `#1 linked, got: ${text}`).toBeTruthy();
-      expect(text.includes(linked(3, shas[3], 'A fixed thing.')), `#3 linked, got: ${text}`).toBeTruthy();
-      expect(!text.includes('Thanks'), `no handle, got: ${text}`).toBeTruthy();
+      assert.ok(text.includes(linked(1, shas[1], 'First added thing.')), `#1 linked, got: ${text}`);
+      assert.ok(text.includes(linked(3, shas[3], 'A fixed thing.')), `#3 linked, got: ${text}`);
+      assert.ok(!text.includes('Thanks'), `no handle, got: ${text}`);
       cleanup(dir);
     });
 
     test('a kept entry with no closing commit is not reported', () => {
       const { dir } = mkRepo({ commits: ['feat: one\n\nFixes #1', 'feat: two\n\nFixes #2'] });
       const res = release(dir, ['1.3.0', '--keep', '3']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(res.stderr, 'an open item is expected to have no commit yet').toBe('');
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(res.stderr, '', 'an open item is expected to have no commit yet');
       cleanup(dir);
     });
 
     test('a --keep number matching no entry is named, and the release goes on', () => {
       const { dir } = mkRepo();
       const res = release(dir, ['1.3.0', '--keep', '3,33']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(res.stderr, 'the typo named, the match not').toBe('release: --keep #33 matches no [Unreleased] entry.\n');
-      expect(res.stdout.includes('2 entries moved, 1 kept'), `released, got: ${res.stdout}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(res.stderr, 'release: --keep #33 matches no [Unreleased] entry.\n', 'the typo named, the match not');
+      assert.ok(res.stdout.includes('2 entries moved, 1 kept'), `released, got: ${res.stdout}`);
+      cleanup(dir);
+    });
+  });
+
+  describe('release: the commit links', () => {
+    const CODE_ONLY = '- [#4](../../issues/4) - Rode a code-only commit.';
+    const NO_ISSUE = '- (no issue) - Mentions [#1](../../issues/1) in passing.';
+
+    /** CHANGELOG.md with `added` written under the `#3` entry. */
+    const addUnder3 = (dir, added) => {
+      const entry = '- [#3](../../issues/3) - A fixed thing.';
+      fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), read(dir, 'CHANGELOG.md').replace(entry, `${entry}\n${added}`));
+    };
+
+    /**
+     * #1 and #3 closed by `Fixes` commits; #2 written by the first commit and
+     * closed by none; #4 and a `(no issue)` entry written by a later commit
+     * naming no issue, the way a code-only item rides a commit.
+     */
+    const codeOnlyRepo = () => {
+      const { dir, shas } = mkRepo({ commits: ['feat: one\n\nFixes #1', 'fix: three\n\nFixes #3'] });
+      addUnder3(dir, `${CODE_ONLY}\n${NO_ISSUE}`);
+      git(dir, 'commit', '-qam', 'feat: four, code only');
+      return {
+        dir, shas, initial: git(dir, 'rev-list', '--max-parents=0', '--abbrev-commit', 'HEAD'), codeOnly: git(dir, 'rev-parse', '--short', 'HEAD'),
+      };
+    };
+
+    test('a moved entry no commit closes, its issue passed, links to the commit that wrote its line', () => {
+      const { dir, initial, codeOnly } = codeOnlyRepo();
+      const res = release(dir, ['1.3.0'], stageGh(passed(2, 4)));
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      const text = read(dir, 'CHANGELOG.md');
+      assert.ok(text.includes(linked(2, initial, 'Second added thing,')), `#2 links to the first commit, got: ${text}`);
+      assert.ok(text.includes(linked(4, codeOnly, 'Rode a code-only commit.')), `#4 links to the code-only commit, got: ${text}`);
+      assert.strictEqual(res.stderr, '', 'nothing to report');
+      cleanup(dir);
+    });
+
+    test('an entry a Fixes commit closes keeps that link over the commit that wrote its line', () => {
+      const { dir, shas } = codeOnlyRepo();
+      assert.strictEqual(release(dir, ['1.3.0'], stageGh(passed(2, 4))).code, 0, 'exit 0');
+      const text = read(dir, 'CHANGELOG.md');
+      assert.ok(text.includes(linked(1, shas[1], 'First added thing.')), `#1 links to its Fixes commit, got: ${text}`);
+      assert.ok(text.includes(linked(3, shas[3], 'A fixed thing.')), `#3 links to its Fixes commit, got: ${text}`);
+      cleanup(dir);
+    });
+
+    test('the released file passes the changelog lint', () => {
+      const { dir } = codeOnlyRepo();
+      assert.strictEqual(release(dir, ['1.3.0'], stageGh(passed(2, 4))).code, 0, 'exit 0');
+      assert.deepStrictEqual(lintText(read(dir, 'CHANGELOG.md')), [], 'no violation, commit-link included');
+      cleanup(dir);
+    });
+
+    test('a --keep entry no commit closes stays under [Unreleased] unlinked', () => {
+      const { dir } = codeOnlyRepo();
+      const res = release(dir, ['1.3.0', '--keep', '4'], stageGh(passed(2)));
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      const text = read(dir, 'CHANGELOG.md');
+      const unreleased = text.slice(text.indexOf('## [Unreleased]'), text.indexOf('## [1.3.0]'));
+      assert.ok(unreleased.split('\n').includes(CODE_ONLY), `#4 stays as written, got: ${unreleased}`);
+      cleanup(dir);
+    });
+
+    test('a (no issue) entry mentioning an issue link is left as written', () => {
+      const { dir } = codeOnlyRepo();
+      assert.strictEqual(release(dir, ['1.3.0'], stageGh(passed(2, 4))).code, 0, 'exit 0');
+      const text = read(dir, 'CHANGELOG.md');
+      assert.ok(text.split('\n').includes(NO_ISSUE), `no link added after the prose's issue link, got: ${text}`);
+      cleanup(dir);
+    });
+
+    test('a closed issue counts as passed for an entry linked by its line', () => {
+      const { dir, initial } = codeOnlyRepo();
+      const res = release(dir, ['1.3.0'], stageGh({ ...passed(4), 2: { state: 'CLOSED', labels: [] } }));
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      const text = read(dir, 'CHANGELOG.md');
+      assert.ok(text.includes(linked(2, initial, 'Second added thing,')), `#2 links to the first commit, got: ${text}`);
+      cleanup(dir);
+    });
+
+    test('an entry linked by its line whose issue is not passed refuses, naming it and its stage, and writes nothing', () => {
+      const { dir } = codeOnlyRepo();
+      const before = ['package.json', 'CHANGELOG.md'].map((f) => read(dir, f));
+      const res = release(dir, ['1.3.0'], stageGh({ ...passed(2), 4: { state: 'OPEN', labels: [{ name: 'status:qa' }] } }));
+      assertRefused(dir, res, '#4 is at status:qa');
+      assert.match(res.stderr, /pass it or add --keep 4;/, `says how to go on, got: ${res.stderr}`);
+      assert.doesNotMatch(res.stderr, /#2\b/, 'the passed issue is not named');
+      assert.deepStrictEqual(['package.json', 'CHANGELOG.md'].map((f) => read(dir, f)), before, 'nothing written');
+      cleanup(dir);
+    });
+
+    test('an entry linked by its line whose open issue has no status label refuses, naming it as having none, and writes nothing', () => {
+      const { dir } = codeOnlyRepo();
+      const before = ['package.json', 'CHANGELOG.md'].map((f) => read(dir, f));
+      const res = release(dir, ['1.3.0'], stageGh({ ...passed(2), 4: { state: 'OPEN', labels: [{ name: 'type:bug' }] } }));
+      assertRefused(dir, res, '#4 has no status label');
+      assert.deepStrictEqual(['package.json', 'CHANGELOG.md'].map((f) => read(dir, f)), before, 'nothing written');
+      cleanup(dir);
+    });
+
+    test('a stage gh cannot read refuses, naming the read, and writes nothing', () => {
+      const { dir } = codeOnlyRepo();
+      const before = ['package.json', 'CHANGELOG.md'].map((f) => read(dir, f));
+      const res = release(dir, ['1.3.0'], stageGh({}, { fails: true }));
+      assertRefused(dir, res, 'reading #2\'s stage: gh issue view failed: error connecting to api.github.com');
+      assert.deepStrictEqual(['package.json', 'CHANGELOG.md'].map((f) => read(dir, f)), before, 'nothing written');
+      cleanup(dir);
+    });
+
+    test('an uncommitted entry no commit closes refuses, naming it, and writes nothing', () => {
+      const { dir } = codeOnlyRepo();
+      addUnder3(dir, '- [#5](../../issues/5) - Not committed yet.');
+      const before = ['package.json', 'CHANGELOG.md'].map((f) => read(dir, f));
+      const res = release(dir, ['1.3.0']);
+      assertRefused(dir, res, '#5 has no closing commit');
+      assert.doesNotMatch(res.stderr, /#[24]\b/, 'the committed entries are not named');
+      assert.deepStrictEqual(['package.json', 'CHANGELOG.md'].map((f) => read(dir, f)), before, 'nothing written');
+      cleanup(dir);
+    });
+
+    test('an uncommitted entry a Fixes commit closes links to that commit', () => {
+      const { dir, shas } = mkRepo({ commits: [...COMMITS, 'feat: six\n\nFixes #6'] });
+      addUnder3(dir, '- [#6](../../issues/6) - Written after its commit.');
+      const res = release(dir, ['1.3.0']);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      const text = read(dir, 'CHANGELOG.md');
+      assert.ok(text.includes(linked(6, shas[6], 'Written after its commit.')), `#6 links to its Fixes commit, got: ${text}`);
       cleanup(dir);
     });
   });
@@ -450,11 +587,11 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     test('--dry-run ends on a dry run: would release line and writes nothing', () => {
       const { dir } = mkRepo();
       const res = release(dir, ['1.3.0', '--keep', '3', '--dry-run']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       const lines = res.stdout.split('\n').filter(Boolean);
-      expect(lines[lines.length - 1].startsWith('dry run: would release'), `the last line says what it would do, got: ${res.stdout}`).toBeTruthy();
-      expect(read(dir, 'package.json'), 'package.json untouched').toBe(PACKAGE);
-      expect(read(dir, 'CHANGELOG.md'), 'CHANGELOG untouched').toBe(CHANGELOG);
+      assert.ok(lines[lines.length - 1].startsWith('dry run: would release'), `the last line says what it would do, got: ${res.stdout}`);
+      assert.strictEqual(read(dir, 'package.json'), PACKAGE, 'package.json untouched');
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), CHANGELOG, 'CHANGELOG untouched');
       cleanup(dir);
     });
   });
@@ -464,10 +601,10 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       const crlf = (t) => t.replace(/\n/g, '\r\n');
       const { dir } = mkRepo({ changelog: crlf(CHANGELOG) });
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       const text = read(dir, 'CHANGELOG.md');
-      expect(!/(^|[^\r])\n/.test(text), 'no bare LF in the CHANGELOG').toBeTruthy();
-      expect(text.includes(`## [Unreleased]\r\n\r\n## [1.3.0] - ${today()}\r\n`), `moved, got: ${JSON.stringify(text.slice(0, 200))}`).toBeTruthy();
+      assert.doesNotMatch(text, /(^|[^\r])\n/, 'no bare LF in the CHANGELOG');
+      assert.ok(text.includes(`## [Unreleased]\r\n\r\n## [1.3.0] - ${today()}\r\n`), `moved, got: ${JSON.stringify(text.slice(0, 200))}`);
       cleanup(dir);
     });
   });
@@ -480,7 +617,7 @@ describe('release', { skip: skipWithoutNpm() }, () => {
         const files = ['package.json', PLUGIN_FILE, 'CHANGELOG.md'].filter((f) => exists(dir, f));
         const before = files.map((f) => read(dir, f));
         assertRefused(dir, release(dir, args), says);
-        files.forEach((f, i) => expect(read(dir, f), `${f} untouched`).toBe(before[i]));
+        files.forEach((f, i) => assert.strictEqual(read(dir, f), before[i], `${f} untouched`));
         cleanup(dir);
       });
     };
@@ -494,18 +631,18 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       pkg: null,
     });
     test('a version script failing after npm wrote puts every file back, and the fixed rerun releases', () => {
-      // The member's script fails after npm has written the root, the member and the lockfile.
+      // The workspace package's script fails after npm has written the root, the package and the lockfile.
       const failing = json({ name: 'scratch-core', version: '1.2.3', scripts: { version: 'exit 1' } });
-      const files = { ...MEMBERS, 'packages/core/package.json': failing, 'package-lock.json': workspaceLock('1.2.3') };
+      const files = { ...PACKAGES, 'packages/core/package.json': failing, 'package-lock.json': workspaceLock('1.2.3') };
       const { dir } = mkRepo({ pkg: VERSIONED_ROOT, plugin: PLUGIN, files });
       const names = ['package.json', 'packages/core/package.json', 'package-lock.json', PLUGIN_FILE, 'CHANGELOG.md'];
       const before = names.map((f) => read(dir, f));
       assertRefused(dir, release(dir, ['1.3.0']), 'npm version');
-      names.forEach((f, i) => expect(read(dir, f), `${f} as it was`).toBe(before[i]));
-      fs.writeFileSync(path.join(dir, 'packages/core/package.json'), MEMBERS['packages/core/package.json']);
+      names.forEach((f, i) => assert.strictEqual(read(dir, f), before[i], `${f} as it was`));
+      fs.writeFileSync(path.join(dir, 'packages/core/package.json'), PACKAGES['packages/core/package.json']);
       const rerun = release(dir, ['1.3.0']);
-      expect(rerun.code, `the rerun exits 0 (stderr: ${rerun.stderr})`).toBe(0);
-      expect(parsed(dir, 'package-lock.json').packages['packages/core'].version, 'the rerun moved the lockfile').toBe('1.3.0');
+      assert.strictEqual(rerun.code, 0, `the rerun exits 0 (stderr: ${rerun.stderr})`);
+      assert.strictEqual(parsed(dir, 'package-lock.json').packages['packages/core'].version, '1.3.0', 'the rerun moved the lockfile');
       cleanup(dir);
     });
     refuses('a CHANGELOG with no [Unreleased] heading', ['1.3.0'], 'no [Unreleased] heading', {
@@ -541,7 +678,7 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     const assertPending = (dir, args) => {
       const before = bytes(dir);
       assertRefused(dir, release(dir, args), PENDING);
-      bytes(dir).forEach((b, i) => expect(b.equals(before[i]), `${WRITTEN[i]} byte for byte as it was`).toBeTruthy());
+      bytes(dir).forEach((b, i) => assert.ok(b.equals(before[i]), `${WRITTEN[i]} byte for byte as it was`));
     };
 
     test('the caller changed on disk: the refusal, exit 1, nothing written', () => {
@@ -572,9 +709,9 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     test('a committed caller with no change: it releases', () => {
       const { dir } = callerRepo();
       const res = release(dir, ['1.3.0']);
-      expect(res.code, `exit 0 (stderr: ${res.stderr})`).toBe(0);
-      expect(res.stdout, 'the released line').toBe('released 1.3.0 (package.json, .claude-plugin/plugin.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n');
-      expect(read(dir, PLUGIN_FILE), 'the manifest bumped').toBe(bumped(PLUGIN));
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(res.stdout, 'released 1.3.0 (package.json, .claude-plugin/plugin.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the released line');
+      assert.strictEqual(read(dir, PLUGIN_FILE), bumped(PLUGIN), 'the manifest bumped');
       cleanup(dir);
     });
   });
@@ -583,17 +720,17 @@ describe('release', { skip: skipWithoutNpm() }, () => {
     test('no version is a usage error, exit 2, nothing written', () => {
       const { dir } = mkRepo();
       const res = release(dir, []);
-      expect(res.code, 'exit 2').toBe(2);
-      expect(res.stderr.startsWith('release: '), `one release: line, got: ${res.stderr}`).toBeTruthy();
-      expect(read(dir, 'CHANGELOG.md'), 'CHANGELOG untouched').toBe(CHANGELOG);
+      assert.strictEqual(res.code, 2, 'exit 2');
+      assert.ok(res.stderr.startsWith('release: '), `one release: line, got: ${res.stderr}`);
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), CHANGELOG, 'CHANGELOG untouched');
       cleanup(dir);
     });
 
     test('--keep with no value, or not a number, is a usage error', () => {
       const { dir } = mkRepo();
-      expect(release(dir, ['1.3.0', '--keep']).code, 'no value').toBe(2);
-      expect(release(dir, ['1.3.0', '--keep', 'x']).code, 'not a number').toBe(2);
-      expect(read(dir, 'CHANGELOG.md'), 'CHANGELOG untouched').toBe(CHANGELOG);
+      assert.strictEqual(release(dir, ['1.3.0', '--keep']).code, 2, 'no value');
+      assert.strictEqual(release(dir, ['1.3.0', '--keep', 'x']).code, 2, 'not a number');
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), CHANGELOG, 'CHANGELOG untouched');
       cleanup(dir);
     });
   });
@@ -604,14 +741,14 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       // are VERSION_FILES at the root and nested, and the lockfile npm moves with
       // them, and nothing else.
       const files = /const VERSION_FILES = \[([^\]]+)\]/.exec(fs.readFileSync(SCRIPT, 'utf8'));
-      expect(files, 'release.js declares VERSION_FILES').toBeTruthy();
+      assert.ok(files, 'release.js declares VERSION_FILES');
       const names = files[1].split(',').map((s) => s.trim().replace(/^'|'$/g, ''));
       const { isManifest } = mods('commit-gate/checks');
       const missed = names.flatMap((n) => [n, `packages/a/${n}`]).filter((p) => !isManifest(p));
-      expect(missed.join(', '), 'every version file, at the root and nested, is a manifest to the gate').toBe('');
-      expect(isManifest('package-lock.json'), 'the lockfile npm moves with them is one too').toBeTruthy();
+      assert.deepStrictEqual(missed, [], 'every version file, at the root and nested, is a manifest to the gate');
+      assert.ok(isManifest('package-lock.json'), 'the lockfile npm moves with them is one too');
       const others = ['plugin.json', 'packages/a/package.json.bak', 'claude-plugin/plugin.json', 'app.js'];
-      expect(others.filter((p) => isManifest(p)).join(', '), 'and nothing beside them is').toBe('');
+      assert.deepStrictEqual(others.filter((p) => isManifest(p)), [], 'and nothing beside them is');
     });
   });
 });

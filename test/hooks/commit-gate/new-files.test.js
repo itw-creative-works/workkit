@@ -4,7 +4,8 @@
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   PREFIX, T, NOTICE, mkRepo, stage, gitRm, commit, touchMarker, proveTree, judge, denyOf, blocks, passes,
 } = require('./helpers');
@@ -31,8 +32,8 @@ describe('commit-gate: new source files need tests (test-TYPE proxy)', () => {
       proveTree(r);
       r.failOn = (argv) => (path.basename(argv[0]) === 'git' && argv.includes('--cached') && argv.some((a) => /^--diff-filter=.*A/.test(a)) ? answer : null);
       const deny = denyOf(await judge(r, 'x'));
-      expect(deny !== null && deny.startsWith(PREFIX), `${said}: the commit is held, got: ${deny}`).toBeTruthy();
-      expect(new RegExp(`could not run: \`git [^\`]*--diff-filter=[^\`]*\` ${said}`).test(deny), `${said}: naming the read, got: ${deny}`).toBeTruthy();
+      assert.ok(deny !== null && deny.startsWith(PREFIX), `${said}: the commit is held, got: ${deny}`);
+      assert.match(deny, new RegExp(`could not run: \`git [^\`]*--diff-filter=[^\`]*\` ${said}`), `${said}: naming the read, got: ${deny}`);
     }
   });
 

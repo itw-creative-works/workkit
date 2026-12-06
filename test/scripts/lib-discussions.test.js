@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../lib/harness');
 const {
   SYSTEM_PATH, homeEnv, joinPath, jsPath, stubToolJs, basePathWithout,
@@ -25,7 +26,7 @@ const ask = (env, name) => kitUnder(env, 'discussions.js', name, [name === 'read
 const askSaying = (env, name) => {
   const script = `Promise.resolve(require(${jsPath(DISCUSSIONS)})[${JSON.stringify(name)}](process.argv[1])).then((a) => process.stdout.write(JSON.stringify(a)));`;
   const res = run(process.execPath, ['-e', script, SLUG], { env });
-  expect(res.status, `${name} answered, stderr: ${res.stderr}`).toBe(0);
+  assert.strictEqual(res.status, 0, `${name} answered, stderr: ${res.stderr}`);
   return { answer: JSON.parse(res.stdout), stderr: res.stderr };
 };
 
@@ -66,8 +67,8 @@ const askWith = (env, name, ...args) => kitUnder(env, 'discussions.js', name, [a
 
 describe('discussions.js: ready', () => {
   test('a gh on PATH is ready with no jq beside it; no gh is not', () => {
-    expect(ask(ghOnly('process.exit(0);', { noJq: true }), 'ready'), 'gh and no jq').toBe(true);
-    expect(ask(noGh(), 'ready'), 'no gh').toBe(false);
+    assert.strictEqual(ask(ghOnly('process.exit(0);', { noJq: true }), 'ready'), true, 'gh and no jq');
+    assert.strictEqual(ask(noGh(), 'ready'), false, 'no gh');
   });
 });
 
@@ -75,17 +76,17 @@ describe('discussions.js: meta', () => {
   test('one GraphQL read of the repo named by the slug, handed back as its node id, the Discussions flag and each category\'s id by name, with no wait line off a terminal', () => {
     const world = mkWorld({ discussionsOn: false });
     const { answer, stderr } = askSaying(world.env, 'meta');
-    expect(stderr, 'the shell sent the read\'s stderr away, so no ⏳ line').toBe('');
-    expect(answer, 'the parsed answer').toEqual({
+    assert.strictEqual(stderr, '', 'the shell sent the read\'s stderr away, so no ⏳ line');
+    assert.deepStrictEqual(answer, {
       repositoryId: 'R_kdt',
       discussionsEnabled: false,
       categories: {
         Daily: 'DIC_0', Weekly: 'DIC_1', Monthly: 'DIC_2', Brief: 'DIC_3',
       },
-    });
+    }, 'the parsed answer');
     const reads = graphql(world, 'discussionCategories');
-    expect(reads.length, `one read, calls: ${JSON.stringify(world.ghCalls())}`).toBe(1);
-    expect(reads[0].includes('owner=owner') && reads[0].includes('name=workkit'), `the slug split into owner and name, got: ${JSON.stringify(reads[0])}`).toBe(true);
+    assert.strictEqual(reads.length, 1, `one read, calls: ${JSON.stringify(world.ghCalls())}`);
+    assert.strictEqual(reads[0].includes('owner=owner') && reads[0].includes('name=workkit'), true, `the slug split into owner and name, got: ${JSON.stringify(reads[0])}`);
   });
 
   test('a second read is served from <user dir>/.cache.json with no second gh call, a refresh reads again, and the write keeps the file\'s other keys', () => {
@@ -95,23 +96,23 @@ describe('discussions.js: meta', () => {
     fs.writeFileSync(cache, `${JSON.stringify(OTHERS, null, 2)}\n`);
     const meta = (...rest) => kitUnder(world.env, 'discussions.js', 'meta', [[SLUG, ...rest]])[0];
     const reads = () => graphql(world, 'discussionCategories').length;
-    expect(meta().repositoryId, 'the first read').toBe('R_kdt');
-    expect(reads(), 'one gh read').toBe(1);
+    assert.strictEqual(meta().repositoryId, 'R_kdt', 'the first read');
+    assert.strictEqual(reads(), 1, 'one gh read');
     const written = JSON.parse(fs.readFileSync(cache, 'utf8'));
-    expect(written.homeCache[SLUG].repositoryId, 'the answer cached under its slug').toBe('R_kdt');
-    expect([written.kept, written.homeCache['owner/other']], 'the file\'s other keys kept').toEqual([OTHERS.kept, OTHERS.homeCache['owner/other']]);
+    assert.strictEqual(written.homeCache[SLUG].repositoryId, 'R_kdt', 'the answer cached under its slug');
+    assert.deepStrictEqual([written.kept, written.homeCache['owner/other']], [OTHERS.kept, OTHERS.homeCache['owner/other']], 'the file\'s other keys kept');
     // A mark on the cached answer, so an answer carrying it came from the file.
     written.homeCache[SLUG].repositoryId = 'R_cached';
     fs.writeFileSync(cache, `${JSON.stringify(written, null, 2)}\n`);
-    expect(meta().repositoryId, 'the second read, from the file').toBe('R_cached');
-    expect(reads(), 'and no second gh read').toBe(1);
-    expect(meta({ refresh: true }).repositoryId, 'a refresh, from GitHub').toBe('R_kdt');
-    expect(reads(), 'a second gh read').toBe(2);
+    assert.strictEqual(meta().repositoryId, 'R_cached', 'the second read, from the file');
+    assert.strictEqual(reads(), 1, 'and no second gh read');
+    assert.strictEqual(meta({ refresh: true }).repositoryId, 'R_kdt', 'a refresh, from GitHub');
+    assert.strictEqual(reads(), 2, 'a second gh read');
   });
 
   test('a gh that fails, or none, is null', () => {
-    expect(ask(ghOnly('process.exit(1);'), 'meta'), 'a refused read').toBe(null);
-    expect(ask(noGh(), 'meta'), 'no gh').toBe(null);
+    assert.strictEqual(ask(ghOnly('process.exit(1);'), 'meta'), null, 'a refused read');
+    assert.strictEqual(ask(noGh(), 'meta'), null, 'no gh');
   });
 });
 
@@ -119,21 +120,21 @@ describe('discussions.js: enable', () => {
   test('Discussions off: the one mutation on the repo\'s node id, and 0, with no wait line off a terminal', () => {
     const world = mkWorld({ discussionsOn: false });
     const { answer, stderr } = askSaying(world.env, 'enable');
-    expect(answer, 'turned on').toBe(0);
-    expect(stderr, 'the shell sent the calls\' output away, so no ⏳ line').toBe('');
+    assert.strictEqual(answer, 0, 'turned on');
+    assert.strictEqual(stderr, '', 'the shell sent the calls\' output away, so no ⏳ line');
     const writes = graphql(world, 'updateRepository');
-    expect(writes.length, `one mutation, calls: ${JSON.stringify(world.ghCalls())}`).toBe(1);
-    expect(writes[0].includes('repoId=R_kdt'), `on the node id the read handed back, got: ${JSON.stringify(writes[0])}`).toBe(true);
+    assert.strictEqual(writes.length, 1, `one mutation, calls: ${JSON.stringify(world.ghCalls())}`);
+    assert.strictEqual(writes[0].includes('repoId=R_kdt'), true, `on the node id the read handed back, got: ${JSON.stringify(writes[0])}`);
   });
 
   test('Discussions already on: 2, and nothing written', () => {
     const world = mkWorld({ discussionsOn: true });
-    expect(ask(world.env, 'enable'), 'already on').toBe(2);
-    expect(graphql(world, 'updateRepository').length, `no mutation, calls: ${JSON.stringify(world.ghCalls())}`).toBe(0);
+    assert.strictEqual(ask(world.env, 'enable'), 2, 'already on');
+    assert.strictEqual(graphql(world, 'updateRepository').length, 0, `no mutation, calls: ${JSON.stringify(world.ghCalls())}`);
   });
 
   test('no gh: 1', () => {
-    expect(ask(noGh(), 'enable'), 'nothing to ask').toBe(1);
+    assert.strictEqual(ask(noGh(), 'enable'), 1, 'nothing to ask');
   });
 });
 
@@ -145,10 +146,10 @@ describe('discussions.js: resolveCategory', () => {
     const world = mkWorld({ discussionsOn: true });
     const cached = { repositoryId: 'R_kdt', discussionsEnabled: true, categories: { Daily: 'DIC_0', Weekly: 'DIC_cached' } };
     fs.writeFileSync(path.join(world.workflowHome, '.cache.json'), `${JSON.stringify({ homeCache: { [SLUG]: cached } }, null, 2)}\n`);
-    expect(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), 'the cache\'s id').toEqual({ id: 'DIC_cached', name: 'Weekly', fellBack: false });
-    expect(reads(world), 'no read').toBe(0);
-    expect(askWith(world.env, 'resolveCategory', SLUG, 'Monthly'), 'the refreshed id').toEqual({ id: 'DIC_2', name: 'Monthly', fellBack: false });
-    expect(reads(world), 'one refresh').toBe(1);
+    assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), { id: 'DIC_cached', name: 'Weekly', fellBack: false }, 'the cache\'s id');
+    assert.strictEqual(reads(world), 0, 'no read');
+    assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Monthly'), { id: 'DIC_2', name: 'Monthly', fellBack: false }, 'the refreshed id');
+    assert.strictEqual(reads(world), 1, 'one refresh');
   });
 
   test('a name the repo lacks falls back, after one refresh, to General, then Announcements, then the repo\'s first category', () => {
@@ -159,34 +160,33 @@ describe('discussions.js: resolveCategory', () => {
     ];
     for (const [categories, wanted] of ROWS) {
       const world = mkWorld({ discussionsOn: true, categories });
-      expect(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), `the repo holding ${categories.join(' and ')}`).toEqual(wanted);
-      expect(reads(world), `the read, then one refresh, for ${categories.join(' and ')}`).toBe(2);
+      assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), wanted, `the repo holding ${categories.join(' and ')}`);
+      assert.strictEqual(reads(world), 2, `the read, then one refresh, for ${categories.join(' and ')}`);
     }
   });
 
   test('a repo with no category at all, a gh that fails, or none, is null', () => {
-    expect(askWith(mkWorld({ discussionsOn: true, categories: [] }).env, 'resolveCategory', SLUG, 'Daily'), 'no category').toBe(null);
-    expect(askWith(ghOnly('process.exit(1);'), 'resolveCategory', SLUG, 'Daily'), 'a refused read').toBe(null);
-    expect(askWith(noGh(), 'resolveCategory', SLUG, 'Daily'), 'no gh').toBe(null);
+    assert.strictEqual(askWith(mkWorld({ discussionsOn: true, categories: [] }).env, 'resolveCategory', SLUG, 'Daily'), null, 'no category');
+    assert.strictEqual(askWith(ghOnly('process.exit(1);'), 'resolveCategory', SLUG, 'Daily'), null, 'a refused read');
+    assert.strictEqual(askWith(noGh(), 'resolveCategory', SLUG, 'Daily'), null, 'no gh');
   });
 });
 
 describe('discussions.js: list', () => {
   test('one read of the resolved category, 50 posts unless a limit is given, and a post made at the window\'s opening moment is inside it', () => {
     const world = mkWorld({ discussionsOn: true });
-    expect(askWith(world.env, 'list', SLUG, 'Daily', '2026-07-27T09:00:00Z'), 'the post at the window\'s edge')
-      .toEqual([{ title: 'daily: 2026-07-27', createdAt: '2026-07-27T09:00:00Z', body: 'yesterday' }]);
+    assert.deepStrictEqual(askWith(world.env, 'list', SLUG, 'Daily', '2026-07-27T09:00:00Z'), [{ title: 'daily: 2026-07-27', createdAt: '2026-07-27T09:00:00Z', body: 'yesterday' }], 'the post at the window\'s edge');
     askWith(world.env, 'list', SLUG, 'Daily', '2026-07-27T09:00:00Z', 5);
     const lists = graphql(world, 'discussions(first');
-    expect(lists.length, `one read a call, calls: ${JSON.stringify(world.ghCalls())}`).toBe(2);
+    assert.strictEqual(lists.length, 2, `one read a call, calls: ${JSON.stringify(world.ghCalls())}`);
     for (const [call, limit] of [[lists[0], 'limit=50'], [lists[1], 'limit=5']]) {
-      expect(call[call.indexOf(limit) - 1], `${limit}, typed as a number: ${JSON.stringify(call)}`).toBe('-F');
-      expect(call.includes('catId=DIC_0') && call.includes('owner=owner') && call.includes('name=workkit'), `on the repo's category: ${JSON.stringify(call)}`).toBe(true);
+      assert.strictEqual(call[call.indexOf(limit) - 1], '-F', `${limit}, typed as a number: ${JSON.stringify(call)}`);
+      assert.strictEqual(call.includes('catId=DIC_0') && call.includes('owner=owner') && call.includes('name=workkit'), true, `on the repo's category: ${JSON.stringify(call)}`);
     }
   });
 
   test('a gh that fails is null', () => {
-    expect(askWith(ghOnly('process.exit(1);'), 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z'), 'a refused read').toBe(null);
+    assert.strictEqual(askWith(ghOnly('process.exit(1);'), 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z'), null, 'a refused read');
   });
 
   test('an answer past 1 MB, 50 posts of 30,000 characters each, is read whole', () => {
@@ -195,7 +195,7 @@ describe('discussions.js: list', () => {
       'process.stdout.write(JSON.stringify({ data: { repository: { discussions: { nodes } } } }));',
     ].join('\n'));
     const posts = askWith(env, 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z');
-    expect({ count: posts.length, title: posts[0].title, bodyLength: posts[49].body.length }, 'every post, each body whole').toEqual({ count: 50, title: 'daily: post 0', bodyLength: 30000 });
+    assert.deepStrictEqual({ count: posts.length, title: posts[0].title, bodyLength: posts[49].body.length }, { count: 50, title: 'daily: post 0', bodyLength: 30000 }, 'every post, each body whole');
   });
 });
 
@@ -203,16 +203,16 @@ describe('discussions.js: create', () => {
   test('an answer holding no URL is empty, and a refused post is null', () => {
     const body = path.join(mkTmp('lib-disc-body-'), 'summary.md');
     fs.writeFileSync(body, 'A day.\n');
-    expect(askWith(ghPosting(`process.stdout.write(${JSON.stringify('{"data":{"createDiscussion":null}}')});`), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), 'no URL').toBe('');
-    expect(askWith(ghPosting('process.exit(1);'), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), 'refused').toBe(null);
+    assert.strictEqual(askWith(ghPosting(`process.stdout.write(${JSON.stringify('{"data":{"createDiscussion":null}}')});`), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), '', 'no URL');
+    assert.strictEqual(askWith(ghPosting('process.exit(1);'), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), null, 'refused');
   });
 
   test('a body file that is not there, or no category id, is null, and nothing is posted', () => {
     const world = mkWorld({ discussionsOn: true });
     const body = path.join(world.root, 'summary.md');
     fs.writeFileSync(body, 'A day.\n');
-    expect(askWith(world.env, 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', path.join(world.root, 'missing.md')), 'no body file').toBe(null);
-    expect(askWith(world.env, 'create', SLUG, '', 'daily: 2026-07-28', body), 'no category id').toBe(null);
-    expect(graphql(world, 'createDiscussion').length, `no post, calls: ${JSON.stringify(world.ghCalls())}`).toBe(0);
+    assert.strictEqual(askWith(world.env, 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', path.join(world.root, 'missing.md')), null, 'no body file');
+    assert.strictEqual(askWith(world.env, 'create', SLUG, '', 'daily: 2026-07-28', body), null, 'no category id');
+    assert.strictEqual(graphql(world, 'createDiscussion').length, 0, `no post, calls: ${JSON.stringify(world.ghCalls())}`);
   });
 });

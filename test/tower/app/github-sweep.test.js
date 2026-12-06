@@ -4,7 +4,8 @@
 //
 
 const path = require('path');
-const { describe, before, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, before, test } = require('../../lib/harness');
 const { loadLibs, mkFetch, jsonResponse, SWEEP, SLUGS, CLOSED_NOW } = require('./helpers');
 
 describe('tower/app: github - the sweep is the tower’s own', () => {
@@ -16,29 +17,29 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
   test('every branch of what an issue waits on survives the browser’s normalization', () => {
     // The composition is one shared function, so this asks that the fixture
     // exercises every branch of it: two empty lists agreeing prove nothing.
-    const keys = (issue) => issue.blockedBy.map((blocker) => `${blocker.repo}#${blocker.number}`).join(',');
+    const keys = (issue) => issue.blockedBy.map((blocker) => `${blocker.repo}#${blocker.number}`);
     const fromBrowser = github.normalizeBoard(SLUGS, SWEEP.data, SWEEP.errors, CLOSED_NOW);
-    expect(fromBrowser.issues[0].blockedBy.length, 'an issue depending on nothing carries the empty list').toBe(0);
-    expect(keys(fromBrowser.issues[1]), 'the unreadable-repo edge is carried whole, the closed one is satisfied, and the edge written both ways is one edge').toBe('owner/gone#7,ITW-Creative-Works/workkit#81');
-    expect(keys(fromBrowser.issues[2]), 'a bulleted Depends on: line is the same line - issue bodies are markdown').toBe('omegajs-dev/omega#144');
+    assert.strictEqual(fromBrowser.issues[0].blockedBy.length, 0, 'an issue depending on nothing carries the empty list');
+    assert.deepStrictEqual(keys(fromBrowser.issues[1]), ['owner/gone#7', 'ITW-Creative-Works/workkit#81'], 'the unreadable-repo edge is carried whole, the closed one is satisfied, and the edge written both ways is one edge');
+    assert.deepStrictEqual(keys(fromBrowser.issues[2]), ['omegajs-dev/omega#144'], 'a bulleted Depends on: line is the same line - issue bodies are markdown');
   });
 
   test('the day’s closed count rides the sweep, and no closed issue enters the board', () => {
     const fromBrowser = github.normalizeBoard(SLUGS, SWEEP.data, SWEEP.errors, CLOSED_NOW);
-    expect(fromBrowser.repos[0].closedDay, 'two of the four closed inside the last 24 hours').toBe(2);
-    expect(fromBrowser.repos[1].closedDay, 'a repo that did not resolve closed nothing').toBe(0);
-    expect(fromBrowser.issues.length, 'the issue list is the OPEN board and nothing else').toBe(3);
-    expect(fromBrowser.issues.every((issue) => issue.status !== undefined), 'no closed issue rode in on the count').toBeTruthy();
+    assert.strictEqual(fromBrowser.repos[0].closedDay, 2, 'two of the four closed inside the last 24 hours');
+    assert.strictEqual(fromBrowser.repos[1].closedDay, 0, 'a repo that did not resolve closed nothing');
+    assert.strictEqual(fromBrowser.issues.length, 3, 'the issue list is the OPEN board and nothing else');
+    assert.ok(fromBrowser.issues.every((issue) => issue.status !== undefined), 'no closed issue rode in on the count');
   });
 
   test('a closed issue one minute past the window is not this day’s', () => {
     // The edge is stated on both sides of it rather than computed: 23h59 in,
     // 24h01 out, at an instant this suite names.
     const one = (closedAt) => github.normalizeBoard(['o/r'], { r0: { issues: { totalCount: 0, nodes: [] }, closed: { nodes: [{ closedAt }] } } }, [], CLOSED_NOW).repos[0].closedDay;
-    expect(one('2026-07-28T11:01:00Z'), '23 hours 59 minutes ago counts').toBe(1);
-    expect(one('2026-07-28T10:59:00Z'), '24 hours 1 minute ago does not').toBe(0);
-    expect(one('2026-07-30T11:00:00Z'), 'and neither does a stamp from the future').toBe(0);
-    expect(one('not a date'), 'nor one that is not a stamp').toBe(0);
+    assert.strictEqual(one('2026-07-28T11:01:00Z'), 1, '23 hours 59 minutes ago counts');
+    assert.strictEqual(one('2026-07-28T10:59:00Z'), 0, '24 hours 1 minute ago does not');
+    assert.strictEqual(one('2026-07-30T11:00:00Z'), 0, 'and neither does a stamp from the future');
+    assert.strictEqual(one('not a date'), 0, 'nor one that is not a stamp');
   });
 
   test('the newest comment rides the sweep folded to one line and cut where a card ends', () => {
@@ -47,18 +48,18 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
     const one = (body) => ({ data: { r0: { issues: { totalCount: 1, nodes: [{ number: 1, labels: { nodes: [] }, assignees: { nodes: [] }, comments: { totalCount: 1, nodes: [{ body }] } }] } } } });
     const long = 'z'.repeat(300);
     const fromBrowser = github.normalizeBoard(['o/r'], one('Which one?\nSay the word.').data, []).issues[0];
-    expect(fromBrowser.lastComment, 'the comment as one line').toBe('Which one? Say the word.');
+    assert.strictEqual(fromBrowser.lastComment, 'Which one? Say the word.', 'the comment as one line');
     const cutBrowser = github.normalizeBoard(['o/r'], one(long).data, []).issues[0].lastComment;
-    expect(cutBrowser.length, 'cut at the same 280 characters, plus the ellipsis that says it was').toBe(281);
-    expect(cutBrowser.endsWith('…'), 'never stopping mid-word in silence').toBeTruthy();
-    expect(github.normalizeBoard(['o/r'], one('').data, []).issues[0].lastComment, 'and an issue nobody has commented on carries the empty string').toBe('');
+    assert.strictEqual(cutBrowser.length, 281, 'cut at the same 280 characters, plus the ellipsis that says it was');
+    assert.ok(cutBrowser.endsWith('…'), 'never stopping mid-word in silence');
+    assert.strictEqual(github.normalizeBoard(['o/r'], one('').data, []).issues[0].lastComment, '', 'and an issue nobody has commented on carries the empty string');
   });
 
   test('a body over the limit is cut and flagged, the same as the tower’s', () => {
     const long = { data: { r0: { issues: { totalCount: 1, nodes: [{ number: 1, body: 'x'.repeat(5000), labels: { nodes: [] }, assignees: { nodes: [] }, comments: { totalCount: 0 } }] } } } };
     const issue = github.normalizeBoard(['o/r'], long.data, []).issues[0];
-    expect(issue.body.length, 'cut at the same 4,000 characters').toBe(4000);
-    expect(issue.bodyTruncated, 'and never cut silently').toBe(true);
+    assert.strictEqual(issue.body.length, 4000, 'cut at the same 4,000 characters');
+    assert.strictEqual(issue.bodyTruncated, true, 'and never cut silently');
   });
 
   // GitHub refuses the whole roster in one request, so both halves ask a batch
@@ -81,9 +82,9 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
       return jsonResponse(200, { data });
     });
     const board = await github.fetchBoard(slugs, { token: 't', fetch: fetchImpl });
-    expect(fetchImpl.calls.length, '13 repos at 6 a request is three requests, never one').toBe(3);
-    expect(board.repos.map((repo) => repo.slug).join(','), 'every repo once, in roster order').toBe(slugs.join(','));
-    expect(board.issues.map((issue) => `${issue.repo}#${issue.number}`).join(' '), 'and each issue on the repo whose batch answered it').toBe(slugs.map((slug, i) => `${slug}#${i}`).join(' '));
+    assert.strictEqual(fetchImpl.calls.length, 3, '13 repos at 6 a request is three requests, never one');
+    assert.deepStrictEqual(board.repos.map((repo) => repo.slug), slugs, 'every repo once, in roster order');
+    assert.deepStrictEqual(board.issues.map((issue) => `${issue.repo}#${issue.number}`), slugs.map((slug, i) => `${slug}#${i}`), 'and each issue on the repo whose batch answered it');
   });
 
   test('one refused request fails the sweep rather than half-drawing the board', async () => {
@@ -94,8 +95,8 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
       return sent === 2 ? jsonResponse(401, { message: 'Bad credentials' }) : jsonResponse(200, { data: {} });
     });
     const board = await github.fetchBoard(slugs, { token: 't', fetch: fetchImpl });
-    expect(board.ok, 'a board missing a batch is not a board').toBe(false);
-    expect(board.status, 'and the status survives, so Settings can say the token is the problem').toBe(401);
+    assert.strictEqual(board.ok, false, 'a board missing a batch is not a board');
+    assert.strictEqual(board.status, 401, 'and the status survives, so Settings can say the token is the problem');
   });
 
   // GitHub caps a connection page at 100, so a repo past that is asked again
@@ -140,13 +141,13 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
     const script = pageScript();
     const fetchImpl = mkFetch((url, options) => jsonResponse(200, answerFor(script, JSON.parse(options.body).query)));
     const board = await github.fetchBoard(['owner/big', 'owner/small'], { token: 't', fetch: fetchImpl });
-    expect(fetchImpl.calls.length, 'the batch, then one continuation').toBe(2);
+    assert.strictEqual(fetchImpl.calls.length, 2, 'the batch, then one continuation');
     const second = JSON.parse(fetchImpl.calls[1].options.body).query;
-    expect(second.includes('after: "CUR1"'), 'the second ask carries the cursor the first page ended on').toBeTruthy();
-    expect(second.includes('name: "big"') && !second.includes('name: "small"'), 'and names only the repo that had more').toBeTruthy();
-    expect(board.repos[0].count, 'both pages are on the board').toBe(3);
-    expect(board.repos[0].truncated, 'a repo swept to the end is not truncated').toBe(false);
-    expect(board.issues.map((issue) => `${issue.repo}#${issue.number}`).join(' '), 'a repo’s pages stay together, and the roster order is kept').toBe('owner/big#1 owner/big#2 owner/big#3 owner/small#9');
+    assert.ok(second.includes('after: "CUR1"'), 'the second ask carries the cursor the first page ended on');
+    assert.ok(second.includes('name: "big"') && !second.includes('name: "small"'), 'and names only the repo that had more');
+    assert.strictEqual(board.repos[0].count, 3, 'both pages are on the board');
+    assert.strictEqual(board.repos[0].truncated, false, 'a repo swept to the end is not truncated');
+    assert.deepStrictEqual(board.issues.map((issue) => `${issue.repo}#${issue.number}`), ['owner/big#1', 'owner/big#2', 'owner/big#3', 'owner/small#9'], 'a repo’s pages stay together, and the roster order is kept');
   });
 
   test('each page lands as it arrives, marked as still loading until the sweep is done', async () => {
@@ -156,21 +157,20 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
     const board = await github.fetchBoard(['owner/big', 'owner/small'], {
       token: 't', fetch: fetchImpl, onPage: (partial) => seen.push(partial),
     });
-    expect(seen.length, 'the first pages are handed over before the second is asked for').toBe(1);
-    expect(seen[0].issues.length, 'with everything that had arrived by then').toBe(3);
-    expect(seen[0].repos[0].loading, 'the repo still being paged says so, which is what the progress line reads').toBe(true);
-    expect(seen[0].repos[0].count, 'showing how many of').toBe(2);
-    expect(seen[0].repos[0].totalCount, 'how many it is holding').toBe(3);
-    expect(!seen[0].repos[1].loading, 'a repo that was exhausted on its first page is not loading').toBeTruthy();
-    expect(board.repos.every((repo) => repo.loading === undefined),
-      'and the finished board carries no progress at all - the line clears by being absent').toBeTruthy();
+    assert.strictEqual(seen.length, 1, 'the first pages are handed over before the second is asked for');
+    assert.strictEqual(seen[0].issues.length, 3, 'with everything that had arrived by then');
+    assert.strictEqual(seen[0].repos[0].loading, true, 'the repo still being paged says so, which is what the progress line reads');
+    assert.strictEqual(seen[0].repos[0].count, 2, 'showing how many of');
+    assert.strictEqual(seen[0].repos[0].totalCount, 3, 'how many it is holding');
+    assert.ok(!seen[0].repos[1].loading, 'a repo that was exhausted on its first page is not loading');
+    assert.ok(board.repos.every((repo) => repo.loading === undefined), 'and the finished board carries no progress at all - the line clears by being absent');
   });
 
   test('a single-page sweep hands nothing over mid-flight - there is no progress to draw', async () => {
     let handed = 0;
     const fetchImpl = mkFetch((url, options) => jsonResponse(200, answerFor(pageScript(), JSON.parse(options.body).query)));
     await github.fetchBoard(['owner/small'], { token: 't', fetch: fetchImpl, onPage: () => { handed += 1; } });
-    expect(handed, 'a board that arrived whole is drawn once, by the read landing').toBe(0);
+    assert.strictEqual(handed, 0, 'a board that arrived whole is drawn once, by the read landing');
   });
 
   test('the ceiling stops the browser’s sweep too, and the repo says it was cut', async () => {
@@ -184,9 +184,9 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
       return jsonResponse(200, { data });
     });
     const board = await github.fetchBoard(['owner/big'], { token: 't', fetch: fetchImpl });
-    expect(board.repos[0].count, 'the sweep stops at the ceiling rather than paging forever').toBe(github.MAX_OPEN_ISSUES);
-    expect(board.repos[0].truncated, 'and the repo says there is more it did not carry').toBe(true);
-    expect(fetchImpl.calls.length, 'no request past the ceiling').toBe(github.MAX_OPEN_ISSUES / 100);
+    assert.strictEqual(board.repos[0].count, github.MAX_OPEN_ISSUES, 'the sweep stops at the ceiling rather than paging forever');
+    assert.strictEqual(board.repos[0].truncated, true, 'and the repo says there is more it did not carry');
+    assert.strictEqual(fetchImpl.calls.length, github.MAX_OPEN_ISSUES / 100, 'no request past the ceiling');
   });
 
   test('a paged sweep ends in exactly the payload the tower serves', async () => {
@@ -200,7 +200,7 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
       exec: (cmd, args) => (args[0] === '--version' ? 'gh version 2' : JSON.stringify(answerFor(towerScript, args[args.length - 1]))),
       now: CLOSED_NOW,
     });
-    expect(JSON.stringify(fromBrowser), 'one payload shape, however many pages it took').toBe(JSON.stringify(fromTower));
+    assert.deepStrictEqual(fromBrowser, fromTower, 'one payload shape, however many pages it took');
   });
 
   test('a null issue node is skipped on both sides, and the repo says what was dropped', () => {
@@ -225,15 +225,15 @@ describe('tower/app: github - the sweep is the tower’s own', () => {
       exec: (cmd, args) => (args[0] === '--version' ? 'gh version 2' : JSON.stringify(dropped)),
       now: CLOSED_NOW,
     });
-    expect(fromBrowser.issues.length, 'the nulls are skipped rather than thrown on').toBe(1);
-    expect(fromBrowser.repos[0].error, 'and the drop is on the repo entry, where the Overview’s warning reads it').toBe('GitHub dropped 2 of 3 issues: the query exceeded a limit');
-    expect(JSON.stringify(fromBrowser), 'the two halves drop it identically').toBe(JSON.stringify(fromTower));
+    assert.strictEqual(fromBrowser.issues.length, 1, 'the nulls are skipped rather than thrown on');
+    assert.strictEqual(fromBrowser.repos[0].error, 'GitHub dropped 2 of 3 issues: the query exceeded a limit', 'and the drop is on the repo entry, where the Overview’s warning reads it');
+    assert.deepStrictEqual(fromBrowser, fromTower, 'the two halves drop it identically');
   });
 
   test('an empty roster is an empty board, not a request', async () => {
     const fetchImpl = mkFetch(() => { throw new Error('a request was made'); });
     const board = await github.fetchBoard([], { token: 't', fetch: fetchImpl });
-    expect(board.ok, 'a site that sweeps nothing is not a failure').toBe(true);
-    expect(fetchImpl.calls.length, 'and nothing went out').toBe(0);
+    assert.strictEqual(board.ok, true, 'a site that sweeps nothing is not a failure');
+    assert.strictEqual(fetchImpl.calls.length, 0, 'and nothing went out');
   });
 });

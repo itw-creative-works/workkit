@@ -23,13 +23,21 @@ const ASSERTION = /\b(assert(\.\w+)?|expect)\s*\(/;
 const TMP_DIR = /\bmkdtempSync\s*\(|\btmpdir\s*\(/;
 const FIXED_PATH = /['"`]\/tmp\/[\w.-]/;
 const FIXED_PORT = /\b(localhost|127\.0\.0\.1|0\.0\.0\.0):[1-9]\d{1,4}\b|\bport\b['"]?\s*[:=]\s*[1-9]\d{1,4}\b|\.listen\(\s*[1-9]\d{1,4}\b/i;
-// A wait bound written as a number literal: a timer, a sleep helper, a timeout option, Atomics.wait.
+// A wait bound written as a number literal: a sleep helper, a timeout option.
 const WAITS = [
-  /\bset(?:Timeout|Interval)\s*\(.*,\s*([\d_]+)\s*\)/,
   /\bsleep\s*\(\s*([\d_]+)\s*\)/,
   /\btimeout\s*:\s*([\d_]+)/,
-  /\bAtomics\.wait\s*\(.*,\s*([\d_]+)\s*\)/,
 ];
+const NUMBER = /^\s*[\d_]+\s*$/;
+// A wait call and the index of its delay among its own arguments: a timer's is the
+// first when a number (the promise form), else the second (the callback form).
+const WAIT_CALLS = [
+  [/\bset(?:Timeout|Interval)\s*\(/g, (args) => (NUMBER.test(args[0]) ? 0 : 1)],
+  [/\bAtomics\.wait\s*\(/g, () => 3],
+];
+// A `t.waitFor(` call: the `timeout:` in its own options is Node's wait bound, never named.
+const WAIT_FOR = /\bwaitFor\s*\(/g;
+const DEPTH = { '(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1 };
 const SOURCE_READ = /\breadFileSync\s*\((.*)/;
 // A read names the source tree by a repo-root anchor or a repo-relative literal.
 const SOURCE_ANCHOR = /__dirname|process\.cwd\(\)|\b[A-Z_]*(ROOT|KIT|REPO)[A-Z_]*\b|['"`][\w.-]+\/[\w./-]+['"`]|['"`][\w-]+\.(js|cjs|mjs|ts|md|json|sh|css|scss|html)['"`]/;
@@ -93,6 +101,62 @@ export function quoteFree(lines) {
 }
 
 /**
+ * The `[start, end)` spans of a call's own arguments, from `from` (just past its
+ * `(`) to its closing `)` or the line's end, split at each comma at the call's
+ * own depth.
+ * @param {string} line one line through `quoteFree`
+ * @param {number} from the index just past the call's `(`
+ * @returns {Array<[number, number]>}
+ */
+function callArgs(line, from) {
+  const spans = [];
+  let depth = 0;
+  let start = from;
+  let j = from;
+  for (; j < line.length; j += 1) {
+    depth += DEPTH[line[j]] ?? 0;
+    if (depth < 0) break;
+    if (depth === 0 && line[j] === ',') {
+      spans.push([start, j]);
+      start = j + 1;
+    }
+  }
+  spans.push([start, j]);
+  return spans;
+}
+
+/**
+ * The quote-free line with each `waitFor(` call's own options blanked: a
+ * `{...}` argument after its first. A bound anywhere else on the line, a
+ * nested call's options included, stays.
+ * @param {string} line one line through `quoteFree`
+ * @returns {string}
+ */
+function waitForOptionsBlanked(line) {
+  let out = line;
+  for (const m of line.matchAll(WAIT_FOR)) {
+    for (const [start, end] of callArgs(line, m.index + m[0].length).slice(1)) {
+      if (line.slice(start, end).trim().startsWith('{')) out = out.slice(0, start) + ' '.repeat(end - start) + out.slice(end);
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether a wait call on the quote-free line passes its delay as a nonzero
+ * number literal, read from the call's own arguments, never a nested call's.
+ * @param {string} line one line through `quoteFree`
+ * @returns {boolean}
+ */
+function callBound(line) {
+  return WAIT_CALLS.some(([call, delayAt]) => [...line.matchAll(call)].some((m) => {
+    const args = callArgs(line, m.index + m[0].length).map(([start, end]) => line.slice(start, end));
+    const delay = args[delayAt(args)];
+    return NUMBER.test(delay ?? '') && Number(delay.replace(/_/g, '')) > 0;
+  }));
+}
+
+/**
  * The `[line, rule]` findings of the one-line rules: serial, never in a suite
  * the runner runs alone (serial-name.js's `SERIAL_NAME`), and mkTmp and deadline,
  * which read the quote-free lines (quoted text is a fixture's).
@@ -108,8 +172,9 @@ function lineFindings(lines, free, rel) {
     if (COMMENT.test(line)) return;
     if (!SCRATCH.has(rel) && TMP_DIR.test(free[i])) found.push([i + 1, 'mkTmp']);
     if (!serial && (FIXED_PATH.test(line) || FIXED_PORT.test(line))) found.push([i + 1, 'serial']);
-    const bound = (wait) => Number(free[i].match(wait)?.[1].replace(/_/g, '')) > 0;
-    if (!DEADLINE_HOME.has(rel) && WAITS.some(bound)) found.push([i + 1, 'deadline']);
+    const read = waitForOptionsBlanked(free[i]);
+    const bound = (wait) => Number(read.match(wait)?.[1].replace(/_/g, '')) > 0;
+    if (!DEADLINE_HOME.has(rel) && (WAITS.some(bound) || callBound(read))) found.push([i + 1, 'deadline']);
   });
   return found;
 }

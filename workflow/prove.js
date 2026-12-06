@@ -13,6 +13,7 @@ const { run } = require('./lib/runs');
 const { bodyEnd } = require('./lib/body');
 const { exitOf, startFailed } = require('./lib/detach');
 const { runPaths, LogsDirError } = require('./lib/run-paths');
+const { launchSaved } = require('./lib/saved-runs');
 const { proofBase, proofDir, proofClaudeHome } = require('./lib/proof-dir');
 const {
   copyIndex, writeTree, treeId, indexTreeId,
@@ -149,7 +150,7 @@ const body = async (root) => {
  * The call: the full-suite hold (lib/hold.js) judged against the index's
  * tree, then the body run detached on the suite's log and lock, checked by the
  * root's tests.check (a frozen run exits 124, a look at an unclear one 125 with
- * the run going on).
+ * the run going on). Once it launched it is saved as the root run is (script-shell.js).
  * @param {string[]} argv none, or `--body <root>`
  * @returns {Promise<number>} the exit code
  */
@@ -175,7 +176,9 @@ const main = async (argv) => {
     return 1;
   }
   // One full run at a time, and a kill of this call leaves the run going to its record and its cleanup.
-  const done = await run({ ...paths, root, argv: [process.execPath, __filename, BODY, root] });
+  const done = await launchSaved(root, paths, (start) => run({
+    ...paths, root, argv: [process.execPath, __filename, BODY, root], start,
+  }), (end) => ({ done: !end.look }), say);
   if (done.held !== null) {
     say(`a root suite run is already running (pid ${done.held}); its output is in ${paths.log}`);
     return 1;

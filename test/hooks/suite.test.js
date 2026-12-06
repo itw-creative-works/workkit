@@ -3,7 +3,8 @@
 // record text as workflow/lib/records.js writes it, hasTestScript over a parsed
 // package.json, and testPackageDir over a `tested` predicate.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
 
 // Two tree ids a record can hold, neither a real tree.
@@ -19,13 +20,13 @@ describe('suite.js: treeHash', () => {
     const calls = [];
     const answerer = (answer) => async (argv, init) => { calls.push({ argv: [...argv], init }); return answer; };
     const ok = { exitCode: 0, stdout: `${ID}\n`, stderr: '' };
-    expect(JSON.stringify(await treeHash(answerer(ok), '/k', '/w/repo', env)), 'the id, trimmed, and no note').toBe(JSON.stringify({ id: ID, note: null }));
-    expect(JSON.stringify(calls[0].argv), 'the entry over the root').toBe(JSON.stringify(['node', '/k/workflow/lib/tree-hash.js', '/w/repo']));
-    expect(calls[0].init?.cwd, 'run in the root').toBe('/w/repo');
-    expect(JSON.stringify(calls[0].init?.env), 'under the env handed in').toBe(JSON.stringify(env));
-    expect(calls[0].init?.timeoutMs, 'under the long-run timeout').toBe(LONG_RUN_MS);
+    assert.deepStrictEqual(await treeHash(answerer(ok), '/k', '/w/repo', env), { id: ID, note: null }, 'the id, trimmed, and no note');
+    assert.deepStrictEqual(calls[0].argv, ['node', '/k/workflow/lib/tree-hash.js', '/w/repo'], 'the entry over the root');
+    assert.strictEqual(calls[0].init?.cwd, '/w/repo', 'run in the root');
+    assert.deepStrictEqual(calls[0].init?.env, env, 'under the env handed in');
+    assert.strictEqual(calls[0].init?.timeoutMs, LONG_RUN_MS, 'under the long-run timeout');
     await treeHash(answerer(ok), '/k', '/w/repo', env, '-i');
-    expect(JSON.stringify(calls[1].argv), 'the flags after the root').toBe(JSON.stringify(['node', '/k/workflow/lib/tree-hash.js', '/w/repo', '-i']));
+    assert.deepStrictEqual(calls[1].argv, ['node', '/k/workflow/lib/tree-hash.js', '/w/repo', '-i'], 'the flags after the root');
   });
 
   test("treeHash's note is every stderr line of the child starting workspaces:, trimmed, in order; a failed or empty hash has no id", async () => {
@@ -33,25 +34,25 @@ describe('suite.js: treeHash', () => {
     const answer = (res) => async () => res;
     const said = 'workspaces: package.json does not parse; packages/a keyed to the whole tree';
     const fellBack = { exitCode: 0, stdout: `${ID}\n`, stderr: `npm warn something else\n${said}  \nworkspaces: a later line\n` };
-    expect(JSON.stringify(await treeHash(answer(fellBack), '/k', '/w/repo', {}, 'packages/a')), 'the id and both workspaces lines').toBe(JSON.stringify({ id: ID, note: `${said}\nworkspaces: a later line` }));
-    expect(JSON.stringify(await treeHash(answer({ exitCode: 1, stdout: '', stderr: 'fatal\n' }), '/k', '/w/repo', {})), 'a failed hash is no id and no note').toBe(JSON.stringify({ id: null, note: null }));
-    expect((await treeHash(answer({ exitCode: 0, stdout: '\n', stderr: '' }), '/k', '/w/repo', {})).id, 'an empty answer is no id').toBe(null);
+    assert.deepStrictEqual(await treeHash(answer(fellBack), '/k', '/w/repo', {}, 'packages/a'), { id: ID, note: `${said}\nworkspaces: a later line` }, 'the id and both workspaces lines');
+    assert.deepStrictEqual(await treeHash(answer({ exitCode: 1, stdout: '', stderr: 'fatal\n' }), '/k', '/w/repo', {}), { id: null, note: null }, 'a failed hash is no id and no note');
+    assert.strictEqual((await treeHash(answer({ exitCode: 0, stdout: '\n', stderr: '' }), '/k', '/w/repo', {})).id, null, 'an empty answer is no id');
   });
 });
 
 describe('suite.js: the suite record', () => {
   test('suiteProved is true only when the record holds the tree it is handed', () => {
     const { suiteProved } = suite();
-    expect(suiteProved(null, ID), 'no record proves nothing').toBe(false);
-    expect(suiteProved(`${ID}\n`, ID), 'the recorded tree is proved').toBe(true);
-    expect(suiteProved(`${ID}\n`, OTHER_ID), 'another tree is not').toBe(false);
-    expect(suiteProved(`${ID}\n`, ''), 'an empty tree (a failed hash) is never a match').toBe(false);
+    assert.strictEqual(suiteProved(null, ID), false, 'no record proves nothing');
+    assert.strictEqual(suiteProved(`${ID}\n`, ID), true, 'the recorded tree is proved');
+    assert.strictEqual(suiteProved(`${ID}\n`, OTHER_ID), false, 'another tree is not');
+    assert.strictEqual(suiteProved(`${ID}\n`, ''), false, 'an empty tree (a failed hash) is never a match');
   });
 
   test('suiteProved reads the first line of a record carrying the run\'s ms', () => {
     const { suiteProved } = suite();
-    expect(suiteProved(`${ID}\nms=312000\n`, ID), 'the tree, then ms=, proves the tree').toBe(true);
-    expect(suiteProved(`${OTHER_ID}\nms=312000\n`, ID), 'another tree first proves nothing').toBe(false);
+    assert.strictEqual(suiteProved(`${ID}\nms=312000\n`, ID), true, 'the tree, then ms=, proves the tree');
+    assert.strictEqual(suiteProved(`${OTHER_ID}\nms=312000\n`, ID), false, 'another tree first proves nothing');
   });
 });
 
@@ -59,33 +60,33 @@ describe('suite.js: the package record', () => {
   test('pkgProved: a package is proved only by its own `<tree> <pkg>` line, each line its own id', () => {
     const { pkgProved } = suite();
     const record = `${ID} .\n${OTHER_ID} packages/foo\n`;
-    expect(pkgProved(null, ID, '.'), 'no record proves nothing').toBe(false);
-    expect(pkgProved(record, ID, '.'), 'the first line proves its package on its id').toBe(true);
-    expect(pkgProved(record, OTHER_ID, 'packages/foo'), 'a later line proves its package on its own, other id').toBe(true);
-    expect(pkgProved(record, ID, 'packages/foo'), "another package's id is not this one's").toBe(false);
-    expect(pkgProved(record, OTHER_ID, '.'), "nor is a later line's id the root's").toBe(false);
-    expect(pkgProved(record, ID, 'packages/bar'), 'a package never recorded is not').toBe(false);
-    expect(pkgProved(record, OTHER_ID, 'packages/fo'), 'a prefix of a recorded folder is not').toBe(false);
-    expect(pkgProved(record, '', '.'), 'an empty tree is never a match').toBe(false);
-    expect(pkgProved(`${ID} .\n`, ID, 'packages/foo'), "the root's line never covers a nested package").toBe(false);
+    assert.strictEqual(pkgProved(null, ID, '.'), false, 'no record proves nothing');
+    assert.strictEqual(pkgProved(record, ID, '.'), true, 'the first line proves its package on its id');
+    assert.strictEqual(pkgProved(record, OTHER_ID, 'packages/foo'), true, 'a later line proves its package on its own, other id');
+    assert.strictEqual(pkgProved(record, ID, 'packages/foo'), false, "another package's id is not this one's");
+    assert.strictEqual(pkgProved(record, OTHER_ID, '.'), false, "nor is a later line's id the root's");
+    assert.strictEqual(pkgProved(record, ID, 'packages/bar'), false, 'a package never recorded is not');
+    assert.strictEqual(pkgProved(record, OTHER_ID, 'packages/fo'), false, 'a prefix of a recorded folder is not');
+    assert.strictEqual(pkgProved(record, '', '.'), false, 'an empty tree is never a match');
+    assert.strictEqual(pkgProved(`${ID} .\n`, ID, 'packages/foo'), false, "the root's line never covers a nested package");
   });
 });
 
 describe('suite.js: the test script and the package it owns', () => {
   test('hasTestScript: a package.json whose scripts.test is a non-empty string, and nothing else', () => {
     const { hasTestScript } = suite();
-    expect(hasTestScript({ scripts: { test: 'node --test' } }), 'a test script').toBe(true);
-    expect(hasTestScript({ scripts: { test: '' } }), 'an empty one is none').toBe(false);
-    expect(hasTestScript({ name: 'bare', scripts: { lint: 'x' } }), 'no test script').toBe(false);
-    expect(hasTestScript(null), 'no package.json').toBe(false);
+    assert.strictEqual(hasTestScript({ scripts: { test: 'node --test' } }), true, 'a test script');
+    assert.strictEqual(hasTestScript({ scripts: { test: '' } }), false, 'an empty one is none');
+    assert.strictEqual(hasTestScript({ name: 'bare', scripts: { lint: 'x' } }), false, 'no test script');
+    assert.strictEqual(hasTestScript(null), false, 'no package.json');
   });
 
   test('testPackageDir: the nearest tested folder below the root, the root\'s as \'\', node_modules never', async () => {
     const { testPackageDir } = suite();
     const tested = async (dir) => ['pkg', 'node_modules/x'].includes(dir);
-    expect(await testPackageDir('pkg/src/deep/a.js', tested), 'a file under a tested package names it').toBe('pkg');
-    expect(await testPackageDir('other/x.js', tested), 'a file under no tested package is the root\'s').toBe('');
-    expect(await testPackageDir('app.js', tested), 'a root file is the root\'s').toBe('');
-    expect(await testPackageDir('node_modules/x/index.js', tested), 'a vendored package is the root\'s, tested or not').toBe('');
+    assert.strictEqual(await testPackageDir('pkg/src/deep/a.js', tested), 'pkg', 'a file under a tested package names it');
+    assert.strictEqual(await testPackageDir('other/x.js', tested), '', 'a file under no tested package is the root\'s');
+    assert.strictEqual(await testPackageDir('app.js', tested), '', 'a root file is the root\'s');
+    assert.strictEqual(await testPackageDir('node_modules/x/index.js', tested), '', 'a vendored package is the root\'s, tested or not');
   });
 });

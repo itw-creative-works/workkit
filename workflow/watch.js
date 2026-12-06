@@ -18,8 +18,9 @@ const {
   runHeld, runLive, askEnd, pidAlive,
 } = require('./lib/run-lock');
 const {
-  runPaths, lockPathOf, testSlots, clearSlot, LogsDirError,
+  runPaths, lockPathOf, testSlots, LogsDirError,
 } = require('./lib/run-paths');
+const { clearSlot, saveLeft } = require('./lib/saved-runs');
 const { sayAs } = require('./lib/say');
 const { shellDirOf } = require('../hooks/mods/markers.js');
 const { chomp } = require('../hooks/mods/text.js');
@@ -101,13 +102,18 @@ const logBytes = (log, size = sizeOf(log)) => (size > 0 ? bytesOf(log, 0, size) 
 const collect = (log, lock, pid) => attachRun(log, lock, pid, sizeOf(log), { view: UNSEEN });
 
 /**
- * A narrowed run's slot cleared once its end is read, unless its call still
- * runs (the slot names the script shell's node, script-shell.js): that call is
- * attached, needs the record, and clears the slot itself.
+ * A run whose end was read: a test run's log saved under the start recorded
+ * beside its lock (saveLeft), a narrowed run's slot cleared with it, unless its
+ * call still runs (the slot names the script shell's node, script-shell.js):
+ * that call is attached, needs the record, and clears the slot itself.
  */
-const dropSlot = async (root, slot) => {
-  if (slot === '' || pidAlive(slot)) return;
-  await clearSlot(root, slot);
+const settle = async (root, slot, paths) => {
+  if (slot === '') {
+    await saveLeft(root, paths, say);
+    return;
+  }
+  if (pidAlive(slot)) return;
+  await clearSlot(root, slot, say);
 };
 
 /**
@@ -167,7 +173,7 @@ const main = async (argv) => {
 
   if (end && fs.existsSync(path.join(lock, 'done'))) {
     const done = await collect(log, lock, pid);
-    await dropSlot(root, slot);
+    await settle(root, slot, { log, lock });
     if (done.code === null) return 1;
     console.log(`watch: the run ended already (exit ${done.code})`);
     return 0;
@@ -175,7 +181,7 @@ const main = async (argv) => {
   if (end) {
     if (fs.existsSync(path.join(lock, 'foreground'))) await refuseForeground(root, lock, slot || which);
     await endRun(log, lock, pid);
-    await dropSlot(root, slot);
+    await settle(root, slot, { log, lock });
     return 0;
   }
   const size = sizeOf(log);
@@ -187,7 +193,7 @@ const main = async (argv) => {
   const done = await attachRun(log, lock, pid, size, { signal: stop.signal, view });
   if (done.stopped) return INT_CODE;
   // A look keeps the slot for the next watch.
-  if (!done.look) await dropSlot(root, slot);
+  if (!done.look) await settle(root, slot, { log, lock });
   return done.rc;
 };
 

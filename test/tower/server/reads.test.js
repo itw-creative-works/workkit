@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const {
   cleanup, SLUG, mkWorld, BOARD_PAGES, pageTheBoard, limitDiscussions, start, getJson, sweptBoard, ghCalls, tiles, scriptHead,
@@ -17,10 +18,10 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/repos');
-    expect(status, 'ok').toBe(200);
-    expect(body.length, 'one repo in the fixture root').toBe(1);
-    expect(body[0].slug, 'with its origin slug').toBe(SLUG);
-    expect(body[0].path, 'and its path').toBe(gitPath(w.repo));
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.length, 1, 'one repo in the fixture root');
+    assert.strictEqual(body[0].slug, SLUG, 'with its origin slug');
+    assert.strictEqual(body[0].path, gitPath(w.repo), 'and its path');
     cleanup(w.root);
   });
 
@@ -29,19 +30,19 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/brief');
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'the sweep behind it succeeded').toBe(true);
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'the sweep behind it succeeded');
     // The fixture board is one specced issue and one blocked one.
-    expect(body.counts.waiting, 'the blocked issue is waiting on a human').toBe(1);
-    expect(body.waiting[0].number, 'and it is named').toBe(18);
-    expect(body.counts.ready, 'the specced issue is unclaimed, so it is ready').toBe(1);
-    expect(/waiting on a decision/.test(body.headline), 'the headline leads with the decision').toBeTruthy();
+    assert.strictEqual(body.counts.waiting, 1, 'the blocked issue is waiting on a human');
+    assert.strictEqual(body.waiting[0].number, 18, 'and it is named');
+    assert.strictEqual(body.counts.ready, 1, 'the specced issue is unclaimed, so it is ready');
+    assert.match(body.headline, /waiting on a decision/, 'the headline leads with the decision');
     // The fixture repo has an unreleased CHANGELOG entry and no tag.
-    expect(body.warnings.length, 'the repo has work sitting on the table').toBe(1);
-    expect(body.warnings[0].repo, 'named by its slug').toBe(SLUG);
+    assert.strictEqual(body.warnings.length, 1, 'the repo has work sitting on the table');
+    assert.strictEqual(body.warnings[0].repo, SLUG, 'named by its slug');
     // The same board asked one question further - what this morning could move.
-    expect(body.nextUp.length, 'the one repo has actionable work').toBe(1);
-    expect(body.nextUp[0].items.map((i) => i.number).join(','), 'the decision leads, then the accepted spec').toBe('18,17');
+    assert.strictEqual(body.nextUp.length, 1, 'the one repo has actionable work');
+    assert.deepStrictEqual(body.nextUp[0].items.map((i) => i.number), [18, 17], 'the decision leads, then the spec waiting on the go');
     cleanup(w.root);
   });
 
@@ -55,21 +56,21 @@ describe('tower/api/server: the read endpoints', () => {
     t.after(() => c.stop());
 
     const partial = await getJson(c, '/api/board');
-    expect(partial.body.repos[0].loading, 'a sweep is in flight, and /api/board says so').toBe(true);
-    expect(partial.body.issues.length, 'with one page of three issues on it').toBe(1);
+    assert.strictEqual(partial.body.repos[0].loading, true, 'a sweep is in flight, and /api/board says so');
+    assert.strictEqual(partial.body.issues.length, 1, 'with one page of three issues on it');
 
     const { body } = await getJson(c, '/api/brief');
-    expect(body.ok, 'the morning is composed').toBe(true);
-    expect(body.counts.open, 'from every page, not the one that had landed').toBe(3);
-    expect(body.counts.qa, 'the issue that arrived on page two is counted').toBe(1);
-    expect(body.counts.inbox, 'and so is the one beside it').toBe(1);
-    expect(body.repoCounts[0].open, 'and the repo it publishes a series from is whole').toBe(3);
-    expect(ghCalls(w, 'api').length, 'it asked for the pages itself rather than answering without them').toBe(BOARD_PAGES.length);
+    assert.strictEqual(body.ok, true, 'the morning is composed');
+    assert.strictEqual(body.counts.open, 3, 'from every page, not the one that had landed');
+    assert.strictEqual(body.counts.qa, 1, 'the issue that arrived on page two is counted');
+    assert.strictEqual(body.counts.inbox, 1, 'and so is the one beside it');
+    assert.strictEqual(body.repoCounts[0].open, 3, 'and the repo it publishes a series from is whole');
+    assert.strictEqual(ghCalls(w, 'api').length, BOARD_PAGES.length, 'it asked for the pages itself rather than answering without them');
 
     // What it drove to the end is the board itself, not a copy of one.
     const after = await getJson(c, '/api/board');
-    expect(after.body.issues.length, 'the sweep the brief settled is what everyone else now reads').toBe(3);
-    expect(after.body.repos[0].loading, 'finished, and saying so by saying nothing').toBe(undefined);
+    assert.strictEqual(after.body.issues.length, 3, 'the sweep the brief settled is what everyone else now reads');
+    assert.strictEqual(after.body.repos[0].loading, undefined, 'finished, and saying so by saying nothing');
     cleanup(w.root);
   });
 
@@ -88,17 +89,17 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/brief');
-    expect(body.findings.title, 'what yesterday produced').toBe('daily: 2026-08-02');
-    expect(body.findings.url, 'linked to the post itself').toBe('https://github.com/owner/private-home/discussions/2');
+    assert.strictEqual(body.findings.title, 'daily: 2026-08-02', 'what yesterday produced');
+    assert.strictEqual(body.findings.url, 'https://github.com/owner/private-home/discussions/2', 'linked to the post itself');
     // The week rides on Mondays only, which is a fact about the day this suite
     // runs on - the rule itself is summaries.test.js's.
-    expect('week' in body, 'and the rollup only on a Monday').toBe(new Date().getDay() === 1);
+    assert.strictEqual('week' in body, new Date().getDay() === 1, 'and the rollup only on a Monday');
 
     const asked = () => w.calls.filter((call) => call.join(' ').includes('discussions(first')).length;
     const first = asked();
-    expect(first >= 1, 'the summaries were read').toBeTruthy();
+    assert.ok(first >= 1, 'the summaries were read');
     await getJson(c, '/api/brief');
-    expect(asked(), 'a second poll inside the minute was served from memory').toBe(first);
+    assert.strictEqual(asked(), first, 'a second poll inside the minute was served from memory');
     cleanup(w.root);
   });
 
@@ -119,10 +120,10 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/brief');
-    expect(body.history.length, 'the two mornings that recorded themselves').toBe(2);
-    expect(body.history.map((entry) => entry.date).join(','), 'oldest first, the order a chart draws in').toBe('2026-08-01,2026-08-03');
-    expect(body.history[1].totals.open, 'and the numbers each one carried').toBe(12);
-    expect(body.closedDay, 'while today’s closed count comes from the sweep, not from the history').toBe(0);
+    assert.strictEqual(body.history.length, 2, 'the two mornings that recorded themselves');
+    assert.deepStrictEqual(body.history.map((entry) => entry.date), ['2026-08-01', '2026-08-03'], 'oldest first, the order a chart draws in');
+    assert.strictEqual(body.history[1].totals.open, 12, 'and the numbers each one carried');
+    assert.strictEqual(body.closedDay, 0, 'while today’s closed count comes from the sweep, not from the history');
     cleanup(w.root);
   });
 
@@ -149,11 +150,11 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/brief');
-    expect(body.documents.length, 'the morning and the summary beside it').toBe(2);
-    expect(body.documents[0].kind, 'newest first, and each one says what it is').toBe('brief');
-    expect(body.documents[0].body, 'carrying the text, with the machine markers off it').toBe('HEADLINE: today.');
-    expect(body.documents[0].url, 'and the post it can be opened on').toBe('https://github.com/owner/private-home/discussions/3');
-    expect(w.calls.filter((call) => call.join(' ').includes('discussions(first')).length, 'the summaries read and the one the series and the archive share - the archive adds no round trip').toBe(2);
+    assert.strictEqual(body.documents.length, 2, 'the morning and the summary beside it');
+    assert.strictEqual(body.documents[0].kind, 'brief', 'newest first, and each one says what it is');
+    assert.strictEqual(body.documents[0].body, 'HEADLINE: today.', 'carrying the text, with the machine markers off it');
+    assert.strictEqual(body.documents[0].url, 'https://github.com/owner/private-home/discussions/3', 'and the post it can be opened on');
+    assert.strictEqual(w.calls.filter((call) => call.join(' ').includes('discussions(first')).length, 2, 'the summaries read and the one the series and the archive share - the archive adds no round trip');
     cleanup(w.root);
   });
 
@@ -172,14 +173,14 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/brief');
-    expect(body.briefFreshness.state, 'the newest morning is long past').toBe('stale');
-    expect(body.briefFreshness.date, 'and the payload names the day it was').toBe('2026-08-03');
-    expect(w.calls.filter((call) => call.join(' ').includes('discussions(first')).length, 'the summaries read and the history read, as before - the freshness adds no round trip of its own').toBe(2);
+    assert.strictEqual(body.briefFreshness.state, 'stale', 'the newest morning is long past');
+    assert.strictEqual(body.briefFreshness.date, '2026-08-03', 'and the payload names the day it was');
+    assert.strictEqual(w.calls.filter((call) => call.join(' ').includes('discussions(first')).length, 2, 'the summaries read and the history read, as before - the freshness adds no round trip of its own');
 
     w.discussions = [];
     const empty = await start(w);
     t.after(() => empty.stop());
-    expect((await getJson(empty, '/api/brief')).body.briefFreshness.state, 'a home repo that has published no brief carrying a block has never published one').toBe('never');
+    assert.strictEqual((await getJson(empty, '/api/brief')).body.briefFreshness.state, 'never', 'a home repo that has published no brief carrying a block has never published one');
     cleanup(w.root);
   });
 
@@ -196,15 +197,13 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/brief');
-    expect(body.ok, 'the sweep itself answered, so the brief is a brief').toBe(true);
-    expect(body.history, 'the series could not be read').toBe(null);
-    expect(body.documents, 'and neither could the mornings themselves').toBe(null);
-    expect(/^GitHub rate limit hit for this token; resets at /.test(body.historyReason),
-      `the payload names the limit: ${body.historyReason}`).toBeTruthy();
-    expect(/^GitHub rate limit hit for this token; resets at /.test(body.summariesReason),
-      `and so does the summaries read beside it: ${body.summariesReason}`).toBeTruthy();
-    expect(body.findings, 'with nothing to say about yesterday').toBe(null);
-    expect(body.briefFreshness.state, 'a read that failed judges no morning').toBe('unreadable');
+    assert.strictEqual(body.ok, true, 'the sweep itself answered, so the brief is a brief');
+    assert.strictEqual(body.history, null, 'the series could not be read');
+    assert.strictEqual(body.documents, null, 'and neither could the mornings themselves');
+    assert.match(body.historyReason, /^GitHub rate limit hit for this token; resets at /, `the payload names the limit: ${body.historyReason}`);
+    assert.match(body.summariesReason, /^GitHub rate limit hit for this token; resets at /, `and so does the summaries read beside it: ${body.summariesReason}`);
+    assert.strictEqual(body.findings, null, 'with nothing to say about yesterday');
+    assert.strictEqual(body.briefFreshness.state, 'unreadable', 'a read that failed judges no morning');
     cleanup(w.root);
   });
 
@@ -213,11 +212,11 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/brief');
-    expect(status, 'ok').toBe(200);
-    expect(body.findings, 'there is nowhere to read a summary from').toBe(null);
-    expect(body.history, 'and no history - a read that could not be made is null, never an empty series').toBe(null);
-    expect(body.briefFreshness.state, 'so the freshness is unreadable rather than stale or fine').toBe('unreadable');
-    expect(w.calls.filter((call) => call.join(' ').includes('discussions(first')).length, 'and nothing was asked of GitHub').toBe(0);
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.findings, null, 'there is nowhere to read a summary from');
+    assert.strictEqual(body.history, null, 'and no history - a read that could not be made is null, never an empty series');
+    assert.strictEqual(body.briefFreshness.state, 'unreadable', 'so the freshness is unreadable rather than stale or fine');
+    assert.strictEqual(w.calls.filter((call) => call.join(' ').includes('discussions(first')).length, 0, 'and nothing was asked of GitHub');
     cleanup(w.root);
   });
 
@@ -226,12 +225,12 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/board');
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'the sweep succeeded').toBe(true);
-    expect(body.issues.length, 'both issues').toBe(2);
-    expect(body.issues[0].status, 'labels parsed').toBe('specced');
-    expect(body.issues[0].agentOk, 'the runway badge').toBe(true);
-    expect(body.issues[1].priority, 'priority parsed').toBe('high');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'the sweep succeeded');
+    assert.strictEqual(body.issues.length, 2, 'both issues');
+    assert.strictEqual(body.issues[0].status, 'specced', 'labels parsed');
+    assert.strictEqual(body.issues[0].agentOk, true, 'the runway badge');
+    assert.strictEqual(body.issues[1].priority, 'high', 'priority parsed');
     cleanup(w.root);
   });
 
@@ -244,33 +243,32 @@ describe('tower/api/server: the read endpoints', () => {
     t.after(() => c.stop());
 
     const first = await getJson(c, '/api/board');
-    expect(first.body.issues.length, 'the page that had arrived is what the first read gets').toBe(1);
-    expect(first.body.repos[0].loading, 'with the repo saying its issues are still coming').toBe(true);
-    expect(first.body.repos[0].totalCount, 'which is what the progress line counts against').toBe(3);
+    assert.strictEqual(first.body.issues.length, 1, 'the page that had arrived is what the first read gets');
+    assert.strictEqual(first.body.repos[0].loading, true, 'with the repo saying its issues are still coming');
+    assert.strictEqual(first.body.repos[0].totalCount, 3, 'which is what the progress line counts against');
     // That body is the proof the request did not wait for the last page:
     // a read held until the sweep ended could only have answered with all three.
 
     // The page's next poll, without the page. Bounded, so a sweep that never
     // finishes fails here instead of hanging the suite.
-    const body = await sweptBoard(c, first.body);
-    expect(body.issues.length, 'the finished board carries both pages').toBe(3);
-    expect(body.repos[0].loading, 'and no progress at all - the line clears by being absent').toBe(undefined);
-    expect(body.repos[0].truncated, 'the repo was swept to the end').toBe(false);
-    expect(ghCalls(w, 'api').length, 'every page was asked for, behind the answer').toBe(BOARD_PAGES.length);
+    const body = await sweptBoard(t, c, first.body);
+    assert.strictEqual(body.issues.length, 3, 'the finished board carries both pages');
+    assert.strictEqual(body.repos[0].loading, undefined, 'and no progress at all - the line clears by being absent');
+    assert.strictEqual(body.repos[0].truncated, false, 'the repo was swept to the end');
+    assert.strictEqual(ghCalls(w, 'api').length, BOARD_PAGES.length, 'every page was asked for, behind the answer');
     cleanup(w.root);
   });
 
-  test('/api/sessions serves the live crew', async (t) => {
+  test('/api/sessions serves the live crew from the crew record', async (t) => {
     const w = mkWorld();
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/sessions');
-    expect(status, 'ok').toBe(200);
-    expect(body.length, 'one marker').toBe(1);
-    expect(body[0].claudePid, 'the pid from the marker name').toBe(5001);
-    expect(body[0].chatName, 'the transcript title').toBe('The tower build');
-    expect(body[0].state, 'fresh transcript, live assertion').toBe('working');
-    expect(body[0].model, 'from the statusline cache').toBe('claude-opus-5');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.length, 1, 'one record');
+    assert.strictEqual(body[0].chatName, 'The tower build', 'the transcript title');
+    assert.strictEqual(body[0].state, 'working', 'a fresh transcript');
+    assert.deepStrictEqual([body[0].model, body[0].effort], ['claude-opus-5', 'high'], 'the record\'s model and effort');
     cleanup(w.root);
   });
 
@@ -279,12 +277,12 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/health');
-    expect(status, 'ok').toBe(200);
-    expect(tiles(body).length, 'one tile').toBe(1);
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(tiles(body).length, 1, 'one tile');
     const health = body[gitPath(w.repo)];
-    expect(health.unreleasedEntries, 'one [Unreleased] bullet').toBe(1);
-    expect(health.uncommitted, 'a clean fixture').toBe(0);
-    expect(health.unpushed, 'no upstream is null, not zero').toBe(null);
+    assert.strictEqual(health.unreleasedEntries, 1, 'one [Unreleased] bullet');
+    assert.strictEqual(health.uncommitted, 0, 'a clean fixture');
+    assert.strictEqual(health.unpushed, null, 'no upstream is null, not zero');
     cleanup(w.root);
   });
 
@@ -293,11 +291,11 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/health');
-    expect(body.meta && typeof body.meta === 'object', 'the payload carries a meta block').toBeTruthy();
-    expect(/^[0-9a-f]{40}$/.test(body.meta.bootCommit), 'the commit the process booted from').toBeTruthy();
-    expect(body.meta.currentHead, 'and the checkout is at that same commit').toBe(body.meta.bootCommit);
-    expect(!Number.isNaN(new Date(body.meta.startedAt).getTime()), 'with a readable start time').toBeTruthy();
-    expect(tiles(body).length, 'beside the per-repo map, which is untouched').toBe(1);
+    assert.ok(body.meta && typeof body.meta === 'object', 'the payload carries a meta block');
+    assert.match(body.meta.bootCommit, /^[0-9a-f]{40}$/, 'the commit the process booted from');
+    assert.strictEqual(body.meta.currentHead, body.meta.bootCommit, 'and the checkout is at that same commit');
+    assert.ok(!Number.isNaN(new Date(body.meta.startedAt).getTime()), 'with a readable start time');
+    assert.strictEqual(tiles(body).length, 1, 'beside the per-repo map, which is untouched');
     cleanup(w.root);
   });
 
@@ -308,9 +306,9 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await getJson(c, '/api/health');
-    expect(body.meta.bootCommit, 'the boot capture is the OLD commit').toBe('a'.repeat(40));
-    expect(body.meta.currentHead, 'and the live read is what is on disk now').toBe('b'.repeat(40));
-    expect(body.meta.bootCommit !== body.meta.currentHead, 'which is the staleness the page reads').toBeTruthy();
+    assert.strictEqual(body.meta.bootCommit, 'a'.repeat(40), 'the boot capture is the OLD commit');
+    assert.strictEqual(body.meta.currentHead, 'b'.repeat(40), 'and the live read is what is on disk now');
+    assert.notStrictEqual(body.meta.bootCommit, body.meta.currentHead, 'which is the staleness the page reads');
     cleanup(w.root);
   });
 
@@ -320,10 +318,10 @@ describe('tower/api/server: the read endpoints', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/health');
-    expect(status, 'the endpoint still answers').toBe(200);
-    expect(body.meta.bootCommit, 'nothing was captured at boot').toBe(null);
-    expect(body.meta.currentHead, 'and nothing can be read now').toBe(null);
-    expect(tiles(body).length, 'the readings are unaffected').toBe(1);
+    assert.strictEqual(status, 200, 'the endpoint still answers');
+    assert.strictEqual(body.meta.bootCommit, null, 'nothing was captured at boot');
+    assert.strictEqual(body.meta.currentHead, null, 'and nothing can be read now');
+    assert.strictEqual(tiles(body).length, 1, 'the readings are unaffected');
     cleanup(w.root);
   });
 });

@@ -1,10 +1,11 @@
 // The world beneath the kit's hooks module for the test/mods/*.test.ts wiring
-// suites: a file tree, git, gh, the engine scripts, the store and the session,
-// each answered from memory through the test kit's `on`. World paths live
+// suites: a file tree, git, gh, the engine scripts (the owner-pass program's edits applied in memory), the store (`opts.storeFails` refusing
+// its writes) and the session, each answered from memory through the test kit's `on`. World paths live
 // under /w/; any other path is the kit's own folder, answered from KIT.
 
 import { mock } from 'claude-code/testing'
 import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID } from './mod-fixtures.mjs'
+import { promptEdits } from '../../hooks/mods/markers.js'
 
 export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID } from './mod-fixtures.mjs'
 
@@ -36,6 +37,9 @@ const KIT_DEFAULT: Record<string, string> = {
   'workflow/changelog/lint.js': '// linter\n',
   'docs/project-state.md': '# project state\n',
 }
+
+// The program safety:owner-pass runs for an owner prompt's passes.
+const PASS_PROGRAM = '/workflow/identity/pass-write.js'
 
 // The most bytes one engine read answers.
 const READ_MAX = 4 * 1024 * 1024
@@ -372,6 +376,19 @@ export const mkWorld = (on: any, opts: any = {}) => {
       }
       return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
     }
+    // `node <kit>/workflow/identity/pass-write.js <request>`: the prompt's edits (promptEdits, the program's own)
+    // applied to `files`, null removing a file; `opts.passWrite` an `{ exitCode, stderr }` answer instead, writing nothing.
+    const wrote = argv.findIndex((a) => a.endsWith(PASS_PROGRAM))
+    if (wrote >= 0) {
+      if (opts.passWrite) return ok('', opts.passWrite.stderr ?? '', opts.passWrite.exitCode)
+      const { session, home, said } = JSON.parse(argv[wrote + 1])
+      for (const { path, edit } of promptEdits(session, home, said)) {
+        const text = edit(files.get(path) ?? null)
+        if (text === null) files.delete(path)
+        else files.set(path, text)
+      }
+      return ok()
+    }
     // `node <kit>/workflow/batch/feed.js <request>`: `opts.feed[op]`'s answer (a `feedAnswer`, its `writes` the
     // files the run leaves written; `unstarted` for a run that does not start; `timedOut` for one past its limit),
     // else a done request: `{}`.
@@ -422,7 +439,12 @@ export const mkWorld = (on: any, opts: any = {}) => {
   on('env.set', ($: any, e: any) => { world.envSets.push({ name: e.name, value: e.value }); env[e.name] = e.value; return { value: undefined } })
   mock.clock(on, { now })
   on('store.get', ($: any, e: any) => ({ value: world.store.get(e.key) }))
-  on('store.set', ($: any, e: any) => { world.store.set(e.key, e.value); return { value: undefined } })
+  // `opts.storeFails`: every store write refused, as the engine answers when it cannot keep a key.
+  on('store.set', ($: any, e: any) => {
+    if (opts.storeFails) return { deny: `store.set: the store cannot keep '${e.key}'` }
+    world.store.set(e.key, e.value)
+    return { value: undefined }
+  })
   on('store.delete', ($: any, e: any) => { world.store.delete(e.key); return { value: undefined } })
   on('store.keys', () => ({ value: [...world.store.keys()] }))
   on('session.model', () => ({ value: world.model }))
@@ -570,6 +592,9 @@ export const feedRequests = (w: any) => w.runs('/workflow/batch/feed.js').map((c
   return feedRequest(c.argv[at + 1])
 })
 
+/** The request of each `workflow/identity/pass-write.js` run the world saw, in order. */
+export const passRequests = (w: any) => w.runs(PASS_PROGRAM).map((c: any) => JSON.parse(c.argv[c.argv.findIndex((a: string) => a.endsWith(PASS_PROGRAM)) + 1]))
+
 /** A repo root's batch plan file. */
 export const planPath = (root: string) => `${root}/.workkit/agents/batch.json`
 
@@ -579,11 +604,17 @@ export const planFile = (root: string, ...batches: any[]) => ({ [planPath(root)]
 /** SID's plan marker in the machine folder, the repo root of its project root; a marker's key spells `-` as `_`. */
 export const BATCH_HOME = `${HOME}/.workkit/markers/claude-batch-home/sess_1`
 
-/** REPO's batch refresh marker in the machine folder, keyed by the root's SHA-1: when the hook last started `start`. */
-export const BATCH_FRESH = `${HOME}/.workkit/markers/claude-batch-fresh/2d98e56dc36b7431b8f668bf4d7715c564698d73`
+/** The SHA-1 of REPO (/w/repo), the key of every marker and cache name REPO has. */
+export const REPO_SHA1 = '2d98e56dc36b7431b8f668bf4d7715c564698d73'
 
-// A gh journal in the machine's journal folder: every file there is read after a Bash call.
-const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/2d98e56dc36b7431b8f668bf4d7715c564698d73`
+/** REPO's batch refresh marker in the machine folder, keyed by the root's SHA-1: when the hook last started `start`. */
+export const BATCH_FRESH = `${HOME}/.workkit/markers/claude-batch-fresh/${REPO_SHA1}`
+
+/** REPO's gh journal in the machine's journal folder, keyed by the root's SHA-1: every file there is read after a Bash call. */
+export const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${REPO_SHA1}`
+
+/** The session store key a Stop's notes are kept under for the next prompt, SID's unless `sid` names another. */
+export const stopNotesKey = (sid = SID) => `workkit:${sid}:stop-notes`
 let journaledCalls = 0
 
 /**

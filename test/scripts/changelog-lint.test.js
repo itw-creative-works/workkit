@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../lib/harness');
 const { shellPath } = require('../lib/platform');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
@@ -30,13 +31,13 @@ describe('script-shell: the CHANGELOG check before a bare root run', { skip: ski
     const repo = mkRepo({ scripts: { test: 'exit 0' } }, { 'CHANGELOG.md': HEAD });
     fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), `${HEAD}- [#4](https://github.com/o/r/issues/4) - A new entry.\n`);
     const out = npm(world, repo, ['test'], world.wrapper, { WORKFLOW_DIR: shellPath(engine) });
-    expect(out.code, `the stand-in's failure is the answer, got: ${out.out}|${out.err}`).toBe(1);
-    expect(out.err.includes('the stand-in linter said no'), `its words reach the message, got: ${out.err}`).toBeTruthy();
+    assert.strictEqual(out.code, 1, `the stand-in's failure is the answer, got: ${out.out}|${out.err}`);
+    assert.ok(out.err.includes('the stand-in linter said no'), `its words reach the message, got: ${out.err}`);
     const calls = readArgv(argvFile);
-    expect(calls.length, `the linter ran once, got: ${fmtCalls(calls)}`).toBe(1);
+    assert.strictEqual(calls.length, 1, `the linter ran once, got: ${fmtCalls(calls)}`);
     const [[changelog, ...rest]] = calls;
-    expect(changelog.replace(/\\/g, '/').endsWith('/CHANGELOG.md'), `it was handed the repo's CHANGELOG, got: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(rest, 'judging only the added lines').toEqual(['--added-only']);
+    assert.ok(changelog.replace(/\\/g, '/').endsWith('/CHANGELOG.md'), `it was handed the repo's CHANGELOG, got: ${fmtCalls(calls)}`);
+    assert.deepStrictEqual(rest, ['--added-only'], 'judging only the added lines');
     cleanup(world.root); cleanup(repo);
   });
 });

@@ -4,7 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { readStamp, kitVersion } = require('../../lib/version-stamp');
 const {
   KIT_DIR, cleanup, git, mkRemote, mkWorld, setup, seeded, mkKitCopy, commitKit, kitCommitted, STAMP,
@@ -26,13 +27,13 @@ describe('workflow/home: the version stamp', () => {
 
     const { code, out, err } = seeded(world);
     const said = out + err;
-    expect(code, `the caller is told nothing was written: ${said}`).toBe(1);
-    expect(said.includes('carries workkit 99.0.0'), `it names what the clone carries: ${said}`).toBeTruthy();
-    expect(said.includes(`this kit is ${kitVersion()}`), `and what this kit is: ${said}`).toBeTruthy();
-    expect(/not downgrading/.test(said), `and what it refused to do: ${said}`).toBeTruthy();
-    expect(/workkit update/.test(said), `with the command that fixes it: ${said}`).toBeTruthy();
-    expect(fs.readFileSync(dest, 'utf8'), 'the newer copy stands').toBe('# the newer machine’s runner\n');
-    expect(stampOf(world), 'and so does its stamp').toBe('99.0.0');
+    assert.strictEqual(code, 1, `the caller is told nothing was written: ${said}`);
+    assert.ok(said.includes('carries workkit 99.0.0'), `it names what the clone carries: ${said}`);
+    assert.ok(said.includes(`this kit is ${kitVersion()}`), `and what this kit is: ${said}`);
+    assert.match(said, /not downgrading/, `and what it refused to do: ${said}`);
+    assert.match(said, /workkit update/, `with the command that fixes it: ${said}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), '# the newer machine’s runner\n', 'the newer copy stands');
+    assert.strictEqual(stampOf(world), '99.0.0', 'and so does its stamp');
     cleanup(world.root);
   });
 
@@ -44,9 +45,9 @@ describe('workflow/home: the version stamp', () => {
     fs.writeFileSync(dest, '# last month’s runner\n');
 
     const { code, out, err } = seeded(world);
-    expect(code, `it wrote: ${out}${err}`).toBe(0);
-    expect(fs.readFileSync(dest, 'utf8'), 'the drift is healed from the kit’s committed copy').toBe(kitCommitted(world, 'jobs/morning.js'));
-    expect(stampOf(world), 'and the clone now says which kit wrote it').toBe(kitVersion());
+    assert.strictEqual(code, 0, `it wrote: ${out}${err}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), kitCommitted(world, 'jobs/morning.js'), 'the drift is healed from the kit’s committed copy');
+    assert.strictEqual(stampOf(world), kitVersion(), 'and the clone now says which kit wrote it');
     cleanup(world.root);
   });
 
@@ -56,12 +57,12 @@ describe('workflow/home: the version stamp', () => {
     const world = mkWorld();
     world.env.WORKKIT_KIT_DIR = mkKitCopy(world.root);
     seeded(world);
-    expect(stampOf(world), 'nothing to stamp with, so nothing is stamped').toBe(null);
+    assert.strictEqual(stampOf(world), null, 'nothing to stamp with, so nothing is stamped');
 
     fs.writeFileSync(path.join(world.tower, STAMP), '99.0.0\n');
     fs.writeFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), '# drifted\n');
     const { code, out, err } = seeded(world);
-    expect(code, `the seed still runs: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `the seed still runs: ${out}${err}`);
     cleanup(world.root);
   });
 
@@ -79,9 +80,9 @@ describe('workflow/home: the version stamp', () => {
     git(world.tower, '-c', 'user.name=other', '-c', 'user.email=other@localhost', 'commit', '-q', '-m', 'chore(home): the other machine');
 
     const { out, err } = setup(world);
-    expect(/not downgrading/.test(out + err), `the second setup refuses: ${out}${err}`).toBeTruthy();
-    expect(spawnSync('git', ['-C', world.tower, 'log', '-1', '--pretty=%s'], { encoding: 'utf8' }).stdout.trim(), 'and wrote no commit of its own over it').toBe('chore(home): the other machine');
-    expect(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), 'the newer runner is still what the clone carries').toBe('# the newer machine’s runner\n');
+    assert.match(out + err, /not downgrading/, `the second setup refuses: ${out}${err}`);
+    assert.strictEqual(spawnSync('git', ['-C', world.tower, 'log', '-1', '--pretty=%s'], { encoding: 'utf8' }).stdout.trim(), 'chore(home): the other machine', 'and wrote no commit of its own over it');
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), '# the newer machine’s runner\n', 'the newer runner is still what the clone carries');
     cleanup(world.root);
   });
 
@@ -101,8 +102,8 @@ describe('workflow/home: the version stamp', () => {
     commitKit(kit, 'chore(release): 1.2.3');
     writeVersion(kit, '9.9.9');
     const { code, out, err } = seeded(world);
-    expect(code, `the seed ran: ${out}${err}`).toBe(0);
-    expect(stampOf(world), 'the clone is stamped with the committed version').toBe('1.2.3');
+    assert.strictEqual(code, 0, `the seed ran: ${out}${err}`);
+    assert.strictEqual(stampOf(world), '1.2.3', 'the clone is stamped with the committed version');
     cleanup(world.root);
   });
 
@@ -119,12 +120,12 @@ describe('workflow/home: the version stamp', () => {
 
     const { code, out, err } = seeded(world);
     const said = out + err;
-    expect(code, `the caller is told nothing was written: ${said}`).toBe(1);
-    expect(said.includes('carries workkit 1.2.4'), `it names what the clone carries: ${said}`).toBeTruthy();
-    expect(said.includes('this kit is 1.2.3'), `and the committed version this kit is: ${said}`).toBeTruthy();
-    expect(/not downgrading/.test(said), `and what it refused to do: ${said}`).toBeTruthy();
-    expect(fs.readFileSync(dest, 'utf8'), 'the clone’s runner is untouched').toBe('# the newer machine’s runner\n');
-    expect(stampOf(world), 'and so is its stamp').toBe('1.2.4');
+    assert.strictEqual(code, 1, `the caller is told nothing was written: ${said}`);
+    assert.ok(said.includes('carries workkit 1.2.4'), `it names what the clone carries: ${said}`);
+    assert.ok(said.includes('this kit is 1.2.3'), `and the committed version this kit is: ${said}`);
+    assert.match(said, /not downgrading/, `and what it refused to do: ${said}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), '# the newer machine’s runner\n', 'the clone’s runner is untouched');
+    assert.strictEqual(stampOf(world), '1.2.4', 'and so is its stamp');
     cleanup(world.root);
   });
 
@@ -142,18 +143,17 @@ describe('workflow/home: the version stamp', () => {
 
     const refused = seeded(world);
     const said = refused.out + refused.err;
-    expect(refused.code, `the caller is told nothing was written: ${said}`).toBe(1);
-    expect(said.includes('the clone carries workkit 1.2.3 and this kit is 1.2.3-rc.1; not downgrading'),
-      `in today's words: ${said}`).toBeTruthy();
-    expect(fs.readFileSync(dest, 'utf8'), 'the release’s runner stands').toBe('# the release’s runner\n');
+    assert.strictEqual(refused.code, 1, `the caller is told nothing was written: ${said}`);
+    assert.ok(said.includes('the clone carries workkit 1.2.3 and this kit is 1.2.3-rc.1; not downgrading'), `in today's words: ${said}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), '# the release’s runner\n', 'the release’s runner stands');
 
     // The other way round, the release is the newer kit and writes.
     writeVersion(kit, '1.2.3');
     commitKit(kit, 'chore(release): 1.2.3');
     fs.writeFileSync(path.join(world.tower, STAMP), '1.2.3-rc.1\n');
     const wrote = seeded(world);
-    expect(wrote.code, `the release writes over its candidate: ${wrote.out}${wrote.err}`).toBe(0);
-    expect(stampOf(world), 'and stamps the clone with itself').toBe('1.2.3');
+    assert.strictEqual(wrote.code, 0, `the release writes over its candidate: ${wrote.out}${wrote.err}`);
+    assert.strictEqual(stampOf(world), '1.2.3', 'and stamps the clone with itself');
     cleanup(world.root);
   });
 
@@ -162,8 +162,8 @@ describe('workflow/home: the version stamp', () => {
     world.env.WORKKIT_KIT_DIR = mkKitCopy(world.root);
     writeVersion(world.env.WORKKIT_KIT_DIR, '4.5.6');
     const { code, out, err } = seeded(world);
-    expect(code, `the seed ran: ${out}${err}`).toBe(0);
-    expect(stampOf(world), 'the folder’s manifest is the version').toBe('4.5.6');
+    assert.strictEqual(code, 0, `the seed ran: ${out}${err}`);
+    assert.strictEqual(stampOf(world), '4.5.6', 'the folder’s manifest is the version');
     cleanup(world.root);
   });
 });

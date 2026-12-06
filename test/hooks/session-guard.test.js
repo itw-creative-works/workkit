@@ -3,7 +3,8 @@
 // of a queue, short bullets and few lines. The wiring cases are
 // test/mods/post-tool-use.test.ts.
 
-const { describe, test, expect, WORKKIT_DIR: W } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, WORKKIT_DIR: W } = require('../lib/harness');
 const { mods, textOf, sessionFacts } = require('../lib/mods-inputs');
 
 const SESSION = `/w/repo/${W}/agents/session.md`;
@@ -16,21 +17,21 @@ const notes = (n) => Array.from({ length: n }, (_, i) => `- #${i}: a queued entr
 describe('session-guard: the line cap', () => {
   test('a session.md left over 40 content lines is bounced, count named', () => {
     const out = verdict(doc(notes(45)));
-    expect(out.includes('45 content lines'), `names the count, got: ${out}`).toBeTruthy();
-    expect(out.includes('40'), `names the cap, got: ${out}`).toBeTruthy();
-    expect(/queue, not a journal/.test(out), `says what the file is, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes('45 content lines'), `names the count, got: ${out}`);
+    assert.ok(out.includes('40'), `names the cap, got: ${out}`);
+    assert.match(out, /queue, not a journal/, `says what the file is, got: ${out}`);
   });
 
   test('a C:\\ spelled session.md gets the verdict the / spelling gets', () => {
     const file = `C:\\Users\\ian\\repo\\${W}\\agents\\session.md`;
     // The bounce names the file, so the two are compared with that name taken out.
     const unnamed = (out) => out.replace(/^session-guard: \S+/, 'session-guard: <file>');
-    expect(unnamed(verdict(doc(notes(45)), file)), 'over the cap, the same bounce').toBe(unnamed(verdict(doc(notes(45)))));
-    expect(verdict(doc(notes(45)), file).includes('45 content lines'), 'and it is a bounce').toBeTruthy();
+    assert.strictEqual(unnamed(verdict(doc(notes(45)), file)), unnamed(verdict(doc(notes(45)))), 'over the cap, the same bounce');
+    assert.ok(verdict(doc(notes(45)), file).includes('45 content lines'), 'and it is a bounce');
   });
 
   test('at the cap there is no bounce', () => {
-    expect(verdict(doc(notes(40))), 'silent').toBe('');
+    assert.strictEqual(verdict(doc(notes(40))), '', 'silent');
   });
 
   // Exactly 40 content lines beside the scaffolding: any scaffolding line
@@ -40,7 +41,7 @@ describe('session-guard: the line cap', () => {
       '# Session', '', '<!-- a seeded note about what this file is for -->', '', '## Active', ...notes(40), '',
       '## Queue', '', '> This file is a queue, not a journal.', '', '### A sub-heading', '', '## Notes', '',
     ].join('\n');
-    expect(verdict(text), 'scaffolding is not content').toBe('');
+    assert.strictEqual(verdict(text), '', 'scaffolding is not content');
   });
 });
 
@@ -48,33 +49,33 @@ describe('session-guard: the bullet cap', () => {
   test('a bullet over 350 chars is bounced, with its length and its head', () => {
     const long = `- #126 the entry that would not stop ${'x'.repeat(400)}`;
     const out = verdict(doc([long, '- #12: a short one.']));
-    expect(out.includes(`${long.length} chars`), `names the length ${long.length}, got: ${out}`).toBeTruthy();
-    expect(out.includes('350'), `names the cap, got: ${out}`).toBeTruthy();
-    expect(out.includes('#126 the entry that would not stop'), `names the offending bullet, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes(`${long.length} chars`), `names the length ${long.length}, got: ${out}`);
+    assert.ok(out.includes('350'), `names the cap, got: ${out}`);
+    assert.ok(out.includes('#126 the entry that would not stop'), `names the offending bullet, got: ${out}`);
   });
 
   test('a bullet at 350 chars passes', () => {
     const at = `- ${'x'.repeat(348)}`;
-    expect(at.length, 'the fixture is exactly at the cap').toBe(350);
-    expect(verdict(doc([at])), 'at the cap passes').toBe('');
+    assert.strictEqual(at.length, 350, 'the fixture is exactly at the cap');
+    assert.strictEqual(verdict(doc([at])), '', 'at the cap passes');
   });
 
   test('an indented `*` bullet is judged too', () => {
-    expect(verdict(doc([`  * ${'y'.repeat(400)}`])).length > 0, 'blocks').toBeTruthy();
+    assert.ok(verdict(doc([`  * ${'y'.repeat(400)}`])).length > 0, 'blocks');
   });
 
   test('a long line that is not a bullet is not judged as one', () => {
-    expect(verdict(doc([`#126 ${'z'.repeat(400)}`])), 'not a bullet').toBe('');
+    assert.strictEqual(verdict(doc([`#126 ${'z'.repeat(400)}`])), '', 'not a bullet');
   });
 });
 
 describe('session-guard: scope', () => {
   test('another file in .workkit/agents is ignored, however long', () => {
-    expect(verdict(doc(notes(60)), `/w/repo/${W}/agents/notes.md`), 'only session.md').toBe('');
+    assert.strictEqual(verdict(doc(notes(60)), `/w/repo/${W}/agents/notes.md`), '', 'only session.md');
   });
 
   test('a session.md outside .workkit/agents is ignored, however long', () => {
-    expect(verdict(doc(notes(60)), '/w/repo/docs/session.md'), 'only the agents folder').toBe('');
+    assert.strictEqual(verdict(doc(notes(60)), '/w/repo/docs/session.md'), '', 'only the agents folder');
   });
 
   // docs:session warns past the same bar from the same constants: the scaffolding
@@ -86,12 +87,12 @@ describe('session-guard: scope', () => {
       '# Session', '  ## indented heading', '> quote', '   > indented quote', '<!-- note -->', '  <!-- indented -->',
       '', '   ', '\t', ...notes(40),
     ];
-    expect(verdict(lines.join('\n')), 'the guard counts 40: at the cap').toBe('');
-    expect(note(lines.join('\n')), 'docs:session counts 40: no NOTE').toBe(false);
+    assert.strictEqual(verdict(lines.join('\n')), '', 'the guard counts 40: at the cap');
+    assert.strictEqual(note(lines.join('\n')), false, 'docs:session counts 40: no NOTE');
     const over = [...lines, '- #41: one more.'].join('\n');
-    expect(verdict(over).includes('41 content lines'), `one more is 41 to the guard, got: ${verdict(over)}`).toBeTruthy();
-    expect(note(over), 'and 41 to docs:session').toBe(true);
+    assert.ok(verdict(over).includes('41 content lines'), `one more is 41 to the guard, got: ${verdict(over)}`);
+    assert.strictEqual(note(over), true, 'and 41 to docs:session');
     const bullet = `- ${'x'.repeat(349)}`;
-    expect(verdict(doc([bullet])).includes('351 chars'), "the guard's bullet cap is 350").toBeTruthy();
+    assert.ok(verdict(doc([bullet])).includes('351 chars'), "the guard's bullet cap is 350");
   });
 });

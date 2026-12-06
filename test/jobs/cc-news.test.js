@@ -8,8 +8,9 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, before, after, WORKKIT_DIR, mkTmp,
+  describe, test, before, after, WORKKIT_DIR, mkTmp,
 } = require('../lib/harness');
 
 const { collectCcNews, fetchChangelog, renderCcNews, renderVersionMark, parseSections, topicOf } =
@@ -138,33 +139,33 @@ const ghCalls = (world) => world.calls.filter(([cmd]) => cmd === 'gh');
 describe('jobs/cc-news: parsing', () => {
   test('the release sections and their entries come out in file order', () => {
     const sections = parseSections(CHANGELOG);
-    expect(sections.length, 'three releases').toBe(3);
-    expect(sections[0].version, 'newest first, as published').toBe('2.1.220');
-    expect(sections[0].entries.length, 'with its entries').toBe(2);
-    expect(sections[2].entries[0], 'text without the bullet').toBe('Bug fixes and reliability improvements');
+    assert.strictEqual(sections.length, 3, 'three releases');
+    assert.strictEqual(sections[0].version, '2.1.220', 'newest first, as published');
+    assert.strictEqual(sections[0].entries.length, 2, 'with its entries');
+    assert.strictEqual(sections[2].entries[0], 'Bug fixes and reliability improvements', 'text without the bullet');
   });
 
   test('a heading that is not a version carries no entries', () => {
     const sections = parseSections('# Changelog\n\n- not a release\n\n## [Unreleased]\n\n- nor this\n');
-    expect(sections.length, 'nothing is a release').toBe(0);
+    assert.strictEqual(sections.length, 0, 'nothing is a release');
   });
 });
 
 describe('jobs/cc-news: the topic map', () => {
   test('entries file under the kit surface they name', () => {
-    expect(topicOf('Added a `DirectoryAdded` hook that fires mid-session'), 'hooks').toBe('hooks');
-    expect(topicOf('Added the `workflowSizeGuideline` settings key'), 'settings').toBe('settings');
-    expect(topicOf('Added HTTP status text to `claude mcp list` and MCP errors'), 'MCP').toBe('MCP');
-    expect(topicOf('Added the workflow size to the running status line'), 'statusline').toBe('statusline');
-    expect(topicOf('Set CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1 to disable nesting'), 'env vars are settings').toBe('settings');
-    expect(topicOf('Updated the claude-api skill to default to Opus 5'), 'skills').toBe('skills');
-    expect(topicOf('Fixed a plugin marketplace refresh'), 'plugins').toBe('plugins');
-    expect(topicOf('Raised the subagent spawn depth ceiling'), 'agents').toBe('agents');
+    assert.strictEqual(topicOf('Added a `DirectoryAdded` hook that fires mid-session'), 'hooks', 'hooks');
+    assert.strictEqual(topicOf('Added the `workflowSizeGuideline` settings key'), 'settings', 'settings');
+    assert.strictEqual(topicOf('Added HTTP status text to `claude mcp list` and MCP errors'), 'MCP', 'MCP');
+    assert.strictEqual(topicOf('Added the workflow size to the running status line'), 'statusline', 'statusline');
+    assert.strictEqual(topicOf('Set CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1 to disable nesting'), 'settings', 'env vars are settings');
+    assert.strictEqual(topicOf('Updated the claude-api skill to default to Opus 5'), 'skills', 'skills');
+    assert.strictEqual(topicOf('Fixed a plugin marketplace refresh'), 'plugins', 'plugins');
+    assert.strictEqual(topicOf('Raised the subagent spawn depth ceiling'), 'agents', 'agents');
   });
 
   test('everything else files under other: a bucket, never dropped', () => {
-    expect(topicOf('Bug fixes and reliability improvements'), 'housekeeping').toBe('other');
-    expect(topicOf('Fixed multi-line paste collapsing into one line'), 'paste').toBe('other');
+    assert.strictEqual(topicOf('Bug fixes and reliability improvements'), 'other', 'housekeeping');
+    assert.strictEqual(topicOf('Fixed multi-line paste collapsing into one line'), 'other', 'paste');
   });
 });
 
@@ -174,11 +175,11 @@ describe('jobs/cc-news: what is newer than the cursor', () => {
     const world = mkWorld();
     board(world, '2.1.219');
     const news = await collectIn(world);
-    expect(news.matches.length, 'both entries of the one newer release').toBe(2);
-    expect(news.matches[0].version, 'the version each shipped in').toBe('2.1.220');
-    expect(news.matches[0].topic, 'the hook entry files under hooks').toBe('hooks');
-    expect(news.matches[1].topic, 'the terminal fix files under other, not dropped').toBe('other');
-    expect(news.since, 'and the brief knows where it counted from').toBe('2.1.219');
+    assert.strictEqual(news.matches.length, 2, 'both entries of the one newer release');
+    assert.strictEqual(news.matches[0].version, '2.1.220', 'the version each shipped in');
+    assert.strictEqual(news.matches[0].topic, 'hooks', 'the hook entry files under hooks');
+    assert.strictEqual(news.matches[1].topic, 'other', 'the terminal fix files under other, not dropped');
+    assert.strictEqual(news.since, '2.1.219', 'and the brief knows where it counted from');
     cleanup(world.home);
   });
 
@@ -186,8 +187,8 @@ describe('jobs/cc-news: what is newer than the cursor', () => {
     const world = mkWorld();
     board(world, '2.1.218');
     const news = await collectIn(world);
-    expect(news.matches.length, 'all five entries of the two newer releases').toBe(5);
-    expect(news.matches.some((m) => /model picker/.test(m.entry)), 'the picker fix rides too: the digest judges, not the job').toBeTruthy();
+    assert.strictEqual(news.matches.length, 5, 'all five entries of the two newer releases');
+    assert.ok(news.matches.some((m) => /model picker/.test(m.entry)), 'the picker fix rides too: the digest judges, not the job');
     cleanup(world.home);
   });
 
@@ -195,8 +196,8 @@ describe('jobs/cc-news: what is newer than the cursor', () => {
     const world = mkWorld();
     board(world, '2.1.220');
     const news = await collectIn(world);
-    expect(news.matches.length, 'a quiet morning').toBe(0);
-    expect(renderCcNews(news), 'and no block at all').toBe('');
+    assert.strictEqual(news.matches.length, 0, 'a quiet morning');
+    assert.strictEqual(renderCcNews(news), '', 'and no block at all');
     cleanup(world.home);
   });
 
@@ -204,11 +205,11 @@ describe('jobs/cc-news: what is newer than the cursor', () => {
     const world = mkWorld();
     board(world, '2.1.219');
     const block = renderCcNews(await collectIn(world));
-    expect(/^\n--- CC NEWS ---\n/.test(block), 'it is a labeled block').toBeTruthy();
-    expect(/since 2\.1\.219, by topic:/.test(block), 'saying where it counted from').toBeTruthy();
-    expect(/\[hooks\]\n2\.1\.220: Added a `DirectoryAdded` hook/.test(block), `entries sit under their topic: ${block}`).toBeTruthy();
-    expect(/\[other\]\n2\.1\.220: Fixed copy-on-select/.test(block), `and other files last: ${block}`).toBeTruthy();
-    expect(block.indexOf('[hooks]') < block.indexOf('[other]'), 'kit surfaces before the rest').toBeTruthy();
+    assert.match(block, /^\n--- CC NEWS ---\n/, 'it is a labeled block');
+    assert.match(block, /since 2\.1\.219, by topic:/, 'saying where it counted from');
+    assert.match(block, /\[hooks\]\n2\.1\.220: Added a `DirectoryAdded` hook/, `entries sit under their topic: ${block}`);
+    assert.match(block, /\[other\]\n2\.1\.220: Fixed copy-on-select/, `and other files last: ${block}`);
+    assert.ok(block.indexOf('[hooks]') < block.indexOf('[other]'), 'kit surfaces before the rest');
     cleanup(world.home);
   });
 });
@@ -217,14 +218,13 @@ describe('jobs/cc-news: the cursor is the board', () => {
   test('the since is read off the latest published brief, over gh', async () => {
     const world = mkWorld();
     board(world, '2.1.219');
-    expect((await collectIn(world)).since, 'the line in the brief IS the cursor').toBe('2.1.219');
+    assert.strictEqual((await collectIn(world)).since, '2.1.219', 'the line in the brief IS the cursor');
     const calls = ghCalls(world);
-    expect(calls.length, `one board read: ${JSON.stringify(calls)}`).toBe(1);
+    assert.strictEqual(calls.length, 1, `one board read: ${JSON.stringify(calls)}`);
     const argv = calls[0].join(' ');
-    expect(/api graphql/.test(argv), 'through the GraphQL API').toBeTruthy();
-    expect(argv.includes(`owner=${SLUG.split('/')[0]}`) && argv.includes(`name=${SLUG.split('/')[1]}`),
-      `against the home repo the settings name: ${argv}`).toBeTruthy();
-    expect(/discussions\(first:/.test(argv), 'asking for its discussions').toBeTruthy();
+    assert.match(argv, /api graphql/, 'through the GraphQL API');
+    assert.ok(argv.includes(`owner=${SLUG.split('/')[0]}`) && argv.includes(`name=${SLUG.split('/')[1]}`), `against the home repo the settings name: ${argv}`);
+    assert.match(argv, /discussions\(first:/, 'asking for its discussions');
     cleanup(world.home);
   });
 
@@ -234,7 +234,7 @@ describe('jobs/cc-news: the cursor is the board', () => {
       { title: 'brief: 2026-07-29', body: renderVersionMark('2.1.219') },
       { title: 'brief: 2026-07-28', body: renderVersionMark('2.1.100') },
     ];
-    expect((await collectIn(world)).since, 'the board is newest first and the first brief answers').toBe('2.1.219');
+    assert.strictEqual((await collectIn(world)).since, '2.1.219', 'the board is newest first and the first brief answers');
     cleanup(world.home);
   });
 
@@ -245,7 +245,7 @@ describe('jobs/cc-news: the cursor is the board', () => {
       { title: 'daily: 2026-07-29', body: renderVersionMark('2.1.100') },
       { title: 'brief: 2026-07-28', body: renderVersionMark('2.1.219') },
     ];
-    expect((await collectIn(world)).since, 'the summary above it is passed over').toBe('2.1.219');
+    assert.strictEqual((await collectIn(world)).since, '2.1.219', 'the summary above it is passed over');
     cleanup(world.home);
   });
 
@@ -255,7 +255,7 @@ describe('jobs/cc-news: the cursor is the board', () => {
       { title: 'brief: 2026-07-29', body: 'HEADLINE: nothing to see.\n' },
       { title: 'brief: 2026-07-28', body: renderVersionMark('2.1.218') },
     ];
-    expect((await collectIn(world)).since, 'the line is what makes a brief a cursor').toBe('2.1.218');
+    assert.strictEqual((await collectIn(world)).since, '2.1.218', 'the line is what makes a brief a cursor');
     cleanup(world.home);
   });
 
@@ -270,14 +270,14 @@ describe('jobs/cc-news: the cursor is the board', () => {
     ));
     world.discussions = [...filler, { title: 'brief: 2026-06-01', body: renderVersionMark('2.1.218') }];
     const news = await collectIn(world);
-    expect(news.since, 'sixty posts deep is still inside the window').toBe('2.1.218');
-    expect(news.matches.length, 'so the entries in between are reported rather than seeded past').toBe(5);
-    expect(/discussions\(first:100/.test(ghCalls(world)[0].join(' ')), 'the window is the GraphQL maximum').toBeTruthy();
+    assert.strictEqual(news.since, '2.1.218', 'sixty posts deep is still inside the window');
+    assert.strictEqual(news.matches.length, 5, 'so the entries in between are reported rather than seeded past');
+    assert.match(ghCalls(world)[0].join(' '), /discussions\(first:100/, 'the window is the GraphQL maximum');
     cleanup(world.home);
   });
 
   test('the version line is the shape the runner publishes', () => {
-    expect(renderVersionMark('2.1.220'), 'greppable, and invisible when rendered').toBe('<!-- cc-news: 2.1.220 -->');
+    assert.strictEqual(renderVersionMark('2.1.220'), '<!-- cc-news: 2.1.220 -->', 'greppable, and invisible when rendered');
   });
 });
 
@@ -285,18 +285,18 @@ describe('jobs/cc-news: a first run seeds, it does not report', () => {
   test('an empty board is a first run: nothing reported, the latest carried', async () => {
     const world = mkWorld();
     const news = await collectIn(world);
-    expect(news.since, 'nothing has ever been published').toBe(null);
-    expect(news.matches.length, 'so the history is not dumped into the brief').toBe(0);
-    expect(news.version, 'and the brief about to publish carries the latest').toBe('2.1.220');
+    assert.strictEqual(news.since, null, 'nothing has ever been published');
+    assert.strictEqual(news.matches.length, 0, 'so the history is not dumped into the brief');
+    assert.strictEqual(news.version, '2.1.220', 'and the brief about to publish carries the latest');
     cleanup(world.home);
   });
 
   test('no home repo reads as a first run, and asks gh nothing', async () => {
     const world = mkWorld(CHANGELOG, { slug: null });
     const news = await collectIn(world);
-    expect(news.since, 'there is no board to read').toBe(null);
-    expect(ghCalls(world).length, 'so nothing was asked of it').toBe(0);
-    expect(news.version, 'the version is still there to publish').toBe('2.1.220');
+    assert.strictEqual(news.since, null, 'there is no board to read');
+    assert.strictEqual(ghCalls(world).length, 0, 'so nothing was asked of it');
+    assert.strictEqual(news.version, '2.1.220', 'the version is still there to publish');
     cleanup(world.home);
   });
 
@@ -304,7 +304,7 @@ describe('jobs/cc-news: a first run seeds, it does not report', () => {
     const world = mkWorld();
     board(world, '2.2.0');
     const news = await collectIn(world);
-    expect(news.version, 'an older source does not rewind the cursor').toBe('2.2.0');
+    assert.strictEqual(news.version, '2.2.0', 'an older source does not rewind the cursor');
     cleanup(world.home);
   });
 });
@@ -318,8 +318,8 @@ describe('jobs/cc-news: nothing on this machine records the cursor', () => {
     const seeded = JSON.stringify({ ccNews: { version: '1.0.0' }, homeCache: { [SLUG]: { repositoryId: 'R_1' } } });
     fs.writeFileSync(world.cacheFile, seeded);
     const news = await collectIn(world);
-    expect(news.since, 'the board answered, not the file').toBe('2.1.218');
-    expect(fs.readFileSync(world.cacheFile, 'utf8'), 'and the file is untouched').toBe(seeded);
+    assert.strictEqual(news.since, '2.1.218', 'the board answered, not the file');
+    assert.strictEqual(fs.readFileSync(world.cacheFile, 'utf8'), seeded, 'and the file is untouched');
     cleanup(world.home);
   });
 });
@@ -330,14 +330,14 @@ describe('jobs/cc-news: a failure is silent', () => {
   // short bound in place of the module's 20 seconds.
   test('the news read: a served text comes back whole, and a 404, a refused connection and a stall past the bound each answer null', async () => {
     const served = mkWorld();
-    expect(await fetchChangelog(served.source), 'the served text, as served').toBe(CHANGELOG);
+    assert.strictEqual(await fetchChangelog(served.source), CHANGELOG, 'the served text, as served');
     const missing = mkWorld();
     missing.status = 404;
-    expect(await fetchChangelog(missing.source), 'a 404').toBe(null);
-    expect(await fetchChangelog(await refusedSource()), 'a refused connection').toBe(null);
+    assert.strictEqual(await fetchChangelog(missing.source), null, 'a 404');
+    assert.strictEqual(await fetchChangelog(await refusedSource()), null, 'a refused connection');
     const stalled = mkWorld();
     stalled.stall = true;
-    expect(await fetchChangelog(stalled.source, 200), 'a stall past the bound').toBe(null);
+    assert.strictEqual(await fetchChangelog(stalled.source, 200), null, 'a stall past the bound');
     for (const world of [served, missing, stalled]) cleanup(world.home);
   });
 
@@ -346,9 +346,9 @@ describe('jobs/cc-news: a failure is silent', () => {
     const at = (name) => pathToFileURL(path.join(dir, name)).href;
     fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), CHANGELOG);
     fs.writeFileSync(path.join(dir, 'empty.md'), '');
-    expect(await fetchChangelog(at('CHANGELOG.md')), 'the file\'s text, as written').toBe(CHANGELOG);
-    expect(await fetchChangelog(at('missing.md')), 'a missing file').toBe(null);
-    expect(await fetchChangelog(at('empty.md')), 'an empty file').toBe(null);
+    assert.strictEqual(await fetchChangelog(at('CHANGELOG.md')), CHANGELOG, 'the file\'s text, as written');
+    assert.strictEqual(await fetchChangelog(at('missing.md')), null, 'a missing file');
+    assert.strictEqual(await fetchChangelog(at('empty.md')), null, 'an empty file');
   });
 
   test('a read that answers null reports nothing and carries the cursor forward', async () => {
@@ -356,18 +356,18 @@ describe('jobs/cc-news: a failure is silent', () => {
     board(world, '2.1.218');
     world.source = await refusedSource();
     const news = await collectIn(world);
-    expect(news.matches.length, 'no news').toBe(0);
-    expect(renderCcNews(news), 'no block').toBe('');
-    expect(news.version, 'and the published line repeats the board\'s version rather than rewinding it').toBe('2.1.218');
+    assert.strictEqual(news.matches.length, 0, 'no news');
+    assert.strictEqual(renderCcNews(news), '', 'no block');
+    assert.strictEqual(news.version, '2.1.218', 'and the published line repeats the board\'s version rather than rewinding it');
     cleanup(world.home);
   });
 
   test('an empty or unparseable body skips too', async () => {
     const empty = mkWorld('');
-    expect((await collectIn(empty)).version, 'an empty text has no version to carry').toBe(null);
+    assert.strictEqual((await collectIn(empty)).version, null, 'an empty text has no version to carry');
     cleanup(empty.home);
     const junk = mkWorld('<html><body>404: Not Found</body></html>\n');
-    expect((await collectIn(junk)).matches.length, 'and a page that is not a changelog has no releases').toBe(0);
+    assert.strictEqual((await collectIn(junk)).matches.length, 0, 'and a page that is not a changelog has no releases');
     cleanup(junk.home);
   });
 
@@ -378,9 +378,9 @@ describe('jobs/cc-news: a failure is silent', () => {
     const world = mkWorld();
     world.ghFail = new Error('gh: could not authenticate');
     const news = await collectIn(world);
-    expect(news.since, 'no board, no since').toBe(null);
-    expect(news.matches.length, 'so nothing is reported').toBe(0);
-    expect(news.version, 'and no line publishes: the last brief\'s cursor stands').toBe(null);
+    assert.strictEqual(news.since, null, 'no board, no since');
+    assert.strictEqual(news.matches.length, 0, 'so nothing is reported');
+    assert.strictEqual(news.version, null, 'and no line publishes: the last brief\'s cursor stands');
     cleanup(world.home);
   });
 
@@ -388,23 +388,23 @@ describe('jobs/cc-news: a failure is silent', () => {
     const world = mkWorld();
     world.ghOut = '{ not json';
     const junk = await collectIn(world);
-    expect(junk.since, 'nothing could be read').toBe(null);
-    expect(junk.version, 'and a failed read publishes no cursor').toBe(null);
+    assert.strictEqual(junk.since, null, 'nothing could be read');
+    assert.strictEqual(junk.version, null, 'and a failed read publishes no cursor');
     cleanup(world.home);
 
     const hidden = mkWorld();
     hidden.ghOut = '{"data":{"repository":null}}';
     const unseen = await collectIn(hidden);
-    expect(unseen.since, 'and so is a repo the token cannot see').toBe(null);
-    expect(unseen.version, 'which is a failure too, not an empty board').toBe(null);
+    assert.strictEqual(unseen.since, null, 'and so is a repo the token cannot see');
+    assert.strictEqual(unseen.version, null, 'which is a failure too, not an empty board');
     cleanup(hidden.home);
   });
 
   test('an unreadable settings file reads as no home repo', async () => {
     const world = mkWorld();
     fs.writeFileSync(path.join(world.workflowHome, 'settings.json'), '{ not json');
-    expect((await collectIn(world)).since, 'treated as never looked').toBe(null);
-    expect(ghCalls(world).length, 'and nothing was asked of gh').toBe(0);
+    assert.strictEqual((await collectIn(world)).since, null, 'treated as never looked');
+    assert.strictEqual(ghCalls(world).length, 0, 'and nothing was asked of gh');
     cleanup(world.home);
   });
 });

@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, seeded,
+  describe, test, mkTmp, seeded,
 } = require('../lib/harness');
 const { homeEnv, spawnSync } = require('../lib/platform');
 const { mods } = require('../lib/mods-inputs');
@@ -71,7 +72,7 @@ describe('changedSince: what a call changed', () => {
     const world = mkWorld();
     world.write('src.js', 'module.exports = 2;\n', AFTER);
     world.write('lib/new.js', 'module.exports = 3;\n', AFTER);
-    expect(JSON.stringify(await changed(world)), 'both, and nothing else').toBe(JSON.stringify(['lib/new.js', 'src.js']));
+    assert.deepStrictEqual(await changed(world), ['lib/new.js', 'src.js'], 'both, and nothing else');
   });
 
   test('a file last modified before the call began is not listed, though git shows it modified', async () => {
@@ -79,8 +80,8 @@ describe('changedSince: what a call changed', () => {
     world.write('old.js', 'module.exports = 9;\n', BEFORE);
     world.write('src.js', 'module.exports = 2;\n', AFTER);
     const status = world.git('status', '--porcelain');
-    expect(status.includes('old.js'), `git shows old.js modified, got: ${status}`).toBe(true);
-    expect(JSON.stringify(await changed(world)), 'old.js left out').toBe(JSON.stringify(['src.js']));
+    assert.strictEqual(status.includes('old.js'), true, `git shows old.js modified, got: ${status}`);
+    assert.deepStrictEqual(await changed(world), ['src.js'], 'old.js left out');
   });
 
   test('a file written and staged after the start is listed, a new one and a tracked one alike', async () => {
@@ -88,7 +89,7 @@ describe('changedSince: what a call changed', () => {
     world.write('src.js', 'module.exports = 2;\n', AFTER);
     world.write('lib/staged.js', 'module.exports = 4;\n', AFTER);
     world.git('add', 'src.js', 'lib/staged.js');
-    expect(JSON.stringify(await changed(world)), 'both staged files').toBe(JSON.stringify(['lib/staged.js', 'src.js']));
+    assert.deepStrictEqual(await changed(world), ['lib/staged.js', 'src.js'], 'both staged files');
   });
 
   test('the two .workkit files git ignores are listed when changed after the start, another ignored file never', async () => {
@@ -96,11 +97,11 @@ describe('changedSince: what a call changed', () => {
     world.write('.workkit/capture.md', '# capture\n\n- a thought\n', AFTER);
     world.write('.workkit/agents/session.md', '# session\n\nnotes\n', AFTER);
     world.write('build/out.js', 'x\n', AFTER);
-    expect(JSON.stringify(await changed(world)), 'the two, the build output left out').toBe(JSON.stringify(['.workkit/agents/session.md', '.workkit/capture.md']));
+    assert.deepStrictEqual(await changed(world), ['.workkit/agents/session.md', '.workkit/capture.md'], 'the two, the build output left out');
   });
 
   test('a call that changes no file lists nothing, the .workkit files included', async () => {
-    expect(JSON.stringify(await changed(mkWorld())), 'nothing').toBe('[]');
+    assert.deepStrictEqual(await changed(mkWorld()), [], 'nothing');
   });
 
   test('changedSince called twice with the same root and time answers the same list both times', async () => {
@@ -109,7 +110,7 @@ describe('changedSince: what a call changed', () => {
     world.write('.workkit/capture.md', '# capture\n\n- a thought\n', AFTER);
     const first = await mods('changed').changedSince(world.io, world.repo, START);
     const second = await mods('changed').changedSince(world.io, world.repo, START);
-    expect(JSON.stringify(second), 'the same list').toBe(JSON.stringify(first));
-    expect(JSON.stringify([...first].sort()), 'and it is the changed files').toBe(JSON.stringify(['.workkit/capture.md', 'src.js']));
+    assert.deepStrictEqual(second, first, 'the same list');
+    assert.deepStrictEqual([...first].sort(), ['.workkit/capture.md', 'src.js'], 'and it is the changed files');
   });
 });

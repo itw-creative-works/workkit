@@ -5,8 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_DEADLINE,
 } = require('./lib/harness');
 const { spawnSync, IS_WINDOWS } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
@@ -53,8 +54,8 @@ const reportOf = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'report.json
 /** Each line is on the driver's stderr and none on its stdout. */
 const onStderrOnly = (res, lines) => {
   for (const line of lines) {
-    expect(res.stderr, `${line} on stderr; output: ${res.output}`).toContain(line);
-    expect(res.stdout, `${line} kept off stdout`).not.toContain(line);
+    assert.ok(res.stderr.includes(line), `${line} on stderr; output: ${res.output}`);
+    assert.ok(!res.stdout.includes(line), `${line} kept off stdout`);
   }
 };
 
@@ -83,7 +84,8 @@ const WRITER_MS = 300;
 
 // The probe of the issue: a child writing on the inherited stdout while 3,000 cases report.
 const PROBE = String.raw`const { spawn } = require('node:${CP}');
-const { test, expect, before, after } = require(${JSON.stringify(HARNESS)});
+const assert = require('node:assert/strict');
+const { test, before, after } = require(${JSON.stringify(HARNESS)});
 let c;
 before(() => {
   c = spawn(process.execPath, ['-e', "const s='w'.repeat(9000)+'\\n'; const t=setInterval(()=>{for(let k=0;k<20;k++)process.stdout.write(s)},1); setTimeout(()=>{clearInterval(t)},${WRITER_MS})"], { stdio: 'inherit' });
@@ -93,7 +95,7 @@ for (let i = 0; i < 3000; i++) {
   test('case ' + i + ' ' + 'n'.repeat(200), async () => {
     if (i % 7 === 0) process.stdout.write('log ' + i + ' ' + 'm'.repeat(3000) + '\n');
     await new Promise((r) => setImmediate(r));
-    expect(i).toBe(i);
+    assert.strictEqual(i, i);
   });
 }
 `;
@@ -110,8 +112,8 @@ describe('stdout guard: a suite under the runner', () => {
     });
     fs.closeSync(fd);
     const tail = tailOf(log);
-    expect(res.status, `the run's end: ${tail}`).toBe(0);
-    expect(tail).toContain('3000 passed, 0 failed');
+    assert.strictEqual(res.status, 0, `the run's end: ${tail}`);
+    assert.ok(tail.includes('3000 passed, 0 failed'));
   });
 
   test('a CommonJS suite that takes spawnSync before the door hands an inheriting child its stderr in slot 1', { skip: SAME_FD_SKIP }, () => {
@@ -121,17 +123,18 @@ describe('stdout guard: a suite under the runner', () => {
       'early.test.js': [
         `const { spawnSync } = require('node:${CP}');`,
         "const path = require('path');",
-        `const { test, expect } = require(${JSON.stringify(HARNESS)});`,
+        "const assert = require('node:assert/strict');",
+        `const { test } = require(${JSON.stringify(HARNESS)});`,
         "test('one file at fd 1 and fd 2', () => {",
         "  const r = spawnSync(process.execPath, [path.join(__dirname, 'same-fd.js')], { stdio: 'inherit' });",
-        '  expect(r.status).toBe(0);',
+        '  assert.strictEqual(r.status, 0);',
         '});',
         '',
       ].join('\n'),
     });
     const { code, output } = w.run();
-    expect(code, output).toBe(0);
-    expect(output).toContain('1 passed, 0 failed');
+    assert.strictEqual(code, 0, output);
+    assert.ok(output.includes('1 passed, 0 failed'));
   });
 
   test('a suite that never loads the door is guarded the same way', { skip: SAME_FD_SKIP }, () => {
@@ -151,8 +154,8 @@ describe('stdout guard: a suite under the runner', () => {
       ].join('\n'),
     });
     const { code, output } = w.run();
-    expect(code, output).toBe(0);
-    expect(output).toContain('1 passed, 0 failed');
+    assert.strictEqual(code, 0, output);
+    assert.ok(output.includes('1 passed, 0 failed'));
   });
 });
 
@@ -161,7 +164,7 @@ describe('stdout guard: a process that loads the door', () => {
     const res = drive({
       'driver.js': `${PRELUDE}process.exitCode = cp.spawnSync(NODE, [KID, 'spawn-sync-line'], { stdio: 'inherit' }).status;\n`,
     });
-    expect(res.status, res.output).toBe(0);
+    assert.strictEqual(res.status, 0, res.output);
     onStderrOnly(res, ['spawn-sync-line']);
   });
 
@@ -176,7 +179,7 @@ describe('stdout guard: a process that loads the door', () => {
 })();
 `,
     });
-    expect(res.status, res.output).toBe(0);
+    assert.strictEqual(res.status, 0, res.output);
     onStderrOnly(res, ['spawn-line', 'exec-sync-line', 'exec-file-sync-line', 'fork-line']);
   });
 
@@ -190,7 +193,7 @@ describe('stdout guard: a process that loads the door', () => {
 process.exitCode = codes.every((code) => code === 0) ? 0 : 1;
 `,
     });
-    expect(res.status, res.output).toBe(0);
+    assert.strictEqual(res.status, 0, res.output);
     onStderrOnly(res, ['slot-inherit-line', 'slot-one-line', 'slot-stream-line']);
   });
 
@@ -199,7 +202,7 @@ process.exitCode = codes.every((code) => code === 0) ? 0 : 1;
     const res = drive({
       'driver.js': `${PRELUDE}process.exitCode = cp.spawnSync(NODE, { stdio: 'inherit' }).status;\n`,
     }, { input: "console.log('no-args-line');\n" });
-    expect(res.status, res.output).toBe(0);
+    assert.strictEqual(res.status, 0, res.output);
     onStderrOnly(res, ['no-args-line']);
   });
 
@@ -212,8 +215,8 @@ child.on('message', (message) => { heard = message; });
 child.on('close', (code) => { report({ code, heard }); });
 `,
     });
-    expect(res.status, res.output).toBe(0);
-    expect(reportOf(res.dir)).toEqual({ code: 0, heard: 'ping-from-fork' });
+    assert.strictEqual(res.status, 0, res.output);
+    assert.deepStrictEqual(reportOf(res.dir), { code: 0, heard: 'ping-from-fork' });
   });
 
   test("a child given a pipe, a file's descriptor in slot 1, or fork's silent pipe writes where the caller asked", () => {
@@ -229,8 +232,8 @@ silent.stdout.on('data', (chunk) => { heard += chunk; });
 silent.on('close', () => { report({ piped, filed: fs.readFileSync(FILE, 'utf8'), heard }); });
 `,
     });
-    expect(res.status, res.output).toBe(0);
-    expect(reportOf(res.dir)).toEqual({ piped: 'pipe-line\n', filed: 'file-line\n', heard: 'silent-line\n' });
+    assert.strictEqual(res.status, 0, res.output);
+    assert.deepStrictEqual(reportOf(res.dir), { piped: 'pipe-line\n', filed: 'file-line\n', heard: 'silent-line\n' });
   });
 
   test("the caller's options object and its stdio array read the same after the call", () => {
@@ -245,8 +248,8 @@ exitOf(cp.spawn(NODE, [KID, 'array'], array)).then(() => exitOf(cp.fork(KID, ['f
 });
 `,
     });
-    expect(res.status, res.output).toBe(0);
-    expect(reportOf(res.dir)).toEqual({
+    assert.strictEqual(res.status, 0, res.output);
+    assert.deepStrictEqual(reportOf(res.dir), {
       whole: { stdio: 'inherit' }, sameArray: true, slots: ['ignore', 1, 'inherit'], forked: {},
     });
   });
@@ -262,15 +265,15 @@ exitOf(cp.spawn(NODE, [KID, 'array'], array)).then(() => exitOf(cp.fork(KID, ['f
         '',
       ].join('\n'),
     }, { entry: 'driver.mjs' });
-    expect(res.status, res.output).toBe(0);
+    assert.strictEqual(res.status, 0, res.output);
     onStderrOnly(res, ['esm-line']);
   });
 
   test("the process's own console.log stays on its stdout", () => {
     const res = drive({ 'driver.js': `${PRELUDE}console.log('own-line');\n` });
-    expect(res.status, res.output).toBe(0);
-    expect(res.stdout).toContain('own-line');
-    expect(res.stderr).not.toContain('own-line');
+    assert.strictEqual(res.status, 0, res.output);
+    assert.ok(res.stdout.includes('own-line'));
+    assert.ok(!res.stderr.includes('own-line'));
   });
 
   test('without NODE_TEST_CONTEXT an inheriting child and the console.log both land on stdout', () => {
@@ -279,10 +282,10 @@ exitOf(cp.spawn(NODE, [KID, 'array'], array)).then(() => exitOf(cp.fork(KID, ['f
 process.exitCode = cp.spawnSync(NODE, [KID, 'plain-child-line'], { stdio: 'inherit' }).status;
 `,
     }, { env: plain() });
-    expect(res.status, res.output).toBe(0);
+    assert.strictEqual(res.status, 0, res.output);
     for (const line of ['plain-own-line', 'plain-child-line']) {
-      expect(res.stdout, `${line} on stdout; output: ${res.output}`).toContain(line);
-      expect(res.stderr, `${line} kept off stderr`).not.toContain(line);
+      assert.ok(res.stdout.includes(line), `${line} on stdout; output: ${res.output}`);
+      assert.ok(!res.stderr.includes(line), `${line} kept off stderr`);
     }
   });
 });
@@ -291,12 +294,12 @@ describe('stdout guard: guardedStdio', () => {
   test("turns 'inherit' into ['inherit', 2, 'inherit'], gives 2 for 1 or process.stdout, and leaves every other slot", (t) => {
     // Loaded here, so a missing guard fails this case alone.
     const { guardedStdio } = require(GUARD);
-    expect(guardedStdio('inherit')).toEqual(['inherit', 2, 'inherit']);
+    assert.deepStrictEqual(guardedStdio('inherit'), ['inherit', 2, 'inherit']);
     const fd = fs.openSync(path.join(mkTmp('stdout-guard-fd-'), 'out.txt'), 'w');
     t.after(() => fs.closeSync(fd));
     const given = guardedStdio(['pipe', 1, 'ignore', fd, process.stdout, process.stderr]);
-    expect(given).toHaveLength(6);
-    expect(given.slice(0, 5)).toEqual(['pipe', 2, 'ignore', fd, 2]);
-    expect(given[5]).toBe(process.stderr);
+    assert.strictEqual(given.length, 6);
+    assert.deepStrictEqual(given.slice(0, 5), ['pipe', 2, 'ignore', fd, 2]);
+    assert.strictEqual(given[5], process.stderr);
   });
 });

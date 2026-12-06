@@ -1,23 +1,23 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
 // caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, gitIn, hasCommit, textAt, localConfig, commitIdentity, defaultBranch } = require('../lib/git');
+// Usage: const { repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, defaultBranch, SHA_RE } = require('../lib/git');
 
 const { spawnSync } = require('./run');
 
-// The most output one git read keeps, ample for a repo's whole path list.
-const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+// A commit id as a verb takes one: 7 to 40 hex digits, short or full.
+const SHA_RE = /^[0-9a-fA-F]{7,40}$/;
 
 /**
  * git run in `root` (`git -C <root> <args>`), as spawnSync answers, its output
- * kept up to GIT_MAX_BUFFER; each caller passes its own stdio, encoding and env.
+ * kept up to run.js's MAX_BUFFER; each caller passes its own stdio, encoding and env.
  * @param {string} root
  * @param {string[]} args
  * @param {object} [options] spawnSync's options
  * @returns {object} spawnSync's result
  */
 const gitIn = (root, args, options = {}) => spawnSync('git', ['-C', root, ...args], {
-  maxBuffer: GIT_MAX_BUFFER, windowsHide: true, ...options,
+  windowsHide: true, ...options,
 });
 
 /**
@@ -36,17 +36,32 @@ const repoRoot = (cwd, globals = []) => {
 };
 
 /**
+ * git's answer in `root` (gitIn) as one trimmed text, or null when git fails;
+ * its stderr is dropped.
+ * @param {string} root
+ * @param {string[]} args
+ * @returns {string|null}
+ */
+const gitLine = (root, args) => {
+  const res = gitIn(root, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return res.status === 0 ? res.stdout.trim() : null;
+};
+
+/**
  * The full sha of HEAD in `cwd`'s repo, or null outside a repo or in one with
  * no commit yet.
  * @param {string} cwd
  * @returns {string|null}
  */
-const headSha = (cwd) => {
-  const res = spawnSync('git', ['rev-parse', 'HEAD'], {
-    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
-  });
-  return res.status === 0 ? res.stdout.trim() : null;
-};
+const headSha = (cwd) => gitLine(cwd, ['rev-parse', 'HEAD']);
+
+/**
+ * The branch HEAD is on in the repo at `root`, or null for a detached HEAD or
+ * no repo. symbolic-ref, not rev-parse: on an unborn HEAD rev-parse answers `HEAD` and fails.
+ * @param {string} root
+ * @returns {string|null}
+ */
+const currentBranch = (root) => gitLine(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
 
 /**
  * Whether `rev` names a commit the repo at `root` holds (`git cat-file -e
@@ -112,5 +127,5 @@ const defaultBranch = (root) => {
 };
 
 module.exports = {
-  repoRoot, headSha, gitIn, hasCommit, textAt, localConfig, commitIdentity, defaultBranch, GIT_MAX_BUFFER,
+  repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, defaultBranch, SHA_RE,
 };

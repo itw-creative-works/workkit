@@ -27,7 +27,7 @@ cd targets/web && npx omega dev # serving https://localhost:4300
 
 - npm workspaces do not nest.
 - `tower/app` declares `workspaces: ["targets/*"]` for its one web target.
-  - So it cannot also be a member of workkit's root `package.json`.
+  - So it cannot also be a workspace package of workkit's root `package.json`.
   - It gets its own `npm install`, and workkit's root install never reaches it.
 
 ## The framework pins

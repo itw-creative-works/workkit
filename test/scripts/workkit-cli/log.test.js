@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, until, start } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, start, SPAWN_DEADLINE } = require('../../lib/harness');
 const { IS_WINDOWS } = require('../../lib/platform');
 const {
   CLI, cleanup, mkWorld, runCli,
@@ -30,30 +31,30 @@ describe('workkit log', () => {
   test('a 60-line log prints its last 40 lines', () => {
     const { world, lines } = withLog(60);
     const { code, out } = runCli(world, ['log']);
-    expect(code, 'exit 0').toBe(0);
-    expect(JSON.stringify(printed(out)), 'the last 40 lines, in order').toBe(JSON.stringify(lines.slice(-40)));
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.deepStrictEqual(printed(out), lines.slice(-40), 'the last 40 lines, in order');
     cleanup(world.root);
   });
 
   test('-n 5 prints the last 5 lines', () => {
     const { world, lines } = withLog(60);
     const { code, out } = runCli(world, ['log', '-n', '5']);
-    expect(code, 'exit 0').toBe(0);
-    expect(JSON.stringify(printed(out)), 'the last 5 lines, in order').toBe(JSON.stringify(lines.slice(-5)));
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.deepStrictEqual(printed(out), lines.slice(-5), 'the last 5 lines, in order');
     cleanup(world.root);
   });
 
   test('no log prints one skip line and exits 0', () => {
     const world = mkWorld();
     const { code, said } = runCli(world, ['log']);
-    expect(code, 'exit 0').toBe(0);
-    expect(printed(said).length, `one line, got: ${JSON.stringify(said)}`).toBe(1);
-    expect(!/unknown command/.test(said), `the command is known, got: ${said}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(world.workflowHome, 'hooks.log')), 'reading creates no log').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(printed(said).length, 1, `one line, got: ${JSON.stringify(said)}`);
+    assert.doesNotMatch(said, /unknown command/, `the command is known, got: ${said}`);
+    assert.ok(!fs.existsSync(path.join(world.workflowHome, 'hooks.log')), 'reading creates no log');
     cleanup(world.root);
   });
 
-  test('--follow prints a line appended after it started, while it is still running', async () => {
+  test('--follow prints a line appended after it started, while it is still running', async (t) => {
     const { world, lines } = withLog(3);
     const logFile = path.join(world.workflowHome, 'hooks.log');
     const follow = startFollow(world);
@@ -61,27 +62,27 @@ describe('workkit log', () => {
     let ended = false;
     follow.child.on('exit', () => { ended = true; });
     try {
-      expect(await until(() => said().includes(lines[2])), `the existing tail printed first, got: ${said()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(said().includes(lines[2]), `the existing tail printed first, got: ${said()}`), { timeout: SPAWN_DEADLINE });
       const appended = '2026-10-18T00:01:00Z\tdocs:checkpoint\tUserPromptSubmit\ts1\t/repo\tappended';
       fs.appendFileSync(logFile, `${appended}\n`);
-      expect(await until(() => said().includes(appended)), `the appended line printed, got: ${said()}`).toBeTruthy();
-      expect(!ended, `and the command was still following when it did: ${said()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(said().includes(appended), `the appended line printed, got: ${said()}`), { timeout: SPAWN_DEADLINE });
+      assert.ok(!ended, `and the command was still following when it did: ${said()}`);
     } finally {
       await follow.end('SIGKILL');
     }
     cleanup(world.root);
   });
 
-  test('--follow ends 130 on INT, as a Ctrl-C at its terminal ends it', { skip: IS_WINDOWS && 'Windows has no INT a test can send to a running process' }, async () => {
+  test('--follow ends 130 on INT, as a Ctrl-C at its terminal ends it', { skip: IS_WINDOWS && 'Windows has no INT a test can send to a running process' }, async (t) => {
     const { world, lines } = withLog(3);
     const follow = startFollow(world);
     try {
-      expect(await until(() => follow.output().includes(lines[2])), `it is following, got: ${follow.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(follow.output().includes(lines[2]), `it is following, got: ${follow.output()}`), { timeout: SPAWN_DEADLINE });
       // The whole group, as a terminal's Ctrl-C reaches it; never the end ladder, whose TERM would end it too.
       process.kill(-follow.pid, 'SIGINT');
       const res = await follow.done;
-      expect(!res.timedOut, `it ended on the INT, not at the deadline, got: ${follow.output()}`).toBeTruthy();
-      expect(res.status, `the follow catches the INT and ends 130, got status ${res.status}, signal ${res.signal}`).toBe(130);
+      assert.ok(!res.timedOut, `it ended on the INT, not at the deadline, got: ${follow.output()}`);
+      assert.strictEqual(res.status, 130, `the follow catches the INT and ends 130, got status ${res.status}, signal ${res.signal}`);
     } finally {
       await follow.end('SIGKILL');
     }

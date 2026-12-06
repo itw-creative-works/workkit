@@ -11,7 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawn, spawnSync } = require('../lib/run');
-const { repoRoot, headSha } = require('../lib/git');
+const {
+  repoRoot, headSha, currentBranch, SHA_RE,
+} = require('../lib/git');
 const { readOrNull } = require('../lib/read');
 const { exitOf, startFailed } = require('../lib/detach');
 const { nonNegativeOf } = require('../lib/bounded');
@@ -130,9 +132,8 @@ const stepsOf = (sha, aborted) => {
   // none, the HEAD is detached or the tip is another commit: CI that never runs
   // on the branch's push may run on its PR.
   const openPr = async () => {
-    const branch = spawnSync('git', ['-C', root, 'symbolic-ref', '--quiet', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    if (branch.status !== 0 || headSha(root) !== sha) return '';
-    const name = branch.stdout.trim();
+    const name = currentBranch(root);
+    if (name === null || headSha(root) !== sha) return '';
     const res = await ask(['pr', 'list', '--head', name, '--state', 'open', '--json', 'number,url', '--limit', '1']);
     if (res.code !== 0) stop(4, `gh pr list --head ${name} failed: ${firstLine(res.err)}`);
     const list = parseJson(res.out);
@@ -257,7 +258,7 @@ const foreground = async (sha) => {
 const main = async (argv) => {
   const body = argv.length === 2 && argv[0] === BODY;
   const [given, ...rest] = body ? argv.slice(1) : argv;
-  if (rest.length > 0 || !/^[0-9a-fA-F]{7,40}$/.test(given ?? '')) {
+  if (rest.length > 0 || !SHA_RE.test(given ?? '')) {
     console.error(USAGE);
     return 2;
   }

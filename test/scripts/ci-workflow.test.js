@@ -7,8 +7,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('../lib/platform');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, run, SPAWN_DEADLINE,
+  describe, test, run, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   indentOf, isContent, block, inlineValue, listValue, listItems, unquote, plainColonLines, runLines,
@@ -46,13 +47,13 @@ const needsOf = (keyBlock) => {
 const jobKey = (file = WORKFLOW) => {
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
   const jobs = block(lines, 'jobs', 0);
-  expect(jobs, `${path.basename(file)} has a top-level \`jobs:\``).toBeTruthy();
+  assert.ok(jobs, `${path.basename(file)} has a top-level \`jobs:\``);
   const at = childIndent(jobs);
   return (name, k) => {
     const job = block(jobs, name, at);
-    expect(job, `jobs.${name} exists`).toBeTruthy();
+    assert.ok(job, `jobs.${name} exists`);
     const found = block(job, k, childIndent(job));
-    expect(found, `jobs.${name} carries \`${k}\``).toBeTruthy();
+    assert.ok(found, `jobs.${name} carries \`${k}\``);
     return found;
   };
 };
@@ -160,7 +161,7 @@ const scopeStep = (file, job) => {
     const id = block(item, 'id', indentOf(item[0]));
     return id && unquote(inlineValue(id)) === 'scope';
   });
-  expect(step, `${path.basename(file)} jobs.${job} has a step with id scope`).toBeTruthy();
+  assert.ok(step, `${path.basename(file)} jobs.${job} has a step with id scope`);
   const name = new RegExp(`^ {${indentOf(step[0])}}name:`);
   return step.filter((line) => isContent(line) && !name.test(line))
     .map((line) => line.trim().replace(/"[^"\s]*release-push\.js"|\S*release-push\.js/, 'RELEASE_PUSH')).join('\n');
@@ -169,7 +170,7 @@ const scopeStep = (file, job) => {
 describe('workflows: a plain value holding a colon', () => {
   test('names a run line whose plain value holds `: `, and only that line', () => {
     const text = 'jobs:\n  a:\n    steps:\n      - name: x\n        run: echo "a release push: no suite"\n';
-    expect(JSON.stringify(plainColonLines(text)), 'lines named').toBe('[5]');
+    assert.deepStrictEqual(plainColonLines(text), [5], 'lines named');
   });
 
   test('every kit workflow and installed workflow template is free of such a line', () => {
@@ -181,7 +182,7 @@ describe('workflows: a plain value holding a colon', () => {
         for (const n of plainColonLines(text)) named.push(`${path.relative(ROOT, dir)}/${file}:${n}: ${lines[n - 1].trim()}`);
       }
     }
-    expect(named.join('\n'), 'lines YAML refuses').toBe('');
+    assert.deepStrictEqual(named, [], 'lines YAML refuses');
   });
 });
 
@@ -210,12 +211,12 @@ describe('workflows: a run: line starts one program', () => {
       '      - run: exit 1', //                                                20
     ].join('\n');
     const named = runFaults('x.yml', text).map((f) => f.replace(/: .*$/, ''));
-    expect(named.join(' '), 'the lines named').toBe('x.yml:8 x.yml:10 x.yml:11 x.yml:12 x.yml:18 x.yml:19');
+    assert.deepStrictEqual(named, ['x.yml:8', 'x.yml:10', 'x.yml:11', 'x.yml:12', 'x.yml:18', 'x.yml:19'], 'the lines named');
   });
 
   test('every kit workflow and installed workflow template holds program starts only', () => {
     const faults = workflowFiles().flatMap(({ rel, file }) => runFaults(rel, fs.readFileSync(file, 'utf8')));
-    expect(faults.join('\n'), 'run: lines holding shell logic').toBe('');
+    assert.deepStrictEqual(faults, [], 'run: lines holding shell logic');
   });
 });
 
@@ -223,10 +224,10 @@ describe('workflows: a real YAML parse', () => {
   test('every kit workflow and installed workflow template parses as YAML', { skip: !HAS_RUBY && 'ruby with its YAML library does not run on this machine' }, () => {
     const files = WORKFLOW_DIRS.flatMap((dir) => fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))
       .map((f) => path.relative(ROOT, path.join(dir, f)).split(path.sep).join('/')));
-    expect(files.length > 0, 'workflow files to parse').toBeTruthy();
+    assert.ok(files.length > 0, 'workflow files to parse');
     const res = run('ruby', ['-ryaml', '-e', RUBY_PARSE, ...files], { cwd: ROOT });
-    expect(res.status, `ruby exit (${res.stderr.trim()})`).toBe(0);
-    expect(res.stdout.trim().split(/\r?\n/).filter(Boolean).join('\n'), 'files YAML refuses').toBe('');
+    assert.strictEqual(res.status, 0, `ruby exit (${res.stderr.trim()})`);
+    assert.deepStrictEqual(res.stdout.trim().split(/\r?\n/).filter(Boolean), [], 'files YAML refuses');
   });
 });
 
@@ -234,15 +235,15 @@ describe('checks.yml: the triggers', () => {
   test('a push runs only on main; a pull request still runs', () => {
     const lines = fs.readFileSync(WORKFLOW, 'utf8').split(/\r?\n/);
     const on = block(lines, 'on', 0);
-    expect(on, 'checks.yml has a top-level `on:`').toBeTruthy();
+    assert.ok(on, 'checks.yml has a top-level `on:`');
     const triggers = childIndent(on);
-    expect(block(on, 'pull_request', triggers), 'pull_request is still a trigger').toBeTruthy();
+    assert.ok(block(on, 'pull_request', triggers), 'pull_request is still a trigger');
     const push = block(on, 'push', triggers);
-    expect(push, 'push is a trigger').toBeTruthy();
+    assert.ok(push, 'push is a trigger');
     const filters = childIndent(push);
     const branches = filters === -1 ? null : block(push, 'branches', filters);
-    expect(branches, 'on.push carries `branches`').toBeTruthy();
-    expect(JSON.stringify(listValue(branches)), 'on.push.branches').toBe(JSON.stringify(['main']));
+    assert.ok(branches, 'on.push carries `branches`');
+    assert.deepStrictEqual(listValue(branches), ['main'], 'on.push.branches');
   });
 });
 
@@ -250,23 +251,23 @@ describe('checks.yml: the jobs', () => {
   test('suite and changelog need scope and run only on its run answer; test needs scope and suite', () => {
     const key = jobKey();
     for (const name of ['suite', 'changelog']) {
-      expect(JSON.stringify(needsOf(key(name, 'needs'))), `jobs.${name}.needs`).toBe(JSON.stringify(['scope']));
-      expect(inlineValue(key(name, 'if')), `jobs.${name}.if`).toBe("needs.scope.outputs.run == 'true'");
+      assert.deepStrictEqual(needsOf(key(name, 'needs')), ['scope'], `jobs.${name}.needs`);
+      assert.strictEqual(inlineValue(key(name, 'if')), "needs.scope.outputs.run == 'true'", `jobs.${name}.if`);
     }
-    expect(JSON.stringify(needsOf(key('test', 'needs')).sort()), 'jobs.test.needs').toBe(JSON.stringify(['scope', 'suite']));
+    assert.deepStrictEqual(needsOf(key('test', 'needs')).sort(), ['scope', 'suite'], 'jobs.test.needs');
   });
 
   test('release runs on a push only, with contents and actions write, calling the kit\'s own release.yml', () => {
     const key = jobKey();
-    expect(inlineValue(key('release', 'if')), 'jobs.release.if').toBe("github.event_name == 'push'");
+    assert.strictEqual(inlineValue(key('release', 'if')), "github.event_name == 'push'", 'jobs.release.if');
     const permissions = key('release', 'permissions');
     const at = childIndent(permissions);
     for (const scope of ['contents', 'actions']) {
       const found = block(permissions, scope, at);
-      expect(found, `jobs.release.permissions carries \`${scope}\``).toBeTruthy();
-      expect(inlineValue(found), `jobs.release.permissions.${scope}`).toBe('write');
+      assert.ok(found, `jobs.release.permissions carries \`${scope}\``);
+      assert.strictEqual(inlineValue(found), 'write', `jobs.release.permissions.${scope}`);
     }
-    expect(inlineValue(key('release', 'uses')), 'jobs.release.uses').toBe('./.github/workflows/release.yml');
+    assert.strictEqual(inlineValue(key('release', 'uses')), './.github/workflows/release.yml', 'jobs.release.uses');
   });
 });
 
@@ -275,24 +276,24 @@ describe("ci.yml: the release-push skip is decided before the repo's own setup",
     const steps = ciSteps();
     const scope = steps.findIndex((s) => s.id === 'scope');
     const setup = steps.findIndex((s) => s.name === 'Setup (hooks.ciSetup)');
-    expect(scope >= 0, `a step with id scope, got: ${JSON.stringify(steps)}`).toBeTruthy();
-    expect(setup >= 0, `a Setup (hooks.ciSetup) step, got: ${JSON.stringify(steps)}`).toBeTruthy();
-    expect(scope < setup, `Scope (step ${scope}) before Setup (step ${setup})`).toBeTruthy();
+    assert.ok(scope >= 0, `a step with id scope, got: ${JSON.stringify(steps)}`);
+    assert.ok(setup >= 0, `a Setup (hooks.ciSetup) step, got: ${JSON.stringify(steps)}`);
+    assert.ok(scope < setup, `Scope (step ${scope}) before Setup (step ${setup})`);
   });
 
   test('Setup, Install dependencies, Post-install and Test each run only on the scope step\'s run answer', () => {
     const steps = ciSteps();
     for (const name of ['Setup (hooks.ciSetup)', 'Install dependencies', 'Post-install (hooks.ciPostInstall)', 'Test']) {
       const step = steps.find((s) => s.name === name);
-      expect(step, `a ${name} step, got: ${JSON.stringify(steps)}`).toBeTruthy();
-      expect(step.if, `${name}: if`).toBe("steps.scope.outputs.run == 'true'");
+      assert.ok(step, `a ${name} step, got: ${JSON.stringify(steps)}`);
+      assert.strictEqual(step.if, "steps.scope.outputs.run == 'true'", `${name}: if`);
     }
   });
 
   test('ci.yml\'s scope step is checks.yml\'s whole step, its name and the release-push.js path aside', () => {
     const ci = scopeStep(CI, 'test');
-    expect(ci !== '', 'ci.yml scope step has content lines').toBeTruthy();
-    expect(ci, 'ci.yml scope step against checks.yml').toBe(scopeStep(WORKFLOW, 'scope'));
+    assert.notStrictEqual(ci, '', 'ci.yml scope step has content lines');
+    assert.strictEqual(ci, scopeStep(WORKFLOW, 'scope'), 'ci.yml scope step against checks.yml');
   });
 });
 
@@ -301,10 +302,10 @@ describe('ci.yml: a repo\'s two hook lists', () => {
     const steps = ciSteps();
     const order = ['Setup (hooks.ciSetup)', 'Install dependencies', 'Post-install (hooks.ciPostInstall)', 'Test'];
     const at = order.map((name) => steps.findIndex((s) => s.name === name));
-    expect(at.every((i) => i >= 0), `each of ${order.join(', ')}, got: ${JSON.stringify(steps.map((s) => s.name))}`).toBeTruthy();
-    expect(at.every((i, n) => n === 0 || at[n - 1] < i), `in that order, got steps ${at.join(', ')}`).toBeTruthy();
-    expect(hooksEvent(steps[at[0]]), `Setup runs ci-hooks.js ciSetup, got: ${steps[at[0]].run}`).toBe('ciSetup');
-    expect(hooksEvent(steps[at[2]]), `Post-install runs ci-hooks.js ciPostInstall, got: ${steps[at[2]].run}`).toBe('ciPostInstall');
+    assert.ok(at.every((i) => i >= 0), `each of ${order.join(', ')}, got: ${JSON.stringify(steps.map((s) => s.name))}`);
+    assert.ok(at.every((i, n) => n === 0 || at[n - 1] < i), `in that order, got steps ${at.join(', ')}`);
+    assert.strictEqual(hooksEvent(steps[at[0]]), 'ciSetup', `Setup runs ci-hooks.js ciSetup, got: ${steps[at[0]].run}`);
+    assert.strictEqual(hooksEvent(steps[at[2]]), 'ciPostInstall', `Post-install runs ci-hooks.js ciPostInstall, got: ${steps[at[2]].run}`);
   });
 });
 
@@ -318,11 +319,11 @@ describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo
         const where = `${path.basename(file)} jobs.${job}`;
         seen.push(where);
         const kitNode = steps.findIndex(isKitNode);
-        expect(kitNode >= 0 && kitNode < first, `${where}: the lts/* setup (step ${kitNode}) before the first kit script (step ${first})`).toBeTruthy();
+        assert.ok(kitNode >= 0 && kitNode < first, `${where}: the lts/* setup (step ${kitNode}) before the first kit script (step ${first})`);
       }
     }
     for (const where of ['ci.yml jobs.test', 'checks.yml jobs.scope', 'changelog.yml jobs.changelog']) {
-      expect(seen.includes(where), `${where} starts a kit script, got: ${JSON.stringify(seen)}`).toBeTruthy();
+      assert.ok(seen.includes(where), `${where} starts a kit script, got: ${JSON.stringify(seen)}`);
     }
   });
 
@@ -334,8 +335,7 @@ describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo
       const first = steps.findIndex((s) => kitCalls(s).some(onKitNode));
       const nextSetup = steps.findIndex((s, i) => i > kitNode && isSetupNode(s));
       const at = `the lts/* setup ${kitNode}, the ci-env.js node step ${sets}, the first script on "$WORKKIT_NODE" ${first}, the next setup-node ${nextSetup}`;
-      expect(kitNode >= 0 && sets > kitNode && first > sets && (nextSetup === -1 || nextSetup > sets),
-        `${path.basename(file)} jobs.${job}: ${at}`).toBeTruthy();
+      assert.ok(kitNode >= 0 && sets > kitNode && first > sets && (nextSetup === -1 || nextSetup > sets), `${path.basename(file)} jobs.${job}: ${at}`);
     }
   });
 
@@ -352,38 +352,37 @@ describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo
         }
       });
     }
-    expect(wrong.join('\n'), 'kit scripts started on the wrong Node, or not a .js file').toBe('');
+    assert.deepStrictEqual(wrong, [], 'kit scripts started on the wrong Node, or not a .js file');
     const scripts = [...new Set(ciSteps().flatMap((s) => kitCalls(s).map((c) => c.script)))].sort();
-    expect(JSON.stringify(scripts), 'the kit scripts ci.yml starts')
-      .toBe(JSON.stringify(['ci-env.js', 'ci-hooks.js', 'ci-install.js', 'ci-node-version.js', 'ci-test.js', 'release-push.js']));
+    assert.deepStrictEqual(scripts, ['ci-env.js', 'ci-hooks.js', 'ci-install.js', 'ci-node-version.js', 'ci-test.js', 'release-push.js'], 'the kit scripts ci.yml starts');
   });
 
   test('checks.yml jobs.scope checks out on every event, before the scope step starts release-push.js from the workspace', () => {
     const steps = parseSteps(jobKey(WORKFLOW)('scope', 'steps'));
     const scope = steps.findIndex((s) => s.id === 'scope');
     const checkout = steps.findIndex((s) => (s.uses || '').startsWith('actions/checkout@'));
-    expect(scope >= 0 && kitCalls(steps[scope]).some((c) => c.script === 'release-push.js'), `the scope step starts release-push.js, got: ${JSON.stringify(steps)}`).toBeTruthy();
-    expect(checkout >= 0 && checkout < scope, `a checkout (step ${checkout}) before the scope step (step ${scope})`).toBeTruthy();
-    expect(steps[checkout].if, 'the checkout\'s if: a pull request reaches the scope step too, and its script must be there').toBe(null);
+    assert.ok(scope >= 0 && kitCalls(steps[scope]).some((c) => c.script === 'release-push.js'), `the scope step starts release-push.js, got: ${JSON.stringify(steps)}`);
+    assert.ok(checkout >= 0 && checkout < scope, `a checkout (step ${checkout}) before the scope step (step ${scope})`);
+    assert.strictEqual(steps[checkout].if, null, 'the checkout\'s if: a pull request reaches the scope step too, and its script must be there');
   });
 
   test('ci.yml sets up the Node ci-node-version.js names after the kit\'s, before the repo\'s hooks and install', () => {
     const steps = ciSteps();
     const named = steps.findIndex((s) => kitCalls(s).some((c) => c.script === 'ci-node-version.js'));
-    expect(named >= 0 && Boolean(steps[named].id), `a step with an id starting ci-node-version.js, got: ${JSON.stringify(steps)}`).toBeTruthy();
+    assert.ok(named >= 0 && Boolean(steps[named].id), `a step with an id starting ci-node-version.js, got: ${JSON.stringify(steps)}`);
     const repoNode = steps.findIndex((s) => isSetupNode(s) && (s.nodeVersion || '').includes(`steps.${steps[named].id}.outputs.`));
-    expect(repoNode >= 0, `a setup-node taking its version from steps.${steps[named].id}, got: ${JSON.stringify(steps)}`).toBeTruthy();
+    assert.ok(repoNode >= 0, `a setup-node taking its version from steps.${steps[named].id}, got: ${JSON.stringify(steps)}`);
     const kitNode = steps.findIndex(isKitNode);
     const setup = steps.findIndex((s) => s.name === 'Setup (hooks.ciSetup)');
     const install = steps.findIndex((s) => s.name === 'Install dependencies');
     const order = [['the kit\'s lts/* setup', kitNode], ['the version step', named], ['the repo\'s setup-node', repoNode], ['Setup (hooks.ciSetup)', setup], ['Install dependencies', install]];
-    expect(order.every(([, i], n) => i >= 0 && (n === 0 || order[n - 1][1] < i)), `in order: ${order.map(([what, i]) => `${what} ${i}`).join(', ')}`).toBeTruthy();
+    assert.ok(order.every(([, i], n) => i >= 0 && (n === 0 || order[n - 1][1] < i)), `in order: ${order.map(([what, i]) => `${what} ${i}`).join(', ')}`);
   });
 });
 
 describe('workflows: a hung run ends at a time limit', () => {
   test('ci.yml jobs.test and checks.yml jobs.suite each end after 60 minutes', () => {
-    expect(inlineValue(jobKey(CI)('test', 'timeout-minutes')), 'ci.yml jobs.test.timeout-minutes').toBe('60');
-    expect(inlineValue(jobKey(WORKFLOW)('suite', 'timeout-minutes')), 'checks.yml jobs.suite.timeout-minutes').toBe('60');
+    assert.strictEqual(inlineValue(jobKey(CI)('test', 'timeout-minutes')), '60', 'ci.yml jobs.test.timeout-minutes');
+    assert.strictEqual(inlineValue(jobKey(WORKFLOW)('suite', 'timeout-minutes')), '60', 'checks.yml jobs.suite.timeout-minutes');
   });
 });

@@ -6,7 +6,8 @@
 
 import path from 'node:path';
 import { inspect } from 'node:util';
-import { SPAWN_DEADLINE, PIPE_GRACE_MS, until } from './process.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { SPAWN_DEADLINE, PIPE_GRACE_MS } from './process.js';
 import { kitModule } from './kit-module.js';
 import { groupEnded, groupMembers, survivedText } from './proc-state.js';
 
@@ -23,8 +24,8 @@ const END_GRACE = 1500;
 // bounds how late a loaded machine may end the target.
 const KILL_GRACE = 10000;
 
-// The most output `run` keeps of each stream of one child.
-const RUN_MAX_BUFFER = 64 * 1024 * 1024;
+// How often a rung's wait looks whether the target has ended.
+const RUNG_POLL = 100;
 
 /**
  * Send <signal> to <target> (a pid, or a group as -pid).
@@ -60,6 +61,13 @@ const signalTree = (who, pid, signal) => {
   if (pid === 1 || trySignal(-pid, signal) !== 'sent') send(who, pid, pid, signal);
 };
 
+// A rung's wait: look every RUNG_POLL until <lives()> turns false or <ms> pass.
+// It runs outside any case, in `end()` and `endGroup`, where no `t.waitFor` exists.
+const rungWait = async (lives, ms) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end && lives()) await sleep(RUNG_POLL);
+};
+
 // Climb LADDER from <signal> while <lives()> holds, waiting END_GRACE after INT and
 // TERM as the kit's `endRun` polls, KILL_GRACE after KILL: a group's rung reaches the
 // group <pid> leads, else <pid> alone. Alive after that last wait throws `survivedText`.
@@ -68,7 +76,7 @@ const climb = async (who, pid, signal, group, lives) => {
     if (!lives()) break;
     if (group) signalTree(who, pid, rung);
     else send(who, pid, pid, rung);
-    await until(() => !lives(), rung === 'SIGKILL' ? KILL_GRACE : END_GRACE);
+    await rungWait(lives, rung === 'SIGKILL' ? KILL_GRACE : END_GRACE);
   }
   if (lives()) throw new Error(survivedText(who, pid, group ? groupMembers(pid) : []));
 };
@@ -139,7 +147,7 @@ export const endGroup = async (pid) => {
  */
 export const run = (cmd, args, { cwd, env, input, deadline = SPAWN_DEADLINE } = {}) => {
   const result = spawnSync(cmd, args, {
-    cwd, env, input, timeout: deadline, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe', maxBuffer: RUN_MAX_BUFFER, windowsHide: true,
+    cwd, env, input, timeout: deadline, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe', windowsHide: true,
   });
   const timedOut = result.error?.code === 'ETIMEDOUT';
   if (result.error && !timedOut) throw result.error;

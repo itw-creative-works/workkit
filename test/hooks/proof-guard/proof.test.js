@@ -5,7 +5,8 @@
 // shim's gate (test/scripts/identity/gate.test.js, gh-shim.test.js), and the
 // wiring is gh-shim.test.js's.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   WORLD, comments, viewer, step, judge, denyOf, textOf, BLOCK, SKIPPED, assertBlocks, passText,
 } = require('./helpers');
@@ -26,7 +27,7 @@ describe('proof-guard: the flip to status:complete', () => {
   test('no Proof: comment, exit 2, naming the issue and the fix: one comments read of #9', async () => {
     const { r, calls } = await judged(complete(9));
     assertBlocks(r, BLOCK(9, COMPLETE), 'a complete flip with no proof blocks');
-    expect(JSON.stringify(calls), 'exactly one read, of #9, from the session repo').toBe(JSON.stringify([['9', null]]));
+    assert.deepStrictEqual(calls, [['9', null]], 'exactly one read, of #9, from the session repo');
   });
 
   test('a Proof: comment, exit 0', async () => {
@@ -48,8 +49,8 @@ describe('proof-guard: the flip to status:complete', () => {
       step('edit', 9),
     ]) {
       const { r, calls } = await judged([s]);
-      expect(passText(r, JSON.stringify(s)), `no notice, since nothing ran: ${JSON.stringify(s)}`).toBe('');
-      expect(calls.length, `no issue is read: ${JSON.stringify(s)}`).toBe(0);
+      assert.strictEqual(passText(r, JSON.stringify(s)), '', `no notice, since nothing ran: ${JSON.stringify(s)}`);
+      assert.strictEqual(calls.length, 0, `no issue is read: ${JSON.stringify(s)}`);
     }
   });
 });
@@ -68,7 +69,7 @@ describe('proof-guard: scope and cross-repo', () => {
   test('--repo rides the read, so a cross-repo flip asks its own issue', async () => {
     const { r, calls } = await judged(complete(9, []), WORLD, {}, { repo: 'owner/name' });
     assertBlocks(r, BLOCK(9, COMPLETE), 'the issue is still unproved');
-    expect(JSON.stringify(calls), 'the repo is forwarded').toBe(JSON.stringify([['9', 'owner/name']]));
+    assert.deepStrictEqual(calls, [['9', 'owner/name']], 'the repo is forwarded');
   });
 
   test('every issue in a compound is judged', async () => {
@@ -79,13 +80,13 @@ describe('proof-guard: scope and cross-repo', () => {
 describe('proof-guard: wiring and fail-open', () => {
   test('a gh view that fails: exit 0, and says the gate did not run: the notice, no deny', async () => {
     const { r } = await judged(complete(9, []), WORLD, { fails: true });
-    expect(passText(r, 'a failing view fails open'), 'says the gate stood down').toBe(SKIPPED(9));
+    assert.strictEqual(passText(r, 'a failing view fails open'), SKIPPED(9), 'says the gate stood down');
   });
 
   test('missing command, exit 0: no steps', async () => {
     const { r, calls } = await judged([]);
-    expect(denyOf(r), 'no steps means fail open').toBe(null);
-    expect(textOf(r), 'silently').toBe('');
-    expect(calls.length, 'reads nothing').toBe(0);
+    assert.strictEqual(denyOf(r), null, 'no steps means fail open');
+    assert.strictEqual(textOf(r), '', 'silently');
+    assert.strictEqual(calls.length, 0, 'reads nothing');
   });
 });

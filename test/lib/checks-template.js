@@ -1,8 +1,37 @@
-// The checks.yml copies the heal suites hand the heal: the whole template as it
-// shipped before the caller, and that text with steps put in, the kit clone step
-// an older template carried among them.
+// The checks.yml copies the heal and ship suites hand the code under test: the
+// caller as rendered today and as an older kit rendered it, the whole template as
+// it shipped before the caller, and that text with steps put in, the kit clone
+// step an older template carried among them.
 
-const { expect } = require('./harness');
+const fs = require('fs');
+const path = require('path');
+const assert = require('node:assert/strict');
+const {  } = require('./harness');
+
+const TEMPLATE = path.join(__dirname, '..', '..', 'workflow', 'templates', 'github-workflows', 'checks.yml');
+
+// The caller as the heal renders it on a repo whose default branch is `branch`.
+const callerOn = (branch) => fs.readFileSync(TEMPLATE, 'utf8').replace('__DEFAULT_BRANCH__', branch);
+
+// The caller on a repo whose default branch is main.
+const CALLER = callerOn('main');
+
+// The caller as an older kit rendered it: other comment lines, no release job, ci.yml at another ref.
+const OLDER_CALLER = [
+  '# Checks: the test gate, run by the workkit kit\'s reusable workflow.',
+  'name: checks',
+  '',
+  'on:',
+  '  pull_request:',
+  '  push:',
+  '    branches: [main]',
+  '',
+  'jobs:',
+  '  checks:',
+  '    uses: itw-creative-works/workkit/.github/workflows/ci.yml@v0.90.0',
+  '    secrets: inherit',
+  '',
+].join('\n');
 
 // The kit clone step as the template carried it before the runner was a
 // package, the comment lines above it included.
@@ -107,11 +136,13 @@ const OLD_CHECKS = `${[
 const withSteps = (text, steps) => {
   const lines = text.split('\n');
   const at = lines.indexOf('      - name: Test');
-  expect(at > 0, 'the template carries the Test step').toBeTruthy();
+  assert.ok(at > 0, 'the template carries the Test step');
   return [...lines.slice(0, at), ...steps, ...lines.slice(at)].join('\n');
 };
 
 // A checks.yml text with the kit clone step put back right before its Test step.
 const withCloneStep = (text) => withSteps(text, CLONE_STEP);
 
-module.exports = { withSteps, withCloneStep, OLD_CHECKS };
+module.exports = {
+  TEMPLATE, withSteps, withCloneStep, OLD_CHECKS, CALLER, callerOn, OLDER_CALLER,
+};

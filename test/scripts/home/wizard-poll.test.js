@@ -3,8 +3,9 @@
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, until,
+  describe, test, SPAWN_DEADLINE, waitTimedOut,
 } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const {
@@ -22,12 +23,12 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     // against the live schema, so the only honest step is to name the page.
     const world = mkWorld({ login: 'owner', categories: ['General'] });
     const { code, out } = runHomeSteps(world, DISCUSSIONS);
-    expect(code, 'exit 0').toBe(0);
-    expect(/Discussions enabled/.test(out), `it turns them on, got: ${out}`).toBeTruthy();
-    expect(/Daily, Weekly, Monthly, Brief/.test(out), 'names every category that is missing, the brief\'s included (#244)').toBeTruthy();
-    expect(/discussions\/categories/.test(out), 'and the page that makes them').toBeTruthy();
-    expect(/no API that creates one/.test(out), 'saying why it cannot do it itself').toBeTruthy();
-    expect(world.openerCalls().length, 'and nothing opened: this run has no terminal').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /Discussions enabled/, `it turns them on, got: ${out}`);
+    assert.match(out, /Daily, Weekly, Monthly, Brief/, 'names every category that is missing, the brief\'s included (#244)');
+    assert.match(out, /discussions\/categories/, 'and the page that makes them');
+    assert.match(out, /no API that creates one/, 'saying why it cannot do it itself');
+    assert.strictEqual(world.openerCalls().length, 0, 'and nothing opened: this run has no terminal');
     cleanup(world.root);
   });
 
@@ -40,16 +41,16 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     const world = mkWorld({ login: 'owner', discussionsOn: true, categories: ['General'] });
     world.installOpener({ makes: ['General', 'Daily', 'Weekly', 'Monthly', 'Brief'] });
     const { code, out } = atTerminal(world, '\n');
-    expect(code, 'exit 0').toBe(0);
-    expect(/Make the Daily, Weekly, Monthly, Brief categories on this page/.test(out), `it says what to do there, got: ${out}`).toBeTruthy();
-    expect(/URL: https:\/\/github.com\/owner\/workkit\/discussions\/categories/.test(out), 'and prints the URL before asking').toBeTruthy();
-    expect(/\? Press Enter to open the categories page in your browser\.\.\./.test(out), 'the one Enter gate, in omega\'s words').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /Make the Daily, Weekly, Monthly, Brief categories on this page/, `it says what to do there, got: ${out}`);
+    assert.match(out, /URL: https:\/\/github.com\/owner\/workkit\/discussions\/categories/, 'and prints the URL before asking');
+    assert.match(out, /\? Press Enter to open the categories page in your browser\.\.\./, 'the one Enter gate, in omega\'s words');
     const opened = world.openerCalls();
-    expect(opened.length, `the page opened once: ${fmtCalls(opened)}`).toBe(1);
-    expect(opened[0][0], 'the page that makes them').toBe('https://github.com/owner/workkit/discussions/categories');
-    expect(/\(enter\)=check now, \(s\)=skip/.test(out), 'then the poll names its keys').toBeTruthy();
-    expect(/✓.*Daily, Weekly, Monthly and Brief categories are there/.test(out), `the first check found what the owner made, got: ${out}`).toBeTruthy();
-    expect(!/no API that creates one/.test(out), 'so no pointer is printed').toBeTruthy();
+    assert.strictEqual(opened.length, 1, `the page opened once: ${fmtCalls(opened)}`);
+    assert.strictEqual(opened[0][0], 'https://github.com/owner/workkit/discussions/categories', 'the page that makes them');
+    assert.match(out, /\(enter\)=check now, \(s\)=skip/, 'then the poll names its keys');
+    assert.match(out, /✓.*Daily, Weekly, Monthly and Brief categories are there/, `the first check found what the owner made, got: ${out}`);
+    assert.doesNotMatch(out, /no API that creates one/, 'so no pointer is printed');
     cleanup(world.root);
   });
 
@@ -60,10 +61,10 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     // the only second check this run can make is the one the Enter asked for.
     world.env.WORKKIT_HOME_POLL_INTERVAL = '600';
     const { code, out } = atTerminal(world, '\n\n');
-    expect(code, 'exit 0').toBe(0);
-    expect(categoriesCalls(world), `enable, the step's own read, the poll's first check, then the one Enter asked for: ${categoriesCalls(world)} reads`).toBe(4);
-    expect(/✓.*categories are there/.test(out), `the Enter's check passed, got: ${out}`).toBeTruthy();
-    expect((out.match(/⏳ Waiting for the categories/g) || []).length, `inside the one wait that began, got: ${out}`).toBe(1);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(categoriesCalls(world), 4, `enable, the step's own read, the poll's first check, then the one Enter asked for: ${categoriesCalls(world)} reads`);
+    assert.match(out, /✓.*categories are there/, `the Enter's check passed, got: ${out}`);
+    assert.strictEqual((out.match(/⏳ Waiting for the categories/g) || []).length, 1, `inside the one wait that began, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -74,9 +75,9 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     // interval's: no key and no close ever comes.
     world.env.WORKKIT_HOME_POLL_INTERVAL = '1';
     const { code, out } = await runHomeStepsHeld(world, DISCUSSIONS, { input: '\n' });
-    expect(code, 'exit 0').toBe(0);
-    expect(/✓.*categories are there/.test(out), `the interval's own check passed, got: ${out}`).toBeTruthy();
-    expect(categoriesCalls(world), `enable, the step's own read, the poll's first check, the interval's: ${categoriesCalls(world)} reads`).toBe(4);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /✓.*categories are there/, `the interval's own check passed, got: ${out}`);
+    assert.strictEqual(categoriesCalls(world), 4, `enable, the step's own read, the poll's first check, the interval's: ${categoriesCalls(world)} reads`);
     cleanup(world.root);
   });
 
@@ -89,32 +90,32 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
       await call.end('SIGKILL');
       cleanup(world.root);
     });
-    expect(await until(() => categoriesCalls(world) >= 3), `the poll's first check came: ${call.output()}`).toBeTruthy();
-    expect(await until(() => categoriesCalls(world) >= 4, 500), `the next check waits out the default: ${categoriesCalls(world)} reads`).toBe(false);
+    await t.waitFor(() => assert.ok(categoriesCalls(world) >= 3, `the poll's first check came: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    await assert.rejects(t.waitFor(() => assert.ok(categoriesCalls(world) >= 4), { timeout: 500 }), waitTimedOut, `the next check waits out the default: ${categoriesCalls(world)} reads`);
   });
 
   test('s skips the poll and keeps the pointer; the pipe closing counts as a skip too (#244)', () => {
     const skipped = mkWorld({ login: 'owner', discussionsOn: true, categories: ['General'] });
     skipped.installOpener();
     const s = atTerminal(skipped, '\ns');
-    expect(s.code, 'exit 0').toBe(0);
-    expect(skipped.openerCalls().length, 'the open is never declined; skipping happens at the poll').toBe(1);
-    expect(/no API that creates one/.test(s.out), `the pointer stands, got: ${s.out}`).toBeTruthy();
+    assert.strictEqual(s.code, 0, 'exit 0');
+    assert.strictEqual(skipped.openerCalls().length, 1, 'the open is never declined; skipping happens at the poll');
+    assert.match(s.out, /no API that creates one/, `the pointer stands, got: ${s.out}`);
     cleanup(skipped.root);
 
     // A read that fails during the poll must not blank the pointer's names.
     const broken = mkWorld({ login: 'owner', discussionsOn: true, categories: ['General'] });
     broken.installOpener({ breaks: true });
     const b = atTerminal(broken, '\ns');
-    expect(b.code, 'exit 0').toBe(0);
-    expect(/the Daily, Weekly, Monthly, Brief categories do not exist yet/.test(b.out), `the pointer keeps the names the step read itself, got: ${b.out}`).toBeTruthy();
+    assert.strictEqual(b.code, 0, 'exit 0');
+    assert.match(b.out, /the Daily, Weekly, Monthly, Brief categories do not exist yet/, `the pointer keeps the names the step read itself, got: ${b.out}`);
     cleanup(broken.root);
 
     const partial = mkWorld({ login: 'owner', discussionsOn: true, categories: ['General'] });
     partial.installOpener({ makes: ['General', 'Daily', 'Weekly', 'Monthly'] });
     const p = atTerminal(partial, '\n');
-    expect(p.code, 'exit 0').toBe(0);
-    expect(/the Brief categories do not exist yet/.test(p.out), `the pointer names only what is still missing, got: ${p.out}`).toBeTruthy();
+    assert.strictEqual(p.code, 0, 'exit 0');
+    assert.match(p.out, /the Brief categories do not exist yet/, `the pointer names only what is still missing, got: ${p.out}`);
     cleanup(partial.root);
   });
 
@@ -127,19 +128,19 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
     world.env.PATH = joinPath(bin, basePathWithout(world.root, opener), NODE_DIR);
     const { code, out } = atTerminal(world, '\n');
-    expect(code, 'exit 0').toBe(0);
-    expect(/Press Enter to open/.test(out), `the gate still asks, got: ${out}`).toBeTruthy();
-    expect(/no browser could be launched: open the URL above by hand/.test(out), 'and says the open did not happen').toBeTruthy();
-    expect(/no API that creates one/.test(out), 'the pointer stands once the pipe closes').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /Press Enter to open/, `the gate still asks, got: ${out}`);
+    assert.match(out, /no browser could be launched: open the URL above by hand/, 'and says the open did not happen');
+    assert.match(out, /no API that creates one/, 'the pointer stands once the pipe closes');
     cleanup(world.root);
   });
 
   test('Discussions already on are left alone', () => {
     const world = mkWorld({ login: 'owner', discussionsOn: true });
     const { out } = runHomeSteps(world, DISCUSSIONS);
-    expect(/Discussions are on/.test(out), `it reports the state, got: ${out}`).toBeTruthy();
+    assert.match(out, /Discussions are on/, `it reports the state, got: ${out}`);
     const calls = world.ghCalls().map((c) => c.join(' '));
-    expect(!calls.some((c) => c.includes('updateRepository')), `and never writes: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
+    assert.ok(!calls.some((c) => c.includes('updateRepository')), `and never writes: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root);
   });
 });

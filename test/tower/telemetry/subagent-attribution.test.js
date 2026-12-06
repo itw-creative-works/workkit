@@ -3,7 +3,8 @@
 // tool_use or the sidecar, byClass, working and done). Prologue: ./helpers.js.
 //
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   resetCache, className, cleanup, assistantLine, spawnLine, mkWorld, mkSession, mkSubagent, collect,
 } = require('./helpers');
@@ -22,11 +23,11 @@ describe('tower/telemetry: subagent attribution', () => {
       meta: { agentType: 'workkit:worker', toolUseId: 'toolu_1', spawnDepth: 1 },
     });
     const [session] = collect(w).sessions;
-    expect(session.subagents.length, 'one subagent').toBe(1);
-    expect(session.subagents[0].id, 'named by its file').toBe('agent-aaa');
-    expect(session.subagents[0].class, 'the namespace is stripped').toBe('worker');
-    expect(session.subagents[0].tokens.total, 'with its own tokens').toBe(240);
-    expect(session.tokens.total, 'and the parent keeps only its own').toBe(30);
+    assert.strictEqual(session.subagents.length, 1, 'one subagent');
+    assert.strictEqual(session.subagents[0].id, 'agent-aaa', 'named by its file');
+    assert.strictEqual(session.subagents[0].class, 'worker', 'the namespace is stripped');
+    assert.strictEqual(session.subagents[0].tokens.total, 240, 'with its own tokens');
+    assert.strictEqual(session.tokens.total, 30, 'and the parent keeps only its own');
     cleanup(w.root);
   });
 
@@ -39,9 +40,9 @@ describe('tower/telemetry: subagent attribution', () => {
     });
     mkSubagent(transcript, 'ccc', { lines: [assistantLine({ id: 't', input: 10 })], meta: null });
     const classes = Object.fromEntries(collect(w).sessions[0].subagents.map((s) => [s.id, s.class]));
-    expect(classes['agent-bbb'], 'the meta carries the same value').toBe('scout');
-    expect(classes['agent-ccc'], 'and nothing at all is never a guess').toBe('unknown');
-    expect(className('general-purpose'), 'an unnamespaced type passes through').toBe('general-purpose');
+    assert.strictEqual(classes['agent-bbb'], 'scout', 'the meta carries the same value');
+    assert.strictEqual(classes['agent-ccc'], 'unknown', 'and nothing at all is never a guess');
+    assert.strictEqual(className('general-purpose'), 'general-purpose', 'an unnamespaced type passes through');
     cleanup(w.root);
   });
 
@@ -57,9 +58,9 @@ describe('tower/telemetry: subagent attribution', () => {
     mkSubagent(transcript, 'w1', { lines: [assistantLine({ id: 'a', input: 500 })], meta: { toolUseId: 'toolu_w' } });
     mkSubagent(transcript, 's1', { lines: [assistantLine({ id: 'b', input: 100 })], meta: { toolUseId: 'toolu_s' } });
     const { byClass } = collect(w);
-    expect(byClass.manager, 'the session drives, so it is the manager').toBe(1000);
-    expect(byClass.worker, 'the worker').toBe(500);
-    expect(byClass.scout, 'the scout').toBe(100);
+    assert.strictEqual(byClass.manager, 1000, 'the session drives, so it is the manager');
+    assert.strictEqual(byClass.worker, 500, 'the worker');
+    assert.strictEqual(byClass.scout, 100, 'the scout');
     cleanup(w.root);
   });
 
@@ -73,9 +74,9 @@ describe('tower/telemetry: subagent attribution', () => {
     mkSubagent(transcript, 'silent', { lines: [], meta: {} });
 
     const states = Object.fromEntries(collect(w, { now }).sessions[0].subagents.map((s) => [s.id, s.state]));
-    expect(states['agent-fresh'], 'two minutes quiet is still working').toBe('working');
-    expect(states['agent-quiet'], 'three hours quiet is finished').toBe('done');
-    expect(states['agent-silent'], 'one that never spoke is not live crew').toBe('done');
+    assert.strictEqual(states['agent-fresh'], 'working', 'two minutes quiet is still working');
+    assert.strictEqual(states['agent-quiet'], 'done', 'three hours quiet is finished');
+    assert.strictEqual(states['agent-silent'], 'done', 'one that never spoke is not live crew');
     cleanup(w.root);
   });
 
@@ -88,9 +89,9 @@ describe('tower/telemetry: subagent attribution', () => {
       meta: {},
     });
     // An hour quiet: outside the 45-minute default, inside a widened window.
-    expect(collect(w, { now }).sessions[0].subagents[0].state, 'the default window closed on it').toBe('done');
+    assert.strictEqual(collect(w, { now }).sessions[0].subagents[0].state, 'done', 'the default window closed on it');
     resetCache();
-    expect(collect(w, { now, idleMinutes: 120 }).sessions[0].subagents[0].state, 'the override moves both tiers').toBe('working');
+    assert.strictEqual(collect(w, { now, idleMinutes: 120 }).sessions[0].subagents[0].state, 'working', 'the override moves both tiers');
     cleanup(w.root);
   });
 });

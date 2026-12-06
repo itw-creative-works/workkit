@@ -7,8 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
+  describe, test, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   NODE_DIR, RUN_JS, EMPTY_PATH, shellPath, stubToolJs, joinPath, homeEnv, basePathWithout, spawnSync,
@@ -60,7 +61,7 @@ const run = (w, name, {
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `${name} finished (no timeout): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `${name} finished (no timeout): ${res.error || ''}`);
   const out = res.stdout || '';
   const err = res.stderr || '';
   return { code: res.status, out, err, all: out + err };
@@ -108,23 +109,23 @@ const nodeVersion = (files) => {
   const w = mkWorld(files);
   const output = runnerFile(w, 'github-output');
   const res = run(w, 'ci-node-version.js', { env: { GITHUB_OUTPUT: output.file } });
-  expect(res.code, `${JSON.stringify(files)}: exit 0, got: ${res.all}`).toBe(0);
+  assert.strictEqual(res.code, 0, `${JSON.stringify(files)}: exit 0, got: ${res.all}`);
   const text = output.read();
-  expect(text.startsWith(output.seed), `${JSON.stringify(files)}: appended after the file's own lines, got: ${JSON.stringify(text)}`).toBeTruthy();
+  assert.ok(text.startsWith(output.seed), `${JSON.stringify(files)}: appended after the file's own lines, got: ${JSON.stringify(text)}`);
   return text.slice(output.seed.length);
 };
 
 describe('ci-node-version.js: which Node the job sets up, appended to GITHUB_OUTPUT', () => {
   test('a root .nvmrc is the version, over a root .node-version', () => {
-    expect(nodeVersion({ '.nvmrc': '20.11.1\n', '.node-version': '18.19.0\n' }), 'the .nvmrc value').toBe('version=20.11.1\n');
+    assert.strictEqual(nodeVersion({ '.nvmrc': '20.11.1\n', '.node-version': '18.19.0\n' }), 'version=20.11.1\n', 'the .nvmrc value');
   });
 
   test('only a root .node-version: its value', () => {
-    expect(nodeVersion({ '.node-version': '22.3.0\n' }), 'the .node-version value').toBe('version=22.3.0\n');
+    assert.strictEqual(nodeVersion({ '.node-version': '22.3.0\n' }), 'version=22.3.0\n', 'the .node-version value');
   });
 
   test('neither at the root, a targets/web/.nvmrc below it: lts/*', () => {
-    expect(nodeVersion({ 'targets/web/.nvmrc': '20\n' }), 'no folder below the root is read').toBe('version=lts/*\n');
+    assert.strictEqual(nodeVersion({ 'targets/web/.nvmrc': '20\n' }), 'version=lts/*\n', 'no folder below the root is read');
   });
 
   test('nvm\'s spellings: vN/* and vN are N; lts/*, node and a plain version pass through', () => {
@@ -133,7 +134,7 @@ describe('ci-node-version.js: which Node the job sets up, appended to GITHUB_OUT
       ['22.3.0\n', '22.3.0'], ['lts/iron\n', 'lts/iron'],
     ];
     for (const [body, want] of forms) {
-      expect(nodeVersion({ '.nvmrc': body }), `${JSON.stringify(body)}: the version setup-node takes`).toBe(`version=${want}\n`);
+      assert.strictEqual(nodeVersion({ '.nvmrc': body }), `version=${want}\n`, `${JSON.stringify(body)}: the version setup-node takes`);
     }
   });
 
@@ -143,15 +144,15 @@ describe('ci-node-version.js: which Node the job sets up, appended to GITHUB_OUT
       ['\r\n#only\r\n18\r\n', '18'],
     ];
     for (const [body, want] of forms) {
-      expect(nodeVersion({ '.nvmrc': body }), `${JSON.stringify(body)}`).toBe(`version=${want}\n`);
+      assert.strictEqual(nodeVersion({ '.nvmrc': body }), `version=${want}\n`, `${JSON.stringify(body)}`);
     }
-    expect(nodeVersion({ '.nvmrc': '# nothing\n\n', '.node-version': '21\n' }), 'an .nvmrc of comments alone falls through to .node-version').toBe('version=21\n');
+    assert.strictEqual(nodeVersion({ '.nvmrc': '# nothing\n\n', '.node-version': '21\n' }), 'version=21\n', 'an .nvmrc of comments alone falls through to .node-version');
   });
 
   test('GITHUB_OUTPUT unset: the line naming it, exit 1', () => {
     const { code, all } = run(mkWorld({ '.nvmrc': '22\n' }), 'ci-node-version.js');
-    expect(code, `exit 1, got: ${all}`).toBe(1);
-    expect(all.split(/\r?\n/).includes('ci-node-version: GITHUB_OUTPUT names no file'), `the line, got: ${all}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.ok(all.split(/\r?\n/).includes('ci-node-version: GITHUB_OUTPUT names no file'), `the line, got: ${all}`);
   });
 });
 
@@ -161,8 +162,8 @@ describe('ci-env.js: the variables a job\'s later steps read, appended to GITHUB
     stubToolJs(w.bin, 'node', 'process.exit(0);');
     const env = runnerFile(w, 'github-env');
     const { code, all } = run(w, 'ci-env.js', { args: ['node'], PATH: joinPath(w.bin, basePath()), env: { GITHUB_ENV: env.file } });
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(env.read(), 'the seed, then the one line').toBe(`${env.seed}WORKKIT_NODE=${process.execPath}\n`);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(env.read(), `${env.seed}WORKKIT_NODE=${process.execPath}\n`, 'the seed, then the one line');
   });
 
   test('temp appends TEMP= and TMPDIR=, each the runner\'s temp folder', () => {
@@ -170,8 +171,8 @@ describe('ci-env.js: the variables a job\'s later steps read, appended to GITHUB
     const runnerTemp = path.join(w.dir, 'runner temp');
     const env = runnerFile(w, 'github-env');
     const { code, all } = run(w, 'ci-env.js', { args: ['temp'], env: { GITHUB_ENV: env.file, RUNNER_TEMP: runnerTemp } });
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(env.read(), 'the seed, then the two lines').toBe(`${env.seed}TEMP=${runnerTemp}\nTMPDIR=${runnerTemp}\n`);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(env.read(), `${env.seed}TEMP=${runnerTemp}\nTMPDIR=${runnerTemp}\n`, 'the seed, then the two lines');
   });
 
   test('another word, no word, GITHUB_ENV unset or temp with no RUNNER_TEMP: exit 1, nothing appended', () => {
@@ -185,10 +186,10 @@ describe('ci-env.js: the variables a job\'s later steps read, appended to GITHUB
     for (const [name, { args, set, line, says }] of Object.entries(shapes)) {
       const env = runnerFile(w, 'github-env');
       const { code, all } = run(w, 'ci-env.js', { args, env: set ? { GITHUB_ENV: env.file } : {} });
-      expect(code, `${name}: exit 1, got: ${all}`).toBe(1);
-      expect(env.read(), `${name}: nothing appended`).toBe(env.seed);
-      if (line) expect(all.trim().split(/\r?\n/).length, `${name}: one usage line, got: ${all}`).toBe(1);
-      if (says) expect(all.split(/\r?\n/).includes(says), `${name}: the line, got: ${all}`).toBeTruthy();
+      assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
+      assert.strictEqual(env.read(), env.seed, `${name}: nothing appended`);
+      if (line) assert.strictEqual(all.trim().split(/\r?\n/).length, 1, `${name}: one usage line, got: ${all}`);
+      if (says) assert.ok(all.split(/\r?\n/).includes(says), `${name}: the line, got: ${all}`);
     }
   });
 });
@@ -213,8 +214,8 @@ describe('ci-install.js: the install the lockfile picks, on PATH\'s npm', () => 
       const w = mkWorld(files);
       const npm = npmStandIn(w);
       const { code, all } = install(w, npm);
-      expect(code, `${name}: exit 0, got: ${all}`).toBe(0);
-      expect(fmtCalls(npm.calls()), `${name}: npm's one start`).toBe(fmtCalls([want]));
+      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
+      assert.strictEqual(fmtCalls(npm.calls()), fmtCalls([want]), `${name}: npm's one start`);
     }
   });
 
@@ -222,16 +223,16 @@ describe('ci-install.js: the install the lockfile picks, on PATH\'s npm', () => 
     const w = mkWorld();
     const npm = npmStandIn(w);
     const { code, all } = install(w, npm);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(fmtCalls(npm.calls()), 'no npm start').toBe('');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(fmtCalls(npm.calls()), '', 'no npm start');
   });
 
   test('npm\'s failure is the script\'s exit code', () => {
     const w = mkWorld({ 'package.json': '{}\n', 'package-lock.json': '{}\n' });
     const npm = npmStandIn(w, 7);
     const { code, all } = install(w, npm);
-    expect(code, `npm's exit 7 passed on, got: ${all}`).toBe(7);
-    expect(npm.calls().length, 'npm started once').toBe(1);
+    assert.strictEqual(code, 7, `npm's exit 7 passed on, got: ${all}`);
+    assert.strictEqual(npm.calls().length, 1, 'npm started once');
   });
 });
 
@@ -239,17 +240,17 @@ describe('ci-hooks.js ciSetup: the repo\'s hooks.ciSetup commands', () => {
   test('two commands run in order, from the repo root', () => {
     const w = mkWorld({ [SETTINGS]: enabledWith({ ciSetup: ['echo one >> order.txt', 'echo two >> order.txt && pwd -P > where.txt'] }) });
     const { code, all } = hooks(w, 'ciSetup');
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(w.read('order.txt'), 'both ran, first then second').toBe('one\ntwo\n');
-    expect(w.read('where.txt'), 'from the repo root, not the folder the step started in').toBe(`${shellPath(fs.realpathSync(w.repo))}\n`);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(w.read('order.txt'), 'one\ntwo\n', 'both ran, first then second');
+    assert.strictEqual(w.read('where.txt'), `${shellPath(fs.realpathSync(w.repo))}\n`, 'from the repo root, not the folder the step started in');
   });
 
   test('a failing first command: the second never runs, the job fails naming the command', () => {
     const w = mkWorld({ [SETTINGS]: enabledWith({ ciSetup: ['exit 3', 'echo two >> order.txt'] }) });
     const { code, all } = hooks(w, 'ciSetup');
-    expect(code !== 0, `a non-zero exit, got ${code}: ${all}`).toBeTruthy();
-    expect(all.split('\n').includes('ci-setup: failed: exit 3'), `the line naming the command, got: ${all}`).toBeTruthy();
-    expect(w.read('order.txt'), 'the second command never ran').toBe(null);
+    assert.notStrictEqual(code, 0, `a non-zero exit, got ${code}: ${all}`);
+    assert.ok(all.split('\n').includes('ci-setup: failed: exit 3'), `the line naming the command, got: ${all}`);
+    assert.strictEqual(w.read('order.txt'), null, 'the second command never ran');
   });
 
   test('a command appending FOO=1 to $GITHUB_ENV leaves it there for the later steps', () => {
@@ -257,24 +258,24 @@ describe('ci-hooks.js ciSetup: the repo\'s hooks.ciSetup commands', () => {
     const envFile = path.join(w.dir, 'github-env');
     fs.writeFileSync(envFile, '');
     const { code, all } = hooks(w, 'ciSetup', { env: { GITHUB_ENV: shellPath(envFile) } });
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(fs.readFileSync(envFile, 'utf8'), 'the runner\'s env file holds the line').toBe('FOO=1\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(fs.readFileSync(envFile, 'utf8'), 'FOO=1\n', 'the runner\'s env file holds the line');
   });
 
   test('a local: true entry is skipped on the runner, and the entries after it run', () => {
     const w = mkWorld(settings({ ciSetup: [{ command: 'echo local >> order.txt', local: true }, { command: 'echo two >> order.txt' }] }));
     const { code, all } = hooks(w, 'ciSetup');
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(w.read('order.txt'), 'the local entry alone did not run').toBe('two\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(w.read('order.txt'), 'two\n', 'the local entry alone did not run');
   });
 
   test('an entry with no string command fails the job naming hooks.ciSetup[<i>]', () => {
     for (const [name, bad] of Object.entries({ 'no command': {}, 'a number command': { command: 5 }, 'a bare string': 'echo bare >> order.txt' })) {
       const w = mkWorld(settings({ ciSetup: [{ command: 'true' }, bad] }));
       const { code, all } = hooks(w, 'ciSetup');
-      expect(code !== 0, `${name}: a non-zero exit, got ${code}: ${all}`).toBeTruthy();
-      expect(all.includes('hooks.ciSetup[1]'), `${name}: the entry named, got: ${all}`).toBeTruthy();
-      expect(w.read('order.txt'), `${name}: the bad entry never ran`).toBe(null);
+      assert.notStrictEqual(code, 0, `${name}: a non-zero exit, got ${code}: ${all}`);
+      assert.ok(all.includes('hooks.ciSetup[1]'), `${name}: the entry named, got: ${all}`);
+      assert.strictEqual(w.read('order.txt'), null, `${name}: the bad entry never ran`);
     }
   });
 
@@ -287,8 +288,8 @@ describe('ci-hooks.js ciSetup: the repo\'s hooks.ciSetup commands', () => {
     for (const [name, files] of Object.entries(shapes)) {
       const w = mkWorld(files);
       const { code, all } = hooks(w, 'ciSetup');
-      expect(code, `${name}: exit 0, got: ${all}`).toBe(0);
-      expect(w.read('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
+      assert.strictEqual(w.read('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 });
@@ -299,19 +300,18 @@ describe('ci-hooks.js ciPostInstall: the repo\'s hooks.ciPostInstall commands', 
     const second = 'echo two >> order.txt && pwd -P > where.txt';
     const w = mkWorld({ [SETTINGS]: enabledWith({ ciPostInstall: [first, second] }) });
     const { code, out, all } = hooks(w, 'ciPostInstall');
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(w.read('order.txt'), 'both ran, first then second').toBe('one\ntwo\n');
-    expect(w.read('where.txt'), 'from the repo root, not the folder the step started in').toBe(`${shellPath(fs.realpathSync(w.repo))}\n`);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(w.read('order.txt'), 'one\ntwo\n', 'both ran, first then second');
+    assert.strictEqual(w.read('where.txt'), `${shellPath(fs.realpathSync(w.repo))}\n`, 'from the repo root, not the folder the step started in');
     const groups = out.split(/\r?\n/).filter((l) => l.startsWith('::group::') || l === '::endgroup::');
-    expect(groups.join('\n'), 'one group per command, opened and closed in order')
-      .toBe([`::group::ci-post-install: ${first}`, '::endgroup::', `::group::ci-post-install: ${second}`, '::endgroup::'].join('\n'));
+    assert.deepStrictEqual(groups, [`::group::ci-post-install: ${first}`, '::endgroup::', `::group::ci-post-install: ${second}`, '::endgroup::'], 'one group per command, opened and closed in order');
   });
 
   test('a ciPostInstall list alone: ci-hooks.js ciSetup runs none of it', () => {
     const w = mkWorld({ [SETTINGS]: enabledWith({ ciPostInstall: ['echo post >> ran.txt'] }) });
     const { code, all } = hooks(w, 'ciSetup');
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(w.read('ran.txt'), 'no ciPostInstall command ran').toBe(null);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(w.read('ran.txt'), null, 'no ciPostInstall command ran');
   });
 
   test('both lists set: each event runs only its own list', () => {
@@ -319,9 +319,9 @@ describe('ci-hooks.js ciPostInstall: the repo\'s hooks.ciPostInstall commands', 
     for (const [event, own, wrote, other] of [['ciSetup', 'setup.txt', 'setup\n', 'post.txt'], ['ciPostInstall', 'post.txt', 'post\n', 'setup.txt']]) {
       const w = mkWorld(both);
       const { code, all } = hooks(w, event);
-      expect(code, `${event}: exit 0, got: ${all}`).toBe(0);
-      expect(w.read(own), `${event}: its own list ran`).toBe(wrote);
-      expect(w.read(other), `${event}: the other list never ran`).toBe(null);
+      assert.strictEqual(code, 0, `${event}: exit 0, got: ${all}`);
+      assert.strictEqual(w.read(own), wrote, `${event}: its own list ran`);
+      assert.strictEqual(w.read(other), null, `${event}: the other list never ran`);
     }
   });
 
@@ -334,26 +334,26 @@ describe('ci-hooks.js ciPostInstall: the repo\'s hooks.ciPostInstall commands', 
     for (const [name, files] of Object.entries(shapes)) {
       const w = mkWorld(files);
       const { code, all } = hooks(w, 'ciPostInstall');
-      expect(code, `${name}: exit 0, got: ${all}`).toBe(0);
-      expect(w.read('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
+      assert.strictEqual(w.read('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 
   test('a second command exiting 3: the line names it, the script exits 3, the third never runs', () => {
     const w = mkWorld({ [SETTINGS]: enabledWith({ ciPostInstall: ['echo one >> order.txt', 'exit 3', 'echo three >> order.txt'] }) });
     const { code, all } = hooks(w, 'ciPostInstall');
-    expect(code, `exit 3, got: ${all}`).toBe(3);
-    expect(all.split(/\r?\n/).includes('ci-post-install: failed: exit 3'), `the line naming the command, got: ${all}`).toBeTruthy();
-    expect(w.read('order.txt'), 'the first ran, the third never did').toBe('one\n');
+    assert.strictEqual(code, 3, `exit 3, got: ${all}`);
+    assert.ok(all.split(/\r?\n/).includes('ci-post-install: failed: exit 3'), `the line naming the command, got: ${all}`);
+    assert.strictEqual(w.read('order.txt'), 'one\n', 'the first ran, the third never did');
   });
 
   test('a local: true entry is skipped with its line, and the entry after it runs', () => {
     const local = 'echo local >> order.txt';
     const w = mkWorld(settings({ ciPostInstall: [{ command: local, local: true }, { command: 'echo two >> order.txt' }] }));
     const { code, all } = hooks(w, 'ciPostInstall');
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(all.split(/\r?\n/).includes(`ci-post-install: skipped, local only: ${local}`), `the skip line, got: ${all}`).toBeTruthy();
-    expect(w.read('order.txt'), 'the local entry alone did not run').toBe('two\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.ok(all.split(/\r?\n/).includes(`ci-post-install: skipped, local only: ${local}`), `the skip line, got: ${all}`);
+    assert.strictEqual(w.read('order.txt'), 'two\n', 'the local entry alone did not run');
   });
 
   test('a list that is not a list, or an entry with no command: exit 1, a ci-post-install: line naming the key', () => {
@@ -365,10 +365,10 @@ describe('ci-hooks.js ciPostInstall: the repo\'s hooks.ciPostInstall commands', 
     for (const [name, value] of Object.entries(shapes)) {
       const w = mkWorld(settings({ ciPostInstall: value }));
       const { code, all } = hooks(w, 'ciPostInstall');
-      expect(code, `${name}: exit 1, got: ${all}`).toBe(1);
+      assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
       const said = all.split(/\r?\n/).filter((l) => l.startsWith('ci-post-install:') && l.includes('hooks.ciPostInstall'));
-      expect(said.length > 0, `${name}: a ci-post-install: line naming hooks.ciPostInstall, got: ${all}`).toBeTruthy();
-      expect(w.read('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.ok(said.length > 0, `${name}: a ci-post-install: line naming hooks.ciPostInstall, got: ${all}`);
+      assert.strictEqual(w.read('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 });
@@ -379,9 +379,9 @@ describe('ci-hooks.js: the event', () => {
     const calls = { 'no event': [], 'afterRelease': ['afterRelease', w.repo], 'ciTeardown': ['ciTeardown', w.repo] };
     for (const [name, args] of Object.entries(calls)) {
       const { code, all } = run(w, 'ci-hooks.js', { args });
-      expect(code, `${name}: exit 1, got: ${all}`).toBe(1);
-      expect(all.includes('ciSetup') && all.includes('ciPostInstall'), `${name}: both events named, got: ${all}`).toBeTruthy();
-      expect(w.read('ran.txt'), `${name}: nothing ran`).toBe(null);
+      assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
+      assert.ok(all.includes('ciSetup') && all.includes('ciPostInstall'), `${name}: both events named, got: ${all}`);
+      assert.strictEqual(w.read('ran.txt'), null, `${name}: nothing ran`);
     }
   });
 });
@@ -391,19 +391,19 @@ describe('ci-test.js: the suite', () => {
     const w = mkWorld(withTestScript());
     const xvfb = xvfbStub(w);
     const { code, all } = run(w, 'ci-test.js', { PATH: xvfb.PATH });
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(fmtCalls(xvfb.calls()), 'the wrapper got -a npm test').toBe(fmtCalls([['-a', 'npm', 'test']]));
-    expect(w.read('ran.txt'), 'and the repo\'s test script ran').toBe('ran');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(fmtCalls(xvfb.calls()), fmtCalls([['-a', 'npm', 'test']]), 'the wrapper got -a npm test');
+    assert.strictEqual(w.read('ran.txt'), 'ran', 'and the repo\'s test script ran');
   });
 
   test('a test script without xvfb-run: plain npm test, its failure the step\'s', () => {
     const w = mkWorld(withTestScript());
     const { code, all } = run(w, 'ci-test.js');
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(w.read('ran.txt'), 'the repo\'s test script ran').toBe('ran');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(w.read('ran.txt'), 'ran', 'the repo\'s test script ran');
     const red = mkWorld(withTestScript(4));
     const failed = run(red, 'ci-test.js');
-    expect(failed.code !== 0, `a failing suite fails the step, got ${failed.code}: ${failed.all}`).toBeTruthy();
+    assert.notStrictEqual(failed.code, 0, `a failing suite fails the step, got ${failed.code}: ${failed.all}`);
   });
 
   test('no test script: one line, exit 0, nothing wrapped', () => {
@@ -415,10 +415,10 @@ describe('ci-test.js: the suite', () => {
       const w = mkWorld(files);
       const xvfb = xvfbStub(w);
       const { code, all } = run(w, 'ci-test.js', { PATH: xvfb.PATH });
-      expect(code, `${name}: exit 0, got: ${all}`).toBe(0);
-      expect(all.trim().split('\n').length, `${name}: one line, got: ${all}`).toBe(1);
-      expect(all.trim() !== '', `${name}: a line, not silence`).toBeTruthy();
-      expect(fmtCalls(xvfb.calls()), `${name}: xvfb-run never called`).toBe('');
+      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
+      assert.strictEqual(all.trim().split('\n').length, 1, `${name}: one line, got: ${all}`);
+      assert.notStrictEqual(all.trim(), '', `${name}: a line, not silence`);
+      assert.strictEqual(fmtCalls(xvfb.calls()), '', `${name}: xvfb-run never called`);
     }
   });
 });
@@ -433,16 +433,16 @@ describe('ci-hooks.js and ci-test.js: a shell that cannot start fails the step o
   test('ci-hooks.js: exit 127, the line naming the command, no stack', () => {
     const w = mkWorld({ [SETTINGS]: enabledWith({ ciSetup: ['echo one >> order.txt'] }) });
     const { code, err, all } = hooks(w, 'ciSetup', { PATH: NO_BASH });
-    expect(code, `exit 127, got: ${all}`).toBe(127);
-    expect(all.split(/\r?\n/).includes('ci-setup: failed: echo one >> order.txt'), `the line naming the command, got: ${all}`).toBeTruthy();
-    expect(noStack(err), `no detach: line and no stack, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 127, `exit 127, got: ${all}`);
+    assert.ok(all.split(/\r?\n/).includes('ci-setup: failed: echo one >> order.txt'), `the line naming the command, got: ${all}`);
+    assert.ok(noStack(err), `no detach: line and no stack, got: ${err}`);
   });
 
   test('ci-test.js: exit 127, no stack', () => {
     const w = mkWorld(withTestScript());
     const { code, err, all } = run(w, 'ci-test.js', { PATH: NO_BASH });
-    expect(code, `exit 127, got: ${all}`).toBe(127);
-    expect(noStack(err), `no detach: line and no stack, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 127, `exit 127, got: ${all}`);
+    assert.ok(noStack(err), `no detach: line and no stack, got: ${err}`);
   });
 });
 
@@ -460,9 +460,9 @@ describe('ci-hooks.js and ci-test.js: the repo runs on PATH\'s Node, not the one
       const w = mkWorld({ [SETTINGS]: enabledWith({ [event]: [`node --probe ${event}`] }) });
       const tools = pathTools(w);
       const { code, all } = hooks(w, event, { PATH: tools.PATH });
-      expect(code, `${event}: exit 0, got: ${all}`).toBe(0);
+      assert.strictEqual(code, 0, `${event}: exit 0, got: ${all}`);
       const calls = tools.calls('node');
-      expect(calls.some((c) => eqArgv(c, ['--probe', event])), `${event}: PATH's node ran the command, got: ${fmtCalls(calls)}`).toBeTruthy();
+      assert.ok(calls.some((c) => eqArgv(c, ['--probe', event])), `${event}: PATH's node ran the command, got: ${fmtCalls(calls)}`);
     }
   });
 
@@ -470,8 +470,8 @@ describe('ci-hooks.js and ci-test.js: the repo runs on PATH\'s Node, not the one
     const w = mkWorld(withTestScript());
     const tools = pathTools(w);
     const { code, all } = run(w, 'ci-test.js', { PATH: tools.PATH });
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const calls = tools.calls('npm');
-    expect(calls.some((c) => eqArgv(c, ['test'])), `PATH's npm ran test, got: ${fmtCalls(calls)}`).toBeTruthy();
+    assert.ok(calls.some((c) => eqArgv(c, ['test'])), `PATH's npm ran test, got: ${fmtCalls(calls)}`);
   });
 });

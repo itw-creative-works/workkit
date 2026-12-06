@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { resetIn, clockAt, mkLimited, mkRefused } = require('../lib/gh');
 
 const {
@@ -48,10 +49,10 @@ describe('tower/history: the board over time', () => {
       workflowHome: home,
       exec: mkExec([brief('2026-08-03', 12, 4), brief('2026-08-02', 14, 1), brief('2026-08-01', 15, 0)]),
     });
-    expect(out.map((entry) => entry.date).join(','), 'ascending by date').toBe('2026-08-01,2026-08-02,2026-08-03');
-    expect(out[0].totals.open, 'the totals ride').toBe(15);
-    expect(out[2].closedDay, 'and what each day closed').toBe(4);
-    expect(out[2].repos['owner/repo'].open, 'and the per-repo counts').toBe(12);
+    assert.deepStrictEqual(out.map((entry) => entry.date), ['2026-08-01', '2026-08-02', '2026-08-03'], 'ascending by date');
+    assert.strictEqual(out[0].totals.open, 15, 'the totals ride');
+    assert.strictEqual(out[2].closedDay, 4, 'and what each day closed');
+    assert.strictEqual(out[2].repos['owner/repo'].open, 12, 'and the per-repo counts');
     cleanup(home);
   });
 
@@ -66,8 +67,8 @@ describe('tower/history: the board over time', () => {
         brief('2026-07-31', 7, 2),
       ]),
     });
-    expect(out.length, 'only the briefs that carry a readable block').toBe(1);
-    expect(out[0].date, 'and it is the one that does').toBe('2026-07-31');
+    assert.strictEqual(out.length, 1, 'only the briefs that carry a readable block');
+    assert.strictEqual(out[0].date, '2026-07-31', 'and it is the one that does');
     cleanup(home);
   });
 
@@ -77,9 +78,9 @@ describe('tower/history: the board over time', () => {
     // 50 mornings, newest first, dated backwards from the 50th of a long month.
     for (let i = 0; i < 50; i++) nodes.push(brief(`2026-06-${String(50 - i).padStart(2, '0')}`, i, 1));
     const out = briefHistory({ workflowHome: home, exec: mkExec(nodes) });
-    expect(out.length, `${HISTORY_LIMIT} entries at most`).toBe(HISTORY_LIMIT);
-    expect(out[out.length - 1].date, 'the newest morning is the last point').toBe('2026-06-50');
-    expect(out[0].date, 'and the oldest kept is 35 back, not the oldest published').toBe('2026-06-16');
+    assert.strictEqual(out.length, HISTORY_LIMIT, `${HISTORY_LIMIT} entries at most`);
+    assert.strictEqual(out[out.length - 1].date, '2026-06-50', 'the newest morning is the last point');
+    assert.strictEqual(out[0].date, '2026-06-16', 'and the oldest kept is 35 back, not the oldest published');
     cleanup(home);
   });
 });
@@ -87,15 +88,15 @@ describe('tower/history: the board over time', () => {
 describe('tower/history: nothing to read is never a throw', () => {
   test('a failed read is null; a board with no briefs is an empty series', () => {
     const home = mkHome();
-    expect(briefHistory({ workflowHome: home, exec: () => { throw new Error('gh: not authenticated'); } }), 'a read that failed').toBe(null);
-    expect(briefHistory({ workflowHome: home, exec: () => 'not json at all' }), 'an answer of another shape').toBe(null);
-    expect(briefHistory({ workflowHome: home, exec: mkExec([]) }).length, 'a board with nothing on it has no history yet').toBe(0);
+    assert.strictEqual(briefHistory({ workflowHome: home, exec: () => { throw new Error('gh: not authenticated'); } }), null, 'a read that failed');
+    assert.strictEqual(briefHistory({ workflowHome: home, exec: () => 'not json at all' }), null, 'an answer of another shape');
+    assert.strictEqual(briefHistory({ workflowHome: home, exec: mkExec([]) }).length, 0, 'a board with nothing on it has no history yet');
 
     const noHome = mkHome(null);
-    expect(briefHistory({
+    assert.strictEqual(briefHistory({
       workflowHome: noHome,
       exec: () => { throw new Error('gh must not be called at all'); },
-    }), 'a machine with nowhere to read from never asks').toBe(null);
+    }), null, 'a machine with nowhere to read from never asks');
     cleanup(home); cleanup(noHome);
   });
 });
@@ -105,42 +106,42 @@ describe('tower/history: why the mornings could not be read', () => {
     const home = mkHome();
     const reset = resetIn(9);
     const out = readDiscussions({ workflowHome: home, exec: mkLimited(reset) });
-    expect(out.nodes, 'no mornings arrived').toBe(null);
-    expect(out.reason, 'and the read says why, in the sentence the board and the sweep say').toBe(`GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 9 min).`);
+    assert.strictEqual(out.nodes, null, 'no mornings arrived');
+    assert.strictEqual(out.reason, `GitHub rate limit hit for this token; resets at ${clockAt(reset)} (in 9 min).`, 'and the read says why, in the sentence the board and the sweep say');
     cleanup(home);
   });
 
   test('a refused token wears the same 403 and is told apart from a limit', () => {
     const home = mkHome();
     const out = readDiscussions({ workflowHome: home, exec: mkRefused() });
-    expect(out.nodes, 'nothing was read').toBe(null);
-    expect(out.reason, 'and a new token, not a wait, is what fixes it').toBe('gh not authenticated');
+    assert.strictEqual(out.nodes, null, 'nothing was read');
+    assert.strictEqual(out.reason, 'gh not authenticated', 'and a new token, not a wait, is what fixes it');
     cleanup(home);
   });
 
   test('a board that answered carries the mornings and no reason at all', () => {
     const home = mkHome();
     const out = readDiscussions({ workflowHome: home, exec: mkExec([brief('2026-08-03', 12, 4)]) });
-    expect(out.nodes.length, 'the morning came back').toBe(1);
-    expect(out.reason, 'and nothing went wrong to report').toBe(null);
+    assert.strictEqual(out.nodes.length, 1, 'the morning came back');
+    assert.strictEqual(out.reason, null, 'and nothing went wrong to report');
 
     const noHome = mkHome(null);
-    expect(readDiscussions({
+    assert.strictEqual(readDiscussions({
       workflowHome: noHome,
       exec: () => { throw new Error('gh must not be called at all'); },
-    }).reason, 'a machine with no home repo has no board to have failed to read').toBe(null);
+    }).reason, null, 'a machine with no home repo has no board to have failed to read');
     cleanup(home); cleanup(noHome);
   });
 });
 
 describe('tower/history: the block itself', () => {
   test('a block missing the fields a chart needs is no block', () => {
-    expect(parseStatsMark(''), 'no line at all').toBe(null);
-    expect(parseStatsMark('<!-- workkit-stats: {"v":1,"totals":{"open":1}} -->'), 'a point with no day cannot be placed').toBe(null);
-    expect(parseStatsMark('<!-- workkit-stats: {"v":1,"date":"2026-08-03"} -->'), 'nor one with no totals').toBe(null);
+    assert.strictEqual(parseStatsMark(''), null, 'no line at all');
+    assert.strictEqual(parseStatsMark('<!-- workkit-stats: {"v":1,"totals":{"open":1}} -->'), null, 'a point with no day cannot be placed');
+    assert.strictEqual(parseStatsMark('<!-- workkit-stats: {"v":1,"date":"2026-08-03"} -->'), null, 'nor one with no totals');
     const partial = parseStatsMark('<!-- workkit-stats: {"v":1,"date":"2026-08-03","totals":{"open":1}} -->');
-    expect(partial.closedDay, 'a block from before closedDay reads as zero').toBe(0);
-    expect(Object.keys(partial.repos).length, 'and its per-repo map is empty rather than absent').toBe(0);
+    assert.strictEqual(partial.closedDay, 0, 'a block from before closedDay reads as zero');
+    assert.strictEqual(Object.keys(partial.repos).length, 0, 'and its per-repo map is empty rather than absent');
   });
 });
 
@@ -151,33 +152,33 @@ describe('tower/history: whether the cloud brief is still posting', () => {
 
   test('today’s morning and yesterday’s are both fresh', () => {
     const now = at('2026-08-19T14:00:00Z');
-    expect(briefFreshness([day('2026-08-18'), day('2026-08-19')], now).state, 'this morning posted').toBe('fresh');
-    expect(briefFreshness([day('2026-08-18')], now).state, 'and so is yesterday’s - today’s run has not landed yet at every hour of the day').toBe('fresh');
-    expect(briefFreshness([day('2026-08-18')], now).date, 'the date rides either way').toBe('2026-08-18');
+    assert.strictEqual(briefFreshness([day('2026-08-18'), day('2026-08-19')], now).state, 'fresh', 'this morning posted');
+    assert.strictEqual(briefFreshness([day('2026-08-18')], now).state, 'fresh', 'and so is yesterday’s - today’s run has not landed yet at every hour of the day');
+    assert.strictEqual(briefFreshness([day('2026-08-18')], now).date, '2026-08-18', 'the date rides either way');
   });
 
   test('a morning older than yesterday is stale, and says which one it was', () => {
     const out = briefFreshness([day('2026-08-09'), day('2026-08-17')], at('2026-08-19T09:05:00Z'));
-    expect(out.state, 'two whole days is a brief that stopped running').toBe('stale');
-    expect(out.date, 'the newest entry, not the oldest').toBe('2026-08-17');
+    assert.strictEqual(out.state, 'stale', 'two whole days is a brief that stopped running');
+    assert.strictEqual(out.date, '2026-08-17', 'the newest entry, not the oldest');
   });
 
   test('calendar days, not 24-hour windows', () => {
     // A brief posted at 09:00 and read at 09:05 the next morning is one day
     // old, not 24 hours and five minutes - the post happens once a day.
-    expect(briefFreshness([day('2026-08-18')], at('2026-08-19T00:01:00Z')).state, 'a minute past midnight, yesterday still counts').toBe('fresh');
-    expect(briefFreshness([day('2026-08-17')], at('2026-08-19T23:59:00Z')).state, 'and the day before yesterday never does').toBe('stale');
+    assert.strictEqual(briefFreshness([day('2026-08-18')], at('2026-08-19T00:01:00Z')).state, 'fresh', 'a minute past midnight, yesterday still counts');
+    assert.strictEqual(briefFreshness([day('2026-08-17')], at('2026-08-19T23:59:00Z')).state, 'stale', 'and the day before yesterday never does');
   });
 
   test('never published and unreadable are not each other, and neither is stale', () => {
     const now = at('2026-08-19T09:00:00Z');
-    expect(briefFreshness([], now).state, 'a home repo that has published no brief yet').toBe('never');
-    expect(briefFreshness([], now).date, 'with no date to name').toBe(null);
-    expect(briefFreshness(null, now).state, 'a read that failed says so - it is not a quiet morning').toBe('unreadable');
-    expect(briefFreshness(undefined, now).state, 'and neither is a payload that carries no history at all').toBe('unreadable');
+    assert.strictEqual(briefFreshness([], now).state, 'never', 'a home repo that has published no brief yet');
+    assert.strictEqual(briefFreshness([], now).date, null, 'with no date to name');
+    assert.strictEqual(briefFreshness(null, now).state, 'unreadable', 'a read that failed says so - it is not a quiet morning');
+    assert.strictEqual(briefFreshness(undefined, now).state, 'unreadable', 'and neither is a payload that carries no history at all');
     // A date the arithmetic cannot place is a date nothing can be judged
     // against; fresh and stale would both be guesses.
-    expect(briefFreshness([{ date: 'the ninth of never', totals: {} }], now).state, 'nor is an unplaceable date').toBe('unreadable');
+    assert.strictEqual(briefFreshness([{ date: 'the ninth of never', totals: {} }], now).state, 'unreadable', 'nor is an unplaceable date');
   });
 
   test('the freshness is arithmetic on the read, never a second one', () => {
@@ -185,8 +186,8 @@ describe('tower/history: whether the cloud brief is still posting', () => {
     const calls = [];
     const out = briefHistory({ workflowHome: home, exec: mkExec([brief('2026-08-03', 12, 4)], calls) });
     briefFreshness(out, at('2026-08-19T09:00:00Z'));
-    expect(calls.length, 'the history read is the only round trip there is').toBe(1);
-    expect(calls[0].join(' ').includes('body'), 'and it asks for the body the stats line lives in').toBeTruthy();
+    assert.strictEqual(calls.length, 1, 'the history read is the only round trip there is');
+    assert.ok(calls[0].join(' ').includes('body'), 'and it asks for the body the stats line lives in');
     cleanup(home);
   });
 });

@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, SPAWN_DEADLINE,
+  describe, test, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, joinPath, spawnSync,
@@ -134,7 +135,7 @@ const scan = (g, gh, before) => {
     timeout: SPAWN_DEADLINE,
   });
   fs.closeSync(fd);
-  expect(res.status !== null, `ci-release finished (no timeout, no signal): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `ci-release finished (no timeout, no signal): ${res.error || ''}`);
   return { code: res.status, all: fs.readFileSync(outFile, 'utf8') };
 };
 
@@ -153,12 +154,12 @@ describe('ci-release.js: a release commit in the push', () => {
     const sha = releaseCommit(g, '1.2.3');
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const made = creates(gh);
-    expect(made.length, `one create, got: ${fmtCalls(gh.calls())}`).toBe(1);
-    expect(made[0][2], `the tag, got: ${fmtCalls(made)}`).toBe('v1.2.3');
-    expect(flagValue(made[0], '--target'), `the target is the release commit's full sha, got: ${fmtCalls(made)}`).toBe(sha);
-    expect((gh.notes('v1.2.3') || '').trim(), 'the notes are the [1.2.3] section\'s body').toBe(NOTES);
+    assert.strictEqual(made.length, 1, `one create, got: ${fmtCalls(gh.calls())}`);
+    assert.strictEqual(made[0][2], 'v1.2.3', `the tag, got: ${fmtCalls(made)}`);
+    assert.strictEqual(flagValue(made[0], '--target'), sha, `the target is the release commit's full sha, got: ${fmtCalls(made)}`);
+    assert.strictEqual((gh.notes('v1.2.3') || '').trim(), NOTES, 'the notes are the [1.2.3] section\'s body');
   });
 
   test('a PR merge whose second parent holds the release commit: the release at the release commit, not the merge', () => {
@@ -172,9 +173,9 @@ describe('ci-release.js: a release commit in the push', () => {
     const merge = g.git('rev-parse', 'HEAD').trim();
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const made = creates(gh);
-    expect(JSON.stringify(made.map((c) => [c[2], flagValue(c, '--target')])), `one create at the release commit, not the merge ${merge}, got: ${fmtCalls(made)}`).toBe(JSON.stringify([['v1.2.3', sha]]));
+    assert.deepStrictEqual(made.map((c) => [c[2], flagValue(c, '--target')]), [['v1.2.3', sha]], `one create at the release commit, not the merge ${merge}, got: ${fmtCalls(made)}`);
   });
 
   test('an earlier push\'s release commit never released: this push releases it at that commit, once', () => {
@@ -184,10 +185,10 @@ describe('ci-release.js: a release commit in the push', () => {
     workCommit(g, 'later');
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const made = creates(gh);
-    expect(JSON.stringify(made.map((c) => [c[2], flagValue(c, '--target')])), `one create at the earlier release commit, got: ${fmtCalls(made)}`).toBe(JSON.stringify([['v1.2.3', sha]]));
-    expect((gh.notes('v1.2.3') || '').trim(), 'the notes are the [1.2.3] section\'s body').toBe(NOTES);
+    assert.deepStrictEqual(made.map((c) => [c[2], flagValue(c, '--target')]), [['v1.2.3', sha]], `one create at the earlier release commit, got: ${fmtCalls(made)}`);
+    assert.strictEqual((gh.notes('v1.2.3') || '').trim(), NOTES, 'the notes are the [1.2.3] section\'s body');
   });
 
   test('every unreleased release commit the cut would wait for: v1.0.0 released, v1.1.0 not, the push brings 1.2.0; both are created, oldest first', () => {
@@ -198,9 +199,9 @@ describe('ci-release.js: a release commit in the push', () => {
     const sha = releaseCommit(g, '1.2.0');
     const gh = releaseGh(g, { tags: ['v1.0.0'] });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const made = creates(gh);
-    expect(JSON.stringify(made.map((c) => [c[2], flagValue(c, '--target')])), `v1.1.0 at its own commit, then v1.2.0, got: ${fmtCalls(made)}`).toBe(JSON.stringify([['v1.1.0', older], ['v1.2.0', sha]]));
+    assert.deepStrictEqual(made.map((c) => [c[2], flagValue(c, '--target')]), [['v1.1.0', older], ['v1.2.0', sha]], `v1.1.0 at its own commit, then v1.2.0, got: ${fmtCalls(made)}`);
   });
 
   test('a create that fails while another run made the release: gh\'s stderr printed, it counts as released, exit 0', () => {
@@ -208,10 +209,10 @@ describe('ci-release.js: a release commit in the push', () => {
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g, { late: { 'v1.2.3': 1 }, createExit: 1, createSays: TAKEN });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(creates(gh).length, `one create tried, got: ${fmtCalls(gh.calls())}`).toBe(1);
-    expect(all.split('\n').includes(TAKEN), `gh's stderr text, got: ${all}`).toBeTruthy();
-    expect(all.includes('v1.2.3 is there now, so it is released'), `the line saying so, got: ${all}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 1, `one create tried, got: ${fmtCalls(gh.calls())}`);
+    assert.ok(all.split('\n').includes(TAKEN), `gh's stderr text, got: ${all}`);
+    assert.ok(all.includes('v1.2.3 is there now, so it is released'), `the line saying so, got: ${all}`);
   });
 
   test('gh release view failing for a reason other than not found: its line, exit 1, no create', () => {
@@ -219,10 +220,9 @@ describe('ci-release.js: a release commit in the push', () => {
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g, { fails: true });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 1, got: ${all}`).toBe(1);
-    expect(all.split('\n').includes('ci-release: gh release view v1.2.3 failed: gh: To get started with GitHub CLI, please run: gh auth login'),
-      `the gh failure line, got: ${all}`).toBeTruthy();
-    expect(creates(gh).length, `no create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.ok(all.split('\n').includes('ci-release: gh release view v1.2.3 failed: gh: To get started with GitHub CLI, please run: gh auth login'), `the gh failure line, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 0, `no create, got: ${fmtCalls(gh.calls())}`);
   });
 });
 
@@ -247,7 +247,7 @@ describe('ci-release.js: a create GitHub refuses', () => {
     });
     const gh = releaseGh(g, { createExit: 1, createSays: FORBIDDEN });
     const { code, all } = scan(g, gh, before);
-    expect(code, `gh's exit, got: ${all}`).toBe(1);
+    assert.strictEqual(code, 1, `gh's exit, got: ${all}`);
     const expected = [
       FORBIDDEN,
       EXITED,
@@ -256,7 +256,7 @@ describe('ci-release.js: a create GitHub refuses', () => {
     ];
     const lines = all.split('\n');
     const at = expected.map((l) => lines.indexOf(l));
-    expect(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the four lines, in order, got: ${all}`).toBeTruthy();
+    assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the four lines, in order, got: ${all}`);
   });
 
   test('a 403 at a target that is the pushed head: gh\'s text and the exited line only', () => {
@@ -266,10 +266,10 @@ describe('ci-release.js: a create GitHub refuses', () => {
     });
     const gh = releaseGh(g, { createExit: 1, createSays: FORBIDDEN });
     const { code, all } = scan(g, gh, before);
-    expect(code, `gh's exit, got: ${all}`).toBe(1);
+    assert.strictEqual(code, 1, `gh's exit, got: ${all}`);
     const lines = all.split('\n');
-    expect(lines.includes(FORBIDDEN) && lines.includes(EXITED), `gh's text and the exited line, got: ${all}`).toBeTruthy();
-    expect(added(all).length, `neither added line, got: ${all}`).toBe(0);
+    assert.ok(lines.includes(FORBIDDEN) && lines.includes(EXITED), `gh's text and the exited line, got: ${all}`);
+    assert.strictEqual(added(all).length, 0, `neither added line, got: ${all}`);
   });
 
   test('a 403 at a target below the head whose .github/workflows equals the head\'s: gh\'s text and the exited line only', () => {
@@ -280,10 +280,10 @@ describe('ci-release.js: a create GitHub refuses', () => {
     });
     const gh = releaseGh(g, { createExit: 1, createSays: FORBIDDEN });
     const { code, all } = scan(g, gh, before);
-    expect(code, `gh's exit, got: ${all}`).toBe(1);
+    assert.strictEqual(code, 1, `gh's exit, got: ${all}`);
     const lines = all.split('\n');
-    expect(lines.includes(FORBIDDEN) && lines.includes(EXITED), `gh's text and the exited line, got: ${all}`).toBeTruthy();
-    expect(added(all).length, `neither added line, got: ${all}`).toBe(0);
+    assert.ok(lines.includes(FORBIDDEN) && lines.includes(EXITED), `gh's text and the exited line, got: ${all}`);
+    assert.strictEqual(added(all).length, 0, `neither added line, got: ${all}`);
   });
 
   test('a create failing with another text, below the head with .github/workflows different: gh\'s text and the exited line only', () => {
@@ -294,10 +294,10 @@ describe('ci-release.js: a create GitHub refuses', () => {
     });
     const gh = releaseGh(g, { createExit: 1, createSays: TAKEN });
     const { code, all } = scan(g, gh, before);
-    expect(code, `gh's exit, got: ${all}`).toBe(1);
+    assert.strictEqual(code, 1, `gh's exit, got: ${all}`);
     const lines = all.split('\n');
-    expect(lines.includes(TAKEN) && lines.includes(EXITED), `gh's text and the exited line, got: ${all}`).toBeTruthy();
-    expect(added(all).length, `neither added line, got: ${all}`).toBe(0);
+    assert.ok(lines.includes(TAKEN) && lines.includes(EXITED), `gh's text and the exited line, got: ${all}`);
+    assert.strictEqual(added(all).length, 0, `neither added line, got: ${all}`);
   });
 });
 
@@ -307,8 +307,8 @@ describe('ci-release.js: nothing to make', () => {
     releaseCommit(g, '1.2.3', { body: 'Release: none' });
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(creates(gh).length, `no create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 0, `no create, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a release v1.2.3 already there: no create, exit 0', () => {
@@ -316,8 +316,8 @@ describe('ci-release.js: nothing to make', () => {
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g, { tags: ['v1.2.3'] });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(creates(gh).length, `no create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 0, `no create, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a push with no release commit: no create, exit 0', () => {
@@ -326,8 +326,8 @@ describe('ci-release.js: nothing to make', () => {
     workCommit(g, 'two');
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(creates(gh).length, `no create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 0, `no create, got: ${fmtCalls(gh.calls())}`);
   });
 });
 
@@ -341,14 +341,14 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const calls = gh.calls();
     const runs = calls.filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => c[2])), `pages.yml alone is run, not notify.yml (no dispatch) nor build.yml (not on release), got: ${fmtCalls(calls)}`).toBe(JSON.stringify(['pages.yml']));
+    assert.deepStrictEqual(runs.map((c) => c[2]), ['pages.yml'], `pages.yml alone is run, not notify.yml (no dispatch) nor build.yml (not on release), got: ${fmtCalls(calls)}`);
     const created = calls.findIndex((c) => isCall(c, 'release', 'create'));
     const ran = calls.findIndex((c) => isCall(c, 'workflow', 'run'));
-    expect(created >= 0 && ran > created, `the run comes after the create, got: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(all.split('\n').some((l) => l.includes('notify.yml')), `a warning names notify.yml, got: ${all}`).toBeTruthy();
+    assert.ok(created >= 0 && ran > created, `the run comes after the create, got: ${fmtCalls(calls)}`);
+    assert.ok(all.split('\n').some((l) => l.includes('notify.yml')), `a warning names notify.yml, got: ${all}`);
   });
 
   test('a re-run after the release was made: v1.2.3 already there, its release commit in the push, the dispatch is tried again', () => {
@@ -356,10 +356,10 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g, { tags: ['v1.2.3'] });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(creates(gh).length, `no create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 0, `no create, got: ${fmtCalls(gh.calls())}`);
     const runs = gh.calls().filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => c[2])), `pages.yml is run, got: ${fmtCalls(gh.calls())}`).toBe(JSON.stringify(['pages.yml']));
+    assert.deepStrictEqual(runs.map((c) => c[2]), ['pages.yml'], `pages.yml is run, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a re-run that makes no release: v1.2.3 already there, its release commit in the push, a tag-input workflow is run with -f tag=v1.2.3', () => {
@@ -367,10 +367,10 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g, { tags: ['v1.2.3'] });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
-    expect(creates(gh).length, `no create, got: ${fmtCalls(gh.calls())}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(creates(gh).length, 0, `no create, got: ${fmtCalls(gh.calls())}`);
     const runs = gh.calls().filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => [c[2], flagValue(c, '-f')])), `vsix.yml with the found release's tag, got: ${fmtCalls(gh.calls())}`).toBe(JSON.stringify([['vsix.yml', 'tag=v1.2.3']]));
+    assert.deepStrictEqual(runs.map((c) => [c[2], flagValue(c, '-f')]), [['vsix.yml', 'tag=v1.2.3']], `vsix.yml with the found release's tag, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a workflow whose dispatch declares a tag input: v1.1.0 and v1.2.0 released, it is run once with -f tag=v1.2.0; one without it gets no -f', () => {
@@ -381,9 +381,9 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.0');
     const gh = releaseGh(g, { tags: ['v1.0.0'] });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const runs = gh.calls().filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => [c[2], flagValue(c, '-f')])), `pages.yml with no input, vsix.yml with the newest tag, got: ${fmtCalls(gh.calls())}`).toBe(JSON.stringify([['pages.yml', undefined], ['vsix.yml', 'tag=v1.2.0']]));
+    assert.deepStrictEqual(runs.map((c) => [c[2], flagValue(c, '-f')]), [['pages.yml', undefined], ['vsix.yml', 'tag=v1.2.0']], `pages.yml with no input, vsix.yml with the newest tag, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a CRLF file with quoted keys, a blank and a comment line inside its dispatch: run with -f tag=v1.2.3', () => {
@@ -391,9 +391,9 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const runs = gh.calls().filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => [c[2], flagValue(c, '-f')])), `vsix.yml with the tag, got: ${fmtCalls(gh.calls())}`).toBe(JSON.stringify([['vsix.yml', 'tag=v1.2.3']]));
+    assert.deepStrictEqual(runs.map((c) => [c[2], flagValue(c, '-f')]), [['vsix.yml', 'tag=v1.2.3']], `vsix.yml with the tag, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a tag: key outside workflow_dispatch.inputs (a step\'s with:, an input\'s property): no -f', () => {
@@ -401,9 +401,9 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g);
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 0, got: ${all}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
     const runs = gh.calls().filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => [c[2], flagValue(c, '-f')])), `docs.yml is run with no input, got: ${fmtCalls(gh.calls())}`).toBe(JSON.stringify([['docs.yml', undefined]]));
+    assert.deepStrictEqual(runs.map((c) => [c[2], flagValue(c, '-f')]), [['docs.yml', undefined]], `docs.yml is run with no input, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a failed dispatch: the next workflow is still run, a line names the failure, exit 1', () => {
@@ -411,10 +411,10 @@ describe('ci-release.js: the workflows a published release would have started', 
     releaseCommit(g, '1.2.3');
     const gh = releaseGh(g, { dispatchFails: ['docs.yml'] });
     const { code, all } = scan(g, gh, before);
-    expect(code, `exit 1, got: ${all}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
     const runs = gh.calls().filter((c) => isCall(c, 'workflow', 'run'));
-    expect(JSON.stringify(runs.map((c) => c[2])), `docs.yml is tried, then pages.yml still runs, got: ${fmtCalls(gh.calls())}`).toBe(JSON.stringify(['docs.yml', 'pages.yml']));
-    expect(all.split('\n').includes('ci-release: dispatch of .github/workflows/docs.yml failed: '
-      + 'could not create workflow dispatch event: HTTP 403: Resource not accessible by integration'), `the failure line, got: ${all}`).toBeTruthy();
+    assert.deepStrictEqual(runs.map((c) => c[2]), ['docs.yml', 'pages.yml'], `docs.yml is tried, then pages.yml still runs, got: ${fmtCalls(gh.calls())}`);
+    assert.ok(all.split('\n').includes('ci-release: dispatch of .github/workflows/docs.yml failed: '
+      + 'could not create workflow dispatch event: HTTP 403: Resource not accessible by integration'), `the failure line, got: ${all}`);
   });
 });

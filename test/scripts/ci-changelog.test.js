@@ -6,8 +6,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { homeEnv, spawnSync } = require('../lib/platform');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
@@ -46,20 +47,19 @@ const run = (w, env = {}) => {
   const res = spawnSync(process.execPath, [path.join(w.kit, '.github', 'scripts', 'ci-changelog.js')], {
     cwd: w.repo, env: homeEnv(w.home, { PATH: process.env.PATH, ...env }), encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `ci-changelog.js finished (no timeout): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `ci-changelog.js finished (no timeout): ${res.error || ''}`);
   return { code: res.status, all: `${res.stdout || ''}${res.stderr || ''}` };
 };
 
 /** The one lint start's flags, after checking it read the caller's CHANGELOG.md. */
 const lintFlags = (w, what) => {
   const calls = w.calls();
-  expect(calls.length, `${what}: the lint started once, got: ${fmtCalls(calls)}`).toBe(1);
+  assert.strictEqual(calls.length, 1, `${what}: the lint started once, got: ${fmtCalls(calls)}`);
   const [cwd, ...args] = calls[0];
   const files = args.filter((a) => !a.startsWith('--'));
-  expect(files.length, `${what}: one file named, got: ${fmtCalls(calls)}`).toBe(1);
-  expect(fs.realpathSync(path.resolve(cwd, files[0])), `${what}: the file is the caller's CHANGELOG.md`)
-    .toBe(fs.realpathSync(path.join(w.repo, 'CHANGELOG.md')));
-  return args.filter((a) => a.startsWith('--')).join(' ');
+  assert.strictEqual(files.length, 1, `${what}: one file named, got: ${fmtCalls(calls)}`);
+  assert.strictEqual(fs.realpathSync(path.resolve(cwd, files[0])), fs.realpathSync(path.join(w.repo, 'CHANGELOG.md')), `${what}: the file is the caller's CHANGELOG.md`);
+  return args.filter((a) => a.startsWith('--'));
 };
 
 describe('ci-changelog.js: no CHANGELOG.md', () => {
@@ -67,9 +67,9 @@ describe('ci-changelog.js: no CHANGELOG.md', () => {
     for (const [what, env] of [['a pull request', { BASE_REF: 'main' }], ['a push', { BASE_REF: '' }]]) {
       const w = mkWorld({ exit: 4, changelog: false });
       const { code, all } = run(w, env);
-      expect(code, `${what}: exit 0, got: ${all}`).toBe(0);
-      expect(all.split(/\r?\n/).includes(NO_CHANGELOG), `${what}: the line, got: ${all}`).toBeTruthy();
-      expect(fmtCalls(w.calls()), `${what}: no lint start`).toBe('');
+      assert.strictEqual(code, 0, `${what}: exit 0, got: ${all}`);
+      assert.ok(all.split(/\r?\n/).includes(NO_CHANGELOG), `${what}: the line, got: ${all}`);
+      assert.strictEqual(fmtCalls(w.calls()), '', `${what}: no lint start`);
     }
   });
 });
@@ -79,8 +79,8 @@ describe('ci-changelog.js: a pull request', () => {
     for (const exit of [0, 3]) {
       const w = mkWorld({ exit });
       const { code, all } = run(w, { BASE_REF: 'main' });
-      expect(code, `lint exit ${exit} passed on, got: ${all}`).toBe(exit);
-      expect(lintFlags(w, `lint exit ${exit}`), `lint exit ${exit}: the flags`).toBe('--added-only --base=HEAD^1');
+      assert.strictEqual(code, exit, `lint exit ${exit} passed on, got: ${all}`);
+      assert.deepStrictEqual(lintFlags(w, `lint exit ${exit}`), ['--added-only', '--base=HEAD^1'], `lint exit ${exit}: the flags`);
     }
   });
 });
@@ -91,8 +91,8 @@ describe('ci-changelog.js: a push', () => {
       for (const exit of [0, 5]) {
         const w = mkWorld({ exit });
         const { code, all } = run(w, env);
-        expect(code, `${what}, lint exit ${exit}: passed on, got: ${all}`).toBe(exit);
-        expect(lintFlags(w, `${what}, lint exit ${exit}`), `${what}: the flags`).toBe('--unreleased-only');
+        assert.strictEqual(code, exit, `${what}, lint exit ${exit}: passed on, got: ${all}`);
+        assert.deepStrictEqual(lintFlags(w, `${what}, lint exit ${exit}`), ['--unreleased-only'], `${what}: the flags`);
       }
     }
   });

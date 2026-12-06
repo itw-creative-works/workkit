@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // workflow/batch/show.js (`workkit batch show`): print the batch plan, one line
 // per batch (its number, name, status and issues, each with the stage GitHub
-// answered), then its [Batch N/M <status>] line, after bringing the plan up to date from GitHub.
+// answered), then its [Batch N/M • <status>] line, after bringing the plan up to date from GitHub.
 
 const { sayAs } = require('../lib/say');
 const { verbRoot, planCall } = require('./lib');

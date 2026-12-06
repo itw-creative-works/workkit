@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, alive, pidIn } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, alive, pidIn } = require('../../lib/harness');
 const { escapeRegex } = require('../../../workflow/lib/regex');
 const { IS_WINDOWS, NO_EXEC_BIT } = require('../../lib/platform');
 const {
@@ -51,18 +52,18 @@ describe('jobs/morning (local): the morning.d folder', () => {
     plant(world.workflowHome, '20-b.sh', { order });
     plant(world.workflowHome, '10-a.sh', { order });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(ran(order).join(','), 'both ran, in name order').toBe('10-a.sh,20-b.sh');
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.deepStrictEqual(ran(order), ['10-a.sh', '20-b.sh'], 'both ran, in name order');
 
     const logText = world.log();
     const a = headerAt(logText, '10-a.sh');
     const b = headerAt(logText, '20-b.sh');
-    expect(a >= 0 && b >= 0, `each script has its own header: ${logText}`).toBeTruthy();
+    assert.ok(a >= 0 && b >= 0, `each script has its own header: ${logText}`);
     const outA = logText.indexOf('output of 10-a.sh');
     const outB = logText.indexOf('output of 20-b.sh');
-    expect(a < outA && outA < b && b < outB, `each output sits under its own header: ${logText}`).toBeTruthy();
+    assert.ok(a < outA && outA < b && b < outB, `each output sits under its own header: ${logText}`);
     const status = logText.indexOf('marker: ');
-    expect(status >= 0 && status < a, `the brief status comes first: ${logText}`).toBeTruthy();
+    assert.ok(status >= 0 && status < a, `the brief status comes first: ${logText}`);
     cleanup(world.root);
   });
 
@@ -74,9 +75,9 @@ describe('jobs/morning (local): the morning.d folder', () => {
     });
     plant(world.workflowHome, '20-b.sh', { order });
     const res = runJob(world);
-    expect(res.status, `a script's failure is not the morning's: ${res.stderr}`).toBe(0);
-    expect(ran(order).join(','), 'the next script still ran').toBe('10-a.sh,20-b.sh');
-    expect(warnedAbout(world, res, '10-a.sh').length > 0, `a warn line names it: ${world.log()}\n${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `a script's failure is not the morning's: ${res.stderr}`);
+    assert.deepStrictEqual(ran(order), ['10-a.sh', '20-b.sh'], 'the next script still ran');
+    assert.ok(warnedAbout(world, res, '10-a.sh').length > 0, `a warn line names it: ${world.log()}\n${res.stderr}`);
     cleanup(world.root);
   });
 
@@ -91,15 +92,15 @@ describe('jobs/morning (local): the morning.d folder', () => {
     plant(world.workflowHome, '20-b.sh', { order });
 
     const res = runJob(world);
-    expect(res.status, `a script's overrun is not the morning's failure: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `a script's overrun is not the morning's failure: ${res.stderr}`);
     const logText = world.log();
-    expect(ran(order).join(','), `the next script still ran: ${logText}`).toBe('20-b.sh');
+    assert.deepStrictEqual(ran(order), ['20-b.sh'], `the next script still ran: ${logText}`);
     const said = 'morning.d: 10-slow.sh ran past the job\'s bound and was ended; the next script still runs';
-    expect(logText.includes(said), `the line says the bound ended it: ${logText}`).toBeTruthy();
-    expect(logText.indexOf(said) < headerAt(logText, '20-b.sh'), `before the next script's block: ${logText}`).toBeTruthy();
+    assert.ok(logText.includes(said), `the line says the bound ended it: ${logText}`);
+    assert.ok(logText.indexOf(said) < headerAt(logText, '20-b.sh'), `before the next script's block: ${logText}`);
     // A loaded machine can end the script before it records its pid: ended either way.
     const pid = pidIn(pidFile);
-    if (pid > 0) expect(!alive(pid), `the slow script ${pid} was ended, not waited out`).toBeTruthy();
+    if (pid > 0) assert.ok(!alive(pid), `the slow script ${pid} was ended, not waited out`);
     cleanup(world.root);
   });
 
@@ -110,11 +111,11 @@ describe('jobs/morning (local): the morning.d folder', () => {
       body: ['echo "one: printed"', `echo "two: written" >> ${logFile}`, 'echo "three: printed"'],
     });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const logText = world.log();
     const at = ['one: printed', 'two: written', 'three: printed'].map((line) => logText.indexOf(line));
-    expect(headerAt(logText, '10-mixed.sh') >= 0 && at[0] > headerAt(logText, '10-mixed.sh'), `under its header: ${logText}`).toBeTruthy();
-    expect(at[0] < at[1] && at[1] < at[2], `printed, written, printed, as it ran: ${logText}`).toBeTruthy();
+    assert.ok(headerAt(logText, '10-mixed.sh') >= 0 && at[0] > headerAt(logText, '10-mixed.sh'), `under its header: ${logText}`);
+    assert.ok(at[0] < at[1] && at[1] < at[2], `printed, written, printed, as it ran: ${logText}`);
     cleanup(world.root);
   });
 
@@ -129,10 +130,10 @@ describe('jobs/morning (local): the morning.d folder', () => {
     t.after(() => { const pid = pidIn(pidFile); if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL'); });
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const logText = world.log();
-    expect(logText.includes('morning.d: 10-leaves.sh ran past the job\'s bound'), `its end is its own exit, not the bound: ${logText}`).toBe(false);
-    expect(ran(order).join(','), `the next script ran: ${logText}`).toBe('20-b.sh');
+    assert.strictEqual(logText.includes('morning.d: 10-leaves.sh ran past the job\'s bound'), false, `its end is its own exit, not the bound: ${logText}`);
+    assert.deepStrictEqual(ran(order), ['20-b.sh'], `the next script ran: ${logText}`);
     cleanup(world.root);
   });
 
@@ -142,19 +143,19 @@ describe('jobs/morning (local): the morning.d folder', () => {
     plant(world.workflowHome, '10-a.sh', { order, mode: 0o644 });
     plant(world.workflowHome, '20-b.sh', { order });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(ran(order).join(','), 'only the executable one ran').toBe('20-b.sh');
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.deepStrictEqual(ran(order), ['20-b.sh'], 'only the executable one ran');
     const named = allLines(world, res).filter((l) => l.includes('10-a.sh'));
-    expect(named.length, `no line names the skipped file: ${named.join('\n')}`).toBe(0);
+    assert.strictEqual(named.length, 0, `no line names the skipped file: ${named.join('\n')}`);
     cleanup(world.root);
   });
 
   test('no folder: no line and no error', () => {
     const world = mkWorld();
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const named = allLines(world, res).filter((l) => l.includes('morning.d'));
-    expect(named.length, `nothing mentions the folder: ${named.join('\n')}`).toBe(0);
+    assert.strictEqual(named.length, 0, `nothing mentions the folder: ${named.join('\n')}`);
     cleanup(world.root);
   });
 
@@ -163,13 +164,13 @@ describe('jobs/morning (local): the morning.d folder', () => {
     const order = path.join(world.root, 'order.log');
     plant(world.workflowHome, '10-a.sh', { order });
     const res = runJob(world, ['hello']);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(ran(order).length, 'the script did not run').toBe(0);
-    expect(headerAt(world.log(), '10-a.sh'), `and no header was logged: ${world.log()}`).toBe(-1);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(ran(order).length, 0, 'the script did not run');
+    assert.strictEqual(headerAt(world.log(), '10-a.sh'), -1, `and no header was logged: ${world.log()}`);
     // The same world on a scheduled run does run it, so the skip is the
     // message's doing and not the fixture's.
     runJob(world);
-    expect(ran(order).join(','), 'a scheduled run of the same world runs it').toBe('10-a.sh');
+    assert.deepStrictEqual(ran(order), ['10-a.sh'], 'a scheduled run of the same world runs it');
     cleanup(world.root);
   });
 });

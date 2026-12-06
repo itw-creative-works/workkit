@@ -3,8 +3,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W, mkTmp,
+  describe, test, WORKKIT_DIR: W, mkTmp,
 } = require('../../lib/harness');
 const {
   NODE_DIR, systemPathWith, joinPath, nodeHomeEnv, mirrorDirOf,
@@ -30,13 +31,12 @@ describe('standards.js: offline and unauthenticated', () => {
     }));
     const code = res.status;
     const stdout = (res.stdout || '') + (res.stderr || '');
-    expect(code, 'exit 0').toBe(0);
-    expect(!stdout.includes('⚠'), `announces nothing broken, got: ${stdout}`).toBeTruthy();
-    expect(stdout.includes('gh not installed'), `says why the label step was skipped, got: ${stdout}`).toBeTruthy();
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates still installed').toBeTruthy();
-    expect(IGNORE_GLOB.test(readFile(path.join(repo, '.gitignore'))), 'gitignore still healed').toBeTruthy();
-    expect(fs.realpathSync(path.join(claude, 'workkit')), 'the engine link is the case\'s own, in its scratch claude home')
-      .toBe(fs.realpathSync(WORKFLOW_DIR));
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!stdout.includes('⚠'), `announces nothing broken, got: ${stdout}`);
+    assert.ok(stdout.includes('gh not installed'), `says why the label step was skipped, got: ${stdout}`);
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates still installed');
+    assert.match(readFile(path.join(repo, '.gitignore')), IGNORE_GLOB, 'gitignore still healed');
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(WORKFLOW_DIR), 'the engine link is the case\'s own, in its scratch claude home');
     cleanup(repo); cleanup(mirrorDirOf(noGh)); cleanup(home);
   });
 
@@ -51,13 +51,13 @@ describe('standards.js: offline and unauthenticated', () => {
       WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
     });
     const stdout = (res.stdout || '') + (res.stderr || '');
-    expect(res.status, `exit 0, got: ${stdout}`).toBe(0);
-    expect(ghCalls(stub).some((c) => isCall(c, 'label', 'list')), `the label step read the labels, got: ${stdout}`).toBe(true);
-    expect(stdout.includes('hook layer needs'), `the hook layer asks for no tool this machine lacks, got: ${stdout}`).toBe(false);
-    expect(linesOf(stdout).filter((line) => /\bjq\b/.test(line)), `no line about jq, got: ${stdout}`).toEqual([]);
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates still installed').toBeTruthy();
-    expect(fs.existsSync(path.join(repo, W, 'capture.md')), 'the capture file is still created').toBeTruthy();
-    expect(IGNORE_GLOB.test(readFile(path.join(repo, '.gitignore'))), 'gitignore still healed').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, got: ${stdout}`);
+    assert.strictEqual(ghCalls(stub).some((c) => isCall(c, 'label', 'list')), true, `the label step read the labels, got: ${stdout}`);
+    assert.strictEqual(stdout.includes('hook layer needs'), false, `the hook layer asks for no tool this machine lacks, got: ${stdout}`);
+    assert.deepStrictEqual(linesOf(stdout).filter((line) => /\bjq\b/.test(line)), [], `no line about jq, got: ${stdout}`);
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates still installed');
+    assert.ok(fs.existsSync(path.join(repo, W, 'capture.md')), 'the capture file is still created');
+    assert.match(readFile(path.join(repo, '.gitignore')), IGNORE_GLOB, 'gitignore still healed');
     cleanup(repo); cleanup(mirrorDirOf(noJq)); cleanup(stub.dir);
   });
 
@@ -65,10 +65,10 @@ describe('standards.js: offline and unauthenticated', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ authed: false });
     const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit 0').toBe(0);
-    expect(!stdout.includes('⚠'), `announces nothing broken, got: ${stdout}`).toBeTruthy();
-    expect(stdout.includes('not authenticated'), `says why, got: ${stdout}`).toBeTruthy();
-    expect(!ghCalls(stub).some((c) => isCall(c, 'label')), 'never reaches the label API').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!stdout.includes('⚠'), `announces nothing broken, got: ${stdout}`);
+    assert.ok(stdout.includes('not authenticated'), `says why, got: ${stdout}`);
+    assert.ok(!ghCalls(stub).some((c) => isCall(c, 'label')), 'never reaches the label API');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -76,9 +76,9 @@ describe('standards.js: offline and unauthenticated', () => {
     const repo = makeRepo({ remote: false });
     const stub = makeGhStub();
     const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit 0').toBe(0);
-    expect(stdout.includes('no origin remote'), `says why, got: ${stdout}`).toBeTruthy();
-    expect(!ghCalls(stub).some((c) => isCall(c, 'label', 'list')), 'never queries labels').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(stdout.includes('no origin remote'), `says why, got: ${stdout}`);
+    assert.ok(!ghCalls(stub).some((c) => isCall(c, 'label', 'list')), 'never queries labels');
     cleanup(repo); cleanup(stub.dir);
   });
 });
@@ -94,8 +94,8 @@ describe('standards.js: runs from anywhere', () => {
       // A program that starts node in a folder hands on its own PWD, which names another; the folder is the cwd.
       PWD: mkTmp('wf-std-'),
     }), { cwd: repo });
-    expect(res.status, `exit 0, got: ${res.stdout}${res.stderr}`).toBe(0);
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'dump.md')), `healed the cwd repo, got: ${res.output}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, got: ${res.stdout}${res.stderr}`);
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'dump.md')), `healed the cwd repo, got: ${res.output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -105,8 +105,8 @@ describe('standards.js: runs from anywhere', () => {
     const nested = path.join(repo, 'src', 'deep');
     fs.mkdirSync(nested, { recursive: true });
     runScript(nested, { pathPrefix: stub.binDir });
-    expect(fs.existsSync(path.join(repo, '.gitignore')), 'root .gitignore healed, not the subdir').toBeTruthy();
-    expect(!fs.existsSync(path.join(nested, '.gitignore')), 'nothing written in the subdirectory').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(repo, '.gitignore')), 'root .gitignore healed, not the subdir');
+    assert.ok(!fs.existsSync(path.join(nested, '.gitignore')), 'nothing written in the subdirectory');
     cleanup(repo); cleanup(stub.dir);
   });
 });

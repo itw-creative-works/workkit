@@ -16,7 +16,7 @@
 
 {{plan}}
 
-- The lines `workkit batch show` printed after the manager's fill, or the note the skill's § Rules puts here when the plan was not read: the digest's **Up next** and its recommendation read them.
+- The lines `workkit batch show` printed, or the note the skill's § Rules puts here when the plan was not read: the digest's **Up next** and its recommendation read them.
 
 ## Task
 

@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
@@ -16,10 +17,10 @@ describe('workflow/publish: the owner’s switches', () => {
     const world = mkWorld({ roster: ['workkit', 'omega'] });
     publish(world);
     const list = JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'));
-    expect(list.repos.slice(0, 2).join(','), 'every registered repo, as a slug').toBe('owner/omega,owner/workkit');
-    expect(list.repos.includes('owner/workkit'), 'and the home repo rides along: its issues are the cross-project queue').toBeTruthy();
-    expect(list.home, 'named again, because the summaries are Discussions on that one repo').toBe('owner/workkit');
-    expect(Object.keys(list).sort().join(','), 'and the file says nothing else at all').toBe('home,machines,repos');
+    assert.deepStrictEqual(list.repos.slice(0, 2), ['owner/omega', 'owner/workkit'], 'every registered repo, as a slug');
+    assert.ok(list.repos.includes('owner/workkit'), 'and the home repo rides along: its issues are the cross-project queue');
+    assert.strictEqual(list.home, 'owner/workkit', 'named again, because the summaries are Discussions on that one repo');
+    assert.deepStrictEqual(Object.keys(list).sort(), ['home', 'machines', 'repos'], 'and the file says nothing else at all');
     cleanup(world.root);
   });
 
@@ -29,14 +30,14 @@ describe('workflow/publish: the owner’s switches', () => {
     // issue title of every repo to anyone with the URL.
     const world = mkWorld({ roster: ['workkit'] });
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const pages = fromPages(world);
-    expect(fs.readdirSync(path.join(pages, 'data')).join(','), 'the data folder holds the home pointer and nothing else').toBe('home.json');
-    expect(!fs.existsSync(path.join(pages, 'data', 'board.json')), 'no board snapshot').toBeTruthy();
+    assert.deepStrictEqual(fs.readdirSync(path.join(pages, 'data')), ['home.json'], 'the data folder holds the home pointer and nothing else');
+    assert.ok(!fs.existsSync(path.join(pages, 'data', 'board.json')), 'no board snapshot');
     const pointer = fs.readFileSync(path.join(pages, 'data', 'home.json'), 'utf8');
-    expect(JSON.parse(pointer).home, 'the repo the site is served from, which its own URL already names').toBe('owner/workkit');
-    expect(Object.keys(JSON.parse(pointer)).join(','), 'and those two keys: the repo, and the branch of it the private roster is on (issue #112)').toBe('home,branch');
-    expect(!/title|body|labels|issues/.test(pointer), `nothing issue-shaped in the one file there is, got: ${pointer}`).toBeTruthy();
+    assert.strictEqual(JSON.parse(pointer).home, 'owner/workkit', 'the repo the site is served from, which its own URL already names');
+    assert.deepStrictEqual(Object.keys(JSON.parse(pointer)), ['home', 'branch'], 'and those two keys: the repo, and the branch of it the private roster is on (issue #112)');
+    assert.doesNotMatch(pointer, /title|body|labels|issues/, `nothing issue-shaped in the one file there is, got: ${pointer}`);
     cleanup(world.root);
   });
 
@@ -47,7 +48,7 @@ describe('workflow/publish: the owner’s switches', () => {
     const world = mkWorld();
     publish(world);
     const list = JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'));
-    expect(list.repos.join(','), 'the home slug, and only it').toBe('owner/workkit');
+    assert.deepStrictEqual(list.repos, ['owner/workkit'], 'the home slug, and only it');
     cleanup(world.root);
   });
 
@@ -59,16 +60,16 @@ describe('workflow/publish: the owner’s switches', () => {
     const before = spawnSync('git', ['-C', world.bare, 'rev-parse', 'gh-pages'], { encoding: 'utf8' }).stdout.trim();
     const beforeMain = spawnSync('git', ['-C', world.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).stdout.trim();
     const { out } = publish(world);
-    expect(/already current/.test(out), `the second run has nothing to say, got: ${out}`).toBeTruthy();
-    expect(spawnSync('git', ['-C', world.bare, 'rev-parse', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), 'and the branch did not move').toBe(before);
-    expect(spawnSync('git', ['-C', world.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).stdout.trim(), 'nor did the one the roster is on').toBe(beforeMain);
+    assert.match(out, /already current/, `the second run has nothing to say, got: ${out}`);
+    assert.strictEqual(spawnSync('git', ['-C', world.bare, 'rev-parse', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), before, 'and the branch did not move');
+    assert.strictEqual(spawnSync('git', ['-C', world.bare, 'rev-parse', 'main'], { encoding: 'utf8' }).stdout.trim(), beforeMain, 'nor did the one the roster is on');
     cleanup(world.root);
   });
 
   test('a repo joining the roster reaches the list on the next publish', () => {
     const world = mkWorld({ roster: ['workkit'] });
     publish(world);
-    expect(JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8')).repos.length, 'one to start with').toBe(1);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8')).repos.length, 1, 'one to start with');
 
     const joined = path.join(world.root, 'repos', 'dotfiles');
     fs.mkdirSync(path.join(joined, '.workkit'), { recursive: true });
@@ -80,8 +81,7 @@ describe('workflow/publish: the owner’s switches', () => {
     fs.writeFileSync(path.join(world.workflowHome, '.repos.json'), `${JSON.stringify(index, null, 2)}\n`);
 
     publish(world);
-    expect(JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8')).repos.includes('owner/dotfiles'),
-      'the new repo is on the list the board sweeps').toBeTruthy();
+    assert.ok(JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8')).repos.includes('owner/dotfiles'), 'the new repo is on the list the board sweeps');
     cleanup(world.root);
   });
 
@@ -92,14 +92,14 @@ describe('workflow/publish: the owner’s switches', () => {
     const world = mkWorld({ roster: ['workkit', 'omega'] });
     publish(world);
     const before = fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8');
-    expect(/owner\/omega/.test(before), 'the good list is published first').toBeTruthy();
+    assert.match(before, /owner\/omega/, 'the good list is published first');
 
     fs.writeFileSync(path.join(world.workflowHome, '.repos.json'), '{ not json');
     const { code, out } = publish(world);
-    expect(code, `exit 0: a stale roster is not a failed run: ${out}`).toBe(0);
-    expect(/repo list could not be composed/.test(out), `and the run says so, got: ${out}`).toBeTruthy();
-    expect(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'), 'the list on the default branch is byte for byte what it was').toBe(before);
-    expect(fs.existsSync(path.join(fromPages(world), 'index.html')), 'and the site published anyway').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: a stale roster is not a failed run: ${out}`);
+    assert.match(out, /repo list could not be composed/, `and the run says so, got: ${out}`);
+    assert.strictEqual(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'), before, 'the list on the default branch is byte for byte what it was');
+    assert.ok(fs.existsSync(path.join(fromPages(world), 'index.html')), 'and the site published anyway');
     cleanup(world.root);
   });
 
@@ -110,11 +110,11 @@ describe('workflow/publish: the owner’s switches', () => {
     // list, so the compose sits above the switch and above every build check.
     const world = mkWorld({ publish: false, roster: ['workkit', 'omega'] });
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const list = JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'));
-    expect(list.repos.includes('owner/omega'), `the list is on the default branch anyway: ${JSON.stringify(list)}`).toBeTruthy();
-    expect(fromPages(world), 'and nothing at all was pushed to gh-pages').toBe(null);
-    expect(fs.existsSync(world.dist), 'nor built').toBe(false);
+    assert.ok(list.repos.includes('owner/omega'), `the list is on the default branch anyway: ${JSON.stringify(list)}`);
+    assert.strictEqual(fromPages(world), null, 'and nothing at all was pushed to gh-pages');
+    assert.strictEqual(fs.existsSync(world.dist), false, 'nor built');
     cleanup(world.root);
   });
 
@@ -123,10 +123,10 @@ describe('workflow/publish: the owner’s switches', () => {
     // clone, and nothing the build needs.
     const world = mkWorld({ tooling: false, roster: ['workkit', 'omega'] });
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const list = JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'));
-    expect(list.repos.includes('owner/omega'), `composed without a builder: ${JSON.stringify(list)}`).toBeTruthy();
-    expect(fromPages(world), 'and still nothing published').toBe(null);
+    assert.ok(list.repos.includes('owner/omega'), `composed without a builder: ${JSON.stringify(list)}`);
+    assert.strictEqual(fromPages(world), null, 'and still nothing published');
     cleanup(world.root);
   });
 
@@ -136,30 +136,29 @@ describe('workflow/publish: the owner’s switches', () => {
     // default branch is not main 404s on every roster read otherwise.
     const world = mkWorld({ branch: 'trunk', roster: ['workkit'] });
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const pointer = JSON.parse(fs.readFileSync(path.join(fromPages(world), 'data', 'home.json'), 'utf8'));
-    expect(pointer.branch, 'the branch the clone is on').toBe('trunk');
-    expect(pointer.home, 'beside the repo it is a branch of').toBe('owner/workkit');
-    expect(fs.existsSync(path.join(onMain(world), 'data', 'repos.json')),
-      'and that is where the roster actually landed').toBeTruthy();
+    assert.strictEqual(pointer.branch, 'trunk', 'the branch the clone is on');
+    assert.strictEqual(pointer.home, 'owner/workkit', 'beside the repo it is a branch of');
+    assert.ok(fs.existsSync(path.join(onMain(world), 'data', 'repos.json')), 'and that is where the roster actually landed');
     cleanup(world.root);
   });
 
   test('a site.url becomes the CNAME, and clearing it removes the file', () => {
     const world = mkWorld({ siteUrl: 'https://board.example.com' });
     publish(world);
-    expect(fs.readFileSync(path.join(fromPages(world), 'CNAME'), 'utf8'), 'the scheme is not part of a CNAME').toBe('board.example.com\n');
+    assert.strictEqual(fs.readFileSync(path.join(fromPages(world), 'CNAME'), 'utf8'), 'board.example.com\n', 'the scheme is not part of a CNAME');
 
     // A trailing slash is not part of one either: the engine's one reader of the
     // option (`siteHost` in home/options.js) is where both the scheme and
     // the slash come off, for this file and for the handover's site URL alike.
     setSite(world, { url: 'https://board.example.com/' });
     publish(world);
-    expect(fs.readFileSync(path.join(fromPages(world), 'CNAME'), 'utf8'), 'and a trailing slash is not a valid record either').toBe('board.example.com\n');
+    assert.strictEqual(fs.readFileSync(path.join(fromPages(world), 'CNAME'), 'utf8'), 'board.example.com\n', 'and a trailing slash is not a valid record either');
 
     setSite(world, { url: null });
     publish(world);
-    expect(!fs.existsSync(path.join(fromPages(world), 'CNAME')), 'clearing it takes the file away').toBeTruthy();
+    assert.ok(!fs.existsSync(path.join(fromPages(world), 'CNAME')), 'clearing it takes the file away');
     cleanup(world.root);
   });
 
@@ -169,9 +168,9 @@ describe('workflow/publish: the owner’s switches', () => {
     // prefix is the repo's own name, from the slug the settings already carry.
     const world = mkWorld();
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(world.buildPrefix(), 'the build ran with the project site’s path').toBe('/workkit/');
-    expect(/\/workkit\//.test(out), `and the run says what the build got, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.strictEqual(world.buildPrefix(), '/workkit/', 'the build ran with the project site’s path');
+    assert.match(out, /\/workkit\//, `and the run says what the build got, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -180,8 +179,8 @@ describe('workflow/publish: the owner’s switches', () => {
     // answer: the site is at the domain's root and the prefix is `/`.
     const world = mkWorld({ siteUrl: 'https://board.example.com' });
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(world.buildPrefix(), 'the domain root, not the repo name').toBe('/');
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.strictEqual(world.buildPrefix(), '/', 'the domain root, not the repo name');
     cleanup(world.root);
   });
 
@@ -194,12 +193,12 @@ describe('workflow/publish: the owner’s switches', () => {
       `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
     );
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     const pages = fromPages(world);
-    expect(fs.existsSync(path.join(pages, 'index.html')), 'the dashboard publishes').toBeTruthy();
-    expect(fs.existsSync(path.join(pages, 'data', 'home.json')), 'with its home pointer').toBeTruthy();
-    expect(fs.existsSync(path.join(onMain(world), 'data', 'repos.json')), 'and its roster on main').toBeTruthy();
-    expect(!fs.existsSync(path.join(pages, 'CNAME')), 'and no CNAME').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(pages, 'index.html')), 'the dashboard publishes');
+    assert.ok(fs.existsSync(path.join(pages, 'data', 'home.json')), 'with its home pointer');
+    assert.ok(fs.existsSync(path.join(onMain(world), 'data', 'repos.json')), 'and its roster on main');
+    assert.ok(!fs.existsSync(path.join(pages, 'CNAME')), 'and no CNAME');
     cleanup(world.root);
   });
 
@@ -209,11 +208,11 @@ describe('workflow/publish: the owner’s switches', () => {
     // gate is before the build, so an off machine does no work either.
     const world = mkWorld({ publish: false });
     const { code, out } = publish(world);
-    expect(code, 'a machine that publishes nothing is not broken').toBe(0);
-    expect(/`site.publish` is off/.test(out), `it names the switch, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(world.dist), 'nothing was even built').toBe(false);
+    assert.strictEqual(code, 0, 'a machine that publishes nothing is not broken');
+    assert.match(out, /`site.publish` is off/, `it names the switch, got: ${out}`);
+    assert.strictEqual(fs.existsSync(world.dist), false, 'nothing was even built');
     const branches = spawnSync('git', ['-C', world.bare, 'branch', '--list', 'gh-pages'], { encoding: 'utf8' }).stdout;
-    expect(branches.trim(), 'and no branch was pushed').toBe('');
+    assert.strictEqual(branches.trim(), '', 'and no branch was pushed');
     cleanup(world.root);
   });
 
@@ -222,9 +221,9 @@ describe('workflow/publish: the owner’s switches', () => {
     // been put, and a machine waiting on an answer publishes nothing.
     const world = mkWorld({ publish: null });
     const { code, out } = publish(world);
-    expect(code, 'exit 0: unanswered is not broken').toBe(0);
-    expect(/`site.publish` is off/.test(out), `null is the off answer, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(world.dist), 'and nothing was built').toBe(false);
+    assert.strictEqual(code, 0, 'exit 0: unanswered is not broken');
+    assert.match(out, /`site.publish` is off/, `null is the off answer, got: ${out}`);
+    assert.strictEqual(fs.existsSync(world.dist), false, 'and nothing was built');
     cleanup(world.root);
   });
 
@@ -235,8 +234,8 @@ describe('workflow/publish: the owner’s switches', () => {
       `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit' } }, null, 2)}\n`,
     );
     const { code, out } = publish(world);
-    expect(code, 'exit 0').toBe(0);
-    expect(/`site.publish` is off/.test(out), `the absent key is the off answer, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /`site.publish` is off/, `the absent key is the off answer, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -246,7 +245,7 @@ describe('workflow/publish: the owner’s switches', () => {
     // so the next yes rebuilds it from scratch.
     const world = mkWorld({ roster: ['workkit'] });
     publish(world);
-    expect(fs.existsSync(path.join(fromPages(world), 'index.html')), 'it published').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(fromPages(world), 'index.html')), 'it published');
 
     // A repo that joined between the two runs: the roster refresh rides the
     // teardown run untouched.
@@ -261,28 +260,25 @@ describe('workflow/publish: the owner’s switches', () => {
 
     setSite(world, { publish: false });
     const { code, out } = publish(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(fromPages(world), 'the branch Pages served is gone from the remote').toBe(null);
-    expect(/taken down/.test(out) && /gh-pages/.test(out), `and the run says what it removed, got: ${out}`).toBeTruthy();
-    expect(spawnSync('git', ['-C', world.tower, 'branch', '--list', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), 'the stale local copy of it goes too').toBe('');
-    expect(world.ghCalls().some((call) => eqArgv(call, ['api', '-X', 'DELETE', 'repos/owner/workkit/pages'])),
-      `Pages itself is disabled, not just left with nothing to serve: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(/Pages is disabled/.test(out), `and that is said too, got: ${out}`).toBeTruthy();
-    expect(JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8')).repos.includes('owner/dotfiles'),
-      'while the roster refreshed as it always does').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.strictEqual(fromPages(world), null, 'the branch Pages served is gone from the remote');
+    assert.match(out, /taken down/, `and the run says what it removed, got: ${out}`);
+    assert.match(out, /gh-pages/, `and the run says what it removed, got: ${out}`);
+    assert.strictEqual(spawnSync('git', ['-C', world.tower, 'branch', '--list', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), '', 'the stale local copy of it goes too');
+    assert.ok(world.ghCalls().some((call) => eqArgv(call, ['api', '-X', 'DELETE', 'repos/owner/workkit/pages'])), `Pages itself is disabled, not just left with nothing to serve: ${fmtCalls(world.ghCalls())}`);
+    assert.match(out, /Pages is disabled/, `and that is said too, got: ${out}`);
+    assert.ok(JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8')).repos.includes('owner/dotfiles'), 'while the roster refreshed as it always does');
     cleanup(world.root);
   });
 
   test('a machine that never published hears nothing about a teardown', () => {
     const world = mkWorld({ publish: false });
     const { code, out } = publish(world);
-    expect(code, 'exit 0').toBe(0);
-    expect(!/taken down/.test(out) && !/Pages is disabled/.test(out) && !/nothing to disable/.test(out),
-      `nothing was removed, so nothing is reported, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.doesNotMatch(out, /taken down|Pages is disabled|nothing to disable/, `nothing was removed, so nothing is reported, got: ${out}`);
     // Scoped to Pages: the run above the switch heals the home repo's labels,
     // so gh is spoken to on every publish, never about Pages.
-    expect(!world.ghCalls().some((call) => call.some((arg) => /pages/.test(arg))),
-      `and GitHub is never asked to disable Pages nobody enabled: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
+    assert.ok(!world.ghCalls().some((call) => call.some((arg) => /pages/.test(arg))), `and GitHub is never asked to disable Pages nobody enabled: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root);
   });
 
@@ -291,9 +287,9 @@ describe('workflow/publish: the owner’s switches', () => {
     publish(world);
     setSite(world, { publish: false });
     const { code, out } = publish(world);
-    expect(code, 'a 404 is the answer "already off", not a failure').toBe(0);
-    expect(/nothing to disable/.test(out), `it says so, got: ${out}`).toBeTruthy();
-    expect(fromPages(world), 'and the branch came down all the same').toBe(null);
+    assert.strictEqual(code, 0, 'a 404 is the answer "already off", not a failure');
+    assert.match(out, /nothing to disable/, `it says so, got: ${out}`);
+    assert.strictEqual(fromPages(world), null, 'and the branch came down all the same');
     cleanup(world.root);
   });
 
@@ -313,11 +309,10 @@ describe('workflow/publish: the owner’s switches', () => {
     // The clone is still the home repo's: origin is the address the settings
     // name, and it is that address that has stopped answering.
     const { code, out } = publish({ ...world, env: { ...world.env, WORKKIT_HOME_REMOTE: gone } });
-    expect(code, `an unreachable remote is a skip, not a failure: ${out}`).toBe(0);
-    expect(/could not be reached/.test(out), `it names what happened, got: ${out}`).toBeTruthy();
-    expect(spawnSync('git', ['-C', world.bare, 'rev-parse', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), 'the published branch is exactly where it was').toBe(before);
-    expect(spawnSync('git', ['-C', world.tower, 'branch', '--list', 'gh-pages'], { encoding: 'utf8' }).stdout.trim() !== '',
-      'and the local branch was not dropped on the way to a push that could never land').toBeTruthy();
+    assert.strictEqual(code, 0, `an unreachable remote is a skip, not a failure: ${out}`);
+    assert.match(out, /could not be reached/, `it names what happened, got: ${out}`);
+    assert.strictEqual(spawnSync('git', ['-C', world.bare, 'rev-parse', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), before, 'the published branch is exactly where it was');
+    assert.notStrictEqual(spawnSync('git', ['-C', world.tower, 'branch', '--list', 'gh-pages'], { encoding: 'utf8' }).stdout.trim(), '', 'and the local branch was not dropped on the way to a push that could never land');
     cleanup(world.root);
   });
 });

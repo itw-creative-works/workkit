@@ -8,8 +8,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, needs,
+  describe, test, mkTmp, needs,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, homeEnv, samePath, skipWithoutFileLink, stubToolJs, pathWith, spawnSync,
@@ -49,15 +50,6 @@ const modesAndTimes = (root) => Object.fromEntries(Object.entries(treeOf(root))
     return [rel, { mode: (st.mode & 0o777).toString(8), mtime: st.mtimeMs }];
   }));
 
-/** What `fn` gave back, or what it threw or rejected with. */
-const outcome = async (fn) => {
-  try {
-    return { value: await fn() };
-  } catch (error) {
-    return { error };
-  }
-};
-
 /** The paths `git worktree list` holds for the world's repo, in its order. */
 const worktrees = (w) => w.git('worktree', 'list', '--porcelain').split('\n')
   .filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
@@ -75,7 +67,7 @@ describe('copyTree', () => {
     w.write('node_modules/top/index.js', 'module.exports = 8;\n');
     const dest = emptyDest();
     await copyTree(w.repo, w.repo, dest, ['src', 'pkg']);
-    expect(treeOf(dest)).toEqual({
+    assert.deepStrictEqual(treeOf(dest), {
       src: 'dir',
       [path.join('src', 'x.js')]: 'file module.exports = 1;\n',
       pkg: 'dir',
@@ -97,11 +89,11 @@ describe('copyTree', () => {
     const dest = emptyDest();
     await copyTree(src, src, dest);
     for (const [name, target] of [['a-dirlink', 'real'], ['a-filelink', 'real/a.txt']]) {
-      expect(fs.lstatSync(path.join(dest, name)).isSymbolicLink(), `${name} is a link in the copy`).toBe(true);
-      expect(fs.readlinkSync(path.join(dest, name)).replace(/\\/g, '/'), `${name}'s target`).toBe(target);
+      assert.strictEqual(fs.lstatSync(path.join(dest, name)).isSymbolicLink(), true, `${name} is a link in the copy`);
+      assert.strictEqual(fs.readlinkSync(path.join(dest, name)).replace(/\\/g, '/'), target, `${name}'s target`);
     }
-    expect(fs.readdirSync(path.join(dest, 'a-dirlink')), 'the folder link lists its target\'s entry').toEqual(['a.txt']);
-    expect(fs.readFileSync(path.join(dest, 'a-filelink'), 'utf8'), 'the file link reads its target').toBe('a\n');
+    assert.deepStrictEqual(fs.readdirSync(path.join(dest, 'a-dirlink')), ['a.txt'], 'the folder link lists its target\'s entry');
+    assert.strictEqual(fs.readFileSync(path.join(dest, 'a-filelink'), 'utf8'), 'a\n', 'the file link reads its target');
   });
 
   // A read-only file and a group-run one differ from a fresh file's mode on every platform,
@@ -125,10 +117,10 @@ describe('copyTree', () => {
     stubToolJs(bin, 'cp', recordArgvJs(JSON.stringify(log)));
     const dest = emptyDest();
     await underEnv({ PATH: pathWith(bin) }, () => copyTree(src, src, dest));
-    expect(readArgv(log), 'no cp was started').toEqual([]);
-    expect(fs.lstatSync(path.join(dest, 'dangling')).isSymbolicLink(), 'the dangling link is a link in the copy').toBe(true);
-    expect(treeOf(dest), 'every entry, link target and file text as the source has it').toEqual(treeOf(src));
-    expect(modesAndTimes(dest), 'every file\'s mode and modified time as the source has them').toEqual(modesAndTimes(src));
+    assert.deepStrictEqual(readArgv(log), [], 'no cp was started');
+    assert.strictEqual(fs.lstatSync(path.join(dest, 'dangling')).isSymbolicLink(), true, 'the dangling link is a link in the copy');
+    assert.deepStrictEqual(treeOf(dest), treeOf(src), 'every entry, link target and file text as the source has it');
+    assert.deepStrictEqual(modesAndTimes(dest), modesAndTimes(src), 'every file\'s mode and modified time as the source has them');
   });
 
   // A FIFO opened for its text waits for a writer that never comes, so a copy
@@ -139,12 +131,12 @@ describe('copyTree', () => {
     const src = mkTmp('tree-copy-fifo-');
     fs.writeFileSync(path.join(src, 'kept.txt'), 'kept\n');
     const made = spawnSync('mkfifo', [path.join(src, 'pipe')], { encoding: 'utf8' });
-    expect(made.status, `mkfifo made the FIFO: ${made.stderr}`).toBe(0);
+    assert.strictEqual(made.status, 0, `mkfifo made the FIFO: ${made.stderr}`);
     const dest = emptyDest();
     await copyTree(src, src, dest);
     // Names first: reading a copied FIFO's text would wait and never fail.
-    expect(fs.readdirSync(dest), 'the file copied, the FIFO not').toEqual(['kept.txt']);
-    expect(treeOf(dest), 'the copied file holds its text').toEqual({ 'kept.txt': 'file kept\n' });
+    assert.deepStrictEqual(fs.readdirSync(dest), ['kept.txt'], 'the file copied, the FIFO not');
+    assert.deepStrictEqual(treeOf(dest), { 'kept.txt': 'file kept\n' }, 'the copied file holds its text');
   });
 });
 
@@ -181,15 +173,14 @@ describe('fillCopy', () => {
     const w = mkWorkspaces();
     const dest = await filled(w);
     const at = (...parts) => path.join(dest, ...parts);
-    expect(fs.readFileSync(at('src', 'x.js'), 'utf8'), 'the tree copied').toBe('module.exports = 1;\n');
-    expect(realFolder(at('node_modules')), 'node_modules is a real folder').toBe(true);
-    expect(real(at('node_modules', 'dep')), 'dep is the live repo\'s').toBe(real(path.join(w.repo, 'node_modules', 'dep')));
-    expect(realFolder(at('node_modules', '@scope')), 'the scope is a real folder').toBe(true);
-    expect(real(at('node_modules', '@scope', 'b')), '@scope/b is the live repo\'s').toBe(real(path.join(w.repo, 'node_modules', '@scope', 'b')));
-    expect(real(at('node_modules', '@scope', 'a')), 'the workspace @scope/a is the copy\'s package').toBe(real(at('packages', 'a')));
-    expect(realFolder(at('packages', 'a', 'node_modules')), 'packages/a/node_modules is a real folder').toBe(true);
-    expect(real(at('packages', 'a', 'node_modules', 'inner')), 'inner is the live repo\'s')
-      .toBe(real(path.join(w.repo, 'packages', 'a', 'node_modules', 'inner')));
+    assert.strictEqual(fs.readFileSync(at('src', 'x.js'), 'utf8'), 'module.exports = 1;\n', 'the tree copied');
+    assert.strictEqual(realFolder(at('node_modules')), true, 'node_modules is a real folder');
+    assert.strictEqual(real(at('node_modules', 'dep')), real(path.join(w.repo, 'node_modules', 'dep')), 'dep is the live repo\'s');
+    assert.strictEqual(realFolder(at('node_modules', '@scope')), true, 'the scope is a real folder');
+    assert.strictEqual(real(at('node_modules', '@scope', 'b')), real(path.join(w.repo, 'node_modules', '@scope', 'b')), '@scope/b is the live repo\'s');
+    assert.strictEqual(real(at('node_modules', '@scope', 'a')), real(at('packages', 'a')), 'the workspace @scope/a is the copy\'s package');
+    assert.strictEqual(realFolder(at('packages', 'a', 'node_modules')), true, 'packages/a/node_modules is a real folder');
+    assert.strictEqual(real(at('packages', 'a', 'node_modules', 'inner')), real(path.join(w.repo, 'packages', 'a', 'node_modules', 'inner')), 'inner is the live repo\'s');
   });
 
   test('.bin filled one level down: a bin into the workspace runs the copy\'s file, any other the live one', { skip: skipWithoutFileLink() }, async () => {
@@ -198,9 +189,9 @@ describe('fillCopy', () => {
     fs.symlinkSync(path.join('..', '@scope', 'a', 'cli.js'), path.join(w.repo, 'node_modules', '.bin', 'a-cli'), 'file');
     fs.symlinkSync(path.join('..', 'dep', 'cli.js'), path.join(w.repo, 'node_modules', '.bin', 'dep-cli'), 'file');
     const dest = await filled(w);
-    expect(realFolder(path.join(dest, 'node_modules', '.bin')), '.bin is a real folder').toBe(true);
-    expect(real(path.join(dest, 'node_modules', '.bin', 'a-cli')), 'a-cli runs the copy\'s cli.js').toBe(real(path.join(dest, 'packages', 'a', 'cli.js')));
-    expect(real(path.join(dest, 'node_modules', '.bin', 'dep-cli')), 'dep-cli runs the live one').toBe(real(path.join(w.repo, 'node_modules', 'dep', 'cli.js')));
+    assert.strictEqual(realFolder(path.join(dest, 'node_modules', '.bin')), true, '.bin is a real folder');
+    assert.strictEqual(real(path.join(dest, 'node_modules', '.bin', 'a-cli')), real(path.join(dest, 'packages', 'a', 'cli.js')), 'a-cli runs the copy\'s cli.js');
+    assert.strictEqual(real(path.join(dest, 'node_modules', '.bin', 'dep-cli')), real(path.join(w.repo, 'node_modules', 'dep', 'cli.js')), 'dep-cli runs the live one');
   });
 });
 
@@ -221,14 +212,14 @@ describe('heldModules', () => {
     const held = (await heldModules(w.repo))
       .map((p) => path.relative(root, real(path.isAbsolute(p) ? p : path.join(w.repo, p))).replace(/\\/g, '/'))
       .sort();
-    expect(held).toEqual(['loose/node_modules', 'node_modules', 'pkg/node_modules']);
+    assert.deepStrictEqual(held, ['loose/node_modules', 'node_modules', 'pkg/node_modules']);
   });
 
   test('a folder in no git work tree holds none', async () => {
     const dir = mkTmp('tree-copy-nogit-');
     fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}\n');
     fs.mkdirSync(path.join(dir, 'node_modules', 'x'), { recursive: true });
-    expect([...(await heldModules(dir))]).toEqual([]);
+    assert.deepStrictEqual([...(await heldModules(dir))], []);
   });
 });
 
@@ -236,24 +227,23 @@ describe('worktreeAdd and worktreeRemove', () => {
   test('add: a worktree of HEAD at the folder, listed; remove, forced past a change in it: the folder gone and the list back to one', async () => {
     const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
     const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
-    const added = await outcome(() => worktreeAdd(w.repo, dest));
-    expect(!added.error && added.value !== false, `the add went through: ${added.error}`).toBe(true);
+    worktreeAdd(w.repo, dest);
     const list = worktrees(w);
-    expect(list.length === 2 && samePath(real(list[1]), real(dest), process.platform), `the list names the copy: ${list}`).toBe(true);
-    expect(w.git('-C', dest, 'rev-parse', 'HEAD'), 'the copy is at HEAD').toBe(w.git('rev-parse', 'HEAD'));
+    assert.strictEqual(list.length === 2 && samePath(real(list[1]), real(dest), process.platform), true, `the list names the copy: ${list}`);
+    assert.strictEqual(w.git('-C', dest, 'rev-parse', 'HEAD'), w.git('rev-parse', 'HEAD'), 'the copy is at HEAD');
     fs.writeFileSync(path.join(dest, 'stray.txt'), 'left in the copy\n');
     await worktreeRemove(w.repo, dest);
-    expect(fs.existsSync(dest), 'the copy is gone').toBe(false);
-    expect(worktrees(w).length, 'the list is back to one').toBe(1);
+    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
+    assert.strictEqual(worktrees(w).length, 1, 'the list is back to one');
   });
 
-  test('add over a folder git refuses: no worktree, and the failure is said', async () => {
+  test('add over a folder git refuses: no worktree, and the failure is said', () => {
     const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
     const dest = mkTmp('tree-copy-wt-taken-');
     fs.writeFileSync(path.join(dest, 'there.txt'), 'already here\n');
-    const added = await outcome(() => worktreeAdd(w.repo, dest));
-    expect(Boolean(added.error) || added.value === false, `the add says it failed: ${JSON.stringify(added.value)}`).toBe(true);
-    expect(worktrees(w).length, 'no worktree added').toBe(1);
+    // The folder's name, not git's wording, so a git speaking another language still passes.
+    assert.throws(() => worktreeAdd(w.repo, dest), { message: new RegExp(path.basename(dest)) }, 'the add throws with git\'s refusal naming the folder');
+    assert.strictEqual(worktrees(w).length, 1, 'no worktree added');
   });
 
   test('remove of a worktree git no longer recognizes: the folder removed and the list pruned', async () => {
@@ -263,7 +253,7 @@ describe('worktreeAdd and worktreeRemove', () => {
     fs.rmSync(path.join(dest, '.git'), { force: true });
     fs.writeFileSync(path.join(dest, 'stray.txt'), 'left in the copy\n');
     await worktreeRemove(w.repo, dest);
-    expect(fs.existsSync(dest), 'the copy is gone').toBe(false);
-    expect(worktrees(w).length, 'the list is pruned back to one').toBe(1);
+    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
+    assert.strictEqual(worktrees(w).length, 1, 'the list is pruned back to one');
   });
 });

@@ -9,8 +9,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, until, alive, pidIn, start,
+  describe, test, alive, pidIn, start, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, shellPath, jsPath,
@@ -85,14 +86,14 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const repo = mkRepo({ scripts: { test: 'echo red-start && echo red-end && exit 3' } });
       const res = npm(world, repo, ['test']);
-      expect(res.code, `the script's code comes back, got: ${res.code} ${res.err}`).toBe(3);
-      expect(res.out.includes('red-start\nred-end\n'), `the terminal shows the output, got: ${res.out}`).toBeTruthy();
+      assert.strictEqual(res.code, 3, `the script's code comes back, got: ${res.code} ${res.err}`);
+      assert.ok(res.out.includes('red-start\nred-end\n'), `the terminal shows the output, got: ${res.out}`);
       const logText = read(tmpLog(world, repo));
-      expect(logText !== undefined, `the suite log exists at ${tmpLog(world, repo)}`).toBeTruthy();
-      expect(logText.includes('red-start\nred-end\n'), `the log holds the output, got: ${JSON.stringify(logText)}`).toBeTruthy();
-      expect(logText.endsWith('red-end\nscript-shell: exit 3\n'), `the log ends on the closing line, got: ${JSON.stringify(logText)}`).toBeTruthy();
-      expect(res.out.includes(logText), `the terminal shows the log's output whole, log: ${JSON.stringify(logText)}, out: ${res.out}`).toBeTruthy();
-      expect(recorded(world, repo), 'a red run proves nothing').toBe(undefined);
+      assert.notStrictEqual(logText, undefined, `the suite log exists at ${tmpLog(world, repo)}`);
+      assert.ok(logText.includes('red-start\nred-end\n'), `the log holds the output, got: ${JSON.stringify(logText)}`);
+      assert.ok(logText.endsWith('red-end\nscript-shell: exit 3\n'), `the log ends on the closing line, got: ${JSON.stringify(logText)}`);
+      assert.ok(res.out.includes(logText), `the terminal shows the log's output whole, log: ${JSON.stringify(logText)}, out: ${res.out}`);
+      assert.strictEqual(recorded(world, repo), undefined, 'a red run proves nothing');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -103,17 +104,17 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         { 'test/x.test.js': SUITE("test('adds', () => {});") },
       );
       const res = npm(world, repo, ['test'], world.wrapper, COLOR_ON);
-      expect(res.code, `the run is green, got: ${res.code} ${res.out} ${res.err}`).toBe(0);
-      expect(res.out.includes('\u001b[32m✓'), `the gate was on: the terminal view is painted, got: ${JSON.stringify(res.out)}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `the run is green, got: ${res.code} ${res.out} ${res.err}`);
+      assert.ok(res.out.includes('\u001b[32m✓'), `the gate was on: the terminal view is painted, got: ${JSON.stringify(res.out)}`);
       const logText = read(tmpLog(world, repo)) || '';
-      expect(logText.includes('✓ adds'), `the log holds the run's lines, got: ${JSON.stringify(logText)}`).toBeTruthy();
-      expect(logText.includes('\u001b'), `the log holds no escape byte, got: ${JSON.stringify(logText)}`).toBe(false);
+      assert.ok(logText.includes('✓ adds'), `the log holds the run's lines, got: ${JSON.stringify(logText)}`);
+      assert.strictEqual(logText.includes('\u001b'), false, `the log holds no escape byte, got: ${JSON.stringify(logText)}`);
       cleanup(world.root); cleanup(repo);
     });
 
     test('npm sent TERM mid-run: the suite still finishes, the log holds its last line, the record is written', {
       skip: IS_WINDOWS && 'Windows sends npm no TERM it can forward or survive',
-    }, async () => {
+    }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const repo = mkRepo({ scripts: { test: IN_FLIGHT } });
@@ -121,15 +122,12 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const logFile = tmpLog(world, repo);
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       try {
-        expect(await until(() => (read(logFile) || '').includes('start')),
-          `the suite never wrote "start" to ${logFile}; npm said: ${output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok((read(logFile) || '').includes('start'), `the suite never wrote "start" to ${logFile}; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
         child.kill('SIGTERM');
-        expect(await until(() => ended(child)), 'npm never ended after TERM').toBeTruthy();
-        expect(!read(logFile).split('\n').includes('end'), 'npm ended while the suite still ran').toBeTruthy();
-        expect(await until(() => read(logFile).endsWith('script-shell: exit 0\n')),
-          `the suite never finished; log: ${JSON.stringify(read(logFile))}`).toBeTruthy();
-        expect(read(logFile).endsWith('\nend\nscript-shell: exit 0\n'),
-          `the log holds the suite's last line, then the closing line, got: ${JSON.stringify(read(logFile))}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_DEADLINE });
+        assert.ok(!read(logFile).split('\n').includes('end'), 'npm ended while the suite still ran');
+        await t.waitFor(() => assert.ok(read(logFile).endsWith('script-shell: exit 0\n'), `the suite never finished; log: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_DEADLINE });
+        assert.ok(read(logFile).endsWith('\nend\nscript-shell: exit 0\n'), `the log holds the suite's last line, then the closing line, got: ${JSON.stringify(read(logFile))}`);
         assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       } finally {
         await end('SIGKILL');
@@ -137,26 +135,26 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       cleanup(world.root); cleanup(repo);
     });
 
-    test('a second root npm test while one is in flight: exit 1, the line names the pid and the log, one run', async () => {
+    test('a second root npm test while one is in flight: exit 1, the line names the pid and the log, one run', async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const repo = mkRepo({ scripts: { test: IN_FLIGHT } });
       const counter = path.join(out.dir, 'counter');
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       try {
-        expect(await until(() => fs.existsSync(counter)), `the first suite never started; npm said: ${output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(fs.existsSync(counter), `the first suite never started; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
         const second = npm(world, repo, ['test'], world.wrapper, out.env);
-        expect(second.code, `the second run refuses, got: ${second.code} ${second.err}`).toBe(1);
+        assert.strictEqual(second.code, 1, `the second run refuses, got: ${second.code} ${second.err}`);
         const pid = read(lockPid(world, repo));
-        expect(pid !== undefined, `the lock holds a pid at ${lockPid(world, repo)}`).toBeTruthy();
+        assert.notStrictEqual(pid, undefined, `the lock holds a pid at ${lockPid(world, repo)}`);
         // The wrapper's bash spells the log as its WORKFLOW_HOME reached it, so the
         // path is held to the file node resolves, never to one spelling.
         const said = second.err.match(/^script-shell: a root npm test is already running \(pid (\d+)\); its output is in (.+)$/m);
-        expect(said && said[1] === pid.trim(), `the line names the lock's pid ${pid.trim()}, got: ${second.err}`).toBeTruthy();
-        expect(realOf(said[2]), `the line names the suite log, got: ${second.err}`).toBe(realOf(tmpLog(world, repo)));
-        expect(await until(() => ended(child)), `the first run never ended; npm said: ${output()}`).toBeTruthy();
-        expect(child.exitCode, `the first run is green; npm said: ${output()}`).toBe(0);
-        expect(lineCount(counter), 'the script ran once').toBe(1);
+        assert.ok(said && said[1] === pid.trim(), `the line names the lock's pid ${pid.trim()}, got: ${second.err}`);
+        assert.strictEqual(realOf(said[2]), realOf(tmpLog(world, repo)), `the line names the suite log, got: ${second.err}`);
+        await t.waitFor(() => assert.ok(ended(child), `the first run never ended; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(child.exitCode, 0, `the first run is green; npm said: ${output()}`);
+        assert.strictEqual(lineCount(counter), 1, 'the script ran once');
       } finally {
         await end('SIGKILL');
       }
@@ -165,7 +163,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
 
     test('the wrapper sent INT mid-run: the suite is gone, exit 130, no record', {
       skip: IS_WINDOWS && 'Windows delivers no INT to one process',
-    }, async () => {
+    }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const repo = mkRepo({ scripts: { test: 'echo $$ > "$WK_OUT/suite.pid"; sleep 10; echo x >> "$WK_OUT/counter"' } });
@@ -174,17 +172,15 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       let wrapper;
       let suite;
       try {
-        expect(await until(() => pidIn(pidFile) > 0),
-          `the suite never wrote its pid; npm said: ${output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the suite never wrote its pid; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
         suite = pidIn(pidFile);
-        expect(await until(() => (wrapper = childPid(child.pid, 'script-shell')) !== undefined),
-          `npm (pid ${child.pid}) never showed a script-shell child`).toBeTruthy();
+        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
         process.kill(wrapper, 'SIGINT');
-        expect(await until(() => !alive(suite)), `the suite (pid ${suite}) outlived the INT`).toBeTruthy();
-        expect(await until(() => ended(child)), `npm never ended after the wrapper's INT; npm said: ${output()}`).toBeTruthy();
-        expect(child.exitCode, `the run's code is 130; npm said: ${output()}`).toBe(130);
-        expect(recorded(world, repo), 'an interrupted run proves nothing').toBe(undefined);
-        expect(lineCount(path.join(out.dir, 'counter')), 'the suite never reached its end').toBe(0);
+        await t.waitFor(() => assert.ok(!alive(suite), `the suite (pid ${suite}) outlived the INT`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), `npm never ended after the wrapper's INT; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(child.exitCode, 130, `the run's code is 130; npm said: ${output()}`);
+        assert.strictEqual(recorded(world, repo), undefined, 'an interrupted run proves nothing');
+        assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 0, 'the suite never reached its end');
       } finally {
         reap(suite, wrapper);
         await end('SIGKILL');
@@ -198,12 +194,12 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const plain = mkRepo({ scripts: { test: 'echo logged-in-tmp' } });
       const ignoredTree = treeHash(ignored);
       const plainTree = treeHash(plain);
-      expect(npm(world, ignored, ['test']).code, 'the ignoring repo ran green').toBe(0);
-      expect(npm(world, plain, ['test']).code, 'the plain repo ran green').toBe(0);
-      expect((read(repoLog(ignored)) || '').includes('logged-in-repo'), `the log is ${repoLog(ignored)}`).toBeTruthy();
-      expect(read(tmpLog(world, ignored)), 'and not under the workflow home').toBe(undefined);
-      expect((read(tmpLog(world, plain)) || '').includes('logged-in-tmp'), `the log is ${tmpLog(world, plain)}`).toBeTruthy();
-      expect(read(repoLog(plain)), 'and not in the repo, where it would change the tree').toBe(undefined);
+      assert.strictEqual(npm(world, ignored, ['test']).code, 0, 'the ignoring repo ran green');
+      assert.strictEqual(npm(world, plain, ['test']).code, 0, 'the plain repo ran green');
+      assert.ok((read(repoLog(ignored)) || '').includes('logged-in-repo'), `the log is ${repoLog(ignored)}`);
+      assert.strictEqual(read(tmpLog(world, ignored)), undefined, 'and not under the workflow home');
+      assert.ok((read(tmpLog(world, plain)) || '').includes('logged-in-tmp'), `the log is ${tmpLog(world, plain)}`);
+      assert.strictEqual(read(repoLog(plain)), undefined, 'and not in the repo, where it would change the tree');
       assertRecord(recorded(world, ignored), ignoredTree, 'the ignored log leaves the tree as it was proved');
       assertRecord(recorded(world, plain), plainTree, 'the workflow home log leaves the tree as it was proved');
       cleanup(world.root); cleanup(ignored); cleanup(plain);
@@ -213,7 +209,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
   describe('script-shell: a lock left behind is taken over', () => {
     test('after a TERM-cut run has finished, the next root npm test runs: exit 0, its own log, the second count', {
       skip: IS_WINDOWS && 'Windows sends npm no TERM it can forward or survive',
-    }, async () => {
+    }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const repo = mkRepo({ scripts: { test: IN_FLIGHT } });
@@ -221,19 +217,18 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       let supervisor;
       try {
-        expect(await until(() => (read(logFile) || '').includes('start') && pidIn(lockPid(world, repo)) > 0),
-          `the first suite never started under its lock; npm said: ${output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok((read(logFile) || '').includes('start') && pidIn(lockPid(world, repo)) > 0, `the first suite never started under its lock; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
         supervisor = pidIn(lockPid(world, repo));
         child.kill('SIGTERM');
-        expect(await until(() => ended(child)), 'npm never ended after TERM').toBeTruthy();
+        await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_DEADLINE });
         // The supervisor writes the done file and then exits, so its exit is the done file's arrival.
-        expect(await until(() => !alive(supervisor)), `the first run's supervisor (pid ${supervisor}) never ended`).toBeTruthy();
+        await t.waitFor(() => assert.ok(!alive(supervisor), `the first run's supervisor (pid ${supervisor}) never ended`), { timeout: SPAWN_DEADLINE });
         const second = npm(world, repo, ['test'], world.wrapper, out.env);
-        expect(second.code, `the second run goes green, got: ${second.code} ${second.out} ${second.err}`).toBe(0);
-        expect(lineCount(path.join(out.dir, 'counter')), 'the suite ran twice, once per run').toBe(2);
+        assert.strictEqual(second.code, 0, `the second run goes green, got: ${second.code} ${second.out} ${second.err}`);
+        assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 2, 'the suite ran twice, once per run');
         const text = read(logFile);
-        expect(text.split('\n').filter((l) => l === 'start').length, `the log is the second run's own, got: ${JSON.stringify(text)}`).toBe(1);
-        expect(text.endsWith('\nend\nscript-shell: exit 0\n'), `and it ran to its end, got: ${JSON.stringify(text)}`).toBeTruthy();
+        assert.strictEqual(text.split('\n').filter((l) => l === 'start').length, 1, `the log is the second run's own, got: ${JSON.stringify(text)}`);
+        assert.ok(text.endsWith('\nend\nscript-shell: exit 0\n'), `and it ran to its end, got: ${JSON.stringify(text)}`);
       } finally {
         await end('SIGKILL');
         reap(supervisor);
@@ -251,9 +246,9 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       fs.mkdirSync(lock, { recursive: true });
       fs.writeFileSync(path.join(lock, 'pid'), `${dead}\n`);
       const res = npm(world, repo, ['test']);
-      expect(res.code, `the stale lock does not refuse the run, got: ${res.code} ${res.out} ${res.err}`).toBe(0);
-      expect(!res.err.includes('already running'), `no refusal, got: ${res.err}`).toBeTruthy();
-      expect((read(tmpLog(world, repo)) || '').includes('after-takeover'), 'the suite ran and logged').toBeTruthy();
+      assert.strictEqual(res.code, 0, `the stale lock does not refuse the run, got: ${res.code} ${res.out} ${res.err}`);
+      assert.ok(!res.err.includes('already running'), `no refusal, got: ${res.err}`);
+      assert.ok((read(tmpLog(world, repo)) || '').includes('after-takeover'), 'the suite ran and logged');
       assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       cleanup(world.root); cleanup(repo);
     });
@@ -266,12 +261,11 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
       fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), entryOf(62));
       const res = npm(world, repo, ['test'], world.wrapper, out.env);
-      expect(res.code, `the run refuses, got: ${res.code} ${res.err}`).toBe(1);
-      expect(res.err.includes('script-shell: the CHANGELOG entry does not match the format (see docs/project-state.md). '),
-        `the gate's message, got: ${res.err}`).toBeTruthy();
-      expect(res.err.includes('[word-cap] 62 words (max 50)'), `with the linter's word-cap line, got: ${res.err}`).toBeTruthy();
-      expect(lineCount(path.join(out.dir, 'counter')), 'the suite never ran').toBe(0);
-      expect(recorded(world, repo), 'no record').toBe(undefined);
+      assert.strictEqual(res.code, 1, `the run refuses, got: ${res.code} ${res.err}`);
+      assert.ok(res.err.includes('script-shell: the CHANGELOG entry does not match the format (see docs/project-state.md). '), `the gate's message, got: ${res.err}`);
+      assert.ok(res.err.includes('[word-cap] 62 words (max 50)'), `with the linter's word-cap line, got: ${res.err}`);
+      assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 0, 'the suite never ran');
+      assert.strictEqual(recorded(world, repo), undefined, 'no record');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -283,9 +277,9 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), entryOf(20));
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, ...lint.env });
-      expect(res.code, `the run is green, got: ${res.code} ${res.err}`).toBe(0);
-      expect(lint.starts(), 'the CHANGELOG linter ran once').toBe(1);
-      expect(lineCount(path.join(out.dir, 'counter')), 'the suite ran once').toBe(1);
+      assert.strictEqual(res.code, 0, `the run is green, got: ${res.code} ${res.err}`);
+      assert.strictEqual(lint.starts(), 1, 'the CHANGELOG linter ran once');
+      assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 1, 'the suite ran once');
       assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       cleanup(world.root); cleanup(repo);
     });
@@ -298,9 +292,9 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       fs.writeFileSync(path.join(repo, 'app.js'), 'const x = 2;\n');
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, ...lint.env });
-      expect(res.code, `the run is green, got: ${res.code} ${res.err}`).toBe(0);
-      expect(lint.starts(), 'no CHANGELOG linter ran').toBe(0);
-      expect(lineCount(path.join(out.dir, 'counter')), 'the suite ran once').toBe(1);
+      assert.strictEqual(res.code, 0, `the run is green, got: ${res.code} ${res.err}`);
+      assert.strictEqual(lint.starts(), 0, 'no CHANGELOG linter ran');
+      assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 1, 'the suite ran once');
       assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       cleanup(world.root); cleanup(repo);
     });
@@ -311,14 +305,13 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'my pkg/CHANGELOG.md': CHANGELOG() });
       fs.writeFileSync(path.join(repo, 'my pkg', 'CHANGELOG.md'), entryOf(62));
       const res = npm(world, repo, ['test'], world.wrapper, out.env);
-      expect(res.code, `the run refuses, got: ${res.code} ${res.err}`).toBe(1);
-      expect(res.err.includes('script-shell: the CHANGELOG entry does not match the format (see docs/project-state.md). '),
-        `the gate's message, got: ${res.err}`).toBeTruthy();
+      assert.strictEqual(res.code, 1, `the run refuses, got: ${res.code} ${res.err}`);
+      assert.ok(res.err.includes('script-shell: the CHANGELOG entry does not match the format (see docs/project-state.md). '), `the gate's message, got: ${res.err}`);
       // The linter names only the file's basename; its word-cap line proves the
       // whole spaced path reached it, where a split path fails to read instead.
-      expect(res.err.includes('[word-cap] 62 words (max 50)'), `the linter judged my pkg/CHANGELOG.md, got: ${res.err}`).toBeTruthy();
-      expect(lineCount(path.join(out.dir, 'counter')), 'the suite never ran').toBe(0);
-      expect(recorded(world, repo), 'no record').toBe(undefined);
+      assert.ok(res.err.includes('[word-cap] 62 words (max 50)'), `the linter judged my pkg/CHANGELOG.md, got: ${res.err}`);
+      assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 0, 'the suite never ran');
+      assert.strictEqual(recorded(world, repo), undefined, 'no record');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -331,8 +324,8 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), entryOf(62));
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, WORKFLOW_DIR: shellPath(empty) });
-      expect(res.code, `the run is green, got: ${res.code} ${res.out} ${res.err}`).toBe(0);
-      expect(lineCount(path.join(out.dir, 'counter')), 'the suite ran once').toBe(1);
+      assert.strictEqual(res.code, 0, `the run is green, got: ${res.code} ${res.out} ${res.err}`);
+      assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 1, 'the suite ran once');
       assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       cleanup(world.root); cleanup(repo);
     });
@@ -344,14 +337,14 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       // node, so the file npm appends to the script is an argument and never exit's.
       const repo = mkRepo({ scripts: { test: 'node narrowed.js' } }, { 'narrowed.js': prints(3, { out: 'narrowed-out', err: 'narrowed-err' }) });
       const res = npm(world, repo, ['test', '--', 'only/one.test.js']);
-      expect(res.code, `the script's own code, got: ${res.code} ${res.out} ${res.err}`).toBe(3);
+      assert.strictEqual(res.code, 3, `the script's own code, got: ${res.code} ${res.out} ${res.err}`);
       const said = linesToLast(res.out);
-      expect(said.includes('narrowed-out') && said.includes('narrowed-err'), `the output holds the script's stdout and stderr, got: ${res.out}`).toBeTruthy();
-      expect(said[said.length - 1], `the last line is the closing line, got: ${res.out}`).toBe('script-shell: exit 3');
+      assert.ok(said.includes('narrowed-out') && said.includes('narrowed-err'), `the output holds the script's stdout and stderr, got: ${res.out}`);
+      assert.strictEqual(said[said.length - 1], 'script-shell: exit 3', `the last line is the closing line, got: ${res.out}`);
       cleanup(world.root); cleanup(repo);
     });
 
-    test('two narrowed npm tests started at once in one repo: both run to their end, each with its own code', async () => {
+    test('two narrowed npm tests started at once in one repo: both run to their end, each with its own code', async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const go = path.join(out.dir, 'go');
@@ -366,14 +359,14 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const runs = [4, 5].map((code) => ({ code, pid: path.join(out.dir, `${code}.pid`), call: npmStart(world, repo, ['test', '--', String(code)]) }));
       try {
         for (const { code, pid, call } of runs) {
-          expect(await until(() => pidIn(pid) > 0), `the run given ${code} never started beside the other; npm said: ${call.output()}`).toBeTruthy();
+          await t.waitFor(() => assert.ok(pidIn(pid) > 0, `the run given ${code} never started beside the other; npm said: ${call.output()}`), { timeout: SPAWN_DEADLINE });
         }
         fs.writeFileSync(go, '');
         for (const { code, call } of runs) {
           const { status } = await call.done;
-          expect(status, `the run given ${code} exits with it, got: ${call.output()}`).toBe(code);
+          assert.strictEqual(status, code, `the run given ${code} exits with it, got: ${call.output()}`);
           const said = linesToLast(call.stdout());
-          expect(said[said.length - 1], `its own supervisor saw its end, got: ${call.output()}`).toBe(`script-shell: exit ${code}`);
+          assert.strictEqual(said[said.length - 1], `script-shell: exit ${code}`, `its own supervisor saw its end, got: ${call.output()}`);
         }
       } finally {
         reap(...runs.map(({ pid }) => pidIn(pid)));
@@ -384,7 +377,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
 
     test('a narrowed npm test that Ctrl-C ends: the call exits 130, the run\'s log and lock are gone', {
       skip: IS_WINDOWS && 'Windows delivers no INT to one process',
-    }, async () => {
+    }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const pidFile = path.join(out.dir, 'narrowed.pid');
@@ -394,18 +387,17 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       let wrapper;
       let run;
       try {
-        expect(await until(() => pidIn(pidFile) > 0), `the narrowed run never wrote its pid; npm said: ${output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the narrowed run never wrote its pid; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
         run = pidIn(pidFile);
-        expect(await until(() => (wrapper = childPid(child.pid, 'script-shell')) !== undefined),
-          `npm (pid ${child.pid}) never showed a script-shell child`).toBeTruthy();
+        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
         const [{ log, lock }] = runPathsUnder(world.env, [[root, 'test', wrapper]]);
-        expect(fs.existsSync(log) && fs.existsSync(lock), `the run's slot is there while it runs: ${log}, ${lock}`).toBeTruthy();
+        assert.ok(fs.existsSync(log) && fs.existsSync(lock), `the run's slot is there while it runs: ${log}, ${lock}`);
         process.kill(wrapper, 'SIGINT');
-        expect(await until(() => !alive(run)), `the narrowed run (pid ${run}) outlived the INT`).toBeTruthy();
-        expect(await until(() => ended(child)), `npm never ended after the INT; npm said: ${output()}`).toBeTruthy();
-        expect(child.exitCode, `the call's code is 130; npm said: ${output()}`).toBe(130);
-        expect(!fs.existsSync(log), `the run's log is gone: ${log}`).toBeTruthy();
-        expect(!fs.existsSync(lock), `the run's lock is gone: ${lock}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(!alive(run), `the narrowed run (pid ${run}) outlived the INT`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), `npm never ended after the INT; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(child.exitCode, 130, `the call's code is 130; npm said: ${output()}`);
+        assert.ok(!fs.existsSync(log), `the run's log is gone: ${log}`);
+        assert.ok(!fs.existsSync(lock), `the run's lock is gone: ${lock}`);
       } finally {
         reap(run, wrapper);
         await end('SIGKILL');
@@ -415,7 +407,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
 
     test('a supervised narrowed npm test whose script shell gets TERM: it waits for its script to end, then exits 143, no package record', {
       skip: IS_WINDOWS && 'Windows delivers no TERM to one process',
-    }, async () => {
+    }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       const pidFile = path.join(out.dir, 'script.pid');
@@ -432,18 +424,17 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       let wrapper;
       let script;
       try {
-        expect(await until(() => pidIn(pidFile) > 0), `the script never said it started; npm said: ${output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the script never said it started; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
         script = pidIn(pidFile);
-        expect(await until(() => (wrapper = childPid(child.pid, 'script-shell')) !== undefined),
-          `npm (pid ${child.pid}) never showed a script-shell child`).toBeTruthy();
+        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
         process.kill(wrapper, 'SIGTERM');
-        expect(await until(() => ended(child), 1000), `the call ended before its script did; npm said: ${output()}`).toBe(false);
-        expect(alive(script), `the script (pid ${script}) still runs`).toBe(true);
+        await assert.rejects(t.waitFor(() => assert.ok(ended(child)), { timeout: 1000 }), waitTimedOut, `the call ended before its script did; npm said: ${output()}`);
+        assert.strictEqual(alive(script), true, `the script (pid ${script}) still runs`);
         fs.writeFileSync(go, '');
-        expect(await until(() => ended(child)), `npm never ended once its script could; npm said: ${output()}`).toBeTruthy();
-        expect(fs.existsSync(done), 'the script ran to its end').toBe(true);
-        expect(child.exitCode, `the TERM's code; npm said: ${output()}`).toBe(143);
-        expect(packaged(world, repo), 'a run cut by TERM writes no package record').toBe(undefined);
+        await t.waitFor(() => assert.ok(ended(child), `npm never ended once its script could; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(fs.existsSync(done), true, 'the script ran to its end');
+        assert.strictEqual(child.exitCode, 143, `the TERM's code; npm said: ${output()}`);
+        assert.strictEqual(packaged(world, repo), undefined, 'a run cut by TERM writes no package record');
       } finally {
         reap(script, wrapper);
         await end('SIGKILL');
@@ -460,16 +451,16 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const pidFile = path.join(out.dir, 'suite.pid');
       try {
         const res = npm(world, repo, ['test'], world.wrapper, out.env);
-        expect(res.code, `the frozen run's code, got: ${res.code} ${res.err}`).toBe(124);
+        assert.strictEqual(res.code, 124, `the frozen run's code, got: ${res.code} ${res.err}`);
         const lines = (read(tmpLog(world, repo)) || '').replace(/\n$/, '').split('\n');
-        expect(FROZEN_LINE.test(lines[lines.length - 1]), `the log's last line is the frozen line, got: ${JSON.stringify(lines.slice(-3))}`).toBeTruthy();
+        assert.match(lines[lines.length - 1], FROZEN_LINE, `the log's last line is the frozen line, got: ${JSON.stringify(lines.slice(-3))}`);
       } finally {
         reap(pidIn(pidFile));
       }
       cleanup(world.root); cleanup(repo);
     });
 
-    test('a root npm test that asks for a look: exit 125, the suite runs on, and its green end still writes the record', { skip: skipOnWindows() }, async () => {
+    test('a root npm test that asks for a look: exit 125, the suite runs on, and its green end still writes the record', { skip: skipOnWindows() }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
       // Busy and silent until the case writes its go file, then green; exec
@@ -480,12 +471,12 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const pidFile = path.join(out.dir, 'suite.pid');
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       try {
-        expect(await until(() => ended(child)), `npm never returned; npm said: ${output()}`).toBeTruthy();
-        expect(child.exitCode, `the look's code; npm said: ${output()}`).toBe(125);
+        await t.waitFor(() => assert.ok(ended(child), `npm never returned; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        assert.strictEqual(child.exitCode, 125, `the look's code; npm said: ${output()}`);
         const suite = pidIn(pidFile);
-        expect(suite > 0 && alive(suite), `the suite runs on, pid: ${suite}`).toBeTruthy();
+        assert.ok(suite > 0 && alive(suite), `the suite runs on, pid: ${suite}`);
         fs.writeFileSync(path.join(out.dir, 'go'), '');
-        expect(await until(() => recorded(world, repo) !== undefined), 'the green end never wrote its record').toBeTruthy();
+        await t.waitFor(() => assert.notStrictEqual(recorded(world, repo), undefined, 'the green end never wrote its record'), { timeout: SPAWN_DEADLINE });
         assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       } finally {
         reap(pidIn(pidFile));

@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../lib/harness');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
 const {
@@ -78,14 +79,14 @@ describe('jobs/brief-dispatch: the day going over', () => {
   test('a dispatch that lands names the workflow, the repo, and what happens next', async () => {
     const world = mkWorld();
     const answer = await dispatch(world);
-    expect(answer.dispatched, `the dispatch was made: ${JSON.stringify(answer)}`).toBe(true);
+    assert.strictEqual(answer.dispatched, true, `the dispatch was made: ${JSON.stringify(answer)}`);
     const sent = world.dispatched();
-    expect(sent.length, `one workflow run: ${fmtCalls(world.ghCalls())}`).toBe(1);
-    expect(sent[0][2], 'the brief workflow').toBe('brief.yml');
-    expect(sent[0][3], 'on a repo').toBe('--repo');
-    expect(sent[0][4], 'the home repo, where the secrets live').toBe('owner/private-home');
-    expect(answer.slug, 'the repo a caller points a person at').toBe('owner/private-home');
-    expect(/dispatched brief\.yml on owner\/private-home/.test(answer.line), `and the line says so: ${answer.line}`).toBeTruthy();
+    assert.strictEqual(sent.length, 1, `one workflow run: ${fmtCalls(world.ghCalls())}`);
+    assert.strictEqual(sent[0][2], 'brief.yml', 'the brief workflow');
+    assert.strictEqual(sent[0][3], '--repo', 'on a repo');
+    assert.strictEqual(sent[0][4], 'owner/private-home', 'the home repo, where the secrets live');
+    assert.strictEqual(answer.slug, 'owner/private-home', 'the repo a caller points a person at');
+    assert.match(answer.line, /dispatched brief\.yml on owner\/private-home/, `and the line says so: ${answer.line}`);
     cleanup(world.root);
   });
 
@@ -93,8 +94,8 @@ describe('jobs/brief-dispatch: the day going over', () => {
     const world = mkWorld({ home: 'owner/other-home' });
     await dispatch(world);
     const listed = world.ghCalls().filter((c) => c[0] === 'secret' && c[1] === 'list');
-    expect(listed.length, 'one listing').toBe(1);
-    expect(listed[0].join(' ').includes('owner/other-home'), `on the home repo: ${listed[0].join(' ')}`).toBeTruthy();
+    assert.strictEqual(listed.length, 1, 'one listing');
+    assert.ok(listed[0].join(' ').includes('owner/other-home'), `on the home repo: ${listed[0].join(' ')}`);
     cleanup(world.root);
   });
 });
@@ -114,10 +115,10 @@ describe('jobs/brief-dispatch: every refusal is named', () => {
     test(`${why}: the reason is set and no day goes over`, async () => {
       const world = mkWorld(over);
       const answer = await dispatch(world);
-      expect(answer.dispatched, `the dispatch was refused: ${JSON.stringify(answer)}`).toBe(false);
-      expect(pattern.test(answer.reason), `and says why: ${answer.reason}`).toBeTruthy();
+      assert.strictEqual(answer.dispatched, false, `the dispatch was refused: ${JSON.stringify(answer)}`);
+      assert.match(answer.reason, pattern, `and says why: ${answer.reason}`);
       if (over.dispatch !== false) {
-        expect(world.dispatched().length, `nothing was triggered: ${fmtCalls(world.ghCalls())}`).toBe(0);
+        assert.strictEqual(world.dispatched().length, 0, `nothing was triggered: ${fmtCalls(world.ghCalls())}`);
       }
       cleanup(world.root);
     });
@@ -129,17 +130,17 @@ describe('jobs/brief-dispatch: the program', () => {
     const landed = mkWorld();
     const ok = run(process.execPath, [PROGRAM], { env: landed.env });
     const [slug, line] = ok.stdout.split('\n');
-    expect(ok.status, `dispatched, stderr: ${ok.stderr}`).toBe(0);
-    expect(slug, 'the home repo first').toBe('owner/private-home');
-    expect(/dispatched brief\.yml on owner\/private-home/.test(line), `then the line: ${ok.stdout}`).toBeTruthy();
+    assert.strictEqual(ok.status, 0, `dispatched, stderr: ${ok.stderr}`);
+    assert.strictEqual(slug, 'owner/private-home', 'the home repo first');
+    assert.match(line, /dispatched brief\.yml on owner\/private-home/, `then the line: ${ok.stdout}`);
     cleanup(landed.root);
 
     const none = mkWorld({ home: null });
     const refused = run(process.execPath, [PROGRAM], { env: none.env });
     const [noSlug, reason] = refused.stdout.split('\n');
-    expect(refused.status, `refused, stderr: ${refused.stderr}`).toBe(1);
-    expect(noSlug, 'no home repo, so an empty first line').toBe('');
-    expect(/no home repo is configured/.test(reason), `then the reason: ${refused.stdout}`).toBeTruthy();
+    assert.strictEqual(refused.status, 1, `refused, stderr: ${refused.stderr}`);
+    assert.strictEqual(noSlug, '', 'no home repo, so an empty first line');
+    assert.match(reason, /no home repo is configured/, `then the reason: ${refused.stdout}`);
     cleanup(none.root);
   });
 
@@ -158,11 +159,11 @@ describe('jobs/brief-dispatch: the program', () => {
     const res = run(process.execPath, [PROGRAM], {
       env: { ...world.env, WORKFLOW_HOME: folder, PATH: joinPath(bin, NODE_DIR) },
     });
-    expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(res.stderr, 'the one line').toBe(`workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
-    expect(fs.existsSync(ran), 'and gh never ran').toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
+    assert.strictEqual(fs.existsSync(ran), false, 'and gh never ran');
     cleanup(world.root);
   });
 });

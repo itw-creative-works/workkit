@@ -9,7 +9,8 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync, execFileSync } = require('child_process');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
 const { mods, textOf, runResult } = require('../lib/mods-inputs');
 
 const LINTER = path.join(__dirname, '..', '..', 'workflow', 'changelog', 'lint.js');
@@ -48,7 +49,7 @@ const append = (dir, line) => {
 describe('changelog-guard: scope', () => {
   test('a file that is not a CHANGELOG is ignored', () => {
     const failing = runResult({ exitCode: 1, stderr: 'issue-link: no issue link\n' });
-    expect(verdict('/w/repo/README.md', failing), 'the path decides, whatever a lint said').toBe('');
+    assert.strictEqual(verdict('/w/repo/README.md', failing), '', 'the path decides, whatever a lint said');
   });
 });
 
@@ -56,7 +57,7 @@ describe('changelog-guard: judging', () => {
   test('a new entry in the format passes', () => {
     const dir = mkRepo(doc());
     const file = append(dir, `- ${ISSUE} - Plugins install from settings.json.`);
-    expect(verdict(file), 'passes').toBe('');
+    assert.strictEqual(verdict(file), '', 'passes');
     cleanup(dir);
   });
 
@@ -64,8 +65,8 @@ describe('changelog-guard: judging', () => {
     const dir = mkRepo(doc());
     const file = append(dir, `- **Plugins are installed from a declaration.** ${new Array(60).fill('word').join(' ')}`);
     const out = verdict(file);
-    expect(out.includes('issue-link'), `names the rule, got: ${out}`).toBeTruthy();
-    expect(out.includes('word-cap'), `names every broken rule at once, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes('issue-link'), `names the rule, got: ${out}`);
+    assert.ok(out.includes('word-cap'), `names every broken rule at once, got: ${out}`);
     cleanup(dir);
   });
 
@@ -73,7 +74,7 @@ describe('changelog-guard: judging', () => {
   test('a legacy entry the write did not touch does not block', () => {
     const dir = mkRepo(doc('- A legacy essay entry with no issue link at all.'));
     const file = append(dir, `- ${ISSUE} - A properly formatted new entry.`);
-    expect(verdict(file), 'passes').toBe('');
+    assert.strictEqual(verdict(file), '', 'passes');
     cleanup(dir);
   });
 
@@ -81,7 +82,7 @@ describe('changelog-guard: judging', () => {
     const dir = mkRepo(['# Changelog', '', '## [Unreleased]', '', '### Added', '', '[Unreleased]: https://github.com/o/r/compare/v1.0.0...HEAD', ''].join('\n'));
     const file = path.join(dir, 'CHANGELOG.md');
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('[Unreleased]:', `- ${ISSUE} - A correct new entry.\n\n[Unreleased]:`));
-    expect(verdict(file), 'passes').toBe('');
+    assert.strictEqual(verdict(file), '', 'passes');
     cleanup(dir);
   });
 
@@ -90,7 +91,7 @@ describe('changelog-guard: judging', () => {
     const dir = mkTmp('clg-');
     const file = path.join(dir, 'CHANGELOG.md');
     fs.writeFileSync(file, doc('- An essay entry with no issue link.'));
-    expect(verdict(file).length > 0, 'blocked').toBeTruthy();
+    assert.ok(verdict(file).length > 0, 'blocked');
     cleanup(dir);
   });
 });
@@ -98,7 +99,7 @@ describe('changelog-guard: judging', () => {
 describe('changelog-guard.js: linterPath', () => {
   test('linterPath is the plugin\'s workflow/changelog/lint.js, and WORKFLOW_DIR wins over <pluginRoot>/workflow', () => {
     const { linterPath } = mods('changelog-guard');
-    expect(linterPath({}, '/k'), 'the plugin root\'s engine').toBe('/k/workflow/changelog/lint.js');
-    expect(linterPath({ WORKFLOW_DIR: '/e' }, '/k'), 'WORKFLOW_DIR names another engine').toBe('/e/changelog/lint.js');
+    assert.strictEqual(linterPath({}, '/k'), '/k/workflow/changelog/lint.js', 'the plugin root\'s engine');
+    assert.strictEqual(linterPath({ WORKFLOW_DIR: '/e' }, '/k'), '/e/changelog/lint.js', 'WORKFLOW_DIR names another engine');
   });
 });

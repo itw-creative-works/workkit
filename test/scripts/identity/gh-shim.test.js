@@ -1,7 +1,7 @@
 // Tests for workflow/identity/gh: the shim that hands the real `gh` the App's
 // token for the bookkeeping verbs on a rostered repo inside a Claude session, or
 // refuses with the client's code and message, and whose gate judges the expanded
-// call (the leak scan always, the label and filing gates in a Claude session) and
+// call (the leak scan always, the reach, label and filing gates in a Claude session) and
 // journals each write. Each case runs a scratch copy of the kit against a stub `gh`
 // that records its argv and GH_TOKEN; the token comes from a cache file or a
 // local token-service stand-in, so nothing reaches GitHub.
@@ -9,8 +9,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, start, until, SPAWN_DEADLINE,
+  describe, test, mkTmp, start, run, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
@@ -126,7 +127,7 @@ const runShim = (world, args, {
   const env = shimEnv(world, stub, {
     claude, env: extra, extraDirs, noJq, remote, tempDir,
   });
-  if (noJq) expect(which('jq', env.PATH), 'the world\'s PATH holds no jq').toBe(null);
+  if (noJq) assert.strictEqual(which('jq', env.PATH), null, 'the world\'s PATH holds no jq');
   if (keyboard) {
     const res = atTerminal([BASH, ...shimArgv(world.shim, args)], { env, cwd, dir: world.root });
     return {
@@ -187,6 +188,72 @@ const mkGateWorld = ({ touched = false } = {}) => {
   return world;
 };
 
+/**
+ * `workkit issue <args>` through the world's kit from the rostered repo, under
+ * shimEnv's env, so its `gh` is the shim in front of the stub: `input` its
+ * stdin, `field` and `issues` the stub's view fixtures, `env` variables added.
+ */
+const runVerb = (world, args, {
+  input = '', field = 'body', issues = { 1: 'x' }, env = {},
+} = {}) => {
+  const stub = makeGhStub({ env: ['GH_TOKEN', 'GH_REPO'], field, issues });
+  const cli = path.join(path.dirname(world.shim), '..', 'workkit.js');
+  const res = run(process.execPath, [cli, 'issue', ...args], { cwd: world.rostered, env: shimEnv(world, stub, { env }), input });
+  return {
+    code: res.status, stdout: res.stdout || '', stderr: res.stderr || '', calls: ghCalls(stub),
+  };
+};
+
+// The session the reach cases run in; its crew record and pass files are keyed sess_a_1.
+const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-a.1' };
+const REACH_BLOCK = (sub, slug, verb = 'issue') => `reach-guard: BLOCKED this gh ${verb} ${sub} on ${slug}: it makes a new issue or pull request on a repo other than this session's own (acme/rostered), and the owner has not asked for one there in his current message.`;
+const ASK_LINE = (slug) => `Ask the owner for his permission: record the ask with \`workkit issue ask ${slug} <what you want to do there>\`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes in his next message, in any words, opens each ask it covers.`;
+const OTHER_COMMENT = ['issue', 'comment', '5', '--repo', 'other/rostered', '--body', 'x'];
+const OTHER_CREATE = ['issue', 'create', '--repo', 'other/rostered', '--title', 'A thing to build', '--body', 'x'];
+
+/** The session's file `<name>` under the world's markers (`claude-repos-pass`, `claude-crew-record`). */
+const sessionFile = (world, name) => path.join(world.home, '.workkit', 'markers', name, 'sess_a_1');
+
+/** Writes the session's <kind> pass (`repos`, `findings`) holding `text`. */
+const plantSessionPass = (world, kind, text) => {
+  const file = sessionFile(world, `claude-${kind}-pass`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+
+/** Writes `settings` as the .workkit/settings.json of the repo at `dir`. */
+const writeSettings = (dir, settings) => {
+  fs.mkdirSync(path.join(dir, '.workkit'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.workkit', 'settings.json'), `${JSON.stringify(settings, null, 2)}\n`);
+};
+
+/** Writes the session's crew record rooted at `dir`, which makes `dir`'s repo the session's own. */
+const plantCrewRecord = (world, dir) => {
+  const record = sessionFile(world, 'claude-crew-record');
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  const transcript = path.join(world.home, '.claude', 'projects', 'rostered', 'sess-a.1.jsonl');
+  fs.writeFileSync(record, `${JSON.stringify({
+    session: 'sess-a.1', cwd: fs.realpathSync(dir), transcript, model: null, effort: null,
+  })}\n`);
+};
+
+/**
+ * mkGateWorld with `other` (other/rostered) opted in by `otherSettings`, and the session's crew record rooted
+ * at the rostered repo, so acme/rostered is the session's own; `crew: false` leaves no record.
+ */
+const mkReachWorld = ({ crew = true, otherSettings = { enabled: true } } = {}) => {
+  const world = mkGateWorld();
+  writeSettings(world.other, otherSettings);
+  if (crew) plantCrewRecord(world, world.rostered);
+  return world;
+};
+
+/** The calls the stub saw of `gh issue <sub>`. */
+const subCalls = (res, sub) => res.calls.filter((c) => c[0] === 'issue' && c[1] === sub);
+
+/** The last non-empty line of a run's stderr. */
+const lastErrLine = (res) => res.stderr.split('\n').filter(Boolean).pop() || '';
+
 /** The journal's lines for the world's rostered repo. */
 const journal = (world) => journalLines(path.join(world.home, '.workkit'), world.rostered);
 
@@ -195,17 +262,17 @@ const callsOf = (res, argv) => res.calls.filter((c) => eqArgv(c, argv));
 
 /** The gate refused: exit 1, `text` on stderr, and the real gh never ran `argv`. */
 const assertBounced = (res, argv, text, what) => {
-  expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()})`).toBe(1);
-  expect(res.stderr.includes(text), `${what}: stderr carries the bounce, got: ${res.stderr}`).toBeTruthy();
-  expect(callsOf(res, argv).length, `${what}: the real gh never ran it, got ${fmtCalls(res.calls)}`).toBe(0);
+  assert.strictEqual(res.code, 1, `${what}: the exit (stderr: ${res.stderr.trim()})`);
+  assert.ok(res.stderr.includes(text), `${what}: stderr carries the bounce, got: ${res.stderr}`);
+  assert.strictEqual(callsOf(res, argv).length, 0, `${what}: the real gh never ran it, got ${fmtCalls(res.calls)}`);
 };
 
 /** The real `gh` ran once, exit 0, with `argv` whole and GH_TOKEN `token` (null: unset). */
 const assertRan = (res, argv, token, what) => {
-  expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()})`).toBe(0);
-  expect(res.calls.length, `${what}: the real gh runs once, got ${fmtCalls(res.calls)}`).toBe(1);
-  expect(eqArgv(res.calls[0], argv), `${what}: every argument passed through, got ${fmtCalls(res.calls)}`).toBeTruthy();
-  expect(res.envs[0].GH_TOKEN, `${what}: GH_TOKEN`).toBe(token);
+  assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()})`);
+  assert.strictEqual(res.calls.length, 1, `${what}: the real gh runs once, got ${fmtCalls(res.calls)}`);
+  assert.ok(eqArgv(res.calls[0], argv), `${what}: every argument passed through, got ${fmtCalls(res.calls)}`);
+  assert.strictEqual(res.envs[0].GH_TOKEN, token, `${what}: GH_TOKEN`);
 };
 
 /**
@@ -214,12 +281,12 @@ const assertRan = (res, argv, token, what) => {
  * gate's own `issue view`.
  */
 const assertWrote = (res, argv, token, what) => {
-  expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()})`).toBe(0);
+  assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()})`);
   const at = res.calls.map((c, i) => (eqArgv(c, argv) ? i : -1)).filter((i) => i >= 0);
-  expect(at.length, `${what}: the real gh ran it once, got ${fmtCalls(res.calls)}`).toBe(1);
-  expect(res.envs[at[0]].GH_TOKEN, `${what}: GH_TOKEN`).toBe(token);
+  assert.strictEqual(at.length, 1, `${what}: the real gh ran it once, got ${fmtCalls(res.calls)}`);
+  assert.strictEqual(res.envs[at[0]].GH_TOKEN, token, `${what}: GH_TOKEN`);
   const others = res.calls.filter((c, i) => i !== at[0] && !(c[0] === 'issue' && c[1] === 'view'));
-  expect(others.length, `${what}: no other call but the gate's view, got ${fmtCalls(res.calls)}`).toBe(0);
+  assert.strictEqual(others.length, 0, `${what}: no other call but the gate's view, got ${fmtCalls(res.calls)}`);
 };
 
 /**
@@ -237,7 +304,7 @@ const runRealGh = (world, args, opts = {}) => {
   const res = runShim(world, [], { ...opts, extraDirs: [realGh], script: `gh ${call} > '${out}' 2>&1; echo "code: $?" >> '${out}'` });
   const marks = path.join(world.rostered, 'ran.txt');
   const lines = fs.readFileSync(path.join(world.root, 'real-gh.log'), 'utf8').split('\n').filter(Boolean);
-  expect(res.code === 0, `the calling shell finished, got: ${res.stderr}`).toBeTruthy();
+  assert.strictEqual(res.code, 0, `the calling shell finished, got: ${res.stderr}`);
   return { lines, ran: fs.existsSync(marks) ? fs.readFileSync(marks, 'utf8') : null };
 };
 
@@ -255,9 +322,12 @@ const bodyReader = (dir) => {
     "const from = (v) => fs.readFileSync(v === '-' ? 0 : v, 'utf8');",
     'let body = null;',
     'for (let i = 0; i < args.length; i += 1) {',
-    '  const [flag, inline] = args[i].split(/=(.*)/s);',
-    "  if (!['--body-file', '--input', '-F', '--field'].includes(flag)) continue;",
-    '  const value = inline === undefined ? args[(i += 1)] : inline;',
+    '  const arg = args[i];',
+    '  let value;',
+    "  if (['--body-file', '--input', '-F', '--field'].includes(arg)) value = args[(i += 1)];",
+    "  else if (/^(--body-file|--input|--field)=/.test(arg)) value = arg.slice(arg.indexOf('=') + 1);",
+    "  else if (/^-F./s.test(arg)) value = arg.slice(arg[2] === '=' ? 3 : 2);",
+    '  else continue;',
     "  const field = /^([^=]+)=@(.*)$/s.exec(value);",
     "  body = field ? from(field[2]) : from(value);",
     '}',
@@ -382,14 +452,14 @@ describe('identity/gh: the bot\'s bookkeeping', () => {
     assertRan(runShim(world, review), review, 'ghs_othertoken', 'gh pr review --approve <url> from acme/rostered');
   });
 
-  test('a bare verb or a help flag runs the real gh as the owner and never asks the client, signed in or not', async () => {
+  test('a bare verb or a help flag runs the real gh as the owner and never asks the client, signed in or not', async (t) => {
     const helps = [['issue'], ['label', '-h'], ['issue', 'comment', '--help']];
     // The stand-in is the token service, so a call that asked the client would show as a request.
-    const service = await startService(200, { token: 'ghs_never', expires_at: '2099-01-01T00:00:00Z' });
+    const service = await startService(t, 200, { token: 'ghs_never', expires_at: '2099-01-01T00:00:00Z' });
     try {
       const signedIn = mkWorld({ cache: false, tokenUrl: `${service.url}/token` });
       for (const argv of helps) assertRan(runShim(signedIn, argv), argv, null, `signed in, gh ${argv.join(' ')}`);
-      expect(service.requests().length, `the client never asked the service, got: ${JSON.stringify(service.requests())}`).toBe(0);
+      assert.strictEqual(service.requests().length, 0, `the client never asked the service, got: ${JSON.stringify(service.requests())}`);
     } finally {
       await service.close();
     }
@@ -398,9 +468,20 @@ describe('identity/gh: the bot\'s bookkeeping', () => {
     for (const argv of helps) assertRan(runShim(signedOut, argv), argv, null, `not signed in, gh ${argv.join(' ')}`);
   });
 
-  test('gh issue list and gh pr create still run as the owner on a rostered repo', async () => {
+  test('gh issue list and gh pr create still run as the owner on a rostered repo, under gh\'s aliases too (issue ls, pr new, pr co)', async () => {
     const world = mkWorld();
-    for (const argv of [['issue', 'list'], ['pr', 'create']]) assertRan(runShim(world, argv), argv, null, `gh ${argv.join(' ')}`);
+    for (const argv of [['issue', 'list'], ['pr', 'create'], ['issue', 'ls'], ['pr', 'new'], ['pr', 'co', '3']]) {
+      assertRan(runShim(world, argv), argv, null, `gh ${argv.join(' ')}`);
+    }
+  });
+
+  test('on a rostered repo gh issue develop --list or -l, a read, runs as the owner; gh issue develop gets the client\'s token', async () => {
+    const world = mkWorld();
+    for (const argv of [['issue', 'develop', '7', '--list'], ['issue', 'develop', '7', '-l']]) {
+      assertRan(runShim(world, argv), argv, null, `gh ${argv.join(' ')}`);
+    }
+    const develop = ['issue', 'develop', '7'];
+    assertRan(runShim(world, develop), develop, 'ghs_testtoken', 'gh issue develop 7');
   });
 
   test('case 15: gh pr revert and gh pr update-branch run as the owner on a rostered repo', async () => {
@@ -468,8 +549,8 @@ describe('identity/gh: the escape hatch and the PATH', () => {
     const comment = ['issue', 'comment', '1', '--body', 'x'];
     const res = runShim(world, comment, { extraDirs: [node.dir] });
     assertRan(res, comment, 'ghs_testtoken', 'gh issue comment past the counting node');
-    expect(node.starts().length, `node started once, got: ${node.starts().join(' | ')}`).toBe(1);
-    expect(node.nodes(res.ghBin).length, `one Node process in all, got: ${node.nodes(res.ghBin).join(' | ')}`).toBe(1);
+    assert.strictEqual(node.starts().length, 1, `node started once, got: ${node.starts().join(' | ')}`);
+    assert.strictEqual(node.nodes(res.ghBin).length, 1, `one Node process in all, got: ${node.nodes(res.ghBin).join(' | ')}`);
   });
 
   test('node shim case 5: a link to workflow/identity/gh in a folder of its own, run by its path, runs the kit\'s shim: a bookkeeping call gets its token', { skip: skipWithoutFileLink() }, async () => {
@@ -484,27 +565,27 @@ describe('identity/gh: the escape hatch and the PATH', () => {
 });
 
 describe('identity/gh: the refusals', () => {
-  test('case 16: not signed in, no terminal, a bookkeeping verb on a rostered repo exits 3 naming workkit setup --login, starts no sign-in, and gh never runs', async () => {
+  test('case 16: not signed in, no terminal, a bookkeeping verb on a rostered repo exits 3 naming workkit setup --login, starts no sign-in, and gh never runs', async (t) => {
     // The stand-in is GitHub's sign-in host, so a device flow started here would show.
-    const github = await startServer(deviceFlowRoutes({ userCode: 'SHIM-0016', accessToken: 'ghu_never', login: 'hubot' }),
+    const github = await startServer(t, deviceFlowRoutes({ userCode: 'SHIM-0016', accessToken: 'ghu_never', login: 'hubot' }),
       mkTmp('wk-gh-shim-github-'));
     try {
       const world = mkWorld({ signedIn: false, cache: false });
       const res = runShim(world, ['issue', 'comment', '1', '--body', 'x'],
         { env: hostsOf(github) });
-      expect(res.code, `exit 3, stderr: ${res.stderr}`).toBe(3);
-      expect(res.stderr.includes('workkit setup --login'), `stderr names workkit setup --login, got: ${res.stderr}`).toBeTruthy();
-      expect(!res.stderr.includes('workkit login'), `and no longer workkit login, got: ${res.stderr}`).toBeTruthy();
-      expect(github.requests().length, `no device-code request, got: ${JSON.stringify(github.requests())}`).toBe(0);
-      expect(res.calls.length, `the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+      assert.strictEqual(res.code, 3, `exit 3, stderr: ${res.stderr}`);
+      assert.ok(res.stderr.includes('workkit setup --login'), `stderr names workkit setup --login, got: ${res.stderr}`);
+      assert.ok(!res.stderr.includes('workkit login'), `and no longer workkit login, got: ${res.stderr}`);
+      assert.strictEqual(github.requests().length, 0, `no device-code request, got: ${JSON.stringify(github.requests())}`);
+      assert.strictEqual(res.calls.length, 0, `the real gh never runs, got ${fmtCalls(res.calls)}`);
     } finally {
       await github.close();
     }
   });
 
   test(
-    'case 16a: not signed in at a terminal, the client\'s own sign-in reaches the person, then the real gh runs once with the service\'s token', { skip: !PTY && 'no `script` here to hand the shim a terminal' }, async () => {
-      const stand = await startServer([
+    'case 16a: not signed in at a terminal, the client\'s own sign-in reaches the person, then the real gh runs once with the service\'s token', { skip: !PTY && 'no `script` here to hand the shim a terminal' }, async (t) => {
+      const stand = await startServer(t, [
         ...deviceFlowRoutes({ userCode: 'SHIM-016A', accessToken: 'ghu_shimkeyboard', login: 'hubot' }),
         { method: 'POST', url: '/token', status: 200, body: JSON.stringify({ token: 'ghs_aftersignin', expires_at: '2099-01-01T00:00:00Z' }) },
       ], mkTmp('wk-gh-shim-stand-'));
@@ -512,38 +593,37 @@ describe('identity/gh: the refusals', () => {
         const world = mkWorld({ signedIn: false, cache: false, tokenUrl: `${stand.url}/token` });
         const comment = ['issue', 'comment', '1', '--body', 'x'];
         const res = runShim(world, comment, { keyboard: true, env: hostsOf(stand) });
-        expect(res.stderr.includes('https://github.com/login/device'), `the terminal shows the device page, got: ${res.stderr}`).toBeTruthy();
-        expect(res.stderr.includes('SHIM-016A'), `and the user code, got: ${res.stderr}`).toBeTruthy();
+        assert.ok(res.stderr.includes('https://github.com/login/device'), `the terminal shows the device page, got: ${res.stderr}`);
+        assert.ok(res.stderr.includes('SHIM-016A'), `and the user code, got: ${res.stderr}`);
         const written = readWrittenLogin(world.home);
-        expect(written.login, 'the login file holds the stand-in\'s login').toBe('hubot');
-        expect(written.token, 'and its token').toBe('ghu_shimkeyboard');
+        assert.strictEqual(written.login, 'hubot', 'the login file holds the stand-in\'s login');
+        assert.strictEqual(written.token, 'ghu_shimkeyboard', 'and its token');
         // The stub exits 0 on a comment, so the shim's 0 is the stub's, handed on by exec.
         assertRan(res, comment, 'ghs_aftersignin', 'gh issue comment after the sign-in');
         const posts = stand.requests().filter((r) => r.method === 'POST' && r.url === '/token');
-        expect(posts.length, `one service request, got: ${JSON.stringify(stand.requests())}`).toBe(1);
-        expect(posts[0].auth, 'carrying the new sign-in\'s bearer').toBe('Bearer ghu_shimkeyboard');
+        assert.strictEqual(posts.length, 1, `one service request, got: ${JSON.stringify(stand.requests())}`);
+        assert.strictEqual(posts[0].auth, 'Bearer ghu_shimkeyboard', 'carrying the new sign-in\'s bearer');
       } finally {
         await stand.close();
       }
     },
   );
 
-  test('case 17: the service answers 412, the verb exits 4 naming the install page pre-selected on the owner, then or run: workkit setup --bot, and gh never runs', async () => {
+  test('case 17: the service answers 412, the verb exits 4 naming the install page pre-selected on the owner, then or run: workkit setup --bot, and gh never runs', async (t) => {
     // One stand-in is both the service and GitHub's API. It answers no repo read,
     // so the id comes from the public user read the owner falls back to.
-    const service = await startServer([
+    const service = await startServer(t, [
       { method: 'POST', url: '/token', status: 412, body: JSON.stringify({ error: 'not installed', fix: INSTALL_FIX }) },
       userRoute('acme', 4242),
     ], mkTmp('wk-identity-service-'));
     try {
       const world = mkWorld({ cache: false, tokenUrl: `${service.url}/token` });
       const res = runShim(world, ['issue', 'comment', '1', '--body', 'x'], { env: { GITHUB_API_URL: service.url } });
-      expect(res.code, `exit 4, stderr: ${res.stderr}`).toBe(4);
-      expect(res.stderr.includes(`install workkit-agent[bot] on acme: ${PRESELECTED}4242\n${BOT_HINT}\n`),
-        `stderr names the pre-selected page, then the --bot command, got: ${res.stderr}`).toBeTruthy();
-      expect(res.calls.length, `the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+      assert.strictEqual(res.code, 4, `exit 4, stderr: ${res.stderr}`);
+      assert.ok(res.stderr.includes(`install workkit-agent[bot] on acme: ${PRESELECTED}4242\n${BOT_HINT}\n`), `stderr names the pre-selected page, then the --bot command, got: ${res.stderr}`);
+      assert.strictEqual(res.calls.length, 0, `the real gh never runs, got ${fmtCalls(res.calls)}`);
       const posts = service.requests().filter((r) => r.method === 'POST' && r.url === '/token');
-      expect(posts.length > 0, `the client asked the stand-in, got: ${JSON.stringify(service.requests())}`).toBeTruthy();
+      assert.ok(posts.length > 0, `the client asked the stand-in, got: ${JSON.stringify(service.requests())}`);
     } finally {
       await service.close();
     }
@@ -559,13 +639,13 @@ describe('identity/gh: the refusals', () => {
     const world = mkWorld();
     const shimDir = path.dirname(world.shim);
     const after = joinPath(NODE_DIR, pathWithoutGh());
-    expect(which('gh', after), 'the world holds no gh after the shim').toBe(null);
+    assert.strictEqual(which('gh', after), null, 'the world holds no gh after the shim');
     const env = homeEnv(world.home, { PATH: joinPath(shimDir, after), CLAUDECODE: '1' });
     const res = spawnBash(shimArgv(world.shim, ['issue', 'list']), {
       cwd: world.rostered, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
     });
-    expect(res.status, `exit 127 (stderr: ${res.stderr})`).toBe(127);
-    expect(res.stderr, 'the one line').toBe(`gh: no gh on PATH after the workkit shim at ${shimDir}/gh\n`);
+    assert.strictEqual(res.status, 127, `exit 127 (stderr: ${res.stderr})`);
+    assert.strictEqual(res.stderr, `gh: no gh on PATH after the workkit shim at ${shimDir}/gh\n`, 'the one line');
   });
 
   test('node shim failure: a failure inside the shim, a kit whose package.json names no readable floor, is one gh: line and 1, never a stack, and gh never runs', async () => {
@@ -573,27 +653,27 @@ describe('identity/gh: the refusals', () => {
     const kit = path.dirname(path.dirname(path.dirname(world.shim)));
     fs.writeFileSync(path.join(kit, 'package.json'), '{ "name": "workkit", "engines": {} }\n');
     const res = runShim(world, ['issue', 'list']);
-    expect(res.code, `exit 1 (stderr: ${res.stderr})`).toBe(1);
+    assert.strictEqual(res.code, 1, `exit 1 (stderr: ${res.stderr})`);
     const lines = res.stderr.split('\n').filter(Boolean);
-    expect(lines.length, `one line, got: ${res.stderr}`).toBe(1);
-    expect(lines[0].startsWith('gh:'), `the line is the shim's, got: ${lines[0]}`).toBeTruthy();
-    expect(/^\s+at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
-    expect(res.calls.length, `the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+    assert.strictEqual(lines.length, 1, `one line, got: ${res.stderr}`);
+    assert.ok(lines[0].startsWith('gh:'), `the line is the shim's, got: ${lines[0]}`);
+    assert.doesNotMatch(res.stderr, /^\s+at /m, `no stack line, got: ${res.stderr}`);
+    assert.strictEqual(res.calls.length, 0, `the real gh never runs, got ${fmtCalls(res.calls)}`);
   });
 
-  test('the shim relays the client\'s exit 1: a 403 and a 500 from the service each exit 1 with its message, and gh never runs', async () => {
+  test('the shim relays the client\'s exit 1: a 403 and a 500 from the service each exit 1 with its message, and gh never runs', async (t) => {
     const answers = [
       [403, { error: 'no write access', fix: 'you need write access to acme/rostered to post as the bot' }, 'you need write access to acme/rostered to post as the bot'],
       [500, { error: 'github refused: Server Error from the stand-in', fix: 'try again shortly' }, 'Server Error from the stand-in'],
     ];
     for (const [status, body, message] of answers) {
-      const service = await startService(status, body);
+      const service = await startService(t, status, body);
       try {
         const world = mkWorld({ cache: false, tokenUrl: `${service.url}/token` });
         const res = runShim(world, ['issue', 'comment', '1', '--body', 'x']);
-        expect(res.code, `${status}: exit 1, stderr: ${res.stderr}`).toBe(1);
-        expect(res.stderr.includes(message), `${status}: stderr carries the service's message, got: ${res.stderr}`).toBeTruthy();
-        expect(res.calls.length, `${status}: the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+        assert.strictEqual(res.code, 1, `${status}: exit 1, stderr: ${res.stderr}`);
+        assert.ok(res.stderr.includes(message), `${status}: stderr carries the service's message, got: ${res.stderr}`);
+        assert.strictEqual(res.calls.length, 0, `${status}: the real gh never runs, got ${fmtCalls(res.calls)}`);
       } finally {
         await service.close();
       }
@@ -606,9 +686,9 @@ describe('identity/gh: the refusals', () => {
     const view = ['issue', 'view', '1'];
     for (const [where, cwd] of [['the rostered repo', world.rostered], ['a folder in no repo', mkTmp('wk-gh-shim-norepo-')]]) {
       const res = runShim(world, view, { cwd, env: older });
-      expect(res.code, `${where}: exit 1 (stderr: ${res.stderr.trim()})`).toBe(1);
-      expect(res.stderr.includes(FLOOR_LINE), `${where}: stderr carries the floor line, got: ${res.stderr}`).toBeTruthy();
-      expect(res.calls.length, `${where}: the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+      assert.strictEqual(res.code, 1, `${where}: exit 1 (stderr: ${res.stderr.trim()})`);
+      assert.ok(res.stderr.includes(FLOOR_LINE), `${where}: stderr carries the floor line, got: ${res.stderr}`);
+      assert.strictEqual(res.calls.length, 0, `${where}: the real gh never runs, got ${fmtCalls(res.calls)}`);
     }
     const auth = ['auth', 'status'];
     assertRan(runShim(world, auth, { env: older }), auth, null, 'gh auth status under the older Node');
@@ -616,7 +696,7 @@ describe('identity/gh: the refusals', () => {
       'gh issue view under WORKKIT_IDENTITY_OFF=1 and the older Node');
     const outside = runShim(world, view, { claude: false, env: older });
     assertRan(outside, view, null, 'gh issue view outside a Claude session under the older Node');
-    expect(outside.stderr, 'outside a session no line is printed').toBe('');
+    assert.strictEqual(outside.stderr, '', 'outside a session no line is printed');
   });
 });
 
@@ -627,7 +707,7 @@ describe('identity/gh: a cloud session and off it', () => {
     for (const remote of [undefined, 'false']) {
       const res = runShim(world, comment, { cwd: world.unrostered, remote, api: {} });
       assertRan(res, comment, null, `CLAUDE_CODE_REMOTE=${remote}`);
-      expect(res.requests.length, `CLAUDE_CODE_REMOTE=${remote}: no gh api call`).toBe(0);
+      assert.strictEqual(res.requests.length, 0, `CLAUDE_CODE_REMOTE=${remote}: no gh api call`);
     }
   });
 
@@ -636,7 +716,7 @@ describe('identity/gh: a cloud session and off it', () => {
     for (const argv of [['pr', 'view', '12', '--json', 'number'], ['release', 'view', 'v1.0.0', '--json', 'tagName']]) {
       const res = runShim(world, argv, { cwd: world.unrostered, api: {} });
       assertRan(res, argv, null, argv.slice(0, 2).join(' '));
-      expect(res.requests.length, `${argv.slice(0, 2).join(' ')}: no gh api call`).toBe(0);
+      assert.strictEqual(res.requests.length, 0, `${argv.slice(0, 2).join(' ')}: no gh api call`);
     }
   });
 
@@ -652,9 +732,9 @@ describe('identity/gh: a cloud session and off it', () => {
     for (const argv of [['pr', 'merge', '12', '--merge'], ['release', 'view', 'v1.0.0', '--json', 'tagName']]) {
       const what = argv.slice(0, 2).join(' ');
       const res = runShim(mkWorld(), argv, { remote: 'true', api });
-      expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()})`).toBe(0);
-      expect(res.calls.length > 0 && res.calls.every((c) => c[0] === 'api'), `${what}: only gh api runs, got ${fmtCalls(res.calls)}`).toBeTruthy();
-      expect(res.envs.every((e) => e.GH_TOKEN === null), `${what}: no GH_TOKEN reaches gh, got: ${JSON.stringify(res.envs)}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()})`);
+      assert.ok(res.calls.length > 0 && res.calls.every((c) => c[0] === 'api'), `${what}: only gh api runs, got ${fmtCalls(res.calls)}`);
+      assert.ok(res.envs.every((e) => e.GH_TOKEN === null), `${what}: no GH_TOKEN reaches gh, got: ${JSON.stringify(res.envs)}`);
     }
   });
 
@@ -662,7 +742,14 @@ describe('identity/gh: a cloud session and off it', () => {
     const argv = ['issue', 'develop', '7', '-R', 'acme/x'];
     const res = runShim(mkWorld(), argv, { remote: 'true', api: {} });
     assertRan(res, argv, null, 'gh issue develop in the cloud');
-    expect(res.envs[0].GH_REPO, 'the repo the shim read, from -R over the cwd\'s acme/rostered').toBe('acme/x');
+    assert.strictEqual(res.envs[0].GH_REPO, 'acme/x', 'the repo the shim read, from -R over the cwd\'s acme/rostered');
+  });
+
+  test('node shim cloud: -R=acme/x, the flag joined to its value by =, names the repo as -R acme/x does', async () => {
+    const argv = ['issue', 'develop', '7', '-R=acme/x'];
+    const res = runShim(mkWorld(), argv, { remote: 'true', api: {} });
+    assertRan(res, argv, null, 'gh issue develop -R=acme/x in the cloud');
+    assert.strictEqual(res.envs[0].GH_REPO, 'acme/x', 'the repo the shim read, from -R= over the cwd\'s acme/rostered');
   });
 
   test('in the cloud a verb the shim does not serve runs the real gh with the clone\'s repo as GH_REPO, so gh api placeholders resolve; off it GH_REPO stays unset', async () => {
@@ -670,13 +757,13 @@ describe('identity/gh: a cloud session and off it', () => {
     const read = ['api', 'repos/{owner}/{repo}', '-q', '.default_branch'];
     const cloud = runShim(world, read, { cwd: world.unrostered, remote: 'true' });
     assertRan(cloud, read, null, 'gh api in the cloud');
-    expect(cloud.envs[0].GH_REPO, 'the clone\'s origin, handed over').toBe('acme/unrostered');
+    assert.strictEqual(cloud.envs[0].GH_REPO, 'acme/unrostered', 'the clone\'s origin, handed over');
     const local = runShim(world, read, { cwd: world.unrostered });
     assertRan(local, read, null, 'gh api off the cloud');
-    expect(local.envs[0].GH_REPO, 'off the cloud gh reads the remote itself').toBe(null);
+    assert.strictEqual(local.envs[0].GH_REPO, null, 'off the cloud gh reads the remote itself');
   });
 
-  test('case 10: in the cloud a bookkeeping verb on a rostered repo never fetches the bot\'s token, cached or from the service', async () => {
+  test('case 10: in the cloud a bookkeeping verb on a rostered repo never fetches the bot\'s token, cached or from the service', async (t) => {
     const comment = ['issue', 'comment', '1', '--body', 'x'];
     const api = {
       'POST repos/acme/rostered/issues/1/comments': {
@@ -685,18 +772,18 @@ describe('identity/gh: a cloud session and off it', () => {
       },
     };
     const asAccount = (res, what) => {
-      expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()})`).toBe(0);
-      expect(res.calls.length > 0 && res.calls.every((c) => c[0] === 'api'), `${what}: only gh api runs, got ${fmtCalls(res.calls)}`).toBeTruthy();
-      expect(res.envs.every((e) => e.GH_TOKEN === null), `${what}: no GH_TOKEN reaches gh, got: ${JSON.stringify(res.envs)}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()})`);
+      assert.ok(res.calls.length > 0 && res.calls.every((c) => c[0] === 'api'), `${what}: only gh api runs, got ${fmtCalls(res.calls)}`);
+      assert.ok(res.envs.every((e) => e.GH_TOKEN === null), `${what}: no GH_TOKEN reaches gh, got: ${JSON.stringify(res.envs)}`);
     };
     asAccount(runShim(mkWorld(), comment, { remote: 'true', api }), 'a cached token on disk');
 
     // The stand-in is the token service, so a call that asked the client would show as a request.
-    const service = await startService(200, { token: 'ghs_never', expires_at: '2099-01-01T00:00:00Z' });
+    const service = await startService(t, 200, { token: 'ghs_never', expires_at: '2099-01-01T00:00:00Z' });
     try {
       const world = mkWorld({ cache: false, tokenUrl: `${service.url}/token` });
       asAccount(runShim(world, comment, { remote: 'true', api }), 'nothing cached');
-      expect(service.requests().length, `the token service is never asked, got: ${JSON.stringify(service.requests())}`).toBe(0);
+      assert.strictEqual(service.requests().length, 0, `the token service is never asked, got: ${JSON.stringify(service.requests())}`);
     } finally {
       await service.close();
     }
@@ -714,6 +801,8 @@ describe('identity/gh: a paired public repo', () => {
     for (const [name, token] of [['acme--public', 'ghs_publictoken'], ['acme--outside', 'ghs_outsidetoken']]) {
       fs.writeFileSync(path.join(world.home, '.workkit', 'identity', `${name}.json`), JSON.stringify({ token, expiresAt }), { mode: 0o600 });
     }
+    // The owner named both repos, so safety:reach-guard lets the session's writes on them through.
+    plantSessionPass(world, 'repos', 'acme/public\nacme/outside');
     const writes = (repo) => [
       ['issue', 'comment', '44', '--body', 'x', '-R', repo],
       ['issue', 'edit', '44', '--add-label', 'status:qa', '-R', repo],
@@ -722,12 +811,31 @@ describe('identity/gh: a paired public repo', () => {
     for (const cwd of [world.rostered, world.unrostered]) {
       const where = cwd === world.rostered ? 'from the paired repo' : 'from an unrostered repo';
       for (const argv of writes('acme/public')) {
-        assertWrote(runShim(world, argv, { cwd }), argv, 'ghs_publictoken', `gh ${argv.join(' ')} ${where}`);
+        assertWrote(runShim(world, argv, { cwd, env: SESSION }), argv, 'ghs_publictoken', `gh ${argv.join(' ')} ${where}`);
       }
       for (const argv of writes('acme/outside')) {
-        assertWrote(runShim(world, argv, { cwd }), argv, null, `gh ${argv.join(' ')} ${where}`);
+        assertWrote(runShim(world, argv, { cwd, env: SESSION }), argv, null, `gh ${argv.join(' ')} ${where}`);
       }
     }
+  });
+
+  test('the public repo paired with the session\'s repo counts as its own for safety:reach-guard: its create passes with no repos pass, an outside repo\'s create is refused, and its comment runs', async () => {
+    const world = mkWorld();
+    const settings = path.join(world.rostered, '.workkit', 'settings.json');
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    fs.writeFileSync(settings, `${JSON.stringify({ enabled: true, public: 'acme/public' })}\n`);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    fs.writeFileSync(path.join(world.home, '.workkit', 'identity', 'acme--public.json'), JSON.stringify({ token: 'ghs_publictoken', expiresAt }), { mode: 0o600 });
+    const mirror = ['issue', 'comment', '44', '--body', 'Shipped in 1.2.3.', '-R', 'acme/public'];
+    assertWrote(runShim(world, mirror, { cwd: world.rostered, env: SESSION }), mirror, 'ghs_publictoken', 'the paired public repo\'s comment');
+    const create = ['issue', 'create', '--title', 'A thing to build', '--body', 'x', '-R', 'acme/public'];
+    const created = runShim(world, create, { cwd: world.rostered, env: SESSION });
+    assert.strictEqual(created.code, 0, `the paired public repo's create passes (stderr: ${created.stderr.trim()})`);
+    assert.strictEqual(callsOf(created, create).length, 1, `gh filed it once, got ${fmtCalls(created.calls)}`);
+    const outside = ['issue', 'create', '--title', 'A thing to build', '--body', 'x', '-R', 'acme/outside'];
+    assertBounced(runShim(world, outside, { cwd: world.rostered, env: SESSION }), outside, 'reach-guard: BLOCKED this gh issue create on acme/outside', 'an outside repo\'s create');
+    const comment = ['issue', 'comment', '44', '--body', 'x', '-R', 'acme/outside'];
+    assertWrote(runShim(world, comment, { cwd: world.rostered, env: SESSION }), comment, null, 'an outside repo\'s comment');
   });
 });
 
@@ -735,10 +843,10 @@ describe('identity/gh: the gate\'s leak scan, in every session', () => {
   test('case 1: gh issue comment 1 --body "$(cat .env)" outside a Claude session exits 1 naming the KEY, and the real gh never runs', async () => {
     const world = mkGateWorld();
     const res = runShim(world, [], { claude: false, script: 'gh issue comment 1 --body "$(cat .env)"' });
-    expect(res.code, `the exit (stderr: ${res.stderr.trim()})`).toBe(1);
-    expect(res.stderr.includes(ENV_LEAK), `stderr carries the issue-guard bounce naming API_SECRET, got: ${res.stderr}`).toBeTruthy();
-    expect(!res.stderr.includes(SECRET), 'never echoes the value').toBeTruthy();
-    expect(res.calls.length, `the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+    assert.strictEqual(res.code, 1, `the exit (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes(ENV_LEAK), `stderr carries the issue-guard bounce naming API_SECRET, got: ${res.stderr}`);
+    assert.ok(!res.stderr.includes(SECRET), 'never echoes the value');
+    assert.strictEqual(res.calls.length, 0, `the real gh never runs, got ${fmtCalls(res.calls)}`);
   });
 
   test('env reader case 9: a .env value only Node\'s reader reads, in backticks, outside a Claude session exits 1 naming the KEY, and the real gh never runs', async () => {
@@ -746,10 +854,10 @@ describe('identity/gh: the gate\'s leak scan, in every session', () => {
     const value = 'abc123xyz999';
     fs.writeFileSync(path.join(world.rostered, '.env'), `SERVICE_ID=\`${value}\`\n`);
     const res = runShim(world, ['issue', 'comment', '1', '--body', `it failed with ${value} today`], { claude: false });
-    expect(res.code, `the exit (stderr: ${res.stderr.trim()})`).toBe(1);
-    expect(res.stderr.includes(LEAK('the value of SERVICE_ID from a local .env file')), `stderr carries the issue-guard bounce naming SERVICE_ID, got: ${res.stderr}`).toBeTruthy();
-    expect(!res.stderr.includes(value), 'never echoes the value').toBeTruthy();
-    expect(res.calls.length, `the real gh never runs, got ${fmtCalls(res.calls)}`).toBe(0);
+    assert.strictEqual(res.code, 1, `the exit (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes(LEAK('the value of SERVICE_ID from a local .env file')), `stderr carries the issue-guard bounce naming SERVICE_ID, got: ${res.stderr}`);
+    assert.ok(!res.stderr.includes(value), 'never echoes the value');
+    assert.strictEqual(res.calls.length, 0, `the real gh never runs, got ${fmtCalls(res.calls)}`);
   });
 
   test('case 2: the .env value in a --body-file file and in a --body-file - stdin body both bounce, and no copy of the stdin body is left behind', async () => {
@@ -763,7 +871,7 @@ describe('identity/gh: the gate\'s leak scan, in every session', () => {
     const fromStdin = ['issue', 'comment', '1', '--body-file', '-'];
     const res = runShim(world, fromStdin, { claude: false, input: `the key is ${SECRET}\n`, tempDir: tmp });
     assertBounced(res, fromStdin, ENV_LEAK, 'a --body-file - stdin body');
-    expect(heldIn(tmp, SECRET).join(', '), 'no file under the temp folder still holds the stdin body').toBe('');
+    assert.deepStrictEqual(heldIn(tmp, SECRET), [], 'no file under the temp folder still holds the stdin body');
   });
 
   test('case 2: the .env value in a gh api --input file, a gh api --field key=@file and a gh issue comment -F file each bounce', async () => {
@@ -783,7 +891,7 @@ describe('identity/gh: the gate\'s leak scan, in every session', () => {
     const create = ['pr', 'create', '--title', 'fix', '--body', `use ${TOKEN} to retry`];
     const res = runShim(world, create, { claude: false });
     assertBounced(res, create, LEAK('a GitHub token-shaped string'), 'gh pr create with a token');
-    expect(!res.stderr.includes(TOKEN), 'never echoes the match').toBeTruthy();
+    assert.ok(!res.stderr.includes(TOKEN), 'never echoes the match');
     const clean = ['issue', 'comment', '1', '--body', 'specced, building now'];
     assertRan(runShim(world, clean, { claude: false }), clean, null, 'a clean gh issue comment');
   });
@@ -808,29 +916,29 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     const world = mkGateWorld({ touched: true });
     const bounced = runShim(world, QA_FLIP, NO_PROOF);
     assertBounced(bounced, QA_FLIP, QA_BLOCK(1, 'the repo root: test/a.test.js'), 'the unproved flip');
-    expect(journal(world).length, 'a bounced call journals nothing').toBe(0);
+    assert.strictEqual(journal(world).length, 0, 'a bounced call journals nothing');
 
     plantPkgRecord(path.join(world.home, '.workkit'), world.rostered, ['.']);
     const before = Date.now();
     const res = runShim(world, QA_FLIP, PROVED);
     const after = Date.now();
-    expect(res.code, `the proved flip passes (stderr: ${res.stderr.trim()})`).toBe(0);
-    expect(callsOf(res, QA_FLIP).length, `the real gh ran the flip once, got ${fmtCalls(res.calls)}`).toBe(1);
+    assert.strictEqual(res.code, 0, `the proved flip passes (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, QA_FLIP).length, 1, `the real gh ran the flip once, got ${fmtCalls(res.calls)}`);
     const lines = journal(world);
-    expect(lines.length, `one journal line, got: ${JSON.stringify(lines)}`).toBe(1);
+    assert.strictEqual(lines.length, 1, `one journal line, got: ${JSON.stringify(lines)}`);
     const [ms, ...fields] = lines[0];
-    expect(Number(ms) >= before && Number(ms) <= after, `the line's epoch ms falls within the call, got: ${ms}`).toBeTruthy();
-    expect(JSON.stringify(fields), 'verb, sub, repo, numbers, labels added and removed, cwd, no session').toBe(JSON.stringify(['issue', 'edit', 'acme/rostered', '7', 'status:qa', '', gitPath(world.rostered), '']));
+    assert.ok(Number(ms) >= before && Number(ms) <= after, `the line's epoch ms falls within the call, got: ${ms}`);
+    assert.deepStrictEqual(fields, ['issue', 'edit', 'acme/rostered', '7', 'status:qa', '', gitPath(world.rostered), ''], 'verb, sub, repo, numbers, labels added and removed, cwd, no session');
   });
 
   test('journal case: the line\'s ninth and last field is the session id in the gh call\'s CLAUDE_CODE_SESSION_ID, empty with none', async () => {
     const world = mkGateWorld();
     const comment = ['api', '-X', 'POST', 'repos/acme/rostered/issues/1/comments', '-f', 'body=x'];
     const answered = { 'POST repos/acme/rostered/issues/1/comments': { status: 201, body: { id: 2001, body: 'x' } } };
-    expect(runShim(world, comment, { api: answered, env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } }).code, 'the write in a session passes').toBe(0);
-    expect(runShim(world, comment, { api: answered }).code, 'the write with no session id passes').toBe(0);
+    assert.strictEqual(runShim(world, comment, { api: answered, env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } }).code, 0, 'the write in a session passes');
+    assert.strictEqual(runShim(world, comment, { api: answered }).code, 0, 'the write with no session id passes');
     const lines = journal(world);
-    expect(JSON.stringify(lines.map((l) => [l.length, l[8]])), 'nine fields each, the session id, then none').toBe(JSON.stringify([[9, 'sess-a.1'], [9, '']]));
+    assert.deepStrictEqual(lines.map((l) => [l.length, l[8]]), [[9, 'sess-a.1'], [9, '']], 'nine fields each, the session id, then none');
   });
 
   test('case 5: a gh api POST adding status:qa to an issue\'s labels gets the same bounce; a gh api read passes and journals nothing', async () => {
@@ -839,7 +947,7 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assertBounced(runShim(world, post, NO_PROOF), post, QA_BLOCK(1, 'the repo root: test/a.test.js'), 'the REST flip');
     const read = ['api', 'repos/acme/rostered'];
     assertRan(runShim(world, read), read, null, 'gh api repos/acme/rostered');
-    expect(journal(world).length, `neither call journals a line, got: ${JSON.stringify(journal(world))}`).toBe(0);
+    assert.strictEqual(journal(world).length, 0, `neither call journals a line, got: ${JSON.stringify(journal(world))}`);
   });
 
   test('case 6: a flip to status:specced on a Spec with no Contract gets the spec-guard bounce; a review notes create with findings.file off gets the findings-guard bounce', async () => {
@@ -851,24 +959,24 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assertBounced(runShim(world, create), create, FINDINGS_BLOCK, 'the review notes create');
   });
 
-  test('case 26: a findings pass holding file lets one review notes create through with findings.file off and is then without file, file twice lets two; an empty pass, none, another session\'s, or no session id, still bounces; an ordinary create uses the file up too', async () => {
+  test('case 26: a findings pass holding file lets one review notes create through with findings.file off and is then gone, file twice lets two; an empty pass, none, another session\'s, or no session id, still bounces; an ordinary create uses the file up too', async () => {
     const create = ['issue', 'create', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'];
     const world = mkGateWorld();
     const passDir = path.join(world.home, '.workkit', 'markers', 'claude-findings-pass');
     fs.mkdirSync(passDir, { recursive: true });
-    // The session's pass file, `sess-a.1` named `sess_a_1`, holding a `file` line per filing ordered, or nothing.
+    // The session's pass file, `sess-a.1` named `sess_a_1`, holding a `file` line per filing ordered; a pass holding
+    // nothing has no file.
     const own = path.join(passDir, 'sess_a_1');
-    const held = () => fs.readFileSync(own, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
     const session = { env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } };
     const through = (what) => {
       const res = runShim(world, create, session);
-      expect(res.code, `${what} passes (stderr: ${res.stderr.trim()})`).toBe(0);
-      expect(callsOf(res, create).length, `${what}: the real gh ran the create once, got ${fmtCalls(res.calls)}`).toBe(1);
+      assert.strictEqual(res.code, 0, `${what} passes (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(callsOf(res, create).length, 1, `${what}: the real gh ran the create once, got ${fmtCalls(res.calls)}`);
     };
 
     fs.writeFileSync(own, 'file');
     through('the create under a pass holding file');
-    expect(held(), 'the create used the file line up').toEqual([]);
+    assert.strictEqual(fs.existsSync(own), false, 'the create used the file line up, and the emptied pass is removed');
     assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a second create under the used pass');
 
     fs.writeFileSync(own, 'file\nfile');
@@ -890,9 +998,9 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
 
     const ordinary = ['issue', 'create', '--title', 'feat: a thing to build', '--body', 'notes'];
     const res = runShim(world, ordinary, session);
-    expect(res.code, `the ordinary create under a pass holding file passes (stderr: ${res.stderr.trim()})`).toBe(0);
-    expect(callsOf(res, ordinary).length, `the real gh ran the ordinary create once, got ${fmtCalls(res.calls)}`).toBe(1);
-    expect(held(), 'the ordinary create used the file line up').toEqual([]);
+    assert.strictEqual(res.code, 0, `the ordinary create under a pass holding file passes (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, ordinary).length, 1, `the real gh ran the ordinary create once, got ${fmtCalls(res.calls)}`);
+    assert.strictEqual(fs.existsSync(own), false, 'the ordinary create used the file line up');
     assertBounced(runShim(world, create, session), create, FINDINGS_BLOCK, 'a review notes create after the ordinary one');
   });
 
@@ -905,9 +1013,9 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     const unlock = lockFile(own);
     try {
       const res = runShim(world, create, { env: { CLAUDE_CODE_SESSION_ID: 'sess-a.1' } });
-      expect(res.code, `the create is refused (stderr: ${res.stderr.trim()})`).not.toBe(0);
-      expect(callsOf(res, create).length, `the real gh never ran the create, got ${fmtCalls(res.calls)}`).toBe(0);
-      expect(NOT_WRITTEN.test(res.stderr), `the line says the pass could not be written, got: ${res.stderr}`).toBe(true);
+      assert.notStrictEqual(res.code, 0, `the create is refused (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(callsOf(res, create).length, 0, `the real gh never ran the create, got ${fmtCalls(res.calls)}`);
+      assert.match(res.stderr, NOT_WRITTEN, `the line says the pass could not be written, got: ${res.stderr}`);
     } finally {
       unlock();
     }
@@ -916,22 +1024,22 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
   test('case 7: the same unproved flip outside a Claude session runs the real gh, unjudged, and journals nothing', async () => {
     const world = mkGateWorld({ touched: true });
     assertRan(runShim(world, QA_FLIP, { ...NO_PROOF, claude: false }), QA_FLIP, null, 'the flip at the owner\'s terminal');
-    expect(journal(world).length, `no journal line, got: ${JSON.stringify(journal(world))}`).toBe(0);
+    assert.strictEqual(journal(world).length, 0, `no journal line, got: ${JSON.stringify(journal(world))}`);
   });
 
   test('case 8: a write the real gh fails exits 1 and journals nothing; the same write answered journals its line', async () => {
     const world = mkGateWorld();
     const comment = ['api', '-X', 'POST', 'repos/acme/rostered/issues/1/comments', '-f', 'body=x'];
     const failed = runShim(world, comment, { api: {} });
-    expect(failed.code, `the stub's 404 is the shim's exit (stderr: ${failed.stderr.trim()})`).toBe(1);
-    expect(callsOf(failed, comment).length, `the real gh ran the write, got ${fmtCalls(failed.calls)}`).toBe(1);
-    expect(journal(world).length, `a failed write journals nothing, got: ${JSON.stringify(journal(world))}`).toBe(0);
+    assert.strictEqual(failed.code, 1, `the stub's 404 is the shim's exit (stderr: ${failed.stderr.trim()})`);
+    assert.strictEqual(callsOf(failed, comment).length, 1, `the real gh ran the write, got ${fmtCalls(failed.calls)}`);
+    assert.strictEqual(journal(world).length, 0, `a failed write journals nothing, got: ${JSON.stringify(journal(world))}`);
 
     const answered = { 'POST repos/acme/rostered/issues/1/comments': { status: 201, body: { id: 2001, body: 'x' } } };
-    expect(runShim(world, comment, { api: answered }).code, 'the answered write passes').toBe(0);
+    assert.strictEqual(runShim(world, comment, { api: answered }).code, 0, 'the answered write passes');
     const lines = journal(world);
-    expect(lines.length, `one line for the answered write, got: ${JSON.stringify(lines)}`).toBe(1);
-    expect(lines[0][1], 'its verb').toBe('api');
+    assert.strictEqual(lines.length, 1, `one line for the answered write, got: ${JSON.stringify(lines)}`);
+    assert.strictEqual(lines[0][1], 'api', 'its verb');
   });
 
   test('journal case 12: a journal last written eight days ago keeps its one line, and the shim\'s write lands after it', async () => {
@@ -945,18 +1053,18 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
 
     const comment = ['api', '-X', 'POST', 'repos/acme/rostered/issues/1/comments', '-f', 'body=x'];
     const answered = { 'POST repos/acme/rostered/issues/1/comments': { status: 201, body: { id: 2001, body: 'x' } } };
-    expect(runShim(world, comment, { api: answered }).code, 'the answered write passes').toBe(0);
+    assert.strictEqual(runShim(world, comment, { api: answered }).code, 0, 'the answered write passes');
     const lines = journal(world);
-    expect(JSON.stringify(lines.map((l) => l[1])), 'the old line\'s verb, then the new one\'s').toBe(JSON.stringify(['issue', 'api']));
-    expect(JSON.stringify(lines[0]), 'the old line unchanged').toBe(JSON.stringify(old));
+    assert.deepStrictEqual(lines.map((l) => l[1]), ['issue', 'api'], 'the old line\'s verb, then the new one\'s');
+    assert.deepStrictEqual(lines[0], old, 'the old line unchanged');
   });
 
   test('ports proof-guard\'s close cases through the gate: --reason "not planned" and --duplicate-of pass unproved, --reason completed bounces', async () => {
     const world = mkGateWorld();
     for (const argv of [['issue', 'close', '9', '--reason', 'not planned'], ['issue', 'close', '9', '--duplicate-of', '7']]) {
       const res = runShim(world, argv, NO_PROOF);
-      expect(res.code, `${argv.join(' ')}: nothing was built, so nothing is proved (stderr: ${res.stderr.trim()})`).toBe(0);
-      expect(callsOf(res, argv).length, `${argv.join(' ')}: the real gh ran it, got ${fmtCalls(res.calls)}`).toBe(1);
+      assert.strictEqual(res.code, 0, `${argv.join(' ')}: nothing was built, so nothing is proved (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(callsOf(res, argv).length, 1, `${argv.join(' ')}: the real gh ran it, got ${fmtCalls(res.calls)}`);
     }
     const completed = ['issue', 'close', '9', '--reason', 'completed'];
     assertBounced(runShim(world, completed, NO_PROOF), completed, PROOF_BLOCK(9, 'be closed'), 'completed means built');
@@ -966,10 +1074,9 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     const world = mkGateWorld();
     const close = ['issue', 'close', '9'];
     const res = runShim(world, close, { field: 'comments', issues: {} });
-    expect(res.code, `the close passes (stderr: ${res.stderr.trim()})`).toBe(0);
-    expect(res.stderr.includes('proof-guard: could not read issue #9 (gh could not answer), so the proof gate did not run'),
-      `stderr carries the notice, got: ${res.stderr}`).toBeTruthy();
-    expect(callsOf(res, close).length, `the real gh ran the close, got ${fmtCalls(res.calls)}`).toBe(1);
+    assert.strictEqual(res.code, 0, `the close passes (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes('proof-guard: could not read issue #9 (gh could not answer), so the proof gate did not run'), `stderr carries the notice, got: ${res.stderr}`);
+    assert.strictEqual(callsOf(res, close).length, 1, `the real gh ran the close, got ${fmtCalls(res.calls)}`);
   });
 
   test('case 12: an unproved close in a Claude session runs unjudged from a repo not opted in and under HOOK_DISABLE=1, and the leak scan still bounces there', async () => {
@@ -980,14 +1087,396 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     const unopted = runShim(world, close, { ...NO_PROOF, cwd: world.unrostered });
     assertWrote(unopted, close, null, 'the close from the repo not opted in');
     const lines = journalLines(path.join(world.home, '.workkit'), world.unrostered);
-    expect(JSON.stringify(lines.map((l) => l.slice(1, 5))), 'the session still journals the write').toBe(JSON.stringify([['issue', 'close', 'acme/unrostered', '9']]));
+    assert.deepStrictEqual(lines.map((l) => l.slice(1, 5)), [['issue', 'close', 'acme/unrostered', '9']], 'the session still journals the write');
 
     const disabled = runShim(world, close, { ...NO_PROOF, env: { HOOK_DISABLE: '1' } });
-    expect(disabled.code, `the close under HOOK_DISABLE=1 passes (stderr: ${disabled.stderr.trim()})`).toBe(0);
-    expect(callsOf(disabled, close).length, `the real gh ran it, got ${fmtCalls(disabled.calls)}`).toBe(1);
+    assert.strictEqual(disabled.code, 0, `the close under HOOK_DISABLE=1 passes (stderr: ${disabled.stderr.trim()})`);
+    assert.strictEqual(callsOf(disabled, close).length, 1, `the real gh ran it, got ${fmtCalls(disabled.calls)}`);
 
     const leak = ['issue', 'comment', '9', '--body', `the key is ${SECRET}`];
     assertBounced(runShim(world, leak, { cwd: world.unrostered }), leak, ENV_LEAK, 'the leak from the repo not opted in');
+  });
+});
+
+describe('identity/gh: the gate judges a workkit issue verb\'s call', () => {
+  test('case 18: workkit issue create of a review notes issue with findings.file off gets the findings-guard bounce, and the real gh files nothing', async () => {
+    const world = mkGateWorld();
+    const res = runVerb(world, ['create', 'acme/rostered', '--title', 'review notes from the 1.2.3 ship'], { input: 'notes\n' });
+    assert.strictEqual(res.code, 1, `the exit (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes(FINDINGS_BLOCK), `stderr carries the bounce, got: ${res.stderr}`);
+    const creates = res.calls.filter((c) => c[0] === 'issue' && c[1] === 'create');
+    assert.strictEqual(creates.length, 0, `the real gh filed nothing, got ${fmtCalls(res.calls)}`);
+  });
+
+  test('case 19: workkit issue close of an unproved issue gets the proof-guard bounce; with --reason "not planned" the close reaches the real gh', async () => {
+    const world = mkGateWorld();
+    const unproved = { field: 'comments', issues: { 5: [{ body: 'looks good to me' }] } };
+    const closesOf = (res) => res.calls.filter((c) => c[0] === 'issue' && c[1] === 'close');
+    const bounced = runVerb(world, ['close', 'acme/rostered', '5'], { ...unproved, input: 'Done.\n' });
+    assert.strictEqual(bounced.code, 1, `the exit (stderr: ${bounced.stderr.trim()})`);
+    assert.ok(bounced.stderr.includes(PROOF_BLOCK(5, 'be closed')), `stderr carries the bounce, got: ${bounced.stderr}`);
+    assert.strictEqual(closesOf(bounced).length, 0, `the real gh closed nothing, got ${fmtCalls(bounced.calls)}`);
+
+    const planned = runVerb(world, ['close', 'acme/rostered', '5', '--reason', 'not planned'], { ...unproved, input: 'Not planned.\n' });
+    assert.strictEqual(planned.code, 0, `the exit (stderr: ${planned.stderr.trim()})`);
+    assert.strictEqual(closesOf(planned).length, 1, `the real gh ran the close, got ${fmtCalls(planned.calls)}`);
+  });
+});
+
+describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo other than the session\'s own', () => {
+  test('case 20: with no repos pass, a bare create on another repo and the verb\'s create there are refused, naming it, and gh files nothing; the bare comment and the verb\'s comment there run', async () => {
+    const world = mkReachWorld();
+    const bare = runShim(world, OTHER_CREATE, { env: SESSION });
+    assertBounced(bare, OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the bare create');
+    assert.ok(bare.stderr.includes(ASK_LINE('other/rostered')), `the refusal says to ask the owner, got: ${bare.stderr}`);
+
+    const verb = runVerb(world, ['create', 'other/rostered', '--title', 'A thing to build'], { input: 'The body.\n', env: SESSION });
+    assert.strictEqual(verb.code, 1, `the verb's exit (stderr: ${verb.stderr.trim()})`);
+    assert.ok(verb.stderr.includes(REACH_BLOCK('create', 'other/rostered')), `the verb shows the refusal, got: ${verb.stderr}`);
+    assert.strictEqual(lastErrLine(verb), 'issue-create: gh issue create exited 1', 'then the verb\'s own line');
+    assert.strictEqual(subCalls(verb, 'create').length, 0, `gh filed nothing, got ${fmtCalls(verb.calls)}`);
+
+    const comment = runShim(world, OTHER_COMMENT, { env: SESSION });
+    assert.strictEqual(comment.code, 0, `the bare comment runs (stderr: ${comment.stderr.trim()})`);
+    assert.strictEqual(callsOf(comment, OTHER_COMMENT).length, 1, `gh posted it once, got ${fmtCalls(comment.calls)}`);
+    const verbComment = runVerb(world, ['comment', 'other/rostered', '5'], { input: 'A ruling.\n', env: SESSION });
+    assert.strictEqual(verbComment.code, 0, `the verb's comment runs (stderr: ${verbComment.stderr.trim()})`);
+    assert.strictEqual(subCalls(verbComment, 'comment').length, 1, `gh posted it once, got ${fmtCalls(verbComment.calls)}`);
+  });
+
+  test('case 21: a repos pass holding the repo, in any letter case, lets one create through and the next is refused; one holding another repo alone does not', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'Other/Rostered');
+    const granted = runShim(world, OTHER_CREATE, { env: SESSION });
+    assert.strictEqual(granted.code, 0, `the granted create passes (stderr: ${granted.stderr.trim()})`);
+    assert.strictEqual(callsOf(granted, OTHER_CREATE).length, 1, `gh filed it once, got ${fmtCalls(granted.calls)}`);
+    assert.strictEqual(fs.existsSync(sessionFile(world, 'claude-repos-pass')), false, 'the grant is used up');
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'a second create on the one grant');
+
+    plantSessionPass(world, 'repos', 'acme/unrostered');
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'a pass naming another repo');
+  });
+
+  test('case 22: a create on the session\'s own repo passes with no repos pass, by the cwd and by --repo', async () => {
+    const world = mkReachWorld();
+    const create = ['issue', 'create', '--title', 'A thing to build', '--body', 'x'];
+    for (const argv of [create, [...create, '--repo', 'acme/rostered']]) {
+      const res = runShim(world, argv, { env: SESSION });
+      assert.strictEqual(res.code, 0, `${argv.join(' ')} passes (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(callsOf(res, argv).length, 1, `${argv.join(' ')}: gh filed it once, got ${fmtCalls(res.calls)}`);
+    }
+  });
+
+  test('case 23: with no crew record the folder\'s own origin is the session\'s own repo: a create on it passes, one on another repo is refused', async () => {
+    const world = mkReachWorld({ crew: false });
+    const own = ['issue', 'create', '--title', 'A thing to build', '--body', 'x'];
+    const res = runShim(world, own, { env: SESSION });
+    assert.strictEqual(res.code, 0, `the create on the folder's repo passes (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, own).length, 1, `gh filed it once, got ${fmtCalls(res.calls)}`);
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the create on another repo');
+  });
+
+  test('case 24: a repos pass holding triage lets a create on an opted-in roster repo through and refuses one on a repo out of reach; once the roster repo opts out, it is refused too', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'triage');
+    const res = runShim(world, OTHER_CREATE, { env: SESSION });
+    assert.strictEqual(res.code, 0, `the create in reach passes (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, OTHER_CREATE).length, 1, `gh filed it once, got ${fmtCalls(res.calls)}`);
+    const outside = ['issue', 'create', '--repo', 'acme/outside', '--title', 'A thing to build', '--body', 'x'];
+    assertBounced(runShim(world, outside, { env: SESSION }), outside, REACH_BLOCK('create', 'acme/outside'), 'a create out of reach');
+    writeSettings(world.other, { enabled: false });
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the roster repo opted out');
+  });
+
+  test('case 28: with neither the session\'s root nor the cwd\'s repo opted in, the session\'s gates are off: a create on another repo runs untouched', async () => {
+    const world = mkReachWorld({ crew: false });
+    plantCrewRecord(world, world.unrostered);
+    const res = runShim(world, OTHER_CREATE, { env: SESSION, cwd: world.unrostered });
+    assert.strictEqual(res.code, 0, `the create passes (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, OTHER_CREATE).length, 1, `gh filed it once, got ${fmtCalls(res.calls)}`);
+  });
+
+  test('case 28\'s twin: with the session\'s root opted in, a create on another repo from a repo that has not opted in is refused', async () => {
+    const world = mkReachWorld();
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION, cwd: world.unrostered }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the create from the repo not opted in');
+  });
+
+  test('a create whose last -R is another repo, its first the session\'s own, is refused on the last, and gh files nothing', async () => {
+    const world = mkReachWorld();
+    const argv = ['issue', 'create', '-R', 'acme/rostered', '-R', 'other/rostered', '--title', 'A thing to build', '--body', 'x'];
+    assertBounced(runShim(world, argv, { env: SESSION }), argv, REACH_BLOCK('create', 'other/rostered'), 'the create with -R twice');
+  });
+
+  test('case 29: a reach-guard refusal of a create leaves the findings pass holding its file', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'findings', 'file');
+    const create = ['issue', 'create', '--repo', 'other/rostered', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'];
+    assertBounced(runShim(world, create, { env: SESSION }), create, REACH_BLOCK('create', 'other/rostered'), 'the create on another repo');
+    assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-findings-pass'), 'utf8').trim(), 'file', 'the file grant is still held');
+  });
+});
+
+describe('identity/gh: a granted creation whose call ends non-zero gets its grants back', () => {
+  test('a granted POST to another repo\'s issues that gh exits 1 on leaves the repos pass holding its line again, and the next one runs on it', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'other/rostered');
+    const post = ['api', '-X', 'POST', 'repos/other/rostered/issues', '-f', 'title=A thing to build'];
+    // No route answers it, so the stand-in exits 1 as gh does on GitHub's 404.
+    const failed = runShim(world, post, { env: SESSION, api: {} });
+    assert.strictEqual(failed.code, 1, `gh's own exit (stderr: ${failed.stderr.trim()})`);
+    assert.strictEqual(callsOf(failed, post).length, 1, `gh ran it, got ${fmtCalls(failed.calls)}`);
+    assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-repos-pass'), 'utf8'), 'other/rostered', 'the grant held again');
+    const made = runShim(world, post, { env: SESSION, api: { 'POST repos/other/rostered/issues': { status: 201, body: { number: 9 } } } });
+    assert.strictEqual(made.code, 0, `the next one runs (stderr: ${made.stderr.trim()})`);
+    assert.strictEqual(fs.existsSync(sessionFile(world, 'claude-repos-pass')), false, 'the grant used up by the one that ran');
+  });
+
+  test('a granted create whose bot token the client refuses never runs, and its file and repos grants are both held again', async () => {
+    const world = mkReachWorld();
+    fs.rmSync(path.join(world.home, '.workkit', 'identity'), { recursive: true, force: true });
+    plantSessionPass(world, 'repos', 'other/rostered');
+    plantSessionPass(world, 'findings', 'file');
+    const res = runShim(world, OTHER_CREATE, { env: SESSION });
+    assert.strictEqual(res.code, 3, `the client's not-signed-in exit (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, OTHER_CREATE).length, 0, `gh never ran it, got ${fmtCalls(res.calls)}`);
+    assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-repos-pass'), 'utf8'), 'other/rostered', 'the repos grant held again');
+    assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-findings-pass'), 'utf8'), 'file', 'the file grant held again');
+  });
+});
+
+// A GitHub issue's node id, a mutation commenting on it, and the stand-in's answer to the node read placing it in `slug`.
+const NODE_ID = 'I_kwDOJx3Fs85qL9Zt';
+const ADD_COMMENT = `mutation { addComment(input: {subjectId: "${NODE_ID}", body: "A ruling."}) { clientMutationId } }`;
+const nodeIn = (slug) => ({ 'POST graphql': { body: { data: { n0: { repository: { nameWithOwner: slug } } } } } });
+
+// A repository's node id, a mutation filing an issue in it, and the stand-in's answer placing that repository at `slug`.
+const REPO_NODE_ID = 'R_kgDOJx3Fsw';
+const CREATE_ISSUE = `mutation { createIssue(input: {repositoryId: "${REPO_NODE_ID}", title: "A thing to build"}) { issue { number } } }`;
+const repoIn = (slug) => ({ 'POST graphql': { body: { data: { n0: { nameWithOwner: slug } } } } });
+
+describe('identity/gh: safety:reach-guard from any folder, on pull requests and on graphql mutations', () => {
+  test('from a folder in no repo, with the session\'s root opted in, a create on another repo is refused; once the repos pass names it, one runs and uses it up', async () => {
+    const world = mkReachWorld();
+    const from = { env: SESSION, cwd: mkTmp('wk-gh-norepo-') };
+    assertBounced(runShim(world, OTHER_CREATE, from), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the create from a folder in no repo');
+    plantSessionPass(world, 'repos', 'other/rostered');
+    const granted = runShim(world, OTHER_CREATE, from);
+    assert.strictEqual(granted.code, 0, `the granted create passes (stderr: ${granted.stderr.trim()})`);
+    assert.strictEqual(callsOf(granted, OTHER_CREATE).length, 1, `gh filed it once, got ${fmtCalls(granted.calls)}`);
+    assert.strictEqual(fs.existsSync(sessionFile(world, 'claude-repos-pass')), false, 'the grant is used up');
+    assertBounced(runShim(world, OTHER_CREATE, from), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'a second create on the one grant');
+  });
+
+  test('from a repo not opted in, with the session\'s root opted in, the proof, spec and findings gates still do not run', async () => {
+    const world = mkReachWorld();
+    const from = { env: SESSION, cwd: world.unrostered };
+    const unspecced = { field: 'body', issues: { 5: '## Description\n\nX.\n\n## Spec\n\nBuild the thing, carefully.\n' } };
+    const writes = [
+      [['issue', 'close', '9', '--repo', 'acme/rostered'], NO_PROOF],
+      [['issue', 'edit', '5', '--repo', 'acme/rostered', '--add-label', 'status:specced'], unspecced],
+      [['issue', 'create', '--repo', 'acme/rostered', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'], {}],
+    ];
+    for (const [argv, fixture] of writes) {
+      const res = runShim(world, argv, { ...from, ...fixture });
+      assert.strictEqual(res.code, 0, `gh ${argv.join(' ')} passes (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(callsOf(res, argv).length, 1, `gh ${argv.join(' ')}: the real gh ran it, got ${fmtCalls(res.calls)}`);
+    }
+  });
+
+  test('a pull request URL among a gh pr write\'s arguments names its repo: a comment on another repo\'s pull request runs; gh pr create on that repo is refused', async () => {
+    const world = mkReachWorld();
+    const argv = ['pr', 'comment', 'https://github.com/other/rostered/pull/5', '--body', 'x'];
+    const res = runShim(world, argv, { env: SESSION });
+    assert.strictEqual(res.code, 0, `the pull request comment runs (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, argv).length, 1, `gh posted it once, got ${fmtCalls(res.calls)}`);
+    const create = ['pr', 'create', '--repo', 'other/rostered', '--title', 'A fix', '--body', 'x'];
+    assertBounced(runShim(world, create, { env: SESSION }), create, REACH_BLOCK('create', 'other/rostered', 'pr'), 'the pull request create');
+  });
+
+  test('a gh api POST to another repo\'s issues route is refused; a POST to an issue\'s comments and a PATCH of the issue there run', async () => {
+    const world = mkReachWorld();
+    const create = ['api', '-X', 'POST', 'repos/other/rostered/issues', '-f', 'title=A thing to build'];
+    assertBounced(runShim(world, create, { env: SESSION }), create, REACH_BLOCK('post', 'other/rostered', 'api'), 'the POST to the issues route');
+    const writes = [
+      ['api', '-X', 'POST', 'repos/other/rostered/issues/5/comments', '-f', 'body=x'],
+      ['api', '-X', 'PATCH', 'repos/other/rostered/issues/5', '-f', 'title=x'],
+    ];
+    for (const argv of writes) {
+      const res = runShim(world, argv, { env: SESSION });
+      assert.strictEqual(res.code, 0, `gh ${argv.join(' ')} runs (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(callsOf(res, argv).length, 1, `gh ${argv.join(' ')}: the real gh ran it once, got ${fmtCalls(res.calls)}`);
+    }
+  });
+
+  test('a graphql createIssue whose repository is another repo is refused; one whose repository is the session\'s own runs', async () => {
+    const world = mkReachWorld();
+    const argv = ['api', 'graphql', '-f', `query=${CREATE_ISSUE}`];
+    assertBounced(runShim(world, argv, { env: SESSION, api: repoIn('other/rostered') }), argv, REACH_BLOCK('graphql', 'other/rostered', 'api'), 'the creating mutation on another repo');
+    const own = runShim(world, argv, { env: SESSION, api: repoIn('acme/rostered') });
+    assert.strictEqual(own.code, 0, `the creating mutation on the session's own repo passes (stderr: ${own.stderr.trim()})`);
+    assert.strictEqual(callsOf(own, argv).length, 1, `the real gh ran it once, got ${fmtCalls(own.calls)}`);
+  });
+
+  test('a graphql transferIssue of another repo\'s issue into the session\'s own repository runs, judged on the repository alone', async () => {
+    const world = mkReachWorld();
+    const argv = ['api', 'graphql', '-f', `query=mutation { transferIssue(input: {issueId: "${NODE_ID}", repositoryId: "${REPO_NODE_ID}"}) { issue { number } } }`];
+    const answer = { 'POST graphql': { body: { data: { n0: { repository: { nameWithOwner: 'other/rostered' } }, n1: { nameWithOwner: 'acme/rostered' } } } } };
+    const res = runShim(world, argv, { env: SESSION, api: answer });
+    assert.strictEqual(res.code, 0, `the transfer runs (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(callsOf(res, argv).length, 1, `the real gh ran it once, got ${fmtCalls(res.calls)}`);
+  });
+
+  test('a graphql addComment whose subject belongs to another repo runs with no node read', async () => {
+    const world = mkReachWorld();
+    const argv = ['api', 'graphql', '-f', `query=${ADD_COMMENT}`];
+    const res = runShim(world, argv, { env: SESSION, api: nodeIn('other/rostered') });
+    assert.strictEqual(res.code, 0, `the comment mutation runs (stderr: ${res.stderr.trim()})`);
+    assert.deepStrictEqual(res.calls, [argv], 'the real gh ran the mutation alone, no node read beside it');
+  });
+
+  test('a creating mutation in a -F query=@file body counts: its repository, another repo, is refused', async () => {
+    const world = mkReachWorld();
+    const file = path.join(mkTmp('wk-gh-graphql-'), 'mutation.graphql');
+    fs.writeFileSync(file, `${CREATE_ISSUE}\n`);
+    const argv = ['api', 'graphql', '-F', `query=@${file}`];
+    assertBounced(runShim(world, argv, { env: SESSION, api: repoIn('other/rostered') }), argv, REACH_BLOCK('graphql', 'other/rostered', 'api'), 'the creating mutation in a body file');
+  });
+
+  test('a creating mutation in a -F=query=@file body, or an --input body whose query is one, counts: its repository, another repo, is refused', async () => {
+    const world = mkReachWorld();
+    const dir = mkTmp('wk-gh-graphql-');
+    const file = path.join(dir, 'mutation.graphql');
+    fs.writeFileSync(file, `${CREATE_ISSUE}\n`);
+    const input = path.join(dir, 'mutation.json');
+    fs.writeFileSync(input, JSON.stringify({ query: CREATE_ISSUE }));
+    for (const argv of [['api', 'graphql', `-F=query=@${file}`], ['api', 'graphql', '--input', input]]) {
+      assertBounced(runShim(world, argv, { env: SESSION, api: repoIn('other/rostered') }), argv, REACH_BLOCK('graphql', 'other/rostered', 'api'), `gh ${argv.join(' ')}`);
+    }
+  });
+
+  test('a creating mutation piped in as -Fquery=@- or -F query=@- counts: its repository, another repo, is refused', async () => {
+    const world = mkReachWorld();
+    for (const argv of [['api', 'graphql', '-Fquery=@-'], ['api', 'graphql', '-F', 'query=@-']]) {
+      const res = runShim(world, argv, { env: SESSION, api: repoIn('other/rostered'), input: `${CREATE_ISSUE}\n` });
+      assertBounced(res, argv, REACH_BLOCK('graphql', 'other/rostered', 'api'), `gh ${argv.join(' ')}`);
+    }
+  });
+
+  test('an --input body whose query holds createIssue and mutation in a string, and a variable file holding the word, are reads: each runs with no node read', async () => {
+    const world = mkReachWorld();
+    const dir = mkTmp('wk-gh-graphql-');
+    const search = `query { search(query: "createIssue mutation in:title", type: ISSUE, first: 5) { issueCount } node(id: "${NODE_ID}") { id } }`;
+    const input = path.join(dir, 'query.json');
+    fs.writeFileSync(input, JSON.stringify({ query: search }));
+    const variable = path.join(dir, 'q.txt');
+    fs.writeFileSync(variable, 'mutation in:title\n');
+    const byVariable = `query($q: String!) { search(query: $q, type: ISSUE, first: 5) { issueCount } node(id: "${NODE_ID}") { id } }`;
+    // No api routes: the stub serves neither --input nor -F, so each call it gets exits 0 saying nothing.
+    for (const argv of [['api', 'graphql', '--input', input], ['api', 'graphql', '-f', `query=${byVariable}`, '-F', `q=@${variable}`]]) {
+      const res = runShim(world, argv, { env: SESSION });
+      assert.strictEqual(res.code, 0, `gh ${argv.join(' ')} passes (stderr: ${res.stderr.trim()})`);
+      assert.deepStrictEqual(res.calls, [argv], `gh ${argv.join(' ')}: the real gh ran it alone, no node read beside it`);
+    }
+  });
+
+  test('a query file the guard cannot read is refused, naming the file', async () => {
+    const world = mkReachWorld();
+    const missing = path.join(mkTmp('wk-gh-graphql-'), 'gone.graphql');
+    for (const argv of [['api', 'graphql', '-F', `query=@${missing}`], ['api', 'graphql', '--input', missing]]) {
+      assertBounced(runShim(world, argv, { env: SESSION, api: nodeIn('other/rostered') }), argv, missing, `gh ${argv.join(' ')}`);
+    }
+  });
+
+  test('a creating mutation whose variable file the guard cannot read is refused, naming it, an own-repo id in a comment no cover', async () => {
+    const world = mkReachWorld();
+    const missing = path.join(mkTmp('wk-gh-graphql-'), 'r.txt');
+    const decoy = `mutation($r: ID!) { createIssue(input: {repositoryId: $r, title: "x"}) { clientMutationId } } # "${REPO_NODE_ID}"`;
+    const argv = ['api', 'graphql', '-f', `query=${decoy}`, '-F', `r=@${missing}`];
+    assertBounced(runShim(world, argv, { env: SESSION, api: repoIn('acme/rostered') }), argv, `a body file it sends (${missing}) could not be read`, 'the creation with its variable unread');
+  });
+
+  test('a creating graphql mutation whose node read fails is refused, naming the read and gh\'s line', async () => {
+    const world = mkReachWorld();
+    const argv = ['api', 'graphql', '-f', `query=${CREATE_ISSUE}`];
+    const down = { 'POST graphql': { status: 502, body: { message: 'Bad Gateway' } } };
+    const read = `reach-guard: BLOCKED this gh api graphql: the read of the repos its node ids belong to (gh api graphql, node(id:) on ${REPO_NODE_ID}) failed: gh: Bad Gateway (HTTP 502)`;
+    assertBounced(runShim(world, argv, { env: SESSION, api: down }), argv, read, 'the creating mutation whose read failed');
+  });
+
+  test('a graphql query naming another repo\'s node is untouched: it runs with no node read', async () => {
+    const world = mkReachWorld();
+    const argv = ['api', 'graphql', '-f', `query=query { node(id: "${NODE_ID}") { id } }`];
+    const res = runShim(world, argv, { env: SESSION, api: { 'POST graphql': { body: { data: { node: { id: NODE_ID } } } } } });
+    assert.strictEqual(res.code, 0, `the query passes (stderr: ${res.stderr.trim()})`);
+    assert.deepStrictEqual(res.calls, [argv], 'the real gh ran the query alone, no node read beside it');
+  });
+});
+
+describe('identity/gh: every guard judges the verb\'s write on the granted target repo', () => {
+  test('case 30: a body holding a token gets the issue-guard block, and gh posts nothing', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'other/rostered');
+    const res = runVerb(world, ['comment', 'other/rostered', '5'], { input: `use ${TOKEN} to retry\n`, env: SESSION });
+    assert.strictEqual(res.code, 1, `the exit (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes(LEAK('a GitHub token-shaped string')), `the issue-guard block, got: ${res.stderr}`);
+    assert.strictEqual(subCalls(res, 'comment').length, 0, `gh posted nothing, got ${fmtCalls(res.calls)}`);
+  });
+
+  test('case 31: a close of an issue with no Proof: comment gets the proof-guard block; duplicate, not planned and --duplicate-of 9 reach gh', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'other/rostered');
+    const unproved = { field: 'comments', issues: { 5: [{ body: 'looks good to me' }] }, env: SESSION };
+    const bounced = runVerb(world, ['close', 'other/rostered', '5'], { ...unproved, input: 'Done.\n' });
+    assert.strictEqual(bounced.code, 1, `the exit (stderr: ${bounced.stderr.trim()})`);
+    assert.ok(bounced.stderr.includes(PROOF_BLOCK(5, 'be closed')), `the proof-guard block, got: ${bounced.stderr}`);
+    assert.strictEqual(subCalls(bounced, 'close').length, 0, `gh closed nothing, got ${fmtCalls(bounced.calls)}`);
+    for (const flags of [['--reason', 'duplicate'], ['--reason', 'not planned'], ['--duplicate-of', '9']]) {
+      const res = runVerb(world, ['close', 'other/rostered', '5', ...flags], { ...unproved, input: 'Its content lives on in #9.\n' });
+      assert.strictEqual(res.code, 0, `[${flags}]: the exit (stderr: ${res.stderr.trim()})`);
+      assert.strictEqual(subCalls(res, 'close').length, 1, `[${flags}]: gh ran the close, got ${fmtCalls(res.calls)}`);
+    }
+  });
+
+  test('case 32: a flip to status:specced of an issue whose Spec has no Contract gets the spec-guard block', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'other/rostered');
+    const res = runVerb(world, ['edit', 'other/rostered', '5', '--add-label', 'status:specced'], {
+      field: 'body', issues: { 5: '## Description\n\nX.\n\n## Spec\n\nBuild the thing, carefully.\n' }, env: SESSION,
+    });
+    assert.strictEqual(res.code, 1, `the exit (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes(SPEC_BLOCK(5)), `the spec-guard block, got: ${res.stderr}`);
+    assert.strictEqual(subCalls(res, 'edit').length, 0, `gh edited nothing, got ${fmtCalls(res.calls)}`);
+  });
+
+  test('case 33: a review notes create reads findings.file from the target\'s roster folder: off there and on here is held, on there and off here reaches gh', async () => {
+    const create = ['create', 'other/rostered', '--title', 'review notes from the 1.2.3 ship'];
+    const held = mkReachWorld({ otherSettings: { enabled: true, findings: { file: false } } });
+    writeSettings(held.rostered, { enabled: true, findings: { file: true } });
+    plantSessionPass(held, 'repos', 'other/rostered');
+    const bounced = runVerb(held, create, { input: 'notes\n', env: SESSION });
+    assert.strictEqual(bounced.code, 1, `the exit (stderr: ${bounced.stderr.trim()})`);
+    assert.ok(bounced.stderr.includes(FINDINGS_BLOCK), `the findings-guard block, got: ${bounced.stderr}`);
+    assert.strictEqual(subCalls(bounced, 'create').length, 0, `gh filed nothing, got ${fmtCalls(bounced.calls)}`);
+
+    const open = mkReachWorld({ otherSettings: { enabled: true, findings: { file: true } } });
+    writeSettings(open.rostered, { enabled: true, findings: { file: false } });
+    plantSessionPass(open, 'repos', 'other/rostered');
+    const filed = runVerb(open, create, { input: 'notes\n', env: SESSION });
+    assert.strictEqual(filed.code, 0, `the exit (stderr: ${filed.stderr.trim()})`);
+    assert.strictEqual(subCalls(filed, 'create').length, 1, `gh filed it, got ${fmtCalls(filed.calls)}`);
+  });
+
+  test('case 34: a review notes create on the home repo, on no roster folder, is held by the machine settings\' findings.file off whatever the caller\'s say', async () => {
+    const world = mkReachWorld();
+    const machine = path.join(world.home, '.workkit', 'settings.json');
+    const current = JSON.parse(fs.readFileSync(machine, 'utf8'));
+    fs.writeFileSync(machine, `${JSON.stringify({ ...current, site: { repo: 'me/home' }, findings: { file: false } }, null, 2)}\n`);
+    writeSettings(world.rostered, { enabled: true, findings: { file: true } });
+    plantSessionPass(world, 'repos', 'me/home');
+    const res = runVerb(world, ['create', 'me/home', '--title', 'review notes from the 1.2.3 ship'], { input: 'notes\n', env: SESSION });
+    assert.strictEqual(res.code, 1, `the exit (stderr: ${res.stderr.trim()})`);
+    assert.ok(res.stderr.includes(FINDINGS_BLOCK), `the findings-guard block, got: ${res.stderr}`);
+    assert.strictEqual(subCalls(res, 'create').length, 0, `gh filed nothing, got ${fmtCalls(res.calls)}`);
   });
 });
 
@@ -1001,9 +1490,9 @@ describe('identity/gh: a release call', () => {
     for (const [what, opts] of Object.entries({ 'in a Claude session': {}, 'outside a Claude session': { claude: false } })) {
       const res = runRealGh(world, release, opts);
       const said = res.lines.join(' | ');
-      expect(res.lines.includes(`real-gh: ${release.join(' ')}`), `${what}: the real gh ran the release, got: ${said}`).toBeTruthy();
-      expect(res.lines.includes('code: 0'), `${what}: the call exits the real gh's 0, got: ${said}`).toBeTruthy();
-      expect(res.ran, `${what}: no hook ran`).toBe(null);
+      assert.ok(res.lines.includes(`real-gh: ${release.join(' ')}`), `${what}: the real gh ran the release, got: ${said}`);
+      assert.ok(res.lines.includes('code: 0'), `${what}: the call exits the real gh's 0, got: ${said}`);
+      assert.strictEqual(res.ran, null, `${what}: no hook ran`);
     }
   });
 
@@ -1017,9 +1506,9 @@ describe('identity/gh: a release call', () => {
       'process.exitCode = 3;',
     ].join('\n'));
     const res = runShim(world, ['issue', 'list'], { claude: false, extraDirs: [realGh] });
-    expect(res.code, `the real gh's exit (stderr: ${res.stderr.trim()})`).toBe(3);
-    expect(res.stdout, 'the real gh\'s stdout, byte for byte').toBe('first line\nno line end');
-    expect(res.stderr, 'the real gh\'s stderr, byte for byte').toBe('gh: HTTP 422: Validation Failed\n');
+    assert.strictEqual(res.code, 3, `the real gh's exit (stderr: ${res.stderr.trim()})`);
+    assert.strictEqual(res.stdout, 'first line\nno line end', 'the real gh\'s stdout, byte for byte');
+    assert.strictEqual(res.stderr, 'gh: HTTP 422: Validation Failed\n', 'the real gh\'s stderr, byte for byte');
   });
 });
 
@@ -1030,8 +1519,11 @@ describe('identity/gh: the hand-over to the real gh', () => {
     ['issue', 'comment', '1', '--body-file', '-'],
     ['issue', 'comment', '1', '-F', '-'],
     ['issue', 'comment', '1', '--body-file=-'],
+    ['issue', 'comment', '1', '-F-'],
+    ['issue', 'comment', '1', '-F=-'],
     ['api', '-X', 'POST', COMMENTS, '--input', '-'],
     ['api', '-X', 'POST', COMMENTS, '-F', 'body=@-'],
+    ['api', '-X', 'POST', COMMENTS, '-Fbody=@-'],
   ];
 
   test('node shim stdin: the real gh reads the body piped in, byte for byte, through every - spelling, in a Claude session and out, a bot call with its token, and no temp copy is left', async () => {
@@ -1044,12 +1536,12 @@ describe('identity/gh: the hand-over to the real gh', () => {
         const res = runShim(world, argv, {
           claude, input: BODY, extraDirs: [real.dir], tempDir: tmp,
         });
-        expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()})`).toBe(0);
+        assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()})`);
         const got = real.take();
-        expect(got && got.body, `${what}: the body the real gh read`).toBe(BODY);
+        assert.strictEqual(got && got.body, BODY, `${what}: the body the real gh read`);
         const bot = claude && argv[0] === 'issue';
-        expect(got.token, `${what}: GH_TOKEN`).toBe(bot ? 'ghs_testtoken' : null);
-        expect(heldIn(tmp, 'nïcode').join(', '), `${what}: no file under the temp folder still holds the body`).toBe('');
+        assert.strictEqual(got.token, bot ? 'ghs_testtoken' : null, `${what}: GH_TOKEN`);
+        assert.deepStrictEqual(heldIn(tmp, 'nïcode'), [], `${what}: no file under the temp folder still holds the body`);
       }
     }
   });
@@ -1073,12 +1565,11 @@ describe('identity/gh: the hand-over to the real gh', () => {
       try { process.kill(Number(fs.readFileSync(ready, 'utf8')), 'SIGKILL'); } catch {}
       await shim.end('SIGKILL');
     });
-    expect(await until(() => fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') !== ''), `the real gh started, stderr: ${shim.stderr()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') !== '', `the real gh started, stderr: ${shim.stderr()}`), { timeout: SPAWN_DEADLINE });
     process.kill(shim.child.pid, 'SIGTERM');
     await shim.done;
     const said = () => (fs.existsSync(termed) ? fs.readFileSync(termed, 'utf8') : '');
-    await until(() => said() === 'TERM');
-    expect(said(), `what the real gh's TERM handler wrote, stderr: ${shim.stderr()}`).toBe('TERM');
+    await t.waitFor(() => assert.strictEqual(said(), 'TERM', `what the real gh's TERM handler wrote, stderr: ${shim.stderr()}`), { timeout: SPAWN_DEADLINE });
   });
 
   test('node shim signal: a TERM while the token step waits, before the real gh runs, ends the shim by the signal and leaves no copy of the stdin body', { skip: skipWithoutCaughtSignal() }, async (t) => {
@@ -1093,7 +1584,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
       "server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port + '\\n'));",
     ].join('\n')]);
     t.after(() => hold.end('SIGKILL'));
-    await until(() => hold.stdout().endsWith('\n') || hold.child.exitCode !== null);
+    await t.waitFor(() => assert.ok(hold.stdout().endsWith('\n') || hold.child.exitCode !== null, `the stand-in printed its port or ended, stderr: ${hold.stderr()}`), { timeout: SPAWN_DEADLINE });
     const url = `http://127.0.0.1:${hold.stdout().trim()}`;
 
     const world = mkWorld({ cache: false, tokenUrl: `${url}/token` });
@@ -1103,12 +1594,12 @@ describe('identity/gh: the hand-over to the real gh', () => {
     const body = 'held body: ünïcode\nno line end';
     const shim = start(world.shim, ['issue', 'comment', '1', '--body-file', '-'], { cwd: world.rostered, env, input: body });
     t.after(() => shim.end('SIGKILL'));
-    expect(await until(() => fs.existsSync(asked) || shim.child.exitCode !== null), `the token step asked the stand-in, stderr: ${shim.stderr()}`).toBeTruthy();
-    expect(shim.child.exitCode, `the shim still waits on the token step, stderr: ${shim.stderr()}`).toBe(null);
+    await t.waitFor(() => assert.ok(fs.existsSync(asked) || shim.child.exitCode !== null, `the token step asked the stand-in, stderr: ${shim.stderr()}`), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(shim.child.exitCode, null, `the shim still waits on the token step, stderr: ${shim.stderr()}`);
     process.kill(shim.child.pid, 'SIGTERM');
     const done = await shim.done;
-    expect(done.signal, `the shim ended by the TERM, got status ${done.status}, stderr: ${shim.stderr()}`).toBe('SIGTERM');
-    expect(heldIn(tmp, 'nïcode').join(', '), 'no file under the temp folder still holds the stdin body').toBe('');
-    expect(ghCalls(stub).length, `the real gh never ran, got ${fmtCalls(ghCalls(stub))}`).toBe(0);
+    assert.strictEqual(done.signal, 'SIGTERM', `the shim ended by the TERM, got status ${done.status}, stderr: ${shim.stderr()}`);
+    assert.deepStrictEqual(heldIn(tmp, 'nïcode'), [], 'no file under the temp folder still holds the stdin body');
+    assert.strictEqual(ghCalls(stub).length, 0, `the real gh never ran, got ${fmtCalls(ghCalls(stub))}`);
   });
 });

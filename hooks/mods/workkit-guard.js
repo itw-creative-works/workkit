@@ -34,18 +34,42 @@ function resolveDots(path) {
   return `${head}${kept.join('/')}`;
 }
 
-/** The kit's own repo log names; a narrowed run's `test.log` also ends in its pid (isKitLog). */
+/** The kit's own repo log names; a narrowed run's `test.log` also ends in its pid, and a saved run's name in its start and pid (isKitLog). */
 export const KIT_LOGS = [
   'suite.log', 'run.log', 'ci.log', 'proof-red.log',
-  'ship-items.log', 'ship-release.log', 'ship-cut.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log',
+  'ship-items.log', 'ship-commit.log', 'ship-push.log', 'ship-release.log', 'ship-protect.log',
+  'ship-close.log', 'ship-cut.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log',
 ];
 
+/** A saved test run's log name, ended by `.<start>-<pid>` (workflow/lib/saved-runs.js). */
+export const SAVED_RUN = 'test-run.log';
+
+// A saved run's id, `<start>-<pid>`, as savedRunId writes it.
+const SAVED_ID = /^\d{8}T\d{9}Z-\d+$/;
+
 /**
- * Whether a name is one of the kit's own logs: a KIT_LOGS name, or `test.log.<digits>`.
+ * A test run's id, `<start>-<pid>`, the end of its saved log's name: its start in UTC as `20261204T101530123Z`, so names sort by it.
+ * @param {Date} started
+ * @param {number} pid the call's, the slot of a narrowed run
+ * @returns {string}
+ */
+export const savedRunId = (started, pid) => `${started.toISOString().replace(/[-:.]/g, '')}-${pid}`;
+
+/**
+ * Whether a name is a saved run's: <prefix> then an id savedRunId writes. The
+ * prefix is `test-run.log.` in a log folder, a repo's `<sha1>.` under the markers folder.
+ * @param {string} name the entry's name
+ * @param {string} [prefix]
+ * @returns {boolean}
+ */
+export const isSavedRun = (name, prefix = `${SAVED_RUN}.`) => name.startsWith(prefix) && SAVED_ID.test(name.slice(prefix.length));
+
+/**
+ * Whether a name is one of the kit's own logs: a KIT_LOGS name, `test.log.<digits>`, or a saved run.
  * @param {string} name the entry's name
  * @returns {boolean}
  */
-export const isKitLog = (name) => KIT_LOGS.includes(name) || /^test\.log\.\d+$/.test(name);
+export const isKitLog = (name) => KIT_LOGS.includes(name) || /^test\.log\.\d+$/.test(name) || isSavedRun(name);
 
 /**
  * Whether an entry at the top of `.workkit/` is outside the closed list and
@@ -77,8 +101,8 @@ export async function logEntryOf(root, env, io) {
   return 'dir' in folder && folder.dir.startsWith('.workkit/') ? folder.dir.split('/')[1] : null;
 }
 
-// Where a stray entry belongs: a log in logs/, anything else in agents/.
-const homeFor = (name) => (/\.log(\.\d+)?$/.test(name) ? 'logs' : 'agents');
+// Where a stray entry belongs: a log in logs/, the kit's own included, anything else in agents/.
+const homeFor = (name) => (isSavedRun(name) || /\.log(\.\d+)?$/.test(name) ? 'logs' : 'agents');
 
 /**
  * The note stray entries made or changed at the top of `.workkit/` during a

@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, run, until, alive,
+  describe, test, run, alive, SPAWN_DEADLINE,
 } = require('./lib/harness');
 const { RUN_JS, which, nodeHomeEnv } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
@@ -37,9 +38,9 @@ describe('toolCase: the tool\'s end decides the case', () => {
       call: `toolCase('t', process.execPath, [${script}]);`,
     }));
     const { code, output } = w.run(['test/tool.test.js']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(marksOf(output), `the one case, got: ${output}`).toEqual(['✓ t']);
-    expect(totalsOf(output), `one case counted, got: ${output}`).toMatch(/^1 passed, 0 failed/);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), ['✓ t'], `the one case, got: ${output}`);
+    assert.match(totalsOf(output), /^1 passed, 0 failed/, `one case counted, got: ${output}`);
   });
 
   test('a tool that prints boom and exits 3: the case fails, its failure holding exited with code 3 and boom', () => {
@@ -48,11 +49,11 @@ describe('toolCase: the tool\'s end decides the case', () => {
       call: `toolCase('boom tool', process.execPath, [${script}]);`,
     }));
     const { code, output } = w.run(['test/tool.test.js']);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(marksOf(output), `the one case failed, got: ${output}`).toEqual(['✗ boom tool']);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), ['✗ boom tool'], `the one case failed, got: ${output}`);
     const message = messageOf(output, 'boom tool');
-    expect(message, `how the tool ended, got: ${output}`).toContain('exited with code 3');
-    expect(message, `the tool's output, got: ${output}`).toContain('boom');
+    assert.ok(message.includes('exited with code 3'), `how the tool ended, got: ${output}`);
+    assert.ok(message.includes('boom'), `the tool's output, got: ${output}`);
   });
 
   // The tool prints both pids, and keeps them in a file too, so t.after ends any survivor.
@@ -76,16 +77,15 @@ describe('toolCase: the tool\'s end decides the case', () => {
       for (const pid of fs.readFileSync(pids, 'utf8').split(' ').map(Number)) if (alive(pid)) process.kill(pid, 'SIGKILL');
     });
     const { code, output } = w.run(['test/tool.test.js'], { env: { TEST_DEADLINE: '4' } });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(marksOf(output), `the case itself failed, before the suite deadline, got: ${output}`).toEqual(['✗ hung tool']);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), ['✗ hung tool'], `the case itself failed, before the suite deadline, got: ${output}`);
     const message = messageOf(output, 'hung tool');
     // The tool is ended at half a deadline under 40 seconds: given 2 of the 4.
-    expect(message, `the seconds the tool was given, got: ${output}`).toMatch(/\b2 ?s(?:econds)?\b/);
+    assert.match(message, /\b2 ?s(?:econds)?\b/, `the seconds the tool was given, got: ${output}`);
     const printed = message.match(/pids (\d+) (\d+)/);
-    expect(printed, `the tool's output, its pids, got: ${output}`).not.toBeNull();
+    assert.notStrictEqual(printed, null, `the tool's output, its pids, got: ${output}`);
     const [toolPid, childPid] = [Number(printed[1]), Number(printed[2])];
-    await until(() => !alive(toolPid) && !alive(childPid));
-    expect([alive(toolPid), alive(childPid)], 'neither the tool nor its child is running').toEqual([false, false]);
+    await t.waitFor(() => assert.deepStrictEqual([alive(toolPid), alive(childPid)], [false, false], 'neither the tool nor its child is running'), { timeout: SPAWN_DEADLINE });
   });
 });
 
@@ -97,20 +97,20 @@ describe('toolCase: a tool that does not run', () => {
       return { tool: marking(mark), call: `toolCase('skipped tool', process.execPath, [${script}], { skip: 'no display' });` };
     });
     const { code, output } = w.run(['test/tool.test.js']);
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(marksOf(output)[0], `the case's skip line, got: ${output}`).toBe('⊘ skipped tool: no display');
-    expect(totalsOf(output), `one case skipped, none passed or failed, got: ${output}`).toMatch(/^0 passed, 0 failed, 1 case skipped/);
-    expect(fs.existsSync(mark), 'the tool never started').toBe(false);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(marksOf(output)[0], '⊘ skipped tool: no display', `the case's skip line, got: ${output}`);
+    assert.match(totalsOf(output), /^0 passed, 0 failed, 1 case skipped/, `one case skipped, none passed or failed, got: ${output}`);
+    assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
   });
 
   test('a command on no PATH: the case fails with <command> did not start', () => {
     const missing = 'workkit-no-such-tool';
-    expect(which(missing), `the PATH holds no ${missing}`).toBe(null);
+    assert.strictEqual(which(missing), null, `the PATH holds no ${missing}`);
     const w = toolWorld(() => ({ tool: '', call: `toolCase('absent tool', ${JSON.stringify(missing)}, []);` }));
     const { code, output } = w.run(['test/tool.test.js']);
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(marksOf(output), `the one case failed, got: ${output}`).toEqual(['✗ absent tool']);
-    expect(messageOf(output, 'absent tool'), `the reason, got: ${output}`).toContain(`${missing} did not start`);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), ['✗ absent tool'], `the one case failed, got: ${output}`);
+    assert.ok(messageOf(output, 'absent tool').includes(`${missing} did not start`), `the reason, got: ${output}`);
   });
 });
 
@@ -125,12 +125,12 @@ describe('toolCase: a bad TEST_DEADLINE', () => {
     w.write({ 'test/mod.test.js': hostSuite(`modCase(${JSON.stringify(w.root)});`) });
     const errorLine = (suite) => {
       const res = run(process.execPath, [path.join(w.root, suite)], { cwd: w.root, env: nodeHomeEnv(w.home, aloneEnv({ TEST_DEADLINE: 'abc' })) });
-      expect(res.status, `${suite} exits 1, got: ${res.output}`).toBe(1);
+      assert.strictEqual(res.status, 1, `${suite} exits 1, got: ${res.output}`);
       return linesOf(res.stderr).find((line) => /^\w*Error: /.test(line)) || null;
     };
     const fromMod = errorLine('test/mod.test.js');
-    expect(fromMod, 'modCase throws an error line').not.toBeNull();
-    expect(errorLine('test/tool.test.js'), 'the same line from toolCase').toBe(fromMod);
-    expect(fs.existsSync(mark), 'the tool never started').toBe(false);
+    assert.notStrictEqual(fromMod, null, 'modCase throws an error line');
+    assert.strictEqual(errorLine('test/tool.test.js'), fromMod, 'the same line from toolCase');
+    assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
   });
 });

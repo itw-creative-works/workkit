@@ -6,24 +6,17 @@
  * the feed program (workflow/batch/feed.js). It writes no plan.
  */
 
-import { contextLine, journalEvents, planOf, planPath, stopBlock } from './batch.js';
+import { contextLine, journalEvents, planOf, planPath, stopNote } from './batch.js';
 import { rootOptedIn } from './gate.js';
 import { engineDirOf, userDirOf } from './log.js';
-import { batchFreshPath, batchHomePath } from './markers.js';
+import { batchFreshPath, batchHomePath, writeOrSay } from './markers.js';
 import { placeLine, repoSlug, rosterOf } from './optin.js';
 import { READER_LIMIT_MS } from './owner-reader.js';
 import { LONG_RUN_MS } from './suite.js';
 import { stopContinued } from './turn.js';
 
-// A write of the session's marker or the refresh marker through `io.write`,
-// which throws on a failure; the failure is one owner line, never quiet.
-async function writeOrSay(io, path, text, what) {
-  try {
-    await io.write(path, text);
-  } catch (err) {
-    io.log(`workflow:batch: ${what} could not be written at ${path}: ${err?.message ?? err}`);
-  }
-}
+// The session's marker or the refresh marker written (writeOrSay), a failure one owner line naming the hook.
+const writeMarker = (io, path, text, what) => writeOrSay(io, 'workflow:batch', path, text, what);
 
 // The plan at a repo root (planOf).
 const readPlan = async (read, root) => planOf(await read(planPath(root)));
@@ -32,7 +25,7 @@ const readPlan = async (read, root) => planOf(await read(planPath(root)));
 // newline; it is read first and written only when it holds anything else.
 async function markHome(io, env, session, root) {
   const path = batchHomePath(session, userDirOf(env));
-  if ((await io.read(path)) !== `${root}\n`) await writeOrSay(io, path, `${root}\n`, "the session's batch marker");
+  if ((await io.read(path)) !== `${root}\n`) await writeMarker(io, path, `${root}\n`, "the session's batch marker");
 }
 
 // The engine's feed program run once from the home root with one request and
@@ -85,7 +78,7 @@ export const REFRESH_MS = 600000;
 // The refresh marker of the plan at <root> (batchFreshPath) written with <ms>,
 // the time the hook starts the feed program's `start`.
 async function markFresh(io, env, root, ms) {
-  await writeOrSay(io, await batchFreshPath(root, userDirOf(env)), String(ms), "the batch plan's refresh marker");
+  await writeMarker(io, await batchFreshPath(root, userDirOf(env)), String(ms), "the batch plan's refresh marker");
 }
 
 // Whether the refresh marker at <root> is absent, unreadable or more than REFRESH_MS older than <ms>.
@@ -138,18 +131,18 @@ export async function batchPromptGather(io, env, session, root) {
 }
 
 /**
- * The manager's stop: the block for a final reply that does not hold the
- * plan's line (stopBlock), which it holds while the plan holds a batch; an empty
- * plan, an absent reply, or a stop already continued passes.
+ * The manager's stop: the note for a final reply that does not hold the
+ * plan's line (stopNote), which it holds while the plan holds a batch; an empty
+ * plan, an absent reply, or a stop already continued has none.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
  * @param {object} e the Stop event's input
  * @param {string} root the opted-in repo root (batchRoot)
- * @returns {Promise<{block: string}|null>}
+ * @returns {Promise<{note: string}|null>}
  */
 export async function batchStopGather(io, e, root) {
   if (typeof e.last_assistant_message !== 'string') return null;
-  const block = stopBlock(await readPlan(io.read, root), e.last_assistant_message, stopContinued(e));
-  return block ? { block } : null;
+  const note = stopNote(await readPlan(io.read, root), e.last_assistant_message, stopContinued(e));
+  return note ? { note } : null;
 }
 
 // Each journal line placed as the sibling guards place one (placeLine), its
@@ -197,6 +190,6 @@ export async function batchGuard(facts) {
  */
 export async function batchEndGather(io, env, session) {
   if (!session) return null;
-  await writeOrSay(io, batchHomePath(session, userDirOf(env)), '', "the session's batch marker");
+  await writeMarker(io, batchHomePath(session, userDirOf(env)), '', "the session's batch marker");
   return null;
 }

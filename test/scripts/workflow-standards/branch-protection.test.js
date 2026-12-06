@@ -1,45 +1,56 @@
 // Tests for standards.js: branch protection.
 // The shared prologue is ./helpers.js.
 
-const path = require('path');
-const fs = require('fs');
-const { describe, test, expect } = require('../../lib/harness');
-const { spawnSync } = require('../../lib/platform');
-const { cleanup, makeRepo, makeGhStub, readFile, ghCalls, runScript } = require('./helpers');
-const { OLD_CHECKS } = require('../../lib/checks-template');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
+const {
+  cleanup, makeRepo, kitRepo, PROTECTED, makeGhStub, ghCalls, putOf, patchOf, runScript,
+} = require('./helpers');
+const { OLD_CHECKS, CALLER, OLDER_CALLER } = require('../../lib/checks-template');
 
-const TEMPLATE = path.join(__dirname, '..', '..', '..', 'workflow', 'templates', 'github-workflows', 'checks.yml');
+// A checks.yml whose `checks` job runs steps of its own, so GitHub reports it as `checks`.
+const OWN_STEPS = [
+  'name: checks',
+  'on:',
+  '  pull_request:',
+  'jobs:',
+  '  checks:',
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  '      - run: npm test',
+  '',
+].join('\n');
 
-// A protection as GitHub answers it: `test` from Actions beside a check of the repo's own.
-const PROTECTED = JSON.stringify({
-  required_status_checks: {
-    strict: true,
-    contexts: ['test', 'lint'],
-    checks: [{ context: 'test', app_id: 15368 }, { context: 'lint', app_id: null }],
-  },
-  enforce_admins: { enabled: true },
-});
+const WAIT_LINE = 'protection: main keeps requiring test until the kit\'s caller is on main; the heal after that, or the ship of a pull request that brings the caller, swaps it for checks / test';
+const WAITS = 'keeps requiring test until';
 
-const kitRepo = () => {
-  const repo = makeRepo();
-  spawnSync('git', ['remote', 'set-url', 'origin', 'https://example.invalid/acme/workkit.git'], { cwd: repo });
-  return repo;
-};
+const putChecks = (stub) => putOf(stub).required_status_checks.contexts;
 
 describe('standards.js: branch protection', () => {
-  test('asks GitHub to require the caller\'s checks / test check when none is set', () => {
+  test('case 5: with none set and main carrying the caller, asks GitHub to require the caller\'s checks / test check', () => {
     const repo = makeRepo();
-    const stub = makeGhStub({ repoRead: true, protection: 'absent' });
+    const stub = makeGhStub({ repoRead: true, protection: 'absent', remoteChecks: CALLER });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(output.includes('protection: main now requires the checks / test check'), `applied, got: ${output}`).toBeTruthy();
+    assert.ok(output.includes('protection: main now requires the checks / test check'), `applied, got: ${output}`);
     const put = ghCalls(stub).find((c) => c.includes('api') && c.includes('PUT'));
-    expect(put, 'a PUT went to the protection endpoint').toBeTruthy();
-    expect(put.join(' ').includes('repos/stub/repo/branches/main/protection'), `right endpoint, got: ${put.join(' ')}`).toBeTruthy();
-    expect(!ghCalls(stub).some((c) => c[0] === 'repo'), 'the repo is read over REST, never the GraphQL gh repo view a cloud session refuses').toBeTruthy();
-    const body = JSON.parse(readFile(path.join(stub.dir, 'put-body.json')));
-    expect(JSON.stringify(body.required_status_checks.contexts), 'requires exactly the check the caller reports: its job `checks` running ci.yml\'s `test`').toBe('["checks / test"]');
-    expect(body.enforce_admins, 'admins stay exempt, so the direct path keeps working').toBe(false);
+    assert.ok(put, 'a PUT went to the protection endpoint');
+    assert.ok(put.join(' ').includes('repos/stub/repo/branches/main/protection'), `right endpoint, got: ${put.join(' ')}`);
+    assert.ok(!ghCalls(stub).some((c) => c[0] === 'repo'), 'the repo is read over REST, never the GraphQL gh repo view a cloud session refuses');
+    const body = putOf(stub);
+    assert.deepStrictEqual(body.required_status_checks.contexts, ['checks / test'], 'requires exactly the check the caller reports: its job `checks` running ci.yml\'s `test`');
+    assert.strictEqual(body.enforce_admins, false, 'admins stay exempt, so the direct path keeps working');
     cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('case 5: with none set and main holding no checks.yml or the old copy, asks GitHub to require test, the check main reports', () => {
+    for (const [what, remoteChecks] of [['no checks.yml on main', null], ['the old copy on main', OLD_CHECKS]]) {
+      const repo = makeRepo();
+      const stub = makeGhStub({ repoRead: true, protection: 'absent', remoteChecks });
+      const { output } = runScript(repo, { pathPrefix: stub.binDir });
+      assert.ok(output.includes('protection: main now requires the test check'), `${what}: applied, got: ${output}`);
+      assert.deepStrictEqual(putChecks(stub), ['test'], `${what}: requires test`);
+      cleanup(repo); cleanup(stub.dir);
+    }
   });
 
   test('a GET that fails for any reason but 404 writes nothing', () => {
@@ -48,8 +59,8 @@ describe('standards.js: branch protection', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'unreadable' });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit 0').toBe(0);
-    expect(!ghCalls(stub).some((c) => c.includes('PUT')), `no PUT after an unexplained GET failure, got: ${output}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!ghCalls(stub).some((c) => c.includes('PUT')), `no PUT after an unexplained GET failure, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -57,8 +68,8 @@ describe('standards.js: branch protection', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'present' });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(output.includes('protection: main already protected'), `reported as a skip, got: ${output}`).toBeTruthy();
-    expect(!ghCalls(stub).some((c) => c.includes('PUT')), 'no PUT: never overwrites a configured protection').toBeTruthy();
+    assert.ok(output.includes('protection: main already protected'), `reported as a skip, got: ${output}`);
+    assert.ok(!ghCalls(stub).some((c) => c.includes('PUT')), 'no PUT: never overwrites a configured protection');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -66,45 +77,51 @@ describe('standards.js: branch protection', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'denied' });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, 'exit 0: advisory by design').toBe(0);
-    expect(output.includes('protection: not applied'), `says so quietly, got: ${output}`).toBeTruthy();
-    expect(!output.includes('not fully standardized'), 'needs_attention untouched').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0: advisory by design');
+    assert.ok(output.includes('protection: not applied'), `says so quietly, got: ${output}`);
+    assert.ok(!output.includes('not fully standardized'), 'needs_attention untouched');
     cleanup(repo); cleanup(stub.dir);
   });
 });
 
 describe('standards.js: a protection still requiring the copy\'s `test` check', () => {
-  const patchOf = (stub) => {
-    const file = path.join(stub.dir, 'patch-body.json');
-    return fs.existsSync(file) ? JSON.parse(readFile(file)) : null;
-  };
-  // The caller as the stub repo's main carries it once its heal is pushed.
-  const CALLER = fs.readFileSync(TEMPLATE, 'utf8').replace('__DEFAULT_BRANCH__', 'main');
-
-  test('`test` is swapped for `checks / test`, every other check kept, in one line', () => {
+  test('case 3: main carrying the caller, read at ref=main: `test` is swapped for `checks / test`, every other check kept, in one line, no wait line', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: PROTECTED });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.ok(ghCalls(stub).some((c) => c.join(' ').includes('contents/.github/workflows/checks.yml?ref=main')), 'main\'s file was read');
     const patch = ghCalls(stub).find((c) => c.includes('PATCH'));
-    expect(patch && patch.join(' ').includes('repos/stub/repo/branches/main/protection/required_status_checks'),
-      `the required checks alone are patched, got: ${JSON.stringify(ghCalls(stub))}`).toBeTruthy();
-    expect(!ghCalls(stub).some((c) => c.includes('PUT')), 'no PUT: the rest of the protection stands').toBeTruthy();
-    expect(JSON.stringify(patchOf(stub)), 'test renamed with its app kept, lint kept, an app_id of null left out').toBe('{"checks":[{"context":"checks / test","app_id":15368},{"context":"lint"}]}');
+    assert.ok(patch && patch.join(' ').includes('repos/stub/repo/branches/main/protection/required_status_checks'), `the required checks alone are patched, got: ${JSON.stringify(ghCalls(stub))}`);
+    assert.ok(!ghCalls(stub).some((c) => c.includes('PUT')), 'no PUT: the rest of the protection stands');
+    assert.deepStrictEqual(patchOf(stub), { checks: [{ context: 'checks / test', app_id: 15368 }, { context: 'lint' }] }, 'test renamed with its app kept, lint kept, an app_id of null left out');
     const said = output.split('\n').filter((l) => l.includes('protection: main'));
-    expect(said.length, `one line, got: ${said.join(' | ')}`).toBe(1);
-    expect(said[0].includes('now requires checks / test in place of test'), `it says what changed, got: ${said[0]}`).toBeTruthy();
+    assert.strictEqual(said.length, 1, `one line, got: ${said.join(' | ')}`);
+    assert.ok(said[0].includes('now requires checks / test in place of test'), `it says what changed, got: ${said[0]}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('a protection already on `checks / test`, or with no `test`, is left as found', () => {
-    for (const checks of [['checks / test', 'lint'], ['lint']]) {
+  test('case 4: main carrying an older version of the caller: swapped all the same, the ok line, no wait line', () => {
+    const repo = makeRepo();
+    const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: OLDER_CALLER, protectionBody: PROTECTED });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(patchOf(stub), { checks: [{ context: 'checks / test', app_id: 15368 }, { context: 'lint' }] }, 'the PATCH');
+    assert.ok(output.includes('protection: main now requires checks / test in place of test'), `the ok line, got: ${output}`);
+    assert.strictEqual(output.includes(WAITS), false, `no wait line, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('case 2: a protection already on `checks / test`, or with no `test`, is left as found, with no wait line', () => {
+    for (const [checks, remoteChecks] of [[['checks / test', 'lint'], CALLER], [['lint'], CALLER], [['lint'], null]]) {
       const repo = makeRepo();
       const body = JSON.stringify({ required_status_checks: { strict: false, contexts: checks } });
-      const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: body });
+      const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks, protectionBody: body });
       const { output } = runScript(repo, { pathPrefix: stub.binDir });
-      expect(!ghCalls(stub).some((c) => c.includes('PATCH') || c.includes('PUT')), `${checks}: nothing written, got: ${output}`).toBeTruthy();
-      expect(output.includes('protection: main already protected'), `${checks}: a skip, got: ${output}`).toBeTruthy();
+      const what = `${checks}, ${remoteChecks === null ? 'no checks.yml' : 'the caller'} on main`;
+      assert.ok(!ghCalls(stub).some((c) => c.includes('PATCH') || c.includes('PUT')), `${what}: nothing written, got: ${output}`);
+      assert.ok(output.includes('protection: main already protected'), `${what}: a skip, got: ${output}`);
+      assert.strictEqual(output.includes(WAITS), false, `${what}: no wait line, got: ${output}`);
       cleanup(repo); cleanup(stub.dir);
     }
   });
@@ -114,7 +131,7 @@ describe('standards.js: a protection still requiring the copy\'s `test` check', 
     const body = JSON.stringify({ required_status_checks: { contexts: ['test', 'checks / test'] } });
     const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: body });
     runScript(repo, { pathPrefix: stub.binDir });
-    expect(JSON.stringify(patchOf(stub)), 'one checks / test').toBe('{"checks":[{"context":"checks / test"}]}');
+    assert.deepStrictEqual(patchOf(stub), { checks: [{ context: 'checks / test' }] }, 'one checks / test');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -122,34 +139,36 @@ describe('standards.js: a protection still requiring the copy\'s `test` check', 
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: PROTECTED, patchFails: true });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(output.includes('protection: main still requires test, which the kit\'s caller reports as checks / test'), `warned, got: ${output}`).toBeTruthy();
-    expect(output.includes('not fully standardized'), 'the run is flagged').toBeTruthy();
+    assert.ok(output.includes('protection: main still requires test, which the kit\'s caller reports as checks / test'), `warned, got: ${output}`);
+    assert.ok(output.includes('not fully standardized'), 'the run is flagged');
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('before main carries the caller (no checks.yml there, or the old copy), protection is left as is', () => {
-    for (const remoteChecks of [null, OLD_CHECKS]) {
+  test('case 1: before main carries the caller (no checks.yml, the old copy, a checks job with steps of its own), nothing written and the wait line said in place of already protected', () => {
+    const table = [['no checks.yml on main', null], ['the old copy on main', OLD_CHECKS], ['a checks job with steps of its own on main', OWN_STEPS]];
+    for (const [what, remoteChecks] of table) {
       const repo = makeRepo();
       const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks, protectionBody: PROTECTED });
       const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
-      const what = remoteChecks === null ? 'no checks.yml on main' : 'the old copy on main';
-      expect(code, `${what}: exit 0, got: ${output}`).toBe(0);
-      expect(!ghCalls(stub).some((c) => c.includes('PATCH') || c.includes('PUT')), `${what}: nothing written`).toBeTruthy();
-      expect(!output.includes('in place of test') && !output.includes('still requires test'), `${what}: no swap said, got: ${output}`).toBeTruthy();
-      expect(ghCalls(stub).some((c) => c.join(' ').includes('contents/.github/workflows/checks.yml?ref=main')), `${what}: main's file was read`).toBeTruthy();
+      assert.strictEqual(code, 0, `${what}: exit 0, got: ${output}`);
+      assert.ok(!ghCalls(stub).some((c) => c.includes('PATCH') || c.includes('PUT')), `${what}: nothing written`);
+      assert.ok(output.includes(WAIT_LINE), `${what}: the wait line, got: ${output}`);
+      assert.strictEqual(output.includes('protection: main already protected'), false, `${what}: no already protected, got: ${output}`);
+      assert.strictEqual(output.includes('not fully standardized'), false, `${what}: the run is not flagged, got: ${output}`);
       cleanup(repo); cleanup(stub.dir);
     }
   });
 });
 
 describe('standards.js: protection in the kit\'s own repo', () => {
-  test('the kit asks for `test`, the job its own checks.yml defines', () => {
+  test('case 6: the kit asks for `test`, the job its own checks.yml defines, and reads no checks.yml', () => {
     const repo = kitRepo();
-    const stub = makeGhStub({ repoRead: true, protection: 'absent' });
+    const stub = makeGhStub({ repoRead: true, protection: 'absent', remoteChecks: CALLER });
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    expect(output.includes('protection: main now requires the test check'), `applied, got: ${output}`).toBeTruthy();
-    const body = JSON.parse(readFile(path.join(stub.dir, 'put-body.json')));
-    expect(JSON.stringify(body.required_status_checks.contexts), 'the kit keeps test').toBe('["test"]');
+    assert.ok(output.includes('protection: main now requires the test check'), `applied, got: ${output}`);
+    assert.deepStrictEqual(putChecks(stub), ['test'], 'the kit keeps test');
+    const reads = ghCalls(stub).filter((c) => c.join(' ').includes('contents/.github/workflows/checks.yml'));
+    assert.deepStrictEqual(reads, [], 'no checks.yml read');
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -157,7 +176,7 @@ describe('standards.js: protection in the kit\'s own repo', () => {
     const repo = kitRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'present', protectionBody: PROTECTED });
     runScript(repo, { pathPrefix: stub.binDir });
-    expect(!ghCalls(stub).some((c) => c.includes('PATCH')), 'no PATCH in the kit').toBeTruthy();
+    assert.ok(!ghCalls(stub).some((c) => c.includes('PATCH')), 'no PATCH in the kit');
     cleanup(repo); cleanup(stub.dir);
   });
 });

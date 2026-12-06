@@ -6,7 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { mkRepo: mkGitRepo } = require('../../lib/git-repo');
 const { gateOn } = require('../../lib/real-gate');
 const { PREFIX, T, NOTICE, pkg } = require('./helpers');
@@ -25,8 +26,8 @@ describe('commit-gate: a repo with no HEAD', () => {
   test('staged code, no review marker, no suite record, no HEAD: the stand-down line, never a deny', async () => {
     const world = mkUnbornRepo();
     const out = await commitOn(world);
-    expect(out.deny, 'the first commit is never blocked').toBe(null);
-    expect(out.context, 'it passes saying the gate stood down').toBe(NOTICE.firstCommit);
+    assert.strictEqual(out.deny, null, 'the first commit is never blocked');
+    assert.strictEqual(out.context, NOTICE.firstCommit, 'it passes saying the gate stood down');
   });
 
   test('after that first commit, the next code commit is judged again: the review is asked for', async () => {
@@ -35,7 +36,7 @@ describe('commit-gate: a repo with no HEAD', () => {
     world.write('app.js', 'const x = 2;\n');
     world.git('add', 'app.js');
     const out = await commitOn(world);
-    expect(out.deny, 'a repo with a HEAD gets the full gate').toBe(`${PREFIX}${T.noReview}`);
+    assert.strictEqual(out.deny, `${PREFIX}${T.noReview}`, 'a repo with a HEAD gets the full gate');
   });
 
   test('a HEAD git cannot read (its commit object gone): the commit is held naming the read, never a stand-down', async () => {
@@ -45,8 +46,8 @@ describe('commit-gate: a repo with no HEAD', () => {
     world.write('app.js', 'const x = 2;\n');
     world.git('add', 'app.js');
     const out = await commitOn(world);
-    expect(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`).toBeTruthy();
-    expect(out.deny.includes('the HEAD time check could not run: `git log -1 --format=%ct` exited 128 (fatal: bad object HEAD)'), `naming the failed read, got: ${out.deny}`).toBeTruthy();
+    assert.ok(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`);
+    assert.ok(out.deny.includes('the HEAD time check could not run: `git log -1 --format=%ct` exited 128 (fatal: bad object HEAD)'), `naming the failed read, got: ${out.deny}`);
   });
 
   test('a staged list git cannot read (the HEAD tree object gone): the commit is held naming the read, never "nothing staged"', async () => {
@@ -56,8 +57,8 @@ describe('commit-gate: a repo with no HEAD', () => {
     world.write('app.js', 'const x = 2;\n');
     world.git('add', 'app.js');
     const out = await commitOn(world);
-    expect(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`).toBeTruthy();
-    expect(out.deny.includes('the staged files check could not run: `git -c core.quotePath=false diff --cached --name-only` exited 128 (error: bad tree object HEAD)'), `naming the failed read, got: ${out.deny}`).toBeTruthy();
+    assert.ok(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`);
+    assert.ok(out.deny.includes('the staged files check could not run: `git -c core.quotePath=false diff --cached --name-only` exited 128 (error: bad tree object HEAD)'), `naming the failed read, got: ${out.deny}`);
   });
 
   test('a HEAD time read or a staged list read that did not start: the commit is held naming the read and did not start', async () => {
@@ -70,8 +71,8 @@ describe('commit-gate: a repo with no HEAD', () => {
       world.write('app.js', 'const x = 2;\n');
       world.git('add', 'app.js');
       const out = await gateOn(world.repo, world.env, { unstarted: (argv) => path.basename(argv[0]) === 'git' && unstarted(argv) });
-      expect(out.deny?.startsWith(PREFIX), `${check}: the commit is blocked, got: ${out.deny}`).toBeTruthy();
-      expect(new RegExp(`${check} could not run: \`git [^\`]+\` did not start`).test(out.deny), `${check}: naming the read and did not start, got: ${out.deny}`).toBeTruthy();
+      assert.ok(out.deny?.startsWith(PREFIX), `${check}: the commit is blocked, got: ${out.deny}`);
+      assert.match(out.deny, new RegExp(`${check} could not run: \`git [^\`]+\` did not start`), `${check}: naming the read and did not start, got: ${out.deny}`);
     }
   });
 });

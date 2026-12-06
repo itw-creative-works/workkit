@@ -81,11 +81,13 @@ const { bodyEnd, endTraps } = require('./lib/body');
 const {
   exitOf, startFailed, isSupervised, END_SIGNALS,
 } = require('./lib/detach');
-const { samePath } = require('./lib/attach');
+const { samePath, runHere } = require('./lib/attach');
 const {
-  runPaths, lockPathOf, clearSlot, removeSlot, LogsDirError,
+  runPaths, lockPathOf, removeSlot, LogsDirError,
 } = require('./lib/run-paths');
+const { launchSaved, markStart, clearSlot } = require('./lib/saved-runs');
 const { sweepSlots } = require('./lib/run-lock');
+const { ROOT_PACKAGE } = require('./lib/expand-workspaces');
 const { treeId } = require('./lib/tree-hash');
 const { relIn } = require('./lib/tree-copy');
 const { writeSuiteRecord, writePkgRecord } = require('./lib/records');
@@ -114,14 +116,18 @@ const WORDS = {
   },
 };
 
-const say = sayAs('script-shell');
+const WHO = 'script-shell';
+const say = sayAs(WHO);
+
+// The line, less its `script-shell: `, of an sh that could not start.
+const shUnstarted = (err) => `could not start sh: ${err.message}`;
 
 /** `sh <args>` with this process's streams, its code; `onStart` handed the child. */
 const sh = (args, onStart = () => {}) => new Promise((resolve) => {
   const child = spawn('sh', args, { stdio: 'inherit', windowsHide: true });
   onStart(child);
   child.on('error', (err) => {
-    say(`could not start sh: ${err.message}`);
+    say(shUnstarted(err));
     resolve(startFailed);
   });
   child.on('close', (code, signal) => resolve(exitOf(code, signal)));
@@ -196,16 +202,17 @@ const filtered = (script, own = process.env.npm_lifecycle_script || '') => {
  * @param {string} pkg '' for the root suite, else the package folder (`.` the root)
  * @param {string[]} args npm's `-c <script>`
  * @param {AbortSignal} stop bodyEnd's for a body, trapped's under a supervisor
+ * @param {function(string[]): Promise<number>} [script] how the script runs, `sh` with this process's streams by default
  * @returns {Promise<number>} the exit code
  */
-const recordedRun = async (root, pkg, args, stop) => {
+const recordedRun = async (root, pkg, args, stop, script = sh) => {
   const halted = () => stop.aborted;
   const words = pkg === '' ? WORDS.suite : WORDS.run;
   const passed = (text) => say(`the ${words.what} passed, but ${text}`);
   const before = hashOf(root, pkg);
   if (halted()) return 1;
   const started = Date.now();
-  const rc = await sh(args);
+  const rc = await script(args);
   const ms = Date.now() - started;
   // One turn of the loop, so a signal that came before the script's end is seen
   // before its code is read, as bash runs a trap once its command ends.
@@ -255,11 +262,11 @@ const pathsOf = async (root, which, slot) => {
 };
 
 /**
- * The repo's narrowed-run slots left behind (lock folder, log, done record)
- * removed: each lock sweepSlots retires, then its log and record.
+ * The repo's narrowed-run slots left behind (lock folder, log, records)
+ * cleared: each lock sweepSlots retires, then its log saved and its slot removed.
  */
 const sweep = async (root) => {
-  for (const slot of await sweepSlots(await lockPathOf(root, 'test'))) await clearSlot(root, slot);
+  for (const slot of await sweepSlots(await lockPathOf(root, 'test'))) await clearSlot(root, slot, say);
 };
 
 /**
@@ -304,6 +311,9 @@ const changelogFault = (root) => {
  * A bare root run: the full-suite hold, the CHANGELOG check, then the suite
  * detached on the suite's log and lock in its own session, checked by the
  * root's tests.check (a frozen run exits 124, a look 125 with the run going on).
+ * Once it launched it is saved as a copy, `suite.log` being read by its name
+ * (the commit gate's bounce, `workkit watch`); a look saves it so far, and keeps
+ * its start record for the save of the whole run.
  */
 const rootRun = async (root, args) => {
   if (!(await suiteHold(root, treeId))) return 1;
@@ -315,7 +325,9 @@ const rootRun = async (root, args) => {
   const paths = await pathsOf(root, 'suite');
   if (paths === null) return 1;
   const suite = async () => {
-    const done = await run({ ...paths, root, argv: [process.execPath, __filename, SUITE_BODY, root, ...args] });
+    const done = await launchSaved(root, paths, (start) => run({
+      ...paths, root, argv: [process.execPath, __filename, SUITE_BODY, root, ...args], start,
+    }), (end) => ({ done: !end.look }), say);
     if (done.held !== null) {
       say(`a root npm test is already running (pid ${done.held}); its output is in ${paths.log}`);
       return 1;
@@ -327,9 +339,9 @@ const rootRun = async (root, args) => {
 
 /**
  * A narrowed or nested run, detached in a slot named by this process's pid, so
- * several run at once in one repo. Its log and lock go once this call reads the
- * end or Ctrl-C ends it; a look, or a Ctrl-C whose end failed, leaves them for
- * `workkit watch <pid>`.
+ * several run at once in one repo. Its log is saved and its slot goes once this
+ * call reads the end or Ctrl-C ends it; a look, or a Ctrl-C whose end failed,
+ * leaves them for `workkit watch <pid>` or a later run's sweep.
  */
 const packageRun = async (root, rel, args) => {
   // The paths first: a bad `logs.dir` says its line before a sweep could throw on it.
@@ -338,14 +350,38 @@ const packageRun = async (root, rel, args) => {
   await sweep(root);
   // The name attachRun's look line gives `workkit watch`.
   process.env.WK_WATCH_NAME = String(process.pid);
-  const done = await run({ ...paths, root, argv: [process.execPath, __filename, TEST_BODY, root, rel, ...args] });
+  // Read once the call has its end: a look, or a Ctrl-C whose end failed, keeps the slot.
+  const ended = (end) => (end.int ? !fs.existsSync(paths.lock) : !end.look);
+  const done = await launchSaved(root, paths, (start) => run({
+    ...paths, root, argv: [process.execPath, __filename, TEST_BODY, root, rel, ...args], start,
+  }), (end) => (ended(end) ? { done: true } : null), say);
   if (done.held !== null) {
     say(`a run already holds this slot (pid ${done.held}); its output is in ${paths.log}`);
     return 1;
   }
   // At once, never awaited: a Ctrl-C before the supervisor's pid ends this process on the loop's next turn.
-  if (done.int ? !fs.existsSync(paths.lock) : !done.look) removeSlot(paths);
+  if (ended(done)) removeSlot(paths);
   return done.rc;
+};
+
+/**
+ * A package run under a supervisor already, recorded here in the foreground,
+ * its script's output teed into its slot's log as well, which is saved once the
+ * run ends, but for a package a root run started (<inRoot>), whose output the
+ * root's saved run holds. A HUP, INT or TERM ends nothing at once (trapped).
+ */
+const supervisedRun = async (root, rel, args, stop, inRoot) => {
+  const paths = await pathsOf(root, 'test', process.pid);
+  if (paths === null) return 1;
+  fs.mkdirSync(path.dirname(paths.log), { recursive: true });
+  // Teed through runHere so the slot's log holds the output to save; sh's own stdio would bypass it.
+  const teed = (script) => runHere(['sh', ...script], paths.log, true, (cmd, err) => ({ code: startFailed, line: `${WHO}: ${shUnstarted(err)}\n` }));
+  const rc = await launchSaved(root, paths, (start) => {
+    markStart(paths.lock, start);
+    return recordedRun(root, rel, args, stop, teed);
+  }, () => (inRoot ? null : { done: true }), say);
+  removeSlot(paths);
+  return rc;
 };
 
 /**
@@ -359,10 +395,13 @@ const packageRun = async (root, rel, args) => {
 const main = async (argv) => {
   if (argv[0] === SUITE_BODY) return recordedRun(argv[1], '', argv.slice(2), bodyEnd('script-shell'));
   if (argv[0] === TEST_BODY) return recordedRun(argv[1], argv[2], argv.slice(3), bodyEnd('script-shell'));
+  // Read once and dropped, so no run this one starts reads it as its own.
+  const inRoot = process.env[ROOT_PACKAGE] === '1';
+  delete process.env[ROOT_PACKAGE];
   const at = packageOf(process.env, process.cwd());
   if (at === null) return plain(argv);
   if (at.rel !== '.' || (argv[1] ?? '') !== (process.env.npm_lifecycle_script || '')) {
-    if (isSupervised(process.env)) return trapped((stop) => recordedRun(at.root, at.rel, argv, stop));
+    if (isSupervised(process.env)) return trapped((stop) => supervisedRun(at.root, at.rel, argv, stop, inRoot));
     return packageRun(at.root, at.rel, argv);
   }
   return rootRun(at.root, argv);

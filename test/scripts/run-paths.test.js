@@ -1,12 +1,13 @@
 // Tests for workflow/lib/run-paths.js, the Node home of a run's log and lock: runPaths for the
 // suite, the supervised run, the CI watch and a narrowed run's slot, each log in the log folder
 // when git ignores it there and under the machine's markers otherwise; testSlots, the slots whose
-// lock folder stands; clearSlot, one slot's log and record removed and another's kept.
+// lock folder stands; clearSlot (lib/saved-runs.js), one slot's log and record removed and another's kept.
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../lib/harness');
 const { homeEnv, samePath } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
@@ -19,7 +20,8 @@ const WORKFLOW_HOME = path.join(HOME, '.workkit');
 Object.assign(process.env, homeEnv(HOME, { WORKFLOW_HOME }));
 delete process.env.XDG_CONFIG_HOME;
 
-const { runPaths, testSlots, clearSlot } = require('../../workflow/lib/run-paths');
+const { runPaths, testSlots } = require('../../workflow/lib/run-paths');
+const { clearSlot } = require('../../workflow/lib/saved-runs');
 
 /** A committed repo, `.workkit/` ignored when <ignored>; its root as git prints it, and its folder. */
 const repoOf = (ignored) => {
@@ -34,7 +36,7 @@ const marker = (repo, name, suffix = '') => `${repoMarkerPath(WORKFLOW_HOME, nam
 const answers = async (asked, wanted, what) => {
   const got = await asked;
   for (const key of ['log', 'lock']) {
-    expect(samePath(got[key], wanted[key], process.platform), `${what} ${key}: wanted ${wanted[key]}, got ${got[key]}`).toBe(true);
+    assert.strictEqual(samePath(got[key], wanted[key], process.platform), true, `${what} ${key}: wanted ${wanted[key]}, got ${got[key]}`);
   }
 };
 
@@ -67,7 +69,7 @@ describe('testSlots and clearSlot', () => {
     fs.writeFileSync(marker(repo, 'claude-test-lock', '.333.done'), '333 0\n');
     fs.mkdirSync(marker(other.repo, 'claude-test-lock', '.444'), { recursive: true });
     const slots = (await testSlots(root)).map(String).sort();
-    expect(slots.join(' '), 'the two slots whose lock folder stands').toBe('111 222');
+    assert.deepStrictEqual(slots, ['111', '222'], 'the two slots whose lock folder stands');
   });
 
   test('clearSlot: the slot\'s log and the record beside its lock removed, another slot\'s log and record kept', async () => {
@@ -80,8 +82,8 @@ describe('testSlots and clearSlot', () => {
         fs.writeFileSync(file, 'x\n');
       }
     }
-    await clearSlot(root, 111);
-    expect(fs.existsSync(cleared.log) || fs.existsSync(cleared.record), `the slot's log and record are gone: ${cleared.log}, ${cleared.record}`).toBe(false);
-    expect(fs.existsSync(kept.log) && fs.existsSync(kept.record), `the other slot's log and record are kept: ${kept.log}, ${kept.record}`).toBe(true);
+    await clearSlot(root, 111, (line) => assert.fail(`no start record, so nothing to save, got: ${line}`));
+    assert.strictEqual(fs.existsSync(cleared.log) || fs.existsSync(cleared.record), false, `the slot's log and record are gone: ${cleared.log}, ${cleared.record}`);
+    assert.strictEqual(fs.existsSync(kept.log) && fs.existsSync(kept.record), true, `the other slot's log and record are kept: ${kept.log}, ${kept.record}`);
   });
 });

@@ -139,7 +139,7 @@ const main = (argv) => {
   const arg = rootArg(argv);
   if (arg.root === undefined) return arg.code;
   const top = repoRoot(arg.root);
-  // The hooks live in the repo's settings, above a member's --dir; a folder
+  // The hooks live in the repo's settings, above a workspace package's --dir; a folder
   // outside any repo reads its own.
   const hooksAt = top ?? arg.root;
   const changed = top === null ? 0 : changedCount(top);

@@ -2,7 +2,8 @@
 // of a command it lists is test/scripts/command-names.test.js's.
 // The shared prologue is ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   cleanup, mkWorld, runCli,
 } = require('./helpers');
@@ -11,9 +12,9 @@ describe('workkit: the map', () => {
   test('no arguments print the map', () => {
     const world = mkWorld();
     const { code, out } = runCli(world, []);
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     for (const word of ['usage: workkit', 'setup', 'setup --cloud', 'update', 'doctor', 'enable', 'decline', 'heal [repo]', 'state [repo]', 'note']) {
-      expect(out.includes(word), `the map names ${word}, got: ${out}`).toBeTruthy();
+      assert.ok(out.includes(word), `the map names ${word}, got: ${out}`);
     }
     cleanup(world.root);
   });

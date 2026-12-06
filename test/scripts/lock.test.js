@@ -2,19 +2,19 @@
 // the mark a run lock's claim names, the retire by that mark, the adopt
 // of a folder with no mark, the judged retire every remover shares, the plain mutex (a stopped holder's lock cleared,
 // an older kit's after the wait), the state lock's path, and the
-// locked marker edit (editMarker), with a ship pass spent through it on the real io. Each yes or no is a boolean,
+// locked marker edit (editMarker, its edit's answer awaited), with a ship pass spent through it on the real io. Each yes or no is a boolean,
 // compared exactly. The 7-day sweep is held by its twin in twins.test.js.
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until,
+  describe, test, mkTmp, start, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   handLock, claimNaming, tagOf, deadPid, holding,
 } = require('../lib/supervise');
 const { skipWithoutModes } = require('../lib/platform');
-const { caught } = require('../lib/caught');
 const { mods, chainFacts } = require('../lib/mods-inputs');
 const { USED_FIRST } = require('../lib/ship-pass');
 const { agedFile } = require('../lib/workflow-home');
@@ -38,11 +38,17 @@ const endedLock = (lock) => {
   return handLock(lock, { claim: claimNaming(tag), [`id.${tag}`]: '' });
 };
 
-/** Whether <call>, a promise of a take or an edit, answered inside <ms> (the shared deadline by default); its answer in `answer`. */
-const answered = async (call, ms) => {
+/** <call>, a promise of a take or an edit, followed: its answer in `answer` once it comes. */
+const followed = (call) => {
   const seen = { answer: undefined };
   call.then((answer) => { seen.answer = answer; });
-  seen.inTime = await until(() => seen.answer !== undefined, ms);
+  return seen;
+};
+
+/** <call> followed until it answers, by the shared deadline, through the case's context <t>; its answer in `answer`. */
+const answered = async (t, call) => {
+  const seen = followed(call);
+  await t.waitFor(() => assert.notStrictEqual(seen.answer, undefined, 'the call answered'), { timeout: SPAWN_DEADLINE });
   return seen;
 };
 
@@ -52,7 +58,7 @@ const answered = async (call, ms) => {
  */
 const controlTake = async () => {
   const lock = path.join(mkTmp('lock-control-'), 'lock');
-  expect(await takeLock(lock), 'the control\'s lock is held').toBe(true);
+  assert.strictEqual(await takeLock(lock), true, 'the control\'s lock is held');
   const control = { answered: false };
   takeLock(lock).then(() => { control.answered = true; });
   return () => !control.answered;
@@ -61,12 +67,12 @@ const controlTake = async () => {
 describe('lock.js: claimDir', () => {
   test('a tagged claim of a folder not there: true, the folder holding its claim naming the tag and the one mark id.<tag>; a second tagged claim: false, the folder as it was', () => {
     const lock = path.join(mkTmp('lock-claim-'), 'lock');
-    expect(claimDir(lock, 'a.1.1'), 'the first claim takes the folder').toBe(true);
-    expect(holding(lock), 'its claim and its one mark').toBe('claim id.a.1.1');
-    expect(claimOf(lock), 'the claim names the tag').toBe('a.1.1');
-    expect(claimDir(lock, 'b.1.1'), 'a folder that holds anything is another caller\'s').toBe(false);
-    expect(holding(lock), 'the first claim\'s folder as it was, no id.b.1.1 left').toBe('claim id.a.1.1');
-    expect(claimOf(lock), 'its claim still names the first tag').toBe('a.1.1');
+    assert.strictEqual(claimDir(lock, 'a.1.1'), true, 'the first claim takes the folder');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.a.1.1'], 'its claim and its one mark');
+    assert.strictEqual(claimOf(lock), 'a.1.1', 'the claim names the tag');
+    assert.strictEqual(claimDir(lock, 'b.1.1'), false, 'a folder that holds anything is another caller\'s');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.a.1.1'], 'the first claim\'s folder as it was, no id.b.1.1 left');
+    assert.strictEqual(claimOf(lock), 'a.1.1', 'its claim still names the first tag');
   });
 });
 
@@ -78,56 +84,56 @@ describe('lock.js: lockMark', () => {
       [{ claim: claimNaming('a'), 'gone.x': '', pid: '4242\n' }, 'gone.x', 'gone.x and no named id'],
       [{ claim: '', 'id.orphan': '', pid: '4242\n' }, 'id.orphan', 'id.orphan alone'],
     ]) {
-      expect(lockMark(lockOf(files)), what).toBe(mark);
+      assert.strictEqual(lockMark(lockOf(files)), mark, what);
     }
-    expect(lockMark(lockOf({ claim: '', pid: '4242\n' })), 'an empty claim and no mark: null').toBe(null);
+    assert.strictEqual(lockMark(lockOf({ claim: '', pid: '4242\n' })), null, 'an empty claim and no mark: null');
   });
 });
 
 describe('lock.js: retireLock', () => {
   test('an old mark on a lock made since: false, the new lock whole, its claim and pid file as they were', () => {
     const lock = lockOf({ claim: claimNaming('new'), 'id.new': '', pid: '4242\n' });
-    expect(retireLock(lock, 'id.old'), 'a mark the folder does not hold').toBe(false);
-    expect(holding(lock), 'the new lock is whole').toBe('claim id.new pid');
-    expect(claimOf(lock), 'its claim still names the new mark').toBe('new');
-    expect(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), 'its pid file still names the new run').toBe('4242\n');
+    assert.strictEqual(retireLock(lock, 'id.old'), false, 'a mark the folder does not hold');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.new', 'pid'], 'the new lock is whole');
+    assert.strictEqual(claimOf(lock), 'new', 'its claim still names the new mark');
+    assert.strictEqual(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), '4242\n', 'its pid file still names the new run');
   });
 
   test('the mark the folder\'s claim names: true, the folder gone', () => {
     const lock = lockOf({ claim: claimNaming('a'), 'id.a': '', pid: '4242\n', done: '0\n' });
-    expect(retireLock(lock, 'id.a'), 'the mark the folder holds').toBe(true);
-    expect(holding(lock), 'the folder was removed').toBe('(none)');
+    assert.strictEqual(retireLock(lock, 'id.a'), true, 'the mark the folder holds');
+    assert.strictEqual(holding(lock), null, 'the folder was removed');
   });
 
   test('a mark another caller already renamed to gone.x: false, the folder as that caller left it', () => {
     const lock = lockOf({ claim: claimNaming('a'), 'gone.x': '', pid: '4242\n' });
-    expect(retireLock(lock, 'id.a'), 'a mark already retired').toBe(false);
-    expect(holding(lock), 'the folder is as the other caller left it').toBe('claim gone.x pid');
+    assert.strictEqual(retireLock(lock, 'id.a'), false, 'a mark already retired');
+    assert.deepStrictEqual(holding(lock), ['claim', 'gone.x', 'pid'], 'the folder is as the other caller left it');
   });
 
   test('the gone.<tag> mark of a live remover: false, the folder as it was', () => {
     const gone = `gone.${tagOf(process.pid)}`;
     const dead = deadPid();
     const lock = lockOf({ claim: claimNaming('a'), [gone]: '', pid: `${dead}\n`, done: '0\n' });
-    expect(retireLock(lock, gone), 'a live remover keeps its mark').toBe(false);
-    expect(holding(lock), 'the folder\'s files as they were').toBe(['claim', 'done', gone, 'pid'].sort().join(' '));
-    expect(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), 'its pid file as it was').toBe(`${dead}\n`);
+    assert.strictEqual(retireLock(lock, gone), false, 'a live remover keeps its mark');
+    assert.deepStrictEqual(holding(lock), ['claim', 'done', gone, 'pid'].sort(), 'the folder\'s files as they were');
+    assert.strictEqual(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), `${dead}\n`, 'its pid file as it was');
   });
 });
 
 describe('lock.js: adoptLock', () => {
   test('a lock a live run holds, its mark there: false, no id.orphan left, its claim and mark unchanged', () => {
     const lock = lockOf({ claim: claimNaming('live'), 'id.live': '', pid: `${process.pid}\n` });
-    expect(adoptLock(lock), 'a mark is there').toBe(false);
-    expect(holding(lock), 'no id.orphan, the live lock whole').toBe('claim id.live pid');
-    expect(claimOf(lock), 'its claim still names its mark').toBe('live');
+    assert.strictEqual(adoptLock(lock), false, 'a mark is there');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.live', 'pid'], 'no id.orphan, the live lock whole');
+    assert.strictEqual(claimOf(lock), 'live', 'its claim still names its mark');
   });
 
   test('a folder with no mark, empty or an older kit\'s lock of an empty claim and a gone pid: true, the folder gone', () => {
     for (const [files, what] of [[{}, 'an empty folder'], [{ claim: '', pid: `${deadPid()}\n` }, 'an older kit\'s lock']]) {
       const lock = lockOf(files);
-      expect(adoptLock(lock), `${what} is adopted`).toBe(true);
-      expect(holding(lock), `${what}: the folder was removed`).toBe('(none)');
+      assert.strictEqual(adoptLock(lock), true, `${what} is adopted`);
+      assert.strictEqual(holding(lock), null, `${what}: the folder was removed`);
     }
   });
 
@@ -137,15 +143,15 @@ describe('lock.js: adoptLock', () => {
     const seenTaken = fs.readdirSync(taken).sort();
     fs.rmSync(taken, { recursive: true });
     handLock(taken, { claim: claimNaming('new'), 'id.new': '' });
-    expect(adoptLock(taken, seenTaken), 'a new taker\'s lock is not adopted').toBe(false);
-    expect(holding(taken), 'the new taker\'s files untouched, no id.orphan').toBe('claim id.new');
-    expect(claimOf(taken), 'its claim still names its mark').toBe('new');
+    assert.strictEqual(adoptLock(taken, seenTaken), false, 'a new taker\'s lock is not adopted');
+    assert.deepStrictEqual(holding(taken), ['claim', 'id.new'], 'the new taker\'s files untouched, no id.orphan');
+    assert.strictEqual(claimOf(taken), 'new', 'its claim still names its mark');
     const grown = lockOf({ pid: `${dead}\n` });
     const seenGrown = fs.readdirSync(grown).sort();
     fs.writeFileSync(path.join(grown, 'done'), '0\n');
-    expect(adoptLock(grown, seenGrown), 'a folder that holds one more file is not adopted').toBe(false);
-    expect(holding(grown), 'no id.orphan, the folder otherwise as it was').toBe('done pid');
-    expect(fs.readFileSync(path.join(grown, 'pid'), 'utf8'), 'its pid file untouched').toBe(`${dead}\n`);
+    assert.strictEqual(adoptLock(grown, seenGrown), false, 'a folder that holds one more file is not adopted');
+    assert.deepStrictEqual(holding(grown), ['done', 'pid'], 'no id.orphan, the folder otherwise as it was');
+    assert.strictEqual(fs.readFileSync(path.join(grown, 'pid'), 'utf8'), `${dead}\n`, 'its pid file untouched');
   });
 });
 
@@ -160,27 +166,27 @@ describe('lock.js: retireJudged', () => {
   test('a lock judged over is retired by its mark: true; one judged live stays whole: the judge\'s false', async () => {
     const over = lockOf({ claim: claimNaming('a'), 'id.a': '', pid: `${deadPid()}\n`, done: '0\n' });
     const yesJudge = judgeOf(true);
-    expect(await retireJudged(over, yesJudge), 'the folder went').toBe(true);
-    expect(yesJudge.asked > 0, 'the judge was asked').toBeTruthy();
-    expect(holding(over), 'the lock judged over is gone').toBe('(none)');
+    assert.strictEqual(await retireJudged(over, yesJudge), true, 'the folder went');
+    assert.ok(yesJudge.asked > 0, 'the judge was asked');
+    assert.strictEqual(holding(over), null, 'the lock judged over is gone');
     const live = lockOf({ claim: claimNaming('b'), 'id.b': '', pid: `${process.pid}\n` });
-    expect(await retireJudged(live, judgeOf(false)), 'the judge\'s own answer').toBe(false);
-    expect(holding(live), 'the lock judged live is whole').toBe('claim id.b pid');
+    assert.strictEqual(await retireJudged(live, judgeOf(false)), false, 'the judge\'s own answer');
+    assert.deepStrictEqual(holding(live), ['claim', 'id.b', 'pid'], 'the lock judged live is whole');
   });
 
   test('a gone.<tag> mark whose remover lives: null, the judge never asked, nothing touched', async () => {
     const gone = `gone.${tagOf(process.pid)}`;
     const lock = lockOf({ claim: claimNaming('a'), [gone]: '', pid: `${deadPid()}\n` });
     const judge = judgeOf(true);
-    expect(await retireJudged(lock, judge), 'a live remover answers before any judge').toBe(null);
-    expect(judge.asked, 'the judge was never asked').toBe(0);
-    expect(holding(lock), 'the folder as it was').toBe(['claim', gone, 'pid'].sort().join(' '));
+    assert.strictEqual(await retireJudged(lock, judge), null, 'a live remover answers before any judge');
+    assert.strictEqual(judge.asked, 0, 'the judge was never asked');
+    assert.deepStrictEqual(holding(lock), ['claim', gone, 'pid'].sort(), 'the folder as it was');
   });
 
   test('a folder with no mark judged over is adopted: true, the folder gone, no id.orphan left', async () => {
     const lock = lockOf({ pid: `${deadPid()}\n` });
-    expect(await retireJudged(lock, judgeOf(true)), 'the folder went').toBe(true);
-    expect(holding(lock), 'the folder was removed').toBe('(none)');
+    assert.strictEqual(await retireJudged(lock, judgeOf(true)), true, 'the folder went');
+    assert.strictEqual(holding(lock), null, 'the folder was removed');
   });
 
   test('a lock made in the old one\'s place while the judge looked: false, the new lock whole', async () => {
@@ -191,42 +197,42 @@ describe('lock.js: retireJudged', () => {
       handLock(lock, { claim: claimNaming('new'), 'id.new': '', pid: `${process.pid}\n` });
       return true;
     };
-    expect(await retireJudged(lock, judge), 'the old mark is gone, so another caller retired it first').toBe(false);
-    expect(holding(lock), 'the new lock is whole').toBe('claim id.new pid');
-    expect(claimOf(lock), 'its claim still names the new mark').toBe('new');
+    assert.strictEqual(await retireJudged(lock, judge), false, 'the old mark is gone, so another caller retired it first');
+    assert.deepStrictEqual(holding(lock), ['claim', 'id.new', 'pid'], 'the new lock is whole');
+    assert.strictEqual(claimOf(lock), 'new', 'its claim still names the new mark');
   });
 });
 
 describe('lock.js: takeLock and dropLock', () => {
-  test('a take makes the folder\'s parent; the drop removes the folder, and the next take holds it again at once', async () => {
+  test('a take makes the folder\'s parent; the drop removes the folder, and the next take holds it again at once', async (t) => {
     const lock = path.join(mkTmp('lock-mutex-'), 'state', 'lock');
-    expect(await takeLock(lock), 'the take of a folder whose parent is not there').toBe(true);
+    assert.strictEqual(await takeLock(lock), true, 'the take of a folder whose parent is not there');
     dropLock(lock);
-    expect(holding(lock), 'the drop removed the folder').toBe('(none)');
+    assert.strictEqual(holding(lock), null, 'the drop removed the folder');
     const waiting = await controlTake();
-    const next = await answered(takeLock(lock));
-    expect([next.inTime, next.answer, waiting()], 'the next take answered true before a take that waits out the wait').toEqual([true, true, true]);
+    const next = await answered(t, takeLock(lock));
+    assert.deepStrictEqual([next.answer, waiting()], [true, true], 'the next take answered true before a take that waits out the wait');
   });
 
-  test('a lock whose mark names a process that has ended: the take holds it well inside the wait, and the drop leaves no folder', async () => {
+  test('a lock whose mark names a process that has ended: the take holds it well inside the wait, and the drop leaves no folder', async (t) => {
     const lock = endedLock(path.join(mkTmp('lock-ended-'), 'lock'));
     const waiting = await controlTake();
-    const take = await answered(takeLock(lock));
-    expect([take.inTime, take.answer, waiting()], 'the take answered true before a take that waits out the wait').toEqual([true, true, true]);
+    const take = await answered(t, takeLock(lock));
+    assert.deepStrictEqual([take.answer, waiting()], [true, true], 'the take answered true before a take that waits out the wait');
     dropLock(lock);
-    expect(holding(lock), 'no folder left').toBe('(none)');
+    assert.strictEqual(holding(lock), null, 'no folder left');
   });
 
-  test('a folder holding only a claim, an older kit\'s lock: the take holds it once the wait is over, never before; after the drop a new take holds it at once', async () => {
+  test('a folder holding only a claim, an older kit\'s lock: the take holds it once the wait is over, never before; after the drop a new take holds it at once', async (t) => {
     const lock = lockOf({ claim: '' });
-    const take = await answered(takeLock(lock), WELL_INSIDE);
-    expect(take.inTime, 'the take still waits well inside the wait').toBe(false);
-    expect(await until(() => take.answer !== undefined), 'the take answered once the wait was over').toBe(true);
-    expect(take.answer, 'the take holds the lock').toBe(true);
+    const take = followed(takeLock(lock));
+    await assert.rejects(t.waitFor(() => assert.notStrictEqual(take.answer, undefined), { timeout: WELL_INSIDE }), waitTimedOut, 'the take still waits well inside the wait');
+    await t.waitFor(() => assert.notStrictEqual(take.answer, undefined, 'the take answered once the wait was over'), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(take.answer, true, 'the take holds the lock');
     dropLock(lock);
     const waiting = await controlTake();
-    const next = await answered(takeLock(lock));
-    expect([next.inTime, next.answer, waiting()], 'the new take answered true before a take that waits out the wait').toEqual([true, true, true]);
+    const next = await answered(t, takeLock(lock));
+    assert.deepStrictEqual([next.answer, waiting()], [true, true], 'the new take answered true before a take that waits out the wait');
   });
 
   test('a folder holding only a claim that gains another file while a take waits on it: the take answers false after the wait, the folder holding what it held', async () => {
@@ -234,41 +240,60 @@ describe('lock.js: takeLock and dropLock', () => {
     // The take's first try runs before its first await, so the file lands after that try saw the folder.
     const take = takeLock(lock);
     fs.writeFileSync(path.join(lock, 'next'), '');
-    expect(await take, 'a folder that changed since the first try is never taken').toBe(false);
-    expect(holding(lock), 'the claim and the new file, nothing added or removed').toBe('claim next');
+    assert.strictEqual(await take, false, 'a folder that changed since the first try is never taken');
+    assert.deepStrictEqual(holding(lock), ['claim', 'next'], 'the claim and the new file, nothing added or removed');
   });
 
   test('a folder holding only an id.<tag> whose tag names this process, a taker still before its claim: the take answers false after the wait, the folder holding what it held', async () => {
     const mark = `id.${tagOf(process.pid)}`;
     const lock = lockOf({ [mark]: '' });
-    expect(await takeLock(lock), 'a live taker\'s folder is never adopted').toBe(false);
-    expect(holding(lock), 'the live taker\'s mark alone, nothing added or removed').toBe(mark);
+    assert.strictEqual(await takeLock(lock), false, 'a live taker\'s folder is never adopted');
+    assert.deepStrictEqual(holding(lock), [mark], 'the live taker\'s mark alone, nothing added or removed');
   });
 
-  test('a folder whose parent this process cannot write: the take answers false at once, before a take that waits out the wait, and no folder is made', { skip: skipWithoutModes('a read-only folder does not stop the take') }, async () => {
+  test('a folder whose parent this process cannot write: the take answers false at once, before a take that waits out the wait, and no folder is made', { skip: skipWithoutModes('a read-only folder does not stop the take') }, async (t) => {
     const parent = mkTmp('lock-read-only-');
     const lock = path.join(parent, 'lock');
     fs.chmodSync(parent, 0o555);
     try {
       const waiting = await controlTake();
-      const take = await answered(takeLock(lock));
-      expect([take.inTime, take.answer, waiting()], 'the take answered false before a take that waits out the wait').toEqual([true, false, true]);
-      expect(holding(lock), 'no folder made').toBe('(none)');
+      const take = await answered(t, takeLock(lock));
+      assert.deepStrictEqual([take.answer, waiting()], [false, true], 'the take answered false before a take that waits out the wait');
+      assert.strictEqual(holding(lock), null, 'no folder made');
     } finally {
       fs.chmodSync(parent, 0o755);
     }
   });
 
+  test('a deadline already passed, the lock held by this process: the take answers false before a take that waits out the wait, the lock as it was', async (t) => {
+    const lock = path.join(mkTmp('lock-deadline-'), 'lock');
+    assert.strictEqual(await takeLock(lock), true, 'the test holds the lock');
+    const held = holding(lock);
+    const waiting = await controlTake();
+    const take = await answered(t, takeLock(lock, { deadline: Date.now() }));
+    assert.deepStrictEqual([take.answer, waiting()], [false, true], 'the take answered false before a take that waits out the wait');
+    assert.deepStrictEqual(holding(lock), held, 'the held lock untouched');
+    dropLock(lock);
+  });
+
+  test('a deadline already passed, a folder holding only a claim: false before a take that waits out the wait, never adopted', async (t) => {
+    const lock = lockOf({ claim: '' });
+    const waiting = await controlTake();
+    const take = await answered(t, takeLock(lock, { deadline: Date.now() }));
+    assert.deepStrictEqual([take.answer, waiting()], [false, true], 'the take answered false before a take that waits out the wait');
+    assert.deepStrictEqual(holding(lock), ['claim'], 'the claim alone, nothing added or removed');
+  });
+
   test('a drop on a folder this process never took, a claim and another taker\'s file in it: the folder as it was', () => {
     const lock = lockOf({ claim: '', next: '' });
     dropLock(lock);
-    expect(holding(lock), 'the other taker\'s lock untouched').toBe('claim next');
+    assert.deepStrictEqual(holding(lock), ['claim', 'next'], 'the other taker\'s lock untouched');
   });
 });
 
 describe('lock.js: stateLockPath', () => {
   test('names the one state lock of a machine folder, .state.lock in it', () => {
-    expect(stateLockPath('/w/user'), 'the state lock every taker of the machine folder shares').toBe('/w/user/.state.lock');
+    assert.strictEqual(stateLockPath('/w/user'), '/w/user/.state.lock', 'the state lock every taker of the machine folder shares');
   });
 });
 
@@ -283,65 +308,127 @@ describe('lock.js: editMarker', () => {
 
   test('case 4: an edit that removes one line of commit\\ncommit: true, the file holding commit, no lock left', async () => {
     const w = passWorld('commit\ncommit');
-    expect(await editMarker(w.file, w.home, dropFirstLine), 'a changed text was written').toBe(true);
-    expect(textOf(w.file), 'one line spent').toBe('commit');
-    expect(fs.existsSync(w.lock), 'the lock dropped').toBe(false);
+    assert.strictEqual(await editMarker(w.file, w.home, dropFirstLine), true, 'a changed text was written');
+    assert.strictEqual(textOf(w.file), 'commit', 'one line spent');
+    assert.strictEqual(fs.existsSync(w.lock), false, 'the lock dropped');
+  });
+
+  test('an edit answering a promise: the text it resolves is written, true', async () => {
+    const w = passWorld('commit\ncommit');
+    assert.strictEqual(await editMarker(w.file, w.home, async (text) => dropFirstLine(text)), true, 'the resolved text was written');
+    assert.strictEqual(textOf(w.file), 'commit', 'one line spent');
   });
 
   test('case 5: an edit that returns its text: false, the file as it was', async () => {
     const w = passWorld('commit\ncommit');
-    expect(await editMarker(w.file, w.home, (text) => text), 'an unchanged text writes nothing').toBe(false);
-    expect(textOf(w.file), 'the file as it was').toBe('commit\ncommit');
+    assert.strictEqual(await editMarker(w.file, w.home, (text) => text), false, 'an unchanged text writes nothing');
+    assert.strictEqual(textOf(w.file), 'commit\ncommit', 'the file as it was');
   });
 
   test('case 6: no file at the path: false, and no file, folder or lock made', async () => {
     const w = passWorld(null);
-    expect(await editMarker(w.file, w.home, () => 'x'), 'no marker to edit').toBe(false);
-    expect([w.file, path.dirname(w.file), w.lock].filter((p) => fs.existsSync(p)), 'nothing made').toEqual([]);
+    assert.strictEqual(await editMarker(w.file, w.home, () => 'x'), false, 'no marker to edit');
+    assert.deepStrictEqual([w.file, path.dirname(w.file), w.lock].filter((p) => fs.existsSync(p)), [], 'nothing made');
   });
 
-  test('case 7: a held lock holds the edit back; once it is dropped the edit lands and resolves true', async () => {
+  test('case 3.5: an edit answering null: true, the file gone, no lock left', async () => {
+    const w = passWorld('commit');
+    assert.strictEqual(await editMarker(w.file, w.home, () => null), true, 'the removal counts as written');
+    assert.deepStrictEqual([w.file, w.lock].filter((p) => fs.existsSync(p)), [], 'no file, no lock');
+  });
+
+  test('case 3.5: an edit answering null on no file: false, and no file, folder or lock made', async () => {
+    const w = passWorld(null);
+    assert.strictEqual(await editMarker(w.file, w.home, () => null), false, 'no marker to remove');
+    assert.deepStrictEqual([w.file, path.dirname(w.file), w.lock].filter((p) => fs.existsSync(p)), [], 'nothing made');
+  });
+
+  test('case 7: a held lock holds the edit back; once it is dropped the edit lands and resolves true', async (t) => {
     const w = passWorld('commit\ncommit');
-    expect(await takeLock(w.lock), 'the test holds the pass\'s lock').toBe(true);
+    assert.strictEqual(await takeLock(w.lock), true, 'the test holds the pass\'s lock');
     const call = editMarker(w.file, w.home, dropFirstLine);
-    expect(await until(() => textOf(w.file) !== 'commit\ncommit', 500), 'the file still unchanged while the lock is held').toBe(false);
+    await assert.rejects(t.waitFor(() => assert.notStrictEqual(textOf(w.file), 'commit\ncommit'), { timeout: 500 }), waitTimedOut, 'the file still unchanged while the lock is held');
     dropLock(w.lock);
-    expect(await call, 'the edit after the drop').toBe(true);
-    expect(textOf(w.file), 'the file changed').toBe('commit');
+    assert.strictEqual(await call, true, 'the edit after the drop');
+    assert.strictEqual(textOf(w.file), 'commit', 'the file changed');
+  });
+
+  test('a deadline already passed, the pass\'s lock held: the edit lands anyway before a take that waits out the wait, the lock still held', async (t) => {
+    const w = passWorld('commit\ncommit');
+    assert.strictEqual(await takeLock(w.lock), true, 'the test holds the pass\'s lock');
+    const held = holding(w.lock);
+    const waiting = await controlTake();
+    const edit = await answered(t, editMarker(w.file, w.home, dropFirstLine, { deadline: Date.now() }));
+    assert.deepStrictEqual([edit.answer, waiting()], [true, true], 'the edit wrote before a take that waits out the wait');
+    assert.strictEqual(textOf(w.file), 'commit', 'the edit landed');
+    assert.deepStrictEqual(holding(w.lock), held, 'the test\'s lock untouched');
+    dropLock(w.lock);
   });
 
   test('case 8: an edit that throws: editMarker rejects with that error, no lock left', async () => {
     const w = passWorld('commit');
     const boom = new Error('the edit broke');
-    const err = await caught(() => editMarker(w.file, w.home, () => { throw boom; }));
-    expect(err === boom, `the edit's own error, got: ${err}`).toBe(true);
-    expect(fs.existsSync(w.lock), 'the lock dropped').toBe(false);
+    await assert.rejects(editMarker(w.file, w.home, () => { throw boom; }), (err) => err === boom, 'the edit\'s own error');
+    assert.strictEqual(fs.existsSync(w.lock), false, 'the lock dropped');
   });
 
   test('case 9: a write sweeps a file older than the keep days from another kind\'s folder', async () => {
     const w = passWorld('commit\ncommit');
     const old = agedFile(path.join(w.home, 'markers', 'claude-review-marker', 'stale'), 8);
-    expect(await editMarker(w.file, w.home, dropFirstLine), 'the edit wrote').toBe(true);
-    expect(fs.existsSync(old), 'the old marker swept').toBe(false);
+    assert.strictEqual(await editMarker(w.file, w.home, dropFirstLine), true, 'the edit wrote');
+    assert.strictEqual(fs.existsSync(old), false, 'the old marker swept');
   });
 
   test('case 12: settleShipPass spending a commit over the real chain: null, the ship pass empty; a second spend of the one commit: the deny that another call used the word', async () => {
     const { facts: g, file, root } = chainFacts('ship', 'commit');
     const settle = () => mods('ship-guard').settleShipPass(g, 'commit', root, { spend: true });
-    expect(await settle(), 'the spend recorded').toBe(null);
+    assert.strictEqual(await settle(), null, 'the spend recorded');
     const second = await settle();
-    expect(typeof second?.deny === 'string' && USED_FIRST.test(second.deny), `the second spend is denied, another call named, got: ${JSON.stringify(second)}`).toBe(true);
-    expect(textOf(file), 'the one commit spent').toBe('');
+    assert.match(second?.deny, USED_FIRST, `the second spend is denied, another call named, got: ${JSON.stringify(second)}`);
+    assert.strictEqual(textOf(file), '', 'the one commit spent');
   });
 
-  test('a marker and its lock left by a process that has ended: the edit lands well inside the wait, no lock left', async () => {
+  test('create, no file at the path: the edit is handed null, the file is made holding its text, no lock left', async () => {
+    const w = passWorld(null);
+    const handed = [];
+    assert.strictEqual(await editMarker(w.file, w.home, (held) => { handed.push(held); return 'ask me/a x'; }, { create: true }), true, 'the file was made');
+    assert.deepStrictEqual(handed, [null], 'the edit was handed null for no file');
+    assert.strictEqual(textOf(w.file), 'ask me/a x', 'the edit\'s text');
+    assert.strictEqual(fs.existsSync(w.lock), false, 'the lock dropped');
+  });
+
+  test('create, a file there it cannot read: rejects naming the file, the file as it was', { skip: skipWithoutModes('an unreadable file still reads') }, async () => {
+    const w = passWorld('me/held');
+    fs.chmodSync(w.file, 0o200);
+    await assert.rejects(editMarker(w.file, w.home, () => 'ask me/a x', { create: true }), { message: /could not be read/ }, 'the unreadable pass is never written over');
+    fs.chmodSync(w.file, 0o600);
+    assert.strictEqual(textOf(w.file), 'me/held', 'the file as it was');
+  });
+
+  test('two asks recorded at once from two processes into a repos pass with no file: the pass holds both', async () => {
+    const { file, root } = chainFacts('repos', null);
+    const home = path.join(root, '.workkit');
+    const ownerPass = path.join(__dirname, '..', '..', 'hooks', 'mods', 'owner-pass.js');
+    const ask = (slug) => start(process.execPath, ['-e', [
+      `const { editMarker } = require(${JSON.stringify(LOCK)});`,
+      `const { askText } = require(${JSON.stringify(ownerPass)});`,
+      `editMarker(${JSON.stringify(file)}, ${JSON.stringify(home)}, (held) => askText(held, ${JSON.stringify(slug)}, 'comment the ruling'), { create: true })`,
+      '  .then((wrote) => { process.exitCode = wrote ? 0 : 3; });',
+    ].join('\n')]);
+    const asks = [ask('me/one'), ask('me/two')];
+    const exits = await Promise.all(asks.map((a) => a.done));
+    assert.deepStrictEqual(exits.map((e) => e.status), [0, 0], `each ask wrote, got: ${asks.map((a) => a.output()).join('\n')}`);
+    assert.deepStrictEqual(textOf(file).split('\n').sort(), ['ask me/one comment the ruling', 'ask me/two comment the ruling'], 'neither ask lost the other');
+  });
+
+  test('a marker and its lock left by a process that has ended: the edit lands well inside the wait, no lock left', async (t) => {
     const w = passWorld('commit\ncommit');
     endedLock(w.lock);
     const waiting = await controlTake();
-    const edit = await answered(editMarker(w.file, w.home, dropFirstLine));
-    expect([edit.inTime, waiting()], 'the edit answered before a take that waits out the wait').toEqual([true, true]);
-    expect(edit.answer, 'the edit wrote').toBe(true);
-    expect(textOf(w.file), 'the edit landed').toBe('commit');
-    expect(holding(w.lock), 'no lock left').toBe('(none)');
+    const edit = await answered(t, editMarker(w.file, w.home, dropFirstLine));
+    assert.strictEqual(waiting(), true, 'the edit answered before a take that waits out the wait');
+    assert.strictEqual(edit.answer, true, 'the edit wrote');
+    assert.strictEqual(textOf(w.file), 'commit', 'the edit landed');
+    assert.strictEqual(holding(w.lock), null, 'no lock left');
   });
 });

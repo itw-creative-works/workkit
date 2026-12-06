@@ -3,7 +3,8 @@
 // status:specced needs a `## Spec` that is the small-item line or carries a `### Contract`, and no body edit beside it;
 // an unreadable view fails open. In test/scripts/identity/: argv spelling, gate.test.js; a real gh call, gh-shim.test.js.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
 const CWD = '/w/repo';
@@ -47,15 +48,15 @@ const judged = async (steps, { fails = false, repo = null } = {}) => {
 
 const passes = async (steps, what = JSON.stringify(steps)) => {
   const out = await judged(steps);
-  expect(out.deny, `must pass: ${what}`).toBe(null);
+  assert.strictEqual(out.deny, null, `must pass: ${what}`);
   return out;
 };
 
 describe('spec-guard: the flip to status:specced', () => {
   test('the small-item Spec passes, silently: one body read of #12', async () => {
     const { r, calls } = await passes(FLIP(12));
-    expect(textOf(r), 'nothing said on a pass').toBe('');
-    expect(JSON.stringify(calls), 'exactly one read, of #12').toBe(JSON.stringify([['12', null]]));
+    assert.strictEqual(textOf(r), '', 'nothing said on a pass');
+    assert.deepStrictEqual(calls, [['12', null]], 'exactly one read, of #12');
   });
 
   test('a Spec carrying ### Contract passes', async () => {
@@ -63,15 +64,15 @@ describe('spec-guard: the flip to status:specced', () => {
   });
 
   test('a written Spec with no ### Contract blocks, with the exact line', async () => {
-    expect((await judged(FLIP(14))).deny, 'the block line').toBe(BLOCK(14));
+    assert.strictEqual((await judged(FLIP(14))).deny, BLOCK(14), 'the block line');
   });
 
   test('a body with no ## Spec section blocks', async () => {
-    expect((await judged(FLIP(15))).deny, 'no Spec reads as a written Spec with no Contract').toBe(BLOCK(15));
+    assert.strictEqual((await judged(FLIP(15))).deny, BLOCK(15), 'no Spec reads as a written Spec with no Contract');
   });
 
   test('a ### Contract outside the Spec section does not count', async () => {
-    expect((await judged(FLIP(16))).deny, 'only the Spec section is read').toBe(BLOCK(16));
+    assert.strictEqual((await judged(FLIP(16))).deny, BLOCK(16), 'only the Spec section is read');
   });
 
   test('a CRLF body reads like an LF one', async () => {
@@ -84,20 +85,20 @@ describe('spec-guard: the flip to status:specced', () => {
 
   test('a body edit in the flipping clause blocks, reading no issue: a step carrying body: true', async () => {
     const { deny, calls } = await judged([{ ...step(12, ['status:specced'], []), body: true }]);
-    expect(deny, 'the body-edit line, though #12 holds a passing small-item Spec').toBe(BODY_EDIT(12));
-    expect(calls.length, 'reads no issue').toBe(0);
+    assert.strictEqual(deny, BODY_EDIT(12), 'the body-edit line, though #12 holds a passing small-item Spec');
+    assert.strictEqual(calls.length, 0, 'reads no issue');
   });
 
   test('the listed label spellings are judged the same: status:specced among other added labels', async () => {
-    expect((await judged([step(14, ['priority:high', 'status:specced'], [])])).deny, 'the uncontracted flip blocks').toBe(BLOCK(14));
+    assert.strictEqual((await judged([step(14, ['priority:high', 'status:specced'], [])])).deny, BLOCK(14), 'the uncontracted flip blocks');
     await passes([step(13, ['priority:high', 'status:specced'], [])], 'the contracted flip still passes');
   });
 
   test('an edit that adds no status:specced passes untouched, reading nothing', async () => {
     for (const s of [step(14, ['priority:high'], []), step(14, ['status:building'], ['status:specced'])]) {
       const { r, calls } = await passes([s]);
-      expect(textOf(r), `nothing said: ${JSON.stringify(s)}`).toBe('');
-      expect(calls.length, `no issue is read: ${JSON.stringify(s)}`).toBe(0);
+      assert.strictEqual(textOf(r), '', `nothing said: ${JSON.stringify(s)}`);
+      assert.strictEqual(calls.length, 0, `no issue is read: ${JSON.stringify(s)}`);
     }
   });
 });
@@ -105,19 +106,19 @@ describe('spec-guard: the flip to status:specced', () => {
 describe('spec-guard: repo and compound', () => {
   test("an issue URL's repo rides the read, never the session's", async () => {
     const { deny, calls } = await judged(FLIP(14), { repo: 'owner/name' });
-    expect(deny, 'the issue still has no Contract').toBe(BLOCK(14));
-    expect(JSON.stringify(calls), 'the repo is forwarded').toBe(JSON.stringify([['14', 'owner/name']]));
+    assert.strictEqual(deny, BLOCK(14), 'the issue still has no Contract');
+    assert.deepStrictEqual(calls, [['14', 'owner/name']], 'the repo is forwarded');
   });
 
   test('every issue in a compound is judged', async () => {
-    expect((await judged([step(12), step(14)])).deny, 'names the uncontracted one').toBe(BLOCK(14));
+    assert.strictEqual((await judged([step(12), step(14)])).deny, BLOCK(14), 'names the uncontracted one');
   });
 });
 
 describe('spec-guard: wiring and fail-open', () => {
   test('a gh view that fails: exit 0, one line saying the gate did not run', async () => {
     const { r, deny } = await judged(FLIP(14), { fails: true });
-    expect(deny, 'a failing view fails open').toBe(null);
-    expect(textOf(r), 'the one stand-down line').toBe(SKIPPED(14, 'gh could not answer'));
+    assert.strictEqual(deny, null, 'a failing view fails open');
+    assert.strictEqual(textOf(r), SKIPPED(14, 'gh could not answer'), 'the one stand-down line');
   });
 });

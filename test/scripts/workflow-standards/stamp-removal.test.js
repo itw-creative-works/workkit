@@ -4,8 +4,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W, mkTmp,
+  describe, test, WORKKIT_DIR: W, mkTmp,
 } = require('../../lib/harness');
 const { mirrorDirOf } = require('../../lib/platform');
 const {
@@ -27,7 +28,7 @@ describe('standards.js: the version key is removed, never stamped', () => {
     const stub = makeGhStub();
     runScript(dir, { pathPrefix: stub.binDir });
     const parsed = JSON.parse(readFile(settingsOf(dir)));
-    expect(JSON.stringify(parsed), 'the key is gone, the rest kept').toBe(JSON.stringify({ enabled: true, tests: { budget: 5 } }));
+    assert.deepStrictEqual(parsed, { enabled: true, tests: { budget: 5 } }, 'the key is gone, the rest kept');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -36,8 +37,8 @@ describe('standards.js: the version key is removed, never stamped', () => {
     const stub = makeGhStub();
     const mtime = backdate(settingsOf(dir));
     runScript(dir, { pathPrefix: stub.binDir });
-    expect(readFile(settingsOf(dir)), 'the text is as it was').toBe('{ "enabled":   true }\n');
-    expect(fs.statSync(settingsOf(dir)).mtimeMs, 'and the file was never rewritten').toBe(mtime);
+    assert.strictEqual(readFile(settingsOf(dir)), '{ "enabled":   true }\n', 'the text is as it was');
+    assert.strictEqual(fs.statSync(settingsOf(dir)).mtimeMs, mtime, 'and the file was never rewritten');
     cleanup(dir); cleanup(stub.dir);
   });
 
@@ -47,8 +48,7 @@ describe('standards.js: the version key is removed, never stamped', () => {
     const scratch = mkTmp('wf-std-');
     const res = heal([dir], { PATH: noJq, WORKFLOW_HOME: path.join(scratch, 'wh'), WORKFLOW_CLAUDE_HOME: path.join(scratch, 'ch') });
     const parsed = JSON.parse(readFile(settingsOf(dir)));
-    expect(JSON.stringify(parsed), `the key is gone, the rest kept, got: ${res.stdout}${res.stderr}`)
-      .toBe(JSON.stringify({ enabled: true, tests: { budget: 5 } }));
+    assert.deepStrictEqual(parsed, { enabled: true, tests: { budget: 5 } }, `the key is gone, the rest kept, got: ${res.stdout}${res.stderr}`);
     cleanup(dir); cleanup(mirrorDirOf(noJq)); cleanup(scratch);
   });
 });

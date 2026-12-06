@@ -4,7 +4,8 @@
 // A failure Node colors under FORCE_COLOR reads as it does without it.
 
 const { stripVTControlCharacters } = require('util');
-const { describe, test, expect } = require('./lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('./lib/harness');
 const { SUITE, mkWorld } = require('./lib/runner-world');
 const { failureLinesOf } = require('./lib/run-lists');
 
@@ -15,7 +16,7 @@ const RED = `${ESC}[31m`;
 // One suite with a passing, a failing and a skipped case.
 const MIXED = SUITE(`
 test('passes', () => {});
-test('fails', () => { expect(1).toBe(2); });
+test('fails', () => { assert.strictEqual(1, 2); });
 test('waits', { skip: 'later' }, () => {});
 `);
 
@@ -27,7 +28,6 @@ const colorEnv = (extra = {}) => ({
 // One suite that does not parse, and one whose case fails on Node's own deep equality.
 const UNPARSED = 'const x = ;\n';
 const DEEP = SUITE(`
-const assert = require('assert');
 test('differs', () => { assert.deepStrictEqual({ a: 1, b: 'same' }, { a: 2, b: 'same' }); });
 `);
 
@@ -62,27 +62,29 @@ const failedParts = (lines) => {
 describe('run.js: color by Node\'s rule', () => {
   test('a pass, a failure and a skip written to a pipe with no FORCE_COLOR: no escape byte in the output', () => {
     const [{ code, output }] = runMixed({});
-    expect(code, `exit 1 for the failure, got: ${output}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1 for the failure, got: ${output}`);
     const plain = stripVTControlCharacters(output);
-    for (const mark of ['✓ passes', '✗ fails', '⊘ waits']) expect(plain.includes(mark), `the run printed ${mark}, got: ${output}`).toBe(true);
-    expect(output.includes(ESC), `no escape byte, got: ${JSON.stringify(output)}`).toBe(false);
+    for (const mark of ['✓ passes', '✗ fails', '⊘ waits']) assert.strictEqual(plain.includes(mark), true, `the run printed ${mark}, got: ${output}`);
+    assert.strictEqual(output.includes(ESC), false, `no escape byte, got: ${JSON.stringify(output)}`);
   });
 
   test('the same run under FORCE_COLOR=1: the ✓ line green, the ✗ line red, and with the codes removed the lines of the plain run', () => {
     const [plain, forced] = runMixed({}, { FORCE_COLOR: '1' });
-    expect(forced.code, `exit 1 for the failure, got: ${forced.output}`).toBe(1);
+    assert.strictEqual(forced.code, 1, `exit 1 for the failure, got: ${forced.output}`);
     const pass = markLine(forced.output, '✓ passes');
     const fail = markLine(forced.output, '✗ fails');
-    expect(Boolean(pass) && pass.includes(`${GREEN}✓`), `the ✓ line holds the green code, got: ${JSON.stringify(pass)}`).toBe(true);
-    expect(Boolean(fail) && fail.includes(`${RED}✗`), `the ✗ line holds the red code, got: ${JSON.stringify(fail)}`).toBe(true);
-    expect(shapeOf(stripVTControlCharacters(forced.output)), `the plain run's lines, plain: ${plain.output}`).toEqual(shapeOf(plain.output));
+    assert.notStrictEqual(pass, undefined, `a ✓ line, got: ${forced.output}`);
+    assert.ok(pass.includes(`${GREEN}✓`), `the ✓ line holds the green code, got: ${JSON.stringify(pass)}`);
+    assert.notStrictEqual(fail, undefined, `a ✗ line, got: ${forced.output}`);
+    assert.ok(fail.includes(`${RED}✗`), `the ✗ line holds the red code, got: ${JSON.stringify(fail)}`);
+    assert.deepStrictEqual(shapeOf(stripVTControlCharacters(forced.output)), shapeOf(plain.output), `the plain run's lines, plain: ${plain.output}`);
   });
 
   test('the same run under FORCE_COLOR=1 and NO_COLOR=1: no escape byte in the output', () => {
     const [{ code, output }] = runMixed({ FORCE_COLOR: '1', NO_COLOR: '1' });
-    expect(code, `exit 1 for the failure, got: ${output}`).toBe(1);
-    expect(stripVTControlCharacters(output).includes('✓ passes'), `the run printed its marks, got: ${output}`).toBe(true);
-    expect(output.includes(ESC), `no escape byte, got: ${JSON.stringify(output)}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1 for the failure, got: ${output}`);
+    assert.strictEqual(stripVTControlCharacters(output).includes('✓ passes'), true, `the run printed its marks, got: ${output}`);
+    assert.strictEqual(output.includes(ESC), false, `no escape byte, got: ${JSON.stringify(output)}`);
   });
 });
 
@@ -92,17 +94,17 @@ describe('run.js: a failure reads the same under FORCE_COLOR=1', () => {
     const plainFailures = shapeOf(plain.output).filter(Boolean);
     const forcedFailures = shapeOf(stripVTControlCharacters(forced.output)).filter(Boolean);
     const named = failureLinesOf(forcedFailures);
-    expect(named.some((line) => line.trim().startsWith('- load test/x.test.js: ')), `named load test/x.test.js, got: ${forced.output}`).toBe(true);
-    expect(named, `the plain run's Failures: lines, plain: ${plain.output}`).toEqual(failureLinesOf(plainFailures));
+    assert.strictEqual(named.some((line) => line.trim().startsWith('- load test/x.test.js: ')), true, `named load test/x.test.js, got: ${forced.output}`);
+    assert.deepStrictEqual(named, failureLinesOf(plainFailures), `the plain run's Failures: lines, plain: ${plain.output}`);
   });
 
   test('a case failing on assert.deepStrictEqual, under FORCE_COLOR=1: its block and its Failures: lines, the painter\'s wrap off, are the plain run\'s', () => {
     const [plain, forced] = runSuite(DEEP, {}, { FORCE_COLOR: '1' });
-    expect(forced.code, `exit 1 for the failure, got: ${forced.output}`).toBe(1);
+    assert.strictEqual(forced.code, 1, `exit 1 for the failure, got: ${forced.output}`);
     const want = failedParts(shapeOf(plain.output));
     const got = failedParts(shapeOf(forced.output).map(unpaint));
-    expect(want.block.length > 1, `the plain run printed the case's message under its mark, got: ${plain.output}`).toBe(true);
-    expect(got.block, `the case block, forced: ${JSON.stringify(forced.output)}`).toEqual(want.block);
-    expect(got.failures, `the Failures: lines, forced: ${JSON.stringify(forced.output)}`).toEqual(want.failures);
+    assert.strictEqual(want.block.length > 1, true, `the plain run printed the case's message under its mark, got: ${plain.output}`);
+    assert.deepStrictEqual(got.block, want.block, `the case block, forced: ${JSON.stringify(forced.output)}`);
+    assert.deepStrictEqual(got.failures, want.failures, `the Failures: lines, forced: ${JSON.stringify(forced.output)}`);
   });
 });

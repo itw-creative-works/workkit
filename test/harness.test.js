@@ -1,11 +1,12 @@
 // Tests for the door, packages/core/test/index.js: Node's own test functions handed out
 // untouched but `before` and `after`, `test` and `it` behind the case deadline with Node's
-// skip, todo and only forms, `needs` and `noDisplay` as skip values, every concern's export behind the one
-// require, and a suite on that require run by file and under the runner.
+// skip, todo and only forms, `needs` and `noDisplay` as skip values, `waitTimedOut` reading a wait's rejection,
+// every concern's export behind the one require, and a suite on that require run by file and under the runner.
 
 const fs = require('fs');
 const path = require('path');
 const nodeTest = require('node:test');
+const assert = require('node:assert/strict');
 const { stripVTControlCharacters } = require('util');
 const door = require('./lib/harness');
 const { IS_WINDOWS, NO_EXEC_BIT, stubToolJs } = require('./lib/platform');
@@ -13,7 +14,7 @@ const { aloneEnv } = require('./lib/alone-env');
 const { savedEnv } = require('./lib/under-env');
 const { listsOf, marksOf } = require('./lib/run-lists');
 
-const { describe, test, expect, mkTmp, run, needs } = door;
+const { describe, test, mkTmp, run, needs } = door;
 
 const CORE_TEST = path.join(__dirname, '..', 'packages', 'core', 'test');
 const KIT_LIB = path.join(CORE_TEST, 'lib');
@@ -25,20 +26,21 @@ const CONCERNS = ['process', 'scratch', 'seed', 'suites', 'log', 'spawn'];
 const NODE_WORDS = ['describe', 'beforeEach', 'afterEach', 'mock'];
 const DOOR_HOOKS = ['before', 'after'];
 
-// A suite on the one require alone, reaching a scratch folder, a wait and a child
-// run through it: three cases that pass.
+// A suite on the one require alone, reaching a scratch folder, the wait's deadline
+// and a child run through it, its checks Node's own: three cases that pass.
 const ONE_REQUIRE = `
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp, until, run } = require('./lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, run, SPAWN_DEADLINE } = require('./lib/harness');
 describe('the one require', () => {
-  test('a scratch folder and a wait', async () => {
+  test('a scratch folder and a wait', async (t) => {
     const file = path.join(mkTmp('one-'), 'mark');
     fs.writeFileSync(file, 'x');
-    expect(await until(() => fs.existsSync(file)), 'the mark is seen').toBeTruthy();
+    await t.waitFor(() => assert.ok(fs.existsSync(file), 'the mark is seen'), { timeout: SPAWN_DEADLINE });
   });
   test('a child run', () => {
-    expect(run(process.execPath, ['-e', 'process.stdout.write("hi")']).stdout, 'the child spoke').toBe('hi');
+    assert.strictEqual(run(process.execPath, ['-e', 'process.stdout.write("hi")']).stdout, 'hi', 'the child spoke');
   });
   test('a third case', () => {});
 });
@@ -58,7 +60,7 @@ withDeadline(it, 200)('never ends through it', () => new Promise(() => { handles
 // A case through the door that states its own 500 ms limit and runs for a second.
 const OWN_LIMIT = `
 const { test } = require(${JSON.stringify(ENTRY)});
-test('runs a second', { timeout: 500 }, () => new Promise((resolve) => { setTimeout(resolve, 1000); }));
+test('runs a second', { timeout: 500 }, () => require('node:timers/promises').setTimeout(1000));
 `;
 
 // The skip and todo forms of the door's `test` and `it`: a skip body throws if it runs,
@@ -134,7 +136,7 @@ const needsIn = (env, args) => {
 try { console.log(JSON.stringify({ returned: needs(...${JSON.stringify(args)}) })); }
 catch (error) { console.log(JSON.stringify({ threw: error.name, message: error.message })); }`;
   const { code, output } = node(mkTmp('needs-probe-'), ['-e', probe], env);
-  expect(code, `the probe ran, got:\n${output}`).toBe(0);
+  assert.strictEqual(code, 0, `the probe ran, got:\n${output}`);
   return JSON.parse(output.trim().split(/\r?\n/).pop());
 };
 
@@ -163,52 +165,52 @@ const mkRepo = (suites) => {
 
 describe('harness: Node\'s own words', () => {
   test('describe, beforeEach, afterEach and mock from the door are node:test\'s own; before and after are the door\'s', () => {
-    for (const word of NODE_WORDS) expect(door[word], `${word} is node:test's own`).toBe(nodeTest[word]);
+    for (const word of NODE_WORDS) assert.strictEqual(door[word], nodeTest[word], `${word} is node:test's own`);
     for (const word of DOOR_HOOKS) {
-      expect(door[word], `${word} is a function`).toBeTypeOf('function');
-      expect(door[word], `${word} is the door's, not node:test's`).not.toBe(nodeTest[word]);
+      assert.strictEqual(typeof door[word], 'function', `${word} is a function`);
+      assert.notStrictEqual(door[word], nodeTest[word], `${word} is the door's, not node:test's`);
     }
   });
 
   test('a case through the seam that states no timeout and never ends fails as timed out at the seam\'s limit, through test and it', () => {
     const { code, output } = tapRun(NEVER_ENDS);
-    expect(code, `the file fails, got:\n${output}`).toBe(1);
-    expect(results(output)).toEqual(['not ok 1 - never ends through test', 'not ok 2 - never ends through it']);
-    expect(output.split(/\r?\n/).filter((l) => l.includes('test timed out after 200ms')), `both name the timeout, got:\n${output}`).toHaveLength(2);
+    assert.strictEqual(code, 1, `the file fails, got:\n${output}`);
+    assert.deepStrictEqual(results(output), ['not ok 1 - never ends through test', 'not ok 2 - never ends through it']);
+    assert.strictEqual(output.split(/\r?\n/).filter((l) => l.includes('test timed out after 200ms')).length, 2, `both name the timeout, got:\n${output}`);
   });
 
   test('a case through the door that states { timeout: 500 } and runs a second fails at 500 ms, not at the default', () => {
     const { code, output } = tapRun(OWN_LIMIT);
-    expect(code, `the file fails, got:\n${output}`).toBe(1);
-    expect(results(output)).toEqual(['not ok 1 - runs a second']);
-    expect(output, 'the failure names its own limit').toContain('test timed out after 500ms');
+    assert.strictEqual(code, 1, `the file fails, got:\n${output}`);
+    assert.deepStrictEqual(results(output), ['not ok 1 - runs a second']);
+    assert.ok(output.includes('test timed out after 500ms'), 'the failure names its own limit');
   });
 
   test('test.skip, it.skip, test.todo and it.todo through the door skip and mark todo as Node does, the run green', () => {
     const { code, output } = tapRun(SKIP_TODO);
-    expect(code, `the file passes, got:\n${output}`).toBe(0);
-    expect(results(output)).toEqual([
+    assert.strictEqual(code, 0, `the file passes, got:\n${output}`);
+    assert.deepStrictEqual(results(output), [
       'ok 1 - skipped by test.skip # SKIP',
       'ok 2 - skipped by it.skip # SKIP',
       'not ok 3 - todo by test.todo # TODO',
       'ok 4 - todo by it.todo # TODO',
     ]);
-    expect(output, 'no skipped body ran').not.toMatch(/\.skip ran its body/);
+    assert.doesNotMatch(output, /\.skip ran its body/, 'no skipped body ran');
   });
 
   test('test.only and it.only through the door, under --test-only, run alone', () => {
     const { code, output } = tapRun(ONLY, ['--test-only']);
-    expect(code, `the file passes, got:\n${output}`).toBe(0);
-    expect(results(output)).toEqual(['ok 1 - only by test.only', 'ok 2 - only by it.only']);
-    expect(output, 'the case not marked only never ran').not.toContain('ran without only');
+    assert.strictEqual(code, 0, `the file passes, got:\n${output}`);
+    assert.deepStrictEqual(results(output), ['ok 1 - only by test.only', 'ok 2 - only by it.only']);
+    assert.ok(!output.includes('ran without only'), 'the case not marked only never ran');
   });
 
   test('a case through the door\'s test and it that states no timeout hands Node 120000 ms', () => {
     const dir = mkTmp('door-spied-');
     fs.writeFileSync(path.join(dir, 'spied.js'), SPIED);
     const { code, output } = node(dir, ['spied.js']);
-    expect(code, `the probe ran, got:\n${output}`).toBe(0);
-    expect(JSON.parse(output.trim().split(/\r?\n/).pop())).toEqual([
+    assert.strictEqual(code, 0, `the probe ran, got:\n${output}`);
+    assert.deepStrictEqual(JSON.parse(output.trim().split(/\r?\n/).pop()), [
       { word: 'test', options: { timeout: 120000 } },
       { word: 'it', options: { timeout: 120000 } },
     ]);
@@ -217,18 +219,18 @@ describe('harness: Node\'s own words', () => {
   // A getter of Node's may build a new object per read, so the descriptors are compared, not the reads.
   test('the door\'s test and it carry every own key of node:test\'s: before and after the door\'s, each other Node\'s own getter or value', () => {
     for (const word of ['test', 'it']) {
-      expect(Object.keys(door[word]).sort(), `${word}: the same own keys`).toEqual(Object.keys(nodeTest[word]).sort());
+      assert.deepStrictEqual(Object.keys(door[word]).sort(), Object.keys(nodeTest[word]).sort(), `${word}: the same own keys`);
       for (const key of Object.keys(nodeTest[word])) {
         const node = Object.getOwnPropertyDescriptor(nodeTest[word], key);
         const carried = Object.getOwnPropertyDescriptor(door[word], key);
         if (DOOR_HOOKS.includes(key)) {
-          expect(door[word][key], `${word}.${key}: a function`).toBeTypeOf('function');
-          expect(door[word][key], `${word}.${key}: the door's, not node:test's`).not.toBe(nodeTest[word][key]);
-        } else if (node.get) expect(carried.get, `${word}.${key}: Node's own getter`).toBe(node.get);
-        else expect(carried.value, `${word}.${key}: Node's own value`).toBe(node.value);
+          assert.strictEqual(typeof door[word][key], 'function', `${word}.${key}: a function`);
+          assert.notStrictEqual(door[word][key], nodeTest[word][key], `${word}.${key}: the door's, not node:test's`);
+        } else if (node.get) assert.strictEqual(carried.get, node.get, `${word}.${key}: Node's own getter`);
+        else assert.strictEqual(carried.value, node.value, `${word}.${key}: Node's own value`);
       }
     }
-    expect(door.test.mock.fn, 'test.mock.fn through the door').toBeTypeOf('function');
+    assert.strictEqual(typeof door.test.mock.fn, 'function', 'test.mock.fn through the door');
   });
 });
 
@@ -238,29 +240,19 @@ describe('harness: the one entry', () => {
     const missing = CONCERNS
       .flatMap((name) => Object.keys(require(path.join(KIT_LIB, `${name}.js`))).sort().map((key) => `${name}.${key}`))
       .filter((named) => !entry.has(named.slice(named.indexOf('.') + 1)));
-    expect(missing.join(', '), 'every concern export reachable through the one require').toBe('');
+    assert.deepStrictEqual(missing, [], 'every concern export reachable through the one require');
   });
 
   test('a suite on the one require alone runs by file and under the runner with the same totals', () => {
     const root = mkRepo({ 'one.test.js': ONE_REQUIRE });
     const alone = node(root, ['--test-reporter=tap', path.join('test', 'one.test.js')]);
-    expect(alone.code, `by file exits 0, got:\n${alone.output}`).toBe(0);
-    expect(alone.output, 'by file, three passes').toMatch(/^# pass 3$/m);
-    expect(alone.output, 'by file, no failure').toMatch(/^# fail 0$/m);
+    assert.strictEqual(alone.code, 0, `by file exits 0, got:\n${alone.output}`);
+    assert.match(alone.output, /^# pass 3$/m, 'by file, three passes');
+    assert.match(alone.output, /^# fail 0$/m, 'by file, no failure');
     const pooled = node(root, [RUNNER]);
-    expect(pooled.code, `under the runner exits 0, got:\n${pooled.output}`).toBe(0);
-    expect(marksOf(pooled.output).map((mark) => mark[0]), `under the runner, the same three, got:\n${pooled.output}`).toEqual(['✓', '✓', '✓']);
-    expect(pooled.output, 'the runner\'s totals agree').toContain('3 passed, 0 failed');
-  });
-});
-
-describe('harness: until', () => {
-  test('a predicate that holds at the last look, with a value that is not true, answers true', async () => {
-    expect(await door.until(() => 'found', 0)).toBe(true);
-  });
-
-  test('a predicate that never holds answers false, not its own value', async () => {
-    expect(await door.until(() => 0, 0)).toBe(false);
+    assert.strictEqual(pooled.code, 0, `under the runner exits 0, got:\n${pooled.output}`);
+    assert.deepStrictEqual(marksOf(pooled.output).map((mark) => mark[0]), ['✓', '✓', '✓'], `under the runner, the same three, got:\n${pooled.output}`);
+    assert.ok(pooled.output.includes('3 passed, 0 failed'), 'the runner\'s totals agree');
   });
 });
 
@@ -268,24 +260,24 @@ describe('harness: noDisplay', () => {
   const NO_DISPLAY = 'no display to open a window in: DISPLAY and WAYLAND_DISPLAY are unset';
 
   test('linux with neither DISPLAY nor WAYLAND_DISPLAY set answers the reason', () => {
-    expect(door.noDisplay({ platform: 'linux', env: {} })).toBe(NO_DISPLAY);
+    assert.strictEqual(door.noDisplay({ platform: 'linux', env: {} }), NO_DISPLAY);
   });
 
   test('linux with DISPLAY set answers false', () => {
-    expect(door.noDisplay({ platform: 'linux', env: { DISPLAY: ':0' } })).toBe(false);
+    assert.strictEqual(door.noDisplay({ platform: 'linux', env: { DISPLAY: ':0' } }), false);
   });
 
   test('linux with WAYLAND_DISPLAY set answers false', () => {
-    expect(door.noDisplay({ platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0' } })).toBe(false);
+    assert.strictEqual(door.noDisplay({ platform: 'linux', env: { WAYLAND_DISPLAY: 'wayland-0' } }), false);
   });
 
   test('linux with DISPLAY empty and no WAYLAND_DISPLAY answers the reason', () => {
-    expect(door.noDisplay({ platform: 'linux', env: { DISPLAY: '' } })).toBe(NO_DISPLAY);
+    assert.strictEqual(door.noDisplay({ platform: 'linux', env: { DISPLAY: '' } }), NO_DISPLAY);
   });
 
   test('darwin and win32 with neither variable set answer false', () => {
     for (const platform of ['darwin', 'win32']) {
-      expect(door.noDisplay({ platform, env: {} }), platform).toBe(false);
+      assert.strictEqual(door.noDisplay({ platform, env: {} }), false, platform);
     }
   });
 
@@ -294,54 +286,65 @@ describe('harness: noDisplay', () => {
     try {
       process.env.DISPLAY = ':0';
       delete process.env.WAYLAND_DISPLAY;
-      expect(door.noDisplay()).toBe(false);
+      assert.strictEqual(door.noDisplay(), false);
       delete process.env.DISPLAY;
-      expect(door.noDisplay()).toBe(process.platform === 'linux' ? NO_DISPLAY : false);
+      assert.strictEqual(door.noDisplay(), process.platform === 'linux' ? NO_DISPLAY : false);
     } finally {
       restore();
     }
   });
 });
 
+describe('harness: waitTimedOut', () => {
+  test('a t.waitFor whose asserting condition never holds rejects as timed out', async (t) => {
+    await assert.rejects(t.waitFor(() => assert.ok(false, 'never holds'), { timeout: 100 }), (err) => door.waitTimedOut(err), 'an assertion that never held');
+  });
+
+  test('a t.waitFor whose condition threw another error at every look does not', async (t) => {
+    const missing = path.join(mkTmp('timed-out-'), 'never-written');
+    await assert.rejects(t.waitFor(() => fs.readFileSync(missing), { timeout: 100 }), (err) => !door.waitTimedOut(err), 'a missing file is a broken check, never a timed-out wait');
+  });
+});
+
 describe('harness: needs', () => {
   test('needs(\'node\') is false', () => {
-    expect(needs('node')).toBe(false);
+    assert.strictEqual(needs('node'), false);
   });
 
   test('outside a cloud session, a suite whose describe needs a missing tool fails by file: exit 1, the error naming the tool as not installed, its case never run', () => {
     const root = mkRepo({ 'needy.test.js': NEEDY });
     const { code, output } = byFile(root, 'needy.test.js', sessionEnv(null));
-    expect(code, `exit 1, got:\n${output}`).toBe(1);
-    expect(output.split(/\r?\n/), `the error line, got:\n${output}`).toContain('Error: needs no-such-tool-here, not installed');
-    expect(output, 'the needing case never ran').not.toContain('the needing case ran');
+    assert.strictEqual(code, 1, `exit 1, got:\n${output}`);
+    assert.ok(output.split(/\r?\n/).includes('Error: needs no-such-tool-here, not installed'), `the error line, got:\n${output}`);
+    assert.ok(!output.includes('the needing case ran'), 'the needing case never ran');
   });
 
   test('outside a cloud session, the kit runner lists that suite as load <suite> with the message, exit 1, no pass counted', () => {
     const root = mkRepo({ 'needy.test.js': NEEDY });
     const { code, output } = node(root, [BIN, 'test'], sessionEnv(null));
-    expect(code, `exit 1, got:\n${output}`).toBe(1);
-    expect(output, 'no pass, the one failure').toMatch(/^0 passed, 1 failed/m);
-    expect(listsOf(output), `the load failure with the message, got:\n${output}`).toContain('  - load test/needy.test.js: needs no-such-tool-here, not installed');
+    assert.strictEqual(code, 1, `exit 1, got:\n${output}`);
+    assert.match(output, /^0 passed, 1 failed/m, 'no pass, the one failure');
+    assert.ok(listsOf(output).includes('  - load test/needy.test.js: needs no-such-tool-here, not installed'), `the load failure with the message, got:\n${output}`);
   });
 
   test('CLAUDE_CODE_REMOTE set to 1, false or empty is no cloud session: the suite fails by file as outside one', () => {
     const root = mkRepo({ 'needy.test.js': NEEDY });
     for (const remote of ['1', 'false', '']) {
       const { code, output } = byFile(root, 'needy.test.js', sessionEnv(remote));
-      expect(code, `CLAUDE_CODE_REMOTE=${JSON.stringify(remote)}: exit 1, got:\n${output}`).toBe(1);
-      expect(output.split(/\r?\n/), `CLAUDE_CODE_REMOTE=${JSON.stringify(remote)}: the error line, got:\n${output}`).toContain('Error: needs no-such-tool-here, not installed');
+      assert.strictEqual(code, 1, `CLAUDE_CODE_REMOTE=${JSON.stringify(remote)}: exit 1, got:\n${output}`);
+      assert.ok(output.split(/\r?\n/).includes('Error: needs no-such-tool-here, not installed'), `CLAUDE_CODE_REMOTE=${JSON.stringify(remote)}: the error line, got:\n${output}`);
     }
   });
 
   test('two missing tools, one given twice, beside a present one: the error and the skip reason list both once, in the order given', () => {
     const args = ['no-such-tool-b', 'node', 'no-such-tool-a', 'no-such-tool-b'];
-    expect(needsIn(sessionEnv(null), args), 'outside a cloud session').toEqual({ threw: 'Error', message: 'needs no-such-tool-b, no-such-tool-a, not installed' });
-    expect(needsIn(sessionEnv('true'), args), 'in a cloud session').toEqual({ returned: 'needs no-such-tool-b, no-such-tool-a' });
+    assert.deepStrictEqual(needsIn(sessionEnv(null), args), { threw: 'Error', message: 'needs no-such-tool-b, no-such-tool-a, not installed' }, 'outside a cloud session');
+    assert.deepStrictEqual(needsIn(sessionEnv('true'), args), { returned: 'needs no-such-tool-b, no-such-tool-a' }, 'in a cloud session');
   });
 
   test('needs with no argument or a non-string one throws its TypeError', () => {
     for (const args of [[], [42], ['node', 42]]) {
-      expect(() => door.needs(...args), `needs(${args.map((a) => JSON.stringify(a)).join(', ')})`).toThrow(TypeError);
+      assert.throws(() => door.needs(...args), TypeError, `needs(${args.map((a) => JSON.stringify(a)).join(', ')})`);
     }
   });
 
@@ -349,29 +352,29 @@ describe('harness: needs', () => {
     const bin = mkTmp('needs-bin-');
     stubToolJs(bin, 'wk-tool-a', 'process.exit(0);');
     fs.chmodSync(stubToolJs(bin, 'hugo', 'process.exit(0);'), 0o644);
-    expect(needsIn(sessionEnv('true', { PATH: bin }), ['wk-tool-a', 'hugo']), 'the stub found, the file without the bit missing').toEqual({ returned: 'needs hugo' });
+    assert.deepStrictEqual(needsIn(sessionEnv('true', { PATH: bin }), ['wk-tool-a', 'hugo']), { returned: 'needs hugo' }, 'the stub found, the file without the bit missing');
   });
 
   test('in a cloud session, a describe skipped with needs(\'no-such-tool-here\') skips with that reason by file and in a real run\'s skips, its sibling run', () => {
     const root = mkRepo({ 'needy.test.js': NEEDY, 'plain.test.js': PLAIN });
     const alone = node(root, ['--test-reporter=tap', path.join('test', 'needy.test.js')], sessionEnv('true'));
-    expect(alone.code, `by file, a skip exits 0, got:\n${alone.output}`).toBe(0);
-    expect(results(alone.output), 'by file, the describe skipped with the reason').toEqual(['ok 1 - needy # SKIP needs no-such-tool-here']);
+    assert.strictEqual(alone.code, 0, `by file, a skip exits 0, got:\n${alone.output}`);
+    assert.deepStrictEqual(results(alone.output), ['ok 1 - needy # SKIP needs no-such-tool-here'], 'by file, the describe skipped with the reason');
     const { code, output } = node(root, [BIN, 'test'], sessionEnv('true'));
-    expect(code, `a skip keeps the run green, got:\n${output}`).toBe(0);
-    expect(output, 'the totals count the sibling\'s one case').toMatch(/^1 passed, 0 failed/m);
+    assert.strictEqual(code, 0, `a skip keeps the run green, got:\n${output}`);
+    assert.match(output, /^1 passed, 0 failed/m, 'the totals count the sibling\'s one case');
     const listed = listsOf(output).filter((l) => l.includes('test/needy.test.js') && l.includes('needs no-such-tool-here'));
-    expect(listed, `one skip line after the totals names the suite and the reason, got:\n${output}`).toHaveLength(1);
-    expect(output, 'the skipped describe\'s case never ran').not.toContain('the needing case ran');
+    assert.strictEqual(listed.length, 1, `one skip line after the totals names the suite and the reason, got:\n${output}`);
+    assert.ok(!output.includes('the needing case ran'), 'the skipped describe\'s case never ran');
   });
 
   test('a describe that needs a present tool runs its case by file, in and outside a cloud session', () => {
     const root = mkRepo({ 'present.test.js': PRESENT });
     for (const remote of [null, 'true']) {
       const { code, output } = node(root, ['--test-reporter=tap', path.join('test', 'present.test.js')], sessionEnv(remote));
-      expect(code, `CLAUDE_CODE_REMOTE=${remote}: exit 0, got:\n${output}`).toBe(0);
-      expect(results(output), `CLAUDE_CODE_REMOTE=${remote}: the describe ran, not skipped`).toEqual(['ok 1 - present']);
-      expect(output, `CLAUDE_CODE_REMOTE=${remote}: its case passed`).toMatch(/^ {4}ok 1 - the present case$/m);
+      assert.strictEqual(code, 0, `CLAUDE_CODE_REMOTE=${remote}: exit 0, got:\n${output}`);
+      assert.deepStrictEqual(results(output), ['ok 1 - present'], `CLAUDE_CODE_REMOTE=${remote}: the describe ran, not skipped`);
+      assert.match(output, /^ {4}ok 1 - the present case$/m, `CLAUDE_CODE_REMOTE=${remote}: its case passed`);
     }
   });
 });

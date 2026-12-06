@@ -1,7 +1,8 @@
 // Every doc that names the central address spells it the same way.
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 
 const REPO = path.join(__dirname, '..', '..');
 const ADDRESS = 'https://itw-creative-works.github.io/workkit/';
@@ -17,6 +18,6 @@ const mentions = (text) => [...text.matchAll(/itw-creative-works\.github\.io\/wo
 describe('docs: the central address', () => {
   test(`every mention is spelled ${ADDRESS}`, () => {
     const odd = DOCS.flatMap((rel) => mentions(read(rel)).filter((m) => m !== ADDRESS).map((m) => `${rel}: ${m}`));
-    expect(odd.join('; '), 'mentions spelled another way').toBe('');
+    assert.deepStrictEqual(odd, [], 'mentions spelled another way');
   });
 });

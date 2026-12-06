@@ -3,8 +3,8 @@
 // a skill's bare `workkit <verb>` line finds on PATH. Consumers: test/hooks/commit-gate/marker.test.js,
 // test/hooks/capture-guard/user-level.test.js and test/scripts/supervise.test.js.
 // `coreBin` is the other `workkit`, the workkit-core package's bin as npm links it
-// for a repo on the package: what a member's `workkit test` script finds. Consumers:
-// test/members.test.js, test/runner-pool.test.js, test/scripts/script-shell.test.js and test/scripts/red-proof.test.js.
+// for a repo on the package: what a workspace package's `workkit test` script finds. Consumers:
+// test/workspace-packages.test.js, test/runner-pool.test.js, test/scripts/script-shell.test.js and test/scripts/red-proof.test.js.
 
 const path = require('path');
 const { mkTmp } = require('./harness');

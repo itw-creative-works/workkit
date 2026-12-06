@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { spawnSync } = require('../../lib/platform');
 const {
   HOME_SLUG, cleanup, mkWorld, runJob,
@@ -17,19 +18,15 @@ describe('jobs/morning (cloud): the steps a runner skips', () => {
     // runner has neither. A named skip tells that from a step that did nothing.
     const world = mkWorld();
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(/summaries: a GitHub Actions runner has no session transcripts/.test(res.stdout),
-      `the summaries step names its skip: ${res.stdout}`).toBeTruthy();
-    expect(!fs.existsSync(world.nightlyLog), 'and never started: there is no day here to write up').toBeTruthy();
-    expect(/publish: the site is built from the home clone/.test(res.stdout),
-      `the publish names its skip: ${res.stdout}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.match(res.stdout, /summaries: a GitHub Actions runner has no session transcripts/, `the summaries step names its skip: ${res.stdout}`);
+    assert.ok(!fs.existsSync(world.nightlyLog), 'and never started: there is no day here to write up');
+    assert.match(res.stdout, /publish: the site is built from the home clone/, `the publish names its skip: ${res.stdout}`);
     // The stale-brief marker is read at session start on a machine, and a
     // runner's home dies with the job, so a marker there would go unread.
-    expect(/marker: the brief marker is read at session start on a machine/.test(res.stdout),
-      `the marker step names its skip: ${res.stdout}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(world.workflowHome, 'brief-status.json')),
-      'and nothing was written into the runner’s home').toBeTruthy();
-    expect(world.notifs().length, 'and nothing was notified: there is no desktop').toBe(0);
+    assert.match(res.stdout, /marker: the brief marker is read at session start on a machine/, `the marker step names its skip: ${res.stdout}`);
+    assert.ok(!fs.existsSync(path.join(world.workflowHome, 'brief-status.json')), 'and nothing was written into the runner’s home');
+    assert.strictEqual(world.notifs().length, 0, 'and nothing was notified: there is no desktop');
     cleanup(world.root);
   });
 
@@ -50,10 +47,9 @@ describe('jobs/morning (cloud): the steps a runner skips', () => {
     world.env.WORKKIT_HOME_REMOTE = remote;
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(/runner: a runner IS the seeded copy of the cloud brief/.test(res.stdout),
-      `the step names its skip: ${res.stdout}`).toBeTruthy();
-    expect(fs.readFileSync(seeded, 'utf8'), 'and nothing was seeded over the scripts this run is made of').toBe('# last month’s runner\n');
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.match(res.stdout, /runner: a runner IS the seeded copy of the cloud brief/, `the step names its skip: ${res.stdout}`);
+    assert.strictEqual(fs.readFileSync(seeded, 'utf8'), '# last month’s runner\n', 'and nothing was seeded over the scripts this run is made of');
     cleanup(world.root);
   });
 });
@@ -82,9 +78,9 @@ describe('jobs/morning (cloud): a runner only', () => {
     delete env.GITHUB_ACTIONS;
     runJob({ ...world, env });
 
-    expect(fs.readFileSync(roster, 'utf8'), 'the roster is byte-identical: nothing was registered or dropped').toBe(before);
-    expect(world.calls().length, 'and nothing was sent: the day is dispatched from a machine, never composed on it').toBe(0);
-    expect(world.created().length, 'nor published').toBe(0);
+    assert.strictEqual(fs.readFileSync(roster, 'utf8'), before, 'the roster is byte-identical: nothing was registered or dropped');
+    assert.strictEqual(world.calls().length, 0, 'and nothing was sent: the day is dispatched from a machine, never composed on it');
+    assert.strictEqual(world.created().length, 0, 'nor published');
     cleanup(world.root);
   });
 });

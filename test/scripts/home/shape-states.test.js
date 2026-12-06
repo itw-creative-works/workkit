@@ -6,7 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { IS_WINDOWS, NODE_DIR, shellPath } = require('../../lib/platform');
 const { underEnv } = require('../../lib/under-env');
 const {
@@ -33,7 +34,7 @@ describe('workflow/home: shape', () => {
     const ignored = rules.filter((line) => !line.startsWith('!'));
     const negated = rules.filter((line) => line.startsWith('!')).map((line) => line.slice(1));
 
-    expect(ignored.length > 0, 'the app’s ignore rules were read').toBeTruthy();
+    assert.ok(ignored.length > 0, 'the app’s ignore rules were read');
 
     const world = mkWorld();
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
@@ -46,18 +47,18 @@ describe('workflow/home: shape', () => {
     }
     for (const name of negated) fs.writeFileSync(path.join(world.towerApp, name), 'given back\n');
     const { code, out } = runHomeSteps(world, [['repo', 'clone', ['owner/workkit']], ['seed', 'seed']]);
-    expect(code, `the seed ran: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `the seed ran: ${out}`);
 
     // Also the keep list's "no more": a name it gave back past the negations is
     // a planted name arriving here. One the gitignore never names is copied anyway.
     for (const name of planted) {
-      expect(!fs.existsSync(path.join(world.tower, name)), `the seed carries no ${name}`).toBeTruthy();
-      expect(!fs.existsSync(path.join(world.tower, 'targets', 'web', name)), `at any depth: ${name}`).toBeTruthy();
+      assert.ok(!fs.existsSync(path.join(world.tower, name)), `the seed carries no ${name}`);
+      assert.ok(!fs.existsSync(path.join(world.tower, 'targets', 'web', name)), `at any depth: ${name}`);
     }
     // A `!` line is what git gives back after a rule took it, and the copy
     // gives it back the same way.
     for (const name of negated) {
-      expect(fs.existsSync(path.join(world.tower, name)), `the seed gives back ${name}, as the gitignore does`).toBeTruthy();
+      assert.ok(fs.existsSync(path.join(world.tower, name)), `the seed gives back ${name}, as the gitignore does`);
     }
     cleanup(world.root);
   });
@@ -65,9 +66,9 @@ describe('workflow/home: shape', () => {
   test('the addresses are the new layout: a plain folder with one repo in it', async () => {
     const world = mkWorld();
     const [userDir, homeDir, settings] = await underEnv({ WORKFLOW_HOME: world.workflowHome }, () => [userDirOf(), towerDir(), settingsFile()]);
-    expect(userDir, 'the user folder is ~/.workkit, in / separators').toBe(world.workflowHome.replace(/\\/g, '/'));
-    expect(homeDir, 'and the clone is the tower under it').toBe(path.join(world.workflowHome, 'tower'));
-    expect(settings, 'the site options live beside the roster, outside the clone the user never edits').toBe(path.join(world.workflowHome, 'settings.json'));
+    assert.strictEqual(userDir, world.workflowHome.replace(/\\/g, '/'), 'the user folder is ~/.workkit, in / separators');
+    assert.strictEqual(homeDir, path.join(world.workflowHome, 'tower'), 'and the clone is the tower under it');
+    assert.strictEqual(settings, path.join(world.workflowHome, 'settings.json'), 'the site options live beside the roster, outside the clone the user never edits');
     cleanup(world.root);
   });
 
@@ -84,8 +85,8 @@ describe('workflow/home: shape', () => {
     ]) {
       const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: typed } } });
       const { code, out } = inHome(world, ['host']);
-      expect(code, `exit 0 for ${JSON.stringify(typed)}`).toBe(0);
-      expect(out, `${JSON.stringify(typed)} reads as the host alone`).toBe(`${host}\n`);
+      assert.strictEqual(code, 0, `exit 0 for ${JSON.stringify(typed)}`);
+      assert.strictEqual(out, `${host}\n`, `${JSON.stringify(typed)} reads as the host alone`);
       cleanup(world.root);
     }
   });
@@ -96,7 +97,7 @@ describe('workflow/home: shape', () => {
     const roster = path.join(KIT_DIR, 'tower', 'app', 'targets', 'web', 'src', 'assets', 'js', 'libs', 'tower', 'github', 'roster.js');
     const { HOME_NAME } = await import(pathToFileURL(roster).href);
     const { HOME_REPO_NAME } = require('../../../workflow/home/repo');
-    expect(HOME_NAME, 'and the dashboard reads the same name').toBe(HOME_REPO_NAME);
+    assert.strictEqual(HOME_NAME, HOME_REPO_NAME, 'and the dashboard reads the same name');
   });
 
   test('home.js answers a verb it cannot run with the one usage line on stderr and exit 64', () => {
@@ -106,9 +107,9 @@ describe('workflow/home: shape', () => {
     for (const args of [['publish'], ['set-slug'], ['setup', 'x']]) {
       const call = args.join(' ');
       const { code, out, err } = inHome(world, args);
-      expect(code, `${call} exits 64, got: ${out}`).toBe(64);
-      expect(err, `${call} prints the usage line on stderr`).toBe(usage);
-      expect(out, `${call} prints nothing on stdout`).toBe(err);
+      assert.strictEqual(code, 64, `${call} exits 64, got: ${out}`);
+      assert.strictEqual(err, usage, `${call} prints the usage line on stderr`);
+      assert.strictEqual(out, err, `${call} prints nothing on stdout`);
     }
     cleanup(world.root);
   });
@@ -124,12 +125,12 @@ describe('workflow/home: the paths a line prints on Windows', {
   test('the doctor and the runner seed name their folders in the native spelling', () => {
     const world = mkWorld();
     const unset = inHome(world, ['doctor']).out;
-    expect(unset.toLowerCase().includes(`clones it into ${native(world.tower)}`), `the doctor's clone path, got: ${unset}`).toBeTruthy();
+    assert.ok(unset.toLowerCase().includes(`clones it into ${native(world.tower)}`), `the doctor's clone path, got: ${unset}`);
 
     const { out } = seeded(world);
     const line = out.split('\n').find((l) => l.includes('seeded the cloud brief')) || '';
-    expect(line.toLowerCase().includes(`runner in ${native(world.tower)} (`), `the clone the runner landed in, got: ${out}`).toBeTruthy();
-    expect(line.toLowerCase().includes(`from ${native(world.env.WORKKIT_KIT_DIR)},`), `and the kit it came from, got: ${line}`).toBeTruthy();
+    assert.ok(line.toLowerCase().includes(`runner in ${native(world.tower)} (`), `the clone the runner landed in, got: ${out}`);
+    assert.ok(line.toLowerCase().includes(`from ${native(world.env.WORKKIT_KIT_DIR)},`), `and the kit it came from, got: ${line}`);
     cleanup(world.root);
   });
 
@@ -139,10 +140,10 @@ describe('workflow/home: the paths a line prints on Windows', {
     const world = mkWorld();
     const folder = shellPath(world.workflowHome);
     const { code, out, err } = inHome({ ...world, env: { ...world.env, WORKFLOW_HOME: folder, PATH: NODE_DIR } }, ['slug']);
-    expect(code, `exit 1, got: ${out}`).toBe(1);
-    expect(out, 'nothing on stdout').toBe(err);
-    expect(err, 'the one line').toBe(`workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(err), `no stack line, got: ${err}`).toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}`);
+    assert.strictEqual(out, err, 'nothing on stdout');
+    assert.strictEqual(err, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     cleanup(world.root);
   });
 });
@@ -153,7 +154,7 @@ describe('workflow/home: the four states', () => {
 
   test('no home slug is `unset`', () => {
     const world = mkWorld();
-    expect(state(world), 'nothing has been decided').toBe('unset');
+    assert.strictEqual(state(world), 'unset', 'nothing has been decided');
     cleanup(world.root);
   });
 
@@ -163,17 +164,17 @@ describe('workflow/home: the four states', () => {
     // unanswered and setup still has a question to put.
     const world = mkWorld({ settings: null });
     const { code } = inHome(world, ['set-slug', 'owner/workkit']);
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const { site } = settingsAt(null, path.join(world.workflowHome, 'settings.json'));
-    expect(site.repo, 'the slug it was asked to record').toBe('owner/workkit');
-    expect(site.publish, 'and nobody has answered the switch').toBe(null);
-    expect(site.url, 'no custom domain').toBe(null);
+    assert.strictEqual(site.repo, 'owner/workkit', 'the slug it was asked to record');
+    assert.strictEqual(site.publish, null, 'and nobody has answered the switch');
+    assert.strictEqual(site.url, null, 'no custom domain');
     cleanup(world.root);
   });
 
   test('a slug with nothing cloned is `absent`', () => {
     const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
-    expect(state(world), 'setup has the clone left to do').toBe('absent');
+    assert.strictEqual(state(world), 'absent', 'setup has the clone left to do');
     cleanup(world.root);
   });
 
@@ -181,14 +182,14 @@ describe('workflow/home: the four states', () => {
     const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root, { seed: { 'package.json': '{}\n' } });
     runHomeSteps(world, [['repo', 'clone', ['owner/workkit']]]);
-    expect(state(world), 'the one state everything else needs').toBe('clone');
+    assert.strictEqual(state(world), 'clone', 'the one state everything else needs');
     cleanup(world.root);
   });
 
   test('anything else at that path is `other`, and is never adopted', () => {
     const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
     fs.mkdirSync(path.join(world.tower, 'something'), { recursive: true });
-    expect(state(world), 'a folder somebody else made').toBe('other');
+    assert.strictEqual(state(world), 'other', 'a folder somebody else made');
     cleanup(world.root);
   });
 });

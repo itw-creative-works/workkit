@@ -19,3 +19,11 @@ export const chomp = (text) => String(text ?? '').replace(/\n+$/, '');
  * @returns {string}
  */
 export const lowered = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/**
+ * The stderr line of a run failed because its output passed the limit a run
+ * keeps: the engine's `run` and the real machine's (workflow/lib/io.js) both say it.
+ * @param {string} program the program run, as its argv names it
+ * @returns {string}
+ */
+export const outputCut = (program) => `${program}: its output passed the limit a run keeps`;

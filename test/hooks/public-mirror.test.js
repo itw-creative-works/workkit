@@ -4,8 +4,9 @@
 // lines with a real io, so the mirror it starts meets the fake GitHub of
 // test/scripts/public/helpers.js.
 
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, until,
+  describe, test, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { ioIn } = require('../../workflow/lib/io');
@@ -22,9 +23,9 @@ const edit = (world, add, remove = []) => ghEntry({
 const posted = async (world, lines) => {
   const { POST_BASH_GUARDS, runChain } = mods('guards');
   const entry = POST_BASH_GUARDS.filter((g) => g.hook === HOOK);
-  expect(entry.length, `${HOOK} is on the post-Bash chain once`).toBe(1);
+  assert.strictEqual(entry.length, 1, `${HOOK} is on the post-Bash chain once`);
   const chain = await runChain(ioIn(world.env), world.env, entry, { lines, cwd: world.repo });
-  expect(!chain.error && !chain.deny, `the hook neither crashed nor denied, got: ${chain.error || chain.deny}`).toBeTruthy();
+  assert.ok(!chain.error && !chain.deny, `the hook neither crashed nor denied, got: ${chain.error || chain.deny}`);
   return chain;
 };
 
@@ -38,25 +39,22 @@ const linkedWorld = (opts = {}) => mkPublicWorld({
     public: [{ number: 44, title: 'jsDelivr serves nothing over 20 MB', labels: ['status:building'] }],
   },
 });
-const publicLabels = (world) => JSON.stringify(world.gh.issue(PUBLIC, 44).labels);
-const QA = JSON.stringify(['status:qa']);
-const BUILDING = JSON.stringify(['status:building']);
+const publicLabels = (world) => world.gh.issue(PUBLIC, 44).labels;
 // A negative case waits this long for a mirror that must not come.
 const QUIET_MS = 1500;
 
 describe('workflow:public-mirror', () => {
-  test('case 2: a journal line adding status:qa to #12 in a paired repo runs the mirror for #12', async () => {
+  test('case 2: a journal line adding status:qa to #12 in a paired repo runs the mirror for #12', async (t) => {
     const world = linkedWorld();
     await posted(world, [edit(world, ['status:qa'])]);
-    expect(await until(() => publicLabels(world) === QA), `the public issue took status:qa, got: ${publicLabels(world)}`).toBeTruthy();
+    await t.waitFor(() => assert.deepStrictEqual(publicLabels(world), ['status:qa'], 'the public issue took status:qa'), { timeout: SPAWN_DEADLINE });
   });
 
-  test('case 2: a journal line adding no status: label runs nothing', async () => {
+  test('case 2: a journal line adding no status: label runs nothing', async (t) => {
     const world = linkedWorld();
     await posted(world, [edit(world, ['priority:high'])]);
-    expect(!(await until(() => publicLabels(world) !== BUILDING, QUIET_MS)),
-      `the public issue kept status:building, got: ${publicLabels(world)}`).toBeTruthy();
-    expect(JSON.stringify(world.gh.writes()), 'nothing was written').toBe('[]');
+    await assert.rejects(t.waitFor(() => assert.notDeepStrictEqual(publicLabels(world), ['status:building']), { timeout: QUIET_MS }), waitTimedOut, `the public issue kept status:building, got: ${publicLabels(world)}`);
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written');
   });
 
   test('a line adding no status: label returns before the hook reads anything', async () => {
@@ -74,17 +72,16 @@ describe('workflow:public-mirror', () => {
       top: record('top'),
       run: record('run'),
     });
-    expect(verdict, 'no notice').toBe(null);
-    expect(JSON.stringify(touched), 'no read, git root or program run').toBe('[]');
+    assert.strictEqual(verdict, null, 'no notice');
+    assert.deepStrictEqual(touched, [], 'no read, git root or program run');
   });
 });
 
 describe('workflow:public-mirror: a repo with no public key', () => {
-  test('a repo with no public key: the hook does nothing', async () => {
+  test('a repo with no public key: the hook does nothing', async (t) => {
     const world = linkedWorld({ paired: false });
     await posted(world, [edit(world, ['status:qa'])]);
-    expect(!(await until(() => publicLabels(world) !== BUILDING, QUIET_MS)),
-      `the public issue kept status:building, got: ${publicLabels(world)}`).toBeTruthy();
-    expect(JSON.stringify(world.gh.writes()), 'nothing was written').toBe('[]');
+    await assert.rejects(t.waitFor(() => assert.notDeepStrictEqual(publicLabels(world), ['status:building']), { timeout: QUIET_MS }), waitTimedOut, `the public issue kept status:building, got: ${publicLabels(world)}`);
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written');
   });
 });

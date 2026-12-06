@@ -3,7 +3,8 @@
 // spy over an unmistakable command, and no value its facts hold, at any depth, is or contains that text. The
 // hooks module's own side (what it runs, writes and logs for such a call) is test/mods/no-command-text.test.ts.
 
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
 
@@ -27,8 +28,8 @@ const holding = (value, at = 'facts', seen = new Set()) => {
 describe('no-command-text: the facts a guard gets', () => {
   test('bashFacts handed a command holds it in no value at any depth', () => {
     const facts = mods('facts').bashFacts(io, {}, { command: UNMISTAKABLE, cwd: '/r', background: false, namesCapture: false });
-    expect(facts && typeof facts === 'object', 'facts are built').toBeTruthy();
-    expect(JSON.stringify(holding(facts)), 'the paths that hold the command').toBe('[]');
+    assert.ok(facts && typeof facts === 'object', 'facts are built');
+    assert.deepStrictEqual(holding(facts), [], 'the paths that hold the command');
   });
 
   test('every guard on the Bash chains, run as a spy over the command, gets facts that hold it nowhere', async () => {
@@ -45,7 +46,7 @@ describe('no-command-text: the facts a guard gets', () => {
     ]) {
       await runChain(io, {}, spies(guards), call);
     }
-    expect(ran.length, `each guard ran, got: ${ran.join(', ')}`).toBe(BASH_GUARDS.length + POST_BASH_GUARDS.length);
-    expect(JSON.stringify(found), 'the guards and paths that held the command').toBe('[]');
+    assert.strictEqual(ran.length, BASH_GUARDS.length + POST_BASH_GUARDS.length, `each guard ran, got: ${ran.join(', ')}`);
+    assert.deepStrictEqual(found, [], 'the guards and paths that held the command');
   });
 });

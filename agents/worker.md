@@ -33,10 +33,10 @@ effort: xhigh
 - A brief may cast you as a pair's role (`docs/agents.md` § Crew sizing).
   - A feature-developer reports a test it believes wrong rather than editing it.
   - A test-developer reports a Contract case it cannot write a failing test for.
-- Scope discipline: no drive-by refactors, no unrequested extras, no "improvements" to adjacent code. A change includes its consequences. Update every consumer your change implies.
+- Scope discipline: fix a problem where it lives and at every site of the same thing (one outside your paths named in the report), and add nothing the brief did not ask for. A change includes its consequences. Update every consumer your change implies.
 - Fix the CLASS, not the instance.
   - A hand-typed thing you find wrong once (a signal list, a path join, a rule block) gets grepped across every package before the fix lands.
-  - Fix the sites your brief covers, and NAME every other site in the report.
+  - Fix every site of the class inside your brief's paths, and NAME in the report each site outside them, so the manager sends it on.
   - That way the class is fixed once instead of one instance at a time.
 
 ## Dispatch contract

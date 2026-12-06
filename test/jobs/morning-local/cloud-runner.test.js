@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { spawnSync } = require('../../lib/platform');
 const { SCRIPT, cleanup, mkWorld, runJob, STALE_RUNNER, plantStaleRunner, pushFromElsewhere, subjects, REFRESH } = require('./helpers');
 
@@ -18,19 +19,15 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     const dest = plantStaleRunner(world);
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(
-      fs.readFileSync(dest, 'utf8'),
-      'the clone carries this checkout’s script, byte for byte',
-    ).toBe(fs.readFileSync(SCRIPT, 'utf8'));
-    expect(subjects(world.tower).includes(REFRESH), `in a commit that says what it is: ${subjects(world.tower).join(' | ')}`).toBeTruthy();
-    expect(subjects(world.homeRemote).includes(REFRESH), 'and the commit reached the home repo').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), fs.readFileSync(SCRIPT, 'utf8'), 'the clone carries this checkout’s script, byte for byte');
+    assert.ok(subjects(world.tower).includes(REFRESH), `in a commit that says what it is: ${subjects(world.tower).join(' | ')}`);
+    assert.ok(subjects(world.homeRemote).includes(REFRESH), 'and the commit reached the home repo');
 
     // Ordering is the whole point: the run the dispatch starts is the consumer
     // of what this step just pushed.
     const logText = world.log();
-    expect(logText.indexOf('seeded the cloud brief') < logText.indexOf('dispatched brief.yml'),
-      `the reconcile lands before the day goes over: ${logText}`).toBeTruthy();
+    assert.ok(logText.indexOf('seeded the cloud brief') < logText.indexOf('dispatched brief.yml'), `the reconcile lands before the day goes over: ${logText}`);
     cleanup(world.root);
   });
 
@@ -41,11 +38,10 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     const written = fs.statSync(dest).mtimeMs;
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(fs.statSync(dest).mtimeMs, 'the file was not rewritten').toBe(written);
-    expect(/runner in .* is current/.test(world.log()), `and the morning says so: ${world.log()}`).toBeTruthy();
-    expect(subjects(world.tower).filter((s) => s === REFRESH).length,
-      `one refresh commit, not one a day: ${subjects(world.tower).join(' | ')}`).toBe(1);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(fs.statSync(dest).mtimeMs, written, 'the file was not rewritten');
+    assert.match(world.log(), /runner in .* is current/, `and the morning says so: ${world.log()}`);
+    assert.strictEqual(subjects(world.tower).filter((s) => s === REFRESH).length, 1, `one refresh commit, not one a day: ${subjects(world.tower).join(' | ')}`);
     cleanup(world.root);
   });
 
@@ -58,19 +54,15 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     pushFromElsewhere(world, 'NOTE.md', 'somebody else was here\n');
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(fs.existsSync(path.join(world.tower, 'NOTE.md')), 'the clone carries what the remote had moved on to').toBeTruthy();
-    expect(
-      fs.readFileSync(dest, 'utf8'),
-      'the runner was refreshed on top of it',
-    ).toBe(fs.readFileSync(SCRIPT, 'utf8'));
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.ok(fs.existsSync(path.join(world.tower, 'NOTE.md')), 'the clone carries what the remote had moved on to');
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), fs.readFileSync(SCRIPT, 'utf8'), 'the runner was refreshed on top of it');
     // Read off the reconcile's own log block, the first one the morning writes:
     // the later publish would carry a wedged commit out and hide the bug, so
     // the step has to push what it commits, in the step that committed it.
     const reconcile = world.log().split(/--- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ---/)[1] || '';
-    expect(!/could not push/.test(reconcile),
-      `and it pushed under its own step rather than wedging in the clone: ${reconcile}`).toBeTruthy();
-    expect(subjects(world.homeRemote).includes(REFRESH), 'the refresh reached the home repo').toBeTruthy();
+    assert.doesNotMatch(reconcile, /could not push/, `and it pushed under its own step rather than wedging in the clone: ${reconcile}`);
+    assert.ok(subjects(world.homeRemote).includes(REFRESH), 'the refresh reached the home repo');
     cleanup(world.root);
   });
 
@@ -87,12 +79,11 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     git('-c', 'user.name=local', '-c', 'user.email=local@localhost', 'commit', '-q', '-m', 'chore: a local edit');
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(/^runner: .*could not catch up with its upstream/m.test(world.log()), `the morning names the skip: ${world.log()}`).toBeTruthy();
-    expect(fs.readFileSync(dest, 'utf8'), 'and nothing was seeded into a clone that cannot push').toBe(STALE_RUNNER);
-    expect(!subjects(world.tower).includes(REFRESH),
-      `no commit it could never push: ${subjects(world.tower).join(' | ')}`).toBeTruthy();
-    expect(world.dispatched().length, 'the morning carries on regardless').toBe(1);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.match(world.log(), /^runner: .*could not catch up with its upstream/m, `the morning names the skip: ${world.log()}`);
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), STALE_RUNNER, 'and nothing was seeded into a clone that cannot push');
+    assert.ok(!subjects(world.tower).includes(REFRESH), `no commit it could never push: ${subjects(world.tower).join(' | ')}`);
+    assert.strictEqual(world.dispatched().length, 1, 'the morning carries on regardless');
     cleanup(world.root);
   });
 
@@ -101,11 +92,11 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     // a machine that has not run `workkit setup` hears one line.
     const world = mkWorld({ home: 'owner/private-home', dispatch: true });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(/runner: nothing is cloned at .*tower/.test(world.log()), `the log names the skip: ${world.log()}`).toBeTruthy();
-    expect(!fs.existsSync(world.tower), 'and nothing was cloned to make it go away').toBeTruthy();
-    expect(fs.existsSync(world.nightlyLog), 'the summaries step still ran').toBeTruthy();
-    expect(world.dispatched().length, 'and the day still went over').toBe(1);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.match(world.log(), /runner: nothing is cloned at .*tower/, `the log names the skip: ${world.log()}`);
+    assert.ok(!fs.existsSync(world.tower), 'and nothing was cloned to make it go away');
+    assert.ok(fs.existsSync(world.nightlyLog), 'the summaries step still ran');
+    assert.strictEqual(world.dispatched().length, 1, 'and the day still went over');
     cleanup(world.root);
   });
 
@@ -113,8 +104,8 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     const world = mkWorld({ home: 'owner/private-home', dispatch: true, homeClone: true });
     const dest = plantStaleRunner(world);
     runJob(world, ['hello']);
-    expect(fs.readFileSync(dest, 'utf8'), 'the clone was left exactly as it was').toBe(STALE_RUNNER);
-    expect(!/runner:/.test(world.log()), `and the step never ran: ${world.log()}`).toBeTruthy();
+    assert.strictEqual(fs.readFileSync(dest, 'utf8'), STALE_RUNNER, 'the clone was left exactly as it was');
+    assert.doesNotMatch(world.log(), /runner:/, `and the step never ran: ${world.log()}`);
     cleanup(world.root);
   });
 });

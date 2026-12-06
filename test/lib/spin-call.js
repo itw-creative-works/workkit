@@ -8,8 +8,9 @@
 const fs = require('fs');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
+const assert = require('node:assert/strict');
 const {
-  start, until, mkTmp, SPAWN_DEADLINE,
+  start, mkTmp, SPAWN_DEADLINE,
 } = require('./harness');
 const { jsPath, RUN_JS } = require('./platform');
 const { escapeRegex } = require('../../workflow/lib/regex');
@@ -107,20 +108,23 @@ const spinArgs = (mode, dir) => {
  * handed back, written to a file). With <frames>, the call holds until that many frames reached the stream
  * they are watched on, then is released; with none it is released before the start. <terminal> is a file
  * the logger's terminal device stands in for: WK_COMMAND_TERMINAL names it, and the frames are watched there.
+ * @param {object} t the case's context, whose waitFor waits
  * @param {string} mode
  * @param {{env: object, frames?: number, terminal?: string}} opts
- * @returns {Promise<{status: ?number, timedOut: boolean, stdout: string, stderr: string, drawn: string, answers: ?object}>}
- *   `drawn` is what reached the <terminal> file
+ * @returns {Promise<{status: ?number, timedOut: boolean, stdout: string, stderr: string, drawn: string, answers: ?object}>} `drawn` what reached <terminal>
  */
-const driveSpin = async (mode, { env, frames = 0, terminal = null }) => {
+const driveSpin = async (t, mode, { env, frames = 0, terminal = null }) => {
   const dir = mkTmp('spin-call-');
   const { args, release, answers } = spinArgs(mode, dir);
   if (!frames) fs.writeFileSync(release, '');
   const call = start(process.execPath, args, { env: terminal ? { ...env, WK_COMMAND_TERMINAL: terminal } : env });
   const watched = () => (terminal ? readOr(terminal) : call.stderr());
   if (frames) {
-    await until(() => framesIn(watched()).length >= frames);
-    fs.writeFileSync(release, '');
+    try {
+      await t.waitFor(() => assert.ok(framesIn(watched()).length >= frames, `${frames} frames drawn, got: ${JSON.stringify(watched())}`), { timeout: SPAWN_DEADLINE });
+    } finally {
+      fs.writeFileSync(release, '');
+    }
   }
   const { status, timedOut } = await call.done;
   return {
@@ -153,12 +157,13 @@ const secondsOf = (frame) => Number(stripVTControlCharacters(frame).match(/\((\d
  * showing at least <counts> different seconds, <key> is typed; once it answered, the stdin is closed. <terminal>
  * is a file standing in for the logger's terminal device, as driveSpin's: WK_COMMAND_TERMINAL names it, and the
  * frames are watched there.
+ * @param {object} t the case's context, whose waitFor waits
  * @param {string} key
  * @param {{env: object, frames?: number, counts?: number, terminal?: string}} opts
  * @returns {Promise<{status: ?number, timedOut: boolean, stderr: string, frames: string[], drawn: string}>}
  *   `frames` the countdown's, `drawn` what reached the <terminal> file
  */
-const drivePoll = async (key, {
+const drivePoll = async (t, key, {
   env, frames = 1, counts = 1, terminal = null,
 }) => {
   const call = start(process.execPath, ['-e', POLLER, String(POLL_SECONDS)], {
@@ -166,10 +171,16 @@ const drivePoll = async (key, {
   });
   const watched = () => (terminal ? readOr(terminal) : call.stderr());
   const drawn = () => framesIn(watched(), `${POLL_MESSAGE}...`);
-  await until(() => drawn().length >= frames && new Set(drawn().map(secondsOf)).size >= counts);
-  call.child.stdin.write(key);
-  await until(() => call.stderr().includes('answer: '));
-  call.child.stdin.end();
+  try {
+    await t.waitFor(() => assert.ok(
+      drawn().length >= frames && new Set(drawn().map(secondsOf)).size >= counts,
+      `${frames} frames over ${counts} seconds drawn, got: ${JSON.stringify(watched())}`,
+    ), { timeout: SPAWN_DEADLINE });
+    call.child.stdin.write(key);
+    await t.waitFor(() => assert.ok(call.stderr().includes('answer: '), `the poll answered, got: ${JSON.stringify(call.stderr())}`), { timeout: SPAWN_DEADLINE });
+  } finally {
+    call.child.stdin.end();
+  }
   const { status, timedOut } = await call.done;
   return {
     status, timedOut, stderr: call.stderr(), frames: drawn(), drawn: terminal ? readOr(terminal) : '',

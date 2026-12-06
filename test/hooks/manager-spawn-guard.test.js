@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 const { mods, textOf, mergedSettings } = require('../lib/mods-inputs');
 
 const ladder = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hooks', 'manager', 'resources', 'ladder.json'), 'utf8'));
@@ -19,44 +20,44 @@ describe('manager-spawn-guard: rule 1, a hand-passed model on a class spawn', ()
     for (const name of cls === 'advisor' ? [cls, `workkit:${cls}`] : [cls]) {
       test(`${name} with model: haiku warns`, () => {
         const msg = warn(name, 'haiku');
-        expect(msg.includes('manager:resolver'), `warning lacks the rule: ${msg}`).toBeTruthy();
-        expect(msg.includes(cls), `warning lacks the class: ${msg}`).toBeTruthy();
+        assert.ok(msg.includes('manager:resolver'), `warning lacks the rule: ${msg}`);
+        assert.ok(msg.includes(cls), `warning lacks the class: ${msg}`);
       });
     }
   }
   test('advise mode asks for the model param, so it does not warn', () => {
-    expect(warn('workkit:worker', 'opus', MODELS.opus, config({ version: 1, manager: { mode: 'advise' } })), 'silent').toBe('');
+    assert.strictEqual(warn('workkit:worker', 'opus', MODELS.opus, config({ version: 1, manager: { mode: 'advise' } })), '', 'silent');
   });
 });
 
 describe('manager-spawn-guard: rule 2, the advisor in a frontier session', () => {
   test('workkit:advisor from a frontier session warns the same', () => {
-    expect(warn('workkit:advisor', undefined, MODELS.fable).includes('redundant'), 'warns').toBeTruthy();
+    assert.ok(warn('workkit:advisor', undefined, MODELS.fable).includes('redundant'), 'warns');
   });
   test('an advisor spawn from an opus session is silent', () => {
-    expect(warn('advisor', undefined, MODELS.opus), 'silent').toBe('');
+    assert.strictEqual(warn('advisor', undefined, MODELS.opus), '', 'silent');
   });
   test('an unknown session model is silent (no cache, no transcript)', () => {
-    expect(warn('advisor', undefined, ''), 'silent').toBe('');
+    assert.strictEqual(warn('advisor', undefined, ''), '', 'silent');
   });
   test('a worker spawn from a frontier session is silent', () => {
-    expect(warn('worker', undefined, MODELS.fable), 'silent').toBe('');
+    assert.strictEqual(warn('worker', undefined, MODELS.fable), '', 'silent');
   });
   test('both rules at once produce one combined warning', () => {
     const msg = warn('advisor', 'haiku', MODELS.fable);
-    expect(msg.includes('manager:resolver'), msg).toBeTruthy();
-    expect(msg.includes('redundant'), msg).toBeTruthy();
-    expect(msg.split('manager:spawn-guard').length, 'the prefix appears once').toBe(2);
+    assert.ok(msg.includes('manager:resolver'), msg);
+    assert.ok(msg.includes('redundant'), msg);
+    assert.strictEqual(msg.split('manager:spawn-guard').length, 2, 'the prefix appears once');
   });
 });
 
 describe('manager-spawn-guard: silence everywhere else', () => {
   for (const type of ['Explore', 'workkit:reviewer']) {
     test(`subagent_type ${type} (with a model param) is silent`, () => {
-      expect(warn(type, 'haiku'), 'silent').toBe('');
+      assert.strictEqual(warn(type, 'haiku'), '', 'silent');
     });
   }
   test('enabled: false silences the guard', () => {
-    expect(warn('worker', 'haiku', MODELS.opus, config({ version: 1, manager: { enabled: false } })), 'silent').toBe('');
+    assert.strictEqual(warn('worker', 'haiku', MODELS.opus, config({ version: 1, manager: { enabled: false } })), '', 'silent');
   });
 });

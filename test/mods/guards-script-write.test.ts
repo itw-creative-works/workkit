@@ -6,7 +6,7 @@
 // and real shell spellings is test/hooks/script-write.test.js.
 
 import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, contextOf, hooksLog, kitLogs, REPO, PLAIN, HOME, SID, OPTED_IN } from '../lib/mod-world.ts'
+import { mkWorld, contextOf, hooksLog, kitLogs, REPO, PLAIN, SID, OPTED_IN } from '../lib/mod-world.ts'
 
 const OTHER = '/w/other'
 const LINK = '[#4](https://github.com/o/r/issues/4)'
@@ -70,11 +70,38 @@ describe('safety:script-write: the disk check after a Bash call', () => {
     expect(lintRuns(w)).toEqual([`${REPO}/CHANGELOG.md`])
   })
 
-  test('a start mark that fails to write: one line is logged and the call still runs', async ($, on) => {
-    const w = mkWorld(on, { unwritable: [`${HOME}/.workkit/markers/claude-call-start`] })
+  test('case 1.7: a call record the store refuses: the one skipped-checks line is logged and the call still runs', async ($, on) => {
+    const w = mkWorld(on, { storeFails: true })
     await call($, 'ls')
     expect(w.toolRan?.command).toBe('ls')
-    expect(kitLogs(w)).toHaveLength(1)
+    const logged = kitLogs(w)
+    expect(logged).toHaveLength(1)
+    expect(logged[0].startsWith('workkit: the after-call checks will be skipped for this Bash call, since its mark could not be written:')).toBe(true)
+  })
+
+  test('a Post in an opted-in repo whose call left no record: the write goes unchecked and the one not-found line is logged', async ($, on) => {
+    const w = mkWorld(on, { lint: LINT_FAILS, files: { [`${REPO}/CHANGELOG.md`]: DOC } })
+    wrote(w, REPO, 'CHANGELOG.md', BAD)
+    expect(contextOf(await post($, 'ls'))).toBe('')
+    expect(kitLogs(w)).toEqual(['workkit: the after-call checks were skipped for this Bash call, since its mark was not found'])
+  })
+
+  test('a call record the store refuses, then its Post in an opted-in repo: one cause, one line, the not-found line silent', async ($, on) => {
+    const w = mkWorld(on, { storeFails: true })
+    await call($, 'ls')
+    await post($, 'ls')
+    const logged = kitLogs(w)
+    expect(logged).toHaveLength(1)
+    expect(logged[0].startsWith('workkit: the after-call checks will be skipped for this Bash call, since its mark could not be written:')).toBe(true)
+  })
+
+  test('a call with its record, a Post with no tool_use_id, and a Post in a plain folder with no record: no not-found line', async ($, on) => {
+    const w = mkWorld(on)
+    await call($, 'ls')
+    await post($, 'ls')
+    await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: {}, session_id: SID, cwd: REPO })
+    await post($, 'ls', PLAIN)
+    expect(kitLogs(w)).toEqual([])
   })
 
   test('classic.PostToolUseFailure: a failed call that wrote the same file gets the same notice', async ($, on) => {

@@ -5,8 +5,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, after, expect,
+  describe, test, after,
 } = require('../../lib/harness');
 const { runResult } = require('../../lib/mods-inputs');
 const { speak } = require('../../lib/speak');
@@ -20,17 +21,17 @@ describe('workflow:standards: healing a repo', () => {
   test('unstandardized repo: heals it and reports what changed', () => {
     const repo = makeRepo();
     const ctx = say({ participation: 'enabled' }, heal(repo));
-    expect(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the engine healed the repo').toBeTruthy();
-    expect(ctx.includes('issue forms'), `reports the forms, got: ${ctx}`).toBeTruthy();
-    expect(ctx.includes('gitignore'), `reports the gitignore heal, got: ${ctx}`).toBeTruthy();
-    expect(!ctx.includes('\x1b'), 'no ANSI colors').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the engine healed the repo');
+    assert.ok(ctx.includes('issue forms'), `reports the forms, got: ${ctx}`);
+    assert.ok(ctx.includes('gitignore'), `reports the gitignore heal, got: ${ctx}`);
+    assert.ok(!ctx.includes('\x1b'), 'no ANSI colors');
     cleanup(repo);
   });
 
   test('already-standardized repo: silent (skips are not news)', () => {
     const repo = makeRepo();
-    expect(say({ participation: 'enabled' }, heal(repo)).length > 0, 'the first heal reported').toBeTruthy();
-    expect(say({ participation: 'enabled' }, heal(repo)), 'an all-skip run stays silent').toBe('');
+    assert.ok(say({ participation: 'enabled' }, heal(repo)).length > 0, 'the first heal reported');
+    assert.strictEqual(say({ participation: 'enabled' }, heal(repo)), '', 'an all-skip run stays silent');
     cleanup(repo);
   });
 
@@ -39,8 +40,8 @@ describe('workflow:standards: healing a repo', () => {
   test('a raw line from a child tool is not relayed as a heal action', () => {
     const result = runResult({ stderr: '  ✓ gitignore: added .workkit/*\ncp: /nowhere/thing: No such file or directory\n' });
     const ctx = say({ participation: 'enabled' }, result);
-    expect(ctx.includes('gitignore: added'), `the engine's own line is relayed, got: ${ctx}`).toBeTruthy();
-    expect(!ctx.includes('cp:'), `and the child tool's is not, got: ${ctx}`).toBeTruthy();
+    assert.ok(ctx.includes('gitignore: added'), `the engine's own line is relayed, got: ${ctx}`);
+    assert.ok(!ctx.includes('cp:'), `and the child tool's is not, got: ${ctx}`);
   });
 
   // A real logger line through the relay, so the shape it filters on can never
@@ -48,6 +49,6 @@ describe('workflow:standards: healing a repo', () => {
   test('the relay\'s pattern matches a line the engine really prints', () => {
     const said = speak(["v.ok('engine: linked a to b');"], { PATH: BASE_PATH, WK_LOG_INDENT: '  ', WK_LOG_STDERR: '1' });
     const ctx = say({ participation: 'enabled' }, runResult({ stdout: said.stdout, stderr: said.stderr }));
-    expect(ctx.split('\n').includes('engine: linked a to b'), `relayed whole, indent and glyph off, got: ${JSON.stringify(ctx)}`).toBeTruthy();
+    assert.ok(ctx.split('\n').includes('engine: linked a to b'), `relayed whole, indent and glyph off, got: ${JSON.stringify(ctx)}`);
   });
 });

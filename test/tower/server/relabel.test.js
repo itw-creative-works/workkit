@@ -3,7 +3,8 @@
 // The shared prologue (the world factory, the server start, the request helpers) is ./helpers.js.
 //
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { execError } = require('../../lib/gh');
 const {
   MOVE_STATUSES, cleanup, SLUG, mkWorld, start, getJson, postJson, raw, ghCalls,
@@ -21,17 +22,17 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, validMove);
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'moved').toBe(true);
-    expect(body.status, 'the status it now carries').toBe('blocked');
-    expect(body.number, 'on the issue that was dragged').toBe(17);
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'moved');
+    assert.strictEqual(body.status, 'blocked', 'the status it now carries');
+    assert.strictEqual(body.number, 17, 'on the issue that was dragged');
     const [call] = ghCalls(w, 'issue');
-    expect(call.join(' '), 'ARGV, not a shell string - and both halves of the move in ONE call, so the issue never carries two statuses').toBe(`gh issue edit 17 --repo ${SLUG} --remove-label status:specced --add-label status:blocked`);
+    assert.deepStrictEqual(call, ['gh', 'issue', 'edit', '17', '--repo', SLUG, '--remove-label', 'status:specced', '--add-label', 'status:blocked'], 'ARGV, not a shell string - and both halves of the move in ONE call, so the issue never carries two statuses');
     cleanup(w.root);
   });
 
   test('the vocabulary is the label SSOT’s own seven, never a second copy', () => {
-    expect(MOVE_STATUSES.join(','), 'the pipeline, in its own order').toBe('inbox,specced,building,qa,complete,blocked,backlog');
+    assert.deepStrictEqual(MOVE_STATUSES, ['inbox', 'specced', 'building', 'qa', 'complete', 'blocked', 'backlog'], 'the pipeline, in its own order');
   });
 
   test('a move into status:building is a valid move - in-flight work is a column like any other', async (t) => {
@@ -39,10 +40,10 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, to: 'building' });
-    expect(status, 'ok').toBe(200);
-    expect(body.status, 'the status it now carries').toBe('building');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.status, 'building', 'the status it now carries');
     const [call] = ghCalls(w, 'issue');
-    expect(call.join(' '), 'the flip that starts the work is one call, like every other move').toBe(`gh issue edit 17 --repo ${SLUG} --remove-label status:specced --add-label status:building`);
+    assert.deepStrictEqual(call, ['gh', 'issue', 'edit', '17', '--repo', SLUG, '--remove-label', 'status:specced', '--add-label', 'status:building'], 'the flip that starts the work is one call, like every other move');
     cleanup(w.root);
   });
 
@@ -51,8 +52,8 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, from: 'building', to: 'blocked' });
-    expect(status, 'ok').toBe(200);
-    expect(body.status, 'a question mid-build is still a question').toBe('blocked');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.status, 'blocked', 'a question mid-build is still a question');
     cleanup(w.root);
   });
 
@@ -62,10 +63,10 @@ describe('tower/api/server: the board’s relabel write path', () => {
     t.after(() => c.stop());
     for (const number of [0, -3, 2.5, '17', null, undefined]) {
       const { status, body } = await postJson(c, MOVE, { ...validMove, number });
-      expect(status, `${JSON.stringify(number)} is rejected`).toBe(400);
-      expect(/positive integer/.test(body.reason), 'and the reason says what one is').toBeTruthy();
+      assert.strictEqual(status, 400, `${JSON.stringify(number)} is rejected`);
+      assert.match(body.reason, /positive integer/, 'and the reason says what one is');
     }
-    expect(ghCalls(w, 'issue').length, 'gh never ran against any of them').toBe(0);
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran against any of them');
     cleanup(w.root);
   });
 
@@ -75,10 +76,10 @@ describe('tower/api/server: the board’s relabel write path', () => {
     t.after(() => c.stop());
     for (const repo of ['', 'nope', 'owner/name/extra', 'owner/name;rm -rf /', '../../etc/passwd', 42]) {
       const { status, body } = await postJson(c, MOVE, { ...validMove, repo });
-      expect(status, `${JSON.stringify(repo)} is rejected`).toBe(400);
-      expect(/not a repository slug/.test(body.reason), 'on its shape alone').toBeTruthy();
+      assert.strictEqual(status, 400, `${JSON.stringify(repo)} is rejected`);
+      assert.match(body.reason, /not a repository slug/, 'on its shape alone');
     }
-    expect(ghCalls(w, 'issue').length, 'gh never ran').toBe(0);
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran');
     cleanup(w.root);
   });
 
@@ -87,9 +88,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, repo: 'someone/else' });
-    expect(status, 'the shape test is the first gate, not the only one').toBe(400);
-    expect(/unknown repo/.test(body.reason), 'the roster is what a repo is judged against').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'gh never ran against an arbitrary repository').toBe(0);
+    assert.strictEqual(status, 400, 'the shape test is the first gate, not the only one');
+    assert.match(body.reason, /unknown repo/, 'the roster is what a repo is judged against');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran against an arbitrary repository');
     cleanup(w.root);
   });
 
@@ -98,14 +99,14 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const bad = await postJson(c, MOVE, { ...validMove, to: 'shipped' });
-    expect(bad.status, 'an invented status is not one').toBe(400);
-    expect(/to is not a status/.test(bad.body.reason), 'and the end it was on is named').toBeTruthy();
+    assert.strictEqual(bad.status, 400, 'an invented status is not one');
+    assert.match(bad.body.reason, /to is not a status/, 'and the end it was on is named');
     const worse = await postJson(c, MOVE, { ...validMove, from: '' });
-    expect(worse.status, 'and neither is none at all - the No-status column is not a move').toBe(400);
-    expect(/from is not a status/.test(worse.body.reason), 'named too').toBeTruthy();
+    assert.strictEqual(worse.status, 400, 'and neither is none at all - the No-status column is not a move');
+    assert.match(worse.body.reason, /from is not a status/, 'named too');
     const label = await postJson(c, MOVE, { ...validMove, to: 'status:backlog' });
-    expect(label.status, 'the value is a status, not a whole label').toBe(400);
-    expect(ghCalls(w, 'issue').length, 'gh never ran').toBe(0);
+    assert.strictEqual(label.status, 400, 'the value is a status, not a whole label');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran');
     cleanup(w.root);
   });
 
@@ -114,9 +115,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, to: 'specced' });
-    expect(status, 'nothing to change').toBe(400);
-    expect(/already status:specced/.test(body.reason), 'and it says so').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'a no-op never becomes a write').toBe(0);
+    assert.strictEqual(status, 400, 'nothing to change');
+    assert.match(body.reason, /already status:specced/, 'and it says so');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'a no-op never becomes a write');
     cleanup(w.root);
   });
 
@@ -125,9 +126,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status } = await postJson(c, MOVE, { ...validMove, repo: SLUG.toUpperCase() });
-    expect(status, 'GitHub names are case-insensitive').toBe(200);
+    assert.strictEqual(status, 200, 'GitHub names are case-insensitive');
     const [call] = ghCalls(w, 'issue');
-    expect(call[call.indexOf('--repo') + 1], 'gh receives the roster spelling, not the caller’s').toBe(SLUG);
+    assert.strictEqual(call[call.indexOf('--repo') + 1], SLUG, 'gh receives the roster spelling, not the caller’s');
     cleanup(w.root);
   });
 
@@ -138,9 +139,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, validMove);
-    expect(status, 'the tower stays up').toBe(200);
-    expect(body.ok, 'not moved').toBe(false);
-    expect(/could not add label/.test(body.reason), 'the underlying message survives').toBeTruthy();
+    assert.strictEqual(status, 200, 'the tower stays up');
+    assert.strictEqual(body.ok, false, 'not moved');
+    assert.match(body.reason, /could not add label/, 'the underlying message survives');
     cleanup(w.root);
   });
 
@@ -158,13 +159,13 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, from: 'qa', to: 'complete' });
-    expect(status, 'soft, like the other refusals gh is reached for - the page reverts the card on the body').toBe(200);
-    expect(body.ok, 'the gate refused it').toBe(false);
-    expect(/no comment whose line starts with "Proof:"/.test(body.reason), `the reason names what is missing, got: ${body.reason}`).toBeTruthy();
-    expect(/Park it with a Proof: comment first/.test(body.reason), 'and the fix that exists').toBeTruthy();
-    expect(moveCalls(w, 'edit').length, 'the drag is not a door around the hooks').toBe(0);
+    assert.strictEqual(status, 200, 'soft, like the other refusals gh is reached for - the page reverts the card on the body');
+    assert.strictEqual(body.ok, false, 'the gate refused it');
+    assert.match(body.reason, /no comment whose line starts with "Proof:"/, `the reason names what is missing, got: ${body.reason}`);
+    assert.match(body.reason, /Park it with a Proof: comment first/, 'and the fix that exists');
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'the drag is not a door around the hooks');
     const [view] = moveCalls(w, 'view');
-    expect(view.join(' '), 'one read of the issue\u2019s own comments, the same read safety:proof-guard makes (hooks/mods/proof-guard.js)').toBe(`gh issue view 17 --repo ${SLUG} --json comments`);
+    assert.deepStrictEqual(view, ['gh', 'issue', 'view', '17', '--repo', SLUG, '--json', 'comments'], 'one read of the issue\u2019s own comments, the same read safety:proof-guard makes (hooks/mods/proof-guard.js)');
     cleanup(w.root);
   });
 
@@ -176,11 +177,11 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, from: 'qa', to: 'complete' });
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'the item is proved').toBe(true);
-    expect(body.status, 'and the card lands').toBe('complete');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'the item is proved');
+    assert.strictEqual(body.status, 'complete', 'and the card lands');
     const [edit] = moveCalls(w, 'edit');
-    expect(edit.join(' '), 'the ordinary move, after the gate said yes').toBe(`gh issue edit 17 --repo ${SLUG} --remove-label status:qa --add-label status:complete`);
+    assert.deepStrictEqual(edit, ['gh', 'issue', 'edit', '17', '--repo', SLUG, '--remove-label', 'status:qa', '--add-label', 'status:complete'], 'the ordinary move, after the gate said yes');
     cleanup(w.root);
   });
 
@@ -190,11 +191,11 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, { ...validMove, from: 'qa', to: 'complete' });
-    expect(status, 'the tower stays up').toBe(200);
-    expect(body.ok, 'and the move did not land').toBe(false);
-    expect(/could not be read/.test(body.reason), `the reason says the question could not be asked, got: ${body.reason}`).toBeTruthy();
-    expect(/could not resolve to an Issue/.test(body.reason), 'carrying gh\u2019s own message').toBeTruthy();
-    expect(moveCalls(w, 'edit').length, 'nothing was written').toBe(0);
+    assert.strictEqual(status, 200, 'the tower stays up');
+    assert.strictEqual(body.ok, false, 'and the move did not land');
+    assert.match(body.reason, /could not be read/, `the reason says the question could not be asked, got: ${body.reason}`);
+    assert.match(body.reason, /could not resolve to an Issue/, 'carrying gh\u2019s own message');
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'nothing was written');
     cleanup(w.root);
   });
 
@@ -204,9 +205,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await postJson(c, MOVE, { ...validMove, from: 'qa', to: 'complete' });
-    expect(body.ok, 'an answer that does not parse is not a proof').toBe(false);
-    expect(/could not be read/.test(body.reason), `and says so, got: ${body.reason}`).toBeTruthy();
-    expect(moveCalls(w, 'edit').length, 'nothing was written').toBe(0);
+    assert.strictEqual(body.ok, false, 'an answer that does not parse is not a proof');
+    assert.match(body.reason, /could not be read/, `and says so, got: ${body.reason}`);
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'nothing was written');
     cleanup(w.root);
   });
 
@@ -216,10 +217,10 @@ describe('tower/api/server: the board’s relabel write path', () => {
     t.after(() => c.stop());
     for (const to of ['building', 'qa', 'blocked', 'backlog']) {
       const { body } = await postJson(c, MOVE, { ...validMove, from: 'inbox', to });
-      expect(body.ok, `a move to ${to} is not a gated one`).toBe(true);
+      assert.strictEqual(body.ok, true, `a move to ${to} is not a gated one`);
     }
-    expect(moveCalls(w, 'view').length, 'only the two gated flips pay for a read - no comments, no body').toBe(0);
-    expect(moveCalls(w, 'edit').length, 'and every one of them was written').toBe(4);
+    assert.strictEqual(moveCalls(w, 'view').length, 0, 'only the two gated flips pay for a read - no comments, no body');
+    assert.strictEqual(moveCalls(w, 'edit').length, 4, 'and every one of them was written');
     cleanup(w.root);
   });
 
@@ -241,14 +242,14 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, toSpecced);
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'the Spec carries its Contract, past a fenced ## line').toBe(true);
-    expect(body.status, 'and the card lands').toBe('specced');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'the Spec carries its Contract, past a fenced ## line');
+    assert.strictEqual(body.status, 'specced', 'and the card lands');
     const views = moveCalls(w, 'view');
-    expect(views.length, 'one read').toBe(1);
-    expect(views[0].join(' '), 'of the issue’s own body, the same read safety:spec-guard makes').toBe(`gh issue view 17 --repo ${SLUG} --json body`);
+    assert.strictEqual(views.length, 1, 'one read');
+    assert.deepStrictEqual(views[0], ['gh', 'issue', 'view', '17', '--repo', SLUG, '--json', 'body'], 'of the issue’s own body, the same read safety:spec-guard makes');
     const [edit] = moveCalls(w, 'edit');
-    expect(edit && edit.join(' '), 'the ordinary move, after the gate said yes').toBe(`gh issue edit 17 --repo ${SLUG} --remove-label status:inbox --add-label status:specced`);
+    assert.deepStrictEqual(edit, ['gh', 'issue', 'edit', '17', '--repo', SLUG, '--remove-label', 'status:inbox', '--add-label', 'status:specced'], 'the ordinary move, after the gate said yes');
     cleanup(w.root);
   });
 
@@ -258,9 +259,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, toSpecced);
-    expect(status, 'ok').toBe(200);
-    expect(body.ok, 'None needed: small item. is a whole Spec').toBe(true);
-    expect(moveCalls(w, 'edit').length, 'and the move was written').toBe(1);
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(body.ok, true, 'None needed: small item. is a whole Spec');
+    assert.strictEqual(moveCalls(w, 'edit').length, 1, 'and the move was written');
     cleanup(w.root);
   });
 
@@ -270,8 +271,8 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await postJson(c, MOVE, toSpecced);
-    expect(body.ok, 'the line is judged trimmed, CRLF read as LF').toBe(true);
-    expect(moveCalls(w, 'edit').length, 'and the move was written').toBe(1);
+    assert.strictEqual(body.ok, true, 'the line is judged trimmed, CRLF read as LF');
+    assert.strictEqual(moveCalls(w, 'edit').length, 1, 'and the move was written');
     cleanup(w.root);
   });
 
@@ -281,11 +282,11 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, toSpecced);
-    expect(status, 'soft, like the proof refusal - the page reverts the card on the body').toBe(200);
-    expect(body.ok, 'the gate refused it - a Contract outside the Spec does not count').toBe(false);
-    expect(body.reason, 'the reason names what is missing and the fix').toBe(CONTRACT_REASON);
-    expect(moveCalls(w, 'view').length, 'the body was read').toBe(1);
-    expect(moveCalls(w, 'edit').length, 'the drag is not a door around safety:spec-guard').toBe(0);
+    assert.strictEqual(status, 200, 'soft, like the proof refusal - the page reverts the card on the body');
+    assert.strictEqual(body.ok, false, 'the gate refused it - a Contract outside the Spec does not count');
+    assert.strictEqual(body.reason, CONTRACT_REASON, 'the reason names what is missing and the fix');
+    assert.strictEqual(moveCalls(w, 'view').length, 1, 'the body was read');
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'the drag is not a door around safety:spec-guard');
     cleanup(w.root);
   });
 
@@ -295,10 +296,10 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, toSpecced);
-    expect(status, 'soft, like the proof refusal - the page reverts the card on the body').toBe(200);
-    expect(body.ok, 'nothing to be specced on').toBe(false);
-    expect(body.reason, 'and the reason says so').toBe(NO_SPEC_REASON);
-    expect(moveCalls(w, 'edit').length, 'nothing was written').toBe(0);
+    assert.strictEqual(status, 200, 'soft, like the proof refusal - the page reverts the card on the body');
+    assert.strictEqual(body.ok, false, 'nothing to be specced on');
+    assert.strictEqual(body.reason, NO_SPEC_REASON, 'and the reason says so');
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'nothing was written');
     cleanup(w.root);
   });
 
@@ -308,12 +309,12 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, toSpecced);
-    expect(status, 'the tower stays up').toBe(200);
-    expect(body.ok, 'and the move did not land').toBe(false);
-    expect(/could not be read/.test(body.reason), `the reason says the question could not be asked, got: ${body.reason}`).toBeTruthy();
-    expect(/status:specced/.test(body.reason), 'names the move it refused').toBeTruthy();
-    expect(/could not resolve to an Issue/.test(body.reason), 'carrying gh’s own message').toBeTruthy();
-    expect(moveCalls(w, 'edit').length, 'nothing was written').toBe(0);
+    assert.strictEqual(status, 200, 'the tower stays up');
+    assert.strictEqual(body.ok, false, 'and the move did not land');
+    assert.match(body.reason, /could not be read/, `the reason says the question could not be asked, got: ${body.reason}`);
+    assert.match(body.reason, /status:specced/, 'names the move it refused');
+    assert.match(body.reason, /could not resolve to an Issue/, 'carrying gh’s own message');
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'nothing was written');
     cleanup(w.root);
   });
 
@@ -323,10 +324,10 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { body } = await postJson(c, MOVE, toSpecced);
-    expect(body.ok, 'an answer that does not parse is not a Spec').toBe(false);
-    expect(/could not be read/.test(body.reason), `and says so, got: ${body.reason}`).toBeTruthy();
-    expect(/status:specced/.test(body.reason), 'naming the move it refused').toBeTruthy();
-    expect(moveCalls(w, 'edit').length, 'nothing was written').toBe(0);
+    assert.strictEqual(body.ok, false, 'an answer that does not parse is not a Spec');
+    assert.match(body.reason, /could not be read/, `and says so, got: ${body.reason}`);
+    assert.match(body.reason, /status:specced/, 'naming the move it refused');
+    assert.strictEqual(moveCalls(w, 'edit').length, 0, 'nothing was written');
     cleanup(w.root);
   });
 
@@ -344,9 +345,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
         'access-control-request-headers': 'content-type',
       },
     });
-    expect(res.status, 'answered, not 405').toBe(204);
-    expect(/POST/.test(res.headers['access-control-allow-methods']), 'the write method is allowed').toBeTruthy();
-    expect(res.headers['access-control-allow-origin'], 'for the dashboard origin').toBe('https://localhost:4300');
+    assert.strictEqual(res.status, 204, 'answered, not 405');
+    assert.match(res.headers['access-control-allow-methods'], /POST/, 'the write method is allowed');
+    assert.strictEqual(res.headers['access-control-allow-origin'], 'https://localhost:4300', 'for the dashboard origin');
 
     const wrote = await raw(c, {
       method: 'POST',
@@ -354,8 +355,8 @@ describe('tower/api/server: the board’s relabel write path', () => {
       headers: { host: `127.0.0.1:${c.port}`, origin: 'https://localhost:4300', 'content-type': 'application/json' },
       body: JSON.stringify(validMove),
     });
-    expect(wrote.status, 'and the POST that follows it lands').toBe(200);
-    expect(wrote.headers['access-control-allow-origin'], 'readable to the page').toBe('https://localhost:4300');
+    assert.strictEqual(wrote.status, 200, 'and the POST that follows it lands');
+    assert.strictEqual(wrote.headers['access-control-allow-origin'], 'https://localhost:4300', 'readable to the page');
     cleanup(w.root);
   });
 
@@ -369,8 +370,8 @@ describe('tower/api/server: the board’s relabel write path', () => {
       headers: { host: `127.0.0.1:${c.port}`, origin: 'https://evil.example.com', 'content-type': 'application/json' },
       body: JSON.stringify(validMove),
     });
-    expect(res.status, 'the same gate the read paths and intake pass').toBe(403);
-    expect(ghCalls(w, 'issue').length, 'gh never ran').toBe(0);
+    assert.strictEqual(res.status, 403, 'the same gate the read paths and intake pass');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran');
     cleanup(w.root);
   });
 
@@ -379,9 +380,9 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await postJson(c, MOVE, 'just a string');
-    expect(status, 'rejected').toBe(400);
-    expect(/JSON object/.test(body.reason), 'says what a body is').toBeTruthy();
-    expect(ghCalls(w, 'issue').length, 'gh never ran').toBe(0);
+    assert.strictEqual(status, 400, 'rejected');
+    assert.match(body.reason, /JSON object/, 'says what a body is');
+    assert.strictEqual(ghCalls(w, 'issue').length, 0, 'gh never ran');
     cleanup(w.root);
   });
 
@@ -390,7 +391,7 @@ describe('tower/api/server: the board’s relabel write path', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status } = await getJson(c, MOVE);
-    expect(status, 'there is no such read endpoint').toBe(404);
+    assert.strictEqual(status, 404, 'there is no such read endpoint');
     cleanup(w.root);
   });
 });

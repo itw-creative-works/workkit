@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 // workflow/review/covers.js (`workkit review covers`): does a full-panel review
-// cover the working diff? The full-panel marker (`workkit review mark full`,
-// keyed on the repo root) must be newer than every modified, staged and
-// untracked path but the heal's removal of the retired version key, and than
-// the folder a deleted path left. A diff of that removal or nothing is stale,
-// since commits are unseen. Covered exits 0, stale 1, a failed read 2.
+// cover the working diff? The full-panel time the review marker holds
+// (`workkit review mark full`, keyed on the repo root), none past the marker
+// sweep's 7 days, must be newer than every modified, staged and untracked path
+// but the heal's removal of the retired version key, and than the folder a
+// deleted path left. A diff of that removal or nothing is stale, since commits
+// are unseen. Covered exits 0, stale 1, a failed read 2.
 
 const fs = require('fs');
 const { repoRoot, textAt } = require('../lib/git');
 const { sayAs } = require('../lib/say');
-const { isFile } = require('../lib/lock');
+const { DAY_MS, MARKER_KEEP_DAYS, isFile } = require('../lib/lock');
 const { readOrNull } = require('../lib/read');
 const { home } = require('../lib/records');
 const { workingPaths } = require('../lib/snapshot');
 const { outLine } = require('../public/lib');
-const { reviewFullMarkerPath } = require('../../hooks/mods/markers.js');
+const { reviewFullMs, reviewMarkerPath } = require('../../hooks/mods/markers.js');
 const { versionOnly } = require('../../hooks/mods/commit-gate/checks.js');
 const { repoSettingsFile } = require('../../hooks/mods/settings.js');
 
@@ -59,12 +60,12 @@ const main = async () => {
     return 2;
   }
 
-  const marker = await reviewFullMarkerPath(root, home());
-  if (!isFile(marker)) {
+  const fullMs = reviewFullMs(readOrNull(await reviewMarkerPath(root, home())));
+  if (fullMs === null || Date.now() - fullMs > MARKER_KEEP_DAYS * DAY_MS) {
     out('stale: no full-panel marker');
     return 1;
   }
-  const marked = mtimeS(marker);
+  const marked = Math.floor(fullMs / 1000);
 
   const list = workingPaths(root);
   if (list === null) {
@@ -77,7 +78,7 @@ const main = async () => {
   for (const rel of paths) {
     if (healBookkeeping(root, rel)) continue;
     judged = true;
-    // An edit in the marker's own second may postdate it.
+    // An edit in the full-panel time's own second may postdate it.
     if (mtimeS(standing(root, rel)) >= marked) {
       out(`stale: ${rel}`);
       return 1;

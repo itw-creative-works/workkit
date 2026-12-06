@@ -3,7 +3,8 @@
 // a real git commit through the hooks, is test/scripts/githooks.test.js.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   NOTICE, mkRepo, stage, judge, passes, suiteRan, mkReleaseRepo,
 } = require('./helpers');
@@ -19,7 +20,7 @@ describe('commit-gate: check 5 never stands down silently (issue #155)', () => {
     const r = mkReleaseRepo();
     stage(r, 'README.md', '# docs\n');
     passes(await judge(r, 'docs: readme'), NOTICE.noCode, 'allowed, naming the stand-down and its classification');
-    expect(!suiteRan(r), 'the suite still stands down').toBeTruthy();
+    assert.ok(!suiteRan(r), 'the suite still stands down');
   });
 
   test('nothing staged in a repo with a test script: exit 0, and says why', async () => {

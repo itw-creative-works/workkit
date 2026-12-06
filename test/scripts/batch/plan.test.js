@@ -6,7 +6,8 @@
 // session's recorded project root, else the folder's repo. Each case runs the verb
 // whole against the fake GitHub in ./helpers.js.
 
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   mkBatchWorld, ghIssue, issue, batchOf, said, outLines, UNREAD, remedyOf, APP, LIB, SESSION,
 } = require('./helpers');
@@ -20,8 +21,8 @@ describe('workkit batch remove', () => {
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] } },
     });
     const res = world.run(['remove', '13', '14']);
-    expect(res.code, `remove exits 0 (${said(res)})`).toBe(0);
-    expect(world.plan()).toEqual({ batches: [batchOf('one', 'waiting', issue(12))] });
+    assert.strictEqual(res.code, 0, `remove exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('one', 'waiting', issue(12))] });
   });
 
   test('an issue the plan lacks: exit 0, it says so, and the held issue beside it is removed; a second run changes nothing', () => {
@@ -30,18 +31,18 @@ describe('workkit batch remove', () => {
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13))] } },
     });
     const res = world.run(['remove', '13', '99']);
-    expect(res.code, `remove exits 0 (${said(res)})`).toBe(0);
-    expect(`${res.out}${res.err}`, said(res)).toContain('batch: app#99 is not in the plan');
-    expect(world.plan()).toEqual({ batches: [batchOf('one', 'waiting', issue(12))] });
+    assert.strictEqual(res.code, 0, `remove exits 0 (${said(res)})`);
+    assert.ok(`${res.out}${res.err}`.includes('batch: app#99 is not in the plan'), said(res));
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('one', 'waiting', issue(12))] });
     const again = world.run(['remove', '13', '99']);
-    expect(again.code, `the second run exits 0 (${said(again)})`).toBe(0);
-    expect(`${again.out}${again.err}`, said(again)).toContain('batch: app#13 is not in the plan');
-    expect(world.plan(), 'the plan as the first run left it').toEqual({ batches: [batchOf('one', 'waiting', issue(12))] });
+    assert.strictEqual(again.code, 0, `the second run exits 0 (${said(again)})`);
+    assert.ok(`${again.out}${again.err}`.includes('batch: app#13 is not in the plan'), said(again));
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('one', 'waiting', issue(12))] }, 'the plan as the first run left it');
   });
 });
 
 describe('workkit batch show', () => {
-  test('a complete batch and a waiting one: one line per batch, its number, name, [<status>] and each issue\'s stage as GitHub answered, ? for one not read; then [Batch 2/2 waiting]', () => {
+  test('a complete batch and a waiting one: one line per batch, its number, name, [<status>] and each issue\'s stage as GitHub answered, ? for one not read; then [Batch 2/2 • waiting]', () => {
     const world = mkBatchWorld({
       issues: {
         [APP]: [ghIssue(1, ['status:complete'], 'closed'), ghIssue(2, ['status:qa']), ghIssue(4, ['status:specced'])],
@@ -57,30 +58,30 @@ describe('workkit batch show', () => {
       },
     });
     const res = world.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(outLines(res)).toEqual([
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.deepStrictEqual(outLines(res), [
       '1 first [complete]: app#1 closed, app#2 qa',
       '2 second [waiting]: app#3 ?, app#4 specced, lib#5 inbox',
-      '[Batch 2/2 waiting]',
+      '[Batch 2/2 • waiting]',
     ]);
-    expect(res.err, 'the unread issue named').toContain(UNREAD('app#3'));
+    assert.ok(res.err.includes(UNREAD('app#3')), 'the unread issue named');
   });
 
-  test('batch 1 waiting and batch 2 building: the last line is [Batch 2/2 building]', () => {
+  test('batch 1 waiting and batch 2 building: the last line is [Batch 2/2 • building]', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:specced']), ghIssue(2, ['status:specced'])] },
       plans: { app: { batches: [batchOf('a', 'waiting', issue(1)), batchOf('b', 'building', issue(2))] } },
     });
     const res = world.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(outLines(res).at(-1)).toBe('[Batch 2/2 building]');
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.strictEqual(outLines(res).at(-1), '[Batch 2/2 • building]');
   });
 
   test('an empty plan prints batch: no plan', () => {
     const world = mkBatchWorld();
     const res = world.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(res.out.includes('batch: no plan'), `got: ${said(res)}`).toBe(true);
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.strictEqual(res.out.includes('batch: no plan'), true, `got: ${said(res)}`);
   });
 });
 
@@ -98,21 +99,21 @@ describe('workkit batch: the catch-up every call makes first', () => {
     for (const args of [['show'], ['add', '16', '--batch', '1']]) {
       const world = mkBatchWorld({ issues: NOW, plans: { app: BEHIND } });
       const res = world.run(args);
-      expect(res.code, `${args.join(' ')} exits 0 (${said(res)})`).toBe(0);
+      assert.strictEqual(res.code, 0, `${args.join(' ')} exits 0 (${said(res)})`);
       const added = args[0] === 'add' ? [issue(16)] : [];
-      expect(world.plan(), args.join(' ')).toEqual({ batches: [batchOf('one', 'building', issue(12), issue(13), issue(15), ...added)] });
+      assert.deepStrictEqual(world.plan(), { batches: [batchOf('one', 'building', issue(12), issue(13), issue(15), ...added)] }, args.join(' '));
     }
   });
 
-  test('three batches and GitHub showing every issue of batch 1 at status:qa: show sets batch 1 complete and reads [Batch 2/3 building]', () => {
+  test('three batches and GitHub showing every issue of batch 1 at status:qa: show sets batch 1 complete and reads [Batch 2/3 • building]', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:qa']), ghIssue(2, ['status:qa']), ghIssue(3, ['status:building']), ghIssue(4, ['status:specced'])] },
       plans: { app: { batches: [batchOf('a', 'building', issue(1), issue(2)), batchOf('b', 'waiting', issue(3)), batchOf('c', 'waiting', issue(4))] } },
     });
     const res = world.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(world.plan()).toEqual({ batches: [batchOf('a', 'complete', issue(1), issue(2)), batchOf('b', 'building', issue(3)), batchOf('c', 'waiting', issue(4))] });
-    expect(outLines(res).at(-1)).toBe('[Batch 2/3 building]');
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('a', 'complete', issue(1), issue(2)), batchOf('b', 'building', issue(3)), batchOf('c', 'waiting', issue(4))] });
+    assert.strictEqual(outLines(res).at(-1), '[Batch 2/3 • building]');
   });
 
   test('a complete batch with one issue GitHub has at status:building: show sets it building and reads its line, and add --batch 1 puts the issue in it', () => {
@@ -122,20 +123,20 @@ describe('workkit batch: the catch-up every call makes first', () => {
     };
     const shown = mkBatchWorld({ issues: ISSUES, plans: { app: DONE } });
     const res = shown.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(shown.plan(), 'show').toEqual({ batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] });
-    expect(outLines(res).at(-1)).toBe('[Batch 1/2 building]');
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.deepStrictEqual(shown.plan(), { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] }, 'show');
+    assert.strictEqual(outLines(res).at(-1), '[Batch 1/2 • building]');
     const added = mkBatchWorld({ issues: ISSUES, plans: { app: DONE } });
     const add = added.run(['add', '16', '--batch', '1']);
-    expect(add.code, `add --batch 1 exits 0 (${said(add)})`).toBe(0);
-    expect(added.plan(), 'add --batch 1').toEqual({ batches: [batchOf('one', 'building', issue(12), issue(13), issue(16)), batchOf('two', 'waiting', issue(14))] });
+    assert.strictEqual(add.code, 0, `add --batch 1 exits 0 (${said(add)})`);
+    assert.deepStrictEqual(added.plan(), { batches: [batchOf('one', 'building', issue(12), issue(13), issue(16)), batchOf('two', 'waiting', issue(14))] }, 'add --batch 1');
   });
 
-  test('a GitHub that cannot be read at all: show leaves the plan as it is and says one line per issue', () => {
+  test('a GitHub that cannot be read at all: show leaves the plan as it is and says one line for the plan\'s four issues', () => {
     const world = mkBatchWorld({ issues: NOW, plans: { app: BEHIND }, unreadable: [APP] });
     const res = world.run(['show']);
-    expect(world.plan(), 'the plan as it was').toEqual(BEHIND);
-    for (const short of ['app#12', 'app#13', 'app#14', 'app#15']) expect(res.err, said(res)).toContain(UNREAD(short));
+    assert.deepStrictEqual(world.plan(), BEHIND, 'the plan as it was');
+    assert.strictEqual(res.err.trim(), 'batch: GitHub could not be read for any of the 4 planned issues, so the batch plan stays as it is.', said(res));
   });
 
   test('one issue GitHub cannot read beside the rest at qa: the batch keeps its status, one line names it, and the line\'s remedy takes it out', () => {
@@ -145,14 +146,14 @@ describe('workkit batch: the catch-up every call makes first', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
     });
     const res = world.run(['show']);
-    expect(res.code, `show exits 0 (${said(res)})`).toBe(0);
-    expect(world.plan()).toEqual({ batches: [batchOf('one', 'building', issue(12), issue(13))] });
-    expect(res.err.split('\n').filter((l) => l.includes(UNREAD('app#13'))), said(res)).toHaveLength(1);
-    expect(res.err, 'no line for the issue it read').not.toContain(UNREAD('app#12'));
+    assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('one', 'building', issue(12), issue(13))] });
+    assert.strictEqual(res.err.split('\n').filter((l) => l.includes(UNREAD('app#13'))).length, 1, said(res));
+    assert.ok(!res.err.includes(UNREAD('app#12')), 'no line for the issue it read');
     const remedy = remedyOf(res.err, 'app#13');
     const removed = world.run(remedy);
-    expect(removed.code, `${remedy.join(' ')} exits 0 (${said(removed)})`).toBe(0);
-    expect(world.plan().batches.map((b) => b.issues), 'the remedy took the unread issue out').toEqual([[issue(12)]]);
+    assert.strictEqual(removed.code, 0, `${remedy.join(' ')} exits 0 (${said(removed)})`);
+    assert.deepStrictEqual(world.plan().batches.map((b) => b.issues), [[issue(12)]], 'the remedy took the unread issue out');
   });
 });
 
@@ -161,10 +162,10 @@ describe('workkit batch: which plan a call uses', () => {
     const world = mkBatchWorld({ issues: { [APP]: [ghIssue(12, ['status:specced'])] } });
     world.markHome('app');
     const res = world.run(['add', `${APP}#12`], { cwd: 'lib', session: SESSION });
-    expect(res.code, `add exits 0 (${said(res)})`).toBe(0);
-    expect(world.plan('app')).toEqual({ batches: [batchOf('app#12', 'waiting', issue(12))] });
-    expect(world.plan('lib'), 'the folder\'s repo\'s plan is empty').toEqual({ batches: [] });
+    assert.strictEqual(res.code, 0, `add exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#12', 'waiting', issue(12))] });
+    assert.deepStrictEqual(world.plan('lib'), { batches: [] }, 'the folder\'s repo\'s plan is empty');
     const outside = world.run(['show'], { cwd: 'lib' });
-    expect(outside.out.includes('batch: no plan'), `outside the session, lib's own empty plan (${said(outside)})`).toBe(true);
+    assert.strictEqual(outside.out.includes('batch: no plan'), true, `outside the session, lib's own empty plan (${said(outside)})`);
   });
 });

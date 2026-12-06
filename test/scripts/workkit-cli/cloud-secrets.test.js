@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect, alive, readPid } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, alive, readPid } = require('../../lib/harness');
 const { readArgv, isCall, fmtCalls } = require('../../lib/argv-log');
 const { stubToolJs, jsPath, RUN_JS } = require('../../lib/platform');
 const {
@@ -46,9 +47,9 @@ describe('workkit setup: the cloud secrets', () => {
     seedSettings(world, { repo: null, publish: false, url: null });
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(/secrets: this machine names no home repo/.test(out), `it names the skip, got: ${out}`).toBeTruthy();
-    expect(!world.ghCalls().some((c) => isCall(c, 'secret')), `and asks about no repo's secrets: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /secrets: this machine names no home repo/, `it names the skip, got: ${out}`);
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret')), `and asks about no repo's secrets: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -57,9 +58,9 @@ describe('workkit setup: the cloud secrets', () => {
     const { kit, script } = mkKit(SLUG);
     runCli(world, ['setup'], { script });
     const calls = world.ghCalls().filter((c) => c[0] === 'secret');
-    expect(calls.length > 0, `the secrets were asked about: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(calls.every((c) => c.includes(HOME)), `every call names the home repo: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(!calls.some((c) => c.includes(SLUG)), `and none names this checkout's repo: ${fmtCalls(calls)}`).toBeTruthy();
+    assert.ok(calls.length > 0, `the secrets were asked about: ${fmtCalls(world.ghCalls())}`);
+    assert.ok(calls.every((c) => c.includes(HOME)), `every call names the home repo: ${fmtCalls(calls)}`);
+    assert.ok(!calls.some((c) => c.includes(SLUG)), `and none names this checkout's repo: ${fmtCalls(calls)}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -70,8 +71,8 @@ describe('workkit setup: the cloud secrets', () => {
     const world = mkHomeWorld();
     const { kit, script } = mkKit(SLUG);
     const { out } = runCli(world, ['setup'], { script });
-    expect(new RegExp(`secrets: ${HOME}'s secrets could not be read`).test(out), `it says it could not read them, got: ${out}`).toBeTruthy();
-    expect(!/is not set/.test(out), `and claims nothing about what is on the repo, got: ${out}`).toBeTruthy();
+    assert.match(out, new RegExp(`secrets: ${HOME}'s secrets could not be read`), `it says it could not read them, got: ${out}`);
+    assert.doesNotMatch(out, /is not set/, `and claims nothing about what is on the repo, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -79,10 +80,10 @@ describe('workkit setup: the cloud secrets', () => {
     const world = mkHomeWorld({ secrets: [] });
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, 'it finishes rather than waiting for an answer').toBe(0);
-    expect(out.includes('claude setup-token'), `it hands over the mint, got: ${out}`).toBeTruthy();
-    expect(out.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'and the command that pushes it').toBeTruthy();
-    expect(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `nothing was minted: ${fmtCalls(world.claudeCalls())}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'it finishes rather than waiting for an answer');
+    assert.ok(out.includes('claude setup-token'), `it hands over the mint, got: ${out}`);
+    assert.ok(out.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'and the command that pushes it');
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `nothing was minted: ${fmtCalls(world.claudeCalls())}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -90,21 +91,21 @@ describe('workkit setup: the cloud secrets', () => {
     const world = mkWorld({ claudeToken: MINTED });
     const { out, err } = offer(world, { input: 'y\n' });
     const calls = world.ghCalls();
-    expect(calls.some((c) => isCall(c, 'secret', 'set', 'CLAUDE_CODE_OAUTH_TOKEN', '--repo', HOME)), `the secret is written on the named repo: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and the value arrived on stdin: a pipe, not an argument').toBe(MINTED);
-    expect(!calls.some((c) => c.includes(MINTED)), `the token is not an argument to anything: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(countOf(out + err, MINTED), `it is on the terminal once: the CLI's own screen, and no copy of workkit's: ${out}${err}`).toBe(1);
-    expect(!workkitLines(out + err).includes(MINTED), `no line workkit printed carries it, got: ${workkitLines(out + err)}`).toBeTruthy();
-    expect(out.includes('is set on'), `the run says the secret is set, got: ${out}`).toBeTruthy();
+    assert.ok(calls.some((c) => isCall(c, 'secret', 'set', 'CLAUDE_CODE_OAUTH_TOKEN', '--repo', HOME)), `the secret is written on the named repo: ${fmtCalls(calls)}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, 'and the value arrived on stdin: a pipe, not an argument');
+    assert.ok(!calls.some((c) => c.includes(MINTED)), `the token is not an argument to anything: ${fmtCalls(calls)}`);
+    assert.strictEqual(countOf(out + err, MINTED), 1, `it is on the terminal once: the CLI's own screen, and no copy of workkit's: ${out}${err}`);
+    assert.ok(!workkitLines(out + err).includes(MINTED), `no line workkit printed carries it, got: ${workkitLines(out + err)}`);
+    assert.ok(out.includes('is set on'), `the run says the secret is set, got: ${out}`);
     cleanup(world.root);
   });
 
   test('the default answer is no, and nothing is minted or written', { skip: skipWithoutPty() }, () => {
     const world = mkWorld({ claudeToken: MINTED });
     const { out } = offer(world, { input: '\n' });
-    expect(/left as it is/.test(out), `an empty answer is a no, got: ${out}`).toBeTruthy();
-    expect(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), 'nothing was minted').toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and no secret was written').toBe(undefined);
+    assert.match(out, /left as it is/, `an empty answer is a no, got: ${out}`);
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), 'nothing was minted');
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and no secret was written');
     cleanup(world.root);
   });
 
@@ -112,9 +113,9 @@ describe('workkit setup: the cloud secrets', () => {
     // An empty `gh secret set` would overwrite a working token with nothing.
     const world = mkWorld();
     const { said } = offer(world, { input: 'y\n' });
-    expect(/printed no token/.test(said), `it says what did not happen, got: ${said}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and nothing was written').toBe(undefined);
-    expect(world.tmpFiles().join(','), 'and the mint left no capture file behind').toBe('');
+    assert.match(said, /printed no token/, `it says what did not happen, got: ${said}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and nothing was written');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'and the mint left no capture file behind');
     cleanup(world.root);
   });
 
@@ -130,8 +131,8 @@ describe('workkit setup: the cloud secrets', () => {
     ]) {
       const world = mkWorld({ claudeToken: printed });
       const { out, err } = offer(world, { input: 'y\n' });
-      expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), `${shape} arrives as the value alone`).toBe(MINTED);
-      expect(!workkitLines(out + err).includes(MINTED), `and no line workkit printed carries it, got: ${workkitLines(out + err)}`).toBeTruthy();
+      assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, `${shape} arrives as the value alone`);
+      assert.ok(!workkitLines(out + err).includes(MINTED), `and no line workkit printed carries it, got: ${workkitLines(out + err)}`);
       cleanup(world.root);
     }
   });
@@ -142,22 +143,22 @@ describe('workkit setup: the cloud secrets', () => {
     // like the real thing has no business in a committed file.
     const { extractToken } = require(path.join(WORKFLOW_DIR, 'workkit', 'secrets.js'));
     const screen = 'approve it in the browser\nsk-ant-EXAMPLE\nFAKEtrailingLINEthatIsLongEnough';
-    expect(extractToken(screen), 'the prefixed match, not the trailing opaque line').toBe('sk-ant-EXAMPLE');
+    assert.strictEqual(extractToken(screen), 'sk-ant-EXAMPLE', 'the prefixed match, not the trailing opaque line');
   });
 
   test('a token past eleven months is offered as a refresh; a fresh one is silent', () => {
     const stale = mkHomeWorld({ secrets: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', days: 400 }] });
     const staleKit = mkKit(SLUG);
     const staleOut = runCli(stale, ['setup'], { script: staleKit.script }).out;
-    expect(/CLAUDE_CODE_OAUTH_TOKEN was set 40\d days ago/.test(staleOut), `it names the age, got: ${staleOut}`).toBeTruthy();
-    expect(/lives about a year/.test(staleOut), 'and why that is worth a refresh').toBeTruthy();
+    assert.match(staleOut, /CLAUDE_CODE_OAUTH_TOKEN was set 40\d days ago/, `it names the age, got: ${staleOut}`);
+    assert.match(staleOut, /lives about a year/, 'and why that is worth a refresh');
     cleanup(stale.root); cleanup(staleKit.kit);
 
     const fresh = mkHomeWorld({ secrets: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', days: 10 }] });
     const freshKit = mkKit(SLUG);
     const freshOut = runCli(fresh, ['setup'], { script: freshKit.script }).out;
-    expect(!/claude setup-token/.test(freshOut), `a fresh token is not offered again, got: ${freshOut}`).toBeTruthy();
-    expect(/CLAUDE_CODE_OAUTH_TOKEN is set on/.test(freshOut), 'it is reported as set, and nothing more').toBeTruthy();
+    assert.doesNotMatch(freshOut, /claude setup-token/, `a fresh token is not offered again, got: ${freshOut}`);
+    assert.match(freshOut, /CLAUDE_CODE_OAUTH_TOKEN is set on/, 'it is reported as set, and nothing more');
     cleanup(fresh.root); cleanup(freshKit.kit);
   });
 
@@ -170,10 +171,10 @@ describe('workkit setup: the cloud secrets', () => {
     const { kit, script } = mkKit(SLUG);
     const { out } = runCli(world, ['setup'], { script });
     const calls = world.ghCalls();
-    expect(calls.some((c) => isCall(c, 'auth', 'token')), `the login's own token is read: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(calls.some((c) => isCall(c, 'secret', 'set', 'WORKKIT_GITHUB_TOKEN', '--repo', HOME)), `and pushed to the home repo: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(world.secretStdin('WORKKIT_GITHUB_TOKEN'), 'through stdin').toBe(LOGIN_TOKEN);
-    expect(!out.includes(LOGIN_TOKEN), `and never printed, got: ${out}`).toBeTruthy();
+    assert.ok(calls.some((c) => isCall(c, 'auth', 'token')), `the login's own token is read: ${fmtCalls(calls)}`);
+    assert.ok(calls.some((c) => isCall(c, 'secret', 'set', 'WORKKIT_GITHUB_TOKEN', '--repo', HOME)), `and pushed to the home repo: ${fmtCalls(calls)}`);
+    assert.strictEqual(world.secretStdin('WORKKIT_GITHUB_TOKEN'), LOGIN_TOKEN, 'through stdin');
+    assert.ok(!out.includes(LOGIN_TOKEN), `and never printed, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -186,12 +187,12 @@ describe('workkit setup: the cloud secrets', () => {
       file: 'workkit/secrets.js', fn: 'pushHomeToken', args: [HOME], kit,
     });
     const refused = push({ secrets: { home: 'GITHUB_TOKEN' } });
-    expect(/GITHUB_TOKEN could not be written/.test(refused.said), `a leading GITHUB_ is refused: ${refused.said}`).toBeTruthy();
-    expect(world.secretStdin('GITHUB_TOKEN'), 'and nothing was written under it').toBe(undefined);
+    assert.match(refused.said, /GITHUB_TOKEN could not be written/, `a leading GITHUB_ is refused: ${refused.said}`);
+    assert.strictEqual(world.secretStdin('GITHUB_TOKEN'), undefined, 'and nothing was written under it');
 
     const shipped = push({});
-    expect(/WORKKIT_GITHUB_TOKEN is set on/.test(shipped.said), `a name that merely contains it lands: ${shipped.said}`).toBeTruthy();
-    expect(world.secretStdin('WORKKIT_GITHUB_TOKEN'), 'with the value on stdin').toBe(LOGIN_TOKEN);
+    assert.match(shipped.said, /WORKKIT_GITHUB_TOKEN is set on/, `a name that merely contains it lands: ${shipped.said}`);
+    assert.strictEqual(world.secretStdin('WORKKIT_GITHUB_TOKEN'), LOGIN_TOKEN, 'with the value on stdin');
     cleanup(world.root);
   });
 
@@ -202,8 +203,8 @@ describe('workkit setup: the cloud secrets', () => {
     });
     const { kit, script } = mkKit(SLUG);
     const { out } = runCli(world, ['setup'], { script });
-    expect(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `no secret is rewritten: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(!/went from the mint|from this machine's gh login/.test(out), `and a set-up machine acts on nothing, got: ${out}`).toBeTruthy();
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `no secret is rewritten: ${fmtCalls(world.ghCalls())}`);
+    assert.doesNotMatch(out, /went from the mint|from this machine's gh login/, `and a set-up machine acts on nothing, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 });
@@ -219,10 +220,10 @@ describe('workkit: the mint runs under a pty, and its capture file (issue #174)'
     // pty both are the same terminal.
     const world = mkMintWorld({ claudeToken: MINTED });
     const { out } = setupToken(world);
-    expect(out.includes('Paste the authorization code here:'), `the prompt the CLI draws on stdout arrives, got: ${out}`).toBeTruthy();
-    expect(out.includes('Opening your browser to approve this token'), `and everything else it draws, got: ${out}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'while the token is still caught and pushed on stdin').toBe(MINTED);
-    expect(world.tmpFiles().join(','), 'and TMPDIR holds nothing afterwards').toBe('');
+    assert.ok(out.includes('Paste the authorization code here:'), `the prompt the CLI draws on stdout arrives, got: ${out}`);
+    assert.ok(out.includes('Opening your browser to approve this token'), `and everything else it draws, got: ${out}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, 'while the token is still caught and pushed on stdin');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'and TMPDIR holds nothing afterwards');
     cleanup(world.root);
   });
 
@@ -232,10 +233,10 @@ describe('workkit: the mint runs under a pty, and its capture file (issue #174)'
     // rather than writing an empty secret.
     const world = mkMintWorld({ mintExit: 3 });
     const { said } = setupToken(world);
-    expect(/did not finish \(exit 3\)/.test(said), `the child's own status is reported, got: ${said}`).toBeTruthy();
-    expect(said.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'with the command that does it by hand').toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and nothing was written').toBe(undefined);
-    expect(world.tmpFiles().join(','), 'and TMPDIR holds nothing afterwards').toBe('');
+    assert.match(said, /did not finish \(exit 3\)/, `the child's own status is reported, got: ${said}`);
+    assert.ok(said.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'with the command that does it by hand');
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and nothing was written');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'and TMPDIR holds nothing afterwards');
     cleanup(world.root);
   });
 
@@ -246,12 +247,12 @@ describe('workkit: the mint runs under a pty, and its capture file (issue #174)'
     // is the one being tested.
     const world = mkHomeWorld({ secrets: [], claudeToken: MINTED });
     const { code, out } = offer(world, { input: 'y\n', env: { PATH: world.bin } });
-    expect(code, 'exit 0: a machine that cannot mint is not a failed run').toBe(0);
-    expect(/needs `expect` or `script`/.test(out), `it names both runners it is missing (#187), got: ${out}`).toBeTruthy();
-    expect(out.includes('claude setup-token'), 'and hands over the mint').toBeTruthy();
-    expect(out.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'and the command that pushes it').toBeTruthy();
-    expect(!/\[y\/N\]/.test(out), `the question is not even put, got: ${out}`).toBeTruthy();
-    expect(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `nothing was minted: ${fmtCalls(world.claudeCalls())}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0: a machine that cannot mint is not a failed run');
+    assert.match(out, /needs `expect` or `script`/, `it names both runners it is missing (#187), got: ${out}`);
+    assert.ok(out.includes('claude setup-token'), 'and hands over the mint');
+    assert.ok(out.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'and the command that pushes it');
+    assert.doesNotMatch(out, /\[y\/N\]/, `the question is not even put, got: ${out}`);
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `nothing was minted: ${fmtCalls(world.claudeCalls())}`);
     cleanup(world.root);
   });
 
@@ -293,18 +294,18 @@ describe('workkit: the mint runs under a pty, and its capture file (issue #174)'
     const world = mkMintWorld({ claudeToken: MINTED });
     const calls = gnuScript(world);
     const { out } = setupToken(world);
-    expect(calls().some((c) => c.includes('-c') && c.includes('claude setup-token')), `the command is passed the way GNU takes it: ${fmtCalls(calls())}`).toBeTruthy();
-    expect(calls().some((c) => c.includes('-e')), `with the flag that returns the child's status: ${fmtCalls(calls())}`).toBeTruthy();
-    expect(out.includes('Paste the authorization code here:'), `the screen still reaches the terminal, got: ${out}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and the token is caught and pushed on stdin').toBe(MINTED);
-    expect(world.tmpFiles().join(','), 'with no capture file left behind').toBe('');
+    assert.ok(calls().some((c) => c.includes('-c') && c.includes('claude setup-token')), `the command is passed the way GNU takes it: ${fmtCalls(calls())}`);
+    assert.ok(calls().some((c) => c.includes('-e')), `with the flag that returns the child's status: ${fmtCalls(calls())}`);
+    assert.ok(out.includes('Paste the authorization code here:'), `the screen still reaches the terminal, got: ${out}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, 'and the token is caught and pushed on stdin');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'with no capture file left behind');
     cleanup(world.root);
 
     const failed = mkMintWorld({ mintExit: 3 });
     gnuScript(failed);
     const failedOut = setupToken(failed).said;
-    expect(/did not finish \(exit 3\)/.test(failedOut), `a mint that did not finish is seen through it, got: ${failedOut}`).toBeTruthy();
-    expect(failed.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and nothing was written').toBe(undefined);
+    assert.match(failedOut, /did not finish \(exit 3\)/, `a mint that did not finish is seen through it, got: ${failedOut}`);
+    assert.strictEqual(failed.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and nothing was written');
     cleanup(failed.root);
   });
 
@@ -336,18 +337,18 @@ describe('workkit: the mint runs under a pty, and its capture file (issue #174)'
     const world = mkHomeWorld({ secrets: [], claudeToken: MINTED });
     const calls = bsdScript(world);
     const { out } = offer(world, { input: 'y\n' });
-    expect(calls().some(minted), `the capture file, then claude and setup-token as two words: ${fmtCalls(calls())}`).toBeTruthy();
-    expect(calls().some((c) => minted(c) && c.includes('-e')), `with the flag that returns the child's status: ${fmtCalls(calls())}`).toBeTruthy();
-    expect(out.includes('Paste the authorization code here:'), `the screen still reaches the terminal, got: ${out}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and the token is caught and pushed on stdin').toBe(MINTED);
-    expect(world.tmpFiles().join(','), 'with no capture file left behind').toBe('');
+    assert.ok(calls().some(minted), `the capture file, then claude and setup-token as two words: ${fmtCalls(calls())}`);
+    assert.ok(calls().some((c) => minted(c) && c.includes('-e')), `with the flag that returns the child's status: ${fmtCalls(calls())}`);
+    assert.ok(out.includes('Paste the authorization code here:'), `the screen still reaches the terminal, got: ${out}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, 'and the token is caught and pushed on stdin');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'with no capture file left behind');
     cleanup(world.root);
 
     const failed = mkHomeWorld({ secrets: [], mintExit: 3 });
     bsdScript(failed);
     const failedSaid = offer(failed, { input: 'y\n' }).said;
-    expect(/did not finish \(exit 3\)/.test(failedSaid), `a mint that did not finish is seen through it, got: ${failedSaid}`).toBeTruthy();
-    expect(failed.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and nothing was written').toBe(undefined);
+    assert.match(failedSaid, /did not finish \(exit 3\)/, `a mint that did not finish is seen through it, got: ${failedSaid}`);
+    assert.strictEqual(failed.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and nothing was written');
     cleanup(failed.root);
   });
 });
@@ -370,11 +371,11 @@ describe('workkit: the mint as a secret step under a logged command', () => {
     fs.writeFileSync(device, '');
     const { out, err } = offer(world, { input: 'y\n', env: { WK_COMMAND_LOGGED: raw, WK_COMMAND_TERMINAL: device } });
     const shown = fs.readFileSync(device, 'utf8');
-    expect(shown.includes('Paste the authorization code here:'), `the mint's screen is on the device, got: ${JSON.stringify(shown)}`).toBeTruthy();
-    expect(!`${out}${err}`.includes('Paste the authorization code here:'), `and not on the call's own streams, got: ${out}${err}`).toBeTruthy();
-    expect(fs.readFileSync(raw, 'utf8'), 'the raw log: its own line, then the note, and no part of the token').toBe(`before\n${NOTE}`);
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'while the token is still caught and pushed on stdin').toBe(MINTED);
-    expect(world.tmpFiles().join(','), 'with no capture file left behind').toBe('');
+    assert.ok(shown.includes('Paste the authorization code here:'), `the mint's screen is on the device, got: ${JSON.stringify(shown)}`);
+    assert.ok(!`${out}${err}`.includes('Paste the authorization code here:'), `and not on the call's own streams, got: ${out}${err}`);
+    assert.strictEqual(fs.readFileSync(raw, 'utf8'), `before\n${NOTE}`, 'the raw log: its own line, then the note, and no part of the token');
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, 'while the token is still caught and pushed on stdin');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'with no capture file left behind');
     cleanup(world.root);
   });
 
@@ -382,14 +383,14 @@ describe('workkit: the mint as a secret step under a logged command', () => {
     const world = mkWorld({ claudeToken: MINTED });
     const raw = rawLog(world);
     const { code, out, err } = offer(world, { input: 'y\n', env: { WK_COMMAND_LOGGED: raw } });
-    expect(code, `a skipped mint is not a failed run, got: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `a skipped mint is not a failed run, got: ${out}${err}`);
     const outLines = out.split('\n').filter((l) => l.trim());
-    expect((outLines[outLines.length - 1] || '').endsWith(SKIPPED), `the skip line is the last thing said on stdout, got: ${out}`).toBeTruthy();
-    expect(!/did not finish|secrets:/.test(err), `and nothing follows it on stderr: no did-not-finish line, no secrets warning, got: ${err}`).toBeTruthy();
-    expect(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `claude was never started: ${fmtCalls(world.claudeCalls())}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and no secret was written').toBe(undefined);
-    expect(fs.readFileSync(raw, 'utf8'), 'and the raw log is untouched').toBe('before\n');
-    expect(world.tmpFiles().join(','), 'with no capture file left behind').toBe('');
+    assert.ok((outLines[outLines.length - 1] || '').endsWith(SKIPPED), `the skip line is the last thing said on stdout, got: ${out}`);
+    assert.doesNotMatch(err, /did not finish|secrets:/, `and nothing follows it on stderr: no did-not-finish line, no secrets warning, got: ${err}`);
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `claude was never started: ${fmtCalls(world.claudeCalls())}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and no secret was written');
+    assert.strictEqual(fs.readFileSync(raw, 'utf8'), 'before\n', 'and the raw log is untouched');
+    assert.deepStrictEqual(world.tmpFiles(), [], 'with no capture file left behind');
     cleanup(world.root);
   });
 });
@@ -403,22 +404,22 @@ describe('workkit setup --token: the forced re-mint (issue #174)', () => {
     const world = mkHomeWorld({ secrets: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', days: 3 }], claudeToken: MINTED });
     const { out, err } = setupToken(world);
     const calls = world.ghCalls();
-    expect(world.claudeCalls().some((c) => isCall(c, 'setup-token')), `the mint ran without being asked: ${fmtCalls(world.claudeCalls())}`).toBeTruthy();
-    expect(calls.some((c) => isCall(c, 'secret', 'set', 'CLAUDE_CODE_OAUTH_TOKEN', '--repo', HOME)), `and the secret is written on the home repo: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'through stdin: a pipe, not an argument').toBe(MINTED);
-    expect(!workkitLines(out + err).includes(MINTED), `and no line workkit printed carries it, got: ${workkitLines(out + err)}`).toBeTruthy();
-    expect(!/\[y\/N\]/.test(out), `no question is put, got: ${out}`).toBeTruthy();
+    assert.ok(world.claudeCalls().some((c) => isCall(c, 'setup-token')), `the mint ran without being asked: ${fmtCalls(world.claudeCalls())}`);
+    assert.ok(calls.some((c) => isCall(c, 'secret', 'set', 'CLAUDE_CODE_OAUTH_TOKEN', '--repo', HOME)), `and the secret is written on the home repo: ${fmtCalls(calls)}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), MINTED, 'through stdin: a pipe, not an argument');
+    assert.ok(!workkitLines(out + err).includes(MINTED), `and no line workkit printed carries it, got: ${workkitLines(out + err)}`);
+    assert.doesNotMatch(out, /\[y\/N\]/, `no question is put, got: ${out}`);
     cleanup(world.root);
   });
 
   test('it runs the token step and nothing else of setup', () => {
     const world = mkHomeWorld({ secrets: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', days: 3 }], claudeToken: MINTED });
     const { out } = setupToken(world);
-    expect(!world.claudeCalls().some((c) => isCall(c, 'plugin', 'install')), 'no plugin install').toBeTruthy();
-    expect(!fs.existsSync(world.link), 'no symlink written').toBeTruthy();
-    expect(!world.ghCalls().some((c) => isCall(c, 'secret', 'set', 'WORKKIT_GITHUB_TOKEN', '--repo', HOME)), 'and the other secret is left alone').toBeTruthy();
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'plugin', 'install')), 'no plugin install');
+    assert.ok(!fs.existsSync(world.link), 'no symlink written');
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'set', 'WORKKIT_GITHUB_TOKEN', '--repo', HOME)), 'and the other secret is left alone');
     for (const title of ['This machine', 'Home repo', 'Dashboard site', 'This repo']) {
-      expect(!out.includes(title), `no "${title}" section, got: ${out}`).toBeTruthy();
+      assert.ok(!out.includes(title), `no "${title}" section, got: ${out}`);
     }
     cleanup(world.root);
   });
@@ -427,29 +428,29 @@ describe('workkit setup --token: the forced re-mint (issue #174)', () => {
     const world = mkHomeWorld({ secrets: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', days: 3 }], claudeToken: MINTED });
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['setup', '--token'], { script });
-    expect(code, 'it finishes rather than waiting for an approval nobody can give').toBe(0);
-    expect(out.includes('claude setup-token'), `it hands over the mint, got: ${out}`).toBeTruthy();
-    expect(out.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'and the command that pushes it').toBeTruthy();
-    expect(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `nothing was minted: ${fmtCalls(world.claudeCalls())}`).toBeTruthy();
-    expect(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), 'and no secret was written').toBe(undefined);
+    assert.strictEqual(code, 0, 'it finishes rather than waiting for an approval nobody can give');
+    assert.ok(out.includes('claude setup-token'), `it hands over the mint, got: ${out}`);
+    assert.ok(out.includes(`gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${HOME}`), 'and the command that pushes it');
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), `nothing was minted: ${fmtCalls(world.claudeCalls())}`);
+    assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and no secret was written');
     cleanup(world.root); cleanup(kit);
   });
 
   test('a machine with no claude CLI is a named skip, not a failure', () => {
     const world = mkHomeWorld({ secrets: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', days: 3 }], claude: false });
     const { code, out } = setupToken(world);
-    expect(code, 'exit 0').toBe(0);
-    expect(/needs the claude CLI/.test(out), `it names the skip, got: ${out}`).toBeTruthy();
-    expect(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `and writes nothing: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /needs the claude CLI/, `it names the skip, got: ${out}`);
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `and writes nothing: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root);
   });
 
   test('setup refuses an option it does not know, and the map names this one', () => {
     const world = mkWorld();
     const { code, err } = runCli(world, ['setup', '--everything']);
-    expect(code, 'exit 1').toBe(1);
-    expect(err.includes('unknown option'), `says so, got: ${err}`).toBeTruthy();
-    expect(runCli(world, ['help']).out.includes('setup --token'), 'and help lists the flag it does know').toBeTruthy();
+    assert.strictEqual(code, 1, 'exit 1');
+    assert.ok(err.includes('unknown option'), `says so, got: ${err}`);
+    assert.ok(runCli(world, ['help']).out.includes('setup --token'), 'and help lists the flag it does know');
     cleanup(world.root);
   });
 });
@@ -459,12 +460,12 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     const world = mkHomeWorld({ secrets: [], authToken: LOGIN_TOKEN, claudeToken: MINTED, binOnPath: true });
     const { kit, script } = mkKit(SLUG);
     const { code, said } = runCli(world, ['update', '--auto'], { script });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'WORKKIT_GITHUB_TOKEN']) {
-      expect(new RegExp(`secrets: ${name} is not set on ${HOME}; run \`workkit setup\``).test(said), `one line for ${name}, got: ${said}`).toBeTruthy();
+      assert.match(said, new RegExp(`secrets: ${name} is not set on ${HOME}; run \`workkit setup\``), `one line for ${name}, got: ${said}`);
     }
-    expect(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), 'the automatic path mints nothing').toBeTruthy();
-    expect(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `and writes nothing: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
+    assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), 'the automatic path mints nothing');
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `and writes nothing: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -486,13 +487,13 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     world.env.WORKKIT_GH_TIMEOUT = '5';
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['update', '--auto'], { script });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     const pid = readPid(pidFile);
     // On Windows a stand-in whose node path holds a space starts through Git
     // Bash's sh, so the process the bound ends is not the node that wrote its
     // pid; there the exit code and runCli's own no-timeout assert are the proof.
-    if (process.platform !== 'win32') expect(!alive(pid), `the read is bounded rather than waited out: the listing ${pid} was ended`).toBeTruthy();
-    expect(!/secrets:/.test(out), `and the quiet path stays quiet about it, got: ${out}`).toBeTruthy();
+    if (process.platform !== 'win32') assert.ok(!alive(pid), `the read is bounded rather than waited out: the listing ${pid} was ended`);
+    assert.doesNotMatch(out, /secrets:/, `and the quiet path stays quiet about it, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -507,9 +508,9 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
       else world.env.WORKKIT_GH_TIMEOUT = value;
       const { kit, script } = mkKit(SLUG);
       const { code, said } = runCli(world, ['update', '--auto'], { script });
-      expect(code, `${value}: exit 0, got: ${said}`).toBe(0);
-      expect(said.split('\n').filter((l) => l.includes('secrets:')), `${value}: the two lines of an unset bound, got: ${said}`).toEqual(SAID);
-      expect(!/TypeError|^\s+at /m.test(said), `${value}: no TypeError and no stack, got: ${said}`).toBeTruthy();
+      assert.strictEqual(code, 0, `${value}: exit 0, got: ${said}`);
+      assert.deepStrictEqual(said.split('\n').filter((l) => l.includes('secrets:')), SAID, `${value}: the two lines of an unset bound, got: ${said}`);
+      assert.doesNotMatch(said, /TypeError|^\s+at /m, `${value}: no TypeError and no stack, got: ${said}`);
       cleanup(world.root); cleanup(kit);
     }
   });
@@ -521,7 +522,7 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     });
     const { kit, script } = mkKit(SLUG);
     const { out } = runCli(world, ['update', '--auto'], { script });
-    expect(!/secrets:/.test(out), `a session start hears nothing, got: ${out}`).toBeTruthy();
+    assert.doesNotMatch(out, /secrets:/, `a session start hears nothing, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -530,9 +531,9 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     world.env.CLAUDE_CODE_REMOTE = 'true';
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['update'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(!world.ghCalls().some((c) => isCall(c, 'secret', 'list')), `no secret listing is asked for: ${fmtCalls(world.ghCalls())}`).toBeTruthy();
-    expect(out.includes('secrets: not applicable in a cloud session'), `the not-applicable line prints, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'list')), `no secret listing is asked for: ${fmtCalls(world.ghCalls())}`);
+    assert.ok(out.includes('secrets: not applicable in a cloud session'), `the not-applicable line prints, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -546,9 +547,9 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     const { out, err, said } = runCli(world, ['doctor'], { script });
     // The level is the stream: a warning is on stderr, and an ordinary report
     // line is on stdout.
-    expect(new RegExp(`CLAUDE_CODE_OAUTH_TOKEN on ${HOME} was set 40\\d days ago`).test(err), `the old one is a warning with its age, got: ${err}`).toBeTruthy();
-    expect(new RegExp(`WORKKIT_GITHUB_TOKEN is set on ${HOME} \\(5 days ago\\)`).test(out), `the fresh one is a plain report line, got: ${out}`).toBeTruthy();
-    expect(/item\(s\) need attention/.test(said), 'the stale token is counted').toBeTruthy();
+    assert.match(err, new RegExp(`CLAUDE_CODE_OAUTH_TOKEN on ${HOME} was set 40\\d days ago`), `the old one is a warning with its age, got: ${err}`);
+    assert.match(out, new RegExp(`WORKKIT_GITHUB_TOKEN is set on ${HOME} \\(5 days ago\\)`), `the fresh one is a plain report line, got: ${out}`);
+    assert.match(said, /item\(s\) need attention/, 'the stale token is counted');
     cleanup(world.root); cleanup(kit);
   });
 });

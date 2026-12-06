@@ -18,12 +18,12 @@ user-invocable: true
   - the brief carries the issue, the owner's words and rulings on it, the guides, and the path of the draft file;
   - the worker drafts from the issue and the code, which it reads itself: the whole draft body to that file (`## Description`, `## Spec` with the rule sentence first, `### Contract`), changing nothing in the repo or on GitHub;
   - its report lists the file, each design choice with the option it turned down, each decision only the owner can make, and each fact it could not find;
-  - the manager rules on the design choices and runs the [workkit:interview](../interview/SKILL.md) on the owner's decisions in chat (§ 2), BEFORE acceptance is requested, never a whole draft handed over for a yes (spec § Specs; `agent:ok` issues are exempt);
+  - the manager rules on the design choices and runs the [workkit:interview](../interview/SKILL.md) on the owner's decisions in chat (§ 2), BEFORE the flip to `status:specced`, never a draft flipped and left for the go to rubber-stamp (spec § Specs; `agent:ok` issues are exempt);
   - the rulings and answers go back to the same worker, which finishes the draft;
-  - the manager lands the body on the issue and asks for the owner's accept; on the owner's accept the manager makes the flip to `status:specced`.
+  - the manager lands the body on the issue and flips it to `status:specced`, with no accept asked; on an issue whose repo is not the session's own, as `workkit issue edit <owner/name> <N> --body` (the body on stdin), then `workkit issue edit <owner/name> <N> --remove-label ... --add-label status:specced` (spec § Labels).
 - The literal `None needed: small item.` is no draft and no handoff.
-- That flip IS the authorization, then build. On an issue carrying `agent:ok`, an agent may make the flip itself.
-  - Where the repo has a batch plan, the build also waits for its batch to be `building`: by the owner's go, or by the claim of an `agent:ok` issue, which needs no go (spec § Queue semantics, the Batches bullet).
+- The flip authorizes nothing (spec § Queue semantics, the Batches bullet).
+  - A Spec the owner rejects before its go sends the issue back to `status:inbox` and this pass, which revises it with his words.
 - Whatever you write onto the issue follows spec § Issue anatomy. That includes the introduction rule: the first mention of an outside project or repo carries a link and a one-line description of what it is.
 
 ### The claim, and the road the labels take
@@ -31,6 +31,8 @@ user-invocable: true
 - Claim the issue before working it: move it to `status:building` AND add `agent:claimed`, then say whose session holds it:
   - `gh issue edit <N> --remove-label status:specced --add-label status:building,agent:claimed`
   - `gh issue comment <N> --body "Claimed by workkit-agent[bot] for @<login>'s session."` (the login the sign-in status reports, spec § The pass)
+  - On an issue whose repo is not the session's own, the two are `workkit issue edit <owner/name> <N> --remove-label status:specced --add-label status:building,agent:claimed`, then `workkit issue comment <owner/name> <N>`, the comment on stdin as a quoted here-doc (spec § Labels).
+  - The claim's edit and comment there need no word from the owner. A new issue or pull request on another repo does, in his current message; without it, `safety:reach-guard` refuses it, and the manager records the ask (`workkit issue ask <owner/name> <what>`) and asks him in chat once; his yes, in any words, opens that one creation, so each new issue or pull request takes its own ask.
 - That flip makes the `workflow:snapshot` hook take the snapshot the red proofs run against (`docs/hooks.md`).
 - `agent:claimed` IS the claim. The assignee is a person's mark and never the claim: the bot that posts the agent's bookkeeping can never be an assignee, so the claim comment names it and the session's owner.
 - Skip an issue already carrying `agent:claimed`. Re-read the labels when you start, not when you listed the queue.
@@ -54,7 +56,7 @@ user-invocable: true
 ## 1. Explore
 
 - Map the territory before designing. For work with an issue, the spec pass (§ 0a) is this phase: its worker reads the code.
-- A recon `workkit:scout`, its brief from `briefs/recon-scout.md`, is for a question the accepted Spec left open at build time: it returns **key-file LISTS, not content**, and you read those files yourself.
+- A recon `workkit:scout`, its brief from `briefs/recon-scout.md`, is for a question the Spec left open at build time: it returns **key-file LISTS, not content**, and you read those files yourself.
 - Find the existing utilities and patterns the feature must reuse. Never propose new code where a suitable implementation exists.
 - Note every consumer a contract change would imply (global §4).
 
@@ -111,7 +113,7 @@ user-invocable: true
 
 ## 6. Park at `status:qa`: the flow ends here, not at a ship
 
-- Build done, tests green, review passed: the work STAYS IN THE WORKING TREE, uncommitted until the owner's pass. `safety:commit-gate` bounces a commit whose message names an open issue not at `status:complete`.
+- Build done, tests green, review passed: the work STAYS IN THE WORKING TREE until the owner's word commits it: a "commit" before the pass carries it as code only. `safety:commit-gate` bounces a commit whose message names an open issue not at `status:complete`.
 - The park is MECHANICAL, not a question. It happens the moment the done-criteria above are met.
 - Say what to check, then flip. The comment lands FIRST so the park carries the record: the proof is a hard gate, and without it an item can neither reach `status:complete` nor close (spec § The proof).
 - The comment's first line is `Proof:`, one entry per layer: the command, or the reason it was skipped, and beside them the red-proof run (the `workkit proof red` line the verifier printed). The check reads it first.
@@ -124,13 +126,15 @@ gh issue comment <N> --body "Proof: <one entry per layer: the command, or why it
 gh issue edit <N> --remove-label status:building,agent:claimed --add-label status:qa
 ```
 
+- On an issue whose repo is not the session's own, the two are `workkit issue comment <owner/name> <N>`, the comment on stdin as a quoted here-doc, then `workkit issue edit <owner/name> <N> --remove-label status:building,agent:claimed --add-label status:qa` (spec § Labels).
+
 - `agent:claimed` comes off with the flip: the claim ends, the agent is done and the wait is the owner's. The work stays in that tree, and `status:qa` says so.
 - Do not ship, and do not ask in chat whether to ship. The owner's word runs [workkit:ship](../ship/SKILL.md), and asking for it asks them to approve their own gate (spec § Labels).
 - A failed check comes back here: fix it in place and re-comment; the label does not move.
 - A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches).
-  - The batch is a plan batch at `building`, the first of them the one every prompt's `[Batch N/M <status>]` line names, each one `workkit batch show` prints with its status.
+  - The batch is a plan batch at `building`, the first of them the one every prompt's `[Batch N/M • <status>]` line names, each one `workkit batch show` prints with its status.
   - With no plan written, it is the Batches bullet of `docs/project-state.md` § Queue semantics.
-- The commit word comes once, when the whole batch is parked. Commit and ship still wait on the owner's word, and a commit naming the batch's issues waits on their pass; the batch only decides what rides it.
+- The commit word comes once, when the whole batch is parked. Commit and ship still wait on the owner's word; only naming an issue in a commit needs its pass, and a commit before it carries the batch as code only. The batch only decides what rides it.
 
 ### The pass: only the owner's word moves it on
 
@@ -140,6 +144,8 @@ gh issue edit <N> --remove-label status:building,agent:claimed --add-label statu
 gh issue edit <N> --remove-label status:qa --add-label status:complete
 gh issue comment <N> --body "QA passed by @<login>, <date>."
 ```
+
+- On an issue whose repo is not the session's own, the two are `workkit issue edit <owner/name> <N> --remove-label status:qa --add-label status:complete`, then `workkit issue comment <owner/name> <N>`, the comment on stdin (spec § Labels).
 
 - That stage means "checked, ready to ship", and the ship reads from it. Note the pass in the session notes too, so the next session knows the item is good to go.
 - The verdict is the OWNER'S, like `agent:ok`. Never grant it on their behalf, and never infer it from silence or your own confidence in the work.

@@ -7,7 +7,8 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { mkTmp, SPAWN_DEADLINE, until } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { mkTmp, SPAWN_DEADLINE, waitTimedOut } = require('../../lib/harness');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const {
   SYSTEM_PATH, NODE_DIR, homeEnv, stubToolJs, pathWith, joinPath, spawnSync,
@@ -243,24 +244,25 @@ const REFRESH = 'chore(home): refresh the cloud brief runner';
 
 // The notification is fired detached on purpose: Notifly does not return until
 // it is dismissed, and the job must never wait on a human. So the job exits
-// before the recorder has written, and an assertion on it has to wait a moment.
-const notified = async (world) => {
-  if (!(await until(() => world.notifs().length > 0))) throw new Error('no notification was fired');
+// before the recorder has written, and an assertion on it has to wait a moment,
+// through the case's context <t>.
+const notified = async (t, world) => {
+  await t.waitFor(() => assert.ok(world.notifs().length > 0, 'no notification was fired'), { timeout: SPAWN_DEADLINE });
   return world.notifs()[0];
 };
 
 // The first notification whose message matches: the summaries step fires its
 // own, so "the brief's notification" is the one that says so, not the first one
 // recorded.
-const notifiedMatching = async (world, pattern) => {
+const notifiedMatching = async (t, world, pattern) => {
   const match = () => world.notifs().find((c) => pattern.test(c[c.indexOf('--message') + 1] || ''));
-  if (!(await until(() => match() !== undefined))) throw new Error(`no notification matching ${pattern} was fired`);
+  await t.waitFor(() => assert.notStrictEqual(match(), undefined, `no notification matching ${pattern} was fired`), { timeout: SPAWN_DEADLINE });
   return match();
 };
 
 // The detached notifier's moment before a case removes its world: over once a
-// notification lands, or after a short bound when none comes.
-const settle = (world) => until(() => world.notifs().length > 0, 500);
+// notification lands, or after a short bound when none comes, so a timed-out wait stands.
+const settle = (t, world) => t.waitFor(() => assert.ok(world.notifs().length > 0), { timeout: 500 }).catch((err) => { if (!waitTimedOut(err)) throw err; });
 
 // The system tools, the fake ones and the suite's node: no /usr/local/bin
 // unless the job adds it.

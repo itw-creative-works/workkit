@@ -7,8 +7,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W, until,
+  describe, test, WORKKIT_DIR: W, SPAWN_DEADLINE, waitTimedOut,
 } = require('../../lib/harness');
 const {
   INSTALL_FIX, PRESELECTED, UNREADABLE, hostsOf, deviceFlowRoutes, repoRoute, writeLogin, readWrittenLogin, useTokenService, startServer,
@@ -21,13 +22,14 @@ const {
 /**
  * Runs `fn({ world, kit, script, repo, server })` in a fresh scratch world (made
  * with `worldOpts`), setup kit and opted-in repo, `server` a local stand-in
- * answering `routes`, then closes and removes them all; resolves to what `fn` does.
+ * answering `routes`, started under the case's context `t`, then closes and
+ * removes them all; resolves to what `fn` does.
  */
-const withSetupScene = async (routes, fn, worldOpts = {}) => {
+const withSetupScene = async (t, routes, fn, worldOpts = {}) => {
   const world = mkWorld(worldOpts);
   const { kit, script } = mkSetupKit();
   const repo = mkRepo({ optIn: true });
-  const server = await startServer(routes, world.root);
+  const server = await startServer(t, routes, world.root);
   try {
     return await fn({
       world, kit, script, repo, server,
@@ -40,14 +42,14 @@ const withSetupScene = async (routes, fn, worldOpts = {}) => {
 
 /**
  * Asserts login.js opened the device page once with the world's opener. It
- * runs the opener detached, so a first call is awaited for until's own default,
- * the budget the login suite gives the same opener, then a moment more for a
- * second.
+ * runs the opener detached, so a first call is awaited through the case's
+ * context `t` for the shared deadline, the budget the login suite gives the
+ * same opener, then a moment more for a second, which never comes.
  */
-const assertDevicePageOpened = async (world, label) => {
-  await until(() => world.openerCalls().length > 0);
-  await until(() => world.openerCalls().length > 1, 300);
-  expect(JSON.stringify(world.openerCalls()), `${label}: the opener ran once, on the device page`).toBe(JSON.stringify([['https://github.com/login/device']]));
+const assertDevicePageOpened = async (t, world, label) => {
+  await t.waitFor(() => assert.ok(world.openerCalls().length > 0, `${label}: the opener ran`), { timeout: SPAWN_DEADLINE });
+  await assert.rejects(t.waitFor(() => assert.ok(world.openerCalls().length > 1), { timeout: 300 }), waitTimedOut, `${label}: the opener ran once`);
+  assert.deepStrictEqual(world.openerCalls(), [['https://github.com/login/device']], `${label}: the opener ran once, on the device page`);
 };
 
 /** `setup(kit, <args>)` of the kit at `script`, at the terminal seam from `repo`, the answers on stdin. */
@@ -72,9 +74,9 @@ const deviceRequests = (github) => github.requests().filter((r) => r.method === 
 
 /**
  * Run `workkit setup` with no terminal in a fresh scene whose GitHub is the
- * sign-in stand-in; `before` prepares the world.
+ * sign-in stand-in, under the case's context `t`; `before` prepares the world.
  */
-const setup = ({ before = () => {} } = {}) => withSetupScene(SIGN_IN_ROUTES, async ({
+const setup = (t, { before = () => {} } = {}) => withSetupScene(t, SIGN_IN_ROUTES, async ({
   world, kit, script, repo, server,
 }) => {
   before(world);
@@ -106,12 +108,13 @@ const installWarnings = (said, page = INSTALL_NEW) => said.split('\n').filter((l
  * service a stand-in answering `POST /token` with `answers` in order. At the
  * terminal seam when `input` is given, else with no terminal. The same stand-in
  * is GitHub's API, answering `GET /repos/<remote>` with `github`'s `[full name,
- * owner id]`, a 501 when null; `idReads` are its reads of that repo.
+ * owner id]`, a 501 when null; `idReads` are its reads of that repo. `t` is the
+ * case's context.
  */
-const installSetup = ({
+const installSetup = (t, {
   signedIn = true, optIn = true, rostered = false, answers, input, bot = false, origin = true,
   remote = 'acme/rostered', github = ['acme/rostered', OWNER_ID],
-}) => withSetupScene([
+}) => withSetupScene(t, [
   { method: 'POST', url: '/token', answers },
   ...(github ? [repoRoute(remote, ...github)] : []),
 ], async ({
@@ -136,58 +139,58 @@ const installSetup = ({
 });
 
 describe('workkit setup: identity', () => {
-  test('case 18: not signed in with no keyboard warns naming workkit setup --login and starts no device flow; signed in says so; no .env is made', async () => {
-    const bare = await setup();
-    expect(bare.device.length, `no keyboard: no device flow started, got: ${JSON.stringify(bare.device)}`).toBe(0);
-    expect(bare.said.includes('workkit setup --login'), `the warning names workkit setup --login, got: ${bare.said}`).toBeTruthy();
-    expect(!bare.said.includes('workkit login'), `and no longer workkit login, got: ${bare.said}`).toBeTruthy();
-    expect(!bare.said.includes('signed in as @'), `and names no login, got: ${bare.said}`).toBeTruthy();
-    expect(bare.envMade, 'not signed in: no .env at the kit root').toBe(false);
-    expect(!bare.said.includes(SIGN_IN_QUESTION), `no keyboard: no sign-in question, got: ${bare.said}`).toBeTruthy();
-    expect(JSON.stringify(bare.opened), 'no keyboard: no browser opened').toBe('[]');
+  test('case 18: not signed in with no keyboard warns naming workkit setup --login and starts no device flow; signed in says so; no .env is made', async (t) => {
+    const bare = await setup(t);
+    assert.strictEqual(bare.device.length, 0, `no keyboard: no device flow started, got: ${JSON.stringify(bare.device)}`);
+    assert.ok(bare.said.includes('workkit setup --login'), `the warning names workkit setup --login, got: ${bare.said}`);
+    assert.ok(!bare.said.includes('workkit login'), `and no longer workkit login, got: ${bare.said}`);
+    assert.ok(!bare.said.includes('signed in as @'), `and names no login, got: ${bare.said}`);
+    assert.strictEqual(bare.envMade, false, 'not signed in: no .env at the kit root');
+    assert.ok(!bare.said.includes(SIGN_IN_QUESTION), `no keyboard: no sign-in question, got: ${bare.said}`);
+    assert.deepStrictEqual(bare.opened, [], 'no keyboard: no browser opened');
 
-    const signed = await setup({ before: (world) => writeLogin(world.home, { token: 'ghu_setupuser', login: 'octocat' }) });
-    expect(signed.said.includes('identity: signed in as @octocat'), `it names the login, got: ${signed.said}`).toBeTruthy();
-    expect(signed.envMade, 'signed in: no .env at the kit root').toBe(false);
+    const signed = await setup(t, { before: (world) => writeLogin(world.home, { token: 'ghu_setupuser', login: 'octocat' }) });
+    assert.ok(signed.said.includes('identity: signed in as @octocat'), `it names the login, got: ${signed.said}`);
+    assert.strictEqual(signed.envMade, false, 'signed in: no .env at the kit root');
   });
 
-  test('case 22: not signed in at a keyboard, Enter, y or YES answers the sign-in question by signing in with the device page opened', async () => {
+  test('case 22: not signed in at a keyboard, Enter, y or YES answers the sign-in question by signing in with the device page opened', async (t) => {
     for (const input of ['\n', 'y\n', 'YES\n']) {
       const label = JSON.stringify(input);
-      await withSetupScene(SIGN_IN_ROUTES, async ({
+      await withSetupScene(t, SIGN_IN_ROUTES, async ({
         world, script, repo, server,
       }) => {
         const res = setupAtTerminal(world, { repo, script, input, env: signInEnv(world, { extra: hostsOf(server) }) });
-        expect(res.said.includes(SIGN_IN_QUESTION), `${label}: setup puts the sign-in question, got: ${res.said}`).toBeTruthy();
-        expect(res.said.includes('CLIX-0020'), `${label}: the sign-in prints the user code, got: ${res.said}`).toBeTruthy();
-        expect(deviceRequests(server).length, `${label}: one device-code request, got: ${JSON.stringify(server.requests())}`).toBe(1);
-        expect(JSON.stringify(readWrittenLogin(world.home)), `${label}: the login file holds the stand-in's sign-in`).toBe(JSON.stringify({ token: 'ghu_fromcli', login: 'hubot' }));
-        expect(res.said.includes('identity: signed in as @hubot'), `${label}: the step then says who is signed in, got: ${res.said}`).toBeTruthy();
-        await assertDevicePageOpened(world, `case 22 ${label}`);
+        assert.ok(res.said.includes(SIGN_IN_QUESTION), `${label}: setup puts the sign-in question, got: ${res.said}`);
+        assert.ok(res.said.includes('CLIX-0020'), `${label}: the sign-in prints the user code, got: ${res.said}`);
+        assert.strictEqual(deviceRequests(server).length, 1, `${label}: one device-code request, got: ${JSON.stringify(server.requests())}`);
+        assert.deepStrictEqual(readWrittenLogin(world.home), { token: 'ghu_fromcli', login: 'hubot' }, `${label}: the login file holds the stand-in's sign-in`);
+        assert.ok(res.said.includes('identity: signed in as @hubot'), `${label}: the step then says who is signed in, got: ${res.said}`);
+        await assertDevicePageOpened(t, world, `case 22 ${label}`);
       });
     }
   });
 
-  test('case 22: not signed in at a keyboard, n, no, or stdin ending at the question (Ctrl-D) warns naming workkit setup --login and starts no device flow', async () => {
+  test('case 22: not signed in at a keyboard, n, no, or stdin ending at the question (Ctrl-D) warns naming workkit setup --login and starts no device flow', async (t) => {
     for (const input of ['n\n', 'no\n', '']) {
       const label = JSON.stringify(input);
-      await withSetupScene(SIGN_IN_ROUTES, async ({
+      await withSetupScene(t, SIGN_IN_ROUTES, async ({
         world, script, repo, server,
       }) => {
         const res = setupAtTerminal(world, { repo, script, input, env: signInEnv(world, { extra: hostsOf(server) }) });
-        expect(res.said.includes(SIGN_IN_QUESTION), `${label}: setup puts the sign-in question, got: ${res.said}`).toBeTruthy();
-        expect(/not signed in[^\n]*workkit setup --login/.test(res.said), `${label}: the warning naming workkit setup --login, got: ${res.said}`).toBeTruthy();
-        expect(server.requests().length, `${label}: no device-code request, got: ${JSON.stringify(server.requests())}`).toBe(0);
-        expect(fs.existsSync(path.join(world.home, '.workkit', 'identity', 'login.json')), `${label}: no login file`).toBe(false);
-        expect(JSON.stringify(world.openerCalls()), `${label}: no browser opened`).toBe('[]');
+        assert.ok(res.said.includes(SIGN_IN_QUESTION), `${label}: setup puts the sign-in question, got: ${res.said}`);
+        assert.match(res.said, /not signed in[^\n]*workkit setup --login/, `${label}: the warning naming workkit setup --login, got: ${res.said}`);
+        assert.strictEqual(server.requests().length, 0, `${label}: no device-code request, got: ${JSON.stringify(server.requests())}`);
+        assert.strictEqual(fs.existsSync(path.join(world.home, '.workkit', 'identity', 'login.json')), false, `${label}: no login file`);
+        assert.deepStrictEqual(world.openerCalls(), [], `${label}: no browser opened`);
       });
     }
   });
 });
 
 describe('workkit setup --login', () => {
-  test('case 20, 22: setup --login at a terminal asks nothing, opens the device page and runs the device flow into the login file, replacing the sign-in already there, and nothing else of setup', async () => {
-    await withSetupScene(SIGN_IN_ROUTES, async ({ world, script, server }) => {
+  test('case 20, 22: setup --login at a terminal asks nothing, opens the device page and runs the device flow into the login file, replacing the sign-in already there, and nothing else of setup', async (t) => {
+    await withSetupScene(t, SIGN_IN_ROUTES, async ({ world, script, server }) => {
       writeLogin(world.home, { token: 'ghu_cliuser', login: 'octocat' });
       const res = inNode(world, {
         file: 'workkit/setup.js',
@@ -197,43 +200,43 @@ describe('workkit setup --login', () => {
         engine: path.dirname(script),
         env: signInEnv(world, { extra: hostsOf(server) }),
       });
-      expect(res.code, `setup --login exits 0, got: ${res.said}`).toBe(0);
-      expect(res.said.includes('CLIX-0020'), `it prints the user code, got: ${res.said}`).toBeTruthy();
-      expect(deviceRequests(server).length, `one device-code request although already signed in, got: ${JSON.stringify(server.requests())}`).toBe(1);
-      expect(JSON.stringify(readWrittenLogin(world.home)), 'the new sign-in replaces the old').toBe(JSON.stringify({ token: 'ghu_fromcli', login: 'hubot' }));
+      assert.strictEqual(res.code, 0, `setup --login exits 0, got: ${res.said}`);
+      assert.ok(res.said.includes('CLIX-0020'), `it prints the user code, got: ${res.said}`);
+      assert.strictEqual(deviceRequests(server).length, 1, `one device-code request although already signed in, got: ${JSON.stringify(server.requests())}`);
+      assert.deepStrictEqual(readWrittenLogin(world.home), { token: 'ghu_fromcli', login: 'hubot' }, 'the new sign-in replaces the old');
 
-      expect(!fs.existsSync(world.link), 'no workkit symlink written').toBeTruthy();
-      expect(!world.claudeCalls().some((c) => c.includes('install')), 'no plugin install').toBeTruthy();
+      assert.ok(!fs.existsSync(world.link), 'no workkit symlink written');
+      assert.ok(!world.claudeCalls().some((c) => c.includes('install')), 'no plugin install');
       for (const title of ['Home repo', 'Dashboard site', 'This repo']) {
-        expect(!res.said.includes(title), `no "${title}" section, got: ${res.said}`).toBeTruthy();
+        assert.ok(!res.said.includes(title), `no "${title}" section, got: ${res.said}`);
       }
-      expect(!res.said.includes(SIGN_IN_QUESTION), `setup --login puts no question, got: ${res.said}`).toBeTruthy();
-      await assertDevicePageOpened(world, 'case 22: setup --login');
+      assert.ok(!res.said.includes(SIGN_IN_QUESTION), `setup --login puts no question, got: ${res.said}`);
+      await assertDevicePageOpened(t, world, 'case 22: setup --login');
     });
   });
 
-  test('case 20: setup --login without a terminal runs the device flow into the login file, prints the code and opens the device page', async () => {
-    await withSetupScene(SIGN_IN_ROUTES, async ({
+  test('case 20: setup --login without a terminal runs the device flow into the login file, prints the code and opens the device page', async (t) => {
+    await withSetupScene(t, SIGN_IN_ROUTES, async ({
       world, script, repo, server,
     }) => {
       writeLogin(world.home, { token: 'ghu_cliuser', login: 'octocat' });
       const res = runCli(world, ['setup', '--login'], {
         cwd: repo, script, env: signInEnv(world, { extra: hostsOf(server) }),
       });
-      expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-      expect(res.said.includes('CLIX-0020'), `it prints the user code, got: ${res.said}`).toBeTruthy();
-      expect(deviceRequests(server).length, `one device-code request, got: ${JSON.stringify(server.requests())}`).toBe(1);
-      expect(JSON.stringify(readWrittenLogin(world.home)), 'the new sign-in replaces the old').toBe(JSON.stringify({ token: 'ghu_fromcli', login: 'hubot' }));
-      expect(!/needs a terminal/.test(res.said), `it names no terminal, got: ${res.said}`).toBeTruthy();
-      await assertDevicePageOpened(world, 'case 20: no terminal');
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+      assert.ok(res.said.includes('CLIX-0020'), `it prints the user code, got: ${res.said}`);
+      assert.strictEqual(deviceRequests(server).length, 1, `one device-code request, got: ${JSON.stringify(server.requests())}`);
+      assert.deepStrictEqual(readWrittenLogin(world.home), { token: 'ghu_fromcli', login: 'hubot' }, 'the new sign-in replaces the old');
+      assert.doesNotMatch(res.said, /needs a terminal/, `it names no terminal, got: ${res.said}`);
+      await assertDevicePageOpened(t, world, 'case 20: no terminal');
     });
   });
 
-  test('case 20: setup --login without a terminal whose code is declined exits 1 saying the sign-in did not finish, the sign-in already there kept', async () => {
+  test('case 20: setup --login without a terminal whose code is declined exits 1 saying the sign-in did not finish, the sign-in already there kept', async (t) => {
     const declined = SIGN_IN_ROUTES.map((r) => (r.url === '/login/oauth/access_token'
       ? { ...r, body: JSON.stringify({ error: 'access_denied' }) }
       : r));
-    await withSetupScene(declined, async ({
+    await withSetupScene(t, declined, async ({
       world, script, repo, server,
     }) => {
       const loginFile = writeLogin(world.home, { token: 'ghu_cliuser', login: 'octocat' });
@@ -241,9 +244,9 @@ describe('workkit setup --login', () => {
       const res = runCli(world, ['setup', '--login'], {
         cwd: repo, script, env: signInEnv(world, { extra: hostsOf(server) }),
       });
-      expect(res.code, `exit 1, got: ${res.said}`).toBe(1);
-      expect(res.said.includes('the sign-in did not finish'), `it says the sign-in did not finish, got: ${res.said}`).toBeTruthy();
-      expect(fs.readFileSync(loginFile, 'utf8'), 'the sign-in already there is unchanged').toBe(before);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
+      assert.ok(res.said.includes('the sign-in did not finish'), `it says the sign-in did not finish, got: ${res.said}`);
+      assert.strictEqual(fs.readFileSync(loginFile, 'utf8'), before, 'the sign-in already there is unchanged');
     });
   });
 });
@@ -257,9 +260,9 @@ describe('workkit setup: the sign-in as a secret step under a logged command', (
     ['forced, setup --login\'s road', ['force'], {}, '', 1],
     ['offered and answered yes', [], { interactive: true }, 'y\n', 0],
   ]) {
-    test(`${label}: with WK_COMMAND_LOGGED set and no WK_COMMAND_MARKS, so nothing reads the marks, the sign-in says its one skip line and nothing more, starts no device flow, and answers ${code}`, async () => {
+    test(`${label}: with WK_COMMAND_LOGGED set and no WK_COMMAND_MARKS, so nothing reads the marks, the sign-in says its one skip line and nothing more, starts no device flow, and answers ${code}`, async (t) => {
       const world = mkWorld();
-      const server = await startServer(SIGN_IN_ROUTES, world.root);
+      const server = await startServer(t, SIGN_IN_ROUTES, world.root);
       const raw = path.join(world.root, 'raw.log');
       fs.writeFileSync(raw, 'before\n');
       try {
@@ -271,13 +274,13 @@ describe('workkit setup: the sign-in as a secret step under a logged command', (
           input,
           env: { ...signInEnv(world, { extra: hostsOf(server) }), WK_COMMAND_LOGGED: raw },
         });
-        expect(res.code, `exit ${code}, got: ${res.said}`).toBe(code);
+        assert.strictEqual(res.code, code, `exit ${code}, got: ${res.said}`);
         const outLines = res.out.split('\n').filter((l) => l.trim());
-        expect((outLines[outLines.length - 1] || '').endsWith(SKIPPED), `the skip line is the last thing said on stdout, got: ${res.out}`).toBeTruthy();
-        expect(!/identity:|did not finish/.test(res.err), `and nothing follows it on stderr: no did-not-finish line, no identity warning, got: ${res.err}`).toBeTruthy();
-        expect(deviceRequests(server).length, `no device-code request, got: ${JSON.stringify(server.requests())}`).toBe(0);
-        expect(fs.existsSync(path.join(world.home, '.workkit', 'identity', 'login.json')), 'no login file').toBe(false);
-        expect(fs.readFileSync(raw, 'utf8'), 'and the raw log is untouched').toBe('before\n');
+        assert.ok((outLines[outLines.length - 1] || '').endsWith(SKIPPED), `the skip line is the last thing said on stdout, got: ${res.out}`);
+        assert.doesNotMatch(res.err, /identity:|did not finish/, `and nothing follows it on stderr: no did-not-finish line, no identity warning, got: ${res.err}`);
+        assert.strictEqual(deviceRequests(server).length, 0, `no device-code request, got: ${JSON.stringify(server.requests())}`);
+        assert.strictEqual(fs.existsSync(path.join(world.home, '.workkit', 'identity', 'login.json')), false, 'no login file');
+        assert.strictEqual(fs.readFileSync(raw, 'utf8'), 'before\n', 'and the raw log is untouched');
       } finally {
         await server.close();
         cleanup(world.root);
@@ -287,149 +290,146 @@ describe('workkit setup: the sign-in as a secret step under a logged command', (
 });
 
 describe('workkit setup: the App install, This repo', () => {
-  test('case 23: signed in in an opted-in repo off the roster, a 200 says installed with no question; not signed in, or an undecided repo on the roster, no line and no ask', async () => {
-    const installed = await installSetup({ answers: [MINTED], input: '' });
-    expect(installed.said.includes(INSTALLED), `the ok line names the repo, got: ${installed.said}`).toBeTruthy();
-    expect(!installed.said.includes(INSTALL_QUESTION), `no install question, got: ${installed.said}`).toBeTruthy();
-    expect(installed.asked.length, `the service was asked once, got: ${JSON.stringify(installed.asked)}`).toBe(1);
-    expect(installed.asked.every((r) => r.auth === 'Bearer ghu_setupuser' && JSON.parse(r.body).repo === 'acme/rostered'),
-      `with the login's bearer, for acme/rostered, got: ${JSON.stringify(installed.asked)}`).toBeTruthy();
-    expect(JSON.stringify(installed.opened), 'nothing opened').toBe('[]');
+  test('case 23: signed in in an opted-in repo off the roster, a 200 says installed with no question; not signed in, or an undecided repo on the roster, no line and no ask', async (t) => {
+    const installed = await installSetup(t, { answers: [MINTED], input: '' });
+    assert.ok(installed.said.includes(INSTALLED), `the ok line names the repo, got: ${installed.said}`);
+    assert.ok(!installed.said.includes(INSTALL_QUESTION), `no install question, got: ${installed.said}`);
+    assert.strictEqual(installed.asked.length, 1, `the service was asked once, got: ${JSON.stringify(installed.asked)}`);
+    assert.ok(installed.asked.every((r) => r.auth === 'Bearer ghu_setupuser' && JSON.parse(r.body).repo === 'acme/rostered'), `with the login's bearer, for acme/rostered, got: ${JSON.stringify(installed.asked)}`);
+    assert.deepStrictEqual(installed.opened, [], 'nothing opened');
 
     for (const [label, scene] of [
       ['not signed in', { signedIn: false }],
       ['an undecided repo on the roster', { optIn: false, rostered: true }],
     ]) {
-      const res = await installSetup({ ...scene, answers: [NOT_INSTALLED] });
-      expect(!/installed on acme\/rostered|not installed/.test(res.said), `${label}: no installation line, got: ${res.said}`).toBeTruthy();
-      expect(!res.said.includes(INSTALL_QUESTION), `${label}: no install question, got: ${res.said}`).toBeTruthy();
-      expect(res.asked.length, `${label}: the service is never asked, got: ${JSON.stringify(res.asked)}`).toBe(0);
-      expect(JSON.stringify(res.opened), `${label}: nothing opened`).toBe('[]');
+      const res = await installSetup(t, { ...scene, answers: [NOT_INSTALLED] });
+      assert.doesNotMatch(res.said, /installed on acme\/rostered|not installed/, `${label}: no installation line, got: ${res.said}`);
+      assert.ok(!res.said.includes(INSTALL_QUESTION), `${label}: no install question, got: ${res.said}`);
+      assert.strictEqual(res.asked.length, 0, `${label}: the service is never asked, got: ${JSON.stringify(res.asked)}`);
+      assert.deepStrictEqual(res.opened, [], `${label}: nothing opened`);
     }
   });
 
-  test('case 23: a 412 at a keyboard, y opens the install page once and polls; Enter checks now, and its 200 is the ok line', async () => {
-    const res = await installSetup({ answers: [NOT_INSTALLED, NOT_INSTALLED, MINTED], input: 'y\n\n' });
-    expect(res.said.includes(INSTALL_QUESTION), `setup puts the install question, got: ${res.said}`).toBeTruthy();
-    expect(JSON.stringify(res.opened), 'the opener ran once, on the install page').toBe(JSON.stringify([[INSTALL_NEW]]));
-    expect(res.said.includes(POLL_KEYS), `the poll names its keys, got: ${res.said}`).toBeTruthy();
-    expect(res.asked.length, `the step's lookup, the poll's first check, then the one Enter asked for, got: ${JSON.stringify(res.asked)}`).toBe(3);
-    expect(res.said.includes(INSTALLED), `the third answer is the ok line, got: ${res.said}`).toBeTruthy();
-    expect(installWarnings(res.said).length, `and no not-installed warning, got: ${res.said}`).toBe(0);
+  test('case 23: a 412 at a keyboard, y opens the install page once and polls; Enter checks now, and its 200 is the ok line', async (t) => {
+    const res = await installSetup(t, { answers: [NOT_INSTALLED, NOT_INSTALLED, MINTED], input: 'y\n\n' });
+    assert.ok(res.said.includes(INSTALL_QUESTION), `setup puts the install question, got: ${res.said}`);
+    assert.deepStrictEqual(res.opened, [[INSTALL_NEW]], 'the opener ran once, on the install page');
+    assert.ok(res.said.includes(POLL_KEYS), `the poll names its keys, got: ${res.said}`);
+    assert.strictEqual(res.asked.length, 3, `the step's lookup, the poll's first check, then the one Enter asked for, got: ${JSON.stringify(res.asked)}`);
+    assert.ok(res.said.includes(INSTALLED), `the third answer is the ok line, got: ${res.said}`);
+    assert.strictEqual(installWarnings(res.said).length, 0, `and no not-installed warning, got: ${res.said}`);
   });
 
-  test('a 412 at a keyboard whose owner id GitHub cannot give, answered y, warns with the unreadable line, opens nothing and never polls', async () => {
-    const res = await installSetup({
+  test('a 412 at a keyboard whose owner id GitHub cannot give, answered y, warns with the unreadable line, opens nothing and never polls', async (t) => {
+    const res = await installSetup(t, {
       answers: [NOT_INSTALLED, MINTED], input: 'y\n', remote: RENAMED.remote, github: null,
     });
-    expect(res.said.includes(UNREADABLE), `the warning carries the line as said, got: ${res.said}`).toBeTruthy();
-    expect(!res.said.includes('installations/new'), `no install page anywhere, got: ${res.said}`).toBeTruthy();
-    expect(JSON.stringify(res.opened), 'nothing opened').toBe('[]');
-    expect(!res.said.includes(POLL_KEYS), `no poll, got: ${res.said}`).toBeTruthy();
+    assert.ok(res.said.includes(UNREADABLE), `the warning carries the line as said, got: ${res.said}`);
+    assert.ok(!res.said.includes('installations/new'), `no install page anywhere, got: ${res.said}`);
+    assert.deepStrictEqual(res.opened, [], 'nothing opened');
+    assert.ok(!res.said.includes(POLL_KEYS), `no poll, got: ${res.said}`);
   });
 
-  test('case 23: a 412 throughout, after a yes the poll skips on s, on stdin closing, or on stdin closing after an Enter, and the warning carries the install page', async () => {
+  test('case 23: a 412 throughout, after a yes the poll skips on s, on stdin closing, or on stdin closing after an Enter, and the warning carries the install page', async (t) => {
     for (const [input, asks, why] of [
       ['y\ns', 2, 'the step\'s lookup and the poll\'s first check; s skips'],
       ['y\n', 2, 'the step\'s lookup and the poll\'s first check; the closed stdin skips'],
       ['\n\n', 3, 'Enter is the default yes; the step\'s lookup, the poll\'s first check, the Enter\'s; the closed stdin skips'],
     ]) {
       const label = JSON.stringify(input);
-      const res = await installSetup({ answers: [NOT_INSTALLED], input });
-      expect(res.said.includes(INSTALL_QUESTION), `${label}: setup puts the install question, got: ${res.said}`).toBeTruthy();
-      expect(JSON.stringify(res.opened), `${label}: the opener ran once, on the install page`).toBe(JSON.stringify([[INSTALL_NEW]]));
-      expect(res.said.includes(POLL_KEYS), `${label}: the poll names its keys, got: ${res.said}`).toBeTruthy();
-      expect(res.asked.length, `${label}: ${why}, got: ${JSON.stringify(res.asked)}`).toBe(asks);
-      expect(!res.said.includes(INSTALLED), `${label}: no ok line, got: ${res.said}`).toBeTruthy();
-      expect(installWarnings(res.said).length > 0, `${label}: the warning carries the install page, got: ${res.said}`).toBeTruthy();
+      const res = await installSetup(t, { answers: [NOT_INSTALLED], input });
+      assert.ok(res.said.includes(INSTALL_QUESTION), `${label}: setup puts the install question, got: ${res.said}`);
+      assert.deepStrictEqual(res.opened, [[INSTALL_NEW]], `${label}: the opener ran once, on the install page`);
+      assert.ok(res.said.includes(POLL_KEYS), `${label}: the poll names its keys, got: ${res.said}`);
+      assert.strictEqual(res.asked.length, asks, `${label}: ${why}, got: ${JSON.stringify(res.asked)}`);
+      assert.ok(!res.said.includes(INSTALLED), `${label}: no ok line, got: ${res.said}`);
+      assert.ok(installWarnings(res.said).length > 0, `${label}: the warning carries the install page, got: ${res.said}`);
     }
   });
 
-  test('case 23: a 412 answered n, no, or with stdin ending at the question (Ctrl-D), or with no keyboard, is the warning with the install page and nothing opened', async () => {
+  test('case 23: a 412 answered n, no, or with stdin ending at the question (Ctrl-D), or with no keyboard, is the warning with the install page and nothing opened', async (t) => {
     for (const input of ['n\n', 'no\n', '']) {
       const label = JSON.stringify(input);
-      const declined = await installSetup({ answers: [NOT_INSTALLED], input });
-      expect(declined.said.includes(INSTALL_QUESTION), `${label}: setup puts the install question, got: ${declined.said}`).toBeTruthy();
-      expect(installWarnings(declined.said).length > 0, `${label}: the warning carries the pre-selected install page, got: ${declined.said}`).toBeTruthy();
-      expect(declined.idReads.length, `${label}: the owner's id was read once, got: ${JSON.stringify(declined.idReads)}`).toBe(1);
-      expect(JSON.stringify(declined.opened), `${label}: nothing opened`).toBe('[]');
-      expect(declined.asked.length, `${label}: the service was asked once, got: ${JSON.stringify(declined.asked)}`).toBe(1);
+      const declined = await installSetup(t, { answers: [NOT_INSTALLED], input });
+      assert.ok(declined.said.includes(INSTALL_QUESTION), `${label}: setup puts the install question, got: ${declined.said}`);
+      assert.ok(installWarnings(declined.said).length > 0, `${label}: the warning carries the pre-selected install page, got: ${declined.said}`);
+      assert.strictEqual(declined.idReads.length, 1, `${label}: the owner's id was read once, got: ${JSON.stringify(declined.idReads)}`);
+      assert.deepStrictEqual(declined.opened, [], `${label}: nothing opened`);
+      assert.strictEqual(declined.asked.length, 1, `${label}: the service was asked once, got: ${JSON.stringify(declined.asked)}`);
     }
 
-    const away = await installSetup({ answers: [NOT_INSTALLED] });
-    expect(!away.said.includes(INSTALL_QUESTION), `no keyboard: no install question, got: ${away.said}`).toBeTruthy();
-    expect(installWarnings(away.said).length > 0, `no keyboard: the warning carries the pre-selected install page, got: ${away.said}`).toBeTruthy();
-    expect(away.idReads.length, `no keyboard: the owner's id was read once, got: ${JSON.stringify(away.idReads)}`).toBe(1);
-    expect(JSON.stringify(away.opened), 'no keyboard: nothing opened').toBe('[]');
-    expect(away.asked.length, `no keyboard: the service was asked once, got: ${JSON.stringify(away.asked)}`).toBe(1);
+    const away = await installSetup(t, { answers: [NOT_INSTALLED] });
+    assert.ok(!away.said.includes(INSTALL_QUESTION), `no keyboard: no install question, got: ${away.said}`);
+    assert.ok(installWarnings(away.said).length > 0, `no keyboard: the warning carries the pre-selected install page, got: ${away.said}`);
+    assert.strictEqual(away.idReads.length, 1, `no keyboard: the owner's id was read once, got: ${JSON.stringify(away.idReads)}`);
+    assert.deepStrictEqual(away.opened, [], 'no keyboard: nothing opened');
+    assert.strictEqual(away.asked.length, 1, `no keyboard: the service was asked once, got: ${JSON.stringify(away.asked)}`);
   });
 });
 
 describe('workkit setup --bot', () => {
-  test('setup --bot in an enabled repo whose owner lacks the App asks, opens the pre-selected page and polls; the 200 is the ok line, exit 0, and nothing else of setup runs', async () => {
-    const res = await installSetup({ answers: [NOT_INSTALLED, NOT_INSTALLED, MINTED], input: 'y\n\n', bot: true });
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-    expect(res.said.includes(INSTALL_QUESTION), `it puts the install question, got: ${res.said}`).toBeTruthy();
-    expect(JSON.stringify(res.opened), 'the opener ran once, on the pre-selected install page').toBe(JSON.stringify([[INSTALL_NEW]]));
-    expect(res.said.includes(POLL_KEYS), `it polls, got: ${res.said}`).toBeTruthy();
-    expect(res.said.includes(INSTALLED), `the poll's 200 is the ok line, got: ${res.said}`).toBeTruthy();
-    expect(!res.claudeCalls.some((c) => c.includes('install')), 'no plugin install').toBeTruthy();
+  test('setup --bot in an enabled repo whose owner lacks the App asks, opens the pre-selected page and polls; the 200 is the ok line, exit 0, and nothing else of setup runs', async (t) => {
+    const res = await installSetup(t, { answers: [NOT_INSTALLED, NOT_INSTALLED, MINTED], input: 'y\n\n', bot: true });
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+    assert.ok(res.said.includes(INSTALL_QUESTION), `it puts the install question, got: ${res.said}`);
+    assert.deepStrictEqual(res.opened, [[INSTALL_NEW]], 'the opener ran once, on the pre-selected install page');
+    assert.ok(res.said.includes(POLL_KEYS), `it polls, got: ${res.said}`);
+    assert.ok(res.said.includes(INSTALLED), `the poll's 200 is the ok line, got: ${res.said}`);
+    assert.ok(!res.claudeCalls.some((c) => c.includes('install')), 'no plugin install');
     for (const title of ['This machine', 'Home repo', 'Dashboard site']) {
-      expect(!res.said.includes(title), `no "${title}" section, got: ${res.said}`).toBeTruthy();
+      assert.ok(!res.said.includes(title), `no "${title}" section, got: ${res.said}`);
     }
   });
 
-  test('setup --bot when not signed in exits 1 naming workkit setup --login, asks the service nothing and opens nothing', async () => {
-    const res = await installSetup({ signedIn: false, answers: [NOT_INSTALLED], bot: true });
-    expect(res.code, `exit 1, got: ${res.said}`).toBe(1);
-    expect(/not signed in[^\n]*workkit setup --login/.test(res.said), `it says to run workkit setup --login first, got: ${res.said}`).toBeTruthy();
-    expect(res.asked.length, `the service is never asked, got: ${JSON.stringify(res.asked)}`).toBe(0);
-    expect(JSON.stringify(res.opened), 'nothing opened').toBe('[]');
+  test('setup --bot when not signed in exits 1 naming workkit setup --login, asks the service nothing and opens nothing', async (t) => {
+    const res = await installSetup(t, { signedIn: false, answers: [NOT_INSTALLED], bot: true });
+    assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
+    assert.match(res.said, /not signed in[^\n]*workkit setup --login/, `it says to run workkit setup --login first, got: ${res.said}`);
+    assert.strictEqual(res.asked.length, 0, `the service is never asked, got: ${JSON.stringify(res.asked)}`);
+    assert.deepStrictEqual(res.opened, [], 'nothing opened');
   });
 
-  test('setup --bot with the App not installed and no keyboard exits 1, its warning naming the pre-selected install page, nothing opened', async () => {
-    const res = await installSetup({ answers: [NOT_INSTALLED], bot: true });
-    expect(res.code, `exit 1, got: ${res.said}`).toBe(1);
-    expect(installWarnings(res.said).length > 0, `the warning names the pre-selected install page, got: ${res.said}`).toBeTruthy();
-    expect(res.idReads.length, `the owner's id was read once, got: ${JSON.stringify(res.idReads)}`).toBe(1);
-    expect(JSON.stringify(res.opened), 'nothing opened').toBe('[]');
+  test('setup --bot with the App not installed and no keyboard exits 1, its warning naming the pre-selected install page, nothing opened', async (t) => {
+    const res = await installSetup(t, { answers: [NOT_INSTALLED], bot: true });
+    assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
+    assert.ok(installWarnings(res.said).length > 0, `the warning names the pre-selected install page, got: ${res.said}`);
+    assert.strictEqual(res.idReads.length, 1, `the owner's id was read once, got: ${JSON.stringify(res.idReads)}`);
+    assert.deepStrictEqual(res.opened, [], 'nothing opened');
   });
 
-  test('case 6: setup --bot in a clone whose remote spells the old owner offers and warns on New with New\'s pre-selected page, and the opener gets that page', async () => {
+  test('case 6: setup --bot in a clone whose remote spells the old owner offers and warns on New with New\'s pre-selected page, and the opener gets that page', async (t) => {
     const page = `${PRESELECTED}7`;
-    const res = await installSetup({
+    const res = await installSetup(t, {
       answers: [NOT_INSTALLED], input: 'y\n', bot: true, ...RENAMED,
     });
-    expect(res.said.includes('Install workkit-agent[bot] on New now? [Y/n]'), `the offer names New, got: ${res.said}`).toBeTruthy();
-    expect(!res.said.includes('workkit-agent[bot] on Old'), `the old spelling is never the owner named, got: ${res.said}`).toBeTruthy();
-    expect(JSON.stringify(res.opened), 'the opener ran once, on New\'s pre-selected page').toBe(JSON.stringify([[page]]));
-    expect(res.said.split('\n').some((l) => l.includes('is not installed on') && l.includes('on New') && l.includes(page)),
-      `the not-installed warning names New and its pre-selected page, got: ${res.said}`).toBeTruthy();
-    expect(res.asked.length > 0 && res.asked.every((r) => JSON.parse(r.body).repo === 'New/rostered'),
-      `the service was asked only under the canonical name, got: ${JSON.stringify(res.asked)}`).toBeTruthy();
+    assert.ok(res.said.includes('Install workkit-agent[bot] on New now? [Y/n]'), `the offer names New, got: ${res.said}`);
+    assert.ok(!res.said.includes('workkit-agent[bot] on Old'), `the old spelling is never the owner named, got: ${res.said}`);
+    assert.deepStrictEqual(res.opened, [[page]], 'the opener ran once, on New\'s pre-selected page');
+    assert.ok(res.said.split('\n').some((l) => l.includes('is not installed on') && l.includes('on New') && l.includes(page)), `the not-installed warning names New and its pre-selected page, got: ${res.said}`);
+    assert.ok(res.asked.length > 0 && res.asked.every((r) => JSON.parse(r.body).repo === 'New/rostered'), `the service was asked only under the canonical name, got: ${JSON.stringify(res.asked)}`);
   });
 
-  test('case 6: setup --bot in a clone whose remote spells the old owner, with the repo unreadable from GitHub: the warning carries the unreadable line and nothing opens', async () => {
-    const res = await installSetup({
+  test('case 6: setup --bot in a clone whose remote spells the old owner, with the repo unreadable from GitHub: the warning carries the unreadable line and nothing opens', async (t) => {
+    const res = await installSetup(t, {
       answers: [NOT_INSTALLED], bot: true, remote: RENAMED.remote, github: null,
     });
-    expect(res.said.includes(UNREADABLE), `the warning carries the line as said, got: ${res.said}`).toBeTruthy();
-    expect(!res.said.includes('installations/new'), `no install page anywhere, got: ${res.said}`).toBeTruthy();
-    expect(JSON.stringify(res.opened), 'nothing opened').toBe('[]');
+    assert.ok(res.said.includes(UNREADABLE), `the warning carries the line as said, got: ${res.said}`);
+    assert.ok(!res.said.includes('installations/new'), `no install page anywhere, got: ${res.said}`);
+    assert.deepStrictEqual(res.opened, [], 'nothing opened');
   });
 
-  test('setup --bot in a repo with no GitHub origin exits 1 saying so, and asks the service nothing', async () => {
-    const res = await installSetup({ answers: [NOT_INSTALLED], bot: true, origin: false });
-    expect(res.code, `exit 1, got: ${res.said}`).toBe(1);
-    expect(res.said.includes('has no GitHub origin to install workkit-agent[bot] for'), `the warning says there is no origin, got: ${res.said}`).toBeTruthy();
-    expect(res.asked.length, `the service is never asked, got: ${JSON.stringify(res.asked)}`).toBe(0);
+  test('setup --bot in a repo with no GitHub origin exits 1 saying so, and asks the service nothing', async (t) => {
+    const res = await installSetup(t, { answers: [NOT_INSTALLED], bot: true, origin: false });
+    assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
+    assert.ok(res.said.includes('has no GitHub origin to install workkit-agent[bot] for'), `the warning says there is no origin, got: ${res.said}`);
+    assert.strictEqual(res.asked.length, 0, `the service is never asked, got: ${JSON.stringify(res.asked)}`);
   });
 
-  test('setup --bot where the App is already installed prints the installed line, exit 0, and asks nothing', async () => {
-    const res = await installSetup({ answers: [MINTED], input: '', bot: true });
-    expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-    expect(res.said.includes(INSTALLED), `the ok line names the repo, got: ${res.said}`).toBeTruthy();
-    expect(!res.said.includes(INSTALL_QUESTION), `no install question, got: ${res.said}`).toBeTruthy();
-    expect(JSON.stringify(res.opened), 'nothing opened').toBe('[]');
+  test('setup --bot where the App is already installed prints the installed line, exit 0, and asks nothing', async (t) => {
+    const res = await installSetup(t, { answers: [MINTED], input: '', bot: true });
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+    assert.ok(res.said.includes(INSTALLED), `the ok line names the repo, got: ${res.said}`);
+    assert.ok(!res.said.includes(INSTALL_QUESTION), `no install question, got: ${res.said}`);
+    assert.deepStrictEqual(res.opened, [], 'nothing opened');
   });
 });

@@ -8,8 +8,9 @@
  */
 
 import { editPass, heldPass } from './markers.js';
-import { holds, spend } from './owner-pass.js';
-import { findingsRoute, settingsOf } from './settings.js';
+import { ghRepoIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
+import { giveBack, holds, spend } from './owner-pass.js';
+import { findingsRoute, rootSettings, settingsOf } from './settings.js';
 import { lowered } from './text.js';
 
 // ASCII, so the ASCII fold (lowered) matches it.
@@ -25,7 +26,7 @@ const FILING_ROUTE = findingsRoute({ findings: { file: true } });
  * @param {{steps: object[], cwd: string, repo: ?string, facts: {route: string}}} call
  *   one step per issue, a create's `{ sub: 'create', number: null, add, remove,
  *   title }` with the title as gh receives it, and `facts.route` the
- *   findingsRoute answer for the call's folder's settings
+ *   findingsRoute answer for the settings of the repo it files on (findingsRouteOf)
  * @returns {{deny: string}|null}
  */
 export function findingsVerdict({ steps, facts }) {
@@ -37,13 +38,20 @@ export function findingsVerdict({ steps, facts }) {
 }
 
 /**
- * The findingsRoute answer for a folder: the merged settings of the repo at
- * its root (settingsOf).
- * @param {{cwd: string, env: object, top: function, read: function, pluginRoot: string}} facts the call's facts (facts.js bashFacts)
+ * The findingsRoute answer for the repo a call files on, read from that
+ * repo's settings: the cwd's repo (settingsOf) when `repo` is its own or
+ * none; else the repo's roster folder (rosterPath), its settings over the
+ * machine's; else the machine's alone (the home repo, a repo on no roster).
+ * @param {{cwd: string, env: object, top: function, read: function, run: function, pluginRoot: string}} facts the call's facts (facts.js bashFacts)
+ * @param {string} repo the call's repo, owner/name, '' for none
  * @returns {Promise<string>}
  */
-export async function findingsRouteOf(facts) {
-  return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
+export async function findingsRouteOf(facts, repo) {
+  const root = facts.cwd ? await facts.top(facts.cwd) : null;
+  const slugOf = (dir) => repoSlug(dir, facts.run);
+  if (!repo || (root && ghRepoIsHere(repo, await slugOf(root)))) return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
+  const folder = await rosterPath(repo, await rosterOf(facts.env, facts.read), slugOf);
+  return findingsRoute(await rootSettings(folder, facts.env, facts));
 }
 
 /**
@@ -64,14 +72,28 @@ export async function findingsPassOf(facts) {
  * the grant let through: one that removed no `file` lets nothing through.
  * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
  * @param {boolean} needed whether the grant dropped findingsVerdict's block for this create
- * @returns {Promise<{deny: string}|null>} the deny, its own line, when the pass could not be
- *   written, or when a needed grant was already used by another call
+ * @returns {Promise<{deny: string}|{spent: true}|null>} the deny, its own line, when the pass could not be
+ *   written, or when a needed grant was already used by another call; `{ spent: true }` when its edit
+ *   used a grant up (giveBackFindingsPass undoes it); else null
  */
 export async function spendFindingsPass(facts, needed) {
   const { wrote, failed } = await editPass('findings', facts, (held) => spend(held, 'file'));
   if (failed !== null) {
     return { deny: `findings-guard: BLOCKED this gh issue create: it passed every gate and uses a file grant, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the create again.` };
   }
-  if (wrote || !needed) return null;
+  if (wrote) return { spent: true };
+  if (!needed) return null;
   return { deny: `findings-guard: BLOCKED this gh issue create: another call used the grant first, so no file grant is left for this review notes issue.\nThe owner's own order to file in a message opens one create for each filing ordered, and the word alone on its line always does.` };
+}
+
+/**
+ * Gives back the filing grant a create used up (spendFindingsPass) once a later spend refused the
+ * create, or the call it let through ended non-zero: one `file` line added to the session's findings
+ * pass through editPass, the pass made when the spend removed it, so a create that made nothing uses no grant.
+ * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
+ * @returns {Promise<string|null>} the line saying the grant is lost when the pass could not be written; else null
+ */
+export async function giveBackFindingsPass(facts) {
+  const { failed } = await editPass('findings', facts, (held) => giveBack(held, 'file'), { create: true });
+  return failed === null ? null : `findings-guard: the file grant this create used is lost, since ${failed}.`;
 }

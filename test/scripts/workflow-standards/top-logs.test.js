@@ -4,8 +4,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W, mkTmp,
+  describe, test, WORKKIT_DIR: W, mkTmp,
 } = require('../../lib/harness');
 const { makeRepo, makeGhStub, runScript } = require('./helpers');
 
@@ -39,14 +40,14 @@ describe('standards.js: the kit\'s logs leave the top of .workkit/', () => {
     plant(repo.dir, [...LOGS, HAND_MADE]);
     const first = repo.heal();
     const left = topOf(repo.dir);
-    expect(LOGS.filter((name) => left.includes(name)), `the three logs are removed, left: ${left.join(', ')}`).toEqual([]);
-    expect(left.includes(HAND_MADE), `${HAND_MADE} stays, left: ${left.join(', ')}`).toBe(true);
+    assert.deepStrictEqual(LOGS.filter((name) => left.includes(name)), [], `the three logs are removed, left: ${left.join(', ')}`);
+    assert.strictEqual(left.includes(HAND_MADE), true, `${HAND_MADE} stays, left: ${left.join(', ')}`);
     const added = first.filter((line) => !repo.settled.includes(line));
-    expect(added.length, `one line reports the removal, the heal added: ${JSON.stringify(added)}`).toBe(1);
-    expect(first.length, `and only that line, got: ${JSON.stringify(first)}`).toBe(repo.settled.length + 1);
+    assert.strictEqual(added.length, 1, `one line reports the removal, the heal added: ${JSON.stringify(added)}`);
+    assert.strictEqual(first.length, repo.settled.length + 1, `and only that line, got: ${JSON.stringify(first)}`);
     const second = repo.heal();
-    expect(topOf(repo.dir), 'the second heal removes nothing').toEqual(left);
-    expect(second, 'and prints what a heal with nothing to do prints').toEqual(repo.settled);
+    assert.deepStrictEqual(topOf(repo.dir), left, 'the second heal removes nothing');
+    assert.deepStrictEqual(second, repo.settled, 'and prints what a heal with nothing to do prints');
   });
 
   test('a repo whose logs.dir is .workkit: the heal removes no log', () => {
@@ -54,6 +55,6 @@ describe('standards.js: the kit\'s logs leave the top of .workkit/', () => {
     plant(repo.dir, LOGS);
     repo.heal();
     const left = topOf(repo.dir);
-    expect(LOGS.filter((name) => !left.includes(name)), `every log stays, left: ${left.join(', ')}`).toEqual([]);
+    assert.deepStrictEqual(LOGS.filter((name) => !left.includes(name)), [], `every log stays, left: ${left.join(', ')}`);
   });
 });

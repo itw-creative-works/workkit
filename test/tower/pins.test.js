@@ -6,7 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
 
 const app = path.join(__dirname, '..', '..', 'tower', 'app');
 const EXACT = /^\d+\.\d+\.\d+$/;
@@ -27,16 +28,13 @@ describe('tower/pins: the framework packages come from npm', () => {
     const rel = path.relative(path.join(app, '..', '..'), manifest);
     test(`${name} in ${rel} pins an exact registry version`, () => {
       const spec = specOf(manifest, name);
-      expect(spec !== undefined, `${rel} declares ${name}`).toBeTruthy();
-      expect(
-        EXACT.test(spec),
-        `${name} in ${rel} is "${spec}", not an exact npm version; run \`omega i live\` at tower/app before committing`,
-      ).toBeTruthy();
+      assert.notStrictEqual(spec, undefined, `${rel} declares ${name}`);
+      assert.match(spec, EXACT, `${name} in ${rel} is "${spec}", not an exact npm version; run \`omega i live\` at tower/app before committing`);
     });
   }
 
   test('both packages pin the same version: the omega family ships in lockstep', () => {
     const [manager, web] = PINS.map(({ name, manifest }) => specOf(manifest, name));
-    expect(manager === web, `@omega.js/manager is "${manager}" and @omega.js/web is "${web}"; run \`omega i live\` at tower/app`).toBeTruthy();
+    assert.strictEqual(manager, web, `@omega.js/manager is "${manager}" and @omega.js/web is "${web}"; run \`omega i live\` at tower/app`);
   });
 });

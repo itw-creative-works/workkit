@@ -4,8 +4,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W,
+  describe, test, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, WINDOWS_CSC, shellPath, gitPath, which, joinPath, stubToolJs, spawnSync, nodeTempEnv,
@@ -28,10 +29,10 @@ describe('workkit setup', () => {
     const world = mkWorld({ pluginInstalled: false });
     const { kit, script } = mkSetupKit();
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, `exit 0: stderr: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: stderr: ${out}`);
     const calls = world.claudeCalls();
-    expect(calls.some((c) => isCall(c, 'plugin', 'marketplace', 'add', kit)), `the marketplace is the checkout setup ran from: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(calls.some((c) => isCall(c, 'plugin', 'install', 'workkit@workkit')), `and the plugin is installed: ${fmtCalls(calls)}`).toBeTruthy();
+    assert.ok(calls.some((c) => isCall(c, 'plugin', 'marketplace', 'add', kit)), `the marketplace is the checkout setup ran from: ${fmtCalls(calls)}`);
+    assert.ok(calls.some((c) => isCall(c, 'plugin', 'install', 'workkit@workkit')), `and the plugin is installed: ${fmtCalls(calls)}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -40,8 +41,8 @@ describe('workkit setup', () => {
     const { kit, script } = mkSetupKit();
     const { out } = runCli(world, ['setup'], { script });
     const calls = world.claudeCalls();
-    expect(!calls.some((c) => isCall(c, 'plugin', 'install')), `nothing is reinstalled: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(out.includes('is installed'), `and it says so, got: ${out}`).toBeTruthy();
+    assert.ok(!calls.some((c) => isCall(c, 'plugin', 'install')), `nothing is reinstalled: ${fmtCalls(calls)}`);
+    assert.ok(out.includes('is installed'), `and it says so, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -49,9 +50,9 @@ describe('workkit setup', () => {
     const world = mkWorld({ claude: false });
     const { kit, script } = mkSetupKit();
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(out.includes('claude CLI is not on this machine'), `it names the skip, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(world.link), 'and everything else still happens').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes('claude CLI is not on this machine'), `it names the skip, got: ${out}`);
+    assert.ok(fs.existsSync(world.link), 'and everything else still happens');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -59,7 +60,7 @@ describe('workkit setup', () => {
     const world = mkWorld({ ghAuthed: false });
     const { kit, script } = mkSetupKit();
     const { out } = runCli(world, ['setup'], { script });
-    expect(out.includes('gh auth login'), `it prints the fix, got: ${out}`).toBeTruthy();
+    assert.ok(out.includes('gh auth login'), `it prints the fix, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -68,9 +69,9 @@ describe('workkit setup', () => {
     const { kit, script } = mkSetupKit();
     const repo = mkRepo();
     const { code, out } = runCli(world, ['setup'], { cwd: repo, script, env: withNode(world) });
-    expect(code, 'it finishes rather than waiting for an answer').toBe(0);
-    expect(out.includes('`workkit enable` joins it'), `and hands over the command, got: ${out}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(repo, W)), 'a repo that never answered is not written to').toBeTruthy();
+    assert.strictEqual(code, 0, 'it finishes rather than waiting for an answer');
+    assert.ok(out.includes('`workkit enable` joins it'), `and hands over the command, got: ${out}`);
+    assert.ok(!fs.existsSync(path.join(repo, W)), 'a repo that never answered is not written to');
     cleanup(world.root); cleanup(kit); cleanup(repo);
   });
 
@@ -79,8 +80,8 @@ describe('workkit setup', () => {
     const { kit, script } = mkSetupKit();
     const repo = mkRepo({ optIn: true });
     const { out } = runCli(world, ['setup'], { cwd: repo, script, env: withNode(world) });
-    expect(out.includes('is in the workflow'), `it reports the state, got: ${out}`).toBeTruthy();
-    expect(!out.includes('`workkit enable` joins it'), 'and asks nothing').toBeTruthy();
+    assert.ok(out.includes('is in the workflow'), `it reports the state, got: ${out}`);
+    assert.ok(!out.includes('`workkit enable` joins it'), 'and asks nothing');
     cleanup(world.root); cleanup(kit); cleanup(repo);
   });
 
@@ -100,18 +101,18 @@ describe('workkit setup', () => {
 
   test('the repo question answered YES enables the repo', () => {
     const { code, said, repo, done } = repoQuestion('YES\n');
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const file = path.join(repo, W, 'settings.json');
-    expect(fs.existsSync(file), `the repo now carries its yes, got: ${said}`).toBeTruthy();
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).enabled, 'enabled: true').toBe(true);
+    assert.ok(fs.existsSync(file), `the repo now carries its yes, got: ${said}`);
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).enabled, true, 'enabled: true');
     done();
   });
 
   test('the repo question answered with Enter alone leaves the repo as it is', () => {
     const { code, said, repo, done } = repoQuestion('\n');
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(!fs.existsSync(path.join(repo, W)), 'nothing is written to the repo').toBeTruthy();
-    expect(/repo: left as it is/.test(said), `and the skip line says so, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(!fs.existsSync(path.join(repo, W)), 'nothing is written to the repo');
+    assert.match(said, /repo: left as it is/, `and the skip line says so, got: ${said}`);
     done();
   });
 
@@ -123,10 +124,10 @@ describe('workkit setup', () => {
     const env = withNode(world);
     runCli(world, ['setup'], { cwd: repo, script, env });
     const { code, said } = runCli(world, ['setup'], { cwd: repo, script, env });
-    expect(code, 'exit 0').toBe(0);
+    assert.strictEqual(code, 0, 'exit 0');
     // `setup` has no quiet variant, so the verbs are the signal here: quiet is
     // off and an action and a skip are the same shape of line.
-    expect(!ACTED.test(said), `an already-set-up machine acts on nothing, got: ${said}`).toBeTruthy();
+    assert.doesNotMatch(said, ACTED, `an already-set-up machine acts on nothing, got: ${said}`);
     cleanup(world.root); cleanup(kit); cleanup(repo);
   });
 
@@ -138,9 +139,9 @@ describe('workkit setup', () => {
     const world = mkWorld({ login: 'owner' });
     const { kit, script } = mkSetupKit();
     const { code, said: out } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(/home:[^\n]*`workkit setup --home`/.test(out), `the home line names workkit setup --home, got: ${out}`).toBeTruthy();
-    expect(!fs.existsSync(path.join(world.workflowHome, '.git')), 'and nothing was converted without an answer').toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /home:[^\n]*`workkit setup --home`/, `the home line names workkit setup --home, got: ${out}`);
+    assert.ok(!fs.existsSync(path.join(world.workflowHome, '.git')), 'and nothing was converted without an answer');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -149,11 +150,11 @@ describe('workkit setup', () => {
     const world = mkWorld();
     const { kit, script } = mkSetupKit();
     const { code, said: out } = runCli(world, ['setup', '--home'], { script });
-    expect(code, `exit 1, got: ${out}`).toBe(1);
-    expect(out.includes('🏠 workkit setup --home: the home repo'), `the title line, got: ${out}`).toBeTruthy();
-    expect(/^\s*\S+ home:/m.test(out), `the home line, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${out}`);
+    assert.ok(out.includes('🏠 workkit setup --home: the home repo'), `the title line, got: ${out}`);
+    assert.match(out, /^\s*\S+ home:/m, `the home line, got: ${out}`);
     for (const step of ['plugin', 'gh', 'tower', 'site', 'repo']) {
-      expect(!new RegExp(`^\\s*\\S+ ${step}:`, 'm').test(out), `no ${step}: line, nothing else of setup ran, got: ${out}`).toBeTruthy();
+      assert.doesNotMatch(out, new RegExp(`^\\s*\\S+ ${step}:`, 'm'), `no ${step}: line, nothing else of setup ran, got: ${out}`);
     }
     cleanup(world.root); cleanup(kit);
   });
@@ -162,9 +163,9 @@ describe('workkit setup', () => {
     const world = mkWorld();
     const { kit, script } = mkPartialKit();
     const { code, said: out } = runCli(world, ['setup', '--home'], { script });
-    expect(code, `exit 1, got: ${out}`).toBe(1);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}`);
     const line = `  ⚠ home: home.js is missing at ${gitPath(path.join(kit, 'workflow', 'home.js'))}; the kit is incomplete`;
-    expect(out.split('\n').includes(line), `it names the missing program, got: ${out}`).toBeTruthy();
+    assert.ok(out.split('\n').includes(line), `it names the missing program, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 });
@@ -178,11 +179,10 @@ describe('workkit setup: the site question', () => {
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
     const before = fs.readFileSync(file, 'utf8');
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(/site: nobody has been asked/.test(out), `it says the question is still open, got: ${out}`).toBeTruthy();
-    expect(/site: nobody has been asked[^\n]*`site\.publish`[^\n]*until then nothing is published/.test(out),
-      `and it names site.publish as the answer without a terminal, nothing published until then, got: ${out}`).toBeTruthy();
-    expect(fs.readFileSync(file, 'utf8'), 'nothing was written on the machine’s behalf').toBe(before);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /site: nobody has been asked/, `it says the question is still open, got: ${out}`);
+    assert.match(out, /site: nobody has been asked[^\n]*`site\.publish`[^\n]*until then nothing is published/, `and it names site.publish as the answer without a terminal, nothing published until then, got: ${out}`);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'nothing was written on the machine’s behalf');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -193,9 +193,9 @@ describe('workkit setup: the site question', () => {
       const file = seedSettings(world, { repo: 'owner/workkit', publish: answer, url: null });
       const before = fs.readFileSync(file, 'utf8');
       const { out } = runCli(world, ['setup'], { script });
-      expect(out.includes(`site: ${said}`), `${answer} reads back as the answer it is, got: ${out}`).toBeTruthy();
-      expect(!/nobody has been asked/.test(out), 'and the question is not put again').toBeTruthy();
-      expect(fs.readFileSync(file, 'utf8'), 'the file is left exactly as the owner has it').toBe(before);
+      assert.ok(out.includes(`site: ${said}`), `${answer} reads back as the answer it is, got: ${out}`);
+      assert.doesNotMatch(out, /nobody has been asked/, 'and the question is not put again');
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'the file is left exactly as the owner has it');
       cleanup(world.root); cleanup(kit);
     }
   });
@@ -205,8 +205,8 @@ describe('workkit setup: the site question', () => {
     const { kit, script } = mkSetupKit();
     seedSettings(world, { repo: null, publish: null, url: null });
     const { out } = runCli(world, ['setup'], { script });
-    expect(/site: no home repo yet/.test(out), `it names why it did not ask, got: ${out}`).toBeTruthy();
-    expect(!/nobody has been asked/.test(out), 'and does not hold the question open against nothing').toBeTruthy();
+    assert.match(out, /site: no home repo yet/, `it names why it did not ask, got: ${out}`);
+    assert.doesNotMatch(out, /nobody has been asked/, 'and does not hold the question open against nothing');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -216,9 +216,9 @@ describe('workkit setup: the site question', () => {
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
     fs.writeFileSync(file, '{ "version": 1, "site": {\n');
     const { code, said } = runCli(world, ['setup'], { script });
-    expect(code, 'a broken file is not a crash').toBe(0);
-    expect(/site: .*does not parse as JSON/.test(said), `it says what is wrong, got: ${said}`).toBeTruthy();
-    expect(fs.readFileSync(file, 'utf8'), 'and the owner’s file is untouched').toBe('{ "version": 1, "site": {\n');
+    assert.strictEqual(code, 0, 'a broken file is not a crash');
+    assert.match(said, /site: .*does not parse as JSON/, `it says what is wrong, got: ${said}`);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "version": 1, "site": {\n', 'and the owner’s file is untouched');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -234,17 +234,17 @@ describe('workkit setup: the site question', () => {
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: 'tower.example.com' });
 
     const yes = siteStep(world, 'setSitePublish', { args: ['true'] });
-    expect(yes.code, `exit 0, got: ${yes.err}`).toBe(0);
+    assert.strictEqual(yes.code, 0, `exit 0, got: ${yes.err}`);
     let site = JSON.parse(fs.readFileSync(file, 'utf8')).site;
-    expect(site.publish, 'the yes is on disk').toBe(true);
-    expect(site.repo, 'the home repo is still there').toBe('owner/workkit');
-    expect(site.url, 'and the custom domain').toBe('tower.example.com');
-    expect(/site: publishing is on/.test(yes.out), `and it says what it did, got: ${yes.out}`).toBeTruthy();
+    assert.strictEqual(site.publish, true, 'the yes is on disk');
+    assert.strictEqual(site.repo, 'owner/workkit', 'the home repo is still there');
+    assert.strictEqual(site.url, 'tower.example.com', 'and the custom domain');
+    assert.match(yes.out, /site: publishing is on/, `and it says what it did, got: ${yes.out}`);
 
     const no = siteStep(world, 'setSitePublish', { args: ['false'] });
     site = JSON.parse(fs.readFileSync(file, 'utf8')).site;
-    expect(site.publish, 'a no is an answer too: false, not a missing key').toBe(false);
-    expect(/site: publishing stays off/.test(no.out), `and it says so, got: ${no.out}`).toBeTruthy();
+    assert.strictEqual(site.publish, false, 'a no is an answer too: false, not a missing key');
+    assert.match(no.out, /site: publishing stays off/, `and it says so, got: ${no.out}`);
     cleanup(world.root);
   });
 
@@ -260,13 +260,13 @@ describe('workkit setup: the site question', () => {
     const held = siteStep(world, 'setSitePublish', { args: ['true'] });
     // Held by someone else: the write still happens (the engine never stops a
     // run on a lock), and the holder's lock is not removed by this one.
-    expect(held.code, 'exit 0').toBe(0);
-    expect(fs.existsSync(lock), 'the lock is left to whoever took it').toBeTruthy();
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).site.publish, 'and the answer landed').toBe(true);
+    assert.strictEqual(held.code, 0, 'exit 0');
+    assert.ok(fs.existsSync(lock), 'the lock is left to whoever took it');
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).site.publish, true, 'and the answer landed');
 
     fs.rmSync(lock, { recursive: true });
     siteStep(world, 'setSitePublish', { args: ['false'] });
-    expect(!fs.existsSync(lock), 'a run that took the lock drops it again').toBeTruthy();
+    assert.ok(!fs.existsSync(lock), 'a run that took the lock drops it again');
     cleanup(world.root);
   });
 
@@ -279,13 +279,13 @@ describe('workkit setup: the site question', () => {
     const lock = path.join(world.workflowHome, '.state.lock');
 
     const { code, out } = siteStep(world, 'offerSitePublish', { terminal: true, input: 'y\ntower.example.com\n' });
-    expect(code, `exit 0, got: ${out}`).toBe(0);
-    expect(/Custom domain for the site\? \[enter for none\]/.test(out), `the follow-up is put, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${out}`);
+    assert.match(out, /Custom domain for the site\? \[enter for none\]/, `the follow-up is put, got: ${out}`);
     const site = JSON.parse(fs.readFileSync(file, 'utf8')).site;
-    expect(site.publish, 'the yes landed').toBe(true);
-    expect(site.url, 'and the domain beside it').toBe('tower.example.com');
-    expect(site.repo, 'the rest of the site options are untouched').toBe('owner/workkit');
-    expect(!fs.existsSync(lock), 'the domain write gave the state mutex back').toBeTruthy();
+    assert.strictEqual(site.publish, true, 'the yes landed');
+    assert.strictEqual(site.url, 'tower.example.com', 'and the domain beside it');
+    assert.strictEqual(site.repo, 'owner/workkit', 'the rest of the site options are untouched');
+    assert.ok(!fs.existsSync(lock), 'the domain write gave the state mutex back');
     cleanup(world.root);
   });
 
@@ -297,9 +297,9 @@ describe('workkit setup: the site question', () => {
     fs.appendFileSync(file, '{\n');
     const before = fs.readFileSync(file, 'utf8');
     const { said } = siteStep(world, 'offerSitePublish', { terminal: true, input: 'y\ntower.example.com\n' });
-    expect(!/Publish the dashboard|Custom domain/.test(said), `no question is put, got: ${said}`).toBeTruthy();
-    expect(said.split('\n').some((l) => l.includes('settings.json') && l.includes('does not parse')), `a warning names the file, got: ${said}`).toBeTruthy();
-    expect(fs.readFileSync(file, 'utf8'), 'the file is untouched').toBe(before);
+    assert.doesNotMatch(said, /Publish the dashboard|Custom domain/, `no question is put, got: ${said}`);
+    assert.ok(said.split('\n').some((l) => l.includes('settings.json') && l.includes('does not parse')), `a warning names the file, got: ${said}`);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'the file is untouched');
     cleanup(world.root);
   });
 
@@ -310,10 +310,10 @@ describe('workkit setup: the site question', () => {
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
     const { out } = siteStep(world, 'offerSitePublish', { terminal: true, input: 'y\n\n' });
     const site = JSON.parse(fs.readFileSync(file, 'utf8')).site;
-    expect(/Custom domain for the site\? \[enter for none\]/.test(out), `the follow-up was put, got: ${out}`).toBeTruthy();
-    expect(site.publish, 'the yes is still recorded').toBe(true);
-    expect(site.url, 'and no domain is invented').toBe(null);
-    expect(/publishing is on/.test(out), `the publish answer still speaks, got: ${out}`).toBeTruthy();
+    assert.match(out, /Custom domain for the site\? \[enter for none\]/, `the follow-up was put, got: ${out}`);
+    assert.strictEqual(site.publish, true, 'the yes is still recorded');
+    assert.strictEqual(site.url, null, 'and no domain is invented');
+    assert.match(out, /publishing is on/, `the publish answer still speaks, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -321,10 +321,10 @@ describe('workkit setup: the site question', () => {
     const world = mkWorld();
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
     const { code, out } = siteStep(world, 'offerSitePublish', { terminal: true, input: 'n\ntyped.example.com\n' });
-    expect(code, `exit 0, got: ${out}`).toBe(0);
-    expect(/site: publishing stays off/.test(out), `the no is answered, got: ${out}`).toBeTruthy();
-    expect(!/Custom domain/.test(out), `no follow-up on the no leg, got: ${out}`).toBeTruthy();
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).site.url, 'and nothing was read into the file').toBe(null);
+    assert.strictEqual(code, 0, `exit 0, got: ${out}`);
+    assert.match(out, /site: publishing stays off/, `the no is answered, got: ${out}`);
+    assert.doesNotMatch(out, /Custom domain/, `no follow-up on the no leg, got: ${out}`);
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).site.url, null, 'and nothing was read into the file');
     cleanup(world.root);
   });
 
@@ -333,8 +333,8 @@ describe('workkit setup: the site question', () => {
       const world = mkWorld();
       const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
       const { code, said } = siteStep(world, 'offerSitePublish', { terminal: true, input });
-      expect(code, `${label}: exit 0, got: ${said}`).toBe(0);
-      expect(JSON.parse(fs.readFileSync(file, 'utf8')).site.publish, `${label} is a no on disk: false, not null`).toBe(false);
+      assert.strictEqual(code, 0, `${label}: exit 0, got: ${said}`);
+      assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).site.publish, false, `${label} is a no on disk: false, not null`);
       cleanup(world.root);
     }
   });
@@ -346,10 +346,10 @@ describe('workkit setup: the site question', () => {
     const file = seedSettings(world, { repo: 'owner/workkit', publish: true, url: null });
     const before = fs.readFileSync(file, 'utf8');
     const { code, out } = siteStep(world, 'offerSitePublish', { terminal: true, input: 'sneaky.example.com\n' });
-    expect(code, `exit 0, got: ${out}`).toBe(0);
-    expect(/site: publishing is on; edit `site\.publish`/.test(out), `the answer is read back, got: ${out}`).toBeTruthy();
-    expect(!/Custom domain/.test(out), `no question, got: ${out}`).toBeTruthy();
-    expect(fs.readFileSync(file, 'utf8'), 'and the owner’s file is exactly as it was').toBe(before);
+    assert.strictEqual(code, 0, `exit 0, got: ${out}`);
+    assert.match(out, /site: publishing is on; edit `site\.publish`/, `the answer is read back, got: ${out}`);
+    assert.doesNotMatch(out, /Custom domain/, `no question, got: ${out}`);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'and the owner’s file is exactly as it was');
     cleanup(world.root);
   });
 });
@@ -363,8 +363,8 @@ describe('workkit setup: the site publish', () => {
     const { kit, script } = mkSetupKit();
     seedSettings(world, { repo: 'owner/workkit', publish: true, url: null });
     const { code, out } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(/publish: nothing is cloned at/.test(out), `publish.js ran and named its own skip, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.match(out, /publish: nothing is cloned at/, `publish.js ran and named its own skip, got: ${out}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -374,9 +374,9 @@ describe('workkit setup: the site publish', () => {
       const { kit, script } = mkSetupKit();
       seedSettings(world, { repo: 'owner/workkit', publish, url: null });
       const { code, out } = runCli(world, ['setup'], { script });
-      expect(code, `${publish}: exit 0, got: ${out}`).toBe(0);
-      expect(out.includes(siteLine), `${publish}: the site step speaks, got: ${out}`).toBeTruthy();
-      expect(!/^.*publish: /m.test(out), `${publish} publishes nothing, got: ${out}`).toBeTruthy();
+      assert.strictEqual(code, 0, `${publish}: exit 0, got: ${out}`);
+      assert.ok(out.includes(siteLine), `${publish}: the site step speaks, got: ${out}`);
+      assert.doesNotMatch(out, /^.*publish: /m, `${publish} publishes nothing, got: ${out}`);
       cleanup(world.root); cleanup(kit);
     }
   });
@@ -394,18 +394,18 @@ describe('workkit setup: the schedule on each system', () => {
       const world = mkWorld();
       const sched = mkScheduleKit(`${LABEL} → not installed`);
       const fresh = installCron(world, sched, platform);
-      expect(fresh.code, `exit 0, got: ${fresh.said}`).toBe(0);
-      expect(sched.installs().length, `not installed: one install run: ${fmtCalls(sched.runs())}`).toBe(1);
-      expect(fresh.said.includes(`schedule: ${LABEL} → installed (9:00 AM daily)`), `and its line, got: ${fresh.said}`).toBeTruthy();
+      assert.strictEqual(fresh.code, 0, `exit 0, got: ${fresh.said}`);
+      assert.strictEqual(sched.installs().length, 1, `not installed: one install run: ${fmtCalls(sched.runs())}`);
+      assert.ok(fresh.said.includes(`schedule: ${LABEL} → installed (9:00 AM daily)`), `and its line, got: ${fresh.said}`);
 
       sched.check(`${LABEL} → out of date for this kit`);
       installCron(world, sched, platform);
-      expect(sched.installs().length, `out of date: a second install run: ${fmtCalls(sched.runs())}`).toBe(2);
+      assert.strictEqual(sched.installs().length, 2, `out of date: a second install run: ${fmtCalls(sched.runs())}`);
 
       sched.check('');
       const current = installCron(world, sched, platform);
-      expect(sched.installs().length, `current: no install run: ${fmtCalls(sched.runs())}`).toBe(2);
-      expect(current.said.includes(`schedule: ${LABEL} is installed and current`), `it says so, got: ${current.said}`).toBeTruthy();
+      assert.strictEqual(sched.installs().length, 2, `current: no install run: ${fmtCalls(sched.runs())}`);
+      assert.ok(current.said.includes(`schedule: ${LABEL} is installed and current`), `it says so, got: ${current.said}`);
       cleanup(world.root); cleanup(sched.kit);
     });
   }
@@ -417,10 +417,10 @@ describe('workkit setup: the schedule on each system', () => {
       const res = inNode(world, {
         engine: path.join(sched.kit, 'workflow'), file: 'workkit/setup.js', fn: 'setup', kit: { platform },
       });
-      expect(res.code, `exit 0, got: ${res.said}`).toBe(0);
-      expect(sched.installs().length, `one install run: ${fmtCalls(sched.runs())}`).toBe(1);
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
+      assert.strictEqual(sched.installs().length, 1, `one install run: ${fmtCalls(sched.runs())}`);
       const line = '  ✓ schedule: com.workkit.claude-daily → installed (9:00 AM daily)';
-      expect(res.said.split('\n').includes(line), `setup's schedule line, got: ${res.said}`).toBeTruthy();
+      assert.ok(res.said.split('\n').includes(line), `setup's schedule line, got: ${res.said}`);
       cleanup(world.root); cleanup(sched.kit);
     });
   }
@@ -429,9 +429,9 @@ describe('workkit setup: the schedule on each system', () => {
     const world = mkWorld();
     const sched = mkScheduleKit(`${LABEL} → not installed`);
     const { code, said } = installCron(world, sched, 'linux');
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(said.includes('schedule: the 9am job runs on macOS and Windows; it is not available here'), `the skip line, got: ${said}`).toBeTruthy();
-    expect(sched.runs(), `no installer run at all: ${fmtCalls(sched.runs())}`).toEqual([]);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(said.includes('schedule: the 9am job runs on macOS and Windows; it is not available here'), `the skip line, got: ${said}`);
+    assert.deepStrictEqual(sched.runs(), [], `no installer run at all: ${fmtCalls(sched.runs())}`);
     cleanup(world.root); cleanup(sched.kit);
   });
 
@@ -442,10 +442,10 @@ describe('workkit setup: the schedule on each system', () => {
     const { code, said } = inNode(world, {
       engine: path.join(sched.kit, 'workflow'), file: 'workkit/schedule.js', fn: 'installCron', kit: { platform: 'darwin' }, env: nodeTempEnv(gone),
     });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const installer = gitPath(path.join(sched.kit, 'jobs', 'install.js'));
-    expect(said.trim(), 'the one warning').toBe(`⚠ schedule: no temp folder for the installer's output, so the install did not run; run \`node ${installer}\` by hand`);
-    expect(sched.installs(), `no install run: ${fmtCalls(sched.runs())}`).toEqual([]);
+    assert.strictEqual(said.trim(), `⚠ schedule: no temp folder for the installer's output, so the install did not run; run \`node ${installer}\` by hand`, 'the one warning');
+    assert.deepStrictEqual(sched.installs(), [], `no install run: ${fmtCalls(sched.runs())}`);
     cleanup(world.root); cleanup(sched.kit);
   });
 });
@@ -466,18 +466,17 @@ describe('workkit setup: the git hooks line for this repo', () => {
 
   test('hooks not set: setup sets the kit\'s, and its set and installed lines name the path on stdout at its indent', () => {
     const run = setupIn(() => {});
-    expect(run.set !== '' && fs.realpathSync(run.set), `core.hooksPath is the kit's githooks, got: ${run.set}`)
-      .toBe(fs.realpathSync(path.join(run.kit, 'workflow', 'githooks')));
-    expect(run.outLines.includes(`  ✓ git hooks: set core.hooksPath → ${run.set}`), `the set line, got: ${run.out}`).toBe(true);
-    expect(run.outLines.includes(`  ✓ git hooks: installed (${run.set})`), `the installed line names it, got: ${run.out}`).toBe(true);
+    assert.strictEqual(run.set !== '' && fs.realpathSync(run.set), fs.realpathSync(path.join(run.kit, 'workflow', 'githooks')), `core.hooksPath is the kit's githooks, got: ${run.set}`);
+    assert.strictEqual(run.outLines.includes(`  ✓ git hooks: set core.hooksPath → ${run.set}`), true, `the set line, got: ${run.out}`);
+    assert.strictEqual(run.outLines.includes(`  ✓ git hooks: installed (${run.set})`), true, `the installed line names it, got: ${run.out}`);
     run.done();
   });
 
   test('hooks that cannot be set: the warning naming workkit setup, on stderr at its indent', () => {
     // git refuses every config write while another writer's lock file stands.
     const run = setupIn((repo) => fs.writeFileSync(path.join(repo, '.git', 'config.lock'), ''));
-    expect(run.set, 'nothing was set').toBe('');
-    expect(run.errLines.includes('  ⚠ git hooks: not installed; run `workkit setup`'), `the warning, got: ${run.err}`).toBe(true);
+    assert.strictEqual(run.set, '', 'nothing was set');
+    assert.strictEqual(run.errLines.includes('  ⚠ git hooks: not installed; run `workkit setup`'), true, `the warning, got: ${run.err}`);
     run.done();
   });
 });
@@ -505,15 +504,15 @@ describe('workkit setup: npm script-shell', () => {
     // A claude home lets setup lay the engine address the wrapper is named through.
     fs.mkdirSync(world.claudeHome, { recursive: true });
     const first = runCli(world, ['setup'], { env, script });
-    expect(first.code, `exit 0, got: ${first.said}`).toBe(0);
-    expect(npmrcShell(npmrc), 'the user npmrc names the wrapper through the engine address').toBe(want);
-    expect(first.said.includes(`npm: script-shell set to ${want}`), `it says what it did, got: ${first.said}`).toBeTruthy();
+    assert.strictEqual(first.code, 0, `exit 0, got: ${first.said}`);
+    assert.strictEqual(npmrcShell(npmrc), want, 'the user npmrc names the wrapper through the engine address');
+    assert.ok(first.said.includes(`npm: script-shell set to ${want}`), `it says what it did, got: ${first.said}`);
     const second = runCli(world, ['setup'], { env, script });
-    expect(second.said.includes('npm: script-shell is current'), `a second run is a skip, got: ${second.said}`).toBeTruthy();
-    expect(!second.said.includes('script-shell set to'), 'and sets nothing').toBeTruthy();
+    assert.ok(second.said.includes('npm: script-shell is current'), `a second run is a skip, got: ${second.said}`);
+    assert.ok(!second.said.includes('script-shell set to'), 'and sets nothing');
     const doctor = runCli(world, ['doctor'], { env, script });
-    expect(/^ *✓ npm: script-shell is current$/m.test(doctor.out), `doctor reports it at the ok level, got: ${doctor.said}`).toBeTruthy();
-    expect(/^ *· npm: script-shell is current$/m.test(second.out), `setup keeps the skip level, got: ${second.said}`).toBeTruthy();
+    assert.match(doctor.out, /^ *✓ npm: script-shell is current$/m, `doctor reports it at the ok level, got: ${doctor.said}`);
+    assert.match(second.out, /^ *· npm: script-shell is current$/m, `setup keeps the skip level, got: ${second.said}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -526,27 +525,27 @@ describe('workkit setup: npm script-shell', () => {
     // a real file for the other spelling to reach.
     fs.mkdirSync(world.claudeHome, { recursive: true });
     const first = runCli(world, ['setup'], { env, script });
-    expect(first.code, `exit 0, got: ${first.said}`).toBe(0);
+    assert.strictEqual(first.code, 0, `exit 0, got: ${first.said}`);
     // A directory link to the folder the wanted path names the file through: a
     // junction on Windows, a symlink elsewhere (where the type is ignored).
     const dir = IS_WINDOWS ? world.workflowHome : world.engineLink;
     const file = IS_WINDOWS ? 'script-shell.exe' : 'script-shell.sh';
     const link = path.join(world.root, 'other-spelling');
     fs.symlinkSync(dir, link, 'junction');
-    expect(fs.realpathSync(path.join(link, file)), 'both spellings reach one file').toBe(fs.realpathSync(path.join(dir, file)));
+    assert.strictEqual(fs.realpathSync(path.join(link, file)), fs.realpathSync(path.join(dir, file)), 'both spellings reach one file');
     const other = IS_WINDOWS ? gitPath(path.join(link, file)) : `${shellPath(link)}/${file}`;
-    expect(other !== want, `the other spelling differs from the wanted one: ${other}`).toBeTruthy();
+    assert.notStrictEqual(other, want, `the other spelling differs from the wanted one: ${other}`);
     fs.writeFileSync(npmrc, fs.readFileSync(npmrc, 'utf8').replace(/^script-shell=.*$/m, `script-shell=${other}`));
-    expect(npmrcShell(npmrc), 'the npmrc names the file through the link').toBe(other);
+    assert.strictEqual(npmrcShell(npmrc), other, 'the npmrc names the file through the link');
     const second = runCli(world, ['setup'], { env, script });
-    expect(second.code, `exit 0, got: ${second.said}`).toBe(0);
-    expect(/^ *· npm: script-shell is current$/m.test(second.out), `setup reads it as current at the skip level, got: ${second.said}`).toBeTruthy();
-    expect(!second.out.includes('set by someone else'), `no warning on stdout, got: ${second.out}`).toBeTruthy();
-    expect(!second.err.includes('set by someone else'), `no warning on stderr, got: ${second.err}`).toBeTruthy();
-    expect(!second.said.includes('npm config set script-shell'), `nor the command that changes it, got: ${second.said}`).toBeTruthy();
-    expect(npmrcShell(npmrc), 'the value is left as written').toBe(other);
+    assert.strictEqual(second.code, 0, `exit 0, got: ${second.said}`);
+    assert.match(second.out, /^ *· npm: script-shell is current$/m, `setup reads it as current at the skip level, got: ${second.said}`);
+    assert.ok(!second.out.includes('set by someone else'), `no warning on stdout, got: ${second.out}`);
+    assert.ok(!second.err.includes('set by someone else'), `no warning on stderr, got: ${second.err}`);
+    assert.ok(!second.said.includes('npm config set script-shell'), `nor the command that changes it, got: ${second.said}`);
+    assert.strictEqual(npmrcShell(npmrc), other, 'the value is left as written');
     const doctor = runCli(world, ['doctor'], { env, script });
-    expect(/^ *✓ npm: script-shell is current$/m.test(doctor.out), `doctor reports it at the ok level, got: ${doctor.said}`).toBeTruthy();
+    assert.match(doctor.out, /^ *✓ npm: script-shell is current$/m, `doctor reports it at the ok level, got: ${doctor.said}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -561,10 +560,10 @@ describe('workkit setup: npm script-shell', () => {
     const value = IS_WINDOWS ? gitPath(foreign) : shellPath(foreign);
     fs.writeFileSync(npmrc, `script-shell=${value}\n`);
     const { code, err } = runCli(world, ['setup'], { env, script });
-    expect(code, 'exit 0').toBe(0);
-    expect(err.includes(`npm: script-shell is ${value}`), `a warning naming what is there, got: ${err}`).toBeTruthy();
-    expect(err.includes('npm config set script-shell'), `and the command that changes it, got: ${err}`).toBeTruthy();
-    expect(npmrcShell(npmrc), 'the value is left as it is').toBe(value);
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(err.includes(`npm: script-shell is ${value}`), `a warning naming what is there, got: ${err}`);
+    assert.ok(err.includes('npm config set script-shell'), `and the command that changes it, got: ${err}`);
+    assert.strictEqual(npmrcShell(npmrc), value, 'the value is left as it is');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -575,7 +574,7 @@ describe('workkit setup: npm script-shell', () => {
     // A claude home lets setup lay the engine address, so the shell file is real.
     fs.mkdirSync(world.claudeHome, { recursive: true });
     const first = runCli(world, ['setup'], { env, script });
-    expect(first.code, `exit 0, got: ${first.said}`).toBe(0);
+    assert.strictEqual(first.code, 0, `exit 0, got: ${first.said}`);
     // A hard link on Windows, where a file symlink may need a privilege.
     const shell = IS_WINDOWS ? path.join(world.workflowHome, 'script-shell.exe') : path.join(world.engineLink, 'script-shell.sh');
     const elsewhere = path.join(world.root, 'elsewhere');
@@ -584,13 +583,13 @@ describe('workkit setup: npm script-shell', () => {
     if (IS_WINDOWS) fs.linkSync(shell, link); else fs.symlinkSync(shell, link);
     const value = IS_WINDOWS ? gitPath(link) : shellPath(link);
     fs.writeFileSync(npmrc, fs.readFileSync(npmrc, 'utf8').replace(/^script-shell=.*$/m, `script-shell=${value}`));
-    expect(npmrcShell(npmrc), 'the npmrc names the link').toBe(value);
+    assert.strictEqual(npmrcShell(npmrc), value, 'the npmrc names the link');
     const second = runCli(world, ['setup'], { env, script });
-    expect(second.code, `exit 0, got: ${second.said}`).toBe(0);
-    expect(second.err.includes('set by someone else'), `the warning, got: ${second.said}`).toBeTruthy();
-    expect(second.err.includes(`npm: script-shell is ${value}`), `naming the value, got: ${second.err}`).toBeTruthy();
-    expect(!second.said.includes('npm: script-shell is current'), `never read as current, got: ${second.said}`).toBeTruthy();
-    expect(npmrcShell(npmrc), 'the value is left as written').toBe(value);
+    assert.strictEqual(second.code, 0, `exit 0, got: ${second.said}`);
+    assert.ok(second.err.includes('set by someone else'), `the warning, got: ${second.said}`);
+    assert.ok(second.err.includes(`npm: script-shell is ${value}`), `naming the value, got: ${second.err}`);
+    assert.ok(!second.said.includes('npm: script-shell is current'), `never read as current, got: ${second.said}`);
+    assert.strictEqual(npmrcShell(npmrc), value, 'the value is left as written');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -601,11 +600,11 @@ describe('workkit setup: npm script-shell', () => {
     const { kit, script } = mkSetupKit();
     const { npmrc, env } = withNpm(world);
     const { code, said, out } = runCli(world, ['setup'], { env, script });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(!fs.existsSync(world.engineLink), `the precondition: no engine link at ${world.engineLink}`).toBeTruthy();
-    expect(npmrcShell(npmrc), 'npm is never pointed at a wrapper that is not there').toBe(undefined);
-    expect(!said.includes('script-shell set to'), `and setup never says it was, got: ${said}`).toBeTruthy();
-    expect(/^ *· npm:[^\n]*engine link[^\n]*missing/m.test(out), `a skip line naming the missing engine link, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(!fs.existsSync(world.engineLink), `the precondition: no engine link at ${world.engineLink}`);
+    assert.strictEqual(npmrcShell(npmrc), undefined, 'npm is never pointed at a wrapper that is not there');
+    assert.ok(!said.includes('script-shell set to'), `and setup never says it was, got: ${said}`);
+    assert.match(out, /^ *· npm:[^\n]*engine link[^\n]*missing/m, `a skip line naming the missing engine link, got: ${said}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -613,8 +612,8 @@ describe('workkit setup: npm script-shell', () => {
     const world = mkWorld();
     const { kit, script } = mkSetupKit();
     const { code, said } = runCli(world, ['setup'], { script });
-    expect(code, 'exit 0').toBe(0);
-    expect(said.includes('npm: not on this machine'), `it names the skip, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(said.includes('npm: not on this machine'), `it names the skip, got: ${said}`);
     cleanup(world.root); cleanup(kit);
   });
 
@@ -634,19 +633,18 @@ describe('workkit setup: npm script-shell', () => {
     // The value as the kit sets it: its engine link in the native spelling.
     const want = `${gitPath(world.engineLink)}/script-shell.sh`;
     const { code, said } = withStubNpm(world, `process.stdout.write(${JSON.stringify(`${want}\r\n`)});`);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(said.includes('npm: script-shell is current'), `the value is the wanted one, got: ${JSON.stringify(said)}`).toBeTruthy();
-    expect(!said.includes('set by someone else'), `never someone else's, got: ${JSON.stringify(said)}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(said.includes('npm: script-shell is current'), `the value is the wanted one, got: ${JSON.stringify(said)}`);
+    assert.ok(!said.includes('set by someone else'), `never someone else's, got: ${JSON.stringify(said)}`);
     cleanup(world.root);
   });
 
   test('an npm whose read fails: its warning, and nothing set or read as current', () => {
     const world = mkWorld();
     const { code, err, said } = withStubNpm(world, 'process.exit(1);');
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(err.includes('npm: `npm config get script-shell` failed; run it to see why'), `the warning, got: ${said}`).toBeTruthy();
-    expect(!said.includes('script-shell is current') && !said.includes('script-shell set to') && !said.includes('engine link'),
-      `nothing else about script-shell, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(err.includes('npm: `npm config get script-shell` failed; run it to see why'), `the warning, got: ${said}`);
+    assert.ok(!said.includes('script-shell is current') && !said.includes('script-shell set to') && !said.includes('engine link'), `nothing else about script-shell, got: ${said}`);
     cleanup(world.root);
   });
 
@@ -689,19 +687,18 @@ describe('workkit setup: npm script-shell', () => {
     const { npmrc, cscCalls, call } = winWorld(world);
     const exe = path.join(world.workflowHome, 'script-shell.exe');
     const first = scriptShell(world, call);
-    expect(first.code, `exit 0, got: ${first.said}`).toBe(0);
-    expect(fs.existsSync(exe), `the executable is built in the machine's own folder, got: ${first.said}`).toBeTruthy();
+    assert.strictEqual(first.code, 0, `exit 0, got: ${first.said}`);
+    assert.ok(fs.existsSync(exe), `the executable is built in the machine's own folder, got: ${first.said}`);
     const calls = cscCalls();
-    expect(calls.length, `the compiler ran once: ${fmtCalls(calls)}`).toBe(1);
-    expect(calls[0].includes('-target:exe'), `as a console program: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(calls[0].includes(`-out:${windowsForm(exe)}`), `into the executable, in its Windows form: ${fmtCalls(calls)}`).toBeTruthy();
-    expect(calls[0][calls[0].length - 1], `from the kit's source, in its Windows form: ${fmtCalls(calls)}`)
-      .toBe(windowsForm(path.join(fs.realpathSync(WORKFLOW_DIR), 'script-shell.cs')));
-    expect(npmrcShell(npmrc), "npm names the executable in git's spelling").toBe(gitPath(exe));
-    expect(first.said.includes('npm: built'), `it says what it built, got: ${first.said}`).toBeTruthy();
+    assert.strictEqual(calls.length, 1, `the compiler ran once: ${fmtCalls(calls)}`);
+    assert.ok(calls[0].includes('-target:exe'), `as a console program: ${fmtCalls(calls)}`);
+    assert.ok(calls[0].includes(`-out:${windowsForm(exe)}`), `into the executable, in its Windows form: ${fmtCalls(calls)}`);
+    assert.strictEqual(calls[0][calls[0].length - 1], windowsForm(path.join(fs.realpathSync(WORKFLOW_DIR), 'script-shell.cs')), `from the kit's source, in its Windows form: ${fmtCalls(calls)}`);
+    assert.strictEqual(npmrcShell(npmrc), gitPath(exe), "npm names the executable in git's spelling");
+    assert.ok(first.said.includes('npm: built'), `it says what it built, got: ${first.said}`);
     const second = scriptShell(world, call);
-    expect(second.said.includes('npm: script-shell is current'), `a second run is current, got: ${second.said}`).toBeTruthy();
-    expect(cscCalls().length, 'and compiles nothing').toBe(1);
+    assert.ok(second.said.includes('npm: script-shell is current'), `a second run is current, got: ${second.said}`);
+    assert.strictEqual(cscCalls().length, 1, 'and compiles nothing');
     cleanup(world.root);
   });
 
@@ -709,11 +706,11 @@ describe('workkit setup: npm script-shell', () => {
     const world = mkWorld();
     const { npmrc, cscCalls, call } = winWorld(world);
     const { code, said } = scriptShell(world, call, { quiet: true });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(cscCalls().length, `the compiler never ran: ${fmtCalls(cscCalls())}`).toBe(0);
-    expect(!fs.existsSync(path.join(world.workflowHome, 'script-shell.exe')), 'no executable was built').toBeTruthy();
-    expect(npmrcShell(npmrc), 'and no npmrc was written').toBe(undefined);
-    expect(!said.includes('npm:'), `and nothing is said about npm, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.strictEqual(cscCalls().length, 0, `the compiler never ran: ${fmtCalls(cscCalls())}`);
+    assert.ok(!fs.existsSync(path.join(world.workflowHome, 'script-shell.exe')), 'no executable was built');
+    assert.strictEqual(npmrcShell(npmrc), undefined, 'and no npmrc was written');
+    assert.ok(!said.includes('npm:'), `and nothing is said about npm, got: ${said}`);
     cleanup(world.root);
   });
 
@@ -722,12 +719,12 @@ describe('workkit setup: npm script-shell', () => {
     const { call } = winWorld(world);
     const exe = path.join(world.workflowHome, 'script-shell.exe');
     const built = scriptShell(world, call);
-    expect(fs.existsSync(exe), `the human path built it, got: ${built.said}`).toBeTruthy();
+    assert.ok(fs.existsSync(exe), `the human path built it, got: ${built.said}`);
     const stale = fs.statSync(path.join(WORKFLOW_DIR, 'script-shell.cs')).mtimeMs / 1000 - 3600;
     fs.utimesSync(exe, stale, stale);
     const { code, err } = scriptShell(world, call, { args: ['doctor'] });
-    expect(code, `doctor asks for attention, got: ${err}`).toBe(1);
-    expect(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, `doctor asks for attention, got: ${err}`);
+    assert.ok(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`);
     cleanup(world.root);
   });
 
@@ -735,10 +732,9 @@ describe('workkit setup: npm script-shell', () => {
     const world = mkWorld();
     const { npmrc, call } = winWorld(world, { compiler: false });
     const { code, said } = scriptShell(world, call);
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(/npm: no C# compiler at .*csc\.exe, so the Windows script shell cannot be built and script-shell stays unset/.test(said),
-      `the skip names the compiler, got: ${said}`).toBeTruthy();
-    expect(npmrcShell(npmrc), 'and no npmrc was written').toBe(undefined);
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.match(said, /npm: no C# compiler at .*csc\.exe, so the Windows script shell cannot be built and script-shell stays unset/, `the skip names the compiler, got: ${said}`);
+    assert.strictEqual(npmrcShell(npmrc), undefined, 'and no npmrc was written');
     cleanup(world.root);
   });
 
@@ -746,8 +742,8 @@ describe('workkit setup: npm script-shell', () => {
     const world = mkWorld();
     const { call } = winWorld(world, { compiler: false });
     const { code, err } = scriptShell(world, call, { args: ['doctor'] });
-    expect(code, `doctor asks for attention, got: ${err}`).toBe(1);
-    expect(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`).toBeTruthy();
+    assert.strictEqual(code, 1, `doctor asks for attention, got: ${err}`);
+    assert.ok(err.includes('is missing or older than script-shell.cs; run `workkit update`'), `naming the fix, got: ${err}`);
     cleanup(world.root);
   });
 });

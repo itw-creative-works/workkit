@@ -237,7 +237,7 @@ const SWEEP = {
           },
         }, {
           number: 83,
-          title: 'An accepted spec sits ready',
+          title: 'A written spec waits on the go',
           url: 'https://github.com/ITW-Creative-Works/workkit/issues/83',
           // The cross-org fallback as it is really written: a markdown bullet
           // around the label. The edge points outside the sweep, so it is

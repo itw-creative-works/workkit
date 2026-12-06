@@ -20,7 +20,7 @@ const headingsOf = (output) => linesOf(output).filter((line) => line.startsWith(
 // The case marks a run printed, trimmed: `✓ alpha`, `✗ beta`, `⊘ beta: why`.
 const marksOf = (output) => linesOf(output).map((line) => line.trim()).filter((line) => /^[✓✗⊘] /.test(line));
 
-// The run's own totals line: the last one, since each workspace member's run
+// The run's own totals line: the last one, since each workspace package's run
 // prints its own above it. '' when the run printed none.
 const totalsOf = (output) => linesOf(output).findLast((line) => TOTALS_LINE.test(line)) || '';
 

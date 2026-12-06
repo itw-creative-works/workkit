@@ -3,12 +3,12 @@
 // near misses are held on every machine against a stand-in netstat, through the platform seam.
 
 const net = require('net');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, start, until, needs,
+  describe, test, mkTmp, start, needs, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const { IS_WINDOWS, joinPath, stubToolJs } = require('../lib/platform');
 const { kitUnder } = require('../lib/kit-under');
-const { caught } = require('../lib/caught');
 const { portPids, endPid } = require('../../workflow/lib/ports');
 
 // Off Windows the read asks lsof alone.
@@ -42,11 +42,11 @@ describe('ports.js: portPids', () => {
     await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     const { port } = server.address();
     try {
-      expect(await portPids(port), 'the pid holding the port, as a number').toEqual([process.pid]);
+      assert.deepStrictEqual(await portPids(port), [process.pid], 'the pid holding the port, as a number');
     } finally {
       await new Promise((resolve) => { server.close(resolve); });
     }
-    expect(await portPids(port), 'nothing listens there now').toEqual([]);
+    assert.deepStrictEqual(await portPids(port), [], 'nothing listens there now');
   });
 
   test('on Windows the netstat rows give each listening pid once, by the port\'s whole suffix, and none for a free port', () => {
@@ -68,27 +68,27 @@ describe('ports.js: portPids', () => {
     stubToolJs(dir, 'netstat', `process.stdout.write(${JSON.stringify(rows.map((row) => `${row}\r\n`).join(''))});\n`);
     const env = { ...process.env, PATH: joinPath(dir, process.env.PATH) };
     const WINDOWS = { platform: 'win32' };
-    expect(kitUnder(env, 'ports.js', 'portPids', [[8693, WINDOWS], [8694, WINDOWS]]), 'the one listener of 8693, and none of 8694').toEqual([[4242], []]);
+    assert.deepStrictEqual(kitUnder(env, 'ports.js', 'portPids', [[8693, WINDOWS], [8694, WINDOWS]]), [[4242], []], 'the one listener of 8693, and none of 8694');
   });
 });
 
 describe('ports.js: endPid', () => {
-  test('the pid a port answered with is ended, the polite signal and the forced one alike, and a pid already gone is no error', { skip: noPortTool }, async () => {
+  test('the pid a port answered with is ended, the polite signal and the forced one alike, and a pid already gone is no error', { skip: noPortTool }, async (t) => {
     // The forced pass gets a child that ignores SIGTERM: one that dies on the polite signal would answer the same
     // whether the signal was carried or dropped.
     for (const signal of ['SIGTERM', 'SIGKILL']) {
       const forced = signal === 'SIGKILL';
       const { child, port, end } = await listener(forced);
       try {
-        expect(await portPids(port), 'the child holds the port').toEqual([child.pid]);
+        assert.deepStrictEqual(await portPids(port), [child.pid], 'the child holds the port');
         if (forced && !IS_WINDOWS) {
           // Only where a polite end exists: Windows has none for a windowless process and ends it on the first call.
           await endPid(child.pid, 'SIGTERM');
-          expect(await until(() => gone(child), 2000), 'the polite signal left the stubborn listener alive').toBe(false);
+          await assert.rejects(t.waitFor(() => assert.ok(gone(child)), { timeout: 2000 }), waitTimedOut, 'the polite signal left the stubborn listener alive');
         }
         await endPid(child.pid, signal);
-        expect(await until(() => gone(child)), `${signal} ended it`).toBe(true);
-        expect(await caught(() => endPid(child.pid, signal)), 'a second end of the gone pid').toBe(null);
+        await t.waitFor(() => assert.ok(gone(child), `${signal} ended it`), { timeout: SPAWN_DEADLINE });
+        assert.doesNotThrow(() => endPid(child.pid, signal), 'a second end of the gone pid');
       } finally {
         await end('SIGKILL');
       }

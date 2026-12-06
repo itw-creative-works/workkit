@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   jsPath, spawnSync, which, stubToolJs,
@@ -73,8 +74,8 @@ describe('workflow: mint-pty: Ctrl-C ends a mint whose child ignores it (#187)',
         ].join('\n'),
         send: '\x03',
       });
-      expect(out.result, 'the outer binding ends the run the CLI would sit through').toBe('exit=130');
-      expect(!out.capture.includes('CHILD-DONE'), 'and the child never reached its own end').toBeTruthy();
+      assert.strictEqual(out.result, 'exit=130', 'the outer binding ends the run the CLI would sit through');
+      assert.ok(!out.capture.includes('CHILD-DONE'), 'and the child never reached its own end');
     } finally { cleanup(root); }
   });
 
@@ -84,8 +85,8 @@ describe('workflow: mint-pty: Ctrl-C ends a mint whose child ignores it (#187)',
       const out = runMint(root, {
         child: "process.stdout.write('CHILD-UP\\nFAKE-TOKEN-LINE\\n');\nprocess.exitCode = 3;",
       });
-      expect(out.result, 'the child’s own status is the wrapper’s answer').toBe('exit=3');
-      expect(out.capture.includes('FAKE-TOKEN-LINE'), 'and the screen the token rides on is in the capture').toBeTruthy();
+      assert.strictEqual(out.result, 'exit=3', 'the child’s own status is the wrapper’s answer');
+      assert.ok(out.capture.includes('FAKE-TOKEN-LINE'), 'and the screen the token rides on is in the capture');
     } finally { cleanup(root); }
   });
 });

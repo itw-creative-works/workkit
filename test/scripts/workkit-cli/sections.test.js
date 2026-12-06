@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, before, after, mkTmp, start, until, SPAWN_DEADLINE,
+  describe, test, before, after, mkTmp, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NO_RC, nodeHomeEnv, jsPath, gitPath, spawnBash, joinPath, basePathWithout, stubToolJs, RUN_JS,
@@ -38,9 +39,9 @@ describe('workkit: how a run is organized (issue #90)', () => {
     // TERM at all bash reports `dumb` and the dumb-TERM check would pass this
     // test with the tty gate deleted.
     const { out } = runCli(world, ['doctor'], { env: { TERM: 'xterm-256color' } });
-    expect(!out.includes(ESCAPE), `no escape sequence reaches a pipe, got: ${JSON.stringify(out)}`).toBeTruthy();
+    assert.ok(!out.includes(ESCAPE), `no escape sequence reaches a pipe, got: ${JSON.stringify(out)}`);
     for (const title of DOCTOR_SECTIONS) {
-      expect(sectionAt(out, title) > -1, `"${title}" is a section, with a blank line before it, got: ${out}`).toBeTruthy();
+      assert.ok(sectionAt(out, title) > -1, `"${title}" is a section, with a blank line before it, got: ${out}`);
     }
     cleanup(world.root);
   });
@@ -52,7 +53,7 @@ describe('workkit: how a run is organized (issue #90)', () => {
     let at = -1;
     for (const title of SETUP_SECTIONS) {
       const next = sectionAt(out, title);
-      expect(next > at, `"${title}" comes after the section before it, got: ${out}`).toBeTruthy();
+      assert.ok(next > at, `"${title}" comes after the section before it, got: ${out}`);
       at = next;
     }
     cleanup(world.root); cleanup(kit);
@@ -67,10 +68,9 @@ describe('workkit: how a run is organized (issue #90)', () => {
     const { out, err } = runCli(world, ['doctor'], { env: AT_A_TERMINAL });
     // The line shape, in color: a section title in bold cyan, one
     // blank line above it, its emoji riding along.
-    expect(out.includes(`\n\n${ESCAPE}[1m${ESCAPE}[0;36m💻 This machine${ESCAPE}[0m\n`),
-      `the header is bold and colored, got: ${JSON.stringify(out)}`).toBeTruthy();
+    assert.ok(out.includes(`\n\n${ESCAPE}[1m${ESCAPE}[0;36m💻 This machine${ESCAPE}[0m\n`), `the header is bold and colored, got: ${JSON.stringify(out)}`);
     // A warning wears its color on the glyph, the task and the message alike.
-    expect(err.includes(`${ESCAPE}[0;33m⚠${ESCAPE}[0m`), `a warning's glyph is yellow, got: ${JSON.stringify(err)}`).toBeTruthy();
+    assert.ok(err.includes(`${ESCAPE}[0;33m⚠${ESCAPE}[0m`), `a warning's glyph is yellow, got: ${JSON.stringify(err)}`);
     cleanup(world.root);
   });
 
@@ -84,8 +84,8 @@ describe('workkit: how a run is organized (issue #90)', () => {
     ]) {
       const world = mkWorld();
       const { out } = runCli(world, ['doctor'], { env });
-      expect(!out.includes(ESCAPE), `${why}: nothing is styled, got: ${JSON.stringify(out)}`).toBeTruthy();
-      expect(sectionAt(out, '💻 This machine') > -1, `${why}: and the grouping is still there, got: ${out}`).toBeTruthy();
+      assert.ok(!out.includes(ESCAPE), `${why}: nothing is styled, got: ${JSON.stringify(out)}`);
+      assert.ok(sectionAt(out, '💻 This machine') > -1, `${why}: and the grouping is still there, got: ${out}`);
       cleanup(world.root);
     }
   });
@@ -97,20 +97,20 @@ describe('workkit: how a run is organized (issue #90)', () => {
       const world = mkWorld();
       fs.mkdirSync(world.localBin, { recursive: true });
       const { out } = runCli(world, ['update', '--auto'], { env });
-      expect(out.includes('command:'), `${where}: it still reports what it did, got: ${out}`).toBeTruthy();
-      if (env !== AT_A_TERMINAL) expect(!out.includes(ESCAPE), `${where}: and says it plainly, got: ${JSON.stringify(out)}`).toBeTruthy();
-      expect(!/\n\s*\n/.test(out), `no blank line, got: ${JSON.stringify(out)}`).toBeTruthy();
+      assert.ok(out.includes('command:'), `${where}: it still reports what it did, got: ${out}`);
+      if (env !== AT_A_TERMINAL) assert.ok(!out.includes(ESCAPE), `${where}: and says it plainly, got: ${JSON.stringify(out)}`);
+      assert.doesNotMatch(out, /\n\s*\n/, `no blank line, got: ${JSON.stringify(out)}`);
       for (const title of SETUP_SECTIONS) {
-        expect(!out.includes(title), `no "${title}" header, got: ${out}`).toBeTruthy();
+        assert.ok(!out.includes(title), `no "${title}" header, got: ${out}`);
       }
-      expect(!out.includes('workkit update in'), `and no title line, got: ${out}`).toBeTruthy();
+      assert.ok(!out.includes('workkit update in'), `and no title line, got: ${out}`);
       cleanup(world.root);
     }
   });
 });
 
 describe('workkit: a wait line or a question under a title carries its indent', () => {
-  test('the doctor\'s token-service wait under This repo is its own line at the section\'s indent', async () => {
+  test('the doctor\'s token-service wait under This repo is its own line at the section\'s indent', async (t) => {
     // A signed-in machine in an opted-in repo on the roster: the doctor asks the
     // token service about acme/rostered, behind the one wait line a pipe gets.
     const world = mkWorld();
@@ -118,24 +118,23 @@ describe('workkit: a wait line or a question under a title carries its indent', 
     const repo = mkRepo({ optIn: true });
     rosterRepo(world, repo, 'acme/rostered', { script, env: signInEnv(world, { node: false }) });
     writeLogin(world.home, { token: 'ghu_doctoruser', login: 'octocat' });
-    const service = await startService(200, { token: 'ghs_probe', expires_at: '2099-01-01T00:00:00Z' });
+    const service = await startService(t, 200, { token: 'ghs_probe', expires_at: '2099-01-01T00:00:00Z' });
     try {
       useTokenService(world.home, `${service.url}/token`);
       const { err, said } = runCli(world, ['doctor'], { script, cwd: repo, env: signInEnv(world) });
-      expect(err.split('\n').includes('  ⏳ asking the token service whether workkit-agent[bot] is installed on acme/rostered...'),
-        `the wait line at the section's two spaces, got: ${said}`).toBe(true);
+      assert.strictEqual(err.split('\n').includes('  ⏳ asking the token service whether workkit-agent[bot] is installed on acme/rostered...'), true, `the wait line at the section's two spaces, got: ${said}`);
     } finally {
       await service.close();
       cleanup(world.root); cleanup(kit); cleanup(repo);
     }
   });
 
-  test('setup --bot at a keyboard: after its title, the install poll\'s keys and its wait line sit at the title\'s indent', async () => {
+  test('setup --bot at a keyboard: after its title, the install poll\'s keys and its wait line sit at the title\'s indent', async (t) => {
     // acme lacks the App throughout: y answers the install question, s skips the poll.
     const world = mkWorld();
     const { kit, script } = mkSetupKit();
     const repo = mkRepo({ optIn: true });
-    const server = await startServer([
+    const server = await startServer(t, [
       { method: 'POST', url: '/token', answers: [{ status: 412, body: JSON.stringify({ error: 'not installed', fix: INSTALL_FIX }) }] },
       repoRoute('acme/rostered', 'acme/rostered', 4242),
     ], world.root);
@@ -154,15 +153,15 @@ describe('workkit: a wait line or a question under a title carries its indent', 
         env: signInEnv(world, { extra: { GITHUB_API_URL: server.url } }),
       });
       const lines = res.err.split('\n');
-      expect(lines.includes('  (enter)=check now, (s)=skip'), `the poll's keys at the title's two spaces, got: ${res.said}`).toBe(true);
-      expect(lines.includes('  ⏳ waiting for workkit-agent[bot] to be installed on acme...'), `and its wait line, got: ${res.said}`).toBe(true);
+      assert.strictEqual(lines.includes('  (enter)=check now, (s)=skip'), true, `the poll's keys at the title's two spaces, got: ${res.said}`);
+      assert.strictEqual(lines.includes('  ⏳ waiting for workkit-agent[bot] to be installed on acme...'), true, `and its wait line, got: ${res.said}`);
     } finally {
       await server.close();
       cleanup(world.root); cleanup(kit); cleanup(repo);
     }
   });
 
-  test('a wait line\'s moving frames, forced on under a title, are drawn at the title\'s indent', async () => {
+  test('a wait line\'s moving frames, forced on under a title, are drawn at the title\'s indent', async (t) => {
     // A caller titles its run, then spins around a child held until the case saw a frame.
     const dir = mkTmp('wk-title-frames-');
     const release = path.join(dir, 'release');
@@ -182,13 +181,13 @@ describe('workkit: a wait line or a question under a title carries its indent', 
     ].join('\n'));
     const call = start(process.execPath, [caller], { env: nodeHomeEnv(dir, { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1' }) });
     try {
-      expect(await until(() => framesIn(call.stderr(), message).length > 0), `a frame was drawn, got: ${JSON.stringify(call.stderr())}`).toBe(true);
+      await t.waitFor(() => assert.ok(framesIn(call.stderr(), message).length > 0, `a frame was drawn, got: ${JSON.stringify(call.stderr())}`), { timeout: SPAWN_DEADLINE });
     } finally {
       fs.writeFileSync(release, '');
       await call.done;
     }
     const frames = framesIn(call.stderr(), message);
-    expect(frames.length > 0 && frames.every((f) => /^ {2}\S/.test(f)), `every frame opens at the title's two spaces, got: ${JSON.stringify(frames)}`).toBe(true);
+    assert.strictEqual(frames.length > 0 && frames.every((f) => /^ {2}\S/.test(f)), true, `every frame opens at the title's two spaces, got: ${JSON.stringify(frames)}`);
   });
 });
 
@@ -216,9 +215,9 @@ describe('workkit doctor: a home variable only Git Bash can read is said under T
     const native = doctorWith(drive);
     cleanup(world.root);
 
-    expect(envLineUnderMachine(shell, SHELL_ONLY), `the env: line under This machine, got: ${shell.said}`).toBe(true);
-    expect(attentionCount(shell.said), `the closing count holds it, got: ${shell.said}`).toBe(attentionCount(native.said) + 1);
-    expect(saysEnvLine(native), `the drive spelling says no env: line, got: ${native.said}`).toBe(false);
+    assert.strictEqual(envLineUnderMachine(shell, SHELL_ONLY), true, `the env: line under This machine, got: ${shell.said}`);
+    assert.strictEqual(attentionCount(shell.said), attentionCount(native.said) + 1, `the closing count holds it, got: ${shell.said}`);
+    assert.strictEqual(saysEnvLine(native), false, `the drive spelling says no env: line, got: ${native.said}`);
   });
 
   describe('started through Git Bash, which rewrites the value before node reads it', () => {
@@ -230,7 +229,7 @@ describe('workkit doctor: a home variable only Git Bash can read is said under T
       const res = spawnBash([...NO_RC, '-c', `WORKFLOW_CLAUDE_HOME='${folder}' "$0" "$1" doctor`, gitPath(process.execPath), gitPath(CLI)], {
         cwd: world.root, env: { ...world.env, WK_LOG_STDERR: '1' }, input: '', encoding: 'utf8', timeout: SPAWN_DEADLINE,
       });
-      expect(res.status !== null, `the doctor finished (no timeout, no signal): ${res.error || ''}`).toBe(true);
+      assert.notStrictEqual(res.status, null, `the doctor finished (no timeout, no signal): ${res.error || ''}`);
       return { err: res.stderr || '', said: `${res.stdout || ''}${res.stderr || ''}` };
     };
 
@@ -243,12 +242,12 @@ describe('workkit doctor: a home variable only Git Bash can read is said under T
     after(() => cleanup(world.root));
 
     test('WORKFLOW_CLAUDE_HOME set to a /home path in bash is one env: line under This machine, counted', () => {
-      expect(envLineUnderMachine(shell, SHELL_ONLY), `the env: line under This machine, got: ${shell.said}`).toBe(true);
-      expect(attentionCount(shell.said), `the closing count holds it, got: ${shell.said}`).toBe(attentionCount(drive.said) + 1);
+      assert.strictEqual(envLineUnderMachine(shell, SHELL_ONLY), true, `the env: line under This machine, got: ${shell.said}`);
+      assert.strictEqual(attentionCount(shell.said), attentionCount(drive.said) + 1, `the closing count holds it, got: ${shell.said}`);
     });
 
     test('WORKFLOW_CLAUDE_HOME set to a drive path in bash is no env: line', () => {
-      expect(saysEnvLine(drive), `no env: line, got: ${drive.said}`).toBe(false);
+      assert.strictEqual(saysEnvLine(drive), false, `no env: line, got: ${drive.said}`);
     });
   });
 });
@@ -285,14 +284,14 @@ describe('workkit doctor on a Windows platform: the Git Bash root as cygpath ans
   test('no cygpath on PATH: no root, so no env: line, and the doctor ends as it does with the world\'s own Claude home', () => {
     // Only this variable's line: on a Mac the world's own HOME and WORKFLOW_HOME are POSIX, named in every run here.
     const named = doctorWarnings(noRoot).some((l) => l.trim().startsWith('⚠ env: WORKFLOW_CLAUDE_HOME'));
-    expect(named, `no env: line for WORKFLOW_CLAUDE_HOME, got: ${noRoot.said}`).toBe(false);
+    assert.strictEqual(named, false, `no env: line for WORKFLOW_CLAUDE_HOME, got: ${noRoot.said}`);
     // Another Claude home is other folders to check, so the count may differ; the end may not.
-    expect(noRoot.code, `the exit code it has with the world's home, got: ${noRoot.said}`).toBe(unset.code);
-    expect(attentionCount(noRoot.said) > 0, `the doctor reached its closing count, got: ${noRoot.said}`).toBe(true);
+    assert.strictEqual(noRoot.code, unset.code, `the exit code it has with the world's home, got: ${noRoot.said}`);
+    assert.strictEqual(attentionCount(noRoot.said) > 0, true, `the doctor reached its closing count, got: ${noRoot.said}`);
   });
 
   test('a cygpath naming the root: the env: line under This machine in Git Bash\'s spelling, counted', () => {
-    expect(envLineUnderMachine(rooted, SHELL_ONLY), `the env: line under This machine, got: ${rooted.said}`).toBe(true);
-    expect(attentionCount(rooted.said), `the closing count holds it, got: ${rooted.said}`).toBe(attentionCount(noRoot.said) + 1);
+    assert.strictEqual(envLineUnderMachine(rooted, SHELL_ONLY), true, `the env: line under This machine, got: ${rooted.said}`);
+    assert.strictEqual(attentionCount(rooted.said), attentionCount(noRoot.said) + 1, `the closing count holds it, got: ${rooted.said}`);
   });
 });

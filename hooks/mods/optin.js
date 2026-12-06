@@ -1,11 +1,12 @@
 /**
- * hooks/mods/optin.js: the roster's one reader and its enabled roots, a
- * folder's origin slug, a file's path from its repo root, the root of the repo
- * holding a folder, and the folder a gh journal line's call acted on.
+ * hooks/mods/optin.js: the roster's one reader and its enabled roots, the
+ * names the owner gives repos by, a folder's origin slug, a file's path from
+ * its repo root, the root of the repo holding a folder, and the folder a gh
+ * journal line's call acted on.
  */
 
 import { rosterFile, userDirOf } from './log.js';
-import { parseJson } from './settings.js';
+import { homeSlugOf, isPlain, parseJson } from './settings.js';
 import { slugFromRemote } from './slug.js';
 
 /**
@@ -38,11 +39,38 @@ export function enabledRoots(roster) {
  * @returns {Promise<string|null>}
  */
 export async function rosterPath(slug, roster, slugOf) {
-  const want = slug.toLowerCase();
   for (const path of enabledRoots(roster)) {
-    if (String((await slugOf(path)) ?? '').toLowerCase() === want) return path;
+    if (ghRepoIsHere(slug, String((await slugOf(path)) ?? ''))) return path;
   }
   return null;
+}
+
+/**
+ * The names the owner may give a repo by (docs/hooks.md § Owner words): each
+ * enabled roster root's folder name, lowered, a leading dot dropped, with its
+ * folder; then the home repo (`site.repo` of the machine's settings), its
+ * slug's last segment lowered, with its slug. Every entry is kept: a name two
+ * entries share grants neither as a bare name (wordsIn), and each still in slug form.
+ * @param {object} env the variables the module read
+ * @param {function} read async, a file's text or null
+ * @returns {Promise<Array<{name: string, dir: string}|{name: string, slug: string}>>}
+ */
+export async function repoNames(env, read) {
+  const nameOf = (text) => text.split(/[\\/]/).pop().replace(/^\./, '').toLowerCase();
+  const names = enabledRoots(await rosterOf(env, read)).map((dir) => ({ name: nameOf(dir), dir }));
+  const home = await homeRepoOf(env, read);
+  return home ? [...names, { name: nameOf(home), slug: home }] : names;
+}
+
+/**
+ * The home repo the machine's settings name (`site.repo`, homeSlugOf), null for none.
+ * @param {object} env the variables the module read
+ * @param {function} read async, a file's text or null
+ * @returns {Promise<string|null>}
+ */
+export async function homeRepoOf(env, read) {
+  const machine = parseJson(await read(`${userDirOf(env)}/settings.json`));
+  return isPlain(machine) ? homeSlugOf(machine) : null;
 }
 
 /**

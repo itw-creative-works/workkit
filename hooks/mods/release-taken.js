@@ -32,23 +32,23 @@ function patternsOf(pkg) {
   return workspacePatterns(isPlain(pkg) ? pkg.workspaces : null).filter((pattern) => typeof pattern === 'string' && pattern !== '');
 }
 
-// The project's packages, the root's and each member's, every member left out named.
-function packageSet(root, packageJson, members, notices) {
+// The project's packages, the root's and each workspace package's, every one left out named.
+function packageSet(root, packageJson, packages, notices) {
   if (packageJson === null || packageJson === undefined) return [];
   const pkgs = [{ file: `${root}/package.json`, pkg: packageJson }];
-  const add = (folder) => pkgs.push({ file: `${root}/${folder}/package.json`, pkg: members[folder] });
+  const add = (folder) => pkgs.push({ file: `${root}/${folder}/package.json`, pkg: packages[folder] });
   for (const pattern of patternsOf(packageJson)) {
     const { shape, dir } = patternShape(pattern);
     if (shape === 'children') {
-      const hits = Object.keys(members).filter((key) => key.startsWith(`${dir}/`) && !key.slice(dir.length + 1).includes('/'));
+      const hits = Object.keys(packages).filter((key) => key.startsWith(`${dir}/`) && !key.slice(dir.length + 1).includes('/'));
       if (hits.length > 0) hits.forEach(add);
       else notices.push(`release-taken: the workspace pattern ${pattern} matched no package, so nothing under it was checked.`);
     } else if (shape === 'other') {
       notices.push(`release-taken: the workspace pattern ${pattern} was not expanded, so its packages were not checked.`);
-    } else if (Object.hasOwn(members, pattern)) {
+    } else if (Object.hasOwn(packages, pattern)) {
       add(pattern);
     } else {
-      notices.push(`release-taken: the workspace member ${pattern} holds no package.json, so it was not checked.`);
+      notices.push(`release-taken: the workspace package ${pattern} holds no package.json, so it was not checked.`);
     }
   }
   return pkgs;
@@ -87,10 +87,10 @@ async function ask(job, lookups) {
 
 // The verdict over a release commit's gathered project: npm asked for every
 // package with publish intent, and the GitHub release tag once.
-async function judged(version, { cwd, packageJson, members = {}, lookups, origin }) {
+async function judged(version, { cwd, packageJson, packages = {}, lookups, origin }) {
   const repo = slugFromRemote(origin ?? '') ?? '';
   const notices = [];
-  const jobs = jobsOf(packageSet(cwd, packageJson, members, notices), notices);
+  const jobs = jobsOf(packageSet(cwd, packageJson, packages, notices), notices);
   jobs.push({ provider: 'github-release', name: repo || 'repo', version });
   const answers = await Promise.all(jobs.map((job) => ask(job, lookups)));
   const taken = [];
@@ -116,20 +116,20 @@ async function readPackage(read, path) {
   return raw === null ? null : parseJson(raw) ?? false;
 }
 
-// The project at `root`, read off disk: its package.json and each workspace member's.
+// The project at `root`, read off disk: its package.json and each workspace package's.
 async function projectOf(root, { read, list }) {
   const packageJson = await readPackage(read, `${root}/package.json`);
-  const members = {};
+  const packages = {};
   for (const pattern of patternsOf(packageJson)) {
     const { shape, dir } = patternShape(pattern);
     const folders = shape === 'children' ? (await list(`${root}/${dir}`)).map((name) => `${dir}/${name}`)
       : shape === 'folder' ? [dir] : [];
     for (const folder of folders) {
       const pkg = await readPackage(read, `${root}/${folder}/package.json`);
-      if (pkg !== null) members[folder] = pkg;
+      if (pkg !== null) packages[folder] = pkg;
     }
   }
-  return { packageJson, members };
+  return { packageJson, packages };
 }
 
 // The two lookups, run from the project root.

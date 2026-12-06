@@ -10,8 +10,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  expect, start, WORKKIT_DIR: W, mkTmp, SPAWN_DEADLINE, seeded,
+  start, WORKKIT_DIR: W, mkTmp, SPAWN_DEADLINE, seeded,
 } = require('../../lib/harness');
 const {
   SYSTEM_PATH, NODE_DIR, which, nodeHomeEnv, nodeTempEnv, stubToolJs, linkTool, joinPath, gitPath, spawnSync: runSync,
@@ -39,11 +40,13 @@ const COMMAND_TABLE = [
   ['publish', 'allow'], ['brief', 'allow'], ['log', 'allow'],
   ['test', 'none'],
   ['tools', 'allow'], ['convert', 'allow'], ['public', 'allow', ['intake', 'mirror', 'close']],
-  ['ship items', 'allow'], ['ship release', 'allow'], ['ship watch', 'allow'],
+  ['issue', 'allow', ['comment', 'create', 'edit', 'close', 'transfer', 'ask']],
+  ['ship items', 'allow'], ['ship commit', 'allow'], ['ship push', 'allow'],
+  ['ship release', 'allow'], ['ship watch', 'allow'], ['ship protect', 'allow'], ['ship close', 'allow'],
   ['ship cut', 'allow'], ['ship plan', 'allow'], ['ship publish', 'allow'],
   ['ship deploy', 'ask'],
-  ['review', 'allow', ['covers', 'mark']], ['triage', 'allow', ['mark']], ['checkpoint', 'allow', ['safe']],
-  ['batch', 'allow', ['show', 'add', 'remove', 'fill', 'move', 'go']],
+  ['review', 'allow', ['covers', 'mark']], ['triage', 'allow', ['mark']],
+  ['batch', 'allow', ['show', 'add', 'remove', 'move', 'go']],
   ['proof red', 'none'],
   ['changelog', 'allow', ['lint']], ['tower', 'none'], ['enable', 'allow'], ['decline', 'allow'],
   ['heal', 'allow'], ['state', 'allow'], ['note', 'allow'],
@@ -51,29 +54,15 @@ const COMMAND_TABLE = [
   ['watch', 'allow'],
 ];
 
-// The ship worker's allow rules, typed here, never read from workflow/: one per entry
-// of the ship skill's allowed-tools that is not a kit verb, npm's publish among them.
-// `gh api repos/*` keeps the skill's spelling: a `:*` after its wildcard would
-// miss the command with no further arguments.
-const SHIP_WORKER = [
-  'git add', 'git commit', 'git diff', 'git ls-files', 'git log', 'git status', 'git push',
-  'git rev-parse', 'git stash list', 'git tag', 'git switch', 'git checkout', 'git pull', 'git branch',
-  'gh release view',
-  'gh issue list', 'gh issue view', 'gh issue close', 'gh issue comment', 'gh issue edit',
-  'gh pr create', 'gh pr merge', 'gh pr checks', 'gh pr view',
-  'gh run list', 'gh run watch', 'gh run view', 'gh workflow list',
-  'npm publish', 'npm version', 'npm run prepare',
-].map((command) => `Bash(${command}:*)`).concat('Bash(gh api repos/*)');
-
-/**
- * Assert `got` holds exactly the rules of `want`, each once, its kit verb rules
- * in `want`'s order: the Contract fixes no order for the ship worker's rules.
- */
-const expectRules = (got, want, why) => {
-  const verbs = (list) => list.filter((r) => r.startsWith('Bash(workkit '));
-  expect(JSON.stringify(verbs(got)), `${why}: the verb rules in the table's order`).toBe(JSON.stringify(verbs(want)));
-  expect(JSON.stringify([...got].sort()), `${why}: every rule once`).toBe(JSON.stringify([...want].sort()));
-};
+// The ship worker's old write rules, which setup now takes out: typed here in the
+// spelling setup wrote them, never read from workflow/.
+const RETIRED_WORKER = [
+  'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(git push:*)', 'Bash(git tag:*)',
+  'Bash(git switch:*)', 'Bash(git checkout:*)', 'Bash(git pull:*)',
+  'Bash(gh api repos/*)', 'Bash(gh issue close:*)', 'Bash(gh issue comment:*)', 'Bash(gh issue edit:*)',
+  'Bash(gh pr create:*)', 'Bash(gh pr merge:*)', 'Bash(gh run watch:*)',
+  'Bash(npm publish:*)', 'Bash(npm version:*)', 'Bash(npm run prepare:*)',
+];
 
 // The stand-in source line that records the call's own arguments to `logFile`.
 const recordCall = (logFile) => recordArgvJs(JSON.stringify(logFile));
@@ -322,7 +311,7 @@ const runCli = (world, args, { cwd, script, env } = {}) => {
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `workkit ${args.join(' ')} finished (no timeout, no signal): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `workkit ${args.join(' ')} finished (no timeout, no signal): ${res.error || ''}`);
   return viewsOf(res);
 };
 
@@ -377,7 +366,7 @@ const inNode = (world, {
     timeout: SPAWN_DEADLINE,
   });
   fs.closeSync(fd);
-  expect(!res.error, `the step's node finished (no timeout): ${res.error || ''}`).toBeTruthy();
+  assert.ok(!res.error, `the step's node finished (no timeout): ${res.error || ''}`);
   return viewsOf(res);
 };
 
@@ -430,9 +419,9 @@ const mkRepo = ({ optIn = false } = {}) => {
 const rosterRepo = (world, repo, slug, { script, env } = {}) => {
   mkOriginRepo(repo, `https://github.com/${slug}.git`);
   const head = runSync('git', ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], { cwd: repo, encoding: 'utf8' });
-  expect(head.status === 0, `origin/HEAD points at main, got: ${head.stderr}`).toBeTruthy();
+  assert.strictEqual(head.status, 0, `origin/HEAD points at main, got: ${head.stderr}`);
   const enabled = runCli(world, ['enable', repo], { script, env });
-  expect(enabled.code === 0, `${slug} joins the roster, got: ${enabled.said}`).toBeTruthy();
+  assert.strictEqual(enabled.code, 0, `${slug} joins the roster, got: ${enabled.said}`);
 };
 
 /**
@@ -605,7 +594,7 @@ const mkHomeWorld = (opts = {}) => {
 };
 
 module.exports = {
-  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, SHIP_WORKER, expectRules, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
+  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, RETIRED_WORKER, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
   signInEnv, ACTED, mkRepo, rosterRepo,
   installSchedule, seedSettings, signIn, copyHooks, mkPartialKit, mkKit, mkSetupKit, mkCacheKit,
   mkInstallerKit, mkScheduleKit, SLUG, HOME, mkHomeWorld,

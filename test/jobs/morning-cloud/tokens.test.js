@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const {
   HOME_SLUG, cleanup, mkWorld, runJob,
 } = require('./helpers');
@@ -16,11 +17,11 @@ describe('jobs/morning (cloud): the two tokens', () => {
     // cross-repo secret is for the board, and only the board.
     const world = mkWorld({ siteRepos: { repos: ['a/one', HOME_SLUG], home: HOME_SLUG } });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(world.tokens('post').join(','), 'the post carries the built-in token').toBe('POST-TOKEN');
-    expect(world.tokens('sweep').join(','), 'the board sweep carries the secret').toBe('SWEEP-TOKEN');
-    expect(world.tokens('roster').join(','), 'and so does the published slug list').toBe('SWEEP-TOKEN');
-    expect(world.tokens('branch').join(','), 'and the default-branch read before it').toBe('SWEEP-TOKEN');
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.deepStrictEqual(world.tokens('post'), ['POST-TOKEN'], 'the post carries the built-in token');
+    assert.deepStrictEqual(world.tokens('sweep'), ['SWEEP-TOKEN'], 'the board sweep carries the secret');
+    assert.deepStrictEqual(world.tokens('roster'), ['SWEEP-TOKEN'], 'and so does the published slug list');
+    assert.deepStrictEqual(world.tokens('branch'), ['SWEEP-TOKEN'], 'and the default-branch read before it');
     cleanup(world.root);
   });
 
@@ -30,8 +31,8 @@ describe('jobs/morning (cloud): the two tokens', () => {
     // token rather than as an absent one.
     const world = mkWorld({ postToken: null });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(world.tokens('post').join(','), 'the post falls back rather than losing its token').toBe('SWEEP-TOKEN');
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.deepStrictEqual(world.tokens('post'), ['SWEEP-TOKEN'], 'the post falls back rather than losing its token');
     cleanup(world.root);
   });
 
@@ -40,6 +41,6 @@ describe('jobs/morning (cloud): the two tokens', () => {
     // published to anyone who can read that repo.
     const workflow = path.join(__dirname, '..', '..', '..', 'workflow', 'templates', 'github-workflows', 'brief.yml');
     const text = fs.readFileSync(workflow, 'utf8');
-    expect(!/\b(gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9_-]{8,}/.test(text), 'no credential is written into the file').toBeTruthy();
+    assert.doesNotMatch(text, /\b(gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9_-]{8,}/, 'no credential is written into the file');
   });
 });

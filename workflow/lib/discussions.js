@@ -27,9 +27,6 @@ const BRIEF_CATEGORY = 'Brief';
 const CATEGORIES = ['Daily', 'Weekly', 'Monthly', BRIEF_CATEGORY];
 const FALLBACKS = ['General', 'Announcements'];
 
-// The most of one GraphQL answer kept, ample for 50 posts with their bodies.
-const GRAPHQL_MAX_BUFFER = 64 * 1024 * 1024;
-
 // Everything about the home repo worth caching, in one round trip.
 const META_QUERY = `query($owner:String!,$name:String!){
       repository(owner:$owner,name:$name){
@@ -68,7 +65,7 @@ const cacheFile = () => `${userDir()}/.cache.json`;
  * string field goes as an `-f` pair; an array goes as written (`['-F', 'limit=50']`).
  */
 const graphql = (fields) => spawnSync('gh', ['api', 'graphql', ...fields.flatMap((field) => (Array.isArray(field) ? field : ['-f', field]))], {
-  encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GRAPHQL_MAX_BUFFER, windowsHide: true,
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
 });
 
 /**

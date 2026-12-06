@@ -1,16 +1,20 @@
 /**
  * workflow/lib/expand-workspaces.js: the expansion of a root package.json's
- * `workspaces` that the publish plan (ship/plan.js), the members a record leaves
+ * `workspaces` that the publish plan (ship/plan.js), the packages a record leaves
  * out (lib/workspaces.js) and workkit-core's runner share, its prepack copying
  * it in as `expand-workspaces.cjs`; `patternShape`, what a pattern means, is
- * also safety:release-taken's (hooks/mods/release-taken.js). CJS, requiring
- * nothing beyond Node.
+ * also safety:release-taken's (hooks/mods/release-taken.js); and the mark a
+ * root run's package carries (ROOT_PACKAGE). CJS, requiring nothing beyond Node.
  */
 
 const fs = require('fs');
 const path = require('path');
 
 const GLOB_RE = /[*?[]/;
+
+// The variable the runner sets to `1` on each workspace package's `npm test` it
+// starts, so npm's script shell (workflow/script-shell.js) saves no run of its own.
+const ROOT_PACKAGE = 'WORKKIT_ROOT_PACKAGE';
 
 /** A refusal: the plan cannot be made, and the message says why. */
 class PlanError extends Error {
@@ -45,15 +49,15 @@ const patternShape = (pattern) => {
 };
 
 /**
- * The workspace member directories a root declares, expanded by patternShape:
+ * The workspace package directories a root declares, expanded by patternShape:
  * a literal directory and `dir/*`, refusing every other shape and a literal
- * member with no package.json. A `dir/*` that matches nothing is a note, never
+ * package with no package.json. A `dir/*` that matches nothing is a note, never
  * a silence: the same line the `safety:release-taken` hook prints.
  * @param {string} root the repo root
  * @param {*} workspaces the root package.json's `workspaces` value
  * @param {string[]} notes the list each note is pushed onto
- * @returns {string[]} absolute member directories, in pattern then folder order
- * @throws {PlanError} a pattern this reader does not expand, or a literal member with no package.json
+ * @returns {string[]} absolute package directories, in pattern then folder order
+ * @throws {PlanError} a pattern this reader does not expand, or a literal package with no package.json
  */
 const expandWorkspaces = (root, workspaces, notes) => {
   const dirs = new Set();
@@ -76,7 +80,7 @@ const expandWorkspaces = (root, workspaces, notes) => {
     } else {
       const dir = path.join(root, named);
       if (!fs.existsSync(path.join(dir, 'package.json'))) {
-        throw new PlanError(`publish-plan: the workspace member ${pattern} holds no package.json, so no plan was made.`);
+        throw new PlanError(`publish-plan: the workspace package ${pattern} holds no package.json, so no plan was made.`);
       }
       dirs.add(dir);
     }
@@ -85,5 +89,5 @@ const expandWorkspaces = (root, workspaces, notes) => {
 };
 
 module.exports = {
-  expandWorkspaces, PlanError, patternShape, workspacePatterns,
+  expandWorkspaces, PlanError, patternShape, workspacePatterns, ROOT_PACKAGE,
 };

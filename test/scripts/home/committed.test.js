@@ -4,11 +4,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../../lib/harness');
 const { jsPath } = require('../../lib/platform');
-const { caught } = require('../../lib/caught');
 const { git } = require('./helpers');
 const { exportOf } = require('../../../workflow/home/committed');
 const { runnerList } = require('../../../workflow/home/runner');
@@ -40,28 +40,27 @@ describe('committed.js: the export\'s catch', () => {
     const app = appRepo({ commit: false });
     const script = `Promise.resolve(require(${jsPath(COMMITTED)}).source(process.argv[1], process.argv[2])).then((a) => process.stdout.write(JSON.stringify(a)));`;
     const res = run(process.execPath, ['-e', script, mkTmp('committed-scratch-'), app], { env: { ...process.env, NO_COLOR: '1' } });
-    expect(res.status, `the call answered, stderr: ${res.stderr}`).toBe(0);
-    expect(JSON.parse(res.stdout), 'no folder to read').toBe('');
-    expect(res.stderr.includes('could not export the committed files'), `the line names the failure, got: ${res.stderr}`).toBe(true);
+    assert.strictEqual(res.status, 0, `the call answered, stderr: ${res.stderr}`);
+    assert.strictEqual(JSON.parse(res.stdout), '', 'no folder to read');
+    assert.strictEqual(res.stderr.includes('could not export the committed files'), true, `the line names the failure, got: ${res.stderr}`);
   });
 
-  test('an error that is not git\'s is thrown', async () => {
+  test('an error that is not git\'s is thrown', () => {
     // The committed file's place in the export is already a folder: git reads it fine, and the export's own write fails.
     const app = appRepo({ commit: true });
     const scratch = mkTmp('committed-scratch-');
     fs.mkdirSync(path.join(scratch, 'src', 'README.md'), { recursive: true });
-    expect(await caught(() => exportOf(scratch, app)), 'the write\'s error, thrown').toBeInstanceOf(Error);
+    assert.throws(() => exportOf(scratch, app), Error, 'the write\'s error, thrown');
   });
 });
 
 describe('runner.js: the list\'s catch', () => {
-  test('a list that cannot be loaded reads as no list, and an error its load throws is thrown', async () => {
-    expect(runnerList(kitWithList('module.exports = [\n')), 'a list that does not parse').toEqual([]);
-    const err = await caught(() => runnerList(kitWithList('module.exports = null.pairs;\n')));
-    expect(err, 'the list\'s own TypeError').toBeInstanceOf(TypeError);
+  test('a list that cannot be loaded reads as no list, and an error its load throws is thrown', () => {
+    assert.deepStrictEqual(runnerList(kitWithList('module.exports = [\n')), [], 'a list that does not parse');
+    assert.throws(() => runnerList(kitWithList('module.exports = null.pairs;\n')), TypeError, 'the list\'s own TypeError');
   });
 
   test('a list that requires a file that is not there reads as no list', () => {
-    expect(runnerList(kitWithList("module.exports = require('./gone');\n")), 'a list that cannot be loaded').toEqual([]);
+    assert.deepStrictEqual(runnerList(kitWithList("module.exports = require('./gone');\n")), [], 'a list that cannot be loaded');
   });
 });

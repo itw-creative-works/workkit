@@ -2,13 +2,14 @@
 // `workkit test` reaches the runner through the package's bin, whole or narrowed
 // to one file, the bin refuses every other verb, `workkit-core/test` gives exactly the
 // door's names to `require()` and `import` alike, a packed package carries the
-// kit's run.js as `workkit-core/run`, and a root run from it runs its workspace members.
+// kit's run.js as `workkit-core/run`, and a root run from it runs its workspace packages.
 
 const fs = require('fs');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, run, mkTmp,
+  describe, test, run, mkTmp,
 } = require('../lib/harness');
 const { NODE_DIR, SYSTEM_PATH, joinPath, RUN_JS } = require('../lib/platform');
 const {
@@ -43,22 +44,22 @@ const packedRepo = () => {
   fs.cpSync(path.join(KIT, 'workflow', 'lib'), path.join(kit, 'workflow', 'lib'), { recursive: true });
   const packs = mkTmp('core-tgz-');
   const packed = npmIn(core, ['pack', '--offline', '--pack-destination', packs]);
-  expect(packed.code, `npm pack, got: ${packed.output}`).toBe(0);
+  assert.strictEqual(packed.code, 0, `npm pack, got: ${packed.output}`);
   const [tgz] = fs.readdirSync(packs).filter((f) => f.endsWith('.tgz'));
   const repo = mkTmp('core-packed-');
   fs.writeFileSync(path.join(repo, 'package.json'), `${JSON.stringify({ name: 'fixture', private: true })}\n`);
   const installed = npmIn(repo, ['install', '--offline', '--no-audit', '--no-fund', '--no-package-lock', path.join(packs, tgz)]);
-  expect(installed.code, `npm install of the tarball, got: ${installed.output}`).toBe(0);
+  assert.strictEqual(installed.code, 0, `npm install of the tarball, got: ${installed.output}`);
   return repo;
 };
 
 // Every name the door exports, and nothing else, which `workkit-core/test` carries: Node's
-// words and `expect`, the helpers Node has no equal for, the deadlines, the app seam, and the rest.
+// words, the helpers Node has no equal for, the deadlines, the app seam, and the rest.
 const DOOR_EXPORTS = [
-  'describe', 'test', 'it', 'before', 'after', 'beforeEach', 'afterEach', 'mock', 'expect',
-  'mkTmp', 'seeded', 'until', 'elapsedUntil', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
-  'needs', 'hasLaunchd', 'noDisplay', 'SPAWN_DEADLINE', 'SUITE_DEADLINE', 'CASE_DEADLINE',
-  'CASE_INDENT', 'PIPE_GRACE_MS', 'POOL', 'WORKKIT_DIR', 'findSuites', 'modCase', 'toolCase', 'pidIn', 'suiteName',
+  'describe', 'test', 'it', 'before', 'after', 'beforeEach', 'afterEach', 'mock',
+  'mkTmp', 'seeded', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
+  'needs', 'noDisplay', 'SPAWN_DEADLINE', 'SUITE_DEADLINE', 'CASE_DEADLINE',
+  'CASE_INDENT', 'PIPE_GRACE_MS', 'POOL', 'WORKKIT_DIR', 'findSuites', 'modCase', 'toolCase', 'pidIn', 'waitTimedOut', 'suiteName',
   'indentRest', 'indentWriter', 'EVENT_PREFIX', 'eventLine', 'parseEventLine', 'appCases',
 ];
 
@@ -80,7 +81,7 @@ const doorKeys = () => {
   fs.writeFileSync(path.join(repo, 'esm.mjs'), `import * as h from 'workkit-core/test';\n${print};\n`);
   return ['cjs.cjs', 'esm.mjs'].map((file) => {
     const res = run(process.execPath, [file], { cwd: repo });
-    expect(res.status, `${file} loads the package, got: ${res.output}`).toBe(0);
+    assert.strictEqual(res.status, 0, `${file} loads the package, got: ${res.output}`);
     return { file, keys: JSON.parse(res.stdout.trim().split('\n').pop()) };
   });
 };
@@ -90,17 +91,17 @@ describe('workkit-core', { skip: skipWithoutNpm() }, () => {
     test('npm test in a repo on the package runs every suite and prints the totals line', () => {
       const repo = mkCoreRepo();
       const { code, output } = npmIn(repo, ['test']);
-      expect(code, `exit 0, got: ${output}`).toBe(0);
-      expect(ran(output, 'a case') && ran(output, 'b case'), `both suites ran, got: ${output}`).toBe(true);
-      expect(linesOf(output).some((line) => TOTALS(2, 2).test(line)), `the totals line counts both, got: ${output}`).toBe(true);
+      assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+      assert.strictEqual(ran(output, 'a case') && ran(output, 'b case'), true, `both suites ran, got: ${output}`);
+      assert.strictEqual(linesOf(output).some((line) => TOTALS(2, 2).test(line)), true, `the totals line counts both, got: ${output}`);
     });
 
     test('npm test -- test/a.test.js runs only that suite', () => {
       const repo = mkCoreRepo();
       const { code, output } = npmIn(repo, ['test', '--', 'test/a.test.js']);
-      expect(code, `exit 0, got: ${output}`).toBe(0);
-      expect(ran(output, 'a case') && !ran(output, 'b case'), `only the named suite ran, got: ${output}`).toBe(true);
-      expect(linesOf(output).some((line) => TOTALS(1, 1).test(line)), `the totals count the one suite, got: ${output}`).toBe(true);
+      assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+      assert.strictEqual(ran(output, 'a case') && !ran(output, 'b case'), true, `only the named suite ran, got: ${output}`);
+      assert.strictEqual(linesOf(output).some((line) => TOTALS(1, 1).test(line)), true, `the totals count the one suite, got: ${output}`);
     });
   });
 
@@ -108,26 +109,27 @@ describe('workkit-core', { skip: skipWithoutNpm() }, () => {
     test('the bin with a verb of the global command exits 2, naming the global command, running nothing', () => {
       const repo = mkCoreRepo();
       const { code, output } = bin(repo, ['setup']);
-      expect(code, `exit 2, got: ${output}`).toBe(2);
-      expect(output, 'the global command\'s error shape').toMatch(/^\u2716 setup: /);
-      expect(/global/i.test(output) && output.includes('workkit'), `names the global workkit command, got: ${output}`).toBe(true);
-      expect(!ran(output, 'a case') && totalsOf(output) === '', `no suite ran, got: ${output}`).toBe(true);
+      assert.strictEqual(code, 2, `exit 2, got: ${output}`);
+      assert.match(output, /^\u2716 setup: /, 'the global command\'s error shape');
+      assert.match(output, /global/i, `names the global workkit command, got: ${output}`);
+      assert.ok(output.includes('workkit'), `names the global workkit command, got: ${output}`);
+      assert.deepStrictEqual({ ran: ran(output, 'a case'), totals: totalsOf(output) }, { ran: false, totals: '' }, `no suite ran, got: ${output}`);
     });
 
     test('the bin with no verb exits 2, naming the global command, running nothing', () => {
       const repo = mkCoreRepo();
       const { code, output } = bin(repo, []);
-      expect(code, `exit 2, got: ${output}`).toBe(2);
-      expect(output, 'the global command\'s error shape').toMatch(/^\u2716 workkit: /);
-      expect(output, 'names the global workkit command').toMatch(/global/i);
-      expect(!ran(output, 'a case') && totalsOf(output) === '', `no suite ran, got: ${output}`).toBe(true);
+      assert.strictEqual(code, 2, `exit 2, got: ${output}`);
+      assert.match(output, /^\u2716 workkit: /, 'the global command\'s error shape');
+      assert.match(output, /global/i, 'names the global workkit command');
+      assert.deepStrictEqual({ ran: ran(output, 'a case'), totals: totalsOf(output) }, { ran: false, totals: '' }, `no suite ran, got: ${output}`);
     });
   });
 
   describe('workkit-core/test: the door through require and import', () => {
     test('require(\'workkit-core/test\') and import both carry exactly the names the door keeps', () => {
       for (const { file, keys } of doorKeys()) {
-        expect([...keys].sort(), `${file}: exactly the kept names`).toEqual([...DOOR_EXPORTS].sort());
+        assert.deepStrictEqual([...keys].sort(), [...DOOR_EXPORTS].sort(), `${file}: exactly the kept names`);
       }
     });
   });
@@ -142,15 +144,15 @@ describe('workkit-core', { skip: skipWithoutNpm() }, () => {
       ].join('\n');
       fs.writeFileSync(path.join(repo, 'check.cjs'), `${script}\n`);
       const res = run(process.execPath, ['check.cjs'], { cwd: repo });
-      expect(res.status, `check.cjs loads workkit-core/run, got: ${res.output}`).toBe(0);
+      assert.strictEqual(res.status, 0, `check.cjs loads workkit-core/run, got: ${res.output}`);
       const { keys, launch } = JSON.parse(res.stdout.trim().split('\n').pop());
-      expect(keys.join(', '), 'the same exports as run.js').toBe(RUN_EXPORTS.join(', '));
-      expect(launch, 'the same win32 launch').toEqual(WIN32_LAUNCH);
+      assert.deepStrictEqual(keys, RUN_EXPORTS, 'the same exports as run.js');
+      assert.deepStrictEqual(launch, WIN32_LAUNCH, 'the same win32 launch');
     });
   });
 
   describe('a root run from the packed package', () => {
-    test('a root on the packed package whose workspaces list a member runs the member\'s npm test after its own suite', () => {
+    test('a root on the packed package whose workspaces list a package runs the package\'s npm test after its own suite', () => {
       const repo = packedRepo();
       const write = (rel, text) => {
         fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
@@ -164,10 +166,10 @@ describe('workkit-core', { skip: skipWithoutNpm() }, () => {
       write('packages/a/package.json', `${JSON.stringify({ name: 'a', private: true, scripts: { test: 'workkit test' } })}\n`);
       write('packages/a/test/a.test.js', suite('a'));
       const { code, output } = npmIn(repo, ['test']);
-      expect(code, `exit 0, got: ${output}`).toBe(0);
+      assert.strictEqual(code, 0, `exit 0, got: ${output}`);
       const lines = linesOf(output).map((line) => line.trim());
-      expect(lines.includes('▶ a: npm test') && ran(output, 'the a case') && lines.includes('✓ a'), `the member ran under its heading, got: ${output}`).toBe(true);
-      expect(lines.some((line) => TOTALS(2, 1, { members: 1 }).test(line)), `the totals count the member, got: ${output}`).toBe(true);
+      assert.strictEqual(lines.includes('▶ a: npm test') && ran(output, 'the a case') && lines.includes('✓ a'), true, `the package ran under its heading, got: ${output}`);
+      assert.strictEqual(lines.some((line) => TOTALS(2, 1, { packages: 1 }).test(line)), true, `the totals count the package, got: ${output}`);
     });
   });
 });

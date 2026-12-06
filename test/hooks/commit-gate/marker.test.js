@@ -6,7 +6,8 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { describe, test, expect, run } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, run } = require('../../lib/harness');
 const {
   BASH, NO_RC, NODE_DIR, gitPath, joinPath,
 } = require('../../lib/platform');
@@ -17,7 +18,7 @@ const { workkitBin } = require('../../lib/workkit-bin');
 const {
   KIT, PREFIX, T, mkRepo, stage, touchMarker, staleMarker, judge, blocks, passes,
 } = require('./helpers');
-const { daysAgo, agedFile } = require('../../lib/workflow-home');
+const { daysAgo } = require('../../lib/workflow-home');
 
 // Every file under <dir>, at any depth; none when it is not there.
 const filesUnder = (dir) => (fs.existsSync(dir)
@@ -30,8 +31,16 @@ const filesUnder = (dir) => (fs.existsSync(dir)
 const skillLine = (skill, words) => {
   const text = fs.readFileSync(path.join(KIT, 'skills', skill, 'SKILL.md'), 'utf8');
   const line = text.split('\n').find((l) => l.split('#')[0].trim() === words);
-  expect(line, `the ${skill} skill carries the line ${words}`).toBeTruthy();
+  assert.ok(line, `the ${skill} skill carries the line ${words}`);
   return line;
+};
+
+// The world's HEAD committed again at <when>.
+const redateHead = (world, when) => {
+  const amend = spawnSync('git', ['commit', '--amend', '--no-edit', '-q'], {
+    cwd: world.repo, env: { ...world.env, GIT_COMMITTER_DATE: when.toISOString() }, encoding: 'utf8',
+  });
+  assert.strictEqual(amend.status, 0, `HEAD is redated: ${amend.stderr}`);
 };
 
 // <line> run for real in <cwd>, the kit's `workkit` first on PATH, then this
@@ -72,8 +81,8 @@ describe('commit-gate: review marker', () => {
     r.headTime = Number(world.git('log', '-1', '--format=%ct').trim());
     blocks(await judge(r, 'feat: thing'), T.noReview, 'blocked before the skill runs');
     const res = runLine(world, skillLine('review', 'workkit review mark'));
-    expect(res.status, `the marker verb runs, got: ${res.stderr}`).toBe(0);
-    expect(fs.existsSync(marker), `and writes exactly the file the module names: ${marker}`).toBeTruthy();
+    assert.strictEqual(res.status, 0, `the marker verb runs, got: ${res.stderr}`);
+    assert.ok(fs.existsSync(marker), `and writes exactly the file the module names: ${marker}`);
     r.marker = { mtimeMs: fs.statSync(marker).mtimeMs };
     passes(await judge(r, 'feat: thing'), '', 'so the commit passes');
   });
@@ -93,28 +102,43 @@ describe('commit-gate: review marker', () => {
 });
 
 describe('commit-gate: the review marker under the workflow home', () => {
-  test('the full marker read 5 days later, past another marker write: review covers and the gate both still see it', async () => {
+  test('case 2.7: the full marker read 5 days later, past another marker write: review covers and the gate both still see it', async () => {
     const world = mkGitRepo('cg-aged-', { 'app.js': 'const x = 1;\n' }, daysAgo(7));
-    // HEAD and the edit predate the review, so only the markers' age is in play.
-    const amend = spawnSync('git', ['commit', '--amend', '--no-edit', '-q'], {
-      cwd: world.repo, env: { ...world.env, GIT_COMMITTER_DATE: daysAgo(6).toISOString() }, encoding: 'utf8',
-    });
-    expect(amend.status, `HEAD is redated: ${amend.stderr}`).toBe(0);
+    // HEAD and the edit predate the review, so only the marker's age is in play.
+    redateHead(world, daysAgo(6));
     world.write('app.js', 'const x = 2;\n', daysAgo(6));
     world.git('add', 'app.js');
     const wrote = runLine(world, skillLine('review', 'workkit review mark full'));
-    expect(wrote.status, `workkit review mark full runs, got: ${wrote.stderr}`).toBe(0);
+    assert.strictEqual(wrote.status, 0, `workkit review mark full runs, got: ${wrote.stderr}`);
     const aged = filesUnder(path.join(world.workflowHome, 'markers'));
-    expect(aged.length, `the plain and the full marker are under the workflow home, got: ${aged}`).toBe(2);
-    for (const file of aged) agedFile(file, 5);
+    assert.strictEqual(aged.length, 1, `the one review marker is under the workflow home, got: ${aged}`);
+    // Aged whole: the full-panel time it holds and its file time, both 5 days back.
+    const fiveDays = daysAgo(5);
+    fs.writeFileSync(aged[0], String(fiveDays.getTime()));
+    fs.utimesSync(aged[0], fiveDays, fiveDays);
     const later = runLine(world, skillLine('triage', 'workkit triage mark'), world.dir);
-    expect(later.status, `a later marker write runs its sweep, got: ${later.stderr}`).toBe(0);
+    assert.strictEqual(later.status, 0, `a later marker write runs its sweep, got: ${later.stderr}`);
     const covers = run(process.execPath, [path.join(KIT, 'workflow', 'workkit.js'), 'review', 'covers'], {
       cwd: world.repo, env: { ...world.env, PATH: joinPath(workkitBin(), NODE_DIR, world.env.PATH) },
     });
-    expect(covers.stdout, `workkit review covers still sees the full marker, got: ${covers.stdout}${covers.stderr}`).toBe('review-covers: covered\n');
+    assert.strictEqual(covers.stdout, 'review-covers: covered\n', `workkit review covers still sees the full marker, got: ${covers.stdout}${covers.stderr}`);
     const gate = await gateOn(world.repo, world.env);
-    expect(gate.deny, 'and the gate still sees the review marker').toBe(null);
+    assert.strictEqual(gate.deny, null, 'and the gate still sees the review marker');
+    fs.rmSync(world.dir, { recursive: true, force: true });
+  });
+
+  test('case 2.6: a light review after a full one, the marker\'s file time newer than HEAD and its full-panel time older: the code commit passes', async () => {
+    const world = mkGitRepo('cg-light-', { 'app.js': 'const x = 1;\n' }, daysAgo(3));
+    redateHead(world, daysAgo(2));
+    world.write('app.js', 'const x = 2;\n', daysAgo(2));
+    world.git('add', 'app.js');
+    const { TMP, TEMP, LOCALAPPDATA } = process.env;
+    const home = mods('markers').shellDirOf(world.env.WORKFLOW_HOME, { TMP, TEMP, LOCALAPPDATA }, process.platform);
+    const marker = await mods('markers').reviewMarkerPath(gitPath(world.repo), home);
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, String(daysAgo(3).getTime()));
+    const gate = await gateOn(world.repo, world.env);
+    assert.strictEqual(gate.deny, null, 'the gate reads the file time, never the full-panel time');
     fs.rmSync(world.dir, { recursive: true, force: true });
   });
 
@@ -127,7 +151,7 @@ describe('commit-gate: the review marker under the workflow home', () => {
     fs.mkdirSync(path.dirname(old), { recursive: true });
     fs.writeFileSync(old, '');
     const gate = await gateOn(world.repo, world.env);
-    expect((gate.deny || '').replace(/\n$/, ''), 'the temp-folder marker opens nothing').toBe(`${PREFIX}${T.noReview}`);
+    assert.strictEqual((gate.deny || '').replace(/\n$/, ''), `${PREFIX}${T.noReview}`, 'the temp-folder marker opens nothing');
     fs.rmSync(world.dir, { recursive: true, force: true });
   });
 });

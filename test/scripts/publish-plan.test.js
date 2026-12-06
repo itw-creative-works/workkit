@@ -7,8 +7,9 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, SPAWN_DEADLINE, WORKKIT_DIR,
+  describe, test, SPAWN_DEADLINE, WORKKIT_DIR,
 } = require('../lib/harness');
 const { gitPath, pathWith } = require('../lib/platform');
 const { fmtCalls } = require('../lib/argv-log');
@@ -59,10 +60,10 @@ const publishes = (stub) => stub.runs().filter((r) => r.argv[0] === 'publish');
 
 /** That the copy a run used is gone: its folder, its run folder and git's worktree entry. */
 const assertCopyGone = (w, copyDir, label) => {
-  expect(fs.existsSync(copyDir), `${label}: the copy's folder ${copyDir} is gone`).toBe(false);
-  expect(runFolders(homeOf(w)).join(', '), `${label}: proof/ holds no run folder`).toBe('');
+  assert.strictEqual(fs.existsSync(copyDir), false, `${label}: the copy's folder ${copyDir} is gone`);
+  assert.deepStrictEqual(runFolders(homeOf(w)), [], `${label}: proof/ holds no run folder`);
   const listed = w.git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '));
-  expect(listed.length, `${label}: git lists only the repo, got: ${listed.join(', ')}`).toBe(1);
+  assert.strictEqual(listed.length, 1, `${label}: git lists only the repo, got: ${listed.join(', ')}`);
 };
 
 /** A committed one-package repo whose index.js says `committed`. */
@@ -72,34 +73,34 @@ describe('ship plan: which packages, in which order', () => {
   test('the CLI prints the publish lines in order, then the skips, and exits 0', () => {
     const dir = SPEC_FIXTURE();
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, `a plan is exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stdout, 'the printed plan').toBe([
+    assert.strictEqual(code, 0, `a plan is exit 0, stderr: ${stderr}`);
+    assert.strictEqual(stdout, [
       'publish @s/a 0.5.0 scoped',
       'publish @s/b 0.5.0 scoped',
       'publish @s/c 0.5.0 scoped',
       'skip @s/app 0.5.0 no publish signal',
       'skip @s/secret 0.5.0 private',
       '',
-    ].join('\n'));
-    expect(stderr, 'nothing on stderr').toBe('');
+    ].join('\n'), 'the printed plan');
+    assert.strictEqual(stderr, '', 'nothing on stderr');
     cleanup(dir);
   });
 
   test('a workspace with no private key is skipped as private absent', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      members: { 'packages/loose': { name: 'loose', version: '1.0.0', files: ['dist'] } },
+      packages: { 'packages/loose': { name: 'loose', version: '1.0.0', files: ['dist'] } },
     });
     const { code, stdout } = runPlan(dir);
-    expect(code, 'a skip is not a refusal').toBe(0);
-    expect(stdout, 'the reason names the missing key').toBe('skip loose 1.0.0 private absent\n');
+    assert.strictEqual(code, 0, 'a skip is not a refusal');
+    assert.strictEqual(stdout, 'skip loose 1.0.0 private absent\n', 'the reason names the missing key');
     cleanup(dir);
   });
 
   test('a devDependency, a peerDependency and an optionalDependency order the publish too', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      members: {
+      packages: {
         'packages/a': pub('a', '1.0.0', { devDependencies: { b: '^1.0.0' } }),
         'packages/b': pub('b', '1.0.0', { peerDependencies: { c: '*' } }),
         'packages/c': pub('c', '1.0.0', { optionalDependencies: { d: '*' } }),
@@ -107,69 +108,69 @@ describe('ship plan: which packages, in which order', () => {
       },
     });
     // By name alone c would go before d; the optional dependency puts d first.
-    expect(plan(dir).publish.map((p) => p.name).join(','), 'every dependency field orders').toBe('d,c,b,a');
+    assert.deepStrictEqual(plan(dir).publish.map((p) => p.name), ['d', 'c', 'b', 'a'], 'every dependency field orders');
     cleanup(dir);
   });
 
   test('independent candidates break their tie by name', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      members: {
+      packages: {
         'packages/z': pub('zeta', '1.0.0'),
         'packages/m': pub('alpha', '1.0.0'),
         'packages/q': pub('mid', '1.0.0', { dependencies: { zeta: '1.0.0' } }),
       },
     });
-    expect(plan(dir).publish.map((p) => p.name).join(','), 'name order among the ready').toBe('alpha,zeta,mid');
+    assert.deepStrictEqual(plan(dir).publish.map((p) => p.name), ['alpha', 'zeta', 'mid'], 'name order among the ready');
     cleanup(dir);
   });
 
   test('a single-package repo is its own one candidate', () => {
     const dir = mkPackages({ root: pub('widget', '2.1.0') });
     const { code, stdout } = runPlan(dir);
-    expect(code, 'exit 0').toBe(0);
-    expect(stdout, 'the root publishes, unscoped').toBe('publish widget 2.1.0 unscoped\n');
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\n', 'the root publishes, unscoped');
     cleanup(dir);
   });
 
-  test('a literal member and a dir/* pattern in the same array are both read, the root never', () => {
+  test('a literal workspace package and a dir/* pattern in the same array are both read, the root never', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: false, files: ['x'], workspaces: ['tools/cli', 'packages/*'] },
-      members: {
+      packages: {
         'tools/cli': pub('cli', '1.0.0', { dependencies: { core: '1.0.0' } }),
         'packages/core': pub('core', '1.0.0'),
       },
     });
     const result = plan(dir);
-    expect(result.publish.map((p) => p.name).join(','), 'both members, in order').toBe('core,cli');
-    expect(result.skip.length, 'the root is not a candidate, not even a skipped one').toBe(0);
+    assert.deepStrictEqual(result.publish.map((p) => p.name), ['core', 'cli'], 'both packages, in order');
+    assert.strictEqual(result.skip.length, 0, 'the root is not a candidate, not even a skipped one');
     cleanup(dir);
   });
 
   test('the object form of workspaces reads its packages', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: { packages: ['packages/*'] } },
-      members: { 'packages/core': pub('core', '1.0.0') },
+      packages: { 'packages/core': pub('core', '1.0.0') },
     });
-    expect(plan(dir).publish.map((p) => p.name).join(','), 'the packages key').toBe('core');
+    assert.deepStrictEqual(plan(dir).publish.map((p) => p.name), ['core'], 'the packages key');
     cleanup(dir);
   });
 
-  // The kit read as it stands: its one member publishes at the plugin's version.
+  // The kit read as it stands: its one workspace package publishes at the plugin's version.
   test('on the kit itself: publish workkit-core at the kit\'s version, unscoped, and never the root', () => {
     const kit = path.join(__dirname, '..', '..');
     const { version } = JSON.parse(fs.readFileSync(path.join(kit, '.claude-plugin', 'plugin.json'), 'utf8'));
     const { code, stdout, stderr } = runPlan(kit);
-    expect(code, `a plan is exit 0, stderr: ${stderr}`).toBe(0);
+    assert.strictEqual(code, 0, `a plan is exit 0, stderr: ${stderr}`);
     const lines = stdout.split('\n').filter(Boolean);
-    expect(lines.filter((l) => l.startsWith('publish ')).join('\n'), `the one publish line, got: ${stdout}`).toBe(`publish workkit-core ${version} unscoped`);
-    expect(!lines.some((l) => l.split(' ')[1] === 'workkit'), `the root is in no line, got: ${stdout}`).toBeTruthy();
+    assert.deepStrictEqual(lines.filter((l) => l.startsWith('publish ')), [`publish workkit-core ${version} unscoped`], `the one publish line, got: ${stdout}`);
+    assert.ok(!lines.some((l) => l.split(' ')[1] === 'workkit'), `the root is in no line, got: ${stdout}`);
   });
 
-  test('a dependency on a skipped member orders nothing, and a loop through one is no cycle', () => {
+  test('a dependency on a skipped package orders nothing, and a loop through one is no cycle', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      members: {
+      packages: {
         'packages/a': pub('a', '1.0.0', { dependencies: { secret: '1.0.0', app: '1.0.0' } }),
         'packages/b': pub('b', '1.0.0'),
         'packages/secret': { name: 'secret', version: '1.0.0', private: true, dependencies: { a: '1.0.0' } },
@@ -177,14 +178,14 @@ describe('ship plan: which packages, in which order', () => {
       },
     });
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, `a loop through a private member is not a cycle, stderr: ${stderr}`).toBe(0);
-    expect(stdout, 'the skipped members order nothing: a and b fall back to name order').toBe([
+    assert.strictEqual(code, 0, `a loop through a private package is not a cycle, stderr: ${stderr}`);
+    assert.strictEqual(stdout, [
       'publish a 1.0.0 unscoped',
       'publish b 1.0.0 unscoped',
       'skip app 1.0.0 no publish signal',
       'skip secret 1.0.0 private',
       '',
-    ].join('\n'));
+    ].join('\n'), 'the skipped packages order nothing: a and b fall back to name order');
     cleanup(dir);
   });
 });
@@ -193,18 +194,18 @@ describe('ship plan: refusals', () => {
   test('an argument the plan does not take, such as --run, is refused with exit 2, naming it', () => {
     const dir = mkPackages({ root: pub('widget', '1.0.0') });
     const { code, stdout, stderr } = runPlan(dir, '--run');
-    expect(code, `refused as usage, stderr: ${stderr}`).toBe(2);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(/^publish-plan: .*--run.*\n$/.test(stderr), `one publish-plan line naming --run, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 2, `refused as usage, stderr: ${stderr}`);
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.match(stderr, /^publish-plan: .*--run.*\n$/, `one publish-plan line naming --run, got: ${stderr}`);
     cleanup(dir);
   });
 
   test('a candidate whose version is not semver refuses, naming the package', () => {
     const dir = mkPackages({ root: pub('widget', '1.0') });
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, 'refused').toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr, 'the line names the package').toBe('publish-plan: widget has the version 1.0, which is not a semver version.\n');
+    assert.strictEqual(code, 1, 'refused');
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.strictEqual(stderr, 'publish-plan: widget has the version 1.0, which is not a semver version.\n', 'the line names the package');
     cleanup(dir);
   });
 
@@ -223,9 +224,9 @@ describe('ship plan: refusals', () => {
     ]) {
       const dir = repo();
       const { code, stdout, stderr } = runPlan(dir);
-      expect(code, `${what} is refused, stderr: ${stderr}`).toBe(1);
-      expect(stdout, `${what}: no plan printed`).toBe('');
-      expect(/^publish-plan: .*\n$/.test(stderr), `${what}: one publish-plan line, got: ${stderr}`).toBeTruthy();
+      assert.strictEqual(code, 1, `${what} is refused, stderr: ${stderr}`);
+      assert.strictEqual(stdout, '', `${what}: no plan printed`);
+      assert.match(stderr, /^publish-plan: .*\n$/, `${what}: one publish-plan line, got: ${stderr}`);
       cleanup(dir);
     }
   });
@@ -233,52 +234,52 @@ describe('ship plan: refusals', () => {
   test('a cycle refuses with the cycle spelled, and nothing on stdout', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      members: {
+      packages: {
         'packages/a': pub('a', '1.0.0', { dependencies: { b: '1.0.0' } }),
         'packages/b': pub('b', '1.0.0', { dependencies: { a: '1.0.0' } }),
       },
     });
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, 'a cycle has no order').toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr.startsWith('publish-plan: '), `speaks as itself, got: ${stderr}`).toBeTruthy();
-    expect(stderr.includes('a -> b -> a'), `spells the cycle, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'a cycle has no order');
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.ok(stderr.startsWith('publish-plan: '), `speaks as itself, got: ${stderr}`);
+    assert.ok(stderr.includes('a -> b -> a'), `spells the cycle, got: ${stderr}`);
     cleanup(dir);
   });
 
   test('an unexpanded pattern refuses, naming the pattern', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/**'] },
-      members: { 'packages/deep/core': pub('core', '1.0.0') },
+      packages: { 'packages/deep/core': pub('core', '1.0.0') },
     });
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, 'a plan that leaves packages out is refused').toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr.includes('packages/**'), `names the pattern, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'a plan that leaves packages out is refused');
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.ok(stderr.includes('packages/**'), `names the pattern, got: ${stderr}`);
     cleanup(dir);
   });
 
   test('a dir/* pattern that matches no package says so on stderr, and the plan stands', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packges/*', 'packages/*'] },
-      members: { 'packages/a': pub('a', '1.0.0') },
+      packages: { 'packages/a': pub('a', '1.0.0') },
     });
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, 'a pattern matching nothing is not a refusal').toBe(0);
-    expect(stdout, 'the members that were found are still planned').toBe('publish a 1.0.0 unscoped\n');
-    expect(stderr.includes('packges/*'), `names the pattern, got: ${stderr}`).toBeTruthy();
-    expect(plan(dir).notes.length, 'the module returns the note too').toBe(1);
+    assert.strictEqual(code, 0, 'a pattern matching nothing is not a refusal');
+    assert.strictEqual(stdout, 'publish a 1.0.0 unscoped\n', 'the packages that were found are still planned');
+    assert.ok(stderr.includes('packges/*'), `names the pattern, got: ${stderr}`);
+    assert.strictEqual(plan(dir).notes.length, 1, 'the module returns the note too');
     cleanup(dir);
   });
 
-  test('a literal member with no package.json refuses, naming it', () => {
+  test('a literal workspace package with no package.json refuses, naming it', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/gone'] },
     });
     const { code, stdout, stderr } = runPlan(dir);
-    expect(code, 'refused').toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr.includes('packages/gone'), `names the member, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'refused');
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.ok(stderr.includes('packages/gone'), `names the package, got: ${stderr}`);
     cleanup(dir);
   });
 });
@@ -287,28 +288,28 @@ describe('ship publish', () => {
   test('publishes in plan order, asking the registry first, with --workspace and --access public only when scoped', () => {
     const dir = mkPackages({
       root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      members: {
+      packages: {
         'packages/ui': pub('@s/ui', '1.0.0', { dependencies: { core: '1.0.0' } }),
         'packages/core': pub('core', '1.0.0'),
       },
     });
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, `a clean run is exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stdout, 'the plan, then one line per package published').toBe([
+    assert.strictEqual(code, 0, `a clean run is exit 0, stderr: ${stderr}`);
+    assert.strictEqual(stdout, [
       'publish core 1.0.0 unscoped',
       'publish @s/ui 1.0.0 scoped',
       'published core 1.0.0',
       'published @s/ui 1.0.0',
       '',
-    ].join('\n'));
+    ].join('\n'), 'the plan, then one line per package published');
     const want = [
       view('core@1.0.0'),
       ['publish', '--workspace=core'],
       view('@s/ui@1.0.0'),
       ['publish', '--workspace=@s/ui', '--access', 'public'],
     ];
-    expect(fmtCalls(stub.calls()), 'every npm call, in order').toBe(fmtCalls(want));
+    assert.strictEqual(fmtCalls(stub.calls()), fmtCalls(want), 'every npm call, in order');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -317,9 +318,9 @@ describe('ship publish', () => {
     const dir = mkPackages({ root: pub('widget', '2.1.0') });
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stdout, 'the plan and the publish').toBe('publish widget 2.1.0 unscoped\npublished widget 2.1.0\n');
-    expect(fmtCalls(stub.calls()), 'no --workspace at a root with no workspaces').toBe(fmtCalls([view('widget@2.1.0'), ['publish']]));
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\npublished widget 2.1.0\n', 'the plan and the publish');
+    assert.strictEqual(fmtCalls(stub.calls()), fmtCalls([view('widget@2.1.0'), ['publish']]), 'no --workspace at a root with no workspaces');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -328,15 +329,15 @@ describe('ship publish', () => {
     const dir = SPEC_FIXTURE();
     const stub = makeNpmStub({ taken: ['@s/a@0.5.0'] });
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, `a skip is not a failure, stderr: ${stderr}`).toBe(0);
-    expect(stdout.endsWith([
+    assert.strictEqual(code, 0, `a skip is not a failure, stderr: ${stderr}`);
+    assert.ok(stdout.endsWith([
       'skipped @s/a 0.5.0 already on npm',
       'published @s/b 0.5.0',
       'published @s/c 0.5.0',
       '',
-    ].join('\n')), `the skip, then the publishes, got: ${stdout}`).toBeTruthy();
+    ].join('\n')), `the skip, then the publishes, got: ${stdout}`);
     const published = stub.calls().filter((c) => c[0] === 'publish').map((c) => c[1]);
-    expect(published.join(','), 'the taken one is never published').toBe('--workspace=@s/b,--workspace=@s/c');
+    assert.deepStrictEqual(published, ['--workspace=@s/b', '--workspace=@s/c'], 'the taken one is never published');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -345,13 +346,13 @@ describe('ship publish', () => {
     const dir = SPEC_FIXTURE();
     const stub = makeNpmStub({ taken: ['@s/a@0.5.0', '@s/b@0.5.0', '@s/c@0.5.0'] });
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, `nothing to do is not a failure, stderr: ${stderr}`).toBe(0);
-    expect(stdout.endsWith([
+    assert.strictEqual(code, 0, `nothing to do is not a failure, stderr: ${stderr}`);
+    assert.ok(stdout.endsWith([
       'skipped @s/c 0.5.0 already on npm',
       'nothing to publish: every package is already on npm at its version',
       '',
-    ].join('\n')), `the closing line, got: ${stdout}`).toBeTruthy();
-    expect(stub.calls().filter((c) => c[0] === 'publish').length, 'nothing published').toBe(0);
+    ].join('\n')), `the closing line, got: ${stdout}`);
+    assert.strictEqual(stub.calls().filter((c) => c[0] === 'publish').length, 0, 'nothing published');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -360,12 +361,11 @@ describe('ship publish', () => {
     const dir = SPEC_FIXTURE();
     const stub = makeNpmStub({ failPublish: '@s/b' });
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, 'a failed publish is exit 1').toBe(1);
-    expect(stdout.endsWith('published @s/a 0.5.0\n'), `only a published, got: ${stdout}`).toBeTruthy();
-    expect(stderr.includes('npm error code E403\n'), `npm's own output reaches the terminal, got: ${stderr}`).toBeTruthy();
-    expect(stderr.endsWith('publish-plan: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'),
-      `the stop line, got: ${stderr}`).toBeTruthy();
-    expect(!stub.calls().some((c) => c.some((arg) => arg.includes('@s/c'))), `c is never asked about, got: ${fmtCalls(stub.calls())}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'a failed publish is exit 1');
+    assert.ok(stdout.endsWith('published @s/a 0.5.0\n'), `only a published, got: ${stdout}`);
+    assert.ok(stderr.includes('npm error code E403\n'), `npm's own output reaches the terminal, got: ${stderr}`);
+    assert.ok(stderr.endsWith('publish-plan: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'), `the stop line, got: ${stderr}`);
+    assert.ok(!stub.calls().some((c) => c.some((arg) => arg.includes('@s/c'))), `c is never asked about, got: ${fmtCalls(stub.calls())}`);
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -374,10 +374,10 @@ describe('ship publish', () => {
     const dir = mkPackages({ root: pub('widget', '2.1.0') });
     const stub = makeNpmStub({ viewBreaks: true });
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, `a stand-down is not a failure, stderr: ${stderr}`).toBe(0);
-    expect(stderr, 'the stand-down line, first stderr line only').toBe('publish-plan: the npm check stood down for widget@2.1.0: npm error code ETIMEDOUT; publishing anyway, npm refuses a taken version.\n');
-    expect(stdout.endsWith('published widget 2.1.0\n'), `the publish went ahead, got: ${stdout}`).toBeTruthy();
-    expect(fmtCalls(stub.calls()), 'asked, then published').toBe(fmtCalls([view('widget@2.1.0'), ['publish']]));
+    assert.strictEqual(code, 0, `a stand-down is not a failure, stderr: ${stderr}`);
+    assert.strictEqual(stderr, 'publish-plan: the npm check stood down for widget@2.1.0: npm error code ETIMEDOUT; publishing anyway, npm refuses a taken version.\n', 'the stand-down line, first stderr line only');
+    assert.ok(stdout.endsWith('published widget 2.1.0\n'), `the publish went ahead, got: ${stdout}`);
+    assert.strictEqual(fmtCalls(stub.calls()), fmtCalls([view('widget@2.1.0'), ['publish']]), 'asked, then published');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -386,10 +386,10 @@ describe('ship publish', () => {
     const dir = mkPackages({ root: pub('widget', '1.0') });
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(dir, stub);
-    expect(code, 'refused').toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr, 'the refusal, alone').toBe('publish-plan: widget has the version 1.0, which is not a semver version.\n');
-    expect(stub.calls().length, 'npm never spawned').toBe(0);
+    assert.strictEqual(code, 1, 'refused');
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.strictEqual(stderr, 'publish-plan: widget has the version 1.0, which is not a semver version.\n', 'the refusal, alone');
+    assert.strictEqual(stub.calls().length, 0, 'npm never spawned');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -400,23 +400,23 @@ describe('ship publish: the afterPublish hooks', () => {
     const { w, ran } = withAfterPublish({ root: pub('widget', '2.1.0') });
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`).toBeTruthy();
-    expect(ran(), 'the hook ran once').toBe('hook\n');
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.ok(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`);
+    assert.strictEqual(ran(), 'hook\n', 'the hook ran once');
     cleanup(w.dir);
     cleanup(stub.dir);
   });
 
-  test('a run from a workspace member folder runs the afterPublish hooks the repo root declares', () => {
+  test('a run from a workspace package folder runs the afterPublish hooks the repo root declares', () => {
     const { w, ran } = withAfterPublish({
       root: { name: 'family', version: '2.1.0', private: true, workspaces: ['packages/*'] },
-      members: { 'packages/widget': pub('widget', '2.1.0') },
+      packages: { 'packages/widget': pub('widget', '2.1.0') },
     });
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(path.join(w.repo, 'packages', 'widget'), stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stdout.includes('published widget 2.1.0\n'), `the member published, got: ${stdout}`).toBeTruthy();
-    expect(ran(), 'the root hook ran once').toBe('hook\n');
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.ok(stdout.includes('published widget 2.1.0\n'), `the package published, got: ${stdout}`);
+    assert.strictEqual(ran(), 'hook\n', 'the root hook ran once');
     cleanup(w.dir);
     cleanup(stub.dir);
   });
@@ -425,9 +425,9 @@ describe('ship publish: the afterPublish hooks', () => {
     const { w } = withAfterPublish({ root: pub('widget', '2.1.0') }, 'exit 4');
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, `exit 1, stderr: ${stderr}`).toBe(1);
-    expect(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`).toBeTruthy();
-    expect(stderr.endsWith('publish-plan: 1 published; an afterPublish hook failed.\n'), `the published-but line, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, stderr: ${stderr}`);
+    assert.ok(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`);
+    assert.ok(stderr.endsWith('publish-plan: 1 published; an afterPublish hook failed.\n'), `the published-but line, got: ${stderr}`);
     cleanup(w.dir);
     cleanup(stub.dir);
   });
@@ -441,8 +441,8 @@ describe('ship publish: the afterPublish hooks', () => {
       const { w, ran } = withAfterPublish(SPEC);
       const stub = makeNpmStub(opts);
       const { code, stderr } = runPublish(w.repo, stub, w.env);
-      expect(code, `${name}: the run's own exit, stderr: ${stderr}`).toBe(exit);
-      expect(ran(), `${name}: no hook ran, stderr: ${stderr}`).toBe(null);
+      assert.strictEqual(code, exit, `${name}: the run's own exit, stderr: ${stderr}`);
+      assert.strictEqual(ran(), null, `${name}: no hook ran, stderr: ${stderr}`);
       cleanup(w.dir);
       cleanup(stub.dir);
     }
@@ -453,10 +453,10 @@ describe('ship publish: the afterPublish hooks', () => {
     w.write('index.js', 'held\n');
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stderr.startsWith(differs(w, 1)), `the publish used a copy, got: ${stderr}`).toBeTruthy();
-    expect(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`).toBeTruthy();
-    expect(ran(), `the hook marked the repo root, stderr: ${stderr}`).toBe('hook\n');
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.ok(stderr.startsWith(differs(w, 1)), `the publish used a copy, got: ${stderr}`);
+    assert.ok(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`);
+    assert.strictEqual(ran(), 'hook\n', `the hook marked the repo root, stderr: ${stderr}`);
     cleanup(w.dir);
     cleanup(stub.dir);
   });
@@ -467,10 +467,10 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     const w = widgetRepo();
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stdout, 'the plan and the publish').toBe('publish widget 2.1.0 unscoped\npublished widget 2.1.0\n');
-    expect(stderr.includes('differs from HEAD'), `no copy line, got: ${stderr}`).toBe(false);
-    expect(publishes(stub).map((r) => r.cwd).join(', '), 'npm published from the repo itself').toBe(w.repo);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\npublished widget 2.1.0\n', 'the plan and the publish');
+    assert.strictEqual(stderr.includes('differs from HEAD'), false, `no copy line, got: ${stderr}`);
+    assert.deepStrictEqual(publishes(stub).map((r) => r.cwd), [w.repo], 'npm published from the repo itself');
     cleanup(w.dir);
     cleanup(stub.dir);
   });
@@ -479,9 +479,9 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     const dir = mkPackages({ root: pub('widget', '2.1.0') });
     const stub = makeNpmStub();
     const { code, stderr } = runPublish(dir, stub);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stderr.includes('differs from HEAD'), `no copy line, got: ${stderr}`).toBe(false);
-    expect(publishes(stub).map((r) => r.cwd).join(', '), 'npm published from the folder itself').toBe(dir);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.strictEqual(stderr.includes('differs from HEAD'), false, `no copy line, got: ${stderr}`);
+    assert.deepStrictEqual(publishes(stub).map((r) => r.cwd), [dir], 'npm published from the folder itself');
     cleanup(dir);
     cleanup(stub.dir);
   });
@@ -500,13 +500,13 @@ describe('ship publish: what HEAD holds, never the folder', () => {
       hold(w);
       const stub = makeNpmStub({ read: ['index.js', 'extra.js'] });
       const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-      expect(code, `${label}: exit 0, stderr: ${stderr}`).toBe(0);
-      expect(stderr.startsWith(differs(w, 1)), `${label}: the copy line first, got: ${stderr}`).toBeTruthy();
-      expect(stdout, `${label}: the plan and the publish`).toBe('publish widget 2.1.0 unscoped\npublished widget 2.1.0\n');
+      assert.strictEqual(code, 0, `${label}: exit 0, stderr: ${stderr}`);
+      assert.ok(stderr.startsWith(differs(w, 1)), `${label}: the copy line first, got: ${stderr}`);
+      assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\npublished widget 2.1.0\n', `${label}: the plan and the publish`);
       const [run] = publishes(stub);
-      expect(run.cwd !== w.repo, `${label}: npm published from another folder, got: ${run.cwd}`).toBeTruthy();
-      expect(stub.runs().every((r) => r.cwd === run.cwd), `${label}: the npm check ran in the copy too, got: ${JSON.stringify(stub.runs())}`).toBeTruthy();
-      expect(JSON.stringify(run.text), `${label}: the copy holds the committed text and no untracked file`).toBe(JSON.stringify({ 'index.js': 'committed\n', 'extra.js': null }));
+      assert.notStrictEqual(run.cwd, w.repo, `${label}: npm published from another folder, got: ${run.cwd}`);
+      assert.ok(stub.runs().every((r) => r.cwd === run.cwd), `${label}: the npm check ran in the copy too, got: ${JSON.stringify(stub.runs())}`);
+      assert.deepStrictEqual(run.text, { 'index.js': 'committed\n', 'extra.js': null }, `${label}: the copy holds the committed text and no untracked file`);
       assertCopyGone(w, run.cwd, label);
       cleanup(w.dir);
       cleanup(stub.dir);
@@ -519,30 +519,30 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     w.write('index.js', 'held\n');
     const stub = makeNpmStub({ read: ['dist/out.js', 'index.js'] });
     const { code, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stderr.startsWith(differs(w, 1)), `the copy line counts the edit, never the ignored file, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.ok(stderr.startsWith(differs(w, 1)), `the copy line counts the edit, never the ignored file, got: ${stderr}`);
     const [run] = publishes(stub);
-    expect(JSON.stringify(run.text), 'the build output beside the committed text').toBe(JSON.stringify({ 'dist/out.js': 'built\n', 'index.js': 'committed\n' }));
+    assert.deepStrictEqual(run.text, { 'dist/out.js': 'built\n', 'index.js': 'committed\n' }, 'the build output beside the committed text');
     assertCopyGone(w, run.cwd, 'ignored');
     cleanup(w.dir);
     cleanup(stub.dir);
   });
 
-  test('a --dir member of a repo that differs publishes from the same member inside the copy', () => {
+  test('a --dir workspace package of a repo that differs publishes from the same package inside the copy', () => {
     const w = mkPackagesRepo({
       root: { name: 'family', version: '2.1.0', private: true, workspaces: ['packages/*'] },
-      members: { 'packages/widget': pub('widget', '2.1.0') },
+      packages: { 'packages/widget': pub('widget', '2.1.0') },
     }, { 'packages/widget/index.js': 'committed\n' });
     w.write('packages/widget/index.js', 'held\n');
     w.write('notes.txt', 'held\n');
     const stub = makeNpmStub({ read: ['index.js'] });
     const { code, stderr } = runPublish(path.join(w.repo, 'packages', 'widget'), stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
-    expect(stderr.startsWith(differs(w, 2)), `the copy line counts the whole repo, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.ok(stderr.startsWith(differs(w, 2)), `the copy line counts the whole repo, got: ${stderr}`);
     const [run] = publishes(stub);
-    expect(run.cwd.endsWith(path.join('copy', 'packages', 'widget')), `npm ran in the copy's member, got: ${run.cwd}`).toBeTruthy();
-    expect(run.text['index.js'], 'the member\'s committed text').toBe('committed\n');
-    assertCopyGone(w, path.dirname(path.dirname(run.cwd)), 'member');
+    assert.ok(run.cwd.endsWith(path.join('copy', 'packages', 'widget')), `npm ran in the copy's package, got: ${run.cwd}`);
+    assert.strictEqual(run.text['index.js'], 'committed\n', 'the package\'s committed text');
+    assertCopyGone(w, path.dirname(path.dirname(run.cwd)), 'package');
     cleanup(w.dir);
     cleanup(stub.dir);
   });
@@ -552,11 +552,15 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     w.write('notes.txt', 'held\n');
     const stub = makeNpmStub();
     const { code, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, `exit 0, stderr: ${stderr}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
     const runs = publishes(stub);
-    expect(runs.map((r) => r.argv.join(' ')).join(', '), 'every member, in plan order').toBe('publish --workspace=@s/a --access public, publish --workspace=@s/b --access public, publish --workspace=@s/c --access public');
-    expect(path.basename(runs[0].cwd), `the copy's root, got: ${runs[0].cwd}`).toBe('copy');
-    expect(runs.every((r) => r.cwd === runs[0].cwd), `every publish in one folder, got: ${runs.map((r) => r.cwd).join(', ')}`).toBeTruthy();
+    assert.deepStrictEqual(runs.map((r) => r.argv), [
+      ['publish', '--workspace=@s/a', '--access', 'public'],
+      ['publish', '--workspace=@s/b', '--access', 'public'],
+      ['publish', '--workspace=@s/c', '--access', 'public'],
+    ], 'every package, in plan order');
+    assert.strictEqual(path.basename(runs[0].cwd), 'copy', `the copy's root, got: ${runs[0].cwd}`);
+    assert.ok(runs.every((r) => r.cwd === runs[0].cwd), `every publish in one folder, got: ${runs.map((r) => r.cwd).join(', ')}`);
     assertCopyGone(w, runs[0].cwd, 'workspaces');
     cleanup(w.dir);
     cleanup(stub.dir);
@@ -567,8 +571,8 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     w.write('notes.txt', 'held\n');
     const stub = makeNpmStub({ failPublish: '@s/b' });
     const { code, stderr } = runPublish(w.repo, stub, w.env);
-    expect(code, 'a failed publish is exit 1').toBe(1);
-    expect(stderr.endsWith('publish-plan: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'), `the stop line, got: ${stderr}`).toBeTruthy();
+    assert.strictEqual(code, 1, 'a failed publish is exit 1');
+    assert.ok(stderr.endsWith('publish-plan: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'), `the stop line, got: ${stderr}`);
     assertCopyGone(w, publishes(stub)[0].cwd, 'failed');
     cleanup(w.dir);
     cleanup(stub.dir);
@@ -582,10 +586,10 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
     const sha7 = w.git('rev-parse', 'HEAD').trim().slice(0, 7);
-    expect(code, `refused, stderr: ${stderr}`).toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr, 'the refusal, alone').toBe(`publish-plan: could not make a copy of ${sha7} to publish from (could not make a run folder under ${gitPath(homeOf(w))}/.cache/workkit/proof); nothing was published.\n`);
-    expect(stub.calls().length, `npm never spawned, got: ${fmtCalls(stub.calls())}`).toBe(0);
+    assert.strictEqual(code, 1, `refused, stderr: ${stderr}`);
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.strictEqual(stderr, `publish-plan: could not make a copy of ${sha7} to publish from (could not make a run folder under ${gitPath(homeOf(w))}/.cache/workkit/proof); nothing was published.\n`, 'the refusal, alone');
+    assert.strictEqual(stub.calls().length, 0, `npm never spawned, got: ${fmtCalls(stub.calls())}`);
     cleanup(w.dir);
     cleanup(stub.dir);
   });
@@ -597,13 +601,13 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
     const sha7 = w.git('rev-parse', 'HEAD').trim().slice(0, 7);
-    expect(code, `refused, stderr: ${stderr}`).toBe(1);
-    expect(stdout, 'no plan printed').toBe('');
-    expect(stderr, 'the refusal, alone').toBe(`publish-plan: could not make a copy of ${sha7} to publish from (the copy holds a file HEAD's ignore rules do not ignore); nothing was published.\n`);
-    expect(stub.calls().length, `npm never spawned, got: ${fmtCalls(stub.calls())}`).toBe(0);
-    expect(runFolders(homeOf(w)).join(', '), 'proof/ holds no run folder').toBe('');
+    assert.strictEqual(code, 1, `refused, stderr: ${stderr}`);
+    assert.strictEqual(stdout, '', 'no plan printed');
+    assert.strictEqual(stderr, `publish-plan: could not make a copy of ${sha7} to publish from (the copy holds a file HEAD's ignore rules do not ignore); nothing was published.\n`, 'the refusal, alone');
+    assert.strictEqual(stub.calls().length, 0, `npm never spawned, got: ${fmtCalls(stub.calls())}`);
+    assert.deepStrictEqual(runFolders(homeOf(w)), [], 'proof/ holds no run folder');
     const listed = w.git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '));
-    expect(listed.length, `git lists only the repo, got: ${listed.join(', ')}`).toBe(1);
+    assert.strictEqual(listed.length, 1, `git lists only the repo, got: ${listed.join(', ')}`);
     cleanup(w.dir);
     cleanup(stub.dir);
   });

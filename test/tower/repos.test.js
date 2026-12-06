@@ -6,12 +6,12 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { asWindows, gitPath: rosterKey } = require('../lib/platform');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
-const { savedEnv } = require('../lib/under-env');
 
-const { discoverRepos, gitPath, readRoster, tempRoot } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'repos.js'));
+const { discoverRepos, gitPath, readRoster } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'repos.js'));
 // The slug rule is the engine's (workflow/slug.js, cased below and in test/hooks/twins.test.js);
 // repos.js requires it from there, so the cases below ask it where it lives.
 const { slugFromRemote } = require(path.join(__dirname, '..', '..', 'workflow', 'slug.js'));
@@ -19,9 +19,6 @@ const { slugFromRemote } = require(path.join(__dirname, '..', '..', 'workflow', 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-
-/** The getconf seam on a machine that has no such variable to ask about. */
-const noGetconf = () => { throw new Error('getconf: Unrecognized variable'); };
 
 /**
  * A repo fixture at `rel` below `root`.
@@ -71,15 +68,15 @@ const mkWorkflowHome = (root, repos, { homeSlug = null, roster } = {}) => {
   return dir;
 };
 
-const names = (found) => found.map((r) => r.name).sort().join(',');
+const names = (found) => found.map((r) => r.name).toSorted();
 
 describe('tower/repos: which repos are in', () => {
   test('a registered, opted-in repo is on the roster', () => {
     const tmp = mkTmp('tower-repos-');
     const repo = mkRepo(tmp, 'Owner/alpha');
     const found = discoverRepos({ workflowHome: mkWorkflowHome(tmp, [repo]) });
-    expect(names(found), 'alpha listed').toBe('alpha');
-    expect(found[0].path, 'path is the repo dir').toBe(rosterKey(repo));
+    assert.deepStrictEqual(names(found), ['alpha'], 'alpha listed');
+    assert.strictEqual(found[0].path, rosterKey(repo), 'path is the repo dir');
     cleanup(tmp);
   });
 
@@ -90,14 +87,14 @@ describe('tower/repos: which repos are in', () => {
     const tmp = mkTmp('tower-repos-');
     const repo = mkRepo(tmp, 'Owner/alpha');
     const home = mkWorkflowHome(tmp, [repo]);
-    expect(names(discoverRepos({ workflowHome: home })), 'the roster file is what is read').toBe('alpha');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), ['alpha'], 'the roster file is what is read');
 
     fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify({ version: 1, repos: {} }, null, 2)}\n`);
     fs.writeFileSync(
       path.join(home, 'settings.json'),
       `${JSON.stringify({ version: 1, repos: { [repo]: 'enabled' }, site: { repo: null } }, null, 2)}\n`,
     );
-    expect(names(discoverRepos({ workflowHome: home })), 'and settings.json is not a second roster').toBe('');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'and settings.json is not a second roster');
     cleanup(tmp);
   });
 
@@ -106,7 +103,7 @@ describe('tower/repos: which repos are in', () => {
     const listed = mkRepo(tmp, 'Owner/listed');
     mkRepo(tmp, 'Owner/unlisted');
     const found = discoverRepos({ workflowHome: mkWorkflowHome(tmp, [listed]) });
-    expect(names(found), 'the roster is the whole list - nothing is walked').toBe('listed');
+    assert.deepStrictEqual(names(found), ['listed'], 'the roster is the whole list - nothing is walked');
     cleanup(tmp);
   });
 
@@ -118,8 +115,8 @@ describe('tower/repos: which repos are in', () => {
     const none = mkRepo(tmp, 'Owner/none', { settings: null });
     const gone = path.join(tmp, 'Owner', 'gone');
     const home = mkWorkflowHome(tmp, [yes, no, broken, none, gone]);
-    expect(names(discoverRepos({ workflowHome: home })), 'only the repo whose committed file still says yes').toBe('yes');
-    expect(fs.readFileSync(path.join(home, '.repos.json'), 'utf8').includes('gone'), 'and the reader never rewrites the index - pruning is the engine\'s').toBe(true);
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), ['yes'], 'only the repo whose committed file still says yes');
+    assert.strictEqual(fs.readFileSync(path.join(home, '.repos.json'), 'utf8').includes('gone'), true, 'and the reader never rewrites the index - pruning is the engine\'s');
     cleanup(tmp);
   });
 
@@ -134,7 +131,7 @@ describe('tower/repos: which repos are in', () => {
     const others = Object.entries(shapes).map(([name, settings]) => mkRepo(tmp, `Owner/${name}`, { settings }));
     const workflowHome = mkWorkflowHome(tmp, [yes, ...others]);
     fs.writeFileSync(path.join(workflowHome, 'settings.json'), '{ "enabled": true }\n');
-    expect(names(discoverRepos({ workflowHome })), 'only the repo whose own file says true').toBe('yes');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome })), ['yes'], 'only the repo whose own file says true');
     cleanup(tmp);
   });
 
@@ -146,14 +143,14 @@ describe('tower/repos: which repos are in', () => {
       [rosterKey(declined)]: 'declined',
       [rosterKey(kept)]: 'enabled',
     });
-    expect(names(discoverRepos({ workflowHome })), 'the declined repo is not listed').toBe('kept');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome })), ['kept'], 'the declined repo is not listed');
     cleanup(tmp);
   });
 
   test('a hidden repo directory is listed - .dotfiles is a real repo', () => {
     const tmp = mkTmp('tower-repos-');
     const repo = mkRepo(tmp, 'Owner/.dotfiles');
-    expect(names(discoverRepos({ workflowHome: mkWorkflowHome(tmp, [repo]) })), 'dot names are ordinary').toBe('.dotfiles');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: mkWorkflowHome(tmp, [repo]) })), ['.dotfiles'], 'dot names are ordinary');
     cleanup(tmp);
   });
 
@@ -170,8 +167,8 @@ describe('tower/repos: which repos are in', () => {
     git(tower, 'remote', 'add', 'origin', 'https://github.com/owner/workkit.git');
 
     const found = discoverRepos({ workflowHome: home });
-    expect(names(found), 'the clone joins the roster entries').toBe('listed,tower');
-    expect(found.find((r) => r.name === 'tower').slug, 'named from its origin like any other').toBe('owner/workkit');
+    assert.deepStrictEqual(names(found), ['listed', 'tower'], 'the clone joins the roster entries');
+    assert.strictEqual(found.find((r) => r.name === 'tower').slug, 'owner/workkit', 'named from its origin like any other');
     cleanup(tmp);
   });
 
@@ -192,7 +189,7 @@ describe('tower/repos: which repos are in', () => {
       path.join(home, '.repos.json'),
       `${JSON.stringify({ version: 1, repos: { [rosterKey(tower)]: 'declined' } }, null, 2)}\n`,
     );
-    expect(names(discoverRepos({ workflowHome: home })), 'a declined clone stays off the board').toBe('');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'a declined clone stays off the board');
     cleanup(tmp);
   });
 
@@ -205,13 +202,13 @@ describe('tower/repos: which repos are in', () => {
     const tower = path.join(home, 'tower');
     fs.mkdirSync(tower, { recursive: true });
     git(tower, 'init', '-q', '-b', 'main');
-    expect(names(discoverRepos({ workflowHome: home })), 'no origin at all proves nothing').toBe('');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'no origin at all proves nothing');
 
     git(tower, 'remote', 'add', 'origin', 'https://github.com/someone/else.git');
-    expect(names(discoverRepos({ workflowHome: home })), 'a different slug is a different repo').toBe('');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'a different slug is a different repo');
 
     git(tower, 'remote', 'set-url', 'origin', 'https://github.com/owner/workkit.git');
-    expect(names(discoverRepos({ workflowHome: home })), 'the matching clone still is').toBe('tower');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), ['tower'], 'the matching clone still is');
     cleanup(tmp);
   });
 
@@ -222,7 +219,7 @@ describe('tower/repos: which repos are in', () => {
     fs.mkdirSync(tower, { recursive: true });
     git(tower, 'init', '-q', '-b', 'main');
     git(tower, 'remote', 'add', 'origin', 'https://github.com/owner/workkit.git');
-    expect(names(discoverRepos({ workflowHome: home })), 'nothing to match against, nothing listed').toBe('');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'nothing to match against, nothing listed');
     cleanup(tmp);
   });
 
@@ -230,9 +227,9 @@ describe('tower/repos: which repos are in', () => {
     const tmp = mkTmp('tower-repos-');
     const listed = mkRepo(tmp, 'Owner/listed');
     const home = mkWorkflowHome(tmp, [listed]);
-    expect(names(discoverRepos({ workflowHome: home })), 'nothing cloned yet').toBe('listed');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), ['listed'], 'nothing cloned yet');
     fs.mkdirSync(path.join(home, 'tower'), { recursive: true });
-    expect(names(discoverRepos({ workflowHome: home })), 'a plain folder is not the home repo').toBe('listed');
+    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), ['listed'], 'a plain folder is not the home repo');
     cleanup(tmp);
   });
 
@@ -248,33 +245,33 @@ describe('tower/repos: which repos are in', () => {
       `${JSON.stringify({ version: 1, repos: { [rosterKey(tower)]: 'enabled' } }, null, 2)}\n`,
     );
     const found = discoverRepos({ workflowHome: home });
-    expect(found.length, `deduplicated by path: ${found.map((r) => r.path).join(', ')}`).toBe(1);
+    assert.strictEqual(found.length, 1, `deduplicated by path: ${found.map((r) => r.path).join(', ')}`);
     cleanup(tmp);
   });
 });
 
 describe('tower/repos: git\'s spelling of a path', () => {
-  test('gitPath folds a path into the spelling git prints, and leaves that one alone', () => {
+  test('gitPath folds a path into the spelling git prints, and leaves that one alone', (t) => {
     // Every roster key is written by the engine from
     // `git rev-parse --show-toplevel`, which on Windows answers the mixed form
     // (`C:/Users/x`). A reader that compares in any other spelling compares
     // against nothing.
-    expect(gitPath('/Users/x/tower'), 'one spelling here, so nothing to fold').toBe('/Users/x/tower');
-    expect(asWindows(() => gitPath('C:\\Users\\x\\tower')), 'the native spelling folds').toBe('C:/Users/x/tower');
-    expect(asWindows(() => gitPath('C:/Users/x/tower')), 'and git\'s own is already it').toBe('C:/Users/x/tower');
+    assert.strictEqual(gitPath('/Users/x/tower'), '/Users/x/tower', 'one spelling here, so nothing to fold');
+    assert.strictEqual(asWindows(t, () => gitPath('C:\\Users\\x\\tower')), 'C:/Users/x/tower', 'the native spelling folds');
+    assert.strictEqual(asWindows(t, () => gitPath('C:/Users/x/tower')), 'C:/Users/x/tower', 'and git\'s own is already it');
   });
 
-  test('on Windows the tower clone the roster lists is still one entry, not two', () => {
+  test('on Windows the tower clone the roster lists is still one entry, not two', (t) => {
     // `path.join` spells the tower path with backslashes on Windows while the
     // roster holds git's slashes, so an unfolded dedup lists the clone twice. Off
     // Windows the fixture builds the two names as two directories, folded through
     // the seam under asWindows.
     const tmp = mkTmp('tower-repos-');
     const twin = mkRepo(tmp, 'win/x/workflow-home/tower', { origin: 'https://github.com/owner/workkit.git' });
-    const twinKey = asWindows(() => rosterKey(twin));
+    const twinKey = asWindows(t, () => rosterKey(twin));
     const home = mkWorkflowHome(path.join(tmp, 'win\\x'), [twinKey], { homeSlug: 'owner/workkit' });
     const tower = path.join(home, 'tower');
-    expect(asWindows(() => rosterKey(tower)), 'the fixture is one folder git and Node spell differently').toBe(twinKey);
+    assert.strictEqual(asWindows(t, () => rosterKey(tower)), twinKey, 'the fixture is one folder git and Node spell differently');
     // On Windows the two names are one folder, the repo `mkRepo` just made; only
     // off Windows is the joined spelling a second directory that needs a repo.
     if (!fs.existsSync(path.join(tower, '.git'))) {
@@ -283,13 +280,13 @@ describe('tower/repos: git\'s spelling of a path', () => {
       git(tower, 'remote', 'add', 'origin', 'https://github.com/owner/workkit.git');
     }
 
-    const found = asWindows(() => discoverRepos({ workflowHome: home }));
-    expect(found.length, `deduplicated across the spellings: ${found.map((r) => r.path).join(', ')}`).toBe(1);
-    expect(found[0].path, 'and the entry wears the spelling every roster key is in').toBe(twinKey);
+    const found = asWindows(t, () => discoverRepos({ workflowHome: home }));
+    assert.strictEqual(found.length, 1, `deduplicated across the spellings: ${found.map((r) => r.path).join(', ')}`);
+    assert.strictEqual(found[0].path, twinKey, 'and the entry wears the spelling every roster key is in');
     cleanup(tmp);
   });
 
-  test('on Windows a decline recorded in git\'s spelling still answers the lookup', () => {
+  test('on Windows a decline recorded in git\'s spelling still answers the lookup', (t) => {
     // The other compare the same fold serves: the decline is the
     // only record there is of that answer, and a lookup in the joined spelling
     // reads a declined clone as one nobody has been asked about.
@@ -306,9 +303,9 @@ describe('tower/repos: git\'s spelling of a path', () => {
     }
     fs.writeFileSync(
       path.join(home, '.repos.json'),
-      `${JSON.stringify({ version: 1, repos: { [asWindows(() => rosterKey(tower))]: 'declined' } }, null, 2)}\n`,
+      `${JSON.stringify({ version: 1, repos: { [asWindows(t, () => rosterKey(tower))]: 'declined' } }, null, 2)}\n`,
     );
-    expect(names(asWindows(() => discoverRepos({ workflowHome: home }))), 'a declined clone stays off the board').toBe('');
+    assert.deepStrictEqual(names(asWindows(t, () => discoverRepos({ workflowHome: home }))), [], 'a declined clone stays off the board');
     cleanup(tmp);
   });
 });
@@ -324,9 +321,9 @@ describe('tower/repos: the origin slug', () => {
     const bySlug = Object.fromEntries(
       discoverRepos({ workflowHome: mkWorkflowHome(tmp, repos) }).map((r) => [r.name, r.slug]),
     );
-    expect(bySlug.ssh, 'ssh shorthand').toBe('ITW-Creative-Works/workkit');
-    expect(bySlug.sshurl, 'ssh URL').toBe('ITW-Creative-Works/workkit');
-    expect(bySlug.https, 'https, dot in the repo name kept').toBe('alice/.dotfiles');
+    assert.strictEqual(bySlug.ssh, 'ITW-Creative-Works/workkit', 'ssh shorthand');
+    assert.strictEqual(bySlug.sshurl, 'ITW-Creative-Works/workkit', 'ssh URL');
+    assert.strictEqual(bySlug.https, 'alice/.dotfiles', 'https, dot in the repo name kept');
     cleanup(tmp);
   });
 
@@ -334,68 +331,23 @@ describe('tower/repos: the origin slug', () => {
     const tmp = mkTmp('tower-repos-');
     const repo = mkRepo(tmp, 'Owner/local');
     const found = discoverRepos({ workflowHome: mkWorkflowHome(tmp, [repo]) });
-    expect(found.length, 'still listed - health works locally').toBe(1);
-    expect(found[0].slug, 'no slug').toBe(null);
+    assert.strictEqual(found.length, 1, 'still listed - health works locally');
+    assert.strictEqual(found[0].slug, null, 'no slug');
     cleanup(tmp);
   });
 
   test('slugFromRemote handles trailing slashes and bare paths', () => {
-    expect(slugFromRemote('https://github.com/o/r/'), 'trailing slash').toBe('o/r');
-    expect(slugFromRemote('https://github.com/o/r//'), 'every trailing slash, not one').toBe('o/r');
-    expect(slugFromRemote(''), 'empty').toBe(null);
-    expect(slugFromRemote('notaremote'), 'no owner segment').toBe(null);
+    assert.strictEqual(slugFromRemote('https://github.com/o/r/'), 'o/r', 'trailing slash');
+    assert.strictEqual(slugFromRemote('https://github.com/o/r//'), 'o/r', 'every trailing slash, not one');
+    assert.strictEqual(slugFromRemote(''), null, 'empty');
+    assert.strictEqual(slugFromRemote('notaremote'), null, 'no owner segment');
   });
 
   test('slugFromRemote reads a local path in either separator', () => {
-    expect(slugFromRemote('/Users/x/theirs.git'), 'a POSIX path').toBe('x/theirs');
-    expect(slugFromRemote('C:/Users/x/theirs.git'), 'the mixed form Git Bash prints').toBe('x/theirs');
-    expect(slugFromRemote('C:\\Users\\x\\theirs.git'), 'the native form git stores verbatim').toBe('x/theirs');
-    expect(slugFromRemote('C:\\Users\\x\\theirs.git\\'), 'and a trailing backslash comes off like a trailing slash').toBe('x/theirs');
-  });
-});
-
-describe('tower/repos: this machine\'s temp root', () => {
-  test('on Windows a POSIX temp answer is refused for the directory Git Bash means by it', () => {
-    // Git for Windows exports `TMP=/tmp` to every login shell, so `os.tmpdir()`
-    // hands back that string and `path.join` turns it into `C:\tmp`, a
-    // directory nothing writes to. Git Bash's `/tmp` is the Windows temp folder:
-    // the first native TMP or TEMP, else `%LOCALAPPDATA%\Temp`.
-    const restore = savedEnv(['TMPDIR', 'TEMP', 'TMP', 'LOCALAPPDATA']);
-    try {
-      delete process.env.TMPDIR;
-      process.env.TEMP = '/tmp';
-      process.env.TMP = '/tmp';
-      process.env.LOCALAPPDATA = 'C:\\Users\\x\\AppData\\Local';
-      expect(asWindows(() => tempRoot(noGetconf)), 'the directory Git Bash calls /tmp, in forward slashes').toBe('C:/Users/x/AppData/Local/Temp');
-      // A native answer is already the right one and is left alone.
-      process.env.TEMP = 'C:\\Users\\x\\AppData\\Local\\Temp';
-      process.env.TMP = process.env.TEMP;
-      expect(asWindows(() => tempRoot(noGetconf)), 'nothing to refuse').toBe('C:\\Users\\x\\AppData\\Local\\Temp');
-    } finally {
-      restore();
-    }
-  });
-
-  test('with no TMPDIR the Darwin per-user temp dir answers, and TMPDIR outranks it', { skip: process.platform !== 'darwin' && 'DARWIN_USER_TEMP_DIR is a macOS question' }, () => {
-    const restore = savedEnv(['TMPDIR']);
-    const asked = [];
-    const stub = (cmd, args) => {
-      asked.push([cmd, ...args].join(' '));
-      return '/var/folders/gx/T/\n';
-    };
-    try {
-      delete process.env.TMPDIR;
-      // The real tool prints a trailing slash, which only the newline is taken
-      // off: a join past it normalizes, so nothing downstream sees it.
-      expect(tempRoot(stub), 'the getconf answer, its newline trimmed').toBe('/var/folders/gx/T/');
-      expect(path.join(tempRoot(stub), 'claude-keep-awake'), 'and a marker dir off it is ordinary').toBe('/var/folders/gx/T/claude-keep-awake');
-      expect(asked.join(' '), 'getconf is the one question asked').toBe('getconf DARWIN_USER_TEMP_DIR getconf DARWIN_USER_TEMP_DIR');
-      process.env.TMPDIR = '/var/folders/gx/mine';
-      expect(tempRoot(stub), 'what the shell was handed wins').toBe('/var/folders/gx/mine');
-      expect(asked.length, 'and with a TMPDIR set getconf is not asked at all').toBe(2);
-    } finally {
-      restore();
-    }
+    assert.strictEqual(slugFromRemote('/Users/x/theirs.git'), 'x/theirs', 'a POSIX path');
+    assert.strictEqual(slugFromRemote('C:/Users/x/theirs.git'), 'x/theirs', 'the mixed form Git Bash prints');
+    assert.strictEqual(slugFromRemote('C:\\Users\\x\\theirs.git'), 'x/theirs', 'the native form git stores verbatim');
+    assert.strictEqual(slugFromRemote('C:\\Users\\x\\theirs.git\\'), 'x/theirs', 'and a trailing backslash comes off like a trailing slash');
   });
 });
 
@@ -403,12 +355,12 @@ describe('tower/repos: a roster that says nothing', () => {
   test('no settings file, no repos key, and an unparseable file are all empty', () => {
     const tmp = mkTmp('tower-repos-');
     const absent = discoverRepos({ workflowHome: path.join(tmp, 'nope') });
-    expect(Array.isArray(absent) && absent.length === 0, 'a machine that has healed nothing yet').toBeTruthy();
-    expect(discoverRepos({ workflowHome: mkWorkflowHome(tmp, null, { version: 1 }) }).length, 'no repos key').toBe(0);
+    assert.deepStrictEqual(absent, [], 'a machine that has healed nothing yet');
+    assert.strictEqual(discoverRepos({ workflowHome: mkWorkflowHome(tmp, null, { version: 1 }) }).length, 0, 'no repos key');
     cleanup(tmp);
 
     const tmp2 = mkTmp('tower-repos-');
-    expect(discoverRepos({ workflowHome: mkWorkflowHome(tmp2, null, '{ not json') }).length, 'unparseable').toBe(0);
+    assert.strictEqual(discoverRepos({ workflowHome: mkWorkflowHome(tmp2, null, '{ not json') }).length, 0, 'unparseable');
     cleanup(tmp2);
   });
 
@@ -416,12 +368,12 @@ describe('tower/repos: a roster that says nothing', () => {
     // Absent and unparseable are the same empty board to a reader and two
     // different things to a writer, so the file read says which.
     const tmp = mkTmp('tower-repos-');
-    expect(readRoster(path.join(tmp, 'nope')).status, 'nothing registered yet').toBe('missing');
-    expect(readRoster(mkWorkflowHome(tmp, null, { roster: { version: 1 } })).status, 'a file that parses').toBe('ok');
+    assert.strictEqual(readRoster(path.join(tmp, 'nope')).status, 'missing', 'nothing registered yet');
+    assert.strictEqual(readRoster(mkWorkflowHome(tmp, null, { roster: { version: 1 } })).status, 'ok', 'a file that parses');
     cleanup(tmp);
 
     const tmp2 = mkTmp('tower-repos-');
-    expect(readRoster(mkWorkflowHome(tmp2, null, { roster: '{ not json' })).status, 'a file that does not').toBe('unreadable');
+    assert.strictEqual(readRoster(mkWorkflowHome(tmp2, null, { roster: '{ not json' })).status, 'unreadable', 'a file that does not');
     cleanup(tmp2);
   });
 
@@ -430,7 +382,7 @@ describe('tower/repos: a roster that says nothing', () => {
     const b = mkRepo(tmp, 'Owner/b');
     const a = mkRepo(tmp, 'Owner/a');
     const found = discoverRepos({ workflowHome: mkWorkflowHome(tmp, [b, a]) });
-    expect(found.map((r) => r.name).join(','), 'insertion order is not the answer').toBe('a,b');
+    assert.deepStrictEqual(found.map((r) => r.name), ['a', 'b'], 'insertion order is not the answer');
     cleanup(tmp);
   });
 });

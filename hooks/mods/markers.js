@@ -1,7 +1,7 @@
 /**
- * hooks/mods/markers.js: the files the hooks name by content: the review, full-panel,
- * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones, the owner passes (findings and ship), their session read and their one writer, the gh shim's journals, a call's mark of them
- * and the read of what it changed, a file's age, and
+ * hooks/mods/markers.js: the files the hooks name by content: the review,
+ * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the crew record among them), the owner passes (findings and ship), their session read and their one writer, their owner message's stamp, an owner prompt's edits of both, a hook's marker write that says its failure, the gh shim's journals
+ * and the read of what a call changed in them, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
  * cannot read, and the session's PATH with the
@@ -10,6 +10,7 @@
  */
 
 import { userDirOf } from './log.js';
+import { PASSES, nextStamp, passText } from './owner-pass.js';
 
 /**
  * The SHA-1 of a text, as lowercase hex: the one digest every marker and cache
@@ -157,7 +158,7 @@ export async function markerPath(dir, anchor, home) {
  * The marker file `<home>/markers/<dir>` holds for a session, keyed by the id
  * itself (sessionKey), not a digest, so a harness finds it by name: the one
  * builder every session-keyed marker goes through.
- * @param {string} dir the marker folder's name (`claude-checkpoint-marker`)
+ * @param {string} dir the marker folder's name (`claude-batch-home`)
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
@@ -166,19 +167,21 @@ export const sessionMarkerPath = (dir, sessionId, home) => `${markersDir(home)}/
 
 // Each marker the hooks and the marker scripts share, by its folder's name.
 export const reviewMarkerPath = (root, home) => markerPath('claude-review-marker', root, home);
-export const reviewFullMarkerPath = (root, home) => markerPath('claude-review-full-marker', root, home);
+
+/**
+ * The time in milliseconds of the last full-panel review a review marker's
+ * text holds (`workkit review mark full`): its one line trimmed, a whole number.
+ * @param {string|null} text the review marker's text, null where there is none
+ * @returns {number|null} null for no text or any other text
+ */
+export function reviewFullMs(text) {
+  const line = (text ?? '').trim();
+  return /^[0-9]+$/.test(line) ? Number(line) : null;
+}
+
 export const triageMarkerPath = (anchor, home) => markerPath('claude-triage-marker', anchor, home);
 /** The triage marker's age in seconds up to which a triage run is going. */
 export const TRIAGE_MAX_AGE_S = 1800;
-
-/**
- * The checkpoint marker `workkit checkpoint safe` writes for a session
- * (sessionMarkerPath).
- * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @returns {string}
- */
-export const checkpointMarkerPath = (sessionId, home) => sessionMarkerPath('claude-checkpoint-marker', sessionId, home);
 
 /**
  * The marker holding the repo root of a session's project root, one line:
@@ -188,6 +191,27 @@ export const checkpointMarkerPath = (sessionId, home) => sessionMarkerPath('clau
  * @returns {string}
  */
 export const batchHomePath = (sessionId, home) => sessionMarkerPath('claude-batch-home', sessionId, home);
+
+// The crew record's folder name, under the markers folder.
+const CREW_RECORD_DIR = 'claude-crew-record';
+
+/**
+ * The folder every crew record lives in, one file per session (crewRecordPath):
+ * the folder the tower lists the machine's live sessions from.
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const crewRecordDir = (home) => `${markersDir(home)}/${CREW_RECORD_DIR}`;
+
+/**
+ * The crew record of a session (sessionMarkerPath): the one JSON line the
+ * workflow:crew hook writes (crewRecordText in crew.js) and the tower lists
+ * the machine's live sessions from.
+ * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const crewRecordPath = (sessionId, home) => sessionMarkerPath(CREW_RECORD_DIR, sessionId, home);
 
 /**
  * The refresh marker of a batch plan's repo root (markerPath): the time in
@@ -199,56 +223,133 @@ export const batchHomePath = (sessionId, home) => sessionMarkerPath('claude-batc
 export const batchFreshPath = (root, home) => markerPath('claude-batch-fresh', root, home);
 
 /**
+ * The change tracker's marker of a repo root (markerPath): the fingerprint of
+ * the last tree docs:change-tracker nagged about there, one hex line.
+ * @param {string} root the repo root
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {Promise<string>}
+ */
+export const changeTrackerPath = (root, home) => markerPath('claude-change-tracker', root, home);
+
+/**
  * The file safety:owner-pass holds a session's pass in (PASSES in
  * owner-pass.js), `markers/claude-<pass>-pass/<session>` (sessionMarkerPath).
- * @param {string} pass the pass (`findings`, `ship`)
+ * @param {string} pass the pass (`findings`, `ship`, `repos`)
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
  */
 export const passPath = (pass, sessionId, home) => sessionMarkerPath(`claude-${pass}-pass`, sessionId, home);
 
+// The session's file `pathOf(session, home)` names, for the session in CLAUDE_CODE_SESSION_ID under
+// the machine folder the variables name; null with no session id.
+const sessionFileOf = (env, pathOf) => (env.CLAUDE_CODE_SESSION_ID ? pathOf(env.CLAUDE_CODE_SESSION_ID, userDirOf(env)) : null);
+
+// The text at a session file's path through the facts' read; null for no path, which reads nothing.
+const sessionRead = (facts, path) => (path ? facts.read(path) : null);
+
 /**
  * The pass file of the session in CLAUDE_CODE_SESSION_ID, under the machine
  * folder the variables name; null with no session id.
- * @param {string} pass the pass (`findings`, `ship`)
+ * @param {string} pass the pass (`findings`, `ship`, `repos`)
  * @param {object} env the variables as a guard reads them (guardEnv in facts.js)
  * @returns {string|null}
  */
-export function sessionPassPath(pass, env) {
-  const session = env.CLAUDE_CODE_SESSION_ID;
-  return session ? passPath(pass, session, userDirOf(env)) : null;
-}
+export const sessionPassPath = (pass, env) => sessionFileOf(env, (session, home) => passPath(pass, session, home));
 
 /**
  * The text of the pass the call's session holds (sessionPassPath); null with
  * no session id, which reads nothing, and where there is no file.
- * @param {string} pass the pass (`findings`, `ship`)
+ * @param {string} pass the pass (`findings`, `ship`, `repos`)
  * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
  * @returns {Promise<string|null>}
  */
-export async function heldPass(pass, facts) {
-  const path = sessionPassPath(pass, facts.env);
-  return path ? facts.read(path) : null;
-}
+export const heldPass = async (pass, facts) => sessionRead(facts, sessionPassPath(pass, facts.env));
 
 /**
- * The one writer a guard and the cut change a session's pass through: the
- * facts' locked edit (editMarker in workflow/lib/lock.js) of the session's
- * pass file. No session id, no pass file or an unchanged text writes nothing.
- * @param {string} pass the pass (`findings`, `ship`)
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
- * @param {(held: string) => string} edit the text edit (owner-pass.js)
- * @returns {Promise<{wrote: boolean, failed: string|null}>} whether the locked edit changed
- *   the pass, and null or the reason the write failed, the pass's path in it
+ * The file safety:owner-pass stamps a session's passes in, one count per owner message
+ * (nextStamp in owner-pass.js), `markers/claude-pass-stamp/<session>` (sessionMarkerPath):
+ * a give-back gives nothing back once it reads a stamp other than the one the spend read.
+ * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
  */
-export async function editPass(pass, facts, edit) {
+export const passStampPath = (sessionId, home) => sessionMarkerPath('claude-pass-stamp', sessionId, home);
+
+/**
+ * The pass stamp file of the session in CLAUDE_CODE_SESSION_ID (passStampPath), as
+ * sessionPassPath finds a pass file; null with no session id.
+ * @param {object} env the variables as a guard reads them (guardEnv in facts.js)
+ * @returns {string|null}
+ */
+export const sessionPassStampPath = (env) => sessionFileOf(env, passStampPath);
+
+/**
+ * The stamp of the owner message whose passes the call's session holds (sessionPassStampPath);
+ * null with no session id, which reads nothing, and where there is no file.
+ * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
+ * @returns {Promise<string|null>}
+ */
+export const heldPassStamp = async (facts) => sessionRead(facts, sessionPassStampPath(facts.env));
+
+// <edit> as <pass> takes it: a pass that keeps no empty file (PASSES' `keepsEmpty`) answers null, no
+// file, where the edit empties it; an empty one the edit leaves empty is unchanged.
+const passEdit = (pass, edit) => (PASSES[pass].keepsEmpty ? edit : (held) => {
+  const text = edit(held);
+  return text === '' && held !== '' ? null : text;
+});
+
+/**
+ * The edits an owner prompt makes, in order: the stamp one message on (nextStamp), then each pass of
+ * PASSES its passText text as passEdit hands it on, null for no file there. The pass program
+ * (workflow/identity/pass-write.js) runs each under its file's lock.
+ * @param {string} session the session id
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @param {object} said wordsIn's read of the prompt (triggers.js), `repos` the granted slugs
+ * @returns {Array<{path: string, edit: (held: string|null) => string|null}>}
+ */
+export const promptEdits = (session, home, said) => [
+  { path: passStampPath(session, home), edit: nextStamp },
+  ...Object.keys(PASSES).map((pass) => ({ path: passPath(pass, session, home), edit: passEdit(pass, (held) => passText(pass, held, said)) })),
+];
+
+/**
+ * The one writer a guard, the cut and the ask change a session's pass through: the facts'
+ * locked edit (editMarker in workflow/lib/lock.js) of the session's pass file. No session
+ * id, no pass file (unless `create`, the ask's: the edit handed null) or an unchanged text
+ * writes nothing. A pass that keeps no empty file is removed where the edit empties it (passEdit).
+ * @param {string} pass the pass (`findings`, `ship`, `repos`)
+ * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
+ * @param {(held: string|null) => string} edit the text edit (owner-pass.js)
+ * @param {{create?: boolean}} [options]
+ * @returns {Promise<{wrote: boolean, failed: string|null}>} whether it changed or removed the pass; null or why the write failed, the path in it
+ */
+export async function editPass(pass, facts, edit, { create = false } = {}) {
   const path = sessionPassPath(pass, facts.env);
   if (!path) return { wrote: false, failed: null };
   try {
-    return { wrote: await facts.editMarker(path, edit), failed: null };
+    return { wrote: await facts.editMarker(path, passEdit(pass, edit), { create }), failed: null };
   } catch (err) {
     return { wrote: false, failed: `the ${pass} pass at ${path} could not be written (${err?.message ?? err})` };
+  }
+}
+
+/**
+ * A hook's marker written through `io.write`, which throws on a failure; the
+ * failure is one owner line naming the hook, the marker and its path, never
+ * quiet and never a throw.
+ * @param {{write: function, log: function}} io the engine calls register.js hands over (`ioLoud`)
+ * @param {string} hook the writing hook's name (`workflow:crew`)
+ * @param {string} path the marker's path
+ * @param {string} text the text to write
+ * @param {string} what the marker as the owner line names it ("the session's crew record")
+ * @returns {Promise<void>}
+ */
+export async function writeOrSay(io, hook, path, text, what) {
+  try {
+    await io.write(path, text);
+  } catch (err) {
+    io.log(`${hook}: ${what} could not be written at ${path}: ${err?.message ?? err}`);
   }
 }
 
@@ -306,18 +407,6 @@ export async function journalSizes(list, size, home) {
   return Promise.all(journals.map(async (journal) => ({ journal, bytes: await size(journal) })));
 }
 
-/**
- * The gh journal a folder's calls write, as the shim keys it: the journal of
- * the folder's git root, else of the folder itself.
- * @param {function} gitTop async, a folder's git root or null
- * @param {string} cwd the folder
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @returns {Promise<string>}
- */
-export async function journalFor(gitTop, cwd, home) {
-  return journalPath((await gitTop(cwd)) || cwd, home);
-}
-
 // The most bytes one engine read answers.
 const READ_RANGE = 4 * 1024 * 1024;
 
@@ -327,7 +416,7 @@ const READ_RANGE = 4 * 1024 * 1024;
  * each decoded as a stream as it is read, so a range edge never cuts a
  * character; an absent journal, or a range that cannot be read, is no lines.
  * @param {{readRange: function}} io the engine calls register.js hands over (`ioOf`)
- * @param {string} journal the journal's path (journalFor, journalSizes)
+ * @param {string} journal the journal's path (journalSizes)
  * @param {number} bytes the offset in bytes, the lines before it skipped
  * @returns {Promise<object[]>}
  */
@@ -346,74 +435,11 @@ export async function journalTail(io, journal, bytes) {
 }
 
 /**
- * The mark a Bash call's tool.call leaves for its PostToolUse, keyed by the
- * call: per gh journal on the machine (journalSizes), its path line, then a
- * line of its length in bytes before the call ran (journalMarkText).
- * @param {string} toolUseId the call's tool_use_id
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @returns {Promise<string>}
- */
-export const journalMarkPath = (toolUseId, home) => markerPath('claude-gh-journal-mark', toolUseId, home);
-
-/**
- * A mark's text: a path line and a length line per journal, in the order given.
- * A live mark is never empty: with no journal it is one empty line, as '' is an ended one.
- * @param {{journal: string, bytes: number}[]} sized the journals and their lengths (journalSizes)
- * @returns {string}
- */
-export function journalMarkText(sized) {
-  return sized.length === 0 ? '\n' : sized.map(({ journal, bytes }) => `${journal}\n${bytes}`).join('\n');
-}
-
-/**
- * A mark's journals and lengths, in the mark's order (journalMarkText); the
- * one empty line of a mark with no journal is none.
- * @param {string} text the mark's text
- * @returns {{journal: string, bytes: number}[]}
- */
-export function journalMarks(text) {
-  const parts = text.split('\n');
-  const marks = [];
-  for (let i = 0; i < parts.length; i += 2) {
-    if (parts[i]) marks.push({ journal: parts[i], bytes: Number(parts[i + 1]) });
-  }
-  return marks;
-}
-
-/**
- * The start a Bash call's tool.call leaves beside its journal mark, keyed by
- * the call (callStartText): its start time and its folder's repo root.
- * @param {string} toolUseId the call's tool_use_id
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @returns {Promise<string>}
- */
-export const callStartPath = (toolUseId, home) => markerPath('claude-call-start', toolUseId, home);
-
-/**
- * A call start's text: a line of the start time in epoch ms, then a line of
- * the repo root ('' outside one). A live start is never empty: its time line is always there.
- * @param {{ms: number, root: string|null}} start
- * @returns {string}
- */
-export const callStartText = ({ ms, root }) => `${ms}\n${root ?? ''}`;
-
-/**
- * A call start read back (callStartText): `ms` null when the first line is no
- * time, `root` null when the call began outside a repo.
- * @param {string} text the start's text
- * @returns {{ms: number|null, root: string|null}}
- */
-export function callStartOf(text) {
-  const [ms = '', root = ''] = text.split('\n');
-  return { ms: /^[0-9]+$/.test(ms) ? Number(ms) : null, root: root || null };
-}
-
-/**
  * The journals a call changed and the offset to read each from, in `now`'s
- * order: a journal longer than its mark from its marked length; one shorter
- * (replaced during the call) or not in the mark from 0. A journal at its
- * marked length is left out.
- * @param {{journal: string, bytes: number}[]} marks the mark's journals (journalMarks)
+ * order: a journal longer than its length at the call's start from that
+ * length; one shorter (replaced during the call) or not there at the start
+ * from 0. A journal at its starting length is left out.
+ * @param {{journal: string, bytes: number}[]} marks the journals and lengths the call's record holds (journalSizes)
  * @param {{journal: string, bytes: number}[]} now the journals and their lengths after the call
  * @returns {{journal: string, bytes: number}[]}
  */

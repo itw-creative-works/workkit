@@ -32,12 +32,13 @@ npm i -D workkit-core
 - `workkit convert [paths...]` rewrites each suite in the old shape (an exported runner function on the removed words) in place onto Node's test functions through `workkit-core/test`.
   - No path means every suite a bare run finds; a path names suites by the bare run's rule, so a path git ignores names none, and one naming no suite is `No suite matches <arg>`, exit 1, before any file is touched.
   - It prints `converted <path> (<n> cases)` (`(1 case)` for one), or `left <path>:<line> <why>` with the file left byte for byte, and exits 0 once it ran.
-  - It leaves a removed word with no mapped form, likeliest of all (`failureOf`, `stripAnsi`, the harness `log`), or a local named like one, as `uses <word>, which has no mapped form here`.
+  - It leaves a removed word with no mapped form, likeliest of all (`expect`, `failureOf`, `stripAnsi`, the harness `log`), or a local named like one, as `uses <word>, which has no mapped form here`.
     - A `log` the file owns stays as written: one no require takes, or, when only the harness line takes it, one in a block declaring it with a value and no default, or taking it as a parenthesised parameter of a block-bodied function.
     - A file that takes `log` from any other require, or reads it off a module bound whole, is left.
-    - `failureOf` becomes `expect(fn).toThrow(...)` or `await expect(promise).rejects...` from `workkit-core/test`.
+    - `expect` becomes Node's `node:assert/strict`, `failureOf` Node's `assert.throws(fn, ...)` or `await assert.rejects(promise, ...)`.
   - It also leaves cases made in a loop, an awaited line or a helper call between cases, a whole-file skip, and a backtick inside a template's placeholder (`a template literal nested in another template's placeholder`).
-  - And a constant or same-file alias one group declares and a later one reads (`<name>, a constant of an earlier group, read in a later one`), and, as a last guard, a text that would hold an `expect` with no matcher.
+  - And a constant or same-file alias one group declares and a later one reads (`<name>, a constant of an earlier group, read in a later one`).
+  - Its assertions become Node's checks: `assert(value, message)` is `assert.ok(value, message)`, `assertEq(actual, wanted, message)` is `assert.strictEqual(actual, wanted, message)`, and a file with either gains `const assert = require('node:assert/strict');` above the door's require.
   - So a repo runs it, then converts by hand each file it lists. The mapping in full: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md).
 - The bin runs only `test`, `tools` and `convert`; any other verb exits 2 and names the global `workkit` command it belongs to.
   - With the workkit plugin installed, the global `workkit tools` and `workkit convert` run the plugin's own copy of this bin at the repo root.
@@ -68,28 +69,24 @@ npm i -D workkit-core
 - `--filter=<text>` runs only the cases whose full name (the `describe` path and the case's name, joined by spaces) holds the text as typed, case and every character counting.
   - The run prints `filter: <text>` first. A case left out prints nothing, and a suite with no case left prints nothing and is no failure.
   - A suite with no case left still runs its top-level hooks in order and ends at once: an `after` from the library waits until every `before` that started has settled (below).
-  - No case matching anywhere, the root's own and every member's, is `No case matches <text>`, exit 1. An empty text is `--filter needs a text`, the flag twice `--filter is given once`.
-  - The workspace members start as on a bare run, each handed the text (below); a filter with suite paths starts none.
+  - No case matching anywhere, the root's own and every workspace package's, is `No case matches <text>`, exit 1. An empty text is `--filter needs a text`, the flag twice `--filter is given once`.
+  - The workspace packages start as on a bare run, each handed the text (below); a filter with suite paths starts none.
 - `--pool=<n>`, once, anywhere among the arguments, runs at most `n` suite files at once in the parallel wave; `--pool=1` runs them one at a time, in sorted order.
   - The value is decimal digits alone, 1 or more. An empty one is `--pool needs a number`, the flag twice `--pool is given once`, any other value `--pool must be a whole number, 1 or more, got <value>`, each exit 1 before anything runs.
   - A package sets it in its own `test` script. A typed width never overrides the script's: `npm test -- --pool=4` on a script carrying `--pool=1` is the flag twice, exit 1. To try another width, edit the script.
-  - From a workspace root it sets the width of the root's own wave and of its member pool (below), and never reaches a member: each member's width is the one its own `test` script sets.
-- `--alone=<names>`, once, anywhere among the arguments, comma-separated, names the workspace members that run one at a time, live, after the member pool, each a member's package name or its folder from the root (`packages/backend`).
-  - It belongs in the root's own `test` script (`"test": "workkit test --alone=packages/config,packages/backend"`), so the bare root run keeps it.
-  - An empty list or an empty name (`--alone=a,,b`) is `--alone needs a member name`, the flag twice `--alone is given once`, and a name matching no member `No member matches <name>`, each exit 1 before any suite runs.
-  - A named member with no `test` script is not started, and a run with suite paths starts no member, so it sets a well formed list aside; a badly formed one ends it all the same.
-- A folder with no suite, and no workspace member to start, fails the run: `No test file found (*.test.js, *.test.mjs, *.test.cjs)`.
-- A run with no suite path, bare or under its flags alone (`--filter`, `--pool`, `--alone`), from a root whose `package.json` lists `workspaces` (a literal folder, or `dir/*`) then runs each member's own `npm test` in a pool, as many at once as `--pool` says (else the machine's cores less one), in folder order; the members `--alone` names run after it, one at a time, in folder order.
-  - A pooled member's stdout and stderr are held, read in arrival order, and print whole on the root's stdout under `▶ <member name>: npm test` once it and every pooled member before it have ended, painted as a suite block is. A run-alone member prints live under the same heading.
-  - Once a pooled member's `npm` exits, the root waits one grace for its pipes, then reports it, so a child its script left running never holds the run.
-  - A member with no `test` script is not started. Each member must run this runner: one whose run writes no summary line fails as `✗ <name>: its test script did not run workkit's runner`, with ` (exit <code>)` after it when it exited other than 0.
-  - Under a filter each runs `npm test -- --filter=<text>`, the text one argument. npm appends it to the member's script, so a script ending in the runner takes it (`node pre.js && workkit test`); one ending in another command does not, and its cases all run.
+  - From a workspace root it sets the width of the root's own wave and of its package pool (below), and never reaches a package: each package's width is the one its own `test` script sets.
+- A folder with no suite, and no workspace package to start, fails the run: `No test file found (*.test.js, *.test.mjs, *.test.cjs)`.
+- A run with no suite path, bare or under its flags alone (`--filter`, `--pool`), from a root whose `package.json` lists `workspaces` (a literal folder, or `dir/*`) then runs each workspace package's own `npm test` in a pool, as many at once as `--pool` says (else the machine's cores less one), in folder order.
+  - A package's stdout and stderr are held, read in arrival order, and print whole on the root's stdout under `▶ <package name>: npm test` once it and every package before it have ended, painted as a suite block is.
+  - Once a package's `npm` exits, the root waits one grace for its pipes, then reports it, so a child its script left running never holds the run.
+  - A package with no `test` script is not started. Each package must run this runner: one whose run writes no summary line fails as `✗ <name>: its test script did not run workkit's runner`, with ` (exit <code>)` after it when it exited other than 0.
+  - Under a filter each runs `npm test -- --filter=<text>`, the text one argument. npm appends it to the package's script, so a script ending in the runner takes it (`node pre.js && workkit test`); one ending in another command does not, and its cases all run.
     - On Windows the text arrives whole through Git Bash, which the starter uses when Git for Windows is there; without it the starter runs `npm.cmd`, whose `%*` reads the line again, so it escapes each argument twice and the text arrives whole there too.
-    - Each is handed `WORKKIT_TEST_NO_MATCH=<file>` too (below): a run with no matching case adds one line there, and the member is the row `⊘ <name>: no case matches`, with no count and no failure.
-    - A member whose runs counted a pass or a failure is never that row, the line written or not: its counts and its exit code decide.
+    - Each is handed `WORKKIT_TEST_NO_MATCH=<file>` too (below): a run with no matching case adds one line there, and the package is the row `⊘ <name>: no case matches`, with no count and no failure.
+    - A package whose runs counted a pass or a failure is never that row, the line written or not: its counts and its exit code decide.
       - So a script chaining a passing run and one matching nothing (`workkit test a && workkit test b`) exits 1, the row `✗ <name> (exit 1)`.
-  - The run ends with a row per member, `✓ <name>`, `⊘ <name>: no case matches` or `✗ <name> (exit <code>)`, the pooled members first, and its totals add the members' counts and name them: `(Ns, K suites, P members)`.
-  - A signal that ends the run while members run ends each of them, starts no more, and prints no block, no row and no totals line; the exit is 128 plus the signal's number. A member's run has no deadline of its own.
+  - The run ends with a row per package, `✓ <name>`, `⊘ <name>: no case matches` or `✗ <name> (exit <code>)`, in folder order, and its totals add the packages' counts and name them: `(Ns, K suites, P packages)`.
+  - A signal that ends the run while packages run ends each of them, starts no more, and prints no block, no row and no totals line; the exit is 128 plus the signal's number. A package's run has no deadline of its own.
 - The run ends with `N passed, M failed (Ns, K suites)` and a `slowest:` line, then names every skipped case, then every failure; any failure exits 1.
   - Off Windows a `SIGINT`, `SIGTERM` or `SIGHUP` that ends the run prints nothing more: no block for a suite that ends meanwhile and no totals line; the exit is 128 plus the signal's number.
 - Its lines are plain text, with no time stamp, painted as they print by Node's own rule for stdout (`util.styleText`): color at a terminal or under `FORCE_COLOR`, none on a pipe, in a file or under `NO_COLOR`, which wins over `FORCE_COLOR`.
@@ -101,19 +98,20 @@ npm i -D workkit-core
   - A `TEST_DEADLINE` that is no positive number, or above 2147483 (more than node's timer holds), fails the run before any suite starts.
   - Once the suite's own process exits, the worker waits one grace for its output to close, then reports; a child the suite left running is left alive.
   - A suite whose own process stays alive (an open server) waits for the deadline. So a case closes what it opens in `t.after` or an `after` hook.
-- `WORKKIT_TEST_SUMMARY=<file>`, which `workkit proof red` sets for its command and a root run sets for each member it starts, has the run add one line to that file on every exit it makes itself: `{"passed":<n>,"failed":<n>}`, the totals line's counts, the members' included.
+- `WORKKIT_TEST_SUMMARY=<file>`, which `workkit proof red` sets for its command and a root run sets for each workspace package it starts, has the run add one line to that file on every exit it makes itself: `{"passed":<n>,"failed":<n>}`, the totals line's counts, the packages' included.
   - A forced end (`SIGKILL`, any signal on Windows) writes none.
   - A run that stops before any suite ran writes both as 0. Unset, no file is written.
   - The runner takes the variable out of its environment at its start, so a run a suite starts writes no line.
-- `WORKKIT_TEST_NO_MATCH=<file>`, which a root run sets for each member it starts under a filter, has a run that ends with no matching case add one line to that file: the filter text, as a JSON string.
+- `WORKKIT_TEST_NO_MATCH=<file>`, which a root run sets for each workspace package it starts under a filter, has a run that ends with no matching case add one line to that file: the filter text, as a JSON string.
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
+- `WORKKIT_ROOT_PACKAGE=1`, which a root run sets for each workspace package it starts, tells the kit's script shell to save no log of that package's run: the root run's saved log already holds the package's block.
 - Every suite runs on Node's own runner, through its `run()`; no file's text is read to pick a shape.
   - Its block heads a case with its `describe` path, `[outer › inner]`, and prints one line per case: `✓ name`, `✗ name`, or `⊘ name: reason` for a skip or a todo.
-  - Under a failed case: its message and the first stack frame in the suite file. A failed hook prints its thrown message.
+  - Under a failed case: each distinct message down its error's `cause` chain, one per line, then the first stack frame in the suite file found along that chain, so a timed-out `t.waitFor` prints `waitFor() timed out`, its last look's assertion and that assertion's line. A failed hook prints its thrown message.
   - A case's `t.diagnostic()` lines and its own prints sit under it at the case indent; Node's own totals lines never print.
   - A skipped `describe` prints one `⊘` line for all its cases.
   - A test holding a failing subtest counts one failure, the subtest's; a passing one counts beside its subtests.
-  - The failure and skip lists name a case `<suite> › <describe path> › <case>`.
+  - The failure and skip lists name a case `<suite> › <describe path> › <case>`; a failure's messages down its `cause` chain are joined there by `: `.
 - A suite that fails whole is one failure:
   - `load <suite>`: it died of an uncaught error, or would not parse, before any case ran (Node's own report, never a line the suite printed);
   - `run <suite>`: a late failure after its cases, an exit or a signal, an exit before its cases are reported (`exited with code 0 without a result`, the cases counted kept), its output held open by a process it started, or the deadline, each with its message;
@@ -125,15 +123,16 @@ npm i -D workkit-core
 
 ## The library
 
-- `workkit-core/test` is ES, and `require()` loads it as well. It ships its types (`test/index.d.ts`): the case functions keep Node's own (`node:test`, so a type-check needs `@types/node`, 22 or later), and every kit helper has its own.
-  - A matcher added with `expect.extend` is typed by augmenting `Matchers`: `declare module 'workkit-core/test' { interface Matchers<R> { toBeFoo(): R } }`.
+- `workkit-core/test` is ES, and `require()` loads it as well. It ships its types (`test/index.d.ts`): the case functions keep Node's own (`node:test`, so a type-check needs `@types/node`, 22 or later), and every kit helper has its own; it exports no type.
+- Node's own test tools come first: a suite checks with `node:assert/strict`, taken from Node itself, and waits with a case's `t.waitFor`. The library holds a helper only where Node has none, each listed with why in [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § Node's own tools first.
 - A suite is Node's own shape, and runs alone with `node <file>`:
 
 ```js
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-  describe, test, before, expect, mkTmp, needs,
+  describe, test, before, mkTmp, needs, SPAWN_DEADLINE,
 } = require('workkit-core/test');
 
 describe('notes', () => {
@@ -143,13 +142,19 @@ describe('notes', () => {
   test('a written note reads back', (t) => {
     fs.writeFileSync(path.join(dir, 'a.txt'), 'hello');
     t.diagnostic(`wrote ${path.join(dir, 'a.txt')}`);
-    expect(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8')).toBe('hello');
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'hello', 'the note read back');
+  });
+
+  test('a late note arrives', async (t) => {
+    setImmediate(() => fs.writeFileSync(path.join(dir, 'b.txt'), 'late'));
+    const read = () => fs.readFileSync(path.join(dir, 'b.txt'), 'utf8');
+    await t.waitFor(() => assert.strictEqual(read(), 'late', 'the late note'), { timeout: SPAWN_DEADLINE });
   });
 });
 
 describe('render', { skip: needs('ffmpeg') }, () => {
   test('encodes a frame', () => {
-    expect(1 + 1).toBe(2);
+    assert.strictEqual(1 + 1, 2, 'the sum');
   });
 });
 ```
@@ -168,12 +173,11 @@ describe('render', { skip: needs('ffmpeg') }, () => {
     - Anywhere else, CI included, it throws `needs <tool>, not installed`, never a quiet skip.
     - At the top level (an outer `describe`'s `skip`, or a bare statement) the file fails as it is collected (`load <suite>`). In a case's `skip` inside a `describe`, the throw fails that `describe` and cancels its other cases.
     - A bare `needs('hugo');` statement throws the same way outside a cloud session; in one it does nothing, so the value goes in a `skip` option.
-  - `hasLaunchd()`: whether this machine runs launchd.
   - `noDisplay(seams)`: `false` where a window can open (any platform but Linux, or Linux while `DISPLAY` or `WAYLAND_DISPLAY` holds a value), else the reason, for a case that opens one: `toolCase('the editor host', process.execPath, [file], { skip: noDisplay() })`. Its seams are the platform and the env.
 - Printing: `indentRest` and `indentWriter`, a quoted text or a child's output kept off column zero, at `CASE_INDENT`. A case's own note is Node's `t.diagnostic()`.
 - Scratch and worlds: `mkTmp(prefix)`, a temp folder removed at exit; `seeded(build)`, a folder built once per process and copied per case. A seed holds no Windows junction (npm's link to a workspace package is one): the copy turns it into a real folder, so make such a link in each copy.
-- The runner's per-file deadline: `SUITE_DEADLINE`; the grace it waits for a suite's output after its exit, and for a pooled member's after its `npm` exits: `PIPE_GRACE_MS`.
-- Processes on one deadline (`SPAWN_DEADLINE`): `run`, `start` (with `end()` climbing SIGINT, SIGTERM, SIGKILL), `endTree`, `endGroup` (the same ladder over a detached leader's group), `groupLives` (whether that group still has a member), `until`, `elapsedUntil`, `alive`, `readPid`, `pidIn` (the pid a file holds, or 0 while it is absent, empty or not yet a whole number).
+- The runner's per-file deadline: `SUITE_DEADLINE`; the grace it waits for a suite's output after its exit, and for a workspace package's after its `npm` exits: `PIPE_GRACE_MS`.
+- Processes on one deadline (`SPAWN_DEADLINE`): `run`, `start` (with `end()` climbing SIGINT, SIGTERM, SIGKILL), `endTree`, `endGroup` (the same ladder over a detached leader's group), `groupLives` (whether that group still has a member), `alive`, `readPid`, `pidIn` (the pid a file holds, or 0 while it is absent, empty or not yet a whole number).
   - `run` and `start` launch through `workkit-core/run`: on Windows every argument goes quoted and verbatim, and a given `env` keeps what Windows needs to start a child (`ComSpec`, `SystemRoot`, `PATHEXT`, `TEMP`, `TMP`).
   - `start`'s child has its stdin ignored. With `input` the text is written to it, then it is closed. With `stdin: 'open'` it stays open, after any `input`, for the caller to write and end through `child.stdin`, and Node closes it once the child is gone; `end()` and the deadline end the process, and close no stream first. Any other `stdin` throws at the call.
   - `endTree(pid, signal, seams)` on Windows runs `taskkill.exe` from `System32` under `SystemRoot`, never through PATH, and throws when it cannot start. Its seams are the platform, the program runner and `SystemRoot`.
@@ -191,21 +195,13 @@ describe('render', { skip: needs('ffmpeg') }, () => {
   - With no `claude` on the PATH it is skipped, `no claude binary on PATH`; a `claude` that is found (any file or link on the PATH named `claude`, or on Windows also `claude` with a `PATHEXT` ending, runnable or not, a link to nothing included) but does not start fails it, `claude did not start: <message>`; `--filter` and paths treat it as any case.
   - Its deadline is the run's suite deadline (`TEST_DEADLINE`, else `SUITE_DEADLINE`), since it holds the whole tool run; the tool is ended 20 seconds before it (at half of it when that is less), failing the case with its output.
   - A folder that does not exist throws `modCase: no folder <folder>` at the call, failing the suite.
-- Assertions: `expect(actual, message?)`, with Jest's names and behaviour (its `expect` 29.7) plus Vitest's `toBeTypeOf`.
-  - The matchers: `toBe`, `toEqual`, `toStrictEqual`, `toMatchObject`, `toBeTruthy`, `toBeFalsy`, `toBeDefined`, `toBeUndefined`, `toBeNull`, `toBeNaN`, `toContain`, `toHaveLength`, `toHaveProperty`, `toMatch`, `toBeInstanceOf`, `toBeTypeOf`.
-  - Then `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual`, `toBeCloseTo` and `toThrow`.
-  - The forms: `.not`, `.resolves`, `.rejects`, and `.not` after either of the last two.
-  - A failed matcher throws an `Error` named `AssertionError` that carries `actual` and `expected`.
-    - Its message is `expected <actual> to <verb> <expected>`, `not to` under `.not`, led by `<message>: ` when one was given.
-  - A misused matcher (a value of the wrong kind, a length that is no whole number) throws an `AssertionError` too, under `.not` as well.
-  - `expect.fail(message)` throws the `AssertionError` with that message.
-  - `expect.extend(matchers)` adds matchers, each `(actual, ...args) => ({ pass, message })`, `message` a function returning the failure text.
-    - Inside one, `this.isNot` and `this.promise` (`''`, `'resolves'` or `'rejects'`) say how it was called. A built-in's name throws.
-  - It has no asymmetric matchers (`expect.any`), snapshots or mocks.
-- Cases that run inside an app (a page, a service worker, an Electron process), each reporting one event line, `EVENT_PREFIX` (`__WORKKIT_TEST__`) then a JSON `{ id, name, status, durationMs, reason?, error? }`:
-  - `eventLine(event)`: the line, never broken across two. It reads nothing outside its own body, so `eventLine.toString()` runs in any realm: the whole app side the kit ships.
+- Checks and waits: none of the library's own. A suite takes `assert` from `node:assert/strict` and waits with `t.waitFor` on its case's or hook's context, a positive wait passing `timeout: SPAWN_DEADLINE`; a check's message names what is checked, and Node prints its diff under it.
+  - `waitTimedOut(err)`: true when a `t.waitFor` rejection timed out on an assertion (its `cause` is Node's `AssertionError`). A negative wait passes it as the validation, `await assert.rejects(t.waitFor(() => assert.ok(seen()), { timeout: 300 }), waitTimedOut, 'nothing came')`, so a condition that threw anything else fails the case.
+- Cases that run inside an app (a page, a service worker, an Electron process), each reporting one event line, `EVENT_PREFIX` (`__WORKKIT_TEST__`) then a JSON `{ id, name, status, durationMs, reason?, error?, value? }`:
+  - `eventLine(event)`: the line, never broken across two. It reads nothing outside its own body, so `eventLine.toString()` runs in any realm: the whole app side the kit ships, with no check for the app.
   - `parseEventLine(line)`: the event, `null` for an ordinary line, a throw `not a valid event line: <line>` for a prefixed line that is no event.
-  - `appCases(cases, drive, { timeout })`: one case per `{ id, name }`, settled by its line, plus a last case, `app session`, failing on an unknown id, a second report, a bad line or a rejected `drive`.
+  - `appCases(cases, drive, { timeout })`: one case per `{ id, name, check? }`, settled by its line, plus a last case, `app session`, failing on an unknown id, a second report, a bad line or a rejected `drive`.
+    - `check(value)` runs in Node on the JSON `value` the case's `passed` line carries, awaited, so Node's `assert` and its diff are the failure; a `check` with no `value`, or a `value` with no `check`, fails the case.
     - `drive(onLine)`, called once when the first of its cases a run selects starts, starts the program and hands over each line it prints (Node's `readline` reads a child's); a case with no line fails when it settles.
   - The launch of a browser or Electron stays in the framework that needs it: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § Cases that run inside an app.
 

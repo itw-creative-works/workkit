@@ -11,8 +11,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, NO_RC, EMPTY_PATH, shellPath, gitPath, jsPath, stubToolJs, spawnSystemBash, samePath, homeEnv, joinPath, basePathWithout, pathWith, skipWithoutFileLink,
@@ -46,7 +47,7 @@ const bashAnswers = (files, fn, fixtures, env = {}) => {
     timeout: SPAWN_DEADLINE,
   });
   const answers = (res.stdout || '').split('\n').filter(Boolean);
-  expect(answers.length, `one answer per fixture from ${fn}, stderr: ${res.stderr}`).toBe(fixtures.length);
+  assert.strictEqual(answers.length, fixtures.length, `one answer per fixture from ${fn}, stderr: ${res.stderr}`);
   return answers.map((a) => a === '1');
 };
 
@@ -63,7 +64,7 @@ const bashPairs = (files, fn, pairs, env = {}) => {
     timeout: SPAWN_DEADLINE,
   });
   const lines = (res.stdout || '').replace(/\r/g, '').split('\n').slice(0, -1);
-  expect(lines.length, `one answer per pair from ${fn}, stderr: ${res.stderr}`).toBe(pairs.length);
+  assert.strictEqual(lines.length, pairs.length, `one answer per pair from ${fn}, stderr: ${res.stderr}`);
   return lines.map((l) => (l[0] === '1' ? l.slice(1) : null));
 };
 
@@ -76,10 +77,10 @@ const scriptPieces = (script, names, extra = [], dir = mkTmp('twins-pieces-')) =
   const lines = fs.readFileSync(script, 'utf8').split('\n');
   const pieces = names.map((name) => {
     const at = lines.findIndex((l) => l === `${name}() {` || l.startsWith(`${name}=(`));
-    expect(at >= 0, `${path.basename(script)} defines ${name}`).toBeTruthy();
+    assert.ok(at >= 0, `${path.basename(script)} defines ${name}`);
     if (!lines[at].endsWith('{')) return lines[at];
     const end = lines.indexOf('}', at);
-    expect(end > at, `${name} in ${path.basename(script)} closes`).toBeTruthy();
+    assert.ok(end > at, `${name} in ${path.basename(script)} closes`);
     return lines.slice(at, end + 1).join('\n');
   });
   const file = path.join(dir, 'pieces.sh');
@@ -90,7 +91,7 @@ const scriptPieces = (script, names, extra = [], dir = mkTmp('twins-pieces-')) =
 /** Asserts bash and JavaScript gave every fixture the same answer, naming each that differs. */
 const agree = (fixtures, shell, js, what) => {
   const differ = fixtures.flatMap((f, i) => (shell[i] === js(f) ? [] : [`${JSON.stringify(f)}: bash ${shell[i]}`]));
-  expect(differ.join('; '), `${what}: the fixtures bash and JavaScript answer differently`).toBe('');
+  assert.deepStrictEqual(differ, [], `${what}: the fixtures bash and JavaScript answer differently`);
 };
 
 const CHANGELOGS = [
@@ -140,17 +141,17 @@ describe('the suite log\'s path, the path the commit gate\'s record block names'
         : null);
       const deny = commitGate.denyOf(await commitGate.judge(r, 'feat: thing'));
       const head = 'writes its output to ';
-      expect(deny !== null, `the gate blocks for ${JSON.stringify([dir, ignore])}`).toBeTruthy();
+      assert.notStrictEqual(deny, null, `the gate blocks for ${JSON.stringify([dir, ignore])}`);
       js.push(deny.includes(head)
         ? norm(deny.slice(deny.indexOf(head) + head.length, deny.length - commitGate.T.recordTail.length), commitGate.ROOT)
         : (deny.includes('logs.dir') ? 'refused' : deny));
     }
     // A dot, a dot-dot that stays inside and a trailing slash all name logs/; a backslash is a separator; empty is the default.
-    expect(JSON.stringify(js), 'each folder git ignores holds the log, the markers folder takes it otherwise').toBe(JSON.stringify([
+    assert.deepStrictEqual(js, [
       '<root>/.workkit/logs/suite.log', '<root>/logs/suite.log', '<root>/out/logs/suite.log',
       'markers/claude-suite.log/<sha>', 'markers/claude-suite.log/<sha>',
       '<root>/logs/suite.log', '<root>/logs/suite.log', '<root>/logs/sub/suite.log', '<root>/.workkit/logs/suite.log',
-    ]));
+    ], 'each folder git ignores holds the log, the markers folder takes it otherwise');
   });
 });
 
@@ -159,8 +160,7 @@ describe('the test script, hasTestScript in hooks/mods/suite.js', () => {
   const PACKAGES = [{ scripts: { test: 1 } }, { scripts: null }, {}];
 
   test('a scripts.test that is no string, a null scripts and no scripts at all are no test script', () => {
-    expect(JSON.stringify(PACKAGES.map((pkg) => mods('suite').hasTestScript(pkg))), 'none of them is a test script')
-      .toBe(JSON.stringify([false, false, false]));
+    assert.deepStrictEqual(PACKAGES.map((pkg) => mods('suite').hasTestScript(pkg)), [false, false, false], 'none of them is a test script');
   });
 });
 
@@ -185,8 +185,7 @@ describe('the color gate, colorOn in workflow/lib/voice.js', () => {
         restore();
       }
     });
-    expect(JSON.stringify(node), `the environments by index: ${JSON.stringify(ENVS)}`)
-      .toBe(JSON.stringify([false, true, false, false, false, false, false, false]));
+    assert.deepStrictEqual(node, [false, true, false, false, false, false, false, false], `the environments by index: ${JSON.stringify(ENVS)}`);
   });
 });
 
@@ -218,18 +217,15 @@ describe('the voice lines, ok, skip, info, warn and warnLines in workflow/lib/vo
     const said = Object.fromEntries(Object.entries(ENVS).map(([name, vars]) => [name, say(vars)]));
     const each = (glyphs, indent = '') => MESSAGES.flatMap((m) => glyphs.map((g) => `${indent}${g} ${m}\n`)).join('');
     const warned = (indent = '') => `${indent}⚠ hooks: set\n${indent}⚠ hooks: moved by a script\n${indent}⚠ hooks:x\n`;
-    expect(said.plain.out, 'plain: the three reporting lines per message on stdout').toBe(each(['✓', '·', '›']));
-    expect(said.plain.err, 'plain: the warnings on stderr, each line of the text under its topic').toBe(each(['⚠']) + warned());
-    expect(said.quiet.out, 'quiet: only the acted line').toBe(each(['✓']));
-    expect(said.colored.out.split('\n')[0], 'colored: the glyph and the task painted')
-      .toBe('\x1b[1m\x1b[0;32m✓\x1b[0m \x1b[1mlabels:\x1b[0m 3 created');
-    expect(JSON.stringify(said.indented), 'indented: each line opens with WK_LOG_INDENT')
-      .toBe(JSON.stringify({ out: each(['✓', '·', '›'], '  '), err: each(['⚠'], '  ') + warned('  ') }));
-    expect(said.stderr.out, 'WK_LOG_STDERR: nothing on stdout').toBe('');
-    expect(said.stderr.err.split('\n')[0], 'WK_LOG_STDERR: the indent leads the line').toBe('    ✓ labels: 3 created');
-    expect(said.all.out, 'all of them: nothing on stdout').toBe('');
-    expect(said.all.err.split('\n')[0], 'all of them: the acted line on stderr, at the indent, painted')
-      .toBe('  \x1b[1m\x1b[0;32m✓\x1b[0m \x1b[1mlabels:\x1b[0m 3 created');
+    assert.strictEqual(said.plain.out, each(['✓', '·', '›']), 'plain: the three reporting lines per message on stdout');
+    assert.strictEqual(said.plain.err, each(['⚠']) + warned(), 'plain: the warnings on stderr, each line of the text under its topic');
+    assert.strictEqual(said.quiet.out, each(['✓']), 'quiet: only the acted line');
+    assert.strictEqual(said.colored.out.split('\n')[0], '\x1b[1m\x1b[0;32m✓\x1b[0m \x1b[1mlabels:\x1b[0m 3 created', 'colored: the glyph and the task painted');
+    assert.deepStrictEqual(said.indented, { out: each(['✓', '·', '›'], '  '), err: each(['⚠'], '  ') + warned('  ') }, 'indented: each line opens with WK_LOG_INDENT');
+    assert.strictEqual(said.stderr.out, '', 'WK_LOG_STDERR: nothing on stdout');
+    assert.strictEqual(said.stderr.err.split('\n')[0], '    ✓ labels: 3 created', 'WK_LOG_STDERR: the indent leads the line');
+    assert.strictEqual(said.all.out, '', 'all of them: nothing on stdout');
+    assert.strictEqual(said.all.err.split('\n')[0], '  \x1b[1m\x1b[0;32m✓\x1b[0m \x1b[1mlabels:\x1b[0m 3 created', 'all of them: the acted line on stderr, at the indent, painted');
   });
 });
 
@@ -237,12 +233,12 @@ describe('the plain mutex, takeLock in workflow/lib/lock.js', () => {
   test('two takers exclude each other on one folder: while one holds it the other cannot take it, and can after the drop', async () => {
     const { takeLock, dropLock } = require(path.join(KIT, 'workflow', 'lib', 'lock.js'));
     const dir = path.join(mkTmp('twins-mutex-'), 'state', 'lock');
-    expect(await takeLock(dir), 'the first taker takes the free folder').toBe(true);
+    assert.strictEqual(await takeLock(dir), true, 'the first taker takes the free folder');
     const held = fs.readdirSync(dir).sort();
-    expect(await takeLock(dir), 'a second taker cannot take the folder the first holds').toBe(false);
-    expect(fs.readdirSync(dir).sort(), 'the first taker\'s lock is still held, as it was').toEqual(held);
+    assert.strictEqual(await takeLock(dir), false, 'a second taker cannot take the folder the first holds');
+    assert.deepStrictEqual(fs.readdirSync(dir).sort(), held, 'the first taker\'s lock is still held, as it was');
     dropLock(dir);
-    expect(await takeLock(dir), 'and takes it after the drop').toBe(true);
+    assert.strictEqual(await takeLock(dir), true, 'and takes it after the drop');
     dropLock(dir);
   });
 });
@@ -262,7 +258,7 @@ describe('the marker sweep, sweepMarkers in workflow/lib/lock.js', () => {
     const left = fs.readdirSync(path.join(home, 'markers'), { recursive: true })
       .map((rel) => rel.replace(/\\/g, '/'))
       .filter((rel) => fs.statSync(path.join(home, 'markers', rel)).isFile()).sort();
-    expect(left, 'the files the sweep left').toEqual(['claude-gh-journal/edge', 'claude-suite-lock/held/pid', 'claude-suite-marker/young', 'loose']);
+    assert.deepStrictEqual(left, ['claude-gh-journal/edge', 'claude-suite-lock/held/pid', 'claude-suite-marker/young', 'loose'], 'the files the sweep left');
   });
 });
 
@@ -271,12 +267,12 @@ describe('the opt-in read, settingsOptedIn in hooks/mods/gate.js', () => {
 
   test('settingsOptedIn reads only the top-level enabled key, and text that does not parse is out', () => {
     const { settingsOptedIn } = mods('gate');
-    expect(settingsOptedIn('{"enabled": true, "manager": {"enabled": false}}'), 'a nested enabled: false leaves an opted-in repo in').toBe(true);
-    expect(settingsOptedIn('{"enabled": false}'), 'the top-level decline is out').toBe(false);
-    expect(settingsOptedIn('{"manager": {"enabled": true}}'), 'a nested enabled: true alone is out').toBe(false);
-    expect(settingsOptedIn('not json'), 'text that does not parse is out').toBe(false);
-    expect(settingsOptedIn('  \n'), 'a whitespace-only file has no enabled key: out').toBe(false);
-    expect(settingsOptedIn(null), 'and no file at all is out').toBe(false);
+    assert.strictEqual(settingsOptedIn('{"enabled": true, "manager": {"enabled": false}}'), true, 'a nested enabled: false leaves an opted-in repo in');
+    assert.strictEqual(settingsOptedIn('{"enabled": false}'), false, 'the top-level decline is out');
+    assert.strictEqual(settingsOptedIn('{"manager": {"enabled": true}}'), false, 'a nested enabled: true alone is out');
+    assert.strictEqual(settingsOptedIn('not json'), false, 'text that does not parse is out');
+    assert.strictEqual(settingsOptedIn('  \n'), false, 'a whitespace-only file has no enabled key: out');
+    assert.strictEqual(settingsOptedIn(null), false, 'and no file at all is out');
   });
 
   // A file mode is POSIX's: Windows reads a 000 file anyway, and so does root.
@@ -290,7 +286,7 @@ describe('the opt-in read, settingsOptedIn in hooks/mods/gate.js', () => {
   })();
   test('an unreadable settings file reads opted out',
     { skip: !unreadable && 'this machine reads a mode-000 file (Windows, or root)' }, () => {
-      expect(mods('gate').settingsOptedIn(readOrNull(fileOf(unreadable))), 'the module reads an unreadable file as opted out').toBe(false);
+      assert.strictEqual(mods('gate').settingsOptedIn(readOrNull(fileOf(unreadable))), false, 'the module reads an unreadable file as opted out');
     });
 });
 
@@ -310,7 +306,7 @@ describe('the session rule, sessionJudges in hooks/mods/gate.js', () => {
     const { sessionJudges } = mods('gate');
     const wrong = ENVS.flatMap(([vars, want]) => TEXTS.flatMap((text, t) => (sessionJudges(vars, text) === want[t]
       ? [] : [`${JSON.stringify(vars)} over ${JSON.stringify(text)}: ${!want[t]}`])));
-    expect(wrong.join('; '), 'the environments and texts sessionJudges answers wrongly').toBe('');
+    assert.deepStrictEqual(wrong, [], 'the environments and texts sessionJudges answers wrongly');
   });
 });
 
@@ -327,11 +323,10 @@ describe('the repo flag, repoFlag in hooks/mods/gate.js', () => {
       [null, 'unreadable'], ['[{ "enabled": true }]', 'unreadable'], ['1', 'unreadable'],
     ];
     const differ = FLAGS.flatMap(([text, want]) => (repoFlag(text) === want ? [] : [`${JSON.stringify(text)}: ${repoFlag(text)}, not ${want}`]));
-    expect(differ.join('; '), 'the settings texts repoFlag answers wrongly').toBe('');
+    assert.deepStrictEqual(differ, [], 'the settings texts repoFlag answers wrongly');
     const { settingsOptedIn } = mods('gate');
     const optedIn = FLAGS.flatMap(([text]) => (settingsOptedIn(text) ? [text] : []));
-    expect(JSON.stringify(optedIn), 'settingsOptedIn is in exactly where repoFlag answers true')
-      .toBe(JSON.stringify(FLAGS.flatMap(([text, want]) => (want === 'true' ? [text] : []))));
+    assert.deepStrictEqual(optedIn, FLAGS.flatMap(([text, want]) => (want === 'true' ? [text] : [])), 'settingsOptedIn is in exactly where repoFlag answers true');
   });
 });
 
@@ -349,7 +344,7 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
         if (workflowHome === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = workflowHome;
         return [mods('log').userDir(workflowHome, home), nodeUserDir(home).replace(/\\/g, '/')];
       });
-      expect(said, `log.js and user-dir.js by index into ${JSON.stringify(HOMES)}`).toEqual(FOLDERS.map((folder) => [folder, folder]));
+      assert.deepStrictEqual(said, FOLDERS.map((folder) => [folder, folder]), `log.js and user-dir.js by index into ${JSON.stringify(HOMES)}`);
     } finally {
       restore();
     }
@@ -363,9 +358,9 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
         if (workflowHome === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = workflowHome;
         return towerDir(nodeUserDir(home)).replace(/\\/g, '/');
       });
-      expect(JSON.stringify(node), `the tower folder by index into ${JSON.stringify(HOMES)}`).toBe(JSON.stringify([
+      assert.deepStrictEqual(node, [
         '/w/home/.workkit/tower', 'C:/w/moved/tower', '/w/home/.workkit/tower', 'C:/w/moved/tower', '/w/a b/.workkit/tower',
-      ]));
+      ], `the tower folder by index into ${JSON.stringify(HOMES)}`);
     } finally {
       restore();
     }
@@ -373,34 +368,33 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
 
   test('log.js userDirOf reads the machine folder from the env: WORKFLOW_HOME, else HOME, else USERPROFILE', () => {
     const { userDirOf } = mods('log');
-    expect(userDirOf({ WORKFLOW_HOME: '/w/moved', HOME: '/w/home' }), 'WORKFLOW_HOME set').toBe('/w/moved');
-    expect(userDirOf({ HOME: '/w/home' }), 'WORKFLOW_HOME unset').toBe('/w/home/.workkit');
-    expect(userDirOf({ WORKFLOW_HOME: '', HOME: '/w/home' }), 'an empty WORKFLOW_HOME is none').toBe('/w/home/.workkit');
-    expect(userDirOf({ USERPROFILE: 'C:/Users/w' }), 'no HOME: the Windows home').toBe('C:/Users/w/.workkit');
+    assert.strictEqual(userDirOf({ WORKFLOW_HOME: '/w/moved', HOME: '/w/home' }), '/w/moved', 'WORKFLOW_HOME set');
+    assert.strictEqual(userDirOf({ HOME: '/w/home' }), '/w/home/.workkit', 'WORKFLOW_HOME unset');
+    assert.strictEqual(userDirOf({ WORKFLOW_HOME: '', HOME: '/w/home' }), '/w/home/.workkit', 'an empty WORKFLOW_HOME is none');
+    assert.strictEqual(userDirOf({ USERPROFILE: 'C:/Users/w' }), 'C:/Users/w/.workkit', 'no HOME: the Windows home');
   });
 
   test('log.js homeVariableOf names the home\'s variable: HOME over USERPROFILE, USERPROFILE alone, else none', () => {
     const { homeVariableOf } = mods('log');
-    expect(homeVariableOf({ HOME: '/w/home', USERPROFILE: 'C:/Users/w' }), 'both set').toBe('HOME');
-    expect(homeVariableOf({ USERPROFILE: 'C:/Users/w' }), 'USERPROFILE alone').toBe('USERPROFILE');
-    expect(homeVariableOf({}), 'neither set').toBe(undefined);
+    assert.strictEqual(homeVariableOf({ HOME: '/w/home', USERPROFILE: 'C:/Users/w' }), 'HOME', 'both set');
+    assert.strictEqual(homeVariableOf({ USERPROFILE: 'C:/Users/w' }), 'USERPROFILE', 'USERPROFILE alone');
+    assert.strictEqual(homeVariableOf({}), undefined, 'neither set');
   });
 });
 
 describe('the engine folder, engineDirOf in hooks/mods/log.js', () => {
   test('WORKFLOW_DIR set is the engine folder; unset or empty, the plugin root\'s workflow folder', () => {
     const { engineDirOf } = mods('log');
-    expect(engineDirOf({ WORKFLOW_DIR: '/w/engine' }, '/opt/kit'), 'WORKFLOW_DIR set').toBe('/w/engine');
-    expect(engineDirOf({}, '/opt/kit'), 'WORKFLOW_DIR unset').toBe('/opt/kit/workflow');
-    expect(engineDirOf({ WORKFLOW_DIR: '' }, '/opt/kit'), 'an empty WORKFLOW_DIR is none').toBe('/opt/kit/workflow');
+    assert.strictEqual(engineDirOf({ WORKFLOW_DIR: '/w/engine' }, '/opt/kit'), '/w/engine', 'WORKFLOW_DIR set');
+    assert.strictEqual(engineDirOf({}, '/opt/kit'), '/opt/kit/workflow', 'WORKFLOW_DIR unset');
+    assert.strictEqual(engineDirOf({ WORKFLOW_DIR: '' }, '/opt/kit'), '/opt/kit/workflow', 'an empty WORKFLOW_DIR is none');
   });
 });
 
 describe('the CHANGELOG test, isChangelog in hooks/mods/changelog-guard.js', () => {
   test('a CHANGELOG.md at the root, below it or absolute is one; a longer name, another case, no extension or a folder of that name is not', () => {
     const { isChangelog } = mods('changelog-guard');
-    expect(JSON.stringify(CHANGELOGS.map((p) => isChangelog(p))), CHANGELOGS.join(', '))
-      .toBe(JSON.stringify([true, true, true, true, false, false, false, false, false, false]));
+    assert.deepStrictEqual(CHANGELOGS.map((p) => isChangelog(p)), [true, true, true, true, false, false, false, false, false, false], CHANGELOGS.join(', '));
   });
 });
 
@@ -414,12 +408,12 @@ describe('the hooks log, hooksLogOf and the line hooks/mods/log.js writes', () =
 
   test('the log is hooks.log in the machine folder, and each line reads back as its six fields', () => {
     const { hooksLogOf, logLine, appendLog } = mods('log');
-    expect(hooksLogOf({ HOME: '/w/home' }), 'WORKFLOW_HOME unset: under the home\'s .workkit').toBe('/w/home/.workkit/hooks.log');
-    expect(hooksLogOf({ HOME: '/w/home', WORKFLOW_HOME: '/w/moved' }), 'WORKFLOW_HOME set: in it').toBe('/w/moved/hooks.log');
+    assert.strictEqual(hooksLogOf({ HOME: '/w/home' }), '/w/home/.workkit/hooks.log', 'WORKFLOW_HOME unset: under the home\'s .workkit');
+    assert.strictEqual(hooksLogOf({ HOME: '/w/home', WORKFLOW_HOME: '/w/moved' }), '/w/moved/hooks.log', 'WORKFLOW_HOME set: in it');
     const text = appendLog('', FIRES.map(([hook, event, sid, cwd, verdict]) => logLine('2026-10-21T12:00:00Z', hook, event, sid, cwd, verdict)).join(''));
     const rows = text.split('\n').filter(Boolean).map((l) => l.split('\t'));
-    expect(JSON.stringify(rows.map((r) => r.length)), 'six fields a line').toBe(JSON.stringify(FIRES.map(() => 6)));
-    expect(JSON.stringify(rows.map((r) => [r[1], r[5]])), 'the hook second and the verdict last').toBe(JSON.stringify(FIRES.map((f) => [f[0], f[4]])));
+    assert.deepStrictEqual(rows.map((r) => r.length), FIRES.map(() => 6), 'six fields a line');
+    assert.deepStrictEqual(rows.map((r) => [r[1], r[5]]), FIRES.map((f) => [f[0], f[4]]), 'the hook second and the verdict last');
   });
 });
 
@@ -438,7 +432,7 @@ describe('the slug, slugFromRemote in workflow/slug.js and hooks/mods/slug.js', 
     const { slugFromRemote: module } = mods('slug');
     const wrong = REMOTES.flatMap(([remote, slug]) => (engine(remote) === slug && module(remote) === slug
       ? [] : [`${JSON.stringify(remote)}: workflow/slug.js ${JSON.stringify(engine(remote))}, hooks/mods/slug.js ${JSON.stringify(module(remote))}`]));
-    expect(wrong.join('; '), 'the remotes a reader answers wrongly').toBe('');
+    assert.deepStrictEqual(wrong, [], 'the remotes a reader answers wrongly');
   });
 });
 
@@ -456,7 +450,7 @@ describe('the public slug, SLUG_RE against the Public: link in workflow/public/l
       ...(SLUG_RE.test(key) === slug ? [] : [`SLUG_RE ${JSON.stringify(key)}: ${!slug}`]),
       ...((publicLink(`Public: https://github.com/${key}/issues/1`) !== null) === slug ? [] : [`the Public: link to ${JSON.stringify(key)}: ${!slug}`]),
     ]);
-    expect(wrong.join('; '), 'the values read wrongly').toBe('');
+    assert.deepStrictEqual(wrong, [], 'the values read wrongly');
   });
 });
 
@@ -465,7 +459,7 @@ describe('the native path off Windows, nativePath in workflow/lib/platform.js', 
     const PATHS = ['/c/Users/x/repo', 'C:/Users/x', '/w/a b/repo', 'rel/dir', '/d/a/x/', 'C:\\Users\\a b\\x', 'C:/a/../b', '//host/share/x'];
     const { nativePath } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
     const said = await underEnv({ PATH: EMPTY_PATH }, () => ['darwin', 'linux'].map((platform) => PATHS.map((p) => nativePath(p, { platform }))));
-    expect(said).toEqual([PATHS, PATHS]);
+    assert.deepStrictEqual(said, [PATHS, PATHS]);
   });
 });
 
@@ -474,13 +468,13 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
 
   test('a drive path and a share path answer with forward slashes, on a PATH where no cygpath starts', async () => {
     const said = await underEnv({ PATH: EMPTY_PATH }, () => ['C:\\Users\\a b\\x', '\\\\host\\share\\x'].map((p) => nativePath(p, { platform: 'win32' })));
-    expect(said).toEqual(['C:/Users/a b/x', '//host/share/x']);
+    assert.deepStrictEqual(said, ['C:/Users/a b/x', '//host/share/x']);
   });
 
   test('a drive or share folder answers with its trailing slash off, a drive root kept whole, on a PATH where no cygpath starts', async () => {
     const PATHS = ['C:\\w\\kit\\', 'C:/w/kit/', 'C:\\w\\kit', 'C:/', '//server/share/x/'];
     const said = await underEnv({ PATH: EMPTY_PATH }, () => PATHS.map((p) => nativePath(p, { platform: 'win32' })));
-    expect(said, `by index into ${JSON.stringify(PATHS)}`).toEqual(['C:/w/kit', 'C:/w/kit', 'C:/w/kit', 'C:/', '//server/share/x']);
+    assert.deepStrictEqual(said, ['C:/w/kit', 'C:/w/kit', 'C:/w/kit', 'C:/', '//server/share/x'], `by index into ${JSON.stringify(PATHS)}`);
   });
 
   test('a POSIX path still goes through cygpath -m, and its answer is cygpath\'s', async () => {
@@ -488,8 +482,8 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
     const argvLog = path.join(bin, 'cygpath-argv.log');
     stubToolJs(bin, 'cygpath', `${recordArgvJs(JSON.stringify(argvLog))}\nprocess.stdout.write('D:/from/cygpath\\n');`);
     const said = await underEnv({ PATH: pathWith(bin) }, () => nativePath('/c/Users/x', { platform: 'win32' }));
-    expect(readArgv(argvLog), 'cygpath ran once, asked for the mixed form').toEqual([['-m', '/c/Users/x']]);
-    expect(said).toBe('D:/from/cygpath');
+    assert.deepStrictEqual(readArgv(argvLog), [['-m', '/c/Users/x']], 'cygpath ran once, asked for the mixed form');
+    assert.strictEqual(said, 'D:/from/cygpath');
   });
 
   test('cygpath\'s answer has its trailing slash off, a drive root kept whole', async () => {
@@ -498,8 +492,8 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
       stubToolJs(bin, 'cygpath', `process.stdout.write(${JSON.stringify(`${answer}\n`)});`);
       return underEnv({ PATH: pathWith(bin) }, () => nativePath('/c/Users/x', { platform: 'win32' }));
     };
-    expect(await answerTo('D:/from/cygpath/'), 'a folder answered with a trailing slash').toBe('D:/from/cygpath');
-    expect(await answerTo('D:/'), 'a drive root').toBe('D:/');
+    assert.strictEqual(await answerTo('D:/from/cygpath/'), 'D:/from/cygpath', 'a folder answered with a trailing slash');
+    assert.strictEqual(await answerTo('D:/'), 'D:/', 'a drive root');
   });
 
   test('machineHome reads a Git Bash HOME through the same rule: the native home, cygpath\'s answer', async () => {
@@ -508,8 +502,8 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
     const argvLog = path.join(bin, 'cygpath-argv.log');
     stubToolJs(bin, 'cygpath', `${recordArgvJs(JSON.stringify(argvLog))}\nprocess.stdout.write('C:/Users/x\\n');`);
     const said = await underEnv({ PATH: pathWith(bin) }, () => machineHome({ HOME: '/c/Users/x' }, { platform: 'win32' }));
-    expect(readArgv(argvLog), 'cygpath ran once, on the HOME given').toEqual([['-m', '/c/Users/x']]);
-    expect(said).toBe('C:/Users/x');
+    assert.deepStrictEqual(readArgv(argvLog), [['-m', '/c/Users/x']], 'cygpath ran once, on the HOME given');
+    assert.strictEqual(said, 'C:/Users/x');
   });
 
   test('claudeHome reads a Git Bash WORKFLOW_CLAUDE_HOME through the same rule: the native folder, cygpath\'s answer', async () => {
@@ -518,8 +512,8 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
     const argvLog = path.join(bin, 'cygpath-argv.log');
     stubToolJs(bin, 'cygpath', `${recordArgvJs(JSON.stringify(argvLog))}\nprocess.stdout.write('C:/Users/x/.claude\\n');`);
     const said = await underEnv({ PATH: pathWith(bin), WORKFLOW_CLAUDE_HOME: '/c/Users/x/.claude' }, () => claudeHome({ platform: 'win32' }));
-    expect(readArgv(argvLog), 'cygpath ran once, on the folder given').toEqual([['-m', '/c/Users/x/.claude']]);
-    expect(said).toBe('C:/Users/x/.claude');
+    assert.deepStrictEqual(readArgv(argvLog), [['-m', '/c/Users/x/.claude']], 'cygpath ran once, on the folder given');
+    assert.strictEqual(said, 'C:/Users/x/.claude');
   });
 
   test('the stop helper, unreadPathStop: a Git Bash HOME with no cygpath to read it is one line naming HOME and the fix, 1, no stack', () => {
@@ -535,9 +529,9 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
       '}',
     ].join('\n'));
     const res = run(process.execPath, [entry], { env: { ...process.env, PATH: EMPTY_PATH } });
-    expect(res.status, `exit 1, got: ${res.output}`).toBe(1);
-    expect(res.stderr, 'the one line').toBe('workkit: cannot read HOME (/c/Users/x): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n');
-    expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.output}`);
+    assert.strictEqual(res.stderr, 'workkit: cannot read HOME (/c/Users/x): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n', 'the one line');
+    assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
   });
 
   // A child that hands errorStop the error `lines` leave in `err` and prints what it returned on stdout.
@@ -557,9 +551,9 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
       "try { machineHome({ HOME: '/c/Users/x' }, { platform: 'win32' }); } catch (caught) { err = caught; }",
       'process.stdout.write(String(errorStop(err)));',
     ]);
-    expect(res.status, `it returned, it did not throw, got: ${res.output}`).toBe(0);
-    expect(res.stdout, 'it returned 1').toBe('1');
-    expect(res.stderr, 'the one line').toBe('workkit: cannot read HOME (/c/Users/x): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n');
+    assert.strictEqual(res.status, 0, `it returned, it did not throw, got: ${res.output}`);
+    assert.strictEqual(res.stdout, '1', 'it returned 1');
+    assert.strictEqual(res.stderr, 'workkit: cannot read HOME (/c/Users/x): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n', 'the one line');
   });
 
   test('the one stop, errorStop: any other error is its message as one line, no stack, and 1', () => {
@@ -567,9 +561,9 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
       "err = new Error('the roster broke');",
       'process.stdout.write(String(errorStop(err)));',
     ]);
-    expect(res.status, `it returned, it did not throw, got: ${res.output}`).toBe(0);
-    expect(res.stdout, 'it returned 1').toBe('1');
-    expect(res.stderr, 'the message alone, one line').toBe('the roster broke\n');
+    assert.strictEqual(res.status, 0, `it returned, it did not throw, got: ${res.output}`);
+    assert.strictEqual(res.stdout, '1', 'it returned 1');
+    assert.strictEqual(res.stderr, 'the roster broke\n', 'the message alone, one line');
   });
 
   test('the one stop, errorStop: a lineOf given is the line written for the error, and 1', () => {
@@ -578,9 +572,9 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
       'const lineOf = (e) => `site-repos: ${e.message}; nothing was written`;',
       'process.stdout.write(String(errorStop(err, lineOf)));',
     ]);
-    expect(res.status, `it returned, it did not throw, got: ${res.output}`).toBe(0);
-    expect(res.stdout, 'it returned 1').toBe('1');
-    expect(res.stderr, 'lineOf\'s line for the error').toBe('site-repos: the roster broke; nothing was written\n');
+    assert.strictEqual(res.status, 0, `it returned, it did not throw, got: ${res.output}`);
+    assert.strictEqual(res.stdout, '1', 'it returned 1');
+    assert.strictEqual(res.stderr, 'site-repos: the roster broke; nothing was written\n', 'lineOf\'s line for the error');
   });
 });
 
@@ -599,7 +593,7 @@ describe('twins: a Windows folder by its spelling, nativePath in workflow/lib/pl
       const hooks = mods('markers').shellDirOf(p, {}, 'win32');
       return commands[i] === hooks ? [] : [`${JSON.stringify(p)}: nativePath ${JSON.stringify(commands[i])}, shellDirOf ${JSON.stringify(hooks)}`];
     });
-    expect(differ.join('; '), 'the folders the two name apart').toBe('');
+    assert.deepStrictEqual(differ, [], 'the folders the two name apart');
   });
 });
 
@@ -609,7 +603,7 @@ describe('the claude home, claudeHome in workflow/lib/platform.js, read from the
 
   test('a WORKFLOW_CLAUDE_HOME in the env given is the claude home, this process\'s never read', async () => {
     const said = await underEnv(PROCESS, () => claudeHome({ env: { WORKFLOW_CLAUDE_HOME: '/given/claude' }, home: '/given/home', platform: 'linux' }));
-    expect(said).toBe('/given/claude');
+    assert.strictEqual(said, '/given/claude');
   });
 
   test('without it: <home>/.claude, the home given, else the env\'s HOME, this process\'s never read', async () => {
@@ -617,12 +611,12 @@ describe('the claude home, claudeHome in workflow/lib/platform.js, read from the
       claudeHome({ env: {}, home: '/given/home', platform: 'linux' }),
       claudeHome({ env: { HOME: '/env/home' }, platform: 'linux' }),
     ]);
-    expect(said).toEqual(['/given/home/.claude', '/env/home/.claude']);
+    assert.deepStrictEqual(said, ['/given/home/.claude', '/env/home/.claude']);
   });
 
   test('a home given is used as is: on Windows no cygpath starts for it', async () => {
     const said = await underEnv({ PATH: EMPTY_PATH }, () => claudeHome({ env: {}, home: '/c/Users/x', platform: 'win32' }));
-    expect(said).toBe('/c/Users/x/.claude');
+    assert.strictEqual(said, '/c/Users/x/.claude');
   });
 });
 
@@ -656,17 +650,16 @@ describe('the repo slug and the kit checkout, repoSlug and isKitCheckout in work
     const dirs = folders();
     const names = Object.keys(dirs);
     const { repoSlug } = require(path.join(KIT, 'workflow', 'lib', 'repo.js'));
-    expect(names.map((n) => repoSlug(dirs[n])), `each folder's slug, by ${names.join(', ')}`).toEqual([
+    assert.deepStrictEqual(names.map((n) => repoSlug(dirs[n])), [
       'acme/workkit', 'ITW-Creative-Works/WorkKit', 'acme/workkit-extra', 'workkit/widgets', 'acme/workkit', '', 'acme/workkit', '', '',
-    ]);
+    ], `each folder's slug, by ${names.join(', ')}`);
   });
 
   test('isKitCheckout reads a workkit origin, its subfolder and a local workkit path as the kit, nothing else', () => {
     const dirs = { ...folders(), empty: '' };
     const names = Object.keys(dirs);
     const { isKitCheckout } = require(path.join(KIT, 'workflow', 'lib', 'repo.js'));
-    expect(names.map((n) => isKitCheckout(dirs[n])), `by ${names.join(', ')}`)
-      .toEqual([true, true, false, false, true, false, true, false, false, false]);
+    assert.deepStrictEqual(names.map((n) => isKitCheckout(dirs[n])), [true, true, false, false, true, false, true, false, false, false], `by ${names.join(', ')}`);
   });
 });
 
@@ -697,8 +690,7 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
     try {
       for (const home of [claude, linked]) {
         process.env.WORKFLOW_CLAUDE_HOME = home;
-        expect(JSON.stringify(PAIRS.map((pair) => cloneOutranks(...pair))), `the pairs by index, the home ${home}`)
-          .toBe(JSON.stringify([true, false, false, false, false, false, false]));
+        assert.deepStrictEqual(PAIRS.map((pair) => cloneOutranks(...pair)), [true, false, false, false, false, false, false], `the pairs by index, the home ${home}`);
       }
     } finally {
       restore();
@@ -713,7 +705,7 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
     try {
       delete process.env.WORKFLOW_CLAUDE_HOME;
       process.env.HOME = home;
-      expect(inPluginCache(cached), `the kit under ${home}/.claude/plugins/cache is the cached kit`).toBe(true);
+      assert.strictEqual(inPluginCache(cached), true, `the kit under ${home}/.claude/plugins/cache is the cached kit`);
     } finally {
       restore();
     }
@@ -730,7 +722,7 @@ describe('the physical path, physicalPath in workflow/lib/platform.js', () => {
     fs.writeFileSync(path.join(real, 'shell.sh'), '');
     // A junction on Windows, a symlink elsewhere (where the type is ignored).
     fs.symlinkSync(real, path.join(dir, 'linked'), 'junction');
-    expect(physicalPath(`${path.join(dir, 'linked')}/shell.sh`), 'the real folder, then the name').toBe(`${fs.realpathSync(real)}/shell.sh`);
+    assert.strictEqual(physicalPath(`${path.join(dir, 'linked')}/shell.sh`), `${fs.realpathSync(real)}/shell.sh`, 'the real folder, then the name');
   });
 
   test("a link to a file keeps the link's own folder and name", { skip: skipWithoutFileLink() }, () => {
@@ -741,11 +733,11 @@ describe('the physical path, physicalPath in workflow/lib/platform.js', () => {
     fs.mkdirSync(here);
     fs.writeFileSync(path.join(away, 'target.sh'), '');
     fs.symlinkSync(path.join(away, 'target.sh'), path.join(here, 'link.sh'), 'file');
-    expect(physicalPath(`${here}/link.sh`), "the link's folder and name, never the target's").toBe(`${fs.realpathSync(here)}/link.sh`);
+    assert.strictEqual(physicalPath(`${here}/link.sh`), `${fs.realpathSync(here)}/link.sh`, "the link's folder and name, never the target's");
   });
 
   test('a folder that is not there: null', () => {
-    expect(physicalPath(`${mkTmp('twins-physical-')}/missing/shell.sh`), 'no physical path').toBe(null);
+    assert.strictEqual(physicalPath(`${mkTmp('twins-physical-')}/missing/shell.sh`), null, 'no physical path');
   });
 });
 
@@ -778,8 +770,7 @@ describe('the atomic link, link and mvLink in workflow/lib/link.js',
         const answer = linkJs().link(target, address);
         return `${state}: ${answer} ${whatsAt(address)}; folder ${whatsAt(dir)}; other ${whatsAt(other)}`;
       });
-      expect(JSON.stringify(node), 'every address now the link to the target, nothing else beside it')
-        .toBe(JSON.stringify(Object.keys(STATES).map((state) => `${state}: true link -> ${target}; folder dir address; other dir `)));
+      assert.deepStrictEqual(node, Object.keys(STATES).map((state) => `${state}: true link -> ${target}; folder dir address; other dir `), 'every address now the link to the target, nothing else beside it');
     });
 
     test('mvLink moves a link onto each address, never into a folder an address points at, and answers false with no link to move', () => {
@@ -798,11 +789,10 @@ describe('the atomic link, link and mvLink in workflow/lib/link.js',
         const answer = linkJs().mvLink(from, to);
         return `${state}: ${answer} ${whatsAt(to)}; folder ${whatsAt(dir)}; other ${whatsAt(other)}`;
       });
-      expect(JSON.stringify(node), 'the link takes each address\'s place, the folder it pointed at untouched; with none, nothing moves')
-        .toBe(JSON.stringify([
+      assert.deepStrictEqual(node, [
           ...STATES.slice(0, 3).map((state) => `${state}: true link -> target; folder dir to; other dir `),
           'gone: false none; folder dir ; other dir ',
-        ]));
+        ], 'the link takes each address\'s place, the folder it pointed at untouched; with none, nothing moves');
     });
   });
 
@@ -828,11 +818,10 @@ describe('the safe JSON edit, editJson in workflow/lib/write.js', () => {
       const answer = editJson(file, change);
       return [name, answer, fs.readFileSync(file, 'utf8'), modeOf(file), whatsAt(dir)];
     });
-    expect(JSON.stringify(node), 'each edit\'s answer, bytes, mode and folder')
-      .toBe(JSON.stringify([
+    assert.deepStrictEqual(node, [
         ['a change that fails', false, '{"a":1}', MODE, 'dir settings.json'],
         ['a file that is no JSON', false, '{"a":', MODE, 'dir settings.json'],
-      ]));
+      ], 'each edit\'s answer, bytes, mode and folder');
   });
 });
 
@@ -877,24 +866,23 @@ describe('twins: the kit\'s hooks folder, wk_githooks_kit, wk_githooks_kitlike a
     const { base, pairs } = world();
     const shell = bashPairs(sources, 'wk_githooks_kit', shellArgs(pairs));
     const kits = pairs.flatMap(([name], i) => (shell[i] === null ? [] : [name]));
-    expect(kits.join(', '), 'the kit\'s folder in any spelling, nothing else').toBe('kit, relative, engine link');
+    assert.deepStrictEqual(kits, ['kit', 'relative', 'engine link'], 'the kit\'s folder in any spelling, nothing else');
     const kit = shellPath(path.join(base, 'kit'));
-    expect(shell.slice(0, 3).every((s) => samePath(s, kit, process.platform)), `each the physical kit root, got: ${shell.slice(0, 3)}`).toBe(true);
+    assert.strictEqual(shell.slice(0, 3).every((s) => samePath(s, kit, process.platform)), true, `each the physical kit root, got: ${shell.slice(0, 3)}`);
     const { githooksKit } = participationJs();
     const differ = pairs.flatMap(([name, root, folder], i) => {
       const node = githooksKit(root, folder);
       const same = shell[i] === null || node === null ? shell[i] === node : samePath(shell[i], node, process.platform);
       return same ? [] : [`${name}: bash ${JSON.stringify(shell[i])}, node ${JSON.stringify(node)}`];
     });
-    expect(differ.join('; '), 'the folders wk_githooks_kit and githooksKit answer differently').toBe('');
+    assert.deepStrictEqual(differ, [], 'the folders wk_githooks_kit and githooksKit answer differently');
   });
 
   test('wk_githooks_kitlike and githooksKitlike read the same folders as a kit\'s, spelled as one and gone included', () => {
     const { pairs } = world();
     const shell = bashPairs(sources, 'wk_githooks_kitlike', shellArgs(pairs)).map((out) => out !== null);
     const kitlike = pairs.flatMap(([name], i) => (shell[i] ? [name] : []));
-    expect(kitlike.join(', '), 'a kit\'s folder, and a kit spelling that is gone')
-      .toBe(['kit', 'relative', 'engine link', 'gone kit', 'gone engine', 'gone relative', ...(IS_WINDOWS ? [] : ['dangling'])].join(', '));
+    assert.deepStrictEqual(kitlike, ['kit', 'relative', 'engine link', 'gone kit', 'gone engine', 'gone relative', ...(IS_WINDOWS ? [] : ['dangling'])], 'a kit\'s folder, and a kit spelling that is gone');
     const { githooksKitlike } = participationJs();
     // The folder in git's spelling, the core.hooksPath value the heal hands it.
     agree(pairs.map((_, i) => i), shell, (i) => githooksKitlike(pairs[i][1], gitPath(pairs[i][2])), `wk_githooks_kitlike against githooksKitlike (by index into ${pairs.map(([n]) => n).join(', ')})`);
@@ -906,8 +894,7 @@ describe('twins: the kit\'s hooks folder, wk_githooks_kit, wk_githooks_kitlike a
       'workflow/githooks', '/a/workflow/githooks/', '/a/workflow/githooks2', '/a/other/githooks', 'C:\\x\\workkit\\githooks', '.git/hooks', '',
     ];
     const shell = bashAnswers(sources, 'wk_githooks_spelled', FOLDERS);
-    expect(JSON.stringify(shell), 'a path ending in a kit\'s or the engine link\'s hooks folder, after a slash')
-      .toBe(JSON.stringify([true, true, true, true, false, false, false, false, false, false, false]));
+    assert.deepStrictEqual(shell, [true, true, true, true, false, false, false, false, false, false, false], 'a path ending in a kit\'s or the engine link\'s hooks folder, after a slash');
     const { githooksSpelled } = participationJs();
     agree(FOLDERS, shell, (f) => githooksSpelled(f), 'wk_githooks_spelled against githooksSpelled');
   });
@@ -918,11 +905,11 @@ describe('twins: git\'s value-taking global options, VALUE_FLAGS in workflow/git
     const pieces = scriptPieces(path.join(KIT, 'workflow', 'gitshim', 'git'), ['VALUE_FLAGS']);
     const res = spawnSystemBash([...NO_RC, '-c', `. "${pieces}"; printf '%s\\n' "\${VALUE_FLAGS[@]}"`],
       { env: { PATH: SYSTEM_PATH }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-    expect(res.status, `the shell printed its list, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `the shell printed its list, stderr: ${res.stderr}`);
     const listed = res.stdout.replace(/\r/g, '').split('\n').filter(Boolean);
     const { GIT_VALUE_FLAGS } = mods('tree-guard');
-    expect(GIT_VALUE_FLAGS instanceof Set, 'tree-guard.js exports GIT_VALUE_FLAGS as a set').toBeTruthy();
-    expect(JSON.stringify([...listed].sort()), 'the shim\'s VALUE_FLAGS and the exported set').toBe(JSON.stringify([...GIT_VALUE_FLAGS].sort()));
+    assert.ok(GIT_VALUE_FLAGS instanceof Set, 'tree-guard.js exports GIT_VALUE_FLAGS as a set');
+    assert.deepStrictEqual([...listed].sort(), [...GIT_VALUE_FLAGS].sort(), 'the shim\'s VALUE_FLAGS and the exported set');
   });
 });
 
@@ -982,7 +969,7 @@ describe('the real tool, the git and gh shims\' PATH walk', () => {
       });
     });
     const want = ROWS.map(([, pick]) => pick);
-    expect(said, `the folder whose tool ran, git's then gh's, by index into ${JSON.stringify(ROWS.map(([names]) => names))}`).toEqual([want, want]);
+    assert.deepStrictEqual(said, [want, want], `the folder whose tool ran, git's then gh's, by index into ${JSON.stringify(ROWS.map(([names]) => names))}`);
   });
 
   test('each shim reached through a chain of links, one relative and one absolute, runs from its own kit: git\'s judge refuses a discard, gh walks on to the tool after the chain', { skip: skipWithoutFileLink() }, () => {
@@ -1002,12 +989,12 @@ describe('the real tool, the git and gh shims\' PATH walk', () => {
       });
     };
     const git = ran('git', path.join(KIT, 'workflow', 'gitshim', 'git'), 'git reset --hard', { CLAUDECODE: '1' });
-    expect(git.status, `git: exit 1, stderr: ${git.stderr}`).toBe(1);
-    expect(git.stderr.includes('tree-guard: BLOCKED'), `git: the kit's judge refused, got: ${git.stderr}`).toBeTruthy();
-    expect(git.stdout, 'git: the reset never ran').toBe('');
-    expect(fs.readFileSync(path.join(w.repo, 'app.js'), 'utf8'), 'git: the edit is still there').toBe('const x = 2;\n');
+    assert.strictEqual(git.status, 1, `git: exit 1, stderr: ${git.stderr}`);
+    assert.ok(git.stderr.includes('tree-guard: BLOCKED'), `git: the kit's judge refused, got: ${git.stderr}`);
+    assert.strictEqual(git.stdout, '', 'git: the reset never ran');
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'app.js'), 'utf8'), 'const x = 2;\n', 'git: the edit is still there');
     const gh = ran('gh', path.join(KIT, 'workflow', 'identity', 'gh'), 'gh --version', {});
-    expect(`${gh.status} ${gh.stdout.replace(/\r/g, '')}`, `gh: the tool after the chain, stderr: ${gh.stderr}`).toBe('0 after\n');
+    assert.strictEqual(`${gh.status} ${gh.stdout.replace(/\r/g, '')}`, '0 after\n', `gh: the tool after the chain, stderr: ${gh.stderr}`);
   });
 });
 
@@ -1031,10 +1018,8 @@ describe('the terminal questions and the spinner, workflow/lib/flows.js and spin
       }
       return { answers: answers.join(''), said };
     };
-    expect(JSON.stringify(await nodeOf('y')), 'under yes: Enter is yes, Yes and x are no, a closed stdin no, the hint [Y/n], a newline after the closed read')
-      .toBe(JSON.stringify({ answers: '11110000100', said: `${`${QUESTION} [Y/n] `.repeat(ANSWERS.length + 1)}\n` }));
-    expect(JSON.stringify(await nodeOf('n')), 'under no: Enter is no, the hint [y/N]')
-      .toBe(JSON.stringify({ answers: '11110000000', said: `${`${QUESTION} [y/N] `.repeat(ANSWERS.length + 1)}\n` }));
+    assert.deepStrictEqual(await nodeOf('y'), { answers: '11110000100', said: `${`${QUESTION} [Y/n] `.repeat(ANSWERS.length + 1)}\n` }, 'under yes: Enter is yes, Yes and x are no, a closed stdin no, the hint [Y/n], a newline after the closed read');
+    assert.deepStrictEqual(await nodeOf('n'), { answers: '11110000000', said: `${`${QUESTION} [y/N] `.repeat(ANSWERS.length + 1)}\n` }, 'under no: Enter is no, the hint [y/N]');
   });
 
   test('openUrl hands the URL to one opener, and with none prints the pointer, plain and styled', () => {
@@ -1054,13 +1039,12 @@ describe('the terminal questions and the spinner, workflow/lib/flows.js and spin
     };
     const opener = say({ stubs: true });
     const ran = Object.values(opener.opened).filter((calls) => calls.length);
-    expect(JSON.stringify(ran), `one opener ran, once, with the URL, got: ${JSON.stringify(opener)}`).toBe(JSON.stringify([[[URL]]]));
-    expect(opener.err, 'and nothing is said').toBe('');
+    assert.deepStrictEqual(ran, [[[URL]]], `one opener ran, once, with the URL, got: ${JSON.stringify(opener)}`);
+    assert.strictEqual(opener.err, '', 'and nothing is said');
     const POINTER = '(no browser could be launched: open the URL above by hand)';
     const none = { open: [], 'xdg-open': [] };
-    expect(JSON.stringify(say({ stubs: false })), 'with no opener: the pointer line').toBe(JSON.stringify({ err: `${POINTER}\n`, opened: none }));
-    expect(JSON.stringify(say({ stubs: false, vars: { ...COLORED, ...INDENTED } })), 'styled: dim, at the indent')
-      .toBe(JSON.stringify({ err: `  \x1b[0;90m${POINTER}\x1b[0m\n`, opened: none }));
+    assert.deepStrictEqual(say({ stubs: false }), { err: `${POINTER}\n`, opened: none }, 'with no opener: the pointer line');
+    assert.deepStrictEqual(say({ stubs: false, vars: { ...COLORED, ...INDENTED } }), { err: `  \x1b[0;90m${POINTER}\x1b[0m\n`, opened: none }, 'styled: dim, at the indent');
   });
 
   // The seconds count is the clock's, so every frame reads as one.
@@ -1071,27 +1055,27 @@ describe('the terminal questions and the spinner, workflow/lib/flows.js and spin
     styled: ['⠋', '⠙', '⠹'].map((f) => `  \x1b[0;36m${f}\x1b[0m ${words} \x1b[0;90m(Ns)\x1b[0m`),
   });
 
-  test('spin draws its first frames in order, plain and styled at the indent', async () => {
+  test('spin draws its first frames in order, plain and styled at the indent', async (t) => {
     const want = framesOf(MESSAGE);
     for (const [name, vars] of [['plain', {}], ['styled', { ...COLORED, ...INDENTED }]]) {
-      const node = await driveSpin('call', { env: homeEnv(mkTmp('twins-spin-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', ...vars }), frames: 3 });
-      expect(JSON.stringify(anySeconds(framesIn(node.stderr))), `${name}: spin's first frames`).toBe(JSON.stringify(want[name]));
+      const node = await driveSpin(t, 'call', { env: homeEnv(mkTmp('twins-spin-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', ...vars }), frames: 3 });
+      assert.deepStrictEqual(anySeconds(framesIn(node.stderr)), want[name], `${name}: spin's first frames`);
     }
   });
 
-  test('poll draws its first countdown frames in order, plain and styled at the indent', async () => {
+  test('poll draws its first countdown frames in order, plain and styled at the indent', async (t) => {
     const want = framesOf(`${POLL_MESSAGE}...`);
     for (const [name, vars] of [['plain', {}], ['styled', { ...COLORED, ...INDENTED }]]) {
-      const node = await drivePoll('s', { env: homeEnv(mkTmp('twins-poll-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', ...vars }), frames: 3 });
-      expect(JSON.stringify(anySeconds(node.frames)), `${name}: poll's first frames`).toBe(JSON.stringify(want[name]));
+      const node = await drivePoll(t, 's', { env: homeEnv(mkTmp('twins-poll-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', ...vars }), frames: 3 });
+      assert.deepStrictEqual(anySeconds(node.frames), want[name], `${name}: poll's first frames`);
     }
   });
 
-  test('spin prints one line with the frames off, plain, at the indent and none under QUIET=1', async () => {
+  test('spin prints one line with the frames off, plain, at the indent and none under QUIET=1', async (t) => {
     const LINES = { plain: `⏳ ${MESSAGE}...\nafter\n`, indented: `  ⏳ ${MESSAGE}...\nafter\n`, quiet: 'after\n' };
     for (const [name, vars] of [['plain', {}], ['indented', INDENTED], ['quiet', { QUIET: '1' }]]) {
-      const node = await driveSpin('call', { env: homeEnv(mkTmp('twins-spin-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '0', ...vars }) });
-      expect(node.stderr, `${name}: spin's stderr`).toBe(LINES[name]);
+      const node = await driveSpin(t, 'call', { env: homeEnv(mkTmp('twins-spin-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '0', ...vars }) });
+      assert.strictEqual(node.stderr, LINES[name], `${name}: spin's stderr`);
     }
   });
 });

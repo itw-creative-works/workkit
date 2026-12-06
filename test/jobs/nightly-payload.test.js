@@ -6,7 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { describe, test, expect, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, gitPath, homeEnv, shellPath,
 } = require('../lib/platform');
@@ -89,10 +90,10 @@ describe('jobs/nightly-payload: the transcript index', () => {
       { project: 'repo-b', name: 'yesterday.jsonl', agoHours: 30 },
     ]);
     const index = indexIn(root);
-    expect(index.length, 'the day-old transcript is out of the window').toBe(1);
+    assert.strictEqual(index.length, 1, 'the day-old transcript is out of the window');
     // The index carries the path the way the platform joins one, so the tail
     // this compares against is joined the same way.
-    expect(index[0].path.endsWith(path.join('repo-a', 'fresh.jsonl')), `the fresh one is in: ${index[0].path}`).toBeTruthy();
+    assert.ok(index[0].path.endsWith(path.join('repo-a', 'fresh.jsonl')), `the fresh one is in: ${index[0].path}`);
     cleanup(root);
   });
 
@@ -103,9 +104,9 @@ describe('jobs/nightly-payload: the transcript index', () => {
       { project: 'repo-b', name: 'middle.jsonl', agoHours: 6, bytes: 4000 },
     ]);
     const index = indexIn(root);
-    expect(index.map((t) => path.basename(t.path)).join(','), 'ordered by mtime').toBe('newest.jsonl,middle.jsonl,older.jsonl');
-    expect(index[0].bytes, 'the size rides along: a 10 MB file is skipped by size alone').toBe(400);
-    expect(index[0].modifiedAt, 'and the mtime as ISO').toBe(new Date(NOW - HOUR).toISOString());
+    assert.deepStrictEqual(index.map((t) => path.basename(t.path)), ['newest.jsonl', 'middle.jsonl', 'older.jsonl'], 'ordered by mtime');
+    assert.strictEqual(index[0].bytes, 400, 'the size rides along: a 10 MB file is skipped by size alone');
+    assert.strictEqual(index[0].modifiedAt, new Date(NOW - HOUR).toISOString(), 'and the mtime as ISO');
     cleanup(root);
   });
 
@@ -114,12 +115,12 @@ describe('jobs/nightly-payload: the transcript index', () => {
     fs.writeFileSync(path.join(root, 'repo-a', 'notes.md'), 'not a transcript');
     fs.writeFileSync(path.join(root, 'loose.jsonl'), 'not in a project');
     const index = indexIn(root);
-    expect(index.length, `one transcript: ${index.map((t) => t.path).join(', ')}`).toBe(1);
+    assert.strictEqual(index.length, 1, `one transcript: ${index.map((t) => t.path).join(', ')}`);
     cleanup(root);
   });
 
   test('a missing projects root is an empty index, not a crash', () => {
-    expect(indexIn('/nonexistent/projects').length, 'a machine with no transcripts still gets a payload').toBe(0);
+    assert.strictEqual(indexIn('/nonexistent/projects').length, 0, 'a machine with no transcripts still gets a payload');
   });
 
   test('WORKKIT_CLAUDE_PROJECTS overrides the root', () => {
@@ -127,7 +128,7 @@ describe('jobs/nightly-payload: the transcript index', () => {
     const restore = savedEnv(['WORKKIT_CLAUDE_PROJECTS']);
     process.env.WORKKIT_CLAUDE_PROJECTS = root;
     try {
-      expect(transcriptIndex({ home: '/nonexistent', now: NOW }).length, 'the env seam points the walk at the fixture').toBe(1);
+      assert.strictEqual(transcriptIndex({ home: '/nonexistent', now: NOW }).length, 1, 'the env seam points the walk at the fixture');
     } finally {
       restore();
     }
@@ -139,12 +140,12 @@ describe('jobs/nightly-payload: the day’s commits', () => {
   test('a real repo’s commits arrive with their shas and subjects', () => {
     const world = mkRepos();
     const out = commitsIn(world);
-    expect(out.length, `the one opted-in repo: ${JSON.stringify(out)}`).toBe(1);
-    expect(out[0].repo, 'named').toBe('fixture');
-    expect(out[0].slug, 'and slugged').toBe('ITW-Creative-Works/fixture');
-    expect(out[0].commits.length, 'both of today’s commits').toBe(2);
-    expect(out[0].commits[0].subject, 'newest first, as git logs it').toBe('fix: the second thing');
-    expect(/^[0-9a-f]{7,}$/.test(out[0].commits[0].sha), `with a sha: ${out[0].commits[0].sha}`).toBeTruthy();
+    assert.strictEqual(out.length, 1, `the one opted-in repo: ${JSON.stringify(out)}`);
+    assert.strictEqual(out[0].repo, 'fixture', 'named');
+    assert.strictEqual(out[0].slug, 'ITW-Creative-Works/fixture', 'and slugged');
+    assert.strictEqual(out[0].commits.length, 2, 'both of today’s commits');
+    assert.strictEqual(out[0].commits[0].subject, 'fix: the second thing', 'newest first, as git logs it');
+    assert.match(out[0].commits[0].sha, /^[0-9a-f]{7,}$/, `with a sha: ${out[0].commits[0].sha}`);
     cleanup(world.root);
   });
 
@@ -154,7 +155,7 @@ describe('jobs/nightly-payload: the day’s commits', () => {
       if (args.includes('log')) return '';
       return passThrough(cmd, args);
     });
-    expect(out.length, 'a quiet repo is not a line in the payload').toBe(0);
+    assert.strictEqual(out.length, 0, 'a quiet repo is not a line in the payload');
     cleanup(world.root);
   });
 
@@ -164,8 +165,8 @@ describe('jobs/nightly-payload: the day’s commits', () => {
       if (args.includes('log')) throw new Error('not a git repository');
       return passThrough(cmd, args);
     });
-    expect(out.length, 'the repo still appears').toBe(1);
-    expect(/git log failed: not a git repository/.test(out[0].error), `carrying why: ${out[0].error}`).toBeTruthy();
+    assert.strictEqual(out.length, 1, 'the repo still appears');
+    assert.match(out[0].error, /git log failed: not a git repository/, `carrying why: ${out[0].error}`);
     cleanup(world.root);
   });
 
@@ -179,7 +180,7 @@ describe('jobs/nightly-payload: the day’s commits', () => {
       }
       return passThrough(cmd, args);
     });
-    expect(since, 'one window for both halves of the payload').toBe('--since=24 hours ago');
+    assert.strictEqual(since, '--since=24 hours ago', 'one window for both halves of the payload');
     cleanup(world.root);
   });
 });
@@ -195,11 +196,11 @@ describe('jobs/nightly-payload: composition', () => {
       exec: passThrough,
       now: NOW,
     });
-    expect(out.quiet, 'there is a day to reflect on').toBe(false);
-    expect(out.transcripts.length, 'the index rode along').toBe(1);
-    expect(out.commits.length, 'and the commits').toBe(1);
-    expect(out.window.since, 'the window is stated in the payload').toBe(new Date(NOW - 24 * HOUR).toISOString());
-    expect(out.generatedAt, 'stamped from the injected clock').toBe(new Date(NOW).toISOString());
+    assert.strictEqual(out.quiet, false, 'there is a day to reflect on');
+    assert.strictEqual(out.transcripts.length, 1, 'the index rode along');
+    assert.strictEqual(out.commits.length, 1, 'and the commits');
+    assert.strictEqual(out.window.since, new Date(NOW - 24 * HOUR).toISOString(), 'the window is stated in the payload');
+    assert.strictEqual(out.generatedAt, new Date(NOW).toISOString(), 'stamped from the injected clock');
     cleanup(world.root);
     cleanup(projects);
   });
@@ -211,9 +212,9 @@ describe('jobs/nightly-payload: composition', () => {
       exec: () => { throw new Error('never called'); },
       now: NOW,
     });
-    expect(out.quiet, 'the runner short-circuits on this').toBe(true);
-    expect(out.transcripts.length, 'nothing to read').toBe(0);
-    expect(out.commits.length, 'and nothing landed').toBe(0);
+    assert.strictEqual(out.quiet, true, 'the runner short-circuits on this');
+    assert.strictEqual(out.transcripts.length, 0, 'nothing to read');
+    assert.strictEqual(out.commits.length, 0, 'and nothing landed');
   });
 });
 
@@ -223,10 +224,10 @@ describe('jobs/nightly-payload: the instruction', () => {
     let cursor = -1;
     for (const section of sections) {
       const at = INSTRUCTION.indexOf(section);
-      expect(at > cursor, `${section} is named, after the one before it`).toBeTruthy();
+      assert.ok(at > cursor, `${section} is named, after the one before it`);
       cursor = at;
     }
-    expect(/EXACTLY these four\s+sections/.test(INSTRUCTION), 'and they are the only four').toBeTruthy();
+    assert.match(INSTRUCTION, /EXACTLY these four\s+sections/, 'and they are the only four');
   });
 });
 
@@ -241,11 +242,11 @@ describe('jobs/nightly-payload: what is printed', () => {
       env: homeEnv(home, { ...process.env, WORKKIT_CLAUDE_PROJECTS: path.join(home, 'projects') }),
     });
     cleanup(home);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.startsWith(INSTRUCTION), 'stdout leads with the instruction').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.ok(res.stdout.startsWith(INSTRUCTION), 'stdout leads with the instruction');
     const parsed = JSON.parse(res.stdout.slice(INSTRUCTION.length));
-    expect(Array.isArray(parsed.transcripts), 'and carries the index').toBeTruthy();
-    expect(Array.isArray(parsed.commits), 'and the commits').toBeTruthy();
+    assert.ok(Array.isArray(parsed.transcripts), 'and carries the index');
+    assert.ok(Array.isArray(parsed.commits), 'and the commits');
   });
 
   // The index reads HOME before any transcript or repo. PATH is node's folder
@@ -261,10 +262,10 @@ describe('jobs/nightly-payload: what is printed', () => {
       env: homeEnv(dir, { ...process.env, PATH: NODE_DIR, WORKKIT_CLAUDE_PROJECTS: path.join(dir, 'projects') }),
     });
     cleanup(dir);
-    expect(res.status, `exit 1, got: ${res.stdout}${res.stderr}`).toBe(1);
-    expect(res.stdout, 'nothing on stdout').toBe('');
-    expect(res.stderr, 'the one line').toBe(`workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`);
-    expect(/^ {4}at /m.test(res.stderr), `no stack line, got: ${res.stderr}`).toBe(false);
+    assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
+    assert.strictEqual(res.stdout, '', 'nothing on stdout');
+    assert.strictEqual(res.stderr, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
   });
 });
 
@@ -277,19 +278,19 @@ describe('jobs/nightly-payload: the rollups', () => {
       { title: 'daily: 2026-07-26', createdAt: '2026-07-26T09:00:00Z', body: '## Went well\nSpecced.' },
     ];
     const payload = composeRollup(prior, { cadence: 'weekly', generatedAt: '2026-07-28T09:00:00Z' });
-    expect(payload.cadence, 'it knows which period it is').toBe('weekly');
-    expect(payload.quiet, 'and that there was something to roll up').toBe(false);
-    expect(payload.summaries.length, 'carrying every summary it was given').toBe(2);
+    assert.strictEqual(payload.cadence, 'weekly', 'it knows which period it is');
+    assert.strictEqual(payload.quiet, false, 'and that there was something to roll up');
+    assert.strictEqual(payload.summaries.length, 2, 'carrying every summary it was given');
 
     const text = renderRollup(payload);
-    expect(text.startsWith(rollupInstruction('weekly')), 'the instruction is first').toBeTruthy();
-    expect(/WEEKLY SUMMARY/.test(text), 'and names the cadence it is asking for').toBeTruthy();
-    expect(JSON.parse(text.slice(rollupInstruction('weekly').length)).summaries.length, 'the payload round-trips').toBe(2);
+    assert.ok(text.startsWith(rollupInstruction('weekly')), 'the instruction is first');
+    assert.match(text, /WEEKLY SUMMARY/, 'and names the cadence it is asking for');
+    assert.strictEqual(JSON.parse(text.slice(rollupInstruction('weekly').length)).summaries.length, 2, 'the payload round-trips');
   });
 
   test('a period with nothing published is quiet, not invented', () => {
-    expect(composeRollup([], { cadence: 'monthly' }).quiet, 'an empty period says so').toBe(true);
-    expect(composeRollup(null, { cadence: 'monthly' }).summaries.length, 'and unreadable input is empty, never a guess').toBe(0);
+    assert.strictEqual(composeRollup([], { cadence: 'monthly' }).quiet, true, 'an empty period says so');
+    assert.strictEqual(composeRollup(null, { cadence: 'monthly' }).summaries.length, 0, 'and unreadable input is empty, never a guess');
   });
 
   test('run as a script, --cadence reads the prior summaries from stdin', () => {
@@ -301,15 +302,15 @@ describe('jobs/nightly-payload: the rollups', () => {
       env: homeEnv(home, { ...process.env }),
     });
     cleanup(home);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(res.stdout.startsWith(rollupInstruction('weekly')), 'stdout leads with the rollup instruction').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.ok(res.stdout.startsWith(rollupInstruction('weekly')), 'stdout leads with the rollup instruction');
     const parsed = JSON.parse(res.stdout.slice(rollupInstruction('weekly').length));
-    expect(parsed.summaries[0].body, 'and carries what stdin handed it').toBe('a day');
+    assert.strictEqual(parsed.summaries[0].body, 'a day', 'and carries what stdin handed it');
   });
 
   test('an unknown cadence is refused rather than guessed', () => {
     const res = spawnSync(process.execPath, [SCRIPT, '--cadence', 'hourly'], { encoding: 'utf8', input: '[]', timeout: SPAWN_DEADLINE });
-    expect(res.status, 'exit 1').toBe(1);
-    expect(/unknown cadence hourly/.test(res.stderr), `it names what it did not understand, got: ${res.stderr}`).toBeTruthy();
+    assert.strictEqual(res.status, 1, 'exit 1');
+    assert.match(res.stderr, /unknown cadence hourly/, `it names what it did not understand, got: ${res.stderr}`);
   });
 });

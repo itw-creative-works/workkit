@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 // workflow/review/mark.js (`workkit review mark [full]`): record that the
-// workkit:review skill ran on this repo, keyed on the repo root, and print the
-// marker's path; `full` (the whole panel ran) writes the full-panel marker
-// covers.js reads as well. The paths are the ones the hooks read.
+// workkit:review skill ran on this repo in the one review marker, keyed on the
+// repo root, and print its path. `full` (the whole panel ran) writes the time
+// now as its text, which covers.js reads; a light run keeps the text it holds.
 
 const { repoRoot } = require('../lib/git');
 const { sayAs } = require('../lib/say');
 const { writeMarker } = require('../lib/lock');
+const { readOrNull } = require('../lib/read');
 const { home } = require('../lib/records');
-const { reviewMarkerPath, reviewFullMarkerPath } = require('../../hooks/mods/markers.js');
+const { reviewMarkerPath } = require('../../hooks/mods/markers.js');
 
 const say = sayAs('review-marker');
 
 /**
- * Write the review marker, and with `full` the full-panel marker after it,
- * each path printed once written.
+ * Write the review marker, its text the full panel's time with `full`, else
+ * the text it already holds, and print its path once written.
  * @param {string[]} argv the verb's arguments
  * @returns {Promise<number>} the exit code
  */
@@ -28,12 +29,9 @@ const main = async ([arg = '']) => {
     say(`unknown argument ${arg} (usage: workkit review mark [full])`);
     return 1;
   }
-  const paths = arg === 'full' ? [reviewMarkerPath, reviewFullMarkerPath] : [reviewMarkerPath];
-  for (const pathOf of paths) {
-    const marker = await pathOf(root, home());
-    writeMarker(marker, home());
-    process.stdout.write(`${marker}\n`);
-  }
+  const marker = await reviewMarkerPath(root, home());
+  writeMarker(marker, home(), arg === 'full' ? String(Date.now()) : readOrNull(marker) ?? '');
+  process.stdout.write(`${marker}\n`);
   return 0;
 };
 

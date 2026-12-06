@@ -3,11 +3,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run,
+  describe, test, mkTmp, run,
 } = require('../lib/harness');
 const { jsPath, nodeTempEnv } = require('../lib/platform');
-const { caught } = require('../lib/caught');
 const { withScratch } = require('../../workflow/lib/scratch');
 
 const SCRATCH = path.join(__dirname, '..', '..', 'workflow', 'lib', 'scratch.js');
@@ -20,22 +20,21 @@ describe('scratch.js: withScratch', () => {
       fs.writeFileSync(path.join(scratch, 'note'), 'x');
       return 'the answer';
     }, 'suite-index.');
-    expect(out, 'what the run handed back').toBe('the answer');
-    expect(path.basename(seen).startsWith('suite-index.'), `the folder carries the prefix: ${seen}`).toBe(true);
-    expect(fs.existsSync(seen), 'and is gone once the run is over, its files with it').toBe(false);
+    assert.strictEqual(out, 'the answer', 'what the run handed back');
+    assert.strictEqual(path.basename(seen).startsWith('suite-index.'), true, `the folder carries the prefix: ${seen}`);
+    assert.strictEqual(fs.existsSync(seen), false, 'and is gone once the run is over, its files with it');
     let plain = null;
     withScratch((scratch) => { plain = scratch; });
-    expect(path.basename(plain).startsWith('workkit.'), `no prefix given is the kit's own: ${plain}`).toBe(true);
+    assert.strictEqual(path.basename(plain).startsWith('workkit.'), true, `no prefix given is the kit's own: ${plain}`);
   });
 
-  test('a run that throws still has its folder removed, and the throw reaches the caller', async () => {
+  test('a run that throws still has its folder removed, and the throw reaches the caller', () => {
     let seen = null;
-    const err = await caught(() => withScratch((scratch) => {
+    assert.throws(() => withScratch((scratch) => {
       seen = scratch;
       throw new Error('the run broke');
-    }));
-    expect(err && err.message, 'the run\'s own error').toBe('the run broke');
-    expect(fs.existsSync(seen), `the folder went anyway: ${seen}`).toBe(false);
+    }), { message: 'the run broke' }, 'the run\'s own error');
+    assert.strictEqual(fs.existsSync(seen), false, `the folder went anyway: ${seen}`);
   });
 
   test('an async run keeps its folder until its promise settles, a rejection included', async () => {
@@ -47,27 +46,31 @@ describe('scratch.js: withScratch', () => {
       await held;
       return 'settled';
     });
-    expect(fs.existsSync(seen), 'the folder is there while the run waits').toBe(true);
+    assert.strictEqual(fs.existsSync(seen), true, 'the folder is there while the run waits');
     release();
-    expect(await answer, 'what the run resolved with').toBe('settled');
-    expect(fs.existsSync(seen), 'and gone once it settled').toBe(false);
+    assert.strictEqual(await answer, 'settled', 'what the run resolved with');
+    assert.strictEqual(fs.existsSync(seen), false, 'and gone once it settled');
 
     let rejected = null;
-    const err = await caught(() => withScratch(async (scratch) => {
+    await assert.rejects(withScratch(async (scratch) => {
       rejected = scratch;
       throw new Error('the async run broke');
-    }));
-    expect(err && err.message, 'the rejection reaches the caller').toBe('the async run broke');
-    expect(fs.existsSync(rejected), `the folder went anyway: ${rejected}`).toBe(false);
+    }), { message: 'the async run broke' }, 'the rejection reaches the caller');
+    assert.strictEqual(fs.existsSync(rejected), false, `the folder went anyway: ${rejected}`);
   });
 
-  test('no folder can be made: null, and the run is never called', () => {
+  test('no folder can be made: null, or what unmade answers given mkdtemp\'s error, and the run is never called', () => {
     const missing = path.join(mkTmp('lib-scratch-'), 'not-there');
-    const script = `const a = require(${jsPath(SCRATCH)}).withScratch(() => 'called'); process.stdout.write(JSON.stringify(a));`;
+    const script = [
+      `const { withScratch } = require(${jsPath(SCRATCH)});`,
+      "const plain = withScratch(() => 'called');",
+      "const told = withScratch(() => 'called', 'x.', (err) => err.code);",
+      'process.stdout.write(JSON.stringify([plain, told]));',
+    ].join('\n');
     const res = run(process.execPath, ['-e', script], {
       env: nodeTempEnv(missing, process.env),
     });
-    expect(res.status, `the call answered, stderr: ${res.stderr}`).toBe(0);
-    expect(JSON.parse(res.stdout), 'null, never what the run would have handed back').toBe(null);
+    assert.strictEqual(res.status, 0, `the call answered, stderr: ${res.stderr}`);
+    assert.deepStrictEqual(JSON.parse(res.stdout), [null, 'ENOENT'], 'null by default, else unmade\'s answer, never what the run would have handed back');
   });
 });

@@ -4,8 +4,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until, alive, pidIn, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, alive, pidIn, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const {
@@ -34,10 +35,10 @@ const renderedAgent = (world) => {
   const env = { ...world.env };
   delete env.WORKKIT_SCHEDULE_OK;
   const res = spawnSync(process.execPath, [entry], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
-  expect(res.status, `the installer rendered the agent: ${res.stdout}${res.stderr}`).toBe(0);
+  assert.strictEqual(res.status, 0, `the installer rendered the agent: ${res.stdout}${res.stderr}`);
   const file = path.join(world.home, 'Library', 'LaunchAgents', 'com.workkit.claude-daily.plist');
   const json = spawnSync('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' });
-  expect(json.status, `plutil read ${file}: ${json.stderr}`).toBe(0);
+  assert.strictEqual(json.status, 0, `plutil read ${file}: ${json.stderr}`);
   return JSON.parse(json.stdout);
 };
 
@@ -71,8 +72,8 @@ const recordMorningPid = (world) => {
   return pidFile;
 };
 
-/** Whether the morning whose pid `pidFile` holds started and has ended, by the shared deadline. */
-const morningEnded = (pidFile) => until(() => pidIn(pidFile) > 0 && !alive(pidIn(pidFile)));
+/** Waits, through the case's context `t`, until the morning whose pid `pidFile` holds started and has ended; `why` names it. */
+const morningEnded = (t, pidFile, why) => t.waitFor(() => assert.ok(pidIn(pidFile) > 0 && !alive(pidIn(pidFile)), why()), { timeout: SPAWN_DEADLINE });
 
 describe('jobs/morning (local)', () => {
   describe('jobs/morning (local): the folder it runs from', () => {
@@ -86,11 +87,11 @@ describe('jobs/morning (local)', () => {
       const pidFile = recordMorningPid(world);
       t.after(() => { const pid = pidIn(pidFile); if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL'); });
       const res = startAgent(world, agent);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(await morningEnded(pidFile), `the morning ran to its end: ${logsOf(world)}`).toBeTruthy();
-      expect(world.marker() !== null, `it reached its marker step: ${logsOf(world)}`).toBeTruthy();
-      expect(world.dispatched().length, `the day was handed to the cloud: ${fmtCalls(world.ghCalls())}`).toBe(1);
-      expect(JSON.parse(world.marker()).lastBrief, `and the marker read the board: ${logsOf(world)}`).toBe('2026-08-17');
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      await morningEnded(t, pidFile, () => `the morning ran to its end: ${logsOf(world)}`);
+      assert.notStrictEqual(world.marker(), null, `it reached its marker step: ${logsOf(world)}`);
+      assert.strictEqual(world.dispatched().length, 1, `the day was handed to the cloud: ${fmtCalls(world.ghCalls())}`);
+      assert.strictEqual(JSON.parse(world.marker()).lastBrief, '2026-08-17', `and the marker read the board: ${logsOf(world)}`);
       cleanup(world.root);
     });
 
@@ -110,11 +111,11 @@ describe('jobs/morning (local)', () => {
       t.after(() => { const pid = pidIn(pidFile); if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL'); });
 
       const res = startAgent(world, agent);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-      expect(await morningEnded(pidFile), `a morning ran to its end: ${logsOf(world)}`).toBeTruthy();
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      await morningEnded(t, pidFile, () => `a morning ran to its end: ${logsOf(world)}`);
       const ran = fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : '';
-      expect(ran !== '', `the second kit's morning ran: ${logsOf(world)}`).toBeTruthy();
-      expect(fs.realpathSync(ran), 'from the second kit\'s jobs folder').toBe(fs.realpathSync(path.join(second, 'jobs', 'morning.js')));
+      assert.notStrictEqual(ran, '', `the second kit's morning ran: ${logsOf(world)}`);
+      assert.strictEqual(fs.realpathSync(ran), fs.realpathSync(path.join(second, 'jobs', 'morning.js')), 'from the second kit\'s jobs folder');
       cleanup(world.root);
     });
   });
@@ -125,10 +126,10 @@ describe('jobs/morning (local)', () => {
       const world = mkWorld();
       withBarePath(world);
       const res = runJob(world, ['hello']);
-      expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       const seen = world.sendPaths();
-      expect(seen.length, `claude ran once: ${seen.join(' | ')}`).toBe(1);
-      expect(seen[0].split(':').includes('/usr/local/bin'), `the job's own PATH adds it: ${seen[0]}`).toBeTruthy();
+      assert.strictEqual(seen.length, 1, `claude ran once: ${seen.join(' | ')}`);
+      assert.ok(seen[0].split(':').includes('/usr/local/bin'), `the job's own PATH adds it: ${seen[0]}`);
       cleanup(world.root);
     });
 
@@ -146,15 +147,15 @@ describe('jobs/morning (local)', () => {
 
       const job = start(process.execPath, [SCRIPT, 'hello'], { env: world.env });
       t.after(() => job.end('SIGKILL'));
-      expect(await until(() => pidIn(sendPid) > 0), `the send started: ${job.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(pidIn(sendPid) > 0, `the send started: ${job.output()}`), { timeout: SPAWN_DEADLINE });
       const scratches = () => fs.readdirSync(temp).filter((name) => name.startsWith('morning-'));
-      expect(scratches().length, `the run's scratch folder is there while it sends: ${fs.readdirSync(temp).join(', ')}`).toBe(1);
+      assert.strictEqual(scratches().length, 1, `the run's scratch folder is there while it sends: ${fs.readdirSync(temp).join(', ')}`);
       // A sync send holds the morning until it ends, so the case ends it after the signal.
       process.kill(job.pid, 'SIGTERM');
       if (alive(pidIn(sendPid))) process.kill(pidIn(sendPid), 'SIGKILL');
       const { signal } = await job.done;
-      expect(signal, `the morning ended by the TERM: ${job.output()}`).toBe('SIGTERM');
-      expect(scratches(), `and its scratch folder is gone: ${job.output()}`).toEqual([]);
+      assert.strictEqual(signal, 'SIGTERM', `the morning ended by the TERM: ${job.output()}`);
+      assert.deepStrictEqual(scratches(), [], `and its scratch folder is gone: ${job.output()}`);
       cleanup(world.root);
     });
   });

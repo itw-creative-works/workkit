@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { samePath } = require('../../lib/platform');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
 const { cleanup, writeJson, write, mkPublishWorld, publish, fromPages } = require('./helpers');
@@ -24,12 +25,12 @@ describe('workflow/publish: the install after a manifest change', () => {
       name: 'workkit-tower-web', private: true, dependencies: { 'chart.js': '^4.0.0' },
     });
     const { code, out, err } = publish(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
     const installs = world.npms().filter(isInstall);
-    expect(installs.length, `one install for the manifest that moved: ${fmtCalls(installs)}`).toBe(before + 1);
+    assert.strictEqual(installs.length, before + 1, `one install for the manifest that moved: ${fmtCalls(installs)}`);
     // The stand-in's $PWD is the spelling Node handed it, native on Windows.
     const [cwd, ...argv] = installs[installs.length - 1];
-    expect(samePath(cwd, world.tower, process.platform) && eqArgv(argv, ['install']), `in the clone, which is the project the build runs out of, got: ${fmtCalls(installs.slice(-1))}`).toBe(true);
+    assert.strictEqual(samePath(cwd, world.tower, process.platform) && eqArgv(argv, ['install']), true, `in the clone, which is the project the build runs out of, got: ${fmtCalls(installs.slice(-1))}`);
     cleanup(world.root);
   });
 
@@ -40,14 +41,14 @@ describe('workflow/publish: the install after a manifest change', () => {
     // first sync composes one and that run does install, which is what makes
     // the second run's silence mean something.
     const before = world.npms().filter(isInstall).length;
-    expect(before, 'the first publish’s sync did write a manifest').toBe(1);
+    assert.strictEqual(before, 1, 'the first publish’s sync did write a manifest');
 
     write(path.join(world.app, 'targets', 'web', 'src', 'index.html'), '<html>a newer board</html>\n');
     const { code, out, err } = publish(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(world.npms().filter(isInstall).length, 'the ordinary morning does not reinstall the dependencies to publish a page').toBe(before);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(world.npms().filter(isInstall).length, before, 'the ordinary morning does not reinstall the dependencies to publish a page');
     const pages = fromPages(world);
-    expect(fs.readFileSync(path.join(pages, 'index.html'), 'utf8'), 'and the page still published').toBe('<html>a newer board</html>\n');
+    assert.strictEqual(fs.readFileSync(path.join(pages, 'index.html'), 'utf8'), '<html>a newer board</html>\n', 'and the page still published');
     cleanup(world.root);
   });
 
@@ -60,12 +61,12 @@ describe('workflow/publish: the install after a manifest change', () => {
     const current = JSON.parse(fs.readFileSync(settings, 'utf8'));
     writeJson(settings, { ...current, site: { ...current.site, publish: false } });
     publish(world);
-    expect(world.npms().filter(isInstall).length, 'the switch-off run synced but never reached the install').toBe(0);
+    assert.strictEqual(world.npms().filter(isInstall).length, 0, 'the switch-off run synced but never reached the install');
 
     writeJson(settings, { ...current, site: { ...current.site, publish: true } });
     const { code, out, err } = publish(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(world.npms().filter(isInstall).length, 'the first switched-on run installs the manifests the off run left newer than the stamp').toBe(1);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(world.npms().filter(isInstall).length, 1, 'the first switched-on run installs the manifests the off run left newer than the stamp');
     cleanup(world.root);
   });
 
@@ -76,9 +77,9 @@ describe('workflow/publish: the install after a manifest change', () => {
     const world = mkPublishWorld({ installFails: true });
     publish(world);
     const second = publish(world);
-    expect(second.code !== 0, `run 2 aborts too: the install is asked again, got exit ${second.code}`).toBeTruthy();
-    expect(world.npms().filter(isInstall).length, 'one attempt per run, not one ever').toBe(2);
-    expect(fromPages(world), 'and nothing published over the failure').toBe(null);
+    assert.notStrictEqual(second.code, 0, `run 2 aborts too: the install is asked again, got exit ${second.code}`);
+    assert.strictEqual(world.npms().filter(isInstall).length, 2, 'one attempt per run, not one ever');
+    assert.strictEqual(fromPages(world), null, 'and nothing published over the failure');
     cleanup(world.root);
   });
 
@@ -87,11 +88,11 @@ describe('workflow/publish: the install after a manifest change', () => {
     // the install is the next step, which cannot finish here.
     const world = mkPublishWorld({ installFails: true });
     const { code, out, err } = publish(world);
-    expect(code !== 0, `the caller can tell a failure from a skip: ${out}${err}`).toBeTruthy();
-    expect(/install/.test(out + err), `it names the step, got: ${out}${err}`).toBeTruthy();
-    expect(/ERESOLVE/.test(out + err), `and what npm said, got: ${out}${err}`).toBeTruthy();
-    expect(fs.existsSync(world.dist), 'nothing was built on a half-installed tree').toBe(false);
-    expect(fromPages(world), 'and nothing was published').toBe(null);
+    assert.notStrictEqual(code, 0, `the caller can tell a failure from a skip: ${out}${err}`);
+    assert.match(out + err, /install/, `it names the step, got: ${out}${err}`);
+    assert.match(out + err, /ERESOLVE/, `and what npm said, got: ${out}${err}`);
+    assert.strictEqual(fs.existsSync(world.dist), false, 'nothing was built on a half-installed tree');
+    assert.strictEqual(fromPages(world), null, 'and nothing was published');
     cleanup(world.root);
   });
 });

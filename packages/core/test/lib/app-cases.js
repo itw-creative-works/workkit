@@ -15,8 +15,10 @@ const SESSION_CASE = 'app session';
 // A host's own mistake, thrown where it calls appCases: a case list whose ids
 // repeat would settle two cases by one line.
 const checkCases = (cases) => {
-  const shaped = Array.isArray(cases) && cases.every((item) => typeof item?.id === 'string' && item.id !== '' && typeof item.name === 'string');
-  if (!shaped) throw new TypeError('appCases() takes a list of { id, name }, each a string');
+  const shaped = Array.isArray(cases) && cases.every((item) => typeof item?.id === 'string' && item.id !== ''
+    && typeof item.name === 'string'
+    && (item.check === undefined || typeof item.check === 'function'));
+  if (!shaped) throw new TypeError('appCases() takes a list of { id, name, check? }: id and name each a string, check a function');
   const twice = cases.find((item, at) => cases.findIndex((other) => other.id === item.id) !== at);
   if (twice) throw new TypeError(`appCases() lists the id ${twice.id} twice`);
 };
@@ -29,13 +31,13 @@ const appError = ({ message, stack }) => {
 };
 
 /**
- * One Node case per entry of <cases>, in order, then `app session`.
- * `drive(onLine)` runs once, when the first case a run selects starts (never
- * when it selects none): it starts the program, hands `onLine` each line it
- * prints, and resolves when the program is done. A case with no event fails
- * when `drive` settles: `no event reported for <id>`, or the error it rejected
- * with. `app session` fails naming each fault, a rejected `drive`'s among them.
- * @param {Array<{id: string, name: string}>} cases
+ * One Node case per entry of <cases>, in order, then `app session`. `drive(onLine)`
+ * runs once, when the first case a run selects starts: it starts the program, hands
+ * `onLine` each line it prints, and resolves when the program is done. A case with no
+ * event fails when `drive` settles, as `no event reported for <id>` or its rejection.
+ * A `check` is awaited in Node on the `value` its `passed` event carries.
+ * `app session` fails naming each fault, a rejected `drive`'s among them.
+ * @param {Array<{id: string, name: string, check?: (value: unknown) => unknown}>} cases
  * @param {(onLine: (line: string) => void) => Promise<void>} drive
  * @param {{timeout?: number}} [options] - each case's limit in ms, CASE_DEADLINE when unset
  * @returns {void}
@@ -87,15 +89,26 @@ export const appCases = (cases, drive, options = {}) => {
     return session;
   };
 
-  for (const { id, name } of cases) {
+  for (const { id, name, check } of cases) {
     test(name, { timeout }, async (t) => {
       // A case awaits its own waiter, never the session, so it settles by its line.
       start();
       const outcome = await waiters.get(id).promise;
       if (!('event' in outcome)) throw outcome.error;
       const { event } = outcome;
-      if (event.status === 'skipped') t.skip(event.reason);
+      if (event.status === 'skipped') {
+        t.skip(event.reason);
+        return;
+      }
       if (event.status === 'failed') throw appError(event.error);
+      // A value nobody checks, or a check with no value, is never a quiet pass.
+      const sent = Object.hasOwn(event, 'value');
+      if (check === undefined) {
+        if (sent) throw new Error(`${id} reported a value, and its case has no check`);
+        return;
+      }
+      if (!sent) throw new Error(`no value reported for ${id}`);
+      await check(event.value);
     });
   }
 

@@ -6,6 +6,7 @@
 const { spawn } = require('../lib/run');
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: sleep } = require('timers/promises');
 const { CLIENT_ID } = require('./app');
 const { userDir } = require('../user-dir');
 const { errorStop } = require('../lib/platform');
@@ -204,7 +205,7 @@ const openPage = (opener, page) => {
  */
 const signIn = async ({
   fetch = globalThis.fetch,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep: sleepFor = sleep,
   out = process.stdout,
   open,
 } = {}) => {
@@ -219,7 +220,7 @@ const signIn = async ({
 
   const token = await pollForToken({
     fetch,
-    sleep,
+    sleep: sleepFor,
     url: `${server}/login/oauth/access_token`,
     deviceCode: code.device_code,
     interval: Number(code.interval) || DEFAULT_INTERVAL_S,

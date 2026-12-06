@@ -2,8 +2,8 @@
  * workflow/lib/run-paths.js: where a detached run logs and locks, CJS: the
  * suite's, the supervised run's, the CI watch's and a narrowed run's slot, keyed
  * by the root as `git rev-parse --show-toplevel` prints it; the slots a repo
- * holds, and a slot cleared.
- * Usage: const { runPaths, testSlots, clearSlot } = require('./run-paths');
+ * holds, a slot removed, and the record beside a lock of the test run it holds.
+ * Usage: const { runPaths, testSlots, removeSlot } = require('./run-paths');
  *        const { logPathOf } = require('./run-paths');   (a log of any name, the command log's)
  */
 
@@ -77,24 +77,24 @@ const runPaths = async (root, which, slot = '') => ({
 const testSlots = async (root) => slotsAt(await lockPathOf(root, 'test'));
 
 /**
- * A narrowed run's log and its lock's record removed at its paths, at once, so
+ * The record beside a run's lock of the test run it holds, its id, until that
+ * run is saved whole (lib/saved-runs.js reads and writes it).
+ * @param {string} lock
+ * @returns {string}
+ */
+const startOf = (lock) => `${lock}.start`;
+
+/**
+ * A narrowed run's log and its lock's records removed at its paths, at once, so
  * a process about to end still finishes it.
  * @param {{log: string, lock: string}} paths runPaths' answer for the slot
  */
 const removeSlot = ({ log, lock }) => {
   fs.rmSync(log, { force: true });
   fs.rmSync(`${lock}.done`, { force: true });
+  fs.rmSync(startOf(lock), { force: true });
 };
 
-/**
- * A narrowed run's log and its lock's record removed, once a call has read its
- * end (the lock is dropped already).
- * @param {string} root
- * @param {number|string} pid the slot's
- * @returns {Promise<void>}
- */
-const clearSlot = async (root, pid) => removeSlot(await runPaths(root, 'test', pid));
-
 module.exports = {
-  runPaths, lockPathOf, testSlots, clearSlot, removeSlot, LogsDirError, logPathOf, RUNS,
+  runPaths, lockPathOf, testSlots, removeSlot, startOf, LogsDirError, logPathOf, RUNS,
 };

@@ -8,9 +8,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { isDeepStrictEqual } = require('util');
+const assert = require('node:assert/strict');
 const {
-  expect, mkTmp, seeded, until, start, SPAWN_DEADLINE,
+  mkTmp, seeded, start, SPAWN_DEADLINE,
 } = require('./harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, NO_RC, which, homeEnv, shellPath, systemPathWith, spawnBash,
@@ -146,13 +146,14 @@ server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port +
  * body a JSON string, or `{ method, url, answers: [{ status, body }] }` answered
  * in order, the last repeating; a `whenBody` object narrows a route to requests
  * whose JSON body holds each of its keys) and 501 to anything else: `{ url, requests(),
- * close() }`, where `requests()` lists `{ method, url, auth, body }`, body as text.
+ * close() }`, where `requests()` lists `{ method, url, auth, body }`, body as text;
+ * `t` the case's context, whose waitFor waits for the port.
  */
-const startServer = async (routes, dir) => {
+const startServer = async (t, routes, dir) => {
   const logFile = path.join(dir, `server-requests-${process.hrtime.bigint()}.log`);
   const server = start(process.execPath, ['-e', SERVER, JSON.stringify(routes), logFile]);
-  await until(() => server.stdout().endsWith('\n') || server.child.exitCode !== null);
-  expect(server.stdout().endsWith('\n'), `the stand-in server printed its port, stderr: ${server.stderr()}`).toBeTruthy();
+  await t.waitFor(() => assert.ok(server.stdout().endsWith('\n') || server.child.exitCode !== null, `the stand-in server printed or ended, stderr: ${server.stderr()}`), { timeout: SPAWN_DEADLINE });
+  assert.ok(server.stdout().endsWith('\n'), `the stand-in server printed its port, stderr: ${server.stderr()}`);
   return {
     url: `http://127.0.0.1:${server.stdout().trim()}`,
     requests: () => (fs.existsSync(logFile)
@@ -162,8 +163,9 @@ const startServer = async (routes, dir) => {
   };
 };
 
-/** A stand-in token service answering `POST /token` with `status` and `body` (an object). */
-const startService = (status, body) => startServer(
+/** A stand-in token service answering `POST /token` with `status` and `body` (an object); `t` the case's context. */
+const startService = (t, status, body) => startServer(
+  t,
   [{ method: 'POST', url: '/token', status, body: JSON.stringify(body) }],
   mkTmp('wk-identity-service-'),
 );
@@ -261,14 +263,9 @@ const cloudWorld = ({ branch = null } = {}) => {
   return { mkWorld, runCloud };
 };
 
-/** A failure naming `msg` and both values as JSON, unless `actual` deep-equals `expected`. */
-const assertSame = (actual, expected, msg) => {
-  expect(isDeepStrictEqual(actual, expected), `${msg}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`).toBeTruthy();
-};
-
 /** Exit 0, or a failure naming what the shim said and asked. */
 const assertOk = (res, what) => {
-  expect(res.code, `${what}: the exit (stderr: ${res.stderr.trim()}, requests: ${JSON.stringify(res.requests)})`).toBe(0);
+  assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()}, requests: ${JSON.stringify(res.requests)})`);
 };
 
 /** What the shim printed, parsed as the JSON gh prints; a failure naming the text when it is not. */
@@ -323,7 +320,7 @@ const hostsOf = (server) => ({ GITHUB_SERVER_URL: server.url, GITHUB_API_URL: se
 const attentionCount = (said) => {
   const match = said.match(/(\d+) item\(s\) need attention/);
   if (match) return Number(match[1]);
-  expect(said.includes('Everything this command can see is current'), `doctor neither counted nor cleared, got: ${said}`).toBeTruthy();
+  assert.ok(said.includes('Everything this command can see is current'), `doctor neither counted nor cleared, got: ${said}`);
   return 0;
 };
 
@@ -380,5 +377,5 @@ const atTerminal = (argv, { env, cwd, dir }) => {
 module.exports = {
   IDENTITY_NA, DEVICE_CODE, INSTALL_FIX, PRESELECTED, BOT_HINT, UNREADABLE, deviceFlowRoutes, repoRoute, userRoute, writeLogin, readWrittenLogin, useTokenService, collector, json,
   startServer, startService, scratchKit, shimArgv, scratchEnv, hostsOf, attentionCount, doctorWarnings, PTY, atTerminal, journalFile, journalFileText, journalLines,
-  git, cloudEnv, cloudWorld, assertSame, assertOk, printedJson, writes, routes,
+  git, cloudEnv, cloudWorld, assertOk, printedJson, writes, routes,
 };

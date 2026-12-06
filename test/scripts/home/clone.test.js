@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { cleanup, git, mkRemote, mkWorld, runHomeSteps } = require('./helpers');
 
 const clone = (world) => runHomeSteps(world, [['repo', 'clone', ['owner/workkit']]]);
@@ -16,11 +17,11 @@ describe('workflow/home: the clone', () => {
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root, { seed: { 'package.json': '{ "name": "tower" }\n' } });
 
     const { code, out } = clone(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(fs.existsSync(path.join(world.tower, '.git')), 'the tower folder is the git repo').toBeTruthy();
-    expect(fs.existsSync(path.join(world.tower, 'package.json')), 'carrying the remote’s files').toBeTruthy();
-    expect(!fs.existsSync(path.join(world.workflowHome, '.git')), 'and ~/.workkit stays a plain folder').toBeTruthy();
-    expect(/cloned/.test(out), `and it says what it did, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.ok(fs.existsSync(path.join(world.tower, '.git')), 'the tower folder is the git repo');
+    assert.ok(fs.existsSync(path.join(world.tower, 'package.json')), 'carrying the remote’s files');
+    assert.ok(!fs.existsSync(path.join(world.workflowHome, '.git')), 'and ~/.workkit stays a plain folder');
+    assert.match(out, /cloned/, `and it says what it did, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -30,9 +31,9 @@ describe('workflow/home: the clone', () => {
     const world = mkWorld();
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     const { code, out, err } = clone(world);
-    expect(code, `exit 0: ${out}${err}`).toBe(0);
-    expect(!/warning/i.test(out), `the warning is swallowed, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(path.join(world.tower, '.git')), 'and the clone is there to seed').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.doesNotMatch(out, /warning/i, `the warning is swallowed, got: ${out}`);
+    assert.ok(fs.existsSync(path.join(world.tower, '.git')), 'and the clone is there to seed');
     cleanup(world.root);
   });
 
@@ -43,10 +44,10 @@ describe('workflow/home: the clone', () => {
     fs.writeFileSync(path.join(world.tower, 'someone-elses.txt'), 'mine\n');
 
     const { code, out } = clone(world);
-    expect(code, `the caller is told to stop, got: ${out}`).toBe(3);
-    expect(/move it aside/.test(out), 'and nothing was converted').toBeTruthy();
-    expect(fs.existsSync(path.join(world.tower, 'someone-elses.txt')), 'the folder is exactly as it was').toBeTruthy();
-    expect(!fs.existsSync(path.join(world.tower, '.git')), 'and was never git init’d').toBeTruthy();
+    assert.strictEqual(code, 3, `the caller is told to stop, got: ${out}`);
+    assert.match(out, /move it aside/, 'and nothing was converted');
+    assert.ok(fs.existsSync(path.join(world.tower, 'someone-elses.txt')), 'the folder is exactly as it was');
+    assert.ok(!fs.existsSync(path.join(world.tower, '.git')), 'and was never git init’d');
     cleanup(world.root);
   });
 
@@ -60,9 +61,9 @@ describe('workflow/home: the clone', () => {
     git(world.tower, 'remote', 'add', 'origin', theirs);
 
     const { code, out } = clone(world);
-    expect(code, `the caller is told to stop, got: ${out}`).toBe(3);
-    expect(/pointing at/.test(out), `it names what it found, got: ${out}`).toBeTruthy();
-    expect(spawnSync('git', ['-C', world.tower, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout.trim(), 'the other remote is exactly as it was').toBe(theirs);
+    assert.strictEqual(code, 3, `the caller is told to stop, got: ${out}`);
+    assert.match(out, /pointing at/, `it names what it found, got: ${out}`);
+    assert.strictEqual(spawnSync('git', ['-C', world.tower, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout.trim(), theirs, 'the other remote is exactly as it was');
     cleanup(world.root);
   });
 });

@@ -9,10 +9,13 @@ import { REMOVED, maskOf, argsOf, topOf, assertCalls } from './convert-read.js';
 // operator at its top.
 const LOOSE_OPERAND = /\|\||\?\?|\?(?!\.)|(?<![=!<>])=(?!=)|,/;
 
+// The line that takes Node's checks, written above the door's require.
+const ASSERT_REQUIRE = 'const assert = require(\'node:assert/strict\');';
+
 /**
- * The text with every assert and assertEq mapped onto expect, inner calls
- * first: `assert(v, m)` to `expect(v, m).toBeTruthy()`, `assertEq(a, w, m)`
- * to `expect(a, m).toBe(w)`.
+ * The text with every assert and assertEq mapped onto Node's checks, inner
+ * calls first: `assert(v, m)` to `assert.ok(v, m)`, `assertEq(a, w, m)` to
+ * `assert.strictEqual(a, w, m)`.
  * @param {string} text the source
  * @returns {string}
  */
@@ -24,10 +27,7 @@ export const mapAssertions = (text) => {
     let at = s;
     for (const call of calls) {
       if (call.start < at || call.close >= e) continue;
-      const args = argsOf(code, call.open, call.close).map(({ s: a, e: b }) => emit(a, b));
-      const mapped = call.name === 'assert'
-        ? `expect(${emit(call.open + 1, call.close)}).toBeTruthy()`
-        : `expect(${[args[0], ...args.slice(2)].join(', ')}).toBe(${args[1]})`;
+      const mapped = `assert.${call.name === 'assert' ? 'ok' : 'strictEqual'}(${emit(call.open + 1, call.close)})`;
       out += `${text.slice(at, call.start)}${mapped}`;
       at = call.close + 1;
     }
@@ -151,9 +151,10 @@ export const lineRange = (text, s, e) => {
 };
 
 /**
- * The require line on the door's names the converted file takes: describe,
- * test and expect as it needs them, then every other helper it took, in its
- * order, every removed word gone; one line or several as the original was.
+ * The require line on the door's names the converted file takes: describe and
+ * test as it needs them, then every other helper it took, in its order, every
+ * removed word gone; one line or several as the original was. A file that
+ * calls assert or assertEq gets Node's `assert` line above it.
  * @param {{ names: string[], spec: string, multiline: boolean }} req the harness require
  * @param {boolean} hasGroups whether the runner holds a group
  * @param {boolean} hasAssertions whether the file calls assert or assertEq
@@ -161,13 +162,10 @@ export const lineRange = (text, s, e) => {
  */
 export const requireLine = (req, hasGroups, hasAssertions) => {
   const kept = req.names.filter((part) => !REMOVED.includes(part) && part !== 'test');
-  const lead = [
-    ...(hasGroups ? ['describe'] : []),
-    'test',
-    ...(hasAssertions || kept.includes('expect') ? ['expect'] : []),
-  ];
+  const lead = [...(hasGroups ? ['describe'] : []), 'test'];
   const names = [...lead, ...kept.filter((part) => !lead.includes(part))];
-  return req.multiline
+  const door = req.multiline
     ? `const {\n  ${names.join(', ')},\n} = require(${req.spec});`
     : `const { ${names.join(', ')} } = require(${req.spec});`;
+  return hasAssertions ? `${ASSERT_REQUIRE}\n${door}` : door;
 };

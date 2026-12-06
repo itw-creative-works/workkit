@@ -5,8 +5,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const {
   NODE_DIR, joinPath, basePathWithout, spawnSync, stubToolJs, handOverJs,
@@ -43,10 +44,10 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     const repo = mkCoreRepo();
     const tree = treeHash(repo);
     const { code, said, lines } = runTest(world, ['test/a.test.js'], { cwd: repo });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(ran(lines, 'a case') && !ran(lines, 'b case'), `only the named suite ran, got: ${said}`).toBeTruthy();
-    expect(lines.some((line) => TOTALS(1, 1).test(line)), `the totals count the one suite, got: ${said}`).toBeTruthy();
-    expect(packaged(world, repo), `the tree it ran on, then the root package, got: ${said}`).toBe(JSON.stringify([`${tree} .`]));
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(ran(lines, 'a case') && !ran(lines, 'b case'), `only the named suite ran, got: ${said}`);
+    assert.ok(lines.some((line) => TOTALS(1, 1).test(line)), `the totals count the one suite, got: ${said}`);
+    assert.deepStrictEqual(packaged(world, repo), [`${tree} .`], `the tree it ran on, then the root package, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 
@@ -55,8 +56,8 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     const repo = mkCoreRepo();
     const tree = treeHash(repo);
     const { code, said, lines } = runTest(world, [], { cwd: repo });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.some((line) => TOTALS(2, 2).test(line)), `both suites ran, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.some((line) => TOTALS(2, 2).test(line)), `both suites ran, got: ${said}`);
     assertRecord(recorded(world, repo), tree, `the record holds the working tree it proved, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
@@ -65,9 +66,9 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     const world = mkWorld({ claude: false });
     const repo = mkCoreRepo();
     const { code, said, lines } = runTest(world, ['--filter=a case'], { cwd: repo });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.some((line) => line.trim() === '✓ a case') && !ran(lines, 'b case'), `only the matching case ran, got: ${said}`).toBeTruthy();
-    expect(lines.some((line) => line.trim() === 'filter: a case'), `the runner's filter line, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.some((line) => line.trim() === '✓ a case') && !ran(lines, 'b case'), `only the matching case ran, got: ${said}`);
+    assert.ok(lines.some((line) => line.trim() === 'filter: a case'), `the runner's filter line, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 
@@ -78,9 +79,9 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     fs.writeFileSync(path.join(repo, 'packages', 'foo', 'package.json'),
       `${JSON.stringify({ name: 'foo', scripts: { test: 'echo nested-ran' } })}\n`);
     const { code, said, lines } = runTest(world, [], { cwd: path.join(repo, 'packages', 'foo') });
-    expect(code, `exit 0, got: ${said}`).toBe(0);
-    expect(lines.some((line) => TOTALS(2, 2).test(line)), `the root's suites ran, got: ${said}`).toBeTruthy();
-    expect(!ran(lines, 'nested-ran'), `the nested package's script never ran, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.ok(lines.some((line) => TOTALS(2, 2).test(line)), `the root's suites ran, got: ${said}`);
+    assert.ok(!ran(lines, 'nested-ran'), `the nested package's script never ran, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 
@@ -91,10 +92,10 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
       writePackage(repo, scripts);
       const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
       const { code, said, lines } = runTest(world, [], { cwd: repo });
-      expect(code, `exit 1, got: ${said}`).toBe(1);
+      assert.strictEqual(code, 1, `exit 1, got: ${said}`);
       const printed = lines.filter((line) => line.trim());
-      expect(printed.length === 1 && printed[0].includes(`test: ${root}/package.json has no test script`), `the one error line, got: ${said}`).toBeTruthy();
-      expect(!ran(lines, 'a case') && !ran(lines, 'b case'), `no suite ran, got: ${said}`).toBeTruthy();
+      assert.ok(printed.length === 1 && printed[0].includes(`test: ${root}/package.json has no test script`), `the one error line, got: ${said}`);
+      assert.ok(!ran(lines, 'a case') && !ran(lines, 'b case'), `no suite ran, got: ${said}`);
       cleanup(world.root); cleanup(repo);
     });
   }
@@ -114,8 +115,8 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
       handOverJs(process.execPath, [CLI]),
     ].join('\n'));
     const { code, said } = runTest(world, [], { cwd: repo, env: { PATH: joinPath(bin, NODE_DIR, world.env.PATH) } });
-    expect(code !== 0, `non-zero, got ${code}: ${said}`).toBeTruthy();
-    expect(said.includes('workkit-core is not installed here: run npm install'), `the missing-package line, got: ${said}`).toBeTruthy();
+    assert.notStrictEqual(code, 0, `non-zero, got ${code}: ${said}`);
+    assert.ok(said.includes('workkit-core is not installed here: run npm install'), `the missing-package line, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 
@@ -124,8 +125,8 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     const repo = mkCoreRepo();
     const noNpm = basePathWithout(world.root, 'npm');
     const { code, said } = runTest(world, [], { cwd: repo, env: { PATH: joinPath(world.bin, noNpm) } });
-    expect(code, `exit 1, got: ${said}`).toBe(1);
-    expect(said.includes('test: the verb runs npm test, and there is no npm on PATH'), `the npm error line, got: ${said}`).toBeTruthy();
+    assert.strictEqual(code, 1, `exit 1, got: ${said}`);
+    assert.ok(said.includes('test: the verb runs npm test, and there is no npm on PATH'), `the npm error line, got: ${said}`);
     cleanup(world.root); cleanup(repo);
   });
 });

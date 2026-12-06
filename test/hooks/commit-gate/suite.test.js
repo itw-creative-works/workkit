@@ -5,7 +5,8 @@
 
 const path = require('path');
 const fs = require('fs');
-const { describe, test, expect, mkTmp } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../../lib/harness');
 const {
   NODE_DIR, joinPath, basePathWithout, runsProgram,
 } = require('../../lib/platform');
@@ -21,19 +22,19 @@ const {
 // A no-code commit passes with the stand-down line and no suite.
 const recordNotRequired = (v, r) => {
   passes(v, NOTICE.noCode, 'the no-code stand-down');
-  expect(!suiteRan(r), 'the gate never runs the suite').toBeTruthy();
+  assert.ok(!suiteRan(r), 'the gate never runs the suite');
 };
 
 // The record block, and proof the gate ran nothing on the way.
 const recordRequired = (v, r) => {
   recordBlocks(v);
-  expect(!suiteRan(r), 'the gate never runs the suite').toBeTruthy();
+  assert.ok(!suiteRan(r), 'the gate never runs the suite');
 };
 
 // The block when the record proves the disk tree and the commit carries another.
 const diskProved = (v, r) => {
   blocks(v, T.disk, 'the disk tree is not the commit\'s');
-  expect(!suiteRan(r), 'the gate never runs the suite').toBeTruthy();
+  assert.ok(!suiteRan(r), 'the gate never runs the suite');
 };
 
 // A plugin repo's manifest, the other file a repo keeps its version in.
@@ -45,11 +46,11 @@ const mkPluginRepo = () => {
   return r;
 };
 
-// A workspace member's package.json, committed, so a case stages its bump.
+// A workspace package's package.json, committed, so a case stages its bump.
 const DEPS = { '@fixture/other': '1.0.0', lodash: '^4.0.0' };
-const mkWorkspaceRepo = (member) => {
+const mkWorkspaceRepo = (subPackage) => {
   const r = mkReleaseRepo();
-  stage(r, 'sub/package.json', member);
+  stage(r, 'sub/package.json', subPackage);
   commit(r);
   return r;
 };
@@ -70,7 +71,7 @@ const mkNestedPluginRepo = () => {
 };
 
 // A workspaces lockfile as npm writes one: the version at the top, in the root
-// entry and in the member's, beside a dependency's entry; `dep` overrides that entry's version.
+// entry and in the workspace package's, beside a dependency's entry; `dep` overrides that entry's version.
 const lockfile = (version, dep = '4.17.21') => `${JSON.stringify({
   name: 'fixture',
   version,
@@ -235,7 +236,7 @@ describe('commit-gate: the suite record', () => {
     const r = codeCommit();
     proveTree(r);
     passes(await judge(r, 'feat: thing'), NOTICE.proved, 'a proved tree passes');
-    expect(!suiteRan(r), 'the gate never runs the suite').toBeTruthy();
+    assert.ok(!suiteRan(r), 'the gate never runs the suite');
   });
 
   test('no record: blocked, naming npm test at the repo root', async () => {
@@ -247,7 +248,7 @@ describe('commit-gate: the suite record', () => {
     const r = codeCommit();
     r.scriptShell = '';
     blocks(await judge(r, 'feat: thing'), T.unwired, 'the cause and its fix');
-    expect(!suiteRan(r), 'the gate never runs the suite').toBeTruthy();
+    assert.ok(!suiteRan(r), 'the gate never runs the suite');
   });
 
   test('no record, the wrapper wired: the bounce names the suite log', async () => {
@@ -255,7 +256,7 @@ describe('commit-gate: the suite record', () => {
     const deny = denyOf(await judge(r, 'feat: thing'));
     recordBlocks({ deny });
     const logFile = deny.slice(deny.indexOf('writes its output to ') + 'writes its output to '.length, deny.length - T.recordTail.length);
-    expect(/^\/w\/user\/markers\/claude-suite\.log\/[0-9a-f]{40}$/.test(logFile), `the bounce names the suite log under the machine's folder, got: ${logFile}`).toBeTruthy();
+    assert.match(logFile, /^\/w\/user\/markers\/claude-suite\.log\/[0-9a-f]{40}$/, `the bounce names the suite log under the machine's folder, got: ${logFile}`);
   });
 
   test('logs.dir logs, git ignoring logs/: the bounce for a missing record names logs/suite.log', async () => {
@@ -271,7 +272,7 @@ describe('commit-gate: the suite record', () => {
     const deny = denyOf(await judge(r, 'feat: thing'));
     recordBlocks({ deny });
     const logFile = deny.slice(deny.indexOf('writes its output to ') + 'writes its output to '.length, deny.length - T.recordTail.length);
-    expect(logFile, 'the bounce names the log in the repo\'s log folder').toBe(`${ROOT}/logs/suite.log`);
+    assert.strictEqual(logFile, `${ROOT}/logs/suite.log`, 'the bounce names the log in the repo\'s log folder');
   });
 
   test('logs.dir ../x: the bounce for a missing record names the bad setting', async () => {
@@ -281,8 +282,7 @@ describe('commit-gate: the suite record', () => {
     stage(r, 'app.js', 'const x = 2;\n');
     touchMarker(r);
     const deny = denyOf(await judge(r, 'feat: thing'));
-    expect(deny !== null && deny.split('\n').some((l) => l.includes('workkit: logs.dir must be a folder inside the repo')),
-      `the deny holds the logs.dir line, got: ${deny}`).toBeTruthy();
+    assert.ok(deny !== null && deny.split('\n').some((l) => l.includes('workkit: logs.dir must be a folder inside the repo')), `the deny holds the logs.dir line, got: ${deny}`);
   });
 
   // The Windows compare: npm's value spelled with a drive, read through cygpath,
@@ -302,7 +302,7 @@ describe('commit-gate: the suite record', () => {
     const r = onWindows((exe) => exe);
     const v = await judge(r, 'feat: thing');
     recordRequired(v, r);
-    expect(!denyOf(v).includes('workkit setup'), `no setup hint, got: ${denyOf(v)}`).toBeTruthy();
+    assert.ok(!denyOf(v).includes('workkit setup'), `no setup hint, got: ${denyOf(v)}`);
   });
 
   test('Windows, npm\'s script-shell naming the executable, deleted: blocked, naming workkit setup', async () => {
@@ -352,13 +352,12 @@ describe('commit-gate: the tree ids, through the real gate', () => {
     const run = (argv, init) => { calls.push([...argv]); return io.run(argv, init); };
     const root = await io.top(w.repo);
     const facts = mods('commit-gate').commitFacts(mods('facts').bashFacts({ ...io, run }, env, { cwd: root }), root);
-    expect(await facts.treeId, 'the commit\'s tree: the index, the untracked file out').toBe(staged);
-    expect(await facts.diskTreeId, 'the folder\'s tree: the untracked file in').toBe(treeHash(w.repo));
+    assert.strictEqual(await facts.treeId, staged, 'the commit\'s tree: the index, the untracked file out');
+    assert.strictEqual(await facts.diskTreeId, treeHash(w.repo), 'the folder\'s tree: the untracked file in');
     const hashes = calls.filter((argv) => argv.some((a) => a.endsWith('tree-hash.js')));
-    expect(hashes.some((argv) => argv.includes('-i')) && hashes.some((argv) => !argv.includes('-i')),
-      `a tree-hash.js child for the index and one for the disk, got: ${JSON.stringify(calls)}`).toBeTruthy();
-    expect(hashes.every((argv) => runsProgram(argv, 'node')), `each tree-hash.js child is node, got: ${JSON.stringify(hashes)}`).toBeTruthy();
-    expect(JSON.stringify(calls.filter((argv) => runsProgram(argv, 'bash'))), 'no child is bash').toBe('[]');
+    assert.ok(hashes.some((argv) => argv.includes('-i')) && hashes.some((argv) => !argv.includes('-i')), `a tree-hash.js child for the index and one for the disk, got: ${JSON.stringify(calls)}`);
+    assert.ok(hashes.every((argv) => runsProgram(argv, 'node')), `each tree-hash.js child is node, got: ${JSON.stringify(hashes)}`);
+    assert.deepStrictEqual(calls.filter((argv) => runsProgram(argv, 'bash')), [], 'no child is bash');
   });
 
   test('a gate under real node with no node on its PATH still takes the tree id, through tree-hash.js', async () => {
@@ -372,7 +371,7 @@ describe('commit-gate: the tree ids, through the real gate', () => {
     const run = (argv, init) => { calls.push([...argv]); return io.run(argv, init); };
     const root = await io.top(w.repo);
     const facts = mods('commit-gate').commitFacts(mods('facts').bashFacts({ ...io, run }, env, { cwd: root }), root);
-    expect(await facts.treeId, `the commit's tree id, got children: ${JSON.stringify(calls)}`).toBe(treeHash(w.repo));
-    expect(calls.some((argv) => argv.some((a) => a.endsWith('tree-hash.js'))), `taken by tree-hash.js, got: ${JSON.stringify(calls)}`).toBeTruthy();
+    assert.strictEqual(await facts.treeId, treeHash(w.repo), `the commit's tree id, got children: ${JSON.stringify(calls)}`);
+    assert.ok(calls.some((argv) => argv.some((a) => a.endsWith('tree-hash.js'))), `taken by tree-hash.js, got: ${JSON.stringify(calls)}`);
   });
 });

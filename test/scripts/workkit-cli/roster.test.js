@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const { attentionCount } = require('../../lib/identity');
 const {
@@ -17,21 +18,21 @@ const { rosterCount } = require(path.join(WORKFLOW_DIR, 'workkit', 'roster.js'))
 describe('roster.js: rosterCount', () => {
   test('a top-level null, and repos null or false, count 0', () => {
     for (const text of ['null', '{"repos":null}', '{"repos":false}']) {
-      expect(rosterCount(text), text).toBe(0);
+      assert.strictEqual(rosterCount(text), 0, text);
     }
   });
 
   test('repos as a list counts its elements', () => {
-    expect(rosterCount('{"repos":["a","b","c"]}')).toBe(3);
+    assert.strictEqual(rosterCount('{"repos":["a","b","c"]}'), 3);
   });
 
   test('an entry marked declined is left out of the count', () => {
-    expect(rosterCount('{"version":1,"repos":{"acme/a":"enabled","acme/b":"declined","acme/c":"enabled"}}')).toBe(2);
+    assert.strictEqual(rosterCount('{"version":1,"repos":{"acme/a":"enabled","acme/b":"declined","acme/c":"enabled"}}'), 2);
   });
 
   test('any other shape, or text that is not JSON, answers null', () => {
     for (const text of ['[1,2]', '"owner/repo"', '{"repos":5}', 'not json', '']) {
-      expect(rosterCount(text), JSON.stringify(text)).toBeNull();
+      assert.strictEqual(rosterCount(text), null, JSON.stringify(text));
     }
   });
 });
@@ -47,10 +48,10 @@ describe('workkit doctor: a roster that is not JSON', () => {
     const empty = runCli(world, ['doctor']);
     cleanup(world.root);
 
-    expect(broken.code, `exit 0, got: ${broken.said}`).toBe(0);
+    assert.strictEqual(broken.code, 0, `exit 0, got: ${broken.said}`);
     const line = `⚠ roster: ${gitPath(file)} cannot be read as JSON (unreadable or not valid JSON); fix or remove it, then re-run a session in any repo`;
-    expect(lines(broken.err).includes(line),`the warning, got: ${broken.said}`).toBe(true);
+    assert.strictEqual(lines(broken.err).includes(line), true, `the warning, got: ${broken.said}`);
     // The roster report adds nothing to the doctor's count: the warning is said, never counted.
-    expect(attentionCount(broken.said), `the same count as an empty roster, got: ${broken.said}`).toBe(attentionCount(empty.said));
+    assert.strictEqual(attentionCount(broken.said), attentionCount(empty.said), `the same count as an empty roster, got: ${broken.said}`);
   });
 });

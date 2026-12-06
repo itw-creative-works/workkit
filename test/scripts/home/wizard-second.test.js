@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { cleanup, git, mkRemote, mkWorld, setup, mkKitCopy } = require('./helpers');
 
 describe('workflow/home: the wizard, a second machine', () => {
@@ -15,12 +16,12 @@ describe('workflow/home: the wizard, a second machine', () => {
       seed: { 'package.json': '{ "name": "tower" }\n', 'README.md': '# from elsewhere\n' },
     });
     const { code, out } = setup(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
     // The clone's line endings are the machine git's business (Windows checks
     // out CRLF), and this case is about whose file is here, not how it ends.
-    expect(fs.readFileSync(path.join(world.tower, 'README.md'), 'utf8').replace(/\r\n/g, '\n'), 'the other machine’s project is the one here').toBe('# from elsewhere\n');
-    expect(!fs.existsSync(path.join(world.tower, 'targets')), 'and nothing was seeded over it').toBeTruthy();
-    expect(/already in/.test(out), `it says so, got: ${out}`).toBeTruthy();
+    assert.strictEqual(fs.readFileSync(path.join(world.tower, 'README.md'), 'utf8').replace(/\r\n/g, '\n'), '# from elsewhere\n', 'the other machine’s project is the one here');
+    assert.ok(!fs.existsSync(path.join(world.tower, 'targets')), 'and nothing was seeded over it');
+    assert.match(out, /already in/, `it says so, got: ${out}`);
     cleanup(world.root);
   });
 
@@ -32,14 +33,14 @@ describe('workflow/home: the wizard, a second machine', () => {
       seed: { 'package.json': '{ "name": "tower" }\n', 'README.md': '# from elsewhere\n' },
     });
     const { code, out } = setup(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(/installing the tower project's dependencies/.test(out), `it says what it is doing, got: ${out}`).toBeTruthy();
-    expect(fs.existsSync(path.join(world.tower, 'node_modules', '.bin', 'omega')), 'and the build tooling is there afterwards').toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.match(out, /installing the tower project's dependencies/, `it says what it is doing, got: ${out}`);
+    assert.ok(fs.existsSync(path.join(world.tower, 'node_modules', '.bin', 'omega')), 'and the build tooling is there afterwards');
 
     // Idempotent: an installed tree is a skip, not a second install.
     const again = setup(world);
-    expect(/already installed/.test(again.out), `a second run costs nothing, got: ${again.out}`).toBeTruthy();
-    expect(world.npmCalls().filter((c) => /install/.test(c)).length, 'and npm ran exactly once').toBe(1);
+    assert.match(again.out, /already installed/, `a second run costs nothing, got: ${again.out}`);
+    assert.strictEqual(world.npmCalls().filter((c) => /install/.test(c)).length, 1, 'and npm ran exactly once');
     cleanup(world.root);
   });
 
@@ -68,14 +69,14 @@ describe('workflow/home: the wizard, a second machine', () => {
     git(other, 'push', '-q');
 
     const { code, out } = setup(world);
-    expect(code, `exit 0: ${out}`).toBe(0);
-    expect(!/could not push/.test(out), `the refresh pushes without a warning, got: ${out}`).toBeTruthy();
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.doesNotMatch(out, /could not push/, `the refresh pushes without a warning, got: ${out}`);
     git(world.tower, 'fetch', '-q');
-    expect(git(world.tower, 'rev-list', '--count', 'origin/main..main').stdout.trim(), 'and the clone ends ahead of nothing').toBe('0');
+    assert.strictEqual(git(world.tower, 'rev-list', '--count', 'origin/main..main').stdout.trim(), '0', 'and the clone ends ahead of nothing');
     const check = path.join(world.root, 'check');
     spawnSync('git', ['clone', '-q', remote, check], { encoding: 'utf8' });
-    expect(fs.readFileSync(path.join(check, 'brief', 'jobs', 'morning.js'), 'utf8'), 'the refreshed runner reached origin').toBe('# a newer runner\n');
-    expect(fs.readFileSync(path.join(check, 'README.md'), 'utf8').replace(/\r\n/g, '\n'), 'on top of what the other machine pushed').toBe('# the tower, from the other machine\n');
+    assert.strictEqual(fs.readFileSync(path.join(check, 'brief', 'jobs', 'morning.js'), 'utf8'), '# a newer runner\n', 'the refreshed runner reached origin');
+    assert.strictEqual(fs.readFileSync(path.join(check, 'README.md'), 'utf8').replace(/\r\n/g, '\n'), '# the tower, from the other machine\n', 'on top of what the other machine pushed');
     cleanup(world.root);
   });
 
@@ -87,15 +88,15 @@ describe('workflow/home: the wizard, a second machine', () => {
     fs.renameSync(remote, `${remote}.away`);
 
     const { code, out } = setup(world);
-    expect(code, `setup still finishes: ${out}`).toBe(0);
+    assert.strictEqual(code, 0, `setup still finishes: ${out}`);
     const warnings = out.split('\n').filter((l) => /could not catch up with its upstream/.test(l));
-    expect(warnings.length, `one catch-up warning, got: ${out}`).toBe(1);
-    expect(/^⚠ home: /.test(warnings[0]), `in setup's own voice, got: ${warnings[0]}`).toBeTruthy();
-    expect(/was not written to/.test(out), `it says the clone was skipped, got: ${out}`).toBeTruthy();
+    assert.strictEqual(warnings.length, 1, `one catch-up warning, got: ${out}`);
+    assert.match(warnings[0], /^⚠ home: /, `in setup's own voice, got: ${warnings[0]}`);
+    assert.match(out, /was not written to/, `it says the clone was skipped, got: ${out}`);
     const after = fs.readFileSync(runner, 'utf8');
-    expect(after !== '# a newer runner\n', 'the newer runner was not written into the clone').toBeTruthy();
-    expect(after, 'the runner the clone carried stays as it was').toBe(before);
-    expect(!/could not push/.test(out), `and nothing was committed to push, got: ${out}`).toBeTruthy();
+    assert.notStrictEqual(after, '# a newer runner\n', 'the newer runner was not written into the clone');
+    assert.strictEqual(after, before, 'the runner the clone carried stays as it was');
+    assert.doesNotMatch(out, /could not push/, `and nothing was committed to push, got: ${out}`);
     cleanup(world.root);
   });
 });

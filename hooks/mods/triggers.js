@@ -1,12 +1,14 @@
 /**
  * hooks/mods/triggers.js: the one home of every owner word that starts a
- * workflow step (docs/hooks.md § Owner words), each read on one path by
- * `wordsIn`: its bare line counts with no model asked, and any other mention
- * goes to the reader (owner-reader.js) through the seam the caller hands in.
+ * workflow step (docs/hooks.md § Owner words), and of the repo names that
+ * grant a new issue or pull request on another repo, each read on one path by `wordsIn`: its bare
+ * line counts with no model asked, and any other mention goes to the reader
+ * (owner-reader.js) through the seam the caller hands in.
  */
 
 import { isSystemPrompt } from './frame.js';
 import { lowered } from './text.js';
+import { escaped } from './test-reminder.js';
 
 /** The most one message orders of one word. */
 export const MAX_ORDERS = 9;
@@ -58,24 +60,24 @@ function reminderWord(mention, words, { marks = '.!?', commands = [] } = {}) {
 
 /**
  * Every owner word, by name, in the table's order. The order words `file`,
- * `ship`, `commit` and `push` open a grant (owner-pass.js); the reminder words
- * `pass` (workflow:pass), `compact` (docs:checkpoint), `issue`
- * (workflow:feature) and `next` (workflow:next) hand the agent a reminder.
+ * `ship`, `commit`, `push` and `triage` open a grant (owner-pass.js); the
+ * reminder words `pass` (workflow:pass), `compact` (docs:checkpoint, and the
+ * repos pass's `checkpoint`) and `issue` (workflow:feature) hand the agent a reminder.
  */
 export const TRIGGERS = {
   file: orderWord('file'),
   ship: orderWord('ship', ['workkit:ship', 'ship']),
   commit: orderWord('commit'),
   push: orderWord('push'),
+  triage: orderWord('triage', ['workkit:triage', 'triage']),
   // "pass?" by itself is a question, so it goes to the reader.
   pass: reminderWord(new RegExp(whole('pass'), 'm'), ['pass'], { marks: '.!' }),
-  // `compact` is a substring on purpose (`compaction`, `/compact`); `context`
+  // `compact` is a substring on purpose (`compaction`, `/compact`), `checkpoint` a whole word; `context`
   // fires only beside a follower on its own line, each bounded by a non-letter.
-  compact: reminderWord(/compact|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context/m, ['compact'], { commands: ['compact'] }),
+  compact: reminderWord(new RegExp(String.raw`compact|${whole('checkpoint')}|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context`, 'm'), ['compact', 'checkpoint'], { commands: ['compact', 'workkit:checkpoint', 'checkpoint'] }),
   // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits.
   // A go line (`go`, `go 2 3`) is a bare line, so a batch's go loads the feature skill.
   issue: reminderWord(/#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|continue|resume|keep going|next one|go now|go [0-9]+|lets do|let's do|finish up|task list|the queue|the batch|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)/m, ['continue', 'resume', 'go(?: +[0-9]+)*']),
-  next: reminderWord(/(^|[^a-z])(what next|what'?s next|what'?s left|what now)([^a-z]|$)/m, ['what next', "what'?s next", "what'?s left", 'what now']),
 };
 
 /** The order words, the entries an unread message orders nothing of, in the table's order: each opens a grant (owner-pass.js). */
@@ -114,56 +116,94 @@ function readable(own) {
 }
 
 /**
- * What the owner's own text (wrapped blocks out) asks for: a count for each
- * word and the order words it says no to. A bare line (`alone`) counts its
- * word once with no model; any other mention goes to `read` once, with that
- * whole text. An answer joins the bare counts (the higher), a no zeroing its
- * word; no answer gives each asked word its `unanswered` count at least. A
- * word in `skip` is not matched, not asked, and 0.
- * @param {string} prompt the owner's prompt
- * @param {(prompt: string, words: string[]) => Promise<{counts: object, noes: string[]}|{why: string}>} read the reader's seam (ownerReader)
- * @param {string[]} [skip] the words left out of this read
- * @returns {Promise<{counts: Record<string, number>, noes: string[], outcome: 'none'|'bare'|'read'|'unanswered', why?: string}>}
+ * The repo names a line can grant (docs/hooks.md § Owner words): `bare`, each
+ * name only one entry holds, as a whole word; `slug`, any `owner/<name>` of
+ * every entry's name, so a name two entries share still grants in slug form.
+ * @param {Array<{name: string}>} names repoNames' entries (optin.js)
+ * @returns {{mention: function(string): string[], only: function(string): string[]|null}}
+ *   the names a line mentions, as written (lowered), and those of a line holding only names, else null
  */
-export async function wordsIn(prompt, read, skip = []) {
+function repoMatcher(names) {
+  const all = [...new Set(names.map(({ name }) => name))];
+  const bare = all.filter((name) => names.filter((entry) => entry.name === name).length === 1);
+  const slug = all.length ? String.raw`(?<![a-z0-9._/-])[a-z0-9-]+/(?:${all.map(escaped).join('|')})(?![a-z0-9/-])` : null;
+  const word = bare.length ? whole(`(?:${bare.map(escaped).join('|')})`) : null;
+  const found = new RegExp([slug, word].filter(Boolean).join('|') || '(?!)', 'g');
+  const mention = (line) => [...line.matchAll(found)].map((m) => m[0]);
+  const only = (line) => {
+    const tokens = line.trim().replace(/[.!]$/, '').split(/[\s,]+/).filter((t) => t !== '' && t !== 'and');
+    return tokens.length > 0 && tokens.every((t) => mention(t).join('') === t) ? tokens : null;
+  };
+  return { mention, only };
+}
+
+/**
+ * What the owner's own text (wrapped blocks out) asks for: each word's count, the order words it says no to, and
+ * the repo names it grants (`repos`, as written, lowered). A bare line (`alone`, or names only) counts its word or
+ * grants its names with no model; any other mention goes to `read` once, the whole text. An answer joins the bare
+ * counts (the higher), a no zeroing its word, its repos the bare names; no answer gives each asked word its
+ * `unanswered` count at least (`guessed`, the words counted for that alone), the bare names alone. A `skip` word
+ * is 0. Pending `asks` send every message to the reader, whose `approved` (readerAnswer's) alone grants them.
+ * @param {string} prompt the owner's prompt
+ * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, asks)`; `skip` the words left out
+ * @param {Array<{name: string, slug: string|null}>} [names] the repo names (repoNames in optin.js), `asks` pendingAsks' (owner-pass.js)
+ * @returns {Promise<{counts: Record<string, number>, noes: string[], repos: string[], approved: boolean|string[], guessed: string[], outcome: string, why?: string}>}
+ */
+export async function wordsIn(prompt, read, skip = [], names = [], asks = []) {
   const counts = zeroCounts();
   const own = ownText(prompt);
-  if (own === null) return { counts, noes: [], outcome: 'none' };
+  if (own === null) return { counts, noes: [], repos: [], approved: false, guessed: [], outcome: 'none' };
   const live = Object.keys(TRIGGERS).filter((word) => !skip.includes(word));
+  const repo = repoMatcher(names);
   const mentioned = new Set();
+  const named = new Set();
+  const granted = new Set();
   let bare = false;
   for (const line of readable(own).split(/\r?\n/)) {
     const alone = live.find((word) => TRIGGERS[word].alone.test(line));
-    if (alone) {
-      counts[alone] = Math.min(counts[alone] + 1, MAX_ORDERS);
-      bare = true;
-    } else for (const word of live) if (TRIGGERS[word].mention.test(line)) mentioned.add(word);
+    const only = alone ? null : repo.only(line);
+    if (alone) counts[alone] = Math.min(counts[alone] + 1, MAX_ORDERS);
+    else if (only) for (const name of only) granted.add(name);
+    else {
+      for (const word of live) if (TRIGGERS[word].mention.test(line)) mentioned.add(word);
+      for (const name of repo.mention(line)) named.add(name);
+    }
+    bare ||= Boolean(alone || only);
   }
-  if (mentioned.size === 0) return { counts, noes: [], outcome: bare ? 'bare' : 'none' };
+  const asked = [...named].filter((name) => !granted.has(name));
+  if (mentioned.size === 0 && asked.length === 0 && asks.length === 0) {
+    return { counts, noes: [], repos: [...granted], approved: false, guessed: [], outcome: bare ? 'bare' : 'none' };
+  }
   const words = live.filter((word) => mentioned.has(word));
-  const answer = await read(own, words);
+  const answer = await read(own, words, asked, asks);
   if ('why' in answer) {
-    for (const word of words) counts[word] = Math.max(counts[word], TRIGGERS[word].unanswered);
-    return { counts, noes: [], outcome: 'unanswered', why: answer.why };
+    const guessed = words.filter((word) => counts[word] < TRIGGERS[word].unanswered);
+    for (const word of guessed) counts[word] = TRIGGERS[word].unanswered;
+    return { counts, noes: [], repos: [...granted], approved: false, guessed, outcome: 'unanswered', why: answer.why };
   }
   for (const word of words) counts[word] = Math.max(counts[word], answer.counts[word]);
   // A no wins over a bare line and over a count alike.
   for (const word of answer.noes) counts[word] = 0;
-  return { counts, noes: answer.noes, outcome: 'read' };
+  for (const name of answer.repos) if (asked.includes(name)) granted.add(name);
+  return { counts, noes: answer.noes, repos: [...granted], approved: asks.length > 0 && answer.approved, guessed: [], outcome: 'read' };
 }
 
 /**
  * A read's verdict for the prompt's safety:owner-pass line in the hooks log:
- * `none`; `bare: <words>` (each word counted); `read: <word>=<n> ...` (each
- * word asked about, its final count); `unanswered (<why>): <words>` (each word
- * asked about). Every list is in the table's order; `why` is kept on one line.
- * @param {{counts: Record<string, number>, outcome: string, why?: string}} said wordsIn's result
+ * `none`; `bare: <words>` (each word counted, then each repo granted);
+ * `read: <word>=<n> ...` (each word asked about, its final count, then
+ * `repos=<names>` when any was granted, `approved` when the asks were); `unanswered (<why>): <words>`
+ * (each word asked about). Every list is in the table's order; `why` is kept on one line.
+ * @param {{counts: Record<string, number>, outcome: string, repos: string[], approved: boolean|string[], why?: string}} said wordsIn's result
  * @param {string[]} asked the words the reader was asked about
  * @returns {string}
  */
 export function wordsVerdict(said, asked) {
+  const { repos } = said;
   if (said.outcome === 'none') return 'none';
-  if (said.outcome === 'bare') return `bare: ${Object.keys(TRIGGERS).filter((word) => said.counts[word] > 0).join(', ')}`;
-  if (said.outcome === 'read') return `read: ${asked.map((word) => `${word}=${said.counts[word]}`).join(' ')}`;
+  if (said.outcome === 'bare') return `bare: ${[...Object.keys(TRIGGERS).filter((word) => said.counts[word] > 0), ...repos].join(', ')}`;
+  if (said.outcome === 'read') {
+    return `read: ${[...asked.map((word) => `${word}=${said.counts[word]}`), ...(repos.length ? [`repos=${repos.join(',')}`] : []), ...(said.approved ? ['approved'] : [])].join(' ')}`;
+  }
   return `unanswered (${String(said.why).replace(/\s+/g, ' ').trim()}): ${asked.join(', ')}`;
 }

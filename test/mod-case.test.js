@@ -5,7 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('./lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('./lib/harness');
 const {
   joinPath, basePathWithout, which, stubToolJs, NODE_DIR, IS_WINDOWS,
 } = require('./lib/platform');
@@ -40,30 +41,30 @@ describe('modCase: the tool\'s exit decides the case', () => {
     const w = pluginWorld();
     const claude = claudeStub({ lines: [' 2 pass', ' 0 fail'] });
     const { code, output } = w.run([], { bins: [claude.bin] });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(marksOf(output), `the one case, got: ${output}`).toEqual([`✓ ${w.name}`]);
-    expect(totalsOf(output), `one case counted, got: ${output}`).toMatch(/^1 passed, 0 failed/);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), [`✓ ${w.name}`], `the one case, got: ${output}`);
+    assert.match(totalsOf(output), /^1 passed, 0 failed/, `one case counted, got: ${output}`);
     const args = claude.args();
-    expect(args && args.slice(0, 2), `started with plugin test, got: ${JSON.stringify(args)}`).toEqual(['plugin', 'test']);
-    expect(fs.realpathSync(args[2]), 'the folder handed to it').toBe(fs.realpathSync(w.root));
+    assert.deepStrictEqual(args && args.slice(0, 2), ['plugin', 'test'], `started with plugin test, got: ${JSON.stringify(args)}`);
+    assert.strictEqual(fs.realpathSync(args[2]), fs.realpathSync(w.root), 'the folder handed to it');
   });
 
   test('a claude that prints (fail) alpha [3ms] and exits 1: the case fails, its message naming alpha', () => {
     const w = pluginWorld();
     const claude = claudeStub({ lines: ['(fail) alpha [3ms]', ' 0 pass', ' 1 fail'], code: 1 });
     const { code, output } = w.run([], { bins: [claude.bin] });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(marksOf(output), `the one case failed, got: ${output}`).toEqual([`✗ ${w.name}`]);
-    expect(messageOf(output, w.name), `the message names the failed test, got: ${output}`).toContain('alpha');
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
+    assert.ok(messageOf(output, w.name).includes('alpha'), `the message names the failed test, got: ${output}`);
   });
 
   test('a claude that exits 3 with no (fail) line: the case fails, its message holding the exit code 3', () => {
     const w = pluginWorld();
     const claude = claudeStub({ lines: ['broke before any test ran'], code: 3 });
     const { code, output } = w.run([], { bins: [claude.bin] });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(marksOf(output), `the one case failed, got: ${output}`).toEqual([`✗ ${w.name}`]);
-    expect(messageOf(output, w.name), `the message holds the exit code, got: ${output}`).toContain('exited with code 3');
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
+    assert.ok(messageOf(output, w.name).includes('exited with code 3'), `the message holds the exit code, got: ${output}`);
   });
 
   // The tool is ended before the suite's own deadline, so its output reaches the case's message.
@@ -72,11 +73,11 @@ describe('modCase: the tool\'s exit decides the case', () => {
     const claude = claudeStub({ lines: ['still testing alpha'], hang: true });
     t.after(claude.release);
     const { code, output } = w.run([], { bins: [claude.bin], env: { TEST_DEADLINE: '12' } });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(marksOf(output), `the one case failed, got: ${output}`).toEqual([`✗ ${w.name}`]);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
     const message = messageOf(output, w.name);
-    expect(message, `the message says it timed out, got: ${output}`).toContain('timed out');
-    expect(message, `the message holds the tool's line, got: ${output}`).toContain('still testing alpha');
+    assert.ok(message.includes('timed out'), `the message says it timed out, got: ${output}`);
+    assert.ok(message.includes('still testing alpha'), `the message holds the tool's line, got: ${output}`);
   });
 });
 
@@ -87,9 +88,9 @@ describe('modCase: the folder', () => {
     w.write({ 'test/mods.test.js': `const { modCase } = require(${JSON.stringify(DOOR)});\nmodCase(${JSON.stringify(missing)});\n` });
     const claude = claudeStub({ lines: [' 1 pass', ' 0 fail'] });
     const { code, output } = w.run([], { bins: [claude.bin] });
-    expect(code, `exit 1, got: ${output}`).toBe(1);
-    expect(output, 'the output names the missing folder').toContain(missing);
-    expect(claude.started(), 'claude never started').toBe(false);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(output.includes(missing), 'the output names the missing folder');
+    assert.strictEqual(claude.started(), false, 'claude never started');
   });
 });
 
@@ -98,11 +99,11 @@ describe('modCase: finding claude', () => {
     const w = pluginWorld();
     // node's own folder beside the built PATH, so the runner's node is the real one on either platform.
     const PATH = joinPath(basePathWithout(mkTmp('mod-case-noclaude-'), 'claude'), NODE_DIR);
-    expect(which('claude', PATH), 'the fixture PATH holds no claude').toBe(null);
+    assert.strictEqual(which('claude', PATH), null, 'the fixture PATH holds no claude');
     const { code, output } = w.run([], { env: { PATH } });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(marksOf(output)[0], `the case's skip line, got: ${output}`).toBe(`⊘ ${w.name}: no claude binary on PATH`);
-    expect(totalsOf(output), `one case skipped, none passed or failed, got: ${output}`).toMatch(/^0 passed, 0 failed, 1 case skipped/);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.strictEqual(marksOf(output)[0], `⊘ ${w.name}: no claude binary on PATH`, `the case's skip line, got: ${output}`);
+    assert.match(totalsOf(output), /^0 passed, 0 failed, 1 case skipped/, `one case skipped, none passed or failed, got: ${output}`);
   });
 
   // On Windows a raw start finds only claude.exe, so this .cmd is the npm-installed claude it never found.
@@ -117,8 +118,8 @@ describe('modCase: finding claude', () => {
       stubToolJs(bin, 'claude', "process.stdout.write(' 2 pass\\n 0 fail\\n');");
     }
     const { code, output } = w.run([], { env: { PATH: joinPath(bin, basePathWithout(tmp, 'claude'), NODE_DIR) } });
-    expect(code, `exit 0, got: ${output}`).toBe(0);
-    expect(marksOf(output), `the one case passed, got: ${output}`).toEqual([`✓ ${w.name}`]);
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), [`✓ ${w.name}`], `the one case passed, got: ${output}`);
   });
 
   test(
@@ -128,9 +129,9 @@ describe('modCase: finding claude', () => {
       const w = pluginWorld();
       const PATH = pathWithClaude((file) => fs.chmodSync(stubToolJs(path.dirname(file), 'claude', 'process.exit(0);'), 0o644));
       const { code, output } = w.run([], { env: { PATH } });
-      expect(code, `exit 1, got: ${output}`).toBe(1);
-      expect(marksOf(output), `the one case failed, got: ${output}`).toEqual([`✗ ${w.name}`]);
-      expect(messageOf(output, w.name), `the message, got: ${output}`).toMatch(/^: claude did not start:/);
+      assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+      assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
+      assert.match(messageOf(output, w.name), /^: claude did not start:/, `the message, got: ${output}`);
     },
   );
 
@@ -141,9 +142,9 @@ describe('modCase: finding claude', () => {
       const w = pluginWorld();
       const PATH = pathWithClaudeFile([`#!${path.join(mkTmp('mod-case-noprog-'), 'no-such-program')}`, 'process.exit(0);'], 0o755);
       const { code, output } = w.run([], { env: { PATH } });
-      expect(code, `exit 1, got: ${output}`).toBe(1);
-      expect(marksOf(output), `the one case failed, got: ${output}`).toEqual([`✗ ${w.name}`]);
-      expect(messageOf(output, w.name), `the message, got: ${output}`).toMatch(/^: claude did not start:/);
+      assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+      assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
+      assert.match(messageOf(output, w.name), /^: claude did not start:/, `the message, got: ${output}`);
     },
   );
 
@@ -154,9 +155,9 @@ describe('modCase: finding claude', () => {
       const w = pluginWorld();
       const PATH = pathWithClaude((file) => fs.symlinkSync(path.join(mkTmp('mod-case-nolink-'), 'no-such-file'), file));
       const { code, output } = w.run([], { env: { PATH } });
-      expect(code, `exit 1, got: ${output}`).toBe(1);
-      expect(marksOf(output), `the one case failed, got: ${output}`).toEqual([`✗ ${w.name}`]);
-      expect(messageOf(output, w.name), `the message, got: ${output}`).toMatch(/^: claude did not start:/);
+      assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+      assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
+      assert.match(messageOf(output, w.name), /^: claude did not start:/, `the message, got: ${output}`);
     },
   );
 });

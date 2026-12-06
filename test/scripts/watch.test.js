@@ -8,8 +8,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, until, alive, pidIn, run, start,
+  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, jsPath, shellPath, cygpathStub, joinPath,
@@ -42,13 +43,13 @@ const runLock = (w) => {
   return path.join(path.dirname(path.dirname(suite)), 'claude-run-lock', path.basename(suite));
 };
 
-/** A supervised run that asked for a look, then ended with 3 while no call was attached to it. */
-const lookedThenEnded = async (w, pidFile) => {
+/** A supervised run that asked for a look, then ended with 3 while no call was attached to it; <t> the case's context. */
+const lookedThenEnded = async (t, w, pidFile) => {
   const go = path.join(w.out, 'go');
   const res = await workkit(['supervise', '--', 'node', '-e', busyUntil(pidFile, go, 3)], { cwd: w.repo, env: w.env });
-  expect(res.code, `the run asked for a look, got: ${res.output}`).toBe(125);
+  assert.strictEqual(res.code, 125, `the run asked for a look, got: ${res.output}`);
   fs.writeFileSync(go, '');
-  expect(await until(() => read(path.join(runLock(w), 'done')) !== ''), `the run never ended; its log: ${JSON.stringify(read(runLog(w)))}`).toBeTruthy();
+  await t.waitFor(() => assert.notStrictEqual(read(path.join(runLock(w), 'done')), '', `the run never ended; its log: ${JSON.stringify(read(runLog(w)))}`), { timeout: SPAWN_DEADLINE });
 };
 
 /**
@@ -86,9 +87,9 @@ const lookedNarrowed = async (world, name) => {
   const call = narrowedCall(world, name);
   try {
     const { status } = await call.done;
-    expect(status, `the narrowed run ${name} asked for a look, got: ${call.output()}`).toBe(125);
+    assert.strictEqual(status, 125, `the narrowed run ${name} asked for a look, got: ${call.output()}`);
     const said = /workkit watch (\d+)/.exec(call.output());
-    expect(said, `the look line names the watch call with a pid, got: ${call.output()}`).toBeTruthy();
+    assert.ok(said, `the look line names the watch call with a pid, got: ${call.output()}`);
     return said[1];
   } finally {
     await call.end('SIGKILL');
@@ -122,12 +123,12 @@ const plantForeground = (lock, enclosing) => {
   fs.writeFileSync(path.join(lock, 'foreground'), `${enclosing}\n`);
 };
 
-/** Narrowed runs <names>, each left by a look and then let end with no call attached: their slots, each holding its done file. */
-const finishedNarrowed = async (world, names) => {
+/** Narrowed runs <names>, each left by a look and then let end with no call attached: their slots, each holding its done file; <t> the case's context. */
+const finishedNarrowed = async (t, world, names) => {
   const pids = await Promise.all(names.map((name) => lookedNarrowed(world, name)));
   for (const name of names) fs.writeFileSync(world.go(name), '');
   const slots = pids.map((pid) => slotOf(world, pid));
-  for (const { lock } of slots) expect(await until(() => fs.existsSync(path.join(lock, 'done'))), `the run never ended: no done file in ${lock}`).toBeTruthy();
+  for (const { lock } of slots) await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'done')), `the run never ended: no done file in ${lock}`), { timeout: SPAWN_DEADLINE });
   return slots;
 };
 
@@ -164,21 +165,22 @@ const bothWorld = () => {
 /**
  * Start a root `npm test` and a supervised run that prints `run-marker` and exits
  * 7 on its go file, then end the two calls that started them; both runs live on.
+ * @param {object} t the case's context, whose waitFor waits
  * @returns {Promise<{suite: number, run: number}>} the two runs' pids
  */
-const startBoth = async ({ w, env, suitePid, runPid }) => {
+const startBoth = async (t, { w, env, suitePid, runPid }) => {
   const suite = start(BASH, [...NO_RC, '-c', 'exec npm "$@"', 'npm', 'test'], { cwd: w.repo, env, detached: true });
   let supervised;
   try {
-    expect(await until(() => read(suiteLog(w)).includes('suite-marker')), `the suite never started; npm said: ${suite.output()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-marker'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_DEADLINE });
     supervised = superviseStart(w, waitsFor(runPid, path.join(w.out, 'go-run'), { lines: ['run-marker'], code: 7 }), env);
-    expect(await until(() => read(runLog(w)).includes('run-marker')), `the supervised run never started; it said: ${supervised.output()}`).toBeTruthy();
+    await t.waitFor(() => assert.ok(read(runLog(w)).includes('run-marker'), `the supervised run never started; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
   } finally {
     await endAll(suite, supervised);
   }
   const pids = { suite: pidIn(suitePid), run: pidIn(runPid) };
   const gone = Object.entries(pids).filter(([, pid]) => !(pid > 0 && alive(pid))).map(([name, pid]) => `the ${name}'s pid ${pid}`);
-  expect(gone.length === 0, `both runs outlive the calls that started them; not alive: ${gone.join(', ')}`).toBeTruthy();
+  assert.strictEqual(gone.length, 0, `both runs outlive the calls that started them; not alive: ${gone.join(', ')}`);
   return pids;
 };
 
@@ -196,7 +198,7 @@ const foregroundSuite = () => {
 };
 
 describe('workkit watch: attaching to the live run', () => {
-  test('a live supervised run: the log\'s last 20 lines, then the run followed to its own code', async () => {
+  test('a live supervised run: the log\'s last 20 lines, then the run followed to its own code', async (t) => {
     const w = mkWorld();
     const pidFile = path.join(w.out, 'cmd.pid');
     const go = path.join(w.out, 'go');
@@ -204,61 +206,61 @@ describe('workkit watch: attaching to the live run', () => {
     const supervised = superviseStart(w, waitsFor(pidFile, go, { lines, after: 'after-attach', code: 5 }));
     let watch;
     try {
-      expect(await until(() => read(runLog(w)).includes('line-30')), `the run never wrote its lines; it said: ${supervised.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(read(runLog(w)).includes('line-30'), `the run never wrote its lines; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
       // Watch attaches again once the call that started the run is gone.
       await supervised.end('SIGKILL');
-      expect(alive(await pidOf(pidFile)), 'the run outlives the call that started it').toBeTruthy();
+      assert.ok(alive(await pidOf(t, pidFile)), 'the run outlives the call that started it');
       watch = workkitStart(['watch'], { cwd: w.repo, env: w.env });
-      expect(await until(() => watch.output().includes('line-30')), `watch never printed the log; it said: ${watch.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(watch.output().includes('line-30'), `watch never printed the log; it said: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
       fs.writeFileSync(go, '');
       const { status } = await watch.done;
       const said = linesToLast(watch.output());
-      expect(status, `the run's own code, got: ${watch.output()}`).toBe(5);
+      assert.strictEqual(status, 5, `the run's own code, got: ${watch.output()}`);
       const missing = lines.slice(10).filter((line) => !said.includes(line));
-      expect(missing.join(', '), `the log's last 20 lines, got: ${watch.output()}`).toBe('');
-      expect(!said.includes('line-10'), `and no line before them, got: ${watch.output()}`).toBeTruthy();
-      expect(said.includes('after-attach'), `then what the run wrote after the attach, got: ${watch.output()}`).toBeTruthy();
+      assert.deepStrictEqual(missing, [], `the log's last 20 lines, got: ${watch.output()}`);
+      assert.ok(!said.includes('line-10'), `and no line before them, got: ${watch.output()}`);
+      assert.ok(said.includes('after-attach'), `then what the run wrote after the attach, got: ${watch.output()}`);
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised, watch);
     }
   });
 
-  test('a live supervised run watched with the gate forced on: the backlog and the followed lines painted', async () => {
+  test('a live supervised run watched with the gate forced on: the backlog and the followed lines painted', async (t) => {
     const w = mkWorld();
     const pidFile = path.join(w.out, 'cmd.pid');
     const go = path.join(w.out, 'go');
     const supervised = superviseStart(w, waitsFor(pidFile, go, { lines: ['  ✓ backlog'], after: '  ✓ followed', code: 0 }));
     let watch;
     try {
-      expect(await until(() => read(runLog(w)).includes('✓ backlog')), `the run never wrote its line; it said: ${supervised.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(read(runLog(w)).includes('✓ backlog'), `the run never wrote its line; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
       watch = workkitStart(['watch'], { cwd: w.repo, env: { ...w.env, ...COLOR_ON } });
       const painted = (name) => `  ${ESC}[32m✓${ESC}[39m ${name}`;
-      expect(await until(() => watch.output().includes(painted('backlog'))), `watch never painted the backlog; it said: ${JSON.stringify(watch.output())}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(watch.output().includes(painted('backlog')), `watch never painted the backlog; it said: ${JSON.stringify(watch.output())}`), { timeout: SPAWN_DEADLINE });
       fs.writeFileSync(go, '');
       const { status } = await watch.done;
-      expect(status, `the run's own code, got: ${watch.output()}`).toBe(0);
-      expect(linesToLast(watch.output()).includes(painted('followed')), `the followed line painted, got: ${JSON.stringify(watch.output())}`).toBeTruthy();
+      assert.strictEqual(status, 0, `the run's own code, got: ${watch.output()}`);
+      assert.ok(linesToLast(watch.output()).includes(painted('followed')), `the followed line painted, got: ${JSON.stringify(watch.output())}`);
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised, watch);
     }
   });
 
-  test('a watch attached beside the still-attached supervise call: both calls exit with the run\'s code', async () => {
+  test('a watch attached beside the still-attached supervise call: both calls exit with the run\'s code', async (t) => {
     const w = mkWorld();
     const pidFile = path.join(w.out, 'cmd.pid');
     const go = path.join(w.out, 'go');
     const supervised = superviseStart(w, waitsFor(pidFile, go, { lines: ['run-marker'], code: 5 }));
     let watch;
     try {
-      expect(await until(() => read(runLog(w)).includes('run-marker')), `the run never started; it said: ${supervised.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(read(runLog(w)).includes('run-marker'), `the run never started; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
       watch = workkitStart(['watch'], { cwd: w.repo, env: w.env });
-      expect(await until(() => watch.output().includes('run-marker')), `watch never printed the log; it said: ${watch.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(watch.output().includes('run-marker'), `watch never printed the log; it said: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
       fs.writeFileSync(go, '');
       const [first, second] = await Promise.all([supervised.done, watch.done]);
-      expect(first.status, `the supervise call exits with the run's code, got: ${supervised.output()}`).toBe(5);
-      expect(second.status, `the watch call exits with the run's code, got: ${watch.output()}`).toBe(5);
+      assert.strictEqual(first.status, 5, `the supervise call exits with the run's code, got: ${supervised.output()}`);
+      assert.strictEqual(second.status, 5, `the watch call exits with the run's code, got: ${watch.output()}`);
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised, watch);
@@ -267,24 +269,24 @@ describe('workkit watch: attaching to the live run', () => {
 
   // Only the cases with a live suite run need npm's script shell; a narrowed
   // run that asks for a look needs both the script shell and a process read.
-  test('a live suite run and a live supervised run: watch and watch suite follow the suite\'s, watch run the supervised one', { skip: skipWithoutWrapper() }, async () => {
+  test('a live suite run and a live supervised run: watch and watch suite follow the suite\'s, watch run the supervised one', { skip: skipWithoutWrapper() }, async (t) => {
     const both = bothWorld();
     const { w, env } = both;
     const calls = {};
     try {
-      await startBoth(both);
+      await startBoth(t, both);
       for (const name of ['watch', 'suite', 'run']) {
         calls[name] = workkitStart(name === 'watch' ? ['watch'] : ['watch', name], { cwd: w.repo, env });
       }
       for (const [name, marker] of [['watch', 'suite-marker'], ['suite', 'suite-marker'], ['run', 'run-marker']]) {
-        expect(await until(() => calls[name].output().includes(marker)), `${name} never showed ${marker}; it said: ${calls[name].output()}`).toBeTruthy();
+        await t.waitFor(() => assert.ok(calls[name].output().includes(marker), `${name} never showed ${marker}; it said: ${calls[name].output()}`), { timeout: SPAWN_DEADLINE });
       }
       fs.writeFileSync(path.join(w.out, 'go-suite'), '');
       fs.writeFileSync(path.join(w.out, 'go-run'), '');
       for (const [name, code, other] of [['watch', 6, 'run-marker'], ['suite', 6, 'run-marker'], ['run', 7, 'suite-marker']]) {
         const { status } = await calls[name].done;
-        expect(status, `${name} ends with its run's code, got: ${calls[name].output()}`).toBe(code);
-        expect(!calls[name].output().includes(other), `${name} showed its own run's log alone, got: ${calls[name].output()}`).toBeTruthy();
+        assert.strictEqual(status, code, `${name} ends with its run's code, got: ${calls[name].output()}`);
+        assert.ok(!calls[name].output().includes(other), `${name} showed its own run's log alone, got: ${calls[name].output()}`);
       }
     } finally {
       reap(pidIn(both.suitePid), pidIn(both.runPid));
@@ -292,19 +294,19 @@ describe('workkit watch: attaching to the live run', () => {
     }
   });
 
-  test('a narrowed npm test a look left running: workkit watch <pid> from the look line follows it to its end and its code', { skip: skipOnWindows() || skipWithoutWrapper() }, async () => {
+  test('a narrowed npm test a look left running: workkit watch <pid> from the look line follows it to its end and its code', { skip: skipOnWindows() || skipWithoutWrapper() }, async (t) => {
     const world = narrowedWorld();
     const { w, env } = world;
     let watch;
     try {
       const pid = await lookedNarrowed(world, 'one');
-      expect(alive(await pidOf(world.pidFile('one'))), 'the narrowed run outlives the call that started it').toBeTruthy();
+      assert.ok(alive(await pidOf(t, world.pidFile('one'))), 'the narrowed run outlives the call that started it');
       watch = workkitStart(['watch', pid], { cwd: w.repo, env });
-      expect(await until(() => watch.output().includes('narrowed-marker')), `watch never printed the run's log; it said: ${watch.output()}`).toBeTruthy();
-      expect(!ended(watch.child), `watch is still attached while the run goes on; it said: ${watch.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(watch.output().includes('narrowed-marker'), `watch never printed the run's log; it said: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
+      assert.ok(!ended(watch.child), `watch is still attached while the run goes on; it said: ${watch.output()}`);
       fs.writeFileSync(world.go('one'), '');
       const followed = await watch.done;
-      expect(followed.status, `watch returns the run's own code, got: ${watch.output()}`).toBe(3);
+      assert.strictEqual(followed.status, 3, `watch returns the run's own code, got: ${watch.output()}`);
     } finally {
       reap(pidIn(world.pidFile('one')));
       await endAll(watch);
@@ -317,27 +319,27 @@ describe('workkit watch: attaching to the live run', () => {
     try {
       const pids = await Promise.all(['one', 'two'].map((name) => lookedNarrowed(world, name)));
       const res = await workkit(['watch'], { cwd: w.repo, env });
-      expect(res.code, `watch with two narrowed runs and no name exits 2, got: ${res.output}`).toBe(2);
+      assert.strictEqual(res.code, 2, `watch with two narrowed runs and no name exits 2, got: ${res.output}`);
       const names = (line) => pids.every((pid) => new RegExp(`\\b${pid}\\b`).test(line));
-      expect(linesToLast(res.output).some(names), `one line names both runs ${pids.join(' and ')}, got: ${res.output}`).toBeTruthy();
+      assert.ok(linesToLast(res.output).some(names), `one line names both runs ${pids.join(' and ')}, got: ${res.output}`);
     } finally {
       reap(pidIn(world.pidFile('one')), pidIn(world.pidFile('two')));
     }
   });
 
-  test('a narrowed run at its start clears a leftover slot of this repo whose done file is past a day old, and keeps an hour-old one', { skip: skipOnWindows() || skipWithoutWrapper() }, async () => {
+  test('a narrowed run at its start clears a leftover slot of this repo whose done file is past a day old, and keeps an hour-old one', { skip: skipOnWindows() || skipWithoutWrapper() }, async (t) => {
     const world = narrowedWorld();
     try {
-      const [old, recent] = await finishedNarrowed(world, ['old', 'recent']);
+      const [old, recent] = await finishedNarrowed(t, world, ['old', 'recent']);
       age(old, 48 * HOUR);
       age(recent, HOUR);
       // Its go file first, so the new run ends at once.
       fs.writeFileSync(world.go('fresh'), '');
       const fresh = narrowedCall(world, 'fresh');
       const { status } = await fresh.done;
-      expect(status, `the new narrowed run ran to its own code, got: ${fresh.output()}`).toBe(3);
-      expect(!fs.existsSync(old.log) && !fs.existsSync(old.lock), `the day-old slot is gone: ${old.log}, ${old.lock}`).toBeTruthy();
-      expect(fs.existsSync(recent.log) && fs.existsSync(path.join(recent.lock, 'done')), `the hour-old slot is kept: ${recent.log}, ${recent.lock}`).toBeTruthy();
+      assert.strictEqual(status, 3, `the new narrowed run ran to its own code, got: ${fresh.output()}`);
+      assert.ok(!fs.existsSync(old.log) && !fs.existsSync(old.lock), `the day-old slot is gone: ${old.log}, ${old.lock}`);
+      assert.ok(fs.existsSync(recent.log) && fs.existsSync(path.join(recent.lock, 'done')), `the hour-old slot is kept: ${recent.log}, ${recent.lock}`);
     } finally {
       reap(...['old', 'recent', 'fresh'].map((name) => pidIn(world.pidFile(name))));
     }
@@ -356,9 +358,9 @@ describe('workkit watch: attaching to the live run', () => {
       fs.writeFileSync(world.go('fresh'), '');
       const fresh = narrowedCall(world, 'fresh');
       const { status } = await fresh.done;
-      expect(status, `the new narrowed run ran to its own code, got: ${fresh.output()}`).toBe(3);
-      expect(!fs.existsSync(abandoned.lock), `the gone remover's slot lock is cleared: ${abandoned.lock}`).toBeTruthy();
-      expect(fs.readdirSync(removing.lock).join(' '), `the live remover's slot lock stays: ${removing.lock}`).toBe(`gone.${tagOf(process.pid)}`);
+      assert.strictEqual(status, 3, `the new narrowed run ran to its own code, got: ${fresh.output()}`);
+      assert.ok(!fs.existsSync(abandoned.lock), `the gone remover's slot lock is cleared: ${abandoned.lock}`);
+      assert.deepStrictEqual(fs.readdirSync(removing.lock), [`gone.${tagOf(process.pid)}`], `the live remover's slot lock stays: ${removing.lock}`);
     } finally {
       reap(pidIn(world.pidFile('fresh')));
     }
@@ -369,23 +371,23 @@ describe('workkit watch: no run to attach to', () => {
   test('no live run: the no-run line naming the root, exit 1', async () => {
     const w = mkWorld();
     const res = await workkit(['watch'], { cwd: w.repo, env: w.env });
-    expect(res.code, `exit 1, got: ${res.output}`).toBe(1);
+    assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
     const said = NO_RUN.exec(res.output);
-    expect(said, `the no-run line, got: ${res.output}`).toBeTruthy();
-    expect(realOf(said[1]), `the line names the repo's root, got: ${said[0]}`).toBe(realOf(w.repo));
+    assert.ok(said, `the no-run line, got: ${res.output}`);
+    assert.strictEqual(realOf(said[1]), realOf(w.repo), `the line names the repo's root, got: ${said[0]}`);
   });
 
-  test('a run that asked for a look and then ended with 3, no call attached: watch prints the log\'s last lines and exits 3, a second watch the no-run line', { skip: skipOnWindows() }, async () => {
+  test('a run that asked for a look and then ended with 3, no call attached: watch prints the log\'s last lines and exits 3, a second watch the no-run line', { skip: skipOnWindows() }, async (t) => {
     const w = mkWorld({ check: CHECK_MINUTES });
     const pidFile = path.join(w.out, 'cmd.pid');
     try {
-      await lookedThenEnded(w, pidFile);
+      await lookedThenEnded(t, w, pidFile);
       const first = await workkit(['watch'], { cwd: w.repo, env: w.env });
-      expect(first.code, `the run's own code, got: ${first.output}`).toBe(3);
-      expect(linesToLast(first.output).includes('supervise: exit 3'), `the log's last lines, got: ${first.output}`).toBeTruthy();
+      assert.strictEqual(first.code, 3, `the run's own code, got: ${first.output}`);
+      assert.ok(linesToLast(first.output).includes('supervise: exit 3'), `the log's last lines, got: ${first.output}`);
       const second = await workkit(['watch'], { cwd: w.repo, env: w.env });
-      expect(second.code, `the second watch exits 1, got: ${second.output}`).toBe(1);
-      expect(NO_RUN.test(second.output), `the second watch prints the no-run line, got: ${second.output}`).toBeTruthy();
+      assert.strictEqual(second.code, 1, `the second watch exits 1, got: ${second.output}`);
+      assert.match(second.output, NO_RUN, `the second watch prints the no-run line, got: ${second.output}`);
     } finally {
       reap(pidIn(pidFile));
     }
@@ -394,164 +396,164 @@ describe('workkit watch: no run to attach to', () => {
   test('a folder outside any git repo: the line that says so, exit 1', async () => {
     const w = mkWorld();
     const res = await workkit(['watch'], { cwd: mkTmp('watch-nogit-'), env: w.env });
-    expect(res.code, `exit 1, got: ${res.output}`).toBe(1);
-    expect(linesToLast(res.output).includes('watch: not inside a git repository'), `the line, got: ${res.output}`).toBeTruthy();
+    assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
+    assert.ok(linesToLast(res.output).includes('watch: not inside a git repository'), `the line, got: ${res.output}`);
   });
 
   test('any other argument: the usage line, exit 2', async () => {
     const w = mkWorld();
     for (const args of [['nope'], ['--end', 'nope'], ['--stop']]) {
       const res = await workkit(['watch', ...args], { cwd: w.repo, env: w.env });
-      expect(res.code, `exit 2 for [${args}], got: ${res.output}`).toBe(2);
-      expect(linesToLast(res.output).includes(USAGE), `the usage line for [${args}], got: ${res.output}`).toBeTruthy();
+      assert.strictEqual(res.code, 2, `exit 2 for [${args}], got: ${res.output}`);
+      assert.ok(linesToLast(res.output).includes(USAGE), `the usage line for [${args}], got: ${res.output}`);
     }
   });
 });
 
 describe('workkit watch --end', () => {
-  test('a live run and watch --end: the request line, exit 0, the command is gone, the attached call exits 143, the lock dropped', async () => {
+  test('a live run and watch --end: the request line, exit 0, the command is gone, the attached call exits 143, the lock dropped', async (t) => {
     const w = mkWorld();
     const pidFile = path.join(w.out, 'cmd.pid');
     const supervised = superviseStart(w, silent(pidFile));
     try {
-      const cmd = await pidOf(pidFile);
+      const cmd = await pidOf(t, pidFile);
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env: w.env });
-      expect(res.code, `exit 0, got: ${res.output}`).toBe(0);
-      expect(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`).toBeTruthy();
-      expect(await until(() => !alive(cmd)), `the command ${cmd} outlived the request`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.output}`);
+      assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
+      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the request`), { timeout: SPAWN_DEADLINE });
       const { status } = await supervised.done;
-      expect(status, `the still-attached supervise call gets the run's code, got: ${supervised.output()}`).toBe(143);
+      assert.strictEqual(status, 143, `the still-attached supervise call gets the run's code, got: ${supervised.output()}`);
       const after = await workkit(['watch'], { cwd: w.repo, env: w.env });
-      expect(after.code, `a watch after the end exits 1, got: ${after.output}`).toBe(1);
-      expect(NO_RUN.test(after.output), `a watch after the end prints the no-run line, got: ${after.output}`).toBeTruthy();
+      assert.strictEqual(after.code, 1, `a watch after the end exits 1, got: ${after.output}`);
+      assert.match(after.output, NO_RUN, `a watch after the end prints the no-run line, got: ${after.output}`);
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised);
     }
   });
 
-  test('a live suite run and a narrowed run a look left: watch --end with no name exits 2, names each, ends neither', { skip: skipOnWindows() || skipWithoutWrapper() }, async () => {
+  test('a live suite run and a narrowed run a look left: watch --end with no name exits 2, names each, ends neither', { skip: skipOnWindows() || skipWithoutWrapper() }, async (t) => {
     const world = narrowedWorld();
     const { w, env } = world;
     const suite = start(BASH, [...NO_RC, '-c', 'exec npm "$@"', 'npm', 'test'], { cwd: w.repo, env, detached: true });
     try {
-      expect(await until(() => read(suiteLog(w)).includes('suite-tick')), `the suite never started; npm said: ${suite.output()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-tick'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_DEADLINE });
       const pid = await lookedNarrowed(world, 'one');
       const runs = [pidIn(world.pidFile('suite')), pidIn(world.pidFile('one'))];
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env });
-      expect(res.code, `watch --end with two runs and no name exits 2, got: ${res.output}`).toBe(2);
-      const said = linesToLast(res.output);
-      expect(said.some((line) => /\bsuite\b/.test(line)) && said.some((line) => new RegExp(`\\b${pid}\\b`).test(line)),
-        `the output names the suite and the narrowed run ${pid}, got: ${res.output}`).toBeTruthy();
-      expect(!(await until(() => runs.some((each) => !alive(each)), 500)), `both runs still live after the refusal: ${runs.join(', ')}`).toBeTruthy();
+      assert.strictEqual(res.code, 2, `watch --end with two runs and no name exits 2, got: ${res.output}`);
+      assert.match(res.output, /\bsuite\b/, `the output names the suite, got: ${res.output}`);
+      assert.match(res.output, new RegExp(`\\b${pid}\\b`), `the output names the narrowed run ${pid}, got: ${res.output}`);
+      await assert.rejects(t.waitFor(() => assert.ok(runs.some((each) => !alive(each))), { timeout: 500 }), waitTimedOut, `both runs still live after the refusal: ${runs.join(', ')}`);
     } finally {
       reap(pidIn(world.pidFile('suite')), pidIn(world.pidFile('one')));
       await endAll(suite);
     }
   });
 
-  test('a narrowed run with its own call attached and watch --end <pid>: the call exits 143 on its closing line, the slot gone', { skip: skipOnWindows() || skipWithoutWrapper() }, async () => {
+  test('a narrowed run with its own call attached and watch --end <pid>: the call exits 143 on its closing line, the slot gone', { skip: skipOnWindows() || skipWithoutWrapper() }, async (t) => {
     const world = narrowedWorld({ check: LONG_CHECK });
     const { w, env } = world;
     const attached = narrowedCall(world, 'one');
     try {
-      await pidOf(world.pidFile('one'));
+      await pidOf(t, world.pidFile('one'));
       let wrapper = 0;
-      expect(await until(() => (wrapper = childPid(attached.pid, 'script-shell')) > 0), `npm (pid ${attached.pid}) never showed a script-shell child`).toBeTruthy();
+      await t.waitFor(() => assert.ok((wrapper = childPid(attached.pid, 'script-shell')) > 0, `npm (pid ${attached.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
       const slot = slotOf(world, wrapper);
-      expect(await until(() => fs.existsSync(slot.log) && fs.existsSync(slot.lock)), `the run's slot is there while it runs: ${slot.log}, ${slot.lock}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(fs.existsSync(slot.log) && fs.existsSync(slot.lock), `the run's slot is there while it runs: ${slot.log}, ${slot.lock}`), { timeout: SPAWN_DEADLINE });
       // The attached call is held stopped while watch --end runs, so watch reads the
       // end first: the order that left the attached call no record.
       process.kill(wrapper, 'SIGSTOP');
       const res = await workkit(['watch', '--end', String(wrapper)], { cwd: w.repo, env });
       process.kill(wrapper, 'SIGCONT');
-      expect(res.code, `watch --end exits 0, got: ${res.output}`).toBe(0);
+      assert.strictEqual(res.code, 0, `watch --end exits 0, got: ${res.output}`);
       const { status } = await attached.done;
-      expect(status, `the attached call gets the run's code, got: ${attached.output()}`).toBe(143);
-      expect(linesToLast(attached.stdout()).includes('script-shell: exit 143'), `its closing line, got: ${attached.output()}`).toBeTruthy();
-      expect(!fs.existsSync(slot.log) && !fs.existsSync(slot.lock), `the slot is gone: ${slot.log}, ${slot.lock}`).toBeTruthy();
+      assert.strictEqual(status, 143, `the attached call gets the run's code, got: ${attached.output()}`);
+      assert.ok(linesToLast(attached.stdout()).includes('script-shell: exit 143'), `its closing line, got: ${attached.output()}`);
+      assert.ok(!fs.existsSync(slot.log) && !fs.existsSync(slot.lock), `the slot is gone: ${slot.log}, ${slot.lock}`);
     } finally {
       reap(pidIn(world.pidFile('one')));
       await endAll(attached);
     }
   });
 
-  test('a finished narrowed run nobody collected beside a live suite: watch --end with no name ends the suite, never exit 2', { skip: skipOnWindows() || skipWithoutWrapper() }, async () => {
+  test('a finished narrowed run nobody collected beside a live suite: watch --end with no name ends the suite, never exit 2', { skip: skipOnWindows() || skipWithoutWrapper() }, async (t) => {
     const world = narrowedWorld();
     const { w, env } = world;
     let suite;
     try {
-      await finishedNarrowed(world, ['one']);
+      await finishedNarrowed(t, world, ['one']);
       suite = start(BASH, [...NO_RC, '-c', 'exec npm "$@"', 'npm', 'test'], { cwd: w.repo, env, detached: true });
-      expect(await until(() => read(suiteLog(w)).includes('suite-tick')), `the suite never started; npm said: ${suite.output()}`).toBeTruthy();
-      const suitePid = await pidOf(world.pidFile('suite'));
+      await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-tick'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_DEADLINE });
+      const suitePid = await pidOf(t, world.pidFile('suite'));
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env });
-      expect(res.code, `the finished run is no live run, so the suite alone is ended, got: ${res.output}`).toBe(0);
-      expect(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`).toBeTruthy();
-      expect(await until(() => !alive(suitePid)), `the suite ${suitePid} outlived the request`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `the finished run is no live run, so the suite alone is ended, got: ${res.output}`);
+      assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
+      await t.waitFor(() => assert.ok(!alive(suitePid), `the suite ${suitePid} outlived the request`), { timeout: SPAWN_DEADLINE });
     } finally {
       reap(pidIn(world.pidFile('suite')), pidIn(world.pidFile('one')));
       await endAll(suite);
     }
   });
 
-  test('a run that asked for a look and then ended with 3, no call attached: watch --end prints the ended line with its code, exit 0, the lock dropped', { skip: skipOnWindows() }, async () => {
+  test('a run that asked for a look and then ended with 3, no call attached: watch --end prints the ended line with its code, exit 0, the lock dropped', { skip: skipOnWindows() }, async (t) => {
     const w = mkWorld({ check: CHECK_MINUTES });
     const pidFile = path.join(w.out, 'cmd.pid');
     try {
-      await lookedThenEnded(w, pidFile);
+      await lookedThenEnded(t, w, pidFile);
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env: w.env });
-      expect(res.code, `exit 0, got: ${res.output}`).toBe(0);
-      expect(linesToLast(res.output).includes('watch: the run ended already (exit 3)'), `the ended line, got: ${res.output}`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `exit 0, got: ${res.output}`);
+      assert.ok(linesToLast(res.output).includes('watch: the run ended already (exit 3)'), `the ended line, got: ${res.output}`);
       const after = await workkit(['watch'], { cwd: w.repo, env: w.env });
-      expect(after.code, `a watch after the end exits 1, got: ${after.output}`).toBe(1);
-      expect(NO_RUN.test(after.output), `a watch after the end prints the no-run line, got: ${after.output}`).toBeTruthy();
+      assert.strictEqual(after.code, 1, `a watch after the end exits 1, got: ${after.output}`);
+      assert.match(after.output, NO_RUN, `a watch after the end prints the no-run line, got: ${after.output}`);
     } finally {
       reap(pidIn(pidFile));
     }
   });
 
-  test('a suite run held in the foreground under workkit supervise: watch --end with no name ends the supervised run, never exit 2', { skip: skipWithoutWrapper() }, async () => {
+  test('a suite run held in the foreground under workkit supervise: watch --end with no name ends the supervised run, never exit 2', { skip: skipWithoutWrapper() }, async (t) => {
     const { w, env, pidFile, supervised } = foregroundSuite();
     try {
-      const suite = await pidOf(pidFile);
+      const suite = await pidOf(t, pidFile);
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env });
-      expect(res.code, `the foreground suite is no run to choose, so the supervised one is ended, got: ${res.output}`).toBe(0);
-      expect(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`).toBeTruthy();
-      expect(await until(() => !alive(suite)), `the suite ${suite} outlived the end`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `the foreground suite is no run to choose, so the supervised one is ended, got: ${res.output}`);
+      assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
+      await t.waitFor(() => assert.ok(!alive(suite), `the suite ${suite} outlived the end`), { timeout: SPAWN_DEADLINE });
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised);
     }
   });
 
-  test('a suite run held in the foreground under workkit supervise: watch --end suite says so, exit 1, no end file, the run goes on', { skip: skipWithoutWrapper() }, async () => {
+  test('a suite run held in the foreground under workkit supervise: watch --end suite says so, exit 1, no end file, the run goes on', { skip: skipWithoutWrapper() }, async (t) => {
     const { w, env, pidFile, supervised } = foregroundSuite();
     try {
-      const suite = await pidOf(pidFile);
+      const suite = await pidOf(t, pidFile);
       const lock = suiteLockPath(w.workflowHome, w.repo);
-      expect(fs.existsSync(path.join(lock, 'pid')), `the foreground run holds the suite lock at ${lock}`).toBeTruthy();
+      assert.ok(fs.existsSync(path.join(lock, 'pid')), `the foreground run holds the suite lock at ${lock}`);
       const refusal = await workkit(['watch', '--end', 'suite'], { cwd: w.repo, env });
-      expect(refusal.code, `exit 1, got: ${refusal.output}`).toBe(1);
+      assert.strictEqual(refusal.code, 1, `exit 1, got: ${refusal.output}`);
       const said = linesToLast(refusal.output);
-      expect(said.length === 1 && /foreground/.test(said[0]) && said[0].includes('workkit watch --end run'),
-        `one line naming the foreground hold and the call that ends it, got: ${refusal.output}`).toBeTruthy();
-      expect(!fs.existsSync(path.join(lock, 'end')), 'no end request was written').toBeTruthy();
-      expect(alive(suite), `the suite ${suite} still runs`).toBeTruthy();
+      assert.strictEqual(said.length, 1, `one line naming the foreground hold and the call that ends it, got: ${refusal.output}`);
+      assert.match(said[0], /foreground/, `one line naming the foreground hold and the call that ends it, got: ${refusal.output}`);
+      assert.ok(said[0].includes('workkit watch --end run'), `one line naming the foreground hold and the call that ends it, got: ${refusal.output}`);
+      assert.ok(!fs.existsSync(path.join(lock, 'end')), 'no end request was written');
+      assert.ok(alive(suite), `the suite ${suite} still runs`);
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised);
     }
   });
 
-  test('a suite run held in the foreground under workkit supervise: watch --end run ends it', { skip: skipWithoutWrapper() }, async () => {
+  test('a suite run held in the foreground under workkit supervise: watch --end run ends it', { skip: skipWithoutWrapper() }, async (t) => {
     const { w, env, pidFile, supervised } = foregroundSuite();
     try {
-      const suite = await pidOf(pidFile);
+      const suite = await pidOf(t, pidFile);
       const res = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env });
-      expect(res.code, `watch --end run exits 0, got: ${res.output}`).toBe(0);
-      expect(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`).toBeTruthy();
-      expect(await until(() => !alive(suite)), `the suite ${suite} outlived the end`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `watch --end run exits 0, got: ${res.output}`);
+      assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
+      await t.waitFor(() => assert.ok(!alive(suite), `the suite ${suite} outlived the end`), { timeout: SPAWN_DEADLINE });
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised);
@@ -570,13 +572,13 @@ describe('workkit watch --end', () => {
       const lock = lockFolders(w)[typed];
       plantForeground(lock, enclosing(lockPaths(w)));
       const res = await workkit(['watch', '--end', typed], { cwd: w.repo, env: w.env });
-      expect(res.code, `exit 1, got: ${res.output}`).toBe(1);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
       const said = linesToLast(res.output);
-      expect(said.length, `one line, got: ${res.output}`).toBe(1);
-      if (ends) expect(said[0].includes(ends), `the line names ${ends}, got: ${res.output}`).toBeTruthy();
+      assert.strictEqual(said.length, 1, `one line, got: ${res.output}`);
+      if (ends) assert.ok(said[0].includes(ends), `the line names ${ends}, got: ${res.output}`);
       const others = (said[0].match(/workkit watch --end \w+/g) || []).filter((call) => call !== ends && call !== `workkit watch --end ${typed}`);
-      expect(others.join(', '), `the line names no call that leaves the run going, got: ${res.output}`).toBe('');
-      expect(!fs.existsSync(path.join(lock, 'end')), 'no end request was written').toBeTruthy();
+      assert.deepStrictEqual(others, [], `the line names no call that leaves the run going, got: ${res.output}`);
+      assert.ok(!fs.existsSync(path.join(lock, 'end')), 'no end request was written');
     });
   }
 
@@ -595,15 +597,16 @@ describe('workkit watch --end', () => {
       const enclosingShell = lockPaths(w, env)[enclosing];
       const spelled = [nativePath(enclosingShell), shellPath(enclosingShell)]
         .find((other) => other && other !== enclosingShell);
-      expect(spelled, `a second spelling of ${enclosingShell}`).toBeTruthy();
+      assert.ok(spelled, `a second spelling of ${enclosingShell}`);
       const lock = lockFolders(w)[typed];
       plantForeground(lock, spelled);
       const res = await workkit(['watch', '--end', typed], { cwd: w.repo, env });
-      expect(res.code, `exit 1, got: ${res.output}`).toBe(1);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
       const said = linesToLast(res.output);
-      expect(said.length === 1 && /foreground/.test(said[0]) && said[0].includes(`workkit watch --end ${enclosing}`),
-        `one line naming the foreground hold and workkit watch --end ${enclosing}, got: ${res.output}`).toBeTruthy();
-      expect(!fs.existsSync(path.join(lock, 'end')), 'no end request was written').toBeTruthy();
+      assert.strictEqual(said.length, 1, `one line naming the foreground hold and workkit watch --end ${enclosing}, got: ${res.output}`);
+      assert.match(said[0], /foreground/, `one line naming the foreground hold and workkit watch --end ${enclosing}, got: ${res.output}`);
+      assert.ok(said[0].includes(`workkit watch --end ${enclosing}`), `one line naming the foreground hold and workkit watch --end ${enclosing}, got: ${res.output}`);
+      assert.ok(!fs.existsSync(path.join(lock, 'end')), 'no end request was written');
     });
   }
 
@@ -615,30 +618,30 @@ describe('workkit watch --end', () => {
     try {
       handLock(lock, { claim: claimNaming('plain'), 'id.plain': '', pid: `${plain.pid}\n` });
       const res = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env: w.env });
-      expect(res.code, `exit 1, got: ${res.output}`).toBe(1);
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
       const said = linesToLast(res.output);
       const goneLine = `watch: the run's supervisor (pid ${plain.pid}) is gone and left no answer`;
-      expect(said.includes(goneLine), `the line ${goneLine}, got: ${res.output}`).toBeTruthy();
-      expect(!said.some((line) => line.includes('did not end')), `not the line for a wait that ran out, got: ${res.output}`).toBeTruthy();
+      assert.ok(said.includes(goneLine), `the line ${goneLine}, got: ${res.output}`);
+      assert.ok(!said.some((line) => line.includes('did not end')), `not the line for a wait that ran out, got: ${res.output}`);
     } finally {
       await plain.end('SIGKILL');
     }
   });
 
-  test('two live runs: watch --end with no name is refused, exit 2, both live; watch --end run ends the supervised one alone', { skip: skipWithoutWrapper() }, async () => {
+  test('two live runs: watch --end with no name is refused, exit 2, both live; watch --end run ends the supervised one alone', { skip: skipWithoutWrapper() }, async (t) => {
     const both = bothWorld();
     const { w, env } = both;
     try {
-      const { suite, run } = await startBoth(both);
+      const { suite, run } = await startBoth(t, both);
       const refused = await workkit(['watch', '--end'], { cwd: w.repo, env });
-      expect(refused.code, `the refusal's code, got: ${refused.output}`).toBe(2);
-      expect(linesToLast(refused.output).includes(TWO_LIVE), `the refusal line, got: ${refused.output}`).toBeTruthy();
-      expect(!(await until(() => !alive(suite) || !alive(run), 500)), 'both runs still live after the refusal').toBeTruthy();
+      assert.strictEqual(refused.code, 2, `the refusal's code, got: ${refused.output}`);
+      assert.ok(linesToLast(refused.output).includes(TWO_LIVE), `the refusal line, got: ${refused.output}`);
+      await assert.rejects(t.waitFor(() => assert.ok(!alive(suite) || !alive(run)), { timeout: 500 }), waitTimedOut, 'both runs still live after the refusal');
       const ended = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env });
-      expect(ended.code, `exit 0, got: ${ended.output}`).toBe(0);
-      expect(linesToLast(ended.output).includes(REQUEST_LINE), `the request line, got: ${ended.output}`).toBeTruthy();
-      expect(await until(() => !alive(run)), `the supervised command ${run} outlived the request`).toBeTruthy();
-      expect(alive(suite), `the suite ${suite} still runs`).toBeTruthy();
+      assert.strictEqual(ended.code, 0, `exit 0, got: ${ended.output}`);
+      assert.ok(linesToLast(ended.output).includes(REQUEST_LINE), `the request line, got: ${ended.output}`);
+      await t.waitFor(() => assert.ok(!alive(run), `the supervised command ${run} outlived the request`), { timeout: SPAWN_DEADLINE });
+      assert.ok(alive(suite), `the suite ${suite} still runs`);
     } finally {
       reap(pidIn(both.suitePid), pidIn(both.runPid));
     }

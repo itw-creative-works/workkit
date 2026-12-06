@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, run, seeded,
+  describe, test, mkTmp, run, seeded,
 } = require('../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, jsPath, shellPath, joinPath, homeEnv, samePath,
@@ -82,7 +83,7 @@ const ask = (w, tree, gh, env = {}) => {
       PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WORKFLOW_HOME: shellPath(w.workflowHome), CLAUDECODE: '1', ...env,
     }),
   });
-  expect(res.status, `the caller ran to its end, output: ${res.output}`).toBe(0);
+  assert.strictEqual(res.status, 0, `the caller ran to its end, output: ${res.output}`);
   return { ...JSON.parse(res.stdout), err: res.stderr };
 };
 
@@ -99,10 +100,10 @@ describe('suiteHold', () => {
       plantRecord(w.workflowHome, w.repo, TREE);
       const gh = makeGhStub({ lists: { repo: [building(7)] } });
       const said = ask(w, TREE, gh, env);
-      expect(said.runs, `${label}: the run may go on, stderr: ${said.err}`).toBe(true);
-      expect(said.err, `${label}: nothing said`).toBe('');
-      expect(said.read, `${label}: the tree was never read`).toBe(false);
-      expect(ghCalls(gh).length, `${label}: gh never asked`).toBe(0);
+      assert.strictEqual(said.runs, true, `${label}: the run may go on, stderr: ${said.err}`);
+      assert.strictEqual(said.err, '', `${label}: nothing said`);
+      assert.strictEqual(said.read, false, `${label}: the tree was never read`);
+      assert.strictEqual(ghCalls(gh).length, 0, `${label}: gh never asked`);
     }
   });
 
@@ -110,22 +111,22 @@ describe('suiteHold', () => {
     const w = world();
     plantRecord(w.workflowHome, w.repo, '');
     const clear = ask(w, '-', makeGhStub({ lists: { repo: [] } }));
-    expect(clear.runs, `nothing building: the run may go on, stderr: ${clear.err}`).toBe(true);
-    expect(clear.err, 'nothing building: the one line').toBe(`${UNHASHED_LINE}\n`);
+    assert.strictEqual(clear.runs, true, `nothing building: the run may go on, stderr: ${clear.err}`);
+    assert.strictEqual(clear.err, `${UNHASHED_LINE}\n`, 'nothing building: the one line');
     const held = ask(w, '-', makeGhStub({ lists: { repo: [building(7), building(9)] } }));
-    expect(held.runs, 'two issues building: refused').toBe(false);
-    expect(held.err, 'the line, then the building hold\'s').toBe(`${UNHASHED_LINE}\n${BUILDING_LINE}\n`);
+    assert.strictEqual(held.runs, false, 'two issues building: refused');
+    assert.strictEqual(held.err, `${UNHASHED_LINE}\n${BUILDING_LINE}\n`, 'the line, then the building hold\'s');
   });
 
   test('a reader that throws: an unreadable tree, its one line, and the building hold still judges', () => {
     const w = world();
     plantRecord(w.workflowHome, w.repo, '');
     const clear = ask(w, '!', makeGhStub({ lists: { repo: [] } }));
-    expect(clear.runs, `nothing building: the run may go on, stderr: ${clear.err}`).toBe(true);
-    expect(clear.err, 'nothing building: the one line').toBe(`${UNHASHED_LINE}\n`);
+    assert.strictEqual(clear.runs, true, `nothing building: the run may go on, stderr: ${clear.err}`);
+    assert.strictEqual(clear.err, `${UNHASHED_LINE}\n`, 'nothing building: the one line');
     const held = ask(w, '!', makeGhStub({ lists: { repo: [building(7), building(9)] } }));
-    expect(held.runs, 'two issues building: refused').toBe(false);
-    expect(held.err, 'the line, then the building hold\'s').toBe(`${UNHASHED_LINE}\n${BUILDING_LINE}\n`);
+    assert.strictEqual(held.runs, false, 'two issues building: refused');
+    assert.strictEqual(held.err, `${UNHASHED_LINE}\n${BUILDING_LINE}\n`, 'the line, then the building hold\'s');
   });
 
   test('a proved tree: refused with its line naming the record, gh never asked', () => {
@@ -133,13 +134,15 @@ describe('suiteHold', () => {
     plantRecord(w.workflowHome, w.repo, TREE);
     const gh = makeGhStub({ lists: { repo: [] } });
     const said = ask(w, TREE, gh);
-    expect(said.runs, 'refused').toBe(false);
+    assert.strictEqual(said.runs, false, 'refused');
     const line = said.err.replace(/\n$/, '');
-    expect(said.err.endsWith('\n') && !line.includes('\n') && line.startsWith(PROVED_HEAD) && line.endsWith(PROVED_TAIL),
-      `one line, the proved-tree text, got: ${JSON.stringify(said.err)}`).toBe(true);
+    assert.ok(said.err.endsWith('\n'), `a whole line, got: ${JSON.stringify(said.err)}`);
+    assert.ok(!line.includes('\n'), `one line, got: ${JSON.stringify(said.err)}`);
+    assert.ok(line.startsWith(PROVED_HEAD), `the proved-tree text's head, got: ${JSON.stringify(said.err)}`);
+    assert.ok(line.endsWith(PROVED_TAIL), `the proved-tree text's tail, got: ${JSON.stringify(said.err)}`);
     const named = line.slice(PROVED_HEAD.length, line.length - PROVED_TAIL.length);
-    expect(samePath(named, suiteMarkerPath(w.workflowHome, w.repo), process.platform), `it names the suite record, got: ${named}`).toBe(true);
-    expect(ghCalls(gh).length, 'gh never asked').toBe(0);
+    assert.strictEqual(samePath(named, suiteMarkerPath(w.workflowHome, w.repo), process.platform), true, `it names the suite record, got: ${named}`);
+    assert.strictEqual(ghCalls(gh).length, 0, 'gh never asked');
   });
 
   test('no slug: a repo with no origin allows and says nothing, gh never asked', () => {
@@ -147,26 +150,26 @@ describe('suiteHold', () => {
     run('git', ['remote', 'remove', 'origin'], { cwd: w.repo });
     const gh = makeGhStub({ lists: { repo: [building(7)] } });
     const said = ask(w, TREE, gh);
-    expect(said.runs, `the run may go on, stderr: ${said.err}`).toBe(true);
-    expect(said.err, 'nothing said').toBe('');
-    expect(ghCalls(gh).length, 'gh never asked').toBe(0);
+    assert.strictEqual(said.runs, true, `the run may go on, stderr: ${said.err}`);
+    assert.strictEqual(said.err, '', 'nothing said');
+    assert.strictEqual(ghCalls(gh).length, 0, 'gh never asked');
   });
 
   test('a building list gh cannot answer: its one line, and the run may go on', () => {
     const w = world();
     const gh = makeGhStub({ lists: {}, fails: true });
     const said = ask(w, TREE, gh);
-    expect(ghCalls(gh).length > 0, 'the list was asked for').toBe(true);
-    expect(said.runs, 'the run may go on').toBe(true);
-    expect(said.err, 'the one line').toBe(`${UNREAD_LINE}\n`);
+    assert.strictEqual(ghCalls(gh).length > 0, true, 'the list was asked for');
+    assert.strictEqual(said.runs, true, 'the run may go on');
+    assert.strictEqual(said.err, `${UNREAD_LINE}\n`, 'the one line');
   });
 
   test('issues at status:building: refused, the one line naming each', () => {
     const w = world();
     plantRecord(w.workflowHome, w.repo, OTHER_TREE);
     const said = ask(w, TREE, makeGhStub({ lists: { repo: [building(7), building(9)] } }));
-    expect(said.runs, 'refused').toBe(false);
-    expect(said.err, 'the one line').toBe(`${BUILDING_LINE}\n`);
+    assert.strictEqual(said.runs, false, 'refused');
+    assert.strictEqual(said.err, `${BUILDING_LINE}\n`, 'the one line');
   });
 
   test('a clear run: another tree recorded and nothing building, it allows and says nothing, the tree read', () => {
@@ -174,9 +177,9 @@ describe('suiteHold', () => {
     plantRecord(w.workflowHome, w.repo, OTHER_TREE);
     const gh = makeGhStub({ lists: { repo: [] } });
     const said = ask(w, TREE, gh);
-    expect(said.runs, `the run may go on, stderr: ${said.err}`).toBe(true);
-    expect(said.err, 'nothing said').toBe('');
-    expect(said.read, 'the tree was read').toBe(true);
-    expect(ghCalls(gh).length > 0, 'the building list was asked for').toBe(true);
+    assert.strictEqual(said.runs, true, `the run may go on, stderr: ${said.err}`);
+    assert.strictEqual(said.err, '', 'nothing said');
+    assert.strictEqual(said.read, true, 'the tree was read');
+    assert.strictEqual(ghCalls(gh).length > 0, true, 'the building list was asked for');
   });
 });

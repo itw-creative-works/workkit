@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { expect, SPAWN_DEADLINE } = require('./harness');
+const assert = require('node:assert/strict');
+const { SPAWN_DEADLINE } = require('./harness');
 const { spawnSync } = require('./platform');
 const { mkRepo } = require('./git-repo');
 const { homeOf, runFolders } = require('./workflow-home');
@@ -47,7 +48,7 @@ const runScript = (w, args, cwd = w.repo, env = w.env) => {
   const res = spawnSync(process.execPath, [SCRIPT, ...args], {
     cwd, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
-  expect(res.status !== null, `the script finished (no timeout): ${res.error || ''}`).toBeTruthy();
+  assert.notStrictEqual(res.status, null, `the script finished (no timeout): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };
 
@@ -58,10 +59,10 @@ const field = (out, tag) => (lines(out).find((l) => l.startsWith(`${tag} `)) || 
 
 /** The worktree is gone: one `git worktree list` line, no run folder left, nothing in TMPDIR. */
 const assertNoWorktree = (w) => {
-  expect(lines(w.git('worktree', 'list')).length, 'git worktree list is back to one entry').toBe(1);
-  expect(runFolders(homeOf(w)).join(', '), 'no run folder left under proof/').toBe('');
+  assert.strictEqual(lines(w.git('worktree', 'list')).length, 1, 'git worktree list is back to one entry');
+  assert.deepStrictEqual(runFolders(homeOf(w)), [], 'no run folder left under proof/');
   const left = fs.readdirSync(w.tmp);
-  expect(left.length, `nothing left in TMPDIR: ${left}`).toBe(0);
+  assert.strictEqual(left.length, 0, `nothing left in TMPDIR: ${left}`);
 };
 
 // The live state a --live run must hand back: the named file's bytes, the
@@ -73,10 +74,10 @@ const liveState = (w, rel) => ({
 });
 
 const assertRestored = (w, rel, before) => {
-  expect(fs.existsSync(path.join(w.repo, rel)), `${rel} is back in the live tree`).toBeTruthy();
-  expect(fs.readFileSync(path.join(w.repo, rel)).equals(before.bytes), `${rel} is back byte for byte`).toBeTruthy();
-  expect(w.git('status', '--short'), 'git status --short is unchanged').toBe(before.status);
-  expect(w.git('worktree', 'list'), 'git worktree list is unchanged').toBe(before.worktrees);
+  assert.ok(fs.existsSync(path.join(w.repo, rel)), `${rel} is back in the live tree`);
+  assert.ok(fs.readFileSync(path.join(w.repo, rel)).equals(before.bytes), `${rel} is back byte for byte`);
+  assert.strictEqual(w.git('status', '--short'), before.status, 'git status --short is unchanged');
+  assert.strictEqual(w.git('worktree', 'list'), before.worktrees, 'git worktree list is unchanged');
 };
 
 module.exports = {

@@ -106,15 +106,20 @@ const mergedSettings = ({ user, repo } = {}) => {
   return mods('settings').loadSettings(read, { kit: KIT, root: '/w/repo', user: '/w/home/.workkit/settings.json' });
 };
 
-// The owner-word table's words, in its order; the order words are its first four.
-const WORDS = ['file', 'ship', 'commit', 'push', 'pass', 'compact', 'issue', 'next'];
-const ORDER_WORDS = WORDS.slice(0, 4);
+// The owner-word table's words, in its order; the order words are its first five.
+const WORDS = ['file', 'ship', 'commit', 'push', 'triage', 'pass', 'compact', 'issue'];
+const ORDER_WORDS = WORDS.slice(0, 5);
 
 /** A counts object: a count for every word of the table, 0 unless `given` names it. */
 const counts = (given = {}) => Object.fromEntries(WORDS.map((w) => [w, given[w] ?? 0]));
 
-/** The reader's answer, and the counts and noes of what wordsIn resolves: `given` the counts, `noes` the words said no to. */
-const said = (given = {}, noes = []) => ({ counts: counts(given), noes });
+/**
+ * The reader's answer, and the counts, noes, repos and approval of what wordsIn resolves: `given` the counts, `noes`
+ * the words said no to, `repos` the repo names granted, `approved` whether the agent's pending asks were approved.
+ */
+const said = (given = {}, noes = [], repos = [], approved = false) => ({
+  counts: counts(given), noes, repos, approved,
+});
 
 // The machine folder and session of `passFacts`. Its first folder is longer than one letter:
 // on Windows the facts read `/w/` as drive W, and the pass would sit under `W:/`.
@@ -125,19 +130,26 @@ const PASS_SID = 'sess-1';
 /**
  * A session's pass facts, as a guard's (bashFacts in hooks/mods/facts.js): `sessionId` the CLAUDE_CODE_SESSION_ID
  * (null for none), `text` the pass's text in memory (null for no file), `writeFails` the facts' `editMarker`
- * rejecting as a read-only file does. Else `editMarker` runs the edit over the text and resolves whether it changed
- * it, as the real one does. `edits` records each `{ path, edit }` handed to `editMarker`, in order.
+ * rejecting as a read-only file does. Else `editMarker` awaits the edit over the text (handed null for no file under
+ * `create`, else no edit runs) and resolves whether it changed it, as the real one does, an edit answering null removing
+ * the file (no file after, `held` null).
+ * `edits` records each `{ path, edit }` handed to `editMarker`, in order.
  */
 const passFacts = ({ sessionId = PASS_SID, text = '', writeFails = false } = {}) => {
   const edits = [];
   let held = text;
   const io = {
     pluginRoot: KIT,
-    editMarker: async (p, edit) => {
+    editMarker: async (p, edit, { create = false } = {}) => {
       edits.push({ path: p, edit });
       if (writeFails) throw new Error(`EACCES: permission denied, open '${p}'`);
-      if (held === null) return false;
-      const next = edit(held);
+      if (held === null && !create) return false;
+      const next = await edit(held);
+      if (next === null) {
+        const had = held !== null;
+        held = null;
+        return had;
+      }
       const changed = next !== held;
       held = next;
       return changed;

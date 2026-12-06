@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp, start, until, SPAWN_DEADLINE,
+  describe, test, mkTmp, start, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   NODE_DIR, shellPath, stubToolJs, joinPath, systemPathWith, homeEnv, spawnBash, spawnSync,
@@ -64,7 +65,7 @@ const planOf = async (lines, {
 };
 // The plan as its steps, one per line in order (a lone answer is one step).
 const stepsOf = (plan) => (Array.isArray(plan) ? plan : (plan ? [plan] : []));
-const rootsOf = (plan, key) => stepsOf(plan).filter((s) => s && s[key]).map((s) => s[key]).join(',') || null;
+const rootsOf = (plan, key) => stepsOf(plan).filter((s) => s && s[key]).map((s) => s[key]);
 const takes = (plan) => rootsOf(plan, 'take');
 const drops = (plan) => rootsOf(plan, 'drop');
 // Every issue number the plan's takes record, sorted.
@@ -106,7 +107,7 @@ const viaShim = (w, args, { fails = false } = {}) => {
   const res = spawnBash(shimArgv(path.join(shimDir(), 'gh'), args), {
     cwd: w.here, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
   });
-  expect(res.status, `the shim's exit is the real gh's (stderr: ${res.stderr})`).toBe(fails ? 1 : 0);
+  assert.strictEqual(res.status, fails ? 1 : 0, `the shim's exit is the real gh's (stderr: ${res.stderr})`);
   return mods('markers').journalLines(journalFileText(path.join(w.home, '.workkit'), w.here));
 };
 
@@ -140,11 +141,11 @@ const mode = (w, name, args = [], envPath = null, extra = {}) => {
   });
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
 };
-const ok = (out, what) => expect(out.code, `${what} exits 0: ${out.stderr}`).toBe(0);
+const ok = (out, what) => assert.strictEqual(out.code, 0, `${what} exits 0: ${out.stderr}`);
 const take = (w, ...nums) => {
   const out = mode(w, 'take', nums.map(String));
   ok(out, `take ${nums}`);
-  expect(fs.existsSync(path.join(snapshotDir(homeOf(w), w.repo), 'tree')), `take ${nums} left a snapshot: ${out.stderr}`).toBeTruthy();
+  assert.ok(fs.existsSync(path.join(snapshotDir(homeOf(w), w.repo), 'tree')), `take ${nums} left a snapshot: ${out.stderr}`);
   return out;
 };
 
@@ -162,7 +163,7 @@ const withCache = (w) => {
 const CACHED = path.join('cache', 'app', 'node_modules', 'x', 'index.js');
 const takenTree = (w) => treeOf(path.join(snapshotDir(homeOf(w), w.repo), 'tree'));
 const modulesIn = (tree, under = '') => Object.keys(tree)
-  .filter((k) => k.startsWith(under) && k.split(path.sep).includes('node_modules')).join(',');
+  .filter((k) => k.startsWith(under) && k.split(path.sep).includes('node_modules'));
 
 const read = (snap, name) => fs.readFileSync(path.join(snap, name), 'utf8');
 const issuesOf = (snap) => read(snap, 'issues').split('\n').filter(Boolean).sort();
@@ -171,7 +172,7 @@ const snapshots = (w) => {
   return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
 };
 // Every path under `dir` named for the repo's snapshot, its temporary siblings included.
-const keyedUnder = (dir, w) => Object.keys(treeOf(dir)).filter((k) => path.basename(k).startsWith(snapshotKey(w.repo))).join(',');
+const keyedUnder = (dir, w) => Object.keys(treeOf(dir)).filter((k) => path.basename(k).startsWith(snapshotKey(w.repo)));
 const workingPaths = (w) => w.git('diff', 'HEAD', '--name-only', '--no-renames', '-z')
   + w.git('ls-files', '--others', '--exclude-standard', '-z');
 
@@ -184,13 +185,13 @@ const stale = (w, list, fails = false) => {
 
 describe('workflow:snapshot: the claim', () => {
   test('a claim with no snapshot takes one: the plan is a take of the session repo', async () => {
-    expect(takes((await planOf([CLAIM(5)], { list: building(5) })).plan), 'the claim takes the session repo').toBe(HERE);
+    assert.deepStrictEqual(takes((await planOf([CLAIM(5)], { list: building(5) })).plan), [HERE], 'the claim takes the session repo');
   });
 
   test('a claim takes the snapshot with no building read, though GitHub lists nothing', async () => {
     const { plan, asked } = await planOf([CLAIM(10)], { list: [] });
-    expect(json(takenIssues(plan)), 'the take records #10').toBe(json(['10']));
-    expect(asked, 'no building read').toBe(0);
+    assert.deepStrictEqual(takenIssues(plan), ['10'], 'the take records #10');
+    assert.strictEqual(asked, 0, 'no building read');
   });
 
   test('a claim with no snapshot takes one: the whole tree, gitignored files in, no node_modules, no .git, head, paths and issues recorded', () => {
@@ -203,18 +204,17 @@ describe('workflow:snapshot: the claim', () => {
     w.write('pkg/node_modules/dep/index.js', 'module.exports = 7;\n');
     take(w, 5);
     const snap = snapshotDir(homeOf(w), w.repo);
-    expect(fs.existsSync(path.join(snap, 'tree')), `the snapshot's tree exists at ${snap}`).toBeTruthy();
+    assert.ok(fs.existsSync(path.join(snap, 'tree')), `the snapshot's tree exists at ${snap}`);
     const tree = treeOf(path.join(snap, 'tree'));
-    expect(Object.keys(tree).filter((k) => k.split(path.sep).includes('node_modules')).join(','),
-      'no node_modules anywhere in the snapshot, on every platform').toBe('');
-    expect(json(tree), 'everything else is the repo folder').toBe(json(treeOf(w.repo, { skipModules: true })));
-    expect(tree[path.join('dist', 'out.js')], 'the gitignored dist/ is in it').toBe('file module.exports = 1;\n');
-    expect(tree['.env'], 'the gitignored .env is in it').toBe('file KEY="snap"\n');
-    expect(tree[path.join('src', 'x.js')], 'the working edit is in it').toBe('file module.exports = 2;\n');
-    expect(!('.git' in tree) && !fs.existsSync(path.join(snap, 'tree', '.git')), 'no .git in the snapshot').toBeTruthy();
-    expect(read(snap, 'head'), 'head is HEAD, one sha line').toBe(`${w.git('rev-parse', 'HEAD').trim()}\n`);
-    expect(read(snap, 'paths'), 'paths is the working-change list, NUL-separated').toBe(workingPaths(w));
-    expect(json(issuesOf(snap)), 'issues records the claim').toBe(json(['5']));
+    assert.deepStrictEqual(Object.keys(tree).filter((k) => k.split(path.sep).includes('node_modules')), [], 'no node_modules anywhere in the snapshot, on every platform');
+    assert.deepStrictEqual(tree, treeOf(w.repo, { skipModules: true }), 'everything else is the repo folder');
+    assert.strictEqual(tree[path.join('dist', 'out.js')], 'file module.exports = 1;\n', 'the gitignored dist/ is in it');
+    assert.strictEqual(tree['.env'], 'file KEY="snap"\n', 'the gitignored .env is in it');
+    assert.strictEqual(tree[path.join('src', 'x.js')], 'file module.exports = 2;\n', 'the working edit is in it');
+    assert.ok(!('.git' in tree) && !fs.existsSync(path.join(snap, 'tree', '.git')), 'no .git in the snapshot');
+    assert.strictEqual(read(snap, 'head'), `${w.git('rev-parse', 'HEAD').trim()}\n`, 'head is HEAD, one sha line');
+    assert.strictEqual(read(snap, 'paths'), workingPaths(w), 'paths is the working-change list, NUL-separated');
+    assert.deepStrictEqual(issuesOf(snap), ['5'], 'issues records the claim');
   });
 
   test('an untracked, not ignored pkg/package.json makes pkg/node_modules a package\'s: the take leaves it out', () => {
@@ -223,29 +223,28 @@ describe('workflow:snapshot: the claim', () => {
     w.write('pkg/node_modules/dep/index.js', 'module.exports = 7;\n');
     take(w, 5);
     const tree = takenTree(w);
-    expect(tree[path.join('pkg', 'package.json')], 'the untracked package.json is in it').toBe('file {"name":"pkg"}\n');
-    expect(modulesIn(tree, 'pkg'), 'no pkg/node_modules path in the snapshot').toBe('');
+    assert.strictEqual(tree[path.join('pkg', 'package.json')], 'file {"name":"pkg"}\n', 'the untracked package.json is in it');
+    assert.deepStrictEqual(modulesIn(tree, 'pkg'), [], 'no pkg/node_modules path in the snapshot');
   });
 
   test('a node_modules inside an ignored folder, no package.json git sees above it: the take holds its file as a regular file', () => {
     const w = withCache(mkWorld());
     take(w, 5);
-    expect(takenTree(w)[CACHED], 'the downloaded app\'s module is copied as it is').toBe('file module.exports = 9;\n');
+    assert.strictEqual(takenTree(w)[CACHED], 'file module.exports = 9;\n', 'the downloaded app\'s module is copied as it is');
   });
 
   test('a relative symlink in an ignored folder\'s node_modules: the take holds the link with its target', () => {
     const w = withCache(mkWorld());
     fs.symlinkSync('x', path.join(w.repo, 'cache', 'app', 'node_modules', 'y'), 'dir');
     take(w, 5);
-    expect(takenTree(w)[path.join('cache', 'app', 'node_modules', 'y')], 'the link is copied as a link').toBe('link x');
+    assert.strictEqual(takenTree(w)[path.join('cache', 'app', 'node_modules', 'y')], 'link x', 'the link is copied as a link');
   });
 
   test('pkg/node_modules beside no package.json git sees, pkg not ignored: the take holds it', () => {
     const w = mkWorld();
     w.write('pkg/node_modules/dep/index.js', 'module.exports = 7;\n');
     take(w, 5);
-    expect(takenTree(w)[path.join('pkg', 'node_modules', 'dep', 'index.js')],
-      'a node_modules no package owns is copied as it is').toBe('file module.exports = 7;\n');
+    assert.strictEqual(takenTree(w)[path.join('pkg', 'node_modules', 'dep', 'index.js')], 'file module.exports = 7;\n', 'a node_modules no package owns is copied as it is');
   });
 
   // World `w` whose home's .workkit is the repo's dotfiles/.workkit, `ignore`
@@ -258,7 +257,7 @@ describe('workflow:snapshot: the claim', () => {
     fs.symlinkSync(path.join(w.repo, 'dotfiles', '.workkit'), w.workflowHome, 'dir');
     return w;
   };
-  const homeKeys = (tree, dir) => Object.keys(tree).filter((k) => k.startsWith(path.join('dotfiles', '.workkit', dir))).join(',');
+  const homeKeys = (tree, dir) => Object.keys(tree).filter((k) => k.startsWith(path.join('dotfiles', '.workkit', dir)));
 
   test('a home whose .workkit links into the repo: the take leaves out every path git ignores there and copies the rest', () => {
     const w = homeInRepo(mkWorld(), ['dotfiles/.workkit/*', '!dotfiles/.workkit/settings.json', '!dotfiles/.workkit/notes.md']);
@@ -269,10 +268,10 @@ describe('workflow:snapshot: the claim', () => {
     w.write(path.join('tower', 'README.md'), 'the repo\'s own\n');
     take(w, 5);
     const tree = takenTree(w);
-    for (const dir of ['markers', 'tower', 'hooks.log', 'identity']) expect(homeKeys(tree, dir), `no ${dir} path in the snapshot`).toBe('');
-    expect(tree[path.join('dotfiles', '.workkit', 'settings.json')], 'the tracked file is copied').toBe('file {}\n');
-    expect(tree[path.join('dotfiles', '.workkit', 'notes.md')], 'the untracked file git does not ignore is copied').toBe('file not ignored\n');
-    expect(tree[path.join('tower', 'README.md')], 'the repo\'s own tower folder is copied').toBe('file the repo\'s own\n');
+    for (const dir of ['markers', 'tower', 'hooks.log', 'identity']) assert.deepStrictEqual(homeKeys(tree, dir), [], `no ${dir} path in the snapshot`);
+    assert.strictEqual(tree[path.join('dotfiles', '.workkit', 'settings.json')], 'file {}\n', 'the tracked file is copied');
+    assert.strictEqual(tree[path.join('dotfiles', '.workkit', 'notes.md')], 'file not ignored\n', 'the untracked file git does not ignore is copied');
+    assert.strictEqual(tree[path.join('tower', 'README.md')], 'file the repo\'s own\n', 'the repo\'s own tower folder is copied');
   });
 
   test('a home whose .workkit links into a repo that ignores nothing there: the take writes nothing under the repo, its snapshot under HOME\'s .cache/workkit/snapshot, the markers folder left out', () => {
@@ -280,10 +279,10 @@ describe('workflow:snapshot: the claim', () => {
     w.write(path.join('dotfiles', '.workkit', 'hooks.log'), 'a hook line\n');
     w.write(path.join('dotfiles', '.workkit', 'markers', 'claude-gh-journal', 'x'), 'a journal line\n');
     take(w, 5);
-    expect(keyedUnder(fs.realpathSync(w.repo), w), 'no snapshot folder and no temporary sibling under the repo').toBe('');
+    assert.deepStrictEqual(keyedUnder(fs.realpathSync(w.repo), w), [], 'no snapshot folder and no temporary sibling under the repo');
     const tree = takenTree(w);
-    expect(homeKeys(tree, 'markers'), 'no markers path in the snapshot').toBe('');
-    expect(tree[path.join('dotfiles', '.workkit', 'hooks.log')], 'a file git does not ignore is copied').toBe('file a hook line\n');
+    assert.deepStrictEqual(homeKeys(tree, 'markers'), [], 'no markers path in the snapshot');
+    assert.strictEqual(tree[path.join('dotfiles', '.workkit', 'hooks.log')], 'file a hook line\n', 'a file git does not ignore is copied');
   });
 
   test('WORKFLOW_HOME elsewhere does not move the snapshot; another HOME does', () => {
@@ -291,12 +290,12 @@ describe('workflow:snapshot: the claim', () => {
     const elsewhere = mkTmp('snapshot-workflow-home-');
     ok(mode(w, 'take', ['5'], null, { WORKFLOW_HOME: shellPath(elsewhere) }), 'take 5 with WORKFLOW_HOME elsewhere');
     const snap = snapshotDir(homeOf(w), w.repo);
-    expect(fs.existsSync(path.join(snap, 'tree')), `the snapshot is under HOME's cache: ${snapshots(w)}`).toBeTruthy();
-    expect(keyedUnder(elsewhere, w), 'nothing of it under WORKFLOW_HOME').toBe('');
+    assert.ok(fs.existsSync(path.join(snap, 'tree')), `the snapshot is under HOME's cache: ${snapshots(w)}`);
+    assert.deepStrictEqual(keyedUnder(elsewhere, w), [], 'nothing of it under WORKFLOW_HOME');
     const other = mkTmp('snapshot-other-home-');
     ok(mode(w, 'take', ['6'], null, { HOME: shellPath(other), USERPROFILE: other, WORKFLOW_HOME: shellPath(elsewhere) }), 'take 6 with another HOME');
-    expect(json(issuesOf(snapshotDir(other, w.repo))), 'the take under the other HOME records #6').toBe(json(['6']));
-    expect(json(issuesOf(snap)), 'the first HOME\'s snapshot is as it was').toBe(json(['5']));
+    assert.deepStrictEqual(issuesOf(snapshotDir(other, w.repo)), ['6'], 'the take under the other HOME records #6');
+    assert.deepStrictEqual(issuesOf(snap), ['5'], 'the first HOME\'s snapshot is as it was');
   });
 
   test('a repo that is HOME, the snapshot\'s home inside it: the tree holds no .cache/workkit/snapshot, and a second take does not grow', () => {
@@ -307,10 +306,9 @@ describe('workflow:snapshot: the claim', () => {
       return treeOf(path.join(snapshotDir(w.repo, w.repo), 'tree'));
     };
     const first = tookAt('5');
-    expect(Object.keys(first).filter((k) => k.startsWith(path.join('.cache', 'workkit', 'snapshot'))).join(','),
-      'no .cache/workkit/snapshot path in the tree').toBe('');
-    expect(first[path.join('.cache', 'other', 'keep.txt')], 'the rest of .cache is copied').toBe('file kept\n');
-    expect(json(tookAt('6')), 'the second take holds what the first did').toBe(json(first));
+    assert.deepStrictEqual(Object.keys(first).filter((k) => k.startsWith(path.join('.cache', 'workkit', 'snapshot'))), [], 'no .cache/workkit/snapshot path in the tree');
+    assert.strictEqual(first[path.join('.cache', 'other', 'keep.txt')], 'file kept\n', 'the rest of .cache is copied');
+    assert.deepStrictEqual(tookAt('6'), first, 'the second take holds what the first did');
   });
 
   test('a finished take leaves the caller\'s signal handlers as they were: the take export under a caller\'s HUP and TERM handlers, none on INT', async () => {
@@ -328,8 +326,8 @@ describe('workflow:snapshot: the claim', () => {
     const after = signals.map((s) => process.listeners(s));
     process.off('SIGHUP', callerHup);
     process.off('SIGTERM', callerTerm);
-    expect(after, 'the handlers on HUP, INT and TERM read back unchanged').toEqual(before);
-    expect(read(snapshotDir(homeOf(w), w.repo), 'head'), 'the take happened').toBe(`${w.git('rev-parse', 'HEAD').trim()}\n`);
+    assert.deepStrictEqual(after, before, 'the handlers on HUP, INT and TERM read back unchanged');
+    assert.strictEqual(read(snapshotDir(homeOf(w), w.repo), 'head'), `${w.git('rev-parse', 'HEAD').trim()}\n`, 'the take happened');
   });
 
   test('a second claim while the snapshot is live adds its number and leaves the tree alone: stale answers live, add records the number', () => {
@@ -340,26 +338,26 @@ describe('workflow:snapshot: the claim', () => {
     const head = read(snap, 'head');
     w.write('src/x.js', 'module.exports = 9;\n');
     w.write('src/late.js', 'module.exports = 4;\n');
-    expect(stale(w, building(5, 6)).code, 'a recorded issue still building: live').toBe(1);
+    assert.strictEqual(stale(w, building(5, 6)).code, 1, 'a recorded issue still building: live');
     ok(mode(w, 'add', ['6']), 'add 6');
-    expect(json(treeOf(path.join(snap, 'tree'))), 'the tree is as the first claim took it').toBe(json(before));
-    expect(!fs.existsSync(path.join(snap, 'tree', 'src', 'late.js')), 'the file made in between is not in it').toBeTruthy();
-    expect(read(snap, 'head'), 'head is unchanged').toBe(head);
-    expect(json(issuesOf(snap)), 'issues holds both claims').toBe(json(['5', '6']));
-    expect(snapshots(w).length, `one snapshot for the repo: ${snapshots(w)}`).toBe(1);
+    assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), before, 'the tree is as the first claim took it');
+    assert.ok(!fs.existsSync(path.join(snap, 'tree', 'src', 'late.js')), 'the file made in between is not in it');
+    assert.strictEqual(read(snap, 'head'), head, 'head is unchanged');
+    assert.deepStrictEqual(issuesOf(snap), ['5', '6'], 'issues holds both claims');
+    assert.strictEqual(snapshots(w).length, 1, `one snapshot for the repo: ${snapshots(w)}`);
   });
 
   test('a claim after every recorded issue left building replaces the snapshot: stale answers stale, the take replaces it', () => {
     const w = mkWorld();
     take(w, 5);
     w.write('src/x.js', 'module.exports = 9;\n');
-    expect(stale(w, building(6)).code, 'no recorded issue still building: stale').toBe(0);
+    assert.strictEqual(stale(w, building(6)).code, 0, 'no recorded issue still building: stale');
     take(w, 6);
     const snap = snapshotDir(homeOf(w), w.repo);
-    expect(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'the new tree carries the later change').toBe('module.exports = 9;\n');
-    expect(json(treeOf(path.join(snap, 'tree'))), 'the tree is the repo now').toBe(json(treeOf(w.repo, { skipModules: true })));
-    expect(json(issuesOf(snap)), 'issues is the new claim alone').toBe(json(['6']));
-    expect(snapshots(w).length, `one snapshot for the repo: ${snapshots(w)}`).toBe(1);
+    assert.strictEqual(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'module.exports = 9;\n', 'the new tree carries the later change');
+    assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), treeOf(w.repo, { skipModules: true }), 'the tree is the repo now');
+    assert.deepStrictEqual(issuesOf(snap), ['6'], 'issues is the new claim alone');
+    assert.strictEqual(snapshots(w).length, 1, `one snapshot for the repo: ${snapshots(w)}`);
   });
 
   test('a take on top of a live snapshot replaces it whole: nothing of the old tree left, no temporary sibling', () => {
@@ -367,13 +365,13 @@ describe('workflow:snapshot: the claim', () => {
     w.write('src/gone.js', 'module.exports = 8;\n');
     take(w, 5);
     const snap = snapshotDir(homeOf(w), w.repo);
-    expect(fs.existsSync(path.join(snap, 'tree', 'src', 'gone.js')), 'the first take holds src/gone.js').toBeTruthy();
+    assert.ok(fs.existsSync(path.join(snap, 'tree', 'src', 'gone.js')), 'the first take holds src/gone.js');
     fs.rmSync(path.join(w.repo, 'src', 'gone.js'));
     w.write('src/x.js', 'module.exports = 9;\n');
     take(w, 6);
-    expect(!fs.existsSync(path.join(snap, 'tree', 'src', 'gone.js')), 'a file only the old tree held is gone').toBeTruthy();
-    expect(json(treeOf(path.join(snap, 'tree'))), 'the tree is the repo now').toBe(json(treeOf(w.repo, { skipModules: true })));
-    expect(json(snapshots(w)), 'one folder under the final name, no sibling').toBe(json([path.basename(snap)]));
+    assert.ok(!fs.existsSync(path.join(snap, 'tree', 'src', 'gone.js')), 'a file only the old tree held is gone');
+    assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), treeOf(w.repo, { skipModules: true }), 'the tree is the repo now');
+    assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'one folder under the final name, no sibling');
   });
 
   test('a re-claim of a recorded issue after a block keeps the first tree, the number once: add records it once', () => {
@@ -383,51 +381,51 @@ describe('workflow:snapshot: the claim', () => {
     const before = treeOf(path.join(snap, 'tree'));
     w.write('src/x.js', 'module.exports = 9;\n');
     ok(mode(w, 'add', ['5']), 'add 5 again');
-    expect(json(treeOf(path.join(snap, 'tree'))), 'the tree is as the first claim found it').toBe(json(before));
-    expect(json(issuesOf(snap)), 'the number is recorded once').toBe(json(['5']));
+    assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), before, 'the tree is as the first claim found it');
+    assert.deepStrictEqual(issuesOf(snap), ['5'], 'the number is recorded once');
   });
 
   test('a claim after every recorded issue left building replaces the snapshot though one sits at qa: stale answers stale', () => {
     const w = mkWorld();
     take(w, 5);
-    expect(stale(w, atQa(5)).code, 'the recorded #5 at qa, none building: stale').toBe(0);
+    assert.strictEqual(stale(w, atQa(5)).code, 0, 'the recorded #5 at qa, none building: stale');
   });
 
   test('a failed GitHub read at a claim keeps the live snapshot and adds the number: stale answers 2', () => {
     const w = mkWorld();
     take(w, 5);
-    expect(stale(w, [], true).code, 'GitHub cannot answer').toBe(2);
+    assert.strictEqual(stale(w, [], true).code, 2, 'GitHub cannot answer');
   });
 
   test('a claim whose number cannot be read records none, and a later claim keeps that snapshot: a take with no number', async () => {
     const w = mkWorld();
     take(w);
     const snap = snapshotDir(homeOf(w), w.repo);
-    expect(json(issuesOf(snap)), 'no number recorded').toBe(json([]));
+    assert.deepStrictEqual(issuesOf(snap), [], 'no number recorded');
     const { code, calls } = stale(w, building(6));
-    expect(code, 'an empty recorded list is live').toBe(1);
-    expect(calls.length, 'and asks GitHub nothing').toBe(0);
+    assert.strictEqual(code, 1, 'an empty recorded list is live');
+    assert.strictEqual(calls.length, 0, 'and asks GitHub nothing');
   });
 });
 
 describe('workflow:snapshot: removal', () => {
   test('the qa flip of the last building issue leaves the snapshot and asks GitHub nothing', async () => {
     const { plan, asked } = await planOf([QA(5)], { list: [] });
-    expect(json(stepsOf(plan)), 'no step').toBe('[]');
-    expect(asked, 'no building read').toBe(0);
+    assert.deepStrictEqual(stepsOf(plan), [], 'no step');
+    assert.strictEqual(asked, 0, 'no building read');
   });
 
   for (const [flip, line] of [['the complete flip', COMPLETE(5)], ['the close', CLOSE(5)]]) {
     test(`a release leaving no issue building or at qa removes the snapshot: ${flip}: the plan is a drop`, async () => {
       const { plan, asked } = await planOf([line], { list: [] });
-      expect(drops(plan), 'none left building or at qa drops the session repo\'s snapshot').toBe(HERE);
-      expect(asked, 'one building read').toBe(1);
+      assert.deepStrictEqual(drops(plan), [HERE], 'none left building or at qa drops the session repo\'s snapshot');
+      assert.strictEqual(asked, 1, 'one building read');
     });
 
     test(`a release with another issue at qa leaves the snapshot: ${flip}`, async () => {
       const { plan, asked } = await planOf([line], { list: atQa(6) });
-      expect(drops(plan) || takes(plan), 'neither a take nor a drop').toBe(null);
-      expect(asked, 'one building read').toBe(1);
+      assert.deepStrictEqual([...drops(plan), ...takes(plan)], [], 'neither a take nor a drop');
+      assert.strictEqual(asked, 1, 'one building read');
     });
   }
 
@@ -435,63 +433,60 @@ describe('workflow:snapshot: removal', () => {
     const w = mkWorld();
     take(w, 5);
     const snap = snapshotDir(homeOf(w), w.repo);
-    expect(fs.existsSync(snap), `the take left a snapshot to drop: ${snapshots(w)}`).toBeTruthy();
+    assert.ok(fs.existsSync(snap), `the take left a snapshot to drop: ${snapshots(w)}`);
     ok(mode(w, 'drop'), 'drop');
-    expect(!fs.existsSync(snap), `the snapshot is gone: ${snapshots(w)}`).toBeTruthy();
+    assert.ok(!fs.existsSync(snap), `the snapshot is gone: ${snapshots(w)}`);
   });
 
   test('the command with no root or an unknown mode: one snapshot: line, exit 64, no snapshot', () => {
     const w = mkWorld();
     for (const argv of [['take'], ['dance', rootOf(w)]]) {
       const res = spawnSync(process.execPath, [SNAPSHOT, ...argv], { env: w.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
-      expect(res.status, `exit 64 for ${argv.join(' ')}: ${res.stderr}`).toBe(64);
+      assert.strictEqual(res.status, 64, `exit 64 for ${argv.join(' ')}: ${res.stderr}`);
       const said = (res.stderr || '').split('\n').filter(Boolean);
-      expect(said.length === 1 && said[0].startsWith('snapshot: '), `one snapshot: line for ${argv.join(' ')}: ${res.stderr}`).toBeTruthy();
+      assert.ok(said.length === 1 && said[0].startsWith('snapshot: '), `one snapshot: line for ${argv.join(' ')}: ${res.stderr}`);
     }
-    expect(json(snapshots(w)), 'no snapshot taken').toBe(json([]));
+    assert.deepStrictEqual(snapshots(w), [], 'no snapshot taken');
   });
 
   test('the complete flip with another issue still building leaves the snapshot', async () => {
     const { plan } = await planOf([COMPLETE(5)], { list: building(6) });
-    expect(drops(plan) || takes(plan), 'neither a take nor a drop').toBe(null);
+    assert.deepStrictEqual([...drops(plan), ...takes(plan)], [], 'neither a take nor a drop');
   });
 
   for (const [flip, line] of [['the block', BLOCK(5)]]) {
     test(`a flip off building that adds neither qa nor complete leaves the snapshot and calls no gh: ${flip}`, async () => {
       const { plan, asked } = await planOf([line], { list: [] });
-      expect(json(stepsOf(plan)), 'no step').toBe('[]');
-      expect(asked, 'no building read').toBe(0);
+      assert.deepStrictEqual(stepsOf(plan), [], 'no step');
+      assert.strictEqual(asked, 0, 'no building read');
     });
   }
 
   test('a failed GitHub read at removal leaves the snapshot, exit 0', async () => {
     const { plan } = await planOf([COMPLETE(5)], { list: null });
-    expect(drops(plan) || takes(plan), 'neither a take nor a drop').toBe(null);
+    assert.deepStrictEqual([...drops(plan), ...takes(plan)], [], 'neither a take nor a drop');
   });
 });
 
 describe('workflow:snapshot: which repo', () => {
   test('a claim naming another repo snapshots its roster folder, not the session repo', async () => {
-    expect(takes((await planOf([CLAIM(5, { repo: 'owner/other' })], { list: building(5) })).plan),
-      'the take is the roster folder of owner/other').toBe(OTHER);
+    assert.deepStrictEqual(takes((await planOf([CLAIM(5, { repo: 'owner/other' })], { list: building(5) })).plan), [OTHER], 'the take is the roster folder of owner/other');
   });
 
   test('a claim naming a repo off the roster: the notice names it, no snapshot', async () => {
     const { plan } = await planOf([CLAIM(5, { repo: 'owner/other' })],
       { list: building(5), roster: { version: 1, repos: { [HERE]: 'enabled' } } });
-    expect(takes(plan) || drops(plan), 'no snapshot taken or dropped').toBe(null);
+    assert.deepStrictEqual([...takes(plan), ...drops(plan)], [], 'no snapshot taken or dropped');
   });
 });
 
 describe('workflow:snapshot: every journal line is a step, in order', () => {
   test('two claim lines from one Bash call are two steps on the session repo: issues [5, 6] both recorded', async () => {
-    expect(takes((await planOf([CLAIM(5), CLAIM(6)], { list: building(5, 6) })).plan),
-      'one take step per claim, in order').toBe(`${HERE},${HERE}`);
+    assert.deepStrictEqual(takes((await planOf([CLAIM(5), CLAIM(6)], { list: building(5, 6) })).plan), [HERE, HERE], 'one take step per claim, in order');
   });
 
   test('two claims in two repos, owner/other on the second line, take a snapshot of each repo', async () => {
-    expect(takes((await planOf([CLAIM(5), CLAIM(6, { repo: 'owner/other' })], { list: building(5, 6) })).plan),
-      'the session repo, then the roster folder of owner/other').toBe(`${HERE},${OTHER}`);
+    assert.deepStrictEqual(takes((await planOf([CLAIM(5), CLAIM(6, { repo: 'owner/other' })], { list: building(5, 6) })).plan), [HERE, OTHER], 'the session repo, then the roster folder of owner/other');
   });
 });
 
@@ -500,15 +495,15 @@ describe('workflow:snapshot: a real gh call, read back from the journal', () => 
     const w = mkShimWorld();
     const lines = viaShim(w, ['issue', 'edit', '7', '--add-label', 'status:building']);
     const { plan } = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
-    expect(takes(plan), 'the take is the cwd\'s repo').toBe(w.here);
-    expect(json(takenIssues(plan)), 'the take records #7').toBe(json(['7']));
+    assert.deepStrictEqual(takes(plan), [w.here], 'the take is the cwd\'s repo');
+    assert.deepStrictEqual(takenIssues(plan), ['7'], 'the take records #7');
   });
 
   test('case 1: the same claim with --repo other/rostered places the take in that roster folder', async () => {
     const w = mkShimWorld();
     const lines = viaShim(w, ['issue', 'edit', '7', '--repo', 'other/rostered', '--add-label', 'status:building']);
     const { plan } = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
-    expect(takes(plan), 'the take is the roster folder of other/rostered').toBe(w.other);
+    assert.deepStrictEqual(takes(plan), [w.other], 'the take is the roster folder of other/rostered');
   });
 
   // A claim of #8 that gh answered sits in the same journal, so a reader that saw no line at all fails here too.
@@ -517,8 +512,8 @@ describe('workflow:snapshot: a real gh call, read back from the journal', () => 
     viaShim(w, ['issue', 'edit', '8', '--add-label', 'status:building']);
     const lines = viaShim(w, ['issue', 'edit', '7', '--add-label', 'status:building'], { fails: true });
     const { plan } = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs, list: building(8) });
-    expect(takes(plan), 'the answered claim still takes the cwd\'s repo').toBe(w.here);
-    expect(json(takenIssues(plan)), 'the take records #8 and never the failed #7').toBe(json(['8']));
+    assert.deepStrictEqual(takes(plan), [w.here], 'the answered claim still takes the cwd\'s repo');
+    assert.deepStrictEqual(takenIssues(plan), ['8'], 'the take records #8 and never the failed #7');
   });
 });
 
@@ -530,8 +525,8 @@ describe('workflow:snapshot: anything else', () => {
   ]) {
     test(`no claim and no park does nothing and calls no gh: ${call}`, async () => {
       const { plan, asked } = await planOf(lines, { list: building(5) });
-      expect(json(stepsOf(plan)), 'no step').toBe('[]');
-      expect(asked, 'no building read').toBe(0);
+      assert.deepStrictEqual(stepsOf(plan), [], 'no step');
+      assert.strictEqual(asked, 0, 'no building read');
     });
   }
 });
@@ -547,9 +542,9 @@ describe('workflow:snapshot: a failed take', () => {
     const w = mkWorld();
     failingCopy(w);
     const out = mode(w, 'take', ['5']);
-    expect(out.code !== 0, `the failed take says so in its exit: ${out.code}`).toBeTruthy();
-    expect(out.stderr.includes(UNREADABLE), `the failure names the file the copy could not read: ${out.stderr}`).toBeTruthy();
-    expect(json(snapshots(w)), 'no snapshot folder and no temporary sibling').toBe(json([]));
+    assert.notStrictEqual(out.code, 0, `the failed take says so in its exit: ${out.code}`);
+    assert.ok(out.stderr.includes(UNREADABLE), `the failure names the file the copy could not read: ${out.stderr}`);
+    assert.deepStrictEqual(snapshots(w), [], 'no snapshot folder and no temporary sibling');
   });
 
   test('a take whose copy fails on top of a live snapshot keeps that one whole and leaves no temporary sibling', { skip: NO_UNREADABLE }, () => {
@@ -561,12 +556,12 @@ describe('workflow:snapshot: a failed take', () => {
     w.git('commit', '-q', '-am', 'later');
     failingCopy(w);
     const out = mode(w, 'take', ['6']);
-    expect(out.code !== 0, `the failed take says so in its exit: ${out.code}`).toBeTruthy();
-    expect(out.stderr.includes(UNREADABLE), `the failure names the file the copy could not read: ${out.stderr}`).toBeTruthy();
-    expect(json(treeOf(path.join(snap, 'tree'))), 'the live tree is as it was').toBe(json(before.tree));
-    expect(read(snap, 'head'), 'head is as it was').toBe(before.head);
-    expect(read(snap, 'issues'), 'issues is as it was').toBe(before.issues);
-    expect(json(snapshots(w)), 'one folder under the final name, no sibling').toBe(json([path.basename(snap)]));
+    assert.notStrictEqual(out.code, 0, `the failed take says so in its exit: ${out.code}`);
+    assert.ok(out.stderr.includes(UNREADABLE), `the failure names the file the copy could not read: ${out.stderr}`);
+    assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), before.tree, 'the live tree is as it was');
+    assert.strictEqual(read(snap, 'head'), before.head, 'head is as it was');
+    assert.strictEqual(read(snap, 'issues'), before.issues, 'issues is as it was');
+    assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'one folder under the final name, no sibling');
   });
 
   // A preload every node under the take loads through NODE_OPTIONS. In the copy's
@@ -595,12 +590,11 @@ describe('workflow:snapshot: a failed take', () => {
         env: { ...w.env, NODE_OPTIONS: copy.nodeOptions }, detached: true,
       });
       t.after(() => run.end('SIGKILL'));
-      expect(await until(() => fs.existsSync(copy.started) && snapshots(w).length === 1),
-        `the take never reached the copy with its temporary sibling made: ${snapshots(w)} ${run.stderr()}`).toBeTruthy();
+      await t.waitFor(() => assert.ok(fs.existsSync(copy.started) && snapshots(w).length === 1, `the take never reached the copy with its temporary sibling made: ${snapshots(w)} ${run.stderr()}`), { timeout: SPAWN_DEADLINE });
       process.kill(-run.pid, signal);
       const exit = await run.done;
-      expect(exit.status, `the take's exit: ${JSON.stringify(exit)}`).toBe(code);
-      expect(json(snapshots(w)), 'no snapshot folder and no temporary sibling').toBe(json([]));
+      assert.strictEqual(exit.status, code, `the take's exit: ${JSON.stringify(exit)}`);
+      assert.deepStrictEqual(snapshots(w), [], 'no snapshot folder and no temporary sibling');
     });
   }
 
@@ -626,14 +620,14 @@ describe('workflow:snapshot: a failed take', () => {
       w.git('commit', '-q', '-am', 'later');
       w.write('src/late.js', 'module.exports = 4;\n');
       const out = take(w, 6);
-      expect(`${out.stdout}${out.stderr}`.includes('moved aside to'), `the take names where the remains went: ${out.stdout}${out.stderr}`).toBeTruthy();
-      expect(json(issuesOf(snap)), 'the take recorded the new number').toBe(json(['6']));
-      expect(json(treeOf(path.join(snap, 'tree'))), 'the tree is the new take').toBe(json(treeOf(w.repo, { skipModules: true })));
-      expect(read(snap, 'head'), 'head is the new take\'s').toBe(`${w.git('rev-parse', 'HEAD').trim()}\n`);
-      expect(read(snap, 'paths'), 'paths is the new take\'s').toBe(workingPaths(w));
+      assert.ok(`${out.stdout}${out.stderr}`.includes('moved aside to'), `the take names where the remains went: ${out.stdout}${out.stderr}`);
+      assert.deepStrictEqual(issuesOf(snap), ['6'], 'the take recorded the new number');
+      assert.deepStrictEqual(treeOf(path.join(snap, 'tree')), treeOf(w.repo, { skipModules: true }), 'the tree is the new take');
+      assert.strictEqual(read(snap, 'head'), `${w.git('rev-parse', 'HEAD').trim()}\n`, 'head is the new take\'s');
+      assert.strictEqual(read(snap, 'paths'), workingPaths(w), 'paths is the new take\'s');
       const siblings = siblingsOf(w, snap);
-      expect(siblings.length, `exactly one sibling: ${snapshots(w)}`).toBe(1);
-      expect(/^\.[^.]{6}$/.test(siblings[0].slice(path.basename(snap).length)), `named <dir>.<six chars>: ${siblings[0]}`).toBeTruthy();
+      assert.strictEqual(siblings.length, 1, `exactly one sibling: ${snapshots(w)}`);
+      assert.match(siblings[0].slice(path.basename(snap).length), /^\.[^.]{6}$/, `named <dir>.<six chars>: ${siblings[0]}`);
     } finally {
       unlock(snapshotBase(homeOf(w)));
     }
@@ -652,8 +646,8 @@ describe('workflow:snapshot: a failed take', () => {
     for (const p of [path.join(old, 'tree', 'left.js'), path.join(old, 'tree'), old]) fs.utimesSync(p, then, then);
     w.write('src/x.js', 'module.exports = 9;\n');
     take(w, 6);
-    expect(!fs.existsSync(old), `the stale sibling is gone: ${snapshots(w)}`).toBeTruthy();
-    expect(fs.existsSync(path.join(fresh, 'tree', 'left.js')), `the fresh sibling stays: ${snapshots(w)}`).toBeTruthy();
-    expect(json(issuesOf(snap)), 'the take happened').toBe(json(['6']));
+    assert.ok(!fs.existsSync(old), `the stale sibling is gone: ${snapshots(w)}`);
+    assert.ok(fs.existsSync(path.join(fresh, 'tree', 'left.js')), `the fresh sibling stays: ${snapshots(w)}`);
+    assert.deepStrictEqual(issuesOf(snap), ['6'], 'the take happened');
   });
 });

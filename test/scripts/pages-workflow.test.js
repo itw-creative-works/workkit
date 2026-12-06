@@ -5,8 +5,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, mkTmp,
+  describe, test, mkTmp,
 } = require('../lib/harness');
 const {
   SYSTEM_PATH, NODE_DIR, NO_RC, shellPath, homeEnv, joinPath, samePath, spawnBash, stubToolJs,
@@ -15,7 +16,7 @@ const {
   indentOf, isComment, isContent, childrenOf, runLines,
 } = require('../lib/workflow-yaml');
 const {
-  recordArgvJs, readArgv, eqArgv, fmtCalls,
+  recordArgvJs, readArgv, fmtCalls,
 } = require('../lib/argv-log');
 const { copyEngine } = require('./publish/helpers');
 
@@ -40,34 +41,34 @@ const shellLines = () => runLines(text()).map((run) => run.text);
 
 describe('pages.yml: when it runs and what it may touch', () => {
   test('it runs on a published release and on a manual dispatch, nothing else, with no tabs', () => {
-    expect(fs.existsSync(PAGES), '.github/workflows/pages.yml exists').toBeTruthy();
+    assert.ok(fs.existsSync(PAGES), '.github/workflows/pages.yml exists');
     const all = lines();
-    expect(!all.some((l) => l.includes('\t')), 'no tab characters, which YAML rejects').toBeTruthy();
+    assert.ok(!all.some((l) => l.includes('\t')), 'no tab characters, which YAML rejects');
     const on = topLevel(all, 'on');
-    expect(on !== -1, 'a top-level on: key').toBeTruthy();
+    assert.notStrictEqual(on, -1, 'a top-level on: key');
     const triggers = entriesOf(childrenOf(all, on)).map((e) => e.replace(/:.*$/, ''));
-    expect(triggers.sort().join(','), 'the two triggers').toBe('release,workflow_dispatch');
+    assert.deepStrictEqual(triggers.sort(), ['release', 'workflow_dispatch'], 'the two triggers');
     const release = all.findIndex((l, i) => i > on && /^\s+release:\s*$/.test(l));
-    expect(entriesOf(childrenOf(all, release)).join(','), 'a release only once it is published').toBe('types: [published]');
+    assert.deepStrictEqual(entriesOf(childrenOf(all, release)), ['types: [published]'], 'a release only once it is published');
   });
 
   test('its permissions are contents read, pages write and id-token write', () => {
     const all = lines();
     const blocks = all.map((l, i) => (/^\s*permissions:\s*$/.test(l) ? i : -1)).filter((i) => i !== -1);
-    expect(blocks.length, 'one permissions: block').toBe(1);
-    expect(entriesOf(childrenOf(all, blocks[0])).sort().join(','), 'exactly the three a Pages deploy needs').toBe('contents: read,id-token: write,pages: write');
+    assert.strictEqual(blocks.length, 1, 'one permissions: block');
+    assert.deepStrictEqual(entriesOf(childrenOf(all, blocks[0])).sort(), ['contents: read', 'id-token: write', 'pages: write'], 'exactly the three a Pages deploy needs');
   });
 
   test('one concurrency group, which never cancels a deploy in flight', () => {
     const all = lines();
     const at = all.map((l, i) => (/^\s*concurrency:/.test(l) && !isComment(l) ? i : -1)).filter((i) => i !== -1);
-    expect(at.length, 'one concurrency: key').toBe(1);
+    assert.strictEqual(at.length, 1, 'one concurrency: key');
     // A bare `concurrency: <group>` cancels nothing; a block says so itself.
     if (/^\s*concurrency:\s*\S/.test(all[at[0]])) return;
     const block = entriesOf(childrenOf(all, at[0]));
-    expect(block.some((e) => /^group: \S/.test(e)), `the key names a group, got: ${block.join(', ')}`).toBeTruthy();
+    assert.ok(block.some((e) => /^group: \S/.test(e)), `the key names a group, got: ${block.join(', ')}`);
     const cancel = block.filter((e) => /^cancel-in-progress:/.test(e));
-    expect(cancel.every((e) => e === 'cancel-in-progress: false'), `a run in flight is never cancelled, got: ${cancel}`).toBeTruthy();
+    assert.ok(cancel.every((e) => e === 'cancel-in-progress: false'), `a run in flight is never cancelled, got: ${cancel}`);
   });
 });
 
@@ -104,31 +105,30 @@ describe('pages.yml: the build steps', () => {
     });
 
     const commands = shellLines();
-    expect(commands.length, `three run: lines, got: ${commands.join(' | ')}`).toBe(3);
+    assert.strictEqual(commands.length, 3, `three run: lines, got: ${commands.join(' | ')}`);
     for (const command of commands) {
       const res = spawnBash([...NO_RC, '-c', command], { cwd: checkout, env, encoding: 'utf8' });
-      expect(res.status, `${command} exits 0: ${res.stdout}${res.stderr}`).toBe(0);
+      assert.strictEqual(res.status, 0, `${command} exits 0: ${res.stdout}${res.stderr}`);
     }
 
     const calls = readArgv(log);
-    expect(calls.length, `three calls: ${fmtCalls(calls)}`).toBe(3);
+    assert.strictEqual(calls.length, 3, `three calls: ${fmtCalls(calls)}`);
     const [install, mint, built] = calls;
     const toolAndArgs = ([who, , , ...args]) => [who, ...args];
-    expect(toolAndArgs(install), 'the install is npm install').toEqual(['npm', 'install']);
-    expect(toolAndArgs(mint), 'the mint is the project\'s omega').toEqual(['omega', 'manage', '--service=assets']);
-    expect([install, mint].every(([, cwd]) => samePath(cwd, app, process.platform)), `both run in tower/app: ${fmtCalls(calls)}`).toBeTruthy();
+    assert.deepStrictEqual(toolAndArgs(install), ['npm', 'install'], 'the install is npm install');
+    assert.deepStrictEqual(toolAndArgs(mint), ['omega', 'manage', '--service=assets'], 'the mint is the project\'s omega');
+    assert.ok([install, mint].every(([, cwd]) => samePath(cwd, app, process.platform)), `both run in tower/app: ${fmtCalls(calls)}`);
     const [who, , prefix, ...words] = built;
-    expect(who === 'npm' && words.length === 4 && words[0] === '--prefix' && eqArgv(words.slice(2), ['run', 'build']),
-      `the build is the web target's build script: ${fmtCalls([built])}`).toBeTruthy();
+    assert.deepStrictEqual({ who, flag: words[0], script: words.slice(2) }, { who: 'npm', flag: '--prefix', script: ['run', 'build'] }, `the build is the web target's build script: ${fmtCalls([built])}`);
     const target = path.isAbsolute(words[1]) ? words[1] : path.join(checkout, words[1]);
-    expect(samePath(target, path.join(app, 'targets', 'web'), process.platform), `in tower/app's web target: ${fmtCalls([built])}`).toBeTruthy();
-    expect(prefix, 'told the prefix the central copy serves at').toBe('/workkit/');
+    assert.ok(samePath(target, path.join(app, 'targets', 'web'), process.platform), `in tower/app's web target: ${fmtCalls([built])}`);
+    assert.strictEqual(prefix, '/workkit/', 'told the prefix the central copy serves at');
   });
 });
 
 describe('pages.yml: the deploy', () => {
   test('no run: line writes a home.json, a repos.json or a CNAME', () => {
     const named = shellLines().filter((l) => /home\.json|repos\.json|CNAME/.test(l));
-    expect(named.join('\n'), 'the central copy carries no home pointer, no repo list and no domain').toBe('');
+    assert.deepStrictEqual(named, [], 'the central copy carries no home pointer, no repo list and no domain');
   });
 });

@@ -4,7 +4,8 @@
 //
 
 const path = require('path');
-const { describe, test, expect, until } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, SPAWN_DEADLINE } = require('../../lib/harness');
 const {
   DEFAULT_BIND, DEFAULT_PORT, cleanup, issueNode, mkWorld, start, getJson, sweptBoard, tiles,
 } = require('./helpers');
@@ -15,10 +16,10 @@ describe('tower/api/server: the edges', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const root = await getJson(c, '/');
-    expect(root.status, 'the dashboard is the OMEGA app, not this process').toBe(404);
-    expect(root.body.ok, 'the soft shape everywhere').toBe(false);
+    assert.strictEqual(root.status, 404, 'the dashboard is the OMEGA app, not this process');
+    assert.strictEqual(root.body.ok, false, 'the soft shape everywhere');
     const asset = await getJson(c, '/assets/css/omega.css');
-    expect(asset.status, 'and nothing static is served either').toBe(404);
+    assert.strictEqual(asset.status, 404, 'and nothing static is served either');
     cleanup(w.root);
   });
 
@@ -27,15 +28,15 @@ describe('tower/api/server: the edges', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const { status, body } = await getJson(c, '/api/nope');
-    expect(status, '404').toBe(404);
-    expect(body.ok, 'the soft shape everywhere').toBe(false);
-    expect(/no such endpoint/.test(body.reason), 'says what was asked for').toBeTruthy();
+    assert.strictEqual(status, 404, '404');
+    assert.strictEqual(body.ok, false, 'the soft shape everywhere');
+    assert.match(body.reason, /no such endpoint/, 'says what was asked for');
     cleanup(w.root);
   });
 
   test('the defaults bind 127.0.0.1 on 8693 - Tailscale is the only way in', () => {
-    expect(DEFAULT_BIND, 'localhost only, never 0.0.0.0').toBe('127.0.0.1');
-    expect(DEFAULT_PORT, 'TOWER on a keypad').toBe(8693);
+    assert.strictEqual(DEFAULT_BIND, '127.0.0.1', 'localhost only, never 0.0.0.0');
+    assert.strictEqual(DEFAULT_PORT, 8693, 'TOWER on a keypad');
   });
 
   // A throw in a handler must not end the API process, which takes the dashboard
@@ -48,19 +49,14 @@ describe('tower/api/server: the edges', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const said = [];
-    const wasError = console.error;
-    console.error = (line) => said.push(line);
-    try {
-      const board = await getJson(c, '/api/board');
-      expect(board.status, 'the request that broke is the only thing that failed').toBe(500);
-      expect(board.body.ok, 'the soft shape everywhere').toBe(false);
-      expect(board.body.reason.length > 0, `and it carries the message, got: ${board.body.reason}`).toBeTruthy();
-      expect(said.length, 'logged once, so the machine has a trail').toBe(1);
-      const repos = await getJson(c, '/api/repos');
-      expect(repos.status, 'and the next request is answered by the same live process').toBe(200);
-    } finally {
-      console.error = wasError;
-    }
+    t.mock.method(console, 'error', (line) => said.push(line));
+    const board = await getJson(c, '/api/board');
+    assert.strictEqual(board.status, 500, 'the request that broke is the only thing that failed');
+    assert.strictEqual(board.body.ok, false, 'the soft shape everywhere');
+    assert.ok(board.body.reason.length > 0, `and it carries the message, got: ${board.body.reason}`);
+    assert.strictEqual(said.length, 1, 'logged once, so the machine has a trail');
+    const repos = await getJson(c, '/api/repos');
+    assert.strictEqual(repos.status, 200, 'and the next request is answered by the same live process');
     cleanup(w.root);
   });
 
@@ -94,32 +90,26 @@ describe('tower/api/server: the edges', () => {
     const c = await start(w);
     t.after(() => c.stop());
     const said = [];
-    const wasError = console.error;
-    console.error = (line) => said.push(line);
-    try {
-      const first = await getJson(c, '/api/board');
-      expect(first.status, 'the read that started the sweep is answered with its first page').toBe(200);
-      // The drop happens a turn of the loop later. Bounded, so a regression that
-      // takes the process down fails here rather than hanging the suite.
-      await until(() => said.length > 0);
-      expect(said.length, 'the machine is told once, the way every other catch here tells it').toBe(1);
-      // The kit's one line shape: the glyph, then the message.
-      expect(/^✖ the board sweep was dropped: /.test(said[0]),
-        `and in those words, got: ${said[0]}`).toBeTruthy();
+    t.mock.method(console, 'error', (line) => said.push(line));
+    const first = await getJson(c, '/api/board');
+    assert.strictEqual(first.status, 200, 'the read that started the sweep is answered with its first page');
+    // The drop happens a turn of the loop later. Bounded, so a regression that
+    // takes the process down fails here rather than hanging the suite.
+    await t.waitFor(() => assert.ok(said.length > 0, 'the machine was told the sweep was dropped'), { timeout: SPAWN_DEADLINE });
+    assert.strictEqual(said.length, 1, 'the machine is told once, the way every other catch here tells it');
+    // The kit's one line shape: the glyph, then the message.
+    assert.match(said[0], /^✖ the board sweep was dropped: /, `and in those words, got: ${said[0]}`);
 
-      const alive = await getJson(c, '/api/repos');
-      expect(alive.status, 'the listener is still up - the timer did not take it with it').toBe(200);
+    const alive = await getJson(c, '/api/repos');
+    assert.strictEqual(alive.status, 200, 'the listener is still up - the timer did not take it with it');
 
-      // The slot stayed cold, so there is nothing to serve for the minute: the
-      // next read sweeps again, and a page that has stopped breaking lands.
-      broken = false;
-      const second = await getJson(c, '/api/board');
-      const body = await sweptBoard(c, second.body);
-      expect(body.issues.length, 'the whole board, from a sweep that was started fresh').toBe(2);
-      expect(said.length, 'and nothing more was dropped').toBe(1);
-    } finally {
-      console.error = wasError;
-    }
+    // The slot stayed cold, so there is nothing to serve for the minute: the
+    // next read sweeps again, and a page that has stopped breaking lands.
+    broken = false;
+    const second = await getJson(c, '/api/board');
+    const body = await sweptBoard(t, c, second.body);
+    assert.strictEqual(body.issues.length, 2, 'the whole board, from a sweep that was started fresh');
+    assert.strictEqual(said.length, 1, 'and nothing more was dropped');
     cleanup(w.root);
   });
 
@@ -128,9 +118,9 @@ describe('tower/api/server: the edges', () => {
     const c = await start(w, { workflowHome: path.join(w.root, 'absent') });
     t.after(() => c.stop());
     const repos = await getJson(c, '/api/repos');
-    expect(repos.body.length, 'empty').toBe(0);
+    assert.strictEqual(repos.body.length, 0, 'empty');
     const health = await getJson(c, '/api/health');
-    expect(tiles(health.body).length, 'no tiles, no error page').toBe(0);
+    assert.strictEqual(tiles(health.body).length, 0, 'no tiles, no error page');
     cleanup(w.root);
   });
 });

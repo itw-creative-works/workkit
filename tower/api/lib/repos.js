@@ -9,14 +9,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const { execFileSync } = require('../../../workflow/lib/run');
 
 // What a repo is called has one home, the engine's workflow/slug.js. The home
 // runner seed keeps both trees at the same relative depth, so this resolves there too.
 const { slugFromRemote } = require('../../../workflow/slug');
 const { homeUserDir, towerDir, WORKKIT_DIR } = require('../../../workflow/user-dir');
-const { tempDirOf } = require('../../../hooks/mods/markers.js');
 const { settingsOptedIn } = require('../../../hooks/mods/gate.js');
 const { rosterFile } = require('../../../hooks/mods/log.js');
 const { homeSlug } = require('../../../workflow/lib/settings');
@@ -38,31 +36,6 @@ const defaultExec = (cmd, args, opts = {}) => execFileSync(cmd, args, {
  * @returns {string}
  */
 const gitPath = (p) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
-
-/**
- * This machine's temp root, where the harness keeps its per-session files:
- * `TMPDIR`, else the Darwin per-user temp dir, else `os.tmpdir()`. On Windows a
- * POSIX answer (Git Bash exports `TMP=/tmp`) becomes the folder Git Bash means by
- * it, through the hooks' `tempDirOf`. Platform read at call time, as `gitPath`.
- * @param {Function} [exec] (cmd, args) => stdout: the `getconf` seam
- * @returns {string}
- */
-const tempRoot = (exec = defaultExec) => {
-  let base = process.env.TMPDIR;
-  if (!base && process.platform === 'darwin') {
-    try {
-      base = exec('getconf', ['DARWIN_USER_TEMP_DIR']).trim();
-    } catch {
-      base = '';
-    }
-  }
-  base = base || os.tmpdir();
-  if (process.platform === 'win32' && base.startsWith('/')) {
-    const { TMP, TEMP, LOCALAPPDATA } = process.env;
-    return tempDirOf({ TMPDIR: base, TMP, TEMP, LOCALAPPDATA }, 'win32');
-  }
-  return base;
-};
 
 /**
  * The roster file as three answers: `ok`, `missing` (nothing registered), or
@@ -143,4 +116,4 @@ const discoverRepos = (opts = {}) => {
   return found;
 };
 
-module.exports = { discoverRepos, gitPath, readRoster, tempRoot };
+module.exports = { discoverRepos, gitPath, readRoster };

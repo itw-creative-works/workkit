@@ -1,7 +1,8 @@
 /**
  * The event line a case that runs inside another program (a page, a service
  * worker, an Electron process) reports its result by: EVENT_PREFIX, then one
- * JSON object `{ id, name, status, durationMs, reason?, error? }`, on one line.
+ * JSON object `{ id, name, status, durationMs, reason?, error?, value? }`, on one
+ * line; `value`, any JSON value, is what a `passed` case sends its host's check.
  * `eventLine` is the app side, `parseEventLine` the host's.
  */
 
@@ -17,7 +18,7 @@ const STATUSES = ['passed', 'failed', 'skipped'];
  * outside its own body, so a host sends `eventLine.toString()` into any realm
  * and calls it there; the prefix is spelled here again for that, and the
  * round trip through `parseEventLine` keeps the two equal.
- * @param {{id: string, name: string, status: string, durationMs: number, reason?: string, error?: {message: string, stack?: string}}} event
+ * @param {{id: string, name: string, status: string, durationMs: number, reason?: string, error?: {message: string, stack?: string}, value?: unknown}} event
  * @returns {string}
  */
 export const eventLine = (event) => `__WORKKIT_TEST__${JSON.stringify(event).replace(

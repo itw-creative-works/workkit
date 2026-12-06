@@ -59,7 +59,7 @@ usage: workkit <command> [args]
                        declined, undecided, home or nogit
   note <text...>       append one bullet to the nearest capture file, or file it
                        as an issue on the home repo outside every project
-  test [paths] [--filter=<text>] [--pool=<n>] [--alone=<names>]
+  test [paths] [--filter=<text>] [--pool=<n>]
                        hand the paths and the flags to this repo's npm test, run
                        at its root, so the script shell records the run
   tools                print each command this repo's suites name through
@@ -86,13 +86,48 @@ usage: workkit <command> [args]
   public close <version> <N>...
                        close each linked public issue with the version and its
                        CHANGELOG entry
+  issue comment <owner/name> <N>
+                       comment on an issue of an opted-in repo on this machine's
+                       roster, this repo or the home repo, the body read whole
+                       from stdin
+  issue create <owner/name> --title <title> [--label <labels>]
+                       file an issue on such a repo, the body read from stdin,
+                       and print its URL; a repo other than the session's own
+                       only on the owner's word (issue ask)
+  issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]
+                       change the labels of issues on such a repo, or with
+                       --body the body, read from stdin
+  issue close <owner/name> <N> [--reason "not planned"|duplicate] [--duplicate-of <M>]
+                       close an issue on such a repo with the closing comment
+                       read from stdin; a close with no reason needs the issue's
+                       Proof: line
+  issue transfer <owner/name> <N> <owner/name>
+                       move an issue between two such repos; into a repo other
+                       than the session's own only on the owner's word (issue
+                       ask)
+  issue ask <owner/name> <what>
+                       record an ask for the owner's permission to make a new
+                       issue or pull request on such a repo, then ask him in
+                       chat; one ask opens one, so his yes in his next message
+                       opens one there for this ask
   ship items           list the open issues at qa then complete, each with
                        whether it carries its Proof: line
+  ship commit          commit what is staged, the message read whole from
+                       stdin; git's hooks judge it as any commit
+  ship push            push the current branch to origin (its upstream set
+                       when it has none) and print the sha pushed
   ship release <x.y.z> [--keep N,M]
                        the release: the bump, the [Unreleased] move and the
                        entry backfill, every check before any write
   ship watch <sha>     watch every CI run for a pushed sha and answer green or
                        red by exit code
+  ship protect <branch>
+                       when <branch> carries the kit's caller, any version,
+                       swap the default branch's required test for
+                       checks / test; a refused swap is one line and exit 1
+  ship close <x.y.z|sha> <N>...
+                       close each named issue still open with the shipped
+                       comment, then take the work labels off them all
   ship cut <x.y.z>     wait for the GitHub release CI's release job makes (any
                        earlier unreleased ones first), then run the repo's
                        afterRelease hooks; a caller with no release job, or no
@@ -109,10 +144,8 @@ usage: workkit <command> [args]
                        the full panel too
   triage mark          record that a triage drain is under way, so the capture
                        guard lets it read the capture file
-  checkpoint safe      record that a checkpoint put every item on the board,
-                       keyed by this session, for a harness to read
   batch show           print the batch plan, each batch's status, each issue's
-                       stage on GitHub, and its [Batch N/M <status>] line,
+                       stage on GitHub, and its [Batch N/M • <status>] line,
                        after bringing it up to date
   batch add <issue>... [--batch <n>] [--name <words>]
                        put open issues in a new last batch, or in batch n not
@@ -120,14 +153,11 @@ usage: workkit <command> [args]
                        <n> here or owner/name#<n> elsewhere
   batch remove <issue>...
                        take issues out of the plan
-  batch fill [<owner/name>...]
-                       append each open issue of this repo and each named repo
-                       the plan lacks, a waiting batch of one each, in a fixed
-                       order
   batch move <n> <place>
                        move batch n to a place: a number or last
   batch go <n>...      on the owner's go, set each named waiting batch to
-                       building
+                       building; one holding an issue not yet specced is
+                       refused
   proof red [--live] [--head] <path>... -- <command>...
                        run the command against the paths as the claim found
                        them, or as HEAD has them with --head, so the tests must

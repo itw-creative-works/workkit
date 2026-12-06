@@ -75,8 +75,8 @@ user-invocable: true
 ## 5. Marker (feeds the commit gate)
 
 - After the report, record that review ran, from inside the repo under review.
-- The `safety:commit-gate` hook checks this marker before it allows a code commit. The script names the marker by the functions the hook reads it with (`reviewMarkerPath` and `reviewFullMarkerPath` of `hooks/mods/markers.js`), so the two cannot drift.
-- The light tier runs it plain. The full tier passes `full`, and so does the retouch that closes a full panel's fix round (`workkit:feature` § 5); `full` also writes the full-panel marker beside the plain one; `workkit review covers` reads only that one.
+- The `safety:commit-gate` hook checks this marker before it allows a code commit. The script names the marker by the function the hook reads it with (`reviewMarkerPath` of `hooks/mods/markers.js`), so the two cannot drift.
+- The light tier runs it plain. The full tier passes `full`, and so does the retouch that closes a full panel's fix round (`workkit:feature` § 5); `full` also records the full panel's time in the one marker, which `workkit review covers` reads, and a plain run keeps that time.
 
 ```sh
 workkit review mark        # light tier
@@ -90,4 +90,4 @@ workkit review mark full   # full tier
 - A report FILE is the explicit-ask exception. Name its path in the brief only for a large artifact meant to be read selectively, and never ask a lens without Write for one.
 - Do not re-run a full panel over edits that merely implement findings the scorer already judged this session: that reviews the review's own output.
   - The honest check is a light verification pass: "does each edit implement its finding without contradictions?"
-  - The `workkit:ship` panel (its step 3.2b) runs light when `workkit review covers` says the full-panel marker covers the ship diff, and full otherwise.
+  - The `workkit:ship` panel (its step 3.2b) runs light when `workkit review covers` says the last full-panel review the marker records covers the ship diff, and full otherwise.

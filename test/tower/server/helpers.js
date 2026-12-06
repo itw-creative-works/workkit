@@ -1,20 +1,23 @@
 // The shared prologue of the tower/api/server suites beside this one: the whole
-// server on port 0 against a scratch ~/.workkit roster of one real git repo, a
-// scratch marker directory and statusline cache, and one fake exec standing in
-// for `gh` and `ps` while git answers for real. The intake endpoint is judged by
-// its argv, so nothing here can file an issue anywhere.
+// server on port 0 against a scratch ~/.workkit holding a roster of one real git
+// repo and one session's crew record, and one fake exec standing in for `gh`
+// while git answers for real. The intake endpoint is judged by its argv, so
+// nothing here can file an issue anywhere.
 
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const assert = require('node:assert/strict');
 const { resetIn, mkLimited } = require('../../lib/gh');
+const { mods } = require('../../lib/mods-inputs');
 const { gitPath } = require('../../lib/platform');
-const { mkTmp, until } = require('../../lib/harness');
+const { mkTmp, SPAWN_DEADLINE, waitTimedOut } = require('../../lib/harness');
 
 const {
   createServer, DEFAULT_BIND, DEFAULT_PORT, MAX_REQUEST_BYTES, MOVE_STATUSES,
 } = require(path.join(__dirname, '..', '..', '..', 'tower', 'api', 'server.js'));
+const { pause } = require(path.join(__dirname, '..', '..', '..', 'workflow', 'lib', 'pause.js'));
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
@@ -33,9 +36,9 @@ const issueNode = (number, labels) => ({
 
 /**
  * A scratch world: one opted-in git repo with an origin, registered in the
- * scratch ~/.workkit the server reads as its roster, one live keep-awake marker
- * with its transcript, a statusline cache entry, and the exec seam that answers
- * gh and ps while passing git through to the real binary.
+ * scratch ~/.workkit the server reads as its roster, one session's crew record
+ * there with its transcript, and the exec seam that answers gh while passing
+ * git through to the real binary.
  */
 const mkWorld = () => {
   const root = mkTmp('tower-server-');
@@ -58,25 +61,19 @@ const mkWorld = () => {
     JSON.stringify({ version: 1, repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
   );
 
-  const markerDir = path.join(root, 'claude-keep-awake');
-  const stateDir = path.join(root, 'claude-session-state');
   const home = path.join(root, 'home');
-  fs.mkdirSync(markerDir, { recursive: true });
-  fs.mkdirSync(stateDir, { recursive: true });
-  fs.writeFileSync(path.join(markerDir, '5001'), 'caffeinate=6001\ncwd=/x/fixture\nsession=sess-1\n');
   const transcript = path.join(home, '.claude', 'projects', '-x-fixture', 'sess-1.jsonl');
   fs.mkdirSync(path.dirname(transcript), { recursive: true });
   fs.writeFileSync(transcript, '{"customTitle":"The tower build"}\n');
-  fs.writeFileSync(path.join(stateDir, 'sess_1.json'), JSON.stringify({
-    model: { id: 'claude-opus-5' },
-    effort: { level: 'high' },
+  const record = mods('markers').crewRecordPath('sess-1', workflowHome);
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, mods('crew').crewRecordText({
+    session: 'sess-1', cwd: '/x/fixture', transcript, model: 'claude-opus-5', effort: 'high',
   }));
 
   const world = {
     root,
     repo,
-    markerDir,
-    stateDir,
     home,
     calls: [],
     // What `gh api graphql` answers. Replaceable per test.
@@ -101,7 +98,6 @@ const mkWorld = () => {
   world.exec = (cmd, args) => {
     world.calls.push([cmd, ...args]);
     if (cmd === 'git') return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    if (cmd === 'ps') return 'caffeinate -d -i -w 5001\n';
     if (cmd === 'gh' && args[0] === '--version') {
       if (world.ghMissing) throw new Error('spawnSync gh ENOENT');
       return 'gh version 2.0.0\n';
@@ -139,15 +135,6 @@ const listen = (server) => new Promise((resolve) => {
   });
 });
 
-/**
- * Block this thread for `ms`, the way a real `gh api graphql` call does: the
- * sweep runs on execFileSync, so a round holds the event loop for as long as
- * the request takes and nothing else is served during one. A fixture that
- * answered instantly could not hold a sweep in flight long enough for a second
- * request to arrive mid-sweep, which is the state these tests are about.
- */
-const blockFor = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-
 /** The three pages the fixture board arrives in, one issue to a page. */
 const BOARD_PAGES = [[17, ['status:specced']], [18, ['status:qa']], [19, ['status:inbox']]];
 
@@ -157,8 +144,10 @@ const BOARD_PAGES = [[17, ['status:specced']], [18, ['status:qa']], [19, ['statu
  * miniature. Three because a sweep has to still be running when the next
  * request is served; `pause` holds each round long enough that a request sent
  * while it runs is served with a round still to go.
+ * The round blocks the thread, as a real `gh api graphql` on execFileSync holds
+ * the event loop, so nothing else is served during one.
  */
-const pageTheBoard = (world, { pause = 0 } = {}) => {
+const pageTheBoard = (world, { pause: roundMs = 0 } = {}) => {
   const plain = world.exec;
   world.exec = (cmd, args) => {
     if (cmd === 'gh' && args[0] === 'api' && !args.join(' ').includes('discussions(first')) {
@@ -166,7 +155,7 @@ const pageTheBoard = (world, { pause = 0 } = {}) => {
       const query = args[args.length - 1];
       const at = BOARD_PAGES.findIndex((_, i) => query.includes(`after: "CUR${i}"`));
       const page = at === -1 ? 0 : at;
-      if (page > 0 && pause) blockFor(pause);
+      if (page > 0 && roundMs) pause(roundMs / 1000);
       const last = page === BOARD_PAGES.length - 1;
       return JSON.stringify({
         data: {
@@ -206,8 +195,6 @@ const limitDiscussions = (world) => {
 /** The server options for a world - a live object, so a test may mutate it. */
 const worldOpts = (world, opts = {}) => ({
   workflowHome: path.join(world.root, 'workflow-home'),
-  markerDir: world.markerDir,
-  stateDir: world.stateDir,
   home: world.home,
   exec: world.exec,
   ...opts,
@@ -222,22 +209,23 @@ const getJson = async (client, p) => {
 };
 
 // Re-read /api/board from <body> until its first repo stops loading, one read
-// in flight at a time; the last board read, settled or not at the deadline,
-// or the failed read's error.
-const sweptBoard = async (client, body) => {
+// in flight at a time, through <t>'s waitFor; the last board read, settled or
+// not at the deadline, or the failed read's error.
+const sweptBoard = async (t, client, body) => {
   let last = body;
   let asking = null;
   let failed = null;
-  await until(() => {
-    if (failed || !last.repos[0].loading) return true;
+  // A board still loading at the deadline is the caller's to read, so a timed-out wait stands.
+  await t.waitFor(() => {
+    if (failed || !last.repos[0].loading) return;
     if (!asking) {
       asking = getJson(client, '/api/board').then(
         (res) => { last = res.body; asking = null; },
         (err) => { failed = err; asking = null; },
       );
     }
-    return false;
-  });
+    assert.fail('the board still loading');
+  }, { timeout: SPAWN_DEADLINE }).catch((err) => { if (!waitTimedOut(err)) throw err; });
   await asking;
   if (failed) throw failed;
   return last;

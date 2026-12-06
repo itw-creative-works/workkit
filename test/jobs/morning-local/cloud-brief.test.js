@@ -3,9 +3,10 @@
 // The shared prologue (world factory, job runner, notification waits) is ./helpers.js.
 
 const fs = require('fs');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, waitTimedOut } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
-const { cleanup, mkWorld, runJob, settle } = require('./helpers');
+const { cleanup, mkWorld, runJob } = require('./helpers');
 
 describe('jobs/morning (local): the brief is the cloud’s', () => {
   // Everything below is about the day going over, or not going over, which is
@@ -14,62 +15,62 @@ describe('jobs/morning (local): the brief is the cloud’s', () => {
   test('a dispatch that lands hands the day to the cloud and composes nothing here', () => {
     const world = mkWorld({ home: 'owner/private-home', dispatch: true });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
 
     const sent = world.dispatched();
-    expect(sent.length, `one workflow run: ${fmtCalls(world.ghCalls()).slice(0, 400)}`).toBe(1);
-    expect(sent[0][2], 'and it names the brief workflow').toBe('brief.yml');
-    expect(sent[0][3], 'on a repo').toBe('--repo');
+    assert.strictEqual(sent.length, 1, `one workflow run: ${fmtCalls(world.ghCalls()).slice(0, 400)}`);
+    assert.strictEqual(sent[0][2], 'brief.yml', 'and it names the brief workflow');
+    assert.strictEqual(sent[0][3], '--repo', 'on a repo');
     // The home repo, which is where setup seeded the workflow and
     // wrote the secrets, never this checkout's own, which is distributed.
-    expect(sent[0][4], 'the home repo this machine is configured for').toBe('owner/private-home');
+    assert.strictEqual(sent[0][4], 'owner/private-home', 'the home repo this machine is configured for');
 
-    expect(world.calls().length, `claude never ran here: ${fmtCalls(world.calls()).slice(0, 200)}`).toBe(0);
-    expect(world.created().length, 'and nothing was published from this machine').toBe(0);
-    expect(/dispatched brief\.yml on /.test(world.log()), `the log records the dispatch: ${world.log()}`).toBeTruthy();
-    expect(res.stdout.includes('dispatched brief.yml on'), 'and says so on screen').toBeTruthy();
+    assert.strictEqual(world.calls().length, 0, `claude never ran here: ${fmtCalls(world.calls()).slice(0, 200)}`);
+    assert.strictEqual(world.created().length, 0, 'and nothing was published from this machine');
+    assert.match(world.log(), /dispatched brief\.yml on /, `the log records the dispatch: ${world.log()}`);
+    assert.ok(res.stdout.includes('dispatched brief.yml on'), 'and says so on screen');
     cleanup(world.root);
   });
 
   test('the summaries step still runs before the dispatch', () => {
     const world = mkWorld({ home: 'owner/private-home', dispatch: true });
     runJob(world);
-    expect(fs.existsSync(world.nightlyLog), 'yesterday is written up whether or not the day goes over').toBeTruthy();
+    assert.ok(fs.existsSync(world.nightlyLog), 'yesterday is written up whether or not the day goes over');
     cleanup(world.root);
   });
 
-  test('a dispatch that does not land is a logged, briefless morning', async () => {
+  test('a dispatch that does not land is a logged, briefless morning', async (t) => {
     // The brief needs the sweep token and the roster, which live on the home
     // repo, so a morning the day cannot be handed over has no brief, and the
     // log is the only place that says why.
     const world = mkWorld({ home: 'owner/private-home' });
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(world.dispatched().length, 'the trigger was tried').toBe(1);
-    expect(world.calls().length, `and nothing was composed here: ${fmtCalls(world.calls()).slice(0, 200)}`).toBe(0);
-    expect(world.created().length, 'nothing was published from this machine').toBe(0);
-    expect(/no brief this morning/.test(world.log()), `the log says the morning is briefless: ${world.log()}`).toBeTruthy();
-    expect(/did not land/.test(world.log()), `and names the reason: ${world.log()}`).toBeTruthy();
-    expect(/no brief this morning/.test(res.stderr), `it reaches the plist log too: ${res.stderr}`).toBeTruthy();
-    expect(!(await settle(world)), 'and nothing was announced: there is no digest to announce').toBeTruthy();
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(world.dispatched().length, 1, 'the trigger was tried');
+    assert.strictEqual(world.calls().length, 0, `and nothing was composed here: ${fmtCalls(world.calls()).slice(0, 200)}`);
+    assert.strictEqual(world.created().length, 0, 'nothing was published from this machine');
+    assert.match(world.log(), /no brief this morning/, `the log says the morning is briefless: ${world.log()}`);
+    assert.match(world.log(), /did not land/, `and names the reason: ${world.log()}`);
+    assert.match(res.stderr, /no brief this morning/, `it reaches the plist log too: ${res.stderr}`);
+    await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { timeout: 500 }), waitTimedOut, 'and nothing was announced: there is no digest to announce');
     cleanup(world.root);
   });
 
   test('--now never dispatches: a rehearsal must not hand the day to a runner', () => {
     const world = mkWorld({ home: 'owner/private-home', dispatch: true });
     const res = runJob(world, ['--now']);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
-    expect(world.dispatched().length, 'the cloud was never asked').toBe(0);
-    expect(world.calls().length, 'the rehearsal ran here').toBe(1);
-    expect(world.created().length, 'and published nothing, as it always did').toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    assert.strictEqual(world.dispatched().length, 0, 'the cloud was never asked');
+    assert.strictEqual(world.calls().length, 1, 'the rehearsal ran here');
+    assert.strictEqual(world.created().length, 0, 'and published nothing, as it always did');
     cleanup(world.root);
   });
 
   test('a message argument never dispatches: the generic runner stays generic', () => {
     const world = mkWorld({ home: 'owner/private-home', dispatch: true });
     runJob(world, ['hello']);
-    expect(world.dispatched().length, 'no workflow was triggered').toBe(0);
-    expect(world.calls()[0][1], 'the message went straight to claude').toBe('hello');
+    assert.strictEqual(world.dispatched().length, 0, 'no workflow was triggered');
+    assert.strictEqual(world.calls()[0][1], 'hello', 'the message went straight to claude');
     cleanup(world.root);
   });
 });

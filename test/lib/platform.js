@@ -501,17 +501,18 @@ const basePathWithout = (dir, command) => {
 /**
  * Run `fn` as if this machine were Windows. Only code that reads
  * `process.platform` at call time takes the other branch: a module's
- * `require('path')` stays bound to posix. On Windows nothing changes.
+ * `require('path')` stays bound to posix. On Windows nothing changes. The
+ * fake is the case's `t.mock`, restored once `fn` returns.
+ * @param {import('node:test').TestContext} t
  * @param {Function} fn
  * @returns {*} whatever `fn` returned
  */
-const asWindows = (fn) => {
-  const real = Object.getOwnPropertyDescriptor(process, 'platform');
-  Object.defineProperty(process, 'platform', { ...real, value: 'win32' });
+const asWindows = (t, fn) => {
+  const faked = t.mock.property(process, 'platform', 'win32');
   try {
     return fn();
   } finally {
-    Object.defineProperty(process, 'platform', real);
+    faked.mock.restore();
   }
 };
 
@@ -557,18 +558,19 @@ const recordingRun = (status = 0) => {
 const noSuchProcess = () => Object.assign(new Error('kill ESRCH'), { code: 'ESRCH', errno: -3, syscall: 'kill' });
 
 /**
- * Run `fn` with `process.kill` replaced by `kill`, the real one restored after.
+ * Run `fn` with `process.kill` replaced by `kill` through the case's `t.mock`,
+ * the real one restored once `fn` settles.
+ * @param {import('node:test').TestContext} t
  * @param {Function} kill
  * @param {Function} fn
  * @returns {Promise<*>} whatever `fn` resolved to
  */
-const withKill = async (kill, fn) => {
-  const real = process.kill;
-  process.kill = kill;
+const withKill = async (t, kill, fn) => {
+  const stand = t.mock.method(process, 'kill', kill);
   try {
     return await fn();
   } finally {
-    process.kill = real;
+    stand.mock.restore();
   }
 };
 
@@ -580,7 +582,7 @@ const PS_HEADER = '      PID    PPID    PGID     WINPID   TTY         UID    STI
  * A process is `{ pid, ppid, created, ps }`, `ps` its raw `ps -el` row. `run`
  * answers `powershell.exe` with the JSON array, `bash` with `ps -el`'s text;
  * `answers.powershell` or `.ps` replaces one (null, 'hang', `{ status, stdout,
- * stderr }`). `during(fn)` makes `process.kill` the world's: a signal is recorded,
+ * stderr }`). `during(t, fn)` makes `process.kill` the world's: a signal is recorded,
  * takes the process out (after `lingers` signal-0 asks it answers alive), calls
  * `onSignal(pid, world)`; `refuse: <code>` throws it, the process gone. Signal 0
  * answers from the world. `onRead(n, world)` runs before the n-th PowerShell read.
@@ -637,7 +639,7 @@ const windowsTables = (processes, { onSignal = () => {}, onRead = () => {}, answ
     calls,
     signals,
     add: (...more) => { live.push(...more.map((p) => ({ ...p }))); },
-    during: (fn) => withKill(kill, fn),
+    during: (t, fn) => withKill(t, kill, fn),
   };
   return world;
 };
@@ -645,10 +647,11 @@ const windowsTables = (processes, { onSignal = () => {}, onRead = () => {}, answ
 /**
  * Run `fn` with `process.kill` answering every pid as gone (ESRCH), restored
  * after, so a Windows arm answered off Windows signals no process here.
+ * @param {import('node:test').TestContext} t
  * @param {Function} fn
  * @returns {Promise<*>} whatever `fn` resolved to
  */
-const signalsRefused = (fn) => withKill(() => { throw noSuchProcess(); }, fn);
+const signalsRefused = (t, fn) => withKill(t, () => { throw noSuchProcess(); }, fn);
 
 module.exports = {
   IS_WINDOWS, BASH, SH, SYSTEM_PATH, NODE_DIR, NO_RC, EMPTY_PATH, WINDOWS_CSC, RUN_JS,

@@ -3,8 +3,9 @@
 // one issue on one line.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const {
   PREFIX, mkRepo, stage, touchMarker, judge, denyOf, passes,
@@ -25,15 +26,15 @@ const trailerDeny = async (message) => denyOf(await judge(reviewedCode(), `feat:
 describe('commit-gate: one issue per closing line', () => {
   test('a closing line naming three issues bounces, naming the two it leaves open and showing one Fixes line per issue', async () => {
     const deny = await trailerDeny('Fixes #455 #456 #460');
-    expect(deny !== null && deny.startsWith(PREFIX), `the commit is blocked, got: ${deny}`).toBeTruthy();
-    expect(deny.includes('#456') && deny.includes('#460'), `the block names #456 and #460, got: ${deny}`).toBeTruthy();
-    expect(/Fixes #455[ \t]*\r?\n[ \t]*Fixes #456/.test(deny), `the block shows Fixes #455, then Fixes #456 on the next line, got: ${deny}`).toBeTruthy();
+    assert.ok(deny !== null && deny.startsWith(PREFIX), `the commit is blocked, got: ${deny}`);
+    assert.ok(deny.includes('#456') && deny.includes('#460'), `the block names #456 and #460, got: ${deny}`);
+    assert.match(deny, /Fixes #455[ \t]*\r?\n[ \t]*Fixes #456/, `the block shows Fixes #455, then Fixes #456 on the next line, got: ${deny}`);
   });
 
   test('a comma or an `and` between the issues bounces too', async () => {
     for (const message of ['Fixes #455, #456', 'Fixes #455 and #456']) {
       const deny = await trailerDeny(message);
-      expect(deny !== null && deny.startsWith(PREFIX) && deny.includes('#456'), `"${message}" is blocked naming #456, got: ${deny}`).toBeTruthy();
+      assert.ok(deny !== null && deny.startsWith(PREFIX) && deny.includes('#456'), `"${message}" is blocked naming #456, got: ${deny}`);
     }
   });
 

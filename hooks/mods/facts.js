@@ -21,8 +21,8 @@ export const guardEnv = (io, env) => shellEnvOf(env, windowsKit(io.pluginRoot) ?
  * The Bash guards' facts, no command text among them: the call's folder,
  * `run_in_background`, the caller's agent id, whether the command names the capture file,
  * and for a call that already ran its gh journal lines, start time, repo roots and session id;
- * then the variables, `sessionRoot` (the session's project root, the engine's io alone), the reads and the programs run, no plain write,
- * a marker's locked edit (the real machine's io alone), the session store and the kit's folder. The gh shim's gate and the git hooks' judge build theirs here too.
+ * then the variables, `sessionRoot` (the session's project root, the engine's io alone), the reads and the programs run, the io's `write`
+ * (docs:change-tracker's fingerprint), a marker's locked edit (the real machine's io alone), the session store and the kit's folder. The gh shim's gate and the git hooks' judge build theirs here too.
  * @param {object} io the engine calls register.js hands over (`ioOf`), or the real machine's (workflow/lib/io.js)
  * @param {object} env the variables the module read
  * @param {{cwd: string, background?: boolean, agent?: string|null, lines?: object[], namesCapture?: boolean, since?: number|null, roots?: string[], session?: string|null}} call
@@ -51,6 +51,7 @@ export function bashFacts(io, env, { cwd, background = false, agent = null, line
     pluginRoot: io.pluginRoot,
     stat: io.stat,
     real: io.real,
+    write: io.write,
     editMarker: io.editMarker,
     now: io.now,
     log: io.log,

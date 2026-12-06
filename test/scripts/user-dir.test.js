@@ -3,7 +3,8 @@
 
 const os = require('os');
 const path = require('path');
-const { describe, test, expect, mkTmp } = require('../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { IS_WINDOWS, shellPath } = require('../lib/platform');
 const { savedEnv } = require('../lib/under-env');
 
@@ -24,7 +25,7 @@ const withWorkflowHome = (value, fn) => {
 describe('user-dir: the machine folder', () => {
   // Drive-spelled, which nativePath keeps on every system.
   test('userDir: a WORKFLOW_HOME in the drive spelling wins, as given', () => {
-    expect(withWorkflowHome('C:/w/kit', () => userDir('/h')), 'the override').toBe('C:/w/kit');
+    assert.strictEqual(withWorkflowHome('C:/w/kit', () => userDir('/h')), 'C:/w/kit', 'the override');
   });
 
   // The scratch folder is under TEMP, so its shell spelling is `/tmp/...`, which
@@ -33,17 +34,17 @@ describe('user-dir: the machine folder', () => {
     skip: !IS_WINDOWS && 'off Windows the shell spells a folder as Node reads it',
   }, () => {
     const machine = mkTmp('wk-user-dir-');
-    expect(withWorkflowHome(shellPath(machine), () => userDir('/h')), 'the native folder in / separators').toBe(machine.replace(/\\/g, '/'));
+    assert.strictEqual(withWorkflowHome(shellPath(machine), () => userDir('/h')), machine.replace(/\\/g, '/'), 'the native folder in / separators');
   });
 
   test('userDir: with no WORKFLOW_HOME, .workkit under the home, else under os.homedir()', () => {
-    expect(withWorkflowHome(undefined, () => userDir('/h')), 'the home given').toBe(path.join('/h', '.workkit'));
-    expect(withWorkflowHome(undefined, () => userDir()), 'the real home').toBe(path.join(os.homedir(), '.workkit'));
-    expect(withWorkflowHome('', () => userDir('/h')), 'an empty override is none').toBe(path.join('/h', '.workkit'));
+    assert.strictEqual(withWorkflowHome(undefined, () => userDir('/h')), path.join('/h', '.workkit'), 'the home given');
+    assert.strictEqual(withWorkflowHome(undefined, () => userDir()), path.join(os.homedir(), '.workkit'), 'the real home');
+    assert.strictEqual(withWorkflowHome('', () => userDir('/h')), path.join('/h', '.workkit'), 'an empty override is none');
   });
 
   test('homeUserDir: .workkit under the home, and WORKFLOW_HOME never read', () => {
-    expect(withWorkflowHome('/w/kit', () => homeUserDir('/h')), 'the override ignored').toBe(path.join('/h', '.workkit'));
-    expect(withWorkflowHome('/w/kit', () => homeUserDir()), 'the real home').toBe(path.join(os.homedir(), '.workkit'));
+    assert.strictEqual(withWorkflowHome('/w/kit', () => homeUserDir('/h')), path.join('/h', '.workkit'), 'the override ignored');
+    assert.strictEqual(withWorkflowHome('/w/kit', () => homeUserDir()), path.join(os.homedir(), '.workkit'), 'the real home');
   });
 });

@@ -14,17 +14,11 @@ const { gitIn, defaultBranch } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { readOrNull } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
-const { CALLER } = require('../ship/caller');
+const { checksLeaves, splitLeaf, SEP, trim } = require('../lib/checks-leaves');
+const { CALLER, KIT_WORKFLOWS } = require('../ship/caller');
 const { TEMPLATE, checksRewrite } = require('../changelog/job');
 const { flag } = require('./flag');
 
-// A leaf path's keys are joined by the unit separator, a sequence item `[<i>]`.
-const SEP = '\x1f';
-const KEY = /^("[^"]*"|'[^']*'|[^ "'#][^:]*):([ \t]|$)/;
-const BLOCK = /^[|>][-+0-9]*([ \t]+#.*)?$/s;
-const QUOTED = /^".*"$|^'.*'$/s;
-const SPACE_ONLY = /^[ \t\v\f\r]*$/;
-const BLANK_OR_COMMENT = /^[ \t\v\f\r]*(#.*)?$/s;
 // An old step's spaced dash reads as a comma; built from its code, so this file holds none.
 const SPACED_DASH = ` ${String.fromCharCode(0x2014)} `;
 
@@ -40,95 +34,7 @@ const KNOWN = new Map([
   ['CHANGELOG entry format', '*'],
 ]);
 
-const indentOf = (s) => s.match(/^ */)[0].length;
-const trim = (s) => s.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
-const unquote = (s) => {
-  const t = trim(s);
-  if (t.startsWith('#')) return '';
-  return QUOTED.test(t) ? t.slice(1, -1) : t;
-};
 const cat = (a, b, sep) => (a === '' ? b : b === '' ? a : `${a}${sep}${b}`);
-
-// A shell block's next line: "; " between commands, a space after a line that
-// continues (then, do, else, an operator, a backslash).
-const joinShell = (v, s) => {
-  if (s === '' || s.startsWith('#')) return v;
-  if (v === '') return s;
-  if (v.endsWith('\\')) return `${v.slice(0, -1)} ${s}`;
-  if (/(^|[ ;])(then|do|else)$/.test(v) || /(\{|&&|\|\||\|)$/.test(v)) return `${v} ${s}`;
-  return `${v}; ${s}`;
-};
-
-/**
- * One `<path>\t<value>` line per key of a checks.yml, the path's keys joined
- * by \x1f, a sequence item `[<i>]`; a block scalar is one value, a shell block
- * joined into one line. Read without carriage returns.
- * @param {string} text - the workflow file
- * @returns {string[]}
- */
-const checksLeaves = (text) => {
-  const out = [];
-  const keys = [];
-  const indents = [];
-  const count = new Map();
-  let block = null;
-  const pathOf = () => keys.join(SEP);
-  const pop = (at) => {
-    while (keys.length > 0 && indents[indents.length - 1] >= at) {
-      keys.pop();
-      indents.pop();
-    }
-  };
-  const push = (key, at) => {
-    keys.push(key);
-    indents.push(at);
-  };
-  const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  lines: for (const raw of lines) {
-    const line = raw.replace(/\r$/, '');
-    if (block) {
-      if (SPACE_ONLY.test(line)) continue;
-      if (indentOf(line) > block.at) {
-        block.value = joinShell(block.value, trim(line));
-        continue;
-      }
-      out.push(`${block.path}\t${block.value}`);
-      block = null;
-    }
-    if (BLANK_OR_COMMENT.test(line)) continue;
-    let at = indentOf(line);
-    let rest = line.slice(at);
-    while (/^-([ \t]|$)/.test(rest)) {
-      pop(at);
-      const item = count.get(pathOf()) ?? 0;
-      count.set(pathOf(), item + 1);
-      push(`[${item}]`, at);
-      rest = rest.slice(1);
-      const gap = rest.match(/^[ \t]*/)[0].length;
-      at += 1 + gap;
-      rest = rest.slice(gap);
-      if (rest === '') continue lines;
-      if (!KEY.test(rest)) {
-        out.push(`${pathOf()}\t${unquote(rest)}`);
-        continue lines;
-      }
-    }
-    if (!KEY.test(rest)) continue;
-    let key = rest.replace(/:([ \t].*)?$/s, '');
-    const value = trim(rest.slice(key.length + 1));
-    if (QUOTED.test(key)) key = key.slice(1, -1);
-    pop(at);
-    push(key, at);
-    if (BLOCK.test(value)) {
-      block = { at, path: pathOf(), value: '' };
-      continue;
-    }
-    out.push(`${pathOf()}\t${unquote(value)}`);
-  }
-  if (block) out.push(`${block.path}\t${block.value}`);
-  return out;
-};
 
 /**
  * Each customization a checks.yml holds that the caller does not keep, in file
@@ -234,9 +140,9 @@ const checksKeptOut = (text, branch) => {
 
   for (const line of checksLeaves(text)) {
     if (caller.has(line)) continue;
-    const tab = line.indexOf('\t');
-    v = line.slice(tab + 1);
-    k = ['', ...line.slice(0, tab).split(SEP)];
+    const leaf = splitLeaf(line);
+    v = leaf.value;
+    k = ['', ...leaf.keys];
     np = k.length - 1;
     if (K(1) === 'name' || (K(1) === 'jobs' && np < 3)) continue;
     if (K(1) === 'on') {
@@ -256,7 +162,7 @@ const checksKeptOut = (text, branch) => {
       continue;
     }
     if (K(3) === 'name' || (K(3) === 'runs-on' && v === 'ubuntu-latest')
-      || (K(3) === 'uses' && /^itw-creative-works\/workkit\/\.github\/workflows\/changelog\.yml@/.test(v))) continue;
+      || (K(3) === 'uses' && v.startsWith(`${KIT_WORKFLOWS}changelog.yml@`))) continue;
     note(`job${SEP}${K(2)}${SEP}${K(3)}`, 'this job setting is not kept', `${K(2)}.${K(3)}`, part(4));
   }
 

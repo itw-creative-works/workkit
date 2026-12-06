@@ -5,8 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect,
+  describe, test,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, NO_EXEC_BIT, SYSTEM_PATH, gitPath, joinPath, stubToolJs, handOverJs, which,
@@ -60,10 +61,10 @@ describe('doctor: the git shim', () => {
     fs.rmSync(shim);
     const missing = runCli(world, ['doctor'], { script, env: NO_SESSION });
     const added = addedWarnings(whole, missing);
-    expect(added.length, `one new warning, got: ${added.join(' | ')}`).toBe(1);
-    expect(added[0].includes(gitPath(shim)), `it names the shim's path, got: ${added[0]}`).toBeTruthy();
-    expect(/incomplete/.test(added[0]), `and calls the kit incomplete, got: ${added[0]}`).toBeTruthy();
-    expect(attentionCount(missing.said), 'one more item needs attention').toBe(attentionCount(whole.said) + 1);
+    assert.strictEqual(added.length, 1, `one new warning, got: ${added.join(' | ')}`);
+    assert.ok(added[0].includes(gitPath(shim)), `it names the shim's path, got: ${added[0]}`);
+    assert.match(added[0], /incomplete/, `and calls the kit incomplete, got: ${added[0]}`);
+    assert.strictEqual(attentionCount(missing.said), attentionCount(whole.said) + 1, 'one more item needs attention');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -76,10 +77,10 @@ describe('doctor: the git shim', () => {
     fs.chmodSync(shim, 0o644);
     const plain = runCli(world, ['doctor'], { script, env: NO_SESSION });
     const added = addedWarnings(whole, plain);
-    expect(added.length, `one new warning, got: ${added.join(' | ')}`).toBe(1);
-    expect(added[0].includes(gitPath(shim)), `it names the shim's path, got: ${added[0]}`).toBeTruthy();
-    expect(/incomplete/.test(added[0]), `and calls the kit incomplete, got: ${added[0]}`).toBeTruthy();
-    expect(attentionCount(plain.said), 'one more item needs attention').toBe(attentionCount(whole.said) + 1);
+    assert.strictEqual(added.length, 1, `one new warning, got: ${added.join(' | ')}`);
+    assert.ok(added[0].includes(gitPath(shim)), `it names the shim's path, got: ${added[0]}`);
+    assert.match(added[0], /incomplete/, `and calls the kit incomplete, got: ${added[0]}`);
+    assert.strictEqual(attentionCount(plain.said), attentionCount(whole.said) + 1, 'one more item needs attention');
     cleanup(world.root); cleanup(kit);
   });
 
@@ -92,8 +93,8 @@ describe('doctor: the git shim', () => {
       fs.symlinkSync(path.join(kit, 'workflow', 'gitshim'), linked);
       const res = runCli(world, ['doctor'], { env: { ...IN_SESSION, ...pathFirst(world, linked) } });
       const okLine = okLineNaming(res, [path.join(linked, 'git'), path.join(kit, 'workflow', 'gitshim', 'git')]);
-      expect(okLine, `an ok line names the shim PATH finds, got: ${res.said}`).toBeTruthy();
-      expect(doctorWarnings(res).filter((l) => /\bgit\b/.test(l) && /tree-guard/.test(l)), 'and no warning says tree-guard is off').toEqual([]);
+      assert.ok(okLine, `an ok line names the shim PATH finds, got: ${res.said}`);
+      assert.deepStrictEqual(doctorWarnings(res).filter((l) => /\bgit\b/.test(l) && /tree-guard/.test(l)), [], 'and no warning says tree-guard is off');
       cleanup(world.root); cleanup(kit);
     });
 
@@ -101,14 +102,14 @@ describe('doctor: the git shim', () => {
     const world = mkScene();
     const other = otherGitBin(world);
     const shimFirst = runCli(world, ['doctor'], { env: { ...IN_SESSION, ...pathFirst(world, path.dirname(OWN_SHIM)) } });
-    expect(okLineNaming(shimFirst, [OWN_SHIM]), `the baseline, the kit's own shim first, is an ok line naming it, got: ${shimFirst.said}`).toBeTruthy();
+    assert.ok(okLineNaming(shimFirst, [OWN_SHIM]), `the baseline, the kit's own shim first, is an ok line naming it, got: ${shimFirst.said}`);
     const otherFirst = runCli(world, ['doctor'], { env: { ...IN_SESSION, ...pathFirst(world, other) } });
     const added = addedWarnings(shimFirst, otherFirst);
-    expect(added.length, `one new warning, got: ${added.join(' | ')}`).toBe(1);
-    expect(added[0].includes(gitPath(path.join(other, 'git'))), `it names the git PATH finds first, got: ${added[0]}`).toBeTruthy();
-    expect(added[0].includes('safety:tree-guard'), `says tree-guard is off, got: ${added[0]}`).toBeTruthy();
-    expect(/restart/.test(added[0]), `and that a session restart is the fix, got: ${added[0]}`).toBeTruthy();
-    expect(attentionCount(otherFirst.said), 'one more item needs attention').toBe(attentionCount(shimFirst.said) + 1);
+    assert.strictEqual(added.length, 1, `one new warning, got: ${added.join(' | ')}`);
+    assert.ok(added[0].includes(gitPath(path.join(other, 'git'))), `it names the git PATH finds first, got: ${added[0]}`);
+    assert.ok(added[0].includes('safety:tree-guard'), `says tree-guard is off, got: ${added[0]}`);
+    assert.match(added[0], /restart/, `and that a session restart is the fix, got: ${added[0]}`);
+    assert.strictEqual(attentionCount(otherFirst.said), attentionCount(shimFirst.said) + 1, 'one more item needs attention');
     cleanup(world.root);
   });
 
@@ -118,10 +119,10 @@ describe('doctor: the git shim', () => {
     const shimOk = runCli(world, ['doctor'], { env: { ...IN_SESSION, ...pathFirst(world, path.dirname(OWN_SHIM)) } });
     const outside = runCli(world, ['doctor'], { env: { ...NO_SESSION, ...pathFirst(world, other) } });
     const skipLine = outside.out.split('\n').find((l) => /^ *· /.test(l) && /\bgit\b/.test(l) && /shim/.test(l));
-    expect(skipLine, `a skip line about the git shim, got: ${outside.said}`).toBeTruthy();
-    expect(/session/.test(skipLine), `it says a session is where the shim goes first, got: ${skipLine}`).toBeTruthy();
-    expect(addedWarnings(shimOk, outside), 'no warning the ok run lacked').toEqual([]);
-    expect(attentionCount(outside.said), 'the same attention as a session with the shim first').toBe(attentionCount(shimOk.said));
+    assert.ok(skipLine, `a skip line about the git shim, got: ${outside.said}`);
+    assert.match(skipLine, /session/, `it says a session is where the shim goes first, got: ${skipLine}`);
+    assert.deepStrictEqual(addedWarnings(shimOk, outside), [], 'no warning the ok run lacked');
+    assert.strictEqual(attentionCount(outside.said), attentionCount(shimOk.said), 'the same attention as a session with the shim first');
     cleanup(world.root);
   });
 });

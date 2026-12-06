@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 // workflow/lib/tree-hash.js: the one home of the tree ids the suite and package
-// records hold: the working tree's, a package's own (less the workspace members
+// records hold: the working tree's, a package's own (less the workspace packages
 // it cannot see, lib/workspaces.js), and the real index's, each less `.workkit`.
 // Run by the hooks (treeHash in hooks/mods/suite.js); npm's script shell
 // (script-shell.js) and workflow/prove.js require it.
@@ -84,7 +84,7 @@ const copyIndex = (root, dir) => {
 /**
  * The WORKING tree's id, from a scratch index seeded from `<git dir>/index`,
  * never GIT_INDEX_FILE (the disk is hashed): untracked files in, ignored ones and
- * `.workkit` out. A package's id also leaves out the members it cannot see.
+ * `.workkit` out. A package's id also leaves out the workspace packages it cannot see.
  * @param {string} root the repo root
  * @param {string} [pkg] a package folder relative to the root; none or `.` the whole tree
  * @returns {string|null} the id, null when it cannot be taken

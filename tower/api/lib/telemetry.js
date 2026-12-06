@@ -4,8 +4,8 @@
 // lines across 8,437 ids, so a raw sum overstates it more than twentyfold.
 //
 // Usage:
-//   collectTelemetry();                               // live
-//   collectTelemetry({ home, markerDir, stateDir, exec }); // offline, fixtures
+//   collectTelemetry();                        // live
+//   collectTelemetry({ workflowHome, home }); // offline, fixtures
 
 const { listSessions, idleWindowMs } = require('./sessions');
 const { PRICING, costOf } = require('./telemetry/pricing');
@@ -52,8 +52,8 @@ const sessionRow = (session, now, idleMs) => {
       id: session.session,
       chatName: session.chatName,
       cwd: session.cwd,
-      // The statusline cache is the authority for the model in play; a session
-      // that never ran statusLine still names one from its own transcript.
+      // The crew record is the authority for the model in play; a session
+      // whose record has no model yet still names one from its own transcript.
       model: session.model || usage.model,
       effort: session.effort,
       state: session.state,
@@ -80,11 +80,9 @@ const sessionRow = (session, now, idleMs) => {
  * Token accounting across every session here: `byClass` credits a root's own
  * tokens to `manager`, `overTime` zero-fills 30 local days, and nothing throws.
  * @param {object} [opts]
- * @param {string} [opts.home] override ~ for transcript resolution
- * @param {string} [opts.markerDir] override the marker directory
- * @param {string} [opts.stateDir] override the statusline cache directory
+ * @param {string} [opts.workflowHome] the machine folder whose crew records list the sessions
+ * @param {string} [opts.home] overrides ~ for the default machine folder
  * @param {number} [opts.idleMinutes] override the idle threshold
- * @param {Function} [opts.exec] (cmd, args) => stdout: the `ps` seam
  * @param {number} [opts.now] override "now" in ms
  * @returns {{sessions: object[], byModel: object, byClass: object, overTime: Array<{label: string, tokens: number}>}}
  */
@@ -94,11 +92,9 @@ const collectTelemetry = (opts = {}) => {
   let listing;
   try {
     listing = listSessions({
-      markerDir: opts.markerDir,
+      workflowHome: opts.workflowHome,
       home: opts.home,
-      stateDir: opts.stateDir,
       idleMinutes: opts.idleMinutes,
-      exec: opts.exec,
     });
   } catch {
     listing = [];

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { run } from './spawn.js';
 
-// The width a run takes with no `--pool`, how many suites, or members at a
+// The width a run takes with no `--pool`, how many suites, or packages at a
 // workspace root, the runner runs at once: a core left for everything else.
 export const POOL = Math.max(1, os.availableParallelism() - 1);
 

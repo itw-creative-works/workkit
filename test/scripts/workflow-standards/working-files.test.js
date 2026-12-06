@@ -3,8 +3,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, WORKKIT_DIR: W,
+  describe, test, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const { cleanup, makeRepo, readFile, runScript } = require('./helpers');
 
@@ -13,9 +14,9 @@ describe('standards.js: local working files', () => {
     const repo = makeRepo();
     runScript(repo);
     const capture = path.join(repo, W, 'capture.md');
-    expect(fs.existsSync(capture), 'the capture file is created').toBeTruthy();
+    assert.ok(fs.existsSync(capture), 'the capture file is created');
     const text = fs.readFileSync(capture, 'utf8');
-    expect(text.includes('Triage drains every entry'), 'header explains the drain').toBeTruthy();
+    assert.ok(text.includes('Triage drains every entry'), 'header explains the drain');
     cleanup(repo);
   });
 
@@ -23,8 +24,8 @@ describe('standards.js: local working files', () => {
     const repo = makeRepo();
     fs.writeFileSync(path.join(repo, W, 'capture.md'), 'my precious note\n');
     const { output: stdout } = runScript(repo);
-    expect(fs.readFileSync(path.join(repo, W, 'capture.md'), 'utf8'), 'existing content untouched').toBe('my precious note\n');
-    expect(stdout.includes('already exists'), 'reported as a skip').toBeTruthy();
+    assert.strictEqual(fs.readFileSync(path.join(repo, W, 'capture.md'), 'utf8'), 'my precious note\n', 'existing content untouched');
+    assert.ok(stdout.includes('already exists'), 'reported as a skip');
     cleanup(repo);
   });
 
@@ -32,14 +33,15 @@ describe('standards.js: local working files', () => {
     const repo = makeRepo();
     runScript(repo);
     const text = readFile(path.join(repo, W, 'agents', 'session.md'));
-    expect(text.startsWith('# Session'), `titled Session, got: ${text.slice(0, 20)}`).toBeTruthy();
+    assert.ok(text.startsWith('# Session'), `titled Session, got: ${text.slice(0, 20)}`);
     for (const section of ['## Active', '## Queue', '## Notes']) {
-      expect(text.includes(section), `${section} present`).toBeTruthy();
+      assert.ok(text.includes(section), `${section} present`);
     }
     // Fixed shape: the three sections and nothing else.
-    expect((text.match(/^## /gm) || []).length, 'exactly three sections').toBe(3);
-    expect(/priority.*high/i.test(text) && /low/i.test(text), 'Queue states the order rule').toBeTruthy();
-    expect(/promoted/i.test(text), 'Notes states the promotion rule').toBeTruthy();
+    assert.strictEqual((text.match(/^## /gm) || []).length, 3, 'exactly three sections');
+    assert.match(text, /priority.*high/i, 'Queue states the order rule');
+    assert.match(text, /low/i, 'Queue states the order rule');
+    assert.match(text, /promoted/i, 'Notes states the promotion rule');
     cleanup(repo);
   });
 
@@ -48,11 +50,8 @@ describe('standards.js: local working files', () => {
     fs.mkdirSync(path.join(repo, W, 'agents'), { recursive: true });
     fs.writeFileSync(path.join(repo, W, 'agents', 'session.md'), '# Session\n\n## Active\n#42: mid-flight\n');
     const { output: stdout } = runScript(repo);
-    expect(
-      readFile(path.join(repo, W, 'agents', 'session.md')).includes('#42: mid-flight'),
-      'the session in progress is never clobbered',
-    ).toBeTruthy();
-    expect(stdout.includes(`session: ${W}/agents/session.md already exists`), `reported as a skip, got: ${stdout}`).toBeTruthy();
+    assert.ok(readFile(path.join(repo, W, 'agents', 'session.md')).includes('#42: mid-flight'), 'the session in progress is never clobbered');
+    assert.ok(stdout.includes(`session: ${W}/agents/session.md already exists`), `reported as a skip, got: ${stdout}`);
     cleanup(repo);
   });
 });

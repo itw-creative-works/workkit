@@ -1,6 +1,7 @@
 // Tests for workflow/githooks/: git's own pre-commit, commit-msg and pre-push hooks,
 // installed through core.hooksPath, judging the commit or push git is about to make in
-// a Claude session (CLAUDECODE=1). Every case is a real `git commit` or `git push` in a
+// a Claude session (CLAUDECODE=1). Every case is a real `git commit` or `git push`, bare
+// or run by `workkit ship commit|push`, in a
 // scratch opted-in repo from test/lib/git-repo.js, its `gh` a stub on PATH, so
 // the hooks see the real staged tree and the real message in every form a
 // commit is typed; the verdicts' own cases are test/hooks/commit-gate/.
@@ -8,8 +9,9 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const {
-  describe, test, expect, run, mkTmp, WORKKIT_DIR,
+  describe, test, run, mkTmp, WORKKIT_DIR,
 } = require('../lib/harness');
 const {
   SH, NODE_DIR, shellPath, gitPath, joinPath, systemPathWith, which, stubToolJs, skipWithoutModes,
@@ -17,6 +19,7 @@ const {
 const { readArgv } = require('../lib/argv-log');
 const { recordingNode } = require('../lib/node-fakes');
 const { mkRepo, commitGh } = require('../lib/git-repo');
+const { runShip } = require('../lib/ship-world');
 const {
   SESSION_ID, plantPass, heldLines, lockPass, NOT_WRITTEN,
 } = require('../lib/ship-pass');
@@ -94,13 +97,13 @@ const stageTested = (w) => {
 };
 
 const bounced = (res, text, what) => {
-  expect(res.code, `${what}: the commit ends 1, stderr: ${res.err}`).toBe(1);
-  expect(res.err.includes(text), `${what}: stderr names the bounce, got: ${res.err}`).toBeTruthy();
-  expect(!res.landed, `${what}: no commit landed`).toBeTruthy();
+  assert.strictEqual(res.code, 1, `${what}: the commit ends 1, stderr: ${res.err}`);
+  assert.ok(res.err.includes(text), `${what}: stderr names the bounce, got: ${res.err}`);
+  assert.ok(!res.landed, `${what}: no commit landed`);
 };
 const landed = (res, what) => {
-  expect(res.code, `${what}: the commit exits 0, stderr: ${res.err}`).toBe(0);
-  expect(res.landed, `${what}: the commit landed`).toBeTruthy();
+  assert.strictEqual(res.code, 0, `${what}: the commit exits 0, stderr: ${res.err}`);
+  assert.ok(res.landed, `${what}: the commit landed`);
 };
 
 // The kit's id of HEAD's tree with `paths` taken from the folder: what a pathspec
@@ -109,7 +112,7 @@ const treeWith = (w, ...paths) => {
   const env = { ...w.env, GIT_INDEX_FILE: path.join(mkTmp('githooks-index-'), 'index') };
   for (const args of [['read-tree', 'HEAD'], ...(paths.length ? [['add', '--', ...paths]] : [])]) {
     const res = spawnSync('git', args, { cwd: w.repo, env, encoding: 'utf8' });
-    expect(res.status, `git ${args.join(' ')}: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `git ${args.join(' ')}: ${res.stderr}`);
   }
   return kitIndexTree(w.repo, env);
 };
@@ -128,7 +131,7 @@ const wrote = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '
 // The system tools and `dirs`, a PATH that must hold no node at all.
 const noNodePath = (...dirs) => {
   const p = systemPathWith(...dirs);
-  expect(which('node', p), `no node on ${p}`).toBe(null);
+  assert.strictEqual(which('node', p), null, `no node on ${p}`);
   return p;
 };
 
@@ -205,7 +208,7 @@ describe('githooks: pre-commit judges the staged tree', () => {
     const carried = treeWith(w, 'app.js');
     plantRecord(w.workflowHome, w.repo, carried);
     landed(commit(w, ['-m', 'fix: tweak app', '--', 'app.js']), 'the pathspec tree proved');
-    expect(treeWith(w), 'the commit carries the tree the hook judged').toBe(carried);
+    assert.strictEqual(treeWith(w), carried, 'the commit carries the tree the hook judged');
   });
 });
 
@@ -216,7 +219,7 @@ describe('githooks: commit-msg judges the real message', () => {
     w.git('add', 'README.md');
     const res = commit(w, ['-m', 'docs: note\n\nFixes #1 #2']);
     bounced(res, PREFIX, 'Fixes #1 #2');
-    expect(/Fixes #1[ \t]*\r?\n[ \t]*Fixes #2/.test(res.err), `the bounce shows one line per issue, got: ${res.err}`).toBeTruthy();
+    assert.match(res.err, /Fixes #1[ \t]*\r?\n[ \t]*Fixes #2/, `the bounce shows one line per issue, got: ${res.err}`);
   });
 
   test('Fixes #1 for an open issue at status:building bounces on check 7', () => {
@@ -274,9 +277,9 @@ describe('githooks: commit-msg judges the real message', () => {
     const w = mkWorld();
     const head = w.git('rev-parse', 'HEAD').trim();
     const res = commit(w, ['--amend', '-m', 'fix: x\n\nFixes #1 #2']);
-    expect(res.code, `the amend ends 1, stderr: ${res.err}`).toBe(1);
-    expect(res.err.includes(PREFIX) && res.err.includes('#2'), `stderr names the check 8 bounce, got: ${res.err}`).toBeTruthy();
-    expect(w.git('rev-parse', 'HEAD').trim(), 'HEAD is still the commit the amend would have replaced').toBe(head);
+    assert.strictEqual(res.code, 1, `the amend ends 1, stderr: ${res.err}`);
+    assert.ok(res.err.includes(PREFIX) && res.err.includes('#2'), `stderr names the check 8 bounce, got: ${res.err}`);
+    assert.strictEqual(w.git('rev-parse', 'HEAD').trim(), head, 'HEAD is still the commit the amend would have replaced');
   });
 
   test('a body that says kill, read from a -F file, bounces on commit-language', () => {
@@ -295,7 +298,7 @@ describe('githooks: commit-msg judges the real message', () => {
     off.git('add', 'README.md');
     const res = commit(off, ['-m', `docs: note the fixture\n\n${line}`]);
     bounced(res, 'commit-attribution: BLOCKED this commit:', 'attribution off');
-    expect(res.err.includes(line), `the bounce quotes the line, got: ${res.err}`).toBeTruthy();
+    assert.ok(res.err.includes(line), `the bounce quotes the line, got: ${res.err}`);
 
     const absent = mkWorld();
     absent.write('README.md', '# fixture, noted\n');
@@ -328,7 +331,7 @@ describe('githooks: reached through the engine link', () => {
     bounced(commit(w, ['-m', BAD_MSG]), NEW_FILES, 'the hook found its kit through the link');
     stageTested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'ours passes through the link');
-    expect(wrote(ran), 'their hook ran once, after ours').toBe('ran\n');
+    assert.strictEqual(wrote(ran), 'ran\n', 'their hook ran once, after ours');
   });
 
   test('workkit.hooksPath saving the kit\'s real folder under the link spelling: the commit lands once, the repo\'s own hook runs once', () => {
@@ -340,8 +343,8 @@ describe('githooks: reached through the engine link', () => {
     w.git('config', '--local', 'workkit.hooksPath', fs.realpathSync(HOOKS));
     const before = commits(w);
     landed(commit(w, ['-m', BAD_MSG]), 'ours never chains to itself');
-    expect(commits(w), 'one commit landed').toBe(before + 1);
-    expect(wrote(ran), 'the chain skipped the kit\'s folder to .git/hooks, which ran once').toBe('ran\n');
+    assert.strictEqual(commits(w), before + 1, 'one commit landed');
+    assert.strictEqual(wrote(ran), 'ran\n', 'the chain skipped the kit\'s folder to .git/hooks, which ran once');
   });
 });
 
@@ -384,7 +387,7 @@ describe('githooks: who is judged', () => {
     stageReadme(none);
     const bare = commit(none, ['-m', 'docs: note'], { env: { HOOK_DISABLE: '1', PATH: noNodePath(none.ghDir) } });
     landed(bare, 'no node on PATH');
-    expect(!bare.err.includes(NO_NODE('pre-commit')), `no line about node, got: ${bare.err}`).toBeTruthy();
+    assert.ok(!bare.err.includes(NO_NODE('pre-commit')), `no line about node, got: ${bare.err}`);
 
     const old = mkWorld();
     const log = path.join(old.dir, 'node.argv');
@@ -392,8 +395,8 @@ describe('githooks: who is judged', () => {
     const below = commit(old, ['-m', 'docs: note'],
       { env: { HOOK_DISABLE: '1', PATH: joinPath(recordingNode(path.join(old.dir, 'old-node'), { log, older: OLD_VERSION }), old.env.PATH) } });
     landed(below, 'a node below the floor');
-    expect(!below.err.includes(FLOOR_LINE), `no floor line, got: ${below.err}`).toBeTruthy();
-    expect(readArgv(log).length, `no node started, got: ${JSON.stringify(readArgv(log))}`).toBe(0);
+    assert.ok(!below.err.includes(FLOOR_LINE), `no floor line, got: ${below.err}`);
+    assert.strictEqual(readArgv(log).length, 0, `no node started, got: ${JSON.stringify(readArgv(log))}`);
   });
 
   test('a Claude session in a repo whose .workkit/settings.json says "enabled": false, or holds no enabled key: case 1\'s bad commit lands with no line of ours', () => {
@@ -402,7 +405,7 @@ describe('githooks: who is judged', () => {
       stageUntested(w);
       const res = commit(w, ['-m', BAD_MSG]);
       landed(res, shape);
-      expect(!res.err.includes(PREFIX) && !res.err.includes('workkit'), `${shape}: no line of ours, got: ${res.err}`).toBeTruthy();
+      assert.ok(!res.err.includes(PREFIX) && !res.err.includes('workkit'), `${shape}: no line of ours, got: ${res.err}`);
     }
   });
 
@@ -418,7 +421,7 @@ describe('githooks: who is judged', () => {
     w.git('add', 'CHANGELOG.md');
     const res = commit(w, ['-m', 'docs: changelog'], { env: { PATH: systemPathWith(w.ghDir, NODE_DIR) } });
     bounced(res, 'does not match the format', 'the linter ran under the one node on PATH');
-    expect(!res.err.includes('check 3 stood down'), `never a stand-down, got: ${res.err}`).toBeTruthy();
+    assert.ok(!res.err.includes('check 3 stood down'), `never a stand-down, got: ${res.err}`);
   });
 
   test('a judged commit starts node once in each of pre-commit and commit-msg, and once in no other hook; outside a Claude session none', () => {
@@ -428,7 +431,7 @@ describe('githooks: who is judged', () => {
       stageReadme(w);
       landed(commit(w, ['-m', 'docs: note'], { env: { PATH: joinPath(recordingNode(path.join(w.dir, 'counting-node'), { log }), w.env.PATH) } }), who);
       const starts = readArgv(log);
-      expect(starts.map((argv) => argv[1]), `${who}: one judge per judged hook, got: ${JSON.stringify(starts)}`).toEqual(wanted);
+      assert.deepStrictEqual(starts.map((argv) => argv[1]), wanted, `${who}: one judge per judged hook, got: ${JSON.stringify(starts)}`);
     }
   });
 
@@ -446,10 +449,10 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     hookAt(path.join(w.repo, '.git', 'hooks', 'pre-commit'), appends(ran, 'ran'));
     stageUntested(w);
     bounced(commit(w, ['-m', BAD_MSG]), NEW_FILES, 'ours bounces first');
-    expect(!fs.existsSync(ran), 'their hook never ran behind our bounce').toBeTruthy();
+    assert.ok(!fs.existsSync(ran), 'their hook never ran behind our bounce');
     stageTested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'ours passes');
-    expect(fs.readFileSync(ran, 'utf8'), 'their hook ran once, after ours').toBe('ran\n');
+    assert.strictEqual(fs.readFileSync(ran, 'utf8'), 'ran\n', 'their hook ran once, after ours');
   });
 
   test('a copy of the kit with no workflow/lib/*.sh file: its hooks judge, then chain to the repo\'s own', () => {
@@ -458,10 +461,10 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     hookAt(path.join(w.repo, '.git', 'hooks', 'pre-commit'), appends(ran, 'ran'));
     stageUntested(w);
     bounced(commit(w, ['-m', BAD_MSG]), NEW_FILES, 'the copy judges');
-    expect(wrote(ran), 'their hook never ran behind the bounce').toBe('');
+    assert.strictEqual(wrote(ran), '', 'their hook never ran behind the bounce');
     stageTested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'the copy passes');
-    expect(wrote(ran), 'their hook ran once, after ours').toBe('ran\n');
+    assert.strictEqual(wrote(ran), 'ran\n', 'their hook ran once, after ours');
   });
 
   test('workkit.hooksPath naming another kit\'s hooks folder: the chain passes over it to .git/hooks', () => {
@@ -475,8 +478,8 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     w.git('config', '--local', 'workkit.hooksPath', other);
     stageTested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'ours passes');
-    expect(wrote(otherRan), 'the other kit\'s hooks never ran').toBe('');
-    expect(wrote(ran), '.git/hooks/pre-commit ran once in its place').toBe('ran\n');
+    assert.strictEqual(wrote(otherRan), '', 'the other kit\'s hooks never ran');
+    assert.strictEqual(wrote(ran), 'ran\n', '.git/hooks/pre-commit ran once in its place');
   });
 
   test('the folder workkit.hooksPath saved holds a pre-commit that refuses: the commit ends 1 after ours passed', () => {
@@ -487,7 +490,7 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     stageTested(w);
     const res = commit(w, ['-m', BAD_MSG]);
     bounced(res, 'theirs: refused', 'their refusal');
-    expect(!res.err.includes(PREFIX), `ours passed, so no bounce of ours, got: ${res.err}`).toBeTruthy();
+    assert.ok(!res.err.includes(PREFIX), `ours passed, so no bounce of ours, got: ${res.err}`);
   });
 
   test('a repo\'s own folder that merely ends /workflow/githooks is saved by the heal, and a good commit runs its hook once', () => {
@@ -497,12 +500,12 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     hookAt(path.join(own, 'pre-commit'), appends(ran, 'ran'));
     w.git('config', 'core.hooksPath', own);
     const healed = runScript(w.repo, { pathPrefix: makeGhStub().binDir });
-    expect(healed.code, `the heal runs clean: ${healed.output}`).toBe(0);
-    expect(w.git('config', '--local', 'workkit.hooksPath').trim(), 'the repo\'s own folder is saved for ours to chain to').toBe(own);
-    expect(fs.realpathSync(w.git('config', '--local', 'core.hooksPath').trim()), 'core.hooksPath is ours').toBe(fs.realpathSync(HOOKS));
+    assert.strictEqual(healed.code, 0, `the heal runs clean: ${healed.output}`);
+    assert.strictEqual(w.git('config', '--local', 'workkit.hooksPath').trim(), own, 'the repo\'s own folder is saved for ours to chain to');
+    assert.strictEqual(fs.realpathSync(w.git('config', '--local', 'core.hooksPath').trim()), fs.realpathSync(HOOKS), 'core.hooksPath is ours');
     stageTested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'ours passes');
-    expect(wrote(ran), 'the saved folder\'s pre-commit ran once through the chain').toBe('ran\n');
+    assert.strictEqual(wrote(ran), 'ran\n', 'the saved folder\'s pre-commit ran once through the chain');
   });
 
   test('outside a Claude session the repo\'s own hook still runs', () => {
@@ -511,7 +514,7 @@ describe('githooks: the repo\'s own hooks run after ours', () => {
     hookAt(path.join(w.repo, '.git', 'hooks', 'pre-commit'), appends(ran, 'ran'));
     stageUntested(w);
     landed(commit(w, ['-m', BAD_MSG]), 'the owner\'s terminal');
-    expect(fs.readFileSync(ran, 'utf8'), 'their hook ran').toBe('ran\n');
+    assert.strictEqual(fs.readFileSync(ran, 'utf8'), 'ran\n', 'their hook ran');
   });
 });
 
@@ -568,15 +571,15 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const bare = remoteOf(w);
     plantPass(w);
     const refused = push(w, bare);
-    expect(refused.code, `the push under an empty pass ends non-zero, stderr: ${refused.err}`).not.toBe(0);
-    expect(refused.err.includes('ship'), `stderr names the words that open a push, got: ${refused.err}`).toBeTruthy();
-    expect(remoteMain(w, bare), 'the remote holds no main').toBe(null);
+    assert.notStrictEqual(refused.code, 0, `the push under an empty pass ends non-zero, stderr: ${refused.err}`);
+    assert.ok(refused.err.includes('ship'), `stderr names the words that open a push, got: ${refused.err}`);
+    assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
 
     plantPass(w, 'push');
     const res = push(w, bare);
-    expect(res.code, `the push under a pass holding push exits 0, stderr: ${res.err}`).toBe(0);
-    expect(remoteMain(w, bare), 'the remote main is the pushed commit').toBe(w.git('rev-parse', 'HEAD').trim());
-    expect(wrote(ran), 'their pre-push ran once, after ours').toBe('ran\n');
+    assert.strictEqual(res.code, 0, `the push under a pass holding push exits 0, stderr: ${res.err}`);
+    assert.strictEqual(remoteMain(w, bare), w.git('rev-parse', 'HEAD').trim(), 'the remote main is the pushed commit');
+    assert.strictEqual(wrote(ran), 'ran\n', 'their pre-push ran once, after ours');
   });
 
   test('case 30: a push under a pass holding push hands the repo\'s own pre-push git\'s ref line on its stdin', () => {
@@ -586,11 +589,11 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const bare = remoteOf(w);
     plantPass(w, 'push');
     const res = push(w, bare);
-    expect(res.code, `the push exits 0, stderr: ${res.err}`).toBe(0);
+    assert.strictEqual(res.code, 0, `the push exits 0, stderr: ${res.err}`);
     const head = w.git('rev-parse', 'HEAD').trim();
     const lines = wrote(got).split('\n').filter(Boolean);
-    expect(lines.length, `their pre-push read one ref line, got: ${JSON.stringify(wrote(got))}`).toBe(1);
-    expect(lines[0].startsWith(`refs/heads/main ${head} `), `git's ref line reached their pre-push: the local ref and the sha, got: ${lines[0]}`).toBe(true);
+    assert.strictEqual(lines.length, 1, `their pre-push read one ref line, got: ${JSON.stringify(wrote(got))}`);
+    assert.strictEqual(lines[0].startsWith(`refs/heads/main ${head} `), true, `git's ref line reached their pre-push: the local ref and the sha, got: ${lines[0]}`);
   });
 
   test('case 33: a push with nothing to send goes through under an empty ship pass with no line of the guard, the repo\'s own pre-push still runs, and a held push is not used up', () => {
@@ -599,18 +602,18 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), `require('fs').appendFileSync(${JSON.stringify(ran)}, 'ran:' + require('fs').readFileSync(0, 'utf8'));`);
     const bare = remoteOf(w);
     plantPass(w, 'push');
-    expect(push(w, bare).code, 'the first push, which sends main, exits 0').toBe(0);
+    assert.strictEqual(push(w, bare).code, 0, 'the first push, which sends main, exits 0');
 
     plantPass(w);
     fs.rmSync(ran, { force: true });
     const res = push(w, bare);
-    expect(res.code, `the push that sends nothing exits 0, stderr: ${res.err}`).toBe(0);
-    expect(res.err.includes('ship'), `no line from the ship guard, got: ${res.err}`).toBe(false);
-    expect(wrote(ran), 'their pre-push ran once, with no ref line on its stdin').toBe('ran:');
+    assert.strictEqual(res.code, 0, `the push that sends nothing exits 0, stderr: ${res.err}`);
+    assert.strictEqual(res.err.includes('ship'), false, `no line from the ship guard, got: ${res.err}`);
+    assert.strictEqual(wrote(ran), 'ran:', 'their pre-push ran once, with no ref line on its stdin');
 
     plantPass(w, 'push');
-    expect(push(w, bare).code, 'the push that sends nothing, under push').toBe(0);
-    expect(heldLines(w), 'the pass still holds push').toEqual(['push']);
+    assert.strictEqual(push(w, bare).code, 0, 'the push that sends nothing, under push');
+    assert.deepStrictEqual(heldLines(w), ['push'], 'the pass still holds push');
   });
 
   test('case 28: a merge in progress in a Claude session under an empty ship pass: git merge --no-ff lands its merge commit', () => {
@@ -625,7 +628,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const res = attempt(w, 'git', ['merge', '--no-ff', '-m', "Merge branch 'topic'", 'topic'], { env: SESSION });
     landed(res, 'the merge under an empty pass');
     const parents = w.git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ');
-    expect(parents.length, `HEAD is a merge commit of two parents, got: ${parents.join(' ')}`).toBe(3);
+    assert.strictEqual(parents.length, 3, `HEAD is a merge commit of two parents, got: ${parents.join(' ')}`);
   });
 
   test('case 29: under an empty ship pass a commit is refused when its Fixes issue lacks agent:ok, when only some of its issues carry it, and when it has no Fixes line', () => {
@@ -652,8 +655,8 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     landed(commit(w, ['-m', 'docs: note'], { env }), 'a cloud commit');
     const bare = remoteOf(w);
     const pushed = push(w, bare, env);
-    expect(pushed.code, `the cloud push exits 0, stderr: ${pushed.err}`).toBe(0);
-    expect(remoteMain(w, bare), 'the remote main is the pushed commit').toBe(w.git('rev-parse', 'HEAD').trim());
+    assert.strictEqual(pushed.code, 0, `the cloud push exits 0, stderr: ${pushed.err}`);
+    assert.strictEqual(remoteMain(w, bare), w.git('rev-parse', 'HEAD').trim(), 'the remote main is the pushed commit');
   });
 
   test('case 32: under an empty ship pass, a commit whose Fixes line names an issue gh cannot answer for is refused, the line naming that issue as one it could not read', () => {
@@ -664,7 +667,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     bounced(res, 'could not read', 'an issue gh cannot answer for');
     // commit-gate notes the same unread issue on a line of its own, which is no refusal.
     const line = res.err.split('\n').find((l) => l.includes('could not read') && l.includes('#7') && !l.startsWith('commit-gate:'));
-    expect(line !== undefined, `a line beside commit-gate's names #7 as one that could not be read, got: ${res.err}`).toBe(true);
+    assert.notStrictEqual(line, undefined, `a line beside commit-gate's names #7 as one that could not be read, got: ${res.err}`);
   });
 
   test('case 24: outside a Claude session, under HOOK_DISABLE=1, in a repo not opted in, or with no pass file, the guard says nothing and the commit and push go on', () => {
@@ -680,12 +683,12 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
       stageReadme(w);
       const made = commit(w, ['-m', 'docs: note'], { env });
       landed(made, who);
-      expect(made.err.includes('ship'), `${who}: no line of the guard on the commit, got: ${made.err}`).toBe(false);
+      assert.strictEqual(made.err.includes('ship'), false, `${who}: no line of the guard on the commit, got: ${made.err}`);
       const bare = remoteOf(w);
       const pushed = push(w, bare, env);
-      expect(pushed.code, `${who}: the push exits 0, stderr: ${pushed.err}`).toBe(0);
-      expect(pushed.err.includes('ship'), `${who}: no line of the guard on the push, got: ${pushed.err}`).toBe(false);
-      expect(remoteMain(w, bare), `${who}: the remote main is the pushed commit`).toBe(w.git('rev-parse', 'HEAD').trim());
+      assert.strictEqual(pushed.code, 0, `${who}: the push exits 0, stderr: ${pushed.err}`);
+      assert.strictEqual(pushed.err.includes('ship'), false, `${who}: no line of the guard on the push, got: ${pushed.err}`);
+      assert.strictEqual(remoteMain(w, bare), w.git('rev-parse', 'HEAD').trim(), `${who}: the remote main is the pushed commit`);
     }
   });
 
@@ -694,7 +697,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const message = stageFixes(w, [1]);
     plantPass(w);
     landed(commit(w, ['-m', message], { env: SESSION }), 'the owner\'s agent:ok on #1');
-    expect(heldLines(w), 'the pass holds ship').toEqual(['ship']);
+    assert.deepStrictEqual(heldLines(w), ['ship'], 'the pass holds ship');
   });
 
   test('case 36: a pass holding commit lets one commit land and is then without commit, and git refuses the second; commit held twice lets two land', () => {
@@ -702,7 +705,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     plantPass(w, 'commit');
     stageReadme(w);
     landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the first commit');
-    expect(heldLines(w).includes('commit'), `the pass holds no commit, got: ${JSON.stringify(heldLines(w))}`).toBe(false);
+    assert.strictEqual(heldLines(w).includes('commit'), false, `the pass holds no commit, got: ${JSON.stringify(heldLines(w))}`);
     w.write('second.md', '# second\n');
     w.git('add', 'second.md');
     bounced(commit(w, ['-m', 'docs: second note'], { env: SESSION }), 'ship', 'the second commit');
@@ -724,7 +727,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     try {
       const res = commit(w, ['-m', 'docs: note'], { env: SESSION });
       bounced(res, 'pass', 'a pass that cannot be written');
-      expect(NOT_WRITTEN.test(res.err), `the line says the pass could not be written, got: ${res.err}`).toBe(true);
+      assert.match(res.err, NOT_WRITTEN, `the line says the pass could not be written, got: ${res.err}`);
     } finally {
       unlock();
     }
@@ -737,9 +740,9 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const unlock = lockPass(w);
     try {
       const res = push(w, bare);
-      expect(res.code, `the push ends non-zero, stderr: ${res.err}`).not.toBe(0);
-      expect(remoteMain(w, bare), 'the remote holds no main').toBe(null);
-      expect(NOT_WRITTEN.test(res.err), `the line says the pass could not be written, got: ${res.err}`).toBe(true);
+      assert.notStrictEqual(res.code, 0, `the push ends non-zero, stderr: ${res.err}`);
+      assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
+      assert.match(res.err, NOT_WRITTEN, `the line says the pass could not be written, got: ${res.err}`);
     } finally {
       unlock();
     }
@@ -749,14 +752,14 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const w = mkWorld();
     const bare = remoteOf(w);
     plantPass(w, 'push');
-    expect(push(w, bare).code, 'the first push exits 0').toBe(0);
+    assert.strictEqual(push(w, bare).code, 0, 'the first push exits 0');
     const first = remoteMain(w, bare);
-    expect(first, 'the remote main is the first pushed commit').toBe(w.git('rev-parse', 'HEAD').trim());
+    assert.strictEqual(first, w.git('rev-parse', 'HEAD').trim(), 'the remote main is the first pushed commit');
     commitUnjudged(w, 'second.md');
     const second = push(w, bare);
-    expect(second.code, `the second push ends non-zero, stderr: ${second.err}`).not.toBe(0);
-    expect(second.err.includes('ship'), `stderr names the words that open a push, got: ${second.err}`).toBeTruthy();
-    expect(remoteMain(w, bare), 'the remote did not move').toBe(first);
+    assert.notStrictEqual(second.code, 0, `the second push ends non-zero, stderr: ${second.err}`);
+    assert.ok(second.err.includes('ship'), `stderr names the words that open a push, got: ${second.err}`);
+    assert.strictEqual(remoteMain(w, bare), first, 'the remote did not move');
   });
 
   test('case 38: a pass holding ship lets two commits and two pushes through, and still holds ship', () => {
@@ -768,10 +771,10 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
       w.git('add', rel);
       landed(commit(w, ['-m', `docs: add ${rel}`], { env: SESSION }), `the commit of ${rel}`);
       const pushed = push(w, bare);
-      expect(pushed.code, `the push after ${rel} exits 0, stderr: ${pushed.err}`).toBe(0);
-      expect(remoteMain(w, bare), `the remote main is the commit of ${rel}`).toBe(w.git('rev-parse', 'HEAD').trim());
+      assert.strictEqual(pushed.code, 0, `the push after ${rel} exits 0, stderr: ${pushed.err}`);
+      assert.strictEqual(remoteMain(w, bare), w.git('rev-parse', 'HEAD').trim(), `the remote main is the commit of ${rel}`);
     }
-    expect(heldLines(w), 'the pass still holds ship').toEqual(['ship']);
+    assert.deepStrictEqual(heldLines(w), ['ship'], 'the pass still holds ship');
   });
 
   test('case 39: a pass holding commit still holds it after commit-gate or commit-language refuses a commit at commit-msg, and the next good commit lands', () => {
@@ -779,10 +782,48 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     plantPass(w, 'commit');
     stageReadme(w);
     bounced(commit(w, ['-m', 'docs: note\n\nFixes #1 #2'], { env: SESSION }), PREFIX, 'commit-gate\'s two issues on one closing line');
-    expect(heldLines(w), 'the pass still holds commit after commit-gate').toEqual(['commit']);
+    assert.deepStrictEqual(heldLines(w), ['commit'], 'the pass still holds commit after commit-gate');
     bounced(commit(w, ['-m', 'docs: note\n\nkill the old watcher.'], { env: SESSION }), 'commit-language: BLOCKED this commit', 'commit-language\'s word');
-    expect(heldLines(w), 'the pass still holds commit after commit-language').toEqual(['commit']);
+    assert.deepStrictEqual(heldLines(w), ['commit'], 'the pass still holds commit after commit-language');
     landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the good commit');
+  });
+
+  // `workkit ship <name>` in the session, its git judged by the same hooks a bare call meets.
+  const shipVerb = (w, name, input = '') => runShip({ ...w, env: { ...w.env, ...SESSION } }, name, [], { binDirs: [w.ghDir], input });
+  const headOf = (w) => w.git('rev-parse', 'HEAD').trim();
+
+  test('workkit ship commit under an empty ship pass: the guard\'s refusal, exit 1, HEAD unchanged; under a pass holding commit it lands and the pass no longer holds commit', () => {
+    const w = mkWorld();
+    stageReadme(w);
+    plantPass(w);
+    const before = headOf(w);
+    const refused = shipVerb(w, 'commit', 'docs: note\n');
+    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.out}${refused.err}`);
+    assert.strictEqual(refused.err.includes('ship-guard: BLOCKED this commit'), true, `the guard's refusal shows, got: ${refused.err}`);
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+
+    plantPass(w, 'commit');
+    const res = shipVerb(w, 'commit', 'docs: note\n');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.out}${res.err}`);
+    assert.notStrictEqual(headOf(w), before, 'the commit landed');
+    assert.strictEqual(heldLines(w).includes('commit'), false, `the pass holds no commit, got: ${JSON.stringify(heldLines(w))}`);
+  });
+
+  test('workkit ship push under an empty ship pass: the guard\'s refusal, exit 1, the remote unchanged; under a pass holding push it lands and the pass no longer holds push', () => {
+    const w = mkWorld();
+    const bare = remoteOf(w);
+    w.git('remote', 'set-url', 'origin', bare);
+    plantPass(w);
+    const refused = shipVerb(w, 'push');
+    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.out}${refused.err}`);
+    assert.strictEqual(refused.err.includes('ship-guard: BLOCKED this push'), true, `the guard's refusal shows, got: ${refused.err}`);
+    assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
+
+    plantPass(w, 'push');
+    const res = shipVerb(w, 'push');
+    assert.strictEqual(res.code, 0, `exit 0, got: ${res.out}${res.err}`);
+    assert.strictEqual(remoteMain(w, bare), headOf(w), 'the remote main is HEAD');
+    assert.strictEqual(heldLines(w).includes('push'), false, `the pass holds no push, got: ${JSON.stringify(heldLines(w))}`);
   });
 
   test('case 40: a pass holding ship and shipped <root> refuses a commit in that repo, and lets one land in another', () => {
@@ -811,8 +852,8 @@ describe('githooks: every other client-side hook passes through', () => {
       const bare = path.join(w.dir, 'remote.git');
       w.git('init', '-q', '--bare', bare);
       const res = attempt(w, 'git', ['push', '-q', bare, 'main']);
-      expect(res.code, `${who}: the push exits 0, stderr: ${res.err}`).toBe(0);
-      expect(wrote(ran), `${who}: their pre-push ran once`).toBe('ran\n');
+      assert.strictEqual(res.code, 0, `${who}: the push exits 0, stderr: ${res.err}`);
+      assert.strictEqual(wrote(ran), 'ran\n', `${who}: their pre-push ran once`);
     }
   });
 
@@ -825,7 +866,7 @@ describe('githooks: every other client-side hook passes through', () => {
       w.write('README.md', '# fixture, noted\n');
       w.git('add', 'README.md');
       landed(commit(w, ['-m', 'docs: note']), `${who}: a docs commit`);
-      expect(wrote(ran), `${who}: their post-commit ran once, on the new commit`).toBe(`${w.git('rev-parse', 'HEAD').trim()}\n`);
+      assert.strictEqual(wrote(ran), `${w.git('rev-parse', 'HEAD').trim()}\n`, `${who}: their post-commit ran once, on the new commit`);
     }
   });
 
@@ -841,9 +882,9 @@ describe('githooks: every other client-side hook passes through', () => {
       const bare = path.join(w.dir, 'remote.git');
       w.git('init', '-q', '--bare', bare);
       const res = attempt(w, 'git', ['push', '-q', bare, 'main']);
-      expect(res.code, `${who}: the push exits 0, stderr: ${res.err}`).toBe(0);
-      expect(wrote(savedRan), `${who}: the saved folder's pre-push ran once`).toBe('ran\n');
-      expect(!fs.existsSync(gitRan), `${who}: .git/hooks/pre-push never ran beside it`).toBeTruthy();
+      assert.strictEqual(res.code, 0, `${who}: the push exits 0, stderr: ${res.err}`);
+      assert.strictEqual(wrote(savedRan), 'ran\n', `${who}: the saved folder's pre-push ran once`);
+      assert.ok(!fs.existsSync(gitRan), `${who}: .git/hooks/pre-push never ran beside it`);
     }
   });
 });

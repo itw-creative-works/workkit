@@ -6,7 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { describe, test, expect } = require('../../lib/harness');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../../lib/harness');
 const { which } = require('../../lib/platform');
 const {
   BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob, plantStaleRunner, subjects, REFRESH,
@@ -14,7 +15,7 @@ const {
 } = require('./helpers');
 
 describe('jobs/morning (local): no jq, awk, sed, base64 or timeout', () => {
-  test('a whole morning runs every step', async () => {
+  test('a whole morning runs every step', async (t) => {
     const world = mkWorld({
       home: 'owner/private-home',
       dispatch: true,
@@ -27,19 +28,18 @@ describe('jobs/morning (local): no jq, awk, sed, base64 or timeout', () => {
     fs.mkdirSync(path.dirname(script), { recursive: true });
     fs.writeFileSync(script, `#!/bin/bash\nprintf 'ran\\n' >> ${JSON.stringify(ranFile)}\n`, { mode: 0o755 });
     withoutTools(world);
-    expect(SHELL_TOOLS.filter((tool) => which(tool, world.env.PATH)).join(','), 'the PATH holds none of the five').toBe('');
+    assert.deepStrictEqual(SHELL_TOOLS.filter((tool) => which(tool, world.env.PATH)), [], 'the PATH holds none of the five');
 
     const res = runJob(world);
-    expect(res.status, `exit 0, stderr: ${res.stderr}`).toBe(0);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const logText = world.log();
-    expect(fs.existsSync(world.nightlyLog), `the summaries ran: ${logText}`).toBeTruthy();
-    expect(subjects(world.homeRemote).includes(REFRESH), `the runner was reconciled and pushed: ${logText}`).toBeTruthy();
-    expect(world.dispatched().length, `the day was handed to the cloud: ${logText}`).toBe(1);
-    expect(subjects(world.homeRemote).some((s) => /^chore\(home\): (sync the tower project|refresh the repo list)$/.test(s)),
-      `the publish committed the repo list to the home repo: ${subjects(world.homeRemote).join(' | ')}`).toBeTruthy();
-    expect(JSON.parse(world.marker() || '{}').lastBrief, `the marker read the board: ${logText}`).toBe('2026-08-17');
-    expect(fs.existsSync(ranFile), `and the morning.d script ran: ${logText}`).toBeTruthy();
-    await settle(world);
+    assert.ok(fs.existsSync(world.nightlyLog), `the summaries ran: ${logText}`);
+    assert.ok(subjects(world.homeRemote).includes(REFRESH), `the runner was reconciled and pushed: ${logText}`);
+    assert.strictEqual(world.dispatched().length, 1, `the day was handed to the cloud: ${logText}`);
+    assert.ok(subjects(world.homeRemote).some((s) => /^chore\(home\): (sync the tower project|refresh the repo list)$/.test(s)), `the publish committed the repo list to the home repo: ${subjects(world.homeRemote).join(' | ')}`);
+    assert.strictEqual(JSON.parse(world.marker() || '{}').lastBrief, '2026-08-17', `the marker read the board: ${logText}`);
+    assert.ok(fs.existsSync(ranFile), `and the morning.d script ran: ${logText}`);
+    await settle(t, world);
     cleanup(world.root);
   });
 });
