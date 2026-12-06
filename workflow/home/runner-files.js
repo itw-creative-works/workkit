@@ -52,6 +52,7 @@ module.exports = [
   ['workflow/lib/lock.js', 'brief/workflow/lib/lock.js'],
   ['workflow/lib/machine-home.js', 'brief/workflow/lib/machine-home.js'],
   ['workflow/lib/pause.js', 'brief/workflow/lib/pause.js'],
+  ['workflow/lib/held.js', 'brief/workflow/lib/held.js'],
   ['workflow/lib/platform.js', 'brief/workflow/lib/platform.js'],
   ['workflow/lib/proc-state.js', 'brief/workflow/lib/proc-state.js'],
   ['workflow/lib/repo.js', 'brief/workflow/lib/repo.js'],

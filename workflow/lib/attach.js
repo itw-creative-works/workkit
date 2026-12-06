@@ -18,6 +18,7 @@ const {
   exitOf, startFailed, notRunnable, END_SIGNALS,
 } = require('./detach');
 const { writeWhole } = require('./write');
+const { whileHeld } = require('./held');
 const { colorOn } = require('./voice');
 const { floorOf, floorLine } = require('./floor');
 const {
@@ -149,7 +150,8 @@ const follow = async (log, lock, pid, from, view, signal) => {
       const evidence = readOrNull(lookFile);
       if (evidence !== null) {
         view.write(evidence);
-        fs.rmSync(lookFile, { force: true });
+        // The run's own call and a watch may both read the look and remove it.
+        whileHeld(() => fs.rmSync(lookFile, { force: true }));
       }
       view.write(lookLine(log));
       return { rc: 125, code: null, look: true };

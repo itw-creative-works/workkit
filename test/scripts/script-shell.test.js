@@ -564,10 +564,16 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       fs.mkdirSync(bin);
       linkTool(bin, which('git'));
       const pkg = path.join(repo, 'packages', 'foo');
+      // The slot's log is placed under the home before sh starts, and git alone has no cygpath to read a shell-spelled one.
       const res = run(process.execPath, [path.join(ROOT, 'workflow', 'script-shell.js'), '-c', 'exit 0'], {
         cwd: pkg,
         env: {
-          ...world.env, PATH: bin, WORKKIT_SUPERVISED: '1', npm_package_json: path.join(pkg, 'package.json'), npm_lifecycle_script: 'exit 0',
+          ...world.env,
+          PATH: bin,
+          WORKFLOW_HOME: world.workflowHome,
+          WORKKIT_SUPERVISED: '1',
+          npm_package_json: path.join(pkg, 'package.json'),
+          npm_lifecycle_script: 'exit 0',
         },
       });
       assert.strictEqual(res.status, 127, `a shell's code for a program it cannot start, got: ${res.output}`);

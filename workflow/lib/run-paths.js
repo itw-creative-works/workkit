@@ -12,6 +12,7 @@ const { spawnSync } = require('./run');
 const { settingsAt } = require('./settings');
 const { home } = require('./records');
 const { slotsAt } = require('./run-lock');
+const { whileHeld } = require('./held');
 const { markerPath } = require('../../hooks/mods/markers.js');
 const { logPlaceOf } = require('../../hooks/mods/commit-gate.js');
 
@@ -86,13 +87,12 @@ const startOf = (lock) => `${lock}.start`;
 
 /**
  * A narrowed run's log and its lock's records removed at its paths, at once, so
- * a process about to end still finishes it.
+ * a process about to end still finishes it; each remove rides out another
+ * saver's hold (whileHeld).
  * @param {{log: string, lock: string}} paths runPaths' answer for the slot
  */
 const removeSlot = ({ log, lock }) => {
-  fs.rmSync(log, { force: true });
-  fs.rmSync(`${lock}.done`, { force: true });
-  fs.rmSync(startOf(lock), { force: true });
+  for (const file of [log, `${lock}.done`, startOf(lock)]) whileHeld(() => fs.rmSync(file, { force: true }));
 };
 
 module.exports = {

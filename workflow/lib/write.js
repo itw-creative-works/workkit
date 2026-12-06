@@ -9,10 +9,12 @@ const fs = require('fs');
 const { warn } = require('./voice');
 const { nativePath } = require('./platform');
 const { physical } = require('./link');
+const { whileHeld } = require('./held');
 
 /**
  * Writes `text` to `file` through a temp file and a rename, so a reader never
- * sees it half-written. A write or a rename that fails leaves no temp file behind.
+ * sees it half-written; the rename rides out another process's hold (whileHeld).
+ * A write or a rename that fails leaves no temp file behind.
  * @param {string} file
  * @param {string} text
  * @param {object} [opts]
@@ -27,7 +29,7 @@ const writeWhole = (file, text, { mode } = {}) => {
     fs.writeFileSync(tmp, text, { mode, flag: 'wx' });
     // The mode is set on the temp file, so a chmod that fails leaves the target as it was.
     if (mode !== undefined) fs.chmodSync(tmp, mode);
-    fs.renameSync(tmp, file);
+    whileHeld(() => fs.renameSync(tmp, file));
   } catch (err) {
     fs.rmSync(tmp, { force: true });
     throw err;

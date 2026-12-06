@@ -12,6 +12,7 @@ const {
 } = require('./run-paths');
 const { readOrNull } = require('./read');
 const { writeWhole } = require('./write');
+const { whileHeld } = require('./held');
 const { SAVED_RUN, savedRunId, isSavedRun } = require('../../hooks/mods/workkit-guard.js');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -48,14 +49,15 @@ const rotate = (saved) => {
   const name = path.basename(saved);
   const prefix = name.slice(0, name.lastIndexOf('.') + 1);
   const runs = fs.readdirSync(dir).filter((entry) => isSavedRun(entry, prefix)).sort();
-  for (const entry of runs.slice(0, -KEPT_RUNS)) fs.rmSync(path.join(dir, entry), { force: true });
+  for (const entry of runs.slice(0, -KEPT_RUNS)) whileHeld(() => fs.rmSync(path.join(dir, entry), { force: true }));
 };
 
 /**
  * A run's <log> copied to <saved> through a temp file and a rename, then the
- * repo's saved runs past the newest KEPT_RUNS removed. A log never written saves
- * nothing; one gone at the copy while <saved> stands was saved by another saver
- * of the run, said nothing. A filesystem error is one <say> line, so the run's own code stands.
+ * repo's saved runs past the newest KEPT_RUNS removed, each step riding out
+ * another saver's hold (whileHeld). A log never written saves nothing; one gone at
+ * the copy while <saved> stands was saved by another saver of the run, said
+ * nothing. A filesystem error is one <say> line, so the run's own code stands.
  * @param {string} log
  * @param {string} saved savedRunPath's answer
  * @param {function(string): void} say the caller's one-line writer
@@ -66,8 +68,8 @@ const saveRun = (log, saved, say) => {
     if (!fs.existsSync(log)) return;
     fs.mkdirSync(path.dirname(saved), { recursive: true });
     try {
-      fs.copyFileSync(log, tmp);
-      fs.renameSync(tmp, saved);
+      whileHeld(() => fs.copyFileSync(log, tmp));
+      whileHeld(() => fs.renameSync(tmp, saved));
     } catch (err) {
       fs.rmSync(tmp, { force: true });
       if (err.code === 'ENOENT' && fs.existsSync(saved)) return;
@@ -84,7 +86,7 @@ const saveRun = (log, saved, say) => {
 // <paths>' log saved to <saved>, then with <done> the record beside its lock removed.
 const saveAs = (paths, saved, say, done) => {
   saveRun(paths.log, saved, say);
-  if (done) fs.rmSync(startOf(paths.lock), { force: true });
+  if (done) whileHeld(() => fs.rmSync(startOf(paths.lock), { force: true }));
 };
 
 /**

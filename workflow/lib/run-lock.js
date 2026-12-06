@@ -12,6 +12,7 @@ const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { readOrNull } = require('./read');
 const { writeWhole } = require('./write');
+const { whileHeld } = require('./held');
 const { endTreeOf } = require('./tree');
 const { nonNegativeOf } = require('./bounded');
 const {
@@ -199,8 +200,8 @@ const takeRunLock = async (lock) => {
   for (let tries = 0; ;) {
     const tag = lockTag();
     if (claimDir(lock, tag)) {
-      // The last run's record is no answer for the new one.
-      fs.rmSync(`${lock}.done`, { force: true });
+      // The last run's record is no answer for the new one; a call still attached may hold it.
+      whileHeld(() => fs.rmSync(`${lock}.done`, { force: true }));
       return { code: 0, mark: `id.${tag}` };
     }
     tries += 1;

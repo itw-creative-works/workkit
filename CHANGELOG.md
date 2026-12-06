@@ -26,6 +26,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#605](../../issues/605) - A pull request bringing the kit's checks caller no longer waits on a `test` check nothing reports: the ship runs the new `workkit ship protect <branch>` before merging, swapping it for `checks / test`. The heal swaps on any caller version and says when it waits.
 - [#615](../../issues/615) - The commit gate no longer holds a commit that stages a lockfile over 1 MiB: every program the kit starts keeps up to 64 MiB of output, and a hook run whose output the engine cut fails, naming the program, instead of reading part of it as whole.
 - [#621](../../issues/621) - `safety:reach-guard` no longer asks before two reads on another repo: `gh issue develop --list`, and a graphql query holding the word "mutation" in a string. A graphql call writes only when an operation opens with `mutation`; one whose query file cannot be read is refused, naming it.
+- (no issue) - On Windows, two processes on one run's files (its call and `workkit watch` or a sweep) no longer fail or say a could-not-save line: a step Windows refuses with EPERM while the other holds the file is tried again.
 
 ## [0.112.0] - 2026-12-06
 
