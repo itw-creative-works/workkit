@@ -21,6 +21,7 @@ if (require.main === module) {
 
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
+const { wordsOf } = require('../hooks/mods/text.js');
 const { holdSignals } = require('../workflow/lib/interrupt');
 const { portPids, endPid } = require('../workflow/lib/ports');
 const { spawn } = require('../workflow/lib/run');
@@ -243,7 +244,7 @@ const endHalves = async (halves) => {
 const main = async (args) => {
   // The engine's voice with no indent.
   process.env.WK_LOG_INDENT = '';
-  const ports = (process.env.WORKKIT_TOWER_PORTS ?? DEFAULT_PORTS).split(/\s+/).filter(Boolean);
+  const ports = wordsOf(process.env.WORKKIT_TOWER_PORTS ?? DEFAULT_PORTS);
   const verbose = Boolean(process.env.WORKKIT_TOWER_VERBOSE) || args.some((arg) => arg === '-v' || arg === '--verbose');
   // A half writing to a pipe sees a non-tty and drops its colors; force them back
   // only when our own stdout is a terminal and the caller set no FORCE_COLOR.

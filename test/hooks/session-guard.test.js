@@ -1,5 +1,5 @@
 // Tests for docs:session-guard's logic, sessionGuardVerdict(path, text) in
-// hooks/mods/session-guard.js: `.workkit/agents/session.md` held to the shape
+// hooks/mods/session-guard.js: `.workkit/state/session.md` held to the shape
 // of a queue, short bullets and few lines. The wiring cases are
 // test/mods/post-tool-use.test.ts.
 
@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { describe, test, WORKKIT_DIR: W } = require('../lib/harness');
 const { mods, textOf, sessionFacts } = require('../lib/mods-inputs');
 
-const SESSION = `/w/repo/${W}/agents/session.md`;
+const SESSION = `/w/repo/${W}/state/session.md`;
 const verdict = (text, file = SESSION) => textOf(mods('session-guard').sessionGuardVerdict(file, text));
 
 /** The template's shape, with `bullets` as its Active entries. */
@@ -23,7 +23,7 @@ describe('session-guard: the line cap', () => {
   });
 
   test('a C:\\ spelled session.md gets the verdict the / spelling gets', () => {
-    const file = `C:\\Users\\ian\\repo\\${W}\\agents\\session.md`;
+    const file = `C:\\Users\\ian\\repo\\${W}\\state\\session.md`;
     // The bounce names the file, so the two are compared with that name taken out.
     const unnamed = (out) => out.replace(/^session-guard: \S+/, 'session-guard: <file>');
     assert.strictEqual(unnamed(verdict(doc(notes(45)), file)), unnamed(verdict(doc(notes(45)))), 'over the cap, the same bounce');
@@ -70,12 +70,18 @@ describe('session-guard: the bullet cap', () => {
 });
 
 describe('session-guard: scope', () => {
-  test('another file in .workkit/agents is ignored, however long', () => {
-    assert.strictEqual(verdict(doc(notes(60)), `/w/repo/${W}/agents/notes.md`), '', 'only session.md');
+  test('another file in .workkit/state is ignored, however long', () => {
+    assert.strictEqual(verdict(doc(notes(60)), `/w/repo/${W}/state/notes.md`), '', 'only session.md');
   });
 
-  test('a session.md outside .workkit/agents is ignored, however long', () => {
-    assert.strictEqual(verdict(doc(notes(60)), '/w/repo/docs/session.md'), '', 'only the agents folder');
+  test('a session.md outside .workkit/state is ignored, however long', () => {
+    assert.strictEqual(verdict(doc(notes(60)), '/w/repo/docs/session.md'), '', 'only the state folder');
+  });
+
+  test('the old .workkit/agents/session.md with a 351-character bullet: no bounce', () => {
+    const long = `- ${'x'.repeat(349)}`;
+    assert.ok(verdict(doc([long])).includes('351 chars'), 'the same text bounces at .workkit/state/session.md');
+    assert.strictEqual(verdict(doc([long]), `/w/repo/${W}/agents/session.md`), '', 'the add-on folder is not the session file');
   });
 
   // docs:session warns past the same bar from the same constants: the scaffolding

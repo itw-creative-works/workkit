@@ -2,13 +2,15 @@
 // workflow:standards, then workflow:reload-guard's stamp, then docs:session. The
 // state-check cache and the standards daily marker are files under ~/.claude/logs.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker,
 } from '../lib/mod-world.ts'
 
 const start = ($: any, cwd: string, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd, ...extra })
 const HEAL = { exitCode: 0, stdout: '', stderr: '  ✓ issue forms: installed\n  ✓ gitignore: added .workkit/*\n' }
+// `workkit update --auto` in a cloud session whose git identity it could not set.
+const IDENTITY_UNSET = { exitCode: 1, stdout: '', stderr: '  ⚠ git identity: unset, and the gh login could not be read\n' }
 // A heal is the engine run with no mode flag (--state and --announce only read).
 const heals = (w: any) => w.runs('standards.js').filter((c: any) => !c.argv.some((a: string) => a.startsWith('--')))
 // The engine the world is built with: the plugin these suites run, two folders above this one, then workflow.
@@ -139,6 +141,15 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     await start($, REPO)
     expect(markerPath(w)).toBeDefined()
     expect(contextOf(await start($, other, { session_id: 'sess-2' }))).toContain('issue forms')
+    expect(heals(w)).toHaveLength(2)
+  })
+
+  test("today's marker and the old layout's .workkit/agents/session.md: the session start heals again", async ($, on) => {
+    const w = mkWorld(on, { standards: { heal: HEAL } })
+    await start($, REPO)
+    expect(markerPath(w)).toBeDefined()
+    w.files.set(`${REPO}/.workkit/agents/session.md`, '# Session\n\n## Active\n')
+    await start($, REPO, { session_id: 'sess-2' })
     expect(heals(w)).toHaveLength(2)
   })
 
@@ -348,6 +359,26 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     expect(relayed).toMatch(/^schedule: /)
   })
 
+  test('a cloud session whose update leaves git\'s identity unset caches no day: the next start heals again, and the day caches once it is set', async ($, on) => {
+    const w = mkWorld(on, { env: { CLAUDE_CODE_REMOTE: 'true' }, standards: { heal: HEAL, update: IDENTITY_UNSET } })
+    await start($, REPO)
+    expect(markerPath(w)).toBeUndefined()
+    w.standards.update = { exitCode: 0, stdout: '', stderr: '' }
+    await start($, REPO, { session_id: 'sess-2' })
+    expect(markerPath(w)).toBeDefined()
+    await start($, REPO, { session_id: 'sess-3' })
+    expect(heals(w)).toHaveLength(2)
+    expect(w.runs('workkit.js')).toHaveLength(2)
+  })
+
+  test('off the cloud, an update exiting 1 still caches the day', async ($, on) => {
+    const w = mkWorld(on, { standards: { heal: HEAL, update: IDENTITY_UNSET } })
+    await start($, REPO)
+    expect(markerPath(w)).toBeDefined()
+    await start($, REPO, { session_id: 'sess-2' })
+    expect(heals(w)).toHaveLength(1)
+  })
+
   test('no gh on PATH: local heals still reported, no failure: the heal runs under QUIET=1', async ($, on) => {
     const w = mkWorld(on, { gh: 'absent', standards: { heal: HEAL } })
     expect(contextOf(await start($, REPO))).toContain('issue forms')
@@ -355,9 +386,9 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
   })
 })
 
-// docs:session: .workkit/agents/session.md handed back with its closing lines,
+// docs:session: .workkit/state/session.md handed back with its closing lines,
 // the carried-over line the owner sees, and the stale cloud brief line.
-const STATE = `${REPO}/.workkit/agents/session.md`
+const STATE = `${REPO}/.workkit/state/session.md`
 const CARRIED = 'workkit: state carried over. Say "continue" to resume the session queue'
 const marker = (n: number) => JSON.stringify(briefMarker(n))
 const filled = (n: number) => ['# Session', '', '## Active', ...Array.from({ length: n }, (_, i) => `- #${i}: a queued entry.`), '', '## Queue', ''].join('\n')
@@ -368,7 +399,7 @@ describe('classic.SessionStart: docs:session (the Contract cases)', () => {
     const w = mkWorld(on, { now: NOW, files: { [STATE]: filled(10) } })
     const ctx = contextOf(await start($, REPO))
     expect(ctx).toContain('SESSION STATE: ')
-    expect(ctx).toContain('.workkit/agents/session.md')
+    expect(ctx).toContain('.workkit/state/session.md')
     expect(ctx).toContain('- #9: a queued entry.')
     expect(ctx).toContain('Manager: open your first reply after a restart or compaction with this state in plain words.')
     expect(ctx).toContain('Owner: state carried over. Say "continue" and this session resumes the queue above.')
@@ -400,8 +431,14 @@ describe('classic.SessionStart: docs:session (the Contract cases)', () => {
     })
     const ctx = contextOf(await start($, REPO))
     expect(ctx.startsWith(`cloud brief: last posted ${daysBefore(3)} (3 days ago)`)).toBe(true)
-    expect(ctx).toContain('gh run list --repo owner/private-home --workflow brief.yml')
+    expect(ctx).toContain('gh run list --repo owner/private-home --workflow workkit-brief.yml')
     expect(ctx.indexOf('cloud brief:')).toBeLessThan(ctx.indexOf('SESSION STATE'))
+  })
+
+  test('an opted-in repo whose machine settings file is [1]: the context names that file as adding nothing', async ($, on) => {
+    mkWorld(on, { now: NOW, files: { [`${HOME}/.workkit/settings.json`]: '[1]' } })
+    const ctx = contextOf(await start($, REPO))
+    expect(ctx.split('\n')).toContain(`settings: ${HOME}/.workkit/settings.json is not a JSON object, so it adds nothing`)
   })
 })
 

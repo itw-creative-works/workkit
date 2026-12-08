@@ -41,13 +41,15 @@ disallowed-tools: AskUserQuestion
 3. **Waiting on you**: `status:blocked` issues. Name the actual question for each.
 4. **In flight**: `status:building` issues. Say who and what.
 5. **Up next**: the batch plan's batches in the plan's order, each with its status (`waiting`, `building` or `complete`), inbox issues included, read from the plan lines the brief hands over.
-   - Each batch is one line of its number, name and status, then each of its issues its own bullet with its stage.
+   - Each batch is one line of its number, name, status and description (the line `workkit batch show` indents under its row; an old batch with none shows none), then each of its issues its own bullet with its stage.
    - The plan holds the order; its home is `docs/project-state.md` § Queue semantics, and how a batch starts is `docs/agents.md` § Batches.
    - An empty plan (`batch: no plan`) is said in one line.
-6. **Inbox**: the `status:inbox` count, then offer the `workkit:triage` skill.
+6. **Inbox**: the count of the `status:inbox` issues no batch holds, then offer the `workkit:triage` skill.
+   - An inbox issue a batch holds is that batch's work: it shows under **Up next**, and its Spec is written inside the batch.
 7. **The recommendation**: the digest ENDS with ONE explicit recommendation.
-   - It is the batch the plan's `[Batch N/M • <status>]` line names. When that batch is waiting, the recommendation is the spec pass of each inbox issue it holds, then the ask for its go (`workkit batch go <n>`).
-   - With every batch complete, it is the suggestion `docs/agents.md` § Batches gives.
+   - It is the batch the plan's `[Batch N/M • <name> • <status>]` line names. When that batch is waiting, the recommendation is the spec pass of each inbox issue it holds, then the ask for its go (`workkit batch go <n>`).
+   - With an empty plan, or with every batch complete, it is the suggestion `docs/agents.md` § Batches gives, its proposed batch grouping the open issues the plan does not hold by the work they share, inbox and specced alike.
+   - Never a batch of issues whose one link is needing a Spec.
    - Never cram a batch into one sentence. Each of its issues gets its own bullet with its outcome brief.
    - One recommendation either way, never a second ranked list.
 
@@ -79,3 +81,4 @@ disallowed-tools: AskUserQuestion
 - Offline or no `gh`: say so plainly, then report from `.workkit/` alone. Never guess at the queue.
 - Nothing in flight and nothing blocked: say which batch the plan's line names.
   - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete, then make the recommendation's suggestion.
+  - An empty plan takes the same suggestion as a complete one.

@@ -2,14 +2,14 @@
 // to the disk, for the kit's Node scripts: the kit's defaults, the machine's
 // file, then the repo's, merged, read with fs; what that merge set aside; the
 // home slug and the site options read through it; whether a repo opted in,
-// with the refusal a verb gives where it has not; and the roster walk, the
-// enabled roster repos that opted in.
-// Usage: const { settingsAt, faultsAt, homeSlug, siteOption, optedIn, notParticipating, participatingRoot,
-//   rosterRoots, ROSTER_UNPARSED } = require('../lib/settings');
+// with the refusal a verb gives where it has not; a repo's own file alone, as
+// CI reads it; and the roster walk, the enabled roster repos that opted in.
+// Usage: const { settingsAt, faultsAt, homeSlug, siteOption, optedIn, repoOwnSettings, notParticipating,
+//   participatingRoot, rosterRoots, ROSTER_UNPARSED } = require('../lib/settings');
 
 const path = require('path');
 const {
-  homeSlugOf, loadSettings, settingsFaults, repoSettingsFile, parseJson,
+  homeSlugOf, loadSettings, settingsFaults, repoSettingsFile, parseJson, isPlain,
 } = require('../../hooks/mods/settings.js');
 const { settingsOptedIn } = require('../../hooks/mods/gate.js');
 const { rosterFile } = require('../../hooks/mods/log.js');
@@ -68,6 +68,25 @@ const siteOption = (key, user) => {
 const optedIn = (root) => settingsOptedIn(readOrNull(repoSettingsFile(root)));
 
 /**
+ * A repo's own `.workkit/settings.json` alone, as CI reads it on a runner, which
+ * has no machine file: no file or a blank one is no settings.
+ * @param {string} root the repo root
+ * @returns {{settings: object}|{fault: string}} the fault names the file
+ */
+const repoOwnSettings = (root) => {
+  const text = readOrNull(repoSettingsFile(root));
+  if (text === null || text.trim() === '') return { settings: {} };
+  let settings;
+  try {
+    settings = JSON.parse(text);
+  } catch (err) {
+    return { fault: `.workkit/settings.json is not valid JSON: ${err.message}` };
+  }
+  if (!isPlain(settings)) return { fault: '.workkit/settings.json is not a JSON object' };
+  return { settings };
+};
+
+/**
  * The line for a repo root that has not opted in, ending on what was not done.
  * @param {string} root the repo root
  * @param {string} undone `nothing was committed`, `there is no batch plan here`
@@ -112,5 +131,5 @@ const rosterRoots = () => {
 };
 
 module.exports = {
-  settingsAt, faultsAt, homeSlug, siteOption, optedIn, notParticipating, participatingRoot, rosterRoots, ROSTER_UNPARSED,
+  settingsAt, faultsAt, homeSlug, siteOption, optedIn, repoOwnSettings, notParticipating, participatingRoot, rosterRoots, ROSTER_UNPARSED,
 };

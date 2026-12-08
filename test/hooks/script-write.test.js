@@ -109,11 +109,12 @@ describe('script-write: where it looks', () => {
 });
 
 describe('script-write: a new entry at the top of .workkit/', () => {
-  test('a call that makes .workkit/scratch/: the note names the entry and its home under agents/', async () => {
+  test('a call that makes .workkit/scratch/: the note names the entry, its home under state/ and the set-aside home', async () => {
     const r = await callThen(mkWorld(), 'mkdir .workkit/scratch');
     assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
     assert.ok(r.notice.includes('scratch'), `the note names the entry, got: ${r.notice}`);
-    assert.ok(r.notice.includes('.workkit/agents/scratch'), `and its home, .workkit/agents/scratch, got: ${r.notice}`);
+    assert.ok(r.notice.includes('.workkit/state/scratch'), `and its home, .workkit/state/scratch, got: ${r.notice}`);
+    assert.ok(r.notice.includes('.workkit/state/held/<number>/'), `and the set-aside home, got: ${r.notice}`);
   });
 
   test('a repo whose logs.dir is .workkit/runs: a call that makes .workkit/runs/ earns no note', async () => {
@@ -126,14 +127,34 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     assert.strictEqual(r.notice, '', 'nothing said');
   });
 
-  test('a call that writes .workkit/logs/x.log, .workkit/agents/y or .workkit/suite.log: no note', async () => {
+  test('a call that writes .workkit/logs/x.log, .workkit/state/y or .workkit/suite.log: no note', async () => {
     for (const line of [
       'mkdir -p .workkit/logs && printf x > .workkit/logs/x.log',
-      'mkdir -p .workkit/agents && printf y > .workkit/agents/y',
+      'mkdir -p .workkit/state && printf y > .workkit/state/y',
       'printf x > .workkit/suite.log',
     ]) {
       const r = await callThen(mkWorld(), line);
       assert.strictEqual(r.notice, '', `${line}: nothing said`);
     }
+  });
+
+  test('a session file the heal already moved to state/, renamed over by a later call: no notice at all', async () => {
+    const world = mkWorld();
+    const sessionFile = mods('settings').SESSION_FILE;
+    const session = path.join(world.repo, sessionFile);
+    const state = path.dirname(session);
+    const seededText = fs.readFileSync(path.join(__dirname, '..', '..', 'workflow', 'templates', 'session.md'), 'utf8');
+    fs.mkdirSync(state);
+    fs.writeFileSync(session, seededText);
+    const before = new Date(Date.now() - 60000);
+    for (const at of [session, state]) fs.utimesSync(at, before, before);
+    const next = seededText.replace('## Active\n', '## Active\n- #4: the session file stays where the heal put it\n');
+    assert.notStrictEqual(next, seededText, 'the bullet lands under ## Active');
+    // A rename inside state/ moves the folder's modified time, which an in-place write never does.
+    const r = await callThen({ ...world, env: { ...world.env, NEXT: next } },
+      `printf '%s' "$NEXT" > ${sessionFile}.next && mv ${sessionFile}.next ${sessionFile}`);
+    assert.strictEqual(fs.readFileSync(session, 'utf8'), next, 'the call rewrote the session file');
+    assert.ok(fs.statSync(state).mtimeMs > before.getTime(), 'and the rename moved state/\'s modified time');
+    assert.strictEqual(r.notice, '', 'nothing said');
   });
 });

@@ -17,6 +17,9 @@ const {
   runScript, claudeHomeWith,
 } = require('./helpers');
 
+// The run's warning lines, each trimmed of its indent.
+const warnings = (output) => linesOf(output).filter((line) => line.includes('⚠')).map((line) => line.trim());
+
 describe('standards.js: offline and unauthenticated', () => {
   test('no gh on PATH: clean exit, local heals still applied', () => {
     const repo = makeRepo();
@@ -32,8 +35,7 @@ describe('standards.js: offline and unauthenticated', () => {
     const code = res.status;
     const stdout = (res.stdout || '') + (res.stderr || '');
     assert.strictEqual(code, 0, 'exit 0');
-    assert.ok(!stdout.includes('⚠'), `announces nothing broken, got: ${stdout}`);
-    assert.ok(stdout.includes('gh not installed'), `says why the label step was skipped, got: ${stdout}`);
+    assert.deepStrictEqual(warnings(stdout), ['⚠ labels: gh not installed; skipped'], `warns only why the label step was skipped, got: ${stdout}`);
     assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates still installed');
     assert.match(readFile(path.join(repo, '.gitignore')), IGNORE_GLOB, 'gitignore still healed');
     assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(WORKFLOW_DIR), 'the engine link is the case\'s own, in its scratch claude home');
@@ -66,8 +68,7 @@ describe('standards.js: offline and unauthenticated', () => {
     const stub = makeGhStub({ authed: false });
     const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir });
     assert.strictEqual(code, 0, 'exit 0');
-    assert.ok(!stdout.includes('⚠'), `announces nothing broken, got: ${stdout}`);
-    assert.ok(stdout.includes('not authenticated'), `says why, got: ${stdout}`);
+    assert.deepStrictEqual(warnings(stdout), ['⚠ labels: gh not authenticated; skipped'], `warns only why the label step was skipped, got: ${stdout}`);
     assert.ok(!ghCalls(stub).some((c) => isCall(c, 'label')), 'never reaches the label API');
     cleanup(repo); cleanup(stub.dir);
   });
@@ -79,6 +80,15 @@ describe('standards.js: offline and unauthenticated', () => {
     assert.strictEqual(code, 0, 'exit 0');
     assert.ok(stdout.includes('no origin remote'), `says why, got: ${stdout}`);
     assert.ok(!ghCalls(stub).some((c) => isCall(c, 'label', 'list')), 'never queries labels');
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('no origin remote under QUIET=1, as the session-start heal runs: a local-only repo is a quiet skip, no warning, exit 0', () => {
+    const repo = makeRepo({ remote: false });
+    const stub = makeGhStub();
+    const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir, env: { QUIET: '1' } });
+    assert.strictEqual(code, 0, `exit 0, got: ${stdout}`);
+    assert.deepStrictEqual(warnings(stdout), [], `no warning, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });

@@ -1,13 +1,22 @@
 // tool.call Edit/Write through the hooks module: safety:workkit-guard on FILE_GUARDS. The top of a
-// participating repo's .workkit/ is a closed list (settings.json, capture.md, agents/, logs/): a Write
-// that makes any other entry there is refused, naming the homes under agents/ and logs/, and an Edit or
-// Write of the batch plan is refused, naming workkit batch. A deeper .workkit, the machine folder and a
-// repo that has not opted in are never judged.
+// participating repo's .workkit/ is a closed list (settings.json, capture.md, agents/, state/, logs/): a
+// Write that makes any other entry there is refused, naming the homes under state/ and logs/; inside
+// agents/ only a kit agent's <name>.md is written; an Edit or Write of the batch plan is refused, naming
+// workkit batch. A deeper .workkit, the machine folder and a repo that has not opted in are never judged.
 
-import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, hooksLog, TOOL_SPY, REPO, HOME, OPTED_IN, denyOf } from '../lib/mod-world.ts'
+import { test, expect, describe } from '../lib/mod-testing.ts'
+import { mkWorld, hooksLog, contextOf, TOOL_SPY, REPO, HOME, SID, OPTED_IN, denyOf } from '../lib/mod-world.ts'
 
 const OTHER = '/w/other'
+const CALLER = `${REPO}/.github/workflows/workkit-checks.yml`
+// The kit's own checkout: its top holds the kit's command, KIT_FILE (workflow/lib/repo.js,
+// which this runtime cannot load), the file isKitCheckout reads.
+const KIT_CHECKOUT = { files: { [`${REPO}/workflow/workkit.js`]: '\n' } }
+
+/** The refusal of a Write or Edit of <file>, a workflow named workkit-*. */
+const kitWorkflowRefusal = (file: string) => `workkit-guard: BLOCKED writing ${file}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.ciSetup or hooks.ciPostInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
+
+const editFile = ($: any, file: string) => $.tool.call({ tool: 'Edit', file_path: file, old_string: 'a', new_string: 'b' } as any)
 
 const writeFile = ($: any, file: string) => $.tool.call({ tool: 'Write', file_path: file, content: 'x' } as any)
 const fired = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:workkit-guard').map((l: any) => l.verdict)
@@ -22,22 +31,33 @@ const passes = async ($: any, w: any, files: string[]) => {
 }
 
 describe('tool.call Write: safety:workkit-guard', () => {
-  test('a Write naming .workkit/decisions.md, relative or whole: refused before it runs, the refusal naming .workkit/agents/ and .workkit/logs/', { plugins: [TOOL_SPY] }, async ($, on) => {
+  test('a Write naming .workkit/decisions.md, relative or whole: refused before it runs, the refusal naming the closed list, .workkit/state/ and .workkit/logs/', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on)
     await writeFile($, '.workkit/decisions.md')
     await writeFile($, `${REPO}/.workkit/decisions.md`)
     expect(w.toolRan).toBeUndefined()
     for (const i of [0, 1]) {
       const deny = denyOf(w, i) ?? ''
-      expect(deny).toContain('.workkit/agents/')
+      expect(deny).toContain('settings.json, capture.md, agents, state and logs')
+      expect(deny).toContain('.workkit/state/')
       expect(deny).toContain('.workkit/logs/')
     }
     expect(fired(w)).toEqual(['run', 'run'])
   })
 
-  test('an Edit and a Write of .workkit/agents/batch.json: each refused before it runs, the refusal naming the command workkit batch and no verb', { plugins: [TOOL_SPY] }, async ($, on) => {
+  test('a Write of .workkit/agents/notes.md, session.md or held/276/park.sh, and of foo.md the kit ships no agent for: each refused before it runs, naming .workkit/state/', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on)
-    const file = `${REPO}/.workkit/agents/batch.json`
+    const files = ['notes.md', 'session.md', 'held/276/park.sh', 'foo.md'].map((rel) => `${REPO}/.workkit/agents/${rel}`)
+    for (const file of files) await writeFile($, file)
+    expect(w.toolRan).toBeUndefined()
+    for (const [i, file] of files.entries()) {
+      expect(denyOf(w, i)).toBe(`workkit-guard: BLOCKED writing ${file}: .workkit/agents/ holds the repo's add-ons alone, one <name>.md per kit agent, and it is committed. Agent scratch goes in .workkit/state/, and a set-aside folder goes in .workkit/state/held/<number>/, the issue number alone.`)
+    }
+  })
+
+  test('an Edit and a Write of .workkit/state/batch.json: each refused before it runs, the refusal naming the command workkit batch and no verb', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on)
+    const file = `${REPO}/.workkit/state/batch.json`
     await $.tool.call({ tool: 'Edit', file_path: file, old_string: '[]', new_string: '[1]' } as any)
     await writeFile($, file)
     expect(w.toolRan).toBeUndefined()
@@ -46,9 +66,9 @@ describe('tool.call Write: safety:workkit-guard', () => {
     }
   })
 
-  test('a Write under agents/held/<number>/, to agents/session.md or to settings.json: not refused', { plugins: [TOOL_SPY] }, async ($, on) => {
+  test('a Write under state/held/<number>/, to state/session.md, to the add-on agents/worker.md or to settings.json: not refused', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on)
-    await passes($, w, [`${REPO}/.workkit/agents/held/276/park.sh`, `${REPO}/.workkit/agents/session.md`, `${REPO}/.workkit/settings.json`])
+    await passes($, w, [`${REPO}/.workkit/state/held/276/park.sh`, `${REPO}/.workkit/state/session.md`, `${REPO}/.workkit/agents/worker.md`, `${REPO}/.workkit/settings.json`])
   })
 
   test('a .workkit deeper in the tree, the machine folder, and a repo that has not opted in: not judged', { plugins: [TOOL_SPY] }, async ($, on) => {
@@ -64,5 +84,51 @@ describe('tool.call Write: safety:workkit-guard', () => {
   test('a session in a repo that has not opted in: its own .workkit/decisions.md is not judged', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on, { repos: { [REPO]: null } })
     await passes($, w, [`${REPO}/.workkit/decisions.md`])
+  })
+})
+
+describe('tool.call Edit/Write: safety:workkit-guard on a workflow named workkit-*', () => {
+  test('an Edit and a Write of .github/workflows/workkit-checks.yml: each refused before it runs, the refusal whole', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on)
+    await editFile($, CALLER)
+    await writeFile($, CALLER)
+    expect(w.toolRan).toBeUndefined()
+    for (const i of [0, 1]) expect(denyOf(w, i)).toBe(kitWorkflowRefusal(CALLER))
+  })
+
+  test('the kit\'s own checkout: an Edit of its workkit-checks.yml refused the same, an Edit of its ci.yml passes', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, KIT_CHECKOUT)
+    await editFile($, CALLER)
+    expect(denyOf(w, 0)).toBe(kitWorkflowRefusal(CALLER))
+    expect(w.toolRan).toBeUndefined()
+    const ci = `${REPO}/.github/workflows/ci.yml`
+    await editFile($, ci)
+    expect(denyOf(w, 1)).toBeNull()
+    expect(w.toolRan?.file_path).toBe(ci)
+  })
+
+  test('the kit\'s own checkout: a Write of the caller\'s template, workflow/templates/github-workflows/workkit-checks.yml, passes', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, KIT_CHECKOUT)
+    await passes($, w, [`${REPO}/workflow/templates/github-workflows/workkit-checks.yml`])
+  })
+
+  test('a repo that has not opted in: a Write of its .github/workflows/workkit-checks.yml passes', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: null } })
+    await passes($, w, [CALLER])
+  })
+
+  test('a Bash call that rewrites .github/workflows/workkit-checks.yml, the heal run from Bash: it runs, and safety:script-write names nothing', async ($, on) => {
+    const w = mkWorld(on, { files: { [CALLER]: 'name: workkit checks\n' } })
+    const command = 'workkit heal'
+    await $.tool.call({ tool: 'Bash', command, description: 'x', tool_use_id: 'toolu_1' } as any)
+    expect(w.toolRan?.command).toBe(command)
+    w.files.set(CALLER, 'name: workkit checks\non:\n  pull_request:\n')
+    w.mtimes.set(CALLER, Date.now() + 1000)
+    w.status[REPO] = ' M .github/workflows/workkit-checks.yml\n'
+    const r = await $.classic.PostToolUse({
+      tool_name: 'Bash', tool_input: { command }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO,
+    })
+    expect(r?.block).toBeUndefined()
+    expect(contextOf(r)).toBe('')
   })
 })

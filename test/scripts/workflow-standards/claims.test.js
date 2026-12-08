@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
+const { APP_REFUSAL, SHIM_REFUSAL } = require('../../lib/identity');
 const {
   MANIFEST, desiredLabels, cleanup, makeRepo, makeGhStub, ghCalls, runScript,
 } = require('./helpers');
@@ -131,6 +132,25 @@ describe('standards.js: the stale-claim sweep', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
+  test('a release gh refuses: left as it was, the run unfinished, its line ending on gh\'s cause', () => {
+    const repo = makeRepo();
+    const stub = claimStub([{ number: 8, updatedAt: hoursAgo(30), assignees: [] }], { issueEditFails: SHIM_REFUSAL });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 1, 'an unfinished heal reports itself');
+    assert.ok(output.includes(`claims: could not release the stale claim on #8, left as it was: ${APP_REFUSAL}\n`), `names the issue and why, got: ${output}`);
+    assert.strictEqual(ghCalls(stub).filter((c) => isCall(c, 'issue', 'comment')).length, 0, 'no comment on a release that did not happen');
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('a release whose comment gh refuses: released, its line ending on gh\'s cause', () => {
+    const repo = makeRepo();
+    const stub = claimStub([{ number: 8, updatedAt: hoursAgo(30), assignees: [] }], { commentFails: SHIM_REFUSAL });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 0, 'the release itself is done');
+    assert.ok(output.includes(`claims: released #8 but could not comment on it: ${APP_REFUSAL}\n`), `names the issue and why, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
   test('an issue assigned without the label is never touched: a human claim is not swept', () => {
     const repo = makeRepo();
     const stub = makeGhStub({
@@ -246,6 +266,15 @@ describe('standards.js: the claimed-spec flip', () => {
     const edits = issueEdits(stub);
     assert.strictEqual(edits.length, 1, `the release, and nothing after it, got: ${fmtCalls(ghCalls(stub))}`);
     assert.ok(hasPair(edits[0], '--add-label', SPECCED), `the issue stays where the release put it, got: ${fmtCalls(edits)}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('a flip gh refuses: left as it was, the run unfinished, its line ending on gh\'s cause', () => {
+    const repo = makeRepo();
+    const stub = speccedStub([claimedSpec(21)], { issueEditFails: SHIM_REFUSAL });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 1, 'an unfinished heal reports itself');
+    assert.ok(output.includes(`claims: could not flip #21 to ${BUILDING}, left as it was: ${APP_REFUSAL}\n`), `names the issue and why, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 

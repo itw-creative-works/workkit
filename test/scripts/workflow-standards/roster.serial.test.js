@@ -13,7 +13,7 @@ const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, joinPath,
 } = require('../../lib/platform');
 const {
-  WORKFLOW_DIR, SCRIPT, cleanup, rosterOf, winRosterKey, makeRepo, makeGhStub, seededEnv, runScript,
+  WORKFLOW_DIR, SCRIPT, cleanup, rosterOf, winRosterKey, makeRepo, makeGhStub, seededEnv, runScript, finishedPid,
 } = require('./helpers');
 
 describe('standards.js: the roster', () => {
@@ -246,6 +246,18 @@ describe('standards.js: the roster', () => {
     assert.ok(output.includes('cannot be read as JSON (unreadable or not valid JSON)'), `it says what is wrong, got: ${output}`);
     assert.strictEqual(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'), '{ not json', 'and the file is left alone');
     assert.deepStrictEqual(fs.readdirSync(home).sort(), ['.repos.json', 'settings.json'], 'with no temp file left behind');
+    cleanup(repo); cleanup(home); cleanup(stub.dir);
+  });
+
+  test('a temp file a killed write of the roster left, its process gone, is removed with a line', () => {
+    const repo = makeRepo();
+    const home = mkTmp('wf-std-');
+    const temp = path.join(home, `.repos.json.tmp.${finishedPid()}`);
+    fs.writeFileSync(temp, '{ "version": 1, "repos": {} }\n');
+    const stub = makeGhStub({ authed: false });
+    const { output } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
+    assert.strictEqual(fs.existsSync(temp), false, `the temp removed, got: ${output}`);
+    assert.ok(output.includes(`roster: removed ${temp}, a temp file an interrupted write left`), `and said, got: ${output}`);
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 

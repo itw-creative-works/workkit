@@ -1,4 +1,4 @@
-// Tests for standards.js: the retired CHANGELOG linter copy, and a checks.yml
+// Tests for standards.js: the retired CHANGELOG linter copy, and an old caller's
 // job running it; the caller itself is ./checks-caller.test.js.
 // The shared prologue is ./helpers.js.
 
@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { cleanup, makeRepo, makeGhStub, readFile, runScript } = require('./helpers');
 const { skipWithoutModes } = require('../../lib/platform');
+const { retiredCallerOn } = require('../../lib/checks-template');
 
 // What an earlier heal vendored: a shebang, the vendor header on line 2,
 // then the linter's body.
@@ -74,10 +75,10 @@ describe('standards.js: the retired CHANGELOG linter copy', () => {
   });
 });
 
-describe('standards.js: a checks.yml job running the copy', () => {
+describe('standards.js: an old caller\'s job running the copy', () => {
   // The caller's one job line: the kit's reusable workflow runs the checks.
   const CALLER = 'uses: itw-creative-works/workkit/.github/workflows/ci.yml@main';
-  // checks.yml is the kit's caller now, naming no copy.
+  // workkit-checks.yml is the kit's caller, naming no copy.
   const isCaller = (body) => body.includes(CALLER) && !body.includes('changelog-lint');
   // The job an earlier template installed, running a vendored copy by name.
   const nodeJob = (copy) => [
@@ -94,39 +95,41 @@ describe('standards.js: a checks.yml job running the copy', () => {
     '          fi',
   ].join('\n');
 
-  // The heal replaces checks.yml before it removes the copy: the other order
+  // The heal removes the old caller before it removes the copy: the other order
   // finds the old job still naming the copy, keeps the copy, and leaves a repo
   // that needs a second heal.
-  test('one heal replaces a checks.yml running the copy with the caller and then removes the copy', () => {
+  test('one heal removes an old caller whose job runs the copy, writes workkit-checks.yml, and then removes the copy', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true });
     const cjs = writeCopy(repo, 'changelog-lint.cjs', VENDORED_COPY);
-    const file = path.join(repo, '.github', 'workflows', 'checks.yml');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const head = 'name: checks\n\non:\n  pull_request:\n  push:\n\njobs:\n';
-    fs.writeFileSync(file, `${head}${nodeJob('.github/changelog-lint.cjs')}\n`);
+    const old = path.join(repo, '.github', 'workflows', 'checks.yml');
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.writeFileSync(old, `${retiredCallerOn('main')}${nodeJob('.github/changelog-lint.cjs')}\n`);
     git(repo, 'add', '.github');
     git(repo, 'commit', '-q', '-m', 'the vendored copy and the job running it');
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
-    assert.ok(isCaller(readFile(file)), `checks.yml is the caller, got: ${readFile(file)}\n${output}`);
+    const file = path.join(repo, '.github', 'workflows', 'workkit-checks.yml');
+    assert.ok(isCaller(readFile(file)), `workkit-checks.yml is the caller, got: ${readFile(file)}\n${output}`);
+    assert.ok(!fs.existsSync(old), `the old caller is gone, got: ${output}`);
     assert.ok(!fs.existsSync(cjs), `and the copy is gone in the same heal, got: ${output}`);
     assert.strictEqual(git(repo, 'status', '--porcelain', '--', '.github/changelog-lint.cjs').stdout, ' D .github/changelog-lint.cjs\n', 'the deletion is left unstaged');
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('a copy another workflow still runs is kept and reported, even once checks.yml is replaced', () => {
+  test('a copy another workflow still runs is kept and reported, even once the old caller is removed', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true });
     const cjs = writeCopy(repo, 'changelog-lint.cjs', VENDORED_COPY);
-    const head = 'name: checks\n\non:\n  pull_request:\n  push:\n\njobs:\n';
-    const checks = path.join(repo, '.github', 'workflows', 'checks.yml');
-    fs.mkdirSync(path.dirname(checks), { recursive: true });
-    fs.writeFileSync(checks, `${head}${nodeJob('.github/changelog-lint.cjs')}\n`);
+    const old = path.join(repo, '.github', 'workflows', 'checks.yml');
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.writeFileSync(old, `${retiredCallerOn('main')}${nodeJob('.github/changelog-lint.cjs')}\n`);
     const other = path.join(repo, '.github', 'workflows', 'release.yml');
     const owned = 'name: release\n\non:\n  push:\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node .github/changelog-lint.cjs CHANGELOG.md\n';
     fs.writeFileSync(other, owned);
     const { output } = runScript(repo, { pathPrefix: stub.binDir });
+    const checks = path.join(repo, '.github', 'workflows', 'workkit-checks.yml');
     assert.ok(isCaller(readFile(checks)), `the file the heal owns is the caller, got: ${readFile(checks)}\n${output}`);
+    assert.ok(!fs.existsSync(old), `the old caller is gone, got: ${output}`);
     assert.strictEqual(readFile(cjs), VENDORED_COPY, 'the copy stays, since deleting it would break release.yml');
     assert.strictEqual(readFile(other), owned, 'and the workflow the heal does not own is untouched');
     assert.ok(output.includes('changelog lint: kept .github/changelog-lint.cjs: a workflow under .github/workflows still runs it'), `the keep is reported, got: ${output}`);

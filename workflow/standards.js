@@ -65,6 +65,8 @@ const heal = async (run) => {
   const { ensureWorkflowIgnored, ensureGitignoreBasics, ensureLocalFile } = require('./standards/gitignore');
   const { ensureGitHooks } = require('./standards/githooks');
   const { removeTopLogs } = require('./standards/logs');
+  const { moveAgentsScratch } = require('./standards/agents-move');
+  const { SESSION_FILE } = require('../hooks/mods/settings.js');
   const { ensureIssueForms } = require('./standards/templates');
   const { ensureCiWorkflow } = require('./standards/checks');
   const { ensureChangelogSeparator, removeChangelogLinterCopies } = require('./standards/changelog');
@@ -80,11 +82,12 @@ const heal = async (run) => {
     reportUserSettings,
     removeVersionStamp,
     removeTopLogs,
+    moveAgentsScratch,
     ensureWorkflowIgnored,
     ensureGitignoreBasics,
     ensureGitHooks,
     (each) => ensureLocalFile(each, 'capture.md'),
-    (each) => ensureLocalFile(each, 'session.md', 'agents/session.md'),
+    (each) => ensureLocalFile(each, 'session.md', SESSION_FILE),
     ensureIssueForms,
     ensureCiWorkflow,
     ensureChangelogSeparator,

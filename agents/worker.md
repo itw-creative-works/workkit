@@ -49,5 +49,6 @@ effort: xhigh
 - Write a report file only when the brief explicitly asks for one.
   - Then the final message is that status plus commits plus ONE line of result and the path.
 - After 3 failed attempts at the same obstacle, stop and return `BLOCKED`.
+- A call Claude Code refuses ends the attempt at once: return `BLOCKED` with the command and the refusal, and never try it in another form (`docs/agents.md` § Completion statuses).
 - Never spawn subagents.
 - A one-time problem is one report line naming its cause, never a finding. The test: `docs/project-state.md` § How big is one issue.

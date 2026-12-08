@@ -28,10 +28,12 @@ describe('workflow:standards: healing a repo', () => {
     cleanup(repo);
   });
 
-  test('already-standardized repo: silent (skips are not news)', () => {
+  // The heal runs with no gh on PATH, and a missing gh is a warning every run.
+  test('already-standardized repo: skips are not news, only the missing gh is', () => {
     const repo = makeRepo();
     assert.ok(say({ participation: 'enabled' }, heal(repo)).length > 0, 'the first heal reported');
-    assert.strictEqual(say({ participation: 'enabled' }, heal(repo)), '', 'an all-skip run stays silent');
+    const again = say({ participation: 'enabled' }, heal(repo)).split('\n').slice(1);
+    assert.deepStrictEqual(again, ['labels: gh not installed; skipped'], 'an all-skip run says only the gh warning');
     cleanup(repo);
   });
 

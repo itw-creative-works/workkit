@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, start, pidIn, SPAWN_DEADLINE,
+  describe, test, run, start, pidIn, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   BASH, NO_RC, IS_WINDOWS, joinPath, jsPath,
@@ -344,5 +344,31 @@ describe('saved test runs', { skip: skipWithoutWrapper() }, () => {
     assert.strictEqual(said, '', `no saver said a line, got: ${said}`);
     assert.deepStrictEqual(names(w.logs), [`test-run.log.${ONE_RUN}`], 'the one saved run, no temp file and no slot log left');
     assert.strictEqual(read(path.join(w.logs, `test-run.log.${ONE_RUN}`)), 'the run\n'.repeat(2000), 'it holds the run whole');
+  });
+});
+
+describe('saved-runs.js saveLeft: a start record a new run took meanwhile', () => {
+  const { markStart, saveLeft } = require(path.join(LIB, 'saved-runs.js'));
+  const { startOf } = require(path.join(LIB, 'run-paths.js'));
+
+  test('a saveLeft of run A under way when a new run records B: the record still holds B, and A\'s log is saved under A', async () => {
+    const root = mkTmp('saved-left-taken-');
+    const init = run('git', ['init', '-q', root]);
+    assert.strictEqual(init.status, 0, `git init: ${init.output}`);
+    fs.writeFileSync(path.join(root, '.gitignore'), 'logs/\n');
+    fs.mkdirSync(path.join(root, '.workkit'));
+    fs.writeFileSync(path.join(root, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
+    const paths = { log: path.join(root, 'slot', 'test.log'), lock: path.join(root, 'slot', 'lock') };
+    const [A, B] = ['20261204T101530123Z-4242', '20261204T101531456Z-4343'];
+    markStart(paths.lock, A);
+    fs.writeFileSync(paths.log, 'run A\n');
+    const said = [];
+    // saveLeft reads A, then awaits its saved path: B lands in that window.
+    const saving = saveLeft(root, paths, (line) => said.push(line));
+    markStart(paths.lock, B);
+    await saving;
+    assert.deepStrictEqual(said, [], 'the save said nothing');
+    assert.strictEqual(read(startOf(paths.lock)), `${B}\n`, 'the record still names the new run');
+    assert.strictEqual(read(path.join(root, 'logs', `test-run.log.${A}`)), 'run A\n', 'run A saved under its own id');
   });
 });

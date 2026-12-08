@@ -19,7 +19,7 @@ describe('jobs/morning (local): the brief is the cloud’s', () => {
 
     const sent = world.dispatched();
     assert.strictEqual(sent.length, 1, `one workflow run: ${fmtCalls(world.ghCalls()).slice(0, 400)}`);
-    assert.strictEqual(sent[0][2], 'brief.yml', 'and it names the brief workflow');
+    assert.strictEqual(sent[0][2], 'workkit-brief.yml', 'and it names the brief workflow');
     assert.strictEqual(sent[0][3], '--repo', 'on a repo');
     // The home repo, which is where setup seeded the workflow and
     // wrote the secrets, never this checkout's own, which is distributed.
@@ -27,8 +27,8 @@ describe('jobs/morning (local): the brief is the cloud’s', () => {
 
     assert.strictEqual(world.calls().length, 0, `claude never ran here: ${fmtCalls(world.calls()).slice(0, 200)}`);
     assert.strictEqual(world.created().length, 0, 'and nothing was published from this machine');
-    assert.match(world.log(), /dispatched brief\.yml on /, `the log records the dispatch: ${world.log()}`);
-    assert.ok(res.stdout.includes('dispatched brief.yml on'), 'and says so on screen');
+    assert.match(world.log(), /dispatched workkit-brief\.yml on /, `the log records the dispatch: ${world.log()}`);
+    assert.ok(res.stdout.includes('dispatched workkit-brief.yml on'), 'and says so on screen');
     cleanup(world.root);
   });
 
@@ -52,7 +52,7 @@ describe('jobs/morning (local): the brief is the cloud’s', () => {
     assert.match(world.log(), /no brief this morning/, `the log says the morning is briefless: ${world.log()}`);
     assert.match(world.log(), /did not land/, `and names the reason: ${world.log()}`);
     assert.match(res.stderr, /no brief this morning/, `it reaches the plist log too: ${res.stderr}`);
-    await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { timeout: 500 }), waitTimedOut, 'and nothing was announced: there is no digest to announce');
+    await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { interval: 1, timeout: 500 }), waitTimedOut, 'and nothing was announced: there is no digest to announce');
     cleanup(world.root);
   });
 

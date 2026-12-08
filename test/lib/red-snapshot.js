@@ -1,7 +1,8 @@
 // The red-proof snapshot as the tests see it: where a repo's snapshot lives,
 // a hand-made one in its layout (`tree/`, `head`, `paths`, `issues`), and a
 // tree walked into a comparable map. Consumers: the red-proof, red-proof --head, tree-copy and
-// command-logs suites, which make snapshots here; the workflow:snapshot, runner and prove suites, which read them.
+// command-logs suites, which make snapshots here; the workflow:snapshot, runner and prove suites, which read them;
+// the proof-dir suite, which walks a tree.
 
 const fs = require('fs');
 const path = require('path');

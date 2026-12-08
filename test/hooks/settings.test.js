@@ -320,3 +320,27 @@ describe('settings: checkMinutes over the merged view', () => {
     assert.throws(() => checkMinutes(s), { message: 'tests.check must be a number of minutes above 0 (got Infinity)' }, 'the line');
   });
 });
+
+describe('settings: batchCaps over the merged view', () => {
+  test('batchCaps: the kit defaults and no other settings answer 10 batches of 40 issues', async () => {
+    assert.deepStrictEqual(mods('settings').batchCaps(await view(world({}))), { maxBatches: 10, maxSize: 40 }, 'the default caps');
+  });
+
+  test('batchCaps: the machine file sets maxSize 60 for a repo that sets none, and a repo 25 wins over it', async () => {
+    const { batchCaps } = mods('settings');
+    const user = { batch: { maxSize: 60 } };
+    assert.strictEqual(batchCaps(await view(world({ user, repo: { enabled: true } }))).maxSize, 60, 'the machine value');
+    assert.strictEqual(batchCaps(await view(world({ user, repo: { enabled: true, batch: { maxSize: 25 } } }))).maxSize, 25, 'the repo value');
+  });
+
+  test('batchCaps: 0, a negative, a fraction, a string or true throws the line naming the key and the value', () => {
+    const { batchCaps } = mods('settings');
+    for (const maxSize of [0, -1, 2.5, '40', true]) {
+      assert.throws(() => batchCaps({ batch: { maxBatches: 10, maxSize } }), { message: `batch.maxSize must be a whole number above 0 (got ${JSON.stringify(maxSize)})` }, `${JSON.stringify(maxSize)}: the line`);
+    }
+  });
+
+  test('batchCaps: both keys bad throws the line naming batch.maxBatches', () => {
+    assert.throws(() => mods('settings').batchCaps({ batch: { maxBatches: 0, maxSize: 'x' } }), { message: 'batch.maxBatches must be a whole number above 0 (got 0)' }, 'the maxBatches line');
+  });
+});

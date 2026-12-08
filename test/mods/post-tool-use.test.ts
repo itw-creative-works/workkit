@@ -2,7 +2,7 @@
 // changelog-guard, session-guard, test-reminder and test-bar run in that order
 // on the written file and the first block wins.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_IN } from '../lib/mod-world.ts'
 
 const write = ($: any, filePath: string | undefined, extra: any = {}) => $.classic.PostToolUse({
@@ -42,9 +42,9 @@ describe('classic.PostToolUse: the Contract cases', () => {
     expect(r.block).toContain('AGENTS BUDGET')
   })
 
-  test('a Write to .workkit/agents/session.md with a 351-character bullet blocks with session-guard text', async ($, on) => {
+  test('a Write to .workkit/state/session.md with a 351-character bullet blocks with session-guard text', async ($, on) => {
     const bullet = `- ${'x'.repeat(349)}`
-    const file = `${REPO}/.workkit/agents/session.md`
+    const file = `${REPO}/.workkit/state/session.md`
     mkWorld(on, { files: { [file]: sessionDoc([bullet]) } })
     const r = await write($, file)
     expect(r.block).toContain('351 chars')

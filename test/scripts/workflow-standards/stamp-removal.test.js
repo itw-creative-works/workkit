@@ -10,7 +10,7 @@ const {
 } = require('../../lib/harness');
 const { mirrorDirOf } = require('../../lib/platform');
 const {
-  cleanup, makeRepo, makeGhStub, pathWithout, heal, runScript, readFile,
+  cleanup, makeRepo, makeGhStub, pathWithout, heal, runScript, readFile, finishedPid,
 } = require('./helpers');
 
 const settingsOf = (dir) => path.join(dir, W, 'settings.json');
@@ -50,5 +50,16 @@ describe('standards.js: the version key is removed, never stamped', () => {
     const parsed = JSON.parse(readFile(settingsOf(dir)));
     assert.deepStrictEqual(parsed, { enabled: true, tests: { budget: 5 } }, `the key is gone, the rest kept, got: ${res.stdout}${res.stderr}`);
     cleanup(dir); cleanup(mirrorDirOf(noJq)); cleanup(scratch);
+  });
+
+  test('a temp file a killed write of the settings file left, its process gone, is removed with a line', () => {
+    const dir = makeRepo({ settings: '{ "enabled": true }\n' });
+    const stub = makeGhStub();
+    const name = `settings.json.tmp.${finishedPid()}`;
+    fs.writeFileSync(path.join(dir, W, name), '{ "enabled": true }\n');
+    const { output } = runScript(dir, { pathPrefix: stub.binDir });
+    assert.strictEqual(fs.existsSync(path.join(dir, W, name)), false, `the temp removed, got: ${output}`);
+    assert.ok(output.includes(`settings: removed ${W}/${name}, a temp file an interrupted write left`), `and said, got: ${output}`);
+    cleanup(dir); cleanup(stub.dir);
   });
 });

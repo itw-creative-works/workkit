@@ -56,8 +56,9 @@ export function closeGuardWarning(facts, { tier, frontier, closeEdits }) {
 
 /**
  * The hook: the turn read from the session and its warning answered as the
- * `note` the Stop holds; it logs nothing. A stop already continuing for a
- * Stop hook was judged once.
+ * `note` the Stop holds; it logs nothing. A stop another plugin's Stop hook
+ * already sent back (`stop_hook_active`) was judged at its first stop; no kit
+ * Stop hook sends a turn back.
  * @param {object} io the engine calls as plain functions: `config(cwd)` (the
  *   effective manager config), `model()`, `messages()`
  * @param {object} env the variables the module read, for MANAGER_CLOSE_EDITS

@@ -1,6 +1,6 @@
-// Tests for docs:session's logic: sessionContext({ path, state, brief, repoSlug, now }) and briefLine(brief, repoSlug, now)
-// in hooks/mods/session.js. The state handed back with its closing lines, the light bar, and the line naming a cloud
-// brief that stopped arriving; every date counts from SESSION_NOW. The wiring (every source, the repo root, the
+// Tests for docs:session's logic: sessionContext({ path, state, brief, repoSlug, now, faults }) and briefLine(brief, repoSlug,
+// now) in hooks/mods/session.js. The state handed back with its closing lines, the light bar, the line naming a cloud brief
+// that stopped arriving, and a line per settings fault; every date counts from SESSION_NOW. The wiring (every source, the repo root, the
 // opt-in, the visible channel, the brief marker's read) is test/mods/session-start.test.ts.
 
 const fs = require('fs');
@@ -16,7 +16,7 @@ const OWNER = 'Owner: state carried over. Say "continue" and this session resume
 const MANAGER = 'Manager: open your first reply after a restart or compaction with this state in plain words.';
 
 // The state file's absolute path, which the SESSION STATE line names; every call carries it.
-const STATE_PATH = `/w/repo/${W}/agents/session.md`;
+const STATE_PATH = `/w/repo/${W}/state/session.md`;
 const session = (facts) => mods('session').sessionContext({ ...sessionFacts(facts), path: STATE_PATH });
 const ctx = (facts) => session(facts).context || '';
 const brief = (marker, repoSlug = null) => textOf(mods('session').briefLine(marker, repoSlug, sessionFacts().now));
@@ -115,7 +115,7 @@ describe('session: the cloud brief went quiet', () => {
     const text = ctx({ brief: briefMarker(10), repoSlug: 'owner/private-home' });
     assert.ok(text.includes(`cloud brief: last posted ${daysBefore(10)} (10 days ago)`), `the line names the date and the gap: ${text}`);
     assert.ok(text.includes('workkit setup --token'), `the fix is the token mint: ${text}`);
-    assert.ok(text.includes('gh run list --repo owner/private-home --workflow brief.yml'), `and the check names the home repo: ${text}`);
+    assert.ok(text.includes('gh run list --repo owner/private-home --workflow workkit-brief.yml'), `and the check names the home repo: ${text}`);
   });
 
   test('the line rides alone: no session.md is still a session that hears it', () => {
@@ -131,7 +131,7 @@ describe('session: the cloud brief went quiet', () => {
     assert.ok(text.includes(`this machine last checked ${daysBefore(5)}`), `and the marker's own age is named: ${text}`);
     assert.ok(!text.includes('fresh token'), 'the runner is not blamed for a machine that was off');
     assert.ok(!text.includes('workkit setup --token'), 'and no token is minted over it');
-    assert.ok(text.includes('gh run list --repo owner/private-home --workflow brief.yml'), `the check still rides: ${text}`);
+    assert.ok(text.includes('gh run list --repo owner/private-home --workflow workkit-brief.yml'), `the check still rides: ${text}`);
   });
 
   test('a check from yesterday is a current marker: the runner wording stands', () => {
@@ -182,5 +182,22 @@ describe('session: the cloud brief went quiet', () => {
   test('a marker dated in the future: silent', () => {
     assert.strictEqual(brief({ version: 1, lastBrief: daysBefore(-3) }), '', 'a negative gap is nobody\'s stale brief');
     assert.strictEqual(brief({ version: 1, lastBrief: daysBefore(-3), checkedAt: `${daysBefore(0)}T09:00:00Z` }), '', 'checked today or not');
+  });
+});
+
+describe('session: the settings faults are named', () => {
+  const FAULT = { file: 'X', key: 'tests', line: 'X: tests is not an object, so the value below it stands' };
+  const FACTS = { state: filled(['#12: mid-build']), brief: briefMarker(5) };
+  const withFaults = (faults) => mods('session').sessionContext({ ...sessionFacts(FACTS), path: STATE_PATH, faults }).context || '';
+
+  test('one fault: its settings: line rides after the brief alert and before the state block; no fault: no settings: line', () => {
+    const lines = withFaults([FAULT]).split('\n');
+    const at = lines.indexOf('settings: X: tests is not an object, so the value below it stands');
+    assert.ok(at >= 0, `the fault's line: ${lines.join('\n')}`);
+    assert.ok(lines.findIndex((l) => l.startsWith('cloud brief:')) < at, 'after the brief alert');
+    assert.ok(at < lines.findIndex((l) => l.startsWith('SESSION STATE')), 'before the state block');
+
+    const none = withFaults([]);
+    assert.ok(!none.split('\n').some((l) => l.startsWith('settings:')), `no settings: line: ${none}`);
   });
 });

@@ -4,7 +4,7 @@
 // it. The one read the module makes, the capture path match, is test/mods/guards-capture-guard.test.ts; the facts a
 // guard gets are test/hooks/no-command-text.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, kitLogs, TOOL_SPY, REPO, SID, answered } from '../lib/mod-world.ts'
 
 const MARK = 'zq7731-no-guard-reads-this'

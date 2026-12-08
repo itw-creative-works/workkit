@@ -5,7 +5,7 @@
 // failed check is a notice naming the file and the check, the file left as written. The check over a real repo
 // and real shell spellings is test/hooks/script-write.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, contextOf, hooksLog, kitLogs, REPO, PLAIN, SID, OPTED_IN } from '../lib/mod-world.ts'
 
 const OTHER = '/w/other'

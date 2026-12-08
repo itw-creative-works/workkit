@@ -82,11 +82,11 @@ describe('jobs/brief-dispatch: the day going over', () => {
     assert.strictEqual(answer.dispatched, true, `the dispatch was made: ${JSON.stringify(answer)}`);
     const sent = world.dispatched();
     assert.strictEqual(sent.length, 1, `one workflow run: ${fmtCalls(world.ghCalls())}`);
-    assert.strictEqual(sent[0][2], 'brief.yml', 'the brief workflow');
+    assert.strictEqual(sent[0][2], 'workkit-brief.yml', 'the brief workflow');
     assert.strictEqual(sent[0][3], '--repo', 'on a repo');
     assert.strictEqual(sent[0][4], 'owner/private-home', 'the home repo, where the secrets live');
     assert.strictEqual(answer.slug, 'owner/private-home', 'the repo a caller points a person at');
-    assert.match(answer.line, /dispatched brief\.yml on owner\/private-home/, `and the line says so: ${answer.line}`);
+    assert.match(answer.line, /dispatched workkit-brief\.yml on owner\/private-home/, `and the line says so: ${answer.line}`);
     cleanup(world.root);
   });
 
@@ -132,7 +132,7 @@ describe('jobs/brief-dispatch: the program', () => {
     const [slug, line] = ok.stdout.split('\n');
     assert.strictEqual(ok.status, 0, `dispatched, stderr: ${ok.stderr}`);
     assert.strictEqual(slug, 'owner/private-home', 'the home repo first');
-    assert.match(line, /dispatched brief\.yml on owner\/private-home/, `then the line: ${ok.stdout}`);
+    assert.match(line, /dispatched workkit-brief\.yml on owner\/private-home/, `then the line: ${ok.stdout}`);
     cleanup(landed.root);
 
     const none = mkWorld({ home: null });

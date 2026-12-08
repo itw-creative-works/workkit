@@ -4,7 +4,7 @@
 // reason alone; the fingerprint's SHA-1 kept in the repo root's change-tracker marker in the machine folder, and
 // silence on a state already nagged about. The verdict's own cases are test/hooks/change-tracker.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, kitLogs, GH_JOURNAL, HOME, REPO, REPO_SHA1, PLAIN, SID, SESSION_NOW, OPTED_IN, OPTED_OUT } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 

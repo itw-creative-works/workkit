@@ -11,6 +11,7 @@ import { planPath } from './batch.js';
 import { userDirOf } from './log.js';
 import { batchHomePath, passPath, sessionKey, shellEnvOf, tempDirOf } from './markers.js';
 import { SHIPPED } from './owner-pass.js';
+import { SESSION_FILE } from './settings.js';
 
 // The machine folder every session-keyed marker is written under.
 const machineDir = (env, platform) => userDirOf(shellEnvOf(env, platform));
@@ -23,4 +24,5 @@ export const workkit = {
   batchHomePath: async ({ sessionId, env, platform }) => batchHomePath(sessionId, machineDir(env, platform)),
   planPath: async ({ root }) => planPath(root),
   shippedPrefix: async () => SHIPPED,
+  sessionFile: async () => SESSION_FILE,
 };

@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
+const { pidAlive } = require('./proc-state');
 
 const PLATFORM = process.platform;
 
@@ -262,20 +263,10 @@ const settled = (refused, outlived) => {
   if (outlived.length > 0) throw new Error(`tree.js: pid ${outlived.join(', ')} still running after a forced end`);
 };
 
-/** Whether `pid` still answers `process.kill(pid, 0)`: ESRCH is gone, any other throw alive. */
-const answers = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code !== 'ESRCH';
-  }
-};
-
 /**
  * The Windows end: each read of both tables ends every member it finds once,
  * forced, since Windows has no terminate signal a process can answer. Between
- * reads it asks each member through `answers` every POLL_MS until all are gone
+ * reads it asks each member through `pidAlive`, handed `run`, every POLL_MS until all are gone
  * or GRACE_MS has passed since the last signal, since a read takes seconds. A
  * root the Windows table lacks is a tree already gone. It rejects naming what
  * still lives GRACE_MS after the last signal went out.
@@ -306,7 +297,7 @@ const endOnWindows = async (pid, run, systemRoot) => {
       break;
     }
     const signalled = left.map((member) => member.pid).filter((each) => !refused.has(each));
-    await goneWithin(() => signalled.filter(answers), lastSignal + GRACE_MS - Date.now());
+    await goneWithin(() => signalled.filter((each) => pidAlive(each, run)), lastSignal + GRACE_MS - Date.now());
     left = membersOf(...read(), tracked);
   }
   settled(refused, outlived);

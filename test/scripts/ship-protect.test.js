@@ -9,7 +9,7 @@ const { describe, test } = require('../lib/harness');
 const { SYSTEM_PATH, NODE_DIR, joinPath } = require('../lib/platform');
 const { OLD_CHECKS, CALLER, OLDER_CALLER } = require('../lib/checks-template');
 const {
-  WORKFLOW_DIR, makeRepo, kitRepo, PROTECTED, makeGhStub, ghCalls, patchOf, heal,
+  WORKFLOW_DIR, makeRepo, PROTECTED, makeGhStub, ghCalls, patchOf, heal,
 } = require('./workflow-standards/helpers');
 
 const PROTECT = path.join(WORKFLOW_DIR, 'ship', 'protect.js');
@@ -24,7 +24,7 @@ const protect = (repo, stub, args) => {
 };
 
 const writes = (stub) => ghCalls(stub).filter((c) => c.includes('PATCH') || c.includes('PUT'));
-const checksReads = (stub) => ghCalls(stub).map((c) => c.join(' ')).filter((c) => c.includes('contents/.github/workflows/checks.yml'));
+const checksReads = (stub) => ghCalls(stub).map((c) => c.join(' ')).filter((c) => c.includes('contents/.github/workflows/'));
 
 describe('ship protect: the swap', () => {
   test('case 10: a branch carrying the caller, main requiring test beside lint: the required checks alone patched to checks / test, app and lint kept, the ok line, exit 0', () => {
@@ -39,13 +39,13 @@ describe('ship protect: the swap', () => {
     assert.ok(output.includes(OK_LINE), `the ok line, got: ${output}`);
   });
 
-  test('case 11: the caller is read at the pull request\'s branch, never at main', () => {
+  test('case 11: the caller is read at workkit-checks.yml on the pull request\'s branch, never at main', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: PROTECTED });
     protect(repo, stub, ['issue/7-x']);
     const reads = checksReads(stub);
-    assert.ok(reads.some((c) => c.includes('checks.yml?ref=issue%2F7-x')), `read at the branch, got: ${reads.join(' | ')}`);
-    assert.strictEqual(reads.some((c) => c.includes('checks.yml?ref=main')), false, `never at main, got: ${reads.join(' | ')}`);
+    assert.ok(reads.some((c) => c.includes('contents/.github/workflows/workkit-checks.yml?ref=issue%2F7-x')), `read at the branch, got: ${reads.join(' | ')}`);
+    assert.strictEqual(reads.some((c) => c.includes('?ref=main')), false, `never at main, got: ${reads.join(' | ')}`);
   });
 
   test('case 12: main carrying an older version of the caller, `ship protect main` swaps it, the ok line, exit 0', () => {
@@ -67,8 +67,8 @@ describe('ship protect: the swap', () => {
 });
 
 describe('ship protect: nothing to swap', () => {
-  test('case 13: a branch with no checks.yml, or with the old copy: nothing written, no protection: line, exit 0', () => {
-    for (const [what, remoteChecks] of [['no checks.yml', null], ['the old copy', OLD_CHECKS]]) {
+  test('case 13: a branch with no workkit-checks.yml, or with the old copy: nothing written, no protection: line, exit 0', () => {
+    for (const [what, remoteChecks] of [['no workkit-checks.yml', null], ['the old copy', OLD_CHECKS]]) {
       const repo = makeRepo();
       const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks, protectionBody: PROTECTED });
       const { code, output } = protect(repo, stub, ['issue/7-x']);
@@ -97,15 +97,6 @@ describe('ship protect: nothing to swap', () => {
     assert.deepStrictEqual(writes(stub), [], 'no protection created');
   });
 
-  test('case 17: the kit\'s own checkout: the protection read, no PATCH, exit 0', () => {
-    const repo = kitRepo();
-    const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: PROTECTED });
-    const { code, output } = protect(repo, stub, ['issue/7-x']);
-    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
-    const calls = ghCalls(stub).map((c) => c.join(' '));
-    assert.strictEqual(calls.some((c) => c.endsWith('/branches/main/protection')), true, `the protection was read, got: ${calls.join(' | ')}`);
-    assert.deepStrictEqual(writes(stub), [], `the kit keeps test, got: ${output}`);
-  });
 });
 
 describe('ship protect: refused before gh', () => {

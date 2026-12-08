@@ -21,6 +21,15 @@ export const chomp = (text) => String(text ?? '').replace(/\n+$/, '');
 export const lowered = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 /**
+ * A text's words, each a run of characters with no whitespace, as a batch's name
+ * and description, the CHANGELOG word cap, the version stamp's folders and the
+ * tower's port list read them.
+ * @param {string} text the text
+ * @returns {string[]} [] for blank text
+ */
+export const wordsOf = (text) => text.split(/\s+/).filter(Boolean);
+
+/**
  * The stderr line of a run failed because its output passed the limit a run
  * keeps: the engine's `run` and the real machine's (workflow/lib/io.js) both say it.
  * @param {string} program the program run, as its argv names it

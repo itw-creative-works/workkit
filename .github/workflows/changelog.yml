@@ -1,8 +1,9 @@
 # The CHANGELOG entry format check, published for every participating repo:
-# the kit's ci.yml, which each repo's checks.yml calls, runs it as a job,
+# the kit's ci.yml, which each repo's workkit-checks.yml calls, runs it as a job,
 #   uses: itw-creative-works/workkit/.github/workflows/changelog.yml@main
 # The linter runs from a checkout of the kit itself, so no repo carries a copy
-# of it and a change to the linter reaches every caller on its next run.
+# of it and a change to the linter reaches every caller on its next run; in the
+# kit's own repo the checkout is the commit under test.
 #
 # The kit's .github/scripts/ci-changelog.js picks the mode. A push judges only
 # the caller's [Unreleased] section: released history is
@@ -24,10 +25,15 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
+      # The kit's own repo, told by its file as ci.yml tells it, runs the commit under test, never main.
       - uses: actions/checkout@v5
+        if: ${{ hashFiles('workflow/workkit.js') == '' }}
         with:
           repository: itw-creative-works/workkit
           path: .workkit-kit
+      - name: The kit under test
+        if: ${{ hashFiles('workflow/workkit.js') != '' }}
+        run: git worktree add --detach .workkit-kit
       - uses: actions/setup-node@v5
         with:
           node-version: lts/*

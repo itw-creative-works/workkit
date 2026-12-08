@@ -5,7 +5,7 @@
 // path is the session's.
 // The verdicts' own cases are test/hooks/vendor-guard.test.js and capture-guard/.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, toolSpied, TOOL_SPY, REPO, HOME, OPTED_IN } from '../lib/mod-world.ts'
 import { CAPTURE_READ as READ } from '../lib/mod-fixtures.mjs'
 
@@ -135,7 +135,7 @@ describe('classic.PreToolUse Read/Grep: safety:capture-guard', () => {
     const w = world(on, {
       repos: { [REPO]: OPTED_IN, [bare]: OPTED_IN },
       cwd: bare,
-      files: { [`${bare}/.workkit/agents/session.md`]: '# Session\n' },
+      files: { [`${bare}/.workkit/state/session.md`]: '# Session\n' },
     })
     await call($, 'Grep', { pattern: 'salary', path: `${bare}/.workkit` })
     expect(denyOf(w)).toBeNull()

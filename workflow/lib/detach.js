@@ -15,6 +15,7 @@ const { spawn } = require('./run');
 const { judge, FROZEN_CHECKS, LOOK_CHECKS, WORK_FLOOR, FROZEN_CODE } = require('./pulse');
 const { treeOf, endTreeOf } = require('./tree');
 const { writeWhole } = require('./write');
+const { removeHeld } = require('./held');
 
 const SUPERVISE = '--supervise';
 const ROOT = '--root';
@@ -133,7 +134,7 @@ const launch = (argv) => {
     }
   }
   fs.writeFileSync(job.log, '');
-  fs.rmSync(job.done, { force: true });
+  removeHeld(job.done);
   const supervisor = spawn(process.execPath, [__filename, SUPERVISE, job.log, job.done, ...check, '--', job.cmd, ...job.args], {
     detached: true,
     stdio: 'ignore',
@@ -299,8 +300,8 @@ const supervise = (argv) => {
         finish(code);
       }, (err) => {
         say(`detach: the run could not be ended (${err.message}), so it goes on`);
-        fs.rmSync(beside('end'), { force: true });
-        fs.rmSync(beside('ending'), { force: true });
+        removeHeld(beside('end'));
+        removeHeld(beside('ending'));
         ending = false;
       });
   };

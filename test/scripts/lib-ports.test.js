@@ -84,7 +84,7 @@ describe('ports.js: endPid', () => {
         if (forced && !IS_WINDOWS) {
           // Only where a polite end exists: Windows has none for a windowless process and ends it on the first call.
           await endPid(child.pid, 'SIGTERM');
-          await assert.rejects(t.waitFor(() => assert.ok(gone(child)), { timeout: 2000 }), waitTimedOut, 'the polite signal left the stubborn listener alive');
+          await assert.rejects(t.waitFor(() => assert.ok(gone(child)), { interval: 1, timeout: 2000 }), waitTimedOut, 'the polite signal left the stubborn listener alive');
         }
         await endPid(child.pid, signal);
         await t.waitFor(() => assert.ok(gone(child), `${signal} ended it`), { timeout: SPAWN_DEADLINE });

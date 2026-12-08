@@ -183,7 +183,7 @@ describe('jobs/claude-nightly', () => {
       // The notification would be fired detached, so its absence needs a moment of
       // waiting to mean anything: an assertion made immediately would pass even on a
       // job that did notify.
-      await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { timeout: 500 }), waitTimedOut, 'and nothing interrupted anyone');
+      await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { interval: 1, timeout: 500 }), waitTimedOut, 'and nothing interrupted anyone');
       cleanup(world.root);
     });
   });

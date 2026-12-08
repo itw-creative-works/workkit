@@ -1,6 +1,7 @@
 // The kit's two reply-shape homes and the skills that show them: every issue line reads
-// `- **N. [repo#N](url) [status]: short summary:** longer summary`, every issue link carries
-// its repo word, and a question under a numbered item N is numbered N.1, N.2 and on.
+// `- **N. [repo#N](url) [status]: short summary:** longer summary`, its short summary naming what
+// the issue is for, never a pipeline act done to it; every issue link carries its repo word, and a
+// question under a numbered item N is numbered N.1, N.2 and on.
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
@@ -34,6 +35,9 @@ const QUESTION_HOMES = [
 const ISSUE_OPENING = /^\s*[-*+]\s+(?:\*\*\s*)?(?:(?:\d+|N)[.)]\s*)?\[[^\]]*#(?:\d+|N)\]\(/;
 const ISSUE_LINE = /^\s*- \*\*(?:\d+|N)\. \[[\w.-]+#(?:\d+|N)\]\(url\) \[[^\]]+\]: [^*]+:\*\* \S/;
 const BARE_LINK = /\[#(?:\d+|N)\]\(/;
+// An issue line's short summary: between the status token's `]: ` and the closing `:**`.
+const SHORT_SUMMARY = /^\s*- \*\*(?:\d+|N)\. \[[\w.-]+#(?:\d+|N)\]\(url\) \[[^\]]+\]: ([^*]+):\*\*/;
+const PIPELINE_ACT = /\b(?:parked|rode|rides|shipped|closed|flipped|filed|recorded|commented|labeled|reopened|passed)\b/i;
 
 // Each line of a home that `bad` flags, as `file:line: text`.
 const offending = (bad) => HOMES.flatMap(({ rel, first, lines }) =>
@@ -96,5 +100,10 @@ describe('docs: the item line and the question shape', () => {
   test('no issue link in the homes lacks its repo word', () => {
     const off = offending((line) => BARE_LINK.test(line));
     assert.strictEqual(off.length, 0, `${off.length} lines link an issue as #N:\n${off.join('\n')}`);
+  });
+
+  test('no issue line\'s short summary names a pipeline act done to the issue', () => {
+    const off = offending((line) => PIPELINE_ACT.test(line.match(SHORT_SUMMARY)?.[1] ?? ''));
+    assert.strictEqual(off.length, 0, `${off.length} issue lines name a pipeline act in the short summary:\n${off.join('\n')}`);
   });
 });

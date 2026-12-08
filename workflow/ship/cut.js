@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The ship's GitHub release, which CI makes: the repo's checks.yml `release` job
+// The ship's GitHub release, which CI makes: the repo's workkit-checks.yml `release` job
 // creates `v<x.y.z>` once its release commit reaches the default branch
 // (.github/scripts/ci-release.js, which reads its notes and release commits from
 // here). The cut waits for it, then runs the repo's afterRelease hooks (hooks.js),
@@ -137,7 +137,7 @@ const releaseWait = () => {
 const runUrl = (root) => {
   const head = headSha(root);
   if (head !== null) {
-    const res = spawnSync('gh', ['run', 'list', '--commit', head, '--workflow', 'checks.yml', '--json', 'url', '--limit', '1', '--jq', '.[0].url // empty'], {
+    const res = spawnSync('gh', ['run', 'list', '--commit', head, '--workflow', path.basename(CALLER), '--json', 'url', '--limit', '1', '--jq', '.[0].url // empty'], {
       cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
     });
     const url = res.status === 0 ? res.stdout.trim() : '';

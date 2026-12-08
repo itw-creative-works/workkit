@@ -3,7 +3,7 @@
 // runs, as does a subagent's foreground call. A repo that has not opted in stands the guard down.
 // The verdict on its facts is test/hooks/background-guard.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, TOOL_SPY, REPO, denyOf } from '../lib/mod-world.ts'
 
 const COMMAND = 'npm test -- test/long.test.js'

@@ -28,7 +28,7 @@ describe('jobs/morning (local): a Node below the floor', () => {
     assert.strictEqual(fs.existsSync(world.nightlyLog), false, 'the summaries never started');
     assert.strictEqual(world.calls().length, 0, `nothing was sent: ${fmtCalls(world.calls())}`);
     assert.strictEqual(fmtCalls(world.ghCalls()), '', 'and GitHub was never asked');
-    await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { timeout: 500 }), waitTimedOut, 'and nothing was announced');
+    await assert.rejects(t.waitFor(() => assert.ok(world.notifs().length > 0), { interval: 1, timeout: 500 }), waitTimedOut, 'and nothing was announced');
     cleanup(world.root);
   });
 });

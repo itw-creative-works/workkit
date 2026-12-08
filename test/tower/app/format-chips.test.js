@@ -33,9 +33,9 @@ describe('tower/app: format - the issue chips', () => {
   });
 
   test('a type is drawn through the one colour system, in a ramp slot no other type holds', () => {
-    // A hue is unique within a category (three types, three hues) and free
+    // A hue is unique within a category (four types, four hues) and free
     // across them: every chip says its own word and wears its own glyph.
-    const slots = { bug: '--omega-danger', enhancement: '--omega-chart-5', idea: '--omega-chart-3' };
+    const slots = { bug: '--omega-danger', enhancement: '--omega-chart-5', idea: '--omega-chart-3', chore: '--omega-chart-2' };
     for (const [type, token] of Object.entries(slots)) {
       const chips = format.issueChips({ type, priority: '' });
       assert.ok(chips.includes(`--omega-tone: var(${token})`), `${type} is drawn in its own slot`);
@@ -44,6 +44,7 @@ describe('tower/app: format - the issue chips', () => {
     const tokens = Object.keys(slots).map((type) => format.typeToken(type));
     assert.strictEqual(new Set(tokens).size, tokens.length, 'no two types are drawn in one colour');
     assert.strictEqual(format.typeToken('idea'), format.statusToken('specced'), 'and the purple is shared with the status that means authorized');
+    assert.ok(format.typeChip('chore').includes('fa-broom'), 'a chore wears the broom');
     const foreign = format.typeChip('question');
     assert.ok(foreign.includes('omega-chip') && !foreign.includes('omega-badge-tone'), 'a type outside the vocabulary stays a plain chip');
     assert.strictEqual(format.typeChip(''), '', 'no type, no chip');
@@ -68,7 +69,7 @@ describe('tower/app: format - the issue chips', () => {
     assert.strictEqual(format.CHIP_GLYPHS.backlog, 'fa-circle-pause', 'and backlog is the pause');
     const glyphs = Object.values(format.CHIP_GLYPHS);
     assert.strictEqual(new Set(glyphs).size, glyphs.length, 'no two names share a glyph');
-    assert.deepStrictEqual(Object.keys(format.CHIP_GLYPHS).sort(), ['backlog', 'blocked', 'bug', 'building', 'complete', 'enhancement', 'high', 'idea', 'inbox', 'low', 'qa', 'specced'], 'and the table names the three vocabularies and nothing else');
+    assert.deepStrictEqual(Object.keys(format.CHIP_GLYPHS).sort(), ['backlog', 'blocked', 'bug', 'building', 'chore', 'complete', 'enhancement', 'high', 'idea', 'inbox', 'low', 'qa', 'specced'], 'and the table names the three vocabularies and nothing else');
     for (const status of format.STATUSES) {
       assert.ok(format.statusChip(status.key).includes(`<i class="fa-solid ${format.CHIP_GLYPHS[status.key]} me-1"`), `a ${status.key} chip wears its own glyph`);
     }

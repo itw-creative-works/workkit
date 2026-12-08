@@ -1,23 +1,26 @@
 /**
- * workflow/standards/checks.js: the repo's checks.yml, the caller the kit owns,
- * rewritten whenever it differs from the template (changelog/job.js renders it),
- * each customization a replaced copy held named first.
+ * workflow/standards/checks.js: the repo's workkit-checks.yml, the caller the kit
+ * owns, rewritten whenever it differs from the template (changelog/job.js renders
+ * it), then the checks.yml the kit wrote removed; each customization a replaced
+ * copy held named first, and each temp file a killed write left removed.
  * Usage: const { ensureCiWorkflow } = require('./standards/checks');
  */
 
 const fs = require('fs');
 const path = require('path');
-const { ok, skip } = require('../lib/voice');
+const { ok, skip, warn } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
-const { isKitCheckout } = require('../lib/repo');
 const { gitIn, defaultBranch } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { readOrNull } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
 const { checksLeaves, splitLeaf, SEP, trim } = require('../lib/checks-leaves');
-const { CALLER, KIT_WORKFLOWS } = require('../ship/caller');
+const {
+  CALLER, RETIRED_CALLER, KIT_WORKFLOWS, carriesCaller, kitWroteChecks,
+} = require('../ship/caller');
 const { TEMPLATE, checksRewrite } = require('../changelog/job');
 const { flag } = require('./flag');
+const { removeLeftTemps, repoSpell } = require('./temps');
 
 // An old step's spaced dash reads as a comma; built from its code, so this file holds none.
 const SPACED_DASH = ` ${String.fromCharCode(0x2014)} `;
@@ -37,16 +40,18 @@ const KNOWN = new Map([
 const cat = (a, b, sep) => (a === '' ? b : b === '' ? a : `${a}${sep}${b}`);
 
 /**
- * Each customization a checks.yml holds that the caller does not keep, in file
+ * Each customization a caller file holds that the caller does not keep, in file
  * order: a step of the repo's own, a kit step changed, a trigger, filter, job
  * or workflow setting the caller lacks (one it holds at the same value is none).
- * @param {string} text - the repo's checks.yml
+ * The caller is the template and the repo's render of it, so the kit's own form is none either.
+ * @param {string} text - the repo's workkit-checks.yml or old checks.yml
  * @param {string} branch - the repo's default branch
+ * @param {string} rendered - the caller as the heal writes it for this repo
  * @returns {Array<[string, string]>} `[reason, what]` pairs, an empty what standing alone
  * @throws {Error} when the template cannot be read
  */
-const checksKeptOut = (text, branch) => {
-  const caller = new Set(checksLeaves(fs.readFileSync(TEMPLATE, 'utf8')));
+const checksKeptOut = (text, branch, rendered) => {
+  const caller = new Set([...checksLeaves(fs.readFileSync(TEMPLATE, 'utf8')), ...checksLeaves(rendered)]);
   const out = [];
   const order = [];
   const reason = new Map();
@@ -174,18 +179,117 @@ const checksKeptOut = (text, branch) => {
   return out;
 };
 
+// Each customization a replaced copy held, the line led by that file's name.
+const nameKept = (run, file, kept) => {
+  for (const [why, what] of kept) flag(run, `${path.basename(file)}: replaced by the kit's caller; ${why}${what ? `: ${what}` : ''}`);
+};
+
 /**
- * The CI caller: the kit owns checks.yml, so any file that is not the rendered
- * caller is rewritten, and each customization it held is named, for
- * hooks.ciSetup, hooks.ciPostInstall or by hand.
+ * Writes CALLER whenever it is not the rendered caller, each customization a
+ * replaced copy held named first.
+ * @param {object} run - the heal's run object
+ * @param {string} text - the rendered caller
+ * @param {string} branch - the repo's default branch
+ * @returns {boolean} whether CALLER is the caller now
+ */
+const writeCaller = (run, text, branch) => {
+  const dest = path.join(run.root, CALLER);
+  const had = isFile(dest);
+  const old = had ? readOrNull(dest) : null;
+  if (old === text) {
+    skip(`checks: ${CALLER} is the kit's caller`);
+    return true;
+  }
+
+  // A copy that cannot be read is kept, so nothing is dropped unnamed.
+  let kept = [];
+  if (had) {
+    try {
+      kept = old === null ? null : checksKeptOut(old, branch, text);
+    } catch {
+      kept = null;
+    }
+    if (kept === null) {
+      flag(run, `checks: could not read ${CALLER}; kept it, so replace it with the kit's caller by hand`);
+      return false;
+    }
+  }
+  try {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    writeWhole(dest, text);
+  } catch {
+    flag(run, `checks: could not write ${CALLER}`);
+    return false;
+  }
+  if (!had) {
+    ok(`checks: created ${CALLER}, the kit's caller; commit it so it runs on every pull request and push`);
+    return true;
+  }
+  ok(`checks: rewrote ${CALLER} to the kit's caller; commit it`);
+  nameKept(run, CALLER, kept);
+  return true;
+};
+
+/**
+ * Removes RETIRED_CALLER when the kit wrote it (kitWroteChecks), each
+ * customization it held named first; any other checks.yml is the repo's own,
+ * kept with one warning naming it at every heal, the run not flagged.
+ * @param {object} run - the heal's run object
+ * @param {string} branch - the repo's default branch
+ * @param {string} text - the rendered caller
+ */
+const retireCaller = (run, branch, text) => {
+  const dest = path.join(run.root, RETIRED_CALLER);
+  if (!isFile(dest)) return;
+  const old = readOrNull(dest);
+  let kept = null;
+  let what = '';
+  try {
+    if (old !== null && !kitWroteChecks(old)) {
+      warn(`checks: kept ${RETIRED_CALLER}, the repo's own workflow: it holds neither the kit's caller nor the header of the kit's old suite`);
+      return;
+    }
+    what = old !== null && carriesCaller(old) ? 'the caller\'s old name' : 'the kit\'s suite from before the caller';
+    kept = old === null ? null : checksKeptOut(old, branch, text);
+  } catch {
+    kept = null;
+  }
+  if (kept === null) {
+    flag(run, `checks: could not read ${RETIRED_CALLER}; kept it, so remove it by hand once ${CALLER} is committed`);
+    return;
+  }
+  nameKept(run, RETIRED_CALLER, kept);
+  try {
+    fs.unlinkSync(dest);
+  } catch {
+    flag(run, `checks: could not remove ${RETIRED_CALLER}, ${what}; remove it by hand`);
+    return;
+  }
+  ok(`checks: removed ${RETIRED_CALLER}, ${what}; commit the removal with ${CALLER}`);
+};
+
+/**
+ * Removes each temp file a killed write left beside either name the caller was
+ * written at (removeLeftTemps), each named from the repo root; both share one folder,
+ * so one that cannot be read is said once.
+ * @param {object} run - the heal's run object
+ */
+const removeCallerTemps = (run) => {
+  const spell = repoSpell(run);
+  for (const name of [CALLER, RETIRED_CALLER]) {
+    if (!removeLeftTemps(run, 'checks', path.join(run.root, name), spell)) return;
+  }
+};
+
+/**
+ * The CI caller: the temp files a killed write of it left go first; the kit owns
+ * workkit-checks.yml, so any file there that is not the rendered caller is
+ * rewritten, then the checks.yml the kit wrote goes; each customization either
+ * held is named, for hooks.ciSetup, hooks.ciPostInstall or by hand.
  * @param {object} run - the heal's run object (`root`, `needsAttention`)
  */
 const ensureCiWorkflow = (run) => {
-  // The kit's own checks.yml runs its suite on Windows too and is no caller.
-  if (isKitCheckout(run.root)) {
-    skip(`checks: this is the workkit kit, whose ${CALLER} is its own`);
-    return;
-  }
+  removeCallerTemps(run);
   // A repo with no GitHub remote has no Actions to call.
   if (gitIn(run.root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status !== 0) {
     skip('checks: no origin remote, so no CI to call');
@@ -200,45 +304,13 @@ const ensureCiWorkflow = (run) => {
     flag(run, `checks: cannot tell the default branch (GitHub did not answer and origin/HEAD is unset), so ${CALLER} is left as it is; run \`git remote set-head origin -a\``);
     return;
   }
-  const dest = path.join(run.root, CALLER);
   const rendered = checksRewrite(TEMPLATE, run.root);
   if (rendered.status !== 0) {
     flag(run, `checks: could not render the kit's caller from ${nativePath(TEMPLATE)}`);
     return;
   }
-  const had = isFile(dest);
-  const old = had ? readOrNull(dest) : null;
-  if (old === rendered.text) {
-    skip(`checks: ${CALLER} is the kit's caller`);
-    return;
-  }
-
-  // A copy that cannot be read is kept, so nothing is dropped unnamed.
-  let kept = [];
-  if (had) {
-    try {
-      kept = old === null ? null : checksKeptOut(old, branch);
-    } catch {
-      kept = null;
-    }
-    if (kept === null) {
-      flag(run, `checks: could not read ${CALLER}; kept it, so replace it with the kit's caller by hand`);
-      return;
-    }
-  }
-  try {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    writeWhole(dest, rendered.text);
-  } catch {
-    flag(run, `checks: could not write ${CALLER}`);
-    return;
-  }
-  if (!had) {
-    ok(`checks: created ${CALLER}, the kit's caller; commit it so it runs on every pull request and push`);
-    return;
-  }
-  ok(`checks: rewrote ${CALLER} to the kit's caller; commit it`);
-  for (const [why, what] of kept) flag(run, `checks.yml: replaced by the kit's caller; ${why}${what ? `: ${what}` : ''}`);
+  // The new file is in place before the old one goes, so no repo is left with no caller.
+  if (writeCaller(run, rendered.text, branch)) retireCaller(run, branch, rendered.text);
 };
 
 module.exports = { ensureCiWorkflow };

@@ -3,7 +3,7 @@
 // its writes) and the session, each answered from memory through the test kit's `on`. World paths live
 // under /w/; any other path is the kit's own folder, answered from KIT.
 
-import { mock } from 'claude-code/testing'
+import { mock } from './mod-testing.ts'
 import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID } from './mod-fixtures.mjs'
 import { promptEdits } from '../../hooks/mods/markers.js'
 
@@ -596,7 +596,7 @@ export const feedRequests = (w: any) => w.runs('/workflow/batch/feed.js').map((c
 export const passRequests = (w: any) => w.runs(PASS_PROGRAM).map((c: any) => JSON.parse(c.argv[c.argv.findIndex((a: string) => a.endsWith(PASS_PROGRAM)) + 1]))
 
 /** A repo root's batch plan file. */
-export const planPath = (root: string) => `${root}/.workkit/agents/batch.json`
+export const planPath = (root: string) => `${root}/.workkit/state/batch.json`
 
 /** The `files` entry of a batch plan at `root` holding `batches`. */
 export const planFile = (root: string, ...batches: any[]) => ({ [planPath(root)]: JSON.stringify({ batches }, null, 2) })

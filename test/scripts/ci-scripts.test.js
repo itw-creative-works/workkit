@@ -1,7 +1,7 @@
 // Tests for the scripts the kit's reusable ci.yml runs beside a repo's checkout:
 // .github/scripts/ci-env.js (the variables it appends to GITHUB_ENV), ci-node-version.js
 // (the Node version), ci-hooks.js (the repo's hooks.ciSetup and hooks.ciPostInstall
-// commands), ci-install.js (the dependency install) and ci-test.js (the suite).
+// commands), ci-os.js (the runners), ci-install.js (the install) and ci-test.js (the suite).
 // Each runs for real under this Node, given a scratch repo, from a folder outside it
 // or, as the workflow starts the install, from the repo's root.
 
@@ -382,6 +382,63 @@ describe('ci-hooks.js: the event', () => {
       assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
       assert.ok(all.includes('ciSetup') && all.includes('ciPostInstall'), `${name}: both events named, got: ${all}`);
       assert.strictEqual(w.read('ran.txt'), null, `${name}: nothing ran`);
+    }
+  });
+});
+
+/** ci-os.js over the repo's `settings` text (none when null): its exit, its lines, and what it appended to GITHUB_OUTPUT. */
+const runners = (settingsText) => {
+  const w = mkWorld(settingsText === null ? {} : { [SETTINGS]: settingsText });
+  const output = runnerFile(w, 'github-output');
+  const res = run(w, 'ci-os.js', { env: { GITHUB_OUTPUT: output.file } });
+  return { ...res, appended: output.read().slice(output.seed.length) };
+};
+
+describe('ci-os.js: the runners the suite fans out over, appended to GITHUB_OUTPUT', () => {
+  test('no settings file, no ci key, ci null and ci.windows false: Linux alone, exit 0', () => {
+    const shapes = {
+      'no settings file': null,
+      'no ci key': '{ "enabled": true }\n',
+      'ci null': '{ "enabled": true, "ci": null }\n',
+      'ci.windows false': '{ "enabled": true, "ci": { "windows": false } }\n',
+    };
+    for (const [name, text] of Object.entries(shapes)) {
+      const { code, all, appended } = runners(text);
+      assert.strictEqual(code, 0, `${name}: exit 0, got: ${all}`);
+      assert.strictEqual(appended, 'os=["ubuntu-latest"]\n', `${name}: the one Linux runner`);
+    }
+  });
+
+  test('ci.windows true: Linux and Windows', () => {
+    const { code, all, appended } = runners('{ "enabled": true, "ci": { "windows": true } }\n');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(appended, 'os=["ubuntu-latest","windows-latest"]\n', 'both runners');
+  });
+
+  test('ci.windows "yes" and ci 3: the line naming the value, exit 1, nothing appended', () => {
+    const shapes = [
+      ['ci.windows "yes"', '{ "ci": { "windows": "yes" } }\n', 'ci-os: ci.windows in .workkit/settings.json is true or false, got: "yes"'],
+      ['ci 3', '{ "ci": 3 }\n', 'ci-os: ci in .workkit/settings.json is not an object'],
+    ];
+    for (const [name, text, line] of shapes) {
+      const { code, all, appended } = runners(text);
+      assert.strictEqual(code, 1, `${name}: exit 1, got: ${all}`);
+      assert.ok(all.split(/\r?\n/).includes(line), `${name}: the line, got: ${all}`);
+      assert.strictEqual(appended, '', `${name}: nothing appended`);
+    }
+  });
+
+  test('a settings file that is not JSON, or not an object: ci-os.js and ci-hooks.js ciSetup each fail with the same text under their own prefix', () => {
+    for (const [name, text, wanted] of [['not JSON', '{ nope\n', /^\.workkit\/settings\.json is not valid JSON: \S/], ['an array', '[]\n', /^\.workkit\/settings\.json is not a JSON object$/]]) {
+      const os = runners(text);
+      const hook = hooks(mkWorld({ [SETTINGS]: text }), 'ciSetup');
+      const said = (res, prefix) => res.all.split(/\r?\n/).filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length));
+      const [osLine] = said(os, 'ci-os: ');
+      const [hookLine] = said(hook, 'ci-setup: ');
+      assert.strictEqual(os.code, 1, `${name}: ci-os.js exits 1, got: ${os.all}`);
+      assert.notStrictEqual(hook.code, 0, `${name}: ci-hooks.js fails, got: ${hook.all}`);
+      assert.match(osLine || '', wanted, `${name}: ci-os.js's line, got: ${os.all}`);
+      assert.strictEqual(hookLine, osLine, `${name}: ci-hooks.js says the same, got: ${hook.all}`);
     }
   });
 });

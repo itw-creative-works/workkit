@@ -2,13 +2,14 @@
  * hooks/mods/commit-gate/heal.js: the commit gate's heal-bookkeeping arms,
  * each proving a file is exactly the heal's output: the retired version key's
  * removal from .workkit/settings.json (the version-only compare the manifest
- * classifier shares), a retired linter copy's deletion, and the checks.yml rewrite. The rewrite is workflow/changelog/job.js's,
+ * classifier shares), a retired linter copy's deletion, the workkit-checks.yml
+ * rewrite and the old checks.yml's removal. The rewrite is workflow/changelog/job.js's,
  * reached through its program, so the gate never accepts a change the heal would
  * not make; so are the copies and the still-runs question (its `copies` and
  * `names` modes), asked over the texts git answers.
  */
 
-import { CALLER } from '../../../workflow/ship/caller.js';
+import { CALLER, RETIRED_CALLER, kitWroteChecks } from '../../../workflow/ship/caller.js';
 import { LONG_RUN_MS } from '../suite.js';
 import { chomp } from '../text.js';
 import { versionOnly } from './checks.js';
@@ -116,10 +117,10 @@ export function healArms(facts, root) {
     return copies;
   }
 
-  // checks.yml's blob is byte for byte the caller the heal writes, whatever HEAD
-  // held, a first caller included.
+  // workkit-checks.yml's blob is byte for byte the caller the heal writes,
+  // whatever HEAD held, a first caller included.
   async function checksIsJobRewrite() {
-    const check = 'checks.yml rewrite';
+    const check = `${CALLER.slice(CALLER.lastIndexOf('/') + 1)} rewrite`;
     const answer = await facts.jobRewrite();
     const rewrite = typeof answer === 'string' ? { exitCode: 0, stdout: answer, stderr: '' } : answer ?? { exitCode: 1, stdout: '', stderr: '' };
     await tool(check, 'job.js rewrite', rewrite);
@@ -131,10 +132,22 @@ export function healArms(facts, root) {
     return have !== '' && have === want;
   }
 
+  // The old checks.yml is deleted, its HEAD blob one the kit wrote (the caller or
+  // the suite from before it), and the index holds workkit-checks.yml: the heal's
+  // move, never a repo's own suite.
+  async function retiredCallerRemoved() {
+    const check = 'retired caller';
+    const deleted = (await gitAsk(check, 0, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=D'])).stdout;
+    if (!lines(deleted).includes(RETIRED_CALLER)) return false;
+    if ((await gitAsk(check, 1, ['rev-parse', '-q', '--verify', `:${CALLER}`])).exitCode === 1) return false;
+    return kitWroteChecks(await blob(check, 'HEAD', RETIRED_CALLER));
+  }
+
   /**
    * Whether every file is the heal's output, each proved by its arm: the
    * settings file's version key removed (only `version` differs from HEAD,
-   * present or absent), checks.yml, or a linter copy's deletion.
+   * present or absent), workkit-checks.yml, the old checks.yml's removal, or a
+   * linter copy's deletion.
    * @param {string[]} files the commit's paths
    * @returns {Promise<boolean>}
    */
@@ -144,6 +157,8 @@ export function healArms(facts, root) {
         if (!(await versionBumpOnly(path))) return false;
       } else if (path === CALLER) {
         if (!(await checksIsJobRewrite())) return false;
+      } else if (path === RETIRED_CALLER) {
+        if (!(await retiredCallerRemoved())) return false;
       } else if (!(await linterCopies()).includes(path) || !(await linterCopyRetired(path))) {
         return false;
       }

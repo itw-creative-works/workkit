@@ -428,7 +428,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         script = pidIn(pidFile);
         await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
         process.kill(wrapper, 'SIGTERM');
-        await assert.rejects(t.waitFor(() => assert.ok(ended(child)), { timeout: 1000 }), waitTimedOut, `the call ended before its script did; npm said: ${output()}`);
+        await assert.rejects(t.waitFor(() => assert.ok(ended(child)), { interval: 1, timeout: 1000 }), waitTimedOut, `the call ended before its script did; npm said: ${output()}`);
         assert.strictEqual(alive(script), true, `the script (pid ${script}) still runs`);
         fs.writeFileSync(go, '');
         await t.waitFor(() => assert.ok(ended(child), `npm never ended once its script could; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });

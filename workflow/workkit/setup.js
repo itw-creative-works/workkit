@@ -25,6 +25,7 @@ const { offerSitePublish } = require('./site');
 const { secretsStep, tokenStep } = require('./secrets');
 const { handoverToken } = require('./token');
 const { identityStep, identityInstallStep, identityReport } = require('./identity');
+const { gitIdentity } = require('./git-identity');
 const { publish } = require('./commands');
 
 // Each step a cloud session has no use for, and why; `signin` is labelled identity.
@@ -153,11 +154,12 @@ const FULL_RUN = [
   () => done('Setup is idempotent: re-run it any time. `workkit doctor` reports what is left.'),
 ];
 
-// `setup --cloud`: the gh login check, the links and npm's script-shell as update makes them; one line for each other step.
+// `setup --cloud`: the gh login check, git's identity from its account, the links and npm's script-shell as update makes them; one line for each other step.
 const CLOUD_RUN = [
   () => section('💻 This machine'),
   (kit) => cloudNa(kit, 'plugin'),
   (kit) => { checkGh(kit); },
+  (kit) => { gitIdentity(kit); },
   machineLinks,
   (kit) => cloudNa(kit, 'schedule'),
   (kit) => cloudNa(kit, 'tower'),

@@ -25,7 +25,7 @@ describe('jobs/morning (local): the bound, with no timeout program', () => {
     const logText = world.log();
     const ended = logText.indexOf('[summaries exit 124; the brief continues]');
     assert.ok(ended >= 0, `the block names the bound's code: ${logText}`);
-    const handed = logText.indexOf('dispatched brief.yml on');
+    const handed = logText.indexOf('dispatched workkit-brief.yml on');
     assert.ok(handed > ended, `and the day went over after it: ${logText}`);
     const pid = pidIn(pidFile);
     assert.ok(pid > 0, `the summaries reached the call that never answers: ${fmtCalls(world.ghCalls())}\n${logText}`);
@@ -44,7 +44,7 @@ describe('jobs/morning (local): the bound, with no timeout program', () => {
     const res = runJob(world);
     assert.strictEqual(res.status, 0, `the morning is untouched: ${res.stderr}`);
     const logText = world.log();
-    const handed = logText.indexOf('dispatched brief.yml on');
+    const handed = logText.indexOf('dispatched workkit-brief.yml on');
     const ended = logText.indexOf('[publish exit 124; the brief was already sent]');
     const marker = logText.indexOf('marker: ');
     assert.ok(handed >= 0, `the day went over first: ${logText}`);

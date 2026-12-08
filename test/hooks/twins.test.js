@@ -1,7 +1,7 @@
 // The shell-and-JavaScript twins that keep shell consumers, each held to one answer: every fixture goes to the bash
 // function (spawned) and to the JavaScript export (required), and the two must agree. The rows: the kit's hooks folder in
-// git's hook.sh and git's value-taking global options in the git shim. Then the two shims' one promise, the real tool each
-// runs, and the Node pairs: the machine folder's and the slug's two readers held to one hard-coded answer, the Windows folder's two spellers to each other.
+// git's hook.sh and git's value-taking global options in the git shim. Then the two shims' one promise, the real tool each runs, and the Node
+// pairs: the machine folder's and the slug's two readers held to one hard-coded answer, the Windows folder's two spellers to each other, the kit's and workkit-core's path from a root with `/` to each other.
 // And the rows with no shell side, each its Node function alone: the suite log's path, the test script, the color gate, the voice lines,
 // the plain mutex, the marker sweep, the opt-in read, the session rule, the tower folder, the hooks log, the native path, the repo slug
 // and kit checkout, the clone rank, the physical path, the atomic link, the safe JSON edit, the yes or no question, the opener choice,
@@ -13,7 +13,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_DEADLINE, suiteName,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, NO_RC, EMPTY_PATH, shellPath, gitPath, jsPath, stubToolJs, spawnSystemBash, samePath, homeEnv, joinPath, basePathWithout, pathWith, skipWithoutFileLink,
@@ -597,6 +597,33 @@ describe('twins: a Windows folder by its spelling, nativePath in workflow/lib/pl
   });
 });
 
+describe('twins: a path from a root with `/`, relSlashed in workflow/lib/platform.js against suiteName in workkit-core', () => {
+  const { relSlashed } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
+  // [root, file, the path module both read with, the one answer].
+  const PATHS = [
+    ['/r', '/r/test/hooks/x.test.js', path.posix, 'test/hooks/x.test.js'],
+    ['/r/', '/r/a b/c.js', path.posix, 'a b/c.js'],
+    ['/r', '/r', path.posix, ''],
+    ['/r/x', '/r/y/z.js', path.posix, '../y/z.js'],
+    ['C:\\r', 'C:\\r\\test\\hooks\\x.test.js', path.win32, 'test/hooks/x.test.js'],
+    ['C:\\r', 'C:/r/a b/c.js', path.win32, 'a b/c.js'],
+    ['C:\\r\\x', 'C:\\r\\y\\z.js', path.win32, '../y/z.js'],
+    ['C:\\r', 'D:\\o\\f.js', path.win32, 'D:/o/f.js'],
+  ];
+
+  test('relSlashed names each file from its root with `/`, a Windows path read with path.win32 included', () => {
+    assert.deepStrictEqual(PATHS.map(([root, file, paths]) => relSlashed(root, file, paths)), PATHS.map((row) => row[3]));
+  });
+
+  test('the kit and workkit-core name every file from its root as one string', () => {
+    const differ = PATHS.flatMap(([root, file, paths]) => {
+      const [kit, core] = [relSlashed(root, file, paths), suiteName(root, file, paths)];
+      return kit === core ? [] : [`${JSON.stringify([root, file])}: relSlashed ${JSON.stringify(kit)}, suiteName ${JSON.stringify(core)}`];
+    });
+    assert.deepStrictEqual(differ, [], 'the paths the two name apart');
+  });
+});
+
 describe('the claude home, claudeHome in workflow/lib/platform.js, read from the env and home given', () => {
   const { claudeHome } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
   const PROCESS = { WORKFLOW_CLAUDE_HOME: '/process/claude', HOME: '/process/home' };
@@ -629,7 +656,7 @@ const originRepo = (dir, origin) => {
 };
 
 describe('the repo slug and the kit checkout, repoSlug and isKitCheckout in workflow/lib/repo.js', () => {
-  // [name, origin]: undefined adds no origin. The kit is any owner's workkit, any letter case.
+  // [name, origin]: undefined adds no origin.
   const ORIGINS = [
     ['ssh', 'git@github.com:acme/workkit.git'], ['cased', 'https://github.com/ITW-Creative-Works/WorkKit'],
     ['longer', 'https://github.com/acme/workkit-extra.git'], ['owner', 'https://github.com/workkit/widgets'],
@@ -655,11 +682,25 @@ describe('the repo slug and the kit checkout, repoSlug and isKitCheckout in work
     ], `each folder's slug, by ${names.join(', ')}`);
   });
 
-  test('isKitCheckout reads a workkit origin, its subfolder and a local workkit path as the kit, nothing else', () => {
-    const dirs = { ...folders(), empty: '' };
+  test('isKitCheckout reads a git tree holding the kit\'s workflow/workkit.js as the kit, its subfolder too, under any origin or none; a tree only named workkit is not', () => {
+    const base = mkTmp('twins-kit-');
+    const withKitFile = (dir) => {
+      fs.mkdirSync(path.join(dir, 'workflow'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'workflow', 'workkit.js'), '\n');
+      return dir;
+    };
+    const dirs = {
+      named: originRepo(path.join(base, 'named'), 'https://github.com/owner/workkit.git'),
+      fork: withKitFile(originRepo(path.join(base, 'fork'), 'https://github.com/acme/widgets.git')),
+      bare: withKitFile(originRepo(path.join(base, 'bare'), undefined)),
+      copy: withKitFile(path.join(base, 'copy')),
+      missing: path.join(base, 'missing'),
+      empty: '',
+    };
+    dirs.sub = path.join(dirs.fork, 'workflow');
     const names = Object.keys(dirs);
     const { isKitCheckout } = require(path.join(KIT, 'workflow', 'lib', 'repo.js'));
-    assert.deepStrictEqual(names.map((n) => isKitCheckout(dirs[n])), [true, true, false, false, true, false, true, false, false, false], `by ${names.join(', ')}`);
+    assert.deepStrictEqual(names.map((n) => isKitCheckout(dirs[n])), [false, true, true, false, false, false, true], `by ${names.join(', ')}`);
   });
 });
 
@@ -677,6 +718,8 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
     const cached = manifested(path.join(claude, 'plugins', 'cache', 'itw', 'workkit', '1.2.3'), 'workkit');
     const other = manifested(path.join(claude, 'plugins', 'cache', 'itw', 'other', '1.0.0'), 'other');
     const clone = manifested(originRepo(path.join(base, 'clone'), 'git@github.com:acme/workkit.git'), 'workkit');
+    fs.mkdirSync(path.join(clone, 'workflow'));
+    fs.writeFileSync(path.join(clone, 'workflow', 'workkit.js'), '\n');
     const widgets = originRepo(path.join(base, 'widgets'), 'https://github.com/acme/widgets');
     const linked = path.join(base, 'claude-link');
     fs.symlinkSync(claude, linked, 'junction');

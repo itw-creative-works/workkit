@@ -2,14 +2,14 @@
 // one along the pipeline, each judged before `gh` and gated where the spec
 // gates it. server.js requires it; no piece requires server.js.
 
-const { lastErrLine } = require('../../../workflow/lib/say');
+const { errLine } = require('../../../workflow/lib/say');
 const { sendJson, readPayload, urlFrom } = require('./http');
 const {
   validateIntake, validateMove, PROOF_LINE, PROOF_GATED, SPEC_GATED, specOk,
 } = require('./validate');
 
-/** A thrown `exec` error's detail: the last line of its stderr, else of its message. */
-const detailOf = (err) => lastErrLine({ stderr: String(err.stderr || err.message || '') });
+/** A thrown `exec` error's detail: the first line of its stderr, else of its message, so a hint after the cause never replaces it. */
+const detailOf = (err) => errLine({ stderr: String(err.stderr || err.message || '') });
 
 /**
  * The two writes one server answers.

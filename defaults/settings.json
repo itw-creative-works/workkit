@@ -28,6 +28,13 @@
     "ciSetup": [],
     "ciPostInstall": []
   },
+  "ci": {
+    "windows": false
+  },
+  "batch": {
+    "maxBatches": 10,
+    "maxSize": 40
+  },
   "manager": {
     "mode": "rewrite",
     "enabled": true,

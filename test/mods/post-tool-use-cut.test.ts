@@ -2,7 +2,7 @@
 // output the engine cut (isStdoutTruncated): board-guard's index-copy read is a failed run, never
 // the cut text judged as the whole file.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, REPO, SID } from '../lib/mod-world.ts'
 
 const write = ($: any, filePath: string) => $.classic.PostToolUse({

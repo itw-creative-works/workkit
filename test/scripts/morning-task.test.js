@@ -134,6 +134,6 @@ describe('workflow/morning-task: the starter', () => {
     assert.strictEqual(res.stderr, 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n', 'the one line');
     assert.strictEqual(res.stdout, '', 'nothing on stdout');
     assert.strictEqual(fs.existsSync(logIn(dir)), false, 'no log was written under the home');
-    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(mark)), { timeout: 1000 }), waitTimedOut, 'and no morning started');
+    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(mark)), { interval: 1, timeout: 1000 }), waitTimedOut, 'and no morning started');
   });
 });

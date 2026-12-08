@@ -13,7 +13,7 @@ const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
 const { readOrNull } = require('./read');
-const { ended } = require('./proc-state');
+const { pidAlive } = require('./proc-state');
 
 // The days a marker outlives its last write.
 const MARKER_KEEP_DAYS = 7;
@@ -88,24 +88,6 @@ const lockFiles = (dir) => {
 };
 
 /**
- * Whether <pid> still runs: it answers a zero signal, and off Windows its state
- * is no zombie's (`ended` in lib/proc-state.js). Any refusal reads as gone, as
- * the shell's `kill -0` does.
- * @param {number|string} pid
- * @returns {boolean}
- */
-const pidAlive = (pid) => {
-  const n = Number(pid);
-  if (!Number.isInteger(n) || n <= 0) return false;
-  try {
-    process.kill(n, 0);
-  } catch {
-    return false;
-  }
-  return !ended(n, spawnSync);
-};
-
-/**
  * A tag no other take on this machine holds: this process's pid, a count of
  * the tags it made, and a random part against a pid used again later.
  * @returns {string}
@@ -131,7 +113,7 @@ const markPid = (mark) => (mark === null ? null : tagPid(mark.slice(mark.indexOf
 /** Whether the process a mark's tag names still runs (a `gone.<tag>`'s remover, an `id.<tag>`'s taker); a tag with no pid is gone. */
 const markLives = (mark) => {
   const pid = markPid(mark);
-  return pid !== null && pidAlive(pid);
+  return pid !== null && pidAlive(pid, spawnSync);
 };
 
 /**
@@ -284,7 +266,7 @@ const claimTagged = (dir) => {
  */
 const holderGone = (dir, first) => {
   const pid = markPid(lockMark(dir));
-  if (pid !== null) return !pidAlive(pid);
+  if (pid !== null) return !pidAlive(pid, spawnSync);
   const names = lockFiles(dir);
   if (names.some((name) => name.startsWith('id.') && markLives(name))) return false;
   return first !== null && names.join(' ') === first;
@@ -415,5 +397,5 @@ const editMarker = async (file, home, edit, { create = false, deadline } = {}) =
 
 module.exports = {
   claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, sweepMarkers, writeMarker, editMarker,
-  lockTag, markPid, pidAlive, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
+  lockTag, markPid, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
 };

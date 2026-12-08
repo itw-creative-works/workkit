@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('../lib/run');
+const { wordsOf } = require('../../hooks/mods/text.js');
 
 const RULES = {
   maxWords: 50,
@@ -185,7 +186,7 @@ const lintEntry = (entry) => {
   }
 
   const prose = separated ? rest.slice(SEPARATOR.length) : rest;
-  const words = prose.split(/\s+/).filter(Boolean).length;
+  const words = wordsOf(prose).length;
   if (words > RULES.maxWords) {
     fail('word-cap', `${words} words (max ${RULES.maxWords}). Say what changed and who it affects; the why, the evidence, and the journey stay in the commit message.`);
   }

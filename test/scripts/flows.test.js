@@ -69,7 +69,7 @@ describe('flows: enterToOpen', () => {
     const url = 'https://example.invalid/owner/workkit/discussions/categories';
     const { io, said } = ioOf('', { open: true });
     const opening = enterToOpen(url, 'the categories page', 'Make the Daily category on this page.', io);
-    await assert.rejects(t.waitFor(() => assert.ok(readArgv(log).length > 0), { timeout: 500 }), waitTimedOut, 'nothing opens before Enter');
+    await assert.rejects(t.waitFor(() => assert.ok(readArgv(log).length > 0), { interval: 1, timeout: 500 }), waitTimedOut, 'nothing opens before Enter');
     io.stdin.write('\n');
     await opening;
     assert.deepStrictEqual(readArgv(log), [[url]], `on Enter the opener got the URL alone, stderr: ${said()}`);

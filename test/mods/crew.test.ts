@@ -2,7 +2,7 @@
 // session's crew record (markers/claude-crew-record/<session>) in every folder, and session.end ends it.
 // The merge, the record's spelling and its failed write: test/hooks/crew.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, kitLogs, HOME, REPO, PLAIN, SID, MODELS } from '../lib/mod-world.ts'
 
 // SID's record in the machine folder; a record's key spells `-` as `_`.

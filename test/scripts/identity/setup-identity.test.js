@@ -48,7 +48,7 @@ const withSetupScene = async (t, routes, fn, worldOpts = {}) => {
  */
 const assertDevicePageOpened = async (t, world, label) => {
   await t.waitFor(() => assert.ok(world.openerCalls().length > 0, `${label}: the opener ran`), { timeout: SPAWN_DEADLINE });
-  await assert.rejects(t.waitFor(() => assert.ok(world.openerCalls().length > 1), { timeout: 300 }), waitTimedOut, `${label}: the opener ran once`);
+  await assert.rejects(t.waitFor(() => assert.ok(world.openerCalls().length > 1), { interval: 1, timeout: 300 }), waitTimedOut, `${label}: the opener ran once`);
   assert.deepStrictEqual(world.openerCalls(), [['https://github.com/login/device']], `${label}: the opener ran once, on the device page`);
 };
 

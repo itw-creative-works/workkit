@@ -7,7 +7,7 @@
 // docs:change-tracker last, and the owner line each guard's `say`, else its context. The plans' own cases:
 // test/hooks/workflow-snapshot.test.js, public-mirror.test.js and test/mods/guards-change-tracker.test.ts.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 

@@ -22,7 +22,11 @@ const {
   SESSION_ID, passFile, plantPass, heldLines, lockPass,
 } = require('../lib/ship-pass');
 const { skipWithoutModes } = require('../lib/platform');
-const { UNREAD, holdPlanLock, lockNamed } = require('./batch/helpers');
+const {
+  UNREAD, UUID_V4, holdPlanLock, idsOf, lockNamed, withoutIds,
+} = require('./batch/helpers');
+const { kitCallerOn } = require('../lib/checks-template');
+const { KIT_FILE } = require('../../workflow/lib/repo');
 
 const CHANGELOG = [
   '# Changelog', '',
@@ -49,16 +53,16 @@ const RELEASE_JOB = [
 
 /** The kit's caller, with the release job unless `release` is false. */
 const caller = (release = true) => `${[
-  'name: checks', '',
+  'name: workkit checks', '',
   'on:', '  pull_request:', '  push:', '    branches: [main]', '',
   'jobs:',
   ...CHECKS_JOB,
   ...(release ? RELEASE_JOB : []),
 ].join('\n')}\n`;
 
-const CALLER = '.github/workflows/checks.yml';
-const NO_RELEASE_JOB = 'ship-cut: .github/workflows/checks.yml has no release job; run the standards heal (workkit heal) and commit the caller';
-const NOT_COMMITTED = 'ship-cut: .github/workflows/checks.yml has a release job on disk but not in the last commit; commit the caller and push it, then run the cut again';
+const CALLER = '.github/workflows/workkit-checks.yml';
+const NO_RELEASE_JOB = 'ship-cut: .github/workflows/workkit-checks.yml has no release job; run the standards heal (workkit heal) and commit the caller';
+const NOT_COMMITTED = 'ship-cut: .github/workflows/workkit-checks.yml has a release job on disk but not in the last commit; commit the caller and push it, then run the cut again';
 
 const RUN_URL = 'https://github.com/o/r/actions/runs/42';
 const RUNS = [{
@@ -69,9 +73,10 @@ const RUNS = [{
  * A repo carrying `checks` as its caller (null: no caller committed) and the
  * afterRelease hooks `hooksOf(g)` (bash lines), then the commit adding the [1.2.3]
  * section, `subject` its subject: the 1.2.3 release commit the cut follows by default.
+ * `files` are committed beside the caller.
  */
-const mkCutRepo = (hooksOf = (g) => [g.note('hook')], checks = caller(), subject = 'chore(release): 1.2.3') => {
-  const g = mkShipRepo(checks === null ? {} : { [CALLER]: checks });
+const mkCutRepo = (hooksOf = (g) => [g.note('hook')], checks = caller(), subject = 'chore(release): 1.2.3', files = {}) => {
+  const g = mkShipRepo({ ...(checks === null ? {} : { [CALLER]: checks }), ...files });
   g.write('.workkit/settings.json', enabledWith({ afterRelease: hooksOf(g) }));
   g.write('CHANGELOG.md', CHANGELOG);
   g.git('add', '-A');
@@ -91,7 +96,7 @@ const changelogOf = (versions) => `${[
  * CHANGELOG grows a section per commit. Returns the world and each version's sha.
  */
 const mkHistoryRepo = (releases) => {
-  const g = mkShipRepo({ '.github/workflows/checks.yml': caller() });
+  const g = mkShipRepo({ [CALLER]: caller() });
   g.write('.workkit/settings.json', enabledWith({ afterRelease: [g.note('hook')] }));
   const shas = {};
   const done = [];
@@ -214,6 +219,16 @@ describe('ship cut: the wait', () => {
     assert.ok(lines(err).includes(`ship-cut: no release v1.2.3 after 1s; check the release job: ${RUN_URL}`), `the wait line, got: ${err}`);
     assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
     assert.strictEqual(g.order(), null, 'no hook');
+  });
+
+  test('the kit\'s checkout, HEAD holding the kit\'s file and workkit-checks.yml as the heal renders it there: the caller check passes, and the run is asked of gh run list --workflow workkit-checks.yml', () => {
+    const g = mkCutRepo(undefined, kitCallerOn('main'), undefined, { [KIT_FILE]: '\n' });
+    const gh = commitGh({ runs: RUNS });
+    const { code, err } = runShip(waiting(g, '1'), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
+    assert.ok(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${err}`);
+    assert.ok(lines(err).includes(`ship-cut: no release v1.2.3 after 1s; check the release job: ${RUN_URL}`), `past the caller check to the wait line, got: ${err}`);
+    const asked = gh.calls().filter((c) => isCall(c, 'run', 'list')).map((c) => c[c.indexOf('--workflow') + 1]);
+    assert.deepStrictEqual([...new Set(asked)], ['workkit-checks.yml'], `the run list names the caller's file, got: ${fmtCalls(gh.calls())}`);
   });
 
   test('a WORKKIT_CUT_RELEASE_TIMEOUT that is no number of 0 or more is the default: a release on the second view is waited for, exit 0', () => {
@@ -356,15 +371,21 @@ describe('ship cut: the session\'s ship pass', () => {
 });
 
 describe('ship cut: the batch plans on the machine', () => {
-  const planFile = (root) => path.join(root, '.workkit', 'agents', 'batch.json');
+  const planFile = (root) => path.join(root, '.workkit', 'state', 'batch.json');
   const writePlan = (root, plan) => {
     fs.mkdirSync(path.dirname(planFile(root)), { recursive: true });
     fs.writeFileSync(planFile(root), `${JSON.stringify(plan)}\n`);
   };
   // An absent or blank file is the empty plan.
-  const readPlan = (root) => {
+  const filePlan = (root) => {
     const text = fs.existsSync(planFile(root)) ? fs.readFileSync(planFile(root), 'utf8') : '';
     return text.trim() === '' ? { batches: [] } : JSON.parse(text);
+  };
+  const readPlan = (root) => withoutIds(filePlan(root));
+  // A plan the catch-up wrote: each batch holds a version 4 uuid id.
+  const assertIds = (root) => {
+    const ids = idsOf(filePlan(root));
+    assert.ok(ids.every((id) => UUID_V4.test(id)), `each batch's id a version 4 uuid, got: ${ids.join(', ')}`);
   };
   const OWN = { batches: [{ name: 'repo#8', status: 'building', issues: [{ repo: 'owner/repo', number: 8 }] }] };
   const OTHER = { batches: [{ name: 'other#3', status: 'building', issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
@@ -402,6 +423,8 @@ describe('ship cut: the batch plans on the machine', () => {
     assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
     assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan');
     assert.deepStrictEqual(readPlan(other), OTHER_COMPLETE, 'the other repo\'s plan');
+    assertIds(g.repo);
+    assertIds(other);
   });
 
   test('a cut exiting 0 with every issue of a roster plan\'s first batch closed: that batch is gone, and the batch behind it is batch 1', () => {
@@ -416,6 +439,7 @@ describe('ship cut: the batch plans on the machine', () => {
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
     assert.strictEqual(code, 0, `exit 0, got: ${err}`);
     assert.deepStrictEqual(readPlan(other), { batches: [next] }, 'the other repo\'s plan');
+    assertIds(other);
   });
 
   test('a cut exiting 0 with every listed issue closed: every plan is empty after its catch-up', () => {
@@ -431,14 +455,16 @@ describe('ship cut: the batch plans on the machine', () => {
     assert.deepStrictEqual(readPlan(other), { batches: [] }, 'the other repo\'s plan');
   });
 
-  test('a GitHub that cannot be read there leaves the plans as they are, says one line for the two-issue plan and repo#8\'s own line, and the cut still exits 0', () => {
+  test('a GitHub that cannot be read there keeps each batch\'s status and gives each batch an id, says one line for the two-issue plan and repo#8\'s own line, and the cut still exits 0', () => {
     const { g, other } = mkPlansWorld();
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'], unreadable: ['owner/repo', 'owner/other'] });
     const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
     assert.strictEqual(code, 0, `exit 0, got: ${err}`);
     assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
-    assert.deepStrictEqual(readPlan(g.repo), OWN, 'the cut repo\'s plan');
-    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
+    assert.deepStrictEqual(readPlan(g.repo), OWN, 'the cut repo\'s plan, statuses as they were');
+    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan, statuses as they were');
+    assertIds(g.repo);
+    assertIds(other);
     const unread = `${out}${err}`.split('\n').map((l) => l.trim()).filter((l) => l.includes('GitHub could not be read')).sort();
     assert.deepStrictEqual(unread, [
       'batch: GitHub could not be read for any of the 2 planned issues, so the batch plan stays as it is.',
@@ -454,6 +480,8 @@ describe('ship cut: the batch plans on the machine', () => {
     assert.strictEqual(code, 0, `exit 0, got: ${err}`);
     assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan');
     assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
+    assertIds(g.repo);
+    assertIds(other);
     assert.ok(`${out}${err}`.includes(UNREAD('other#4')));
     assert.ok(!`${out}${err}`.includes(UNREAD('other#3')), 'no line for an issue it read');
   });
@@ -463,9 +491,10 @@ describe('ship cut: the batch plans on the machine', () => {
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
     assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
+    assert.deepStrictEqual(filePlan(other), OTHER, 'the other repo\'s plan, no id given');
     assert.deepStrictEqual(gh.calls().filter((argv) => argv.includes('owner/other')), [], 'no read of its issues');
     assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan still moves');
+    assertIds(g.repo);
   });
 
   test('the plan lock held by another process past the wait: the lock\'s line, every plan file as it was, and the cut still exits 0', async (t) => {

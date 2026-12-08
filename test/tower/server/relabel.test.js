@@ -145,6 +145,18 @@ describe('tower/api/server: the board’s relabel write path', () => {
     cleanup(w.root);
   });
 
+  test('a refusal whose hint follows its cause keeps the cause', async (t) => {
+    const w = mkWorld();
+    w.editResult = execError('Command failed: gh issue edit', {
+      stderr: 'not installed: install workkit-agent[bot] on acme: https://github.com/apps/workkit-agent\nor run: workkit setup --bot\n',
+    });
+    const c = await start(w);
+    t.after(() => c.stop());
+    const { body } = await postJson(c, MOVE, validMove);
+    assert.strictEqual(body.reason, 'gh issue edit failed: not installed: install workkit-agent[bot] on acme: https://github.com/apps/workkit-agent');
+    cleanup(w.root);
+  });
+
   // ── The proof gate on the drag ───────────────────────────────────────────
   // The board is the second door into the flip the hooks hold on the shell path
   // (safety:proof-guard, safety:commit-gate check 6): nothing reaches Complete

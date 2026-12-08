@@ -8,9 +8,10 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const {
-  mkBatchWorld, ghIssue, issue, batchOf, said, outLines, UNREAD, APP,
+  mkBatchWorld, ghIssue, issue, batchOf, idsOn, said, outLines, UNREAD, APP,
 } = require('./helpers');
 
+// <b> is a batch's number and name, as the lines name it: `2 b`.
 const notStarted = (b) => `batch: batch ${b} was not started: a go starts only batches whose every issue is specced`;
 const inboxLine = (n, b) => `batch: app#${n} in batch ${b} is at status:inbox: its Spec is not written yet`;
 
@@ -29,7 +30,7 @@ describe('workkit batch go', () => {
     assert.deepStrictEqual(outLines(res), ['batch 2 b: building', 'batch 3 c: building']);
   });
 
-  test('batch 1 waiting and batch 2 building: after go 1 the line is [Batch 1/2 • building]', () => {
+  test('batch 1 waiting and batch 2 building: after go 1 the line is [Batch 1/2 • a • building]', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:specced']), ghIssue(2, ['status:specced'])] },
       plans: { app: { batches: [batchOf('a', 'waiting', issue(1)), batchOf('b', 'building', issue(2))] } },
@@ -38,20 +39,20 @@ describe('workkit batch go', () => {
     assert.strictEqual(res.code, 0, `go exits 0 (${said(res)})`);
     const shown = world.run(['show']);
     assert.strictEqual(shown.code, 0, `show exits 0 (${said(shown)})`);
-    assert.strictEqual(outLines(shown).at(-1), '[Batch 1/2 • building]');
+    assert.strictEqual(outLines(shown).at(-1), '[Batch 1/2 • a • building]');
   });
 
   test('batch 1 complete and batch 2 building: go 1 2 leaves the plan\'s text the same, says one line for each, and exits 0', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:qa']), ghIssue(2, ['status:building'])] },
-      plans: { app: { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'building', issue(2))] } },
+      plans: { app: idsOn({ batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'building', issue(2))] }) },
     });
     const before = world.planText();
     const res = world.run(['go', '1', '2']);
     assert.strictEqual(res.code, 0, `go exits 0 (${said(res)})`);
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
     const text = `${res.out}${res.err}`;
-    for (const line of ['batch 1 is complete, so the go changes nothing', 'batch 2 is building, so the go changes nothing']) {
+    for (const line of ['batch 1 a is complete, so the go changes nothing', 'batch 2 b is building, so the go changes nothing']) {
       assert.strictEqual(text.split('\n').filter((l) => l.includes(line)).length, 1, `${line} (${said(res)})`);
     }
   });
@@ -80,6 +81,29 @@ describe('workkit batch go', () => {
     assert.strictEqual(world.planText(), before, 'the plan file as it was, batch 1 still there');
   });
 
+  test('batch 1 shipped since the plan was shown, waiting batches 2 and 3 all specced: go 3 starts the batch that was 3, printed as batch 2, and the batch that was 2 waits', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(1, ['status:qa'], 'closed'), ghIssue(2, ['status:specced']), ghIssue(3, ['status:specced'])] },
+      plans: { app: { batches: [batchOf('a', 'building', issue(1)), batchOf('b', 'waiting', issue(2)), batchOf('c', 'waiting', issue(3))] } },
+    });
+    const res = world.run(['go', '3']);
+    assert.strictEqual(res.code, 0, `go exits 0 (${said(res)})`);
+    assert.deepStrictEqual(outLines(res), ['batch 2 c: building'], said(res));
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('b', 'waiting', issue(2)), batchOf('c', 'building', issue(3))] });
+  });
+
+  test('batch 2 shipped since the plan was shown: go 2 says it is no longer in the plan, exits 0, and writes the caught-up plan', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(1, ['status:building']), ghIssue(2, ['status:qa'], 'closed'), ghIssue(3, ['status:specced'])] },
+      plans: { app: { batches: [batchOf('a', 'building', issue(1)), batchOf('b', 'waiting', issue(2)), batchOf('c', 'waiting', issue(3))] } },
+    });
+    const res = world.run(['go', '2']);
+    assert.strictEqual(res.code, 0, `go exits 0 (${said(res)})`);
+    assert.ok(res.err.includes('batch: batch 2 is no longer in the plan, so the go changes nothing'), said(res));
+    assert.deepStrictEqual(outLines(res), [], `nothing started (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('a', 'building', issue(1)), batchOf('c', 'waiting', issue(3))] }, 'the caught-up plan');
+  });
+
   test('go two: the usage line, exit 2, and nothing written', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:specced'])] },
@@ -102,7 +126,7 @@ describe('workkit batch go: a batch holding an issue not yet specced', () => {
     const before = world.planText();
     const res = world.run(['go', '2']);
     assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
-    assert.strictEqual(inOrder(res.err, inboxLine(3, 2), notStarted(2)), true, `app#3's line, then the closing line (${said(res)})`);
+    assert.strictEqual(inOrder(res.err, inboxLine(3, '2 b'), notStarted('2 b')), true, `app#3's line, then the closing line (${said(res)})`);
     assert.ok(!res.err.includes('app#2 in batch 2'), `app#2 is not named (${said(res)})`);
     assert.deepStrictEqual(outLines(res).filter((l) => l.includes('building')), [], 'no building line');
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
@@ -115,7 +139,7 @@ describe('workkit batch go: a batch holding an issue not yet specced', () => {
     });
     const res = world.run(['go', '2', '3']);
     assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
-    assert.strictEqual(inOrder(res.err, inboxLine(3, 3), notStarted(3)), true, `app#3's line, then batch 3's closing line (${said(res)})`);
+    assert.strictEqual(inOrder(res.err, inboxLine(3, '3 c'), notStarted('3 c')), true, `app#3's line, then batch 3's closing line (${said(res)})`);
     assert.deepStrictEqual(outLines(res), ['batch 2 b: building'], said(res));
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('a', 'building', issue(1)), batchOf('b', 'building', issue(2)), batchOf('c', 'waiting', issue(3))] }, 'batch 2 building, batch 3 waiting');
   });
@@ -128,7 +152,7 @@ describe('workkit batch go: a batch holding an issue not yet specced', () => {
     const res = world.run(['go', '2']);
     assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
     const named = res.err.split('\n').map((l) => l.trim()).filter((l) => l.includes('is at status:inbox'));
-    assert.deepStrictEqual(named, [inboxLine(5, 2), inboxLine(4, 2)], said(res));
+    assert.deepStrictEqual(named, [inboxLine(5, '2 b'), inboxLine(4, '2 b')], said(res));
   });
 
   test('waiting batch 2 holding app#2, which GitHub does not answer for: go 2 exits 1 with the catch-up\'s unread line and the could-not-be-read line, and writes nothing', () => {
@@ -140,7 +164,7 @@ describe('workkit batch go: a batch holding an issue not yet specced', () => {
     const res = world.run(['go', '2']);
     assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
     assert.ok(res.err.includes(UNREAD('app#2')), said(res));
-    assert.ok(res.err.includes('batch: app#2 in batch 2 could not be read, so the go cannot tell it is specced'), said(res));
+    assert.ok(res.err.includes('batch: app#2 in batch 2 b could not be read, so the go cannot tell it is specced'), said(res));
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
   });
 
@@ -162,7 +186,7 @@ describe('workkit batch go: a batch holding an issue not yet specced', () => {
     });
     const res = world.run(['go', '1']);
     assert.strictEqual(res.code, 0, `exit 0 (${said(res)})`);
-    assert.ok(`${res.out}${res.err}`.includes('batch 1 is building, so the go changes nothing'), said(res));
+    assert.ok(`${res.out}${res.err}`.includes('batch 1 a is building, so the go changes nothing'), said(res));
     assert.ok(!res.err.includes('is at status:inbox'), `no refusal line (${said(res)})`);
     assert.ok(!res.err.includes('was not started'), `no closing line (${said(res)})`);
   });

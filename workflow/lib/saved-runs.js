@@ -12,7 +12,8 @@ const {
 } = require('./run-paths');
 const { readOrNull } = require('./read');
 const { writeWhole } = require('./write');
-const { whileHeld } = require('./held');
+const { whileHeld, removeHeld } = require('./held');
+const { tempOf } = require('./temp');
 const { SAVED_RUN, savedRunId, isSavedRun } = require('../../hooks/mods/workkit-guard.js');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -49,7 +50,7 @@ const rotate = (saved) => {
   const name = path.basename(saved);
   const prefix = name.slice(0, name.lastIndexOf('.') + 1);
   const runs = fs.readdirSync(dir).filter((entry) => isSavedRun(entry, prefix)).sort();
-  for (const entry of runs.slice(0, -KEPT_RUNS)) whileHeld(() => fs.rmSync(path.join(dir, entry), { force: true }));
+  for (const entry of runs.slice(0, -KEPT_RUNS)) removeHeld(path.join(dir, entry));
 };
 
 /**
@@ -63,7 +64,7 @@ const rotate = (saved) => {
  * @param {function(string): void} say the caller's one-line writer
  */
 const saveRun = (log, saved, say) => {
-  const tmp = `${saved}.tmp.${process.pid}`;
+  const tmp = tempOf(saved);
   try {
     if (!fs.existsSync(log)) return;
     fs.mkdirSync(path.dirname(saved), { recursive: true });
@@ -83,10 +84,12 @@ const saveRun = (log, saved, say) => {
   }
 };
 
-// <paths>' log saved to <saved>, then with <done> the record beside its lock removed.
-const saveAs = (paths, saved, say, done) => {
+// <paths>' log saved to <saved>, then with <done> the record beside its lock removed
+// while it still names run <id>: a new run's markStart meanwhile keeps its record.
+// The check is every try's, with no await between it and the remove.
+const saveAs = (paths, id, saved, say, done) => {
   saveRun(paths.log, saved, say);
-  if (done) whileHeld(() => fs.rmSync(startOf(paths.lock), { force: true }));
+  if (done) removeHeld(startOf(paths.lock), { when: () => startedId(paths.lock) === id });
 };
 
 /**
@@ -101,12 +104,12 @@ const saveAs = (paths, saved, say, done) => {
  * @param {{done?: boolean}} [how]
  */
 const saveStarted = (paths, id, saved, say, { done = true } = {}) => {
-  if (startedId(paths.lock) === id) saveAs(paths, saved, say, done);
+  if (startedId(paths.lock) === id) saveAs(paths, id, saved, say, done);
 };
 
 /**
  * The test run <paths> holds saved under the id recorded beside its lock, and
- * the record removed: one a watch or a sweep found ended, or one no call saved,
+ * the record removed while it still names that run (saveAs): one a watch or a sweep found ended, or one no call saved,
  * found when its lock is taken again. A lock with no record saves nothing.
  * @param {string} root
  * @param {{log: string, lock: string}} paths runPaths' answer
@@ -115,7 +118,7 @@ const saveStarted = (paths, id, saved, say, { done = true } = {}) => {
  */
 const saveLeft = async (root, paths, say) => {
   const id = startedId(paths.lock);
-  if (id !== '') saveAs(paths, await savedRunPath(root, id), say, true);
+  if (id !== '') saveAs(paths, id, await savedRunPath(root, id), say, true);
 };
 
 /**

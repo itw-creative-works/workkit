@@ -1,20 +1,42 @@
-// The checks.yml copies the heal and ship suites hand the code under test: the
-// caller as rendered today and as an older kit rendered it, the whole template as
-// it shipped before the caller, and that text with steps put in, the kit clone
-// step an older template carried among them.
+// The workflow texts the heal and ship suites hand the code under test: the
+// caller as rendered today, in the kit's own repo, under its old name and as an older kit rendered it,
+// the whole checks.yml template as it shipped before the caller, and that text
+// with steps put in, the kit clone step an older template carried among them.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {  } = require('./harness');
 
-const TEMPLATE = path.join(__dirname, '..', '..', 'workflow', 'templates', 'github-workflows', 'checks.yml');
+const TEMPLATE = path.join(__dirname, '..', '..', 'workflow', 'templates', 'github-workflows', 'workkit-checks.yml');
+
+// Where a repo holds the caller, and the name an older kit wrote it under.
+const CALLER_FILE = '.github/workflows/workkit-checks.yml';
+const RETIRED_FILE = '.github/workflows/checks.yml';
 
 // The caller as the heal renders it on a repo whose default branch is `branch`.
 const callerOn = (branch) => fs.readFileSync(TEMPLATE, 'utf8').replace('__DEFAULT_BRANCH__', branch);
 
 // The caller on a repo whose default branch is main.
 const CALLER = callerOn('main');
+
+// The caller as the heal renders it in the kit's own repo on `branch`: ci.yml and release.yml by local path.
+const kitCallerOn = (branch) => [
+  ['itw-creative-works/workkit/.github/workflows/ci.yml@main', './.github/workflows/ci.yml'],
+  ['itw-creative-works/workkit/.github/workflows/release.yml@main', './.github/workflows/release.yml'],
+].reduce((text, [from, to]) => {
+  const line = `    uses: ${from}\n`;
+  assert.ok(text.includes(line), `the template carries ${line.trim()}, got: ${text}`);
+  return text.replace(line, `    uses: ${to}\n`);
+}, callerOn(branch));
+
+// The caller as the kit rendered it at its old name, `name: checks`, on `branch`.
+const retiredCallerOn = (branch) => {
+  const now = callerOn(branch);
+  const old = now.replace(/^name: workkit checks$/m, 'name: checks');
+  assert.notStrictEqual(old, now, `the template names itself workkit checks, got: ${now}`);
+  return old;
+};
 
 // The caller as an older kit rendered it: other comment lines, no release job, ci.yml at another ref.
 const OLDER_CALLER = [
@@ -144,5 +166,5 @@ const withSteps = (text, steps) => {
 const withCloneStep = (text) => withSteps(text, CLONE_STEP);
 
 module.exports = {
-  TEMPLATE, withSteps, withCloneStep, OLD_CHECKS, CALLER, callerOn, OLDER_CALLER,
+  TEMPLATE, CALLER_FILE, RETIRED_FILE, withSteps, withCloneStep, OLD_CHECKS, CALLER, callerOn, kitCallerOn, retiredCallerOn, OLDER_CALLER,
 };

@@ -1,9 +1,9 @@
 /**
- * workflow/workkit/main.js: the command's run once the floor is met: the list
- * guard, the hand-off to the command log, then the route. Each piece is loaded
- * where it is needed, so a missing one stops only the commands that need it,
- * with one line naming it.
- * Usage: const { main, dispatch } = require('./main');
+ * workflow/workkit/main.js: the command's run once the floor is met: the help
+ * asked, the list guard, the hand-off to the command log, then the route. Each
+ * piece is loaded where it is needed, so a missing one stops only the commands
+ * that need it, with one line naming it.
+ * Usage: const { main, dispatch, helpAsked } = require('./main');
  */
 
 const path = require('path');
@@ -24,7 +24,10 @@ const ROUTES = {
   log: ['log', 'log'],
 };
 
-const HELP_WORDS = ['help', '-h', '--help'];
+// The help words: all three in the command's place, only the flags after a
+// command, where a bare `help` is a value (a branch, a note, a label).
+const HELP_FLAGS = ['-h', '--help'];
+const HELP_WORDS = ['help', ...HELP_FLAGS];
 
 /** One of the command's own files, loaded now; a missing one throws as require does. */
 const own = (rel) => require(path.join(__dirname, rel));
@@ -45,18 +48,34 @@ const missingOf = (err) => {
 };
 
 /**
+ * The help <argv> asks for, read before anything runs: a help flag after a
+ * command, up to a bare `--`, asks for that command's entries of the map.
+ * @param {string[]} argv the command's arguments
+ * @returns {string|null} '' the whole map, '<command>' or '<command> <verb>'
+ *   that command's entries, null no help asked (or a word the route refuses)
+ */
+const helpAsked = (argv) => {
+  const [word = '', ...rest] = argv;
+  if (word === '' || HELP_WORDS.includes(word)) return '';
+  const list = own('command-list.js');
+  if (!list.commandListed(word)) return null;
+  const cut = rest.indexOf('--');
+  const words = cut < 0 ? rest : rest.slice(0, cut);
+  if (!words.some((each) => HELP_FLAGS.includes(each))) return null;
+  const verbs = list.commandVerbs(word);
+  if (verbs.length === 0 || HELP_FLAGS.includes(words[0])) return word;
+  // An unknown verb asks for no entries: the route's refusal answers it.
+  return verbs.includes(words[0]) ? `${word} ${words[0]}` : null;
+};
+
+/**
  * The command <argv> routed, unlogged, in this process.
  * @param {object} kit
- * @param {string[]} argv the command's arguments; an empty or missing first word is `help`
+ * @param {string[]} argv the command's arguments, a listed command first
  * @returns {Promise<number>} the code the command ends with
  */
 const dispatch = async (kit, argv) => {
-  const verb = argv[0] || 'help';
-  const args = argv.slice(1);
-  if (HELP_WORDS.includes(verb)) {
-    own('help.js').usage(process.stdout);
-    return 0;
-  }
+  const [verb, ...args] = argv;
   if (!(verb in ROUTES)) return own('verbs.js').route(kit, verb, args);
   const [file, fn] = ROUTES[verb];
   return own(`${file}.js`)[fn](kit, ...args);
@@ -80,10 +99,14 @@ const routed = (kit, argv) => {
   return dispatch(kit, argv);
 };
 
-/** The guard, the command log and the route, in that order, then what the run left for its end. */
+/** The help asked, the guard, the command log and the route, in that order, then what the run left for its end. */
 const run = async (argv) => {
-  const verb = argv[0] || 'help';
-  if (verb !== '-h' && verb !== '--help' && !own('command-list.js').commandListed(verb)) return unknownCommand(argv[0]);
+  const asked = helpAsked(argv);
+  if (asked !== null) {
+    own('help.js').usage(process.stdout, asked);
+    return 0;
+  }
+  if (!own('command-list.js').commandListed(argv[0])) return unknownCommand(argv[0]);
   const kit = own('kit.js').kitOf();
   const code = await routed(kit, argv);
   // Each answers a promise (the handover page's wait), awaited in turn while signals still land.
@@ -108,8 +131,8 @@ const endOnClosedPipe = () => {
 };
 
 /**
- * The command: refuse a word the command list does not hold, hand a logged
- * command to the command log, else route it here.
+ * The command: print the help asked, refuse a word the command list does not
+ * hold, hand a logged command to the command log, else route it here.
  * @param {string[]} argv the command's arguments
  * @returns {Promise<number>} the code the command ends with; 1 with one line
  *   for a kit missing one of the command's own files or a path nativePath
@@ -130,4 +153,4 @@ const main = async (argv) => {
   }
 };
 
-module.exports = { main, dispatch };
+module.exports = { main, dispatch, helpAsked };

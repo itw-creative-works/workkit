@@ -73,14 +73,14 @@ describe('workflow/home: the tower sync', () => {
     write(path.join(world.clone, 'targets', 'web', 'src', 'pages', 'retired.js'), 'export default 0;\n');
     // Everything else in the clone belongs to another step entirely.
     write(path.join(world.clone, 'brief', 'jobs', 'morning.sh'), 'the morning runner\n');
-    write(path.join(world.clone, '.github', 'workflows', 'brief.yml'), 'name: brief\n');
+    write(path.join(world.clone, '.github', 'workflows', 'workkit-brief.yml'), 'name: workkit brief\n');
     write(path.join(world.clone, 'data', 'repos.json'), '{"repos":[]}\n');
 
     const { rc, out, err } = sync(world);
     assert.strictEqual(rc, 0, `the removal is a change: ${out}${err}`);
     assert.ok(!fs.existsSync(path.join(world.clone, 'targets', 'web', 'src', 'pages', 'retired.js')), 'the retired page is gone');
     assert.ok(fs.existsSync(path.join(world.clone, 'brief', 'jobs', 'morning.sh')), 'the runner is not the sync’s');
-    assert.ok(fs.existsSync(path.join(world.clone, '.github', 'workflows', 'brief.yml')), 'nor the workflow');
+    assert.ok(fs.existsSync(path.join(world.clone, '.github', 'workflows', 'workkit-brief.yml')), 'nor the workflow');
     assert.ok(fs.existsSync(path.join(world.clone, 'data', 'repos.json')), 'nor the roster');
     cleanup(world.root);
   });

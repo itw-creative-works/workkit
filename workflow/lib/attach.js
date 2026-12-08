@@ -12,17 +12,18 @@ const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
 const { setTimeout: sleep } = require('timers/promises');
-const { spawn } = require('./run');
+const { spawn, spawnSync } = require('./run');
 const { readOrNull } = require('./read');
+const { pidAlive } = require('./proc-state');
 const {
   exitOf, startFailed, notRunnable, END_SIGNALS,
 } = require('./detach');
 const { writeWhole } = require('./write');
-const { whileHeld } = require('./held');
+const { removeHeld } = require('./held');
 const { colorOn } = require('./voice');
 const { floorOf, floorLine } = require('./floor');
 const {
-  takeRunLock, writePid, leaveRecord, recordedCode, dropRunLock, doneCode, pidAlive,
+  takeRunLock, writePid, leaveRecord, recordedCode, dropRunLock, doneCode,
 } = require('./run-lock');
 
 const PAINT = path.join(__dirname, '..', '..', 'packages', 'core', 'test', 'lib', 'paint.js');
@@ -151,12 +152,12 @@ const follow = async (log, lock, pid, from, view, signal) => {
       if (evidence !== null) {
         view.write(evidence);
         // The run's own call and a watch may both read the look and remove it.
-        whileHeld(() => fs.rmSync(lookFile, { force: true }));
+        removeHeld(lookFile);
       }
       view.write(lookLine(log));
       return { rc: 125, code: null, look: true };
     }
-    if ((!fs.existsSync(lock) || polls % LIFE_EVERY === 0) && !pidAlive(pid) && !fs.existsSync(path.join(lock, 'done'))) {
+    if ((!fs.existsSync(lock) || polls % LIFE_EVERY === 0) && !pidAlive(pid, spawnSync) && !fs.existsSync(path.join(lock, 'done'))) {
       // The run may have ended, and another call collected it, after the read
       // above: its supervisor gone, the log is whole now, so its rest is read.
       readOn();
@@ -179,7 +180,7 @@ const follow = async (log, lock, pid, from, view, signal) => {
     console.error(`detach: the done file held no exit code (${code})`);
     return { rc: 1, code: null, look: false };
   }
-  await leaveRecord(lock, pid, code);
+  leaveRecord(lock, pid, code);
   await dropRunLock(lock, pid);
   return { rc: Number(code), code: Number(code), look: false };
 };
@@ -308,7 +309,7 @@ const runForeground = async (log, lock, argv, onTaken = async () => {}) => {
   } catch { /* the open below says why */ }
   const rc = await runHere(argv, log, true);
   writeWhole(path.join(lock, 'done'), `${rc}\n`);
-  await leaveRecord(lock, process.pid, rc);
+  leaveRecord(lock, process.pid, rc);
   await dropRunLock(lock, process.pid);
   return { rc, code: rc };
 };

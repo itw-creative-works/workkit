@@ -5,7 +5,7 @@
 // and marks the task left behind at that same stop.
 // The verdicts on their facts are test/hooks/background-guard.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, ranIntoBackground, agentStop, blockOf, SID } from '../lib/mod-world.ts'
 import { BG_TASK as TASK, BG_MAIN as OTHER } from '../lib/mod-fixtures.mjs'
 

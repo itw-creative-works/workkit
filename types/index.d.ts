@@ -1,8 +1,8 @@
 /**
  * The contract of the `workkit` noun the kit adds to `$` at engine.create
  * (hooks/mods/noun.js): the paths of the kit's session markers, a repo's batch
- * plan, the kit's temp folder and the ship pass's `shipped ` prefix, each
- * answered by the kit's own rule. A plugin that lists `workkit@workkit` under
+ * plan, the kit's temp folder, the ship pass's `shipped ` prefix and the
+ * session file's path from the repo root, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
  * `dependencies` gets this file laid into its `.claude-plugin/types/workkit/`.
  */
 
@@ -51,6 +51,8 @@ export type Workkit = {
   planPath: (input: { root: string }) => Promise<string>;
   /** What a ship pass's line for a repo whose ship has ended starts with, the root after it. */
   shippedPrefix: () => Promise<string>;
+  /** The session file's path from the repo root: the agents' session queue. */
+  sessionFile: () => Promise<string>;
 };
 
 declare module 'claude-code' {

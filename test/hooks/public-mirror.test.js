@@ -53,7 +53,7 @@ describe('workflow:public-mirror', () => {
   test('case 2: a journal line adding no status: label runs nothing', async (t) => {
     const world = linkedWorld();
     await posted(world, [edit(world, ['priority:high'])]);
-    await assert.rejects(t.waitFor(() => assert.notDeepStrictEqual(publicLabels(world), ['status:building']), { timeout: QUIET_MS }), waitTimedOut, `the public issue kept status:building, got: ${publicLabels(world)}`);
+    await assert.rejects(t.waitFor(() => assert.notDeepStrictEqual(publicLabels(world), ['status:building']), { interval: 1, timeout: QUIET_MS }), waitTimedOut, `the public issue kept status:building, got: ${publicLabels(world)}`);
     assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written');
   });
 
@@ -81,7 +81,7 @@ describe('workflow:public-mirror: a repo with no public key', () => {
   test('a repo with no public key: the hook does nothing', async (t) => {
     const world = linkedWorld({ paired: false });
     await posted(world, [edit(world, ['status:qa'])]);
-    await assert.rejects(t.waitFor(() => assert.notDeepStrictEqual(publicLabels(world), ['status:building']), { timeout: QUIET_MS }), waitTimedOut, `the public issue kept status:building, got: ${publicLabels(world)}`);
+    await assert.rejects(t.waitFor(() => assert.notDeepStrictEqual(publicLabels(world), ['status:building']), { interval: 1, timeout: QUIET_MS }), waitTimedOut, `the public issue kept status:building, got: ${publicLabels(world)}`);
     assert.deepStrictEqual(world.gh.writes(), [], 'nothing was written');
   });
 });

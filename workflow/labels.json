@@ -54,6 +54,10 @@
         "idea": {
           "description": "Unshaped thought worth keeping. Exactly one type: label per open issue. Set at capture.",
           "color": "7A45B5"
+        },
+        "chore": {
+          "description": "No behavior change: a migration, a rename or a cleanup. Exactly one type: label per open issue.",
+          "color": "0F8FA9"
         }
       }
     },

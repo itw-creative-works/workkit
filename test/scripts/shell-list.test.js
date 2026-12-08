@@ -9,17 +9,12 @@ const fs = require('fs');
 const { isBuiltin } = require('module');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { spawnSync } = require('../lib/platform');
+const { treeFiles } = require('../lib/tree-files');
+const { relSlashed } = require('../../workflow/lib/platform');
 
 const ROOT = path.join(__dirname, '..', '..');
-const SELF = path.relative(ROOT, __filename).split(path.sep).join('/');
+const SELF = relSlashed(ROOT, __filename);
 
-// Every file git tracks or would track, by its path from the root with `/`.
-const treeFiles = () => {
-  const res = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' });
-  if (res.status !== 0) throw new Error(`git ls-files failed: ${res.error || res.stderr}`);
-  return res.stdout.split('\0').filter((rel) => rel && fs.statSync(path.join(ROOT, rel), { throwIfNoEntry: false })?.isFile());
-};
 const textOf = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const firstLine = (rel) => textOf(rel).split('\n', 1)[0];
 
@@ -175,7 +170,7 @@ const answerFaults = (chain, seen = new Set()) => {
     const spec = LITERAL.exec(arg)?.[2];
     if (spec === undefined) return [`${chain.join(' -> ')}: require(${arg}) names no literal, so it cannot be followed`];
     if (!spec.startsWith('.')) return isBuiltin(spec) ? [] : [`${chain.join(' -> ')}: loads the package ${spec}`];
-    const next = path.relative(ROOT, require.resolve(path.resolve(ROOT, path.dirname(rel), spec))).split(path.sep).join('/');
+    const next = relSlashed(ROOT, require.resolve(path.resolve(ROOT, path.dirname(rel), spec)));
     if (BARRED(next)) return [[...chain, next].join(' -> ')];
     return /\.c?js$/.test(next) ? answerFaults([...chain, next], seen) : [];
   });

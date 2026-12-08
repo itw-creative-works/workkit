@@ -3,10 +3,10 @@
  * less `.git`, every package's node_modules and the kit's own paths; the fill
  * that then makes each package's node_modules a real folder of links to the live
  * repo's; and the detached worktree a copy is made in, added, checked out,
- * filled with the live repo's gitignored files, and removed. The snapshot
- * (lib/snapshot.js), `workkit prove`, `workkit proof red` and `workkit ship
+ * filled with the live repo's gitignored files, and removed, every link unlinked
+ * first. The snapshot (lib/snapshot.js), `workkit prove`, `workkit proof red` and `workkit ship
  * publish` share it, and npm's script shell its path under the physical root (relIn).
- * Usage: const { copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, relIn } = require('./tree-copy');
+ * Usage: const { copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, removeCopy, relIn } = require('./tree-copy');
  */
 
 const fs = require('fs');
@@ -15,6 +15,7 @@ const { gitIn } = require('./git');
 const { pause } = require('./pause');
 const { present } = require('./read');
 const { isDir } = require('./lock');
+const { relSlashed } = require('./platform');
 const { userDirOf } = require('../../hooks/mods/log.js');
 const { markersDir, shellEnvOf } = require('../../hooks/mods/markers.js');
 const { snapshotHome } = require('../../hooks/mods/snapshot.js');
@@ -26,9 +27,6 @@ const ADD_WAIT_S = 1;
 
 /** git in `root`; its status and its output as text. */
 const git = (root, args) => gitIn(root, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-
-/** A path's parts joined with `/`, as git spells a path. */
-const slashed = (rel) => rel.split(path.sep).join('/');
 
 /** Whether a root-relative path lies in a node_modules. */
 const inModules = (rel) => `/${rel}/`.includes('/node_modules/');
@@ -43,7 +41,7 @@ const relIn = (root, p) => {
   }
   const rel = path.relative(root, real);
   if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
-  return slashed(rel);
+  return relSlashed(root, real);
 };
 
 /**
@@ -287,14 +285,53 @@ const worktreeAdd = (root, dest) => {
 };
 
 /**
- * The worktree at `dest` gone from `root`'s list: removed by git, else the
+ * Every link at or under `at` unlinked, none entered: a junction, a folder or
+ * file link, a dangling one; `at` itself a link is unlinked alone, never read.
+ * A removal after it cannot follow one out of the copy.
+ * @param {string} at
+ * @throws {Error} `could not unlink <path> in the copy`, at the first that will not go
+ */
+const dropLinks = (at) => {
+  const stat = fs.lstatSync(at);
+  if (stat.isSymbolicLink()) {
+    try {
+      fs.unlinkSync(at);
+    } catch (err) {
+      throw new Error(`could not unlink ${at} in the copy`, { cause: err });
+    }
+  } else if (stat.isDirectory()) {
+    for (const name of fs.readdirSync(at)) dropLinks(path.join(at, name));
+  }
+};
+
+/**
+ * The copy `dir` removed whole, its links unlinked first (dropLinks), so the
+ * removal never deletes through one; a missing folder is no failure.
+ * @param {string} dir
+ * @throws {Error} dropLinks' line, nothing removed past the link; the removal's own error
+ */
+const removeCopy = (dir) => {
+  if (!present(dir)) return;
+  dropLinks(dir);
+  fs.rmSync(dir, { recursive: true, force: true });
+};
+
+/**
+ * The worktree at `dest` gone from `root`'s list: its links unlinked
+ * (dropLinks), then removed by git; else, or when a link would not go, the
  * folder deleted and the list pruned.
  * @param {string} root
  * @param {string} dest
  * @returns {boolean} false when the prune failed too, the worktree still listed
  */
 const worktreeRemove = (root, dest) => {
-  if (git(root, ['worktree', 'remove', '--force', dest]).status === 0) return true;
+  let unlinked = true;
+  try {
+    dropLinks(dest);
+  } catch {
+    unlinked = false;
+  }
+  if (unlinked && git(root, ['worktree', 'remove', '--force', dest]).status === 0) return true;
   try {
     fs.rmSync(dest, { recursive: true, force: true });
   } catch {
@@ -304,5 +341,5 @@ const worktreeRemove = (root, dest) => {
 };
 
 module.exports = {
-  copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, relIn,
+  copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, removeCopy, relIn,
 };

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // .github/scripts/ci-hooks.js <event> [repo]: ci.yml's ciSetup and ciPostInstall steps. Runs each
-// hooks.<event> entry of the repo's .workkit/settings.json (commandsOf) through `bash -c` from the
+// hooks.<event> entry of the repo's .workkit/settings.json (repoOwnSettings, commandsOf) through `bash -c` from the
 // repo root in order, on PATH's Node, not the kit's; the first failure names it and exits with its
 // code. No file or key runs nothing.
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('../../workflow/lib/run');
-const { readOrNull } = require('../../workflow/lib/read');
+const { repoOwnSettings } = require('../../workflow/lib/settings');
 const { isDir } = require('../../workflow/lib/lock');
 const { sayAs } = require('../../workflow/lib/say');
 const { codeOf } = require('../../workflow/lib/detach');
@@ -25,15 +25,9 @@ const out = (line) => fs.writeSync(1, `${line}\n`);
  * @returns {{entries: {command: string, local: boolean}[]}|{fault: string}}
  */
 const entriesOf = (root, event) => {
-  const text = readOrNull(path.join(root, SETTINGS));
-  if (text === null || text.trim() === '') return { entries: [] };
-  let settings;
-  try {
-    settings = JSON.parse(text);
-  } catch (err) {
-    return { fault: `${SETTINGS} is not valid JSON: ${err.message}` };
-  }
-  if (!isPlain(settings)) return { fault: `${SETTINGS} is not a JSON object` };
+  const read = repoOwnSettings(root);
+  if (read.fault) return read;
+  const { settings } = read;
   if (settings.hooks === undefined || settings.hooks === null) return { entries: [] };
   if (!isPlain(settings.hooks)) return { fault: `hooks in ${SETTINGS} is not an object` };
   if (settings.hooks[event] === undefined || settings.hooks[event] === null) return { entries: [] };

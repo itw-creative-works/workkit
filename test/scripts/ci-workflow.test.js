@@ -1,8 +1,8 @@
 /* eslint-disable no-console */
 // The kit's workflows: each parses, holds no plain value with a colon and no `run:` line
-// but a program start; checks.yml's triggers and jobs; ci.yml's Scope step gates the rest
-// and is checks.yml's but name and path; the hook lists around the install; the 60 minute
-// limits; every kit script runs on the kit's own Node ("$WORKKIT_NODE"), the repo on its own.
+// but a program start; the caller's name and jobs, the kit running it as rendered; ci.yml's
+// scope, suite and test jobs, the suite's steps in order; every kit script runs on the
+// kit's own Node ("$WORKKIT_NODE"), the repo on its own.
 
 const path = require('path');
 const fs = require('fs');
@@ -14,16 +14,17 @@ const {
 const {
   indentOf, isContent, block, inlineValue, listValue, listItems, unquote, plainColonLines, runLines,
 } = require('../lib/workflow-yaml');
+const { CALLER, kitCallerOn } = require('../lib/checks-template');
+const { relSlashed } = require('../../workflow/lib/platform');
 
 const ROOT = path.join(__dirname, '..', '..');
 const KIT_WORKFLOWS = path.join(ROOT, '.github', 'workflows');
-const WORKFLOW = path.join(KIT_WORKFLOWS, 'checks.yml');
 const CI = path.join(KIT_WORKFLOWS, 'ci.yml');
 // The kit's own workflows and the workflow templates it installs into a repo.
 const WORKFLOW_DIRS = [KIT_WORKFLOWS, path.join(ROOT, 'workflow', 'templates', 'github-workflows')];
 // Every workflow and template, as `{ rel, file }`, `rel` from the kit's root with `/`.
 const workflowFiles = () => WORKFLOW_DIRS.flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.yml'))
-  .map((f) => ({ rel: path.relative(ROOT, path.join(dir, f)).split(path.sep).join('/'), file: path.join(dir, f) })));
+  .map((f) => ({ rel: relSlashed(ROOT, path.join(dir, f)), file: path.join(dir, f) })));
 
 // Ruby's YAML is the real parser the kit reads with, so no dependency ships for it.
 const HAS_RUBY = spawnSync('ruby', ['-ryaml', '-e', ''], { timeout: SPAWN_DEADLINE }).status === 0;
@@ -44,7 +45,7 @@ const needsOf = (keyBlock) => {
 };
 
 // A reader of `jobs.<name>.<key>` blocks in `file`, each asserted present.
-const jobKey = (file = WORKFLOW) => {
+const jobKey = (file = CI) => {
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
   const jobs = block(lines, 'jobs', 0);
   assert.ok(jobs, `${path.basename(file)} has a top-level \`jobs:\``);
@@ -71,11 +72,34 @@ const parseSteps = (stepsBlock) => listItems(stepsBlock).map((item) => {
   const at = indentOf(item[0]);
   const withs = block(item, 'with', at);
   const step = Object.fromEntries(['name', 'id', 'if', 'run', 'uses'].map((k) => [k, valueOf(item, k, at)]));
-  return { ...step, nodeVersion: withs ? valueOf(withs, 'node-version', childIndent(withs)) : null };
+  return {
+    ...step,
+    nodeVersion: withs ? valueOf(withs, 'node-version', childIndent(withs)) : null,
+    path: withs ? valueOf(withs, 'path', childIndent(withs)) : null,
+  };
 });
 
-// ci.yml's `jobs.test.steps`, parsed.
-const ciSteps = () => parseSteps(jobKey(CI)('test', 'steps'));
+// ci.yml's `jobs.<job>.steps`, parsed.
+const ciSteps = (job) => parseSteps(jobKey(CI)(job, 'steps'));
+
+// A GitHub expression's text: unquoted, its `${{ }}` wrapper taken off when it has one.
+const exprOf = (value) => unquote(value).replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, '$1');
+
+// The value of `<key>.<child>` under ci.yml's `jobs.<job>`, as written.
+const nestedValue = (job, key, child) => {
+  const parent = jobKey(CI)(job, key);
+  const found = block(parent, child, childIndent(parent));
+  assert.ok(found, `jobs.${job}.${key} carries \`${child}\``);
+  return inlineValue(found);
+};
+
+// The top-level jobs of a workflow's lines, by name, in file order.
+const jobNames = (lines) => {
+  const jobs = block(lines, 'jobs', 0);
+  assert.ok(jobs, 'a top-level `jobs:`');
+  const at = childIndent(jobs);
+  return jobs.slice(1).filter((l) => isContent(l) && indentOf(l) === at).map((l) => unquote(l.trim().replace(/:.*$/, '')));
+};
 
 // Every job of `file` that has steps, as `{ job, steps }`.
 const stepJobs = (file) => {
@@ -153,20 +177,6 @@ const runFaults = (rel, text) => runLines(text).flatMap(({ line, text: shell }) 
   return faults.length ? [`${rel}:${line}: ${faults.join(', ')}: ${shell}`] : [];
 });
 
-// Every content line of the step with id scope in `jobs.<job>.steps` of `file`,
-// trimmed, its `name:` left out and the release-push.js argument as one fixed
-// word: the two parts the two copies spell apart.
-const scopeStep = (file, job) => {
-  const step = listItems(jobKey(file)(job, 'steps')).find((item) => {
-    const id = block(item, 'id', indentOf(item[0]));
-    return id && unquote(inlineValue(id)) === 'scope';
-  });
-  assert.ok(step, `${path.basename(file)} jobs.${job} has a step with id scope`);
-  const name = new RegExp(`^ {${indentOf(step[0])}}name:`);
-  return step.filter((line) => isContent(line) && !name.test(line))
-    .map((line) => line.trim().replace(/"[^"\s]*release-push\.js"|\S*release-push\.js/, 'RELEASE_PUSH')).join('\n');
-};
-
 describe('workflows: a plain value holding a colon', () => {
   test('names a run line whose plain value holds `: `, and only that line', () => {
     const text = 'jobs:\n  a:\n    steps:\n      - name: x\n        run: echo "a release push: no suite"\n';
@@ -223,7 +233,7 @@ describe('workflows: a run: line starts one program', () => {
 describe('workflows: a real YAML parse', () => {
   test('every kit workflow and installed workflow template parses as YAML', { skip: !HAS_RUBY && 'ruby with its YAML library does not run on this machine' }, () => {
     const files = WORKFLOW_DIRS.flatMap((dir) => fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))
-      .map((f) => path.relative(ROOT, path.join(dir, f)).split(path.sep).join('/')));
+      .map((f) => relSlashed(ROOT, path.join(dir, f))));
     assert.ok(files.length > 0, 'workflow files to parse');
     const res = run('ruby', ['-ryaml', '-e', RUBY_PARSE, ...files], { cwd: ROOT });
     assert.strictEqual(res.status, 0, `ruby exit (${res.stderr.trim()})`);
@@ -231,85 +241,107 @@ describe('workflows: a real YAML parse', () => {
   });
 });
 
-describe('checks.yml: the triggers', () => {
-  test('a push runs only on main; a pull request still runs', () => {
-    const lines = fs.readFileSync(WORKFLOW, 'utf8').split(/\r?\n/);
-    const on = block(lines, 'on', 0);
-    assert.ok(on, 'checks.yml has a top-level `on:`');
-    const triggers = childIndent(on);
-    assert.ok(block(on, 'pull_request', triggers), 'pull_request is still a trigger');
-    const push = block(on, 'push', triggers);
-    assert.ok(push, 'push is a trigger');
-    const filters = childIndent(push);
-    const branches = filters === -1 ? null : block(push, 'branches', filters);
-    assert.ok(branches, 'on.push carries `branches`');
-    assert.deepStrictEqual(listValue(branches), ['main'], 'on.push.branches');
+describe('the caller every repo runs, the kit included', () => {
+  test('the rendered caller is named workkit checks, its jobs checks, calling ci.yml@main, and release', () => {
+    const lines = CALLER.split(/\r?\n/);
+    const name = block(lines, 'name', 0);
+    assert.ok(name, `a top-level name:, got: ${CALLER}`);
+    assert.strictEqual(unquote(inlineValue(name)), 'workkit checks', 'the workflow\'s name');
+    assert.deepStrictEqual(jobNames(lines), ['checks', 'release'], 'its jobs');
+    const jobs = block(lines, 'jobs', 0);
+    const checks = block(jobs, 'checks', childIndent(jobs));
+    const uses = block(checks, 'uses', childIndent(checks));
+    assert.ok(uses, `jobs.checks carries uses:, got: ${checks.join('\n')}`);
+    assert.strictEqual(inlineValue(uses), 'itw-creative-works/workkit/.github/workflows/ci.yml@main', 'jobs.checks calls the kit\'s ci.yml at main');
+  });
+
+  test('the kit\'s .github/workflows holds workkit-checks.yml, byte for byte the caller rendered for the kit on main, and no checks.yml', () => {
+    assert.strictEqual(fs.readFileSync(path.join(KIT_WORKFLOWS, 'workkit-checks.yml'), 'utf8'), kitCallerOn('main'), 'the kit runs the caller as the heal writes it for the kit');
+    assert.strictEqual(fs.existsSync(path.join(KIT_WORKFLOWS, 'checks.yml')), false, 'and no suite of its own beside it');
+  });
+
+  test('the kit\'s .workkit/settings.json turns ci.windows on', () => {
+    const settings = JSON.parse(fs.readFileSync(path.join(ROOT, '.workkit', 'settings.json'), 'utf8'));
+    assert.strictEqual(settings.ci && settings.ci.windows, true, `ci.windows, got: ${JSON.stringify(settings.ci)}`);
   });
 });
 
-describe('checks.yml: the jobs', () => {
-  test('suite and changelog need scope and run only on its run answer; test needs scope and suite', () => {
-    const key = jobKey();
-    for (const name of ['suite', 'changelog']) {
-      assert.deepStrictEqual(needsOf(key(name, 'needs')), ['scope'], `jobs.${name}.needs`);
-      assert.strictEqual(inlineValue(key(name, 'if')), "needs.scope.outputs.run == 'true'", `jobs.${name}.if`);
-    }
-    assert.deepStrictEqual(needsOf(key('test', 'needs')).sort(), ['scope', 'suite'], 'jobs.test.needs');
+describe('ci.yml: the scope, suite and test jobs', () => {
+  test('its jobs are scope, suite, test and changelog; suite needs scope, runs on its run answer, a matrix over its os answer, 60 minutes, bash; test needs both and always runs', () => {
+    assert.deepStrictEqual(jobNames(fs.readFileSync(CI, 'utf8').split(/\r?\n/)).toSorted(), ['changelog', 'scope', 'suite', 'test'], 'ci.yml\'s jobs');
+    const key = jobKey(CI);
+    assert.deepStrictEqual(needsOf(key('suite', 'needs')), ['scope'], 'jobs.suite.needs');
+    assert.strictEqual(exprOf(inlineValue(key('suite', 'if'))), "needs.scope.outputs.run == 'true'", 'jobs.suite.if');
+    assert.strictEqual(nestedValue('suite', 'strategy', 'fail-fast'), 'false', 'jobs.suite.strategy.fail-fast');
+    const strategy = key('suite', 'strategy');
+    const matrix = block(strategy, 'matrix', childIndent(strategy));
+    assert.ok(matrix, `jobs.suite.strategy carries matrix:, got: ${strategy.join('\n')}`);
+    const os = block(matrix, 'os', childIndent(matrix));
+    assert.ok(os, `jobs.suite.strategy.matrix carries os:, got: ${matrix.join('\n')}`);
+    assert.strictEqual(exprOf(inlineValue(os)), 'fromJSON(needs.scope.outputs.os)', 'jobs.suite.strategy.matrix.os');
+    assert.strictEqual(exprOf(inlineValue(key('suite', 'runs-on'))), 'matrix.os', 'jobs.suite.runs-on');
+    assert.strictEqual(inlineValue(key('suite', 'timeout-minutes')), '60', 'jobs.suite.timeout-minutes');
+    const defaults = key('suite', 'defaults');
+    const runDefaults = block(defaults, 'run', childIndent(defaults));
+    assert.ok(runDefaults, `jobs.suite.defaults carries run:, got: ${defaults.join('\n')}`);
+    const shell = block(runDefaults, 'shell', childIndent(runDefaults));
+    assert.ok(shell && inlineValue(shell) === 'bash', `jobs.suite.defaults.run.shell is bash, got: ${runDefaults.join('\n')}`);
+    assert.deepStrictEqual(needsOf(key('test', 'needs')).toSorted(), ['scope', 'suite'], 'jobs.test.needs');
+    assert.strictEqual(exprOf(inlineValue(key('test', 'if'))), 'always()', 'jobs.test.if');
   });
 
-  test('release runs on a push only, with contents and actions write, calling the kit\'s own release.yml', () => {
-    const key = jobKey();
-    assert.strictEqual(inlineValue(key('release', 'if')), "github.event_name == 'push'", 'jobs.release.if');
-    const permissions = key('release', 'permissions');
-    const at = childIndent(permissions);
-    for (const scope of ['contents', 'actions']) {
-      const found = block(permissions, scope, at);
-      assert.ok(found, `jobs.release.permissions carries \`${scope}\``);
-      assert.strictEqual(inlineValue(found), 'write', `jobs.release.permissions.${scope}`);
-    }
-    assert.strictEqual(inlineValue(key('release', 'uses')), './.github/workflows/release.yml', 'jobs.release.uses');
-  });
-});
-
-describe("ci.yml: the release-push skip is decided before the repo's own setup", () => {
-  test('the Scope step (id scope) comes before Setup (hooks.ciSetup)', () => {
-    const steps = ciSteps();
-    const scope = steps.findIndex((s) => s.id === 'scope');
-    const setup = steps.findIndex((s) => s.name === 'Setup (hooks.ciSetup)');
-    assert.ok(scope >= 0, `a step with id scope, got: ${JSON.stringify(steps)}`);
-    assert.ok(setup >= 0, `a Setup (hooks.ciSetup) step, got: ${JSON.stringify(steps)}`);
-    assert.ok(scope < setup, `Scope (step ${scope}) before Setup (step ${setup})`);
+  test('the test job\'s one step exits 1 when the suite did not pass and the scope did not skip it', () => {
+    const steps = ciSteps('test');
+    assert.strictEqual(steps.length, 1, `one step, got: ${JSON.stringify(steps)}`);
+    assert.strictEqual(exprOf(steps[0].if || ''), "needs.suite.result != 'success' && (needs.scope.result != 'success' || needs.scope.outputs.run != 'false')", 'its condition');
+    assert.strictEqual(steps[0].run, 'exit 1', 'and it fails the job');
   });
 
-  test('Setup, Install dependencies, Post-install and Test each run only on the scope step\'s run answer', () => {
-    const steps = ciSteps();
-    for (const name of ['Setup (hooks.ciSetup)', 'Install dependencies', 'Post-install (hooks.ciPostInstall)', 'Test']) {
-      const step = steps.find((s) => s.name === name);
-      assert.ok(step, `a ${name} step, got: ${JSON.stringify(steps)}`);
-      assert.strictEqual(step.if, "steps.scope.outputs.run == 'true'", `${name}: if`);
-    }
-  });
-
-  test('ci.yml\'s scope step is checks.yml\'s whole step, its name and the release-push.js path aside', () => {
-    const ci = scopeStep(CI, 'test');
-    assert.notStrictEqual(ci, '', 'ci.yml scope step has content lines');
-    assert.strictEqual(ci, scopeStep(WORKFLOW, 'scope'), 'ci.yml scope step against checks.yml');
-  });
-});
-
-describe('ci.yml: a repo\'s two hook lists', () => {
-  test('the steps run setup, install, post-install, test, each hook step running ci-hooks.js with its own event', () => {
-    const steps = ciSteps();
+  test('the suite job: Configure git sets core.autocrlf false before the checkout, Long-form temp dir runs on Windows alone before the install, then Setup, Install, Post-install and Test, none gated on the scope answer', () => {
+    const steps = ciSteps('suite');
+    const names = JSON.stringify(steps.map((s) => s.name || s.uses));
+    const configure = steps.findIndex((s) => s.name === 'Configure git');
+    const checkout = steps.findIndex((s) => (s.uses || '').startsWith('actions/checkout@'));
+    assert.ok(configure >= 0 && checkout > configure, `Configure git (step ${configure}) before the checkout (step ${checkout}), got: ${names}`);
+    assert.ok((steps[configure].run || '').split('\n').includes('git config --global core.autocrlf false'), `Configure git turns autocrlf off, got: ${steps[configure].run}`);
+    const temp = steps.findIndex((s) => s.name === 'Long-form temp dir');
+    assert.ok(temp >= 0 && kitCalls(steps[temp]).some((c) => c.script === 'ci-env.js' && c.arg === 'temp'), `Long-form temp dir runs ci-env.js temp, got: ${names}`);
+    assert.match(exprOf(steps[temp].if || ''), /windows/i, 'Long-form temp dir runs on Windows alone');
     const order = ['Setup (hooks.ciSetup)', 'Install dependencies', 'Post-install (hooks.ciPostInstall)', 'Test'];
     const at = order.map((name) => steps.findIndex((s) => s.name === name));
-    assert.ok(at.every((i) => i >= 0), `each of ${order.join(', ')}, got: ${JSON.stringify(steps.map((s) => s.name))}`);
+    assert.ok(at.every((i) => i >= 0), `each of ${order.join(', ')}, got: ${names}`);
     assert.ok(at.every((i, n) => n === 0 || at[n - 1] < i), `in that order, got steps ${at.join(', ')}`);
+    assert.ok(temp < at[1], `the temp dir (step ${temp}) before Install dependencies (step ${at[1]})`);
+    for (const i of at) assert.strictEqual(steps[i].if, null, `${steps[i].name}: no if:, the job's own holds the scope answer`);
     assert.strictEqual(hooksEvent(steps[at[0]]), 'ciSetup', `Setup runs ci-hooks.js ciSetup, got: ${steps[at[0]].run}`);
     assert.strictEqual(hooksEvent(steps[at[2]]), 'ciPostInstall', `Post-install runs ci-hooks.js ciPostInstall, got: ${steps[at[2]].run}`);
   });
+
+  test('the suite job\'s concurrency group holds matrix.os, so one run\'s legs never cancel each other', () => {
+    const concurrency = jobKey(CI)('suite', 'concurrency');
+    const group = block(concurrency, 'group', childIndent(concurrency));
+    const value = group ? inlineValue(group) : inlineValue(concurrency);
+    assert.ok(value.includes('matrix.os'), `jobs.suite.concurrency's group, got: ${concurrency.join('\n')}`);
+  });
+
+  test('the scope job: Scope runs release-push.js and Runners ci-os.js, both on "$WORKKIT_NODE" after the lts/* setup, and the job answers run and os', () => {
+    const steps = ciSteps('scope');
+    const kitNode = steps.findIndex(isKitNode);
+    for (const [name, id, script] of [['Scope', 'scope', 'release-push.js'], ['Runners', 'os', 'ci-os.js']]) {
+      const at = steps.findIndex((s) => s.name === name);
+      assert.ok(at >= 0, `a ${name} step, got: ${JSON.stringify(steps.map((s) => s.name))}`);
+      assert.strictEqual(steps[at].id, id, `${name}: its id`);
+      assert.ok(kitCalls(steps[at]).some((c) => c.script === script && onKitNode(c)), `${name} starts ${script} on "$WORKKIT_NODE", got: ${steps[at].run}`);
+      assert.ok(kitNode >= 0 && kitNode < at, `the lts/* setup (step ${kitNode}) before ${name} (step ${at})`);
+    }
+    const outputs = jobKey(CI)('scope', 'outputs');
+    const at = childIndent(outputs);
+    const keys = outputs.slice(1).filter((l) => isContent(l) && indentOf(l) === at).map((l) => l.trim().replace(/:.*$/, ''));
+    assert.deepStrictEqual(keys.toSorted(), ['os', 'run'], 'jobs.scope.outputs');
+  });
 });
 
-describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo on its own', () => {
+describe('ci.yml: the kit\'s scripts on the kit\'s Node, the repo on its own', () => {
   test('in each job that starts a kit script, setup-node at lts/* comes before the first one', () => {
     const seen = [];
     for (const file of fs.readdirSync(KIT_WORKFLOWS).filter((f) => f.endsWith('.yml')).map((f) => path.join(KIT_WORKFLOWS, f))) {
@@ -322,43 +354,43 @@ describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo
         assert.ok(kitNode >= 0 && kitNode < first, `${where}: the lts/* setup (step ${kitNode}) before the first kit script (step ${first})`);
       }
     }
-    for (const where of ['ci.yml jobs.test', 'checks.yml jobs.scope', 'changelog.yml jobs.changelog']) {
+    for (const where of ['ci.yml jobs.scope', 'ci.yml jobs.suite', 'changelog.yml jobs.changelog']) {
       assert.ok(seen.includes(where), `${where} starts a kit script, got: ${JSON.stringify(seen)}`);
     }
   });
 
-  test('ci.yml jobs.test and checks.yml jobs.scope write WORKKIT_NODE after the lts/* setup, before the first script on it and any later setup-node', () => {
-    for (const [file, job] of [[CI, 'test'], [WORKFLOW, 'scope']]) {
-      const steps = parseSteps(jobKey(file)(job, 'steps'));
+  test('ci.yml jobs.scope and jobs.suite write WORKKIT_NODE after the lts/* setup, before the first script on it and any later setup-node', () => {
+    for (const job of ['scope', 'suite']) {
+      const steps = ciSteps(job);
       const kitNode = steps.findIndex(isKitNode);
       const sets = steps.findIndex(setsKitNode);
       const first = steps.findIndex((s) => kitCalls(s).some(onKitNode));
       const nextSetup = steps.findIndex((s, i) => i > kitNode && isSetupNode(s));
       const at = `the lts/* setup ${kitNode}, the ci-env.js node step ${sets}, the first script on "$WORKKIT_NODE" ${first}, the next setup-node ${nextSetup}`;
-      assert.ok(kitNode >= 0 && sets > kitNode && first > sets && (nextSetup === -1 || nextSetup > sets), `${path.basename(file)} jobs.${job}: ${at}`);
+      assert.ok(kitNode >= 0 && sets > kitNode && first > sets && (nextSetup === -1 || nextSetup > sets), `ci.yml jobs.${job}: ${at}`);
     }
   });
 
-  test('ci-env.js node starts on PATH\'s node, every kit script after it on "$WORKKIT_NODE", and ci.yml starts all six', () => {
+  test('ci-env.js node starts on PATH\'s node, every kit script after it on "$WORKKIT_NODE", and ci.yml starts all seven', () => {
     const wrong = [];
-    for (const [file, job] of [[CI, 'test'], [WORKFLOW, 'scope']]) {
-      const steps = parseSteps(jobKey(file)(job, 'steps'));
+    for (const job of ['scope', 'suite']) {
+      const steps = ciSteps(job);
       const sets = steps.findIndex(setsKitNode);
       steps.forEach((step, at) => {
         for (const call of kitCalls(step)) {
           const writes = call.script === 'ci-env.js' && call.arg === 'node';
           const fine = writes ? call.starter === 'node' && at === sets : at > sets && onKitNode(call);
-          if (!fine || !call.script.endsWith('.js')) wrong.push(`${path.basename(file)} jobs.${job} ${step.name || step.id}: ${call.starter} ${call.script}`);
+          if (!fine || !call.script.endsWith('.js')) wrong.push(`ci.yml jobs.${job} ${step.name || step.id}: ${call.starter} ${call.script}`);
         }
       });
     }
     assert.deepStrictEqual(wrong, [], 'kit scripts started on the wrong Node, or not a .js file');
-    const scripts = [...new Set(ciSteps().flatMap((s) => kitCalls(s).map((c) => c.script)))].sort();
-    assert.deepStrictEqual(scripts, ['ci-env.js', 'ci-hooks.js', 'ci-install.js', 'ci-node-version.js', 'ci-test.js', 'release-push.js'], 'the kit scripts ci.yml starts');
+    const scripts = [...new Set(['scope', 'suite'].flatMap((job) => ciSteps(job).flatMap((s) => kitCalls(s).map((c) => c.script))))].sort();
+    assert.deepStrictEqual(scripts, ['ci-env.js', 'ci-hooks.js', 'ci-install.js', 'ci-node-version.js', 'ci-os.js', 'ci-test.js', 'release-push.js'], 'the kit scripts ci.yml starts');
   });
 
-  test('checks.yml jobs.scope checks out on every event, before the scope step starts release-push.js from the workspace', () => {
-    const steps = parseSteps(jobKey(WORKFLOW)('scope', 'steps'));
+  test('ci.yml jobs.scope checks out on every event, before the scope step starts release-push.js from the workspace', () => {
+    const steps = ciSteps('scope');
     const scope = steps.findIndex((s) => s.id === 'scope');
     const checkout = steps.findIndex((s) => (s.uses || '').startsWith('actions/checkout@'));
     assert.ok(scope >= 0 && kitCalls(steps[scope]).some((c) => c.script === 'release-push.js'), `the scope step starts release-push.js, got: ${JSON.stringify(steps)}`);
@@ -366,8 +398,8 @@ describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo
     assert.strictEqual(steps[checkout].if, null, 'the checkout\'s if: a pull request reaches the scope step too, and its script must be there');
   });
 
-  test('ci.yml sets up the Node ci-node-version.js names after the kit\'s, before the repo\'s hooks and install', () => {
-    const steps = ciSteps();
+  test('ci.yml jobs.suite sets up the Node ci-node-version.js names after the kit\'s, before the repo\'s hooks and install', () => {
+    const steps = ciSteps('suite');
     const named = steps.findIndex((s) => kitCalls(s).some((c) => c.script === 'ci-node-version.js'));
     assert.ok(named >= 0 && Boolean(steps[named].id), `a step with an id starting ci-node-version.js, got: ${JSON.stringify(steps)}`);
     const repoNode = steps.findIndex((s) => isSetupNode(s) && (s.nodeVersion || '').includes(`steps.${steps[named].id}.outputs.`));
@@ -380,9 +412,37 @@ describe('ci.yml and checks.yml: the kit\'s scripts on the kit\'s Node, the repo
   });
 });
 
-describe('workflows: a hung run ends at a time limit', () => {
-  test('ci.yml jobs.test and checks.yml jobs.suite each end after 60 minutes', () => {
-    assert.strictEqual(inlineValue(jobKey(CI)('test', 'timeout-minutes')), '60', 'ci.yml jobs.test.timeout-minutes');
-    assert.strictEqual(inlineValue(jobKey(WORKFLOW)('suite', 'timeout-minutes')), '60', 'checks.yml jobs.suite.timeout-minutes');
+describe('the kit\'s workflows: main\'s kit in every other repo, the commit under test in the kit\'s own', () => {
+  // The kit's own repo is the workspace holding the file isKitCheckout reads, never a repo name.
+  const { KIT_FILE } = require(path.join(ROOT, 'workflow', 'lib', 'repo.js'));
+  const OTHER = `hashFiles('${KIT_FILE}') == ''`;
+  const KIT = `hashFiles('${KIT_FILE}') != ''`;
+
+  test('the kit file is workflow/workkit.js, the kit\'s command, a file this checkout holds', () => {
+    assert.strictEqual(KIT_FILE, 'workflow/workkit.js');
+    assert.ok(fs.statSync(path.join(ROOT, KIT_FILE)).isFile(), `${KIT_FILE} is a file of the kit`);
   });
+  const CLONE = 'git clone --depth 1 https://github.com/itw-creative-works/workkit.git "$RUNNER_TEMP/workkit-kit"';
+  const table = [
+    ['ci.yml', 'scope', '"$RUNNER_TEMP/workkit-kit"'],
+    ['ci.yml', 'suite', '"$RUNNER_TEMP/workkit-kit"'],
+    ['release.yml', 'release', '"$RUNNER_TEMP/workkit-kit"'],
+    ['changelog.yml', 'changelog', '.workkit-kit'],
+  ];
+
+  for (const [file, job, dir] of table) {
+    test(`${file} jobs.${job}: main's kit when the workspace holds no kit file, a worktree of the checkout at ${dir} when it does, both after the workspace's checkout and before the first kit script`, () => {
+      const { steps } = stepJobs(path.join(KIT_WORKFLOWS, file)).find((j) => j.job === job);
+      const names = JSON.stringify(steps.map((s) => s.name || s.uses));
+      const checkout = steps.findIndex((s) => (s.uses || '').startsWith('actions/checkout@') && s.if === null && s.path === null);
+      const other = steps.findIndex((s) => exprOf(s.if || '') === OTHER);
+      const kit = steps.findIndex((s) => exprOf(s.if || '') === KIT);
+      const first = steps.findIndex((s) => kitCalls(s).length > 0);
+      assert.ok(checkout >= 0 && other > checkout && kit > checkout, `the checkout ${checkout} before main's kit ${other} and the kit's own ${kit}, got: ${names}`);
+      assert.ok(first > other && first > kit, `both before the first kit script ${first}, got: ${names}`);
+      if (file === 'changelog.yml') assert.strictEqual(steps[other].uses, 'actions/checkout@v5', 'main\'s kit, checked out by the action');
+      else assert.strictEqual(steps[other].run, CLONE, 'main\'s kit, a shallow clone');
+      assert.strictEqual(steps[kit].run, `git worktree add --detach ${dir}`, 'the kit\'s own: the commit the workspace holds');
+    });
+  }
 });

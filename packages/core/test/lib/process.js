@@ -7,7 +7,6 @@
 
 import fs from 'node:fs';
 import { AssertionError } from 'node:assert';
-import { ended } from './proc-state.js';
 
 /**
  * The cap every spawn a suite makes carries (`timeout:` on spawnSync, the
@@ -36,16 +35,8 @@ export const PIPE_GRACE_MS = 1000;
  */
 export const waitTimedOut = (err) => err.cause instanceof AssertionError;
 
-/**
- * Whether <pid> names a live process this user may signal; false for anything
- * but a positive integer, since 0 or a negative pid reaches a whole group, and
- * for a process that ended and is not yet collected.
- */
-export const alive = (pid) => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); } catch { return false; }
-  return !ended(pid);
-};
+// Whether <pid> names a live process: the kit's one rule, read through the packed proc-state.
+export { alive } from './proc-state.js';
 
 /** The pid a script wrote to <file>, as a number. */
 export const readPid = (file) => Number(fs.readFileSync(file, 'utf8').trim());

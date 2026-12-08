@@ -1,20 +1,36 @@
 /**
- * hooks/mods/addon.js: manager:addon's personal add-on, the text of the
- * machine folder's agents/<name>.md stacked onto a `workkit:<name>` spawn
- * (docs/agents.md § Personal add-ons).
+ * hooks/mods/addon.js: manager:addon's add-on, the text stacked onto a
+ * `workkit:<name>` spawn from two layers, the repo's committed
+ * `.workkit/agents/<name>.md` first and the machine folder's `agents/<name>.md`
+ * under it, the first holding text winning whole (docs/agents.md § Personal add-ons).
  */
 
+import { ADDONS_DIR } from './settings.js';
 import { chomp } from './text.js';
 
 /**
- * Where a spawn's add-on lives, or null for a type that is not `workkit:<name>`.
+ * A spawn's add-on files in the order tried, the repo's then the machine's;
+ * none for a type that is not `workkit:<name>`.
+ * @param {string} root the repo root
  * @param {string} userDir the machine folder (userDir in ./log.js)
  * @param {string} agentType the spawn's agent type
+ * @returns {string[]}
+ */
+export function addonPaths(root, userDir, agentType) {
+  const match = /^workkit:(.+)$/.exec(String(agentType ?? ''));
+  return match ? [`${root}/${ADDONS_DIR}/${match[1]}.md`, `${userDir}/agents/${match[1]}.md`] : [];
+}
+
+/**
+ * The kit's agent file an add-on entry would name, `<kit>/agents/<name>.md`,
+ * or null for an entry that is no `<name>.md` with no slash; the caller asks
+ * whether it is there, the one test of an add-on's name.
+ * @param {string} kit the kit root
+ * @param {string} entry the entry's name inside `.workkit/agents/`
  * @returns {string|null}
  */
-export function addonPath(userDir, agentType) {
-  const match = /^workkit:(.+)$/.exec(String(agentType ?? ''));
-  return match ? `${userDir}/agents/${match[1]}.md` : null;
+export function kitAgentFile(kit, entry) {
+  return /^[^/\\]+\.md$/.test(String(entry ?? '')) ? `${kit}/agents/${entry}` : null;
 }
 
 /**

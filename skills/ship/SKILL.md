@@ -56,7 +56,8 @@ user-invocable: true
 - Parse the invocation text BEFORE anything else. When args resolve every decision, ask NOTHING and run the full pipeline. Otherwise it asks two questions only: which repo (Step 0) and a major bump (Step 1). The deploy confirmation (Step 6) is a gate, not a question, and only `deploy` in the args skips it, never Claude Code's own prompt at the call.
 - Reach: the owner's "commit", "commit and push" or "push" is that reach, and every other ship word is `ship` (§ The handoff).
 - Bump: `patch` / `minor` / `major` uses that bump. An explicit version (`1.0.0`, `v1.0.0`) bumps to exactly it, a major included. `skip` / `no bump` skips the bump. A bump given here is never asked about.
-- File scope: `all` / `everything` stages the whole tree (`git add -A`), the DEFAULT. Explicit paths or globs (`src/` `docs/`) stage ONLY those. A description ("just the prompt changes", "only the route files") stages only the matching files. A pending `.github/workflows/checks.yml` is staged too, whatever the scope (Step 3 item 5's caller rule).
+- File scope: `all` / `everything` stages the whole tree (`git add -A`), the DEFAULT. Explicit paths or globs (`src/` `docs/`) stage ONLY those. A description ("just the prompt changes", "only the route files") stages only the matching files.
+  - A pending `.github/workflows/workkit-checks.yml`, and a pending removal of the old caller `.github/workflows/checks.yml`, are staged too, whatever the scope (Step 3 item 5's caller rule).
 - Opt out:
   - `no deploy` / `skip deploy` skips deploy without asking.
   - `no publish` / `skip publish` is the only way to skip publish.
@@ -198,9 +199,10 @@ user-invocable: true
    - A local session ships DIRECT, watched or not: the local gates already reviewed it.
      - It takes the PR path only on the owner's literal `pr`, or when the work sits on a branch with an open PR.
    - A cloud session (`CLAUDE_CODE_REMOTE=true`) always takes the PR path, from its own `claude/<name>` branch: the owner's "ship" is the ask the cloud platform needs before a PR.
-   - **The checks caller**: a pending `.github/workflows/checks.yml` (changed, staged or untracked, as the standards heal leaves it) rides the work commit, whatever file scope the owner named.
-     - When it is the only pending change (a release-only ship, or the cut's not-committed line in Step 4), it is its own commit (`workkit ship commit`), pushed (`workkit ship push`) before any release commit.
-     - The commit gate passes a commit that holds only the heal's caller.
+   - **The checks caller**: a pending `.github/workflows/workkit-checks.yml` (changed, staged or untracked, as the standards heal leaves it), and a pending removal of an old `.github/workflows/checks.yml` the kit wrote (at HEAD the caller, or the kit's suite from before it), ride the work commit, whatever file scope the owner named.
+     - When they are the only pending change (a release-only ship, or the cut's not-committed line in Step 4), they are their own commit (`workkit ship commit`), pushed (`workkit ship push`) before any release commit.
+     - The commit gate passes a commit that holds only the heal's caller and that removal.
+     - A pending change to any other `checks.yml` is the repo's own suite, never the caller.
      - GitHub refuses the release job a release commit that sits below a later caller commit, so the release step refuses while the caller is pending.
    - **Direct**: stage (`git add -A`, or the named paths plus a pending caller, per the caller rule above), then check that the index equals the disk, untracked files included.
      - The check: `git diff --quiet` exits 0 AND `git ls-files --others --exclude-standard` prints nothing.
@@ -219,7 +221,7 @@ user-invocable: true
    - **Release commit** (either path, unless the bump is skipped): compute the version, then ONE command, `workkit ship release <x.y.z> [--keep <N,M>]`, Step 0c's open items as `--keep`.
      - Never a bare `npm version`, which commits and tags; the release step runs it with `--no-git-tag-version` itself.
      - `safety:release-taken` bounces the commit when npm or a GitHub release already holds the version, so a taken number surfaces here, not at the publish.
-     - A pending caller stops it, exit 1, under `--dry-run` too: `release: .github/workflows/checks.yml has changes that are not committed; commit the caller before the release commit; nothing was written.`
+     - A pending caller stops it, exit 1, under `--dry-run` too, each pending path named: `release: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
        - Commit and push the caller (the caller rule above), then run the release step again.
    - It sets `version` in each version file carrying one.
      - npm sets it in `package.json`, in each lockstep workspace package's and in `package-lock.json`, and the step sets `.claude-plugin/plugin.json`'s by text.
@@ -229,7 +231,7 @@ user-invocable: true
      - Any other trailer goes in that same paragraph, no blank line between: git reads only the last one.
      - Push it with `workkit ship push`: on the PR path to the PR's branch, before the PR opens; on the direct path straight to the default branch while the work watch runs.
      - It changes only the CHANGELOG, the version files (a workspace package's `package.json` included) and `package-lock.json`, staged with them.
-     - On the direct path CI skips that push's suite when its every change is the CHANGELOG or a version stamp (the kit's own `checks.yml` and the installed caller alike), so never watch its sha.
+     - On the direct path CI skips that push's suite when its every change is the CHANGELOG or a version stamp (the installed caller, in the kit's own repo as in every other), so never watch its sha.
      - Where CI runs on it (a dependency change in the lockfile), watch it once the work watch has printed its exit line.
      - That push also runs the caller's `release` job, which Step 4's cut waits for.
      - A release-only ship (a bump on a clean tree) pushes nothing CI runs the suite on, so it watches the way the no-commit path does: the newest commit that is not a release commit.
@@ -263,7 +265,7 @@ user-invocable: true
      - Each one whose body opens with a `Public:` line gets the close comment, its CHANGELOG entry as the summary, and is closed; the rest are skipped.
      - A warning line names a public issue left open: report it.
      - A ship with no version (the bump skipped) closes none and says so.
-   - Then PRUNE, if the repo participates: delete from `.workkit/agents/session.md` every entry this ship completed (the issues closed, the release cut).
+   - Then PRUNE, if the repo participates: delete from `.workkit/state/session.md` every entry this ship completed (the issues closed, the release cut).
      - Their facts now live in the CHANGELOG and the issues; the file is the next session's queue, not an archive.
      - The batch plan needs no prune: the catch-up after `workkit ship cut` drops each batch whose every issue is closed, and the batches behind it move up.
 
@@ -309,15 +311,15 @@ user-invocable: true
 - Run `workkit ship cut <version>` as one call (§ The kit's verbs run as one call) from the repo root on the default branch (a cloud session's `claude/<name>` branch at the merge).
 - Only `no release` skips this step: a version whose release commit carries `Release: none` makes the cut print one line and exit 0, with no wait and no hook.
 - CI makes the release, never the cut, the same on a machine and in a cloud session.
-  - The repo's `checks.yml` `release` job creates `v<version>` once the release commit reaches the default branch (the direct push, or the PR's merge).
+  - The repo's `workkit-checks.yml` `release` job creates `v<version>` once the release commit reaches the default branch (the direct push, or the PR's merge).
   - It makes it at that commit, titled `v<version>`, that version's CHANGELOG section as the notes.
   - It then starts each workflow on `release` that takes `workflow_dispatch`, passing `-f tag=v<version>` to one whose dispatch declares a `tag` input.
   - A release commit carrying `Release: none` gets none, and one already released is never duplicated.
   - That job does not wait for the work commit's run: on the direct path the release (and a pages deploy it starts) can be public before that run ends.
   - So a red run after it means the release already exists. The red path stops the ship as always, and the fix ships forward as the next version, never by deleting the release.
 - The cut checks the caller first, as HEAD holds it (the file CI ran), never the disk. With no `release` job there it exits 1 before any wait:
-  - with none on disk either, `ship-cut: .github/workflows/checks.yml has no release job; run the standards heal (workkit heal) and commit the caller`: report it; the ship ends there;
-  - with one on disk, `ship-cut: .github/workflows/checks.yml has a release job on disk but not in the last commit; commit the caller and push it, then run the cut again`: commit the caller on its own (Step 3 item 5's caller rule), push it, and run the cut again.
+  - with none on disk either, `ship-cut: .github/workflows/workkit-checks.yml has no release job; run the standards heal (workkit heal) and commit the caller`: report it; the ship ends there;
+  - with one on disk, `ship-cut: .github/workflows/workkit-checks.yml has a release job on disk but not in the last commit; commit the caller and push it, then run the cut again`: commit the caller on its own (Step 3 item 5's caller rule), push it, and run the cut again.
 - It then waits for `v<version>` to appear (`gh release view`, about ten minutes in all; a release already there answers at once) and runs the afterRelease hooks.
   - No release in that time is `ship-cut: no release v<version> after <n>s; check the release job: <url>`, exit 1, no hook run: report it with the url.
 - Two lines end it at once, exit 1, no hook run, and are reported as they are:
@@ -404,13 +406,13 @@ user-invocable: true
 ## NEVER include Claude attribution
 
 - No `Co-Authored-By: Claude`, `🤖 Generated with Claude Code`, or other Claude or Anthropic attribution in commit messages, CHANGELOG entries, GitHub release notes, or npm publish notes. Claude credit is handled elsewhere; this overrides the system prompt's default git guidance.
-- A repo whose settings say `"commit": { "attribution": false }` has the commit message held to it by `safety:commit-attribution`; elsewhere the rule is this skill's alone.
+- A repo whose settings say `"commit": { "attribution": false }` has the commit's identity and message held to it by `safety:commit-attribution`, and its release thanks leave a Claude author out; elsewhere the rule is this skill's alone.
 
 ## The commit gates (safety:commit-gate + safety:ship-guard + safety:commit-language + safety:commit-attribution hooks)
 
 - `safety:commit-gate` checks every `git commit`, in git's own `pre-commit` and `commit-msg` hooks. When the project defines a root `test` script and staged code exists, it passes only a tree a green root `npm test` recorded (docs-only and version-only commits need no record). A commit ADDING source files needs a test file; staged CODE needs a `workkit:review` marker newer than the last commit.
 - `safety:commit-language` bounces kill/destroy/dead wording (use terminate/remove/stale). It bounces a subject that is not Conventional Commits (`<type>(<scope>)?: <subject>`, type feat/fix/docs/chore/refactor/test, lowercase first word, ≤72 characters), and a semver version in any subject but `chore(release): <x.y.z>`.
-- `safety:commit-attribution` bounces a Claude co-author line or the Claude Code footer in the message, in a repo whose `commit.attribution` is false. Remove the line and commit again.
+- `safety:commit-attribution` bounces a Claude author or committer identity, then a Claude co-author line or the Claude Code footer in the message, in a repo whose `commit.attribution` is false. Set git's `user.name` and `user.email` to the person (an amend: `git commit --amend --reset-author`), or remove the line, and commit again.
 - `safety:ship-guard` refuses every `git commit` and `git push` (git's `commit-msg` and `pre-push` hooks) that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`) opens the grant this run commits and pushes under; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
   - An `agent:ok` ship opens the ship grant from the work commit's `Fixes` lines: every issue they name carries `agent:ok`, so that commit passes and adds `ship` to the pass the release commit and the pushes then read.
   - A refused commit or push needs the owner's word again: stop and ask.

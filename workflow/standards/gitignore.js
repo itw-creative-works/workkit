@@ -1,13 +1,15 @@
 /**
  * workflow/standards/gitignore.js: the heals that touch .gitignore and the
  * local working files: `.workkit/` untracked except the committed
- * settings.json, the basics every repo ignores, and the session files seeded
- * from their templates. Steps of the heal, run in the repo root.
+ * settings.json and the add-ons in `.workkit/agents/`, the basics every repo
+ * ignores, and the session files seeded from their templates. Steps of the
+ * heal, run in the repo root.
  * Usage: const { ensureWorkflowIgnored, ensureLocalFile } = require('./gitignore');
  */
 
 const fs = require('fs');
 const path = require('path');
+const { ADDONS_DIR, SESSION_FILE } = require('../../hooks/mods/settings.js');
 const { gitIn } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
@@ -41,31 +43,66 @@ const appendGitignoreBlock = (comment, lines) => {
   fs.appendFileSync(GITIGNORE, `${lead}# ${comment}\n${lines.map((line) => `${line}\n`).join('')}`);
 };
 
+// The kit's block: `.workkit/` ignored but settings.json and the add-ons, its comment, and the old comment it replaces.
+const WORKFLOW_LINES = [`${WORKKIT_DIR}/*`, `!${REPO_SETTINGS}`, `!${ADDONS_DIR}/`, `${ADDONS_DIR}/*`, `!${ADDONS_DIR}/*.md`];
+const WORKFLOW_COMMENT = "Workflow state (workflow spec): settings.json and the agents' add-ons are committed";
+const OLD_COMMENT = '# Workflow state (workflow spec): only settings.json is committed';
+
+// The probes the outcome is judged by: the first three ignored, the last two not.
+const ADDON_PROBE = `${ADDONS_DIR}/worker.md`;
+const IGNORED_PROBES = [`${WORKKIT_DIR}/capture.md`, SESSION_FILE, `${ADDONS_DIR}/batch.json`];
+const KEPT_PROBES = [REPO_SETTINGS, ADDON_PROBE];
+
+// A kept file a pattern still ignores, named with that pattern, flags the run.
+const flagStillIgnored = (run, file, why) => {
+  if (!ignored(run.root, file)) return;
+  const res = gitIn(run.root, ['check-ignore', '-v', '--', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const offender = (res.stdout ?? '').split('\n')[0];
+  flag(run, `gitignore: ${file} is STILL ignored by [${offender}]; remove or repair that pattern so ${why} can be committed`);
+};
+
 /**
- * `.workkit/` stays untracked but for the committed settings.json, judged by
- * outcome through git check-ignore (`workflow/README.md` § How it is reached).
- * A pattern that still ignores the opt-in file is named and flags the run.
+ * The missing kit lines written: right after `!.workkit/settings.json` when it
+ * follows `.workkit/*`, keeping the block one block, else appended as the
+ * commented block; the kit's old comment line becomes the new one.
+ * @param {string[]} missing the kit lines the file lacks
+ */
+const writeWorkflowLines = (missing) => {
+  const rows = (readOrNull(GITIGNORE) ?? '').split('\n');
+  const cr = rows.some((row) => row.endsWith('\r')) ? '\r' : '';
+  const bare = rows.map((row) => row.replace(/\r$/, ''));
+  const top = bare.indexOf(WORKFLOW_LINES[0]);
+  const at = bare.indexOf(WORKFLOW_LINES[1]);
+  const inBlock = top !== -1 && at > top;
+  const kept = rows.map((row, i) => (bare[i] === OLD_COMMENT ? `# ${WORKFLOW_COMMENT}${cr}` : row));
+  if (inBlock) kept.splice(at + 1, 0, ...missing.map((line) => `${line}${cr}`));
+  if (kept.join('\n') !== rows.join('\n')) fs.writeFileSync(GITIGNORE, kept.join('\n'));
+  if (!inBlock) appendGitignoreBlock(WORKFLOW_COMMENT, missing);
+};
+
+/**
+ * `.workkit/` stays untracked but for the committed settings.json and the
+ * add-ons, judged by outcome through git check-ignore (`workflow/README.md`
+ * § How it is reached). A pattern that still ignores the opt-in file or an
+ * add-on is named and flags the run.
  * @param {{root: string, needsAttention: boolean}} run
  */
 const ensureWorkflowIgnored = (run) => {
-  if (ignored(run.root, `${WORKKIT_DIR}/capture.md`) && !ignored(run.root, REPO_SETTINGS)) {
+  if (IGNORED_PROBES.every((file) => ignored(run.root, file)) && !KEPT_PROBES.some((file) => ignored(run.root, file))) {
     skip(`gitignore: ${WORKKIT_DIR}/ already ignored`);
     return;
   }
 
   // Only the lines that are missing, so a re-run never duplicates them.
-  const present = gitignoreLines();
-  const lines = [`${WORKKIT_DIR}/*`, `!${REPO_SETTINGS}`].filter((line) => !present.includes(line));
-  if (lines.length > 0) {
-    appendGitignoreBlock('Workflow state (workflow spec): only settings.json is committed', lines);
+  const present = gitignoreLines().map((line) => line.replace(/\r$/, ''));
+  const missing = WORKFLOW_LINES.filter((line) => !present.includes(line));
+  if (missing.length > 0) {
+    writeWorkflowLines(missing);
     ok(`gitignore: added ${WORKKIT_DIR}/`);
   }
 
-  if (ignored(run.root, REPO_SETTINGS)) {
-    const res = gitIn(run.root, ['check-ignore', '-v', '--', REPO_SETTINGS], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const offender = (res.stdout ?? '').split('\n')[0];
-    flag(run, `gitignore: ${REPO_SETTINGS} is STILL ignored by [${offender}]; remove or repair that pattern so the opt-in file can be committed`);
-  }
+  flagStillIgnored(run, REPO_SETTINGS, 'the opt-in file');
+  flagStillIgnored(run, ADDON_PROBE, "the repo's add-ons");
 };
 
 /**
@@ -103,16 +140,14 @@ const ensureGitignoreBasics = () => {
 
 /**
  * A local working file seeded from its template, never over one with content,
- * so an empty or truncated file gets its sections back. `dest` places it under
- * `.workkit/` when that differs from the template's name; a missing template
- * flags the run, and the heal goes on.
+ * so an empty or truncated file gets its sections back. `file` places it when
+ * it is not `.workkit/<name>`; a missing template flags the run, and the heal goes on.
  * @param {{kit: string, needsAttention: boolean}} run
  * @param {string} name the template's name in workflow/templates
- * @param {string} [dest] its path under `.workkit/`
+ * @param {string} [file] its path from the repo root
  */
-const ensureLocalFile = (run, name, dest = name) => {
+const ensureLocalFile = (run, name, file = `${WORKKIT_DIR}/${name}`) => {
   const label = name.replace(/\.md$/, '');
-  const file = `${WORKKIT_DIR}/${dest}`;
   if (fs.statSync(file, { throwIfNoEntry: false })?.size > 0) {
     skip(`${label}: ${file} already exists`);
     return;

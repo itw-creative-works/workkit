@@ -91,7 +91,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
       cleanup(world.root);
     });
     await t.waitFor(() => assert.ok(categoriesCalls(world) >= 3, `the poll's first check came: ${call.output()}`), { timeout: SPAWN_DEADLINE });
-    await assert.rejects(t.waitFor(() => assert.ok(categoriesCalls(world) >= 4), { timeout: 500 }), waitTimedOut, `the next check waits out the default: ${categoriesCalls(world)} reads`);
+    await assert.rejects(t.waitFor(() => assert.ok(categoriesCalls(world) >= 4), { interval: 1, timeout: 500 }), waitTimedOut, `the next check waits out the default: ${categoriesCalls(world)} reads`);
   });
 
   test('s skips the poll and keeps the pointer; the pipe closing counts as a skip too (#244)', () => {

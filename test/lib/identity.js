@@ -40,6 +40,9 @@ const INSTALL_FIX = 'install workkit-agent[bot] on acme: https://github.com/apps
 // after a refusal naming it; the refusal for an owner spelled Old whose id GitHub cannot give.
 const PRESELECTED = 'https://github.com/apps/workkit-agent/installations/new/permissions?suggested_target_id=';
 const BOT_HINT = 'or run: workkit setup --bot';
+// The gh shim's two stderr lines for a bot write where the workkit App is not installed on acme.
+const APP_REFUSAL = `not installed: install workkit-agent[bot] on acme: ${PRESELECTED}1`;
+const SHIM_REFUSAL = `${APP_REFUSAL}\n${BOT_HINT}\n`;
 const UNREADABLE = 'install workkit-agent[bot] on Old: owner id unreadable from GitHub, retry';
 
 /**
@@ -375,7 +378,7 @@ const atTerminal = (argv, { env, cwd, dir }) => {
 };
 
 module.exports = {
-  IDENTITY_NA, DEVICE_CODE, INSTALL_FIX, PRESELECTED, BOT_HINT, UNREADABLE, deviceFlowRoutes, repoRoute, userRoute, writeLogin, readWrittenLogin, useTokenService, collector, json,
+  IDENTITY_NA, DEVICE_CODE, INSTALL_FIX, PRESELECTED, BOT_HINT, APP_REFUSAL, SHIM_REFUSAL, UNREADABLE, deviceFlowRoutes, repoRoute, userRoute, writeLogin, readWrittenLogin, useTokenService, collector, json,
   startServer, startService, scratchKit, shimArgv, scratchEnv, hostsOf, attentionCount, doctorWarnings, PTY, atTerminal, journalFile, journalFileText, journalLines,
   git, cloudEnv, cloudWorld, assertOk, printedJson, writes, routes,
 };

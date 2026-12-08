@@ -1,7 +1,8 @@
 /**
  * workflow/standards/engine-link.js: the engine's public address
  * (~/.claude/workkit → the workflow folder): whether this engine may take it,
- * and writing it. A step of the heal, and the heal's `--engine-link` mode alone.
+ * the temp links a killed write of it left, and writing it. A step of the heal,
+ * and the heal's `--engine-link` mode alone.
  * Usage: const { ensureEngineLink } = require('./engine-link');
  */
 
@@ -11,13 +12,15 @@ const { isLink, link, physical } = require('../lib/link');
 const { cloneOutranks, inPluginCache, nativePath } = require('../lib/platform');
 const { isKitCheckout } = require('../lib/repo');
 const { ok, warn } = require('../lib/voice');
+const { removeLeftTemps } = require('./temps');
 
 /**
  * The address made to name this engine's workflow folder. Only the machine's
  * real engine takes it: the plugin's copy in Claude's plugin cache, or a
  * workkit checkout; a fixture copy or an archive is a quiet skip, and a clone
- * the address already names outranks the plugin cache.
- * @param {{kit: string, claudeHome: string}} run
+ * the address already names outranks the plugin cache. The temp links a killed
+ * write of the address left go first (removeLeftTemps).
+ * @param {{kit: string, claudeHome: string, needsAttention: boolean}} run
  */
 const ensureEngineLink = (run) => {
   if (!isDir(run.claudeHome)) return;
@@ -25,6 +28,7 @@ const ensureEngineLink = (run) => {
   if (!inPluginCache(run.kit) && !isKitCheckout(here)) return;
 
   const address = `${run.claudeHome}/workkit`;
+  removeLeftTemps(run, 'engine', address, nativePath);
   let verb = 'linked';
   if (isLink(address)) {
     const current = physical(address);

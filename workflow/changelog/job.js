@@ -1,20 +1,22 @@
 #!/usr/bin/env node
-// workflow/changelog/job.js: a repo's checks.yml as the heal writes it, the
-// kit's caller, and the retired linter copies. Required by the standards
+// workflow/changelog/job.js: a repo's workkit-checks.yml as the heal writes it,
+// the kit's caller, and the retired linter copies. Required by the standards
 // heal; run by safety:commit-gate, so the gate never accepts a change the heal would not make.
 // Usage: node job.js rewrite [template] | copies | names <file|-> [copy]
 
 const fs = require('fs');
 const path = require('path');
 const { defaultBranch } = require('../lib/git');
+const { isKitCheckout } = require('../lib/repo');
 const { sayAs } = require('../lib/say');
+const { ownCaller } = require('../ship/caller');
 const { chomp } = require('../../hooks/mods/text.js');
 
 // The linter copies an earlier heal vendored: the current name and the older .js one.
 const LINTER_COPIES = ['.github/changelog-lint.cjs', '.github/changelog-lint.js'];
 
-// The checks.yml template in the engine folder, the one home of the caller's text.
-const TEMPLATE = path.join(__dirname, '..', 'templates', 'github-workflows', 'checks.yml');
+// The workkit-checks.yml template in the engine folder, the one home of the caller's text.
+const TEMPLATE = path.join(__dirname, '..', 'templates', 'github-workflows', 'workkit-checks.yml');
 
 const say = sayAs('changelog-job');
 
@@ -64,8 +66,9 @@ const workflowsRunCopy = (root, copy) => {
 };
 
 /**
- * checks.yml as the heal writes it, whatever the file held: the template with
- * the repo's default branch (defaultBranch) for its __DEFAULT_BRANCH__ placeholder.
+ * workkit-checks.yml as the heal writes it, whatever the file held: the template with
+ * the repo's default branch (defaultBranch) for its __DEFAULT_BRANCH__ placeholder,
+ * in the kit's own checkout (isKitCheckout) its form calling the kit's workflows by path (ownCaller).
  * @param {string} template - the template's path
  * @param {string} root - the repo whose default branch it names
  * @returns {{status: number, text?: string}} 0 with the text, 1 an unread template, 2 no branch
@@ -79,7 +82,8 @@ const checksRewrite = (template, root) => {
   }
   const branch = defaultBranch(root);
   if (!branch) return { status: 2 };
-  return { status: 0, text: `${chomp(text).split('__DEFAULT_BRANCH__').join(branch)}\n` };
+  const caller = `${chomp(text).split('__DEFAULT_BRANCH__').join(branch)}\n`;
+  return { status: 0, text: isKitCheckout(root) ? ownCaller(caller) : caller };
 };
 
 // The program's three modes; each returns its exit code.

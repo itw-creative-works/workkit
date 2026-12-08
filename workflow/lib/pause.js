@@ -1,5 +1,6 @@
-// workflow/lib/pause.js: the one blocking wait the kit's synchronous Node
-// commands share, so a poll loop sleeps without a child process.
+// workflow/lib/pause.js: the one blocking wait the kit's Node shares, a poll
+// loop's or a retry's, so it sleeps without a child process. Called from async
+// code (whileHeld under attachRun, takeRunLock, saveLeft), it holds the event loop for its wait.
 // Usage: const { pause } = require('../lib/pause');
 
 /**

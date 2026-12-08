@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DAY_MS } = require('./lock');
+const { removeCopy } = require('./tree-copy');
 const { cacheDirOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 
@@ -22,14 +23,14 @@ const PROOF_KEEP_DAYS = 1;
  */
 const proofBase = () => `${cacheDirOf(shellEnvOf(process.env, process.platform))}/proof`;
 
-/** Each run folder under `base` last changed over PROOF_KEEP_DAYS ago removed, save one holding `live` or one that will not go. */
+/** Each run folder under `base` last changed over PROOF_KEEP_DAYS ago removed, its links unlinked first (removeCopy), save one holding `live` or one that will not go. */
 const sweep = (base, now) => {
   for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const run = path.join(base, entry.name);
     try {
       if (now - fs.lstatSync(run).mtimeMs <= PROOF_KEEP_DAYS * DAY_MS || fs.existsSync(path.join(run, 'live'))) continue;
-      fs.rmSync(run, { recursive: true, force: true });
+      removeCopy(run);
     } catch {
       // A folder the sweep cannot remove waits for a later run.
     }

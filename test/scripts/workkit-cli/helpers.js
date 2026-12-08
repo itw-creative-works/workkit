@@ -23,6 +23,9 @@ const { mkPluginCopy } = require('../../lib/plugin-copy');
 const { mkOriginRepo, OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { copySettingsKit } = require('../../lib/settings-kit');
 const { writeLogin } = require('../../lib/identity');
+const {
+  HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED,
+} = require('./help-copy');
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
 const KIT_ROOT = path.dirname(WORKFLOW_DIR);
@@ -46,7 +49,7 @@ const COMMAND_TABLE = [
   ['ship cut', 'allow'], ['ship plan', 'allow'], ['ship publish', 'allow'],
   ['ship deploy', 'ask'],
   ['review', 'allow', ['covers', 'mark']], ['triage', 'allow', ['mark']],
-  ['batch', 'allow', ['show', 'add', 'remove', 'move', 'go']],
+  ['batch', 'allow', ['show', 'add', 'edit', 'remove', 'move', 'go']],
   ['proof red', 'none'],
   ['changelog', 'allow', ['lint']], ['tower', 'none'], ['enable', 'allow'], ['decline', 'allow'],
   ['heal', 'allow'], ['state', 'allow'], ['note', 'allow'],
@@ -96,14 +99,15 @@ const nodeOnly = (root) => {
  * `claudeToken` is what a stub `claude setup-token` prints, drawing the whole
  * screen with the token last; `mintExit` is a mint that did not finish.
  * `pagesRef` and `pagesBuilds` answer the token handover's reads, one
- * `[status, commit]` per poll with the last repeating. `login` is who `gh api
- * user` says you are; absent, the stub's exit with nothing printed. Both
- * openers record and copy the page they were handed, so no real browser opens.
+ * `[status, commit]` per poll with the last repeating. `login`, `accountId` and
+ * `accountName` are the account `gh api user` answers (no login, nothing printed;
+ * a login alone, a whole account with id 1 and no name).
+ * Both openers record and copy the page they were handed, so no real browser opens.
  */
 const mkWorld = ({
   pluginInstalled = false, ghAuthed = true, claude = true, binOnPath = false,
   secrets = null, authToken = '', claudeToken = '', mintExit = 0,
-  pagesRef = '', pagesBuilds = [], login = '',
+  pagesRef = '', pagesBuilds = [], login = '', accountId = 1, accountName = null,
 } = {}) => {
   const root = mkTmp('workkit-cli-');
   const bin = path.join(root, 'bin');
@@ -151,6 +155,8 @@ const mkWorld = ({
     secretsJson: secrets && `${secretList(secrets)}\n`,
     secretsPlain: secrets && (secrets.length ? secrets.map(({ name }) => `${name}\tUpdated 2026-07-01\n`).join('') : '\n'),
     login,
+    accountId,
+    accountName,
     authToken,
     pagesRef,
     authed: ghAuthed,
@@ -175,8 +181,10 @@ const mkWorld = ({
     "    process.stdout.write(said.includes('--json') ? o.secretsJson : o.secretsPlain);",
     '    return 0;',
     '  }',
+    // `-q .login` reads the login alone; a plain `gh api user` prints the account's JSON.
     "  if (o.login && verb === 'api' && sub === 'user') {",
-    '    process.stdout.write(`${o.login}\\n`);',
+    "    const account = JSON.stringify({ login: o.login, id: o.accountId, name: o.accountName });",
+    "    process.stdout.write(said.includes('.login') ? `${o.login}\\n` : `${account}\\n`);",
     '    return 0;',
     '  }',
     "  if (o.authToken && verb === 'auth' && sub === 'token') {",
@@ -594,7 +602,8 @@ const mkHomeWorld = (opts = {}) => {
 };
 
 module.exports = {
-  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, RETIRED_WORKER, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
+  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, RETIRED_WORKER,
+  HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
   signInEnv, ACTED, mkRepo, rosterRepo,
   installSchedule, seedSettings, signIn, copyHooks, mkPartialKit, mkKit, mkSetupKit, mkCacheKit,
   mkInstallerKit, mkScheduleKit, SLUG, HOME, mkHomeWorld,

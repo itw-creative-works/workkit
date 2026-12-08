@@ -144,6 +144,11 @@ describe('manager-close-guard: the turn window', () => {
     assert.ok(warn([row.user(), ...edits(5), handBack]).includes('5 edits'), 'the hand-back started a new turn');
   });
 
+  test('a plugin\'s prompt after a worker spawn does not reset the window: rule 4 stays armed', () => {
+    const plugin = row.user('The harness plugin sent a message:\nContinue the same work.');
+    assert.ok(warn([row.user(), spawn('workkit:worker'), row.result(), plugin]).includes('verifier'), 'the plugin\'s prompt started a new turn');
+  });
+
   test('an owner paste opening with <pasted_content counts as the turn\'s prompt', () => {
     for (const open of ['<pasted_content>', '<pasted_content lines="2">']) {
       const paste = row.user(`${open}\nline one\nline two\n</pasted_content>\nwhat does this do?`);

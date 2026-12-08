@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { tempOf } = require('./temp');
 
 /**
  * Renames `from` onto `to` without following a link at `to`:
@@ -72,7 +73,7 @@ const replaceOnWindows = (tmp, target, address) => {
  * @returns {boolean}
  */
 const link = (target, address) => {
-  const tmp = `${address}.tmp.${process.pid}`;
+  const tmp = tempOf(address);
   try {
     // A temp link a killed run left goes first, so the new one can take its name.
     fs.rmSync(tmp, { force: true });

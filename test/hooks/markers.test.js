@@ -234,7 +234,7 @@ describe('markers: the marker paths', () => {
   });
 });
 
-describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path and by ${TMPDIR:-/tmp}', () => {
+describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path and by ${TMPDIR:-/tmp}; tempDirOf(env, platform) is loaded by path from hooks/mods/markers.js by a program outside the kit', () => {
   // The Windows inputs are handed over, so every branch runs on any platform.
   const WIN = { TEMP: 'D:\\a\\_temp', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' };
 
@@ -454,8 +454,11 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       ['passPath', { pass: 'ship', sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-ship-pass/sess_wire'],
     ],
     planAndPrefix: [
-      ['planPath', { root: '/r' }, '/r/.workkit/agents/batch.json'],
+      ['planPath', { root: '/r' }, '/r/.workkit/state/batch.json'],
       ['shippedPrefix', undefined, 'shipped '],
+    ],
+    sessionFile: [
+      ['sessionFile', undefined, '.workkit/state/session.md'],
     ],
   };
 
@@ -477,6 +480,8 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('planPath is the root\'s batch plan; shippedPrefix is the ship pass\'s shipped prefix', () => answers(ROWS.planAndPrefix));
 
+  test('sessionFile is the session file\'s path from the repo root', () => answers(ROWS.sessionFile));
+
   test('every row above: the noun answers what the export it calls answers over the same input', async () => {
     const machineDir = (env, platform) => mods('log').userDirOf(markers().shellEnvOf(env, platform));
     const exportOf = {
@@ -486,13 +491,14 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       batchHomePath: ({ sessionId, env, platform }) => markers().batchHomePath(sessionId, machineDir(env, platform)),
       planPath: ({ root }) => mods('batch').planPath(root),
       shippedPrefix: () => mods('owner-pass').SHIPPED,
+      sessionFile: () => mods('settings').SESSION_FILE,
     };
     for (const [method, arg] of Object.values(ROWS).flat()) {
       assert.strictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
     }
   });
 
-  test('the noun holds these six methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'passPath', 'planPath', 'sessionKey', 'shippedPrefix', 'tempDir']);
+  test('the noun holds these seven methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'tempDir']);
   });
 });

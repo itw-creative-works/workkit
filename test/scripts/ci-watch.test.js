@@ -201,8 +201,8 @@ const prCalls = (w) => w.calls().filter((c) => isCall(c, 'pr', 'list'));
 
 const PR_BRANCH = 'claude/session-1';
 const OPEN_PR = { number: 7, url: 'https://github.com/o/r/pull/7' };
-const PR_ONLY = { 'checks.yml': 'name: Checks\non:\n  pull_request:\njobs: {}\n' };
-const PUSH_TOO = { 'checks.yml': 'name: Checks\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n' };
+const PR_ONLY = { 'workkit-checks.yml': 'name: Checks\non:\n  pull_request:\njobs: {}\n' };
+const PUSH_TOO = { 'workkit-checks.yml': 'name: Checks\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n' };
 
 // The world's repo with one commit, checked out on PR_BRANCH: the sha a ship
 // just pushed to a session branch. Answers the commit's full id.
@@ -362,7 +362,7 @@ describe('ship watch: a watch that fails', () => {
     });
     const again = 'ci-watch: gh run watch 39 failed: HTTP 502: Bad Gateway; watching again (2 of 2)\n';
     await t.waitFor(() => assert.ok((readLog(w) || '').includes(again) && pidIn(pidFile) > 0, `the watch again line reached the log: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
-    await assert.rejects(t.waitFor(() => assert.ok(watchCalls(w).length >= 2), { timeout: 500 }), waitTimedOut, `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`);
+    await assert.rejects(t.waitFor(() => assert.ok(watchCalls(w).length >= 2), { interval: 1, timeout: 500 }), waitTimedOut, `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`);
   });
 });
 
@@ -408,7 +408,7 @@ describe('ship watch: finding the run', () => {
       cleanup(w.dir);
     });
     await t.waitFor(() => assert.ok(listCalls(w).length >= 1 && pidIn(pidFile) > 0, `the first ask reached the stub, the body's pid in the lock: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
-    await assert.rejects(t.waitFor(() => assert.ok(listCalls(w).length >= 2), { timeout: 500 }), waitTimedOut, `the second ask waits out the default: ${fmtCalls(listCalls(w))}`);
+    await assert.rejects(t.waitFor(() => assert.ok(listCalls(w).length >= 2), { interval: 1, timeout: 500 }), waitTimedOut, `the second ask waits out the default: ${fmtCalls(listCalls(w))}`);
   });
 });
 
@@ -468,7 +468,7 @@ describe('ship watch: no run', () => {
   });
 
   const pushForms = [
-    ['the block form', { 'checks.yml': 'name: Checks\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n' }],
+    ['the block form', { 'workkit-checks.yml': 'name: Checks\non:\n  pull_request:\n  push:\n    branches: [main]\njobs: {}\n' }],
     ['`on: push` in a .yaml', { 'ci.yaml': 'name: CI\non: push\njobs: {}\n' }],
     ['`on: [pull_request, push]`', { 'ci.yml': 'name: CI\non: [pull_request, push]\njobs: {}\n' }],
     ['the list form beside a dispatch-only file', { 'a.yml': DISPATCH, 'b.yml': 'on:\n  - push\n' }],

@@ -1,23 +1,20 @@
 #!/usr/bin/env node
 // The ship's close: each named issue still open is closed with the shipped
-// comment, one closed already is passed over, then ONE `gh issue edit` takes the
-// work labels off every closed one; an issue whose close failed keeps its labels.
-// It refuses in a repo that has not opted in. Every line of its own is
-// `ship-close:` on stderr. Run from inside the repo:
+// comment, one closed already is passed over, then ONE `gh issue edit` takes off
+// the work labels the closed ones carry, none when they carry none; an issue whose
+// close failed keeps its labels. It refuses in a repo that has not opted in (verbMain).
+// Every line of its own is `ship-close:` on stderr. Run from inside the repo:
 //   workkit ship close <x.y.z|sha> <N>...
 
-const { repoRoot, SHA_RE } = require('../lib/git');
-const { participatingRoot } = require('../lib/settings');
-const { sayAs, errLine } = require('../lib/say');
+const { SHA_RE } = require('../lib/git');
+const { verbMain } = require('../lib/verb');
 const {
-  PublicError, runGh, ghView, numbersOf,
+  PublicError, runGh, ghSaid, ghView, numbersOf,
 } = require('../public/lib');
 const { isSemver } = require('./semver');
 
 const USAGE = 'usage: workkit ship close <x.y.z|sha> <N>...';
-const WORK_LABELS = 'status:complete,status:qa,status:building,agent:claimed';
-
-const say = sayAs('ship-close');
+const WORK_LABELS = ['status:complete', 'status:qa', 'status:building', 'agent:claimed'];
 
 /**
  * The shipped comment for <given>, a version (a leading `v` dropped) or a sha;
@@ -32,70 +29,73 @@ const commentOf = (given) => {
   return null;
 };
 
-/** gh's first stderr line of a failed runGh call. */
-const ghSaid = (res) => errLine(res, 'gh failed');
-
 /**
- * Issue <n>'s state, read through the bounded view (ghView), or `{ failed }`:
- * gh's first stderr line when gh failed, else ghView's own refusal.
- * @returns {{state: string}|{failed: string}}
+ * Issue <n>'s state and label names, read through the bounded view (ghView), or
+ * `{ failed }`, the view's own error message.
+ * @param {string} root
+ * @param {number|string} n
+ * @returns {{state: string, labels: string[]}|{failed: string}}
  */
 const stateOf = (root, n) => {
-  let last = null;
-  const kept = (args, opts) => {
-    last = runGh(args, opts);
-    return last;
-  };
   try {
-    return { state: String(ghView(kept, n, 'state', '', root).state) };
+    const { state, labels } = ghView(runGh, n, 'state,labels', '', root);
+    return { state: String(state), labels: labels.map((label) => label.name) };
   } catch (err) {
     if (!(err instanceof PublicError)) throw err;
-    return { failed: last !== null && !last.ok ? ghSaid(last) : err.message };
+    return { failed: err.message };
   }
 };
 
 /**
  * Close issue <n> unless it is closed already, saying which.
- * @returns {boolean} whether the issue ends closed
+ * @returns {string[]|null} the labels of an issue that ends closed, null for one that does not
  */
-const closeOne = (root, n, comment) => {
+const closeOne = (root, n, comment, say) => {
   const view = stateOf(root, n);
   if ('failed' in view) {
     say(`#${n} was not closed: ${view.failed}`);
-    return false;
+    return null;
   }
   if (view.state === 'CLOSED') {
     say(`#${n} was closed already`);
-    return true;
+    return view.labels;
   }
   const res = runGh(['issue', 'close', n, '--comment', comment], { cwd: root });
   if (!res.ok) {
     say(`#${n} was not closed: ${ghSaid(res)}`);
-    return false;
+    return null;
   }
   say(`closed #${n}`);
-  return true;
+  return view.labels;
 };
 
-const main = ([given = '', ...rest]) => {
-  const comment = commentOf(given);
-  const numbers = numbersOf(rest);
-  if (comment === null || numbers === null || numbers.length === 0) {
-    say(USAGE);
-    return 2;
-  }
-  const root = participatingRoot(repoRoot(process.cwd()), 'no issue was closed', say);
-  if (root === null) return 1;
-
-  const closed = numbers.filter((n) => closeOne(root, n, comment));
-  if (closed.length === 0) return 1;
-  const edit = runGh(['issue', 'edit', ...closed, '--remove-label', WORK_LABELS], { cwd: root });
-  if (!edit.ok) {
-    say(`the work labels were not taken off ${closed.map((n) => `#${n}`).join(', ')}: ${ghSaid(edit)}`);
-    return 1;
+/** Each issue closed, then one edit taking off the work labels they carry. */
+const closeAll = (root, comment, numbers, say) => {
+  const ended = numbers.map((n) => ({ n, labels: closeOne(root, n, comment, say) })).filter(({ labels }) => labels !== null);
+  if (ended.length === 0) return 1;
+  const carried = WORK_LABELS.filter((label) => ended.some(({ labels }) => labels.includes(label)));
+  const closed = ended.map(({ n }) => n);
+  if (carried.length > 0) {
+    const edit = runGh(['issue', 'edit', ...closed, '--remove-label', carried.join(',')], { cwd: root });
+    if (!edit.ok) {
+      say(`the work labels were not taken off ${closed.map((n) => `#${n}`).join(', ')}: ${ghSaid(edit)}`);
+      return 1;
+    }
   }
   return closed.length === numbers.length ? 0 : 1;
 };
+
+const main = verbMain({
+  who: 'ship-close',
+  usage: USAGE,
+  undone: 'no issue was closed',
+  plan: ([given = '', ...rest]) => {
+    const comment = commentOf(given);
+    const numbers = numbersOf(rest);
+    if (comment === null || numbers === null || numbers.length === 0) return null;
+    return { step: (root, text, say) => closeAll(root, comment, numbers, say) };
+  },
+});
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));

@@ -10,6 +10,7 @@ const { isFile } = require('../lib/lock');
 const { readJsonOrNull } = require('../lib/read');
 const { ok, warn } = require('../lib/voice');
 const { flag } = require('./flag');
+const { ghSaid } = require('../public/lib');
 const {
   LABELS_JSON, ghRead, ghStep, ghReadiness,
 } = require('./labels');
@@ -64,8 +65,9 @@ const sweepStaleClaims = (run) => {
     const building = canFlip && hasLabel(issue.labels, BUILDING_LABEL);
     if (building) args.push('--remove-label', BUILDING_LABEL, '--add-label', SPECCED_LABEL);
 
-    if (!ghStep(run, ['issue', 'edit', `${n}`, ...args]).ok) {
-      warn(`claims: could not release the stale claim on #${n}; left as it was`);
+    const released = ghStep(run, ['issue', 'edit', `${n}`, ...args]);
+    if (!released.ok) {
+      warn(`claims: could not release the stale claim on #${n}, left as it was: ${ghSaid(released)}`);
       failed = true;
       continue;
     }
@@ -75,8 +77,9 @@ const sweepStaleClaims = (run) => {
     if (building) {
       body = `${body} It also went back from ${BUILDING_LABEL} to ${SPECCED_LABEL}: the Spec is still written, the work is simply unclaimed; whatever partial progress exists is in this issue's own trail.`;
     }
-    if (!ghStep(run, ['issue', 'comment', `${n}`, '--body', body]).ok) {
-      warn(`claims: released #${n} but could not comment on it`);
+    const commented = ghStep(run, ['issue', 'comment', `${n}`, '--body', body]);
+    if (!commented.ok) {
+      warn(`claims: released #${n} but could not comment on it: ${ghSaid(commented)}`);
     }
     moved += 1;
   }
@@ -108,17 +111,19 @@ const flipClaimedSpecced = (run) => {
   let moved = 0;
   let failed = false;
   for (const { number: n } of claimed) {
-    if (!ghStep(run, [
+    const flipped = ghStep(run, [
       'issue', 'edit', `${n}`, '--remove-label', SPECCED_LABEL, '--add-label', BUILDING_LABEL,
-    ]).ok) {
-      warn(`claims: could not flip #${n} to ${BUILDING_LABEL}; left as it was`);
+    ]);
+    if (!flipped.ok) {
+      warn(`claims: could not flip #${n} to ${BUILDING_LABEL}, left as it was: ${ghSaid(flipped)}`);
       failed = true;
       continue;
     }
     // The comment follows the edit: the trail records what happened.
     const body = `Flipped to ${BUILDING_LABEL} by the standards sweep: this issue was ${SPECCED_LABEL} and carried ${CLAIM_LABEL}, which is a claim, so the work is in flight. If nobody is working on it, remove ${CLAIM_LABEL} and put ${SPECCED_LABEL} back.`;
-    if (!ghStep(run, ['issue', 'comment', `${n}`, '--body', body]).ok) {
-      warn(`claims: flipped #${n} but could not comment on it`);
+    const commented = ghStep(run, ['issue', 'comment', `${n}`, '--body', body]);
+    if (!commented.ok) {
+      warn(`claims: flipped #${n} but could not comment on it: ${ghSaid(commented)}`);
     }
     moved += 1;
   }

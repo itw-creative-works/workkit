@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { expandWorkspaces, PlanError } = require('./expand-workspaces');
 const { depNamesOf, readJson } = require('../ship/plan');
+const { relSlashed } = require('./platform');
 
 /** Whether folder `outer` is folder `inner` or holds it, both relative to the root. */
 const holds = (outer, inner) => outer === inner || inner.startsWith(`${outer}/`);
@@ -27,7 +28,7 @@ const packageGraphOf = (root) => {
   const { workspaces } = readJson(rootFile);
   const found = expandWorkspaces(root, workspaces, []).map((abs) => {
     const pkg = readJson(path.join(abs, 'package.json'));
-    return { name: pkg.name, dir: path.relative(root, abs).split(path.sep).join('/'), deps: depNamesOf(pkg) };
+    return { name: pkg.name, dir: relSlashed(root, abs), deps: depNamesOf(pkg) };
   });
   const names = new Set(found.map((p) => p.name));
   return found.map((p) => ({ ...p, deps: p.deps.filter((n) => names.has(n)) }));

@@ -3,7 +3,7 @@
  * machine's file under the repo's (workflow/README.md § The two settings
  * files), for the mods and the engine's Node scripts alike, and the
  * findings.file, commit.attribution and docs.bullets predicates, the
- * docs.paths and tests.check readers and the route sentence read through it.
+ * docs.paths, tests.check and batch caps readers and the route sentence read through it.
  */
 
 import { userDirOf } from './log.js';
@@ -86,6 +86,18 @@ const mergedView = ([file, userFile, repoFile], [defaultsText, userText, repoTex
  * @returns {string}
  */
 export const repoSettingsFile = (root) => `${root}/.workkit/settings.json`;
+
+/** The repo's committed add-ons folder, one `<name>.md` per kit agent, from the repo root. */
+export const ADDONS_DIR = '.workkit/agents';
+
+/** The repo's ignored folder of everything the agents keep, from the repo root. */
+export const STATE_DIR = '.workkit/state';
+
+/** The session queue file, from the repo root. */
+export const SESSION_FILE = `${STATE_DIR}/session.md`;
+
+/** Where the layout before the add-ons kept the session file, which the heal moves to SESSION_FILE. */
+export const OLD_SESSION_FILE = `${ADDONS_DIR}/session.md`;
 
 // The three files read and walked once: mergedView's answer, a promise of it
 // when `read` is async.
@@ -187,6 +199,9 @@ export function homeSlugOf(settings) {
   return typeof repo === 'string' && repo.includes('/') ? repo : null;
 }
 
+// The cloud brief's workflow on the home repo, as the runner seed names it.
+export const BRIEF_WORKFLOW = 'workkit-brief.yml';
+
 /**
  * Whether findings.file is on: off unless a settings file says true
  * (docs/project-state.md § How big is one issue).
@@ -253,19 +268,37 @@ export function shapePaths(settings) {
   return Array.isArray(paths) && paths.every(usable) ? paths : null;
 }
 
+// A setting's value as a refusal names it: its JSON form, or as written when it
+// is a number JSON cannot spell (Infinity).
+const shownValue = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value));
+
 /**
  * The minutes between a supervised run's checks, tests.check (docs/tests.md
  * § The checks).
  * @param {object} settings the merged view (loadSettings)
  * @returns {number}
- * @throws {Error} when the value is not a finite number above 0, naming it in
- *   its JSON form, or as written when it is a number JSON cannot spell (Infinity)
+ * @throws {Error} when the value is not a finite number above 0, naming it (shownValue)
  */
 export function checkMinutes(settings) {
   const minutes = settings.tests?.check;
   if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0) return minutes;
-  const shown = typeof minutes === 'number' ? String(minutes) : JSON.stringify(minutes);
-  throw new Error(`tests.check must be a number of minutes above 0 (got ${shown})`);
+  throw new Error(`tests.check must be a number of minutes above 0 (got ${shownValue(minutes)})`);
+}
+
+/**
+ * The batch plan's two caps, batch.maxBatches and batch.maxSize
+ * (docs/hooks.md § workflow:batch, the add).
+ * @param {object} settings the merged view (loadSettings)
+ * @returns {{maxBatches: number, maxSize: number}}
+ * @throws {Error} the first key, maxBatches first, whose value is not a whole
+ *   number above 0, naming it (shownValue)
+ */
+export function batchCaps(settings) {
+  const caps = { maxBatches: settings.batch?.maxBatches, maxSize: settings.batch?.maxSize };
+  for (const [key, value] of Object.entries(caps)) {
+    if (!Number.isInteger(value) || value < 1) throw new Error(`batch.${key} must be a whole number above 0 (got ${shownValue(value)})`);
+  }
+  return caps;
 }
 
 /**

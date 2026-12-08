@@ -10,6 +10,7 @@ const { warn } = require('./voice');
 const { nativePath } = require('./platform');
 const { physical } = require('./link');
 const { whileHeld } = require('./held');
+const { tempOf } = require('./temp');
 
 /**
  * Writes `text` to `file` through a temp file and a rename, so a reader never
@@ -22,7 +23,7 @@ const { whileHeld } = require('./held');
  * @throws {Error} the failed write's, mode's or rename's own error
  */
 const writeWhole = (file, text, { mode } = {}) => {
-  const tmp = `${file}.tmp.${process.pid}`;
+  const tmp = tempOf(file);
   try {
     // A temp file a killed write left goes first, so `wx` makes a new one, born at `mode`.
     fs.rmSync(tmp, { force: true });

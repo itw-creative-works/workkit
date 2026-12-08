@@ -1,5 +1,5 @@
 // Tests for workflow/changelog/job.js run as a program: the retired CHANGELOG
-// linter copies, whether a workflow text runs one, and checks.yml as the heal
+// linter copies, whether a workflow text runs one, and the caller as the heal
 // writes it. Started by path: the heal and the commit gate both ask it.
 
 const fs = require('fs');

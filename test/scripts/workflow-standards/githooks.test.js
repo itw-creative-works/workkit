@@ -15,6 +15,7 @@ const {
   WORKFLOW_DIR, makeRepo, makeGhStub, ghCalls, runScript, linkedClaudeHome,
 } = require('./helpers');
 const { gitPath, joinPath, NODE_DIR } = require('../../lib/platform');
+const { relSlashed } = require('../../../workflow/lib/platform');
 const { mkWorld, runCli, withNpm } = require('../workkit-cli/helpers');
 
 const HOOKS = path.join(__dirname, '..', '..', '..', 'workflow', 'githooks');
@@ -219,7 +220,7 @@ describe('workkit doctor: the git hooks', () => {
     assert.ok(said.includes(`git hooks: installed (${KIT_HOOKS})`), `the installed line from the subfolder, got: ${said}`);
 
     // git reads a relative core.hooksPath from the repo's root, so doctor must too.
-    const relative = path.relative(fs.realpathSync(repo), fs.realpathSync(HOOKS)).split(path.sep).join('/');
+    const relative = relSlashed(fs.realpathSync(repo), fs.realpathSync(HOOKS));
     spawnSync('git', ['config', '--local', 'core.hooksPath', relative], { cwd: repo });
     const fromSub = doctor(world, sub);
     assert.match(fromSub, /git hooks: installed \(/, `a root-relative spelling of the kit's folder reads installed from the subfolder, got: ${fromSub}`);

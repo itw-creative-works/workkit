@@ -1,6 +1,7 @@
 /**
  * workflow/workkit/help.js: the command's map, printed by `help`, `-h`,
- * `--help` and no word on stdout, and after an unknown word on stderr.
+ * `--help` and no word on stdout, and after an unknown word on stderr; one
+ * command's entries alone after `-h` or `--help` follows that command.
  * Usage: const { HELP, usage } = require('./help');
  */
 
@@ -8,7 +9,8 @@ const HELP = `workkit: an agent orchestration and issue pipeline workflow system
 
 usage: workkit <command> [args]
 
-  help                 this map
+  help                 this map; -h or --help after a command prints its
+                       entries alone, and runs nothing
   setup                from zero on this machine: the plugin, gh, the 9am
                        schedule, the home repo and whether it publishes its
                        dashboard, the cloud brief's secrets, the bot identity's
@@ -29,15 +31,17 @@ usage: workkit <command> [args]
   setup --home         that wizard's home repo step alone, forced: create the
                        private <login>/workkit and make ~/.workkit/tower its
                        clone, asking nothing, with or without a terminal
-  setup --cloud        that wizard for a cloud session: the workkit and gh
-                       symlinks, npm's script-shell and the gh login check;
-                       every other step is a not-applicable line, asking
-                       nothing
+  setup --cloud        that wizard for a cloud session: the gh login check,
+                       git's identity set to the gh login's account when it
+                       is Claude or unset, the workkit and gh symlinks and
+                       npm's script-shell; every other step is a
+                       not-applicable line, asking nothing
   update [--auto]      re-run the machine-side installs: the engine address,
-                       the workkit and gh symlinks, npm's script-shell, and
-                       the schedule (only where one is already installed).
-                       --auto is the quiet variant the standards hook runs
-                       once a day
+                       the workkit and gh symlinks, npm's script-shell, a
+                       cloud session's git identity (as setup --cloud sets
+                       it), and the schedule (only where one is already
+                       installed). --auto is the quiet variant the standards
+                       hook runs once a day
   doctor               report what is set up, what has drifted, and the command
                        that fixes anything out of reach
   publish              build the dashboard and publish it from the home repo
@@ -144,13 +148,18 @@ usage: workkit <command> [args]
                        the full panel too
   triage mark          record that a triage drain is under way, so the capture
                        guard lets it read the capture file
-  batch show           print the batch plan, each batch's status, each issue's
-                       stage on GitHub, and its [Batch N/M • <status>] line,
-                       after bringing it up to date
-  batch add <issue>... [--batch <n>] [--name <words>]
-                       put open issues in a new last batch, or in batch n not
+  batch show           print the batch plan, each batch's status and
+                       description, each issue's stage on GitHub, and its
+                       [Batch N/M • <name> • <status>] line, after bringing it
+                       up to date
+  batch add <issue>... [--batch <n>] [--name <words>] [--description <words>]
+                       put open issues in a new last batch, named in 3 to 5
+                       words and described in 5 to 10, or in batch n not
                        complete, moving there one the plan holds; an issue is
                        <n> here or owner/name#<n> elsewhere
+  batch edit <n> [--name <words>] [--description <words>]
+                       rename batch n, its name 3 to 5 words, its description
+                       5 to 10
   batch remove <issue>...
                        take issues out of the plan
   batch move <n> <place>
@@ -170,9 +179,48 @@ docs/project-state.md in the kit.
 `;
 
 /**
- * The map on <stream>, whole.
- * @param {{write: (text: string) => *}} [stream] process.stdout by default
+ * The map's entries, each whole: a line at two spaces' indent and the lines
+ * indented under it.
+ * @param {string} text
+ * @returns {string[]} each entry's lines joined, in the map's order
  */
-const usage = (stream = process.stdout) => { stream.write(HELP); };
+const entriesOf = (text) => {
+  const entries = [];
+  let current = null;
+  for (const line of text.split('\n')) {
+    if (/^ {2}\S/.test(line)) {
+      current = [line];
+      entries.push(current);
+    } else if (current !== null && /^ {3,}\S/.test(line)) {
+      current.push(line);
+    } else {
+      current = null;
+    }
+  }
+  return entries.map((lines) => lines.join('\n'));
+};
+
+const ENTRIES = entriesOf(HELP);
+
+/**
+ * The map on <stream>: whole, or the entries of one command, those whose
+ * first word, or first two words, are <command>.
+ * @param {{write: (text: string) => *}} [stream] process.stdout by default
+ * @param {string} [command] '' the whole map, else `setup`, `ship`, `ship protect`, ...
+ * @throws {Error} a command with no entry: the map lacks one the command list holds
+ */
+const usage = (stream = process.stdout, command = '') => {
+  if (command === '') {
+    stream.write(HELP);
+    return;
+  }
+  const words = command.split(' ');
+  const entries = ENTRIES.filter((entry) => {
+    const lead = entry.trim().split(/\s+/);
+    return words.every((word, i) => lead[i] === word);
+  });
+  if (entries.length === 0) throw new Error(`workkit: the map has no entry for ${command}`);
+  stream.write(`${entries.join('\n')}\n`);
+};
 
 module.exports = { HELP, usage };

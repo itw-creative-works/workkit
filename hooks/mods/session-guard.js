@@ -1,8 +1,10 @@
 /**
  * hooks/mods/session-guard.js: docs:session-guard's verdict on a write that
- * leaves `.workkit/agents/session.md` past either cap, judged on the file as
+ * leaves `.workkit/state/session.md` past either cap, judged on the file as
  * written (docs/hooks.md § docs:session-guard).
  */
+
+import { SESSION_FILE } from './settings.js';
 
 // The content-line count and its bar are docs:session's too (mods/session.js).
 const MAX_BULLET_CHARS = 350;
@@ -44,8 +46,7 @@ export function contentLineCount(text) {
 export function sessionGuardVerdict(path, text) {
   // One spelling: a Windows path's backslashes read as slashes, in the bounce too.
   const file = String(path ?? '').replace(/\\/g, '/');
-  const parts = file.split('/');
-  if (parts.at(-1) !== 'session.md' || parts.at(-2) !== 'agents' || parts.at(-3) !== '.workkit') return null;
+  if (!`/${file}`.endsWith(`/${SESSION_FILE}`)) return null;
   if (typeof text !== 'string') return null;
   const rows = rowsOf(text);
   let problems = '';

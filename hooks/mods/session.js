@@ -1,12 +1,15 @@
 /**
  * hooks/mods/session.js: docs:session's context at session start: the
  * session state file with its closing lines, led by a line when the cloud
- * brief has gone stale (docs/hooks.md § docs:session).
+ * brief has gone stale and one per settings value the merge set aside
+ * (docs/hooks.md § docs:session).
  */
 
 import { userDirOf } from './log.js';
 import { MAX_CONTENT_LINES, contentLineCount } from './session-guard.js';
-import { homeSlugOf, isPlain, parseJson, rootSettings } from './settings.js';
+import {
+  BRIEF_WORKFLOW, SESSION_FILE, homeSlugOf, isPlain, parseJson, rootFaults, rootSettings,
+} from './settings.js';
 import { chomp } from './text.js';
 
 // How old the newest brief may be, in whole UTC calendar days, before it is
@@ -56,7 +59,7 @@ export function briefLine(brief, repoSlug, now) {
     ? `this machine last checked ${checked}, so the marker is that old too. Run the morning here before blaming the runner`
     : 'the runner likely needs a fresh token; fix: workkit setup --token';
   const line = `cloud brief: last posted ${last} (${days} days ago): ${why}`;
-  return repoSlug ? `${line} · check: gh run list --repo ${repoSlug} --workflow brief.yml` : line;
+  return repoSlug ? `${line} · check: gh run list --repo ${repoSlug} --workflow ${BRIEF_WORKFLOW}` : line;
 }
 
 // The state block: the file, the light-bar note past the bar, then one closing
@@ -70,22 +73,23 @@ const stateBlock = (state, path, lines) => {
 };
 
 /**
- * The session-start context: the stale-brief line first, then the state block.
- * `carried` is true when the file holds content lines, the case the owner is
- * told about; a header-only or absent file adds nothing.
+ * The session-start context: the stale-brief line, a `settings:` line per fault, then the
+ * state block. `carried` is true when the file holds content lines, the owner's case.
  * @param {object} facts the session's facts
  * @param {string|null} facts.state the session.md text, null when there is none
  * @param {string} facts.path the session.md path the context names
  * @param {object|null} facts.brief the parsed brief-status.json, null when absent
  * @param {string|null} [facts.repoSlug] the home repo from the machine settings
  * @param {number} facts.now the time, in milliseconds
+ * @param {object[]} [facts.faults] the repo's settings faults (rootFaults), none when absent
  * @returns {{context: string|null, carried: boolean}}
  */
-export function sessionContext({ state, path, brief, repoSlug, now }) {
+export function sessionContext({ state, path, brief, repoSlug, now, faults = [] }) {
   const alert = briefLine(brief, repoSlug, now);
+  const said = faults.map(({ line }) => `settings: ${line}`).join('\n');
   const lines = typeof state === 'string' ? contentLineCount(state) : 0;
   const block = lines > 0 ? stateBlock(state, path, lines) : null;
-  const context = [alert, block].filter(Boolean).join('\n\n') || null;
+  const context = [alert, said, block].filter(Boolean).join('\n\n') || null;
   return { context, carried: block !== null };
 }
 
@@ -102,12 +106,14 @@ export function sessionContext({ state, path, brief, repoSlug, now }) {
 export async function sessionGather(io, env, e) {
   const root = await io.top(e.cwd);
   if (!root) return null;
-  const path = `${root}/.workkit/agents/session.md`;
+  const path = `${root}/${SESSION_FILE}`;
   const machine = userDirOf(env);
-  const [state, brief, settings, now] = await Promise.all([
-    io.read(path), io.read(`${machine}/brief-status.json`), rootSettings(null, env, io), io.now(),
+  const [state, brief, settings, faults, now] = await Promise.all([
+    io.read(path), io.read(`${machine}/brief-status.json`), rootSettings(null, env, io), rootFaults(root, env, io), io.now(),
   ]);
-  const { context, carried } = sessionContext({ state, path, brief: parseJson(brief), repoSlug: homeSlugOf(settings), now });
+  const { context, carried } = sessionContext({
+    state, path, brief: parseJson(brief), repoSlug: homeSlugOf(settings), now, faults,
+  });
   if (carried) io.log('workkit: state carried over. Say "continue" to resume the session queue');
   return context;
 }

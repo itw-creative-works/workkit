@@ -146,6 +146,8 @@ claude plugin install workkit@workkit
       - It exits 1 unless the App ends installed.
 - **In a cloud session** (claude.ai/code, where `CLAUDE_CODE_REMOTE` is `true`), run `workkit setup --cloud` instead.
   - It checks the gh login as setup and doctor do everywhere.
+  - It sets git's identity, when it is Claude or unset, to the gh login's account: its name and its GitHub noreply address, in git's global config ([Git identity in a session](cloud.md#git-identity-in-a-session)).
+    - `workkit update` and its daily `--auto` run set it the same way in a cloud session, so a commit in a repo with `commit.attribution` false lands under you.
   - It makes the engine's address, the `workkit` command and the `gh` shim (creating `~/.local/bin`).
   - It points npm's `script-shell` at the kit, and adds the kit's allow and ask rules to `~/.claude/settings.json`.
   - The bot does not act there: the session's GitHub proxy signs every request as your account.
@@ -159,7 +161,7 @@ claude plugin install workkit@workkit
     - It counts none of them.
 - Afterwards, `workkit doctor` reports what is set up and what has drifted.
   - On Windows it also warns about each of `HOME`, `WORKFLOW_HOME` and `WORKFLOW_CLAUDE_HOME` set to a path only Git Bash can read (`/home/x`), since the hooks and the commands would read different folders: set it as a drive path (`C:/...`).
-- `workkit help` is the map of every command.
+- `workkit help` is the map of every command; `workkit <command> --help` prints that command's entries alone and runs nothing.
 
 ## The bot identity
 
@@ -240,9 +242,10 @@ claude plugin install workkit@workkit
     - the site options: which repo the site publishes from, whether it publishes at all, any custom domain, and your own sidebar link groups ([`workflow/README.md`](../workflow/README.md#the-two-settings-files) § The two settings files);
     - the bot identity's `identity.tokenUrl`, the token service's address, the hosted one when absent;
     - `findings.file`, whether an agent files its findings as issues instead of saying them in chat (off when absent; a repo's own `.workkit/settings.json` can override it);
-    - `commit.attribution`, whether a commit message may carry a Claude attribution line (allowed when absent; `false` has `safety:commit-attribution` refuse it, [`hooks.md`](hooks.md) § `safety:commit-attribution`; a repo's own `.workkit/settings.json` can override it);
+    - `commit.attribution`, whether a commit may credit Claude (allowed when absent; `false` has `safety:commit-attribution` refuse a Claude author or committer identity and a Claude attribution line, [`hooks.md`](hooks.md) § `safety:commit-attribution`, and the release's thanks leave a Claude author out; a repo's own `.workkit/settings.json` can override it);
     - `docs.bullets`, whether a markdown write must keep the doc shape (off when absent; a repo's own `.workkit/settings.json` can override it);
-    - `docs.paths`, which markdown that check judges (the kit default when absent, [`hooks.md`](hooks.md) § `docs:board-guard`; a repo's own `.workkit/settings.json` can override it).
+    - `docs.paths`, which markdown that check judges (the kit default when absent, [`hooks.md`](hooks.md) § `docs:board-guard`; a repo's own `.workkit/settings.json` can override it);
+    - `batch`, the batch plan's caps: `maxBatches`, the most batches not complete a plan holds, and `maxSize`, the most issues one batch holds (10 and 40 when absent, [`project-state.md`](project-state.md) § The model; a repo's own `.workkit/settings.json` can override it).
     - It starts holding no setting: an absent key reads the kit's default from `defaults/settings.json`.
     - Setup asks the publish question once and never again.
   - `.repos.json` is the engine's list of repos on this machine, plus the ones you declined.

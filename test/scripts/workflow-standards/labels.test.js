@@ -11,7 +11,9 @@ const {
   gitPath, joinPath, stubToolJs, handOverJs, SYSTEM_PATH, NODE_DIR,
 } = require('../../lib/platform');
 const { isCall, eqArgv, fmtCalls } = require('../../lib/argv-log');
-const { PTY, atTerminal } = require('../../lib/identity');
+const {
+  PTY, atTerminal, APP_REFUSAL, SHIM_REFUSAL,
+} = require('../../lib/identity');
 const { framesIn, CLEAR } = require('../../lib/spin-call');
 const {
   SCRIPT, WORKFLOW_DIR, copyKitSiblings, desiredLabels, cleanup, makeRepo, makeGhStub, ghCalls, seededEnv, heal, runScript,
@@ -41,6 +43,15 @@ describe('standards.js: labels', () => {
       assert.ok(calls.some((c) => eqArgv(c, want)), `created ${name} with its description and color as single arguments; calls: ${fmtCalls(calls)}`);
     }
     assert.ok(stdout.includes(`created ${wanted.length}`), `reports the count, got: ${stdout}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('gh not signed in, under QUIET=1 as the session-start heal runs: the labels line still said, as a warning, and the heal exits 0', () => {
+    const repo = makeRepo();
+    const stub = makeGhStub({ authed: false });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir, env: { QUIET: '1' } });
+    assert.ok(output.includes('⚠ labels: gh not authenticated; skipped'), `the warning, got: ${output}`);
+    assert.strictEqual(code, 0, `the run not flagged, so the day's heal is done, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -102,6 +113,21 @@ describe('standards.js: labels', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
+  test('type:chore is a manifest label: created where missing, and a hand-made one corrected to its wording and color', () => {
+    const CHORE = ['type:chore', '--description', 'No behavior change: a migration, a rename or a cleanup. Exactly one type: label per open issue.', '--color', '0F8FA9'];
+    const missing = makeRepo();
+    const bare = makeGhStub({ labels: desiredLabels().filter((l) => l.name !== 'type:chore') });
+    runScript(missing, { pathPrefix: bare.binDir });
+    const creates = ghCalls(bare).filter((c) => isCall(c, 'label', 'create'));
+    assert.ok(creates.some((c) => eqArgv(c, ['label', 'create', ...CHORE])), `created type:chore, got: ${fmtCalls(creates)}`);
+    const handMade = makeRepo();
+    const stub = makeGhStub({ labels: [...desiredLabels().filter((l) => l.name !== 'type:chore'), { name: 'type:chore', description: '', color: 'EDEDED' }] });
+    runScript(handMade, { pathPrefix: stub.binDir });
+    const edits = ghCalls(stub).filter((c) => isCall(c, 'label', 'edit'));
+    assert.ok(edits.some((c) => eqArgv(c, ['label', 'edit', ...CHORE])), `corrected the hand-made type:chore, got: ${fmtCalls(edits)}`);
+    cleanup(missing); cleanup(bare.dir); cleanup(handMade); cleanup(stub.dir);
+  });
+
   test('labels the manifest does not know are never deleted', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ labels: [...desiredLabels(), { name: 'area:cli', description: 'repo-local', color: 'CCCCCC' }] });
@@ -114,25 +140,27 @@ describe('standards.js: labels', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('a failed label create marks the run unfinished so it retries', () => {
+  test('a failed label create marks the run unfinished so it retries, its line carrying gh\'s reason', () => {
     // A warning alone would exit 0, the hook would cache the day, and the
     // missing label would stay missing until tomorrow.
     const repo = makeRepo();
-    const stub = makeGhStub({ labels: [], createFails: true });
+    const stub = makeGhStub({ labels: [], createFails: SHIM_REFUSAL });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
     assert.strictEqual(code, 1, 'a heal that could not finish exits non-zero');
-    assert.ok(output.includes('could not create'), `names the failure, got: ${output}`);
+    const name = desiredLabels()[0].name;
+    assert.ok(output.includes(`labels: could not create ${name}: ${APP_REFUSAL}\n`), `names the label and why, got: ${output}`);
     assert.ok(output.includes('not fully standardized'), `and reports the repo as unfinished, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('a failed label edit marks the run unfinished so it retries', () => {
+  test('a failed label edit marks the run unfinished, its line carrying gh\'s reason and the fix', () => {
     const repo = makeRepo();
     const drifted = desiredLabels().map((l, i) => (i === 0 ? { ...l, description: 'stale wording' } : l));
-    const stub = makeGhStub({ labels: drifted, editFails: true });
+    const stub = makeGhStub({ labels: drifted, editFails: SHIM_REFUSAL });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
     assert.strictEqual(code, 1, 'exit non-zero');
-    assert.ok(output.includes('could not update'), `names the failure, got: ${output}`);
+    const name = desiredLabels()[0].name;
+    assert.ok(output.includes(`labels: could not update ${name}: ${APP_REFUSAL}\n`), `names the label and why, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 

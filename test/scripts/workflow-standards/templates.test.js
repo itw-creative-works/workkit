@@ -1,12 +1,14 @@
 // Tests for standards.js: the issue templates and the CHANGELOG separator; the
-// checks.yml caller is ./checks-caller.test.js.
+// workkit-checks.yml caller is ./checks-caller.test.js.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
-const { cleanup, makeRepo, makeGhStub, readFile, runScript } = require('./helpers');
+const {
+  cleanup, makeRepo, makeGhStub, readFile, runScript, finishedPid,
+} = require('./helpers');
 
 describe('standards.js: issue templates', () => {
   test('creates all four templates with the right auto-labels', () => {
@@ -99,6 +101,17 @@ describe('standards.js: the CHANGELOG separator', () => {
     assert.strictEqual(fs.readFileSync(file).equals(bytes), true, `the file is left as it was, got: ${output}`);
     assert.ok(output.includes('changelog separator: CHANGELOG.md is not valid UTF-8, so it is left as it is'), `the warning names why, got: ${output}`);
     assert.strictEqual(code, 1, `the run is flagged, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('a temp file a killed write of CHANGELOG.md left, its process gone, is removed with a line', () => {
+    const repo = makeRepo();
+    const stub = makeGhStub();
+    const name = `CHANGELOG.md.tmp.${finishedPid()}`;
+    fs.writeFileSync(path.join(repo, name), '# Changelog\n');
+    const { output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(fs.existsSync(path.join(repo, name)), false, `the temp removed, got: ${output}`);
+    assert.ok(output.includes(`changelog separator: removed ${name}, a temp file an interrupted write left`), `and said, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });

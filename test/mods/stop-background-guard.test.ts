@@ -4,7 +4,7 @@
 // A stop already continued (stop_hook_active) notes nothing. A task the main chat started is never named.
 // The agent's half is test/mods/subagent-stop.test.ts; the verdict on its facts test/hooks/background-guard.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, ranIntoBackground, agentStop, blockOf, stopNotesKey, REPO, SID } from '../lib/mod-world.ts'
 import { BG_TASK as TASK, BG_MAIN as MAIN } from '../lib/mod-fixtures.mjs'
 

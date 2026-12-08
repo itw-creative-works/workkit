@@ -84,7 +84,7 @@ const mkRepo = ({ optIn = true, origin = FIXTURE_ORIGIN } = {}) => {
     isWindows: false,
     autocrlf: false,
     failOn: null,
-    // The default branch the checks.yml rewrite reads at the root; null for none.
+    // The default branch the workkit-checks.yml rewrite reads at the root; null for none.
     defaultBranch: 'main',
     calls: { run: [], show: [], issueView: [], lint: [], jobRewrite: [] },
   };

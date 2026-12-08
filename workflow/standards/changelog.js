@@ -1,6 +1,7 @@
 /**
  * workflow/standards/changelog.js: the CHANGELOG heals: the retired linter
- * copies removed and the em dash separator converted once.
+ * copies removed and the em dash separator converted once, after the temp files
+ * a killed write of CHANGELOG.md left.
  * Usage: const { ensureChangelogSeparator, removeChangelogLinterCopies } = require('./standards/changelog');
  */
 
@@ -11,6 +12,7 @@ const { isFile } = require('../lib/lock');
 const { writeWhole } = require('../lib/write');
 const { LINTER_COPIES, workflowsRunCopy } = require('../changelog/job');
 const { flag } = require('./flag');
+const { removeLeftTemps, repoSpell } = require('./temps');
 
 // Built from its code, so this file holds none.
 const EM_DASH = String.fromCharCode(0x2014);
@@ -32,8 +34,8 @@ const secondLine = (file) => {
 /**
  * The CHANGELOG linter copy, retired: only a copy carrying the kit's vendor
  * header on line 2 is removed, and a copy a workflow still runs is kept and
- * reported. This runs after the caller's rewrite, so the checks.yml the heal
- * owns never runs a copy.
+ * reported. This runs after the caller's rewrite, so the workkit-checks.yml the
+ * heal owns never runs a copy.
  * @param {object} run - the heal's run object (`root`, `needsAttention`)
  */
 const removeChangelogLinterCopies = (run) => {
@@ -69,11 +71,13 @@ const removeChangelogLinterCopies = (run) => {
  * converted once, prose and separator alike, and the linter then proves the
  * whole file. Inline, a spaced hyphen; at a line boundary, a bare hyphen in
  * place, so no newline is ever swallowed and a wrapped entry keeps its lines.
+ * The temp files a killed write of it left go first (removeLeftTemps).
  * @param {object} run - the heal's run object (`root`, `needsAttention`)
  */
 const ensureChangelogSeparator = (run) => {
   const name = 'CHANGELOG.md';
   const file = path.join(run.root, name);
+  removeLeftTemps(run, 'changelog separator', file, repoSpell(run));
   if (!isFile(file)) return;
   let bytes;
   try {

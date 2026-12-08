@@ -65,5 +65,6 @@ effort: xhigh
 - A finding or a line that restates an issue reads in the cold-reader line (`docs/project-state.md` § Restating an issue).
 - Write a report file only when the brief explicitly asks for one.
   - Then the final message is that status plus ONE line of result and the path.
+- A call Claude Code refuses ends the attempt at once: return `BLOCKED` with the command and the refusal, and never try it in another form (`docs/agents.md` § Completion statuses).
 - Never spawn subagents.
 - A one-time problem is one report line naming its cause, never a finding. The test: `docs/project-state.md` § How big is one issue.

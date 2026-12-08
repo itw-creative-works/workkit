@@ -20,6 +20,7 @@ export const CHIP_GLYPHS = {
   bug: 'fa-bug',
   enhancement: 'fa-wand-magic-sparkles',
   idea: 'fa-lightbulb',
+  chore: 'fa-broom',
   high: 'fa-angles-up',
   low: 'fa-angles-down',
 };
@@ -50,13 +51,14 @@ export const priorityChip = (priority) => (priority === 'high' || priority === '
 
 /**
  * The theme token a type is drawn in: an identity, not a signal, so the ramp's
- * orange and purple, and the danger red for a bug. `specced` shares the purple:
- * hues are unique within a vocabulary only.
+ * orange, purple and cyan, and the danger red for a bug. `specced` shares the
+ * purple and `inbox` the cyan: hues are unique within a vocabulary only.
  */
 export const typeToken = (key) => ({
   bug: '--omega-danger',
   enhancement: '--omega-chart-5',
   idea: '--omega-chart-3',
+  chore: '--omega-chart-2',
 }[key]);
 
 /**

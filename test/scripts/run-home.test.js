@@ -5,8 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, SPAWN_DEADLINE } = require('../lib/harness');
-const { execFileSync } = require('../lib/platform');
+const { describe, test } = require('../lib/harness');
+const { treeFiles } = require('../lib/tree-files');
 
 const ROOT = path.join(__dirname, '..', '..');
 const RUN_HOME = 'workflow/lib/run.js';
@@ -181,11 +181,7 @@ describe('run-home: the check on a fixture tree', () => {
 
 describe('run-home: the check on this tree', () => {
   test('every file git tracks or would add keeps to the rule', () => {
-    // Untracked files git does not ignore too, so a new file is caught before its commit.
-    const listed = (...args) => execFileSync('git', ['ls-files', '-z', ...args], { cwd: ROOT, encoding: 'utf8', timeout: SPAWN_DEADLINE })
-      .split('\0');
-    const files = [...listed(), ...listed('--others', '--exclude-standard')].filter((f) => f && fs.existsSync(path.join(ROOT, f)));
-    const faults = faultsOf(files, (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'), STILL_IMPORTING);
+    const faults = faultsOf(treeFiles(), (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'), STILL_IMPORTING);
     assert.deepStrictEqual(faults, [], 'no file starts a program around run.js');
   });
 });

@@ -4,6 +4,12 @@
 // directly (the engine imports it).
 
 /**
+ * The limit, in ms, every wiring test runs under (test/lib/mod-testing.ts), in place of the
+ * testing kit's own 5 s; test/scripts/mod-testing.test.js holds it to the kit's SPAWN_DEADLINE.
+ */
+export const TEST_WAIT = 60000
+
+/**
  * A repo's .workkit/settings.json text: `current` as the kit writes it, `retired`
  * the old shape whose version key the standards heal removes.
  */
@@ -36,6 +42,8 @@ export const DEFAULTS = {
   commit: { attribution: true },
   docs: { bullets: false, paths: ['AGENTS.md', 'README.md', 'docs/'] },
   hooks: { afterRelease: [], afterPublish: [], afterDeploy: [], ciSetup: [], ciPostInstall: [] },
+  ci: { windows: false },
+  batch: { maxBatches: 10, maxSize: 40 },
   manager: { mode: 'rewrite', enabled: true, tiers: { frontier: 'fable', workhorse: 'opus', fast: 'sonnet' } },
   site: { repo: null, publish: null, url: null, sidebar: null },
   identity: { tokenUrl: 'https://workkit.itwcreativeworks.com/token' },

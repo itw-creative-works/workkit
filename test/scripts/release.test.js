@@ -16,6 +16,7 @@ const {
 const { mods } = require('../lib/mods-inputs');
 const { skipWithoutNpm, npmEnv } = require('../lib/core-repo');
 const { writeGh } = require('../lib/gh-stub');
+const { OLD_CHECKS } = require('../lib/checks-template');
 const { lintText } = require('../../workflow/changelog/lint');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'ship', 'release.js');
@@ -126,11 +127,12 @@ const COMMITS = ['feat: one\n\nFixes #1', 'feat: two\n\nFixes #2', 'fix: three\n
 /**
  * A repo holding the CHANGELOG and the version files (`pkg`, and `plugin` when
  * given; a null `pkg` writes no package.json), any `files` (path to text), a
- * GitHub origin unless `remote` is false, then one commit per message.
+ * GitHub origin unless `remote` is false, then one commit per message, the
+ * one closing issue N authored as `authors[N]` when given (git's `--author` form).
  * The shas come back keyed by the issue each message closes.
  */
 const mkRepo = ({
-  changelog = CHANGELOG, pkg = PACKAGE, plugin = null, commits = COMMITS, remote = true, files = {},
+  changelog = CHANGELOG, pkg = PACKAGE, plugin = null, commits = COMMITS, remote = true, files = {}, authors = {},
 } = {}) => {
   const dir = mkTmp('release-');
   git(dir, 'init', '-q', '-b', 'main');
@@ -151,21 +153,23 @@ const mkRepo = ({
   git(dir, 'commit', '-qm', 'initial');
   const shas = {};
   for (const message of commits) {
+    const issue = /#(\d+)/.exec(message)[1];
     fs.appendFileSync(path.join(dir, 'work.txt'), `${message}\n`);
     git(dir, 'add', '-A');
-    git(dir, 'commit', '-qm', message);
-    shas[/#(\d+)/.exec(message)[1]] = git(dir, 'rev-parse', '--short', 'HEAD');
+    git(dir, 'commit', '-qm', message, ...(authors[issue] ? ['--author', authors[issue]] : []));
+    shas[issue] = git(dir, 'rev-parse', '--short', 'HEAD');
   }
   return { dir, shas };
 };
 
 /**
  * A bin folder whose `gh` answers each issue's stage read with `issues[N]`
- * (`{ state, labels }`), every read failing when `fails` (release-answers.js).
+ * (`{ state, labels }`), every read failing when `fails`, and the handle's
+ * `gh api` with `login` when given (release-answers.js).
  */
-const stageGh = (issues, { fails = false } = {}) => {
+const stageGh = (issues, { fails = false, login = null } = {}) => {
   const bin = mkTmp('release-gh-');
-  writeGh(bin, { answer: { module: require.resolve('./release-answers'), name: 'answerStage' }, config: { issues, fails } });
+  writeGh(bin, { answer: { module: require.resolve('./release-answers'), name: 'answerStage' }, config: { issues, fails, login } });
   return bin;
 };
 
@@ -581,6 +585,20 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       assert.ok(text.includes(linked(6, shas[6], 'Written after its commit.')), `#6 links to its Fixes commit, got: ${text}`);
       cleanup(dir);
     });
+
+    test('with commit.attribution false, an entry closed by a Claude-authored commit is released with its link and no thanks', () => {
+      const { dir, shas } = mkRepo({
+        authors: { 1: 'Claude <noreply@anthropic.com>' },
+        files: { '.workkit/settings.json': '{\n  "commit": { "attribution": false }\n}\n' },
+      });
+      const res = release(dir, ['1.3.0'], stageGh({}, { login: 'claude' }));
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      const text = read(dir, 'CHANGELOG.md');
+      const section = text.slice(text.indexOf('## [1.3.0]'), text.indexOf('## [1.2.3]'));
+      // #2 and #3 are the person's commits, which the stand-in also answers for; #1 alone is Claude's.
+      assert.ok(section.split('\n').includes(linked(1, shas[1], 'First added thing.')), `#1 links to its commit with no thanks, got: ${section}`);
+      cleanup(dir);
+    });
   });
 
   describe('release: the printed line', () => {
@@ -658,15 +676,20 @@ describe('release', { skip: skipWithoutNpm() }, () => {
   });
 
   describe('release: a checks caller not committed', () => {
-    const CALLER = '.github/workflows/checks.yml';
-    const CHECKS = 'name: checks\non:\n  push:\n    branches: [main]\njobs:\n  checks:\n    uses: o/r/.github/workflows/ci.yml@main\n';
+    const CALLER = '.github/workflows/workkit-checks.yml';
+    const RETIRED = '.github/workflows/checks.yml';
+    const CHECKS = 'name: workkit checks\non:\n  push:\n    branches: [main]\njobs:\n  checks:\n    uses: itw-creative-works/workkit/.github/workflows/ci.yml@main\n';
+    // The caller at its old name, and a checks.yml of the repo's own, carrying no caller.
+    const OLD_CALLER = CHECKS.replace('name: workkit checks', 'name: checks');
+    const OWN_SUITE = 'name: checks\non:\n  push:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n';
     const RELEASE_JOB = '  release:\n    uses: o/r/.github/workflows/release.yml@main\n';
-    const PENDING = 'release: .github/workflows/checks.yml has changes that are not committed; commit the caller before the release commit; nothing was written.';
+    const pending = (...paths) => `release: changes to ${paths.join(', ')} are not committed; commit the caller before the release commit; nothing was written.`;
+    const PENDING = pending(CALLER);
     const WRITTEN = ['CHANGELOG.md', 'package.json', 'package-lock.json', PLUGIN_FILE];
 
-    /** A repo with every version file, the caller committed unless `committed` is false. */
-    const callerRepo = (committed = true) => mkRepo({
-      plugin: PLUGIN, files: { 'package-lock.json': LOCK, ...(committed ? { [CALLER]: CHECKS } : {}) },
+    /** A repo with every version file, the caller committed unless `committed` is false, and any `more` files. */
+    const callerRepo = (committed = true, more = {}) => mkRepo({
+      plugin: PLUGIN, files: { 'package-lock.json': LOCK, ...(committed ? { [CALLER]: CHECKS } : {}), ...more },
     });
     const bytes = (dir) => WRITTEN.map((f) => fs.readFileSync(path.join(dir, f)));
     const writeCaller = (dir) => {
@@ -674,10 +697,10 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       fs.writeFileSync(path.join(dir, CALLER), `${CHECKS}${RELEASE_JOB}`);
     };
 
-    /** The refusal, and the CHANGELOG and every version file byte for byte as before. */
-    const assertPending = (dir, args) => {
+    /** The refusal (`line`, the caller's by default), and the CHANGELOG and every version file byte for byte as before. */
+    const assertPending = (dir, args, line = PENDING) => {
       const before = bytes(dir);
-      assertRefused(dir, release(dir, args), PENDING);
+      assertRefused(dir, release(dir, args), line);
       bytes(dir).forEach((b, i) => assert.ok(b.equals(before[i]), `${WRITTEN[i]} byte for byte as it was`));
     };
 
@@ -704,6 +727,37 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       writeCaller(dir);
       assertPending(dir, ['1.3.0', '--dry-run']);
       cleanup(dir);
+    });
+
+    test('the old caller removed, alone and beside a changed workkit-checks.yml: the refusal names each pending path', () => {
+      const alone = callerRepo(true, { [RETIRED]: OLD_CALLER });
+      fs.rmSync(path.join(alone.dir, RETIRED));
+      assertPending(alone.dir, ['1.3.0'], pending(RETIRED));
+      const both = callerRepo(false, { [RETIRED]: OLD_CALLER });
+      git(both.dir, 'rm', '-q', RETIRED);
+      writeCaller(both.dir);
+      assertPending(both.dir, ['1.3.0'], pending(CALLER, RETIRED));
+      cleanup(alone.dir); cleanup(both.dir);
+    });
+
+    test('the kit\'s suite from before the caller removed: the refusal names it', () => {
+      const { dir } = callerRepo(true, { [RETIRED]: OLD_CHECKS });
+      fs.rmSync(path.join(dir, RETIRED));
+      assertPending(dir, ['1.3.0'], pending(RETIRED));
+      cleanup(dir);
+    });
+
+    test('a checks.yml of the repo\'s own changed or removed, the caller committed: it releases', () => {
+      for (const [what, change] of [
+        ['changed', (dir) => fs.appendFileSync(path.join(dir, RETIRED), '# a note\n')],
+        ['removed', (dir) => fs.rmSync(path.join(dir, RETIRED))],
+      ]) {
+        const { dir } = callerRepo(true, { [RETIRED]: OWN_SUITE });
+        change(dir);
+        const res = release(dir, ['1.3.0']);
+        assert.strictEqual(res.code, 0, `${what}: exit 0 (stderr: ${res.stderr})`);
+        cleanup(dir);
+      }
     });
 
     test('a committed caller with no change: it releases', () => {

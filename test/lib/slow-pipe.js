@@ -20,7 +20,7 @@ const feedSlowly = async (t, started, { head, tail, what }) => {
   await new Promise((resolve) => { started.child.stdin.write(head, resolve); });
   // A program killed by a signal keeps exitCode null, so its signalCode counts as an end too.
   const ended = () => assert.ok(started.child.exitCode !== null || started.child.signalCode !== null);
-  await assert.rejects(t.waitFor(ended, { timeout: 300 }), waitTimedOut, `the program waits for the rest of its ${what}, got: ${started.output()}`);
+  await assert.rejects(t.waitFor(ended, { interval: 1, timeout: 300 }), waitTimedOut, `the program waits for the rest of its ${what}, got: ${started.output()}`);
   started.child.stdin.end(tail);
   const { status } = await started.done;
   assert.strictEqual(status, 0, `exit 0, got: ${started.output()}`);

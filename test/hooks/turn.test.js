@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
 
-const BATCH = 'workflow:batch: the reply did not hold [Batch 2/3 • building], the plan\'s line at this stop.';
+const BATCH = 'workflow:batch: the reply did not hold [Batch 2/3 • batch names and ids • building], the plan\'s line at this stop.';
 const LEFT = 'background-guard: a subagent stopped while a command it started still ran, and it still runs: bg-7 (npm test -- the long suite). Stop it (TaskStop), or say why it runs.';
 
 describe('turn: stopNotesContext', () => {

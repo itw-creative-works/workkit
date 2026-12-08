@@ -6,10 +6,12 @@
  * then, which git ignores (docs/hooks.md § safety:script-write).
  */
 
+import { SESSION_FILE } from './settings.js';
+
 /** The capture file's path from its repo root. */
 export const CAPTURE_PATH = '.workkit/capture.md';
 // The two kit files git ignores that a write check still judges, the session queue beside the capture file.
-const KEPT_IGNORED = [CAPTURE_PATH, '.workkit/agents/session.md'];
+const KEPT_IGNORED = [CAPTURE_PATH, SESSION_FILE];
 
 // The NUL-separated paths one git listing prints in `root`; a listing git refuses is a throw.
 async function listed(io, root, argv) {

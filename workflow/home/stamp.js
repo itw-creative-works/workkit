@@ -14,7 +14,7 @@ const { isFile } = require('../lib/lock');
 const { warn } = require('../lib/voice');
 const { file } = require('./committed');
 const { kitDir } = require('./options');
-const { chomp } = require('../../hooks/mods/text.js');
+const { chomp, wordsOf } = require('../../hooks/mods/text.js');
 
 // The kit version the clone was last written from: one file at the root for
 // every writer, since they all seed from one checkout.
@@ -67,7 +67,7 @@ const stampRead = () => {
 const stampFolders = () => {
   const text = stampText();
   if (text === null) return [];
-  return text.split('\n').slice(1).join('\n').split(/\s+/).filter(Boolean);
+  return wordsOf(text.split('\n').slice(1).join('\n'));
 };
 
 /**

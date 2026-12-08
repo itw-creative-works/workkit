@@ -1,4 +1,4 @@
-# The morning brief, run in the cloud (issues #82, #91).
+# The morning brief, run in the cloud.
 #
 # THIS FILE LIVES ON THE HOME REPO, never on the plugin repo. The plugin is
 # distributed to everyone who installs the kit, and a consumer cannot set
@@ -34,7 +34,7 @@
 # Without it the runner composes nothing, which is why the laptop checks for it
 # before it hands the day over.
 
-name: brief
+name: workkit brief
 
 on:
   workflow_dispatch:

@@ -4,7 +4,7 @@
 // off the call's real folders (the session folder's repo before the call; after it, the repo it started in or the one
 // its event's cwd is in, never a `cd` in the text), HOOK_DISABLE, and a gh write passed on for the gh shim to judge.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, kitLogs, TOOL_SPY, REPO, PLAIN, HOME, SID, bash, answered, denyOf } from '../lib/mod-world.ts'
 
 const verdictsOf = (w: any, hook: string) => hooksLog(w).filter((l: any) => l.hook === hook).map((l: any) => l.verdict)

@@ -25,9 +25,11 @@ const answerStandards = (config, argv) => {
     says(Object.hasOwn(config.labeled, want) ? JSON.stringify(config.labeled[want]) : '[]\n');
     return 0;
   }
-  if (command === 'issue edit') return 0;
-  if (command === 'label create') return config.createFails ? 1 : 0;
-  if (command === 'label edit') return config.editFails ? 1 : 0;
+  // createFails, editFails, issueEditFails and commentFails are gh's stderr for a refused write.
+  if (command === 'issue edit') return config.issueEditFails ? fails(config.issueEditFails) : 0;
+  if (command === 'issue comment') return config.commentFails ? fails(config.commentFails) : 0;
+  if (command === 'label create') return config.createFails ? fails(config.createFails) : 0;
+  if (command === 'label edit') return config.editFails ? fails(config.editFails) : 0;
   if (argv[0] !== 'api') return 0;
   const asks = (field) => argv.some((arg) => arg.includes(field));
   if (argv[1] === 'repos/{owner}/{repo}' || argv[1] === 'repos/stub/repo') {
@@ -35,9 +37,10 @@ const answerStandards = (config, argv) => {
     if (config.repoRead && asks('.default_branch')) says(`${config.defaultBranch}\n`);
     return 0;
   }
-  if (argv[1].includes('/contents/.github/workflows/checks.yml')) {
-    if (config.remoteChecks === null) return fails('gh: Not Found (HTTP 404)');
-    says(config.remoteChecks);
+  for (const [file, text] of [['workkit-checks.yml', config.remoteChecks], ['checks.yml', config.remoteRetired]]) {
+    if (!argv[1].includes(`/contents/.github/workflows/${file}`)) continue;
+    if (text === null) return fails('gh: Not Found (HTTP 404)');
+    says(text);
     return 0;
   }
   const sends = (method) => argv.some((arg, i) => arg === '-X' && argv[i + 1] === method);

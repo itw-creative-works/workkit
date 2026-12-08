@@ -132,7 +132,7 @@ gh issue edit <N> --remove-label status:building,agent:claimed --add-label statu
 - Do not ship, and do not ask in chat whether to ship. The owner's word runs [workkit:ship](../ship/SKILL.md), and asking for it asks them to approve their own gate (spec § Labels).
 - A failed check comes back here: fix it in place and re-comment; the label does not move.
 - A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches).
-  - The batch is a plan batch at `building`, the first of them the one every prompt's `[Batch N/M • <status>]` line names, each one `workkit batch show` prints with its status.
+  - The batch is a plan batch at `building`, the first of them the one every prompt's `[Batch N/M • <name> • <status>]` line names, each one `workkit batch show` prints with its status.
   - With no plan written, it is the Batches bullet of `docs/project-state.md` § Queue semantics.
 - The commit word comes once, when the whole batch is parked. Commit and ship still wait on the owner's word; only naming an issue in a commit needs its pass, and a commit before it carries the batch as code only. The batch only decides what rides it.
 

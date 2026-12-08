@@ -444,7 +444,7 @@ describe('workkit watch --end', () => {
       assert.strictEqual(res.code, 2, `watch --end with two runs and no name exits 2, got: ${res.output}`);
       assert.match(res.output, /\bsuite\b/, `the output names the suite, got: ${res.output}`);
       assert.match(res.output, new RegExp(`\\b${pid}\\b`), `the output names the narrowed run ${pid}, got: ${res.output}`);
-      await assert.rejects(t.waitFor(() => assert.ok(runs.some((each) => !alive(each))), { timeout: 500 }), waitTimedOut, `both runs still live after the refusal: ${runs.join(', ')}`);
+      await assert.rejects(t.waitFor(() => assert.ok(runs.some((each) => !alive(each))), { interval: 1, timeout: 500 }), waitTimedOut, `both runs still live after the refusal: ${runs.join(', ')}`);
     } finally {
       reap(pidIn(world.pidFile('suite')), pidIn(world.pidFile('one')));
       await endAll(suite);
@@ -636,7 +636,7 @@ describe('workkit watch --end', () => {
       const refused = await workkit(['watch', '--end'], { cwd: w.repo, env });
       assert.strictEqual(refused.code, 2, `the refusal's code, got: ${refused.output}`);
       assert.ok(linesToLast(refused.output).includes(TWO_LIVE), `the refusal line, got: ${refused.output}`);
-      await assert.rejects(t.waitFor(() => assert.ok(!alive(suite) || !alive(run)), { timeout: 500 }), waitTimedOut, 'both runs still live after the refusal');
+      await assert.rejects(t.waitFor(() => assert.ok(!alive(suite) || !alive(run)), { interval: 1, timeout: 500 }), waitTimedOut, 'both runs still live after the refusal');
       const ended = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env });
       assert.strictEqual(ended.code, 0, `exit 0, got: ${ended.output}`);
       assert.ok(linesToLast(ended.output).includes(REQUEST_LINE), `the request line, got: ${ended.output}`);

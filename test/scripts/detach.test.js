@@ -329,7 +329,7 @@ describe('detach: a run with no output and no processor use is ended', () => {
       const cmd = await pidOf(t, pidFile);
       const fourChecks = CHECK_MINUTES * 60000 * 4;
       const ended = () => !alive(cmd) || read(logFile).split('\n').some((l) => FROZEN_LINE.test(l));
-      await assert.rejects(t.waitFor(() => assert.ok(ended()), { timeout: fourChecks }), waitTimedOut, `the run was ended, log: ${JSON.stringify(read(logFile))}`);
+      await assert.rejects(t.waitFor(() => assert.ok(ended()), { interval: 1, timeout: fourChecks }), waitTimedOut, `the run was ended, log: ${JSON.stringify(read(logFile))}`);
     } finally {
       reap(pidIn(pidFile), supervisor);
     }
@@ -405,7 +405,7 @@ describe('detach: an end request', () => {
       fs.writeFileSync(end, '');
       await t.waitFor(() => assert.match(read(logFile), failed, `the log never held the failed end line, got: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_DEADLINE });
       await t.waitFor(() => assert.ok(!fs.existsSync(end), 'the end file was removed'), { timeout: SPAWN_DEADLINE });
-      await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(path.join(dir, 'done'))), { timeout: 500 }), waitTimedOut, 'no done file was written');
+      await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(path.join(dir, 'done'))), { interval: 1, timeout: 500 }), waitTimedOut, 'no done file was written');
       assert.ok(alive(cmd), `the command ${cmd} still runs`);
     } finally {
       reap(pidIn(pidFile), supervisor);
@@ -679,7 +679,7 @@ describe('detach: the checks and their setting', () => {
       assert.ok(said, `the bad value line for ${name}, got: ${res.output}`);
       assert.strictEqual(said[1], shown, `the line names the value ${name}`);
     }
-    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(ran)), { timeout: 500 }), waitTimedOut, 'no bad value ran its command');
+    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(ran)), { interval: 1, timeout: 500 }), waitTimedOut, 'no bad value ran its command');
     assert.ok(!fs.existsSync(done), 'no bad value wrote a done file');
   });
 });
@@ -737,7 +737,7 @@ describe('body.js: a detached body\'s end on a signal', () => {
       try {
         supervisor = launchBody(dir, bodyOf(pidFile, go, ended), { env: machineEnv() });
         process.kill(await pidOf(t, pidFile), signal);
-        await assert.rejects(t.waitFor(() => assert.notStrictEqual(read(done), ''), { timeout: 500 }), waitTimedOut, `the body ended before its command did, log: ${JSON.stringify(read(path.join(dir, 'log')))}`);
+        await assert.rejects(t.waitFor(() => assert.notStrictEqual(read(done), ''), { interval: 1, timeout: 500 }), waitTimedOut, `the body ended before its command did, log: ${JSON.stringify(read(path.join(dir, 'log')))}`);
         fs.writeFileSync(go, '');
         await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
         assert.strictEqual(fs.existsSync(ended), true, 'the command ended first');

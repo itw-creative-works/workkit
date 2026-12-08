@@ -1,6 +1,6 @@
 // Tests for changedSince(io, root, ms) in hooks/mods/changed.js, over a real io and a real scratch repo: the
 // repo-relative paths git lists as modified or untracked (ignored files left out), plus .workkit/capture.md and
-// .workkit/agents/session.md, which git ignores, each kept only when its modified time is at or after `ms`.
+// .workkit/state/session.md, which git ignores, each kept only when its modified time is at or after `ms`.
 // The disk check that runs the write checks on that list: test/hooks/script-write.test.js.
 
 const fs = require('fs');
@@ -23,7 +23,7 @@ const AFTER = new Date(START + 1000);
 // or written before the start.
 const seed = seeded((dir) => {
   const repo = path.join(dir, 'repo');
-  fs.mkdirSync(path.join(repo, '.workkit', 'agents'), { recursive: true });
+  fs.mkdirSync(path.join(repo, '.workkit', 'state'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'home'));
   fs.writeFileSync(path.join(repo, 'src.js'), 'module.exports = 1;\n');
   fs.writeFileSync(path.join(repo, 'old.js'), 'module.exports = 1;\n');
@@ -36,7 +36,7 @@ const seed = seeded((dir) => {
     if (res.status !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
   }
   fs.writeFileSync(path.join(repo, '.workkit', 'capture.md'), '# capture\n');
-  fs.writeFileSync(path.join(repo, '.workkit', 'agents', 'session.md'), '# session\n');
+  fs.writeFileSync(path.join(repo, '.workkit', 'state', 'session.md'), '# session\n');
 });
 
 /**
@@ -59,7 +59,7 @@ const mkWorld = () => {
     if (text !== null) fs.writeFileSync(file, text);
     fs.utimesSync(file, at, at);
   };
-  for (const rel of ['src.js', 'old.js', '.gitignore', '.workkit/settings.json', '.workkit/capture.md', '.workkit/agents/session.md']) {
+  for (const rel of ['src.js', 'old.js', '.gitignore', '.workkit/settings.json', '.workkit/capture.md', '.workkit/state/session.md']) {
     write(rel, null, BEFORE);
   }
   return { repo, io: ioIn(env), write, git };
@@ -95,9 +95,9 @@ describe('changedSince: what a call changed', () => {
   test('the two .workkit files git ignores are listed when changed after the start, another ignored file never', async () => {
     const world = mkWorld();
     world.write('.workkit/capture.md', '# capture\n\n- a thought\n', AFTER);
-    world.write('.workkit/agents/session.md', '# session\n\nnotes\n', AFTER);
+    world.write('.workkit/state/session.md', '# session\n\nnotes\n', AFTER);
     world.write('build/out.js', 'x\n', AFTER);
-    assert.deepStrictEqual(await changed(world), ['.workkit/agents/session.md', '.workkit/capture.md'], 'the two, the build output left out');
+    assert.deepStrictEqual(await changed(world), ['.workkit/capture.md', '.workkit/state/session.md'], 'the two, the build output left out');
   });
 
   test('a call that changes no file lists nothing, the .workkit files included', async () => {

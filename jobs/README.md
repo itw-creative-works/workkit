@@ -90,12 +90,12 @@ node jobs/install.js
 | `morning.js` | the one entry point, in both environments: the summaries, the runner reconcile, the brief (dispatched from here, composed and published on a runner), the site publish, the marker, and the owner's `morning.d` scripts, each gated by what the environment can do, one file each. Locally it appends to `~/Library/Logs/claude-daily.log`; on a runner the Actions log is the log |
 | `morning/` | the files only `morning.js` uses: the steps (`summaries.js`, `runner.js`, `brief.js`, `cloud-machine.js` for the brief on a runner, `site.js`, `marker.js`, `morning-d.js`), `brief-publish.js` and the `brief/` folder, below. The cloud runner list seeds them beside it |
 | `lib/` | what both jobs share: `notes.js`, the log's stamped blocks and the three note levels; `machine.js`, the transcripts root (`projectsRoot`, which the summaries gate, the nightly's grant and its payload's index all read) under the home a job reads (`machineHome`), the PATH folders and the PATH the launchd file holds (`jobPath`), the quiet Claude, the bound on a child and the notifier |
-| `brief-dispatch.js` | the one function that hands the day to the cloud (`gh workflow run brief.yml` on the home repo), with every guard and every named refusal: `dispatchBrief()`. Two callers (the scheduled morning here, in its own process, and `workkit brief`) and each decides what a refusal is worth |
+| `brief-dispatch.js` | the one function that hands the day to the cloud (`gh workflow run workkit-brief.yml` on the home repo, the name `BRIEF_WORKFLOW` in `hooks/mods/settings.js`), with every guard and every named refusal: `dispatchBrief()`. Two callers (the scheduled morning here, in its own process, and `workkit brief`) and each decides what a refusal is worth |
 | `morning/brief-publish.js` | required on the cloud path: `publishBrief()`, which posts today's digest as a Discussion, check-before-post and category fallback included, and answers its line and its code |
 | `morning/brief/brief-payload.js` | the morning payload, on stdout: the digest instruction, then the brief as JSON, then the upstream news. Pure gather: no Claude, no notification |
 | `morning/brief/cc-news.js` | every upstream Claude Code CHANGELOG entry since the last brief, organized by topic, read back off the latest published brief |
 | `morning/brief/stats.js` | the `<!-- workkit-stats: … -->` line the published brief carries, the day in numbers: the open board by status, what the day closed, the inbox depth, each repo's open count. The only store the tower's history charts have; a failed sweep or an unusable stamp renders nothing, since a missing day is honest and a zero day is a cliff |
-| `../workflow/templates/github-workflows/brief.yml` | what runs `node brief/jobs/morning.js` on a runner: `workflow_dispatch` for the machine's trigger, a 17:30 UTC cron as the backup. It lives on the HOME repo, seeded there by setup; this is its source |
+| `../workflow/templates/github-workflows/workkit-brief.yml` | what runs `node brief/jobs/morning.js` on a runner: `workflow_dispatch` for the machine's trigger, a 17:30 UTC cron as the backup. It lives on the HOME repo, seeded there by setup; this is its source |
 | `claude-nightly/nightly-payload.js` | the summaries payload: the reflection instruction, then the day's transcript INDEX and commits as JSON, or, with `--cadence weekly\|monthly`, the rollup instruction over the prior summaries handed in on stdin. Pure gather |
 | `claude-nightly.js` | the summaries step, a program the morning starts in its own process: composes the day, sends it, and posts it as a Discussion on the home repo, logging what it decided to `~/Library/Logs/claude-nightly.log` |
 | `com.workkit.claude-daily.plist` | the Mac's schedule: 9:00 AM daily, `/usr/bin/env node {{HOME}}/.claude/workkit/morning-task.js` with `PATH` set to `{{PATH}}` and `AbandonProcessGroup` true, `{{HOME}}` and `{{PATH}}` rendered at install, each escaped for XML |
@@ -240,7 +240,7 @@ node jobs/install.js
 - A new seeded surface joins them at birth: a seed with no daily reconcile is a defect.
 
 - **The brief here IS the dispatch**.
-  - The scheduled brief is `gh workflow run brief.yml` on the **home repo**, the slug in `~/.workkit/settings.json`.
+  - The scheduled brief is `gh workflow run workkit-brief.yml` on the **home repo**, the slug in `~/.workkit/settings.json`.
   - Only the scheduled brief does this; a `<message>` run and `--now` never do.
   - The reason: the home repo is where setup seeded the workflow and wrote the secrets.
 - The dispatch itself lives in `brief-dispatch.js`: the morning calls it in its own process, and `workkit brief` starts it as a program of its own Node and reads the slug and the line or the reason off its stdout.
@@ -251,7 +251,7 @@ node jobs/install.js
   - A runner without the first composes nothing.
   - A runner without the second composes over a board it cannot read.
 - A dispatch that lands is the whole brief.
-  - The log records `brief: dispatched brief.yml on <slug>`, and nothing is composed or published here.
+  - The log records `brief: dispatched workkit-brief.yml on <slug>`, and nothing is composed or published here.
   - The morning's delivery is the Discussion the runner posts.
 - **A dispatch that cannot be made is a briefless morning, and the log says why.**
   - There is no local fallback: the brief needs the sweep token and the roster, and both live on the home repo.
@@ -345,14 +345,15 @@ node jobs/install.js
 
 ## The brief runs in the cloud
 
-- `brief.yml` runs `node brief/jobs/morning.js` on `ubuntu-latest`: checkout, Node LTS, `npm install -g @anthropic-ai/claude-code`, run.
+- `workkit-brief.yml` (`name: workkit brief`) runs `node brief/jobs/morning.js` on `ubuntu-latest`: checkout, Node LTS, `npm install -g @anthropic-ai/claude-code`, run.
   - It is the same program this machine runs; what differs is what the environment can do.
 - **It runs on the HOME repo, not on this one**:
   - the plugin is distributed to everyone who installs the kit;
   - a consumer cannot set secrets on a repo they do not own;
   - a maintainer's credentials have no business on a distributed repo.
 - `workkit setup` seeds the workflow and the code it runs into `<login>/workkit`.
-  - The workflow goes at `.github/workflows/brief.yml`; everything else goes under `brief/`, with its checkout-relative paths intact.
+  - The workflow goes at `.github/workflows/workkit-brief.yml`; everything else goes under `brief/`, with its checkout-relative paths intact.
+  - The seed removes the workflow's old name, `.github/workflows/brief.yml`, in the same refresh commit.
   - This checkout stays their one source, refreshed by every morning run after it changes (`workflow/README.md` names the file list).
 - It fires on `workflow_dispatch` (the machine's 9am trigger) and on a `30 17 * * *` cron.
   - The cron is after the local trigger window, so the machine gets the first shot.

@@ -4,7 +4,7 @@
 // launch that fails, a signal before the pid, an end that fails, a run under a supervisor already,
 // a painted and a plain view whose reader goes away, and the supervisor's parent. Then attach.js's
 // attach to a run that ended without its code, and run-lock.js's end request,
-// drop, end, liveness read and the record it leaves beside the lock.
+// drop, end and the record it leaves beside the lock.
 
 const fs = require('fs');
 const path = require('path');
@@ -19,7 +19,6 @@ const {
   checkSettings, rootHolding, pidOf, reap, writesPid, silent, ended, read, handLock, claimNaming, tagOf,
   actsAfter, writesAfter, deadPid, holding, attachArgv, underEndWait, launchBody,
 } = require('../lib/supervise');
-const { startNeverCollects, childOf } = require('../lib/never-collects');
 const { COLOR_ON, linesToLast } = require('../lib/supervise-world');
 const { runJob, runUnder, startRun } = require('../lib/kit-under');
 
@@ -489,7 +488,7 @@ describe('runs.js run: a view whose reader goes away', () => {
     try {
       gone = await viewGone(t, dir, envOf());
       const { lock, viewer } = gone;
-      await assert.rejects(t.waitFor(() => assert.ok(ended(viewer.child)), { timeout: 1000 }), waitTimedOut, `the call ended with its reader, stderr: ${viewer.stderr()}`);
+      await assert.rejects(t.waitFor(() => assert.ok(ended(viewer.child)), { interval: 1, timeout: 1000 }), waitTimedOut, `the call ended with its reader, stderr: ${viewer.stderr()}`);
       fs.writeFileSync(path.join(dir, 'stop'), '');
       await t.waitFor(() => assert.ok(ended(viewer.child), `the call never returned, stderr: ${viewer.stderr()}`), { timeout: SPAWN_DEADLINE });
       await viewer.done;
@@ -531,8 +530,8 @@ describe('runs.js run: the supervisor\'s parent', () => {
   });
 });
 
-describe('run-lock.js: the owner\'s drop, the end of a run and the liveness read', () => {
-  const { dropRunLock, endRun, pidAlive } = require(RUN_LOCK);
+describe('run-lock.js: the owner\'s drop and the end of a run', () => {
+  const { dropRunLock, endRun } = require(RUN_LOCK);
   test('the owner\'s drop on a lock another run took over, another tag, mark and pid: the folder stays whole', async () => {
     const lock = handLock(lockIn('runs-drop-other-'), { claim: claimNaming('other'), 'id.other': '', pid: `${process.pid}\n` });
     await dropRunLock(lock, deadPid());
@@ -563,24 +562,6 @@ describe('run-lock.js: the owner\'s drop, the end of a run and the liveness read
       reap(command, supervisor);
     }
   });
-
-  test('pidAlive: true for a live pid, false for one that is gone', () => {
-    assert.strictEqual(pidAlive(process.pid), true, 'this process is alive');
-    assert.strictEqual(pidAlive(deadPid()), false, 'a pid that has ended');
-  });
-
-  test('pidAlive: false for a child that ended while its parent, which never collects it, still lives', {
-    skip: IS_WINDOWS && 'Windows has no ended process left for its parent to collect',
-  }, async (t) => {
-    const parent = startNeverCollects();
-    try {
-      const child = await childOf(t, parent);
-      await t.waitFor(() => assert.ok(!pidAlive(child), `pidAlive ${child} turned false once the child ended`), { timeout: SPAWN_DEADLINE });
-      assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
-    } finally {
-      await parent.end('SIGKILL');
-    }
-  });
 });
 
 describe('run-lock.js leaveRecord: the record beside the lock', () => {
@@ -599,26 +580,24 @@ describe('run-lock.js leaveRecord: the record beside the lock', () => {
     assert.deepStrictEqual(fs.readdirSync(path.dirname(lock)), ['lock.done'], 'the record alone, no temp file beside it');
   });
 
-  test('a record this call cannot write, the same line already left by another call: no error, the record as it was', { skip: NO_WRITE }, async () => {
+  test('a record this call cannot write, the same line already left by another call: no error, the record as it was', { skip: NO_WRITE }, () => {
     const lock = lockIn('runs-record-same-');
     const dir = path.dirname(lock);
     fs.writeFileSync(`${lock}.done`, '41 6\n');
     fs.chmodSync(dir, 0o555);
     try {
-      await assert.doesNotReject(leaveRecord(lock, 41, 6), 'the other call\'s record is this call\'s');
+      assert.doesNotThrow(() => leaveRecord(lock, 41, 6), 'the other call\'s record is this call\'s');
     } finally {
       fs.chmodSync(dir, 0o755);
     }
     assert.strictEqual(read(`${lock}.done`), '41 6\n', 'the record as the other call left it');
   });
 
-  test('a record no rename can land on, a folder holding a file: the rename\'s own error after about two seconds of tries, no temp file left', async () => {
+  test('a record no rename can land on, a folder holding a file: the rename\'s own error, thrown by the call itself, no temp file left', () => {
     const lock = lockIn('runs-record-never-');
     fs.mkdirSync(`${lock}.done`);
     fs.writeFileSync(path.join(`${lock}.done`, 'held'), '');
-    const began = Date.now();
-    await assert.rejects(leaveRecord(lock, 41, 6), { syscall: 'rename' }, 'the rename\'s error is thrown');
-    assert.ok(Date.now() - began >= 1900, `the write was tried for about two seconds, took ${Date.now() - began} ms`);
+    assert.throws(() => leaveRecord(lock, 41, 6), { syscall: 'rename' }, 'the rename\'s error is thrown');
     assert.deepStrictEqual(fs.readdirSync(path.dirname(lock)), ['lock.done'], 'the folder alone, no temp file beside it');
   });
 });

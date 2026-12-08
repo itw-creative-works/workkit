@@ -71,6 +71,7 @@ export function shellDirOf(given, { TMP, TEMP, LOCALAPPDATA }, platform) {
 /**
  * The temp folder the module keeps per-session files under: shellDirOf over
  * `${TMPDIR:-/tmp}`.
+ * A program outside the kit loads this export by path (docs/hooks.md § The hooks module): its file, name and form are a contract.
  * @param {{TMPDIR?: string, TMP?: string, TEMP?: string, LOCALAPPDATA?: string}} env each unset when absent
  * @param {string} platform `win32` on Windows
  * @returns {string}

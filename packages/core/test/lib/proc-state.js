@@ -1,8 +1,8 @@
 /**
- * Whether a process, or every member of a group, has ended and waits for its
- * parent to collect it, which still answers signal 0, and a group's members.
- * Asked only once signal 0 answered; a state that cannot be read leaves that
- * answer standing. The reads are the kit's `workflow/lib/proc-state.js`.
+ * Whether a process still runs, whether every member of a group has ended and
+ * waits for its parent to collect it, which still answers signal 0, and a
+ * group's members. A state that cannot be read leaves signal 0's answer
+ * standing. The reads are the kit's `workflow/lib/proc-state.js`.
  */
 
 import fs from 'node:fs';
@@ -13,11 +13,13 @@ const kit = kitModule('proc-state');
 const HAS_PROC = process.platform !== 'win32' && fs.existsSync('/proc/self/stat');
 
 /**
- * Whether <pid> has ended and is not yet collected (the kit's `ended`). Never on Windows.
+ * Whether <pid> names a live process this user may signal: the kit's
+ * `pidAlive`, so false for anything but a positive integer, since 0 or a
+ * negative pid reaches a whole group, and for a process that ended and is not yet collected.
  * @param {number} pid
  * @returns {boolean}
  */
-export const ended = (pid) => kit.ended(pid, spawnSync);
+export const alive = (pid) => kit.pidAlive(pid, spawnSync);
 
 /**
  * The /proc scan of the group <pgid> leads: each member seen with its state

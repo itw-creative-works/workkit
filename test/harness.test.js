@@ -297,12 +297,12 @@ describe('harness: noDisplay', () => {
 
 describe('harness: waitTimedOut', () => {
   test('a t.waitFor whose asserting condition never holds rejects as timed out', async (t) => {
-    await assert.rejects(t.waitFor(() => assert.ok(false, 'never holds'), { timeout: 100 }), (err) => door.waitTimedOut(err), 'an assertion that never held');
+    await assert.rejects(t.waitFor(() => assert.ok(false, 'never holds'), { interval: 1, timeout: 100 }), (err) => door.waitTimedOut(err), 'an assertion that never held');
   });
 
   test('a t.waitFor whose condition threw another error at every look does not', async (t) => {
     const missing = path.join(mkTmp('timed-out-'), 'never-written');
-    await assert.rejects(t.waitFor(() => fs.readFileSync(missing), { timeout: 100 }), (err) => !door.waitTimedOut(err), 'a missing file is a broken check, never a timed-out wait');
+    await assert.rejects(t.waitFor(() => fs.readFileSync(missing), { interval: 1, timeout: 100 }), (err) => !door.waitTimedOut(err), 'a missing file is a broken check, never a timed-out wait');
   });
 });
 

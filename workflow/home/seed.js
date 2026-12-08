@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { isDir, isFile } = require('../lib/lock');
 const { filesUnder } = require('../lib/read');
-const { nativePath } = require('../lib/platform');
+const { nativePath, relSlashed } = require('../lib/platform');
 const { escapeRegex } = require('../lib/regex');
 const { withScratch } = require('../lib/scratch');
 const { ok, skip, warn } = require('../lib/voice');
@@ -185,7 +185,7 @@ const syncIn = (from, app, home, tmp) => {
   let copied = 0;
   let manifests = false;
   for (const src of appFiles(from)) {
-    const rel = path.relative(from, src).split(path.sep).join('/');
+    const rel = relSlashed(from, src);
     const dest = path.join(home, rel);
     let want = src;
     const manifest = path.basename(rel) === 'package.json';
@@ -225,7 +225,7 @@ const retire = (from, home) => {
   for (const top of synced) {
     if (!isDir(path.join(home, top))) continue;
     for (const found of filesUnder(path.join(home, top), pruned)) {
-      const rel = path.relative(home, found).split(path.sep).join('/');
+      const rel = relSlashed(home, found);
       if (isFile(path.join(from, rel))) continue;
       try {
         fs.rmSync(found, { force: true });

@@ -29,7 +29,7 @@ describe('capture-guard: the Edit and Write path', () => {
   });
 
   test('writing another file in .workkit/: exit 0', async () => {
-    await allows(write(`${REPO}/${W}/agents/session.md`), 'only the capture file is gated');
+    await allows(write(`${REPO}/${W}/state/session.md`), 'only the capture file is gated');
   });
 });
 

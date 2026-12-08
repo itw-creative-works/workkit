@@ -29,6 +29,12 @@ const { repoRoot } = require('../lib/git');
 // accepts is one this backfill links.
 const { closedIssues } = require('../../hooks/mods/commit-gate/checks.js');
 
+// What a Claude identity is comes from safety:commit-attribution, so the thanks
+// leave out the authors the commit check refuses.
+const { claudeIdentity } = require('../../hooks/mods/commit-attribution.js');
+const { attributionOff } = require('../../hooks/mods/settings.js');
+const { settingsAt } = require('../lib/settings');
+
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
 /**
@@ -140,6 +146,29 @@ const authorHandle = (slug, sha, cwd, cache) => {
   }
   cache.set(sha, handle);
   return handle;
+};
+
+/**
+ * The `resolve` fill takes, for both of its callers: a commit's GitHub login
+ * by authorHandle, none with no slug, and none for a commit whose git author
+ * is a Claude identity where the repo's merged settings turn
+ * `commit.attribution` off, read from git alone and never put in the cache,
+ * so it is no unresolved handle.
+ * @param {string} root repo directory
+ * @param {string|null} slug owner/name, null for a repo with no GitHub origin
+ * @param {Map<string, string|null>} cache authorHandle's cache
+ * @returns {(sha: string) => string|null}
+ */
+const thanksResolver = (root, slug, cache) => {
+  if (!slug) return () => null;
+  const off = attributionOff(settingsAt(root));
+  return (sha) => {
+    if (off) {
+      const [name, email] = run('git', ['show', '-s', '--format=%an%x1f%ae', sha], root).split('\x1f');
+      if (claudeIdentity({ name, email })) return null;
+    }
+    return authorHandle(slug, sha, root, cache);
+  };
 };
 
 /**
@@ -344,10 +373,7 @@ const main = (argv) => {
   }
   const cache = new Map();
   const text = fs.readFileSync(file, 'utf8');
-  const result = fill(text, {
-    byIssue,
-    resolve: (sha) => authorHandle(slug, sha, root, cache),
-  });
+  const result = fill(text, { byIssue, resolve: thanksResolver(root, slug, cache) });
 
   // An unmatched entry is the "you forgot the Fixes #N trailer" signal, the
   // one thing that leaves an entry unlinkable, so it is never passed in silence.
@@ -380,5 +406,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  repoSlug, commitsByIssue, commitsByLine, authorHandle, fill, defaultRange, defineContributors,
+  repoSlug, commitsByIssue, commitsByLine, authorHandle, thanksResolver, fill, defaultRange, defineContributors,
 };

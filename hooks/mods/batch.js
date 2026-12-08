@@ -1,14 +1,17 @@
 /**
  * hooks/mods/batch.js: the batch plan's rules, pure: the plan file's place and
- * text, each batch's status, the batch in hand, its `[Batch N/M • <status>]` line and
+ * text, each batch's status, the batch in hand, its `[Batch N/M • <name> • <status>]` line and
  * the next, the journal's events and the plan after them, the plan after a catch-up
- * from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, the
- * issues `workkit batch add` admits, the move, the go and its refusal of a batch
- * holding an issue not yet specced, and the prompt's line and the stop's note.
+ * from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, a
+ * shown batch's number once caught up, the issues `workkit batch add` admits and its refusal past a cap,
+ * a batch's name and description and their word rule, the ids a write mints, the move, the go and its
+ * refusal of a batch holding an issue not yet specced, and the prompt's line and the stop's note.
  */
 
 import { onIssue } from './markers.js';
 import { ghRepoIsHere } from './optin.js';
+import { STATE_DIR } from './settings.js';
+import { wordsOf } from './text.js';
 
 // The labels that take an issue out of the plan.
 const LEAVING = ['status:backlog', 'status:blocked'];
@@ -28,13 +31,25 @@ export const BATCH_STATUSES = ['waiting', 'building', 'complete'];
  * @param {string} root the repo root
  * @returns {string}
  */
-export const planPath = (root) => `${root}/.workkit/agents/batch.json`;
+export const planPath = (root) => `${root}/${STATE_DIR}/batch.json`;
 
-// A new plan with only the fields it defines: a batch's name, status and issues, an issue's repo and
-// number; a status outside BATCH_STATUSES is `waiting`. So a rule changes nothing it was given.
+/** The words a batch name holds, fewest and most. */
+export const NAME_WORDS = { min: 3, max: 5 };
+
+/** The words a batch description holds, fewest and most. */
+export const DESCRIPTION_WORDS = { min: 5, max: 10 };
+
+// Whether a value is a string holding a character: an `id` or a `description` the plan keeps.
+const isText = (value) => typeof value === 'string' && value !== '';
+
+// A new plan with only the fields it defines: a batch's id, name, description, status and issues, an
+// issue's repo and number; a status outside BATCH_STATUSES is `waiting`, and an id or description that is
+// no non-empty string is left out. So a rule changes nothing it was given.
 const shaped = (plan) => ({
   batches: plan.batches.map((batch) => ({
+    ...(isText(batch.id) ? { id: batch.id } : {}),
     name: batch.name,
+    ...(isText(batch.description) ? { description: batch.description } : {}),
     status: BATCH_STATUSES.includes(batch.status) ? batch.status : 'waiting',
     issues: batch.issues.map((issue) => ({ repo: issue.repo, number: Number(issue.number) })),
   })),
@@ -42,9 +57,10 @@ const shaped = (plan) => ({
 
 /**
  * A plan file's text read as a plan, with only the fields a plan defines; an
- * absent or blank file is the empty plan, and a batch with no valid `status` is `waiting`.
+ * absent or blank file is the empty plan, a batch with no valid `status` is `waiting`,
+ * and a batch keeps an `id` and a `description` only when each is a non-empty string.
  * @param {string|null|undefined} text the file's text, null or undefined when there is none
- * @returns {{batches: Array<{name: string, status: 'waiting'|'building'|'complete', issues: Array<{repo: string, number: number}>}>}}
+ * @returns {{batches: Array<{id?: string, name: string, description?: string, status: 'waiting'|'building'|'complete', issues: Array<{repo: string, number: number}>}>}}
  * @throws {Error} a text that is not JSON or holds no `batches` list: only the kit's own Node writes the
  *   file, `workkit batch` and the program the workflow:batch hook runs
  */
@@ -127,11 +143,11 @@ export function nextIndex(plan) {
   return at === -1 ? -1 : workFrom(plan, at + 1);
 }
 
-// The `[Batch N/M • <status>]` line of the batch at an index.
-const lineAt = (plan, at) => `[Batch ${at + 1}/${plan.batches.length} • ${plan.batches[at].status}]`;
+// The `[Batch N/M • <name> • <status>]` line of the batch at an index.
+const lineAt = (plan, at) => `[Batch ${at + 1}/${plan.batches.length} • ${plan.batches[at].name} • ${plan.batches[at].status}]`;
 
 /**
- * The plan's line, `[Batch N/M • <status>]` of the batch at lineIndex, or null
+ * The plan's line, `[Batch N/M • <name> • <status>]` of the batch at lineIndex, or null
  * only for an empty plan.
  * @param {{batches: object[]}} plan
  * @returns {string|null}
@@ -148,18 +164,71 @@ export function batchLine(plan) {
  */
 export const issuesText = (batch) => batch.issues.map(shortForm).join(', ');
 
-// The batch at an index as the prompt's line names it: its line, name and issues.
-const batchText = (plan, at) => `${lineAt(plan, at)} ${plan.batches[at].name}: ${issuesText(plan.batches[at])}`;
+// The batch at an index as the prompt's line names it: its line, its description when it has one, its issues.
+const batchText = (plan, at) => {
+  const { description } = plan.batches[at];
+  return `${lineAt(plan, at)} ${description ? `${description}: ` : ''}${issuesText(plan.batches[at])}`;
+};
+
+// Whether a word count is outside a range.
+const outside = (count, { min, max }) => count < min || count > max;
+
+/**
+ * The refusal lines of a batch's name and description, [] for none: a name
+ * outside NAME_WORDS words or holding `]` or `•`, a description outside
+ * DESCRIPTION_WORDS words; a field left undefined is judged only when <required>, as missing.
+ * @param {{name?: string, description?: string}} fields
+ * @param {boolean} required whether both fields must be given, as for a new batch
+ * @returns {string[]} the name's lines first, then the description's
+ */
+export function namingRefusal({ name, description }, required) {
+  const lines = [];
+  if (name === undefined) {
+    if (required) lines.push(`a new batch needs --name, ${NAME_WORDS.min} to ${NAME_WORDS.max} words saying what it is for`);
+  } else {
+    const count = wordsOf(name).length;
+    if (outside(count, NAME_WORDS)) lines.push(`a batch name is ${NAME_WORDS.min} to ${NAME_WORDS.max} words; --name gave ${count}`);
+    if (/[\]•]/.test(name)) lines.push('a batch name holds no ] or •; the batch line reads up to them');
+  }
+  if (description === undefined) {
+    if (required) lines.push(`a new batch needs --description, ${DESCRIPTION_WORDS.min} to ${DESCRIPTION_WORDS.max} words saying what it does`);
+  } else {
+    const count = wordsOf(description).length;
+    if (outside(count, DESCRIPTION_WORDS)) lines.push(`a batch description is ${DESCRIPTION_WORDS.min} to ${DESCRIPTION_WORDS.max} words; --description gave ${count}`);
+  }
+  return lines;
+}
+
+/**
+ * The indices, in plan order, of the batches the prompt's line asks names for:
+ * each at `building`, the batch in hand and the first at `waiting` behind it,
+ * each one whose name and description namingRefusal refuses as for a new batch.
+ * @param {{batches: object[]}} plan
+ * @returns {number[]} [] with every batch complete
+ */
+export function namingDue(plan) {
+  const hand = currentIndex(plan);
+  if (hand === -1) return [];
+  const waiting = plan.batches.findIndex((batch, i) => i > hand && batch.status === 'waiting');
+  return plan.batches.flatMap((batch, i) => {
+    const asked = batch.status === 'building' || i === hand || i === waiting;
+    return asked && namingRefusal(batch, true).length > 0 ? [i] : [];
+  });
+}
+
+// The sentence asking the manager to name batch n.
+const namingAsk = (plan, at) => `Batch ${at + 1} ${plan.batches[at].name} needs a name of ${NAME_WORDS.min} to ${NAME_WORDS.max} words and a description of ${DESCRIPTION_WORDS.min} to ${DESCRIPTION_WORDS.max}: give them with workkit batch edit ${at + 1} --name <words> --description <words>.`;
 
 // With every batch complete: the next step is the owner's to take, so it is suggested, never started.
-const SUGGEST = "Unless the owner's message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, triaged, specced and grouped on the owner's word.";
+const SUGGEST = "Unless the owner's message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it; never a batch only to write Specs.";
 
 /**
  * The context line a prompt gets, or null only for an empty plan: the batch
- * the line names and its issues, what its status asks (build it, or wait for
- * the owner's go), then the next batch or that none is left, then where to put
+ * the line names, its description and its issues, what its status asks (build
+ * it, or wait for the owner's go), then the next batch or that none is left,
+ * then one sentence per batch still to name (namingDue), then where to put
  * the line. With every batch complete, that it is and the suggestion in place
- * of the two.
+ * of the two, and no batch to name.
  * @param {{batches: object[]}} plan
  * @returns {string|null}
  */
@@ -170,10 +239,11 @@ export function contextLine(plan) {
   if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at)}. Every batch of the plan is complete. ${SUGGEST} ${put}`;
   const hand = plan.batches[at].status === 'building'
     ? 'It is the batch in hand: build its issues in parallel groups and park them together.'
-    : `It waits for the owner's go (workkit batch go ${at + 1}): build none of it before then.`;
+    : `It waits for the owner's go (workkit batch go ${at + 1}): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.`;
   const next = nextIndex(plan);
   const after = next === -1 ? 'No batch behind it is left.' : `Next: ${batchText(plan, next)}.`;
-  return `workkit batch: ${batchText(plan, at)}. ${hand} ${after} ${put}`;
+  const naming = namingDue(plan).map((due) => `${namingAsk(plan, due)} `).join('');
+  return `workkit batch: ${batchText(plan, at)}. ${hand} ${after} ${naming}${put}`;
 }
 
 /**
@@ -327,19 +397,13 @@ const agentOkApart = (plan, seen) => {
   return next;
 };
 
-// The plan with every complete batch ahead of every batch not complete, each group in its own order.
-const completeFirst = (plan) => ({
-  batches: [...plan.batches.filter((batch) => batch.status === 'complete'), ...plan.batches.filter((batch) => batch.status !== 'complete')],
-});
-
 /**
  * The plan brought up to GitHub's answers: an issue read open at
  * `status:backlog`, `status:blocked` or no status label leaves (an emptied
  * batch with it); each batch whose every issue was read closed is dropped, the batches behind it
  * moving up; then a claimed `agent:ok` issue moves apart from its waiting batch (agentOkApart);
- * then each batch's status is set from the answers (statusBy); then, only when that turned a batch
- * complete or back, the complete batches move ahead of the rest, each group keeping its order
- * (completeFirst), so a `workkit batch move` holds until then. An issue with no answer stays as it is.
+ * then each batch's status is set from the answers (statusBy), every batch keeping its place, so a
+ * batch's number changes only by a move, a drop or a batch emptied. An issue with no answer stays as it is.
  * @param {{batches: object[]}} plan
  * @param {Array<{repo: string, number: number, state: string, labels: Array<{name: string}>}>} seen
  * @returns {{batches: object[]}} a new plan
@@ -348,13 +412,8 @@ export function planCaughtUp(plan, seen) {
   const kept = seen.filter(leaves).reduce(without, shaped(plan));
   kept.batches = kept.batches.filter((batch) => !shipped(batch, seen));
   const apart = agentOkApart(kept, seen);
-  let crossed = false;
-  for (const batch of apart.batches) {
-    const status = statusBy(batch, seen);
-    if ((status === 'complete') !== (batch.status === 'complete')) crossed = true;
-    batch.status = status;
-  }
-  return crossed ? completeFirst(apart) : apart;
+  for (const batch of apart.batches) batch.status = statusBy(batch, seen);
+  return apart;
 }
 
 /**
@@ -397,7 +456,7 @@ export function seenStage(issue, seen) {
 // already names, closed, or at a stage the plan does not hold.
 const refusalOf = (plan, issue, before, target) => {
   const held = batchIndexOf(plan, issue);
-  if (held !== -1 && (!target.batch || target.batch === held + 1)) return `batch ${held + 1} holds it already`;
+  if (held !== -1 && (!target.batch || target.batch === held + 1)) return `batch ${held + 1} ${plan.batches[held].name} holds it already`;
   if (before.some((named) => sameIssue(named, issue))) return 'it is named twice';
   if (isClosed(issue.state)) return 'it is closed';
   const label = statusOf(issue.labels);
@@ -408,7 +467,7 @@ const refusalOf = (plan, issue, before, target) => {
 
 /**
  * The refusal of batch n when the plan does not hold it, or null: the one
- * range check of a batch number (`add --batch`, `move`, `go`).
+ * range check of a batch number (`add --batch`, `move`, `go`, `edit`).
  * @param {{batches: object[]}} plan
  * @param {number} n the batch, from 1
  * @returns {string|null}
@@ -417,14 +476,73 @@ export function batchRefusal(plan, n) {
   return Number.isInteger(n) && n >= 1 && n <= plan.batches.length ? null : `there is no batch ${n}; the plan holds ${plan.batches.length}`;
 }
 
-// Why the target itself is refused, or null: a batch the plan does not hold, a name for one it does, or a complete one.
-const targetRefusal = (plan, { batch, name }) => {
-  if (batch === undefined || batch === null) return null;
+/**
+ * The number in <after>, a catch-up's plan (planCaughtUp), of batch n of <before>,
+ * the plan it caught up: the first batch of <after> holding an issue batch n held.
+ * A catch-up never joins two batches, so the answer is one batch; null when the
+ * catch-up dropped or emptied it.
+ * @param {{batches: object[]}} before
+ * @param {{batches: object[]}} after
+ * @param {number} n a batch <before> holds (batchRefusal), from 1
+ * @returns {number|null}
+ */
+export function batchAfter(before, after, n) {
+  const held = before.batches[n - 1].issues;
+  const at = after.batches.findIndex((batch) => batch.issues.some((issue) => held.some((was) => sameIssue(was, issue))));
+  return at === -1 ? null : at + 1;
+}
+
+// Why the target itself is refused, [] for none: a batch the plan does not hold, a name or a description
+// for one it does, or a complete one; for a new batch, its name and description (namingRefusal).
+const targetRefusal = (plan, { batch, name, description }) => {
+  if (batch === undefined || batch === null) return namingRefusal({ name, description }, true);
   const range = batchRefusal(plan, batch);
-  if (range) return range;
-  if (name) return `--name names a new batch; batch ${batch} keeps its own`;
-  return plan.batches[batch - 1].status === 'complete' ? `batch ${batch} is complete` : null;
+  if (range) return [range];
+  const named = `batch ${batch} ${plan.batches[batch - 1].name}`;
+  const kept = [
+    ...(name !== undefined ? [`--name names a new batch; ${named} keeps its own`] : []),
+    ...(description !== undefined ? [`--description describes a new batch; ${named} keeps its own`] : []),
+  ];
+  if (kept.length > 0) return kept;
+  return plan.batches[batch - 1].status === 'complete' ? [`${named} is complete`] : [];
 };
+
+// A name or a description as the plan stores it: its words joined by one space.
+const stored = (text) => wordsOf(text).join(' ');
+
+// How to raise a cap, ending each of its refusal lines.
+const raise = (key) => `(raise batch.${key} in .workkit/settings.json)`;
+
+/**
+ * The refusal lines of an add that would pass a cap, judged before any GitHub read, [] for none:
+ * with no `target.batch`, a new last batch growing the plan's count of batches not complete past `maxBatches`, then the new
+ * batch holding every named issue past `maxSize`; with `target.batch` n, batch n grown by each named
+ * issue it does not hold past `maxSize`. A number <plan> lacks is batchRefusal's, judged after the reads.
+ * @param {{batches: object[]}} plan the plan before the catch-up, the one the owner was shown
+ * @param {Array<{repo: string, number: number}>} named the call's issues
+ * @param {{batch?: number, name?: string}} target the add's
+ * @param {{maxBatches: number, maxSize: number}} caps batchCaps's answer
+ * @returns {string[]}
+ */
+export function capRefusal(plan, named, target, caps) {
+  const n = target.batch;
+  if (n !== undefined && batchRefusal(plan, n)) return [];
+  const aimed = n === undefined ? null : plan.batches[n - 1];
+  const held = aimed ? aimed.issues : [];
+  const joining = named.filter((issue, i) => !held.some((was) => sameIssue(was, issue))
+    && !named.slice(0, i).some((earlier) => sameIssue(earlier, issue)));
+  const size = held.length + joining.length;
+  const lines = [];
+  const open = plan.batches.filter((batch) => batch.status !== 'complete').length + 1;
+  if (!aimed && open > caps.maxBatches) {
+    lines.push(`the plan would hold ${open} batches not complete, past the cap of ${caps.maxBatches} ${raise('maxBatches')}`);
+  }
+  if (size > caps.maxSize) {
+    const which = aimed ? `batch ${n} ${aimed.name}` : 'the new batch';
+    lines.push(`${which} would hold ${size} issues, past the cap of ${caps.maxSize} ${raise('maxSize')}`);
+  }
+  return lines;
+}
 
 // The batches with <entries> taken out of each but <aimed>, a batch the move empties dropped.
 const movedOut = (batches, entries, aimed) => batches.flatMap((batch) => {
@@ -434,19 +552,18 @@ const movedOut = (batches, entries, aimed) => batches.flatMap((batch) => {
 });
 
 /**
- * The plan with the issues added, in a new last batch at `waiting` or in batch
- * `target.batch`, where a held issue moves from its batch (an emptied batch
- * dropped); or the list of refusals when any issue or the target is refused,
- * so nothing of the call is added.
+ * The plan with the issues added, in a new last batch at `waiting` with its
+ * name and description and no id yet, or in batch `target.batch`, where a held
+ * issue moves from its batch (an emptied batch dropped); or the list of refusals
+ * when any issue or the target is refused, so nothing of the call is added.
  * @param {{batches: object[]}} plan
  * @param {Array<{repo: string, number: number, state: string, labels: Array<{name: string}>}>} issues GitHub's answers
- * @param {{batch?: number, name?: string}} [target] batch n (from 1), or a new batch's name
+ * @param {{batch?: number, name?: string, description?: string}} [target] batch n (from 1), or a new batch's
+ *   name and description, each judged by namingRefusal
  * @returns {{batches: object[]}|Array<{repo?: string, number?: number, reason: string}>}
  */
 export function admit(plan, issues, target = {}) {
-  const refusals = [];
-  const aimedAt = targetRefusal(plan, target);
-  if (aimedAt) refusals.push({ reason: aimedAt });
+  const refusals = targetRefusal(plan, target).map((reason) => ({ reason }));
   issues.forEach((issue, i) => {
     const reason = refusalOf(plan, issue, issues.slice(0, i), target);
     if (reason) refusals.push({ repo: issue.repo, number: Number(issue.number), reason });
@@ -454,7 +571,9 @@ export function admit(plan, issues, target = {}) {
   if (refusals.length > 0) return refusals;
   const next = shaped(plan);
   const entries = issues.map((issue) => ({ repo: issue.repo, number: Number(issue.number) }));
-  const aimed = target.batch ? next.batches[target.batch - 1] : { name: target.name || shortForm(entries[0]), status: 'waiting', issues: [] };
+  const aimed = target.batch
+    ? next.batches[target.batch - 1]
+    : { name: stored(target.name), description: stored(target.description), status: 'waiting', issues: [] };
   next.batches = movedOut(next.batches, entries, aimed);
   if (!target.batch) next.batches.push(aimed);
   aimed.issues.push(...entries);
@@ -490,4 +609,39 @@ export function planStarted(plan, numbers) {
     if (numbers.includes(i + 1) && batch.status === 'waiting') batch.status = 'building';
   });
   return next;
+}
+
+/**
+ * The plan with batch n's given name and description set, each stored as its
+ * words joined by one space, a field not given kept; or the refusal lines of a
+ * number the plan does not hold (batchRefusal) or of a field given (namingRefusal).
+ * @param {{batches: object[]}} plan
+ * @param {number} n the batch, from 1
+ * @param {{name?: string, description?: string}} fields
+ * @returns {{batches: object[]}|string[]}
+ */
+export function planEdited(plan, n, { name, description }) {
+  const range = batchRefusal(plan, n);
+  if (range) return [range];
+  const refused = namingRefusal({ name, description }, false);
+  if (refused.length > 0) return refused;
+  const given = {
+    ...(name !== undefined ? { name: stored(name) } : {}),
+    ...(description !== undefined ? { description: stored(description) } : {}),
+  };
+  return shaped({ batches: plan.batches.map((batch, i) => (i === n - 1 ? { ...batch, ...given } : batch)) });
+}
+
+/**
+ * The plan with each batch that has no `id` given one from <newId>, in plan
+ * order, the id first among its fields; each batch with one keeps it.
+ * @param {{batches: object[]}} plan
+ * @param {function(): string} newId the maker, `crypto.randomUUID` at a write
+ * @returns {{batches: object[]}} <plan> itself when every batch has an id
+ */
+export function withIds(plan, newId) {
+  if (plan.batches.every((batch) => isText(batch.id))) return plan;
+  return {
+    batches: plan.batches.map(({ id, ...rest }, i) => (isText(id) ? plan.batches[i] : { id: newId(), ...rest })),
+  };
 }

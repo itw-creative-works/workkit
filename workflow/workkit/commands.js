@@ -19,6 +19,7 @@ const { onPath, spawn } = require('../lib/run');
 const { childEnd } = require('../lib/child-end');
 const { hasTestScript } = require('../../hooks/mods/suite.js');
 const { chomp } = require('../../hooks/mods/text.js');
+const { BRIEF_WORKFLOW } = require('../../hooks/mods/settings.js');
 
 /** The repo root as prove finds it, else this folder, so a verb runs the same from any folder. */
 const rootHere = () => repoRoot(process.cwd()) ?? process.cwd();
@@ -91,7 +92,7 @@ const brief = (kit, ...args) => {
     return 1;
   }
   ok(line);
-  info(`watch it: https://github.com/${slug}/actions/workflows/${require(kit.files.briefDispatch).BRIEF_WORKFLOW}`);
+  info(`watch it: https://github.com/${slug}/actions/workflows/${BRIEF_WORKFLOW}`);
   return 0;
 };
 

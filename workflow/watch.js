@@ -9,13 +9,15 @@
 const fs = require('fs');
 const path = require('path');
 const { repoRoot } = require('./lib/git');
+const { spawnSync } = require('./lib/run');
 const { readOrNull } = require('./lib/read');
+const { pidAlive } = require('./lib/proc-state');
 const { INT_CODE } = require('./lib/detach');
 const {
   attachRun, viewOf, samePath, sizeOf, bytesOf, lastLines,
 } = require('./lib/attach');
 const {
-  runHeld, runLive, askEnd, pidAlive,
+  runHeld, runLive, askEnd,
 } = require('./lib/run-lock');
 const {
   runPaths, lockPathOf, testSlots, LogsDirError,
@@ -112,7 +114,7 @@ const settle = async (root, slot, paths) => {
     await saveLeft(root, paths, say);
     return;
   }
-  if (pidAlive(slot)) return;
+  if (pidAlive(slot, spawnSync)) return;
   await clearSlot(root, slot, say);
 };
 

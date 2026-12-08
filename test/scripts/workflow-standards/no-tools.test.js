@@ -46,7 +46,7 @@ describe('standards.js: a heal with no jq, perl, awk or sed', () => {
       labels: present,
       labeled: { [CLAIM]: [{ number: 8, updatedAt: hoursAgo(30), assignees: [{ login: 'someone' }] }] },
     });
-    const checks = path.join(repo, '.github', 'workflows', 'checks.yml');
+    const checks = path.join(repo, '.github', 'workflows', 'workkit-checks.yml');
     fs.mkdirSync(path.dirname(checks), { recursive: true });
     fs.writeFileSync(checks, withSteps(OLD_CHECKS, ['      - name: Install Hugo', '        run: sudo snap install hugo']));
     const mirror = toolsWithoutThem();
@@ -57,7 +57,7 @@ describe('standards.js: a heal with no jq, perl, awk or sed', () => {
     });
     // The customised copy's own step is named for a person to move, which flags the run.
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
-    assert.ok(output.includes('checks.yml: replaced by the kit\'s caller; '), `the replaced step is named, got: ${output}`);
+    assert.ok(output.includes('workkit-checks.yml: replaced by the kit\'s caller; '), `the replaced step is named, got: ${output}`);
 
     assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'enabled', `the roster holds the repo, got: ${output}`);
     const creates = ghCalls(stub).filter((c) => isCall(c, 'label', 'create'));

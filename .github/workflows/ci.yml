@@ -1,33 +1,41 @@
-# The CI every participating repo runs: its checks.yml, the caller the kit owns,
-# calls this file with one job,
+# The CI every participating repo runs, the kit's own included: its
+# workkit-checks.yml, the caller the kit owns, calls this file with one job,
 #   uses: itw-creative-works/workkit/.github/workflows/ci.yml@main
-# The logic sits in the kit's .github/scripts/*.js, run from a clone of the kit on
-# the kit's own Node ($WORKKIT_NODE); the repo's install, hooks and tests run on its Node.
-
-# A repo's own setup is its hooks.ciSetup commands, run before the dependency
-# install, then its hooks.ciPostInstall commands, run after it and before the tests;
-# one sets a variable for the later steps by appending it to $GITHUB_ENV.
-# A release push runs neither: the Scope step skips every step after it.
+# and the kit's own repo by path (./.github/workflows/ci.yml), from the commit under test.
+# The logic sits in the kit's .github/scripts/*.js, run from a clone of the kit's main
+# (in the kit's own repo, a worktree of the commit under test) on the kit's own Node
+# ($WORKKIT_NODE); the repo's install, hooks and tests run on its Node.
+#
+# Four jobs: scope (whether the event needs the suite, and the runners it runs on),
+# suite (the tests, one leg per runner), test (the fan-in every caller reports as
+# `checks / test`, the one check branch protection requires) and changelog.
+# A repo customizes its CI in its own .workkit/settings.json: its hooks.ciSetup
+# commands run before the dependency install, its hooks.ciPostInstall commands after
+# it and before the tests (one sets a variable for the later steps by appending it to
+# $GITHUB_ENV), and "ci": { "windows": true } adds a windows-latest leg to ubuntu-latest.
+# A release push runs no suite: the scope job answers skip.
 name: ci
 
 on:
   workflow_call:
 
 jobs:
-  test:
+  scope:
     runs-on: ubuntu-latest
-    # A hung run ends here, not at GitHub's six hour default.
-    timeout-minutes: 60
-    # A newer push to the same pull request ends the older run; a push to a
-    # branch gets a group of its own commit, so every commit keeps its result.
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      os: ${{ steps.os.outputs.os }}
     steps:
       - uses: actions/checkout@v5
       # Outside the workspace, so no glob of the repo's own tests reaches the kit's.
+      # The kit's own repo, the workspace holding the kit's file (isKitCheckout's
+      # KIT_FILE, workflow/lib/repo.js), runs the commit under test, never main.
       - name: Fetch the workkit kit
+        if: ${{ hashFiles('workflow/workkit.js') == '' }}
         run: git clone --depth 1 https://github.com/itw-creative-works/workkit.git "$RUNNER_TEMP/workkit-kit"
+      - name: The kit under test
+        if: ${{ hashFiles('workflow/workkit.js') != '' }}
+        run: git worktree add --detach "$RUNNER_TEMP/workkit-kit"
       # The kit's scripts run on this Node, never the repo's, which may be older.
       - uses: actions/setup-node@v5
         with:
@@ -42,44 +50,94 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/release-push.js"
-      - name: Node version
-        id: node
-        if: steps.scope.outputs.run == 'true'
+      # The suite's runners, from the repo's ci.windows; a bad value fails here, so `checks / test` fails.
+      - name: Runners
+        id: os
         run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-node-version.js"
-      - uses: actions/setup-node@v5
-        if: steps.scope.outputs.run == 'true'
-        with:
-          node-version: ${{ steps.node.outputs.version }}
-      # A runner has no global git identity, so any test that builds a scratch
-      # repo and commits into it fails at "Author identity unknown".
-      - name: Configure git identity
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          git config --global user.name "checks"
-          git config --global user.email "checks@ci.local"
-      # Before the install, so a tool or a $GITHUB_ENV value it needs is in place.
-      - name: Setup (hooks.ciSetup)
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" ciSetup
-      - name: Install dependencies
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-install.js"
-      # After the install, so a command that needs an installed package can run.
-      - name: Post-install (hooks.ciPostInstall)
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" ciPostInstall
-      # No FORCE_COLOR here: it would reach every program a suite starts, and Node then colors what they print.
-      - name: Test
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-test.js"
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-os.js"
       # Its work commit's run proved that code, so a release push ends here.
       - name: Release push
         if: steps.scope.outputs.run == 'false'
         run: 'echo "a release push: every change is the CHANGELOG or a version stamp, so no suite"'
+  suite:
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.scope.outputs.os) }}
+    runs-on: ${{ matrix.os }}
+    # A hung run ends here, not at GitHub's six hour default.
+    timeout-minutes: 60
+    # A newer push to the same pull request ends the older run's legs; a push to a
+    # branch gets a group of its own commit, so every commit keeps its result. The
+    # runner is in the key, so the legs of one run never end each other.
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.os }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Before the checkout: Git for Windows defaults to CRLF line endings, which
+      # bash cannot run, and the scratch repos the tests make inherit it too. A
+      # runner also has no git identity, so a scratch commit fails without one.
+      - name: Configure git
+        run: |
+          git config --global core.autocrlf false
+          git config --global user.name "checks"
+          git config --global user.email "checks@ci.local"
+      - uses: actions/checkout@v5
+      - name: Fetch the workkit kit
+        if: ${{ hashFiles('workflow/workkit.js') == '' }}
+        run: git clone --depth 1 https://github.com/itw-creative-works/workkit.git "$RUNNER_TEMP/workkit-kit"
+      - name: The kit under test
+        if: ${{ hashFiles('workflow/workkit.js') != '' }}
+        run: git worktree add --detach "$RUNNER_TEMP/workkit-kit"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+      - name: Kit Node
+        run: node "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-env.js" node
+      # The runner's temp dir is 8.3 (RUNNER~1) while git and `pwd -P` answer the
+      # long name, so scratch goes to runner.temp. TMP stays: Git Bash mounts /tmp
+      # at TMP, and a scratch dir under that mount reads back as /tmp/... instead.
+      - name: Long-form temp dir
+        if: runner.os == 'Windows'
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-env.js" temp
+      - name: Node version
+        id: node
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-node-version.js"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      # Before the install, so a tool or a $GITHUB_ENV value it needs is in place.
+      - name: Setup (hooks.ciSetup)
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" ciSetup
+      - name: Install dependencies
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-install.js"
+      # After the install, so a command that needs an installed package can run.
+      - name: Post-install (hooks.ciPostInstall)
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" ciPostInstall
+      # No FORCE_COLOR here: it would reach every program a suite starts, and Node then colors what they print.
+      - name: Test
+        run: |
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-test.js"
+  test:
+    # The check every caller reports as `checks / test`: a matrix job reports one
+    # check per leg, so this fans them in and fails unless every leg passed, or
+    # the scope job passed and answered skip.
+    needs: [scope, suite]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - if: needs.suite.result != 'success' && (needs.scope.result != 'success' || needs.scope.outputs.run != 'false')
+        run: exit 1
+  # At main in every repo, the kit's own too; there its kit step still runs the commit under test's script.
   changelog:
     uses: itw-creative-works/workkit/.github/workflows/changelog.yml@main

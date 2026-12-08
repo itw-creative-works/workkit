@@ -160,7 +160,7 @@ describe('workkit supervise: one supervised run per repo', () => {
       assert.ok(said, `the refusal line, got: ${second.output}`);
       assert.ok(alive(Number(said[1])), `the pid it names is a live process, got: ${said[0]}`);
       assert.strictEqual(realOf(said[2]), realOf(runLog(w)), `the line names the run log, got: ${said[0]}`);
-      await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(marker)), { timeout: 500 }), waitTimedOut, 'the second command never ran');
+      await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(marker)), { interval: 1, timeout: 500 }), waitTimedOut, 'the second command never ran');
     } finally {
       reap(pidIn(pidFile));
       await first.end('SIGKILL');
@@ -177,7 +177,7 @@ describe('workkit supervise: how and where it is called', () => {
       assert.strictEqual(res.code, 2, `exit 2 for [${args.slice(0, 2)}], got: ${res.output}`);
       assert.ok(linesToLast(res.output).includes(USAGE), `the usage line for [${args.slice(0, 2)}], got: ${res.output}`);
     }
-    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(marker)), { timeout: 500 }), waitTimedOut, 'no call ran its command');
+    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(marker)), { interval: 1, timeout: 500 }), waitTimedOut, 'no call ran its command');
   });
 
   test('a folder outside any git repo: the line that says so, exit 1, nothing runs', async (t) => {
@@ -186,7 +186,7 @@ describe('workkit supervise: how and where it is called', () => {
     const res = await supervise(w, touches(marker), mkTmp('supervise-nogit-'));
     assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
     assert.ok(linesToLast(res.output).includes('supervise: not inside a git repository'), `the line, got: ${res.output}`);
-    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(marker)), { timeout: 500 }), waitTimedOut, 'the command never ran');
+    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(marker)), { interval: 1, timeout: 500 }), waitTimedOut, 'the command never ran');
   });
 });
 

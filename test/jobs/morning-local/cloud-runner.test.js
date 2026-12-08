@@ -27,7 +27,7 @@ describe('jobs/morning (local): the cloud brief’s runner', () => {
     // Ordering is the whole point: the run the dispatch starts is the consumer
     // of what this step just pushed.
     const logText = world.log();
-    assert.ok(logText.indexOf('seeded the cloud brief') < logText.indexOf('dispatched brief.yml'), `the reconcile lands before the day goes over: ${logText}`);
+    assert.ok(logText.indexOf('seeded the cloud brief') < logText.indexOf('dispatched workkit-brief.yml'), `the reconcile lands before the day goes over: ${logText}`);
     cleanup(world.root);
   });
 

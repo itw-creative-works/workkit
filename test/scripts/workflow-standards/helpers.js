@@ -9,11 +9,12 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 const { WORKKIT_DIR: W, mkTmp, run } = require('../../lib/harness');
 const {
-  IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, basePathWithout, joinPath,
+  IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, basePathWithout, joinPath, spawnSync: kitSpawnSync,
 } = require('../../lib/platform');
 const { readArgv } = require('../../lib/argv-log');
 const { writeGh } = require('../../lib/gh-stub');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
+const { KIT_FILE } = require('../../../workflow/lib/repo');
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', '..', 'workflow');
 const SCRIPT = path.join(WORKFLOW_DIR, 'standards.js');
@@ -72,10 +73,12 @@ const makeRepo = ({ remote = true, settings = OPT_IN_SHAPES.current } = {}) => {
   return dir;
 };
 
-// A repo whose origin names the kit, so the heal and the ship read it as the kit's own checkout.
+// A repo holding the kit's file, KIT_FILE, so the heal and the ship read it as the kit's own checkout.
 const kitRepo = () => {
   const repo = makeRepo();
-  spawnSync('git', ['remote', 'set-url', 'origin', 'https://example.invalid/acme/workkit.git'], { cwd: repo });
+  const file = path.join(repo, KIT_FILE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '\n');
   return repo;
 };
 
@@ -93,7 +96,7 @@ const PROTECTED = JSON.stringify({
 // description has spaces, so an unquoted expansion must not pass) and answers
 // `label list` and `issue list` from fixtures, through answerStandards.
 const makeGhStub = ({
-  labels = [], issues = [], authed = true, createFails = false, editFails = false,
+  labels = [], issues = [], authed = true, createFails = false, editFails = false, issueEditFails = false, commentFails = false,
   // `labeled` maps a label name to the issues carrying it, so
   // `gh issue list --label <name>` answers per label instead of handing back
   // the whole fixture. `labelQueryFails` makes that query fail.
@@ -101,8 +104,9 @@ const makeGhStub = ({
   // Branch protection: 'absent' (404s, PUT accepted), 'present' (GET answers
   // `protectionBody`, empty by default), 'denied' (404s, PUT rejected: the
   // free-plan private repo), 'unreadable' (GET rate-limited, PUT accepted).
-  // `patchFails` refuses the PATCH; `remoteChecks`: checks.yml, null a 404.
-  protection = 'absent', protectionBody = '', patchFails = false, remoteChecks = null,
+  // `patchFails` refuses the PATCH; `remoteChecks`: workkit-checks.yml, null a 404;
+  // `remoteRetired`: the caller's old name, checks.yml, null a 404.
+  protection = 'absent', protectionBody = '', patchFails = false, remoteChecks = null, remoteRetired = null,
   // `repoRead`: answer the repo's REST read, `defaultBranch` its branch; off by
   // default, so a case meets the "cannot resolve" bail-out unless it opts in.
   repoRead = false, defaultBranch = 'main',
@@ -117,13 +121,13 @@ const makeGhStub = ({
     log: logFile,
     answer: { module: require.resolve('./standards-answers'), name: 'answerStandards' },
     config: {
-      labels, issues, authed, createFails, editFails, labelQueryFails,
+      labels, issues, authed, createFails, editFails, issueEditFails, commentFails, labelQueryFails,
       // An entry is a bare number, or a whole object when the fields matter (the
       // stale-claim sweep reads updatedAt and assignees).
       labeled: Object.fromEntries(Object.entries(labeled).map(([label, numbers]) => [
         label, numbers.map((n) => (typeof n === 'object' ? n : { number: n })),
       ])),
-      protection, protectionBody, patchFails, remoteChecks, repoRead, defaultBranch, putBody, patchBody,
+      protection, protectionBody, patchFails, remoteChecks, remoteRetired, repoRead, defaultBranch, putBody, patchBody,
     },
   });
   return { binDir, logFile, dir, putBody, patchBody };
@@ -212,6 +216,14 @@ const runScript = (repoDir, {
   return { code: res.status, stdout, stderr, output: stdout + stderr };
 };
 
+// The pid of a process that ran and is gone: a node child started through the
+// kit's spawn, ended and reaped before the call answers.
+const finishedPid = () => {
+  const res = kitSpawnSync(process.execPath, ['-e', '']);
+  if (res.status !== 0 || !res.pid) throw new Error(`the finished child did not run: ${res.error || res.stderr}`);
+  return res.pid;
+};
+
 // A scratch home holding a real `.claude`, so the heal makes the engine's
 // address there; `claude` is the folder to pass as `claudeHome`.
 const claudeHomeWith = () => {
@@ -241,5 +253,5 @@ const copyKitSiblings = (root) => {
 module.exports = {
   copyKitSiblings, WORKFLOW_DIR, SCRIPT, MANIFEST, IGNORE_GLOB, IGNORE_GLOB_ALL, IGNORE_NEGATION,
   desiredLabels, cleanup, rosterOf, winRosterKey, makeRepo, kitRepo, PROTECTED, makeGhStub, readFile, ghCalls,
-  putOf, patchOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome,
+  putOf, patchOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome, finishedPid,
 };

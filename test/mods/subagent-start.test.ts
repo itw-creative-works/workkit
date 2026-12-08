@@ -2,11 +2,11 @@
 // personal add-on onto a workkit:<name> spawn. This event, one hook on it,
 // also carries the hooks-log cases: where the line lands and the cap.
 
-import { test, expect, describe } from 'claude-code/testing'
-import { mkWorld, hooksLog, contextOf, HOME, REPO, SID } from '../lib/mod-world.ts'
+import { test, expect, describe } from '../lib/mod-testing.ts'
+import { mkWorld, hooksLog, contextOf, kitLogs, HOME, REPO, SID, OPTED_OUT } from '../lib/mod-world.ts'
 
-const start = ($: any, agentType: string) => $.classic.SubagentStart({
-  agent_id: 'agent-abc123', agent_type: agentType, session_id: SID, cwd: REPO,
+const start = ($: any, agentType: string, cwd = REPO) => $.classic.SubagentStart({
+  agent_id: 'agent-abc123', agent_type: agentType, session_id: SID, cwd,
 })
 
 describe('classic.SubagentStart: manager:addon', () => {
@@ -58,6 +58,65 @@ describe('classic.SubagentStart: manager:addon', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatchObject({ event: 'SubagentStart', sid: SID, cwd: REPO, verdict: 'run' })
     expect(lines[0].iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+  })
+})
+
+// The repo's committed .workkit/agents/<name>.md, tried before the machine's agents/<name>.md.
+const REPO_ADDON = `${REPO}/.workkit/agents/verifier.md`
+const MACHINE_ADDON = '/w/wh/agents/verifier.md'
+const WH = { WORKFLOW_HOME: '/w/wh' }
+
+describe('classic.SubagentStart: manager:addon, the repo layer', () => {
+  test("a repo add-on and a machine add-on: the repo file's text under its header, none of the machine's", async ($, on) => {
+    mkWorld(on, { env: WH, files: { [REPO_ADDON]: 'repo says check the lockfile\n', [MACHINE_ADDON]: 'machine says check Windows\n' } })
+    const [header, ...body] = contextOf(await start($, 'workkit:verifier')).split('\n')
+    expect(header).toBe(`Personal add-on for workkit:verifier (from ${REPO_ADDON}):`)
+    expect(body.join('\n')).toBe('repo says check the lockfile')
+  })
+
+  test('only a repo add-on: its text under the repo path\'s header', async ($, on) => {
+    mkWorld(on, { env: WH, files: { [REPO_ADDON]: 'repo only\n' } })
+    const [header, ...body] = contextOf(await start($, 'workkit:verifier')).split('\n')
+    expect(header).toBe(`Personal add-on for workkit:verifier (from ${REPO_ADDON}):`)
+    expect(body.join('\n')).toBe('repo only')
+  })
+
+  test("a whitespace-only repo add-on: the machine file's text under the machine path's header", async ($, on) => {
+    mkWorld(on, { env: WH, files: { [REPO_ADDON]: '  \n\n\t\n', [MACHINE_ADDON]: 'machine fallback\n' } })
+    const [header, ...body] = contextOf(await start($, 'workkit:verifier')).split('\n')
+    expect(header).toBe(`Personal add-on for workkit:verifier (from ${MACHINE_ADDON}):`)
+    expect(body.join('\n')).toBe('machine fallback')
+  })
+
+  test("an unreadable repo add-on: named in the log, the machine file's text stacked, the spawn not blocked", async ($, on) => {
+    const w = mkWorld(on, { env: WH, files: { [REPO_ADDON]: 'locked away', [MACHINE_ADDON]: 'machine fallback\n' }, unreadable: [REPO_ADDON] })
+    const r = await start($, 'workkit:verifier')
+    const [header, ...body] = contextOf(r).split('\n')
+    expect(header).toBe(`Personal add-on for workkit:verifier (from ${MACHINE_ADDON}):`)
+    expect(body.join('\n')).toBe('machine fallback')
+    expect(r.block).toBeUndefined()
+    expect(kitLogs(w)).toContain(`manager:addon: ${REPO_ADDON} exists but cannot be read; fix its permissions or remove it`)
+  })
+
+  test("the layers are per agent: a repo scout.md changes workkit:scout alone, workkit:verifier keeps the machine's", async ($, on) => {
+    mkWorld(on, { env: WH, files: { [`${REPO}/.workkit/agents/scout.md`]: 'repo scout\n', [MACHINE_ADDON]: 'machine verifier\n' } })
+    const verifier = contextOf(await start($, 'workkit:verifier'))
+    expect(verifier).toContain('machine verifier')
+    expect(verifier).not.toContain('repo scout')
+    const scout = contextOf(await start($, 'workkit:scout'))
+    expect(scout).toContain('repo scout')
+    expect(scout).not.toContain('machine verifier')
+  })
+
+  test("a spawn from a subfolder reads the repo root's add-on", async ($, on) => {
+    mkWorld(on, { env: WH, cwd: `${REPO}/src`, files: { [`${REPO}/.workkit/agents/scout.md`]: 'from the root\n' } })
+    expect(contextOf(await start($, 'workkit:scout', `${REPO}/src`))).toContain('from the root')
+  })
+
+  test('a repo that is not a yes: no add-on from either layer, and the fire logs stood-down', async ($, on) => {
+    const w = mkWorld(on, { env: WH, repos: { [REPO]: OPTED_OUT }, files: { [REPO_ADDON]: 'repo text\n', [MACHINE_ADDON]: 'machine text\n' } })
+    expect(contextOf(await start($, 'workkit:verifier'))).toBe('')
+    expect(hooksLog(w, WH.WORKFLOW_HOME).filter((l: any) => l.hook === 'manager:addon').map((l: any) => l.verdict)).toEqual(['stood-down'])
   })
 })
 

@@ -1,10 +1,10 @@
 // classic.UserPromptSubmit through the hooks module: workflow:batch adds the plan's context line as the last context
-// entry: the batch in hand, its direction by status, the next batch, and the [Batch N/M • <status>] instruction, read
-// from .workkit/agents/batch.json at each prompt and the same for every session of the repo. With every batch complete,
+// entry: the batch in hand, its direction by status, the next batch, and the [Batch N/M • <name> • <status>] instruction, read
+// from .workkit/state/batch.json at each prompt and the same for every session of the repo. With every batch complete,
 // the entry asks for a suggestion and starts nothing; an empty plan has no entry. A prompt also runs `start`, waited for up to 8 seconds, when the plan holds a batch and the refresh marker
 // is absent or more than ten minutes old. The plan's rules on their own: test/hooks/batch.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, planFile, planPath, planBatch, planIssue, kitLogs, feedRequests, feedAnswer,
   BATCH_HOME, BATCH_FRESH, REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
@@ -22,26 +22,34 @@ const NOW = SESSION_NOW
 const ELEVEN_MINUTES_AGO = `${NOW - 660000}`
 const NINE_MINUTES_AGO = `${NOW - 540000}`
 
+/** A batch named `name` carrying `description`, as the plan file holds one. */
+const described = (name: string, description: string, status: string, ...issues: any[]) => ({ ...planBatch(name, status, ...issues), description })
+
+// Three batches, each named and described in range, so no naming sentence joins their lines.
+const GATES = ['the gate fixes here', 'each gate reads its own marker file'] as const
+const DOCS = ['the docs pass here', 'every doc quotes the new batch line'] as const
+const CUT = ['the release cut here', 'the release ships with its changelog entry'] as const
 const THREE = [
-  planBatch('first', 'building', planIssue(12), planIssue(13)),
-  planBatch('second', 'waiting', planIssue(14)),
-  planBatch('third', 'waiting', planIssue(15)),
+  described(...GATES, 'building', planIssue(12), planIssue(13)),
+  described(...DOCS, 'waiting', planIssue(14)),
+  described(...CUT, 'waiting', planIssue(15)),
 ]
 const TAIL = 'on its own line at the top of your reply, under the stamp line when your output style opens with one.'
-const SUGGEST = 'Unless the owner\'s message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, triaged, specced and grouped on the owner\'s word.'
-const FIRST_OF_THREE = `workkit batch: [Batch 1/3 • building] first: repo#12, repo#13. It is the batch in hand: build its issues in parallel groups and park them together. Next: [Batch 2/3 • waiting] second: repo#14. Put [Batch 1/3 • building] ${TAIL}`
-const FIRST_COMPLETE = planFile(REPO, planBatch('first', 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1))
-const SECOND_OF_THREE = `workkit batch: [Batch 2/3 • waiting] second: repo#14. It waits for the owner's go (workkit batch go 2): build none of it before then. Next: [Batch 3/3 • waiting] third: repo#15. Put [Batch 2/3 • waiting] ${TAIL}`
+const SUGGEST = 'Unless the owner\'s message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, inbox and specced alike, grouped by the work they share on the owner\'s word and specced inside it; never a batch only to write Specs.'
+const WAITS = (n: number) => `It waits for the owner's go (workkit batch go ${n}): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.`
+const FIRST_OF_THREE = `workkit batch: [Batch 1/3 • ${GATES[0]} • building] ${GATES[1]}: repo#12, repo#13. It is the batch in hand: build its issues in parallel groups and park them together. Next: [Batch 2/3 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. Put [Batch 1/3 • ${GATES[0]} • building] ${TAIL}`
+const FIRST_COMPLETE = planFile(REPO, described(...GATES, 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1))
+const SECOND_OF_THREE = `workkit batch: [Batch 2/3 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS(2)} Next: [Batch 3/3 • ${CUT[0]} • waiting] ${CUT[1]}: repo#15. Put [Batch 2/3 • ${DOCS[0]} • waiting] ${TAIL}`
 
 describe('classic.UserPromptSubmit: workflow:batch', () => {
-  test('a plan of three batches, the first building: the last context is the [Batch 1/3 • building] line, naming the batch, its direction and [Batch 2/3 • waiting] next', async ($, on) => {
+  test('a plan of three batches, the first building: the last context is batch 1\'s building line, naming the batch, its direction and batch 2 waiting next', async ($, on) => {
     mkWorld(on, { model: MODELS.fable, files: planFile(REPO, ...THREE) })
     const all = contexts(await prompt($))
     expect(all.length).toBeGreaterThan(1)
     expect(all[all.length - 1]).toBe(FIRST_OF_THREE)
   })
 
-  test('batch 1 complete: the line is [Batch 2/3 • waiting], which waits for the go, naming [Batch 3/3 • waiting] next', async ($, on) => {
+  test('batch 1 complete: the line is batch 2\'s, which waits for the go, naming batch 3 waiting next', async ($, on) => {
     mkWorld(on, { files: FIRST_COMPLETE })
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
   })
@@ -58,22 +66,22 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
       now: NOW,
       files: { ...planFile(REPO, planBatch('first', 'complete', planIssue(12)), planBatch('second', 'complete', planIssue(14))), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
     })
-    expect(batchLines(await prompt($))).toEqual([`workkit batch: [Batch 2/2 • complete] second: repo#14. Every batch of the plan is complete. ${SUGGEST} Put [Batch 2/2 • complete] ${TAIL}`])
+    expect(batchLines(await prompt($))).toEqual([`workkit batch: [Batch 2/2 • second • complete] repo#14. Every batch of the plan is complete. ${SUGGEST} Put [Batch 2/2 • second • complete] ${TAIL}`])
     expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
   })
 
   test('the plan file rewritten between two prompts: the second prompt\'s line is the new file\'s', async ($, on) => {
     const w = mkWorld(on, { files: planFile(REPO, ...THREE) })
     expect(batchLines(await prompt($)), 'the first prompt').toEqual([FIRST_OF_THREE])
-    const rewritten = planFile(REPO, planBatch('first', 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1), planBatch('fourth', 'waiting', planIssue(16)))
+    const rewritten = planFile(REPO, described(...GATES, 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1), planBatch('fourth', 'waiting', planIssue(16)))
     w.files.set(planPath(REPO), rewritten[planPath(REPO)])
-    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: [Batch 2/4 • waiting] second: repo#14. It waits for the owner's go (workkit batch go 2): build none of it before then. Next: [Batch 3/4 • waiting] third: repo#15. Put [Batch 2/4 • waiting] ${TAIL}`])
+    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: [Batch 2/4 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS(2)} Next: [Batch 3/4 • ${CUT[0]} • waiting] ${CUT[1]}: repo#15. Put [Batch 2/4 • ${DOCS[0]} • waiting] ${TAIL}`])
   })
 })
 
 describe('classic.UserPromptSubmit: workflow:batch, two sessions in one repo', () => {
   for (const session of [SID, 'sess-2']) {
-    test(`session ${session}: the same [Batch 1/3 • building] line, its direction and its next batch`, async ($, on) => {
+    test(`session ${session}: the same batch 1 building line, its direction and its next batch`, async ($, on) => {
       mkWorld(on, { sessionId: session, files: planFile(REPO, ...THREE) })
       expect(batchLines(await prompt($, session))).toEqual([FIRST_OF_THREE])
     })
@@ -108,7 +116,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
   })
 
   test('a refresh run that exits non-zero: one owner line that the plan was not updated, carrying the program\'s line, and the context unchanged', async ($, on) => {
-    const FAILED = 'batch: EACCES: permission denied, open \'/w/repo/.workkit/agents/batch.json\''
+    const FAILED = 'batch: EACCES: permission denied, open \'/w/repo/.workkit/state/batch.json\''
     const w = mkWorld(on, {
       now: NOW,
       files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },

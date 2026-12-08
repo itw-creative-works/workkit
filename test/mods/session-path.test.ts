@@ -3,7 +3,7 @@
 // The PATH rule's own cases are test/hooks/markers.test.js (sessionPath); the shim itself is
 // test/scripts/gitshim.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, REPO, SID } from '../lib/mod-world.ts'
 
 // The kit is the plugin these suites run, two folders above this one.

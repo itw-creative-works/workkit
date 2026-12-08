@@ -27,7 +27,7 @@ const ONE_COMMAND = '## The one command';
 const BATCH_SECTION = '### `workflow:batch`';
 
 // batch's verbs, typed here so a gap case's list is the case's own.
-const BATCH = ['show', 'add', 'remove', 'move', 'go'];
+const BATCH = ['show', 'add', 'edit', 'remove', 'move', 'go'];
 const DANCE = [...BATCH, 'dance'];
 const NO_GO = BATCH.filter((verb) => verb !== 'go');
 

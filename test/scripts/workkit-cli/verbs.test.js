@@ -28,7 +28,7 @@ const VERBS = {
   ship: ['items', 'commit', 'push', 'release', 'watch', 'protect', 'close', 'plan', 'publish', 'cut', 'deploy'],
   review: ['covers', 'mark'],
   triage: ['mark'],
-  batch: ['show', 'add', 'remove', 'move', 'go'],
+  batch: ['show', 'add', 'edit', 'remove', 'move', 'go'],
   proof: ['red'],
   changelog: ['lint'],
 };

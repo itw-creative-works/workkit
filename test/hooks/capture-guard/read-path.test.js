@@ -26,7 +26,7 @@ describe('capture-guard: the Read path', () => {
   });
 
   test('any other file: exit 0', async () => {
-    for (const f of [`${REPO}/${W}/agents/session.md`, `${REPO}/capture.md`, `${REPO}/README.md`]) {
+    for (const f of [`${REPO}/${W}/state/session.md`, `${REPO}/capture.md`, `${REPO}/README.md`]) {
       await allows(read(f), f);
     }
   });

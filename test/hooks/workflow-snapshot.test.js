@@ -22,6 +22,7 @@ const { homeOf } = require('../lib/workflow-home');
 const { scratchKit, shimArgv, journalFileText } = require('../lib/identity');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { underEnv } = require('../lib/under-env');
+const { followingRemoval } = require('../lib/link-follow');
 
 const KIT = path.join(__dirname, '..', '..');
 const SNAPSHOT = path.join(KIT, 'workflow', 'lib', 'snapshot.js');
@@ -436,6 +437,48 @@ describe('workflow:snapshot: removal', () => {
     assert.ok(fs.existsSync(snap), `the take left a snapshot to drop: ${snapshots(w)}`);
     ok(mode(w, 'drop'), 'drop');
     assert.ok(!fs.existsSync(snap), `the snapshot is gone: ${snapshots(w)}`);
+  });
+
+  /** World `w` with its ignored dist/outside a folder link to a folder outside the repo: that folder. */
+  const linkedOutside = (w) => {
+    const outside = mkTmp('snapshot-outside-');
+    fs.mkdirSync(path.join(outside, 'sub'));
+    fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
+    fs.writeFileSync(path.join(outside, 'sub', 'b.txt'), 'b\n');
+    fs.symlinkSync(outside, path.join(w.repo, 'dist', 'outside'), 'junction');
+    return outside;
+  };
+  const OUTSIDE_TREE = { 'a.txt': 'file a\n', sub: 'dir', [path.join('sub', 'b.txt')]: 'file b\n' };
+
+  for (const [route, remove, gone] of [
+    ['a drop', (w, env) => ok(mode(w, 'drop', [], null, env), 'drop'), (w, snap) => !fs.existsSync(snap)],
+    ['a take replacing the live snapshot', (w, env) => ok(mode(w, 'take', ['6'], null, env), 'take 6'), (w, snap) => issuesOf(snap).join() === '6'],
+  ]) {
+    test(`${route} under a removal that follows links: every file of a folder outside the repo, linked from an ignored link the take copied, kept`, () => {
+      const w = mkWorld();
+      const outside = linkedOutside(w);
+      take(w, 5);
+      const snap = snapshotDir(homeOf(w), w.repo);
+      assert.strictEqual(fs.lstatSync(path.join(snap, 'tree', 'dist', 'outside')).isSymbolicLink(), true, 'the take copied the link as a link');
+      remove(w, followingRemoval());
+      assert.deepStrictEqual(treeOf(outside), OUTSIDE_TREE, 'every file in the outside folder is still there');
+      assert.ok(gone(w, snap), `the old snapshot is gone: ${snapshots(w)}`);
+    });
+  }
+
+  test('a take clearing a stale sibling under a removal that follows links: every file of a folder outside the repo, linked from the sibling, kept', () => {
+    const w = mkWorld();
+    take(w, 5);
+    const snap = snapshotDir(homeOf(w), w.repo);
+    const old = `${snap}.abcdef`;
+    const outside = linkedOutside(w);
+    fs.mkdirSync(path.join(old, 'tree'), { recursive: true });
+    fs.symlinkSync(outside, path.join(old, 'tree', 'outside'), 'junction');
+    const then = new Date(Date.now() - 20 * 60 * 1000);
+    for (const p of [path.join(old, 'tree'), old]) fs.utimesSync(p, then, then);
+    ok(mode(w, 'take', ['6'], null, followingRemoval()), 'take 6');
+    assert.deepStrictEqual(treeOf(outside), OUTSIDE_TREE, 'every file in the outside folder is still there');
+    assert.ok(!fs.existsSync(old), `the stale sibling is gone: ${snapshots(w)}`);
   });
 
   test('the command with no root or an unknown mode: one snapshot: line, exit 64, no snapshot', () => {

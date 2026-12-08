@@ -31,7 +31,7 @@ describe('command-list.js', () => {
   });
 
   test('commandVerbs answers an entry\'s verbs, else the second words of the entries a command starts, in order, else none', () => {
-    assert.deepStrictEqual(commandVerbs('batch'), ['show', 'add', 'remove', 'move', 'go'], 'batch\'s verbs');
+    assert.deepStrictEqual(commandVerbs('batch'), ['show', 'add', 'edit', 'remove', 'move', 'go'], 'batch\'s verbs');
     assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer', 'ask'], 'issue\'s verbs');
     assert.deepStrictEqual(commandVerbs('ship'), ['items', 'commit', 'push', 'release', 'watch', 'protect', 'close', 'cut', 'plan', 'publish', 'deploy'], 'ship\'s second words');
     assert.deepStrictEqual(commandVerbs('proof'), ['red'], 'proof\'s second words');
@@ -138,7 +138,7 @@ describe('workkit: the route reads each command\'s verbs from the list', () => {
     const { code, out, err } = runCli(world, ['batch', 'nope'], { script });
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(out, '', 'nothing on stdout');
-    assert.strictEqual(err, '✖ batch: unknown subcommand nope; use show, add, remove, move, go or dance\n', 'the one refusal line');
+    assert.strictEqual(err, '✖ batch: unknown subcommand nope; use show, add, edit, remove, move, go or dance\n', 'the one refusal line');
     cleanup(world.root); cleanup(kit);
   });
 

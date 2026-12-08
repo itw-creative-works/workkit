@@ -39,7 +39,7 @@ describe('jobs/morning (cloud): the two tokens', () => {
   test('the seeded workflow commits no credential, only references to one', () => {
     // It is seeded onto every consumer's home repo, so a literal here would be
     // published to anyone who can read that repo.
-    const workflow = path.join(__dirname, '..', '..', '..', 'workflow', 'templates', 'github-workflows', 'brief.yml');
+    const workflow = path.join(__dirname, '..', '..', '..', 'workflow', 'templates', 'github-workflows', 'workkit-brief.yml');
     const text = fs.readFileSync(workflow, 'utf8');
     assert.doesNotMatch(text, /\b(gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9_-]{8,}/, 'no credential is written into the file');
   });

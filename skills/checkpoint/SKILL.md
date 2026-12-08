@@ -54,14 +54,14 @@ user-invocable: true
 
 - One `status:` label per issue: remove the old one in the same command, `gh issue edit <N> --remove-label status:qa --add-label status:complete`. A flip to `status:blocked` takes `agent:claimed` off in the same edit: a block releases the claim (spec § Labels).
 - On an issue in a repo other than the session's own, the quote is `workkit issue comment <owner/name> <N>`, its body on stdin as a quoted here-doc, then the flip is `workkit issue edit <owner/name> <N> --remove-label ... --add-label ...` (spec § Labels).
-  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, or grant that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat, the verdict kept in `.workkit/agents/session.md` until he answers.
+  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, or grant that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat, the verdict kept in `.workkit/state/session.md` until he answers.
 - Never `agent:ok`, and never a flip the owner did not speak. A verdict is applied, never inferred.
 - One case where a spoken pass does NOT move the label: a `status:qa` item whose comments carry no line starting `Proof:`.
   - Quote the owner's words under their `@<login>` on the issue as always, then LEAVE it at `status:qa` and say so in the Filed trail.
   - The proof is a hard gate (spec § The proof), so `safety:proof-guard` bounces the flip anyway.
   - The fix is a re-park: the agent that built the item runs its layers and comments the `Proof:` line, then the flip follows.
 
-## 4. Update `.workkit/agents/session.md`
+## 4. Update `.workkit/state/session.md`
 
 - One bullet per item now in flight or queued, each pointing at its issue.
   - The batches themselves are `workkit batch`'s plan, never bullets here: `## Queue` holds only what comes next outside it.
@@ -71,15 +71,15 @@ user-invocable: true
 ## 5. End with the Filed trail: what this run CHANGED
 
 - The trail reports actions; it is not an audit log. It is the reply's `**🗂️ Filed**` section, the one shape `workkit:triage` prints too.
-- ONE bullet per issue this run touched, listing everything done to it in plain words: comments, filings, flips. Never one line per action, never a raw URL.
-- Every bullet reads in the cold-reader line (`docs/project-state.md` § Restating an issue): each is an issue line.
+- ONE bullet per issue this run touched. Never one line per action, never a raw URL.
+- Every bullet reads in the cold-reader line (`docs/project-state.md` § Restating an issue): each is an issue line saying what the issue is for, and everything the run did to it (comments, filings, flips), in plain words, is its one trailing clause.
 - Items verified as already on the board get ONE count line, after the issue bullets, never a line each.
 - Agents still running at the checkpoint get ONE note bullet, after the count line and last in the trail: which are running and where a resume picks them up. It sits inside the trail, above the bold line, never as a paragraph under it.
 
 ```
 **🗂️ Filed**
-- **1. [workkit#209](url) [qa]: parity lens parked:** the review skill's Parity lens is built and parked for your check. Commented your "watch it a few days" ruling, so it rides along unshipped until you pass it.
-- **2. [workkit#637](url) [complete]: palette failure line:** the palette failure line was overwritten on the desktop settings page. Quoted your "637 looks good" and flipped it to status:complete, so the next ship carries it.
+- **1. [workkit#209](url) [qa]: review parity lens:** a mechanism built unlike its siblings went unnoticed in review; the review skill's new Parity lens reads each diff for one. Commented your "watch it a few days" ruling, so it waits unshipped until you pass it.
+- **2. [workkit#637](url) [complete]: palette failure line:** the desktop settings page overwrote the palette's failure line; now the line stays until the next action. Flipped to status:complete on your "637 looks good", so the next ship carries it.
 - **3. [workkit#211](url) [inbox]: findings on the wrong repo:** findings about workkit made in another repo's session were filed on the home repo instead of the workkit repo. Filed as a bug, status:inbox, for triage to route.
 - **4. Verified six earlier items**: already on their issues.
 - **5. Two builders still running**: the builders for [workkit#212](url) and [workkit#213](url) are still working. Both claims are on their issues, so a new session picks them up from there.

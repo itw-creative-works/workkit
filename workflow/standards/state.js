@@ -20,6 +20,7 @@ const { readJsonOrNull, readOrNull } = require('../lib/read');
 const { ok, warn } = require('../lib/voice');
 const { editJson } = require('../lib/write');
 const { towerDir, WORKKIT_DIR } = require('../user-dir');
+const { removeLeftTemps, repoSpell } = require('./temps');
 
 // The repo's committed answer, read from the repo root (the process's folder)
 // and printed as written here.
@@ -131,10 +132,12 @@ const offerLine = (run) => `this repo is not in the issue workflow; say the word
 
 /**
  * Nothing in a repo records which heals it has had: a `version` key an older
- * kit left in its settings file is removed; a failed edit flags the run.
- * @param {{needsAttention: boolean}} run
+ * kit left in its settings file is removed; a failed edit flags the run. The
+ * temp files a killed write of that file left go first (removeLeftTemps).
+ * @param {{root: string, needsAttention: boolean}} run
  */
 const removeVersionStamp = (run) => {
+  removeLeftTemps(run, 'settings', path.join(run.root, REPO_SETTINGS), repoSpell(run));
   if (!isFile(REPO_SETTINGS)) return;
   const value = readJsonOrNull(REPO_SETTINGS);
   if (!isPlain(value) || !Object.hasOwn(value, 'version')) return;
@@ -246,11 +249,13 @@ const isStale = (key) => {
 /**
  * The machine roster in `.repos.json`, kept on contact and silently
  * (`workflow/README.md` § The two settings files): this repo in, stale entries
- * out, a decline never pruned. Nothing to change writes nothing.
- * @param {{rosterKey: string, userDir: string}} run
+ * out, a decline never pruned. Nothing to change writes nothing. The temp
+ * files a killed write of the roster left go first (removeLeftTemps).
+ * @param {{rosterKey: string, userDir: string, needsAttention: boolean}} run
  */
 const registerInRoster = async (run) => {
   const file = userRepos(run);
+  removeLeftTemps(run, 'roster', file, nativePath);
   seedUserRepos(run);
   if (!isFile(file)) return;
 

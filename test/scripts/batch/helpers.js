@@ -72,6 +72,12 @@ const seed = seeded((dir) => {
   fs.mkdirSync(path.join(dir, 'tmp'));
 });
 
+/** `plan` with each batch's id left out, so a case compares names, statuses and issues; the id cases read `idsOf`. */
+const withoutIds = (plan) => ({ batches: plan.batches.map((b) => Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'id'))) });
+
+/** Each batch's id in `plan`, in order. */
+const idsOf = (plan) => plan.batches.map((b) => b.id);
+
 /** A plan entry: one issue of `repo`. */
 const issue = (number, repo = APP) => ({ repo, number });
 
@@ -79,28 +85,28 @@ const issue = (number, repo = APP) => ({ repo, number });
 const batchOf = (name, status, ...issues) => ({ name, status, issues });
 
 /**
- * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list
- * as names), the slugs in `unreadable` failing every issue read, each repo's
- * plan file written from `plans` (`{ app, lib, plain }`, absent: no file; a
- * string is the file's text as given), the repos `roster` names enabled on the
- * machine's roster (`plain` there is enabled but has not opted in; a string is
- * the roster file's text), and every `issue view` waiting `viewWaitMs`.
+ * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list as names), the slugs in
+ * `unreadable` failing every issue read, each repo's plan file written from `plans` (`{ app, lib, plain }`,
+ * absent: no file; a string is the file's text as given), the repos `roster` names enabled on the machine's
+ * roster (`plain` there is enabled but has not opted in; a string is the roster file's text), `settings` the
+ * keys `app`'s .workkit/settings.json holds beside its opt-in, and every `issue view` waiting `viewWaitMs`.
  * @returns {object} `run(args, { cwd, session })` runs `workkit batch <args>` from a
  *   repo's folder (`app` by default), `startRun` without waiting; `feed(request)`
  *   runs the hook's program from `app` (a string request as given, else its JSON),
- *   `startFeed` without waiting; `plan(name)`, `planText(name)` read a plan back; `holdLock(t)` is holdPlanLock under its env
+ *   `startFeed` without waiting; `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back; `holdLock(t)` is holdPlanLock under its env
  */
 const mkBatchWorld = ({
-  issues = {}, unreadable = [], plans = {}, roster = ['app', 'lib'], viewWaitMs = 0,
+  issues = {}, unreadable = [], plans = {}, roster = ['app', 'lib'], settings = null, viewWaitMs = 0,
 } = {}) => {
   const dir = mkTmp('wk-batch-');
   seed(dir);
   const roots = Object.fromEntries(['app', 'lib', 'plain'].map((name) => [name, fs.realpathSync(path.join(dir, name))]));
+  if (settings) fs.writeFileSync(path.join(roots.app, W, 'settings.json'), `${JSON.stringify({ version: 1, enabled: true, ...settings }, null, 2)}\n`);
   const home = path.join(dir, 'home');
   const workflowHome = path.join(home, '.workkit');
   fs.writeFileSync(path.join(workflowHome, '.repos.json'), typeof roster === 'string' ? roster
     : `${JSON.stringify({ version: 1, repos: Object.fromEntries(roster.map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
-  const planFile = (name) => path.join(roots[name], W, 'agents', 'batch.json');
+  const planFile = (name) => path.join(roots[name], W, 'state', 'batch.json');
   for (const [name, plan] of Object.entries(plans)) {
     fs.mkdirSync(path.dirname(planFile(name)), { recursive: true });
     fs.writeFileSync(planFile(name), typeof plan === 'string' ? plan : `${JSON.stringify(plan, null, 2)}\n`);
@@ -122,10 +128,12 @@ const mkBatchWorld = ({
   const startFeed = (request) => start(process.execPath, [FEED, requestArg(request)], verbOpts('app', null));
   const planText = (name = 'app') => (fs.existsSync(planFile(name)) ? fs.readFileSync(planFile(name), 'utf8') : '');
   // An absent or empty file is the empty plan, as the Contract reads it.
-  const plan = (name = 'app') => {
+  const filePlan = (name) => {
     const text = planText(name);
     return text.trim() === '' ? { batches: [] } : JSON.parse(text);
   };
+  const plan = (name = 'app') => withoutIds(filePlan(name));
+  const ids = (name = 'app') => idsOf(filePlan(name));
   const markHome = (name, session = SESSION) => {
     const marker = path.join(workflowHome, 'markers', 'claude-batch-home', session);
     fs.mkdirSync(path.dirname(marker), { recursive: true });
@@ -133,9 +141,20 @@ const mkBatchWorld = ({
   };
   const holdLock = (t) => holdPlanLock(t, env, roots.app);
   return {
-    roots, gh, run, startRun, feed, startFeed, plan, planText, markHome, holdLock, workflowHome, homeOf: (name) => gitPath(roots[name]),
+    roots, gh, run, startRun, feed, startFeed, plan, ids, planText, markHome, holdLock, workflowHome, homeOf: (name) => gitPath(roots[name]),
   };
 };
+
+/** A uuid of version 4, as `crypto.randomUUID` makes one. */
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** `plan` with each batch given a typed id first, in the key order the plan file holds, so a write that changes nothing keeps its text. */
+const idsOn = (plan) => ({
+  batches: plan.batches.map((b, i) => ({ id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, ...b })),
+});
+
+/** The `--name` and `--description` arguments of a new batch, each word its own argument, as a shell hands them. */
+const naming = (name, description) => ['--name', ...name.split(' '), '--description', ...description.split(' ')];
 
 /** A fake GitHub issue of number `number` carrying `labels`, open unless `state` says closed. */
 const ghIssue = (number, labels, state = 'open') => ({
@@ -147,6 +166,18 @@ const said = (res) => `exit ${res.code}, stdout: ${res.out.trim()}, stderr: ${re
 
 /** Each line of a run's stdout, trimmed, the empty ones left out. */
 const outLines = (res) => res.out.split('\n').map((l) => l.trim()).filter(Boolean);
+
+/** Whether `text` says each of `lines` as a whole line, `batch: ` first, in that order. */
+const saysInOrder = (text, lines) => {
+  const heard = text.split('\n').map((l) => l.trim());
+  let from = 0;
+  for (const line of lines) {
+    const at = heard.indexOf(`batch: ${line}`, from);
+    if (at < 0) return false;
+    from = at + 1;
+  }
+  return true;
+};
 
 /** A started run's answer once it ended, as `run` answers: `{ code, out, err }`. */
 const endedRun = async (started) => {
@@ -174,5 +205,5 @@ const remedyOf = (text, short) => {
 };
 
 module.exports = {
-  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, said, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, UUID_V4, idsOn, withoutIds, idsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
 };

@@ -27,10 +27,10 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     assert.strictEqual(code, 0, `exit 0, got: ${out}`);
     const sent = world.ghCalls().filter((c) => c[0] === 'workflow' && c[1] === 'run');
     assert.strictEqual(sent.length, 1, `one workflow run: ${fmtCalls(world.ghCalls())}`);
-    assert.strictEqual(sent[0][2], 'brief.yml', 'the brief workflow');
+    assert.strictEqual(sent[0][2], 'workkit-brief.yml', 'the brief workflow');
     assert.strictEqual(sent[0][4], 'owner/private-home', 'on the home repo, where the secrets live');
-    assert.match(out, /dispatched brief\.yml on owner\/private-home/, `it says the day went over: ${out}`);
-    assert.ok(out.includes('https://github.com/owner/private-home/actions/workflows/brief.yml'), `and where to watch it: ${out}`);
+    assert.match(out, /dispatched workkit-brief\.yml on owner\/private-home/, `it says the day went over: ${out}`);
+    assert.ok(out.includes('https://github.com/owner/private-home/actions/workflows/workkit-brief.yml'), `and where to watch it: ${out}`);
     cleanup(world.root);
   });
 

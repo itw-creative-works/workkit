@@ -46,6 +46,11 @@ const SEED = {
   'lib/b.js': 'module.exports = 2;\n',
 };
 
+// A repo's opt-in with attribution turned off, the identity Claude commits as, and the deny's opening for each role.
+const ATTRIBUTION_OFF = '{\n  "enabled": true,\n  "commit": { "attribution": false }\n}\n';
+const CLAUDE_IDENT = 'Claude <noreply@anthropic.com>';
+const IDENTITY_DENY = (role) => `commit-attribution: BLOCKED this commit: its ${role} identity is Claude (${CLAUDE_IDENT})`;
+
 const BAD_MSG = 'feat(x): add y';
 const NEW_FILES = T.newFiles('lib/y.js');
 
@@ -293,7 +298,7 @@ describe('githooks: commit-msg judges the real message', () => {
 
   test('a Claude co-author line bounces on commit-attribution where the repo turns attribution off, and lands where it does not', () => {
     const line = 'Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>';
-    const off = mkWorld({ files: { [`${WORKKIT_DIR}/settings.json`]:'{\n  "enabled": true,\n  "commit": { "attribution": false }\n}\n' } });
+    const off = mkWorld({ files: { [`${WORKKIT_DIR}/settings.json`]: ATTRIBUTION_OFF } });
     off.write('README.md', '# fixture, noted\n');
     off.git('add', 'README.md');
     const res = commit(off, ['-m', `docs: note the fixture\n\n${line}`]);
@@ -304,6 +309,39 @@ describe('githooks: commit-msg judges the real message', () => {
     absent.write('README.md', '# fixture, noted\n');
     absent.git('add', 'README.md');
     landed(commit(absent, ['-m', `docs: note the fixture\n\n${line}`]), 'no attribution setting');
+  });
+
+  test('a commit authored as Claude bounces on the identity deny where the repo turns attribution off; the same commit as the person lands', () => {
+    const w = mkWorld({ files: { [`${WORKKIT_DIR}/settings.json`]: ATTRIBUTION_OFF } });
+    stageReadme(w);
+    const res = commit(w, ['--author', CLAUDE_IDENT, '-m', 'docs: note the fixture']);
+    bounced(res, IDENTITY_DENY('author'), 'a Claude author');
+    landed(commit(w, ['-m', 'docs: note the fixture']), 'the person\'s own identity');
+  });
+
+  test('a commit whose committer is Claude through GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL bounces where attribution is off', () => {
+    const w = mkWorld({ files: { [`${WORKKIT_DIR}/settings.json`]: ATTRIBUTION_OFF } });
+    stageReadme(w);
+    const env = { GIT_COMMITTER_NAME: 'Claude', GIT_COMMITTER_EMAIL: 'noreply@anthropic.com' };
+    bounced(commit(w, ['-m', 'docs: note the fixture'], { env }), IDENTITY_DENY('committer'), 'a Claude committer');
+  });
+
+  test('a Claude-authored commit lands with no attribution setting; once attribution is off its amend bounces, and --reset-author as the person lands', () => {
+    const w = mkWorld();
+    stageReadme(w);
+    landed(commit(w, ['--author', CLAUDE_IDENT, '-m', 'docs: note the fixture']), 'no attribution setting');
+
+    // Left unstaged, so the amend carries the docs commit's tree alone.
+    w.write(`${WORKKIT_DIR}/settings.json`, ATTRIBUTION_OFF);
+    const head = w.git('rev-parse', 'HEAD').trim();
+    const res = commit(w, ['--amend', '-m', 'docs: note the fixture']);
+    assert.strictEqual(res.code, 1, `the amend ends 1, stderr: ${res.err}`);
+    assert.ok(res.err.includes(IDENTITY_DENY('author')), `the amend keeps the Claude author and meets the deny, got: ${res.err}`);
+    assert.strictEqual(w.git('rev-parse', 'HEAD').trim(), head, 'HEAD is still the Claude commit');
+
+    const reset = commit(w, ['--amend', '--reset-author', '-m', 'docs: note the fixture']);
+    assert.strictEqual(reset.code, 0, `the --reset-author amend exits 0, stderr: ${reset.err}`);
+    assert.strictEqual(w.git('log', '-1', '--format=%an <%ae>').trim(), 'Test <test@example.com>', 'the amended commit is the person\'s');
   });
 
   test('chore(release): 1.2.3 bounces on release-taken when the GitHub release v1.2.3 exists', () => {

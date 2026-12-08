@@ -10,13 +10,15 @@
 const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
+const { spawnSync } = require('./run');
 const { readOrNull } = require('./read');
 const { writeWhole } = require('./write');
-const { whileHeld } = require('./held');
+const { removeHeld } = require('./held');
 const { endTreeOf } = require('./tree');
+const { pidAlive } = require('./proc-state');
 const { nonNegativeOf } = require('./bounded');
 const {
-  claimDir, lockMark, retireJudged, lockTag, markPid, pidAlive, isFile, isDir, DAY_MS,
+  claimDir, lockMark, retireJudged, lockTag, markPid, isFile, isDir, DAY_MS,
 } = require('./lock');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -32,9 +34,6 @@ const DONE_GOING_MS = 2000;
 
 // A live remover's gone mark gets this long to go, at no try's cost.
 const GONE_WAIT_MS = 5000;
-
-// A record that cannot be written gets this long, looked at every TAKE_POLL_MS.
-const RECORD_WAIT_MS = 2000;
 
 // How often a lock is looked at while a take waits (waitWhile), and while an end waits.
 const TAKE_POLL_MS = 100;
@@ -82,7 +81,7 @@ const hasDone = (lock) => isFile(path.join(lock, 'done'));
  */
 const runLive = (lock) => {
   const pid = lockPid(lock);
-  if (!pid || hasDone(lock) || !pidAlive(pid)) return null;
+  if (!pid || hasDone(lock) || !pidAlive(pid, spawnSync)) return null;
   return Number(pid);
 };
 
@@ -94,7 +93,7 @@ const runLive = (lock) => {
  */
 const runHeld = (lock) => {
   const pid = lockPid(lock);
-  if (!pid || (!hasDone(lock) && !pidAlive(pid))) return null;
+  if (!pid || (!hasDone(lock) && !pidAlive(pid, spawnSync))) return null;
   return Number(pid);
 };
 
@@ -122,25 +121,19 @@ const recordedCode = (lock, pid) => {
 /**
  * `<pid> <code>` in <lock>.done, beside the lock folder, written whole, for a
  * call attached to the same run that finds the lock already dropped. Every call
- * attached to one run writes the same line, and Windows refuses a rename onto a
- * file in use: a write that fails is done once the record holds that line, and
- * is tried again for RECORD_WAIT_MS before its error is thrown.
+ * attached to one run writes the same line; the rename rides out another call's
+ * hold (whileHeld, in writeWhole), and a write that still fails is done when the
+ * record holds that line.
  * @param {string} lock
  * @param {number|string} pid
  * @param {number|string} code
- * @returns {Promise<void>}
+ * @throws {Error} the write's error, unless the record holds `<pid> <code>`
  */
-const leaveRecord = async (lock, pid, code) => {
-  const until = Date.now() + RECORD_WAIT_MS;
-  for (;;) {
-    try {
-      writeWhole(`${lock}.done`, `${pid} ${code}\n`);
-      return;
-    } catch (err) {
-      if (recordedCode(lock, pid) === Number(code)) return;
-      if (Date.now() >= until) throw err;
-      await sleep(TAKE_POLL_MS);
-    }
+const leaveRecord = (lock, pid, code) => {
+  try {
+    writeWhole(`${lock}.done`, `${pid} ${code}\n`);
+  } catch (err) {
+    if (recordedCode(lock, pid) !== Number(code)) throw err;
   }
 };
 
@@ -168,7 +161,7 @@ const runOver = async (lock) => {
   const taker = mark?.startsWith('id.') ? markPid(mark) : null;
   const starting = () => fs.existsSync(lock) && !isFile(pidFile);
   if (taker !== null) {
-    await waitWhile(() => starting() && pidAlive(taker), nonNegativeOf(process.env.WK_LAUNCH_WAIT, LAUNCH_WAIT_S) * 1000);
+    await waitWhile(() => starting() && pidAlive(taker, spawnSync), nonNegativeOf(process.env.WK_LAUNCH_WAIT, LAUNCH_WAIT_S) * 1000);
   } else {
     await waitWhile(starting, NO_TAKER_MS);
   }
@@ -201,7 +194,7 @@ const takeRunLock = async (lock) => {
     const tag = lockTag();
     if (claimDir(lock, tag)) {
       // The last run's record is no answer for the new one; a call still attached may hold it.
-      whileHeld(() => fs.rmSync(`${lock}.done`, { force: true }));
+      removeHeld(`${lock}.done`);
       return { code: 0, mark: `id.${tag}` };
     }
     tries += 1;
@@ -240,14 +233,14 @@ const goneAnswer = (lock, pid) => (hasDone(lock) || lockPid(lock) !== String(pid
 const askEnd = async (lock, pid) => {
   const deadline = Date.now() + nonNegativeOf(process.env.WK_END_WAIT, END_WAIT_S) * 1000;
   if (lockPid(lock) !== String(pid)) return 0;
-  if (!pidAlive(pid)) return goneAnswer(lock, pid);
+  if (!pidAlive(pid, spawnSync)) return goneAnswer(lock, pid);
   try {
     fs.writeFileSync(path.join(lock, 'end'), '');
   } catch { /* the lock went meanwhile, read below */ }
   for (;;) {
     if (hasDone(lock) || lockPid(lock) !== String(pid)) return 0;
     // The run may have ended and its lock been dropped between the look above and this one.
-    if (!pidAlive(pid)) return goneAnswer(lock, pid);
+    if (!pidAlive(pid, spawnSync)) return goneAnswer(lock, pid);
     if (!isFile(path.join(lock, 'ending')) && Date.now() >= deadline) return 1;
     await sleep(END_POLL_MS);
   }
@@ -338,5 +331,5 @@ const sweepSlots = async (base) => {
 
 module.exports = {
   takeRunLock, runLive, runHeld, writePid, leaveRecord, recordedCode, dropRunLock, askEnd, slotsAt, sweepSlots,
-  endRun, pidAlive, doneCode,
+  endRun, doneCode,
 };

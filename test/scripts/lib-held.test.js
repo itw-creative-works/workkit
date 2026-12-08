@@ -1,10 +1,13 @@
 // Tests for workflow/lib/held.js: whileHeld, a file step tried again while
-// Windows answers EPERM, and every other answer at once. The platform comes in
-// through its seam and the step is the case's own, so no file is touched.
+// Windows answers EPERM or EBUSY, and every other answer at once; and removeHeld's
+// guard, read again on each try. The platform comes in through its seam and the
+// step is the case's own, so only removeHeld's case touches a file, in its scratch folder.
 
+const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test } = require('../lib/harness');
-const { whileHeld } = require('../../workflow/lib/held');
+const { describe, test, mkTmp } = require('../lib/harness');
+const { whileHeld, removeHeld } = require('../../workflow/lib/held');
 
 /** An error as Node's fs throws one, with its `code`. */
 const fsError = (code) => Object.assign(new Error(`${code}: the step failed`), { code });
@@ -27,10 +30,16 @@ describe('lib/held: whileHeld', () => {
     assert.strictEqual(calls(), 4, 'three held tries, then the one that passed');
   });
 
-  test('on Windows, an EPERM on every try is the last try\'s, thrown after the tenth', () => {
-    const { step, calls } = stepThrowing(Array(20).fill('EPERM'));
+  test('on Windows, an EBUSY, a hold from a program outside Node, is tried again until the step passes', () => {
+    const { step, calls } = stepThrowing(['EBUSY', 'EBUSY', 'EBUSY']);
+    assert.strictEqual(whileHeld(step, { platform: 'win32' }), 'done', 'the answer of the try that passed');
+    assert.strictEqual(calls(), 4, 'three held tries, then the one that passed');
+  });
+
+  test('on Windows, an EPERM on every try is the last try\'s, thrown after the hundredth', () => {
+    const { step, calls } = stepThrowing(Array(150).fill('EPERM'));
     assert.throws(() => whileHeld(step, { platform: 'win32' }), { code: 'EPERM' });
-    assert.strictEqual(calls(), 10, 'ten tries, no more');
+    assert.strictEqual(calls(), 100, 'a hundred tries, no more');
   });
 
   test('on Windows, any other error is thrown at once, never tried again', () => {
@@ -39,9 +48,22 @@ describe('lib/held: whileHeld', () => {
     assert.strictEqual(calls(), 1, 'one try');
   });
 
-  test('off Windows, an EPERM is thrown at once, never tried again', () => {
-    const { step, calls } = stepThrowing(['EPERM']);
-    assert.throws(() => whileHeld(step, { platform: 'linux' }), { code: 'EPERM' });
-    assert.strictEqual(calls(), 1, 'one try');
+  for (const code of ['EPERM', 'EBUSY']) {
+    test(`off Windows, an ${code} is thrown at once, never tried again`, () => {
+      const { step, calls } = stepThrowing([code]);
+      assert.throws(() => whileHeld(step, { platform: 'linux' }), { code });
+      assert.strictEqual(calls(), 1, 'one try');
+    });
+  }
+});
+
+describe('lib/held: removeHeld', () => {
+  test('on Windows, a guard whose first read is held is read again on the next try, and a guard then false keeps the file', () => {
+    const file = path.join(mkTmp('lib-held-'), 'lock.start');
+    fs.writeFileSync(file, 'B\n');
+    const { step: when, calls } = stepThrowing(['EPERM']);
+    removeHeld(file, { when: () => when() !== 'done', platform: 'win32' });
+    assert.strictEqual(calls(), 2, 'the guard read on each try');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'B\n', 'the file the guard turned down stays');
   });
 });

@@ -13,7 +13,7 @@ const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, joinPath, execFileSync,
 } = require('../../lib/platform');
 const {
-  WORKFLOW_DIR, SCRIPT, cleanup, makeRepo, seededEnv, heal, runScript, claudeHomeWith, copyKitSiblings,
+  WORKFLOW_DIR, SCRIPT, cleanup, makeRepo, seededEnv, heal, runScript, claudeHomeWith, copyKitSiblings, finishedPid,
 } = require('./helpers');
 const { mkPluginCopy } = require('../../lib/plugin-copy');
 const { mkOriginRepo } = require('../../lib/git-repo');
@@ -62,6 +62,18 @@ describe("standards.js: the engine's address", () => {
     assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(ENGINE), 'repointed at this engine');
     assert.ok(output.includes('engine: repointed'), `and says so, got: ${output}`);
     cleanup(repo); cleanup(claude); cleanup(stale);
+  });
+
+  test('a temp link a killed write of the address left, its process gone, is removed with a line', () => {
+    const repo = makeRepo();
+    const { claude } = claudeHomeWith();
+    const temp = path.join(claude, `workkit.tmp.${finishedPid()}`);
+    fs.symlinkSync(ENGINE, temp, 'junction');
+    const { output } = runScript(repo, { claudeHome: claude });
+    assert.strictEqual(fs.lstatSync(temp, { throwIfNoEntry: false }), undefined, `the temp link removed, got: ${output}`);
+    assert.ok(output.includes(`engine: removed ${temp}, a temp file an interrupted write left`), `and said, got: ${output}`);
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(ENGINE), 'the address linked beside it');
+    cleanup(repo); cleanup(claude);
   });
 
   // The address is one path for the machine, so sessions opening at once all
@@ -194,10 +206,10 @@ describe("standards.js: the engine's address", () => {
     cleanup(repo); cleanup(claude); cleanup(copyRoot);
   });
 
-  test('a copy whose origin is some OTHER repo leaves it alone too', () => {
+  test('a git checkout of the kit under some OTHER origin, a fork, takes the address too', () => {
     const repo = makeRepo();
     const { claude } = claudeHomeWith();
-    // A git repo this time, so only the origin tells the two apart.
+    // A git repo this time, so its workflow/workkit.js makes it the kit whatever its origin names.
     const copyRoot = mkTmp('wf-std-');
     const copy = path.join(copyRoot, 'workflow');
     fs.mkdirSync(copy, { recursive: true });
@@ -206,7 +218,7 @@ describe("standards.js: the engine's address", () => {
     mkOriginRepo(copyRoot, 'https://github.com/someone/not-the-kit.git');
     const res = heal([repo], healEnv(claude), { engine: path.join(copy, 'standards.js') });
     assert.strictEqual(res.status, 0, `the heal itself still runs: ${res.stderr}`);
-    assert.ok(!fs.existsSync(path.join(claude, 'workkit')), 'the origin is what makes a checkout the machine engine');
+    assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(copy), 'the kit\'s file, not the origin, makes a checkout the machine engine');
     cleanup(repo); cleanup(claude); cleanup(copyRoot);
   });
 

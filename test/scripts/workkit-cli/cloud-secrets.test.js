@@ -527,7 +527,10 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
   });
 
   test('update in a cloud session lists no secrets and says the step is not applicable', () => {
-    const world = mkHomeWorld({ secrets: [], authToken: LOGIN_TOKEN, binOnPath: true });
+    // A gh login with an account, so the git identity step sets the identity and the run exits 0.
+    const world = mkHomeWorld({
+      secrets: [], authToken: LOGIN_TOKEN, binOnPath: true, login: 'octocat',
+    });
     world.env.CLAUDE_CODE_REMOTE = 'true';
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['update'], { script });

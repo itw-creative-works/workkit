@@ -8,7 +8,7 @@ argument-hint: "[merge | <issue numbers>]"
 
 - Work items live as **GitHub issues**. Triage is the ACTION that drains `status:inbox`, not a state.
 - Labels (SSOT: `~/.claude/workkit/labels.json`, and every repo's own `gh label list`):
-  - `status:inbox|specced|building|qa|complete|blocked|backlog`: the PIPELINE, drawn in the workkit plugin's `docs/project-state.md` § Labels, one per issue (§ Rules) · `type:bug|enhancement|idea` · `priority:high|low` (absence = normal).
+  - `status:inbox|specced|building|qa|complete|blocked|backlog`: the PIPELINE, drawn in the workkit plugin's `docs/project-state.md` § Labels, one per issue (§ Rules) · `type:bug|enhancement|idea|chore` · `priority:high|low` (absence = normal).
   - `agent:ok`: an agent may work it autonomously at every stage: spec, build with no go, the `status:qa` check that grants `status:complete`, ship.
 
 ## Marker (opens the capture file)
@@ -98,7 +98,7 @@ workkit triage mark
 
 ```
 **🗂️ Filed**
-- **1. [repo#N](url) [<status>]: <five words>:** <what the entry is, what this run did with it, what is needed next>
+- **1. [repo#N](url) [<status>]: <five words naming what it is for>:** <what the issue is for: what was wrong, what it changes, what is needed next>. <What this run did with it, one trailing clause.>
 - **2. <repo or docs path>**: <what the entry is and why it landed there>
 - ...
 ```

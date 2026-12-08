@@ -5,7 +5,7 @@
 // the disk check after the call reports that (test/mods/guards-script-write.test.ts).
 // The guard on its boolean is test/hooks/capture-guard/bash-path.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, TOOL_SPY, REPO, HOME, REPO_SHA1, bash, denyOf } from '../lib/mod-world.ts'
 
 const NOW = 1800000000000
@@ -60,7 +60,7 @@ describe('tool.call Bash: safety:capture-guard', () => {
     await bash($, 'workkit note "a thought"')
     expect(denyOf(w)).toBeNull()
     expect(w.toolRan?.command).toBe('workkit note "a thought"')
-    await bash($, 'cat .workkit/agents/session.md')
+    await bash($, 'cat .workkit/state/session.md')
     expect(denyOf(w, 1)).toBeNull()
   })
 })

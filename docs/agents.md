@@ -94,7 +94,7 @@ flowchart TB
     - One worker runs the rest of its reach, the close included wherever its push lands the `Fixes` lines, and its report is the ship report.
 - `scout` is recon. Dispatch it at any point.
 - Dispatch is one level deep throughout (§ Definition rules), so every stage is the manager's to open and close.
-- The manager keeps `.workkit/agents/session.md` current as it goes.
+- The manager keeps `.workkit/state/session.md` current as it goes.
   - It holds the task queue and quick notes.
   - Durable facts are promoted to their issue the moment they exist.
 - Design calls, contract changes, final verdicts, and anything security-adjacent stay the manager's, never the crew's.
@@ -254,8 +254,9 @@ flowchart TB
 
 - **The flow of an ask.** This block is its one home; the manager's per-prompt reminder (`hooks.md` § `manager:profile`) carries it.
   1. The owner asks for work.
-  2. The manager files its issues and sorts them into batches at once, reading each (`workkit batch add`): related issues one batch, others several. The manager judges which batch and the order of the batches; the owner's word overrides either.
-  3. The manager writes their Specs: the spec pass (`../skills/feature/SKILL.md` § 0a), its owner decisions asked in chat. Each issue flips to `status:specced` as its Spec lands.
+  2. The manager files its issues and sorts them into batches at once, reading each (`workkit batch add`): related issues one batch, others several. An issue at `status:inbox` joins the batch of the work it will be built in, the same as a specced one; it is never set apart to be specced first. The manager judges which batch and the order of the batches; the owner's word overrides either.
+     - A new batch is made named and described: `workkit batch add <issue>... --name <words> --description <words>`.
+  3. The manager writes their Specs inside their batches: the spec pass (`../skills/feature/SKILL.md` § 0a), its owner decisions asked in chat. Each issue flips to `status:specced` as its Spec lands.
   4. The owner's go on a batch accepts its Specs and starts it. Before the go he may reject a Spec: the issue goes back to `status:inbox`, the spec pass revises it with his words, and `workkit batch go` refuses its batch until the revised Spec lands and the issue is `status:specced` again.
   5. The batch builds and parks at `status:qa`, where the owner checks it.
   6. The owner says ship, or first gives the go on the next batch, which builds on top and rides the same ship.
@@ -266,9 +267,9 @@ flowchart TB
 - Inside a batch every issue builds at once.
   - The manager never serializes the issues of a batch unless the owner asks.
   - A shared seam is handled by grouping, never by waiting.
-- The manager builds the batches at `building` in plan order, from the one the `[Batch N/M • <status>]` line names.
+- The manager builds the batches at `building` in plan order, from the one the `[Batch N/M • <name> • <status>]` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
-  - With every batch complete, the manager suggests the next step and starts none of it: a ship of what is parked, then the next batch it proposes from the open issues, triaged, specced and grouped on the owner's word (`hooks.md` § `workflow:batch`, the prompt's context line).
+  - With every batch complete, the manager suggests the next step and starts none of it: a ship of what is parked, then the next batch it proposes from the open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it (`hooks.md` § `workflow:batch`, the prompt's context line).
 - A waiting batch is not built: once its Specs are written, the manager names it and asks the owner for the go.
   - The go is the owner's word to start a batch ("go 3", "build it"). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
   - `workkit batch go` starts each named batch whose every issue is specced and refuses only a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).
@@ -281,15 +282,19 @@ flowchart TB
   - Order belongs to batches and ships, never to the issues inside one.
 - The plan is the file `workkit batch` keeps (`hooks.md` § `workflow:batch`).
   - It directs the order of the manager's issue work, and is never a gate or a label.
-  - The plan holds only the issues the owner gives. With no plan, the first issue he names starts it, as batch 1 (`workkit batch add <issue>`); no step puts every open issue into it.
+  - The plan holds only the issues the owner gives. With no plan, the first issue he names starts it, as batch 1 (`workkit batch add <issue>... --name <words> --description <words>`); no step puts every open issue into it.
+    - A batch's name says what it is for in 3 to 5 words, its description what it does in 5 to 10, the shape of an issue line's short summary (`project-state.md` § Restating an issue) but for the batch.
   - `workkit batch show` prints the plan, every batch with its status. "What's next" runs the `workkit:status` skill, whose digest reads it (`../skills/status/SKILL.md` § Rules).
-  - A claim puts an unplanned issue in a new last batch by itself, at `building`.
+  - A claim puts an unplanned issue in a new last batch by itself, at `building`, named by the issue as a placeholder.
+    - The manager names it with `workkit batch edit <n> --name <words> --description <words>` when the prompt's context line asks.
+  - `workkit batch add` refuses an add that would pass a cap, `batch.maxBatches` or `batch.maxSize` (`project-state.md` § The model; `hooks.md` § `workflow:batch`).
+    - The manager says that refusal to the owner like any refused add, and never raises a cap on its own: only the owner's word changes a setting.
 - The start rule: inside a started batch, an issue is built the moment it is specced, its Spec covered by a go (its batch's, or its own for a late member), and the manager has hands free, and it spawns then.
   - A specced issue never waits for another issue's Spec.
   - Nor for an answer to a question about other work, or for a ship question about a parked batch.
 - A late member: the manager places an issue that arrives while a batch builds in the running batch when it belongs there, else in a later batch or a new last one. The owner's word overrides the placement.
   - It belongs in the running batch when it is related to that batch's work (`project-state.md` § Queue semantics) and its seams are free of every running group's files, so it builds there as a new group. Else it goes to a later batch. The grouping comment on its claim says which.
-  - It joins with `workkit batch add <issue> --batch <n>`, a building batch taking it at any stage the plan holds, `status:inbox` included; a new last batch is `workkit batch add <issue>`.
+  - It joins with `workkit batch add <issue> --batch <n>`, a building batch taking it at any stage the plan holds, `status:inbox` included; a new last batch is `workkit batch add <issue> --name <words> --description <words>`.
   - Its Spec is still shown to the owner before it builds. In the running batch, the manager shows the Spec in chat once it is written and asks for its go; the owner's go on it accepts the Spec and starts its build. Before that go he may reject the Spec, as in step 4.
   - In a later batch, the go on that batch covers it, as any member.
 - A parked batch on the tree is no reason to wait.
@@ -394,21 +399,29 @@ flowchart TB
 
 - A workkit agent is customized by STACKING onto it, never by replacing it.
   - The flows always dispatch `workkit:<name>`, and a personal layer adds to that agent at spawn.
-- **Where it lives**: `~/.workkit/agents/<name>.md` (the workkit GLOBAL layer; `WORKFLOW_HOME` moves it).
-  - One file per agent, named by the agent's bare name.
+  - A repo's own add-on for an agent wins whole over the machine's; the two never combine.
+- **Where it lives**: two layers, each one file per agent, named by the agent's bare name.
+  - The repo's `.workkit/agents/<name>.md`, at the repo root, COMMITTED beside `.workkit/settings.json`, so a clone, a worktree and a cloud session get it from git.
+    - Like any committed file it is public: no secret, token or private detail in it.
+  - The machine's `~/.workkit/agents/<name>.md` (the workkit GLOBAL layer; `WORKFLOW_HOME` moves it).
   - `scout.md` stacks onto `workkit:scout`, `reviewer.md` onto `workkit:reviewer`.
-- **How it arrives**: the `manager:addon` hook (SubagentStart) reads the file each time that agent spawns.
-  - It adds its text to the agent's context, under a one-line header naming the file.
+- **The order**: the hook tries the repo's file, then the machine's, and stacks the first that holds text.
+  - The repo is the root of the spawn's folder, so a spawn from a subfolder reads the root's file.
+  - The layers are per agent: a repo holding only `scout.md` changes `workkit:scout` alone, and every other agent keeps the machine's add-on.
+  - A repo that has not opted in gets no add-on from either layer.
+- **How it arrives**: the `manager:addon` hook (SubagentStart) reads the files each time that agent spawns.
+  - It adds the text to the agent's context, under a one-line header naming the file that was stacked.
   - One mechanism serves every workkit agent, present and future; there is no per-agent code.
 - **What it can do**: add context.
   - Preloads, house rules, the skill or doc to read first, anything the agent should know before its first prompt.
 - **What it cannot do**: change the agent's `tools`, `model` or `effort`, or remove anything the shipped definition says.
   - Those stay the agent file's (and the resolver's, for the model).
-- **No file, or a blank one**: the agent runs exactly as shipped, which is the normal case.
+- **No file, or a blank one**: that layer adds nothing, and the machine's file is tried after the repo's.
+  - With neither holding text the agent runs exactly as shipped, which is the normal case.
   - A file that exists but cannot be read is an error, never a silent skip.
     - The error is a `manager:addon:` line naming it in the session's transcript (through `$.ui.log`).
-  - The agent then runs as shipped, with no add-on context.
-- A change to the file lands on the next spawn; no restart needed.
+  - The machine's file is then tried, as for a blank repo file; the spawn is never blocked.
+- A change to either file lands on the next spawn; no restart needed.
 
 ## File-handoff convention (all dispatches)
 
@@ -490,6 +503,11 @@ flowchart TB
 
 - After **3 failed attempts** at the same obstacle, stop and return `BLOCKED` with the attempts documented.
   - Don't burn the run retrying.
+  - A refusal is never an attempt: it stops the run at the first one.
+- A refused call is never tried again in another form: no other tool, spelling or script runs what was refused.
+  - A refusal is a call Claude Code turned down: its auto-mode safety check, a declined prompt, a deny rule, or a hook block whose message names no fix.
+  - The agent returns `BLOCKED` at once, naming the command and the refusal's words; the manager decides or asks the owner.
+  - A hook block that names its fix (a lint bounce, a guard's own fix line) is followed and the call made again: that is no refusal.
 
 ## Definition rules
 

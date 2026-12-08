@@ -5,8 +5,11 @@
  * home the commit gate and the change tracker read too.
  */
 
+const JS_EXTS = 'js|cjs|mjs|ts|cts|mts|jsx|tsx';
+/** A JavaScript or TypeScript file: the extensions the lexer reads as JavaScript. */
+export const JS_FILE = new RegExp(String.raw`\.(${JS_EXTS})$`);
 /** A code extension: the one list every code-versus-docs judgment reads (the commit gate, the change tracker). */
-export const CODE_EXT = /\.(js|cjs|mjs|ts|cts|mts|jsx|tsx|sh|bash|zsh|ps1|py|rb)$/;
+export const CODE_EXT = new RegExp(String.raw`\.(${JS_EXTS}|sh|bash|zsh|ps1|py|rb)$`);
 const WORD = 'A-Za-z0-9_';
 
 /** A text with every regex metacharacter escaped, for a literal inside a built RegExp. */

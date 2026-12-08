@@ -578,22 +578,24 @@ const withKill = async (t, kill, fn) => {
 const PS_HEADER = '      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND';
 
 /**
- * A Windows machine's process tables for a tree end's Windows arm, on any machine.
- * A process is `{ pid, ppid, created, ps }`, `ps` its raw `ps -el` row. `run`
- * answers `powershell.exe` with the JSON array, `bash` with `ps -el`'s text;
- * `answers.powershell` or `.ps` replaces one (null, 'hang', `{ status, stdout,
- * stderr }`). `during(t, fn)` makes `process.kill` the world's: a signal is recorded,
- * takes the process out (after `lingers` signal-0 asks it answers alive), calls
- * `onSignal(pid, world)`; `refuse: <code>` throws it, the process gone. Signal 0
- * answers from the world. `onRead(n, world)` runs before the n-th PowerShell read.
+ * A Windows machine's process tables for a tree end's Windows arm, on any machine. A process is
+ * `{ pid, ppid, created, ps }`, `ps` its raw `ps -el` row. `run` answers `powershell.exe` with the JSON
+ * array, `bash` with `ps -el`'s text; `answers.powershell` or `.ps` replaces one (null, 'hang', `{ status,
+ * stdout, stderr }`). A bare `ps`, the poll's state read where no /proc is, goes to this machine's own, as /proc does. `during(t, fn)` makes `process.kill` the world's: a signal is recorded, takes the process
+ * out (after `lingers` signal-0 asks it answers alive), calls `onSignal(pid, world)`; `refuse: <code>` throws it,
+ * the process gone. Signal 0 answers from the world, each ask's pid kept in `asked`; a `ghost` leaves the tables
+ * at its signal, then each ask answers alive (`true`) or throws its code. `onRead(n, world)` runs before the n-th PowerShell read.
  * @param {{ onSignal?: Function, onRead?: Function, answers?: object }} [options]
- * @returns {{ run: Function, calls: object[], signals: object[], add: Function, during: Function }}
+ * @returns {{ run: Function, calls: object[], signals: object[], asked: number[], add: Function, during: Function }}
  */
 const windowsTables = (processes, { onSignal = () => {}, onRead = () => {}, answers = {} } = {}) => {
   let live = processes.map((p) => ({ ...p }));
   let reads = 0;
   const calls = [];
   const signals = [];
+  const asked = [];
+  const ghosts = new Map();
+  const refusal = (code) => Object.assign(new Error(`kill ${code}`), { code, syscall: 'kill' });
   const answer = (file, override, options, table) => {
     if (override === undefined) return ranRun(0, table());
     if (override === null || override === 'hang') return failedRun(file, override, options);
@@ -606,6 +608,11 @@ const windowsTables = (processes, { onSignal = () => {}, onRead = () => {}, answ
   };
   // A signalled process answers alive to `asks` more signal-0 asks, then it is gone.
   const ask = (pid) => {
+    asked.push(pid);
+    if (ghosts.has(pid)) {
+      if (ghosts.get(pid) === true) return true;
+      throw refusal(ghosts.get(pid));
+    }
     const held = live.filter((p) => p.pid === pid);
     live = live.filter((p) => !held.includes(p) || p.asks !== 0);
     for (const p of held) if (p.asks > 0) p.asks -= 1;
@@ -613,11 +620,12 @@ const windowsTables = (processes, { onSignal = () => {}, onRead = () => {}, answ
     return true;
   };
   const ps = () => [PS_HEADER, ...live.filter((p) => p.ps).map((p) => p.ps), ''].join('\n');
-  const run = (file, args, options = {}) => {
+  const tableRun = (file, args, options = {}) => {
     calls.push({ file, args: (args || []).map(String), options });
     const stem = String(file).split(/[\\/]/).pop().toLowerCase();
     if (stem === 'powershell.exe') return answer(file, answers.powershell, options, powershell);
     if (stem === 'bash' || stem === 'bash.exe') return answer(file, answers.ps, options, ps);
+    if (stem === 'ps') return run.spawnSync(file, args, options);
     throw new Error(`test/lib/platform: windowsTables has no answer for ${file} ${JSON.stringify(args)}`);
   };
   const kill = (pid, signal) => {
@@ -627,17 +635,19 @@ const windowsTables = (processes, { onSignal = () => {}, onRead = () => {}, answ
     if (!target) throw noSuchProcess();
     if (target.refuse) {
       live = live.filter((p) => p !== target);
-      throw Object.assign(new Error(`kill ${target.refuse}`), { code: target.refuse, syscall: 'kill' });
+      throw refusal(target.refuse);
     }
+    if (target.ghost !== undefined) ghosts.set(pid, target.ghost);
     if (target.lingers > 0) target.asks = target.lingers;
     else live = live.filter((p) => p !== target);
     onSignal(pid, world);
     return true;
   };
   const world = {
-    run,
+    run: tableRun,
     calls,
     signals,
+    asked,
     add: (...more) => { live.push(...more.map((p) => ({ ...p }))); },
     during: (t, fn) => withKill(t, kill, fn),
   };

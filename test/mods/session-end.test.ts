@@ -1,7 +1,7 @@
 // session.end through the hooks module: the ending session's per-session
 // state (every store key under workkit:<session_id>:) is dropped.
 
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from '../lib/mod-testing.ts'
 import { mkWorld } from '../lib/mod-world.ts'
 
 test("session.end deletes every workkit:<sid>: key and leaves other sessions' keys", async ($, on) => {

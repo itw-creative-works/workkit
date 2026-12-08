@@ -11,7 +11,9 @@ const {
   WORKFLOW_DIR, TEMPLATE, PREFIX, T, NOTICE, mkRepo, stage, gitRm, commit, proveTree,
   judge, denyOf, blocks, passes, realRewrite, startsJob,
 } = require('./helpers');
-const { withSteps, withCloneStep, OLD_CHECKS, callerOn } = require('../../lib/checks-template');
+const {
+  withSteps, withCloneStep, OLD_CHECKS, callerOn, retiredCallerOn, CALLER_FILE, RETIRED_FILE,
+} = require('../../lib/checks-template');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 
 // A repo with a committed settings.json carrying a version key: the bookkeeping
@@ -24,17 +26,17 @@ const mkStampedRepo = () => {
 };
 
 // A repo whose last heal vendored the linter: the copy is committed, and so is
-// the checks.yml an earlier template installed, whose changelog job runs that
-// copy under the retired header paragraph.
+// the old caller an earlier kit wrote, whose changelog job runs that copy under
+// the retired header paragraph.
 const OLD_HEADER = '# The `changelog` job is the only job the heal adds to an EXISTING checks.yml,\n'
   + '# appended once at the end of `jobs:`. Its linter is the copy of the kit\'s\n'
   + '# changelog.js the heal vendors to .github/changelog-lint.cjs on every run.\n';
 const CHECKS_BODY = 'name: checks\n\non:\n  pull_request:\n\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n';
-const oldChecks = (copy) => `${OLD_HEADER}${CHECKS_BODY}  changelog:\n    runs-on: ubuntu-latest\n    steps:\n`
+const oldChecks = (copy) => `${OLD_HEADER}${retiredCallerOn('main')}  changelog:\n    runs-on: ubuntu-latest\n    steps:\n`
   + `      - uses: actions/checkout@v5\n      - name: CHANGELOG entry format\n        run: node ${copy} CHANGELOG.md --unreleased-only\n`;
 const PR_ONLY = `${CHECKS_BODY}  changelog:\n    uses: itw-creative-works/workkit/.github/workflows/changelog.yml@main\n`;
 
-// What the heal writes over any checks.yml: the kit's caller on main, the
+// What the heal writes at workkit-checks.yml: the kit's caller on main, the
 // default branch the world's root names unless a case sets another.
 const CALLER_JOB = '  checks:\n    uses: itw-creative-works/workkit/.github/workflows/ci.yml@main\n    secrets: inherit\n';
 const healedChecks = () => {
@@ -42,14 +44,27 @@ const healedChecks = () => {
   assert.ok(caller.includes(CALLER_JOB) && caller.includes('    branches: [main]\n'), `the caller calls ci.yml on main, got: ${caller}`);
   return caller;
 };
-const PUSH = /^ {2}push:/m;
-const CHECKS = '.github/workflows/checks.yml';
 const VENDORED = '#!/usr/bin/env node\n// Vendored from the workflow core\'s changelog.js by standards.sh.\n';
 const mkVendoredRepo = (name, { withChecks = true } = {}) => {
   const r = mkStampedRepo();
   stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
   stage(r, `.github/${name}`, VENDORED);
-  if (withChecks) stage(r, CHECKS, oldChecks(`.github/${name}`));
+  if (withChecks) stage(r, RETIRED_FILE, oldChecks(`.github/${name}`));
+  commit(r);
+  return r;
+};
+
+// The heal's move: the old caller removed, `text` (the caller by default) staged at its new name.
+const moved = (r, text = healedChecks()) => {
+  gitRm(r, RETIRED_FILE);
+  stage(r, CALLER_FILE, text);
+};
+
+// A repo with package.json and `old` committed at checks.yml.
+const withOld = (old) => {
+  const r = mkStampedRepo();
+  stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
+  stage(r, RETIRED_FILE, old);
   commit(r);
   return r;
 };
@@ -82,15 +97,36 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
     blocks(await judge(r, 'chore: mixed'), T.noReview, 'any non-bookkeeping file restores the review requirement');
   });
 
-  test('the copy deleted and checks.yml rewritten by the heal, with or without the key removed, no marker: exit 0', async () => {
+  test('workkit-checks.yml byte for byte the rewrite, and the removal of a checks.yml whose HEAD blob carries the caller, no marker: exit 0', async () => {
+    const r = withOld(retiredCallerOn('main'));
+    moved(r);
+    proveTree(r);
+    passes(await judge(r, 'chore(workflow): the caller\'s new name'), NOTICE.proved, 'the move is all heal bookkeeping');
+  });
+
+  test('workkit-checks.yml byte for byte the rewrite, and the removal of a checks.yml whose HEAD blob is the kit\'s suite from before the caller, no marker: exit 0', async () => {
+    const r = withOld(OLD_CHECKS);
+    moved(r);
+    proveTree(r);
+    passes(await judge(r, 'chore(workflow): retire the old suite'), NOTICE.proved, 'the kit\'s old suite retired is heal bookkeeping');
+  });
+
+  test('a removed checks.yml whose HEAD blob is neither the caller nor the kit\'s old suite, or the old caller removed with no workkit-checks.yml staged, no marker: exit 2', async () => {
+    const own = withOld(CHECKS_BODY);
+    moved(own);
+    blocks(await judge(own, 'chore: drop the suite'), T.noReview, 'a repo\'s own suite removed is not the heal\'s output');
+    const alone = withOld(retiredCallerOn('main'));
+    gitRm(alone, RETIRED_FILE);
+    blocks(await judge(alone, 'chore: drop the caller'), T.noReview, 'the old caller removed with no new one beside it');
+  });
+
+  test('the copy deleted, the old caller running it removed and workkit-checks.yml written by the heal, with or without the key removed, no marker: exit 0', async () => {
     for (const name of ['changelog-lint.cjs', 'changelog-lint.js']) {
       const r = mkVendoredRepo(name);
       gitRm(r, `.github/${name}`);
-      assert.match(healedChecks(), PUSH, 'the push trigger is in the diff');
-    assert.doesNotMatch(oldChecks(`.github/${name}`), PUSH, 'the push trigger is in the diff');
-      stage(r, CHECKS, healedChecks());
+      moved(r);
       proveTree(r);
-      passes(await judge(r, 'chore(workflow): drop the linter copy'), NOTICE.proved, `${name}: the heal's two changes need no review or test file`);
+      passes(await judge(r, 'chore(workflow): drop the linter copy'), NOTICE.proved, `${name}: the heal's changes need no review or test file`);
       stage(r, '.workkit/settings.json', OPT_IN_SHAPES.current);
       proveTree(r);
       passes(await judge(r, 'chore(workflow): heal output'), NOTICE.proved, `${name}: and with the removal beside it`);
@@ -104,14 +140,14 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
     passes(await judge(r, 'chore(workflow): drop the linter copy'), NOTICE.proved, 'nothing the commit leaves behind runs it');
   });
 
-  test('checks.yml rewritten but for a trailing newline, no marker: exit 2', async () => {
+  test('workkit-checks.yml written but for a trailing newline, no marker: exit 2', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
-    stage(r, CHECKS, `${healedChecks()}\n\n`);
+    moved(r, `${healedChecks()}\n\n`);
     blocks(await judge(r, 'chore: heal plus blank lines'), T.noReview, 'byte for byte means the trailing newlines too');
   });
 
-  test('an older checks.yml replaced by the caller alone, whatever it held, no marker: exit 0', async () => {
+  test('workkit-checks.yml written beside an older checks.yml, whatever it held, no marker: exit 0', async () => {
     const olders = {
       'the last template': OLD_CHECKS,
       'a PR-only copy': PR_ONLY,
@@ -119,27 +155,24 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
       'a copy with steps of its own': withSteps(OLD_CHECKS, ['      - name: Install ffmpeg', '        run: sudo apt-get install -y ffmpeg']),
     };
     for (const [what, older] of Object.entries(olders)) {
-      const r = mkStampedRepo();
-      stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
-      stage(r, CHECKS, older);
-      commit(r);
-      stage(r, CHECKS, healedChecks());
+      const r = withOld(older);
+      stage(r, CALLER_FILE, healedChecks());
       proveTree(r);
-      passes(await judge(r, 'chore(workflow): the kit\'s CI caller'), NOTICE.proved, `${what}: the heal's rewrite alone needs no review`);
+      passes(await judge(r, 'chore(workflow): the kit\'s CI caller'), NOTICE.proved, `${what}: the heal's caller alone needs no review`);
     }
   });
 
   test('a hand edit to the caller undone by the heal, no marker: exit 0', async () => {
     const r = mkStampedRepo();
     stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
-    stage(r, CHECKS, `${healedChecks()}  extra:\n    uses: someone/else/.github/workflows/x.yml@main\n`);
+    stage(r, CALLER_FILE, `${healedChecks()}  extra:\n    uses: someone/else/.github/workflows/x.yml@main\n`);
     commit(r);
-    stage(r, CHECKS, healedChecks());
+    stage(r, CALLER_FILE, healedChecks());
     proveTree(r);
     passes(await judge(r, 'chore(workflow): restore the caller'), NOTICE.proved, 'restoring the caller is the heal\'s output');
   });
 
-  test('the copy deleted while checks.yml still runs it, no marker: exit 2', async () => {
+  test('the copy deleted while the old caller still runs it, no marker: exit 2', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
     blocks(await judge(r, 'chore: drop the copy'), T.noReview, 'a commit that breaks the CI job is not bookkeeping');
@@ -158,17 +191,17 @@ describe('commit-gate: heal bookkeeping skips review + new-file checks (issue #1
   test('the gate asks the changelog job its copies, names and rewrite by starting job.js with node', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
-    stage(r, CHECKS, healedChecks());
+    moved(r);
     proveTree(r);
     await judge(r, 'chore(workflow): drop the linter copy');
     const modes = new Set(r.calls.run.filter((c) => startsJob(c.argv)).map((c) => c.argv[2]));
     assert.deepStrictEqual([...modes].sort(), ['copies', 'names', 'rewrite'], 'each mode the heal arms ask, each started as node job.js');
   });
 
-  test('checks.yml rewritten with one more changed line, no marker: exit 2', async () => {
+  test('workkit-checks.yml written with one more changed line, no marker: exit 2', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
-    stage(r, CHECKS, healedChecks().replace('branches: [main]', 'branches: [develop]'));
+    moved(r, healedChecks().replace('branches: [main]', 'branches: [develop]'));
     blocks(await judge(r, 'chore: heal plus an edit'), T.noReview, 'only the heal\'s exact rewrite is bookkeeping');
   });
 
@@ -199,7 +232,7 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
   test('a find that fails inside the linter-copy check is named with its stderr, never read as code: a git read fails there', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
-    stage(r, CHECKS, healedChecks());
+    moved(r);
     proveTree(r);
     r.failOn = (argv) => (path.basename(argv[0]) === 'git'
       && (argv.includes('ls-files') || argv.includes('checkout-index') || argv.includes('--diff-filter=D'))
@@ -225,7 +258,7 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
   test('a tool that did not start inside the linter-copy check holds the commit naming the check, the command and did not start', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
-    stage(r, CHECKS, healedChecks());
+    moved(r);
     proveTree(r);
     r.failOn = (argv) => (startsJob(argv) && argv.includes('names')
       ? { isStarted: false, stderr: 'spawn node ENOENT' } : null);
@@ -238,7 +271,7 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
   test('a tool that started and ended with no exit code inside the linter-copy check holds the commit naming exited null, never a pass', async () => {
     const r = mkVendoredRepo('changelog-lint.cjs');
     gitRm(r, '.github/changelog-lint.cjs');
-    stage(r, CHECKS, healedChecks());
+    moved(r);
     proveTree(r);
     r.failOn = (argv) => (startsJob(argv) && argv.includes('names')
       ? { exitCode: null, isStarted: true, stdout: '', stderr: '' } : null);
@@ -248,11 +281,11 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     assert.ok(deny.endsWith(HELD), `the check, the command and exited null, got: ${deny}`);
   });
 
-  test('a first caller, where HEAD has no checks.yml, is the heal\'s output too, no marker: exit 0', async () => {
+  test('a first caller, where HEAD has no workkit-checks.yml, is the heal\'s output too, no marker: exit 0', async () => {
     const r = mkStampedRepo();
     stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
     commit(r);
-    stage(r, CHECKS, healedChecks());
+    stage(r, CALLER_FILE, healedChecks());
     proveTree(r);
     passes(await judge(r, 'chore(workflow): the kit\'s CI caller'), NOTICE.proved, 'the caller added alone needs no review');
   });
@@ -262,7 +295,7 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
     commit(r);
     r.defaultBranch = 'trunk';
-    stage(r, CHECKS, healedChecks());
+    stage(r, CALLER_FILE, healedChecks());
     blocks(await judge(r, 'chore: a caller on main'), T.noReview, 'the rewrite names trunk, the staged file main');
   });
 
@@ -271,10 +304,10 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     stage(r, 'package.json', '{ "scripts": { "test": "exit 0" } }\n');
     commit(r);
     r.defaultBranch = null;
-    stage(r, CHECKS, healedChecks());
+    stage(r, CALLER_FILE, healedChecks());
     proveTree(r);
     const deny = denyOf(await judge(r, 'chore(workflow): the kit\'s CI caller'));
-    const shape = new RegExp(`^${PREFIX}the checks\\.yml rewrite check could not run: \`[^\`]*rewrite\` exited 2 \\(changelog-job: no default branch: [^)]*git remote set-head origin -a\\)`);
+    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run: \`[^\`]*rewrite\` exited 2 \\(changelog-job: no default branch: [^)]*git remote set-head origin -a\\)`);
     assert.match(deny, shape, `held, naming the fix, got: ${deny}`);
     assert.ok(deny.endsWith(HELD), `held, naming the fix, got: ${deny}`);
   });

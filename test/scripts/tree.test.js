@@ -11,12 +11,17 @@ const {
   describe, test, mkTmp, start, pidIn, alive,
   endTree, SPAWN_DEADLINE,
 } = require('../lib/harness');
-const { pathWith, windowsTables, PS_HEADER, samePath, spawn } = require('../lib/platform');
+const {
+  pathWith, windowsTables, PS_HEADER, samePath, spawn, spawnSync, IS_WINDOWS,
+} = require('../lib/platform');
 const { skipOnWindows, reap } = require('../lib/supervise');
 const { savedEnv, underEnv } = require('../lib/under-env');
+const { startNeverCollects, childOf } = require('../lib/never-collects');
 
-const TREE = path.join(__dirname, '..', '..', 'workflow', 'lib', 'tree.js');
+const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib');
+const TREE = path.join(LIB, 'tree.js');
 const { treeOf, endTreeOf } = require(TREE);
+const { ended } = require(path.join(LIB, 'proc-state.js'));
 
 const PLATFORM = path.join(__dirname, '..', 'lib', 'platform.js');
 
@@ -219,18 +224,31 @@ describe('tree: endTreeOf on the Windows arm', () => {
   });
 
   test('a process a member starts between two reads is signalled after the next read, each member once, and the end resolves on a read with no member', async (t) => {
-    // 200 outlives its signal for two asks, and starts 300 meanwhile.
+    // LIVE outlives its signal for two asks, and starts 300 meanwhile. It is this process: the poll reads a pid
+    // that answers in /proc, past any seam, so a made-up pid reads as gone there; the world's kill keeps every signal from it.
+    const LIVE = process.pid;
     const world = windowsTables([
       { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
-      { pid: 200, ppid: 100, created: at('03:00:01.0000000'), lingers: 2 },
+      { pid: LIVE, ppid: 100, created: at('03:00:01.0000000'), lingers: 2 },
     ], {
-      onSignal: (pid, w) => { if (pid === 200) w.add({ pid: 300, ppid: 200, created: at('03:00:02.0000000') }); },
+      onSignal: (pid, w) => { if (pid === LIVE) w.add({ pid: 300, ppid: LIVE, created: at('03:00:02.0000000') }); },
     });
     await assert.doesNotReject(endIn(t, world,100), 'the end resolves');
     const got = signalled(world);
-    assert.deepStrictEqual([...got].sort((a, b) => a - b), [100, 200, 300], 'each member signalled once');
+    assert.deepStrictEqual([...got].sort((a, b) => a - b), [100, LIVE, 300].sort((a, b) => a - b), 'each member signalled once');
     assert.strictEqual(got.indexOf(300), 2, `the new process is signalled after the first two, got: ${got.join(', ')}`);
     assert.deepStrictEqual([callsTo(world, 'powershell').length, callsTo(world, 'bash').length], [3, 3], 'three reads of each table: the first, the one that finds 300, the one that finds no member');
+  });
+
+  test('the poll reads the state of a member that answers through the run seam the end was given', {
+    skip: (IS_WINDOWS || fs.existsSync('/proc/self/stat')) && 'the state is read from /proc here, or never, on Windows',
+  }, async (t) => {
+    const world = windowsTables([
+      { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
+      { pid: process.pid, ppid: 100, created: at('03:00:01.0000000'), lingers: 1 },
+    ]);
+    await assert.doesNotReject(endIn(t, world, 100), 'the end resolves');
+    assert.deepStrictEqual(callsTo(world, 'ps')[0].args, ['-o', 'stat=', '-p', String(process.pid)], 'the state read went to the world');
   });
 
   test('one member\'s refused signal: every other member gets its own, and the end rejects naming the refused pid', async (t) => {
@@ -241,6 +259,32 @@ describe('tree: endTreeOf on the Windows arm', () => {
     ]);
     await assert.rejects(endIn(t, world,100), { message: 'could not signal 200 (kill EPERM)' }, 'the reject line');
     assert.deepStrictEqual([...signalled(world)].sort((a, b) => a - b), [100, 200, 300], 'each member was signalled');
+  });
+
+  test('a member whose zero signal another user\'s process answers (EPERM) reads as gone at the poll\'s first ask', async (t) => {
+    const world = windowsTables([
+      { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
+      { pid: 200, ppid: 100, created: at('03:00:01.0000000'), ghost: 'EPERM' },
+    ]);
+    await assert.doesNotReject(endIn(t, world, 100), 'the end resolves');
+    assert.deepStrictEqual(world.asked.filter((pid) => pid === 200), [200], 'asked once, never waited on');
+  });
+
+  test('a member that ended while its parent never collects it reads as gone at the poll\'s first ask', { skip: IS_WINDOWS && 'Windows has no ended process left for its parent to collect' }, async (t) => {
+    const parent = startNeverCollects();
+    try {
+      const zombie = await childOf(t, parent);
+      await t.waitFor(() => assert.ok(ended(zombie, spawnSync), `${zombie} ended uncollected`), { timeout: SPAWN_DEADLINE });
+      // The world answers its zero signal forever, as the real one does; only its state reads it gone.
+      const world = windowsTables([
+        { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
+        { pid: zombie, ppid: 100, created: at('03:00:01.0000000'), ghost: true },
+      ]);
+      await assert.doesNotReject(endIn(t, world, 100), 'the end resolves');
+      assert.deepStrictEqual(world.asked.filter((pid) => pid === zombie), [zombie], 'asked once, never waited on');
+    } finally {
+      await parent.end('SIGKILL');
+    }
   });
 
   for (const [how, answer, code] of [['cannot start', null, 'ENOENT'], ['runs to its timeout', 'hang', 'ETIMEDOUT']]) {

@@ -1,7 +1,7 @@
 // Tests for packages/core/test/lib/kit-module.js: kitModule(stem) loads the kit's
-// workflow/lib/<stem>.js only in the kit's own checkout, and the packed <stem>.cjs
-// at the package's root anywhere else, so a consumer repo's own workflow/lib file
-// never becomes the package's program starter.
+// workflow/lib/<stem>.js only in the kit's own checkout, told by the kit's file,
+// and the packed <stem>.cjs at the package's root anywhere else, so a consumer
+// repo's own workflow/lib file never becomes the package's program starter.
 
 const fs = require('fs');
 const path = require('path');
@@ -30,13 +30,13 @@ const loadedOf = (packageRoot, stem) => {
 };
 
 /**
- * A consumer repo of another name holding its own workflow/lib/<stem>.js, with the
+ * A consumer repo whose package is `name`, holding its own workflow/lib/<stem>.js, with the
  * package installed at node_modules/workkit-core as a pack leaves it: <stem>.cjs a
  * copy of the kit's <stem>.js, alone at the package's root.
  */
-const consumerRepo = (stem) => {
+const consumerRepo = (stem, name = 'consumer') => {
   const repo = mkTmp('kit-module-');
-  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'consumer', private: true }));
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name, private: true }));
   fs.mkdirSync(path.join(repo, 'workflow', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'workflow', 'lib', `${stem}.js`), "module.exports = { marker: 'consumer' };\n");
   const installed = path.join(repo, 'node_modules', 'workkit-core');
@@ -54,6 +54,16 @@ describe('kitModule', () => {
   test("an installed package loads its packed proc-state.cjs on its own, never the consumer repo's own workflow/lib/proc-state.js", () => {
     const { installed } = consumerRepo('proc-state');
     assert.strictEqual(loadedOf(installed, 'proc-state'), real(path.join(installed, 'proc-state.cjs')), 'the packed copy');
+  });
+
+  test("a consumer repo whose package is named workkit but holds no workflow/workkit.js: the packed run.cjs, never its own workflow/lib/run.js", () => {
+    const { installed } = consumerRepo('run', 'workkit');
+    assert.strictEqual(loadedOf(installed, 'run'), real(path.join(installed, 'run.cjs')), 'the packed copy');
+  });
+
+  test("the file it tells the kit's checkout by is the kit's KIT_FILE, the one isKitCheckout reads", () => {
+    const pinned = require(path.join(CORE, 'test', 'lib', 'kit-module.js')).KIT_FILE;
+    assert.strictEqual(pinned, require(path.join(KIT, 'workflow', 'lib', 'repo.js')).KIT_FILE);
   });
 
   test("in the kit's own checkout it loads the kit's workflow/lib/run.js", () => {

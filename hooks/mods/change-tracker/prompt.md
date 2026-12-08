@@ -5,8 +5,8 @@
   - for a block, the question that holds it;
   - for a close, the CHANGELOG entry it points at.
 - Work items live as GitHub issues (the SSOT).
-- `.workkit/` holds per-session working state that is never committed.
-  - Only `.workkit/settings.json`, the repo's workflow opt-in, is tracked.
+- `.workkit/` holds per-session working state that is never committed, but for two tracked things:
+  - `.workkit/settings.json`, the repo's workflow opt-in, and the agents' add-ons in `.workkit/agents/`.
 - Before your final reply:
 
 ## 1. Keep the work item true (always)

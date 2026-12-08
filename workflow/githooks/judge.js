@@ -57,8 +57,11 @@ async function commitMsg(g, root, file) {
     () => mod('commit-gate').commitMsgVerdict(facts),
     () => mod('ship-guard').shipGuardOf(g, { kind: 'commit', root, message, issueView: facts.issueView }),
     async () => ((await g.originless()) ? null : mod('commit-language').commitLanguageVerdict(message)),
-    async () => (mod('settings').attributionOff(await mod('settings').rootSettings(root, g.env, g))
-      ? mod('commit-attribution').commitAttributionVerdict(message) : null),
+    async () => {
+      if (!mod('settings').attributionOff(await mod('settings').rootSettings(root, g.env, g))) return null;
+      const { author, committer } = await mod('commit-attribution').commitIdentities(g, root);
+      return mod('commit-attribution').commitAttributionVerdict({ message, author, committer });
+    },
     () => mod('release-taken').releaseCommitVerdict({ subject: message.split('\n')[0], root, facts: g }),
   ];
   const notices = [];

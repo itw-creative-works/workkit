@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // workflow/batch/show.js (`workkit batch show`): print the batch plan, one line
 // per batch (its number, name, status and issues, each with the stage GitHub
-// answered), then its [Batch N/M • <status>] line, after bringing the plan up to date from GitHub.
+// answered), its description indented under it when it has one, then its
+// [Batch N/M • <name> • <status>] line, after bringing the plan up to date from GitHub.
 
 const { sayAs } = require('../lib/say');
 const { verbRoot, planCall } = require('./lib');
@@ -13,6 +14,7 @@ const say = sayAs('batch');
 
 /**
  * The lines the fresh, caught-up plan prints, pure; the plan itself unchanged.
+ * A batch's description, when it has one, is one line under its row, indented two spaces.
  * @param {{batches: object[]}} plan
  * @param {object[]} seen GitHub's answers for the listed issues read in this call
  * @returns {{code: number, out: string[]}}
@@ -20,10 +22,8 @@ const say = sayAs('batch');
 const shown = (plan, seen) => {
   if (plan.batches.length === 0) return { code: 0, out: ['batch: no plan'] };
   const issues = (batch) => batch.issues.map((issue) => `${shortForm(issue)} ${seenStage(issue, seen)}`).join(', ');
-  return {
-    code: 0,
-    out: [...plan.batches.map((batch, i) => `${i + 1} ${batch.name} [${batch.status}]: ${issues(batch)}`), batchLine(plan)],
-  };
+  const rows = (batch, i) => [`${i + 1} ${batch.name} [${batch.status}]: ${issues(batch)}`, ...(batch.description ? [`  ${batch.description}`] : [])];
+  return { code: 0, out: [...plan.batches.flatMap(rows), batchLine(plan)] };
 };
 
 /**

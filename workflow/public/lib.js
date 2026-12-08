@@ -7,7 +7,7 @@
 
 const { spawnSync } = require('../lib/run');
 const { bounded } = require('../lib/bounded');
-const { lastErrLine } = require('../lib/say');
+const { errLine } = require('../lib/say');
 const git = require('../lib/git');
 const { unreadPathStop } = require('../lib/platform');
 const { settingsAt } = require('../lib/settings');
@@ -43,6 +43,9 @@ const runGh = (args, { cwd, input, timeoutMs }) => {
   return { ok: !r.error && r.status === 0, stdout: r.stdout || '', stderr };
 };
 
+/** gh's first stderr line of a failed gh call, its cause; a hint may follow it. */
+const ghSaid = (res) => errLine(res, 'gh failed');
+
 /**
  * A gh write, or a PublicError naming it and gh's own words.
  * @param {function} gh the runner
@@ -53,7 +56,7 @@ const runGh = (args, { cwd, input, timeoutMs }) => {
  */
 const ghWrite = (gh, args, cwd, opts = {}) => {
   const r = gh(args, { ...opts, cwd });
-  if (!r.ok) throw new PublicError(`gh ${args.slice(0, 2).join(' ')} failed: ${lastErrLine(r) || 'gh failed'}`);
+  if (!r.ok) throw new PublicError(`gh ${args.slice(0, 2).join(' ')} failed: ${ghSaid(r)}`);
   return r.stdout;
 };
 
@@ -96,7 +99,7 @@ const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo
 const boundedJson = async (args, cwd) => {
   const what = `gh ${args.slice(0, 2).join(' ')}`;
   const r = await bounded('gh', args, { bound: GH_TIMEOUT_MS, cwd });
-  if (r.status !== 0) throw new PublicError(`${what} failed: ${r.timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : lastErrLine(r) || 'gh failed'}`);
+  if (r.status !== 0) throw new PublicError(`${what} failed: ${r.timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : ghSaid(r)}`);
   try {
     return JSON.parse(r.stdout);
   } catch {
@@ -239,6 +242,6 @@ const main = (verb) => {
 };
 
 module.exports = {
-  SLUG_RE, STATUS, PublicError, runGh, ghJson, ghWrite, ghView, ghViewAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
+  SLUG_RE, STATUS, PublicError, runGh, ghSaid, ghJson, ghWrite, ghView, ghViewAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
   linkLine, statusLabels, issueNumberOf, numbersOf, issueNumbers, main,
 };

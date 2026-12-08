@@ -1,0 +1,87 @@
+// Rules the kit keeps in one home each, read against the tree's own text: each case names
+// every file outside the home that spells the rule by hand, a write's temp name
+// (workflow/lib/temp.js), whether a pid runs (workflow/lib/proc-state.js) or a path from a
+// root with `/` (workflow/lib/platform.js); then each check runs over the spellings it must catch.
+
+const path = require('path');
+const fs = require('fs');
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
+const { treeFiles } = require('../lib/tree-files');
+const { relSlashed } = require('../../workflow/lib/platform');
+
+const ROOT = path.join(__dirname, '..', '..');
+
+// This suite, whose fixtures spell each rule on purpose.
+const SELF = relSlashed(ROOT, __filename);
+
+// Space and comments between a call's parts.
+const GAP = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*`;
+
+// A zero signal to one pid, `process.kill` or a bare `kill`; a group's (`-pid`) is another question.
+const ZERO_SIGNAL = new RegExp(String.raw`\bkill\(${GAP}(?=[\w$])(?:[^,()]|\([^()]*\))+,${GAP}0${GAP},?${GAP}\)`);
+
+// The platform's separator (`path.sep`, `SEP`), Windows' as a literal, and `/` as a literal or `path.posix.sep`.
+const SEP_NAME = String.raw`[\w$.]*(?:sep|SEP)\b`;
+const SEP_ARG = String.raw`(?:${SEP_NAME}|'\\\\'|"\\\\")`;
+const SLASH_ARG = String.raw`(?:'\/'|"\/"|\x60\/\x60|[\w$.]*\bposix\.sep\b)`;
+
+// A relative path's parts joined with `/` by hand: split and joined, or the platform's separator
+// replaced. A `\` replaced in a path someone typed (`.replaceAll('\\', '/')`) is another job.
+const SLASH_JOIN = new RegExp(String.raw`\.split\(\s*${SEP_ARG}\s*\)\s*\.join\(\s*${SLASH_ARG}\s*\)|\.replaceAll\(\s*${SEP_NAME}\s*,\s*${SLASH_ARG}\s*\)`);
+
+// Every code file in the kit's tree, by its path from the root with `/`.
+const codeFiles = () => treeFiles().filter((rel) => /\.(c|m)?[jt]s$/.test(rel));
+
+// Every kit code file outside test/ and the suites.
+const kitCode = () => codeFiles().filter((rel) => !rel.startsWith('test/') && !/\.test\.(c|m)?[jt]s$/.test(rel));
+
+/** Each of `files` but `homes` whose text `spells` holds. */
+const spelledOutside = (files, homes, spells) => files.filter((rel) => !homes.includes(rel)
+  && spells(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
+
+describe('one home per rule', () => {
+  test('no kit code file but workflow/lib/temp.js spells `.tmp.`: every writer names its temp through it', () => {
+    const spelled = spelledOutside(kitCode(), ['workflow/lib/temp.js'], (text) => text.includes('.tmp.'));
+    assert.deepStrictEqual(spelled, [], `each of these builds a temp name by hand: ${spelled.join(', ')}`);
+  });
+
+  test('no kit code file but workflow/lib/proc-state.js asks one pid a zero signal: every liveness question goes through pidAlive', () => {
+    const spelled = spelledOutside(kitCode(), ['workflow/lib/proc-state.js'], (text) => ZERO_SIGNAL.test(text));
+    assert.deepStrictEqual(spelled, [], `each of these asks whether a pid runs by hand: ${spelled.join(', ')}`);
+  });
+
+  test('no code file, suites included, but workflow/lib/platform.js and workkit-core\'s twin joins a path\'s parts with `/` by hand', () => {
+    const homes = ['workflow/lib/platform.js', 'packages/core/test/lib/suites.js', SELF];
+    const spelled = spelledOutside(codeFiles(), homes, (text) => SLASH_JOIN.test(text));
+    assert.deepStrictEqual(spelled, [], `each of these spells a path from a root by hand, where relSlashed belongs: ${spelled.join(', ')}`);
+  });
+});
+
+describe('one home per rule: the checks\' own reach', () => {
+  // [rule, its check, the spellings it must catch, the ones it must pass].
+  const REACH = [
+    ['a zero signal', ZERO_SIGNAL, [
+      'process.kill(pid, 0)',
+      'process.kill(Number(pid), 0)',
+      'process.kill(\n  pid,\n  0,\n)',
+      'const { kill } = process;\nkill(pid, 0);',
+      'process.kill(pid, 0 /* c */)',
+    ], ['process.kill(-pid, 0)', 'process.kill(-Number(pid), 0)', 'kill(-pid, 0)', 'process.kill(pid, signal)', 'child.kill(0)']],
+    ['a slash join', SLASH_JOIN, [
+      "rel.split(path.sep).join('/')",
+      "rel.replaceAll(path.sep, '/')",
+      'rel.split(path.sep).join(path.posix.sep)',
+      "rel.split(SEP).join('/')",
+      "rel.split('\\\\').join('/')",
+      "rel\n  .split(paths.sep)\n  .join('/')",
+    ], ["line.split(',').join('/')", "rel.split('/').join(path.sep)", "p.replace(/\\\\/g, '/')", "typed.replaceAll('\\\\', '/')"]],
+  ];
+
+  for (const [rule, check, caught, passed] of REACH) {
+    test(`${rule}: every spelling of it is caught, and only those`, () => {
+      assert.deepStrictEqual(caught.filter((text) => !check.test(text)), [], `${rule}: missed`);
+      assert.deepStrictEqual(passed.filter((text) => check.test(text)), [], `${rule}: caught by mistake`);
+    });
+  }
+});

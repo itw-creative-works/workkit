@@ -370,7 +370,7 @@ describe('spawn: start() with stdin open', () => {
     let exit;
     child.done.then((value) => { exit = value; });
     await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
-    await assert.rejects(t.waitFor(() => assert.notStrictEqual(exit, undefined), { timeout: SHORT }), waitTimedOut, `done stayed pending while stdin is open, got: ${JSON.stringify(exit)}`);
+    await assert.rejects(t.waitFor(() => assert.notStrictEqual(exit, undefined), { interval: 1, timeout: SHORT }), waitTimedOut, `done stayed pending while stdin is open, got: ${JSON.stringify(exit)}`);
     assert.strictEqual(alive(child.pid), true, 'the child is still running');
     child.child.stdin.end();
     await t.waitFor(() => assert.notStrictEqual(exit, undefined, 'done resolved once stdin ended'), { timeout: SPAWN_DEADLINE });

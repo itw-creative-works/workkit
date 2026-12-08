@@ -14,6 +14,7 @@ const { ioIn } = require('./io');
 const { headSha, gitIn } = require('./git');
 const { signalCode, exitOf, END_SIGNALS } = require('./detach');
 const { sayAs } = require('./say');
+const { removeCopy } = require('./tree-copy');
 const { snapshotPath } = require('../../hooks/mods/snapshot.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 const { buildingList } = require('../../hooks/mods/gh.js');
@@ -89,7 +90,7 @@ const sweepSiblings = (dir) => {
     if (name.length !== base.length + 7 || !name.startsWith(`${base}.`)) continue;
     const sibling = path.join(path.dirname(dir), name);
     try {
-      if (Date.now() - fs.lstatSync(sibling).mtimeMs > STALE_SIBLING_MS) fs.rmSync(sibling, { recursive: true, force: true });
+      if (Date.now() - fs.lstatSync(sibling).mtimeMs > STALE_SIBLING_MS) removeCopy(sibling);
     } catch {
       // A sibling the sweep cannot remove waits for a later take.
     }
@@ -99,7 +100,7 @@ const sweepSiblings = (dir) => {
 /** The old snapshot removed, else moved aside under a sibling's name, said; false when neither worked. */
 const clearOld = (dir) => {
   try {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeCopy(dir);
     return true;
   } catch {
     const aside = asideOf(dir);
@@ -179,7 +180,7 @@ const build = async (root, dir, part, issues, stop) => {
   } catch {
     // A racing take moved its folder in first; this take's numbers go on that one.
   }
-  fs.rmSync(part, { recursive: true, force: true });
+  removeCopy(part);
   if (!fs.existsSync(path.join(dir, 'tree'))) return failed(`could not move ${part} into place at ${dir}`);
   try {
     record(path.join(dir, 'issues'), issues);
@@ -216,7 +217,7 @@ const take = async (root, issues = []) => {
   for (const [signal, handler] of handlers) process.on(signal, handler);
   try {
     const rc = await build(root, dir, part, issues, stop);
-    if (rc !== 0) fs.rmSync(part, { recursive: true, force: true });
+    if (rc !== 0) removeCopy(part);
     return rc;
   } finally {
     for (const [signal, handler] of handlers) process.removeListener(signal, handler);
@@ -269,7 +270,7 @@ const stale = async (root, repo = '') => {
  */
 const drop = async (root) => {
   try {
-    fs.rmSync(await snapshotDir(root), { recursive: true, force: true });
+    removeCopy(await snapshotDir(root));
     return 0;
   } catch (err) {
     return failed(err.message);

@@ -14,10 +14,10 @@ const {
   SECTION_RE, sectionKind, parseEntries, sectionHeadingAt, leadIssue,
 } = require('../changelog/lint');
 const {
-  repoSlug, commitsByIssue, commitsByLine, authorHandle, fill, defaultRange,
+  repoSlug, commitsByIssue, commitsByLine, thanksResolver, fill, defaultRange,
 } = require('../changelog/changelog-links');
 const { isSemver } = require('./semver');
-const { CALLER, callerPending } = require('./caller');
+const { callerPending } = require('./caller');
 const {
   expandWorkspaces, PlanError, npmEnd,
 } = require('./plan');
@@ -25,6 +25,7 @@ const { PublicError, runGh, ghWrite } = require('../public/lib');
 const { GH_TIMEOUT_MS, issueViewArgv } = require('../../hooks/mods/gh.js');
 const { unpassedOf, viewStage } = require('../../hooks/mods/proof.js');
 const { spawnSync } = require('../lib/run');
+const { relSlashed } = require('../lib/platform');
 const { today } = require('../lib/day');
 const { escapeRegex } = require('../lib/regex');
 
@@ -104,7 +105,7 @@ const lockstepPackages = (root, old) => {
   const packages = [];
   for (const dir of dirs.sort()) {
     const file = path.join(dir, 'package.json');
-    const name = path.relative(root, file).split(path.sep).join('/');
+    const name = relSlashed(root, file);
     const text = fs.readFileSync(file, 'utf8');
     if (versionOf(text, name) !== old) continue;
     packages.push({ name, dir: path.posix.dirname(name) });
@@ -295,8 +296,9 @@ const release = (root, { version, keep, dryRun, date }) => {
     throw new ReleaseError(`release: git cannot read the range ${range} in ${root}; nothing was written.`);
   }
   // A release commit below a later caller commit is one GitHub refuses the job's token.
-  if (callerPending(root)) {
-    throw new ReleaseError(`release: ${CALLER} has changes that are not committed; commit the caller before the release commit; nothing was written.`);
+  const pending = callerPending(root);
+  if (pending.length > 0) {
+    throw new ReleaseError(`release: changes to ${pending.join(', ')} are not committed; commit the caller before the release commit; nothing was written.`);
   }
   // The commit links are relative and need no remote; the handle needs a
   // GitHub one, and without it the entry simply carries no attribution.
@@ -314,7 +316,7 @@ const release = (root, { version, keep, dryRun, date }) => {
   const filled = fill(text, {
     byIssue,
     byLine,
-    resolve: slug ? (sha) => authorHandle(slug, sha, root, cache) : () => null,
+    resolve: thanksResolver(root, slug, cache),
   });
 
   // fill() hands the file back joined with its one dominant line ending, so

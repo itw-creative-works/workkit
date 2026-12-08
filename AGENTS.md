@@ -18,9 +18,9 @@
 ```
 <repo>/
 ├── .claude-plugin/       # plugin.json (its `types` entry names types/index.d.ts, the `$.workkit` contract) + marketplace.json (this repo is its own marketplace)
-├── .github/workflows/    # checks.yml (the suite on every pull request and push to main but a release-only one; the release job on a push) · ci.yml, release.yml (the reusable CI and release job every kit-owned checks.yml calls) · changelog.yml (the reusable entry check) · pages.yml (the central dashboard, on a release)
+├── .github/workflows/    # workkit-checks.yml (the rendered caller every repo gets, which the heal keeps) · ci.yml, release.yml (the reusable CI and release job every caller calls) · changelog.yml (the reusable entry check) · pages.yml (the central dashboard, on a release)
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (changelog.yml's lint, its flags)
-│                         # ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's hooks.ciSetup and hooks.ciPostInstall, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch)
+│                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's hooks.ciSetup and hooks.ciPostInstall, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
 │   ├── register.js       # the hooks module: the twenty-eight in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
@@ -94,7 +94,7 @@
   - The test library's `modCase` (`claude plugin test`) lives in `workkit-core`.
 - `workkit.js` is the one command and the from-zero entry point, a Node program `~/.local/bin/workkit` links to (on Windows also `~/.local/bin/workkit.cmd`, for cmd and PowerShell):
   - `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `convert [paths...]` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`;
-  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship items|commit|push|release|watch|protect|close|cut|plan|publish|deploy` · `review covers|mark` · `triage mark` · `batch show|add|remove|move|go` · `proof red` · `changelog lint`.
+  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship items|commit|push|release|watch|protect|close|cut|plan|publish|deploy` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
     - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`workflow/workkit/command-list.js`); a new `ship` or `proof` verb is its own entry there, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
 - Beside it live:
@@ -122,7 +122,7 @@
 - ONE job, at 9am, in six steps:
   - the summaries, the runner reconcile, the brief, the publish, the stale-brief marker, the owner's `morning.d` scripts.
 - ONE program runs them: `morning.js`, started by `node` from the runner's workflow, and by the 9am job's starter, `workflow/morning-task.js`, on a Mac and on Windows.
-  - The schedulers: this machine's launchd agent or Task Scheduler task, and the seeded `brief.yml` on a runner.
+  - The schedulers: this machine's launchd agent or Task Scheduler task, and the seeded `workkit-brief.yml` on a runner.
 - Each step is gated by what the environment it woke up in can do.
 - The brief itself runs in the CLOUD, on the home repo, since that is where the sweep token and the roster live.
 - Every step, both environments, the payloads, the two tokens and the handover: `jobs/README.md`.
@@ -185,8 +185,8 @@
   - `test/lib/mods-inputs.js` is the one builder of the arguments the logic suites hand the `hooks/mods/` functions, so every suite spells a shape the same way.
     - Its exports: `mods(name)`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (`row.user`, `row.say`, `row.result`, `row.tool`), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `passFacts`, `PASS_HOME`, `chainFacts`.
   - `test/lib/mod-fixtures.mjs` is the one home of the fixtures both halves share.
-    - The fixtures: `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`.
-    - `mod-world.ts` re-exports all but `CAPTURE_READ`, `BG_TASK` and `BG_MAIN`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
+    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`.
+    - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK` and `BG_MAIN`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
     - `git-repo.js` re-exports `OPT_IN_SHAPES` for the logic suites.
   - And `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites.
     - `mkWorld(on)`: files, git, gh, the engine scripts, the store and the session, answered from memory.
@@ -205,12 +205,12 @@
   - It returns a copier that `fs.cpSync`s that shape's seed into the case's own folder, so no case is handed the seed.
 - On a Windows machine `workkit setup` builds the kit's script shell (`workflow/script-shell.cs`) and points npm at it.
   - So a root `npm test` there records its tree.
-- The Windows lane runs in CI: `checks.yml` runs the suite on Linux and Windows for every pull request and every push to `main`.
+- The Windows lane runs in CI: the kit runs the same `workkit-checks.yml` caller as every repo, and its `.workkit/settings.json` turns on `ci.windows`, so `ci.yml` runs the suite on Linux and Windows for every pull request and every push to `main`.
   - The exception is a release push: its every change is the CHANGELOG or a version stamp, by the commit gate's version-only rule.
   - `.github/scripts/release-push.js` decides it, so a dependency change in the lockfile still runs.
   - A tag push runs nothing.
 - Every participating repo's caller skips a release push by the same script.
-  - It does so in `ci.yml`'s `Scope` step, ahead of its setup, install and suite.
+  - It does so in `ci.yml`'s `scope` job, ahead of the `suite` legs; the `test` job fans the legs in as `checks / test`.
 - A push to `main` also runs the `release` job (`release.yml`, as every caller does).
   - The job makes the GitHub release of each `chore(release): <x.y.z>` commit the push brought.
   - `workkit ship cut` waits for it.

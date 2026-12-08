@@ -20,6 +20,7 @@ const { proofBase, proofDir, proofClaudeHome } = require('../lib/proof-dir');
 const { workingPaths } = require('../lib/snapshot');
 const { present } = require('../lib/read');
 const { isDir } = require('../lib/lock');
+const { relSlashed } = require('../lib/platform');
 const { sayAs, drained } = require('../lib/say');
 const {
   copyPlace, headPlace, livePlace, pathsAtTake, changedAtTake, isNamed,
@@ -118,7 +119,7 @@ const rootRelative = (root, here, given) => {
   if (phys === null) return null;
   const rel = path.relative(root, phys);
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
-  return rel.split(path.sep).join('/');
+  return relSlashed(root, phys);
 };
 
 /**

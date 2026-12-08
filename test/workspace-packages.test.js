@@ -405,7 +405,7 @@ test('alpha starts a run of its own', () => {
       const runner = w.start(['--pool=2'], { bins: [coreBin()] });
       try {
         await t.waitFor(() => assert.notStrictEqual(w.read('packages/a/printed'), null, `a printed a-ready, got: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
-        await assert.rejects(t.waitFor(() => assert.ok(runner.output().includes('a-ready')), { timeout: 2000 }), waitTimedOut, `a-ready showed while a ran, got: ${runner.output()}`);
+        await assert.rejects(t.waitFor(() => assert.ok(runner.output().includes('a-ready')), { interval: 1, timeout: 2000 }), waitTimedOut, `a-ready showed while a ran, got: ${runner.output()}`);
         w.write({ 'packages/a/go': '' });
         const { status } = await runner.done;
         assert.strictEqual(status, 0, `exit 0, got: ${runner.output()}`);

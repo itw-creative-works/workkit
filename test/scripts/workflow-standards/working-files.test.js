@@ -29,10 +29,11 @@ describe('standards.js: local working files', () => {
     cleanup(repo);
   });
 
-  test('creates .workkit/agents/session.md with its three fixed sections', () => {
+  test('creates .workkit/state/session.md with its three fixed sections, and no .workkit/agents/session.md', () => {
     const repo = makeRepo();
     runScript(repo);
-    const text = readFile(path.join(repo, W, 'agents', 'session.md'));
+    assert.strictEqual(fs.existsSync(path.join(repo, W, 'agents', 'session.md')), false, 'the add-on folder gets no session file');
+    const text = readFile(path.join(repo, W, 'state', 'session.md'));
     assert.ok(text.startsWith('# Session'), `titled Session, got: ${text.slice(0, 20)}`);
     for (const section of ['## Active', '## Queue', '## Notes']) {
       assert.ok(text.includes(section), `${section} present`);
@@ -47,11 +48,11 @@ describe('standards.js: local working files', () => {
 
   test('never overwrites a session file that has content', () => {
     const repo = makeRepo();
-    fs.mkdirSync(path.join(repo, W, 'agents'), { recursive: true });
-    fs.writeFileSync(path.join(repo, W, 'agents', 'session.md'), '# Session\n\n## Active\n#42: mid-flight\n');
+    fs.mkdirSync(path.join(repo, W, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(repo, W, 'state', 'session.md'), '# Session\n\n## Active\n#42: mid-flight\n');
     const { output: stdout } = runScript(repo);
-    assert.ok(readFile(path.join(repo, W, 'agents', 'session.md')).includes('#42: mid-flight'), 'the session in progress is never clobbered');
-    assert.ok(stdout.includes(`session: ${W}/agents/session.md already exists`), `reported as a skip, got: ${stdout}`);
+    assert.ok(readFile(path.join(repo, W, 'state', 'session.md')).includes('#42: mid-flight'), 'the session in progress is never clobbered');
+    assert.ok(stdout.includes(`session: ${W}/state/session.md already exists`), `reported as a skip, got: ${stdout}`);
     cleanup(repo);
   });
 });

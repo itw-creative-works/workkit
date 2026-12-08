@@ -3,7 +3,7 @@
 // prompt's one read of the owner's words (its passes written by the pass program the hook runs), the opt-in gate and
 // its log verdicts, and the per-session markers kept in $.store.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, passRequests, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
@@ -218,6 +218,46 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
   })
 })
 
+describe('classic.UserPromptSubmit: a plugin\'s prompt is no owner message', () => {
+  const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
+  const ASK = 'ask acme/other make x'
+  const FRAMED = 'The harness plugin sent a message:\n'
+
+  test('a held ask survives a plugin\'s prompt with no pass program run and no model asked; the owner\'s "yes" then reads it and grants the repo', async ($, on) => {
+    const w = mkWorld(on, { reader: (e: any) => JSON.stringify({ approved: e.prompt === 'yes', no: [] }) })
+    w.files.set(REPOS, ASK)
+    await prompt($, `${FRAMED}Continue the same work.`)
+    expect(passRequests(w)).toEqual([])
+    expect(w.modelCalls).toHaveLength(0)
+    expect(w.files.get(REPOS)).toBe(ASK)
+    await prompt($, 'yes')
+    expect(passRequests(w)).toHaveLength(1)
+    expect(String(w.modelCalls[0].system)).toContain('acme/other: make x')
+    expect(w.files.get(REPOS)).toBe('acme/other')
+  })
+
+  test('a plugin\'s prompt holding compact, an issue and pass hands over no checkpoint, feature or pass context', async ($, on) => {
+    mkWorld(on, { reader: () => reply({ compact: 1, issue: 1, pass: 1 }) })
+    const ctx = contextOf(await prompt($, `${FRAMED}${REMINDERS}`))
+    expect(ctx).not.toContain('workkit:checkpoint')
+    expect(ctx).not.toContain('Issue work detected')
+    expect(ctx).not.toContain('Owner pass detected')
+  })
+
+  test('a plugin\'s prompt holding an owner word logs safety:owner-pass\'s verdict none', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({ commit: 1 }) })
+    await prompt($, `${FRAMED}Continue the same work, then commit.`)
+    const lines = hooksLog(w).filter((l: any) => l.hook === 'safety:owner-pass' && l.event === 'UserPromptSubmit')
+    expect(lines.map((l: any) => l.verdict)).toEqual(['none'])
+  })
+
+  test('a plugin\'s prompt in a folder that did not opt in runs no pass program', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, reader: () => reply({ file: 1, ship: 1 }) })
+    await prompt($, `${FRAMED}file it, then ship`)
+    expect(passRequests(w)).toEqual([])
+  })
+})
+
 describe('classic.UserPromptSubmit: every owner word on the one read (triggers suite)', () => {
   // The owner-pass lines' verdicts in the hooks log, in order.
   const verdicts = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:owner-pass' && l.event === 'UserPromptSubmit').map((l: any) => l.verdict)
@@ -317,7 +357,7 @@ describe('classic.UserPromptSubmit: every owner word on the one read (triggers s
 const NOTES_KEY = stopNotesKey()
 const HELD = [
   'manager:close-guard: workkit:worker ran this turn with no workkit:verifier pass after it: consider one.',
-  'workflow:batch: the reply did not hold [Batch 2/3 • building], the plan\'s line at this stop.',
+  'workflow:batch: the reply did not hold [Batch 2/3 • batch names and ids • building], the plan\'s line at this stop.',
 ]
 const CARRIED = `[workkit, at your last stop: ${HELD[0]} ${HELD[1]} Act on each in this turn; never send that reply again, whole or corrected.]`
 

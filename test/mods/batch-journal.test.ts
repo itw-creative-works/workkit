@@ -4,7 +4,7 @@
 // chain's session and the session's home root; the hook writes no plan itself. A run that fails is one owner line,
 // as is each note a done run answers. The program: test/scripts/batch/feed.test.js; the rules: test/hooks/batch.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, journaledCall, planFile, planPath, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
   BATCH_HOME, REPO, SID, OPTED_IN,
@@ -15,7 +15,7 @@ const OTHER = '/w/other'
 const STARTED = { [BATCH_HOME]: `${REPO}\n` }
 const PLAN = planFile(REPO, planBatch('first', 'building', planIssue(12), planIssue(13)))
 const flip = (n: number, label: string, repo = 'acme/repo') => ghEntry({ repo, numbers: [n], add: [label] })
-const planWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.path.endsWith('/.workkit/agents/batch.json'))
+const planWrites = (w: any) => w.fsOps.filter((o: any) => o.op === 'write' && o.path.endsWith('/.workkit/state/batch.json'))
 const batchLines = (w: any) => kitLogs(w).filter((l: string) => l.startsWith('workflow:batch'))
 const LOCKED = 'batch: the plan lock at /w/home/.workkit/.batch.lock was not free; nothing was written'
 

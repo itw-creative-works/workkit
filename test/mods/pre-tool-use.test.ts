@@ -2,7 +2,7 @@
 // reaches it, through $.tool.call: manager:spawn-guard warns on a Task/Agent
 // call as additionalContext plus a $.ui.log line, and never decides the call.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, spied, SPY, MODELS } from '../lib/mod-world.ts'
 
 const agentCall = ($: any, subagentType: string, extra: any = {}) => $.tool.call({

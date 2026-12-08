@@ -6,7 +6,7 @@
 // A repo that has not opted in: no part of the hook runs the program or reads or writes its plan.
 // The program's catch-up: test/scripts/batch/feed.test.js.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, managerStop, journaledCall, blockOf, planFile, planPath, planBatch, planIssue, BATCH_HOME, BATCH_FRESH, ghEntry, kitLogs,
   feedRequests, feedAnswer, REPO, SID, OPTED_OUT, SESSION_NOW,

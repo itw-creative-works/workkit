@@ -67,7 +67,7 @@ const startedIn = () => seen('stamps.txt') && fs.readFileSync(path.join(root, 's
 test('${name} stamps its span', async (t) => {
   mark('stamps.txt', 'start ${name}\\n');
   if (watched.length > 0) {
-    await assert.rejects(t.waitFor(() => assert.ok(startedIn()), { timeout: ${WATCH_MS} }), waitTimedOut, 'a watched suite started inside ${name}\\'s span');
+    await assert.rejects(t.waitFor(() => assert.ok(startedIn()), { interval: 1, timeout: ${WATCH_MS} }), waitTimedOut, 'a watched suite started inside ${name}\\'s span');
   }
   mark('stamps.txt', 'end ${name}\\n');
 });

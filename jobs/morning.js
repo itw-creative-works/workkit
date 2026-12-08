@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * jobs/morning.js: the morning, started by node from the brief.yml workflow on
+ * jobs/morning.js: the morning, started by node from the workkit-brief.yml workflow on
  * the home repo, and by the 9am job's starter, workflow/morning-task.js, on a
  * Mac and on Windows. A Node below the kit's floor gets one line and stops.
  * Six steps in one order, each gated on what the environment it woke up in

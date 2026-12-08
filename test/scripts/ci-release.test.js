@@ -47,7 +47,7 @@ const STRAY_TAG = 'name: docs\non:\n  release:\n  workflow_dispatch:\n    inputs
 const BUILD = 'name: build\non:\n  push:\n  workflow_dispatch:\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo build\n';
 
 // The checks caller before and after the heal's rewrite, as the two commits hold it.
-const CALLER = '.github/workflows/checks.yml';
+const CALLER = '.github/workflows/workkit-checks.yml';
 const OLD_CALLER = 'name: checks\non:\n  push:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n';
 const NEW_CALLER = 'name: checks\non:\n  push:\njobs:\n  checks:\n    uses: o/r/.github/workflows/ci.yml@main\n  release:\n    uses: o/r/.github/workflows/release.yml@main\n';
 

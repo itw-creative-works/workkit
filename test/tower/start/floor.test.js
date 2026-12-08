@@ -29,7 +29,7 @@ describe('tower/start: the Node floor', () => {
       assert.strictEqual(status, 1, `the floor's code: ${tower.output()}`);
       assert.strictEqual(tower.stderr(), 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n', 'the one line');
       assert.strictEqual(tower.stdout(), '', 'nothing on stdout');
-      await assert.rejects(t.waitFor(() => assert.ok(marks.some((mark) => fs.existsSync(mark))), { timeout: 1000 }), waitTimedOut, 'and no half started');
+      await assert.rejects(t.waitFor(() => assert.ok(marks.some((mark) => fs.existsSync(mark))), { interval: 1, timeout: 1000 }), waitTimedOut, 'and no half started');
     } finally {
       await tower.end('SIGKILL');
       cleanup(dir);

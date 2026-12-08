@@ -1,7 +1,7 @@
 // Tests for workflow/ship/commit.js (`workkit ship commit`): a real `git commit -F -`
 // of what is staged in the fixture repo, the message read whole from stdin, git's
 // output passed through and the new HEAD's sha said last. A call refused before git
-// (its argument, no repo, a repo not opted in) moves nothing.
+// (its argument, a blank message, no repo, a repo not opted in) moves nothing.
 
 const fs = require('fs');
 const path = require('path');
@@ -132,6 +132,15 @@ describe('ship commit: refused before git', () => {
     const { code, out, err } = runShip(g, 'commit', ['-m', 'feat: x'], { input: MESSAGE });
     assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
     assert.strictEqual(lines(err).some((l) => l.endsWith('usage: workkit ship commit, the message on stdin')), true, `the usage line, got: ${err}`);
+    assert.strictEqual(headOf(g), before, 'HEAD did not move');
+  });
+
+  test('a blank message on stdin, a change staged: the stdin line, exit 2, HEAD unchanged', () => {
+    const g = mkStaged();
+    const before = headOf(g);
+    const { code, out, err } = runShip(g, 'commit', [], { input: ' \n\n' });
+    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
+    assert.deepStrictEqual(lines(err), ['ship-commit: the message goes on stdin, as a quoted here-doc; nothing was committed'], `the stdin line alone, got: ${err}`);
     assert.strictEqual(headOf(g), before, 'HEAD did not move');
   });
 

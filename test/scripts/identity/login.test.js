@@ -197,7 +197,7 @@ describe('identity/login: the browser opener', () => {
         assert.deepStrictEqual(readWrittenLogin(cmdHome), { token: 'ghu_opened', login: 'hubot' }, 'the flow finished into the login file');
 
         await t.waitFor(() => assert.ok(readArgv(openerLog).length > 0, 'the opener ran'), { timeout: SPAWN_DEADLINE });
-        await assert.rejects(t.waitFor(() => assert.ok(readArgv(openerLog).length > 1), { timeout: 500 }), waitTimedOut, 'the opener ran once');
+        await assert.rejects(t.waitFor(() => assert.ok(readArgv(openerLog).length > 1), { interval: 1, timeout: 500 }), waitTimedOut, 'the opener ran once');
         assert.deepStrictEqual(readArgv(openerLog), [['https://github.com/login/device']], 'one opener call across both runs, handed the verification page alone: none without --open');
       } finally {
         await server.close();

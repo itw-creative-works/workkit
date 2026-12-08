@@ -38,7 +38,7 @@ const COMMANDS = [
   { command: 'ship deploy', permission: 'ask' },
   { command: 'review', permission: 'allow', verbs: ['covers', 'mark'] },
   { command: 'triage', permission: 'allow', verbs: ['mark'] },
-  { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'remove', 'move', 'go'] },
+  { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] },
   { command: 'proof red', permission: 'none' },
   { command: 'changelog', permission: 'allow', verbs: ['lint'] },
   { command: 'tower', permission: 'none' },

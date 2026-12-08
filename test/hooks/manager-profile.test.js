@@ -62,7 +62,10 @@ describe('manager-profile: the injection is the delegation core only', () => {
     assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the one-shape clause');
   });
   test('both rungs carry the item line and the question shape', () => {
-    const SHAPE = ['Every item a numbered bullet', '**N. [repo#N](url) [status]: five words:**', 'lettered choices', '(Recommended)'];
+    const SHAPE = [
+      'Every item a numbered bullet', '**N. [repo#N](url) [status]: five words:**', 'lettered choices', '(Recommended)',
+      'both saying what the issue is for', 'what was done to it one trailing clause at most',
+    ];
     for (const rung of ['fable', 'opus']) {
       const missing = SHAPE.filter((part) => !ctxFor(MODELS[rung]).includes(part));
       assert.deepStrictEqual(missing, [], `${rung} injection lacks these parts`);
@@ -74,6 +77,11 @@ describe('manager-profile: the injection is the delegation core only', () => {
       const missing = PARTS.filter((part) => !ctxFor(MODELS[rung]).includes(part));
       assert.deepStrictEqual(missing, [], `${rung} injection lacks these parts`);
     }
+  });
+  test('the flow clause sorts issues into batches by their work and specs them there on both rungs', () => {
+    const clause = 'sort them into batches by their work, spec them there';
+    assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the flow clause');
+    assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the flow clause');
   });
   test('the one-time clause follows the findings sentence on both rungs', () => {
     const clause = 'findings.file is on. A one-time problem';

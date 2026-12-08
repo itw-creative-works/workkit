@@ -8,8 +8,10 @@
  * Usage: const pairs = require('./runner-files');
  */
 
+const { BRIEF_WORKFLOW } = require('../../hooks/mods/settings.js');
+
 module.exports = [
-  ['workflow/templates/github-workflows/brief.yml', '.github/workflows/brief.yml'],
+  ['workflow/templates/github-workflows/workkit-brief.yml', `.github/workflows/${BRIEF_WORKFLOW}`],
   ['jobs/morning.js', 'brief/jobs/morning.js'],
   ['workflow/lib/floor.js', 'brief/workflow/lib/floor.js'],
   ['jobs/lib/notes.js', 'brief/jobs/lib/notes.js'],
@@ -55,9 +57,11 @@ module.exports = [
   ['workflow/lib/held.js', 'brief/workflow/lib/held.js'],
   ['workflow/lib/platform.js', 'brief/workflow/lib/platform.js'],
   ['workflow/lib/proc-state.js', 'brief/workflow/lib/proc-state.js'],
+  ['workflow/lib/regex.js', 'brief/workflow/lib/regex.js'],
   ['workflow/lib/repo.js', 'brief/workflow/lib/repo.js'],
   ['workflow/lib/say.js', 'brief/workflow/lib/say.js'],
   ['workflow/lib/spin.js', 'brief/workflow/lib/spin.js'],
+  ['workflow/lib/temp.js', 'brief/workflow/lib/temp.js'],
   ['workflow/lib/tree.js', 'brief/workflow/lib/tree.js'],
   ['workflow/lib/voice.js', 'brief/workflow/lib/voice.js'],
   ['workflow/lib/write.js', 'brief/workflow/lib/write.js'],

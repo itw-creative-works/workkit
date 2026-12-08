@@ -1,5 +1,5 @@
-// Tests for inReach of workflow/issue/lib.js, the reach of the `workkit issue`
-// verbs, called in this process under a scratch machine folder: the caller's own
+// Tests for inReach of workflow/lib/reach.js, the reach of the `workkit issue`
+// verbs and safety:reach-guard, called in this process under a scratch machine folder: the caller's own
 // repo, an enabled roster repo still opted in by its own settings file, and
 // the home repo are in reach; anything else is not, and a roster that does not
 // parse leaves only the first and the last.
@@ -14,7 +14,7 @@ const { mkOriginRepo } = require('../lib/git-repo');
 const { mkRosterHome } = require('../lib/roster');
 const { underEnv } = require('../lib/under-env');
 
-const { inReach } = require('../../workflow/issue/lib.js');
+const { inReach } = require('../../workflow/lib/reach.js');
 
 // `app` (origin acme/app) with its opt-in on disk, and `here` (origin acme/here), the caller.
 const seed = seeded((dir) => {
@@ -34,7 +34,7 @@ const seed = seeded((dir) => {
  * `reach(slug)` is inReach(slug, here) under that machine folder.
  */
 const mkWorld = ({ state = null, roster = null, site = null } = {}) => {
-  const dir = mkTmp('issue-reach-');
+  const dir = mkTmp('lib-reach-');
   seed(dir);
   const app = fs.realpathSync(path.join(dir, 'app'));
   const here = fs.realpathSync(path.join(dir, 'here'));
@@ -46,7 +46,7 @@ const mkWorld = ({ state = null, roster = null, site = null } = {}) => {
   return { app, here, reach };
 };
 
-describe('issue/lib.js: inReach', () => {
+describe('lib/reach.js: inReach', () => {
   test('case 1: an enabled roster repo whose settings file opts it in is in reach, any letter case', async () => {
     const world = mkWorld({ state: 'enabled' });
     assert.strictEqual(await world.reach('acme/app'), true, 'acme/app');

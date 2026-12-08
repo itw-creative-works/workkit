@@ -90,7 +90,7 @@
   - It takes `--jq`/`-q` as one `.field` path naming a `--json` field.
   - The proxy refuses every release write, so `release create` stops before any call with this line:
     - `gh: a cloud session cannot create a release (the proxy refuses release writes); CI's release job makes it when the release commit reaches the default branch`.
-  - No ship needs it: the repo's `checks.yml` `release` job makes every release.
+  - No ship needs it: the repo's `workkit-checks.yml` `release` job makes every release.
     - `workkit ship cut` waits for it through `release view`, the same in a cloud session as on a machine.
 - **What does not.** Any other verb or subcommand (`gh repo view`, `gh pr edit`, `gh release list`) runs the real gh.
   - So does any `-h`/`--help` left on (its last not `false`, `0` or `f`, as gh reads it).
@@ -101,8 +101,30 @@
   - `issue list --search` goes through REST's search route, which the proxy may refuse.
 - **Writes land as the account.** The proxy overwrites any other token.
   - So the shim fetches no `workkit-agent[bot]` token there, and every claim, label and comment posts as you.
-- **The login check.** `workkit setup --cloud` and `workkit doctor` read the login with `gh api user -q .login`.
+- **The login check.** `workkit setup --cloud` and `workkit doctor` read the account with `gh api user` (`ghAccount` in `workflow/workkit/install.js`): signed in is an answer with a login and a numeric id.
   - The shim's `auth status` answers that the same way.
+
+## Git identity in a session
+
+- A cloud session gives git the identity `Claude <noreply@anthropic.com>` by default.
+  - In a repo whose `commit.attribution` is false, `safety:commit-attribution` refuses every commit that identity authors ([`hooks.md`](hooks.md) § `safety:commit-attribution`).
+- So `workkit setup --cloud` and `workkit update` (`--auto` too) set it from the gh login's account: `gitIdentity` in `workflow/workkit/git-identity.js`.
+  - `setup --cloud` runs it right after the gh login check; `update` right after the links.
+  - The session-start daily heal runs `update --auto` in an enabled repo, so a session working in one has its identity set before its first commit.
+  - An identity it leaves Claude or unset makes `update` exit 1, and that day's heal caches nothing, so the next session start tries again the same day ([`hooks.md`](hooks.md) § `workflow:standards`). `setup --cloud` goes on to its next step and exits 0.
+- **The read**, in the folder the command runs in, as a commit made there would see it:
+  - `git config --get user.name` and `git config --get user.email`, every scope git reads;
+  - `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`, the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables included.
+- **The person's already**: both values set and neither identity Claude (`claudeIdentity`). One skip line, `git identity: <name> <email>`; nothing is written and the account is not read.
+- **Claude or unset**: either value empty, or either identity Claude.
+  - The account is `gh api user`; its identity is the account's name (its login when the name is empty) and its GitHub noreply address, `<id>+<login>@users.noreply.github.com`.
+    - GitHub links a commit carrying that address to the account, so the release's thanks credit the person, and no private address reaches public history.
+  - It is written with `git config --global user.name` and `user.email`, then read again: one ok line, `git identity: set to <name> <email>, the GitHub account @<login> (it was <old>)`.
+  - No account (the proxy not up yet, as in an environment's setup script): one warning, nothing written.
+  - Still Claude or unset after the write: one warning naming what outranks the global config, each `GIT_AUTHOR_*` or `GIT_COMMITTER_*` variable set, else the config file git names for the key still wrong.
+  - A write git refuses: one warning carrying git's first stderr line.
+- Off the cloud it reads, writes and prints nothing: a machine's identity is its person's own.
+- It is idempotent: a second run reads the person's identity and writes nothing.
 
 ## The working precedent
 

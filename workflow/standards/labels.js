@@ -18,10 +18,10 @@ const { writeErr } = require('../lib/say');
 const { settingsAt } = require('../lib/settings');
 const { spin } = require('../lib/spin');
 const {
-  ok, skip, info, warn, warnLines,
+  ok, skip, warn, warnLines,
 } = require('../lib/voice');
-const { SLUG_RE, runGh } = require('../public/lib');
-const { CALLER, carriesCaller } = require('../ship/caller');
+const { SLUG_RE, runGh, ghSaid } = require('../public/lib');
+const { CALLER, CALLER_CHECK, carriesCaller } = require('../ship/caller');
 const { flag } = require('./flag');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -59,23 +59,23 @@ const ghRead = (run, args) => {
 
 /**
  * Whether the repo can talk to GitHub: null when gh is on PATH, signed in, and
- * the repo has an origin; else why not, in syncLabels's words.
+ * the repo has an origin; else why not, in syncLabels's words, and whether that
+ * is the repo being local-only by design rather than a gh to fix.
  * @param {{root: string}} run
- * @returns {string|null}
+ * @returns {{reason: string, localOnly: boolean}|null}
  */
 const ghReadiness = (run) => {
-  if (onPath('gh') === null) return 'gh not installed';
-  if (!ghStep(run, ['auth', 'status']).ok) return 'gh not authenticated';
-  if (gitIn(run.root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status !== 0) return 'no origin remote';
+  if (onPath('gh') === null) return { reason: 'gh not installed', localOnly: false };
+  if (!ghStep(run, ['auth', 'status']).ok) return { reason: 'gh not authenticated', localOnly: false };
+  if (gitIn(run.root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status !== 0) return { reason: 'no origin remote', localOnly: true };
   return null;
 };
 
 /**
  * The read both protection writes start from: the repo's full name, its
- * default branch, the check its CI reports there, and gh's answer for that
- * branch's protection.
+ * default branch, and gh's answer for that branch's protection.
  * @param {{root: string}} run
- * @returns {{repo: string, branch: string, check: string, probe: {ok: boolean, stdout: string, stderr: string}}|null}
+ * @returns {{repo: string, branch: string, probe: {ok: boolean, stdout: string, stderr: string}}|null}
  *   null when gh cannot talk to GitHub, or the full name or the default branch does not read
  */
 const readProtection = (run) => {
@@ -86,19 +86,13 @@ const readProtection = (run) => {
   // The heal's one gh wait a person sees: every other call's output is captured.
   const branch = spin('reading the default branch', () => defaultBranch(run.root));
   if (!repo || !branch) return null;
-
-  // The caller's job `checks` runs ci.yml's `test`, which GitHub reports as
-  // `checks / test`; the kit's own checks.yml defines `test` itself.
-  const check = isKitCheckout(run.root) ? 'test' : 'checks / test';
   const probe = ghStep(run, ['api', `repos/${repo}/branches/${branch}/protection`]);
-  return {
-    repo, branch, check, probe,
-  };
+  return { repo, branch, probe };
 };
 
 /**
- * Whether the repo's checks.yml at `ref` on GitHub carries the kit's caller
- * (carriesCaller); a read that fails is no.
+ * Whether the repo's workkit-checks.yml at `ref` on GitHub carries the kit's
+ * caller (carriesCaller), in the kit's own checkout its local form too; a read that fails is no.
  * @param {{root: string}} run
  * @param {string} repo the repo's full name
  * @param {string} ref the branch the caller is looked for on
@@ -108,23 +102,21 @@ const carriesCallerAt = (run, repo, ref) => {
   const read = ghStep(run, [
     'api', `repos/${repo}/contents/${CALLER}?ref=${encodeURIComponent(ref)}`, '-H', 'Accept: application/vnd.github.raw+json',
   ]);
-  return read.ok && carriesCaller(read.stdout);
+  return read.ok && carriesCaller(read.stdout, isKitCheckout(run.root));
 };
 
 /**
- * A required `test` on `branch` becomes `check` once `ref` carries the caller,
- * all else kept; the JSON read from the probe's first `{` line.
+ * A required `test` on `branch` becomes CALLER_CHECK once `ref` carries the
+ * caller, all else kept; the JSON read from the probe's first `{` line.
  * @param {{root: string, needsAttention: boolean}} run
  * @param {string} repo the repo's full name
  * @param {string} branch the protected branch, the default one
- * @param {string} check the check the caller reports
  * @param {string} probe gh's answer for the branch's protection
  * @param {string} ref the branch the caller is looked for on
  * @returns {'none'|'waiting'|'swapped'|'refused'} none: nothing requires `test`;
  *   waiting: `ref` does not carry the caller yet; swapped or refused: one line said which
  */
-const swapRequiredTestCheck = (run, repo, branch, check, probe, ref) => {
-  if (check === 'test') return 'none';
+const swapRequiredTestCheck = (run, repo, branch, probe, ref) => {
   const at = probe.search(/^\{/m);
   let protection;
   try {
@@ -138,7 +130,7 @@ const swapRequiredTestCheck = (run, repo, branch, check, probe, ref) => {
   if (!Array.isArray(listed) || !listed.some((c) => c.context === 'test')) return 'none';
   const checks = [];
   for (const c of listed) {
-    const swapped = c.context === 'test' ? { ...c, context: check } : { ...c };
+    const swapped = c.context === 'test' ? { ...c, context: CALLER_CHECK } : { ...c };
     if (swapped.app_id === null || swapped.app_id === undefined) delete swapped.app_id;
     if (!checks.some((kept) => kept.context === swapped.context)) checks.push(swapped);
   }
@@ -148,10 +140,10 @@ const swapRequiredTestCheck = (run, repo, branch, check, probe, ref) => {
     'api', '-X', 'PATCH', `repos/${repo}/branches/${branch}/protection/required_status_checks`, '--input', '-',
   ], JSON.stringify({ checks }));
   if (patched.ok) {
-    ok(`protection: ${branch} now requires ${check} in place of test, the check the kit's caller reports`);
+    ok(`protection: ${branch} now requires ${CALLER_CHECK} in place of test, the check the kit's caller reports`);
     return 'swapped';
   }
-  flag(run, `protection: ${branch} still requires test, which the kit's caller reports as ${check}, so merges wait on it; swap it in the branch protection settings`);
+  flag(run, `protection: ${branch} still requires test, which the kit's caller reports as ${CALLER_CHECK}, so merges wait on it; swap it in the branch protection settings`);
   return 'refused';
 };
 
@@ -160,27 +152,27 @@ const swapRequiredTestCheck = (run, repo, branch, check, probe, ref) => {
  * plans protect only public repos, so every miss is a quiet skip. A new
  * protection requires the check the default branch reports; an existing one is
  * left as found, but for the one check the caller renamed, swapped once the
- * default branch carries the caller and said to wait until then.
+ * default branch carries the caller and said to wait until then, a warning that
+ * never flags the run.
  * @param {{root: string, needsAttention: boolean}} run
  */
 const ensureBranchProtection = (run) => {
   const read = readProtection(run);
   if (read === null) return;
-  const {
-    repo, branch, check, probe,
-  } = read;
+  const { repo, branch, probe } = read;
 
   // Only an explicit "not protected" answer may lead to a PUT: any other
   // failure is indistinguishable from "protected but unreadable".
   if (probe.ok) {
-    const swap = swapRequiredTestCheck(run, repo, branch, check, probe.stdout, branch);
+    const swap = swapRequiredTestCheck(run, repo, branch, probe.stdout, branch);
     if (swap === 'none') skip(`protection: ${branch} already protected`);
-    if (swap === 'waiting') info(`protection: ${branch} keeps requiring test until the kit's caller is on ${branch}; the heal after that, or the ship of a pull request that brings the caller, swaps it for ${check}`);
+    if (swap === 'waiting') warn(`protection: ${branch} keeps requiring test until the kit's caller is on ${branch}; the heal after that, or the ship of a pull request that brings the caller, swaps it for ${CALLER_CHECK}`);
     return;
   }
   const said = `${probe.stdout}${probe.stderr}`;
   if (!said.includes('Branch not protected') && !said.includes('HTTP 404')) return;
-  const asked = check === 'test' || carriesCallerAt(run, repo, branch) ? check : 'test';
+  // Until the caller is on the branch, its pushes still report `test`.
+  const asked = carriesCallerAt(run, repo, branch) ? CALLER_CHECK : 'test';
   const payload = JSON.stringify({
     required_status_checks: { strict: false, contexts: [asked] },
     enforce_admins: false,
@@ -226,11 +218,12 @@ const syncLabelSet = (run, task, existing, group, extra) => {
   for (const { name, description, color } of desiredLabels(group)) {
     const current = existing.find((label) => label.name === name);
     if (!current) {
-      if (ghStep(run, ['label', 'create', name, '--description', description, '--color', color, ...extra]).ok) {
+      const made = ghStep(run, ['label', 'create', name, '--description', description, '--color', color, ...extra]);
+      if (made.ok) {
         created += 1;
       } else {
         // A label the manifest asks for is still missing: retry next session.
-        flag(run, `${task}: could not create ${name}`);
+        flag(run, `${task}: could not create ${name}: ${ghSaid(made)}`);
       }
       continue;
     }
@@ -239,10 +232,11 @@ const syncLabelSet = (run, task, existing, group, extra) => {
       unchanged += 1;
       continue;
     }
-    if (ghStep(run, ['label', 'edit', name, '--description', description, '--color', color, ...extra]).ok) {
+    const edited = ghStep(run, ['label', 'edit', name, '--description', description, '--color', color, ...extra]);
+    if (edited.ok) {
       updated += 1;
     } else {
-      flag(run, `${task}: could not update ${name}`);
+      flag(run, `${task}: could not update ${name}: ${ghSaid(edited)}`);
     }
   }
   if (created > 0) ok(`${task}: created ${created}`);
@@ -252,8 +246,11 @@ const syncLabelSet = (run, task, existing, group, extra) => {
 
 /**
  * The repo's labels synced from labels.json. A missing or unparsable manifest
- * is a broken install, so the run is flagged for a retry. Keeps gh's list as `run.labels`,
- * null when the sync never reached GitHub or it answered nothing.
+ * is a broken install, so the run is flagged for a retry. A gh that cannot sync
+ * (ghReadiness) is a warning that never flags, so the quiet session-start heal says it
+ * too; a repo with no origin, local-only by design, and a GitHub it cannot reach are
+ * quiet skips, the second retried by the next day's heal.
+ * Keeps gh's list as `run.labels`, null when the sync never reached GitHub or it answered nothing.
  * @param {{root: string, needsAttention: boolean}} run
  */
 const syncLabels = (run) => {
@@ -265,9 +262,9 @@ const syncLabels = (run) => {
     flag(run, `labels: labels.json at ${nativePath(LABELS_JSON)} cannot be read as JSON; reinstall the workflow core`);
     return;
   }
-  const reason = ghReadiness(run);
-  if (reason !== null) {
-    skip(`labels: ${reason}; skipped`);
+  const notReady = ghReadiness(run);
+  if (notReady !== null) {
+    (notReady.localOnly ? skip : warn)(`labels: ${notReady.reason}; skipped`);
     return;
   }
   const read = ghRead(run, ['label', 'list', '--json', 'name,description,color', '--limit', '300']);

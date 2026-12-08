@@ -1,10 +1,10 @@
 /**
  * workflow/lib/platform.js: the platform reads the kit's Node scripts share:
- * a path's native spelling and a command's stop when it cannot be read, a
- * program's stop on any error its top caught, the claude home, a folder's or a
- * file's physical path, and whether the kit runs from Claude's plugin cache,
- * where a workkit clone outranks it.
- * Usage: const { nativePath, UNREAD_PATH, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks } = require('../lib/platform');
+ * a path's native spelling and a command's stop when it cannot be read, a path
+ * from a root with `/`, a program's stop on any error its top caught, the claude
+ * home, a folder's or a file's physical path, and whether the kit runs from
+ * Claude's plugin cache, where a workkit clone outranks it.
+ * Usage: const { nativePath, relSlashed, UNREAD_PATH, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks } = require('../lib/platform');
  */
 
 const os = require('os');
@@ -52,6 +52,17 @@ const nativePath = (p, { platform = PLATFORM, variable } = {}) => {
   }
   return trimSlash(res.stdout.replace(/[\r\n]+$/, ''));
 };
+
+/**
+ * `file`'s path from `root` with `/` between its parts on every platform, as git
+ * and the kit's lists spell it: the one home of that spelling. workkit-core's
+ * `suiteName` is its twin in the published package, which cannot require this file.
+ * @param {string} root
+ * @param {string} file
+ * @param {object} [paths] the `node:path` flavor to read both with (`path.win32` for Windows)
+ * @returns {string} `paths.relative(root, file)`, `/`-joined
+ */
+const relSlashed = (root, file, paths = path) => paths.relative(root, file).split(paths.sep).join('/');
 
 /**
  * A command's stop on a path nativePath could not read: one line on stderr
@@ -137,5 +148,5 @@ const inPluginCache = (kitDir) => {
 const cloneOutranks = (kitDir, linkedDir) => inPluginCache(kitDir) && isKitCheckout(linkedDir || '');
 
 module.exports = {
-  nativePath, UNREAD_PATH, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks,
+  nativePath, relSlashed, UNREAD_PATH, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks,
 };

@@ -52,7 +52,7 @@ describe('capture-guard: the Grep path', () => {
 
   test('a .workkit Grep narrowed away from the capture file by its glob: exit 0', async () => {
     for (const input of [
-      { pattern: 'salary', path: `${REPO}/${W}`, glob: 'agents/session.md' },
+      { pattern: 'salary', path: `${REPO}/${W}`, glob: 'state/session.md' },
       { pattern: 'salary', path: `${REPO}/${W}`, glob: '*.json' },
     ]) {
       await allows(grep(input), label(input));

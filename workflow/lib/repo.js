@@ -1,17 +1,19 @@
 /**
  * workflow/lib/repo.js: what a repo is, for the kit's Node scripts: its origin
- * slug, whether it is a clone of the kit itself, and whether its package.json
- * takes the kit's test runner.
- * Usage: const { repoSlug, isKitCheckout, hasCorePackage } = require('../lib/repo');
+ * slug, whether it is a checkout of the kit itself (and the file that tells),
+ * and whether its package.json takes the kit's test runner.
+ * Usage: const { repoSlug, KIT_FILE, isKitCheckout, hasCorePackage } = require('../lib/repo');
  */
 
 const path = require('path');
-const { gitIn } = require('./git');
+const { gitIn, repoRoot } = require('./git');
+const { isFile } = require('./lock');
 const { readJsonOrNull } = require('./read');
 const { slugFromRemote } = require('../slug');
 
-// A workkit repo under any owner, any letter case.
-const KIT_SLUG = /^[^/]+\/workkit$/i;
+// The file only the kit's own tree holds, its command, by its path from the
+// tree's top; the kit's workflows test the same path with hashFiles.
+const KIT_FILE = 'workflow/workkit.js';
 
 /**
  * The origin slug of the git working tree at `dir`, `''` when
@@ -25,12 +27,15 @@ const repoSlug = (dir = '.') => {
 };
 
 /**
- * Whether `dir` lies in a git working tree whose origin names the workkit repo:
- * a clone of the kit itself.
+ * Whether `dir` lies in a git working tree whose top holds KIT_FILE: a checkout
+ * of the kit itself, under any origin or none. A copy outside git is not one.
  * @param {string} dir
  * @returns {boolean}
  */
-const isKitCheckout = (dir) => Boolean(dir) && KIT_SLUG.test(repoSlug(dir));
+const isKitCheckout = (dir) => {
+  const top = dir ? repoRoot(dir) : null;
+  return top !== null && isFile(path.join(top, KIT_FILE));
+};
 
 /**
  * Whether `<dir>/package.json` names workkit-core, the kit's test runner, in
@@ -47,4 +52,4 @@ const hasCorePackage = (dir = '.') => {
   return isPlain(dev) && Object.hasOwn(dev, 'workkit-core');
 };
 
-module.exports = { repoSlug, isKitCheckout, hasCorePackage };
+module.exports = { repoSlug, KIT_FILE, isKitCheckout, hasCorePackage };

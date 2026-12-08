@@ -1,9 +1,10 @@
 /**
  * workflow/lib/proc-state.js: a process's state, CJS, requiring nothing beyond
  * Node so workkit-core ships a copy (`proc-state.cjs`): the fields of its
- * /proc entry, and whether it has ended and waits for its parent to collect it.
+ * /proc entry, whether it has ended and waits for its parent to collect it, and
+ * whether it still runs, the kit's one rule for that (`pidAlive`).
  * A program it starts goes through the caller's starter from lib/run.js.
- * Usage: const { ended } = require('./proc-state'); ended(pid, spawnSync);
+ * Usage: const { ended, pidAlive } = require('./proc-state'); pidAlive(pid, spawnSync);
  */
 
 const fs = require('fs');
@@ -50,4 +51,24 @@ const ended = (pid, spawnSync) => {
   return !ps.error && (ps.stdout ?? '').trim().startsWith('Z');
 };
 
-module.exports = { procStat, ended };
+/**
+ * Whether <pid> still runs: a positive integer that answers a zero signal and
+ * has not ended (`ended`). Any refusal reads as gone: the kit waits only on its
+ * own user's processes, so a pid another user holds (EPERM) is a reused one, and
+ * a pid past the int range throws too. workkit-core's `alive` is this function.
+ * @param {number|string} pid
+ * @param {Function} spawnSync the caller's starter from lib/run.js
+ * @returns {boolean}
+ */
+const pidAlive = (pid, spawnSync) => {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+  } catch {
+    return false;
+  }
+  return !ended(n, spawnSync);
+};
+
+module.exports = { procStat, ended, pidAlive };

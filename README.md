@@ -36,7 +36,7 @@
 - Run `claude setup-token` when Claude asks. The 9am brief is always written in the cloud, so everyone needs it ([docs/setup.md](docs/setup.md#what-setup-does), step 11).
 - Tired of the prompt on `gh issue` commands? Add `Bash(gh issue *)` to `permissions.allow` in `~/.claude/settings.json`.
 - To work on workkit itself, install from a clone instead ([docs/setup.md § Install](docs/setup.md#install)).
-- Check your setup any time with `workkit doctor`; `workkit help` lists every command.
+- Check your setup any time with `workkit doctor`; `workkit help` lists every command, and `workkit <command> --help` shows one.
 - What setup does, step by step: [docs/setup.md](docs/setup.md).
 
 ## First use
@@ -50,8 +50,9 @@ claude
 
 - That commits one line, `{ "enabled": true }`, to the project's `.workkit/settings.json`.
 - Every other setting has a default you can override: [docs/setup.md § Opting a repo in](docs/setup.md#opting-a-repo-in).
-- workkit also keeps the project's CI file, `.github/workflows/checks.yml`, so do not edit it.
+- workkit also keeps the project's CI file, `.github/workflows/workkit-checks.yml`, so do not edit it. Every file workkit writes there starts with `workkit-`, and Claude is blocked from editing one.
   - Your own CI steps go in `.workkit/settings.json` instead ([docs/project-state.md § The system works without the harness](docs/project-state.md#the-system-works-without-the-harness)).
+  - To run your tests on Windows too, add `"ci": { "windows": true }` there.
 - Type `/workkit:status` to see the open issues and what each one waits on.
 - No issues yet? Tell Claude what you want built, and it files the first one.
 - Then type `work on #12`, with a real issue number.
@@ -65,7 +66,7 @@ claude
 
 1. **Capture.** An idea becomes an issue: from an issue form, a chat note, or `workkit note "the thought"` in any shell. It lands in the inbox.
 2. **Triage.** `/workkit:triage` routes each new issue: shape it now, keep it for later, or close it.
-3. **Spec.** Claude writes down what done looks like, asking you each decision. Once it is written the issue is specced, and your go on its batch accepts its Spec and starts the build, unless you marked the issue `agent:ok`.
+3. **Spec.** Each issue joins the batch of work it will be built in, and Claude writes its Spec there: what done looks like, asking you each decision. Once it is written the issue is specced, and your go on its batch accepts its Spec and starts the build, unless you marked the issue `agent:ok`.
 4. **Build.** Your chat acts as a manager. It hands the work to helper agents: one writes the code, one writes the tests, and a third checks both without seeing how they were made.
 5. **Check.** The finished work waits in the tree until you say `commit`. A commit before your check carries it as code only; your check, trying it and saying it is good, is what lets it ship.
 6. **Ship.** Say `ship`. Claude writes the changelog entry, commits, releases, and closes the issue.

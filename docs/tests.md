@@ -33,9 +33,9 @@
 - No fixed path, port or sleep, so the suite never needs the serial tail.
 - A wait bound is the runner's shared deadline, or a short bound for a negative case.
   - The shared deadline is `SPAWN_DEADLINE`: the `timeout` a positive `t.waitFor` passes, and the default `deadline` of `run` and `start`.
-  - A short bound is the `timeout` a negative `t.waitFor` passes, or a `deadline` given to `run` or `start` (the two forms: § Node's own tools first).
+  - A short bound is the `timeout` a negative `t.waitFor` passes beside `interval: 1` (a costly check, a larger one), or a `deadline` given to `run` or `start` (the two forms: § Node's own tools first).
   - A case's own limit is `CASE_DEADLINE`, the door's default; a `timeout: <n>` it states is a literal bound like any other.
-  - `safety:test-bar` names a literal bound on write.
+  - `safety:test-bar` names a literal bound on write, and a negative wait with no `interval`.
     - A literal inside quoted text (a fixture's or a child program's) is excepted.
 - A timing case asserts order, never a measured duration.
 - A live probe sits behind a named flag, its `skip` value naming the flag while it is unset.
@@ -90,6 +90,13 @@
     - A start handed a function's parameter stays unseen.
   - the shell files that stay.
   - A use off a list fails its case, naming the file; so does a listed test file that no longer uses a shell, and a listed program no kit Node file is seen starting ("on the list, started nowhere"), so no list goes stale.
+- `test/scripts/one-home.test.js` reads the same text for the rules the kit keeps in one home each, failing with each file outside the home that spells one by hand:
+  - a write's temp name: no kit code file outside `test/` but `workflow/lib/temp.js` spells `.tmp.`, so every writer names its temp through `tempOf` and the heal's sweep finds them all;
+  - whether a pid still runs: no kit code file outside `test/` but `workflow/lib/proc-state.js` asks one pid a zero signal, through `process.kill` or a bare `kill`, a call around the pid, a trailing comma or a comment included, so every caller, workkit-core's `alive` included, reads through `pidAlive` (a group's zero signal, `-pid`, is another question);
+  - a path from a root with `/`: no code file, the suites included, but `workflow/lib/platform.js` (`relSlashed`) and workkit-core's twin `suiteName` joins a path's parts with `/` by hand, split on the separator (`path.sep`, `SEP`, `'\\'`) and joined with `/` or `path.posix.sep`, or the separator replaced (`replaceAll`); a `\` replaced in a typed path is another job;
+  - a last case runs each check over the spellings it must catch and the ones it must pass, so a check's own reach is tested.
+- `test/scripts/lib-temp.test.js` runs `leftTemps` on a scratch folder: a live pid's temp kept, a finished child's (`finishedPid()`) listed, pid 0 and one past the largest pid listed, any other name ignored, the list in name order.
+- The shell-list and one-home suites and `test/scripts/run-home.test.js` read the tree through one listing: `treeFiles()` in `test/lib/tree-files.js`, every file git tracks or would add, by its path from the kit root with `/`.
   - It also holds the answer-module rule above: it follows each `*-answers.js` file's requires, and those of the files they reach, failing with the chain one that reaches a file it must not load or a require it cannot follow; and it fails a stand-in whose `answer.module` is named any other way.
 - Every scratch folder comes through one seam (`mkTmp()`), which removes them all when the process exits.
 - A suite or a case that cannot run here states a `skip` value, its reason, and the run lists every skip after the totals.
@@ -103,7 +110,7 @@
     - A job's function called in this process under a world's env: `underEnv(over, fn)` in `test/lib/under-env.js` awaits `fn` with the keys of `over` laid on `process.env`, and puts every key back after, however `fn` ended; it is built on `savedEnv(keys)` there, which records each key's value and answers the function that puts every key back, deleting one that was unset.
     - A Node below the kit's floor, and a count of a call's Node starts: `olderNode` and `recordingNode` in `test/lib/node-fakes.js` (`AGENTS.md` § Tests), the second also older than the floor with `older: '<version>'`. A case that builds a PATH and needs a `node` puts `NODE_DIR` (`test/lib/platform.js`) on it.
     - A program run at a real terminal: `atTerminal(script, args, { cwd, env, answers })` in `test/lib/terminal.js` starts it under `expect`, each `[pattern, reply]` answer typed with Enter at its prompt, and answers `spawnSync`'s result, the terminal's whole output on stdout; a case without `expect` skips with that file's `NO_TERMINAL`.
-    - The heal started by its suites: `heal` in `test/scripts/workflow-standards/helpers.js` always applies `seededEnv(env)`, which seeds a scratch workflow home and Claude home and throws when either would land in the machine's own `~/.workkit` or `~/.claude`.
+    - The heal started by its suites: `heal` in `test/scripts/workflow-standards/helpers.js` always applies `seededEnv(env)`, which seeds a scratch workflow home and Claude home and throws when either would land in the machine's own `~/.workkit` or `~/.claude`; `finishedPid()` beside it is the pid of a node child that ran and is gone, for a temp file a killed write left.
     - The `schtasks` a Task Scheduler case puts first on a PATH: `schtasksStub(dir, { exists, create, createErr })` in `test/lib/schtasks-stub.js`, a Node stand-in recording each call (`calls()`, `creates()`), answering `/query` and `/create` by the state `set()` changes, and keeping a copy of the file `/create /xml` named (`kept()`).
     - `run` of `lib/runs.js` driven the same way, as npm's script shell (`workflow/script-shell.js`) calls it, so a signal to the call reaches that node:
       - `runJob(dir, script, { lock, root })` is the job the script shell hands `run`: `node -e <script>`, its log in `<dir>`, its lock there unless `lock` names one, `root` null unless given.
@@ -114,6 +121,9 @@
     - A line of `workflow/lib/voice.js` spoken in a node of its own: `speak(lines, vars)` in `test/lib/speak.js` runs the lines after `const v = require(voice.js)` under a scratch home, color off unless `vars` say otherwise, and asserts the node ended clean; `voice-titles`, `lib-log`, `twins` and the heal's `healing` suite share it.
     - The streams a terminal question of `workflow/lib/flows.js` is handed in place of the process's own: `ioOf(input, { tty, open })` in `test/lib/io-streams.js`, a stdin holding the input and a stderr that keeps what it was told (`said()`).
     - A stdin that reaches a started program slowly: `feedSlowly(t, started, { head, tail, what })` in `test/lib/slow-pipe.js` writes the head, sees the program still waiting under a short negative `t.waitFor`, writes the tail, and asserts the program ended with exit 0 and no stack; the `issue-verbs` and `ship-commit` suites share it.
+    - A removal that follows links, as one that follows junctions on Windows does: `throughJs(rm)` in `test/lib/link-follow.js` is the source of the walk that empties every folder a link under a path points at, with `rm`.
+      - `followingRemoval()` there answers the `NODE_OPTIONS` of a preload that runs the walk before each `fs.rmSync`.
+      - The `tree-copy` suite's `git` stand-in and the `workflow:snapshot` and `proof-dir` suites share it.
   - A skip value is `false` or the reason text, never another falsy value: `false` and `undefined` run the case, and `true` or a reason skips it.
     - For `''`, `0` or `null`, Node runs a case's body anyway and labels it skipped, and on a `describe` it cancels the children, which fails the run.
   - A helper that decides a skip (the kit's, a repo's own) returns `false` or the reason. `needs` alone also throws for a missing tool outside a cloud session (its bullets below).
@@ -157,9 +167,11 @@
   - It looks again until the condition returns without throwing, so the condition asserts: one that only answers true or false resolves at its first look.
   - Past its `timeout` it rejects with `waitFor() timed out`, the last look's error its `cause`.
   - Positive: `await t.waitFor(() => assert.ok(<check>, <why>), { timeout: SPAWN_DEADLINE })`, since Node's default `timeout`, 1000 ms, is too short for a loaded pool.
-  - Negative: `await assert.rejects(t.waitFor(() => assert.ok(<check>), { timeout: <short> }), waitTimedOut, <why>)`; the door's `waitTimedOut(err)` is true when the last look's error, the rejection's `cause`, is Node's `AssertionError`, so a condition that threw for any other reason fails the case and a broken check is never a quiet pass.
+  - Negative: `await assert.rejects(t.waitFor(() => assert.ok(<check>), { interval: 1, timeout: <short> }), waitTimedOut, <why>)`; the door's `waitTimedOut(err)` is true when the last look's error, the rejection's `cause`, is Node's `AssertionError`, so a condition that threw for any other reason fails the case and a broken check is never a quiet pass.
+    - Why `interval: 1`: Node looks at the start and then once per `interval`, and the bound ends the wait with no last look, so on the default 50 ms a bound of 50 looks once and any bound leaves its last 50 ms unseen; `interval: 1` makes the bound the window the wait watches.
+    - A negative wait whose check is costly passes a larger `interval`, to cut the load, and a `timeout` well above it: Node waits `interval` after each check ends, so at `interval: 1` the checks run back to back.
     - A wait that lets either end stand catches the rejection on its line and throws it on unless it timed out: `.catch((err) => { if (!waitTimedOut(err)) throw err; })`.
-  - A wait leaves `interval` at Node's default, 50 ms, but where it must catch a change on sight (`interval: 1`).
+  - A wait leaves `interval` at Node's default, 50 ms, but a negative wait and a wait that must catch a change on sight, which pass `interval: 1` (a costly check, a larger one).
   - A helper that waits takes the context as its first parameter, `t`, and each caller hands its own in.
 - A case that runs inside an app checks nothing there: the app sends its value back, and the case's `check` runs Node's `assert` on it (§ Cases that run inside an app).
 - What the door keeps, and why Node has no twin, each checked on Node 22.23.5 against `node:test`'s and `node:assert`'s exports and a case's context:
@@ -196,15 +208,15 @@
     - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and that host case; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `held-output.js` holds a suite worker's or a workspace package's two streams in one buffer, in arrival order, and closes them one grace after its exit;
     - `workspace-packages.js` reads a monorepo root's workspace packages and runs one package's `npm test`;
-    - `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` reads whether a process, or every member of a group, ended and waits uncollected, for `alive` and `groupLives`, through the kit's `workflow/lib/proc-state.js` (`ended` handed the starter of `workkit-core/run`);
+    - `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` is `alive`, the kit's `pidAlive` of `workflow/lib/proc-state.js` handed the starter of `workkit-core/run`, so the kit and the package keep one rule for a live pid, and reads through the same file whether every member of a group ended and waits uncollected, for `groupLives`;
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
   - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `events.js`, `app-cases.js` and `mods.js`, and `toolCase` of `tool-case.js`;
     - each export, with why Node has no twin, is listed in § Node's own tools first;
     - its types, `test/index.d.ts`, which `exports["./test"]` names and the package ships: every value the door exports, and no other, and no type. The case functions keep Node's own types (`node:test`, so a type-check needs `@types/node`, 22 or later, the package's Node floor), and each kit helper is typed from its JSDoc;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
   - plus the kit's `workflow/lib/expand-workspaces.js`, copied in as `expand-workspaces.cjs`, the expansion of `workspaces` the publish plan, the package record and the runner share;
-  - plus the kit's `workflow/lib/proc-state.js`, copied in as `proc-state.cjs`, the process-state reads `lib/lock.js` and the library's `proc-state.js` share.
-  - `kit-module.js` reads each of the two: in the kit's own checkout the kit's file, so a copy a local `npm pack` left there never wins; elsewhere the packed copy.
+  - plus the kit's `workflow/lib/proc-state.js`, copied in as `proc-state.cjs`, the process-state reads `lib/lock.js`, `lib/tree.js`, `lib/temp.js` and the library's `proc-state.js` share.
+  - `kit-module.js` reads each of the two: in the kit's own checkout (the folder two above the package holds `workflow/workkit.js`, its pinned `KIT_FILE`, which the kit's `test/kit-module.test.js` holds equal to `workflow/lib/repo.js`'s) the kit's file, so a copy a local `npm pack` left there never wins; elsewhere the packed copy.
 - It is ES, and a CommonJS suite `require()`s it alike.
 - Its README (`packages/core/README.md`) lists the exports.
 - The door, `workkit-core/test`, hands out Node's own `describe`, `beforeEach`, `afterEach` and `mock`, untouched, and `before` and `after` in hook order (`hook-order.js`, the hook rule under `--filter` below).
@@ -449,8 +461,8 @@
 - The library holds no check and no wait: a suite checks with Node's `node:assert/strict` and waits with `t.waitFor` (§ Node's own tools first).
 - CI fetches the runner like any dependency.
   - The install brings the package, so no step clones the kit for it.
-  - The test step of the kit's CI (`ci.yml`, and the kit's own `checks.yml`) sets no `FORCE_COLOR`, so a CI log is plain and a suite's own programs print as they do on a pipe.
-  - The heal's rewrite of `checks.yml` to the kit's caller drops a `FORCE_COLOR` an older copy carries.
+  - The test step of the kit's CI (`ci.yml`'s `suite` job, which the kit's own repo runs too) sets no `FORCE_COLOR`, so a CI log is plain and a suite's own programs print as they do on a pipe.
+  - The heal's rewrite of `workkit-checks.yml` to the kit's caller, and its removal of an old `checks.yml` caller, drop a `FORCE_COLOR` an older copy carries.
 - The standards heal names a participating repo whose test script does not run this runner.
   - It is one line: `npm i -D workkit-core` and `"test": "workkit test"`.
   - It is skipped when the repo's devDependencies name `workkit-core`, whatever its test script.
@@ -503,6 +515,9 @@ const { modCase } = require('workkit-core/test');
 
 modCase(path.join(__dirname, '..'));
 ```
+
+- The kit's `test/mods/` suites take `test`, `expect`, `describe` and `mock` from `test/lib/mod-testing.ts`, the one file importing `claude-code/testing`, whose `test(name, [options], body)` runs each case under `TEST_WAIT` (`test/lib/mod-fixtures.mjs`), never the testing kit's own 5 seconds.
+  - `test/scripts/mod-testing.test.js` fails any other file that imports `claude-code/testing`, naming each, and a `TEST_WAIT` off `SPAWN_DEADLINE`.
 
 ### Cases that run inside an app
 

@@ -3,5 +3,8 @@
   "docs": {
     "bullets": true,
     "paths": ["./"]
+  },
+  "ci": {
+    "windows": true
   }
 }

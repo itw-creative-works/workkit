@@ -12,7 +12,7 @@ import {
   caught, configOf, engineLine, envOf, exists, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, realPath, run,
   sessionCwd, sessionId, sessionModel, sessionNames, storeDrop, storeGet, storeKey, storeSet,
 } from './engine.js';
-import { addonContext, addonPath } from './mods/addon.js';
+import { addonContext, addonPaths } from './mods/addon.js';
 import { backgroundLeftGather, backgroundRecordGather, backgroundStopGather } from './mods/background-guard.js';
 import { batchEndGather, batchPromptGather, batchRoot, batchStartGather, batchStopGather } from './mods/batch-hook.js';
 import { CAPTURE_PATH } from './mods/changed.js';
@@ -28,7 +28,7 @@ import { engineDirOf, homeOf, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, passPath, sessionPath, sha1Hex, windowsKit } from './mods/markers.js';
 import { workkit } from './mods/noun.js';
-import { ghRepoIsHere, repoNames, repoSlug } from './mods/optin.js';
+import { ghRepoIsHere, repoNames, repoSlug, rootOf } from './mods/optin.js';
 import { pendingAsks } from './mods/owner-pass.js';
 import { READER_LIMIT_MS, ownerReader } from './mods/owner-reader.js';
 import { passContext } from './mods/pass.js';
@@ -250,15 +250,21 @@ async function ownerPassHook($, env, e, words) {
   return null;
 }
 
+// Run only in an opted-in repo, so the spawn's folder has a root.
 async function addonHook($, env, e) {
-  const path = addonPath(userDirOf(env), e.agent_type);
-  if (!path || !(await exists($, path))) return null;
-  const text = await readText($, path);
-  if (text === null) {
-    $.ui.log(`manager:addon: ${path} exists but cannot be read; fix its permissions or remove it`);
-    return null;
+  const io = ioOf($, env);
+  const root = await rootOf(e.cwd, io.top, io.exists);
+  for (const path of addonPaths(root, userDirOf(env), e.agent_type)) {
+    if (!(await exists($, path))) continue;
+    const text = await readText($, path);
+    if (text === null) {
+      $.ui.log(`manager:addon: ${path} exists but cannot be read; fix its permissions or remove it`);
+      continue;
+    }
+    const context = addonContext(text, e.agent_type, path);
+    if (context) return context;
   }
-  return addonContext(text, e.agent_type, path);
+  return null;
 }
 
 async function spawnGuardHook($, env, e, cwd) {

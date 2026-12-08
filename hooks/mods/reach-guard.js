@@ -21,7 +21,7 @@ import { ghRepoIsHere, repoSlug } from './optin.js';
 import { giveBack, linesOf, shipCovers, spendRepo } from './owner-pass.js';
 import { isPlain, parseJson, repoSettingsFile, rootSettings } from './settings.js';
 import { repoRoute, THREADS_ROUTE } from '../../workflow/identity/argv.js';
-import { inReach } from '../../workflow/issue/lib.js';
+import { inReach } from '../../workflow/lib/reach.js';
 
 /** A repo's issues or pull requests route itself, as a `gh api` endpoint names it, the one a POST makes a new one on: the owner and name. */
 export const CREATE_PATH = repoRoute(`${THREADS_ROUTE}/?$`);
@@ -243,7 +243,7 @@ async function nodesOf(call, facts) {
  * reachVerdict's facts over the gate's: the session's own slug (its project root's origin, else the
  * cwd's) and the public repo its root pairs with, the cwd's slug and the public repo its root pairs with
  * (their merged settings' `public`), the cwd's repo root, the repos and ship passes, the verb's
- * reach (inReach in workflow/issue/lib.js, from the cwd's root, else the session's), asked only when a
+ * reach (inReach in workflow/lib/reach.js, from the cwd's root, else the session's), asked only when a
  * check needs it, and a graphql creation's node read (nodeRead in gh.js, through the real gh), its Repository ids' repos.
  * @param {object} facts the call's facts (facts.js bashFacts)
  * @param {object} [call] the gate's call, whose graphql node ids are read when it creates

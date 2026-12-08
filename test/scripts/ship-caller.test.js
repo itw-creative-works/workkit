@@ -1,11 +1,14 @@
 // Tests for workflow/ship/caller.js's two reads of a checks.yml text, called in
 // this process: carriesCaller, whether its `checks` job calls the kit's ci.yml at
-// any ref, and hasReleaseJob, whether its top-level jobs hold `release`.
+// any ref (or, in the kit's own repo, by local path), and hasReleaseJob, whether its
+// top-level jobs hold `release`.
 
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { OLD_CHECKS, CALLER, OLDER_CALLER } = require('../lib/checks-template');
+const {
+  OLD_CHECKS, CALLER, OLDER_CALLER, kitCallerOn,
+} = require('../lib/checks-template');
 
 const { carriesCaller, hasReleaseJob } = require(path.join(__dirname, '..', '..', 'workflow', 'ship', 'caller.js'));
 
@@ -35,6 +38,14 @@ describe('carriesCaller', () => {
 
   test('case 25: a quoted `"checks" :` job key, a space before its colon, carries it', () => {
     assert.strictEqual(carriesCaller(CALLER.replace('\n  checks:\n', '\n  "checks" :\n')), true);
+  });
+
+  test('the kit\'s own form, ci.yml by local path, carries it in the kit\'s repo alone; either form does there', () => {
+    const kit = kitCallerOn('main');
+    assert.strictEqual(carriesCaller(kit, true), true, 'the kit\'s repo, its own form');
+    assert.strictEqual(carriesCaller(CALLER, true), true, 'the kit\'s repo, the form every other repo runs');
+    assert.strictEqual(carriesCaller(kit), false, 'any other repo: its own ./.github/workflows/ci.yml is no kit caller');
+    assert.strictEqual(carriesCaller(workflow(['  checks:', '    uses: ./.github/workflows/changelog.yml']), true), false, 'the kit\'s repo, a checks job calling another local workflow');
   });
 });
 

@@ -1,8 +1,8 @@
 /**
  * workflow/workkit/install.js: setup's steps that check before they act on
- * this machine and this repo: the plugin, the gh login, the tower pointer,
- * and the repo the command stands in.
- * Usage: const { installPlugin, pluginInstalled, checkGh, towerPointer, repoState, offerRepo } = require('./install');
+ * this machine and this repo: the plugin, the gh login and its account, the
+ * tower pointer, and the repo the command stands in.
+ * Usage: const { installPlugin, pluginInstalled, ghAccount, checkGh, towerPointer, repoState, offerRepo } = require('./install');
  */
 
 const { nodeRead, nodeRun } = require('./kit');
@@ -14,7 +14,7 @@ const {
 } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
 const { isCloud } = require('../lib/cloud');
-const { chomp } = require('../../hooks/mods/text.js');
+const { parseJson } = require('../../hooks/mods/settings.js');
 
 /** A program's run with its output sent away, answering whether it ended 0. */
 const quietly = (kit, cmd, args) => spawnSync(cmd, args, { stdio: ['inherit', 'ignore', 'ignore'], env: kit.env, windowsHide: true }).status === 0;
@@ -67,6 +67,20 @@ const installPlugin = (kit) => {
 };
 
 /**
+ * The GitHub account gh signs as, from `gh api user`: its login, numeric id
+ * and name; null when gh ends non-zero, prints no JSON, or the JSON has no
+ * login or no numeric id. The command's one reader of the account.
+ * @param {object} kit
+ * @returns {{login: string, id: number, name: string|null}|null}
+ */
+const ghAccount = (kit) => {
+  const out = spin('checking the gh login', () => readOut(kit, 'gh', ['api', 'user']), { line: false });
+  const user = parseJson(out);
+  if (!user || typeof user.login !== 'string' || !user.login || !Number.isInteger(user.id)) return null;
+  return { login: user.login, id: user.id, name: typeof user.name === 'string' ? user.name : null };
+};
+
+/**
  * gh, how the standard reaches its issues: reported, never fixed, since `gh
  * auth login` is a browser flow and a human's to run. A cloud session's proxy
  * answers REST alone, signed as the account.
@@ -79,7 +93,7 @@ const checkGh = (kit) => {
     return 1;
   }
   const signedIn = isCloud(kit.env)
-    ? Boolean(chomp(spin('checking the gh login', () => readOut(kit, 'gh', ['api', 'user', '-q', '.login']), { line: false })))
+    ? ghAccount(kit) !== null
     : spin('checking the gh login', () => quietly(kit, 'gh', ['auth', 'status']), { line: false });
   if (signedIn) {
     skip('gh: installed and authenticated');
@@ -133,5 +147,5 @@ const offerRepo = async (kit) => {
 };
 
 module.exports = {
-  installPlugin, pluginInstalled, checkGh, towerPointer, repoState, offerRepo,
+  installPlugin, pluginInstalled, ghAccount, checkGh, towerPointer, repoState, offerRepo,
 };

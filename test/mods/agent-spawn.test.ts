@@ -2,7 +2,7 @@
 // spawn's model from the ladder, the class and the session cap read off
 // e.parentModel, passes everything else on, and refuses in advise mode.
 
-import { test, expect, describe } from 'claude-code/testing'
+import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, LADDER, DEFAULTS, HOME, REPO, PLAIN, MODELS, OPTED_IN } from '../lib/mod-world.ts'
 
 const FAST = LADDER.ladder[DEFAULTS.manager.tiers.fast as keyof typeof LADDER.ladder]

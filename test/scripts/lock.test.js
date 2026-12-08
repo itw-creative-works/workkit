@@ -226,7 +226,7 @@ describe('lock.js: takeLock and dropLock', () => {
   test('a folder holding only a claim, an older kit\'s lock: the take holds it once the wait is over, never before; after the drop a new take holds it at once', async (t) => {
     const lock = lockOf({ claim: '' });
     const take = followed(takeLock(lock));
-    await assert.rejects(t.waitFor(() => assert.notStrictEqual(take.answer, undefined), { timeout: WELL_INSIDE }), waitTimedOut, 'the take still waits well inside the wait');
+    await assert.rejects(t.waitFor(() => assert.notStrictEqual(take.answer, undefined), { interval: 1, timeout: WELL_INSIDE }), waitTimedOut, 'the take still waits well inside the wait');
     await t.waitFor(() => assert.notStrictEqual(take.answer, undefined, 'the take answered once the wait was over'), { timeout: SPAWN_DEADLINE });
     assert.strictEqual(take.answer, true, 'the take holds the lock');
     dropLock(lock);
@@ -347,7 +347,7 @@ describe('lock.js: editMarker', () => {
     const w = passWorld('commit\ncommit');
     assert.strictEqual(await takeLock(w.lock), true, 'the test holds the pass\'s lock');
     const call = editMarker(w.file, w.home, dropFirstLine);
-    await assert.rejects(t.waitFor(() => assert.notStrictEqual(textOf(w.file), 'commit\ncommit'), { timeout: 500 }), waitTimedOut, 'the file still unchanged while the lock is held');
+    await assert.rejects(t.waitFor(() => assert.notStrictEqual(textOf(w.file), 'commit\ncommit'), { interval: 1, timeout: 500 }), waitTimedOut, 'the file still unchanged while the lock is held');
     dropLock(w.lock);
     assert.strictEqual(await call, true, 'the edit after the drop');
     assert.strictEqual(textOf(w.file), 'commit', 'the file changed');
