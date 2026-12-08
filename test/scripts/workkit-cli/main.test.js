@@ -92,7 +92,8 @@ describe('workkit: a HOME no cygpath can read', () => {
   }, () => {
     const world = mkWorld();
     const home = shellPath(world.home);
-    const { code, out, err } = runCli(world, ['help'], { env: { HOME: home, PATH: NODE_DIR } });
+    // help prints before the kit is read, so a command that reads the home asks it.
+    const { code, out, err } = runCli(world, ['state'], { env: { HOME: home, PATH: NODE_DIR } });
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(out, '', 'nothing on stdout');
     assert.strictEqual(err, `workkit: cannot read HOME (${home}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set HOME to a drive path (C:/Users/name)\n`, 'the one line');

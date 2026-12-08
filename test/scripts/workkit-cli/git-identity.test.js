@@ -214,8 +214,9 @@ describe('git identity: a commit in a repo with commit.attribution false', () =>
     const home = w.env.USERPROFILE;
     setGlobal(home, CLAUDE);
     const gh = commitGh();
+    // git is started by node, not a shell, so it reads HOME as given: native, or Git for Windows finds no global identity.
     const env = {
-      ...w.env, ...CLOUD, CLAUDECODE: '1', PATH: joinPath(gh.binDir, w.env.PATH),
+      ...w.env, ...CLOUD, CLAUDECODE: '1', HOME: home, PATH: joinPath(gh.binDir, w.env.PATH),
     };
     const commit = () => runSync('git', ['commit', '-m', 'docs: note the fixture'], {
       cwd: w.repo, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,

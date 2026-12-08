@@ -257,7 +257,7 @@ describe('standards.js: the roster', () => {
     const stub = makeGhStub({ authed: false });
     const { output } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     assert.strictEqual(fs.existsSync(temp), false, `the temp removed, got: ${output}`);
-    assert.ok(output.includes(`roster: removed ${temp}, a temp file an interrupted write left`), `and said, got: ${output}`);
+    assert.ok(output.includes(`roster: removed ${gitPath(temp)}, a temp file an interrupted write left`), `and said, got: ${output}`);
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 

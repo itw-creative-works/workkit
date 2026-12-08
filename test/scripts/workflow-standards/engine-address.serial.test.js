@@ -71,7 +71,7 @@ describe("standards.js: the engine's address", () => {
     fs.symlinkSync(ENGINE, temp, 'junction');
     const { output } = runScript(repo, { claudeHome: claude });
     assert.strictEqual(fs.lstatSync(temp, { throwIfNoEntry: false }), undefined, `the temp link removed, got: ${output}`);
-    assert.ok(output.includes(`engine: removed ${temp}, a temp file an interrupted write left`), `and said, got: ${output}`);
+    assert.ok(output.includes(`engine: removed ${gitPath(temp)}, a temp file an interrupted write left`), `and said, got: ${output}`);
     assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(ENGINE), 'the address linked beside it');
     cleanup(repo); cleanup(claude);
   });
