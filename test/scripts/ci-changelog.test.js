@@ -1,4 +1,4 @@
-// Tests for .github/scripts/ci-changelog.js, changelog.yml's one step: no CHANGELOG.md
+// Tests for .github/scripts/ci-changelog.js, the step of ci.yml's changelog job: no CHANGELOG.md
 // passes with its line; a pull request's base ref lints the entries it adds against the
 // merge commit's first parent; anything else lints [Unreleased] alone. The lint is
 // started by its path beside the script, so each case lays out a scratch kit: the

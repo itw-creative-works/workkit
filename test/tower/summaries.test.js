@@ -18,7 +18,7 @@ const mkHome = (repo = 'owner/private-home') => {
   const dir = mkTmp('tower-summaries-');
   fs.writeFileSync(
     path.join(dir, 'settings.json'),
-    JSON.stringify({ version: 1, site: { repo, publish: false, url: null } }),
+    JSON.stringify({ site: { repo, publish: false, url: null } }),
   );
   return dir;
 };

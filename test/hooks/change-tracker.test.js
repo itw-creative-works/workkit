@@ -21,7 +21,7 @@ const line = (over) => ghEntry({ numbers: [12], ...over });
 const endpoint = (lines) => mods('change-tracker').endpointCall(lines);
 
 const judge = (facts) => mods('change-tracker').changeTrackerVerdict({
-  porcelain: '', diff: '', untracked: [], inbox: 0, capture: 0, previous: null, prompt: PROMPT, ...facts,
+  porcelain: '', diff: '', untracked: [], capture: 0, previous: null, prompt: PROMPT, ...facts,
 });
 
 // A new app.js, untracked: a name in the status, its content in the file alone.
@@ -125,19 +125,6 @@ describe('change-tracker: repeat only when something changed', () => {
     await silent({ capture: 1, previous: first.fingerprint }, 'the same capture does not nudge twice');
     const second = await nagsWith({ capture: 2 }, ENTRIES);
     assert.ok(second.context.includes('SCRATCH: 2 unfiled'), 'and carries the new count');
-  });
-});
-
-describe('change-tracker: unfiled inbox surfacing', () => {
-  test('clean tree + unfiled INBOX entries: nags with INBOX count', async () => {
-    const r = await nagsWith({ inbox: 2 }, ENTRIES);
-    assert.ok(r.context.includes('INBOX: 2 unfiled'), `context carries the count, got: ${r.context}`);
-    assert.ok(r.context.includes('workkit:triage'), 'offers the triage skill');
-  });
-
-  test('code change + unfiled INBOX: one nag carrying both', async () => {
-    const r = await nagsWith({ ...NEW_APP, inbox: 1 }, BOTH);
-    assert.ok(r.context.includes('INBOX: 1 unfiled'), 'inbox line rides the code nudge');
   });
 });
 

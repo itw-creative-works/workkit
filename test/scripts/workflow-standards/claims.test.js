@@ -15,6 +15,8 @@ const {
 // person, so the heal releases the label after 24 hours with no activity and
 // leaves whoever is assigned where they are.
 const CLAIM = 'agent:claimed';
+// gh's stderr refusing a `--label` query.
+const QUERY_REFUSAL = 'HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/graphql)';
 const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
 const claimStub = (carried, extra = {}) => makeGhStub({
   labels: desiredLabels(), labeled: { [CLAIM]: carried }, ...extra,
@@ -122,13 +124,13 @@ describe('standards.js: the stale-claim sweep', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('a failed query releases nothing and asks for another session', () => {
+  test('a failed query releases nothing, names gh\'s reason and asks for another session', () => {
     const repo = makeRepo();
-    const stub = claimStub([{ number: 8, updatedAt: hoursAgo(30), assignees: [] }], { labelQueryFails: true });
+    const stub = claimStub([{ number: 8, updatedAt: hoursAgo(30), assignees: [] }], { labelQueryFails: QUERY_REFUSAL });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
     assert.strictEqual(code, 1, 'an unfinished heal reports itself');
     assert.strictEqual(issueEdits(stub).length, 0, 'an unreachable GitHub is not an idle claim');
-    assert.ok(output.includes('left in place'), `says what it did not do, got: ${output}`);
+    assert.ok(output.includes(`claims: could not list the issues carrying ${CLAIM}: ${QUERY_REFUSAL}; every claim is left in place\n`), `says why and what it did not do, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 
@@ -278,13 +280,13 @@ describe('standards.js: the claimed-spec flip', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('a failed specced query flips nothing and asks for another session', () => {
+  test('a failed specced query flips nothing, names gh\'s reason and asks for another session', () => {
     const repo = makeRepo();
-    const stub = speccedStub([claimedSpec(25)], { labelQueryFails: true });
+    const stub = speccedStub([claimedSpec(25)], { labelQueryFails: QUERY_REFUSAL });
     const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
     assert.strictEqual(code, 1, 'an unfinished heal reports itself');
     assert.strictEqual(issueEdits(stub).length, 0, 'an unreachable GitHub is not a claimed spec');
-    assert.ok(output.includes('nothing was flipped'), `says what it did not do, got: ${output}`);
+    assert.ok(output.includes(`claims: could not list the issues carrying ${CLAIM}: ${QUERY_REFUSAL}; nothing was flipped\n`), `says why and what it did not do, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
   });
 });

@@ -29,7 +29,6 @@ const TEST_SHELL = {
   'test/jobs/morning-cloud/morning-d.test.js': 'a person\'s own morning.d .sh file is the subject',
   'test/jobs/morning-local/morning-d.test.js': 'a person\'s own morning.d .sh files are the subject',
   'test/jobs/morning-local/no-tools.test.js': 'a person\'s own morning.d .sh file is the subject',
-  'test/lib/checks-template.js': 'an old checks.yml the heal rewrites, its shell fixture text, never run',
   'test/lib/core-repo.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/lib/identity.js': 'the gh shim started from a shell, and util-linux script\'s one -c line',
   'test/lib/never-collects.js': 'a descriptor a shell hands over',

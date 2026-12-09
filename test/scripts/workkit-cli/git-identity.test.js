@@ -18,8 +18,9 @@ const {
 const { readArgv } = require('../../lib/argv-log');
 const { mkRepo: mkGitRepo, commitGh } = require('../../lib/git-repo');
 const {
-  WORKFLOW_DIR, recordCall, mkWorld, runCli, inNode, signInEnv, mkSetupKit, mkRepo,
+  WORKFLOW_DIR, recordCall, mkWorld, runCli, inNode, signInEnv, mkSetupKit, mkRepo, NOT_LOGGED_IN,
 } = require('./helpers');
+const { RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
 
 const REAL_GIT = which('git', SYSTEM_PATH);
 const HOOKS = path.join(WORKFLOW_DIR, 'githooks');
@@ -49,12 +50,14 @@ const globalIdent = (home) => {
 };
 
 /**
- * A scratch machine whose gh answers `account` (none when null), whose global
+ * A scratch machine whose gh answers `account` (none when null; `ghAuthed` false, refused), whose global
  * identity is `ident`, and whose `git` records each call first. `globalWrites()`
  * is each `git config --global` call that sets a value.
  */
-const mkScene = ({ account = ACCOUNT, ident = CLAUDE, pluginInstalled = false } = {}) => {
-  const world = mkWorld({ pluginInstalled, ...(account || {}) });
+const mkScene = ({
+  account = ACCOUNT, ident = CLAUDE, pluginInstalled = false, ghAuthed = true,
+} = {}) => {
+  const world = mkWorld({ pluginInstalled, ghAuthed, ...(account || {}) });
   const gitLog = path.join(world.root, 'git-argv.log');
   stubToolJs(world.bin, 'git', [recordCall(gitLog), handOverJs(REAL_GIT)].join('\n'));
   setGlobal(world.home, ident);
@@ -138,8 +141,16 @@ describe('git identity: the step in a cloud session', () => {
     const { world, globalWrites } = mkScene({ account: null });
     const { code, said } = identityStep(world);
     assert.strictEqual(code, 1, `the step answers 1, got: ${said}`);
-    assert.ok(said.includes(`git identity: ${identText(CLAUDE)}, and the gh login could not be read`), `the no-account warning, got: ${said}`);
+    assert.ok(said.includes(`git identity: ${identText(CLAUDE)}, and the gh login could not be read: ${RETURNED_NOTHING};`), `the no-account warning, got: ${said}`);
     assert.strictEqual(globalIdent(world.home), identText(CLAUDE), 'the identity is still Claude');
+    assert.deepStrictEqual(globalWrites(), [], 'nothing is written');
+  });
+
+  test("a gh refusing the account read: the no-account warning carries gh's own reason, the step answering 1", () => {
+    const { world, globalWrites } = mkScene({ account: null, ghAuthed: false });
+    const { code, said } = identityStep(world);
+    assert.strictEqual(code, 1, `the step answers 1, got: ${said}`);
+    assert.ok(said.includes(`git identity: ${identText(CLAUDE)}, and the gh login could not be read: ${NOT_LOGGED_IN};`), `the reason, got: ${said}`);
     assert.deepStrictEqual(globalWrites(), [], 'nothing is written');
   });
 

@@ -8,6 +8,7 @@ const { describe, test } = require('../../lib/harness');
 const { skipWithoutModes, stubToolJs } = require('../../lib/platform');
 const { recordArgvJs } = require('../../lib/argv-log');
 const { INSTRUCTION, BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob } = require('./helpers');
+const { OFFLINE, RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
 
 describe('jobs/morning (local)', () => {
   describe('jobs/morning (local): the cloud brief marker', () => {
@@ -31,7 +32,6 @@ describe('jobs/morning (local)', () => {
       assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
 
       const marker = JSON.parse(world.marker());
-      assert.strictEqual(marker.version, 1, 'the marker carries its version');
       assert.strictEqual(marker.lastBrief, '2026-08-17', 'the newest brief-titled post, not the newest post');
       assert.match(marker.checkedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, `and when it was checked: ${marker.checkedAt}`);
       assert.match(world.log(), /marker: /, `the log says what was recorded: ${world.log()}`);
@@ -46,13 +46,29 @@ describe('jobs/morning (local)', () => {
       // is not there: none of them are evidence about the board, so the marker a
       // real read left behind stands.
       const world = mkWorld({ home: 'owner/private-home', dispatch: true, ghFails: true });
-      const was = JSON.stringify({ version: 1, lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z' });
+      const was = JSON.stringify({ lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z' });
       fs.writeFileSync(world.markerFile, was);
 
       const res = runJob(world);
       assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       assert.strictEqual(world.marker(), was, 'the marker is untouched');
-      assert.match(world.log(), /marker: .*could not be read/, `and the skip is named: ${world.log()}`);
+      assert.ok(world.log().includes(`marker: the board on owner/private-home could not be read: ${OFFLINE}; the brief marker was left as it was`), `and the skip is named, ending on gh's reason: ${world.log()}`);
+      cleanup(world.root);
+    });
+
+    test('a board read gh answers with nothing names that, never a cause gh did not give', () => {
+      const world = mkWorld({ home: 'owner/private-home', dispatch: true });
+      stubToolJs(world.localBin, 'gh', [
+        'const argv = process.argv.slice(2);',
+        recordArgvJs(JSON.stringify(world.ghLog), 'argv'),
+        "const all = argv.join(' ');",
+        "if (all.startsWith('secret list')) process.stdout.write('CLAUDE_CODE_OAUTH_TOKEN\\tUpdated 2026-07-01\\nWORKKIT_GITHUB_TOKEN\\tUpdated 2026-07-01\\n');",
+        "else if (!all.startsWith('workflow run') && !all.includes('discussions(first')) process.stdout.write('{}');",
+      ].join('\n'));
+      const res = runJob(world);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(world.marker(), null, 'nothing is recorded');
+      assert.ok(world.log().includes(`marker: the board on owner/private-home could not be read: ${RETURNED_NOTHING}; the brief marker was left as it was`), `the empty answer named as such: ${world.log()}`);
       cleanup(world.root);
     });
 
@@ -79,15 +95,15 @@ describe('jobs/morning (local)', () => {
       // An old marker longer than the new one: a write that did not replace the
       // file would leave its tail behind the new text.
       const world = mkWorld({ home: 'owner/private-home', dispatch: true, posted: [{ title: `${BRIEF_TITLE_PREFIX}2026-08-17` }] });
-      fs.writeFileSync(world.markerFile, `${JSON.stringify({ version: 1, lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z', note: 'x'.repeat(200) }, null, 2)}\n`);
+      fs.writeFileSync(world.markerFile, `${JSON.stringify({ lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z', note: 'x'.repeat(200) }, null, 2)}\n`);
       const res = runJob(world);
       assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
-      assert.match(world.marker(), /^\{\n {2}"version": 1,\n {2}"lastBrief": "2026-08-17",\n {2}"checkedAt": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"\n\}\n$/, 'the whole file is the new marker, in its one shape');
+      assert.match(world.marker(), /^\{\n {2}"lastBrief": "2026-08-17",\n {2}"checkedAt": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"\n\}\n$/, 'the whole file is the new marker, in its one shape');
       cleanup(world.root);
     });
 
     test('a folder it cannot write leaves the old marker as it was, and says why in its line', { skip: skipWithoutModes('a read-only folder does not stop the write') }, () => {
-      const was = JSON.stringify({ version: 1, lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z' });
+      const was = JSON.stringify({ lastBrief: '2026-08-01', checkedAt: '2026-08-01T09:00:00Z' });
       const world = mkWorld({ home: 'owner/private-home', dispatch: true, posted: [{ title: `${BRIEF_TITLE_PREFIX}2026-08-17` }] });
       fs.writeFileSync(world.markerFile, was);
       fs.chmodSync(world.workflowHome, 0o555);

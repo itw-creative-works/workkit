@@ -36,8 +36,8 @@ const WORKSPACES = {
 };
 const mkWorkspaces = (extra = {}) => mkRepo({ private: true, workspaces: ['packages/*'] }, { ...WORKSPACES, ...extra });
 
-// A repo's settings at the retired shape, tracked; the heal leaves OPT_IN_SHAPES.current.
-const STAMPED = { '.workkit/settings.json': OPT_IN_SHAPES.retired };
+// A repo's settings carrying an extra key, tracked; a case edits it to OPT_IN_SHAPES.current.
+const EXTRA_KEY = { '.workkit/settings.json': OPT_IN_SHAPES.extraKey };
 
 // The id of <pkg> (the whole tree with none), always a tree id.
 const idOf = (dir, pkg) => {
@@ -80,8 +80,8 @@ describe('the records', () => {
   });
 
   describe('a proof id leaves .workkit/ out', () => {
-    test('treeId: the settings losing its version key and a suite log written leave the whole and the package id as recorded', () => {
-      const dir = mkWorkspaces(STAMPED);
+    test('treeId: a settings edit and a suite log written leave the whole and the package id as recorded', () => {
+      const dir = mkWorkspaces(EXTRA_KEY);
       const before = { all: idOf(dir), a: idOf(dir, 'packages/a') };
       fs.writeFileSync(path.join(dir, '.workkit', 'settings.json'), OPT_IN_SHAPES.current);
       fs.writeFileSync(path.join(dir, '.workkit', 'suite.log'), 'script-shell: exit 0\n');
@@ -91,7 +91,7 @@ describe('the records', () => {
 
     test('treeId: an edit to .gitignore, CHANGELOG.md or the checks workflow changes the id, only .workkit/ is left out', () => {
       const dir = mkRepo({ private: true }, {
-        ...STAMPED, '.gitignore': 'node_modules/\n', 'CHANGELOG.md': '# Changelog\n', '.github/workflows/checks.yml': 'name: checks\n',
+        ...EXTRA_KEY, '.gitignore': 'node_modules/\n', 'CHANGELOG.md': '# Changelog\n', '.github/workflows/checks.yml': 'name: checks\n',
       });
       let last = idOf(dir);
       for (const rel of ['.gitignore', 'CHANGELOG.md', '.github/workflows/checks.yml']) {

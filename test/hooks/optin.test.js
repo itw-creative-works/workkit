@@ -12,8 +12,8 @@ const { OPT_IN_SHAPES } = require('../lib/git-repo');
 // Each repo's .workkit/settings.json as text, the form the gate reads.
 const SETTINGS = {
   enabled: OPT_IN_SHAPES.current,
-  declined: '{ "version": 1, "enabled": false }\n',
-  unanswered: '{ "version": 1 }\n',
+  declined: '{ "enabled": false }\n',
+  unanswered: '{}\n',
 };
 
 // An io over one repo at /w/r whose settings are `settings` (null for no file); /w/nowhere is in no repo.
@@ -61,16 +61,16 @@ describe('optin.js: rosterOf, the one roster read', () => {
 describe('optin.js: enabledRoots, the roster\'s enabled folders', () => {
   test('the enabled entries\' folders in roster order, a declined one left out; an empty roster has none', () => {
     const { enabledRoots } = mods('optin');
-    const roster = { version: 1, repos: { '/w/one': 'enabled', '/w/declined': 'declined', '/w/two': 'enabled' } };
+    const roster = { repos: { '/w/one': 'enabled', '/w/declined': 'declined', '/w/two': 'enabled' } };
     assert.deepStrictEqual(enabledRoots(roster), ['/w/one', '/w/two'], 'two enabled around a declined one');
-    assert.deepStrictEqual(enabledRoots({ version: 1, repos: {} }), [], 'an empty roster');
+    assert.deepStrictEqual(enabledRoots({ repos: {} }), [], 'an empty roster');
   });
 });
 
 describe('optin.js: repoNames, the names the owner may grant a repo by', () => {
   test('each enabled roster folder\'s name lowered, a leading dot dropped, a declined one left out, and the home repo by its slug\'s last segment', async () => {
     const files = {
-      '/w/home/.workkit/.repos.json': JSON.stringify({ version: 1, repos: { '/w/o/.Dotfiles': 'enabled', '/w/o/gone': 'declined', '/w/o/Omega': 'enabled' } }),
+      '/w/home/.workkit/.repos.json': JSON.stringify({ repos: { '/w/o/.Dotfiles': 'enabled', '/w/o/gone': 'declined', '/w/o/Omega': 'enabled' } }),
       '/w/home/.workkit/settings.json': JSON.stringify({ site: { repo: 'me/workkit' } }),
     };
     const names = await mods('optin').repoNames({ HOME: '/w/home' }, async (p) => files[p] ?? null);
@@ -85,7 +85,7 @@ describe('optin.js: repoNames, the names the owner may grant a repo by', () => {
 
 describe('optin.js: rosterPath, the rostered folder of a slug', () => {
   // One enabled and one declined folder, each with its origin's slug.
-  const ROSTER = { version: 1, repos: { '/w/mine': 'enabled', '/w/theirs': 'declined' } };
+  const ROSTER = { repos: { '/w/mine': 'enabled', '/w/theirs': 'declined' } };
   const ORIGINS = { '/w/mine': 'Owner/Mine', '/w/theirs': 'owner/theirs' };
   const slugOf = async (dir) => ORIGINS[dir] ?? '';
 
@@ -105,7 +105,7 @@ describe('optin.js: rosterPath, the rostered folder of a slug', () => {
   test('with several folders answering the slug, the first enabled one in the roster wins, a declined one before it passed over', async () => {
     const { rosterPath } = mods('optin');
     // Each folder names acme/public, as the bot's public-repo read answers for a pairing.
-    const roster = { version: 1, repos: { '/w/declined': 'declined', '/w/one': 'enabled', '/w/two': 'enabled' } };
+    const roster = { repos: { '/w/declined': 'declined', '/w/one': 'enabled', '/w/two': 'enabled' } };
     assert.strictEqual(await rosterPath('Acme/Public', roster, async () => 'acme/public'), '/w/one', 'the first enabled folder');
   });
 });

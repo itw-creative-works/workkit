@@ -82,7 +82,7 @@ const mkWorld = ({
   const roots = Object.fromEntries(['here', 'app', 'web', 'plain', 'off', 'outside'].map((name) => [name, fs.realpathSync(path.join(dir, name))]));
   const machine = path.join(dir, 'home', '.workkit');
   fs.writeFileSync(path.join(machine, '.repos.json'), roster !== null ? roster
-    : `${JSON.stringify({ version: 1, repos: { [gitPath(roots.app)]: 'enabled', [gitPath(roots.web)]: 'enabled' } })}\n`);
+    : `${JSON.stringify({ repos: { [gitPath(roots.app)]: 'enabled', [gitPath(roots.web)]: 'enabled' } })}\n`);
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   const argvLog = path.join(dir, 'gh-argv.log');
@@ -343,7 +343,7 @@ describe('workkit issue: the refusals, each before any gh call', () => {
   });
 
   test('case 17: a roster that does not parse refuses a target that is neither the caller\'s nor the home repo, exit 1', () => {
-    const world = mkWorld({ roster: '{ "version": 1, "repos": ' });
+    const world = mkWorld({ roster: '{ "repos": ' });
     const res = world.verb(['comment', 'acme/app', '7'], { input: BODY });
     assert.strictEqual(res.code, 1, said(res));
     assert.ok(res.err.includes('issue-comment: the roster does not parse, so nothing was posted'), `the roster line, got: ${res.err}`);

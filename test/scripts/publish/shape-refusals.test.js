@@ -25,7 +25,7 @@ describe('workflow/publish: the reasons not to', () => {
     const world = mkWorld({ home: false });
     fs.writeFileSync(
       path.join(world.workflowHome, 'settings.json'),
-      `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
+      `${JSON.stringify({ site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
     );
     const { code, out } = publish(world);
     assert.strictEqual(code, 0, 'exit 0');
@@ -58,7 +58,7 @@ describe('workflow/publish: the reasons not to', () => {
     git(world.tower, 'remote', 'add', 'origin', theirs);
     fs.writeFileSync(
       path.join(world.workflowHome, 'settings.json'),
-      `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
+      `${JSON.stringify({ site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
     );
 
     const { code, out } = publish(world);

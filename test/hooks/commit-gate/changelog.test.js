@@ -10,7 +10,7 @@ const { basePathWithout } = require('../../lib/platform');
 const { mkRepo: mkGitRepo } = require('../../lib/git-repo');
 const { gateOn } = require('../../lib/real-gate');
 const {
-  PREFIX, T, NOTICE, mkRepo, stage, commit, touchMarker, judge, denyOf, blocks, passes,
+  PREFIX, T, NOTICE, OFFLINE, mkRepo, stage, commit, touchMarker, judge, denyOf, blocks, passes,
   CHANGELOG, ISSUE, ENTRY,
 } = require('./helpers');
 
@@ -100,11 +100,11 @@ describe('commit-gate: a Fixes #N commit stages its CHANGELOG entry', () => {
     blocks(await judge(committedLog(ENTRY), 'feat: a thing\n\nFixes #4'), T.fixes, 'names the rule and the fix');
   });
 
-  test('the same commit with the entry staged passes: a gh that cannot answer leaves one line', async () => {
+  test("the same commit with the entry staged passes: a gh that cannot answer leaves one line ending on gh's reason", async () => {
     const r = committedLog(CHANGELOG());
     stage(r, 'CHANGELOG.md', ENTRY);
-    r.ghFails = true;
-    passes(await judge(r, 'feat: a thing\n\nFixes #4'), NOTICE.unread(4), 'allowed');
+    r.ghFails = OFFLINE;
+    passes(await judge(r, 'feat: a thing\n\nFixes #4'), NOTICE.unread(4, OFFLINE), 'allowed');
   });
 
   test('Closes and Resolves are the same trailer', async () => {

@@ -114,10 +114,10 @@ const kitOf = (overrides = {}) => {
  * @returns {Promise<number>} the program's code
  */
 const nodeRun = async (kit, file, args = [], options = {}) => {
-  const child = spawn(process.execPath, [file, ...args], {
+  const end = await childEnd(() => spawn(process.execPath, [file, ...args], {
     stdio: 'inherit', env: kit.env, windowsHide: true, ...options,
-  });
-  return (await childEnd(child)).code;
+  }));
+  return end.code;
 };
 
 /**

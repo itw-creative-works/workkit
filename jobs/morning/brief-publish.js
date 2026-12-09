@@ -35,7 +35,7 @@ const writeBody = (bodyFile, response, markFile) => {
  * @param {{response: string, markFile: string, bodyFile: string}} brief the
  *   digest, the file holding its version line (empty for none), the body's file
  * @returns {Promise<{code: number, line: string}>} 0 posted (the line carries
- *   the URL), 2 nothing to post, 1 not landed
+ *   the URL), 2 nothing to post, 1 not landed or what is already posted unread
  */
 const publishBrief = async ({ response, markFile, bodyFile }) => {
   const slug = homeSlug(userDir()) ?? '';
@@ -44,18 +44,18 @@ const publishBrief = async ({ response, markFile, bodyFile }) => {
 
   const date = today();
   const title = `${BRIEF_TITLE_PREFIX}${date}`;
-  const posted = await list(slug, BRIEF_CATEGORY, `${date}T00:00:00Z`);
-  if (posted !== null && posted.some((post) => post.title === title)) {
+  const { posts, why: unread } = await list(slug, BRIEF_CATEGORY, `${date}T00:00:00Z`);
+  // A read that failed cannot tell a posted brief from a missing one, so nothing is posted twice.
+  if (posts === null) return { code: 1, line: `brief: could not read whether ${slug} already carries ${title}: ${unread}; nothing posted` };
+  if (posts.some((post) => post.title === title)) {
     return { code: 2, line: `brief: ${slug} already carries ${title}; nothing posted` };
   }
 
   writeBody(bodyFile, response, markFile);
-  // One null covers two causes, a failed read and a repo with no categories,
-  // and this caller cannot tell them apart, so the line names neither.
-  const found = await resolveCategory(slug, BRIEF_CATEGORY);
-  if (found === null) return { code: 1, line: `brief: could not resolve a discussion category on ${slug}; nothing posted` };
-  const url = await create(slug, found.id, title, bodyFile);
-  if (!url) return { code: 1, line: `brief: ${title} could not be posted to ${slug}; nothing posted` };
+  const category = await resolveCategory(slug, BRIEF_CATEGORY);
+  if (category.found === null) return { code: 1, line: `brief: could not resolve a discussion category on ${slug}: ${category.why}; nothing posted` };
+  const { url, why } = await create(slug, category.found.id, title, bodyFile);
+  if (url === null) return { code: 1, line: `brief: ${title} could not be posted to ${slug}: ${why}; nothing posted` };
   return { code: 0, line: `brief: posted ${title} → ${url}` };
 };
 

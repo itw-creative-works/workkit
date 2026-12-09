@@ -17,7 +17,7 @@ const {
   repoSlug, commitsByIssue, commitsByLine, thanksResolver, fill, defaultRange,
 } = require('../changelog/changelog-links');
 const { isSemver } = require('./semver');
-const { callerPending } = require('./caller');
+const { CALLER, callerPending } = require('./caller');
 const {
   expandWorkspaces, PlanError, npmEnd,
 } = require('./plan');
@@ -296,9 +296,8 @@ const release = (root, { version, keep, dryRun, date }) => {
     throw new ReleaseError(`release: git cannot read the range ${range} in ${root}; nothing was written.`);
   }
   // A release commit below a later caller commit is one GitHub refuses the job's token.
-  const pending = callerPending(root);
-  if (pending.length > 0) {
-    throw new ReleaseError(`release: changes to ${pending.join(', ')} are not committed; commit the caller before the release commit; nothing was written.`);
+  if (callerPending(root)) {
+    throw new ReleaseError(`release: changes to ${CALLER} are not committed; commit the caller before the release commit; nothing was written.`);
   }
   // The commit links are relative and need no remote; the handle needs a
   // GitHub one, and without it the entry simply carries no attribution.

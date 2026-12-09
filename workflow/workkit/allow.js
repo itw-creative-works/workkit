@@ -1,8 +1,7 @@
 /**
  * workflow/workkit/allow.js: the allow and ask rules the kit keeps in the
  * global Claude settings, built from the command list alone (no git, gh or npm
- * rule), the retired rules it takes out, and the setup and doctor steps that
- * keep them so.
+ * rule), and the setup and doctor steps that keep them so.
  * Usage: const { keepAllowRules, reportAllowRules } = require('./allow');
  */
 
@@ -25,19 +24,6 @@ const ALLOW_RULES = commandsWith('allow').map(ruleOf);
 // Kept at permissions.ask, one rule per `ask` entry: an ask rule beats an
 // allow rule, in auto mode too, so Claude Code asks at every such call.
 const ASK_RULES = commandsWith('ask').map(ruleOf);
-
-// Rules the kit once kept and every run takes out, spelled as setup wrote them:
-// the ship verb's rule let a deploy through, the checkpoint verb is gone, and the
-// ship worker's git, gh and npm write rules let those writes run in any repo; its
-// read-only rules stay off this list, since the owner may hold the same ones.
-const RETIRED_ALLOW_RULES = [
-  'Bash(workkit ship:*)', 'Bash(workkit checkpoint:*)',
-  'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(git push:*)', 'Bash(git tag:*)',
-  'Bash(git switch:*)', 'Bash(git checkout:*)', 'Bash(git pull:*)',
-  'Bash(gh api repos/*)', 'Bash(gh issue close:*)', 'Bash(gh issue comment:*)', 'Bash(gh issue edit:*)',
-  'Bash(gh pr create:*)', 'Bash(gh pr merge:*)', 'Bash(gh run watch:*)',
-  'Bash(npm publish:*)', 'Bash(npm version:*)', 'Bash(npm run prepare:*)',
-];
 
 const settingsOf = (kit) => `${kit.claudeHome}/settings.json`;
 
@@ -73,45 +59,36 @@ const allowMissing = (kit, key, rules) => {
   return have === null ? null : rules.filter((rule) => !have.includes(rule));
 };
 
-/** The retired rules the settings file still holds; none when it is missing; null when unreadable. */
-const allowRetired = (kit) => {
-  if (!fs.existsSync(settingsOf(kit))) return [];
-  const have = listAt(kit, 'allow');
-  return have === null ? null : RETIRED_ALLOW_RULES.filter((rule) => have.includes(rule));
-};
-
 /**
- * The allow rules missing, the retired ones held and the ask rules missing,
- * or `{ bad }`, the key that holds no list.
- * @returns {{missing: string[], retired: string[], asks: string[]}|{bad: string}}
+ * The allow rules missing and the ask rules missing, or `{ bad }`, the key
+ * that holds no list.
+ * @returns {{missing: string[], asks: string[]}|{bad: string}}
  */
 const allowLists = (kit) => {
   const missing = allowMissing(kit, 'allow', ALLOW_RULES);
   if (missing === null) return { bad: 'allow' };
-  const retired = allowRetired(kit);
-  if (retired === null) return { bad: 'allow' };
   const asks = allowMissing(kit, 'ask', ASK_RULES);
   if (asks === null) return { bad: 'ask' };
-  return { missing, retired, asks };
+  return { missing, asks };
 };
 
 /** The command that puts the rules back: the cloud's setup is `--cloud`. */
 const allowFix = (kit) => (isCloud(kit.env) ? 'workkit setup --cloud' : 'workkit setup');
 
 /**
- * The settings value with the rules added and the retired ones taken out: an
- * allow list with nothing to add is assigned to itself, so its key stays in
- * place; an ask list only when it gains a rule.
+ * The settings value with the rules added: an allow list with nothing to add
+ * is assigned to itself, so its key stays in place; an ask list only when it
+ * gains a rule.
  * @throws {Error} a value the edit cannot index
  */
-const withRules = (value, { missing, retired, asks }) => {
+const withRules = (value, { missing, asks }) => {
   if (value !== null && !isPlain(value)) throw new Error('allow: the settings are not an object');
   const top = value ?? {};
   const old = top.permissions ?? null;
   if (old !== null && !isPlain(old)) throw new Error('allow: permissions is not an object');
   const allow = orEmpty(old?.allow);
   if (!Array.isArray(allow)) throw new Error('allow: permissions.allow is not a list');
-  const permissions = { ...old, allow: [...allow.filter((rule) => !retired.includes(rule)), ...missing] };
+  const permissions = { ...old, allow: [...allow, ...missing] };
   if (asks.length > 0) {
     const ask = orEmpty(permissions.ask);
     if (!Array.isArray(ask)) throw new Error('allow: permissions.ask is not a list');
@@ -122,9 +99,9 @@ const withRules = (value, { missing, retired, asks }) => {
 
 /**
  * setup's step, inside machineLinks: the missing rules appended to
- * permissions.allow and permissions.ask in one write and the retired ones
- * taken out, every other key kept in its order, a file already right never
- * written. The quiet path makes no ~/.claude; a human's run may.
+ * permissions.allow and permissions.ask in one write, every other key kept in
+ * its order, a file already right never written. The quiet path makes no
+ * ~/.claude; a human's run may.
  * @param {object} kit
  * @returns {number} 0
  */
@@ -137,8 +114,8 @@ const keepAllowRules = (kit) => {
     if (!quiet()) warn(`allow: ${nativePath(settings)} is not JSON with a list at permissions.${lists.bad}, so it was left as it is; fix it, then re-run \`${allowFix(kit)}\``);
     return 0;
   }
-  const { missing, retired, asks } = lists;
-  if (missing.length === 0 && asks.length === 0 && retired.length === 0) {
+  const { missing, asks } = lists;
+  if (missing.length === 0 && asks.length === 0) {
     skip(`allow: ${nativePath(settings)} holds the kit's allow rules`);
     return 0;
   }
@@ -148,13 +125,12 @@ const keepAllowRules = (kit) => {
   if (!editJson(settings, (value) => withRules(value, lists), { create: true })) return 0;
   if (missing.length > 0) ok(`allow: added ${missing.join(', ')} to ${nativePath(settings)}`);
   if (asks.length > 0) ok(`allow: added ${asks.join(', ')} to permissions.ask in ${nativePath(settings)}`);
-  if (retired.length > 0) ok(`allow: took the retired ${retired.join(', ')} out of ${nativePath(settings)}`);
   return 0;
 };
 
 /**
- * doctor's lines: one warning per missing allow or ask rule and per retired
- * rule still held, each an item needing attention; nothing when the lists are right.
+ * doctor's lines: one warning per missing allow or ask rule, each an item
+ * needing attention; nothing when the lists are right.
  * @param {object} kit
  * @returns {number} the count of rules warned, 1 for a file that holds no lists
  */
@@ -168,8 +144,7 @@ const reportAllowRules = (kit) => {
   }
   for (const rule of lists.missing) warn(`allow: ${rule} is missing from ${nativePath(settings)}; run \`${fix}\``);
   for (const rule of lists.asks) warn(`allow: ${rule} is missing from permissions.ask in ${nativePath(settings)}; run \`${fix}\``);
-  for (const rule of lists.retired) warn(`allow: ${rule} is a retired kit rule in ${nativePath(settings)}; run \`${fix}\` to take it out`);
-  return lists.missing.length + lists.asks.length + lists.retired.length;
+  return lists.missing.length + lists.asks.length;
 };
 
 module.exports = {

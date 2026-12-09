@@ -14,13 +14,14 @@ const { present } = require('../lib/read');
 const { isDir } = require('../lib/lock');
 const { sayAs, writeErr } = require('../lib/say');
 const {
-  fillCopy, fillIgnored, copyEntry, heldModules, checkOut, worktreeAdd, worktreeRemove,
+  fillCopy, fillIgnored, copyEntry, heldModules, checkOut, worktreeAdd, worktreeRemove, stillListed,
 } = require('../lib/tree-copy');
+const { StuckLink, removeCopy } = require('../lib/remove-copy');
 const { chomp } = require('../../hooks/mods/text.js');
 
 // A job is red.js's: root, snap (null under --head), head, tmp, here, prefix, named,
 // paths and pathsAtTake (NUL-separated, the second none under --head), fail(line) and
-// spelled(path); the place sets its restore on it.
+// spelled(path); the place sets its restore on it, and the restore its stuck.
 
 const say = sayAs('red-proof');
 
@@ -52,7 +53,7 @@ const move = (from, to) => {
   } catch (err) {
     if (err.code !== 'EXDEV') throw err;
     copyEntry(from, to);
-    fs.rmSync(from, { recursive: true, force: true });
+    removeCopy(from);
   }
 };
 
@@ -64,9 +65,6 @@ const attempt = (job, line, step) => {
     return job.fail(line);
   }
 };
-
-/** Removed whole, a missing path no failure. */
-const clear = (p) => fs.rmSync(p, { recursive: true, force: true });
 
 /** The stop for a snapshot whose head or paths cannot be read. */
 const noRecord = (job) => job.fail(`the snapshot at ${job.spelled(job.snap)} records no head or no paths`);
@@ -127,7 +125,7 @@ const trimNamed = (job, copy, top, rel, held, has) => {
     const sub = `${rel}/${name}`;
     if (held.includes(sub)) continue;
     if (!has(sub)) {
-      attempt(job, `could not clear ${sub} in the copy`, () => clear(path.join(copy, sub)));
+      attempt(job, `could not clear ${sub} in the copy`, () => removeCopy(path.join(copy, sub)));
     } else if (realDir(path.join(copy, sub))) {
       trimNamed(job, copy, top, sub, held, has);
     }
@@ -143,7 +141,7 @@ const matchNamed = (job, copy, has) => {
   const held = attempt(job, `could not list the package node_modules folders of ${job.spelled(job.root)}`, () => heldModules(job.root));
   for (const rel of job.named.filter(Boolean)) {
     if (!has(rel)) {
-      attempt(job, `could not clear ${rel} in the copy`, () => clear(path.join(copy, rel)));
+      attempt(job, `could not clear ${rel} in the copy`, () => removeCopy(path.join(copy, rel)));
     } else if (realDir(path.join(copy, rel))) {
       trimNamed(job, copy, rel, rel, held, has);
     }
@@ -160,12 +158,12 @@ const layLive = (job, copy, changed) => {
     if (realDir(live)) {
       if (realDir(at)) continue;
       attempt(job, `could not make the folder ${rel} in the copy`, () => {
-        clear(at);
+        removeCopy(at);
         fs.mkdirSync(at, { recursive: true });
       });
       continue;
     }
-    attempt(job, `could not clear ${rel} in the copy`, () => clear(at));
+    attempt(job, `could not clear ${rel} in the copy`, () => removeCopy(at));
     if (!present(live)) continue;
     attempt(job, `could not make the folder for ${rel} in the copy`, () => fs.mkdirSync(path.dirname(at), { recursive: true }));
     attempt(job, `could not copy ${rel} into the copy`, () => copyEntry(live, at));
@@ -174,14 +172,20 @@ const layLive = (job, copy, changed) => {
 
 /**
  * A detached worktree of HEAD at `dir`, nothing checked out; its removal is
- * the job's restore, set before the add.
+ * the job's restore, set before the add. A link in it that will not unlink
+ * leaves it whole, the error on `job.stuck` for red.js's finish.
  * @returns {function(): boolean} the restore
  */
 const addWorktree = (job, dir) => {
   let added = false;
   const restore = () => {
-    if (added && !worktreeRemove(job.root, dir)) {
-      say(`git still lists the removed worktree ${job.spelled(dir)} (run git -C ${job.spelled(job.root)} worktree prune)`);
+    try {
+      if (added && !worktreeRemove(job.root, dir)) {
+        say(stillListed(job.spelled(dir), job.spelled(job.root)));
+      }
+    } catch (err) {
+      if (!(err instanceof StuckLink)) throw err;
+      job.stuck = err;
     }
     added = false;
     return true;
@@ -235,7 +239,7 @@ const copyPlace = (job) => {
   // first, so the fill lays each down on a clean spot even where it changed
   // between file and folder.
   for (const rel of entriesOf(Buffer.concat([then, since.stdout]))) {
-    attempt(job, `could not clear ${rel} in the copy`, () => clear(path.join(copy, rel)));
+    attempt(job, `could not clear ${rel} in the copy`, () => removeCopy(path.join(copy, rel)));
   }
   try {
     fillCopy(path.join(job.snap, 'tree'), job.root, copy);
@@ -297,7 +301,8 @@ const headSource = (job) => {
  * The live tree with each named path's live version moved under the run
  * folder's `live/` and its source's version put in its place (none where the
  * source lacks it): headSource's worktree under --head, else the snapshot's
- * tree/. Restore puts every live version back, once, then removes that worktree.
+ * tree/. Restore puts every live version back, once, then removes that worktree,
+ * and `live/` once every version is back.
  * @param {object} job red.js's job
  * @returns {{dir: string, restore: function(): boolean}} the caller's own folder; restore answers false when a path could not be put back
  */
@@ -317,9 +322,9 @@ const livePlace = (job) => {
       const back = present(kept);
       if (!back && !absent) continue;
       try {
-        clear(at);
+        removeCopy(at);
         if (back) move(kept, at);
-        else if (made) clear(made);
+        else if (made) removeCopy(made);
       } catch {
         say(back
           ? `could not put ${rel} back; its live version is at ${job.spelled(job.tmp)}/live/${rel}`
@@ -328,6 +333,9 @@ const livePlace = (job) => {
       }
     }
     if (before) before();
+    // Every live version is back, so live/ holds only empty folders: it goes, and
+    // a run folder kept for a stuck link is the sweep's to retry (lib/proof-dir.js).
+    if (whole) removeCopy(path.join(job.tmp, 'live'));
     return whole;
   };
   job.restore = restore;

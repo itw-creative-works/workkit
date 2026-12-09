@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DAY_MS } = require('./lock');
-const { removeCopy } = require('./tree-copy');
+const { removeCopy } = require('./remove-copy');
 const { cacheDirOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 

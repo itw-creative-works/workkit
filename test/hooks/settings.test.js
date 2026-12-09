@@ -63,7 +63,7 @@ describe('settings: a key set in neither file', () => {
   });
 
   test('reads the manager block of the kit defaults: rewrite, on, and its three tiers', async () => {
-    const s = await view(world({ repo: { enabled: true }, user: { version: 1 } }));
+    const s = await view(world({ repo: { enabled: true }, user: {} }));
     assert.deepStrictEqual(s.manager, { mode: 'rewrite', enabled: true, tiers: { frontier: 'fable', workhorse: 'opus', fast: 'sonnet' } }, 'manager');
   });
 });
@@ -138,7 +138,6 @@ describe('settings: enabled is the repo file\'s alone', () => {
     const user = { enabled: true };
     assert.strictEqual((await view(world({ user }))).enabled, false, 'no repo file');
     assert.strictEqual((await view(world({ user, repo: {} }))).enabled, false, 'a repo file with no enabled key');
-    assert.strictEqual((await view(world({ user, repo: { version: 1 } }))).enabled, false, 'a repo file with only a version');
     assert.strictEqual((await view(world({ user }), null)).enabled, false, 'no repo');
   });
 
@@ -229,12 +228,12 @@ describe('settings: findingsOn and findingsRoute over the merged view', () => {
     const { findingsOn } = mods('settings');
     assert.strictEqual(findingsOn(await view(world({ user: { findings: { file: true } } }))), true, 'true reads on');
     assert.strictEqual(findingsOn(await view(world({ user: { findings: { file: false } } }))), false, 'false reads off');
-    assert.strictEqual(findingsOn(await view(world({ user: { version: 1 } }))), false, 'an absent key reads off');
+    assert.strictEqual(findingsOn(await view(world({ user: {} }))), false, 'an absent key reads off');
   });
 
   test('findingsRoute: off and absent both name the chat route, on files a status:inbox issue', async () => {
     const { findingsRoute } = mods('settings');
-    for (const user of [{ findings: { file: false } }, { version: 1 }]) {
+    for (const user of [{ findings: { file: false } }, {}]) {
       const said = findingsRoute(await view(world({ user })));
       assert.ok(said.includes('chat under 🧭 Findings') && said.includes('file or drop'), `the chat route, got: ${said}`);
       assert.ok(!said.includes('status:inbox'), `files nothing, got: ${said}`);

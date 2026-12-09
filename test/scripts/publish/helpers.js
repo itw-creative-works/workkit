@@ -19,6 +19,8 @@ const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const REPO_ROOT = path.join(__dirname, '..', '..', '..');
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 const git = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+// gh's stderr refusing the teardown's Pages DELETE (`pages: 'refused'`).
+const PAGES_DELETE_REFUSED = 'gh: Must have admin rights to Repository. (HTTP 403)';
 
 /**
  * A project's `omega` stand-in, in `<project>/node_modules/.bin`: it records
@@ -121,8 +123,8 @@ const copyWorld = seeded((seed, { branch, home, roster }) => {
  * `npm install` exits 0 and still leaves nothing that can build. `buildFails`
  * makes the build exit non-zero. `roster` is repo folder names to register,
  * each a real opted-in git repo. `publish` is the owner's `site.publish` switch,
- * on by default. `pages` is the teardown's Pages answer (`configured` or the
- * `none` 404). `branch` is the home repo's default branch, not always `main`.
+ * on by default. `pages` is the teardown's Pages answer (`configured`, the
+ * `none` 404, or `refused`, PAGES_DELETE_REFUSED on stderr). `branch` is the home repo's default branch, not always `main`.
  */
 const mkWorld = ({
   tooling = true, buildFails = false, siteUrl = null, home = true, roster = [],
@@ -177,12 +179,14 @@ const mkWorld = ({
     ...(pages === 'none'
       ? ["process.stderr.write('gh: Not Found (HTTP 404)\\n');", 'process.exitCode = 1;']
       : []),
+    ...(pages === 'refused'
+      ? [`if (process.argv.includes('DELETE')) { process.stderr.write(${JSON.stringify(`${PAGES_DELETE_REFUSED}\n`)}); process.exitCode = 1; }`]
+      : []),
   ].join('\n'));
 
   // The site options are the user's and live beside the roster: the clone
   // below is engine territory and carries nothing hand-written.
   const settings = {
-    version: 1,
     site: { repo: home ? 'owner/workkit' : null, publish: publishOn, url: siteUrl },
   };
   fs.writeFileSync(path.join(workflowHome, 'settings.json'), `${JSON.stringify(settings, null, 2)}\n`);
@@ -193,7 +197,7 @@ const mkWorld = ({
   if (roster.length) {
     const registered = {};
     for (const name of roster) registered[gitPath(path.join(root, 'repos', name))] = { registered: '2026-07-29' };
-    fs.writeFileSync(path.join(workflowHome, '.repos.json'), `${JSON.stringify({ version: 1, repos: registered }, null, 2)}\n`);
+    fs.writeFileSync(path.join(workflowHome, '.repos.json'), `${JSON.stringify({ repos: registered }, null, 2)}\n`);
   }
 
   // Native, as the publish's node reads it.
@@ -288,5 +292,5 @@ const readJson5 = (file) => JSON.parse(JSON.stringify(
 
 module.exports = {
   REPO_ROOT, cleanup, git, omegaStub, copyEngine, mkTowerRemote, mkWorld, pathWithout, publishArgv, publish, setSite, fromPages,
-  onMain, readJson5,
+  onMain, readJson5, PAGES_DELETE_REFUSED,
 };

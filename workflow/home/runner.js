@@ -41,22 +41,18 @@ const runnerList = (kit) => {
   return Array.isArray(pairs) ? pairs : [];
 };
 
-// The runner's files outside `brief/` a kit once seeded and no longer lists.
-const RETIRED_OUTSIDE = ['.github/workflows/brief.yml'];
-
 /**
- * The files under the clone's `brief/` the given pairs do not name, and each
- * RETIRED_OUTSIDE file the clone still holds: the seed removes them and the
- * doctor counts them. No link is followed, which keeps the walk inside the clone.
+ * The files under the clone's `brief/` the given pairs do not name: the seed
+ * removes them and the doctor counts them. No link is followed, which keeps
+ * the walk inside the clone.
  * @param {Array<[string, string]>} pairs
  * @returns {string[]} the files' paths
  */
 const runnerRetired = (pairs) => {
   const home = towerDir();
   const kept = new Set(pairs.map(([, dest]) => dest));
-  const outside = RETIRED_OUTSIDE.filter((rel) => !kept.has(rel) && isFile(path.join(home, rel))).map((rel) => path.join(home, rel));
-  if (!isDir(path.join(home, 'brief'))) return outside;
-  return [...filesUnder(path.join(home, 'brief')).filter((found) => !kept.has(relSlashed(home, found))), ...outside];
+  if (!isDir(path.join(home, 'brief'))) return [];
+  return filesUnder(path.join(home, 'brief')).filter((found) => !kept.has(relSlashed(home, found)));
 };
 
 /** Each emptied folder under `root` removed, deepest first; a folder that is not empty stays. */
@@ -132,7 +128,7 @@ const seedRunner = async () => {
     if (copied.written === null) return false;
     let changed = copied.written;
     let removed = 0;
-    // Only `brief/`, engine territory, and RETIRED_OUTSIDE are pruned. A missing
+    // Only `brief/`, engine territory, is pruned. A missing
     // source is a list naming a file the commit lacks, so the prune waits: a
     // file the list dropped may still be one the committed scripts require.
     if (copied.missing.length === 0) {

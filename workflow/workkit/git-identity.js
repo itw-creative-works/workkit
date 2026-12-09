@@ -11,6 +11,7 @@ const { isCloud } = require('../lib/cloud');
 const { gitIn } = require('../lib/git');
 const { nativePath } = require('../lib/platform');
 const { claudeIdentity, identOf, spellIdentity } = require('../../hooks/mods/commit-attribution.js');
+const { errLine } = require('../lib/say');
 const { ghAccount } = require('./install');
 
 // The variables that outrank every git config file for each identity a commit carries.
@@ -67,9 +68,6 @@ const readIdentity = (kit) => {
 /** The identity found, for a line: the Claude one, else `unset`. */
 const foundOf = (read) => (read.claude === null ? 'unset' : spellIdentity(read.claude));
 
-/** The first line of a failed git call's stderr. */
-const failureOf = (res) => (res.stderr || '').trim().split('\n')[0] || `exit ${res.status}`;
-
 /**
  * What outranks the global config after the write: each identity variable
  * set for an identity still Claude or unset, else the file each key still not
@@ -109,16 +107,16 @@ const gitIdentity = (kit) => {
     return 0;
   }
   const old = foundOf(before);
-  const account = ghAccount(kit);
+  const { account, why } = ghAccount(kit);
   if (account === null) {
-    warn(`git identity: ${old}, and the gh login could not be read; commits in a repo with commit.attribution false bounce until git's user.name and user.email are set (run \`workkit setup --cloud\` once gh answers)`);
+    warn(`git identity: ${old}, and the gh login could not be read: ${why}; commits in a repo with commit.attribution false bounce until git's user.name and user.email are set (run \`workkit setup --cloud\` once gh answers)`);
     return 1;
   }
   const wanted = accountIdentity(account);
   for (const [key, value] of [['user.name', wanted.name], ['user.email', wanted.email]]) {
     const res = git(kit, ['config', '--global', key, value]);
     if (res.status !== 0) {
-      warn(`git identity: the global write failed: ${failureOf(res)}`);
+      warn(`git identity: the global write failed: ${errLine(res, `exit ${res.status}`)}`);
       return 1;
     }
   }

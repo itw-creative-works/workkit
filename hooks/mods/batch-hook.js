@@ -1,9 +1,9 @@
 /**
  * hooks/mods/batch-hook.js: workflow:batch's gatherers around the plan's rules
  * (batch.js): the session's marker, kept at its start and each prompt and emptied
- * at its end; the prompt's line and the stop check; the journal feed and the start's
- * catch-up, which a prompt also runs once the last is past REFRESH_MS, handed to
- * the feed program (workflow/batch/feed.js). It writes no plan.
+ * at its end; the prompt's line and the stop check; the journal feed and the
+ * prompt's catch-up, run once the last is past REFRESH_MS, handed to the feed
+ * program (workflow/batch/feed.js). It writes no plan.
  */
 
 import { contextLine, journalEvents, planOf, planPath, stopNote } from './batch.js';
@@ -62,13 +62,13 @@ export async function batchRoot(io) {
   return root && (await rootOptedIn(root, io.read)) ? root : null;
 }
 
-// Whether the plan at a repo root reads and holds no batch; a plan that does
-// not read is not empty, so the feed program runs and says why.
-async function planEmpty(read, root) {
+// The plan at a repo root (readPlan), or null for a plan that does not read:
+// the feed program's `start` says why.
+async function planOrNull(read, root) {
   try {
-    return (await readPlan(read, root)).batches.length === 0;
+    return await readPlan(read, root);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -89,30 +89,25 @@ async function stale(io, env, root, ms) {
 }
 
 /**
- * The session's start: its marker holds the repo root (markHome), then, when
- * the plan holds a batch or does not read, the feed program's `start` brings
- * it up to date from GitHub, the refresh marker written first with the clock's
- * time; each of its notes is one owner line (feed).
+ * The session's start: its marker holds the repo root (markHome), and nothing
+ * else runs; the catch-up is the first prompt's (batchPromptGather).
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
- * @param {string|undefined} session the event's session id; none runs nothing
+ * @param {string|undefined} session the event's session id; none writes nothing
  * @param {string} root the opted-in repo root (batchRoot)
  * @returns {Promise<null>}
  */
 export async function batchStartGather(io, env, session, root) {
-  if (!session) return null;
-  await markHome(io, env, session, root);
-  if (await planEmpty(io.read, root)) return null;
-  await markFresh(io, env, root, await io.now());
-  await feed(io, env, { op: 'start', home: root, session }, LONG_RUN_MS);
+  if (session) await markHome(io, env, session, root);
   return null;
 }
 
 /**
- * A prompt's context line (contextLine), or null for an empty plan, the
- * session's marker kept first (markHome). While the plan holds a batch, a complete
- * one included, a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's
- * time and the feed's `start` is waited for up to READER_LIMIT_MS: the line is the plan after it.
+ * A prompt's context line (contextLine), the session's marker kept first (markHome); the
+ * session's catch-up, from its first prompt on. An empty plan is null, no clock read; else a
+ * refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time and the feed's
+ * `start` is waited for up to READER_LIMIT_MS: the line is the plan after it, read again.
+ * A plan that does not read is no line (planOrNull).
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -121,13 +116,15 @@ export async function batchStartGather(io, env, session, root) {
  */
 export async function batchPromptGather(io, env, session, root) {
   if (session) await markHome(io, env, session, root);
-  const line = contextLine(await readPlan(io.read, root));
-  if (line === null) return null;
+  let plan = await planOrNull(io.read, root);
+  if (plan?.batches.length === 0) return null;
   const ms = await io.now();
-  if (!(await stale(io, env, root, ms))) return line;
-  await markFresh(io, env, root, ms);
-  await feed(io, env, { op: 'start', home: root, session: session ?? null }, READER_LIMIT_MS);
-  return contextLine(await readPlan(io.read, root));
+  if (await stale(io, env, root, ms)) {
+    await markFresh(io, env, root, ms);
+    await feed(io, env, { op: 'start', home: root, session: session ?? null }, READER_LIMIT_MS);
+    plan = await planOrNull(io.read, root);
+  }
+  return plan === null ? null : contextLine(plan);
 }
 
 /**

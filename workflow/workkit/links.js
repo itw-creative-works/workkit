@@ -179,31 +179,15 @@ const pathLine = (kit, mode) => {
   return `command: ${dir} is not on your PATH; add it to your shell rc:\n    export PATH="$HOME/.local/bin:$PATH"`;
 };
 
-// The command's old entry, the shell one, below a kit's root.
-const OLD_ENTRY = '/workflow/workkit.sh';
-
 /**
- * The entry the command link should name: a link to a workkit clone's old
- * workkit.sh, where that clone outranks this kit, keeps its clone and names
- * the clone's workkit.js; any other names this kit's.
- */
-const commandTarget = (kit) => {
-  const current = readLink(kit.binLink);
-  if (current === null || !slashed(current).endsWith(OLD_ENTRY)) return kit.files.entry;
-  const clone = current.slice(0, -OLD_ENTRY.length);
-  return cloneOutranks(kit.root, clone) ? `${current.slice(0, -'.sh'.length)}.js` : kit.files.entry;
-};
-
-/**
- * ~/.local/bin/workkit → the kit's workkit.js, any link elsewhere (an old
- * workkit.sh's included) repointed, an outranking clone's old one to that
- * clone's workkit.js; then the PATH line when ~/.local/bin is not on PATH.
+ * ~/.local/bin/workkit → the kit's workkit.js, any link elsewhere repointed;
+ * then the PATH line when ~/.local/bin is not on PATH.
  * standards.js --command-link runs this step alone.
  * @param {object} kit
  * @returns {number} 0
  */
 const linkCommand = (kit) => {
-  if (keepBinLink(kit, commandTarget(kit), kit.binLink, 'command') !== 0) return 0;
+  if (keepBinLink(kit, kit.files.entry, kit.binLink, 'command') !== 0) return 0;
   const line = pathLine(kit);
   if (line !== null) info(line);
   return 0;

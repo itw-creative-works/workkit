@@ -11,6 +11,7 @@ const { isDir, isFile } = require('../lib/lock');
 const { filesUnder } = require('../lib/read');
 const { nativePath, relSlashed } = require('../lib/platform');
 const { escapeRegex } = require('../lib/regex');
+const { StuckLink, removeCopy } = require('../lib/remove-copy');
 const { withScratch } = require('../lib/scratch');
 const { ok, skip, warn } = require('../lib/voice');
 const { towerDir } = require('../user-dir');
@@ -23,10 +24,6 @@ const { downgrades, stampFolders, stampWrite } = require('./stamp');
 // `.DS_Store`, matched by name at every depth. One list for the seed and the
 // sync on both sides, so they agree on what the project is.
 const TOWER_APP_EXCLUDE = ['node_modules', 'package-lock.json', '.omega', '.cache', '.temp', 'dist', '.env', '.env.*', 'logs', '.claude', '.git', '.DS_Store'];
-
-// Top-level folders earlier app layouts shipped before the sync's stamp kept a
-// list of its own; the sync retires them whole where the app lacks them.
-const TOWER_APP_RETIRED = ['apps'];
 
 // The gitignore's own `!` lines, root names only: what the exclusions would
 // take that the copy still needs.
@@ -215,8 +212,8 @@ const syncIn = (from, app, home, tmp) => {
 
 /**
  * What the app retired, out: inside its own top-level folders, then each
- * whole folder the last sync recorded or an older layout shipped that the app
- * dropped. The root is shared with other steps, and emptied folders stay.
+ * whole folder the last sync recorded that the app dropped. The root is shared
+ * with other steps, and emptied folders stay.
  * @returns {{rc: number, removed: number, synced: string[]}}
  */
 const retire = (from, home) => {
@@ -237,13 +234,14 @@ const retire = (from, home) => {
     }
   }
   // A plain undotted name only, so no stamp line reaches outside those folders.
-  for (const name of [...stampFolders(), ...TOWER_APP_RETIRED]) {
+  for (const name of stampFolders()) {
     if (!name || name.startsWith('.') || name.includes('/') || excluded(name)) continue;
     if (isDir(path.join(from, name)) || !isDir(path.join(home, name))) continue;
     try {
-      fs.rmSync(path.join(home, name), { recursive: true, force: true });
-    } catch {
-      warn(`sync: could not remove the retired folder ${name} from ${nativePath(home)}`);
+      removeCopy(path.join(home, name));
+    } catch (err) {
+      if (err instanceof StuckLink) warn(`sync: ${err.kept(path.join(home, name), nativePath)}`);
+      else warn(`sync: could not remove the retired folder ${name} from ${nativePath(home)}`);
       return { rc: 3, removed, synced };
     }
     removed += 1;
@@ -301,5 +299,5 @@ const sync = () => {
 };
 
 module.exports = {
-  TOWER_APP_EXCLUDE, TOWER_APP_RETIRED, TOWER_APP_KEEP, excluded, appFolders, sameBytes, manifestsOf, seed, sync,
+  TOWER_APP_EXCLUDE, TOWER_APP_KEEP, excluded, appFolders, sameBytes, manifestsOf, seed, sync,
 };

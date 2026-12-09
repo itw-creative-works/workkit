@@ -64,11 +64,14 @@ function realGh(self, env) {
 function handOver(gh, args, env, { onHeld, onExit } = {}) {
   const run = require('../lib/run');
   const { childEnd } = require('../lib/child-end');
-  // One sync run from the spawn to onHeld: no signal is handled in between, so
-  // the caller's handlers give way to the wait's with no gap and no overlap.
-  const child = run.spawn(gh, args, { stdio: 'inherit', env: env });
-  if (onExit) child.once('exit', onExit);
-  const ended = childEnd(child);
+  // One sync run from the wait's hold through the spawn to onHeld: no signal
+  // is handled in between, so the caller's handlers give way to the wait's
+  // with no gap and no overlap.
+  const ended = childEnd(() => {
+    const child = run.spawn(gh, args, { stdio: 'inherit', env: env });
+    if (onExit) child.once('exit', onExit);
+    return child;
+  });
   if (onHeld) onHeld();
   return ended.then((end) => end.code);
 }

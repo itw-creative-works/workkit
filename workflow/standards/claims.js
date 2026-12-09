@@ -49,7 +49,7 @@ const sweepStaleClaims = (run) => {
     'issue', 'list', '--state', 'open', '--label', CLAIM_LABEL, '--json', 'number,updatedAt,labels', '--limit', '1000',
   ]);
   if (!read.ok) {
-    flag(run, `claims: could not list the issues carrying ${CLAIM_LABEL}; every claim is left in place`);
+    flag(run, `claims: could not list the issues carrying ${CLAIM_LABEL}: ${ghSaid(read)}; every claim is left in place`);
     return;
   }
   const cutoff = Date.now() - CLAIM_STALE_SECONDS * 1000;
@@ -102,7 +102,7 @@ const flipClaimedSpecced = (run) => {
     'issue', 'list', '--state', 'open', '--label', CLAIM_LABEL, '--json', 'number,labels', '--limit', '1000',
   ]);
   if (!read.ok) {
-    flag(run, `claims: could not list the issues carrying ${CLAIM_LABEL}; nothing was flipped`);
+    flag(run, `claims: could not list the issues carrying ${CLAIM_LABEL}: ${ghSaid(read)}; nothing was flipped`);
     return;
   }
   const claimed = issuesOf(read.list)

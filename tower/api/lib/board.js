@@ -10,6 +10,7 @@
 const path = require('path');
 const { execFileSync } = require('../../../workflow/lib/run');
 const { readJsonOrNull } = require('../../../workflow/lib/read');
+const { GH_MISSING } = require('../../../hooks/mods/gh.js');
 
 // The sweep's pure half, shared with the published dashboard. An ES module,
 // reached by the relative path the cloud brief's runner preserves.
@@ -165,7 +166,7 @@ const startSweep = (repos, opts = {}) => {
     // failure, since `gh auth status` would be a network round trip every poll.
     exec('gh', ['--version']);
   } catch {
-    return settled({ ok: false, reason: 'gh not found', issues: [], repos: [] });
+    return settled({ ok: false, reason: GH_MISSING, issues: [], repos: [] });
   }
 
   const withSlug = (repos || []).filter((r) => r && typeof r.slug === 'string' && r.slug.includes('/'));

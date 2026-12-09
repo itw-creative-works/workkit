@@ -12,7 +12,7 @@ const {
   IS_WINDOWS, gitPath, samePath, skipWithoutModes,
 } = require('../../lib/platform');
 const {
-  SCRIPT, cleanup, rosterOf, makeRepo, runScript,
+  SCRIPT, cleanup, rosterOf, makeRepo, makeGhStub, runScript, finishedPid,
 } = require('./helpers');
 const { settingsAt } = require('../../../workflow/lib/settings');
 
@@ -41,7 +41,7 @@ describe('standards.js: participation', () => {
   });
 
   test('a file with no enabled answer offers to enable and heals nothing', () => {
-    for (const [what, settings] of [['an empty file', ''], ['an empty object', '{}\n'], ['a version alone', '{ "version": 1 }\n']]) {
+    for (const [what, settings] of [['an empty file', ''], ['an empty object', '{}\n']]) {
       const repo = makeRepo({ settings });
       const { code, output } = runScript(repo);
       assert.strictEqual(code, 0, `${what}: exit 0`);
@@ -55,10 +55,9 @@ describe('standards.js: participation', () => {
   });
 
   test('a file with no enabled answer, declined on this machine: silent, untouched', () => {
-    const repo = makeRepo({ settings: '{ "version": 1 }\n' });
+    const repo = makeRepo({ settings: '{}\n' });
     const home = mkTmp('wf-std-');
     fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
-      version: 1,
       repos: { [gitPath(fs.realpathSync(repo))]: 'declined' },
     }, null, 2));
     assert.strictEqual(stateOf(repo, { workflowHome: home }), 'declined', 'state');
@@ -70,7 +69,7 @@ describe('standards.js: participation', () => {
   });
 
   test('enabled: false heals nothing and says nothing', () => {
-    const repo = makeRepo({ settings: '{ "version": 1, "enabled": false }\n' });
+    const repo = makeRepo({ settings: '{ "enabled": false }\n' });
     const { code, output: stdout } = runScript(repo);
     assert.strictEqual(code, 0, 'exit 0');
     assert.strictEqual(stdout, '', `the project turned it off on purpose, got: ${stdout}`);
@@ -171,7 +170,7 @@ describe('standards.js: participation', () => {
     const repo = makeRepo({ settings: null });
     const home = mkTmp('wf-std-');
     const file = path.join(home, 'settings.json');
-    fs.writeFileSync(file, JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: true, url: null } }));
+    fs.writeFileSync(file, JSON.stringify({ site: { repo: 'owner/workkit', publish: true, url: null } }));
     runScript(repo, { args: ['--state'], workflowHome: home });
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.strictEqual(parsed.site.publish, true, 'what the owner typed survives');
@@ -196,7 +195,7 @@ describe('standards.js: participation', () => {
       assert.strictEqual(/^[A-Za-z]:/.test(named), IS_WINDOWS, `${broken}: the native spelling, got: ${named}`);
       assert.strictEqual(fs.readFileSync(file, 'utf8'), broken, `${broken}: the file is left as typed`);
     }
-    for (const fine of ['', '{"version": 1}']) {
+    for (const fine of ['', '{}']) {
       fs.writeFileSync(file, fine);
       const { output } = runScript(repo, { workflowHome: home });
       assert.doesNotMatch(output, warning, `${JSON.stringify(fine)}: no warning, got: ${output}`);
@@ -215,7 +214,6 @@ describe('standards.js: participation', () => {
     const file = path.join(home, '.repos.json');
     assert.ok(fs.existsSync(file), 'the roster file exists');
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.strictEqual(parsed.version, 1, 'seeded with a version');
     const root = fs.realpathSync(repo);
     assert.strictEqual(parsed.repos[gitPath(root)], 'declined', 'keyed by the absolute repo root');
     const settings = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
@@ -227,7 +225,6 @@ describe('standards.js: participation', () => {
     const repo = makeRepo({ settings: null });
     const home = mkTmp('wf-std-');
     const seeded = {
-      version: 1,
       editor: 'code',
       nested: { keep: ['me', 1] },
       repos: { '/some/other/repo': 'declined' },
@@ -265,12 +262,23 @@ describe('standards.js: participation', () => {
   });
 
   test('--enable flips an existing enabled: false back on', () => {
-    const repo = makeRepo({ settings: '{ "version": 1, "enabled": false, "keep": "me" }\n' });
+    const repo = makeRepo({ settings: '{ "enabled": false, "keep": "me" }\n' });
     runScript(repo, { args: ['--enable'] });
     const parsed = JSON.parse(fs.readFileSync(path.join(repo, W, 'settings.json'), 'utf8'));
     assert.strictEqual(parsed.enabled, true, 'flipped');
     assert.strictEqual(parsed.keep, 'me', 'other repo settings survive');
     cleanup(repo);
+  });
+
+  test('a temp file a killed write of the settings file left, its process gone, is removed with a line', () => {
+    const repo = makeRepo({ settings: '{ "enabled": true }\n' });
+    const stub = makeGhStub();
+    const name = `settings.json.tmp.${finishedPid()}`;
+    fs.writeFileSync(path.join(repo, W, name), '{ "enabled": true }\n');
+    const { output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(fs.existsSync(path.join(repo, W, name)), false, `the temp removed, got: ${output}`);
+    assert.ok(output.includes(`settings: removed ${W}/${name}, a temp file an interrupted write left`), `and said, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
   });
 
   test('a settings file that cannot be read answers unreadable, and the heal writes nothing', { skip: skipWithoutModes('a mode-000 file is still readable') }, () => {

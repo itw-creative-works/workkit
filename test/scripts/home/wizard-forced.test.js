@@ -7,6 +7,7 @@ const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
+const { RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
 const {
   cleanup, mkRemote, mkWorld, inHome, runHomeSteps,
 } = require('./helpers');
@@ -66,7 +67,7 @@ describe('workflow/home: the wizard, forced', () => {
     const world = mkWorld({ login: '' });
     const hard = forced(world);
     assert.strictEqual(hard.code, 1, `forced: exit 1, got: ${hard.out}`);
-    assert.match(hard.out, /gh auth login/, `forced: it prints the fix, got: ${hard.out}`);
+    assert.ok(hard.out.includes(`home: gh could not say who you are: ${RETURNED_NOTHING}; run \`gh auth login\``), `forced: why, never a cause gh did not give, then the fix, got: ${hard.out}`);
     const soft = inHome(world, ['setup']);
     assert.strictEqual(soft.code, 0, `unforced: exit 0, got: ${soft.out}`);
     assert.match(soft.out, /gh auth login/, `unforced: the same fix, got: ${soft.out}`);

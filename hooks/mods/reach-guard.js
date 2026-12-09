@@ -20,6 +20,7 @@ import { crewRecordPath, editPass, heldPass } from './markers.js';
 import { ghRepoIsHere, repoSlug } from './optin.js';
 import { giveBack, linesOf, shipCovers, spendRepo } from './owner-pass.js';
 import { isPlain, parseJson, repoSettingsFile, rootSettings } from './settings.js';
+import { firstErrLine } from './text.js';
 import { repoRoute, THREADS_ROUTE } from '../../workflow/identity/argv.js';
 import { inReach } from '../../workflow/lib/reach.js';
 
@@ -79,8 +80,7 @@ export function nodeReposOf(ran, ids) {
   const answer = parseJson(ran.stdout);
   const errors = Array.isArray(answer?.errors) ? answer.errors : [];
   if (!isPlain(answer?.data) || errors.some((error) => error?.type !== 'NOT_FOUND')) {
-    const why = String(ran.stderr ?? '').trim().split('\n')[0] || `exit ${ran.exitCode}`;
-    return { slugs: [], failed: why };
+    return { slugs: [], failed: firstErrLine(ran.stderr, `exit ${ran.exitCode}`) };
   }
   const slugs = ids.map((_, i) => nodeRepo(answer.data[`n${i}`])).filter((slug) => typeof slug === 'string' && slug !== '');
   return { slugs: slugs.filter((slug, i) => slugs.findIndex((s) => ghRepoIsHere(s, slug)) === i), failed: null };

@@ -3,8 +3,9 @@
 # default branch, the job granting contents and actions write,
 #   uses: itw-creative-works/workkit/.github/workflows/release.yml@main
 # and the kit's own repo by path (./.github/workflows/release.yml), from the commit under test.
-# The logic is the kit's .github/scripts/ci-release.js, run from a clone of the kit's main
-# (in the kit's own repo, a worktree of the commit under test):
+# The logic is the kit's .github/scripts/ci-release.js, run from the kit the kit's
+# workkit-kit action places at $RUNNER_TEMP/workkit-kit (main's kit, in the kit's own repo
+# the commit under test):
 # a release per release commit the push brought, then a dispatch of every workflow
 # on `release`, since a release this job's token makes starts none.
 name: release
@@ -26,13 +27,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      # Outside the workspace, and the kit's own repo told by its file, as ci.yml does both.
-      - name: Fetch the workkit kit
-        if: ${{ hashFiles('workflow/workkit.js') == '' }}
-        run: git clone --depth 1 https://github.com/itw-creative-works/workkit.git "$RUNNER_TEMP/workkit-kit"
-      - name: The kit under test
-        if: ${{ hashFiles('workflow/workkit.js') != '' }}
-        run: git worktree add --detach "$RUNNER_TEMP/workkit-kit"
+      - name: The workkit kit
+        uses: $/.github/actions/workkit-kit
       - uses: actions/setup-node@v5
         with:
           node-version: lts/*

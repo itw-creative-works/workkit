@@ -61,15 +61,12 @@ const newRun = () => {
  */
 const heal = async (run) => {
   const { ensureEngineLink } = require('./standards/engine-link');
-  const { registerInRoster, reportUserSettings, removeVersionStamp } = require('./standards/state');
+  const { registerInRoster, reportUserSettings, removeSettingsTemps } = require('./standards/state');
   const { ensureWorkflowIgnored, ensureGitignoreBasics, ensureLocalFile } = require('./standards/gitignore');
   const { ensureGitHooks } = require('./standards/githooks');
-  const { removeTopLogs } = require('./standards/logs');
-  const { moveAgentsScratch } = require('./standards/agents-move');
   const { SESSION_FILE } = require('../hooks/mods/settings.js');
   const { ensureIssueForms } = require('./standards/templates');
   const { ensureCiWorkflow } = require('./standards/checks');
-  const { ensureChangelogSeparator, removeChangelogLinterCopies } = require('./standards/changelog');
   const {
     ensureBranchProtection, readPublicRepo, syncLabels, syncPublicLabels, sweepPublicMirror,
   } = require('./standards/labels');
@@ -80,9 +77,7 @@ const heal = async (run) => {
     ensureEngineLink,
     registerInRoster,
     reportUserSettings,
-    removeVersionStamp,
-    removeTopLogs,
-    moveAgentsScratch,
+    removeSettingsTemps,
     ensureWorkflowIgnored,
     ensureGitignoreBasics,
     ensureGitHooks,
@@ -90,8 +85,6 @@ const heal = async (run) => {
     (each) => ensureLocalFile(each, 'session.md', SESSION_FILE),
     ensureIssueForms,
     ensureCiWorkflow,
-    ensureChangelogSeparator,
-    removeChangelogLinterCopies,
     ensureBranchProtection,
     readPublicRepo,
     syncLabels,

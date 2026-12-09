@@ -17,7 +17,7 @@ const mkRosterHome = (entries) => {
   const home = mkTmp('roster-home-');
   const repos = Object.fromEntries(entries.map(([dir, state]) => [gitPath(dir), state]));
   fs.mkdirSync(path.join(home, '.workkit'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.workkit', '.repos.json'), `${JSON.stringify({ version: 1, repos })}\n`);
+  fs.writeFileSync(path.join(home, '.workkit', '.repos.json'), `${JSON.stringify({ repos })}\n`);
   return home;
 };
 

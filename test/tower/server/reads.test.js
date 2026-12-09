@@ -80,7 +80,7 @@ describe('tower/api/server: the read endpoints', () => {
     // published on - without one there is no board of them to read.
     fs.writeFileSync(
       path.join(w.root, 'workflow-home', 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: 'owner/private-home', publish: false, url: null } }),
+      JSON.stringify({ site: { repo: 'owner/private-home', publish: false, url: null } }),
     );
     w.discussions = [
       { title: 'brief: 2026-08-03', url: 'https://github.com/owner/private-home/discussions/3', createdAt: '2026-08-03T09:00:00Z' },
@@ -109,7 +109,7 @@ describe('tower/api/server: the read endpoints', () => {
     const w = mkWorld();
     fs.writeFileSync(
       path.join(w.root, 'workflow-home', 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: 'owner/private-home', publish: false, url: null } }),
+      JSON.stringify({ site: { repo: 'owner/private-home', publish: false, url: null } }),
     );
     const mark = (date, open) => `<!-- workkit-stats: {"v":1,"date":"${date}","totals":{"open":${open},"waiting":1,"ready":0,"inFlight":0,"inbox":2,"backlog":0},"closedDay":3,"repos":{"owner/repo":{"open":${open}}}} -->`;
     w.discussions = [
@@ -134,7 +134,7 @@ describe('tower/api/server: the read endpoints', () => {
     const w = mkWorld();
     fs.writeFileSync(
       path.join(w.root, 'workflow-home', 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: 'owner/private-home', publish: false, url: null } }),
+      JSON.stringify({ site: { repo: 'owner/private-home', publish: false, url: null } }),
     );
     w.discussions = [
       {
@@ -164,7 +164,7 @@ describe('tower/api/server: the read endpoints', () => {
     const w = mkWorld();
     fs.writeFileSync(
       path.join(w.root, 'workflow-home', 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: 'owner/private-home', publish: false, url: null } }),
+      JSON.stringify({ site: { repo: 'owner/private-home', publish: false, url: null } }),
     );
     const mark = (date) => `<!-- workkit-stats: {"v":1,"date":"${date}","totals":{"open":9,"waiting":0,"ready":0,"inFlight":0,"inbox":0,"backlog":0},"closedDay":0,"repos":{}} -->`;
     w.discussions = [
@@ -191,7 +191,7 @@ describe('tower/api/server: the read endpoints', () => {
     const w = mkWorld();
     fs.writeFileSync(
       path.join(w.root, 'workflow-home', 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: 'owner/private-home', publish: false, url: null } }),
+      JSON.stringify({ site: { repo: 'owner/private-home', publish: false, url: null } }),
     );
     limitDiscussions(w);
     const c = await start(w);

@@ -169,7 +169,7 @@ describe('workkit-guard: the kit\'s log names', () => {
   test('a saved run at the top of .workkit/, test-run.log.<start>-<pid>: a kit log, no stray, its home the logs folder', () => {
     const { isKitLog, strayEntry, strayNote } = mods('workkit-guard');
     const saved = 'test-run.log.20261204T101530123Z-4242';
-    assert.strictEqual(isKitLog(saved), true, 'a kit log, so the heal removes it from the top');
+    assert.strictEqual(isKitLog(saved), true, 'a kit log');
     assert.strictEqual(strayEntry(saved), false, 'no stray, so the note never names it');
     const note = strayNote([{ root: '/r', name: saved }]);
     assert.ok(note.includes(`/r/.workkit/${saved} to /r/.workkit/logs/${saved}`), `its home is the logs folder, got: ${note}`);

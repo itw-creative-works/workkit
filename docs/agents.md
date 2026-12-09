@@ -439,7 +439,6 @@ flowchart TB
 | A build's source half (`../skills/feature/SKILL.md` § Crew staging) | `workkit:worker` | `briefs/feature-developer.md` |
 | A build's test half | `workkit:worker` | `briefs/test-developer.md` |
 | A build with no test surface | `workkit:worker` | `briefs/docs-developer.md` |
-| A range of a CHANGELOG rewrite (`../skills/migrate/SKILL.md` § Split the work by version section) | `workkit:worker` | `briefs/docs-developer.md` |
 | A group's blind verify | `workkit:verifier` | `briefs/group-verifier.md` |
 | The light pass over a review's fixes | `workkit:verifier` | `briefs/fix-verifier.md` |
 | Recon: a question the Spec left open at build time (`../skills/feature/SKILL.md` § 1), or any question the manager asks | `workkit:scout` | `briefs/recon-scout.md` |

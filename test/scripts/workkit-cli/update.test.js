@@ -72,7 +72,7 @@ describe('workkit update: the three links', () => {
   test('a link left by a moved checkout is repointed', () => {
     const world = mkWorld();
     fs.mkdirSync(world.localBin, { recursive: true });
-    fs.symlinkSync('/somewhere/else/workflow/workkit.sh', world.link);
+    fs.symlinkSync('/somewhere/else/workflow/workkit.js', world.link);
     const { out } = runCli(world, ['update']);
     assert.strictEqual(fs.readlinkSync(world.link), CLI, 'repointed at this checkout');
     assert.ok(out.includes('repointed'), `and says so, got: ${out}`);

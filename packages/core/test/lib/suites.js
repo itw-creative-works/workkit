@@ -1,6 +1,6 @@
-// Suite discovery for the kit's runner (test/run.js), `workkit tools`
-// (test/tools.js) and `workkit convert` (test/convert.js), so which files
-// count as a suite has one home: the suites by name under the start folder.
+// Suite discovery for the kit's runner (test/run.js) and `workkit tools`
+// (test/tools.js), so which files count as a suite has one home: the suites by
+// name under the start folder.
 
 import fs from 'node:fs';
 import os from 'node:os';

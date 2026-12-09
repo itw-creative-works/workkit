@@ -34,7 +34,7 @@ describe('jobs/morning (cloud): the steps a runner skips', () => {
     // On a runner the home repo's `brief/` copies are what is executing and
     // there is no checkout to seed them from, so the step is a named skip and
     // a home clone sitting where the machine's would be is left untouched.
-    const world = mkWorld({ settings: { version: 1, site: { repo: HOME_SLUG } } });
+    const world = mkWorld({ settings: { site: { repo: HOME_SLUG } } });
     const remote = path.join(world.root, 'remote.git');
     spawnSync('git', ['init', '-q', '--bare', '-b', 'main', remote], { encoding: 'utf8' });
     const clone = path.join(world.home, '.workkit', 'tower');
@@ -63,7 +63,6 @@ describe('jobs/morning (cloud): a runner only', () => {
     const roster = path.join(world.home, '.workkit', '.repos.json');
     fs.mkdirSync(path.join(world.home, '.workkit'), { recursive: true });
     const before = JSON.stringify({
-      version: 1,
       repos: {
         '/Users/someone/Developer/Repositories/Owner/one': 'enabled',
         '/Users/someone/Developer/Repositories/Owner/two': 'declined',

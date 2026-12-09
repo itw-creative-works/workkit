@@ -15,6 +15,7 @@ const {
 const { nativePath } = require('../lib/platform');
 const { isCloud } = require('../lib/cloud');
 const { parseJson } = require('../../hooks/mods/settings.js');
+const { GH_MISSING, ghSaid, readWhy } = require('../../hooks/mods/gh.js');
 
 /** A program's run with its output sent away, answering whether it ended 0. */
 const quietly = (kit, cmd, args) => spawnSync(cmd, args, { stdio: ['inherit', 'ignore', 'ignore'], env: kit.env, windowsHide: true }).status === 0;
@@ -68,16 +69,20 @@ const installPlugin = (kit) => {
 
 /**
  * The GitHub account gh signs as, from `gh api user`: its login, numeric id
- * and name; null when gh ends non-zero, prints no JSON, or the JSON has no
- * login or no numeric id. The command's one reader of the account.
+ * and name. The command's one reader of the account.
  * @param {object} kit
- * @returns {{login: string, id: number, name: string|null}|null}
+ * @returns {{account: {login: string, id: number, name: string|null}|null, why: string}} `account` null when gh
+ *   ends non-zero, prints no JSON, or the JSON has no login or no numeric id, `why` then its cause (readWhy)
  */
 const ghAccount = (kit) => {
-  const out = spin('checking the gh login', () => readOut(kit, 'gh', ['api', 'user']), { line: false });
-  const user = parseJson(out);
-  if (!user || typeof user.login !== 'string' || !user.login || !Number.isInteger(user.id)) return null;
-  return { login: user.login, id: user.id, name: typeof user.name === 'string' ? user.name : null };
+  const res = spin('checking the gh login', () => spawnSync('gh', ['api', 'user'], {
+    stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8', env: kit.env, windowsHide: true,
+  }), { line: false });
+  const user = res.status === 0 ? parseJson(res.stdout) : null;
+  if (!user || typeof user.login !== 'string' || !user.login || !Number.isInteger(user.id)) {
+    return { account: null, why: readWhy({ ok: res.status === 0, text: res.stdout ?? '', stderr: res.stderr, error: res.error }) };
+  }
+  return { account: { login: user.login, id: user.id, name: typeof user.name === 'string' ? user.name : null }, why: '' };
 };
 
 /**
@@ -89,17 +94,19 @@ const ghAccount = (kit) => {
  */
 const checkGh = (kit) => {
   if (onPath('gh', { env: kit.env }) === null) {
-    warn('gh: not installed; the label heals and the board need it (https://cli.github.com)');
+    warn(`${GH_MISSING}; the label heals and the board need it (https://cli.github.com)`);
     return 1;
   }
-  const signedIn = isCloud(kit.env)
-    ? ghAccount(kit) !== null
-    : spin('checking the gh login', () => quietly(kit, 'gh', ['auth', 'status']), { line: false });
-  if (signedIn) {
+  // Off the cloud, `gh auth status`, its stderr kept for ghSaid; in it, the account read.
+  const status = isCloud(kit.env) ? null : spin('checking the gh login', () => spawnSync('gh', ['auth', 'status'], {
+    stdio: ['inherit', 'ignore', 'pipe'], encoding: 'utf8', env: kit.env, windowsHide: true,
+  }), { line: false });
+  const why = status === null ? ghAccount(kit).why : (status.status === 0 ? '' : ghSaid(status));
+  if (!why) {
     skip('gh: installed and authenticated');
     return 0;
   }
-  warn('gh: installed but not authenticated; run `gh auth login`');
+  warn(`gh: installed but not authenticated: ${why}; run \`gh auth login\``);
   return 1;
 };
 

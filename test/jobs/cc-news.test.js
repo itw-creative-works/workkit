@@ -113,7 +113,7 @@ const mkWorld = (text = CHANGELOG, { slug = SLUG } = {}) => {
   if (slug) {
     fs.writeFileSync(
       path.join(world.workflowHome, 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: slug, publish: false, url: null } }),
+      JSON.stringify({ site: { repo: slug, publish: false, url: null } }),
     );
   }
   return world;

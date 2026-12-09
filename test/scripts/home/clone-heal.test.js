@@ -22,7 +22,7 @@ describe('workflow/home: the clone’s own heal', () => {
   const cloned = () => {
     const world = mkWorld({
       login: 'owner',
-      settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } },
+      settings: { site: { repo: 'owner/workkit', publish: false, url: null } },
     });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root, { seed: { 'package.json': '{}\n' } });
     runHomeSteps(world, [['repo', 'clone', ['owner/workkit']]]);
@@ -132,7 +132,7 @@ describe('workflow/home: the clone’s own heal', () => {
   test('no clone is a named warning, and the morning carries on', () => {
     const world = mkWorld({
       login: 'owner',
-      settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } },
+      settings: { site: { repo: 'owner/workkit', publish: false, url: null } },
     });
     // A step after the heal, so the caller running on is a step that ran.
     const { answers, out } = runHomeSteps(world, [['install', 'heal'], ['options', 'homeState']]);

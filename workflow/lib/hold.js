@@ -10,7 +10,7 @@ const { readOrNull } = require('./read');
 const { suiteHolds, suiteRecordPath } = require('./records');
 const { sayAs } = require('./say');
 const { sessionJudges } = require('../../hooks/mods/gate.js');
-const { buildingList } = require('../../hooks/mods/gh.js');
+const { GH_UNPARSED, buildingList } = require('../../hooks/mods/gh.js');
 const { repoSlug } = require('../../hooks/mods/optin.js');
 const { issuesAt } = require('../../hooks/mods/proof.js');
 const { repoSettingsFile } = require('../../hooks/mods/settings.js');
@@ -46,10 +46,10 @@ const suiteHold = async (root, readTree) => {
   }
   const { run } = ioIn(process.env);
   if (!(await repoSlug(root, run))) return true;
-  const list = await buildingList(run, { cwd: root });
+  const { text: list, why } = await buildingList(run, { cwd: root });
   const building = list === null ? null : issuesAt(list, STAGE);
   if (building === null) {
-    say('could not read the open issues at status:building (gh could not answer), so the building hold did not run on this command.');
+    say(`could not read the open issues at status:building (${list === null ? why : GH_UNPARSED}), so the building hold did not run on this command.`);
     return true;
   }
   if (building.length === 0) return true;

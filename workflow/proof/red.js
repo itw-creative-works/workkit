@@ -18,6 +18,7 @@ const {
 } = require('../lib/detach');
 const { proofBase, proofDir, proofClaudeHome } = require('../lib/proof-dir');
 const { workingPaths } = require('../lib/snapshot');
+const { removeRun } = require('../lib/tree-copy');
 const { present } = require('../lib/read');
 const { isDir } = require('../lib/lock');
 const { relSlashed } = require('../lib/platform');
@@ -337,8 +338,10 @@ const namedOf = (job, given) => {
 };
 
 /**
- * The run folder's end: the place restored, then the folder removed, or kept
- * with its line when the live tree is not restored. Before the folder, nothing.
+ * The run folder's end: the place restored, then the folder removed (removeRun),
+ * or kept with its line when the live tree is not restored or a link in the
+ * folder will not unlink (job.stuck, or the removal's own). Before the folder, nothing.
+ * @returns {boolean} false when the live tree is not restored
  */
 const finish = (job) => {
   if (!job.tmp) return true;
@@ -347,7 +350,8 @@ const finish = (job) => {
     tell(`the live tree is not restored; ${spelled(job.tmp)} is kept`);
     return false;
   }
-  fs.rmSync(job.tmp, { recursive: true, force: true });
+  if (job.stuck !== null) tell(job.stuck.kept(job.tmp, spelled));
+  else removeRun(job.root, { tmp: job.tmp, copy: null }, tell, spelled);
   return true;
 };
 
@@ -386,7 +390,7 @@ const placeOf = (job) => {
  */
 const main = async (argv) => {
   const job = {
-    end: null, child: null, fail, spelled,
+    end: null, child: null, stuck: null, fail, spelled,
   };
   endsFor(job);
   const call = parsed(argv);

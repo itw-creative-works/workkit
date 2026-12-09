@@ -75,7 +75,7 @@ export async function snapshotPlan(facts) {
 async function holdingList(run, init) {
   let list = null;
   for (const stage of HOLDING) {
-    list = await stageList(run, stage, init);
+    list = (await stageList(run, stage, init)).text;
     if (issuesAt(list, stage)?.length !== 0) return list;
   }
   return list;

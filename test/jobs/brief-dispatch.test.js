@@ -14,6 +14,7 @@ const {
   IS_WINDOWS, NODE_DIR, homeEnv, shellPath, stubToolJs, basePathWithout, systemPathWith, joinPath,
 } = require('../lib/platform');
 const { underEnv } = require('../lib/under-env');
+const { OFFLINE, FORBIDDEN } = require('../lib/gh-stub-answers');
 
 const JOBS = path.join(__dirname, '..', '..', 'jobs');
 const PROGRAM = path.join(JOBS, 'brief-dispatch.js');
@@ -26,8 +27,8 @@ const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }
  *
  * `home` is the home repo slug the settings name: null is a machine with none.
  * `secrets` is what `gh secret list` reports, `secretsUnlistable` makes that
- * read refuse, `dispatch` is whether `gh workflow run` lands, and `gh: false`
- * is a machine without the tool at all.
+ * read refuse with OFFLINE, `dispatch` is whether `gh workflow run` lands (a
+ * refusal says FORBIDDEN), and `gh: false` is a machine without the tool at all.
  */
 const mkWorld = ({
   home = 'owner/private-home', secrets = ['CLAUDE_CODE_OAUTH_TOKEN', 'WORKKIT_GITHUB_TOKEN'],
@@ -40,7 +41,7 @@ const mkWorld = ({
   fs.mkdirSync(workflowHome, { recursive: true });
   fs.writeFileSync(
     path.join(workflowHome, 'settings.json'),
-    JSON.stringify({ version: 1, site: { repo: home, publish: false, url: null } }, null, 2),
+    JSON.stringify({ site: { repo: home, publish: false, url: null } }, null, 2),
   );
 
   const ghLog = path.join(root, 'gh-argv.log');
@@ -50,8 +51,9 @@ const mkWorld = ({
     stubToolJs(bin, 'gh', [
       recordArgvJs(JSON.stringify(ghLog)),
       "const all = process.argv.slice(2).join(' ');",
-      `if (all.startsWith('workflow run')) process.exitCode = ${dispatch ? 0 : 1};`,
-      `else if (all.startsWith('secret list')) ${secretsUnlistable ? 'process.exitCode = 1;' : `process.stdout.write(${JSON.stringify(listing)});`}`,
+      "const refuse = (said) => { process.stderr.write(`${said}\\n`); process.exitCode = 1; };",
+      `if (all.startsWith('workflow run')) ${dispatch ? ';' : `refuse(${JSON.stringify(FORBIDDEN)});`}`,
+      `else if (all.startsWith('secret list')) ${secretsUnlistable ? `refuse(${JSON.stringify(OFFLINE)});` : `process.stdout.write(${JSON.stringify(listing)});`}`,
     ].join('\n'));
   }
 
@@ -123,6 +125,20 @@ describe('jobs/brief-dispatch: every refusal is named', () => {
       cleanup(world.root);
     });
   }
+
+  test("a secrets listing gh refused ends on gh's own reason", async () => {
+    const world = mkWorld({ secretsUnlistable: true });
+    const answer = await dispatch(world);
+    assert.strictEqual(answer.reason, `the secrets on owner/private-home could not be listed: ${OFFLINE}`, 'the reason');
+    cleanup(world.root);
+  });
+
+  test("a trigger gh refused ends on gh's own reason", async () => {
+    const world = mkWorld({ dispatch: false });
+    const answer = await dispatch(world);
+    assert.strictEqual(answer.reason, `gh workflow run workkit-brief.yml on owner/private-home did not land: ${FORBIDDEN}`, 'the reason');
+    cleanup(world.root);
+  });
 });
 
 describe('jobs/brief-dispatch: the program', () => {

@@ -230,18 +230,20 @@ const askIssues = (issues, cwd) => Promise.all(issues.map(async (issue) => {
 }));
 
 /**
- * The lines said through <say> for the listed issues the catch-up could not read:
- * one line for the plan when it read none of two or more, else one per issue with its remove hint.
+ * The one line said through <say> for the listed issues of one plan the catch-up could not read:
+ * none for none; one issue's line with its own remove hint; two or more named in plan order, one hint.
  * @param {Array<{repo: string, number: number}>} unread
- * @param {object[]} seen the listed issues it did read
  * @param {(line: string) => void} say
  */
-const sayUnread = (unread, seen, say) => {
-  if (unread.length >= 2 && seen.length === 0) {
-    say(`GitHub could not be read for any of the ${unread.length} planned issues, so the batch plan stays as it is.`);
+const sayUnread = (unread, say) => {
+  if (unread.length === 0) return;
+  if (unread.length === 1) {
+    const [issue] = unread;
+    say(`GitHub could not be read for ${shortForm(issue)}; its batch stays as it is. If the issue is gone: workkit batch remove ${issue.repo}#${issue.number}`);
     return;
   }
-  for (const issue of unread) say(`GitHub could not be read for ${shortForm(issue)}; its batch stays as it is. If the issue is gone: workkit batch remove ${issue.repo}#${issue.number}`);
+  const named = unread.map(shortForm).join(', ');
+  say(`GitHub could not be read for ${unread.length} planned issues (${named}), so their batches stay as they are. If one is gone: workkit batch remove <owner/name>#<n>`);
 };
 
 /**
@@ -319,7 +321,7 @@ const planCall = async (root, say, { extra = [], refuse, change = () => ({ code:
     for (const line of ahead.refused) say(line);
     return 1;
   }
-  sayUnread(ahead.unread, ahead.seen, say);
+  sayUnread(ahead.unread, say);
   const result = await withPlanLock(() => settle(root, ahead, (fresh, before) => change(fresh, ahead.extra, ahead.seen, before)));
   if (result === null) {
     say(lockBusy('nothing was written'));
@@ -351,9 +353,9 @@ const catchUpPlans = async (roots, say) => {
     say(lockBusy('no batch plan was brought up to date'));
     return;
   }
-  ahead.forEach(({ root, unread, seen }, i) => {
+  ahead.forEach(({ root, unread }, i) => {
     if (settled[i].failed) say(notUp(root, settled[i].failed));
-    else sayUnread(unread, seen, say);
+    else sayUnread(unread, say);
   });
 };
 

@@ -137,7 +137,7 @@ describe('workflow/home: the sync', () => {
   // commit and build, the manifest flag whether the build installs first.
   const sync = (world) => runHomeSteps(world, [['seed', 'sync']]).answers[0];
   const homed = () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     const { code, out } = runHomeSteps(world, CLONE_AND_SEED);
     assert.strictEqual(code, 0, `the clone was seeded: ${out}`);
@@ -167,7 +167,7 @@ describe('workflow/home: the sync', () => {
   });
 
   test('nothing cloned is 1, nothing to sync from', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     const { answers, out } = runHomeSteps(world, [['seed', 'sync']]);
     assert.strictEqual(answers[0].code, 1, `the sync had no clone to write into: ${out}`);
     assert.ok(!fs.existsSync(world.tower), 'and made none');

@@ -214,11 +214,11 @@ describe('workkit setup: the site question', () => {
     const world = mkWorld();
     const { kit, script } = mkSetupKit();
     const file = seedSettings(world, { repo: 'owner/workkit', publish: null, url: null });
-    fs.writeFileSync(file, '{ "version": 1, "site": {\n');
+    fs.writeFileSync(file, '{ "site": {\n');
     const { code, said } = runCli(world, ['setup'], { script });
     assert.strictEqual(code, 0, 'a broken file is not a crash');
     assert.match(said, /site: .*does not parse as JSON/, `it says what is wrong, got: ${said}`);
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "version": 1, "site": {\n', 'and the owner’s file is untouched');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "site": {\n', 'and the owner’s file is untouched');
     cleanup(world.root); cleanup(kit);
   });
 

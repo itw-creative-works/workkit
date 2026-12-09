@@ -23,7 +23,7 @@ const {
 } = require('../lib/ship-pass');
 const { skipWithoutModes } = require('../lib/platform');
 const {
-  UNREAD, UUID_V4, holdPlanLock, idsOf, lockNamed, withoutIds,
+  UNREAD, UNREAD_LIST, UUID_V4, holdPlanLock, idsOf, lockNamed, withoutIds,
 } = require('./batch/helpers');
 const { kitCallerOn } = require('../lib/checks-template');
 const { KIT_FILE } = require('../../workflow/lib/repo');
@@ -405,7 +405,7 @@ describe('ship cut: the batch plans on the machine', () => {
     const roots = [fs.realpathSync(g.repo), other];
     fs.mkdirSync(g.workflowHome, { recursive: true });
     fs.writeFileSync(path.join(g.workflowHome, '.repos.json'),
-      `${JSON.stringify({ version: 1, repos: Object.fromEntries(roots.map((r) => [gitPath(r), 'enabled'])) })}\n`);
+      `${JSON.stringify({ repos: Object.fromEntries(roots.map((r) => [gitPath(r), 'enabled'])) })}\n`);
     writePlan(g.repo, OWN);
     writePlan(other, OTHER);
     return { g, other };
@@ -455,7 +455,7 @@ describe('ship cut: the batch plans on the machine', () => {
     assert.deepStrictEqual(readPlan(other), { batches: [] }, 'the other repo\'s plan');
   });
 
-  test('a GitHub that cannot be read there keeps each batch\'s status and gives each batch an id, says one line for the two-issue plan and repo#8\'s own line, and the cut still exits 0', () => {
+  test('a GitHub that cannot be read there keeps each batch\'s status and gives each batch an id, says one line naming the two-issue plan\'s issues and repo#8\'s own line, and the cut still exits 0', () => {
     const { g, other } = mkPlansWorld();
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'], unreadable: ['owner/repo', 'owner/other'] });
     const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
@@ -467,7 +467,7 @@ describe('ship cut: the batch plans on the machine', () => {
     assertIds(other);
     const unread = `${out}${err}`.split('\n').map((l) => l.trim()).filter((l) => l.includes('GitHub could not be read')).sort();
     assert.deepStrictEqual(unread, [
-      'batch: GitHub could not be read for any of the 2 planned issues, so the batch plan stays as it is.',
+      `batch: ${UNREAD_LIST(['other#3', 'other#4'])}`,
       'batch: GitHub could not be read for repo#8; its batch stays as it is. If the issue is gone: workkit batch remove owner/repo#8',
     ], `${out}${err}`);
   });
@@ -487,7 +487,7 @@ describe('ship cut: the batch plans on the machine', () => {
   });
 
   test('a roster repo enabled there but not opted in: its plan is never read from GitHub or written', () => {
-    const { g, other } = mkPlansWorld(`${JSON.stringify({ version: 1, enabled: false })}\n`);
+    const { g, other } = mkPlansWorld(`${JSON.stringify({ enabled: false })}\n`);
     const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
     const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
     assert.strictEqual(code, 0, `exit 0, got: ${err}`);

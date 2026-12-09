@@ -196,15 +196,18 @@ const logRun = async (kit, name, argv, file, raw) => {
   let end;
   try {
     if (atTerminal) fs.writeSync(rawFd, offLogLine(name));
-    const child = spawn(process.execPath, [kit.files.entry, ...argv], {
-      stdio: atTerminal ? 'inherit' : ['inherit', 'pipe', 'pipe'], env: childEnv(kit, raw, !atTerminal), windowsHide: true,
-    });
-    if (!atTerminal) {
-      relay(child.stdout, writeOut, rawFd);
-      relay(child.stderr, writeErr, rawFd);
-    }
+    const start = () => {
+      const child = spawn(process.execPath, [kit.files.entry, ...argv], {
+        stdio: atTerminal ? 'inherit' : ['inherit', 'pipe', 'pipe'], env: childEnv(kit, raw, !atTerminal), windowsHide: true,
+      });
+      if (!atTerminal) {
+        relay(child.stdout, writeOut, rawFd);
+        relay(child.stderr, writeErr, rawFd);
+      }
+      return child;
+    };
     // A child ended by INT is this logger's 130: the log is written, never cut off by a raised INT.
-    end = await childEnd(child, { reraise: false });
+    end = await childEnd(start, { reraise: false });
   } finally {
     fs.closeSync(rawFd);
   }
@@ -229,7 +232,7 @@ const madeFolder = (file) => {
 /**
  * Run the command <argv> logged under <name>: again as a child of the running
  * Node, its streams teed as they come, then its log written. INT is held off
- * while it runs; HUP and TERM pass on to it and end this with 129 or 143.
+ * from before its start to its end; HUP and TERM pass on to it and end this with 129 or 143.
  * @param {object} kit
  * @param {string} name logName's answer for <argv>
  * @param {string[]} argv the command's arguments

@@ -7,7 +7,6 @@
 
 import { rootOptedIn } from './gate.js';
 import { engineDirOf, homeOf, pad } from './log.js';
-import { OLD_SESSION_FILE } from './settings.js';
 import { LONG_RUN_MS } from './suite.js';
 import { chomp } from './text.js';
 
@@ -82,8 +81,8 @@ export function standardsContext(state, healResult, updateResult) {
 
 /**
  * The hook: the setup state, the participation the engine reports, then the
- * day's heal and upkeep, once per repo per day, or past the day's marker while
- * `.workkit/agents/session.md` is there or a cloud update failed; the report returned.
+ * day's heal and upkeep, once per repo per day: only a clean heal, with no
+ * failed cloud update, writes the day's marker; the report returned.
  * @param {object} io the engine calls as plain functions: `top(cwd)`,
  *   `read(path)`, `exists(path)`, `real(path)` (the physical path, null when
  *   absent), `run(argv, init)`, `write(path, text)`, `sha1(text)`, `now()`;
@@ -127,9 +126,7 @@ export async function standardsGather(io, env, e) {
   if (participation !== 'enabled') return standardsContext(state, null, null);
   const marker = `${env.WORKFLOW_STANDARDS_CACHE || `${homeOf(env)}/.claude/logs/workflow-standards`}/${await io.sha1(root)}`;
   const today = localDay(await io.now());
-  // A session file still in the add-ons folder is the layout before the move: heal past the day's marker.
-  const unmoved = await io.exists(`${root}/${OLD_SESSION_FILE}`);
-  if (!unmoved && (await io.read(marker)) === today) return standardsContext(state, null, null);
+  if ((await io.read(marker)) === today) return standardsContext(state, null, null);
   const heal = await io.run(['node', standards, root], { env: { QUIET: '1' }, timeoutMs: LONG_RUN_MS });
   const cli = `${engine}/workkit.js`;
   const update = (await io.exists(cli)) ? await io.run(['node', cli, 'update', '--auto'], { timeoutMs: LONG_RUN_MS }) : null;

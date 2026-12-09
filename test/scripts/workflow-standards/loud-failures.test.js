@@ -95,7 +95,7 @@ describe('standards.js: it fails loudly, never silently', () => {
   test('a whole yes or no with a severed tail, or a second value after it, is unreadable: no heal, the file as it was', () => {
     // The whole text is one value or it is no answer, so a yes before a broken
     // tail never turns a repo on.
-    for (const text of ['{ "enabled": true }{\n', '{ "version": 1, "enabled": false }{\n', '{ "enabled": true }\n{ "enabled": true }\n']) {
+    for (const text of ['{ "enabled": true }{\n', '{ "enabled": false }{\n', '{ "enabled": true }\n{ "enabled": true }\n']) {
       const repo = makeRepo({ settings: text });
       assert.strictEqual(runScript(repo, { args: ['--state'] }).stdout.trim(), 'unreadable', `${JSON.stringify(text)} is no answer`);
       const { output } = runScript(repo);
@@ -121,7 +121,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     const home = mkTmp('wf-std-');
     const realDir = mkTmp('wf-std-');
     const realFile = path.join(realDir, '.repos.json');
-    fs.writeFileSync(realFile, '{\n  "version": 1,\n  "repos": {},\n  "digest": { "hour": 9 }\n}\n');
+    fs.writeFileSync(realFile, '{\n  "repos": {},\n  "digest": { "hour": 9 }\n}\n');
     fs.symlinkSync(realFile, path.join(home, '.repos.json'));
     const repo = makeRepo({ settings: null });
     runScript(repo, { args: ['--decline'], workflowHome: home });
@@ -150,7 +150,7 @@ describe('standards.js: it fails loudly, never silently', () => {
       const real = which(tool);
       if (real) linkTool(binDir, real);
     }
-    for (const [settings, want] of [['{ "version": 1, "enabled": false }\n', 'disabled'], ['{ "version": 1 }\n', 'undecided']]) {
+    for (const [settings, want] of [['{ "enabled": false }\n', 'disabled'], ['{}\n', 'undecided']]) {
       const repo = makeRepo({ settings });
       const res = heal(['--state', repo], { PATH: joinPath(binDir, NODE_DIR), WORKFLOW_HOME: path.join(binDir, 'wh') });
       assert.strictEqual((res.stdout || '').trim(), want, `${settings.trim()} on a jq-less machine, stderr: ${res.stderr}`);

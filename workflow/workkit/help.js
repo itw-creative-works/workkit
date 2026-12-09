@@ -68,8 +68,6 @@ usage: workkit <command> [args]
                        at its root, so the script shell records the run
   tools                print each command this repo's suites name through
                        needs(), one per line, sorted, for a setup to install
-  convert [paths...]   rewrite this repo's old-shape suites in place onto
-                       Node's test functions, one line per file, from its root
   prove                run the root suite on exactly the staged tree, in a copy
                        outside the repo, and record it on green, so a commit
                        of it passes the gate while other work stays unstaged
@@ -125,10 +123,6 @@ usage: workkit <command> [args]
                        entry backfill, every check before any write
   ship watch <sha>     watch every CI run for a pushed sha and answer green or
                        red by exit code
-  ship protect <branch>
-                       when <branch> carries the kit's caller, any version,
-                       swap the default branch's required test for
-                       checks / test; a refused swap is one line and exit 1
   ship close <x.y.z|sha> <N>...
                        close each named issue still open with the shipped
                        comment, then take the work labels off them all
@@ -206,7 +200,7 @@ const ENTRIES = entriesOf(HELP);
  * The map on <stream>: whole, or the entries of one command, those whose
  * first word, or first two words, are <command>.
  * @param {{write: (text: string) => *}} [stream] process.stdout by default
- * @param {string} [command] '' the whole map, else `setup`, `ship`, `ship protect`, ...
+ * @param {string} [command] '' the whole map, else `setup`, `ship`, `ship close`, ...
  * @throws {Error} a command with no entry: the map lacks one the command list holds
  */
 const usage = (stream = process.stdout, command = '') => {

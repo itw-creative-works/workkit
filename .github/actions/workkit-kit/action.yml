@@ -1,0 +1,14 @@
+# The kit at $RUNNER_TEMP/workkit-kit, outside the workspace, so no glob of the repo's own
+# tests reaches the kit's. A workflow reaches it as `uses: $/.github/actions/workkit-kit`,
+# which resolves to the kit at the running commit: main's kit for every caller of the kit's
+# reusable workflows, the commit under test in the kit's own repo. Its download is that kit,
+# so the one step copies it; the runner's own Node starts the copy.
+name: The workkit kit
+description: The workkit kit this action came from, copied to $RUNNER_TEMP/workkit-kit.
+
+runs:
+  using: composite
+  steps:
+    - name: The workkit kit
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/../../scripts/ci-kit.js"

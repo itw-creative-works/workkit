@@ -27,7 +27,7 @@ describe('jobs/morning (cloud): the machine it makes', () => {
 
   test('an existing settings file wins over the repo the run belongs to', () => {
     const world = mkWorld({
-      settings: { version: 1, site: { repo: 'configured/home' } },
+      settings: { site: { repo: 'configured/home' } },
       githubRepo: 'env/home',
     });
     const res = runJob(world);

@@ -1,7 +1,6 @@
 // The one JavaScript line lexer of the kit: which spans of a line are strings,
 // templates, regex literals or comments rather than code. `workkit tools`
-// (test/tools.js), `workkit convert` (lib/convert-read.js) and safety:test-bar
-// (hooks/mods/test-bar.js) read through it.
+// (test/tools.js) and safety:test-bar (hooks/mods/test-bar.js) read through it.
 
 // A `/` opens a regex literal at the line's start, after an operator or an
 // opener (an arrow's `>` included) or after a keyword that takes a value;
@@ -92,62 +91,6 @@ export const lexLine = (line, open = '') => {
   const left = quote;
   if (quote) close(line.length);
   return { spans, open: left === '`' || left === '/*' ? left : '' };
-};
-
-/**
- * The index of the first backtick inside a template's `${}` placeholder, or
- * -1 when there is none: a nested template, or a backtick in a string,
- * comment or regex there. `lexLine` reads a placeholder as template text, so
- * any such backtick ends its template early; this reads a placeholder as
- * code, with its own strings, comments, regex literals and braces.
- * @param {string} text the source
- * @returns {number}
- */
-export const nestedTemplateAt = (text) => {
-  // 'code', 'template', or 'hole' (a placeholder's code, `depth` braces deep).
-  let mode = 'code';
-  let depth = 0;
-  // The end of a string, comment or regex from `from` to `to`, or the
-  // backtick inside it when it sits in a placeholder.
-  const skipped = (from, to) => {
-    const tick = mode === 'hole' ? text.slice(from, to).indexOf('`') : -1;
-    return tick === -1 ? { end: to } : { tick: from + tick };
-  };
-  const lineEnd = (at) => (text.indexOf('\n', at) === -1 ? text.length : text.indexOf('\n', at));
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (mode === 'template') {
-      if (c === '\\') i += 1;
-      else if (c === '`') mode = 'code';
-      else if (c === '$' && text[i + 1] === '{') [mode, depth, i] = ['hole', 1, i + 1];
-      continue;
-    }
-    const lineStart = c === '/' ? text.lastIndexOf('\n', i - 1) + 1 : 0;
-    let span = null;
-    if (c === '`') {
-      if (mode === 'hole') return i;
-      mode = 'template';
-    } else if (c === "'" || c === '"') {
-      let j = i + 1;
-      for (; j < text.length && text[j] !== c && text[j] !== '\n'; j += 1) if (text[j] === '\\') j += 1;
-      span = skipped(i, j);
-    } else if (c === '/' && text[i + 1] === '/') {
-      span = skipped(i, lineEnd(i) - 1);
-    } else if (c === '/' && text[i + 1] === '*') {
-      const close = text.indexOf('*/', i + 2);
-      span = skipped(i, close === -1 ? text.length : close + 1);
-    } else if (c === '/' && opensRegex(text.slice(lineStart, i + 1), i - lineStart)) {
-      span = skipped(i, lineStart + regexEnd(text.slice(lineStart, lineEnd(i)), i - lineStart));
-    } else if (mode === 'hole' && c === '{') {
-      depth += 1;
-    } else if (mode === 'hole' && c === '}') {
-      depth -= 1;
-      if (depth === 0) mode = 'template';
-    }
-    if (span?.tick !== undefined) return span.tick;
-    if (span) i = span.end;
-  }
-  return -1;
 };
 
 /**

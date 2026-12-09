@@ -22,7 +22,7 @@ export const HOME = '/w/home'
 export const REPO = '/w/repo'
 export const PLAIN = '/w/plain'
 export const OPTED_IN = OPT_IN_SHAPES.current
-export const OPTED_OUT = '{ "version": 1, "enabled": false }\n'
+export const OPTED_OUT = '{ "enabled": false }\n'
 
 // The kit's load-time surfaces and the files the module reads from its own folder.
 const KIT_DEFAULT: Record<string, string> = {
@@ -32,7 +32,7 @@ const KIT_DEFAULT: Record<string, string> = {
   'agents/worker.md': '# worker\n',
   'skills/ship/SKILL.md': '# ship\n',
   'workflow/standards.js': '#!/usr/bin/env node\n',
-  'workflow/labels.json': '{ "version": 1, "groups": {} }\n',
+  'workflow/labels.json': '{ "groups": {} }\n',
   'workflow/workkit.js': '#!/usr/bin/env node\n',
   'workflow/changelog/lint.js': '// linter\n',
   'docs/project-state.md': '# project state\n',

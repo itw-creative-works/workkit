@@ -12,6 +12,7 @@ const {
   homeEnv, stubToolJs, systemPathWith, joinPath, basePathWithout,
 } = require('../lib/platform');
 const { underEnv } = require('../lib/under-env');
+const { OFFLINE, FORBIDDEN } = require('../lib/gh-stub-answers');
 
 const { publishBrief } = require(path.join(__dirname, '..', '..', 'jobs', 'morning', 'brief-publish.js'));
 const { briefHistory } = require(path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'history.js'));
@@ -24,10 +25,13 @@ const today = () => new Date().toLocaleDateString('en-CA');
 /**
  * A machine the brief can be published from. `home` is the settings' home repo
  * (null: none), `posted` the titles the Brief category already carries today,
- * and `gh: false` a machine without the tool. The stand-in keeps the body it
- * was handed, since the body file is the publisher's to rewrite.
+ * and `gh: false` a machine without the tool. `readFails`, `listFails` and `postFails` are
+ * gh's stderr refusing the category read, the posts list and the post. The stand-in keeps the
+ * body it was handed, since the body file is the publisher's to rewrite.
  */
-const mkWorld = ({ home = 'owner/private-home', posted = [], gh = true } = {}) => {
+const mkWorld = ({
+  home = 'owner/private-home', posted = [], gh = true, readFails = '', listFails = '', postFails = '',
+} = {}) => {
   const root = mkTmp('brief-publish-');
   const bin = path.join(root, 'bin');
   const workflowHome = path.join(root, 'workflow-home');
@@ -35,7 +39,7 @@ const mkWorld = ({ home = 'owner/private-home', posted = [], gh = true } = {}) =
   fs.mkdirSync(workflowHome, { recursive: true });
   fs.writeFileSync(
     path.join(workflowHome, 'settings.json'),
-    JSON.stringify({ version: 1, site: { repo: home, publish: false, url: null } }, null, 2),
+    JSON.stringify({ site: { repo: home, publish: false, url: null } }, null, 2),
   );
   const ghLog = path.join(root, 'gh-argv.log');
   const bodyLog = path.join(root, 'posted-body.md');
@@ -48,6 +52,10 @@ const mkWorld = ({ home = 'owner/private-home', posted = [], gh = true } = {}) =
       'const args = process.argv.slice(2);',
       "const all = args.join(' ');",
       'const answer = (data) => process.stdout.write(JSON.stringify({ data }));',
+      "const refuse = (said) => { process.stderr.write(`${said}\\n`); process.exit(1); };",
+      `if (${JSON.stringify(readFails)} && all.includes('discussionCategories')) refuse(${JSON.stringify(readFails)});`,
+      `if (${JSON.stringify(listFails)} && all.includes('discussions(first')) refuse(${JSON.stringify(listFails)});`,
+      `if (${JSON.stringify(postFails)} && all.includes('createDiscussion')) refuse(${JSON.stringify(postFails)});`,
       "if (all.includes('createDiscussion')) {",
       "  const body = args.find((a) => a.startsWith('body=@'));",
       `  if (body) fs.writeFileSync(${JSON.stringify(bodyLog)}, fs.readFileSync(body.slice('body=@'.length), 'utf8'));`,
@@ -119,5 +127,24 @@ describe('jobs/morning/brief-publish: nothing to post is 2', () => {
     const untold = await publish(ghless, 'HEADLINE: one thing today.');
     assert.strictEqual(untold.code, 2, `no gh: ${untold.line}`);
     assert.ok(untold.line.includes('nothing published'), `and it says so: ${untold.line}`);
+  });
+});
+
+describe("jobs/morning/brief-publish: a post gh refused is 1, ending on gh's reason", () => {
+  for (const [what, refusal] of [['the category read', { readFails: OFFLINE }], ['the posts list', { listFails: OFFLINE }]]) {
+    test(`${what} gh refused: no post, since a brief may already be there, and gh's own reason`, async () => {
+      const world = mkWorld(refusal);
+      const { code, line } = await publish(world, 'HEADLINE: one thing today.');
+      assert.strictEqual(code, 1, `not landed: ${line}`);
+      assert.strictEqual(line, `brief: could not read whether owner/private-home already carries brief: ${today()}: ${OFFLINE}; nothing posted`, 'the line');
+      assert.strictEqual(world.created().length, 0, `nothing was posted: ${fmtCalls(world.ghCalls())}`);
+    });
+  }
+
+  test("a post gh refused names gh's own reason", async () => {
+    const world = mkWorld({ postFails: FORBIDDEN });
+    const { code, line } = await publish(world, 'HEADLINE: one thing today.');
+    assert.strictEqual(code, 1, `not landed: ${line}`);
+    assert.strictEqual(line, `brief: brief: ${today()} could not be posted to owner/private-home: ${FORBIDDEN}; nothing posted`, 'the line');
   });
 });

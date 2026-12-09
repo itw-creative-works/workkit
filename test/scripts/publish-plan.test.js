@@ -9,12 +9,15 @@ const fs = require('fs');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE, WORKKIT_DIR,
+  describe, test, mkTmp, SPAWN_DEADLINE, WORKKIT_DIR,
 } = require('../lib/harness');
-const { gitPath, pathWith } = require('../lib/platform');
+const {
+  gitPath, pathWith, stubToolJs, skipWithoutModes,
+} = require('../lib/platform');
 const { fmtCalls } = require('../lib/argv-log');
+const { followingRemoval } = require('../lib/link-follow');
 const { enabledWith } = require('../lib/ship-world');
-const { homeOf, runFolders } = require('../lib/workflow-home');
+const { homeOf, proofBase, runFolders, unlockRuns } = require('../lib/workflow-home');
 const {
   mkPackages, mkPackagesRepo, makeNpmStub, view, pub, SPEC, SPEC_FIXTURE,
 } = require('../lib/publish-world');
@@ -610,5 +613,34 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     assert.strictEqual(listed.length, 1, `git lists only the repo, got: ${listed.join(', ')}`);
     cleanup(w.dir);
     cleanup(stub.dir);
+  });
+
+  test('an npm that took write permission off the copy\'s node_modules, under a removal that follows links: the publish\'s exit, one kept line, the run folder kept, the live node_modules whole', {
+    skip: skipWithoutModes('a folder without write permission still lets its link go'),
+  }, () => {
+    const w = widgetRepo({ '.gitignore': 'node_modules/\n' });
+    w.write('node_modules/tiny/index.js', 'module.exports = 5;\n');
+    w.write('index.js', 'held\n');
+    // An npm that finds no version on the registry, and whose publish locks the copy's node_modules.
+    const bin = mkTmp('pplan-lock-');
+    stubToolJs(bin, 'npm', [
+      "if (process.argv[2] === 'view') { process.stderr.write('npm error code E404\\n'); process.exit(1); }",
+      "require('fs').chmodSync('node_modules', 0o555);",
+    ].join('\n'));
+    let res;
+    try {
+      res = runPublish(w.repo, { binDir: bin }, { ...w.env, ...followingRemoval() });
+    } finally {
+      unlockRuns(homeOf(w));
+    }
+    assert.strictEqual(res.code, 0, `the publish's exit 0, stderr: ${res.stderr}`);
+    const runs = runFolders(homeOf(w));
+    assert.strictEqual(runs.length, 1, `the run folder is kept: ${res.stderr}`);
+    const run = `${proofBase(homeOf(w))}/${runs[0]}`;
+    assert.deepStrictEqual(res.stderr.split('\n').filter((l) => l.includes(' is kept')), [
+      `publish-plan: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
+    ], `one kept line: ${res.stderr}`);
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
+    cleanup(w.dir);
   });
 });

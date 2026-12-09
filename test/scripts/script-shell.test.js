@@ -33,7 +33,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const KIT_HOOKS = path.join(ROOT, 'workflow', 'githooks');
 
 const OPT_IN = OPT_IN_SHAPES.current;
-const DECLINED = '{ "version": 1, "enabled": false }\n';
+const DECLINED = '{ "enabled": false }\n';
 // A prepare script that takes the hooks path for the repo's own hooks, as husky's does.
 const HUSKY = 'git config core.hooksPath .husky/_';
 

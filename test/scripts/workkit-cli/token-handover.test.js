@@ -10,8 +10,9 @@ const {
 const { IS_WINDOWS, skipWithoutCaughtSignal, removeStubTool } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
 const {
-  cleanup, mkWorld, runCli, seedSettings, inNode, startInNode, mkKit, mkSetupKit,
+  cleanup, mkWorld, runCli, seedSettings, inNode, startInNode, mkKit, mkSetupKit, NOT_FOUND, NO_OAUTH,
 } = require('./helpers');
+const { RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
 
 describe('workkit setup: the token handover', () => {
   // The fake this group moves around: shaped like the `gh` OAuth token the step
@@ -206,11 +207,62 @@ describe('workkit setup: the token handover', () => {
     const world = mkPagesWorld(PUBLISHED, []);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
     assert.strictEqual(code, 0, 'exit 0');
-    assert.ok(out.includes("three reads of owner/home's latest Pages build came back with nothing"), `it says what happened, got: ${out}`);
+    assert.ok(out.includes(`three reads of owner/home's latest Pages build came back with nothing, so the token was not handed over: ${RETURNED_NOTHING}; Pages may be off`), `it says what happened, never a cause gh did not give, got: ${out}`);
     assert.ok(out.includes('Pages may be off (https://github.com/owner/home/settings/pages) or unreachable'), 'and names both causes, neither as the answer');
     assert.ok(out.includes(SETTINGS_URL), 'with the by-hand URL beside them');
     assert.strictEqual(pagesPolls(world).length, 3, `the read got three tries: ${fmtCalls(pagesPolls(world))}`);
     assert.strictEqual(world.openerCalls().length, 0, 'and nothing was opened');
+    cleanup(world.root);
+  });
+
+  test('a gh-pages head gh cannot read is a named skip ending on gh\'s reason, and Pages is never polled', () => {
+    const world = mkWorld({ authToken: HANDOVER, pagesRefFails: NOT_FOUND });
+    seedSettings(world, PUBLISHED);
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes(`site: owner/home's gh-pages head could not be read, so there is no publish to wait for: ${NOT_FOUND}; open ${SETTINGS_URL} and paste \`gh auth token\` on its Settings page`), `gh's reason before the fix, got: ${out}`);
+    assert.strictEqual(pagesPolls(world).length, 0, `Pages was never polled: ${fmtCalls(world.ghCalls())}`);
+    assert.strictEqual(world.openerCalls().length, 0, 'and nothing was opened');
+    cleanup(world.root);
+  });
+
+  test('a gh-pages head read that succeeds with nothing says it returned nothing, never a cause gh did not give', () => {
+    const world = mkWorld({ authToken: HANDOVER });
+    seedSettings(world, PUBLISHED);
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes(`site: owner/home's gh-pages head could not be read, so there is no publish to wait for: ${RETURNED_NOTHING}; open ${SETTINGS_URL}`), `the empty answer named as such, got: ${out}`);
+    assert.strictEqual(pagesPolls(world).length, 0, `Pages was never polled: ${fmtCalls(world.ghCalls())}`);
+    cleanup(world.root);
+  });
+
+  test('a gh-pages head read that never answers is a named skip ending on the bound it ran out', () => {
+    const world = mkWorld({ authToken: HANDOVER, pagesRefHangs: true });
+    seedSettings(world, PUBLISHED);
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: { ...WAIT_60, WORKKIT_GH_TIMEOUT: '1' } });
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes(`site: owner/home's gh-pages head could not be read, so there is no publish to wait for: no answer within 1000 ms; open ${SETTINGS_URL}`), `the bound before the fix, got: ${out}`);
+    assert.strictEqual(pagesPolls(world).length, 0, `Pages was never polled: ${fmtCalls(world.ghCalls())}`);
+    cleanup(world.root);
+  });
+
+  test('three build reads gh refuses end the wait on gh\'s reason for the last one', () => {
+    const world = mkWorld({ authToken: HANDOVER, pagesRef: PUSHED, pagesBuildsFails: NOT_FOUND });
+    seedSettings(world, PUBLISHED);
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes(`three reads of owner/home's latest Pages build came back with nothing, so the token was not handed over: ${NOT_FOUND}; Pages may be off`), `gh's reason before the causes, got: ${out}`);
+    assert.strictEqual(world.openerCalls().length, 0, 'and nothing was opened');
+    cleanup(world.root);
+  });
+
+  test('a `gh auth token` gh refuses is a named skip ending on gh\'s reason, and nothing is opened', () => {
+    const world = mkWorld({ authTokenFails: NO_OAUTH, pagesRef: PUSHED, pagesBuilds: [['built', PUSHED]] });
+    seedSettings(world, PUBLISHED);
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
+    assert.strictEqual(code, 0, 'exit 0');
+    assert.ok(out.includes(`\`gh auth token\` gave no token, so there was none to hand over: ${NO_OAUTH}; run \`gh auth login\``), `gh's reason before the fix, got: ${out}`);
+    assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');
     cleanup(world.root);
   });
 
@@ -237,7 +289,7 @@ describe('workkit setup: the token handover', () => {
     seedSettings(world, PUBLISHED);
     const { code, out } = inNode(world, { ...HANDOVER_CALL, env: WAIT_60 });
     assert.strictEqual(code, 0, 'exit 0');
-    assert.ok(out.includes('`gh auth token` returned nothing, so there was no token to hand over'), `the skip names what was missing, got: ${out}`);
+    assert.ok(out.includes(`\`gh auth token\` gave no token, so there was none to hand over: ${RETURNED_NOTHING};`), `the skip names what was missing, never a cause gh did not give, got: ${out}`);
     assert.ok(out.includes('run `gh auth login`'), 'with the command that makes one');
     assert.ok(out.includes(SETTINGS_URL), 'and the Settings URL for the paste by hand');
     assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');

@@ -1,6 +1,6 @@
-// Tests for packages/core/test/lib/lexer.js, the line lexer `workkit tools`,
-// `workkit convert` and safety:test-bar read through: which `/` divides and
-// which opens a regex literal, seen in the text maskSpans leaves.
+// Tests for packages/core/test/lib/lexer.js, the line lexer `workkit tools`
+// and safety:test-bar read through: which `/` divides and which opens a regex
+// literal, seen in the text maskSpans leaves.
 
 const path = require('path');
 const assert = require('node:assert/strict');

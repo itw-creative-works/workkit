@@ -68,7 +68,7 @@ describe('jobs/brief-payload: a failed morning is still a morning', () => {
     world.ghMissing = true;
     const out = composeIn(world);
     assert.strictEqual(out.ok, false, 'the brief is not ok');
-    assert.strictEqual(out.reason, 'gh not found', 'and says why');
+    assert.strictEqual(out.reason, 'gh is not on this machine', 'and says why');
     assert.strictEqual(out.counts.open, 0, 'with no invented work');
     cleanup(world.root);
   });

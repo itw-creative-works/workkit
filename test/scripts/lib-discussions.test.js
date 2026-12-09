@@ -13,9 +13,15 @@ const {
   SYSTEM_PATH, homeEnv, joinPath, jsPath, stubToolJs, basePathWithout,
 } = require('../lib/platform');
 const { kitUnder } = require('../lib/kit-under');
+const {
+  OFFLINE, FORBIDDEN, UNPARSED, NO_GH,
+} = require('../lib/gh-stub-answers');
 const { mkWorld } = require('./home/helpers');
 
 const SLUG = 'owner/workkit';
+
+// A gh's source refusing every call with <said> on stderr.
+const refusing = (said) => `process.stderr.write(${JSON.stringify(`${said}\n`)}); process.exit(1);`;
 
 const DISCUSSIONS = path.join(__dirname, '..', '..', 'workflow', 'lib', 'discussions.js');
 
@@ -120,7 +126,7 @@ describe('discussions.js: enable', () => {
   test('Discussions off: the one mutation on the repo\'s node id, and 0, with no wait line off a terminal', () => {
     const world = mkWorld({ discussionsOn: false });
     const { answer, stderr } = askSaying(world.env, 'enable');
-    assert.strictEqual(answer, 0, 'turned on');
+    assert.deepStrictEqual(answer, { code: 0, why: '' }, 'turned on');
     assert.strictEqual(stderr, '', 'the shell sent the calls\' output away, so no ⏳ line');
     const writes = graphql(world, 'updateRepository');
     assert.strictEqual(writes.length, 1, `one mutation, calls: ${JSON.stringify(world.ghCalls())}`);
@@ -129,12 +135,12 @@ describe('discussions.js: enable', () => {
 
   test('Discussions already on: 2, and nothing written', () => {
     const world = mkWorld({ discussionsOn: true });
-    assert.strictEqual(ask(world.env, 'enable'), 2, 'already on');
+    assert.deepStrictEqual(ask(world.env, 'enable'), { code: 2, why: '' }, 'already on');
     assert.strictEqual(graphql(world, 'updateRepository').length, 0, `no mutation, calls: ${JSON.stringify(world.ghCalls())}`);
   });
 
-  test('no gh: 1', () => {
-    assert.strictEqual(ask(noGh(), 'enable'), 1, 'nothing to ask');
+  test('no gh: 1, naming it', () => {
+    assert.deepStrictEqual(ask(noGh(), 'enable'), { code: 1, why: NO_GH }, 'nothing to ask');
   });
 });
 
@@ -146,9 +152,9 @@ describe('discussions.js: resolveCategory', () => {
     const world = mkWorld({ discussionsOn: true });
     const cached = { repositoryId: 'R_kdt', discussionsEnabled: true, categories: { Daily: 'DIC_0', Weekly: 'DIC_cached' } };
     fs.writeFileSync(path.join(world.workflowHome, '.cache.json'), `${JSON.stringify({ homeCache: { [SLUG]: cached } }, null, 2)}\n`);
-    assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), { id: 'DIC_cached', name: 'Weekly', fellBack: false }, 'the cache\'s id');
+    assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), { found: { id: 'DIC_cached', name: 'Weekly', fellBack: false }, why: '' }, 'the cache\'s id');
     assert.strictEqual(reads(world), 0, 'no read');
-    assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Monthly'), { id: 'DIC_2', name: 'Monthly', fellBack: false }, 'the refreshed id');
+    assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Monthly'), { found: { id: 'DIC_2', name: 'Monthly', fellBack: false }, why: '' }, 'the refreshed id');
     assert.strictEqual(reads(world), 1, 'one refresh');
   });
 
@@ -160,22 +166,22 @@ describe('discussions.js: resolveCategory', () => {
     ];
     for (const [categories, wanted] of ROWS) {
       const world = mkWorld({ discussionsOn: true, categories });
-      assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), wanted, `the repo holding ${categories.join(' and ')}`);
+      assert.deepStrictEqual(askWith(world.env, 'resolveCategory', SLUG, 'Weekly'), { found: wanted, why: '' }, `the repo holding ${categories.join(' and ')}`);
       assert.strictEqual(reads(world), 2, `the read, then one refresh, for ${categories.join(' and ')}`);
     }
   });
 
-  test('a repo with no category at all, a gh that fails, or none, is null', () => {
-    assert.strictEqual(askWith(mkWorld({ discussionsOn: true, categories: [] }).env, 'resolveCategory', SLUG, 'Daily'), null, 'no category');
-    assert.strictEqual(askWith(ghOnly('process.exit(1);'), 'resolveCategory', SLUG, 'Daily'), null, 'a refused read');
-    assert.strictEqual(askWith(noGh(), 'resolveCategory', SLUG, 'Daily'), null, 'no gh');
+  test("a repo with no category at all, a gh that fails, or none, is no category and why: gh's own reason for a refused read", () => {
+    assert.deepStrictEqual(askWith(mkWorld({ discussionsOn: true, categories: [] }).env, 'resolveCategory', SLUG, 'Daily'), { found: null, why: 'the repo has no discussion category' }, 'no category');
+    assert.deepStrictEqual(askWith(ghOnly(refusing(OFFLINE)), 'resolveCategory', SLUG, 'Daily'), { found: null, why: OFFLINE }, 'a refused read');
+    assert.deepStrictEqual(askWith(noGh(), 'resolveCategory', SLUG, 'Daily'), { found: null, why: NO_GH }, 'no gh');
   });
 });
 
 describe('discussions.js: list', () => {
   test('one read of the resolved category, 50 posts unless a limit is given, and a post made at the window\'s opening moment is inside it', () => {
     const world = mkWorld({ discussionsOn: true });
-    assert.deepStrictEqual(askWith(world.env, 'list', SLUG, 'Daily', '2026-07-27T09:00:00Z'), [{ title: 'daily: 2026-07-27', createdAt: '2026-07-27T09:00:00Z', body: 'yesterday' }], 'the post at the window\'s edge');
+    assert.deepStrictEqual(askWith(world.env, 'list', SLUG, 'Daily', '2026-07-27T09:00:00Z'), { posts: [{ title: 'daily: 2026-07-27', createdAt: '2026-07-27T09:00:00Z', body: 'yesterday' }], why: '' }, 'the post at the window\'s edge');
     askWith(world.env, 'list', SLUG, 'Daily', '2026-07-27T09:00:00Z', 5);
     const lists = graphql(world, 'discussions(first');
     assert.strictEqual(lists.length, 2, `one read a call, calls: ${JSON.stringify(world.ghCalls())}`);
@@ -185,8 +191,8 @@ describe('discussions.js: list', () => {
     }
   });
 
-  test('a gh that fails is null', () => {
-    assert.strictEqual(askWith(ghOnly('process.exit(1);'), 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z'), null, 'a refused read');
+  test("a gh that fails is no posts, and gh's own reason", () => {
+    assert.deepStrictEqual(askWith(ghPosting(refusing(FORBIDDEN)), 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z'), { posts: null, why: FORBIDDEN }, 'a refused read');
   });
 
   test('an answer past 1 MB, 50 posts of 30,000 characters each, is read whole', () => {
@@ -194,25 +200,26 @@ describe('discussions.js: list', () => {
       "const nodes = Array.from({ length: 50 }, (_, i) => ({ title: `daily: post ${i}`, createdAt: '2026-07-28T09:00:00Z', body: 'x'.repeat(30000) }));",
       'process.stdout.write(JSON.stringify({ data: { repository: { discussions: { nodes } } } }));',
     ].join('\n'));
-    const posts = askWith(env, 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z');
+    const { posts } = askWith(env, 'list', SLUG, 'Daily', '2026-07-21T00:00:00Z');
     assert.deepStrictEqual({ count: posts.length, title: posts[0].title, bodyLength: posts[49].body.length }, { count: 50, title: 'daily: post 0', bodyLength: 30000 }, 'every post, each body whole');
   });
 });
 
 describe('discussions.js: create', () => {
-  test('an answer holding no URL is empty, and a refused post is null', () => {
+  test("an answer holding no URL is no URL and an answer that did not parse, and a refused post gh's own reason", () => {
     const body = path.join(mkTmp('lib-disc-body-'), 'summary.md');
     fs.writeFileSync(body, 'A day.\n');
-    assert.strictEqual(askWith(ghPosting(`process.stdout.write(${JSON.stringify('{"data":{"createDiscussion":null}}')});`), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), '', 'no URL');
-    assert.strictEqual(askWith(ghPosting('process.exit(1);'), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), null, 'refused');
+    assert.deepStrictEqual(askWith(ghPosting(`process.stdout.write(${JSON.stringify('{"data":{"createDiscussion":null}}')});`), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), { url: null, why: UNPARSED }, 'no URL');
+    assert.deepStrictEqual(askWith(ghPosting(refusing(FORBIDDEN)), 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', body), { url: null, why: FORBIDDEN }, 'refused');
   });
 
-  test('a body file that is not there, or no category id, is null, and nothing is posted', () => {
+  test('a body file that is not there, or no category id, is no URL, and nothing is posted', () => {
     const world = mkWorld({ discussionsOn: true });
     const body = path.join(world.root, 'summary.md');
     fs.writeFileSync(body, 'A day.\n');
-    assert.strictEqual(askWith(world.env, 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', path.join(world.root, 'missing.md')), null, 'no body file');
-    assert.strictEqual(askWith(world.env, 'create', SLUG, '', 'daily: 2026-07-28', body), null, 'no category id');
+    const unposted = { url: null, why: 'the post has no body file or no category id' };
+    assert.deepStrictEqual(askWith(world.env, 'create', SLUG, 'DIC_0', 'daily: 2026-07-28', path.join(world.root, 'missing.md')), unposted, 'no body file');
+    assert.deepStrictEqual(askWith(world.env, 'create', SLUG, '', 'daily: 2026-07-28', body), unposted, 'no category id');
     assert.strictEqual(graphql(world, 'createDiscussion').length, 0, `no post, calls: ${JSON.stringify(world.ghCalls())}`);
   });
 });

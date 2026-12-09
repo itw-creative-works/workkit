@@ -1,6 +1,5 @@
 // How a suite path someone wrote (a command-line argument) is read, for the
-// runner (test/run.js) and `workkit convert`
-// (test/convert.js): a suite file, or a folder naming every suite under it.
+// runner (test/run.js): a suite file, or a folder naming every suite under it.
 // The door does not re-export it.
 
 import path from 'node:path';

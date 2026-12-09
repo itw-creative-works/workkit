@@ -15,6 +15,7 @@ const {
 const { OPT_IN_SHAPES, FIXTURE_ORIGIN } = require('../lib/git-repo');
 const { suiteMarkerPath, plantRecord } = require('../lib/suite-record');
 const { makeGhStub, ghCalls } = require('../lib/gh-stub');
+const { OFFLINE } = require('../lib/gh-stub-answers');
 
 const HOLD = path.join(__dirname, '..', '..', 'workflow', 'lib', 'hold.js');
 
@@ -26,7 +27,7 @@ const NARROW = "Run the narrowest test that proves the change (`npm test -- <fil
 const PROVED_HEAD = 'suite-hold: this tree is already proved: the full suite ran green on it and ';
 const PROVED_TAIL = ` records it. ${NARROW}; the commit gate reads the same record for a commit whose staged tree matches it. Never set HOOK_DISABLE or clear CLAUDECODE to get past this hold.`;
 const BUILDING_LINE = 'suite-hold: the full suite runs once, at the commit, once no item in the tree is still building; still building: #7 (status:building), #9 (status:building). That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set HOOK_DISABLE or clear CLAUDECODE to get past this hold. Run the narrowest test that proves the change (`npm test -- <file>` from the package\'s folder).';
-const UNREAD_LINE = 'suite-hold: could not read the open issues at status:building (gh could not answer), so the building hold did not run on this command.';
+const UNREAD_LINE = `suite-hold: could not read the open issues at status:building (${OFFLINE}), so the building hold did not run on this command.`;
 const UNHASHED_LINE = 'suite-hold: the tree could not be hashed, so the proved-tree check did not run; the building hold still judges';
 
 const building = (number) => ({ number, labels: [{ name: 'status:building' }, { name: 'type:feature' }] });
@@ -92,7 +93,7 @@ describe('suiteHold', () => {
     const shapes = [
       ['no CLAUDECODE', { CLAUDECODE: undefined }, null],
       ['HOOK_DISABLE=1', { HOOK_DISABLE: '1' }, null],
-      ['a declined repo', {}, '{ "version": 1, "enabled": false }\n'],
+      ['a declined repo', {}, '{ "enabled": false }\n'],
     ];
     for (const [label, env, settings] of shapes) {
       const w = world();
@@ -155,7 +156,7 @@ describe('suiteHold', () => {
     assert.strictEqual(ghCalls(gh).length, 0, 'gh never asked');
   });
 
-  test('a building list gh cannot answer: its one line, and the run may go on', () => {
+  test("a building list gh cannot answer: its one line naming gh's reason, and the run may go on", () => {
     const w = world();
     const gh = makeGhStub({ lists: {}, fails: true });
     const said = ask(w, TREE, gh);

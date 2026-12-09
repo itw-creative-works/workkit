@@ -1,6 +1,6 @@
 // Tests for workflow/workkit.js: the kit's allow and ask rules in the global
 // ~/.claude/settings.json, kept by the machine steps every setup and update
-// runs, the retired ones taken out, and named by doctor when one is missing or retired.
+// runs, and named by doctor when one is missing.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
@@ -11,7 +11,7 @@ const {
 } = require('../../lib/harness');
 const { IS_WINDOWS, skipWithoutFileLink } = require('../../lib/platform');
 const {
-  COMMAND_TABLE, RETIRED_WORKER, WORKFLOW_DIR, cleanup, mkWorld, runCli, mkSetupKit,
+  COMMAND_TABLE, WORKFLOW_DIR, cleanup, mkWorld, runCli, mkSetupKit,
 } = require('./helpers');
 
 // The kit's rules, from the issue's table: one allow rule per `allow` command,
@@ -21,20 +21,9 @@ const rule = (command) => `Bash(workkit ${command}:*)`;
 const RULES = ALLOWED.map(rule);
 const DEPLOY = rule('ship deploy');
 const ASK = [DEPLOY];
-// The whole ship verb's rule, which let a deploy through with no prompt.
-const RETIRED = 'Bash(workkit ship:*)';
 const without = (...gone) => RULES.filter((r) => !gone.includes(r));
 // A rule of the owner's own, which no kit rule repeats.
 const OWNER = 'Bash(ls:*)';
-// The owner's own gh rule in the README's spelling, which no retired rule is.
-const OWNER_GH = 'Bash(gh issue *)';
-// The owner's own read-only git and gh rules, spelled as the ship worker's once were: no retired rule.
-const OWNER_READS = [
-  'Bash(git diff:*)', 'Bash(git ls-files:*)', 'Bash(git log:*)', 'Bash(git status:*)', 'Bash(git rev-parse:*)',
-  'Bash(git stash list:*)', 'Bash(git branch:*)',
-  'Bash(gh release view:*)', 'Bash(gh issue list:*)', 'Bash(gh issue view:*)', 'Bash(gh pr checks:*)', 'Bash(gh pr view:*)',
-  'Bash(gh run list:*)', 'Bash(gh run view:*)', 'Bash(gh workflow list:*)',
-];
 // A rule letting a git, gh or npm command run.
 const TOOL_RULE = /^Bash\((git|gh|npm) /;
 
@@ -94,33 +83,6 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     cleanup(world.root);
   });
 
-  test('the 17 retired ship worker write rules are taken out, the owner\'s gh and ls rules keep their places, and the took-the-retired line names each', () => {
-    const world = mkWorld();
-    const half = RETIRED_WORKER.length / 2;
-    seedJson(world, { permissions: { allow: [OWNER, ...RETIRED_WORKER.slice(0, half), OWNER_GH, ...RETIRED_WORKER.slice(half)] } });
-    const { code, said } = runCli(world, ['update']);
-    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    const { allow } = readJson(settingsFile(world)).permissions;
-    assert.deepStrictEqual(allow.filter((r) => RETIRED_WORKER.includes(r)), [], `no retired rule is left, got: ${said}`);
-    assert.deepStrictEqual(allow.slice(0, 2), [OWNER, OWNER_GH], 'the owner\'s two rules stay first, in their order');
-    assert.deepStrictEqual(allow.slice(2), RULES, `then the kit's, got: ${said}`);
-    const took = said.split('\n').find((l) => l.includes('allow: took the retired'));
-    assert.ok(took, `a took-the-retired line, got: ${said}`);
-    assert.deepStrictEqual(RETIRED_WORKER.filter((r) => !took.includes(r)), [], `the rules the line leaves out, got: ${took}`);
-    cleanup(world.root);
-  });
-
-  test('the owner\'s read-only git and gh rules survive the run in their order, beside the retired write rules it takes out', () => {
-    const world = mkWorld();
-    seedJson(world, { permissions: { allow: [OWNER, ...OWNER_READS, ...RETIRED_WORKER] } });
-    const { code, said } = runCli(world, ['update']);
-    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    const { allow } = readJson(settingsFile(world)).permissions;
-    assert.deepStrictEqual(allow.slice(0, OWNER_READS.length + 1), [OWNER, ...OWNER_READS], `the owner's read rules stay, got: ${said}`);
-    assert.deepStrictEqual(allow.slice(OWNER_READS.length + 1), RULES, `then the kit's, got: ${said}`);
-    cleanup(world.root);
-  });
-
   test('a missing settings file gets one holding only the rules, none for a command that runs other code', () => {
     const world = mkWorld();
     fs.mkdirSync(world.claudeHome, { recursive: true });
@@ -136,32 +98,21 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     const runsCode = [...allow, ...ask].filter((r) => /^Bash\(workkit (test|tower|prove|supervise|proof)\b/.test(r));
     assert.deepStrictEqual(runsCode, [], 'no rule names test, tower, prove, supervise or proof');
     assert.ok(![...allow, ...ask].includes('Bash(workkit:*)'), `no rule is the wide one, got: ${json(written)}`);
-    assert.ok(!allow.includes(RETIRED), `no allow rule is the whole ship verb, got: ${json(allow)}`);
     assert.ok(!allow.some((r) => r.includes('deploy')), `no allow rule names a deploy, got: ${json(allow)}`);
     cleanup(world.root);
   });
 
-  test('the retired ship rule is taken out, the kit rules a file holds stay where they are, and only the missing ones follow', () => {
+  test('the kit rules a file holds stay where they are, and only the missing ones follow', () => {
     const world = mkWorld();
     // Two kit rules out of the table's order, around the owner's own, so a run
     // that re-sorted or re-appended them would show.
     const kept = [rule('watch'), OWNER, rule('setup')];
-    seedJson(world, { permissions: { allow: [kept[0], kept[1], RETIRED, kept[2]] } });
+    seedJson(world, { permissions: { allow: kept } });
     const { code, said } = runCli(world, ['update']);
     assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const { allow } = readJson(settingsFile(world)).permissions;
-    assert.deepStrictEqual(allow.slice(0, kept.length), kept, `the retired rule is gone and the kept ones stay first, got: ${said}`);
+    assert.deepStrictEqual(allow.slice(0, kept.length), kept, `the kept ones stay first, got: ${said}`);
     assert.deepStrictEqual(allow.slice(kept.length), without(rule('watch'), rule('setup')), `the missing kit rules follow them, got: ${said}`);
-    cleanup(world.root);
-  });
-
-  test('the retired checkpoint rule, whose verb is gone, is taken out, and the owner\'s rule keeps its place', () => {
-    const world = mkWorld();
-    seedJson(world, { permissions: { allow: [OWNER, 'Bash(workkit checkpoint:*)', ...RULES] } });
-    const { code, said } = runCli(world, ['update']);
-    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    const { allow } = readJson(settingsFile(world)).permissions;
-    assert.deepStrictEqual(allow, [OWNER, ...RULES], `the checkpoint rule is gone, got: ${said}`);
     cleanup(world.root);
   });
 
@@ -177,7 +128,7 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     cleanup(world.root);
   });
 
-  test('a file that holds every rule and no retired one is byte-identical after a run', () => {
+  test('a file that holds every rule is byte-identical after a run', () => {
     const world = mkWorld();
     // Spaced the way no JSON writer would print it, so a rewrite of the same
     // value still shows in the bytes.
@@ -268,9 +219,9 @@ describe('workkit: every machine run keeps the rules', () => {
     ['setup --cloud', ['setup', '--cloud'], { CLAUDE_CODE_REMOTE: 'true' }],
     ['update --auto', ['update', '--auto'], {}],
   ]) {
-    test(`${name} adds the allow and ask rules to the global settings and takes the retired ship worker rules out`, () => {
+    test(`${name} adds the allow and ask rules to the global settings`, () => {
       const world = mkWorld({ pluginInstalled: true });
-      seedJson(world, { model: 'opus', permissions: { allow: RETIRED_WORKER } });
+      seedClaude(world, OWNER_FILE);
       const { kit, script } = mkSetupKit();
       const { code, said } = runCli(world, args, { script, env });
       assert.strictEqual(code, 0, `exit 0, got: ${said}`);
@@ -380,33 +331,6 @@ describe('workkit doctor: the allow and ask rules', () => {
     const { said } = doctorOn(without(SETUP), ASK, { CLAUDE_CODE_REMOTE: 'true' });
     const line = said.split('\n').find((l) => l.includes(SETUP));
     assert.ok(line && line.includes('`workkit setup --cloud`'), `the cloud fix on its line, got: ${said}`);
-  });
-
-  test('a retired rule still held is named with workkit setup as its fix, and counted', () => {
-    const all = doctorOn(RULES, ASK);
-    const stale = doctorOn([...RULES, RETIRED], ASK);
-    assert.strictEqual(stale.code, 0, `a report is a report: exit 0, got: ${stale.said}`);
-    const line = stale.said.split('\n').find((l) => l.includes(RETIRED));
-    assert.ok(line && line.includes('workkit setup'), `the retired rule is named with its fix, got: ${stale.said}`);
-    assert.strictEqual(attention(stale.said), attention(all.said) + 1, 'and it is one more item needing attention');
-  });
-
-  test('each of the 17 retired ship worker write rules still held has its own retired line with workkit setup as its fix, and each is counted', () => {
-    const all = doctorOn(RULES, ASK);
-    const stale = doctorOn([...RULES, ...RETIRED_WORKER, OWNER_GH], ASK);
-    assert.strictEqual(stale.code, 0, `a report is a report: exit 0, got: ${stale.said}`);
-    const said = stale.said.split('\n');
-    const unnamed = RETIRED_WORKER.filter((r) => !said.some((l) => l.includes(r) && l.includes('retired') && l.includes('workkit setup')));
-    assert.deepStrictEqual(unnamed, [], `the retired rules with no line of their own, got: ${stale.said}`);
-    assert.strictEqual(attention(stale.said), attention(all.said) + 17, 'and they are 17 more items needing attention');
-  });
-
-  test('the owner\'s read-only git and gh rules are no retired rule: doctor names none of them', () => {
-    const all = doctorOn(RULES, ASK);
-    const held = doctorOn([...RULES, ...OWNER_READS], ASK);
-    const named = OWNER_READS.filter((r) => held.said.includes(r));
-    assert.deepStrictEqual(named, [], `the read rules doctor names, got: ${held.said}`);
-    assert.strictEqual(attention(held.said), attention(all.said), 'and they add no item needing attention');
   });
 
   test('with every rule present doctor names none of them', () => {

@@ -10,7 +10,7 @@ const path = require('path');
 const { isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
 const { siteOption, homeSlug } = require('../lib/settings');
-const { userDir, towerDir } = require('../user-dir');
+const { userDir, towerDir, USER_SETTINGS_SEED } = require('../user-dir');
 const { gitIn, currentBranch } = require('../lib/git');
 const { repoSlug } = require('../lib/repo');
 const { slugFromRemote } = require('../slug');
@@ -102,7 +102,7 @@ const setSlug = async (repo) => {
   if (!isFile(file)) {
     try {
       fs.mkdirSync(userDir(), { recursive: true });
-      fs.writeFileSync(file, '{\n  "version": 1\n}\n');
+      fs.writeFileSync(file, USER_SETTINGS_SEED);
     } catch {
       return false;
     }

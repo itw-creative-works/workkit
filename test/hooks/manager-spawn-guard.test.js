@@ -26,7 +26,7 @@ describe('manager-spawn-guard: rule 1, a hand-passed model on a class spawn', ()
     }
   }
   test('advise mode asks for the model param, so it does not warn', () => {
-    assert.strictEqual(warn('workkit:worker', 'opus', MODELS.opus, config({ version: 1, manager: { mode: 'advise' } })), '', 'silent');
+    assert.strictEqual(warn('workkit:worker', 'opus', MODELS.opus, config({ manager: { mode: 'advise' } })), '', 'silent');
   });
 });
 
@@ -58,6 +58,6 @@ describe('manager-spawn-guard: silence everywhere else', () => {
     });
   }
   test('enabled: false silences the guard', () => {
-    assert.strictEqual(warn('worker', 'haiku', MODELS.opus, config({ version: 1, manager: { enabled: false } })), '', 'silent');
+    assert.strictEqual(warn('worker', 'haiku', MODELS.opus, config({ manager: { enabled: false } })), '', 'silent');
   });
 });

@@ -34,19 +34,19 @@ export function shipGuardVerdict({ kind, held, root, cloud, agentOk }) {
   return { deny: `ship-guard: BLOCKED this ${kind}: the owner has not asked for it.\nThe word "${kind}" or "ship" in the owner's own message opens it, and the word alone on its line always does.${okLine}` };
 }
 
+// The commit gate's wording for an issue gh could not answer for, naming why.
+const unreadLine = (n, why) => `ship-guard: could not read issue #${n} (${why}), so its agent:ok label could not be checked.`;
+
 // Whether the message's Fixes lines name at least one issue, each carrying
-// agent:ok, and the issues gh could not answer for.
+// agent:ok, and a line for each issue gh could not answer for.
 async function agentOkOf(message, issueView) {
   const fixes = closedIssues(message);
   const views = await Promise.all(fixes.map((n) => issueView(n)));
   return {
-    ok: fixes.length > 0 && views.every((view) => hasLabel(parseJson(view), 'agent:ok')),
-    unread: fixes.filter((n, i) => views[i] === null),
+    ok: fixes.length > 0 && views.every((view) => hasLabel(parseJson(view.text), 'agent:ok')),
+    unread: fixes.flatMap((n, i) => (views[i].text === null ? [unreadLine(n, views[i].why)] : [])),
   };
 }
-
-// The commit gate's wording for an issue gh could not answer for.
-const unreadLine = (n) => `ship-guard: could not read issue #${n} (gh could not answer), so its agent:ok label could not be checked.`;
 
 // Whether a merge is in progress in the repo at `root`: git itself resolves
 // MERGE_HEAD in the worktree's own git folder, a linked worktree's included.
@@ -75,7 +75,7 @@ export async function shipGuardOf(g, { kind, root, message = '', issueView }) {
   if (await merging(g.run, root)) return null;
   if (!verdict.deny) return verdict;
   const { ok, unread } = await agentOkOf(message, issueView);
-  if (unread.length > 0) return { deny: [verdict.deny, ...unread.map(unreadLine)].join('\n') };
+  if (unread.length > 0) return { deny: [verdict.deny, ...unread].join('\n') };
   return shipGuardVerdict({ kind, held, root, cloud, agentOk: ok });
 }
 

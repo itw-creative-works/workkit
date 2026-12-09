@@ -101,7 +101,7 @@
   - `issue list --search` goes through REST's search route, which the proxy may refuse.
 - **Writes land as the account.** The proxy overwrites any other token.
   - So the shim fetches no `workkit-agent[bot]` token there, and every claim, label and comment posts as you.
-- **The login check.** `workkit setup --cloud` and `workkit doctor` read the account with `gh api user` (`ghAccount` in `workflow/workkit/install.js`): signed in is an answer with a login and a numeric id.
+- **The login check.** `workkit setup --cloud` and `workkit doctor` read the account with `gh api user` (`ghAccount` in `workflow/workkit/install.js`): signed in is an answer with a login and a numeric id, and any other answer warns ending on why the read gave none.
   - The shim's `auth status` answers that the same way.
 
 ## Git identity in a session
@@ -120,7 +120,7 @@
   - The account is `gh api user`; its identity is the account's name (its login when the name is empty) and its GitHub noreply address, `<id>+<login>@users.noreply.github.com`.
     - GitHub links a commit carrying that address to the account, so the release's thanks credit the person, and no private address reaches public history.
   - It is written with `git config --global user.name` and `user.email`, then read again: one ok line, `git identity: set to <name> <email>, the GitHub account @<login> (it was <old>)`.
-  - No account (the proxy not up yet, as in an environment's setup script): one warning, nothing written.
+  - No account (the proxy not up yet, as in an environment's setup script): one warning ending on why the read gave none, gh's own reason or that it returned nothing, and nothing written.
   - Still Claude or unset after the write: one warning naming what outranks the global config, each `GIT_AUTHOR_*` or `GIT_COMMITTER_*` variable set, else the config file git names for the key still wrong.
   - A write git refuses: one warning carrying git's first stderr line.
 - Off the cloud it reads, writes and prints nothing: a machine's identity is its person's own.

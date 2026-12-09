@@ -37,6 +37,7 @@ module.exports = [
   ['hooks/mods/settings.js', 'brief/hooks/mods/settings.js'],
   ['hooks/mods/log.js', 'brief/hooks/mods/log.js'],
   ['hooks/mods/text.js', 'brief/hooks/mods/text.js'],
+  ['hooks/mods/gh.js', 'brief/hooks/mods/gh.js'],
   ['workflow/lib/settings.js', 'brief/workflow/lib/settings.js'],
   ['workflow/lib/attach.js', 'brief/workflow/lib/attach.js'],
   ['workflow/lib/detach.js', 'brief/workflow/lib/detach.js'],

@@ -10,11 +10,11 @@
 export const TEST_WAIT = 60000
 
 /**
- * A repo's .workkit/settings.json text: `current` as the kit writes it, `retired`
- * the old shape whose version key the standards heal removes.
+ * A repo's .workkit/settings.json text: `current` as the kit writes it, `extraKey`
+ * the same opt-in carrying one more key, for a case that edits the file.
  */
 export const OPT_IN_SHAPES = {
-  retired: '{\n  "version": 1,\n  "enabled": true\n}\n',
+  extraKey: '{\n  "enabled": true,\n  "note": "kept"\n}\n',
   current: '{\n  "enabled": true\n}\n',
 }
 
@@ -65,7 +65,7 @@ export const daysBefore = (n, now = SESSION_NOW) => new Date(now - (n * 86400000
  * back, read off the board `checkedDays` back (today unless the machine was off).
  */
 export const briefMarker = (briefDays, checkedDays = 0, now = SESSION_NOW) => ({
-  version: 1, lastBrief: daysBefore(briefDays, now), checkedAt: `${daysBefore(checkedDays, now)}T09:00:00Z`,
+  lastBrief: daysBefore(briefDays, now), checkedAt: `${daysBefore(checkedDays, now)}T09:00:00Z`,
 })
 
 /**

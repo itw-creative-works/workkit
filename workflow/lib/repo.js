@@ -12,7 +12,7 @@ const { readJsonOrNull } = require('./read');
 const { slugFromRemote } = require('../slug');
 
 // The file only the kit's own tree holds, its command, by its path from the
-// tree's top; the kit's workflows test the same path with hashFiles.
+// tree's top; the kit's CI copy (.github/scripts/ci-kit.js) checks the same path.
 const KIT_FILE = 'workflow/workkit.js';
 
 /**

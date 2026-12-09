@@ -95,7 +95,7 @@ const mkSyncWorld = () => {
   const bare = path.join(root, 'remote.git');
   spawnSync('git', ['init', '-q', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
   writeJson(path.join(workflowHome, 'settings.json'), {
-    version: 1, site: { repo: 'owner/workkit', publish: true },
+    site: { repo: 'owner/workkit', publish: true },
   });
   const clone = path.join(workflowHome, 'tower');
   spawnSync('git', ['clone', '-q', bare, clone], { encoding: 'utf8' });
@@ -217,7 +217,7 @@ const copyPublishWorld = seeded((seed, registryPin) => {
   write(path.join(app, '.gitignore'), 'node_modules/\ndist/\n.omega/\n');
 
   writeJson(path.join(seed, 'workflow-home', 'settings.json'), {
-    version: 1, site: { repo: 'owner/workkit', publish: true, url: null },
+    site: { repo: 'owner/workkit', publish: true, url: null },
   });
 
   // The clone, carrying what a seed left behind: the project as it looked the

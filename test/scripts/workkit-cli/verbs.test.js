@@ -25,7 +25,7 @@ const { cleanup, mkWorld, runCli, mkRepo } = require('./helpers');
 const VERBS = {
   public: ['intake', 'mirror', 'close'],
   issue: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'],
-  ship: ['items', 'commit', 'push', 'release', 'watch', 'protect', 'close', 'plan', 'publish', 'cut', 'deploy'],
+  ship: ['items', 'commit', 'push', 'release', 'watch', 'close', 'plan', 'publish', 'cut', 'deploy'],
   review: ['covers', 'mark'],
   triage: ['mark'],
   batch: ['show', 'add', 'edit', 'remove', 'move', 'go'],
@@ -85,17 +85,6 @@ describe('workkit ship', () => {
     assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
     assert.match(err, /usage: .*<sha>/, `the script's usage, got: ${err}`);
     assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
-    cleanup(world.root);
-  });
-
-  test('case 21: ship protect with no branch reaches the script\'s usage, exit 2, gh never asked', () => {
-    const world = mkWorld();
-    const repo = mkRepo({ optIn: true });
-    const { code, out, err } = runCli(world, ['ship', 'protect'], { cwd: repo, env: withNode(world) });
-    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
-    assert.ok(err.includes('usage: workkit ship protect <branch>'), `the script's usage, got: ${err}`);
-    assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
-    cleanup(repo);
     cleanup(world.root);
   });
 

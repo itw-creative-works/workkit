@@ -14,7 +14,7 @@ const { ioIn } = require('./io');
 const { headSha, gitIn } = require('./git');
 const { signalCode, exitOf, END_SIGNALS } = require('./detach');
 const { sayAs } = require('./say');
-const { removeCopy } = require('./tree-copy');
+const { removeCopy } = require('./remove-copy');
 const { snapshotPath } = require('../../hooks/mods/snapshot.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 const { buildingList } = require('../../hooks/mods/gh.js');
@@ -257,7 +257,7 @@ const stale = async (root, repo = '') => {
     return 1;
   }
   if (!/\S/.test(recorded)) return 1;
-  const building = issuesAt(await buildingList(ioIn(process.env).run, { repo, cwd: root }), 'status:building');
+  const building = issuesAt((await buildingList(ioIn(process.env).run, { repo, cwd: root })).text, 'status:building');
   if (building === null) return 2;
   const numbers = new Set(building.map(String));
   return recorded.split('\n').some((n) => numbers.has(n.trim())) ? 1 : 0;

@@ -78,7 +78,7 @@ describe('lib/reach.js: inReach', () => {
   });
 
   test('case 6: with a roster that does not parse, another repo is null and the caller\'s own repo still in reach', async () => {
-    const world = mkWorld({ state: 'enabled', roster: '{ "version": 1, "repos": ' });
+    const world = mkWorld({ state: 'enabled', roster: '{ "repos": ' });
     assert.strictEqual(await world.reach('acme/app'), null, 'a repo that is neither the caller\'s nor the home repo');
     assert.strictEqual(await world.reach('acme/here'), true, 'the caller\'s own repo');
   });

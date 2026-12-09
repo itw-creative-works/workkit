@@ -58,7 +58,7 @@ const mkProject = ({
   const userDir = path.join(home, '.workkit');
   if (site) {
     fs.mkdirSync(userDir, { recursive: true });
-    fs.writeFileSync(path.join(userDir, 'settings.json'), `${JSON.stringify({ version: 1, site }, null, 2)}\n`);
+    fs.writeFileSync(path.join(userDir, 'settings.json'), `${JSON.stringify({ site }, null, 2)}\n`);
   }
 
   const npmLog = path.join(root, 'npm.log');

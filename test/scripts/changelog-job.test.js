@@ -1,5 +1,4 @@
-// Tests for workflow/changelog/job.js run as a program: the retired CHANGELOG
-// linter copies, whether a workflow text runs one, and the caller as the heal
+// Tests for workflow/changelog/job.js run as a program: the caller as the heal
 // writes it. Started by path: the heal and the commit gate both ask it.
 
 const fs = require('fs');
@@ -24,8 +23,8 @@ const job = (args, { input, cwd, env = { PATH: SYSTEM_PATH, HOME } } = {}) => {
 const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 describe('changelog-job: the program', () => {
-  test('no mode, an unknown one, or names with no file: the usage line on stderr and 64', () => {
-    for (const args of [[], ['bogus'], ['names']]) {
+  test('no mode or an unknown one: the usage line on stderr and 64', () => {
+    for (const args of [[], ['bogus']]) {
       const { code, out, err } = job(args);
       assert.strictEqual(code, 64, `${JSON.stringify(args)}: exit 64, stderr: ${err}`);
       assert.strictEqual(out, '', `${JSON.stringify(args)}: nothing on stdout`);
@@ -33,43 +32,9 @@ describe('changelog-job: the program', () => {
     }
   });
 
-  test('copies names the linter copies, both of them, one per line', () => {
-    const { code, out, err } = job(['copies']);
-    assert.strictEqual(code, 0, `it answers, stderr: ${err}`);
-    assert.strictEqual(out, '.github/changelog-lint.cjs\n.github/changelog-lint.js\n', 'the two names');
-  });
-});
-
-describe('changelog-job names: what runs the copy', () => {
-  test('a comment naming the copy is not a run of it; a run: line is', () => {
-    const names = (text) => job(['names', '-'], { input: text }).code;
-    assert.strictEqual(names('# changelog.js the heal vendors to .github/changelog-lint.js on every run.\njobs:\n'), 1, 'a column-0 comment');
-    assert.strictEqual(names('jobs:\n  x:\n    steps:\n      # node .github/changelog-lint.cjs was here\n      - run: npm test\n'), 1, 'an indented comment');
-    assert.strictEqual(names('jobs:\n  x:\n    steps:\n      - run: node .github/changelog-lint.cjs CHANGELOG.md\n'), 0, 'a run: line');
-    assert.strictEqual(names('jobs:\r\n  x:\r\n    steps:\r\n      - run: node .github/changelog-lint.js\r\n'), 0, 'a run: line in a CRLF file');
-  });
-
-  test('`names -` reads the text from its own stdin; a file argument, the file; a copy argument asks for that copy alone', () => {
-    const runs = 'jobs:\n  x:\n    steps:\n      - run: node .github/changelog-lint.cjs CHANGELOG.md\n';
-    const hit = job(['names', '-', '.github/changelog-lint.cjs'], { input: runs });
-    assert.strictEqual(hit.code, 0, `a text naming the copy, stderr: ${hit.err}`);
-    assert.strictEqual(job(['names', '-', '.github/changelog-lint.js'], { input: runs }).code, 1, 'a text naming another copy');
-    assert.strictEqual(job(['names', '-'], { input: 'jobs:\n  x:\n    steps:\n      - run: npm test\n' }).code, 1, 'a text naming no copy');
-    const dir = mkTmp('cl-job-');
-    const file = path.join(dir, 'checks.yml');
-    fs.writeFileSync(file, runs);
-    assert.strictEqual(job(['names', file, '.github/changelog-lint.cjs'], { input: '' }).code, 0, 'a file argument reads the file');
-    cleanup(dir);
-  });
-
-  test('an input it cannot read is its own code, never a yes or a no: names 2, rewrite 1', () => {
-    const dir = mkTmp('cl-job-');
-    const missing = path.join(dir, 'missing.yml');
-    const names = job(['names', missing]);
-    assert.strictEqual(names.code, 2, `an unread file is 2, stderr: ${names.err}`);
-    assert.ok(names.err.startsWith('changelog-job: cannot read '), `it says so, got: ${names.err}`);
-    cleanup(dir);
+  test('a template it cannot read is its own code, never a caller: rewrite 1', () => {
     const w = branchWorld({ answer: 'develop' });
+    const missing = path.join(w.dir, 'missing.yml');
     const rewrite = job(['rewrite', missing], { cwd: w.repo, env: w.env });
     assert.strictEqual(rewrite.code, 1, `an unread template is 1, stderr: ${rewrite.err}`);
     assert.strictEqual(rewrite.out, '', 'and prints no caller');

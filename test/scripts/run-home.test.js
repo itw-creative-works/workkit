@@ -75,7 +75,6 @@ const STILL_IMPORTING = [
   'test/scripts/script-shell-detached.test.js',
   'test/scripts/ship-hooks.test.js',
   'test/scripts/site-repos.test.js',
-  'test/scripts/workflow-standards/changelog-job.test.js',
   'test/scripts/workflow-standards/engine-address.serial.test.js',
   'test/scripts/workflow-standards/githooks.test.js',
   'test/scripts/workflow-standards/gitignore.test.js',

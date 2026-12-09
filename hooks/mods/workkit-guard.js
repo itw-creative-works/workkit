@@ -6,8 +6,8 @@
  * batch plan, which only the kit's own Node writes: `workkit batch` and the
  * program the workflow:batch hook runs, and so is one of a workflow named
  * `.github/workflows/workkit-*`, which the kit's heal and seed write. It also holds the kit's
- * own log names, the one list the heal's cleanup and safety:script-write's
- * note after a Bash call read (docs/hooks.md § safety:workkit-guard).
+ * own log names, the one list `strayEntry` and safety:script-write's note after
+ * a Bash call read (docs/hooks.md § safety:workkit-guard).
  */
 
 import { kitAgentFile } from './addon.js';
@@ -40,7 +40,7 @@ function resolveDots(path) {
 /** The kit's own repo log names; a narrowed run's `test.log` also ends in its pid, and a saved run's name in its start and pid (isKitLog). */
 export const KIT_LOGS = [
   'suite.log', 'run.log', 'ci.log', 'proof-red.log',
-  'ship-items.log', 'ship-commit.log', 'ship-push.log', 'ship-release.log', 'ship-protect.log',
+  'ship-items.log', 'ship-commit.log', 'ship-push.log', 'ship-release.log',
   'ship-close.log', 'ship-cut.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log',
 ];
 

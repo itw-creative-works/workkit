@@ -1,9 +1,9 @@
 // A scratch repo the kit's runner (packages/core/test/run.js) runs in, as a case
-// starts it: suites on the door, suites that meet across processes, a leftover list file,
+// starts it: suites on the door, suites that meet across processes,
 // a plugin's files, a recording `claude`, and the run with its exit and output. Consumers:
-// test/runner-folders.test.js, runner-filter.test.js, runner-skip.test.js, runner-color.test.js, runner-pool.test.js,
+// test/runner-folders.test.js, runner-filter.test.js, runner-color.test.js, runner-pool.test.js,
 // workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
-// (SUITE, RUNNER), runner-folders.test.js (stamped), runner-skip.test.js (listFile), test/runner.test.js (MEET, stamped, MOD_FILES, listFile, claudeStub),
+// (SUITE, RUNNER), runner-folders.test.js (stamped), test/runner.test.js (MEET, stamped, MOD_FILES, claudeStub),
 // runner-pool.test.js (MEET, meetCase, stamped), workspace-packages.test.js (MEET, meetCase, stamped), test/mod-case.test.js (MOD_FILES, claudeStub),
 // runner-narrow.test.js (SUITE), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
 
@@ -72,9 +72,6 @@ test('${name} stamps its span', async (t) => {
   mark('stamps.txt', 'end ${name}\\n');
 });
 `);
-
-/** A list file's text, a leftover `test/lib/serial.js` or `test/lib/skip.js`, exporting `lists`. */
-const listFile = (lists) => `module.exports = ${JSON.stringify(lists)};\n`;
 
 // A plugin: its manifest and hooks module, beside one test/mods suite.
 const MOD_FILES = {
@@ -161,5 +158,5 @@ const claudeStub = ({ lines = [], code = 0, hang = false } = {}) => {
 };
 
 module.exports = {
-  RUNNER, HARNESS, SUITE, MEET, meetCase, stamped, MOD_FILES, listFile, mkWorld, claudeStub,
+  RUNNER, HARNESS, SUITE, MEET, meetCase, stamped, MOD_FILES, mkWorld, claudeStub,
 };

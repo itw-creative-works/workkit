@@ -16,6 +16,9 @@ const {
 const { kitUnder } = require('../../lib/kit-under');
 const { WORKFLOW_DIR } = require('./helpers');
 
+// The stalling caller's module, named apart from the import shape so run-home's check never reads it as this file's own.
+const CP = 'child_process';
+
 const REAL_ROOT = fs.realpathSync(path.dirname(WORKFLOW_DIR));
 const REAL_ENGINE = path.join(REAL_ROOT, 'workflow');
 
@@ -23,7 +26,7 @@ const REAL_ENGINE = path.join(REAL_ROOT, 'workflow');
 const kitsUnder = (env, ...overs) => kitUnder(env, '../workkit/kit.js', 'kitOf', overs.map((over) => [over]));
 
 const same = (actual, wanted, what) => {
-  assert.strictEqual(samePath(String(actual), wanted, process.platform), true, `${what}: ${actual} names ${wanted}`);
+  assert.ok(samePath(String(actual), wanted, process.platform), `${what}: ${actual} names ${wanted}`);
 };
 
 describe('kitOf: the fields of a fixed env', () => {
@@ -151,9 +154,11 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
   /**
    * A caller of nodeRun around a held program, at the head of its own process
    * group: it prints `after <code>` once nodeRun answers. The program says ready,
-   * then holds; with <catches> it ends 0 on SIGINT, else SIGINT ends it.
+   * then holds; with <catches> it ends 0 on SIGINT, else SIGINT ends it. With
+   * <stall> the caller blocks 500 ms once child_process.spawn has started the
+   * program, so a Ctrl-C lands where a preempted caller would take it.
    */
-  const startCaller = (catches) => {
+  const startCaller = (catches, { stall = false } = {}) => {
     const dir = mkTmp('wk-kit-int-');
     const program = path.join(dir, 'program.js');
     fs.writeFileSync(program, [
@@ -165,6 +170,16 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
     const caller = path.join(dir, 'caller.js');
     fs.writeFileSync(caller, [
       "const fs = require('fs');",
+      ...(stall ? [
+        `const childProcess = require('${CP}');`,
+        `const { pause } = require(${jsPath(path.join(WORKFLOW_DIR, 'lib', 'pause.js'))});`,
+        'const realSpawn = childProcess.spawn;',
+        'childProcess.spawn = (...args) => {',
+        '  const child = realSpawn(...args);',
+        '  pause(0.5);',
+        '  return child;',
+        '};',
+      ] : []),
       `const { kitOf, nodeRun } = require(${jsPath(path.join(WORKFLOW_DIR, 'workkit', 'kit.js'))});`,
       `Promise.resolve(nodeRun(kitOf({}), ${jsPath(program)}, [])).then((code) => fs.writeSync(1, \`after \${code}\\n\`));`,
     ].join('\n'));
@@ -185,14 +200,28 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
   test('a program SIGINT ends: the caller does not go on, and ends by that INT', async (t) => {
     const call = startCaller(false);
     const end = await interrupt(t, call);
-    assert.strictEqual(end.signal === 'SIGINT' || end.status === 130, true, `a death by SIGINT or 130, got: ${JSON.stringify(end)} ${call.output()}`);
-    assert.strictEqual(call.stdout().includes('after'), false, `the caller printed nothing after the call, got: ${call.stdout()}`);
+    assert.ok(end.signal === 'SIGINT' || end.status === 130, `a death by SIGINT or 130, got: ${JSON.stringify(end)} ${call.output()}`);
+    assert.ok(!call.stdout().includes('after'), `the caller printed nothing after the call, got: ${call.stdout()}`);
   });
 
   test('a program that catches SIGINT and ends 0 by itself: the caller goes on with 0', async (t) => {
     const call = startCaller(true);
     const end = await interrupt(t, call);
     assert.strictEqual(end.status, 0, `exit 0, got: ${call.output()}`);
+    assert.strictEqual(call.stdout(), 'ready\nafter 0\n', 'the caller went on past the call');
+  });
+
+  test('a Ctrl-C while the caller stalls just past the start, on a program SIGINT ends: the caller ends by that INT', async (t) => {
+    const call = startCaller(false, { stall: true });
+    const end = await interrupt(t, call);
+    assert.ok(end.signal === 'SIGINT' || end.status === 130, `a death by SIGINT or 130, got: ${JSON.stringify(end)} ${call.output()}`);
+    assert.ok(!call.stdout().includes('after'), `the caller printed nothing after the call, got: ${call.stdout()}`);
+  });
+
+  test('a Ctrl-C while the caller stalls just past the start, on a program that catches it and ends 0: the caller goes on with 0', async (t) => {
+    const call = startCaller(true, { stall: true });
+    const end = await interrupt(t, call);
+    assert.strictEqual(end.status, 0, `exit 0, got: ${JSON.stringify(end)} ${call.output()}`);
     assert.strictEqual(call.stdout(), 'ready\nafter 0\n', 'the caller went on past the call');
   });
 });
@@ -211,7 +240,7 @@ describe('workkit.js through a linked engine folder', () => {
       env: { HOME: mkTmp('wk-kit-home-'), PATH: SYSTEM_PATH },
     });
     assert.strictEqual(res.status, 0, `exit 0, got: ${res.output}`);
-    assert.strictEqual(res.stdout.startsWith('workkit: an agent orchestration and issue pipeline workflow system, one command.\n'), true, `the help, got: ${res.output}`);
+    assert.ok(res.stdout.startsWith('workkit: an agent orchestration and issue pipeline workflow system, one command.\n'), `the help, got: ${res.output}`);
   });
 
   test('kitOf loaded through the link names the real kit\'s installer, tower and core program', () => {

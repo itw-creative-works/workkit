@@ -100,11 +100,11 @@ describe('manager-profile: layered overrides (repo > user > ladder)', () => {
     assert.ok(ctx.includes('Consult the workkit:advisor'), 'a workhorse session should consult the advisor');
   });
   test('a user-layer frontier override drives the advisor clause', () => {
-    const user = { version: 1, repos: {}, manager: { tiers: { frontier: 'opus' } } };
+    const user = { repos: {}, manager: { tiers: { frontier: 'opus' } } };
     assert.ok(ctxFor(MODELS.opus, config(user, undefined)).includes('redundant'), 'an opus session under a frontier: opus override IS the advisor');
   });
   test('a repo without a manager block changes nothing', () => {
-    assert.ok(ctxFor(MODELS.fable, config(undefined, { version: 1, enabled: false })).includes('MANAGER'), 'the workflow key is not the manager key');
+    assert.ok(ctxFor(MODELS.fable, config(undefined, { enabled: false })).includes('MANAGER'), 'the workflow key is not the manager key');
   });
 });
 

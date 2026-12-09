@@ -83,7 +83,7 @@ describe('workflow/home: shape', () => {
       ['https://board.example.com/', 'board.example.com'],
       [null, ''],
     ]) {
-      const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: typed } } });
+      const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: typed } } });
       const { code, out } = inHome(world, ['host']);
       assert.strictEqual(code, 0, `exit 0 for ${JSON.stringify(typed)}`);
       assert.strictEqual(out, `${host}\n`, `${JSON.stringify(typed)} reads as the host alone`);
@@ -173,13 +173,13 @@ describe('workflow/home: the four states', () => {
   });
 
   test('a slug with nothing cloned is `absent`', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     assert.strictEqual(state(world), 'absent', 'setup has the clone left to do');
     cleanup(world.root);
   });
 
   test('the clone of the home repo is `clone`', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root, { seed: { 'package.json': '{}\n' } });
     runHomeSteps(world, [['repo', 'clone', ['owner/workkit']]]);
     assert.strictEqual(state(world), 'clone', 'the one state everything else needs');
@@ -187,7 +187,7 @@ describe('workflow/home: the four states', () => {
   });
 
   test('anything else at that path is `other`, and is never adopted', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     fs.mkdirSync(path.join(world.tower, 'something'), { recursive: true });
     assert.strictEqual(state(world), 'other', 'a folder somebody else made');
     cleanup(world.root);

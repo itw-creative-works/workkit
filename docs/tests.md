@@ -123,7 +123,7 @@
     - A stdin that reaches a started program slowly: `feedSlowly(t, started, { head, tail, what })` in `test/lib/slow-pipe.js` writes the head, sees the program still waiting under a short negative `t.waitFor`, writes the tail, and asserts the program ended with exit 0 and no stack; the `issue-verbs` and `ship-commit` suites share it.
     - A removal that follows links, as one that follows junctions on Windows does: `throughJs(rm)` in `test/lib/link-follow.js` is the source of the walk that empties every folder a link under a path points at, with `rm`.
       - `followingRemoval()` there answers the `NODE_OPTIONS` of a preload that runs the walk before each `fs.rmSync`.
-      - The `tree-copy` suite's `git` stand-in and the `workflow:snapshot` and `proof-dir` suites share it.
+      - The `tree-copy` suite's `git` stand-in and the `tree-copy`, `workflow:snapshot`, `proof-dir`, `red-proof`, `prove` and `publish-plan` suites share it.
   - A skip value is `false` or the reason text, never another falsy value: `false` and `undefined` run the case, and `true` or a reason skips it.
     - For `''`, `0` or `null`, Node runs a case's body anyway and labels it skipped, and on a `describe` it cancels the children, which fails the run.
   - A helper that decides a skip (the kit's, a repo's own) returns `false` or the reason. `needs` alone also throws for a missing tool outside a cloud session (its bullets below).
@@ -199,12 +199,12 @@
   - It is a workspace package released at the kit's version.
 - The package holds:
   - `test/run.js`;
-  - `test/tools.js` (the `tools` verb) and `test/convert.js` (the `convert` verb);
+  - `test/tools.js` (the `tools` verb);
   - its library in `test/lib/`:
-    - `harness.js`, `cases.js`, `hook-order.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`, `paint.js`, `convert-read.js`, `convert-map.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-deadline.js`, `on-path.js`;
+    - `harness.js`, `cases.js`, `hook-order.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`, `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-deadline.js`, `on-path.js`;
     - and `held-output.js` and `stdout-guard.js`, the second loaded for its effect alone, by `harness.js` first and by the runner's preload in each suite process: under Node's runner a child the suite starts gets the suite's stderr where it would get its stdout (below);
     - `hook-order.js` is the door's `before` and `after`, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
-    - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too), and stops a run on a leftover list file; `suite-path.js` reads a suite path, the narrowing rule below among its reads, and the runner's two flags, `--filter` and `--pool`, through one reader, `readFlag`;
+    - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too); `suite-path.js` reads a suite path, the narrowing rule below among its reads, and the runner's two flags, `--filter` and `--pool`, through one reader, `readFlag`;
     - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and that host case; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `held-output.js` holds a suite worker's or a workspace package's two streams in one buffer, in arrival order, and closes them one grace after its exit;
     - `workspace-packages.js` reads a monorepo root's workspace packages and runs one package's `npm test`;
@@ -228,7 +228,7 @@
 - A repo installs it with `npm i -D workkit-core` and sets `"test": "workkit test"`.
   - Inside `npm test`, npm puts `node_modules/.bin` first on PATH, so `workkit` is the package's bin.
   - The bin runs the runner over the repo with the arguments npm passes on.
-  - The bin runs `test`, `tools` and `convert`; any other verb exits 2, naming the global `workkit` command.
+  - The bin runs `test` and `tools`; any other verb exits 2, naming the global `workkit` command.
 - `workkit test [paths] [--filter=<text>] [--pool=<n>]` in a terminal is the global command.
   - It hands its arguments to the repo's own `npm test`, run at the repo root, and does nothing else.
   - So the one recorder, npm's script shell, sees the run and records it as `docs/project-state.md` § The proof says.
@@ -254,32 +254,6 @@
     - So a nested folder's suites are in its list unless that folder holds its own `package.json`.
   - A `needs()` argument that is not a string literal is one line, exit 1: `✖ tools: <file>:<line>: needs() takes string literals only`.
   - The global verb runs the kit's own copy of this bin at the repo root, so it answers before `npm install`.
-- `workkit convert [paths...]` rewrites a suite in the old shape in place onto Node's test functions through the door.
-  - The old shape: a runner function the file exports, its cases on the removed words (`group`, the harness `test`, `assertEq`), a `selfRun` line last.
-  - No path means every suite a bare run finds. A path is read from the start folder, a `\` in it as `/`, a folder naming every suite under it by the bare run's rule, so a path git ignores names none.
-    - Anything that names no suite is `No suite matches <arg>`, exit 1, before any file is touched.
-  - It rewrites a file only when every statement of its runner is a label, a case or a constant, and maps each one for one:
-    - a `group('x')` and the cases under it to `describe('x', () => { ... })`, and `await test(name, fn)` to `test(name, fn)`;
-    - `assert(value, message)` to `assert.ok(value, message)`, and `assertEq(actual, wanted, message)` to `assert.strictEqual(actual, wanted, message)`, Node's checks, a file with either gaining `const assert = require('node:assert/strict');` above the door's require;
-    - `skip(name, reason)` to `test(name, { skip: reason })`;
-    - `testUnless(condition, reason)(name, fn)` to `test(name, { skip: condition ? reason : false }, fn)`, so a falsy condition never skips;
-    - a same-file alias (`const onMac = testUnless(...)`) the same way at each case through it, when cases are its only reads: its line goes, the comment above it stays;
-    - the harness `require` line to the door's names the file uses; and it drops the export, the `summary()` return and the `selfRun` line.
-  - A file whose every line ends in CRLF keeps CRLF, the lines it writes included.
-  - It prints one line per file: `converted <path> (<n> cases)` (`(1 case)` for one), or `left <path>:<line> <why>` with the file left byte for byte.
-    - A file already on Node's functions is left, never listed as converted, so a second run changes no file.
-  - It exits 0 once it ran, whatever it left.
-  - What it leaves, for a person to convert, each with the why its line gives:
-    - a removed word with no mapped form (`expect`, `failureOf`, `stripAnsi`, the harness `log`), or a local variable named like one: `uses <word>, which has no mapped form here`, the likeliest in another repo;
-      - a file where no require takes `log` owns every `log`; where only the harness line takes it, a block binding its own (`const`, `let` or `var` `log` with a value and no default, or a parenthesised `log` parameter of a block-bodied function or arrow) keeps its uses; where another require takes `log`, or it is read off a module bound whole, any `log` leaves the file;
-      - `expect` becomes Node's `node:assert/strict`, `failureOf` Node's `assert.throws(fn, ...)` or `await assert.rejects(promise, ...)`, `stripAnsi` Node's `util.stripVTControlCharacters`;
-    - cases made in a loop: `cases made in a loop`;
-    - an awaited line or a helper call between cases: `an awaited constant between cases, a setup`, `a call to <name>, no label, case or constant`;
-    - a whole-file skip: `a whole-file skip`;
-    - a backtick inside a template's placeholder: `a template literal nested in another template's placeholder`;
-    - a constant or a same-file alias one group declares and a later group reads: `<name>, a constant of an earlier group, read in a later one`.
-  - A repo on the package runs it, then converts by hand each file it lists.
-  - The global verb runs the kit's own copy of this bin at the repo root, as `workkit tools` does.
 - `start()`'s child has its stdin ignored; with `input` the text is written to it, then it is closed.
   - With `stdin: 'open'` it is a pipe `start` never ends: `input`, if given, is written first, and the caller writes and ends it through `child.stdin`.
   - A closed pipe (EPIPE, EOF) is ignored, as it is for `input`; any other stream error fails `done`.
@@ -325,9 +299,6 @@
   - It runs Node suites and nothing else, and reads no list file.
     - Another tool's run is one case of a Node suite, `toolCase` (§ A tool's run as one case), and a plugin's own tests are one, `modCase` (§ A plugin's own tests).
     - A case that must not run on a machine skips itself in its own suite, with its reason.
-  - A `test/lib/serial.js` or `test/lib/skip.js` in the repo stops the run with one line and exit 1 before any suite runs, so a suite never loses its run-alone or skip rule in silence:
-    - `test/lib/serial.js is no longer read: name a suite *.serial.test.js to run it alone`;
-    - `test/lib/skip.js is no longer read: skip a case in its own suite`.
   - Suite paths narrow the run.
     - Each is a path from the start folder, a `\` in it read as `/`, a trailing `/` fine.
     - A file is one exact suite.
@@ -338,7 +309,6 @@
     - A folder named beside a path inside it steps aside: only the inner path's suites run (`workkit test out out/a.test.js` runs `out/a.test.js` alone).
       - It holds for a tracked folder and a git-ignored one, the start folder (`.`) included, at any depth and in any order of the arguments.
       - A folder with no named path inside it still names every suite under it, and a suite two kept paths name runs once.
-      - `workkit convert` reads its paths without the narrowing.
     - A narrowed `*.serial.test.js` suite runs in the serial tail.
   - A path matching no suite exits 1 with `No suite matches <arg>`, the argument as typed, and runs nothing.
     - So does a folder holding no suite, or one holding its own `package.json`, and a path that resolves outside the start folder (`..`). The start folder itself (`.`) names every suite.
@@ -462,7 +432,7 @@
 - CI fetches the runner like any dependency.
   - The install brings the package, so no step clones the kit for it.
   - The test step of the kit's CI (`ci.yml`'s `suite` job, which the kit's own repo runs too) sets no `FORCE_COLOR`, so a CI log is plain and a suite's own programs print as they do on a pipe.
-  - The heal's rewrite of `workkit-checks.yml` to the kit's caller, and its removal of an old `checks.yml` caller, drop a `FORCE_COLOR` an older copy carries.
+  - The heal's rewrite of `workkit-checks.yml` to the kit's caller drops a `FORCE_COLOR` an older copy carries.
 - The standards heal names a participating repo whose test script does not run this runner.
   - It is one line: `npm i -D workkit-core` and `"test": "workkit test"`.
   - It is skipped when the repo's devDependencies name `workkit-core`, whatever its test script.

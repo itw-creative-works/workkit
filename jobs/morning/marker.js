@@ -18,6 +18,7 @@ const { writeWhole } = require('../../workflow/lib/write');
 const { userDir } = require('../../workflow/user-dir');
 const { secondsOf } = require('../../workflow/lib/bounded');
 const { bounded } = require('../lib/machine');
+const { boundedGh, readWhy } = require('../../hooks/mods/gh.js');
 
 // The board is shared (the daily summaries publish beside the briefs), and the
 // gap this exists to notice is measured in days.
@@ -38,22 +39,23 @@ const QUERY = `query($owner:String!,$name:String!){
 const readBound = () => secondsOf(process.env.WORKKIT_GH_TIMEOUT, GH_TIMEOUT_S) * 1000;
 
 /**
- * The newest posts' titles on `slug`, or null when the read did not answer.
+ * The newest posts' titles on `slug`; null when the read did not answer, `why` then its cause.
  * @param {string} slug
- * @returns {Promise<string[]|null>}
+ * @returns {Promise<{titles: string[]|null, why: string}>}
  */
 const titlesOn = async (slug) => {
   const [owner] = slug.split('/');
   const name = slug.split('/').pop();
   const args = ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${QUERY}`];
-  // stdout alone: a notice gh prints on stderr is no part of the answer.
-  const { status, stdout } = await spin('reading the newest brief', () => bounded('gh', args, { bound: readBound() }), { line: false });
-  if (status !== 0 || !stdout) return null;
+  // The answer is stdout alone: a notice gh prints on stderr beside a good one is no part of it.
+  const bound = readBound();
+  const read = boundedGh(await spin('reading the newest brief', () => bounded('gh', args, { bound }), { line: false }), bound);
+  if (!read.ok || !read.stdout) return { titles: null, why: readWhy({ ...read, text: read.stdout }) };
   try {
-    const nodes = JSON.parse(stdout)?.data?.repository?.discussions?.nodes;
-    return Array.isArray(nodes) ? nodes.map((node) => node?.title).filter((title) => typeof title === 'string') : [];
+    const nodes = JSON.parse(read.stdout)?.data?.repository?.discussions?.nodes;
+    return { titles: Array.isArray(nodes) ? nodes.map((node) => node?.title).filter((title) => typeof title === 'string') : [], why: '' };
   } catch {
-    return [];
+    return { titles: [], why: '' };
   }
 };
 
@@ -81,7 +83,7 @@ const writeMarker = (run, slug, last) => {
     // A folder that cannot be made fails the write below, and that names it.
   }
   try {
-    writeWhole(marker, `${JSON.stringify({ version: 1, lastBrief: last, checkedAt }, null, 2)}\n`);
+    writeWhole(marker, `${JSON.stringify({ lastBrief: last, checkedAt }, null, 2)}\n`);
   } catch (err) {
     run.notes.noteWarn(err.syscall === 'rename'
       ? `marker: ${nativePath(marker)} could not be written; the board says the newest brief is ${last}`
@@ -111,9 +113,9 @@ const recordBriefStatus = async (run) => {
     noteSkip('marker: no home repo configured; there is no board to read the newest brief from');
     return;
   }
-  const titles = await titlesOn(slug);
+  const { titles, why } = await titlesOn(slug);
   if (titles === null) {
-    noteWarn(`marker: the board on ${slug} could not be read; the brief marker was left as it was`);
+    noteWarn(`marker: the board on ${slug} could not be read: ${why}; the brief marker was left as it was`);
     return;
   }
   const last = lastBriefOf(titles);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// .github/scripts/ci-changelog.js: changelog.yml's entry check of the CHANGELOG.md at the working
+// .github/scripts/ci-changelog.js: ci.yml's changelog job, the entry check of the CHANGELOG.md at the working
 // folder, through the kit's linter on this Node. A pull request (BASE_REF set) judges the entries it
 // adds against its merge commit's first parent, a push only [Unreleased]; no CHANGELOG.md is one
 // line and a pass. The linter's exit code is the script's.

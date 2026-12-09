@@ -36,7 +36,7 @@ const timedCommit = (tests, ms) => {
 // The machine's settings file carrying `tests`, a real file the repo's facts point at.
 const userBudget = (r, tests) => {
   r.userSettings = path.join(mkTmp('cg-budget-'), 'settings.json');
-  fs.writeFileSync(r.userSettings, `${JSON.stringify({ version: 1, tests })}\n`);
+  fs.writeFileSync(r.userSettings, `${JSON.stringify({ tests })}\n`);
   return r;
 };
 

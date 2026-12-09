@@ -59,7 +59,7 @@ const mkRepos = () => {
   git(repo, 'config', 'user.name', 'Test');
   git(repo, 'remote', 'add', 'origin', 'git@github.com:ITW-Creative-Works/fixture.git');
   fs.mkdirSync(path.join(repo, '.workkit'), { recursive: true });
-  fs.writeFileSync(path.join(repo, '.workkit', 'settings.json'), JSON.stringify({ version: 7, enabled: true }));
+  fs.writeFileSync(path.join(repo, '.workkit', 'settings.json'), JSON.stringify({ enabled: true }));
   fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
   git(repo, 'add', '-A');
   git(repo, 'commit', '-qm', 'feat: the first thing');
@@ -70,7 +70,7 @@ const mkRepos = () => {
   fs.mkdirSync(path.join(home, '.workkit'), { recursive: true });
   fs.writeFileSync(
     path.join(home, '.workkit', '.repos.json'),
-    JSON.stringify({ version: 1, repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
+    JSON.stringify({ repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
   );
   return { root, repo, home };
 };

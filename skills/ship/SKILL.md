@@ -43,7 +43,7 @@ user-invocable: true
     - a red CI, a refused release, a refused commit or push, an unproved item, a refused plan or check;
     - a prompt nobody answered, a frozen root run, a hook's bounce no step says how to fix;
     - a call Claude Code refused, a pull request's merge among them (Step 3 item 5);
-    - `workkit ship commit`, `push`, `protect` or `close` refusing a repo that has not opted in (its line naming `workkit enable`): nothing else commits, pushes, swaps a required check or closes there, and the owner joins the repo or makes that write outside the kit.
+    - `workkit ship commit`, `push` or `close` refusing a repo that has not opted in (its line naming `workkit enable`): nothing else commits, pushes or closes there, and the owner joins the repo or makes that write outside the kit.
   - The manager decides or asks the owner, then resumes the same worker.
 - The owner's word reaches the worker: its Bash calls carry the main session's id, so git's hooks read the same ship pass, its `commit` or `push` grant read as its `ship` grant is (§ The commit gates).
 - The worker's writes run through the kit's verbs, which keep their rules from `COMMANDS` (§ The kit's verbs run as one call): `workkit ship deploy` still asks, and `workkit prove` prompts.
@@ -57,7 +57,7 @@ user-invocable: true
 - Reach: the owner's "commit", "commit and push" or "push" is that reach, and every other ship word is `ship` (§ The handoff).
 - Bump: `patch` / `minor` / `major` uses that bump. An explicit version (`1.0.0`, `v1.0.0`) bumps to exactly it, a major included. `skip` / `no bump` skips the bump. A bump given here is never asked about.
 - File scope: `all` / `everything` stages the whole tree (`git add -A`), the DEFAULT. Explicit paths or globs (`src/` `docs/`) stage ONLY those. A description ("just the prompt changes", "only the route files") stages only the matching files.
-  - A pending `.github/workflows/workkit-checks.yml`, and a pending removal of the old caller `.github/workflows/checks.yml`, are staged too, whatever the scope (Step 3 item 5's caller rule).
+  - A pending `.github/workflows/workkit-checks.yml` is staged too, whatever the scope (Step 3 item 5's caller rule).
 - Opt out:
   - `no deploy` / `skip deploy` skips deploy without asking.
   - `no publish` / `skip publish` is the only way to skip publish.
@@ -159,14 +159,13 @@ user-invocable: true
    - The manager's step (§ The handoff): it runs before the handoff, and the worker skips it.
    - `workkit review covers` picks the tier: `covered` (exit 0) runs `workkit:review light`, anything else `workkit:review full`.
    - It runs EVERY time: an earlier review, a docs-only diff, or a covering marker exempts nothing; the marker only picks the tier.
-     - Only an EMPTY diff (a release-only ship, or only the heal's removal of a retired `version` key from `.workkit/settings.json`) skips it, in one line.
+     - Only an EMPTY diff (a release-only ship) skips it, in one line.
      - An unfixed finding (any ≥80; under 80, past a few lines) is said or filed per the fix-or-file rule (`docs/project-state.md` § How big is one issue), never dropped.
    - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship`.
      - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).
      - It is a checklist line each with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
      - No repo or session file holds the notes.
    - `covered` means the diff is not empty and no path in it (modified, staged, untracked, deleted) changed after the last full-panel review the review marker records.
-     - A `.workkit/settings.json` write that differs from HEAD only in a `version` key, the retired stamp the heal removes, is ignored, and a diff of only that is stale.
      - The full-panel time is written by a full panel or its fix round's retouch: that makes the batch panel's review the ship's.
      - The ship diff is the widest view of the wave, so it catches drift no single brief could name.
      - The marker's file time, a review of either tier, stays the gate's check for ordinary code commits.
@@ -199,10 +198,9 @@ user-invocable: true
    - A local session ships DIRECT, watched or not: the local gates already reviewed it.
      - It takes the PR path only on the owner's literal `pr`, or when the work sits on a branch with an open PR.
    - A cloud session (`CLAUDE_CODE_REMOTE=true`) always takes the PR path, from its own `claude/<name>` branch: the owner's "ship" is the ask the cloud platform needs before a PR.
-   - **The checks caller**: a pending `.github/workflows/workkit-checks.yml` (changed, staged or untracked, as the standards heal leaves it), and a pending removal of an old `.github/workflows/checks.yml` the kit wrote (at HEAD the caller, or the kit's suite from before it), ride the work commit, whatever file scope the owner named.
-     - When they are the only pending change (a release-only ship, or the cut's not-committed line in Step 4), they are their own commit (`workkit ship commit`), pushed (`workkit ship push`) before any release commit.
-     - The commit gate passes a commit that holds only the heal's caller and that removal.
-     - A pending change to any other `checks.yml` is the repo's own suite, never the caller.
+   - **The checks caller**: a pending `.github/workflows/workkit-checks.yml` (changed, staged or untracked, as the standards heal leaves it) rides the work commit, whatever file scope the owner named.
+     - When it is the only pending change (a release-only ship, or the cut's not-committed line in Step 4), it is its own commit (`workkit ship commit`), pushed (`workkit ship push`) before any release commit.
+     - The commit gate passes a commit that holds only the heal's caller.
      - GitHub refuses the release job a release commit that sits below a later caller commit, so the release step refuses while the caller is pending.
    - **Direct**: stage (`git add -A`, or the named paths plus a pending caller, per the caller rule above), then check that the index equals the disk, untracked files included.
      - The check: `git diff --quiet` exits 0 AND `git ls-files --others --exclude-standard` prints nothing.
@@ -221,7 +219,7 @@ user-invocable: true
    - **Release commit** (either path, unless the bump is skipped): compute the version, then ONE command, `workkit ship release <x.y.z> [--keep <N,M>]`, Step 0c's open items as `--keep`.
      - Never a bare `npm version`, which commits and tags; the release step runs it with `--no-git-tag-version` itself.
      - `safety:release-taken` bounces the commit when npm or a GitHub release already holds the version, so a taken number surfaces here, not at the publish.
-     - A pending caller stops it, exit 1, under `--dry-run` too, each pending path named: `release: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
+     - A pending caller stops it, exit 1, under `--dry-run` too: `release: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
        - Commit and push the caller (the caller rule above), then run the release step again.
    - It sets `version` in each version file carrying one.
      - npm sets it in `package.json`, in each lockstep workspace package's and in `package-lock.json`, and the step sets `.claude-plugin/plugin.json`'s by text.
@@ -240,11 +238,7 @@ user-invocable: true
      - Then `workkit ship watch <sha>` on the branch tip, the sha the last `workkit ship push` printed: the release commit's (the work commit's when the bump is skipped).
      - With no run on the push, it waits on the PR's run (§ Watching a push's CI run).
      - Fix a FAILING check on the branch and push again (`workkit ship push`), never merge around it, then watch the new tip.
-   - Green: first `workkit ship protect <branch>`, the PR's branch, then `gh pr merge <N> --merge --delete-branch --subject "<work subject> (#<N>)" --body "<the Fixes lines>"`.
-     - The protect call swaps the default branch's required `test` for `checks / test` when the PR's branch carries the kit's caller, so a PR that brings the caller does not wait on a check nothing reports any more; every other answer is silent, exit 0.
-     - Its exit 1 is a refused swap, the heal's `still requires test` warning: report that line and go on to the merge, whose own answer shows whether GitHub still holds it.
-       - The one other exit 1 is the opt-in refusal, its line naming `workkit enable`: that is a stop (§ The handoff), never a merge.
-     - An agent's PR that stops at green runs no protect call; the owner's later "ship" runs it right before that merge.
+   - Green: `gh pr merge <N> --merge --delete-branch --subject "<work subject> (#<N>)" --body "<the Fixes lines>"`.
      - The merge stays a bare call: Claude Code's auto mode blocks by default a merge no human approved, and no verb of the kit's skips that check.
      - A blocked merge is a worker's stop (§ The handoff): it reports `BLOCKED`, and the manager has the owner approve the merge or runs it in the main chat.
      - A merge commit, never a squash, so the shas the CHANGELOG's commit links name land on the default branch as they are.

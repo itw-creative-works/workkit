@@ -14,7 +14,7 @@ const {
   describe, test, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
-  mkBatchWorld, lockNamed, ghIssue, issue, batchOf, idsOn, naming, said, endedRun, UUID_V4, UNREAD_WORDS, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, lockNamed, ghIssue, issue, batchOf, idsOn, naming, said, endedRun, UUID_V4, UNREAD_WORDS, UNREAD_LIST, APP, LIB, PLAIN, SESSION,
 } = require('./helpers');
 const { mods } = require('../../lib/mods-inputs');
 
@@ -195,14 +195,14 @@ describe('batch feed: events, a claim of an issue a plan lists', () => {
 });
 
 describe('batch feed: start', () => {
-  test('start brings the home plan up to GitHub, and its answer holds one note for each issue it could not read', () => {
+  test('start brings the home plan up to GitHub, and its answer holds one note naming both issues it could not read, app#15 and lib#7', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:complete'], 'closed'), ghIssue(14, ['status:blocked']), ghIssue(17, ['status:qa'])] },
       plans: {
         app: {
           batches: [
             batchOf('first', 'waiting', issue(12), issue(13), issue(15)),
-            batchOf('second', 'waiting', issue(14), issue(16)),
+            batchOf('second', 'waiting', issue(14), issue(7, LIB)),
             batchOf('third', 'waiting', issue(17)),
           ],
         },
@@ -211,21 +211,18 @@ describe('batch feed: start', () => {
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     assert.deepStrictEqual(answerOf(res), {
-      notes: [
-        'GitHub could not be read for app#15; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#15',
-        'GitHub could not be read for app#16; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#16',
-      ],
-    }, 'the two issues GitHub does not hold');
+      notes: ['GitHub could not be read for 2 planned issues (app#15, lib#7), so their batches stay as they are. If one is gone: workkit batch remove <owner/name>#<n>'],
+    }, 'one line naming the two issues GitHub does not hold');
     assert.deepStrictEqual(world.plan('app'), {
       batches: [
         batchOf('first', 'waiting', issue(12), issue(13), issue(15)),
-        batchOf('second', 'waiting', issue(16)),
+        batchOf('second', 'waiting', issue(7, LIB)),
         batchOf('third', 'complete', issue(17)),
       ],
     });
   });
 
-  test('a plan of three issues and GitHub reading none of them: the answer\'s notes are one line for the plan, and the plan file is as it was', () => {
+  test('a plan of three issues and GitHub reading none of them: the answer\'s one note names all three, and the plan file is as it was', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa']), ghIssue(14, ['status:qa'])] },
       plans: { app: idsOn({ batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] }) },
@@ -235,7 +232,7 @@ describe('batch feed: start', () => {
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     assert.deepStrictEqual(answerOf(res), {
-      notes: ['GitHub could not be read for any of the 3 planned issues, so the batch plan stays as it is.'],
+      notes: [UNREAD_LIST(['app#12', 'app#13', 'app#14'])],
     }, 'one line, not one per issue');
     assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
   });

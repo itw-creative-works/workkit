@@ -7,6 +7,8 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
+const { OFFLINE, NO_ISSUE } = require('../lib/gh-stub-answers');
+
 const CWD = '/w/repo';
 
 const BLOCK = (n) => `spec-guard: BLOCKED this flip: #${n} has a written Spec with no ### Contract (docs/project-state.md § Specs): add Files, Names and Cases, or the small-item line None needed: small item., then flip.`;
@@ -31,14 +33,15 @@ const step = (number, add = ['status:specced'], remove = ['status:inbox']) => ({
 });
 const FLIP = (n) => [step(n)];
 
-// One verdict through a fresh view stub (gh's `--json body` answer by number,
-// null when `fails`); hands back the verdict and each read as [number, repo].
+// One verdict through a fresh view stub (gh's `--json body` answer by number as
+// `{ text, why }`, no text and gh's stderr line `fails` when given); hands back
+// the verdict and each read as [number, repo].
 const judged = async (steps, { fails = false, repo = null } = {}) => {
   const calls = [];
   const issueView = async (n, r) => {
     calls.push([String(n), r || null]);
-    if (fails) return null;
-    return BODIES[String(n)] === undefined ? null : JSON.stringify({ body: BODIES[String(n)] });
+    if (fails) return { text: null, why: fails };
+    return BODIES[String(n)] === undefined ? { text: null, why: NO_ISSUE } : { text: JSON.stringify({ body: BODIES[String(n)] }), why: '' };
   };
   const r = await mods('spec-guard').specVerdict({
     steps, cwd: CWD, repo, facts: { issueView },
@@ -116,9 +119,9 @@ describe('spec-guard: repo and compound', () => {
 });
 
 describe('spec-guard: wiring and fail-open', () => {
-  test('a gh view that fails: exit 0, one line saying the gate did not run', async () => {
-    const { r, deny } = await judged(FLIP(14), { fails: true });
+  test("a gh view that fails: exit 0, one line saying the gate did not run, naming gh's reason", async () => {
+    const { r, deny } = await judged(FLIP(14), { fails: OFFLINE });
     assert.strictEqual(deny, null, 'a failing view fails open');
-    assert.strictEqual(textOf(r), SKIPPED(14, 'gh could not answer'), 'the one stand-down line');
+    assert.strictEqual(textOf(r), SKIPPED(14, OFFLINE), 'the one stand-down line');
   });
 });

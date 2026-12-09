@@ -20,7 +20,6 @@ const PROMPT = 'hooks/mods/change-tracker/prompt.md';
 
 const FINDINGS_ON = 'FINDINGS: findings.file is on. File each finding outside the issue in hand as a `status:inbox` issue and print the `Filed:` trail for what you filed. If GitHub cannot be reached, put the finding in chat and stop there. The owner decides.';
 const FINDINGS_OFF = 'FINDINGS: findings.file is off. Build a finding that belongs to the issue in hand into it; say every other finding in chat under **🧭 Findings**, one bullet each in the cold-reader line, for the owner to answer file or drop. File nothing on your own.';
-const BOARD = "BOARD: PROGRESS.md still exists in this repo. Migrate it to issues (recipe: the workkit plugin's docs/project-state.md § Migration), then delete the file. Until that happens, keep it true this turn.";
 
 // A journal line that ends work in hand: a close, or a park or a block flip.
 const endsWork = (line) => onIssue(line)
@@ -63,13 +62,12 @@ function namesCode(line) {
  * unfiled entries, or both), else null: the guard asks it before it reads
  * the diff, so a clean tree costs two reads.
  * @param {string} porcelain `git status --porcelain`'s output
- * @param {number} inbox INBOX.md's unfiled entries
  * @param {number} capture `.workkit/capture.md`'s unfiled entries
  * @returns {string|null}
  */
-function nagReason(porcelain, inbox, capture) {
+function nagReason(porcelain, capture) {
   const code = chomp(porcelain).split('\n').some((line) => line !== '' && namesCode(line));
-  const unfiled = inbox > 0 || capture > 0;
+  const unfiled = capture > 0;
   if (code && unfiled) return 'Change tracker: uncommitted code changes + unfiled entries detected.';
   if (code) return 'Change tracker: uncommitted code changes detected.';
   return unfiled ? 'Change tracker: unfiled entries detected.' : null;
@@ -80,24 +78,19 @@ function nagReason(porcelain, inbox, capture) {
  * the fingerprint of what it nags about, or null when there is nothing new.
  * @param {object} facts `porcelain` (`git status --porcelain`); `diff` (`git
  *   diff HEAD`, `git diff` with no HEAD); `untracked` (`[{ path, text }]`);
- *   `inbox` and `capture` (the unfiled counts); `previous` (the remembered
- *   fingerprint or null); `prompt` (the nag text); and for the lines after it
- *   `cwd`, `findings` (findings.file on), `board` (a PROGRESS.md left),
- *   `surfaces` (INBOX.md's then capture.md's text)
+ *   `capture` (the unfiled count); `previous` (the remembered fingerprint or
+ *   null); `prompt` (the nag text); and for the lines after it `cwd`,
+ *   `findings` (findings.file on), `surfaces` (capture.md's text)
  * @returns {Promise<{reason: string, context: string, fingerprint: string}|null>}
  */
 export async function changeTrackerVerdict(facts) {
-  const { porcelain, diff, untracked, inbox, capture, previous, prompt } = facts;
-  const reason = nagReason(porcelain, inbox, capture);
+  const { porcelain, diff, untracked, capture, previous, prompt } = facts;
+  const reason = nagReason(porcelain, capture);
   if (!reason) return null;
   const sorted = [...untracked].sort((a, b) => (a.path < b.path ? -1 : Number(a.path > b.path)));
   const fingerprint = await sha1Hex(`${chomp(porcelain)}\n${diff}${sorted.map((f) => f.text).join('')}${facts.surfaces ?? ''}`);
   if (previous !== null && previous === fingerprint) return null;
   const lines = [chomp(prompt), facts.findings ? FINDINGS_ON : FINDINGS_OFF];
-  if (facts.board) lines.push(BOARD);
-  if (inbox > 0) {
-    lines.push(`INBOX: ${inbox} unfiled entries in ${facts.cwd}/INBOX.md. Surface the count to the user and offer the workkit:triage skill. Filing stays deliberate: never empty the inbox as a side effect.`);
-  }
   if (capture > 0) {
     lines.push(`SCRATCH: ${capture} unfiled entries in ${facts.cwd}/.workkit/capture.md. Surface the count and offer the workkit:triage skill. Filing stays deliberate: never drain the local capture file as a side effect.`);
   }
@@ -119,7 +112,7 @@ async function untrackedOf(io, cwd) {
  * marker (a failed write one owner line), and answers the reason and the nag
  * as the call's context, the reason alone as its owner line.
  * @param {object} facts the chain's facts after a Bash call (bashFacts in facts.js): `cwd`, `lines`, `env`,
- *   `top`, `read`, `exists`, `run`, `write`, `log`, `pluginRoot`
+ *   `top`, `read`, `run`, `write`, `log`, `pluginRoot`
  * @returns {Promise<{context: string, say: string}|null>}
  */
 export async function changeTrackerGuard(facts) {
@@ -128,12 +121,12 @@ export async function changeTrackerGuard(facts) {
   const root = await facts.top(cwd);
   if (!root || !(await rootOptedIn(root, facts.read))) return null;
   const git = (args) => facts.run(['git', ...args], { cwd });
-  const [status, inboxText, captureText] = await Promise.all([
-    git(['status', '--porcelain']), facts.read(`${cwd}/INBOX.md`), facts.read(`${cwd}/.workkit/capture.md`),
+  const [status, captureText] = await Promise.all([
+    git(['status', '--porcelain']), facts.read(`${cwd}/.workkit/capture.md`),
   ]);
   const porcelain = status.exitCode === 0 ? status.stdout : '';
-  const [inbox, capture] = [unfiledCount(inboxText), unfiledCount(captureText)];
-  if (!nagReason(porcelain, inbox, capture)) return null;
+  const capture = unfiledCount(captureText);
+  if (!nagReason(porcelain, capture)) return null;
   const promptPath = `${facts.pluginRoot}/${PROMPT}`;
   const prompt = await facts.read(promptPath);
   // The prompt is the plugin's own file: missing is a broken install, never a built-in string.
@@ -143,16 +136,15 @@ export async function changeTrackerGuard(facts) {
   }
   const head = await git(['diff', 'HEAD']);
   const marker = await changeTrackerPath(root, userDirOf(facts.env));
-  const [diff, untracked, previous, board, settings] = await Promise.all([
+  const [diff, untracked, previous, settings] = await Promise.all([
     head.exitCode === 0 ? head.stdout : git(['diff']).then((r) => (r.exitCode === 0 ? r.stdout : '')),
     untrackedOf(facts, cwd),
     facts.read(marker).then((text) => (text === null ? null : chomp(text))),
-    facts.exists(`${cwd}/PROGRESS.md`),
     settingsOf(cwd, facts.env, facts),
   ]);
   const verdict = await changeTrackerVerdict({
-    porcelain, diff, untracked, inbox, capture, previous, prompt,
-    cwd, findings: findingsOn(settings), board, surfaces: `${inboxText ?? ''}${captureText ?? ''}`,
+    porcelain, diff, untracked, capture, previous, prompt,
+    cwd, findings: findingsOn(settings), surfaces: captureText ?? '',
   });
   if (!verdict) return null;
   await writeOrSay(facts, 'docs:change-tracker', marker, `${verdict.fingerprint}\n`, "the change tracker's fingerprint");

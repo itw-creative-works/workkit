@@ -62,9 +62,9 @@ const nextMachine = async (slug, io) => {
  */
 const setup = async (force = false, io) => {
   const done = !force;
-  const who = await login();
+  const { login: who, why } = await login();
   if (!who) {
-    info('home: gh could not say who you are; run `gh auth login`, then `workkit setup` again to create the home repo');
+    info(`home: gh could not say who you are: ${why}; run \`gh auth login\`, then \`workkit setup\` again to create the home repo`);
     return done;
   }
   const repo = `${who}/${HOME_REPO_NAME}`;
@@ -80,12 +80,12 @@ const setup = async (force = false, io) => {
     }
   }
   const made = await ensureRepo(repo);
-  if (made === 0) {
+  if (made.code === 0) {
     ok(`home: created the private repo ${repo}`);
-  } else if (made === 2) {
+  } else if (made.code === 2) {
     skip(`home: ${repo} already exists; using it`);
   } else {
-    warn(`home: could not create ${repo}; \`gh repo create ${repo} --private\` reports why`);
+    warn(`home: could not create ${repo}: ${made.why}`);
     return done;
   }
   // Neither 3 (something else at the path) nor 1 leaves anything safe to write.

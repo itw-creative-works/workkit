@@ -27,7 +27,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('a home named but nothing cloned needs attention', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     const { code, out } = inHome(world, ['doctor']);
     assert.match(out, /nothing is cloned at/, `it names the state, got: ${out}`);
     assert.strictEqual(code, 1, 'and counts');
@@ -35,7 +35,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('a repo pointing at another remote is reported, never adopted', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     const theirs = path.join(world.root, 'theirs.git');
     spawnSync('git', ['init', '-q', '--bare', '-b', 'main', theirs], { encoding: 'utf8' });
     fs.mkdirSync(world.tower, { recursive: true });
@@ -49,7 +49,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('a plain folder in the way is reported for what it is', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     fs.mkdirSync(world.tower, { recursive: true });
     const { code, out } = inHome(world, ['doctor']);
     assert.match(out, /exists and is not a clone/, `it does not call a folder a repo, got: ${out}`);
@@ -58,7 +58,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('a clone in step with its upstream is green', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     seedAndPush(world);
     const { code, out } = inHome(world, ['doctor']);
@@ -68,7 +68,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('a clone with unpushed commits says the daily publish will push them', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     seedAndPush(world);
     fs.writeFileSync(path.join(world.tower, 'README.md'), '# the tower, edited\n');
@@ -82,7 +82,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('a clone behind its upstream is told which command catches it up', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     const remote = mkRemote(world.root);
     world.env.WORKKIT_HOME_REMOTE = remote;
     seedAndPush(world);
@@ -106,7 +106,7 @@ describe('workflow/home: doctor', () => {
   test('a checkout older than the clone’s stamp is a finding naming the update', () => {
     // The same refusal the seed makes, reported by the one command
     // whose job is to say what needs attention.
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     seedAndPush(world);
     fs.writeFileSync(path.join(world.tower, STAMP), '99.0.0\n');
@@ -129,7 +129,7 @@ describe('workflow/home: doctor', () => {
    * the world's git-backed one with `repo`, else a plain folder no repo tracks.
    */
   const withRunner = ({ repo = false } = {}) => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
     if (!repo) world.env.WORKKIT_KIT_DIR = mkKitCopy(world.root);
     runHomeSteps(world, [['repo', 'clone', ['owner/workkit']]]);
@@ -233,7 +233,7 @@ describe('workflow/home: doctor', () => {
   });
 
   test('no clone is a named skip, not a warning', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
+    const world = mkWorld({ settings: { site: { repo: 'owner/workkit', publish: false, url: null } } });
     const { code, out } = runnerDoctor(world);
     assert.match(out, /runner: no home clone at/, `it names what is missing, got: ${out}`);
     assert.strictEqual(code, 0, 'and nothing to fix here: the home line already said it');

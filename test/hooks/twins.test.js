@@ -300,7 +300,7 @@ describe('the session rule, sessionJudges in hooks/mods/gate.js', () => {
     [{ HOOK_DISABLE: '1' }, [false, false, false, false]],
   ];
   // The settings texts: none, the opt-in, a decline, a string true.
-  const TEXTS = [null, OPT_IN_SHAPES.current, '{ "version": 1, "enabled": false }\n', '{ "enabled": "true" }'];
+  const TEXTS = [null, OPT_IN_SHAPES.current, '{ "enabled": false }\n', '{ "enabled": "true" }'];
 
   test('only CLAUDECODE=1, no HOOK_DISABLE=1 and an opted-in repo judge', () => {
     const { sessionJudges } = mods('gate');
@@ -316,7 +316,7 @@ describe('the repo flag, repoFlag in hooks/mods/gate.js', () => {
     // [settings text, its answer].
     const FLAGS = [
       ['{ "enabled": true }\n', 'true'], ['{"enabled":false}', 'false'], ['{ "enabled": true, "x": { "enabled": false } }', 'true'],
-      ['{ "version": 1 }\n', 'absent'], ['{}', 'absent'], ['', 'absent'], ['  \n', 'absent'], ['null', 'absent'],
+      ['{}', 'absent'], ['', 'absent'], ['  \n', 'absent'], ['null', 'absent'],
       ['{ "enabled": "true" }', 'absent'], ['{ "enabled": null }', 'absent'], ['not json', 'unreadable'], ['{ "enabled": tru', 'unreadable'],
       ['{ "enabled": true }{', 'unreadable'], ['{ "enabled": false }{', 'unreadable'],
       ['{ "enabled": true } { "enabled": true }', 'unreadable'], ['{ "enabled": false }\n{}\n', 'unreadable'],

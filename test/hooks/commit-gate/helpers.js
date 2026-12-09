@@ -18,6 +18,7 @@ const { stubToolJs, joinPath } = require('../../lib/platform');
 const { mods, textOf, runResult } = require('../../lib/mods-inputs');
 const { mkRepo: mkGitRepo, FIXTURE_ORIGIN, OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { TEMPLATE } = require('../../lib/checks-template');
+const { OFFLINE, NO_ISSUE } = require('../../lib/gh-stub-answers');
 
 const KIT = fs.realpathSync(path.join(__dirname, '..', '..', '..'));
 const WORKFLOW_DIR = path.join(KIT, 'workflow');
@@ -54,7 +55,7 @@ const NOTICE = {
   nothing: 'commit-gate: nothing staged: pre-commit has nothing to judge, so its checks did not run (suite included); commit-msg still judges the message.',
   proved: 'commit-gate: suite proved: a green root `npm test` recorded this tree.',
   noCode: 'commit-gate: suite not run: the commit carries no code (docs-only or version-stamp-only).',
-  unread: (n) => `commit-gate: could not read issue #${n} (gh could not answer), so its stage and proof checks did not run.`,
+  unread: (n, why) => `commit-gate: could not read issue #${n} (${why}), so its stage and proof checks did not run.`,
   firstCommit: 'commit-gate: first commit of this repo, no HEAD to judge against; the gate stands down',
 };
 
@@ -79,6 +80,7 @@ const mkRepo = ({ optIn = true, origin = FIXTURE_ORIGIN } = {}) => {
     marker: null,
     record: null,
     issues: {},
+    // gh's stderr line failing every view, false for none.
     ghFails: false,
     scriptShell: WRAPPER,
     isWindows: false,
@@ -345,9 +347,10 @@ const factsOf = (r) => {
     issueView: async (n) => {
       r.calls.issueView.push(String(n));
       const issue = r.issues[n];
-      if (r.ghFails || !issue) return null;
+      if (r.ghFails) return { text: null, why: r.ghFails };
+      if (!issue) return { text: null, why: NO_ISSUE };
       const { comments = [], state = 'OPEN', labels = ['status:complete'], url = `https://github.com/o/r/issues/${n}` } = issue;
-      return JSON.stringify({ state, url, labels: labels.map((name) => ({ name })), comments: comments.map((body) => ({ body })) });
+      return { text: JSON.stringify({ state, url, labels: labels.map((name) => ({ name })), comments: comments.map((body) => ({ body })) }), why: '' };
     },
     lint: async (p, ...rest) => {
       r.calls.lint.push([p, ...rest]);
@@ -445,7 +448,7 @@ const shipReadyRepo = () => {
 };
 
 module.exports = {
-  KIT, WORKFLOW_DIR, JOB, startsJob, TEMPLATE, WRAPPER, ROOT, NOW_S, PREFIX, T, NOTICE,
+  KIT, WORKFLOW_DIR, JOB, startsJob, TEMPLATE, WRAPPER, ROOT, NOW_S, PREFIX, T, NOTICE, OFFLINE,
   mkRepo, stage, write, gitRm, commit, touchMarker, staleMarker, dropMarker, proveTree,
   factsOf, judge, denyOf, contextOf, blocks, passes, recordBlocks, suiteRan, realRewrite,
   pkg, mkReleaseRepo, CHANGELOG, ISSUE, ENTRY, shipReadyRepo,

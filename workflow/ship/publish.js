@@ -18,7 +18,7 @@ const { repoRoot, headSha, gitIn } = require('../lib/git');
 const { errLine } = require('../lib/say');
 const { proofBase, proofDir } = require('../lib/proof-dir');
 const {
-  checkOut, fillIgnored, worktreeAdd, worktreeRemove,
+  checkOut, fillIgnored, worktreeAdd, removeRun,
 } = require('../lib/tree-copy');
 const { treeId, indexTreeId } = require('../lib/tree-hash');
 
@@ -91,13 +91,8 @@ const changedCount = (top) => {
   return res.status === 0 ? res.stdout.split('\0').filter(Boolean).length : null;
 };
 
-/** The copy and its run folder removed; a worktree git still lists after the removal says so. */
-const dropCopy = (top, { tmp, copy }) => {
-  if (copy !== null && !worktreeRemove(top, copy)) {
-    console.error(`publish-plan: git still lists the removed worktree ${copy} (run git -C ${top} worktree prune).`);
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-};
+/** The copy and its run folder removed (removeRun), its lines on stderr in the publish's voice. */
+const dropCopy = (top, made) => removeRun(top, made, (text) => console.error(`publish-plan: ${text}`));
 
 /**
  * A copy of the commit `sha` to publish from: a detached worktree of the repo

@@ -58,12 +58,12 @@ const mkWorkflowHome = (root, repos, { homeSlug = null, roster } = {}) => {
     ? Object.fromEntries(repos.map((p) => [rosterKey(p), 'enabled']))
     : repos;
   const body = roster === undefined
-    ? JSON.stringify({ version: 1, repos: map }, null, 2)
+    ? JSON.stringify({ repos: map }, null, 2)
     : (typeof roster === 'string' ? roster : JSON.stringify(roster, null, 2));
   fs.writeFileSync(path.join(dir, '.repos.json'), body);
   fs.writeFileSync(
     path.join(dir, 'settings.json'),
-    `${JSON.stringify({ version: 1, site: { repo: homeSlug, publish: false, url: null } }, null, 2)}\n`,
+    `${JSON.stringify({ site: { repo: homeSlug, publish: false, url: null } }, null, 2)}\n`,
   );
   return dir;
 };
@@ -89,10 +89,10 @@ describe('tower/repos: which repos are in', () => {
     const home = mkWorkflowHome(tmp, [repo]);
     assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), ['alpha'], 'the roster file is what is read');
 
-    fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify({ version: 1, repos: {} }, null, 2)}\n`);
+    fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify({ repos: {} }, null, 2)}\n`);
     fs.writeFileSync(
       path.join(home, 'settings.json'),
-      `${JSON.stringify({ version: 1, repos: { [repo]: 'enabled' }, site: { repo: null } }, null, 2)}\n`,
+      `${JSON.stringify({ repos: { [repo]: 'enabled' }, site: { repo: null } }, null, 2)}\n`,
     );
     assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'and settings.json is not a second roster');
     cleanup(tmp);
@@ -110,7 +110,7 @@ describe('tower/repos: which repos are in', () => {
   test('a registered repo that lost its opt-in is dropped silently', () => {
     const tmp = mkTmp('tower-repos-');
     const yes = mkRepo(tmp, 'Owner/yes');
-    const no = mkRepo(tmp, 'Owner/no', { settings: { version: 7, enabled: false } });
+    const no = mkRepo(tmp, 'Owner/no', { settings: { enabled: false } });
     const broken = mkRepo(tmp, 'Owner/broken', { settings: '{ not json' });
     const none = mkRepo(tmp, 'Owner/none', { settings: null });
     const gone = path.join(tmp, 'Owner', 'gone');
@@ -126,7 +126,7 @@ describe('tower/repos: which repos are in', () => {
     const tmp = mkTmp('tower-repos-');
     const yes = mkRepo(tmp, 'Owner/yes');
     const shapes = {
-      none: null, empty: '', object: {}, version: { version: 1 }, off: { version: 1, enabled: false },
+      none: null, empty: '', object: {}, off: { enabled: false },
     };
     const others = Object.entries(shapes).map(([name, settings]) => mkRepo(tmp, `Owner/${name}`, { settings }));
     const workflowHome = mkWorkflowHome(tmp, [yes, ...others]);
@@ -187,7 +187,7 @@ describe('tower/repos: which repos are in', () => {
     // machine holds, and the lookup would miss.
     fs.writeFileSync(
       path.join(home, '.repos.json'),
-      `${JSON.stringify({ version: 1, repos: { [rosterKey(tower)]: 'declined' } }, null, 2)}\n`,
+      `${JSON.stringify({ repos: { [rosterKey(tower)]: 'declined' } }, null, 2)}\n`,
     );
     assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'a declined clone stays off the board');
     cleanup(tmp);
@@ -242,7 +242,7 @@ describe('tower/repos: which repos are in', () => {
     fs.writeFileSync(path.join(tower, '.workkit', 'settings.json'), OPT_IN_SHAPES.current);
     fs.writeFileSync(
       path.join(home, '.repos.json'),
-      `${JSON.stringify({ version: 1, repos: { [rosterKey(tower)]: 'enabled' } }, null, 2)}\n`,
+      `${JSON.stringify({ repos: { [rosterKey(tower)]: 'enabled' } }, null, 2)}\n`,
     );
     const found = discoverRepos({ workflowHome: home });
     assert.strictEqual(found.length, 1, `deduplicated by path: ${found.map((r) => r.path).join(', ')}`);
@@ -303,7 +303,7 @@ describe('tower/repos: git\'s spelling of a path', () => {
     }
     fs.writeFileSync(
       path.join(home, '.repos.json'),
-      `${JSON.stringify({ version: 1, repos: { [asWindows(t, () => rosterKey(tower))]: 'declined' } }, null, 2)}\n`,
+      `${JSON.stringify({ repos: { [asWindows(t, () => rosterKey(tower))]: 'declined' } }, null, 2)}\n`,
     );
     assert.deepStrictEqual(names(asWindows(t, () => discoverRepos({ workflowHome: home }))), [], 'a declined clone stays off the board');
     cleanup(tmp);
@@ -356,7 +356,7 @@ describe('tower/repos: a roster that says nothing', () => {
     const tmp = mkTmp('tower-repos-');
     const absent = discoverRepos({ workflowHome: path.join(tmp, 'nope') });
     assert.deepStrictEqual(absent, [], 'a machine that has healed nothing yet');
-    assert.strictEqual(discoverRepos({ workflowHome: mkWorkflowHome(tmp, null, { version: 1 }) }).length, 0, 'no repos key');
+    assert.strictEqual(discoverRepos({ workflowHome: mkWorkflowHome(tmp, null, { roster: {} }) }).length, 0, 'no repos key');
     cleanup(tmp);
 
     const tmp2 = mkTmp('tower-repos-');
@@ -369,7 +369,7 @@ describe('tower/repos: a roster that says nothing', () => {
     // different things to a writer, so the file read says which.
     const tmp = mkTmp('tower-repos-');
     assert.strictEqual(readRoster(path.join(tmp, 'nope')).status, 'missing', 'nothing registered yet');
-    assert.strictEqual(readRoster(mkWorkflowHome(tmp, null, { roster: { version: 1 } })).status, 'ok', 'a file that parses');
+    assert.strictEqual(readRoster(mkWorkflowHome(tmp, null, { roster: {} })).status, 'ok', 'a file that parses');
     cleanup(tmp);
 
     const tmp2 = mkTmp('tower-repos-');

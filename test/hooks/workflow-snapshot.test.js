@@ -43,7 +43,7 @@ const json = (o) => JSON.stringify(o);
 // The plan's world: the session repo and another, both on the roster.
 const HERE = '/w/repo';
 const OTHER = '/w/other';
-const ROSTER = { version: 1, repos: { [HERE]: 'enabled', [OTHER]: 'enabled' } };
+const ROSTER = { repos: { [HERE]: 'enabled', [OTHER]: 'enabled' } };
 const SLUGS = { [HERE]: 'acme/repo', [OTHER]: 'owner/other' };
 
 /**
@@ -85,7 +85,7 @@ const mkShimWorld = () => {
   const [here, other] = ['repo', 'other'].map((name) => path.join(root, name));
   for (const dir of [here, other]) fs.mkdirSync(dir);
   mkOriginRepo(here, 'https://github.com/acme/repo.git');
-  const roster = { version: 1, repos: { [here]: 'enabled', [other]: 'enabled' } };
+  const roster = { repos: { [here]: 'enabled', [other]: 'enabled' } };
   return {
     here, other, home: mkTmp('snapshot-shim-home-'), roster, slugs: { [here]: 'acme/repo', [other]: 'other/rostered' },
   };
@@ -518,7 +518,7 @@ describe('workflow:snapshot: which repo', () => {
 
   test('a claim naming a repo off the roster: the notice names it, no snapshot', async () => {
     const { plan } = await planOf([CLAIM(5, { repo: 'owner/other' })],
-      { list: building(5), roster: { version: 1, repos: { [HERE]: 'enabled' } } });
+      { list: building(5), roster: { repos: { [HERE]: 'enabled' } } });
     assert.deepStrictEqual([...takes(plan), ...drops(plan)], [], 'no snapshot taken or dropped');
   });
 });

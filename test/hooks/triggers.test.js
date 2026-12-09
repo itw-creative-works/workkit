@@ -387,7 +387,7 @@ describe('triggers: the repo names', () => {
   });
 
   test('case 37: two roster folders named omega with different origins: omega alone grants neither, ITW-Creative-Works/omega grants that one', async () => {
-    const files = { '/w/home/.workkit/.repos.json': JSON.stringify({ version: 1, repos: { '/w/a/omega': 'enabled', '/w/b/omega': 'enabled' } }) };
+    const files = { '/w/home/.workkit/.repos.json': JSON.stringify({ repos: { '/w/a/omega': 'enabled', '/w/b/omega': 'enabled' } }) };
     const names = await mods('optin').repoNames({ HOME: '/w/home' }, async (p) => files[p] ?? null);
     const bare = await grantsOf('omega', answered(), names);
     assert.deepStrictEqual(bare.got.repos, [], 'a name two folders share grants neither');

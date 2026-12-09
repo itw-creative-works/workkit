@@ -2,9 +2,9 @@
 // and nextIndex (the batch in hand, the line's batch and the next), contextLine and namingDue, stopNote,
 // journalEvents (a Bash call's gh journal lines as claim, leave and park events), planAfter, plansAfter,
 // planCaughtUp (GitHub's answers: leaves, shipped batches dropped, a claimed agent:ok issue moved apart, each
-// status set, every batch keeping its place), each
-// rule keeping a batch's id and description, admit, namingRefusal, planEdited, withIds, batchRefusal, batchAfter,
-// unspecced and capRefusal; and batch-hook.js's batchPromptGather on an empty plan, over an in-memory io.
+// status set, every batch keeping its place), each rule keeping a batch's id and description, admit, namingRefusal,
+// planEdited, withIds, batchRefusal, batchAfter, unspecced and capRefusal; and batch-hook.js's batchPromptGather
+// (an empty plan, one read per fresh prompt, the read again after the feed, an unread plan), over an in-memory io.
 // Verbs and the program: test/scripts/batch/; wiring: test/mods/.
 
 const assert = require('node:assert/strict');
@@ -260,31 +260,58 @@ describe('batch: namingDue, the batches the context line asks names for', () => 
   });
 });
 
-describe('batch: batchPromptGather on an empty plan', () => {
+describe('batch: batchPromptGather', () => {
   const ROOT = '/batch/repo';
+  const ENV = { HOME: '/batch/home' };
   const PLAN = `${ROOT}/.workkit/state/batch.json`;
-  // The engine calls the gatherer makes, in memory; `now` and `run` count their calls.
-  const world = (files) => {
+  const FRESH = '/batch/home/.workkit/markers/claude-batch-fresh/78cdcdd1af02f39060455add648e2f59556050cf';
+  const BEFORE = `${JSON.stringify(planWith(building('first', planIssue(12))))}\n`;
+  const AFTER = `${JSON.stringify(planWith(building('caught up', planIssue(12))))}\n`;
+  // The engine calls the gatherer makes, in memory; `now` and `run` count their calls, `reads` the plan's
+  // reads; the feed's run writes <fed> as the plan, when given.
+  const world = (files, fed) => {
     const held = new Map(Object.entries(files));
-    const calls = { now: 0, run: 0, writes: [] };
+    const calls = {
+      now: 0, run: 0, reads: 0, writes: [],
+    };
     const io = {
-      read: async (p) => (held.has(p) ? held.get(p) : null),
+      read: async (p) => { if (p === PLAN) calls.reads += 1; return held.has(p) ? held.get(p) : null; },
       write: async (p, text) => { calls.writes.push(p); held.set(p, text); },
       now: async () => { calls.now += 1; return 0; },
-      run: async () => { calls.run += 1; return { exitCode: 0, stdout: '{}', stderr: '' }; },
+      run: async () => { calls.run += 1; if (fed) held.set(PLAN, fed); return { exitCode: 0, stdout: '{}', stderr: '' }; },
       log: () => {},
     };
     return { io, calls };
   };
+  const gather = (w) => mods('batch-hook').batchPromptGather(w.io, ENV, S, ROOT);
 
   for (const [what, files] of [['no plan file', {}], ['a plan file with no batch', { [PLAN]: '{ "batches": [] }\n' }]]) {
     test(`${what}: no context, no feed run, no clock read, and no refresh marker`, async () => {
       const w = world(files);
-      assert.strictEqual(await mods('batch-hook').batchPromptGather(w.io, { HOME: '/batch/home' }, 'sess-1', ROOT), null, 'no context');
+      assert.strictEqual(await gather(w), null, 'no context');
       assert.deepStrictEqual({ now: w.calls.now, run: w.calls.run }, { now: 0, run: 0 }, 'no clock read and no feed run');
       assert.deepStrictEqual(w.calls.writes.filter((p) => !p.includes('claude-batch-home')), [], 'no write but the session\'s marker');
     });
   }
+
+  test('a plan holding a batch, its refresh marker fresh: the plan read once, its line, no feed run', async () => {
+    const w = world({ [PLAN]: BEFORE, [FRESH]: '0' });
+    assert.match(await gather(w), /^workkit batch: \[Batch 1\/1 • first • building\] repo#12\. /, 'the plan\'s line');
+    assert.deepStrictEqual({ reads: w.calls.reads, run: w.calls.run }, { reads: 1, run: 0 }, 'one read of the plan and no feed run');
+  });
+
+  test('a plan holding a batch, no refresh marker: the feed runs, then the line is the plan it left, read again', async () => {
+    const w = world({ [PLAN]: BEFORE }, AFTER);
+    assert.match(await gather(w), /^workkit batch: \[Batch 1\/1 • caught up • building\] repo#12\. /, 'the plan after the feed');
+    assert.deepStrictEqual({ reads: w.calls.reads, run: w.calls.run }, { reads: 2, run: 1 }, 'a read before the feed and one after');
+    assert.ok(w.calls.writes.includes(FRESH), 'the refresh marker written');
+  });
+
+  test('a plan that does not read: no context, and the feed runs to say why', async () => {
+    const w = world({ [PLAN]: '{ not json' });
+    assert.strictEqual(await gather(w), null, 'no context');
+    assert.strictEqual(w.calls.run, 1, 'the feed ran');
+  });
 });
 
 describe('batch: stopNote', () => {

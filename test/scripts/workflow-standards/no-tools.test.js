@@ -9,7 +9,7 @@ const {
   toolStem, which, joinPath, gitPath, mirrorDirOf,
 } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
-const { withSteps, OLD_CHECKS } = require('../../lib/checks-template');
+const { withJob, CALLER } = require('../../lib/checks-template');
 const {
   IGNORE_GLOB, desiredLabels, cleanup, rosterOf, makeRepo, makeGhStub, readFile, ghCalls, pathWithout,
   runScript,
@@ -48,7 +48,7 @@ describe('standards.js: a heal with no jq, perl, awk or sed', () => {
     });
     const checks = path.join(repo, '.github', 'workflows', 'workkit-checks.yml');
     fs.mkdirSync(path.dirname(checks), { recursive: true });
-    fs.writeFileSync(checks, withSteps(OLD_CHECKS, ['      - name: Install Hugo', '        run: sudo snap install hugo']));
+    fs.writeFileSync(checks, withJob(CALLER, ['      - name: Install Hugo', '        run: sudo snap install hugo']));
     const mirror = toolsWithoutThem();
 
     const { code, output } = runScript(repo, {
@@ -65,7 +65,7 @@ describe('standards.js: a heal with no jq, perl, awk or sed', () => {
     const releases = ghCalls(stub).filter((c) => isCall(c, 'issue', 'edit') && c[2] === '8' && c.includes(CLAIM));
     assert.strictEqual(releases.length, 1, `the stale claim is released, got: ${fmtCalls(ghCalls(stub))}`);
 
-    assert.ok(readFile(checks).includes(CALLER_USES), `the copy is replaced by the caller with no awk, got: ${readFile(checks)}`);
+    assert.ok(readFile(checks).includes(CALLER_USES) && !readFile(checks).includes('snap install hugo'), `the copy is replaced by the caller with no awk, got: ${readFile(checks)}`);
     assert.match(readFile(path.join(repo, '.gitignore')), IGNORE_GLOB, `the ignore lines, got: ${output}`);
     assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'the issue forms');
     assert.ok(fs.existsSync(path.join(repo, W, 'capture.md')), 'and the working files');

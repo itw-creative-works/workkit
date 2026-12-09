@@ -257,6 +257,7 @@ node jobs/install.js
   - There is no local fallback: the brief needs the sweep token and the roster, and both live on the home repo.
   - So every reason is named in one `brief: the day could not be handed to the cloud (<reason>); no brief this morning` line.
     - The reasons: no `gh`, no home repo, a listing that could not be read, either secret missing, a trigger that did not land.
+    - A listing or a trigger gh refused ends on gh's own reason (`ghSaid`).
     - The line goes in the log and on stderr, with nothing composed, sent, notified or posted.
   - The site publish still runs afterwards either way: the site is this machine's to build.
 - **The marker is how a chat session hears that the brief stopped arriving**.
@@ -266,7 +267,7 @@ node jobs/install.js
   - It is one bounded `gh api graphql` for the newest `brief: `-titled Discussion on the home repo.
   - The prefix is required straight out of `tower/api/lib/history.js`, never a second literal.
   - The date off that title is written to `~/.workkit/brief-status.json`, whole and moved into place.
-  - The file reads `{ "version": 1, "lastBrief": "<date>", "checkedAt": "<iso>" }`.
+  - The file reads `{ "lastBrief": "<date>", "checkedAt": "<iso>" }`.
 - The `docs:session` hook reads that file at every session start and names a brief older than one whole day.
 - The marker runs after every other step but the owner's `morning.d` scripts.
   - That also gives this morning's dispatch the longest chance to have posted before the board is read.
@@ -274,7 +275,7 @@ node jobs/install.js
 - **It never writes a lie:** each of these leaves the existing marker exactly as it was and names the skip in the log:
   - no `gh`;
   - no home repo;
-  - a read that did not answer;
+  - a read that did not answer, its line `marker: the board on <slug> could not be read: <why>`, `<why>` gh's first stderr line, the bound it ran out, or `gh returned nothing` (`readWhy` in `hooks/mods/gh.js`);
   - a board carrying no brief.
   - The reason: a marker a day stale warns a day late, while an invented one never warns at all.
 
@@ -338,6 +339,7 @@ node jobs/install.js
 - **Check before post.** A brief already on the board under today's title is not posted twice.
   - That is what lets the dispatch and its cron backup both fire on one morning.
 - `jobs/morning/brief-publish.js` is the one place that knows how to post it, and the cloud path is the only caller.
+  - A read of what is already posted that failed, a category it could not resolve, or a post that did not land, is one `brief:` line ending on the cause before `; nothing posted`: gh's own reason, or that the repo has no category.
 - **This machine publishes no brief at all:**
   - the scheduled morning composes nothing;
   - a `<message>` run is the generic headless runner;
@@ -353,7 +355,6 @@ node jobs/install.js
   - a maintainer's credentials have no business on a distributed repo.
 - `workkit setup` seeds the workflow and the code it runs into `<login>/workkit`.
   - The workflow goes at `.github/workflows/workkit-brief.yml`; everything else goes under `brief/`, with its checkout-relative paths intact.
-  - The seed removes the workflow's old name, `.github/workflows/brief.yml`, in the same refresh commit.
   - This checkout stays their one source, refreshed by every morning run after it changes (`workflow/README.md` names the file list).
 - It fires on `workflow_dispatch` (the machine's 9am trigger) and on a `30 17 * * *` cron.
   - The cron is after the local trigger window, so the machine gets the first shot.
@@ -462,6 +463,7 @@ node jobs/install.js
 - Each of the three is titled `<cadence>: <date>`.
 - A rollup's inputs are the summaries ALREADY PUBLISHED, read back through the API.
   - It never reads the transcripts again, which the days already read.
+  - None published is a quiet period, one skip line; a read that failed is a warning ending on gh's own reason, never read as none.
 - The jobs publish through `workflow/lib/discussions.js` (the morning's marker holds one bounded read of its own). It:
   - resolves the repository and category node ids;
   - caches them in `~/.workkit/.cache.json` under `homeCache` (refreshed on a miss);
@@ -474,6 +476,7 @@ node jobs/install.js
   - A cadence whose post for today is already on the repo is not posted twice.
     - The titles are fixed, so an exact title match answers it in one call.
     - So a job that re-fired writes one summary, not two.
+    - A read of the repo that failed posts nothing either, its line ending on gh's own reason: it cannot tell a posted summary from a missing one.
   - A QUIET day is logged and skipped.
     - Quiet means no transcripts and no commits in the window, which is the payload's own `quiet` field.
     - A summary composed from nothing would be invention.
@@ -495,9 +498,10 @@ node jobs/install.js
   - `summaries: <slug> is the home repo, but gh is what reaches it; skipped`;
   - a payload that could not be composed;
   - a Claude that answered with nothing;
-  - an API that refused.
+  - an API that refused, its line ending on gh's own reason (the `why` of `workflow/lib/discussions.js`).
 - A summary that cannot be posted is never written to disk instead.
 - `WORKFLOW_HOME` overrides where it reads the settings file: the seam the suite uses.
+  - `main(args, { now })` takes its clock as epoch ms, so the suite reaches a Sunday's rollup on any day.
 - `nightly-payload.js` is the composer. It holds:
   - the reflection instruction;
   - the day's transcript INDEX: every `.jsonl` under `~/.claude/projects/` that moved in the last 24 hours, newest first, with size and mtime and no contents;

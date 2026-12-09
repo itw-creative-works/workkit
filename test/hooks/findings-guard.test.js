@@ -33,7 +33,7 @@ const passes = async (steps, layers, what) => {
   assert.strictEqual(textOf(r), '', `${what} passes silently`);
 };
 
-const NO_KEY = { user: { version: 1 }, repo: { enabled: true } };
+const NO_KEY = { user: {}, repo: { enabled: true } };
 
 describe('findings-guard: a review-notes create while findings.file is off', () => {
   test('no findings.file key in either file: the create bounces, naming the chat route, the toggle and the owner\'s "file" as the way through', async () => {

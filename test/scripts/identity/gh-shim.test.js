@@ -32,7 +32,8 @@ const {
   scratchKit, shimArgv, hostsOf, PTY, atTerminal, journalFile, journalLines,
 } = require('../../lib/identity');
 const { plantPkgRecord } = require('../../lib/suite-record');
-const { BLOCK: PROOF_BLOCK, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
+const { BLOCK: PROOF_BLOCK, SKIPPED: PROOF_SKIPPED, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
+const { NO_ISSUE } = require('../../lib/gh-stub-answers');
 
 // The client's cache, one token per repo, so a token names the repo it was read for.
 const CACHED = {
@@ -1075,7 +1076,7 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     const close = ['issue', 'close', '9'];
     const res = runShim(world, close, { field: 'comments', issues: {} });
     assert.strictEqual(res.code, 0, `the close passes (stderr: ${res.stderr.trim()})`);
-    assert.ok(res.stderr.includes('proof-guard: could not read issue #9 (gh could not answer), so the proof gate did not run'), `stderr carries the notice, got: ${res.stderr}`);
+    assert.ok(res.stderr.includes(PROOF_SKIPPED(9, NO_ISSUE)), `stderr carries the notice naming gh's reason, got: ${res.stderr}`);
     assert.strictEqual(callsOf(res, close).length, 1, `the real gh ran the close, got ${fmtCalls(res.calls)}`);
   });
 

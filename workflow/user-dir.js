@@ -1,6 +1,6 @@
 // workflow/user-dir.js: the machine's own workkit folder, for the engine.
 // Beyond Node it requires lib/platform.js alone, so the engine stays self-contained.
-// Usage: const { userDir, homeUserDir, towerDir, WORKKIT_DIR } = require('./user-dir');
+// Usage: const { userDir, homeUserDir, towerDir, WORKKIT_DIR, USER_SETTINGS_SEED, USER_REPOS_SEED } = require('./user-dir');
 
 const os = require('os');
 const path = require('path');
@@ -8,6 +8,10 @@ const { nativePath } = require('./lib/platform');
 
 // The folder's name, in a home and in every repo alike.
 const WORKKIT_DIR = '.workkit';
+
+// The first text of the folder's settings file and roster, whoever writes them.
+const USER_SETTINGS_SEED = '{}\n';
+const USER_REPOS_SEED = '{\n  "repos": {}\n}\n';
 
 /**
  * The folder under <home>, WORKFLOW_HOME never read: the roster readers resolve
@@ -35,4 +39,6 @@ const userDir = (home) => (process.env.WORKFLOW_HOME
  */
 const towerDir = (dir = userDir()) => path.join(dir, 'tower');
 
-module.exports = { userDir, homeUserDir, towerDir, WORKKIT_DIR };
+module.exports = {
+  userDir, homeUserDir, towerDir, WORKKIT_DIR, USER_SETTINGS_SEED, USER_REPOS_SEED,
+};

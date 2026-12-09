@@ -29,7 +29,7 @@ const HOMES = [
 const QUESTION_HOMES = [
   'docs/project-state.md', 'docs/agents.md', 'docs/hooks.md',
   'skills/interview/SKILL.md', 'skills/triage/SKILL.md', 'skills/checkpoint/SKILL.md',
-  'skills/migrate/SKILL.md', 'skills/ship/SKILL.md',
+  'skills/ship/SKILL.md',
 ].map(whole);
 
 const ISSUE_OPENING = /^\s*[-*+]\s+(?:\*\*\s*)?(?:(?:\d+|N)[.)]\s*)?\[[^\]]*#(?:\d+|N)\]\(/;

@@ -6,7 +6,17 @@ const fs = require('fs');
 const { spawnSync } = require('../../workflow/lib/run');
 const { ghJq } = require('./gh-jq');
 
-const OFFLINE = 'error connecting to api.github.com\n';
+// An offline gh's stderr line, and gh's for an issue number it does not know.
+const OFFLINE = 'error connecting to api.github.com';
+const NO_ISSUE = 'GraphQL: Could not resolve to an issue';
+// gh's line for a token without the scope a call needs, and for a label the repo lacks.
+const FORBIDDEN = 'GraphQL: Resource not accessible by integration';
+const NO_LABEL = "could not add label: 'status:inbox' not found";
+// The kit's causes where gh gave none: a read that succeeded with nothing, an answer
+// its reader could not take, and no gh on PATH.
+const RETURNED_NOTHING = 'gh returned nothing';
+const UNPARSED = "gh's answer did not parse";
+const NO_GH = 'gh is not on this machine';
 
 /** The repo an `issue list` asks about, `-R`/`--repo` (the last one given) or the folder's origin, as its last path segment. */
 const listedRepo = (argv) => {
@@ -108,7 +118,7 @@ const answerFixtures = ({
   const listed = command === 'issue list' && (list || lists);
   if (command !== 'issue view' && !listed) return 0;
   if (fails) {
-    process.stderr.write(OFFLINE);
+    process.stderr.write(`${OFFLINE}\n`);
     return 1;
   }
   if (listed && list) {
@@ -120,9 +130,14 @@ const answerFixtures = ({
     process.stdout.write(Object.hasOwn(lists, name) ? JSON.stringify(lists[name]) : '[]\n');
     return 0;
   }
-  if (!Object.hasOwn(issues, String(argv[2]))) return 1;
+  if (!Object.hasOwn(issues, String(argv[2]))) {
+    process.stderr.write(`${NO_ISSUE}\n`);
+    return 1;
+  }
   process.stdout.write(JSON.stringify({ [field]: issues[argv[2]] }));
   return 0;
 };
 
-module.exports = { answerFixtures };
+module.exports = {
+  answerFixtures, OFFLINE, NO_ISSUE, FORBIDDEN, NO_LABEL, RETURNED_NOTHING, UNPARSED, NO_GH,
+};

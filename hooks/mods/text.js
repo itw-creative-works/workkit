@@ -21,6 +21,15 @@ export const chomp = (text) => String(text ?? '').replace(/\n+$/, '');
 export const lowered = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 /**
+ * A failed program's cause: the first line of its stderr, trimmed, or
+ * `fallback` when stderr says nothing.
+ * @param {string|Buffer|null|undefined} stderr what the program wrote to stderr
+ * @param {string} fallback the cause when stderr says nothing
+ * @returns {string}
+ */
+export const firstErrLine = (stderr, fallback) => String(stderr ?? '').trim().split('\n')[0].trim() || fallback;
+
+/**
  * A text's words, each a run of characters with no whitespace, as a batch's name
  * and description, the CHANGELOG word cap, the version stamp's folders and the
  * tower's port list read them.

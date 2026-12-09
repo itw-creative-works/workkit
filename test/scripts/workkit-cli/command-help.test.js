@@ -9,10 +9,7 @@ const assert = require('node:assert/strict');
 const { describe, test, WORKKIT_DIR: W } = require('../../lib/harness');
 const { NODE_DIR, joinPath } = require('../../lib/platform');
 const { readArgv, fmtCalls } = require('../../lib/argv-log');
-const { CALLER } = require('../../lib/checks-template');
-const {
-  makeRepo, PROTECTED, makeGhStub, ghCalls,
-} = require('../workflow-standards/helpers');
+const { makeRepo, makeGhStub, ghCalls } = require('../workflow-standards/helpers');
 const {
   WORKFLOW_DIR, SLUG, HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED,
   recordCall, mkWorld, runCli, mkRepo, mkKit,
@@ -21,11 +18,11 @@ const {
 const { usage } = require(path.join(WORKFLOW_DIR, 'workkit', 'help.js'));
 const { COMMANDS } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
 
-/** An opted-in repo with an origin, and a gh that answers ship protect's reads down to the swap. */
-const protectWorld = () => {
+/** An opted-in repo with an origin, and a gh that records every call ship close would make. */
+const closeWorld = () => {
   const world = mkWorld();
   const repo = makeRepo();
-  const stub = makeGhStub({ repoRead: true, protection: 'present', remoteChecks: CALLER, protectionBody: PROTECTED });
+  const stub = makeGhStub({ repoRead: true });
   const env = { PATH: joinPath(stub.binDir, NODE_DIR, world.env.PATH) };
   return { world, repo, stub, at: (args) => runCli(world, args, { cwd: repo, env }) };
 };
@@ -38,27 +35,27 @@ const usageText = (command) => {
 };
 
 describe('workkit <command> --help: the entries, and nothing run', () => {
-  test('ship protect --help in an opted-in repo: its entry whole on stdout, nothing on stderr, exit 0, no gh call, no ship-protect.log', () => {
-    const { repo, stub, at } = protectWorld();
-    const { code, out, err } = at(['ship', 'protect', '--help']);
+  test('ship close --help in an opted-in repo: its entry whole on stdout, nothing on stderr, exit 0, no gh call, no ship-close.log', () => {
+    const { repo, stub, at } = closeWorld();
+    const { code, out, err } = at(['ship', 'close', '--help']);
     assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(out, HELP_SHIP.protect, 'the ship protect entry, whole');
+    assert.strictEqual(out, HELP_SHIP.close, 'the ship close entry, whole');
     assert.strictEqual(err, '', 'nothing on stderr');
     assert.deepStrictEqual(ghCalls(stub), [], `gh never asked, got: ${fmtCalls(ghCalls(stub))}`);
-    assert.strictEqual(fs.existsSync(path.join(repo, W, 'logs', 'ship-protect.log')), false, 'no command log written');
+    assert.strictEqual(fs.existsSync(path.join(repo, W, 'logs', 'ship-close.log')), false, 'no command log written');
   });
 
-  test('ship protect -h and ship protect main --help: the same entry, exit 0, no gh call', () => {
-    for (const args of [['ship', 'protect', '-h'], ['ship', 'protect', 'main', '--help']]) {
-      const { stub, at } = protectWorld();
+  test('ship close -h and ship close 1.0.0 7 --help: the same entry, exit 0, no gh call', () => {
+    for (const args of [['ship', 'close', '-h'], ['ship', 'close', '1.0.0', '7', '--help']]) {
+      const { stub, at } = closeWorld();
       const { code, out, err } = at(args);
       assert.strictEqual(code, 0, `[${args.join(' ')}]: exit 0, got: ${out}${err}`);
-      assert.strictEqual(out, HELP_SHIP.protect, `[${args.join(' ')}]: the ship protect entry`);
+      assert.strictEqual(out, HELP_SHIP.close, `[${args.join(' ')}]: the ship close entry`);
       assert.deepStrictEqual(ghCalls(stub), [], `[${args.join(' ')}]: gh never asked, got: ${fmtCalls(ghCalls(stub))}`);
     }
   });
 
-  test('ship --help and ship -h: the eleven ship entries in the map\'s order, exit 0', () => {
+  test('ship --help and ship -h: the ten ship entries in the map\'s order, exit 0', () => {
     const world = mkWorld();
     for (const flag of ['--help', '-h']) {
       const { code, out, err } = runCli(world, ['ship', flag]);
@@ -116,15 +113,6 @@ describe('workkit <command>: words that are no help request', () => {
     assert.ok(fs.readFileSync(path.join(repo, W, 'capture.md'), 'utf8').endsWith('- help\n'), 'one bullet holding help');
   });
 
-  test('ship protect help in an opted-in repo prints no entry and reads the protection, help the branch', () => {
-    const { stub, at } = protectWorld();
-    const { out, err } = at(['ship', 'protect', 'help']);
-    assert.strictEqual(out.includes('ship protect <branch>'), false, `no map entry, got: ${out}${err}`);
-    const calls = ghCalls(stub).map((c) => c.join(' '));
-    assert.ok(calls.some((c) => c.includes('workkit-checks.yml?ref=help')), `the caller read at the branch help, got: ${calls.join(' | ')}`);
-    assert.ok(calls.some((c) => c.endsWith('/branches/main/protection')), `the protection read, got: ${calls.join(' | ')}`);
-  });
-
   test('supervise -- node x.js --help starts the kit\'s supervise.js with the words after it, the flag included', () => {
     const world = mkWorld();
     const { kit, script } = mkKit(SLUG);
@@ -135,7 +123,7 @@ describe('workkit <command>: words that are no help request', () => {
     assert.deepStrictEqual(readArgv(log), [['--', 'node', 'x.js', '--help']], 'one start, the flag handed on');
   });
 
-  test('ship nope --help: the one unknown-subcommand line naming the eleven verbs on stderr, nothing on stdout, exit 1', () => {
+  test('ship nope --help: the one unknown-subcommand line naming the ten verbs on stderr, nothing on stdout, exit 1', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['ship', 'nope', '--help']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);

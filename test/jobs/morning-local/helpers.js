@@ -16,6 +16,7 @@ const {
 const { skipOnUsrLocalBin } = require('../../lib/job-path');
 const { mkKitRepo } = require('../../scripts/home/helpers');
 const { pathWithout } = require('../../scripts/publish/helpers');
+const { OFFLINE } = require('../../lib/gh-stub-answers');
 
 const SCRIPT = path.join(__dirname, '..', '..', '..', 'jobs', 'morning.js');
 const { INSTRUCTION } = require(path.join(__dirname, '..', '..', '..', 'jobs', 'morning', 'brief', 'brief-payload.js'));
@@ -34,18 +35,15 @@ const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }
 const today = () => new Date().toLocaleDateString('en-CA');
 
 /**
- * A scratch home, a fake `claude` printing `response` and exiting `status`, and
- * a fake Notifly. `logsDir: false` / `transcripts: false` leave ~/Library/Logs /
- * ~/.claude/projects out. `home` names the home repo (null: nowhere to publish).
- * `badSettings` writes an unparseable settings file. `posted` is the discussions
- * already there, `{ title, body }`. `ghFails` makes every API call refuse.
- * `dispatch` is whether `gh workflow run` lands (false: a briefless morning).
- * `secrets` is the names `gh secret list` reports, both by default. `homeClone`
- * adds a home clone at `<WORKFLOW_HOME>/tower` whose remote is a local bare repo
- * (WORKKIT_HOME_REMOTE), so every push runs offline. `ccChangelog` is the
- * upstream CHANGELOG the news read is pointed at. `notifier` is where the
- * fake Notifly sits: 'seam' names it through NOTIFLY, 'home-app' puts it inside
- * ~/Applications/Notifly.app with no seam, 'none' leaves no notifier and no seam.
+ * A scratch home, a fake `claude` printing `response` and exiting `status`, and a fake Notifly. `logsDir:
+ * false` / `transcripts: false` leave ~/Library/Logs / ~/.claude/projects out. `home` names the home repo
+ * (null: nowhere to publish). `badSettings` writes an unparseable settings file. `posted` is the discussions
+ * already there, `{ title, body }`. `ghFails` makes every API call refuse, OFFLINE on stderr. `dispatch` is
+ * whether `gh workflow run` lands (false: a briefless morning). `secrets` is the names `gh secret list`
+ * reports, both by default. `homeClone` adds a home clone at `<WORKFLOW_HOME>/tower` whose remote is a local
+ * bare repo (WORKKIT_HOME_REMOTE), so every push runs offline. `ccChangelog` is the upstream CHANGELOG the news
+ * read is pointed at. `notifier` is where the fake Notifly sits: 'seam' names it through NOTIFLY, 'home-app'
+ * puts it inside ~/Applications/Notifly.app with no seam, 'none' leaves no notifier and no seam.
  */
 const mkWorld = ({
   response = 'HEADLINE: one thing today.\nIN FLIGHT: nothing.\n', status = 0, logsDir = true,
@@ -63,8 +61,8 @@ const mkWorld = ({
   fs.writeFileSync(
     path.join(workflowHome, 'settings.json'),
     badSettings
-      ? '{ "version": 1, "site": { "repo": '
-      : JSON.stringify({ version: 1, site: { repo: homeRepo, publish: false, url: null } }, null, 2),
+      ? '{ "site": { "repo": '
+      : JSON.stringify({ site: { repo: homeRepo, publish: false, url: null } }, null, 2),
   );
   // The home clone the reconcile step refreshes, and the tiny
   // stand-in for `tower/app` the site publish syncs into it: the real project
@@ -117,7 +115,7 @@ const mkWorld = ({
   stubToolJs(localBin, 'gh', [
     "const fs = require('fs');",
     recordArgvJs(JSON.stringify(ghLog)),
-    ...(ghFails ? ['process.exit(1);'] : []),
+    ...(ghFails ? [`fs.writeSync(2, ${JSON.stringify(`${OFFLINE}\n`)});`, 'process.exit(1);'] : []),
     'const argv = process.argv.slice(2);',
     "const all = argv.join(' ');",
     // The cloud trigger. A refusal is the morning that gets no brief at all.

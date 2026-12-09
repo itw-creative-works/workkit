@@ -84,17 +84,15 @@ claude plugin install workkit@workkit
      - The kit's own rules in both are built from one list, `COMMANDS` in `workflow/workkit/command-list.js`: each kit command as `{ command, permission, verbs? }`, the permission `allow`, `ask` or `none`.
      - A command whose verbs share its permission holds them in `verbs` (`batch`), and is ruled once by that permission; a command with one entry per verb (`ship deploy`, `proof red`) is ruled entry by entry, each by its own permission.
      - An `allow` command's rule is `Bash(workkit <command>:*)` at `permissions.allow`, so the command runs with no prompt and auto mode never blocks it; the ship's verbs are listed one by one, so no allow rule matches a deploy.
-     - The kit keeps no git, gh or npm rule: the ship's writes run through its own verbs (`workkit ship commit`, `push`, `protect` and `close`), each with its rule from the list, and every other call is judged by Claude Code as any command is.
+     - The kit keeps no git, gh or npm rule: the ship's writes run through its own verbs (`workkit ship commit`, `push` and `close`), each with its rule from the list, and every other call is judged by Claude Code as any command is.
        - An agent's issue write on another opted-in repo runs through `workkit issue comment|create|edit|close|transfer|ask`, whose one rule is `Bash(workkit issue:*)` ([`project-state.md`](project-state.md) § Labels).
        - Its reach is the caller's own repo, each opted-in repo on this machine's roster and the home repo; any other repo is refused before a `gh` call.
        - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that his current message did not grant, and the agent asks him with `workkit issue ask` ([`hooks.md`](hooks.md) § `safety:reach-guard`).
      - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.
      - A `none` command gets no rule, so Claude Code checks it as it checks any command: `test`, `proof red`, `tower`, `prove` and `supervise` each run other code.
      - `workkit` refuses a command whose first word the list does not name, so a new command cannot ship without its permission.
-     - A retired rule the kit once kept is taken out of `permissions.allow` at every run, and doctor names each one still there: `Bash(workkit ship:*)`, which let a deploy through, `Bash(workkit checkpoint:*)`, whose verb is gone, and the ship worker's old 17 git, gh and npm write rules (`RETIRED_ALLOW_RULES`), such as `Bash(git push:*)`, in the spelling setup wrote them.
-       - The retirement covers those write rules alone: the worker's old read-only rules, such as `Bash(git status:*)` and `Bash(gh issue view:*)`, are not on the list, so an owner's own rule of that spelling stays.
      - Only the missing rules are added, after the ones already there, and every other key stays as it is.
-     - A file that holds them all and no retired one is not written.
+     - A file that holds them all is not written.
      - A settings file that is a link is written at its target.
      - A missing one is created holding only the rules.
      - One that is not valid JSON, or whose `permissions.allow` or `permissions.ask` is not a list, is left alone and warned about by a human's run and by doctor, never by the daily run.
@@ -293,7 +291,7 @@ claude plugin install workkit@workkit
 hooks/            hooks.json + the hooks module (register.js, engine.js, mods/)
 agents/           the crew (namespaced workkit:<name>)
 briefs/           the role brief templates, one per crew job (the manager fills the slots)
-skills/           the nine workflow skills (namespaced workkit:<name>)
+skills/           the eight workflow skills (namespaced workkit:<name>)
 workflow/         the agent-agnostic engine, and the scripts behind its verbs (workkit review covers is the ship's review tier)
 tower/            the dashboard: api/ (the JSON API) + app/ (the OMEGA dashboard)
 jobs/             the 9am job: summaries, brief, publish: payload builders, runners, the launchd and Task Scheduler schedules

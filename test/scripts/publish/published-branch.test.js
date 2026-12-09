@@ -1,6 +1,6 @@
 // Tests for workflow/publish.js: the published branch (the built dashboard
 // on gh-pages and never on main, updated, regenerated and pruned as the
-// build changes). The shared prologue is ./helpers.js.
+// build changes, its worktree kept for a link that will not unlink). The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,7 @@ const {
   describe, test, start, SPAWN_DEADLINE,
 } = require('../../lib/harness');
 const {
-  gitPath, skipWithoutCaughtSignal, stubToolJs,
+  gitPath, skipWithoutCaughtSignal, skipWithoutModes, stubToolJs,
 } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
 const { cleanup, git, mkWorld, publishArgv, publish, fromPages, onMain } = require('./helpers');
@@ -180,6 +180,40 @@ describe('workflow/publish: the published branch', () => {
     const after = fromPages(world);
     assert.ok(!fs.existsSync(path.join(after, 'retired.html')), 'the branch mirrors the build');
     assert.ok(fs.existsSync(path.join(after, 'index.html')), 'and still carries what the build ships');
+    cleanup(world.root);
+  });
+
+  test('a build holding a link in a folder without write permission: exit 0, one warning naming the link and the kept worktree, the folder the link reaches whole', {
+    skip: skipWithoutModes('a folder without write permission still lets its link go'),
+  }, () => {
+    const world = mkWorld();
+    const outside = path.join(world.root, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
+    // The build leaves dist/locked/l, a link out of it, and takes the write permission off dist/locked.
+    stubToolJs(path.join(world.root, 'bin'), 'npm', [
+      "const fs = require('fs');",
+      "const path = require('path');",
+      "const prefix = process.argv[2] === '--prefix' ? process.argv[3] : '';",
+      'if (prefix) {',
+      "  const locked = path.join(prefix, 'dist', 'locked');",
+      '  fs.mkdirSync(locked, { recursive: true });',
+      "  fs.writeFileSync(path.join(prefix, 'dist', 'index.html'), '<html>the board</html>\\n');",
+      `  fs.symlinkSync(${JSON.stringify(outside)}, path.join(locked, 'l'), 'dir');`,
+      '  fs.chmodSync(locked, 0o555);',
+      '}',
+    ].join('\n'));
+    const { code, out } = publish(world);
+    fs.chmodSync(path.join(world.dist, 'locked'), 0o755);
+    const kept = out.split(/\r?\n/).filter((line) => line.includes(' is kept'));
+    const said = /publish: could not unlink (.+) in the copy \(EACCES\); (.+) is kept$/.exec(kept[0] || '');
+    if (said) fs.chmodSync(path.join(said[2], 'locked'), 0o755);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.strictEqual(kept.length, 1, `one kept warning: ${out}`);
+    assert.ok(said && said[1] === path.join(said[2], 'locked', 'l'), `it names the link in the kept worktree: ${kept[0]}`);
+    assert.strictEqual(fs.readFileSync(path.join(said[2], 'index.html'), 'utf8'), '<html>the board</html>\n', 'the kept worktree is whole');
+    assert.strictEqual(fs.readFileSync(path.join(outside, 'a.txt'), 'utf8'), 'a\n', 'the folder the link reaches is whole');
+    cleanup(said[2]);
     cleanup(world.root);
   });
 });

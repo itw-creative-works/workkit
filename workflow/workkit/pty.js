@@ -37,9 +37,8 @@ const ptyLaunch = (kit, command, capture) => {
  */
 const runUnderPty = async (kit, command, capture, stdio) => {
   const { program, args, env } = ptyLaunch(kit, command, capture);
-  const child = spawn(program, args, { stdio: ['inherit', stdio.stdout, stdio.stderr], env, windowsHide: true });
   try {
-    return (await childEnd(child)).code;
+    return (await childEnd(() => spawn(program, args, { stdio: ['inherit', stdio.stdout, stdio.stderr], env, windowsHide: true }))).code;
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
     return startFailed;

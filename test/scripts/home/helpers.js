@@ -112,13 +112,14 @@ const mkTowerApp = (root, { registryPin = null } = {}) => {
  * decides whether `gh repo view` finds the home repo already; `discussionsOn`
  * and `categories` are what the Discussions API reports; `pagesOn` whether Pages
  * is already configured, and `pagesFails` whether enabling it is refused (the
- * private-repo-on-a-free-plan case). `registryPin` is the tower app fixture's
+ * private-repo-on-a-free-plan case); `createFails` and `enableFails` refuse the
+ * repo's create and the Discussions switch (home-answers.js holds each line). `registryPin` is the tower app fixture's
  * npm version for both framework packages, in place of its `file:` specs.
  */
 const mkWorld = ({
-  login = 'owner', repoExists = false, discussionsOn = false,
+  login = 'owner', repoExists = false, discussionsOn = false, createFails = false, enableFails = false,
   categories = ['Daily', 'Weekly', 'Monthly', 'Brief'], pagesOn = false, pagesFails = false,
-  settings = { version: 1, site: { repo: null, publish: false, url: null } }, remote = null, npmLinksOn = 1,
+  settings = { site: { repo: null, publish: false, url: null } }, remote = null, npmLinksOn = 1,
   registryPin = null,
 } = {}) => {
   const root = mkTmp('workkit-home-');
@@ -167,6 +168,7 @@ const mkWorld = ({
     answer: { module: require.resolve('./home-answers'), name: 'answerGh' },
     config: {
       login, repoExists, labelsFile, discussionsOn, categoriesFile, pendingFile, pendingReads, pagesOn, pagesFails,
+      createFails, enableFails,
     },
   });
 

@@ -23,7 +23,7 @@ const {
 } = require('./lib/run-lists');
 const { treeOf } = require('./lib/red-snapshot');
 const {
-  MEET, stamped, MOD_FILES, listFile, claudeStub,
+  MEET, stamped, MOD_FILES, claudeStub,
 } = require('./lib/runner-world');
 
 const KIT = path.join(__dirname, '..');
@@ -235,16 +235,6 @@ test('sleeper case', async (t) => {
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const line = linesOf(output).find((l) => l.startsWith('slowest: '));
     assert.match(line, /^slowest: test\/z-sleeper\.test\.js \d+\.\ds, test\/a-quick\.test\.js \d+\.\ds$/, `names both suites, the sleeper first, got: ${output}`);
-  });
-
-  test('a repo with a test/lib/serial.js: exit 1 with the line naming the file rule, and no suite runs', () => {
-    const { code, output } = runSuites({
-      'alpha.test.js': SUITE("test('alpha case', () => {});"),
-    }, { files: { 'test/lib/serial.js': listFile({ SERIAL: ['test/alpha.test.js'] }) } });
-    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
-    const line = 'test/lib/serial.js is no longer read: name a suite *.serial.test.js to run it alone';
-    assert.strictEqual(linesOf(output).some((l) => l.endsWith(line)), true, `the leftover line, got: ${output}`);
-    assert.strictEqual(output.includes('▶') || output.includes('alpha case'), false, `no suite ran, got: ${output}`);
   });
 });
 

@@ -16,7 +16,7 @@ const {
 } = require('../../lib/workflow-yaml');
 const {
   KIT_DIR, cleanup, mkRemote, mkWorld, setup, runnerPairs, seeded, mkKitCopy, commitKit, kitCommitted,
-  dropRunnerLine, inHome,
+  dropRunnerLine,
 } = require('./helpers');
 const {
   mkWorld: mkCloudWorld, runJob: runCloud, today,
@@ -36,9 +36,8 @@ const filesUnder = (dir) => fs.readdirSync(dir, { recursive: true })
   .filter((rel) => fs.statSync(path.join(dir, rel)).isFile())
   .map((rel) => relSlashed(dir, path.join(dir, rel)));
 
-// The brief workflow in a home clone, and the name an older kit seeded it under.
+// The brief workflow in a home clone.
 const BRIEF = ['.github', 'workflows', 'workkit-brief.yml'];
-const OLD_BRIEF = ['.github', 'workflows', 'brief.yml'];
 
 /**
  * The command the seeded workflow's last step runs, read off the clone's
@@ -308,7 +307,7 @@ describe('workflow/home: the cloud brief runner', () => {
     cleanup(world.root);
   });
 
-  test('a kit missing a listed file prunes nothing: the retired file and the old brief.yml wait, the rest lands', () => {
+  test('a kit missing a listed file prunes nothing: the retired file waits, the rest lands', () => {
     // A missing file is a broken kit, not a retirement, so the prune holds off
     // until the kit is whole again.
     const world = mkWorld();
@@ -316,8 +315,6 @@ describe('workflow/home: the cloud brief runner', () => {
     assert.strictEqual(first.code, 0, `the whole kit seeded first: ${first.out}`);
     const retired = path.join(world.tower, 'brief', 'jobs', 'claude-cloud.sh');
     fs.writeFileSync(retired, '# last month’s runner\n');
-    const oldBrief = path.join(world.tower, ...OLD_BRIEF);
-    fs.writeFileSync(oldBrief, 'name: brief\n');
     const kit = world.env.WORKKIT_KIT_DIR;
     fs.rmSync(path.join(kit, 'jobs', 'morning', 'brief', 'stats.js'));
     fs.writeFileSync(path.join(kit, 'jobs', 'morning.js'), '# a committed runner\n');
@@ -328,7 +325,6 @@ describe('workflow/home: the cloud brief runner', () => {
     assert.ok(out.includes('stats.js'), `and names what is missing: ${out}`);
     assert.ok(fs.existsSync(retired), 'the retired file is still there: the prune waited');
     assert.strictEqual(fs.readFileSync(retired, 'utf8'), '# last month’s runner\n', 'untouched');
-    assert.strictEqual(fs.readFileSync(oldBrief, 'utf8'), 'name: brief\n', 'and so is the old brief.yml');
     assert.strictEqual(fs.readFileSync(path.join(world.tower, 'brief', 'jobs', 'morning.js'), 'utf8'), '# a committed runner\n', 'what the kit has still landed');
     cleanup(world.root);
   });
@@ -366,36 +362,6 @@ describe('workflow/home: the cloud brief runner', () => {
     assert.ok(out.includes('1 retired'), `and is counted: ${out}`);
     assert.ok(!out.includes('missing'), `with no missing warning: ${out}`);
     assert.ok(!fs.existsSync(path.join(world.tower, 'brief', 'jobs', 'morning', 'brief', 'stats.js')), 'the clone’s copy is gone');
-    cleanup(world.root);
-  });
-
-  test('a clone carrying the old brief.yml: the seed writes workkit-brief.yml, removes brief.yml, one chore(home) commit carries both, and the next seed writes nothing', () => {
-    const world = mkWorld({ login: 'owner' });
-    world.env.WORKKIT_HOME_REMOTE = mkRemote(world.root);
-    world.env.WORKKIT_KIT_DIR = mkKitCopy(world.root);
-    setup(world);
-    // The clone as an older kit left it: the workflow under its old name.
-    const tower = (...args) => spawnSync('git', ['-C', world.tower, ...args], { encoding: 'utf8' });
-    assert.strictEqual(tower('mv', path.join(...BRIEF), path.join(...OLD_BRIEF)).status, 0, 'the workflow moved to its old name');
-    assert.strictEqual(tower('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'chore(home): an older runner').status, 0, 'and committed');
-
-    const { out } = setup(world);
-    assert.match(fs.readFileSync(path.join(world.tower, ...BRIEF), 'utf8'), /^name: workkit brief$/m, `workkit-brief.yml written, named workkit brief: ${out}`);
-    assert.strictEqual(fs.existsSync(path.join(world.tower, ...OLD_BRIEF)), false, 'brief.yml removed');
-    assert.strictEqual(tower('log', '-1', '--pretty=%s').stdout.trim(), 'chore(home): refresh the cloud brief runner', 'the refresh commit');
-    const carried = tower('show', '--no-renames', '--name-status', '--pretty=', 'HEAD').stdout.split('\n').filter(Boolean).map((l) => l.split('\t').join(' '));
-    assert.ok(carried.includes('A .github/workflows/workkit-brief.yml') && carried.includes('D .github/workflows/brief.yml'), `the one commit carries both: ${carried.join(' | ')}`);
-    const again = inHome(world, ['seed-runner']);
-    assert.strictEqual(again.code, 2, `the next seed writes nothing: ${again.out}`);
-    cleanup(world.root);
-  });
-
-  test('a clone still carrying the old brief.yml: the runner doctor counts it among the retired files', () => {
-    const world = mkWorld({ settings: { version: 1, site: { repo: 'owner/workkit', publish: false, url: null } } });
-    seeded(world);
-    fs.writeFileSync(path.join(world.tower, ...OLD_BRIEF), 'name: brief\n');
-    const { out } = inHome(world, ['runner-doctor']);
-    assert.match(out, /1 retired file\(s\) await pruning/, `it counts the old workflow, got: ${out}`);
     cleanup(world.root);
   });
 

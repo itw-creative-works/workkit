@@ -141,8 +141,8 @@ describe('session: the cloud brief went quiet', () => {
   });
 
   test('a marker with no checkedAt at all: silent', () => {
-    assert.strictEqual(brief({ version: 1, lastBrief: daysBefore(8) }), '', 'without knowing when it was written, the marker cannot say whose silence it is');
-    assert.strictEqual(ctx({ brief: { version: 1, lastBrief: daysBefore(8) } }), '', 'and the whole context is silent');
+    assert.strictEqual(brief({ lastBrief: daysBefore(8) }), '', 'without knowing when it was written, the marker cannot say whose silence it is');
+    assert.strictEqual(ctx({ brief: { lastBrief: daysBefore(8) } }), '', 'and the whole context is silent');
   });
 
   test('with no home repo named, the check clause is left off rather than guessed', () => {
@@ -175,13 +175,13 @@ describe('session: the cloud brief went quiet', () => {
 
   // Each HEAD marker, then the same marker checked today, so a missing checkedAt is not what silences it.
   test('a marker whose date is not one: silent', () => {
-    assert.strictEqual(brief({ version: 1, lastBrief: 'never' }), '', 'nothing is counted from a non-date');
-    assert.strictEqual(brief({ version: 1, lastBrief: 'never', checkedAt: `${daysBefore(0)}T09:00:00Z` }), '', 'nor from a non-date checked today');
+    assert.strictEqual(brief({ lastBrief: 'never' }), '', 'nothing is counted from a non-date');
+    assert.strictEqual(brief({ lastBrief: 'never', checkedAt: `${daysBefore(0)}T09:00:00Z` }), '', 'nor from a non-date checked today');
   });
 
   test('a marker dated in the future: silent', () => {
-    assert.strictEqual(brief({ version: 1, lastBrief: daysBefore(-3) }), '', 'a negative gap is nobody\'s stale brief');
-    assert.strictEqual(brief({ version: 1, lastBrief: daysBefore(-3), checkedAt: `${daysBefore(0)}T09:00:00Z` }), '', 'checked today or not');
+    assert.strictEqual(brief({ lastBrief: daysBefore(-3) }), '', 'a negative gap is nobody\'s stale brief');
+    assert.strictEqual(brief({ lastBrief: daysBefore(-3), checkedAt: `${daysBefore(0)}T09:00:00Z` }), '', 'checked today or not');
   });
 });
 

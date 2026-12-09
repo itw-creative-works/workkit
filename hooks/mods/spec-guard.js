@@ -7,7 +7,7 @@
  * docs/hooks.md § safety:spec-guard).
  */
 
-import { denyAfter, ghSkipped, issueView } from './gh.js';
+import { GH_UNPARSED, denyAfter, ghSkipped, issueView } from './gh.js';
 import { parseJson } from './settings.js';
 
 /**
@@ -57,7 +57,7 @@ function bodyOf(view) {
  * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[], body?: boolean}>, cwd: string, repo: string, facts: {issueView: function}}} call
  *   one step per issue (`body` when the same call edits the body), the call's
  *   folder, the repo it acts on ('' for the folder's), and `issueView(n, repo)`
- *   async, gh's `--json body` view of the issue, null when gh failed
+ *   async, gh's `--json body` view of the issue as issueView's `{ text, why }`
  * @returns {Promise<{deny: string}|{context: string}|null>}
  */
 export async function specVerdict({ steps, repo, facts }) {
@@ -68,13 +68,13 @@ export async function specVerdict({ steps, repo, facts }) {
     if (body) {
       return deny(`spec-guard: BLOCKED this flip: #${n} edits its body and flips in one command, so the read would judge the old body. Edit the body in its own command, then flip.`);
     }
-    const view = await facts.issueView(n, repo);
+    const { text: view, why } = await facts.issueView(n, repo);
     if (view === null) {
-      notes.push(skipped(n, 'gh could not answer'));
+      notes.push(skipped(n, why));
       continue;
     }
     const text = bodyOf(view);
-    if (text === null) notes.push(skipped(n, 'the body did not parse'));
+    if (text === null) notes.push(skipped(n, GH_UNPARSED));
     else if (!specOk(text)) {
       return deny(`spec-guard: BLOCKED this flip: #${n} has a written Spec with no ### Contract (docs/project-state.md § Specs): add Files, Names and Cases, or the small-item line None needed: small item., then flip.`);
     }

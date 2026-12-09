@@ -60,25 +60,32 @@ const holdsInOrder = (all, first, then) => {
   return at >= 0 && all.includes(then, at + first.length);
 };
 
+// gh's stderr refusing the repo's create, the Discussions switch and the Pages POST.
+const CREATE_REFUSED = 'GraphQL: Name already exists on this account (createRepository)';
+const ENABLE_REFUSED = 'GraphQL: Resource not accessible by integration (updateRepository)';
+const PAGES_REFUSED = 'gh: Your current plan does not support GitHub Pages for this repository. (HTTP 422)';
+
 /**
  * The world's fake gh, answering in its own process by the words its call
  * holds, the first match winning. The Pages calls are a GET (is it on?) then a
- * POST (turn it on), and the two answer apart.
+ * POST (turn it on), and the two answer apart. `createFails`, `enableFails`
+ * and `pagesFails` refuse the create, the switch and the POST, each its line on stderr.
  * @returns {number} the exit code
  */
 const answerGh = (config, argv) => {
   const {
-    login, repoExists, labelsFile, discussionsOn, pagesOn, pagesFails,
+    login, repoExists, labelsFile, discussionsOn, pagesOn, pagesFails, createFails, enableFails,
   } = config;
   const all = argv.join(' ');
   const say = (text) => { process.stdout.write(text); return 0; };
+  const refuse = (line) => { process.stderr.write(`${line}\n`); return 1; };
   if (all.includes('api user')) return say(`${login}\n`);
   if (all.includes('repo view')) return repoExists ? 0 : 1;
-  if (all.includes('repo create')) return 0;
+  if (all.includes('repo create')) return createFails ? refuse(CREATE_REFUSED) : 0;
   if (all.includes('label list')) return say(fs.readFileSync(labelsFile, 'utf8'));
   if (all.includes('label create')) { createLabel(labelsFile, argv); return 0; }
   if (all.includes('label edit')) return 0;
-  if (all.includes('updateRepository')) return say('{"data":{"updateRepository":{"repository":{"hasDiscussionsEnabled":true}}}}');
+  if (all.includes('updateRepository')) return enableFails ? refuse(ENABLE_REFUSED) : say('{"data":{"updateRepository":{"repository":{"hasDiscussionsEnabled":true}}}}');
   if (all.includes('createDiscussion')) return say('{"data":{"createDiscussion":{"discussion":{"url":"https://github.com/owner/workkit/discussions/3"}}}}');
   if (all.includes('discussions(first')) {
     return say('{"data":{"repository":{"discussions":{"nodes":['
@@ -89,9 +96,11 @@ const answerGh = (config, argv) => {
     return say(`{"data":{"repository":{"id":"R_kdt","hasDiscussionsEnabled":${discussionsOn},"discussionCategories":{"nodes":[${readCategories(config)}]}}}}`);
   }
   if (pagesOn && all.includes('pages')) return 0;
-  if (holdsInOrder(all, '-X POST', 'pages')) return pagesFails ? 1 : 0;
+  if (holdsInOrder(all, '-X POST', 'pages')) return pagesFails ? refuse(PAGES_REFUSED) : 0;
   if (all.includes('pages')) return 1;
   return say('{}');
 };
 
-module.exports = { OMEGA_BIN, answerNpm, answerGh };
+module.exports = {
+  OMEGA_BIN, answerNpm, answerGh, CREATE_REFUSED, ENABLE_REFUSED, PAGES_REFUSED,
+};

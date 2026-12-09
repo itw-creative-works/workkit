@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const { cleanup, mkWorld, runHomeSteps, setup } = require('./helpers');
+const { PAGES_REFUSED } = require('./home-answers');
 
 describe('workflow/home: the wizard, Pages', () => {
   const pages = (world) => runHomeSteps(world, [['services', 'pages', ['owner/workkit']]]);
@@ -23,7 +24,7 @@ describe('workflow/home: the wizard, Pages', () => {
     const refused = mkWorld({ login: 'owner', pagesFails: true });
     const { code, out } = pages(refused);
     assert.strictEqual(code, 0, 'a refusal never stops the wizard');
-    assert.match(out, /paid plan/, `it warns with the fix, got: ${out}`);
+    assert.ok(out.includes(`home: could not enable GitHub Pages on owner/workkit: ${PAGES_REFUSED}; a private repo needs a paid plan`), `gh's reason before the fix, got: ${out}`);
     assert.match(out, /settings\/pages/, `it warns with the fix, got: ${out}`);
     cleanup(world.root); cleanup(refused.root);
   });

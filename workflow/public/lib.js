@@ -7,11 +7,13 @@
 
 const { spawnSync } = require('../lib/run');
 const { bounded } = require('../lib/bounded');
-const { errLine } = require('../lib/say');
 const git = require('../lib/git');
 const { unreadPathStop } = require('../lib/platform');
 const { settingsAt } = require('../lib/settings');
-const { GH_TIMEOUT_MS, issueViewArgv } = require('../../hooks/mods/gh.js');
+// ghSaid's one home is gh.js, the guards' as well; it is handed on here to the verbs and the heal.
+const {
+  GH_TIMEOUT_MS, issueViewArgv, ghSaid, boundedGh,
+} = require('../../hooks/mods/gh.js');
 
 // An owner/name slug, the pairing key's and the heal's (standards/labels.js).
 const SLUG = '[A-Za-z0-9-]+/[A-Za-z0-9._-]+';
@@ -30,7 +32,7 @@ class PublicError extends Error {
 
 /**
  * Runs `gh` by name with the arguments as given, `input` its stdin when given;
- * a run past `timeoutMs`, when given, is ended and fails.
+ * a run past `timeoutMs`, when given, is ended and fails on the bound's line (boundedGh).
  * @param {string[]} args
  * @param {{cwd: string, input?: string, timeoutMs?: number}} opts
  * @returns {{ok: boolean, stdout: string, stderr: string}}
@@ -39,12 +41,12 @@ const runGh = (args, { cwd, input, timeoutMs }) => {
   const r = spawnSync('gh', args, {
     cwd, input, encoding: 'utf8', timeout: timeoutMs,
   });
-  const stderr = r.error ? r.error.message : (r.stderr || '');
-  return { ok: !r.error && r.status === 0, stdout: r.stdout || '', stderr };
+  const timedOut = r.error?.code === 'ETIMEDOUT';
+  if (r.error && !timedOut) return { ok: false, stdout: r.stdout || '', stderr: r.error.message };
+  return boundedGh({
+    status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', timedOut,
+  }, timeoutMs);
 };
-
-/** gh's first stderr line of a failed gh call, its cause; a hint may follow it. */
-const ghSaid = (res) => errLine(res, 'gh failed');
 
 /**
  * A gh write, or a PublicError naming it and gh's own words.
@@ -98,8 +100,8 @@ const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo
 // answer parsed, or a PublicError naming the call (`gh <first two args>`).
 const boundedJson = async (args, cwd) => {
   const what = `gh ${args.slice(0, 2).join(' ')}`;
-  const r = await bounded('gh', args, { bound: GH_TIMEOUT_MS, cwd });
-  if (r.status !== 0) throw new PublicError(`${what} failed: ${r.timedOut ? `no answer within ${GH_TIMEOUT_MS} ms` : ghSaid(r)}`);
+  const r = boundedGh(await bounded('gh', args, { bound: GH_TIMEOUT_MS, cwd }), GH_TIMEOUT_MS);
+  if (!r.ok) throw new PublicError(`${what} failed: ${ghSaid(r)}`);
   try {
     return JSON.parse(r.stdout);
   } catch {

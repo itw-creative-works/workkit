@@ -78,12 +78,6 @@ describe('session-guard: scope', () => {
     assert.strictEqual(verdict(doc(notes(60)), '/w/repo/docs/session.md'), '', 'only the state folder');
   });
 
-  test('the old .workkit/agents/session.md with a 351-character bullet: no bounce', () => {
-    const long = `- ${'x'.repeat(349)}`;
-    assert.ok(verdict(doc([long])).includes('351 chars'), 'the same text bounces at .workkit/state/session.md');
-    assert.strictEqual(verdict(doc([long]), `/w/repo/${W}/agents/session.md`), '', 'the add-on folder is not the session file');
-  });
-
   // docs:session warns past the same bar from the same constants: the scaffolding
   // fixture is 40 content lines to both, and one more is 41 to both.
   test('the caps and the content-line regex agree with the docs:session hook: its NOTE bar and this bounce agree', () => {

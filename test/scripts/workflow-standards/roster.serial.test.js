@@ -67,10 +67,10 @@ describe('standards.js: the roster', () => {
     const basePath = joinPath(stub.binDir, SYSTEM_PATH, NODE_DIR);
     // Seeded here rather than by whichever process gets there first: the race
     // under test is the edit, and two creations racing is a different one.
-    fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify({ version: 1, repos: {} }, null, 2)}\n`);
+    fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify({ repos: {} }, null, 2)}\n`);
     fs.writeFileSync(
       path.join(home, 'settings.json'),
-      `${JSON.stringify({ version: 1, site: { repo: null, publish: false, url: null } }, null, 2)}\n`,
+      `${JSON.stringify({ site: { repo: null, publish: false, url: null } }, null, 2)}\n`,
     );
     // Every writer is a node, handed each folder in its native spelling.
     const env = seededEnv({
@@ -141,7 +141,7 @@ describe('standards.js: the roster', () => {
     spawnSync('git', ['remote', 'add', 'origin', 'https://github.com/owner/workkit.git'], { cwd: tower });
     fs.writeFileSync(
       path.join(home, 'settings.json'),
-      `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: false, url: null } }, null, 2)}\n`,
+      `${JSON.stringify({ site: { repo: 'owner/workkit', publish: false, url: null } }, null, 2)}\n`,
     );
 
     const stub = makeGhStub({ authed: false });
@@ -156,10 +156,9 @@ describe('standards.js: the roster', () => {
   test('an entry whose path is gone, and one that turned itself off, are pruned', () => {
     const repo = makeRepo();
     const gone = mkTmp('wf-std-');
-    const off = makeRepo({ settings: '{ "version": 1, "enabled": false }\n' });
+    const off = makeRepo({ settings: '{ "enabled": false }\n' });
     const home = mkTmp('wf-std-');
     fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
-      version: 1,
       repos: { [gitPath(gone)]: 'enabled', [gitPath(fs.realpathSync(off))]: 'enabled' },
     }, null, 2));
     cleanup(gone);
@@ -181,7 +180,6 @@ describe('standards.js: the roster', () => {
     fs.rmSync(path.join(left, W, 'settings.json'));
     const home = mkTmp('wf-std-');
     fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
-      version: 1,
       repos: { [gitPath(fs.realpathSync(left))]: 'enabled' },
     }, null, 2));
 
@@ -195,10 +193,9 @@ describe('standards.js: the roster', () => {
     // The prune reads the file as resolveState does, so a file with no answer
     // is no member, whatever the roster says.
     const repo = makeRepo();
-    const unanswered = makeRepo({ settings: '{ "version": 1 }\n' });
+    const unanswered = makeRepo({ settings: '{}\n' });
     const home = mkTmp('wf-std-');
     fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
-      version: 1,
       repos: { [gitPath(fs.realpathSync(unanswered))]: 'enabled' },
     }, null, 2));
 
@@ -213,7 +210,6 @@ describe('standards.js: the roster', () => {
     const declined = mkTmp('wf-std-');
     const home = mkTmp('wf-std-');
     fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
-      version: 1,
       editor: 'code',
       repos: { [gitPath(declined)]: 'declined' },
     }, null, 2));
@@ -253,7 +249,7 @@ describe('standards.js: the roster', () => {
     const repo = makeRepo();
     const home = mkTmp('wf-std-');
     const temp = path.join(home, `.repos.json.tmp.${finishedPid()}`);
-    fs.writeFileSync(temp, '{ "version": 1, "repos": {} }\n');
+    fs.writeFileSync(temp, '{ "repos": {} }\n');
     const stub = makeGhStub({ authed: false });
     const { output } = runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     assert.strictEqual(fs.existsSync(temp), false, `the temp removed, got: ${output}`);

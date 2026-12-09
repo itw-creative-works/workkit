@@ -20,11 +20,6 @@ const HELP_SHIP = {
   watch: `  ship watch <sha>     watch every CI run for a pushed sha and answer green or
                        red by exit code
 `,
-  protect: `  ship protect <branch>
-                       when <branch> carries the kit's caller, any version,
-                       swap the default branch's required test for
-                       checks / test; a refused swap is one line and exit 1
-`,
   close: `  ship close <x.y.z|sha> <N>...
                        close each named issue still open with the shipped
                        comment, then take the work labels off them all
@@ -131,8 +126,6 @@ ${HELP_NOTE}  test [paths] [--filter=<text>] [--pool=<n>]
                        at its root, so the script shell records the run
   tools                print each command this repo's suites name through
                        needs(), one per line, sorted, for a setup to install
-  convert [paths...]   rewrite this repo's old-shape suites in place onto
-                       Node's test functions, one line per file, from its root
 ${HELP_PROVE}  supervise -- <command> [args...]
                        run the command detached under the supervisor, as the
                        root suite runs, its output tailed here and in the run

@@ -27,7 +27,7 @@ describe('roster.js: rosterCount', () => {
   });
 
   test('an entry marked declined is left out of the count', () => {
-    assert.strictEqual(rosterCount('{"version":1,"repos":{"acme/a":"enabled","acme/b":"declined","acme/c":"enabled"}}'), 2);
+    assert.strictEqual(rosterCount('{"repos":{"acme/a":"enabled","acme/b":"declined","acme/c":"enabled"}}'), 2);
   });
 
   test('any other shape, or text that is not JSON, answers null', () => {
@@ -44,7 +44,7 @@ describe('workkit doctor: a roster that is not JSON', () => {
     fs.mkdirSync(world.workflowHome, { recursive: true });
     fs.writeFileSync(file, '{"repos": {');
     const broken = runCli(world, ['doctor']);
-    fs.writeFileSync(file, `${JSON.stringify({ version: 1, repos: {} })}\n`);
+    fs.writeFileSync(file, `${JSON.stringify({ repos: {} })}\n`);
     const empty = runCli(world, ['doctor']);
     cleanup(world.root);
 

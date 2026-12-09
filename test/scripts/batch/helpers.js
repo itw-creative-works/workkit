@@ -64,7 +64,7 @@ const seed = seeded((dir) => {
     const repo = path.join(dir, name);
     fs.mkdirSync(path.join(repo, W), { recursive: true });
     mkOriginRepo(repo, `https://github.com/${slug}.git`);
-    fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify({ version: 1, enabled: true }, null, 2)}\n`);
+    fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify({ enabled: true }, null, 2)}\n`);
   }
   fs.mkdirSync(path.join(dir, 'plain'));
   mkOriginRepo(path.join(dir, 'plain'), `https://github.com/${PLAIN}.git`);
@@ -101,11 +101,11 @@ const mkBatchWorld = ({
   const dir = mkTmp('wk-batch-');
   seed(dir);
   const roots = Object.fromEntries(['app', 'lib', 'plain'].map((name) => [name, fs.realpathSync(path.join(dir, name))]));
-  if (settings) fs.writeFileSync(path.join(roots.app, W, 'settings.json'), `${JSON.stringify({ version: 1, enabled: true, ...settings }, null, 2)}\n`);
+  if (settings) fs.writeFileSync(path.join(roots.app, W, 'settings.json'), `${JSON.stringify({ enabled: true, ...settings }, null, 2)}\n`);
   const home = path.join(dir, 'home');
   const workflowHome = path.join(home, '.workkit');
   fs.writeFileSync(path.join(workflowHome, '.repos.json'), typeof roster === 'string' ? roster
-    : `${JSON.stringify({ version: 1, repos: Object.fromEntries(roster.map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
+    : `${JSON.stringify({ repos: Object.fromEntries(roster.map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
   const planFile = (name) => path.join(roots[name], W, 'state', 'batch.json');
   for (const [name, plan] of Object.entries(plans)) {
     fs.mkdirSync(path.dirname(planFile(name)), { recursive: true });
@@ -191,6 +191,9 @@ const batchLine = (out, n) => out.split('\n').find((l) => l.trim().split(/\s+/)[
 /** The catch-up's words for a listed issue GitHub could not read, up to its remedy's issue argument. */
 const UNREAD_WORDS = (short) => `GitHub could not be read for ${short}; its batch stays as it is. If the issue is gone: workkit batch remove `;
 
+/** The catch-up's words for two or more listed issues of one plan GitHub could not read, each `short` in plan order. */
+const UNREAD_LIST = (shorts) => `GitHub could not be read for ${shorts.length} planned issues (${shorts.join(', ')}), so their batches stay as they are. If one is gone: workkit batch remove <owner/name>#<n>`;
+
 /** The catch-up's said line for a listed issue GitHub could not read, up to its remedy's issue argument. */
 const UNREAD = (short) => `batch: ${UNREAD_WORDS(short)}`;
 
@@ -205,5 +208,5 @@ const remedyOf = (text, short) => {
 };
 
 module.exports = {
-  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, UUID_V4, idsOn, withoutIds, idsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, UUID_V4, idsOn, withoutIds, idsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
 };

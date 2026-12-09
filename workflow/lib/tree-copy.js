@@ -4,9 +4,9 @@
  * that then makes each package's node_modules a real folder of links to the live
  * repo's; and the detached worktree a copy is made in, added, checked out,
  * filled with the live repo's gitignored files, and removed, every link unlinked
- * first. The snapshot (lib/snapshot.js), `workkit prove`, `workkit proof red` and `workkit ship
- * publish` share it, and npm's script shell its path under the physical root (relIn).
- * Usage: const { copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, removeCopy, relIn } = require('./tree-copy');
+ * first (lib/remove-copy.js), with its run folder (removeRun). The snapshot (lib/snapshot.js), `workkit prove`, `workkit proof red`,
+ * `workkit ship publish` and the dashboard publish share it, and npm's script shell its path under the physical root (relIn).
+ * Usage: const { copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, stillListed, removeRun, relIn } = require('./tree-copy');
  */
 
 const fs = require('fs');
@@ -16,6 +16,7 @@ const { pause } = require('./pause');
 const { present } = require('./read');
 const { isDir } = require('./lock');
 const { relSlashed } = require('./platform');
+const { StuckLink, dropLinks, removeCopy } = require('./remove-copy');
 const { userDirOf } = require('../../hooks/mods/log.js');
 const { markersDir, shellEnvOf } = require('../../hooks/mods/markers.js');
 const { snapshotHome } = require('../../hooks/mods/snapshot.js');
@@ -285,61 +286,70 @@ const worktreeAdd = (root, dest) => {
 };
 
 /**
- * Every link at or under `at` unlinked, none entered: a junction, a folder or
- * file link, a dangling one; `at` itself a link is unlinked alone, never read.
- * A removal after it cannot follow one out of the copy.
- * @param {string} at
- * @throws {Error} `could not unlink <path> in the copy`, at the first that will not go
- */
-const dropLinks = (at) => {
-  const stat = fs.lstatSync(at);
-  if (stat.isSymbolicLink()) {
-    try {
-      fs.unlinkSync(at);
-    } catch (err) {
-      throw new Error(`could not unlink ${at} in the copy`, { cause: err });
-    }
-  } else if (stat.isDirectory()) {
-    for (const name of fs.readdirSync(at)) dropLinks(path.join(at, name));
-  }
-};
-
-/**
- * The copy `dir` removed whole, its links unlinked first (dropLinks), so the
- * removal never deletes through one; a missing folder is no failure.
- * @param {string} dir
- * @throws {Error} dropLinks' line, nothing removed past the link; the removal's own error
- */
-const removeCopy = (dir) => {
-  if (!present(dir)) return;
-  dropLinks(dir);
-  fs.rmSync(dir, { recursive: true, force: true });
-};
-
-/**
  * The worktree at `dest` gone from `root`'s list: its links unlinked
- * (dropLinks), then removed by git; else, or when a link would not go, the
- * folder deleted and the list pruned.
+ * (dropLinks), then removed by git; else the folder removed (removeCopy). The
+ * list is pruned either way, which also drops the entry of a folder kept
+ * earlier that the run folder sweep has removed since (lib/proof-dir.js). A
+ * link that will not unlink stops it all: no git runs and nothing is removed,
+ * so the caller keeps the folder.
  * @param {string} root
  * @param {string} dest
- * @returns {boolean} false when the prune failed too, the worktree still listed
+ * @returns {boolean} false when git's removal and the prune both failed, the worktree still listed
+ * @throws {StuckLink} dropLinks', the folder and its list entry as they were
  */
 const worktreeRemove = (root, dest) => {
   let unlinked = true;
   try {
-    dropLinks(dest);
-  } catch {
+    if (present(dest)) dropLinks(dest);
+  } catch (err) {
+    if (err instanceof StuckLink) throw err;
+    // An outside condition (a folder it cannot read, an entry gone mid-walk) skips
+    // git, whose removal could follow a link still there, for the removal below.
     unlinked = false;
   }
-  if (unlinked && git(root, ['worktree', 'remove', '--force', dest]).status === 0) return true;
+  if (unlinked && git(root, ['worktree', 'remove', '--force', dest]).status === 0) {
+    git(root, ['worktree', 'prune']);
+    return true;
+  }
   try {
-    fs.rmSync(dest, { recursive: true, force: true });
+    removeCopy(dest);
   } catch {
     // What stays is the prune's to judge: a folder still there keeps its entry.
   }
   return git(root, ['worktree', 'prune']).status === 0;
 };
 
+/**
+ * The line for a worktree git still lists after its removal, both paths as the
+ * command's lines print them.
+ * @param {string} copy the removed worktree
+ * @param {string} root the live repo
+ * @returns {string}
+ */
+const stillListed = (copy, root) => `git still lists the removed worktree ${copy} (run git -C ${root} worktree prune)`;
+
+/**
+ * A run's end: its worktree `copy` removed from `root` (worktreeRemove), then
+ * its run folder `tmp` (removeCopy), either null when there is none. A
+ * worktree git still lists says so; a link in them that will not unlink keeps
+ * the run folder, removing nothing past it, and says the kept line.
+ * @param {string} root the live repo
+ * @param {{tmp: string|null, copy: string|null}} run the run folder and the worktree in it
+ * @param {function(string): void} say one line in the command's own voice and stream
+ * @param {function(string): string} [spell] a path as the command's lines print it
+ */
+const removeRun = (root, { tmp, copy }, say, spell = (p) => p) => {
+  try {
+    if (copy !== null && !worktreeRemove(root, copy)) {
+      say(stillListed(spell(copy), spell(root)));
+    }
+    if (tmp !== null) removeCopy(tmp);
+  } catch (err) {
+    if (!(err instanceof StuckLink)) throw err;
+    say(err.kept(tmp, spell));
+  }
+};
+
 module.exports = {
-  copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, removeCopy, relIn,
+  copyTree, fillCopy, copyEntry, heldModules, checkOut, fillIgnored, worktreeAdd, worktreeRemove, stillListed, removeRun, relIn,
 };

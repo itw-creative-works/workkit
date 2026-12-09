@@ -10,7 +10,7 @@ const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { describe, test, run } = require('../lib/harness');
 const { samePath } = require('../lib/platform');
-const { mkRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
+const { mkRepo } = require('../lib/git-repo');
 const { agedFile, daysAgo } = require('../lib/workflow-home');
 
 const REVIEW = path.join(__dirname, '..', '..', 'workflow', 'review');
@@ -24,22 +24,15 @@ const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 const PAST = new Date(Date.now() - 3600 * 1000);
 const FUTURE = new Date(Date.now() + 3600 * 1000);
 
-const SETTINGS = '.workkit/settings.json';
-
-// A settings text as jq leaves it.
-const settingsJson = (keys) => `${JSON.stringify(keys, null, 2)}\n`;
-
 /**
- * A scratch world: a repo holding `src/x.js`, `src/y.js`, `src/gone.js` and,
- * unless `tracked` is false, its settings carrying a version key, committed, with every
- * file dated an hour back; a home and a TMPDIR beside it.
+ * A scratch world: a repo holding `src/x.js`, `src/y.js`, `src/gone.js` and its
+ * settings, committed, with every file dated an hour back; a home and a TMPDIR beside it.
  * Its `write` dates a file an hour back unless told otherwise.
  */
-const mkWorld = ({ tracked = true } = {}) => {
+const mkWorld = () => {
   const files = {};
   for (const name of ['x', 'y', 'gone']) files[`src/${name}.js`] = `module.exports = '${name}';\n`;
-  if (tracked) files[SETTINGS] = OPT_IN_SHAPES.retired;
-  const w = mkRepo('review-covers-', files, PAST, { optIn: tracked });
+  const w = mkRepo('review-covers-', files, PAST);
   return { ...w, write: (rel, body, when = PAST) => w.write(rel, body, when) };
 };
 
@@ -201,62 +194,6 @@ describe('review covers: the verdict', () => {
     const { code, out, err } = spawnIn(w, SCRIPT);
     assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
     assert.strictEqual(out, 'review-covers: stale: no working diff\n', `the script cannot see commits: ${out}${err}`);
-    cleanup(w.dir);
-  });
-});
-
-describe('review covers: the heal\'s removal of the version key', () => {
-  test('a code edit before the marker, then only the settings version key removed: covered', () => {
-    const w = mkWorld();
-    w.write('src/x.js', "module.exports = 'x2';\n");
-    writeMarker(w);
-    w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
-    const { code, out, err } = spawnIn(w, SCRIPT);
-    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
-    assert.strictEqual(out, 'review-covers: covered\n', `the removal alone needs no review: ${out}${err}`);
-    cleanup(w.dir);
-  });
-
-  test('the version key\'s removal the only change: stale, no working diff', () => {
-    const w = mkWorld();
-    writeMarker(w);
-    w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
-    const { code, out, err } = spawnIn(w, SCRIPT);
-    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
-    assert.strictEqual(out, 'review-covers: stale: no working diff\n', `the removal is no diff to cover: ${out}${err}`);
-    cleanup(w.dir);
-  });
-
-  test('the version key removed and another settings key changed: stale, naming the settings', () => {
-    const w = mkWorld();
-    w.write('src/x.js', "module.exports = 'x2';\n");
-    writeMarker(w);
-    w.write(SETTINGS, settingsJson({ enabled: false }), FUTURE);
-    const { code, out, err } = spawnIn(w, SCRIPT);
-    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
-    assert.strictEqual(out, `review-covers: stale: ${SETTINGS}\n`, `the stale line: ${out}${err}`);
-    cleanup(w.dir);
-  });
-
-  test('the version key removed and a code file edited: stale, naming the code file only', () => {
-    const w = mkWorld();
-    writeMarker(w);
-    w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
-    w.write('src/x.js', "module.exports = 'x2';\n", FUTURE);
-    const { code, out, err } = spawnIn(w, SCRIPT);
-    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
-    assert.strictEqual(out, 'review-covers: stale: src/x.js\n', `the settings path sorts first, so it is skipped: ${out}${err}`);
-    cleanup(w.dir);
-  });
-
-  test('settings not tracked in HEAD: stale, naming the settings', () => {
-    const w = mkWorld({ tracked: false });
-    w.write('src/x.js', "module.exports = 'x2';\n");
-    writeMarker(w);
-    w.write(SETTINGS, OPT_IN_SHAPES.current, FUTURE);
-    const { code, out, err } = spawnIn(w, SCRIPT);
-    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
-    assert.strictEqual(out, `review-covers: stale: ${SETTINGS}\n`, `no HEAD copy to diff against: ${out}${err}`);
     cleanup(w.dir);
   });
 });

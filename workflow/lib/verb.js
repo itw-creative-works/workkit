@@ -1,4 +1,4 @@
-// workflow/lib/verb.js: the one opening the ship's `commit`, `push`, `protect` and `close` and the
+// workflow/lib/verb.js: the one opening the ship's `commit`, `push` and `close` and the
 // `workkit issue` verbs share, CJS: the voice, the call read by the verb's plan (else its usage
 // line), stdin read whole when the plan reads it, the caller's repo root and its opt-in, then the
 // plan's own step.

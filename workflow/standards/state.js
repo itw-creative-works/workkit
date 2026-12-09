@@ -1,8 +1,8 @@
 /**
  * workflow/standards/state.js: participation and the machine's own files: the
  * tower clone check, the user-level seeds, the offer line, the repo's committed
- * answer, the retired version key's removal, the state resolution, a recorded
- * decline, the roster and the committed opt-in. Steps of the heal, each taking
+ * answer, the state resolution, a recorded decline, the roster, the committed
+ * opt-in and its file's left temps. Steps of the heal, each taking
  * the run object standards.js builds; the repo's files are read from its root,
  * the process's folder.
  * Usage: const { resolveState, registerInRoster } = require('./state');
@@ -19,17 +19,17 @@ const { nativePath } = require('../lib/platform');
 const { readJsonOrNull, readOrNull } = require('../lib/read');
 const { ok, warn } = require('../lib/voice');
 const { editJson } = require('../lib/write');
-const { towerDir, WORKKIT_DIR } = require('../user-dir');
+const {
+  towerDir, WORKKIT_DIR, USER_SETTINGS_SEED, USER_REPOS_SEED,
+} = require('../user-dir');
 const { removeLeftTemps, repoSpell } = require('./temps');
 
 // The repo's committed answer, read from the repo root (the process's folder)
 // and printed as written here.
 const REPO_SETTINGS = `${WORKKIT_DIR}/settings.json`;
 
-// The yes --enable writes whole, and the two machine files' first text.
+// The yes --enable writes whole.
 const OPT_IN = '{\n  "enabled": true\n}\n';
-const USER_SETTINGS_SEED = '{\n  "version": 1\n}\n';
-const USER_REPOS_SEED = '{\n  "version": 1,\n  "repos": {}\n}\n';
 
 // The flags a committed file answers with that the decline cannot override.
 const COMMITTED = new Set(['true', 'false', 'unreadable']);
@@ -129,28 +129,6 @@ const shellQuoted = (text) => {
  * @returns {string}
  */
 const offerLine = (run) => `this repo is not in the issue workflow; say the word to enable it (node ${shellQuoted(nativePath(`${run.kit}/workflow`))}/standards.js --enable ${shellQuoted(run.root)}), or decline and it will not ask again (--decline).`;
-
-/**
- * Nothing in a repo records which heals it has had: a `version` key an older
- * kit left in its settings file is removed; a failed edit flags the run. The
- * temp files a killed write of that file left go first (removeLeftTemps).
- * @param {{root: string, needsAttention: boolean}} run
- */
-const removeVersionStamp = (run) => {
-  removeLeftTemps(run, 'settings', path.join(run.root, REPO_SETTINGS), repoSpell(run));
-  if (!isFile(REPO_SETTINGS)) return;
-  const value = readJsonOrNull(REPO_SETTINGS);
-  if (!isPlain(value) || !Object.hasOwn(value, 'version')) return;
-  const removed = editJson(REPO_SETTINGS, (settings) => {
-    delete settings.version;
-    return settings;
-  });
-  if (removed) {
-    ok(`settings: removed the retired "version" key from ${REPO_SETTINGS}; commit it`);
-  } else {
-    run.needsAttention = true;
-  }
-};
 
 /**
  * The repo's participation: `home` for the tower clone before anything else,
@@ -302,7 +280,16 @@ const writeRepoOptin = () => {
   return true;
 };
 
+/**
+ * The temp files a killed write of the repo's settings file left
+ * (removeLeftTemps), each removed with a line.
+ * @param {{root: string, needsAttention: boolean}} run
+ */
+const removeSettingsTemps = (run) => {
+  removeLeftTemps(run, 'settings', path.join(run.root, REPO_SETTINGS), repoSpell(run));
+};
+
 module.exports = {
-  seedUserSettings, resolveState, offerLine, recordDecline, writeRepoOptin, registerInRoster,
-  reportUserSettings, removeVersionStamp, REPO_SETTINGS,
+  seedUserSettings, resolveState, offerLine, recordDecline, writeRepoOptin, removeSettingsTemps,
+  registerInRoster, reportUserSettings, REPO_SETTINGS,
 };

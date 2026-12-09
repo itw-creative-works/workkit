@@ -1,9 +1,9 @@
 /**
- * workflow/workkit/commands.js: five commands of the route, `publish`, `brief`,
- * `test`, `tools` and `convert`, each handing its run to a program: the site
- * publish, the brief's dispatch or the morning, the repo's own `npm test`, and
- * the kit's copy of workkit-core's bin.
- * Usage: const { publish, brief, test, tools, convert } = require('./commands');
+ * workflow/workkit/commands.js: four commands of the route, `publish`, `brief`,
+ * `test` and `tools`, each handing its run to a program: the site publish, the
+ * brief's dispatch or the morning, the repo's own `npm test`, and the kit's
+ * copy of workkit-core's bin.
+ * Usage: const { publish, brief, test, tools } = require('./commands');
  */
 
 const path = require('path');
@@ -120,10 +120,10 @@ const test = async (kit, ...args) => {
     error(`test: ${nativePath(root)}/package.json has no test script`);
     return 1;
   }
-  const child = spawn('npm', ['test', '--', ...args], {
+  const end = await childEnd(() => spawn('npm', ['test', '--', ...args], {
     stdio: 'inherit', cwd: root, env: kit.env, windowsHide: true,
-  });
-  return (await childEnd(child)).code;
+  }));
+  return end.code;
 };
 
 /**
@@ -152,15 +152,6 @@ const runCoreBin = (kit, verb, args) => {
  */
 const tools = (kit, ...args) => runCoreBin(kit, 'tools', args);
 
-/**
- * The repo's old-shape suites rewritten onto Node's test functions, its paths
- * read from the repo root.
- * @param {object} kit
- * @param {...string} args handed to the bin
- * @returns {number|Promise<number>} the bin's code
- */
-const convert = (kit, ...args) => runCoreBin(kit, 'convert', args);
-
 module.exports = {
-  publish, brief, test, tools, convert,
+  publish, brief, test, tools,
 };

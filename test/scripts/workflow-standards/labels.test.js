@@ -164,6 +164,24 @@ describe('standards.js: labels', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
+  test('a refused label list is a quiet skip naming gh\'s reason, and the heal exits 0', () => {
+    const repo = makeRepo();
+    const stub = makeGhStub({ labelListFails: 'HTTP 403: Resource not accessible by personal access token (https://api.github.com/graphql)' });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 0, `offline passes: the next day's heal retries, got: ${output}`);
+    assert.ok(output.includes('labels: could not reach GitHub: HTTP 403: Resource not accessible by personal access token (https://api.github.com/graphql); skipped\n'), `names gh's reason before the skip, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
+  test('a refused public label list is a warning naming gh\'s reason, and never flags the run', () => {
+    const repo = makeRepo({ settings: '{ "enabled": true, "public": "acme/public" }\n' });
+    const stub = makeGhStub({ labels: desiredLabels(), publicListFails: "GraphQL: Could not resolve to a Repository with the name 'acme/public'. (repository)" });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.ok(output.includes("public labels: could not read the labels of acme/public: GraphQL: Could not resolve to a Repository with the name 'acme/public'. (repository); skipped\n"), `names gh's reason before the skip, got: ${output}`);
+    assert.strictEqual(code, 0, `the run is not flagged, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
+
   test('the label heal makes the status: labels on the public repo and no other group', () => {
     const repo = makeRepo({ settings: '{ "enabled": true, "public": "acme/public" }\n' });
     const stub = makeGhStub({ labels: [] });

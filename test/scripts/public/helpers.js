@@ -59,11 +59,11 @@ const mkPublicWorld = ({
   seed(dir);
   const repo = fs.realpathSync(path.join(dir, 'repo'));
   const home = path.join(dir, 'home');
-  const settings = { version: 1, enabled: true, ...(paired ? { public: PUBLIC } : {}) };
+  const settings = { enabled: true, ...(paired ? { public: PUBLIC } : {}) };
   fs.mkdirSync(path.join(repo, W));
   fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify(settings, null, 2)}\n`);
   fs.writeFileSync(path.join(home, '.workkit', '.repos.json'),
-    `${JSON.stringify({ version: 1, repos: { [gitPath(repo)]: 'enabled' } })}\n`);
+    `${JSON.stringify({ repos: { [gitPath(repo)]: 'enabled' } })}\n`);
   const gh = mkGhWorld({ [PUBLIC]: issues.public || [], [PRIVATE]: issues.private || [] }, { fail, viewWaitMs });
   // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
   const env = homeEnv(home, {

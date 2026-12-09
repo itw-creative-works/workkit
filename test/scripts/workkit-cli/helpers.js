@@ -42,10 +42,10 @@ const COMMAND_TABLE = [
   ['help', 'allow'], ['setup', 'allow'], ['update', 'allow'], ['doctor', 'allow'],
   ['publish', 'allow'], ['brief', 'allow'], ['log', 'allow'],
   ['test', 'none'],
-  ['tools', 'allow'], ['convert', 'allow'], ['public', 'allow', ['intake', 'mirror', 'close']],
+  ['tools', 'allow'], ['public', 'allow', ['intake', 'mirror', 'close']],
   ['issue', 'allow', ['comment', 'create', 'edit', 'close', 'transfer', 'ask']],
   ['ship items', 'allow'], ['ship commit', 'allow'], ['ship push', 'allow'],
-  ['ship release', 'allow'], ['ship watch', 'allow'], ['ship protect', 'allow'], ['ship close', 'allow'],
+  ['ship release', 'allow'], ['ship watch', 'allow'], ['ship close', 'allow'],
   ['ship cut', 'allow'], ['ship plan', 'allow'], ['ship publish', 'allow'],
   ['ship deploy', 'ask'],
   ['review', 'allow', ['covers', 'mark']], ['triage', 'allow', ['mark']],
@@ -55,16 +55,6 @@ const COMMAND_TABLE = [
   ['heal', 'allow'], ['state', 'allow'], ['note', 'allow'],
   ['prove', 'none'], ['supervise', 'none'],
   ['watch', 'allow'],
-];
-
-// The ship worker's old write rules, which setup now takes out: typed here in the
-// spelling setup wrote them, never read from workflow/.
-const RETIRED_WORKER = [
-  'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(git push:*)', 'Bash(git tag:*)',
-  'Bash(git switch:*)', 'Bash(git checkout:*)', 'Bash(git pull:*)',
-  'Bash(gh api repos/*)', 'Bash(gh issue close:*)', 'Bash(gh issue comment:*)', 'Bash(gh issue edit:*)',
-  'Bash(gh pr create:*)', 'Bash(gh pr merge:*)', 'Bash(gh run watch:*)',
-  'Bash(npm publish:*)', 'Bash(npm version:*)', 'Bash(npm run prepare:*)',
 ];
 
 // The stand-in source line that records the call's own arguments to `logFile`.
@@ -91,23 +81,32 @@ const nodeOnly = (root) => {
   return dir;
 };
 
+// gh's stderr for a route it finds nothing at, for a login with no token, for `gh auth status`
+// signed in nowhere, and the tail of its refusal of a secret name GitHub reserves
+// (setRefusal, the whole line, as the stand-in prints it).
+const NOT_FOUND = 'gh: Not Found (HTTP 404)';
+const NO_OAUTH = 'no oauth token found for github.com';
+const NOT_LOGGED_IN = 'You are not logged into any GitHub hosts. To log in, run: gh auth login';
+const RESERVED_NAME = 'secret names must not start with GITHUB_';
+const setRefusal = (name) => `refusing to set ${name}: ${RESERVED_NAME}`;
+
 /**
- * A scratch machine. `claude` reports the plugin as installed or not, `gh auth
- * status` succeeds or fails, `launchctl print` answers "not loaded", and
- * `binOnPath` puts ~/.local/bin on PATH. `secrets` is the home repo's secret
- * listing (null: an unreadable repo); what a `secret set` got on stdin is kept.
- * `claudeToken` is what a stub `claude setup-token` prints, drawing the whole
- * screen with the token last; `mintExit` is a mint that did not finish.
- * `pagesRef` and `pagesBuilds` answer the token handover's reads, one
- * `[status, commit]` per poll with the last repeating. `login`, `accountId` and
- * `accountName` are the account `gh api user` answers (no login, nothing printed;
- * a login alone, a whole account with id 1 and no name).
- * Both openers record and copy the page they were handed, so no real browser opens.
+ * A scratch machine. `claude` reports the plugin as installed or not, `gh auth status` succeeds or fails,
+ * `launchctl print` answers "not loaded", and `binOnPath` puts ~/.local/bin on PATH. `secrets` is the home
+ * repo's secret listing (null: an unreadable repo, `secretsFails` then gh's stderr refusing it); what a
+ * `secret set` got on stdin is kept. `claudeToken` is what a stub `claude setup-token` prints, drawing the
+ * whole screen with the token last; `mintExit` is a mint that did not finish. `pagesRef` and `pagesBuilds` answer the token handover's reads, one
+ * `[status, commit]` per poll with the last repeating; `pagesRefFails`, `pagesBuildsFails` and
+ * `authTokenFails` are gh's stderr refusing the ref read, every build read and `gh auth token`, and
+ * `pagesRefHangs` a ref read that never answers. `login`, `accountId` and `accountName` are the account
+ * `gh api user` answers (no login, nothing printed, or NOT_LOGGED_IN unauthed; a login alone: id 1,
+ * no name). Both openers record and copy the page they were handed, so no real browser opens.
  */
 const mkWorld = ({
   pluginInstalled = false, ghAuthed = true, claude = true, binOnPath = false,
-  secrets = null, authToken = '', claudeToken = '', mintExit = 0,
-  pagesRef = '', pagesBuilds = [], login = '', accountId = 1, accountName = null,
+  secrets = null, secretsFails = '', authToken = '', claudeToken = '', mintExit = 0,
+  pagesRef = '', pagesRefFails = '', pagesRefHangs = false, pagesBuilds = [], pagesBuildsFails = '',
+  authTokenFails = '', login = '', accountId = 1, accountName = null,
 } = {}) => {
   const root = mkTmp('workkit-cli-');
   const bin = path.join(root, 'bin');
@@ -154,12 +153,19 @@ const mkWorld = ({
     // the plain listing, one `NAME<tab>Updated <date>` per line.
     secretsJson: secrets && `${secretList(secrets)}\n`,
     secretsPlain: secrets && (secrets.length ? secrets.map(({ name }) => `${name}\tUpdated 2026-07-01\n`).join('') : '\n'),
+    secretsFails,
+    reservedName: RESERVED_NAME,
     login,
     accountId,
     accountName,
     authToken,
+    authTokenFails,
     pagesRef,
+    pagesRefFails,
+    pagesRefHangs,
+    pagesBuildsFails,
     authed: ghAuthed,
+    notLoggedIn: NOT_LOGGED_IN,
   };
   stubToolJs(bin, 'gh', [
     "const fs = require('fs');",
@@ -171,11 +177,15 @@ const mkWorld = ({
     // Shaped like the live API: GitHub refuses a secret whose name starts with
     // `GITHUB_`, and only that; a name that merely contains it is accepted.
     "    if (name.startsWith('GITHUB_')) {",
-    '      process.stderr.write(`refusing to set ${name}: secret names must not start with GITHUB_\\n`);',
+    '      process.stderr.write(`refusing to set ${name}: ${o.reservedName}\\n`);',
     '      return 1;',
     '    }',
     '    fs.writeFileSync(path.join(o.stdinDir, name), fs.readFileSync(0));',
     '    return 0;',
+    '  }',
+    "  if (o.secretsFails && verb === 'secret' && sub === 'list') {",
+    '    process.stderr.write(`${o.secretsFails}\\n`);',
+    '    return 1;',
     '  }',
     "  if (o.secretsJson && verb === 'secret' && sub === 'list') {",
     "    process.stdout.write(said.includes('--json') ? o.secretsJson : o.secretsPlain);",
@@ -187,6 +197,10 @@ const mkWorld = ({
     "    process.stdout.write(said.includes('.login') ? `${o.login}\\n` : `${account}\\n`);",
     '    return 0;',
     '  }',
+    "  if (o.authTokenFails && verb === 'auth' && sub === 'token') {",
+    '    process.stderr.write(`${o.authTokenFails}\\n`);',
+    '    return 1;',
+    '  }',
     "  if (o.authToken && verb === 'auth' && sub === 'token') {",
     '    process.stdout.write(`${o.authToken}\\n`);',
     '    return 0;',
@@ -196,15 +210,28 @@ const mkWorld = ({
     // sha and the latest build to a status/commit pair, so the stand-in prints
     // those values and nothing around them.
     "  if (verb === 'api' && /^repos\\/.*\\/git\\/ref\\/heads\\//.test(sub)) {",
+    '    if (o.pagesRefHangs) {',
+    '      setTimeout(() => {}, 60000);',
+    '      return 0;',
+    '    }',
+    '    if (o.pagesRefFails) {',
+    '      process.stderr.write(`${o.pagesRefFails}\\n`);',
+    '      return 1;',
+    '    }',
     '    process.stdout.write(`${o.pagesRef}\\n`);',
     '    return 0;',
     '  }',
     "  if (verb === 'api' && sub.endsWith('/pages/builds/latest')) {",
     "    const polls = (fs.existsSync(o.pollCount) ? Number(fs.readFileSync(o.pollCount, 'utf8')) : 0) + 1;",
     '    fs.writeFileSync(o.pollCount, String(polls));',
+    '    if (o.pagesBuildsFails) {',
+    '      process.stderr.write(`${o.pagesBuildsFails}\\n`);',
+    '      return 1;',
+    '    }',
     '    if (o.builds.length) process.stdout.write(`${o.builds[Math.min(polls, o.builds.length) - 1]}\\n`);',
     '    return 0;',
     '  }',
+    "  if (!o.authed && ((verb === 'auth' && sub === 'status') || (verb === 'api' && sub === 'user'))) process.stderr.write(`${o.notLoggedIn}\\n`);",
     '  return o.authed ? 0 : 1;',
     '};',
     "process.exitCode = answer(process.argv.slice(2), process.argv.slice(2).join(' '));",
@@ -455,7 +482,7 @@ const userSettings = (world) => path.join(world.workflowHome, 'settings.json');
 const seedSettings = (world, site) => {
   const file = userSettings(world);
   fs.mkdirSync(world.workflowHome, { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ version: 1, site }, null, 2)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify({ site }, null, 2)}\n`);
   return file;
 };
 
@@ -602,9 +629,9 @@ const mkHomeWorld = (opts = {}) => {
 };
 
 module.exports = {
-  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, RETIRED_WORKER,
+  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE,
   HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
   signInEnv, ACTED, mkRepo, rosterRepo,
   installSchedule, seedSettings, signIn, copyHooks, mkPartialKit, mkKit, mkSetupKit, mkCacheKit,
-  mkInstallerKit, mkScheduleKit, SLUG, HOME, mkHomeWorld,
+  mkInstallerKit, mkScheduleKit, SLUG, HOME, mkHomeWorld, NOT_FOUND, NO_OAUTH, NOT_LOGGED_IN, setRefusal,
 };

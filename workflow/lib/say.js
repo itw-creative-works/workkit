@@ -67,7 +67,11 @@ const endOf = (res) => {
  * @param {string} [fallback] - the answer when stderr says nothing, `endOf` by default
  * @returns {string}
  */
-const errLine = (res, fallback = endOf(res)) => (res.stderr || '').trim().split('\n')[0].trim() || fallback;
+const errLine = (res, fallback = endOf(res)) => {
+  // At the call, not at load: this file must load with no hooks/ beside it.
+  const { firstErrLine } = require('../../hooks/mods/text.js');
+  return firstErrLine(res.stderr, fallback);
+};
 
 /**
  * A child's last stderr line that is not empty, trimmed, for a reason a refusal

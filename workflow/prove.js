@@ -5,7 +5,6 @@
 // with its gitignored files filled from the live folder; the index's tree is
 // recorded on green. The working folder and the index are never changed.
 
-const fs = require('fs');
 const path = require('path');
 const { spawn, onPath } = require('./lib/run');
 const { repoRoot, headSha, gitIn } = require('./lib/git');
@@ -19,11 +18,11 @@ const {
   copyIndex, writeTree, treeId, indexTreeId,
 } = require('./lib/tree-hash');
 const {
-  checkOut, fillIgnored, worktreeAdd, worktreeRemove,
+  checkOut, fillIgnored, worktreeAdd, removeRun,
 } = require('./lib/tree-copy');
 const { writeSuiteRecord } = require('./lib/records');
 const { suiteHold } = require('./lib/hold');
-const { sayAs } = require('./lib/say');
+const { sayAs, writeOut } = require('./lib/say');
 const { readJsonOrNull } = require('./lib/read');
 const { hasTestScript } = require('../hooks/mods/suite.js');
 
@@ -63,18 +62,14 @@ const npmTest = (dir, sh, env) => new Promise((resolve) => {
 /**
  * The detached run: copy, fill, run, record. Its last line is always
  * `prove: exit <code>` (bodyEnd); only a green run whose copy still holds the
- * index's tree writes the record. The worktree and the run folder go on every exit.
+ * index's tree writes the record. The worktree and the run folder go on every
+ * exit, but one: a link in them that will not unlink keeps the run folder, said in one line.
  * @param {string} root
  * @returns {Promise<number>} the exit code
  */
 const body = async (root) => {
   const state = { tmp: null, copy: null };
-  const stop = bodyEnd('prove', () => {
-    if (state.copy !== null && !worktreeRemove(root, state.copy)) {
-      fs.writeSync(1, `prove: git still lists the removed worktree ${state.copy} (run git -C ${root} worktree prune)\n`);
-    }
-    if (state.tmp !== null) fs.rmSync(state.tmp, { recursive: true, force: true });
-  });
+  const stop = bodyEnd('prove', () => removeRun(root, state, (text) => writeOut(`prove: ${text}\n`)));
   // A signal ends the body at its next step; bodyEnd gives the signal's code.
   const halted = () => {
     if (stop.aborted) throw new Done(1);

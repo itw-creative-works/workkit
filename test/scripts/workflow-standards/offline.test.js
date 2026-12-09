@@ -35,7 +35,7 @@ describe('standards.js: offline and unauthenticated', () => {
     const code = res.status;
     const stdout = (res.stdout || '') + (res.stderr || '');
     assert.strictEqual(code, 0, 'exit 0');
-    assert.deepStrictEqual(warnings(stdout), ['⚠ labels: gh not installed; skipped'], `warns only why the label step was skipped, got: ${stdout}`);
+    assert.deepStrictEqual(warnings(stdout), ['⚠ labels: gh is not on this machine; skipped'], `warns only why the label step was skipped, got: ${stdout}`);
     assert.ok(fs.existsSync(path.join(repo, '.github', 'ISSUE_TEMPLATE', 'bug.md')), 'templates still installed');
     assert.match(readFile(path.join(repo, '.gitignore')), IGNORE_GLOB, 'gitignore still healed');
     assert.strictEqual(fs.realpathSync(path.join(claude, 'workkit')), fs.realpathSync(WORKFLOW_DIR), 'the engine link is the case\'s own, in its scratch claude home');

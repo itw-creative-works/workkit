@@ -170,11 +170,6 @@ describe('changelog: the rules', () => {
     assert.ok(rules(found).includes('separator'), `got: ${rules(found)}`);
   });
 
-  test('the old em dash separator is reported, never accepted (#248)', () => {
-    const found = lintText(doc('Unreleased', `- ${ISSUE} \u2014 Plugins install from settings.json.`));
-    assert.ok(rules(found).includes('separator'), `got: ${rules(found)}`);
-  });
-
   test('a released entry missing its commit link is reported', () => {
     const found = lintText(doc('3.1.0] - 2026-07-24', `- ${ISSUE} - Plugins install from settings.json.`));
     assert.ok(rules(found).includes('commit-link'), `got: ${rules(found)}`);

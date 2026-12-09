@@ -14,6 +14,7 @@ const {
 const { recordArgvJs, readArgv, isCall, fmtCalls } = require('../lib/argv-log');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
 const { mkKit } = require('./workkit-cli/helpers');
+const { OFFLINE, NO_LABEL } = require('../lib/gh-stub-answers');
 
 const WORKFLOW_DIR = path.join(__dirname, '..', '..', 'workflow');
 const SCRIPT = path.join(WORKFLOW_DIR, 'note.js');
@@ -22,14 +23,14 @@ const TEMPLATE = fs.readFileSync(path.join(WORKFLOW_DIR, 'templates', 'capture.m
 // The machine's settings file: the site options, no `enabled` key. It is not a
 // repo opt-in anywhere it turns up, and the walk up meets it wherever a
 // directory sits under a user profile.
-const MACHINE_SETTINGS = `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: false, url: null } }, null, 2)}\n`;
+const MACHINE_SETTINGS = `${JSON.stringify({ site: { repo: 'owner/workkit', publish: false, url: null } }, null, 2)}\n`;
 
 const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 // A temp tree: a participating repo, a nested subdir, an outside dir, and the home
 // whose tower clone is a real git repo (the home's ready check asks, not a bare `.git`).
 // `tower`: false never ran setup, 'foreign' is someone else's repo at that path.
-// `gh`: true files, 'labels' refuses --label, 'down' refuses all, false has no gh.
+// `gh`: true files, 'labels' refuses --label (NO_LABEL), 'down' refuses all (OFFLINE), false has no gh.
 const makeTree = ({ settings = OPT_IN_SHAPES.current, tower = true, gh = true } = {}) => {
   const dir = mkTmp('wk-');
   const repo = path.join(dir, 'repo');
@@ -65,7 +66,7 @@ const makeTree = ({ settings = OPT_IN_SHAPES.current, tower = true, gh = true } 
     stubToolJs(bin, 'gh', [
       recordArgvJs(JSON.stringify(ghLog)),
       `if (${refuse}) {`,
-      "  process.stderr.write('gh: it did not work\\n');",
+      `  process.stderr.write(${JSON.stringify(`${gh === 'labels' ? NO_LABEL : OFFLINE}\n`)});`,
       '  process.exitCode = 1;',
       "} else process.stdout.write('https://github.com/owner/workkit/issues/7\\n');",
     ].join('\n'));
@@ -229,6 +230,22 @@ describe('note.js: which capture file a note lands in', () => {
     cleanup(t.dir);
   });
 
+  test("the labels line names gh's own reason for refusing them", async () => {
+    const t = makeTree({ gh: 'labels' });
+    const { err } = runScript(t.outside, ['a fresh home'], t);
+    const line = `the status:inbox and type:idea labels could not be applied on owner/workkit: ${NO_LABEL}; the issue is filed without them`;
+    assert.ok(err.includes(line), `the labels line, got: ${err}`);
+    cleanup(t.dir);
+  });
+
+  test("a note gh could not file names gh's own reason before the note", async () => {
+    const t = makeTree({ gh: 'down' });
+    const { err } = runScript(t.outside, ['not lost, at least'], t);
+    const line = `\`gh issue create\` on owner/workkit did not finish (${OFFLINE}), so the note was not filed: not lost, at least`;
+    assert.ok(err.includes(line), `the refusal line, got: ${err}`);
+    cleanup(t.dir);
+  });
+
   test('no gh on the machine refuses the note rather than losing it', async () => {
     const t = makeTree({ gh: false });
     const { code, err } = runScript(t.outside, ['no tooling here'], t,
@@ -241,7 +258,7 @@ describe('note.js: which capture file a note lands in', () => {
 
   test('a repo whose settings say enabled:false is not a participating repo', async () => {
     // The deliberate no. The note still has somewhere to go: the home repo.
-    const t = makeTree({ settings: '{ "version": 1, "enabled": false }\n' });
+    const t = makeTree({ settings: '{ "enabled": false }\n' });
     assert.strictEqual(runScript(t.deep, ['declined repo'], t).code, 0, 'exit 0');
     assert.ok(t.ghCalls()[0].includes('declined repo'), 'filed on the home repo');
     assert.ok(!fs.existsSync(t.repoCapture), 'and never into the repo that said no');
@@ -270,7 +287,7 @@ describe('note.js: which capture file a note lands in', () => {
 
   test('a settings file with no enabled key is not a participating repo', async () => {
     // Only "enabled": true is the repo's yes; the note goes to the home repo.
-    const t = makeTree({ settings: '{ "version": 1 }\n' });
+    const t = makeTree({ settings: '{}\n' });
     assert.strictEqual(runScript(t.deep, ['unanswered repo'], t).code, 0, 'exit 0');
     assert.ok(t.ghCalls()[0].includes('unanswered repo'), 'filed on the home repo');
     assert.ok(!fs.existsSync(t.repoCapture), 'and never into the repo that gave no answer');

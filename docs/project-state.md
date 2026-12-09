@@ -1,8 +1,8 @@
 # Project State Spec (v4): issues · workflow · attic · the global layer
 
 > The ONE definition of how project state is captured, tracked, and cleaned across every repo.
-> Provider-agnostic: GitHub Issues + plain markdown + JSON + git. Agents of any provider implement it; Claude adapters = the `workkit:triage`, `workkit:status`, `workkit:ship`, `workkit:migrate` skills + the `workflow:standards`, `docs:state-check`, `docs:change-tracker`, `docs:board-guard`, `docs:changelog-guard` hooks.
-> **v4 is the only format. No backwards compat.** `PROGRESS.md` (the board) and `INBOX.md` are RETIRED. Work-item state lives in GitHub Issues. Migration recipe at the bottom.
+> Provider-agnostic: GitHub Issues + plain markdown + JSON + git. Agents of any provider implement it; Claude adapters = the `workkit:triage`, `workkit:status`, `workkit:ship` skills + the `workflow:standards`, `docs:state-check`, `docs:change-tracker`, `docs:board-guard`, `docs:changelog-guard` hooks.
+> **v4 is the only format. No backwards compat.** Work-item state lives in GitHub Issues.
 
 ## The model
 
@@ -47,7 +47,7 @@
     - The machine commands (`setup`, `update`, `doctor`, `publish`) log to `~/.workkit/logs/` instead, since they may run outside any repo.
   - Any other entry at the top is refused at an Edit or a Write by `safety:workkit-guard`, and named after a Bash call by `safety:script-write` (`docs/hooks.md` § `safety:workkit-guard`).
     - Only the repo root's own `.workkit/` is judged: never the machine folder `~/.workkit`, and never a `.workkit` folder deeper in a tree.
-  - The standards heal removes the kit's own log names from the top once the log folder is elsewhere, and moves the agents' files out of `agents/` into `state/` (§ Enforcement, `workflow:standards`).
+  - The same guard refuses a write inside `agents/` of anything but a kit agent's `<name>.md`, so a log goes in `logs/` and the agents' files in `state/`.
   - The boundary is structural rather than a convention: the owner writes `settings.json`, `capture.md` and `agents/`; the agents write inside `state/`.
     - The one file that crosses is `capture.md`, which an agent only ever CLEARS, during a triage run.
 - **Participation is a tri-state, split across the two settings files.**
@@ -80,11 +80,6 @@
 
 - **Every heal runs.** Nothing in a repo records which heals it has had.
   - Every heal is idempotent, so each daily heal runs them all.
-  - A `version` key an older kit left in `settings.json` is removed by it.
-  - What a heal must not decide alone is the `workkit:migrate` skill's to find and move, on request:
-    - a retired file (`PROGRESS.md`, `INBOX.md`, `TODO.md`, `plans/`);
-    - a CHANGELOG history outside the entry format.
-  - Deleting a retired file deletes work items nobody migrated, and rewriting CHANGELOG prose needs judgment. Both are a human's call.
 
 - Both answers are deliberate commands, never a hook's doing:
   - `workkit enable [repo]` writes the committed `{ "enabled": true }` and then heals;
@@ -463,7 +458,7 @@ flowchart TB
   - Past 40 content lines the injection says so.
   - The `docs:session-guard` hook bounces the write itself: the same 40-line bar, plus a 350-character cap per bullet.
     - The reason: everything durable belonged on an issue the moment it existed.
-  - A session.md growing into the retired `PROGRESS.md` shape is the failure the bar exists to catch.
+  - A session.md growing into a board of work items is the failure the bar exists to catch.
 
 - Before a deliberate compaction, the `workkit:checkpoint` skill APPLIES the conversation to the board:
   - every owner verdict, decision and question is enumerated first, then filed or commented onto its issue by the triage table;
@@ -779,7 +774,7 @@ flowchart TB
   - The push that brings a release commit to the default branch, direct or a PR's merge, runs the caller's `release` job.
     - That job makes the GitHub release; `workkit ship cut` only waits for it.
     - So a cloud session releases the way a machine does.
-  - The standards heal also asks GitHub to REQUIRE the check the default branch reports (branch protection), as a best effort: `checks / test` once the default branch carries the caller, else `test`.
+  - The standards heal also asks GitHub to REQUIRE the caller's check, `checks / test` (branch protection), as a best effort.
     - That check is the suite the caller runs, the fan-in of its every leg, so a repo with Windows runs still requires one check.
     - It is applied where the plan allows it, and quietly skipped where it does not (free-plan private repos).
   - The protection guards a pull request from anyone else.
@@ -907,7 +902,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 | `tower/` | The clone of the home repo: the ONE git repo in the global layer, and the subject of everything below |
 
 - **`settings.json`**, the table's first row in full:
-  - It is HAND-EDITED, seeded holding no setting (`{ "version": 1 }`).
+  - It is HAND-EDITED, seeded holding no setting (`{}`).
   - It is the machine's layer over the kit's `defaults/settings.json` (§ The model, the merged view), so an absent key reads the kit's default.
   - It holds the site options:
     - `site.repo` (the home repo, below);
@@ -1043,10 +1038,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - That `.github/workflows/workkit-checks.yml` (`name: workkit checks`) is the kit's, not the repo's: a caller the standards heal rewrites whenever it differs.
   - The `workkit-` prefix marks every workflow the kit writes, the home repo's `workkit-brief.yml` too, and `safety:workkit-guard` refuses an agent's edit of one ([`hooks.md`](hooks.md) § `safety:workkit-guard`).
   - The kit's own repo runs the same caller, with no suite of its own, in one form of its own: the heal renders its `uses:` lines by path (`./.github/workflows/ci.yml`, `./.github/workflows/release.yml`), never `@main`.
-    - The kit's own repo is the one whose checkout holds the kit's command, `workflow/workkit.js`, never a repo named `workkit`: the heal and the workflows test that one file (`workflow/README.md`, the `lib/repo.js` entry).
-    - Its workflows then run `.github/scripts/*` from a worktree of the commit under test, never a clone of main, so a kit pull request that edits `ci.yml`, `release.yml` or `.github/scripts/*` is judged by its own versions.
-    - One file stays main's: `ci.yml` calls `changelog.yml@main` in every repo, so an edit to `changelog.yml`'s own steps runs once it lands on main; its script, `ci-changelog.js`, runs from the commit under test.
-  - A `checks.yml` the kit wrote, the caller's old name or the standalone suite the kit installed before the caller, is removed by the heal once the new file is written, each customization it held named first; any other `checks.yml` is the repo's own, left as it is with one line naming it.
+    - The kit's own repo is the one whose checkout holds the kit's command, `workflow/workkit.js`, never a repo named `workkit`: the heal tests that one file (`workflow/README.md`, the `lib/repo.js` entry).
+    - Its workflows then run `.github/scripts/*` from the commit under test, never main: each job places the kit with `uses: $/.github/actions/workkit-kit`, the running workflow's own commit, so a kit pull request that edits `ci.yml`, `release.yml`, the action or `.github/scripts/*` is judged by its own versions.
   - It holds only the triggers (pull requests; pushes to the default branch) and two jobs:
     - `checks`, `uses: itw-creative-works/workkit/.github/workflows/ci.yml@main` (the kit's own repo: by path) with `secrets: inherit`;
     - and `release`, on a push only with `contents: write` and `actions: write`, calling the kit's `release.yml@main` (the kit's own repo: by path).
@@ -1079,20 +1072,16 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - A newer push to the same pull request cancels the older run's legs; the legs of one run never cancel each other.
 - A heal that replaces a customized copy warns once per customization, so nothing is dropped unnamed. It names:
   - a step of the repo's own, its inputs said: a `run:` step to move into `hooks.ciSetup`, or `hooks.ciPostInstall` when it needs the installed packages, and a `uses:` step whose work becomes a command in either;
-  - a kit step it changed;
   - a trigger;
   - a job setting (`env`, `timeout-minutes`, `services`, a matrix);
   - or a workflow setting (`concurrency`).
 - A push filter is kept silently only when it is exactly the default branch.
-- A retired kit clone step is named with its fix (a repo whose tests need `WORKKIT_ENGINE` sets it in `hooks.ciSetup`).
 - The default branch is GitHub's answer, else `origin/HEAD`'s, the one read branch protection shares.
   - With neither, the heal leaves the file and warns, naming `git remote set-head origin -a`.
-  - A repo with no origin remote gets no caller, and keeps any `checks.yml` it has.
+  - A repo with no origin remote gets no caller, and keeps any `workkit-checks.yml` it has.
   - The commit gate holds a staged `workkit-checks.yml` it cannot judge.
-- Once the default branch on GitHub carries the caller, a protection still requiring the copy's `test` check has that one check swapped for `checks / test`, in the kit's own repo as in every other.
-  - A branch carries the caller when its `workkit-checks.yml` has a top-level `checks` job calling the kit's `ci.yml`, any version of the file: that job is what GitHub reports as `checks / test`. A read that fails counts as not carrying it.
-  - Before then it is left as it is, and the heal says so in one line naming the wait and what ends it, in place of `already protected`.
-  - The ship ends that wait on the pull request path: right before it merges a pull request that brings the caller, `workkit ship protect <branch>` makes the same swap, the caller read on the pull request's branch.
+- A new branch protection requires `checks / test`, the check the caller's top-level `checks` job reports, before the default branch carries the caller too.
+  - A protection already there is left as found, in the kit's own repo as in every other.
 - Someone without the local layer files issues through the templates, branches, and opens PRs like on any normal repo.
   - Their work meets the bar through CI instead of the hooks.
 - Cloud Claude (claude-code-action) is just such a contributor.
@@ -1143,13 +1132,9 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - The script:
     - creates every label from `labels.json` and corrects description/color drift;
     - installs the issue templates;
-    - keeps the required-checks CI workflow (`.github/workflows/workkit-checks.yml`, the kit's caller, rewritten whenever it differs, the caller's old `checks.yml` removed: § The system works without the harness);
-    - asks GitHub for branch protection on the check the default branch reports, `checks / test` once it carries the caller, else `test` (best effort, quietly skipped where the plan refuses);
+    - keeps the required-checks CI workflow (`.github/workflows/workkit-checks.yml`, the kit's caller, rewritten whenever it differs: § The system works without the harness);
+    - asks GitHub for branch protection on the caller's check, `checks / test` (best effort, quietly skipped where the plan refuses);
     - seeds `.workkit/capture.md` and `.workkit/state/session.md`;
-    - removes the kit's own log names left at the top of `.workkit/` (`removeTopLogs`), and nothing when the repo's `logs.dir` is `.workkit` itself;
-    - moves the agents' files out of `.workkit/agents/` into `.workkit/state/` (`moveAgentsScratch`), before the ignore lines and the seed, so a moved `session.md` is never shadowed by a fresh one;
-      - every entry there moves but one git tracks and a kit agent's `<name>.md`, which is an add-on; while `.workkit/agents/session.md` is there (the layout before the add-ons) a `<name>.md` is scratch too and moves;
-      - an entry both folders hold, or one whose rename fails, stays and flags the run; the machine folder's `agents/` is never touched;
     - registers the repo in this machine's roster (`repos` in `~/.workkit/.repos.json`, pruning the entries that went away);
     - keeps `.workkit/` in `.gitignore` (settings.json and the add-ons excepted: the five lines of § The model), along with the basics every repo needs;
       - those are `.DS_Store` and `.env`, appended only when nothing already covers them;
@@ -1180,23 +1165,3 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - The check is a ratchet. A write that leaves more paragraph lines, or more lines over 400 bytes, than the file's copy in the git index bounces by count and line. Each count is held on its own.
     - A new file has no index copy, so it must be clean. An old doc can be edited freely while neither count rises.
   - Front matter and fenced blocks are never prose. `CHANGELOG.md`, `LICENSE.md` and the issue forms are exempt. The full rule is `docs/hooks.md` § `docs:board-guard`.
-
-## Migration recipe (board repo → v4)
-
-- The `workkit:migrate` skill EXECUTES this recipe: it is the doer, and this section stays the rules.
-- Run it rather than doing the steps by hand.
-  - It also carries the CHANGELOG-history half, which is mechanical enough to fan out and easy to get wrong (a dropped category, a range only half rewritten).
-
-1. Run `workkit enable` in the repo: it writes `.workkit/settings.json` holding `{ "enabled": true }` (COMMIT it, that is the opt-in) and heals the repo in the same pass: labels, issue templates, `.workkit/` ignored, the capture and session files seeded.
-2. Read the whole board. Nothing is deleted; every line lands somewhere.
-3. `Now` + `Next` → issues, `status:specced` (the in-flight ones go to `status:building` alone: the owner's own work carries no claim, and `agent:claimed` would arm the 24-hour sweep against a person). `Parked` → `status:backlog`. `Blocked` GO gates → `status:blocked` with the question as a comment.
-4. `Rulings` → `AGENTS.md`/`docs/` if doctrine, else a comment on the issue they bind.
-5. `Done` → deleted. CHANGELOG + git are the record.
-6. `INBOX.md` entries → issues with `status:inbox`, then run triage.
-7. CHANGELOG history → the entry format, the WHOLE file: every section including the pre-issue eras, whose entries take the literal `(no issue)`.
-   - Do not trust `workkit changelog lint` to name this work.
-   - Its section detector deliberately skips non-semver `## [...]` headings (the `## [Plans for 2026]` guard).
-     - So era sections lint green while still in the old long-line format.
-   - The eyeball check is the gate: no massive single-line entries anywhere.
-   - Rewrite rules and the fan-out recipe: the `workkit:migrate` skill §2.
-8. `git rm PROGRESS.md INBOX.md`. The roster registers itself: step 1 put the repo on it.

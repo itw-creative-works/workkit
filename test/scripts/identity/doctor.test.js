@@ -13,11 +13,12 @@ const {
   IDENTITY_NA, INSTALL_FIX, BOT_HINT, repoRoute, writeLogin, useTokenService, startServer, startService, attentionCount,
 } = require('../../lib/identity');
 const { mkOriginRepo } = require('../../lib/git-repo');
+const { RETURNED_NOTHING, NO_GH } = require('../../lib/gh-stub-answers');
 const {
-  NODE_DIR, IS_WINDOWS, joinPath, shellPath, nodeTempEnv,
+  NODE_DIR, IS_WINDOWS, joinPath, shellPath, nodeTempEnv, basePathWithout, removeStubTool,
 } = require('../../lib/platform');
 const {
-  cleanup, mkWorld, runCli, signInEnv, mkRepo, rosterRepo, mkKit, seedSettings, inNode,
+  cleanup, mkWorld, runCli, signInEnv, mkRepo, rosterRepo, mkKit, seedSettings, inNode, NOT_LOGGED_IN,
 } = require('../workkit-cli/helpers');
 
 /**
@@ -252,7 +253,28 @@ describe('workkit doctor: in a cloud session and off it', () => {
     }
   });
 
-  test('case 12: in a cloud session gh api user is the gh check: a login is authenticated though gh auth status fails, no login warns as today', () => {
+  test("on a machine the gh login warning ends on gh auth status's own reason, before its fix", () => {
+    const unauthed = mkMachine({ ghAuthed: false });
+    try {
+      const said = machineDoctor(unauthed).err;
+      assert.ok(said.includes(`⚠ gh: installed but not authenticated: ${NOT_LOGGED_IN}; run \`gh auth login\``), `the warning, got: ${said}`);
+    } finally {
+      cleanup(unauthed.root);
+    }
+  });
+
+  test('a machine with no gh warns with the one gh-missing cause, then what needs gh and where to get it', () => {
+    const world = mkMachine();
+    removeStubTool(world.bin, 'gh');
+    try {
+      const said = runCli(world, ['doctor'], { env: { PATH: joinPath(world.bin, basePathWithout(world.root, 'gh')) } }).err;
+      assert.ok(said.includes(`⚠ ${NO_GH}; the label heals and the board need it (https://cli.github.com)`), `the warning, got: ${said}`);
+    } finally {
+      cleanup(world.root);
+    }
+  });
+
+  test('case 12: in a cloud session gh api user is the gh check: a login is authenticated though gh auth status fails, no login warns ending on why', () => {
     const viaRest = mkMachine({ ghAuthed: false, login: 'octocat' });
     const noLogin = mkMachine({ ghAuthed: true, login: '' });
     const authed = mkMachine();
@@ -261,8 +283,8 @@ describe('workkit doctor: in a cloud session and off it', () => {
       assert.ok(cloud.said.includes('gh: installed and authenticated'), `a login answered: gh is installed and authenticated, got: ${cloud.said}`);
       assert.doesNotMatch(cloud.said, /⚠ gh:/, `and no gh warning, got: ${cloud.said}`);
       assert.strictEqual(attentionCount(cloud.said), attentionCount(machineDoctor(authed, 'true').said), 'and no more attention than a machine gh fully signs in');
-      assert.match(machineDoctor(viaRest).err, /⚠ gh: installed but not authenticated; run `gh auth login`/, 'on a machine the check is still gh auth status');
-      assert.match(machineDoctor(noLogin, 'true').err, /⚠ gh: installed but not authenticated; run `gh auth login`/, 'in a cloud session no login warns with the text it always had');
+      assert.match(machineDoctor(viaRest).err, /⚠ gh: installed but not authenticated: .*; run `gh auth login`/, 'on a machine the check is still gh auth status');
+      assert.ok(machineDoctor(noLogin, 'true').err.includes(`⚠ gh: installed but not authenticated: ${RETURNED_NOTHING}; run \`gh auth login\``), 'in a cloud session no login warns ending on why the account read gave none');
     } finally {
       cleanup(viaRest.root); cleanup(noLogin.root); cleanup(authed.root);
     }

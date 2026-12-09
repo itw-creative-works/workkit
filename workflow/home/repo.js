@@ -20,34 +20,37 @@ const { ok, skip, warn } = require('../lib/voice');
 const { userDir, towerDir } = require('../user-dir');
 const { spin } = require('../lib/spin');
 const { remoteUrl, matches, cloneSlug } = require('./options');
+const { GH_MISSING, ghSaid, readWhy } = require('../../hooks/mods/gh.js');
 
 // One name, so a second machine running setup finds the repo that exists. The
 // dashboard's HOME_NAME (tower/app's github/roster.js) is its browser copy.
 const HOME_REPO_NAME = 'workkit';
 
-/** A `gh` call whose output is read and whose stderr is dropped. */
-const gh = (args) => spawnSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+/** A `gh` call whose output and stderr are read, so a failure can name gh's reason. */
+const gh = (args) => spawnSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
 /**
- * The GitHub login, which names the repo. '' when gh cannot answer.
- * @returns {Promise<string>}
+ * The GitHub login, which names the repo.
+ * @returns {Promise<{login: string, why: string}>} `login` '' when gh cannot answer, `why` then its cause
  */
 const login = async () => {
-  if (!onPath('gh')) return '';
+  if (!onPath('gh')) return { login: '', why: GH_MISSING };
   const res = await spin('reading the gh login', () => gh(['api', 'user', '-q', '.login']), { line: false });
-  return res.status === 0 ? chomp(res.stdout) : '';
+  const read = { ok: res.status === 0, text: res.status === 0 ? chomp(res.stdout) : '', stderr: res.stderr };
+  return { login: read.text, why: read.text ? '' : readWhy(read) };
 };
 
 /**
  * The repo made private when it is not there. An existing repo is current,
  * never an error: a second machine finds the same home.
  * @param {string} slug
- * @returns {Promise<number>} 0 created, 2 already there, 1 could not
+ * @returns {Promise<{code: number, why: string}>} code 0 created, 2 already there, 1 could not, `why` then its cause
  */
 const ensureRepo = async (slug) => {
-  if (!onPath('gh')) return 1;
-  if ((await spin(`looking for ${slug}`, () => gh(['repo', 'view', slug, '--json', 'name']), { line: false })).status === 0) return 2;
-  return (await spin(`creating ${slug}`, () => gh(['repo', 'create', slug, '--private']), { line: false })).status === 0 ? 0 : 1;
+  if (!onPath('gh')) return { code: 1, why: GH_MISSING };
+  if ((await spin(`looking for ${slug}`, () => gh(['repo', 'view', slug, '--json', 'name']), { line: false })).status === 0) return { code: 2, why: '' };
+  const made = await spin(`creating ${slug}`, () => gh(['repo', 'create', slug, '--private']), { line: false });
+  return made.status === 0 ? { code: 0, why: '' } : { code: 1, why: ghSaid(made) };
 };
 
 /**

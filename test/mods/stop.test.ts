@@ -15,7 +15,7 @@ const edits = (n: number) => Array.from({ length: n }, () => [row.tool('Edit', {
 const spawn = (type: string) => [row.tool('Task', { subagent_type: type, prompt: 'brief' }), row.result()]
 const guardLogs = (w: any) => w.logs.filter((l: string) => l.startsWith('manager:close-guard:'))
 const RULE3 = (n: number) => `manager:close-guard: the frontier model made ${n} edits itself this turn with no worker spawn: implementation belongs with workkit:worker.`
-const settings = (manager: unknown) => JSON.stringify({ version: 1, enabled: true, manager })
+const settings = (manager: unknown) => JSON.stringify({ enabled: true, manager })
 const NOTES = stopNotesKey()
 const notesOf = (w: any) => w.store.get(NOTES) ?? null
 // The owner lines of the three Stop findings, in the order logged.

@@ -10,7 +10,9 @@ const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
-const { cleanup, git, mkWorld, publish, setSite, fromPages, onMain } = require('./helpers');
+const {
+  cleanup, git, mkWorld, publish, setSite, fromPages, onMain, PAGES_DELETE_REFUSED,
+} = require('./helpers');
 
 describe('workflow/publish: the owner’s switches', () => {
   test('the slug list is written to the home repo’s default branch: names and each machine’s entry, nothing else', () => {
@@ -190,7 +192,7 @@ describe('workflow/publish: the owner’s switches', () => {
     const world = mkWorld();
     fs.writeFileSync(
       world.settings,
-      `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
+      `${JSON.stringify({ site: { repo: 'owner/workkit', publish: true } }, null, 2)}\n`,
     );
     const { code, out } = publish(world);
     assert.strictEqual(code, 0, `exit 0: ${out}`);
@@ -231,7 +233,7 @@ describe('workflow/publish: the owner’s switches', () => {
     const world = mkWorld();
     fs.writeFileSync(
       world.settings,
-      `${JSON.stringify({ version: 1, site: { repo: 'owner/workkit' } }, null, 2)}\n`,
+      `${JSON.stringify({ site: { repo: 'owner/workkit' } }, null, 2)}\n`,
     );
     const { code, out } = publish(world);
     assert.strictEqual(code, 0, 'exit 0');
@@ -289,6 +291,17 @@ describe('workflow/publish: the owner’s switches', () => {
     const { code, out } = publish(world);
     assert.strictEqual(code, 0, 'a 404 is the answer "already off", not a failure');
     assert.match(out, /nothing to disable/, `it says so, got: ${out}`);
+    assert.strictEqual(fromPages(world), null, 'and the branch came down all the same');
+    cleanup(world.root);
+  });
+
+  test("a Pages switch-off gh refuses warns on gh's reason before the fix, the branch down all the same", () => {
+    const world = mkWorld({ pages: 'refused' });
+    publish(world);
+    setSite(world, { publish: false });
+    const { code, out } = publish(world);
+    assert.strictEqual(code, 0, `a refusal never fails the run: ${out}`);
+    assert.ok(out.includes(`publish: could not disable Pages on owner/workkit: ${PAGES_DELETE_REFUSED}; the branch is gone`), `gh's reason before the fix, got: ${out}`);
     assert.strictEqual(fromPages(world), null, 'and the branch came down all the same');
     cleanup(world.root);
   });

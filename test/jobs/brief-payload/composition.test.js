@@ -39,7 +39,6 @@ describe('jobs/brief-payload: composition', () => {
     const world = mkWorld();
     fs.mkdirSync(path.join(world.home, '.workkit'), { recursive: true });
     fs.writeFileSync(path.join(world.home, '.workkit', '.repos.json'), JSON.stringify({
-      version: 1,
       repos: { [gitPath(world.repo)]: 'declined' },
     }));
     const out = composeIn(world);

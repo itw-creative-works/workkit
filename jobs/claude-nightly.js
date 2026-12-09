@@ -92,16 +92,17 @@ const runInto = async (run, cmd, args, { out, err, from }) => {
   }
 };
 
-/** Whether the post titled `<cadence>: <date>` is already in its category, read since that date opened. */
+/** Whether the post titled `<cadence>: <date>` is already in its category, read since that date opened; `published` null when the read failed, `why` then its cause. */
 const alreadyPublished = async (run, cadence) => {
-  const posted = await list(run.slug, categoryOf(cadence), `${run.date}T00:00:00Z`);
-  return posted !== null && posted.some((post) => post.title === `${cadence}: ${run.date}`);
+  const { posts, why } = await list(run.slug, categoryOf(cadence), `${run.date}T00:00:00Z`);
+  if (posts === null) return { published: null, why };
+  return { published: posts.some((post) => post.title === `${cadence}: ${run.date}`), why: '' };
 };
 
 /**
  * The payload of <cadence> composed into its file: the day's for daily, else
  * the rollup over the daily summaries already published. Nothing to roll up
- * is a quiet period, not a failure.
+ * is a quiet period, not a failure; a read of them that failed is one.
  * @returns {Promise<string|null>} the payload's text, null when the cadence ends here
  */
 const compose = async (run, cadence) => {
@@ -111,8 +112,12 @@ const compose = async (run, cadence) => {
     status = await runInto(run, process.execPath, [PAYLOAD], { out });
   } else {
     const since = sinceOf(cadence, run.now);
-    const prior = await list(run.slug, DAILY_CATEGORY, since);
-    if (prior === null || prior.length === 0) {
+    const { posts: prior, why } = await list(run.slug, DAILY_CATEGORY, since);
+    if (prior === null) {
+      run.notes.noteWarn(`summaries: the daily summaries published since ${since} could not be read: ${why}; the ${cadence} rollup was skipped`);
+      return null;
+    }
+    if (prior.length === 0) {
       run.notes.noteSkip(`summaries: no daily summaries published since ${since}; the ${cadence} rollup has nothing to roll up`);
       return null;
     }
@@ -160,14 +165,15 @@ const send = async (run, cadence, payload) => {
 /** The summary in <file> posted in <cadence>'s category, or the fallback it resolved to, said so. */
 const post = async (run, cadence, file) => {
   const category = categoryOf(cadence);
-  const found = await resolveCategory(run.slug, category);
+  const resolved = await resolveCategory(run.slug, category);
+  const { found } = resolved;
   if (found === null) {
-    run.notes.noteWarn(`summaries: ${run.slug} has no discussion category to publish the ${cadence} summary in; skipped, and nothing was written to disk`);
+    run.notes.noteWarn(`summaries: could not resolve a discussion category on ${run.slug} for the ${cadence} summary: ${resolved.why}; skipped, and nothing was written to disk`);
     return;
   }
-  const url = await create(run.slug, found.id, `${cadence}: ${run.date}`, file);
-  if (!url) {
-    run.notes.noteWarn(`summaries: the ${cadence} summary could not be posted to ${run.slug}; skipped, and nothing was written to disk`);
+  const { url, why } = await create(run.slug, found.id, `${cadence}: ${run.date}`, file);
+  if (url === null) {
+    run.notes.noteWarn(`summaries: the ${cadence} summary could not be posted to ${run.slug}: ${why}; skipped, and nothing was written to disk`);
     return;
   }
   if (found.fellBack) {
@@ -183,9 +189,17 @@ const post = async (run, cadence, file) => {
  * one logged line.
  */
 const publishCadence = async (run, cadence) => {
-  if (!run.manual && await alreadyPublished(run, cadence)) {
-    run.notes.noteSkip(`summaries: ${run.slug} already carries the ${cadence} summary for ${run.date}; nothing posted`);
-    return;
+  if (!run.manual) {
+    const { published, why } = await alreadyPublished(run, cadence);
+    // A read that failed cannot tell a posted summary from a missing one, so nothing is posted twice.
+    if (published === null) {
+      run.notes.noteWarn(`summaries: could not read whether ${run.slug} already carries the ${cadence} summary for ${run.date}: ${why}; skipped`);
+      return;
+    }
+    if (published) {
+      run.notes.noteSkip(`summaries: ${run.slug} already carries the ${cadence} summary for ${run.date}; nothing posted`);
+      return;
+    }
   }
   const payload = await compose(run, cadence);
   if (payload === null) return;
@@ -228,10 +242,11 @@ const summarize = async (now, manual, work, hold) => {
  * An end signal stops the step; the folder still goes, then the signal ends
  * the process.
  * @param {string[]} args `--now` bypasses the two guards and stamps `(manual)`
+ * @param {{now?: number}} [opts] now: epoch ms, injectable so the suite is not a clock test
  * @returns {Promise<number>} always 0
  */
-const main = async (args) => {
-  const now = new Date();
+const main = async (args, opts = {}) => {
+  const now = new Date(opts.now === undefined ? Date.now() : opts.now);
   enterMachine();
   const hold = holdSignals();
   try {

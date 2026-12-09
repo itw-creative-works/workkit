@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const { cleanup, mkWorld, setup } = require('./helpers');
+const { CREATE_REFUSED } = require('./home-answers');
 
 describe('workflow/home: the wizard, a first machine', () => {
   test('setup creates the repo, clones it, seeds it, and records the slug', () => {
@@ -34,6 +35,16 @@ describe('workflow/home: the wizard, a first machine', () => {
     // The wiring itself, pinned: setup runs the clone's heal, so deleting the
     // heal's call in the wizard goes red here.
     assert.ok(subjects.includes('chore(home): install the issue templates'), `and setup healed the clone's issue forms, its log: ${subjects.join(' | ')}`);
+    cleanup(world.root);
+  });
+
+  test("a repo gh refuses to create warns on gh's reason, and nothing is cloned or recorded", () => {
+    const world = mkWorld({ login: 'owner', createFails: true });
+    const { code, out } = setup(world);
+    assert.strictEqual(code, 0, `exit 0: ${out}`);
+    assert.ok(out.includes(`home: could not create owner/workkit: ${CREATE_REFUSED}`), `gh's reason, got: ${out}`);
+    assert.ok(!fs.existsSync(world.tower), 'nothing was cloned');
+    assert.notStrictEqual(world.settings().site.repo, 'owner/workkit', 'and no slug was recorded');
     cleanup(world.root);
   });
 

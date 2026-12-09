@@ -12,6 +12,7 @@ import { skipReason } from '../../workflow/ship/plan.js';
 import { VERSION_RE } from './commit-language.js';
 import { isPlain, parseJson } from './settings.js';
 import { slugFromRemote } from './slug.js';
+import { firstErrLine } from './text.js';
 
 /**
  * A release commit's subject, `chore(release): <x.y.z>`, its version the first
@@ -23,7 +24,7 @@ const LOOKUP_TIMEOUT_MS = 15000;
 const BUMP = 'Bump to a version no provider has yet, then release again. The override is HOOK_DISABLE=1 in the Claude Code environment, which stands every workkit hook aside; the owner alone reaches for it.';
 
 const text = (value) => (typeof value === 'string' ? value : '');
-const firstLine = (run, tool) => String(run.stderr ?? '').split('\n')[0] || `${tool} exited ${run.exitCode}`;
+const firstLine = (run, tool) => firstErrLine(run.stderr, `${tool} exited ${run.exitCode}`);
 const answered = (notices) => (notices.length > 0 ? { context: notices.join('\n') } : null);
 
 // The workspace patterns a package.json declares, by the plan's reading, each

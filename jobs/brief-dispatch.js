@@ -17,6 +17,7 @@ const { spin } = require('../workflow/lib/spin');
 const { userDir } = require('../workflow/user-dir');
 const { chomp } = require('../hooks/mods/text.js');
 const { BRIEF_WORKFLOW } = require('../hooks/mods/settings.js');
+const { GH_MISSING, ghSaid } = require('../hooks/mods/gh.js');
 
 // The two secrets a runner needs, each with what it costs a run without it.
 const SECRETS = [
@@ -24,9 +25,9 @@ const SECRETS = [
   ['WORKKIT_GITHUB_TOKEN', 'a runner without it sweeps no board'],
 ];
 
-/** `gh` with <args>, stdout read, stderr dropped, spun with no wait line where no frames draw: this file prints nothing. */
+/** `gh` with <args>, stdout read and stderr kept for ghSaid, spun with no wait line where no frames draw: this file prints nothing. */
 const gh = (message, args) => spin(message, () => spawnSync('gh', args, {
-  encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
 }), { line: false });
 
 /** Whether a `gh secret list` answer names <name> at the start of a line. */
@@ -43,7 +44,7 @@ const dispatchBrief = () => {
   const refused = (reason, slug = '') => ({
     dispatched: false, slug, line: '', reason,
   });
-  if (onPath('gh') === null) return refused('gh is not on this machine');
+  if (onPath('gh') === null) return refused(GH_MISSING);
   const slug = homeSlug(userDir()) ?? '';
   if (!slug) return refused('no home repo is configured; `workkit setup` creates it');
 
@@ -51,14 +52,14 @@ const dispatchBrief = () => {
   // secrets are checked first, in one listing. A failed listing and an empty one
   // are different mornings: a repo this token cannot read, and one with none.
   const listing = gh(`reading the secrets on ${slug}`, ['secret', 'list', '--repo', slug]);
-  if (listing.status !== 0) return refused(`the secrets on ${slug} could not be listed`, slug);
+  if (listing.status !== 0) return refused(`the secrets on ${slug} could not be listed: ${ghSaid(listing)}`, slug);
   const secrets = chomp(listing.stdout);
   if (!secrets) return refused(`${slug} carries no secrets; \`workkit setup\` wires both`, slug);
   const missing = SECRETS.find(([name]) => !carries(secrets, name));
   if (missing) return refused(`${slug} does not carry ${missing[0]}; ${missing[1]}`, slug);
 
   const run = gh(`dispatching ${BRIEF_WORKFLOW} on ${slug}`, ['workflow', 'run', BRIEF_WORKFLOW, '--repo', slug]);
-  if (run.status !== 0) return refused(`gh workflow run ${BRIEF_WORKFLOW} on ${slug} did not land`, slug);
+  if (run.status !== 0) return refused(`gh workflow run ${BRIEF_WORKFLOW} on ${slug} did not land: ${ghSaid(run)}`, slug);
   return {
     dispatched: true,
     slug,

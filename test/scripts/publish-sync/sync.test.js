@@ -290,17 +290,6 @@ describe('workflow/home: a top-level folder the app dropped', () => {
     cleanup(world.root);
   });
 
-  test('a clone from before the stamp carried folders loses its apps/ folder', () => {
-    const world = mkSyncWorld();
-    // The old layout's leftover, under a stamp holding the version alone.
-    write(path.join(world.clone, STAMP), `${kitVersion()}\n`);
-    write(path.join(world.clone, 'apps', 'web', 'index.js'), 'the old layout\n');
-    const { rc, out, err } = sync(world);
-    assert.strictEqual(rc, 0, `the sync ran: ${out}${err}`);
-    assert.ok(!fs.existsSync(path.join(world.clone, 'apps')), `apps/ is removed: ${out}${err}`);
-    cleanup(world.root);
-  });
-
   test('nothing to copy and one folder retired is a change, never the already-current skip', () => {
     const world = dropAfterSync(['legacy']);
     const { rc, out, err } = sync(world);

@@ -166,13 +166,12 @@ describe('workkit-core bin: tools', () => {
     }
   });
 
-  test('the bin with an unknown verb exits 2 and names its three verbs, test, tools and convert', () => {
+  test('the bin with an unknown verb exits 2 and names its two verbs, test and tools', () => {
     const root = mkSuites({ 'test/a.test.js': SUITE("needs('hugo')") });
     const { code, said } = coreBin(root, ['setup']);
     assert.strictEqual(code, 2, `exit 2, got: ${said}`);
-    assert.match(said, /\btest\b/, `names test, tools and convert, got: ${said}`);
-    assert.match(said, /\btools\b/, `names test, tools and convert, got: ${said}`);
-    assert.match(said, /\bconvert\b/, `names test, tools and convert, got: ${said}`);
+    assert.match(said, /\btest\b/, `names test and tools, got: ${said}`);
+    assert.match(said, /\btools\b/, `names test and tools, got: ${said}`);
     assert.ok(!said.split(/\r?\n/).includes('hugo'), `no tool list printed, got: ${said}`);
   });
 });

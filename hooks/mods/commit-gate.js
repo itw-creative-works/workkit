@@ -13,7 +13,7 @@ import { isChangelog, linterPath } from './changelog-guard.js';
 import { closedIssues, closesAny, isDocPath, isManifest, namedIssues, sharedTrailers } from './commit-gate/checks.js';
 import { budgetLine } from './commit-gate/budget.js';
 import { HealHeld, exitOf, healArms, held, started } from './commit-gate/heal.js';
-import { issueView } from './gh.js';
+import { GH_UNPARSED, issueView } from './gh.js';
 import { scriptShellExeOf, userDirOf } from './log.js';
 import { markerPath, reviewMarkerPath, suiteMarkerPath, windowsKit } from './markers.js';
 import { unpassedOf, viewHasProof, viewStage } from './proof.js';
@@ -144,10 +144,10 @@ async function issueChecks(facts, message, notices) {
   const unpassed = [];
   let unproved = '';
   for (const n of namedIssues(message)) {
-    const view = await facts.issueView(n);
+    const { text: view, why } = await facts.issueView(n);
     const stage = view === null ? null : viewStage(view);
     if (stage === null) {
-      notices.push(`commit-gate: could not read issue #${n} (gh could not answer), so its stage and proof checks did not run.`);
+      notices.push(`commit-gate: could not read issue #${n} (${view === null ? why : GH_UNPARSED}), so its stage and proof checks did not run.`);
       continue;
     }
     if (stage === 'pull') continue;

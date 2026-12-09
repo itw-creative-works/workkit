@@ -43,10 +43,9 @@ const appendGitignoreBlock = (comment, lines) => {
   fs.appendFileSync(GITIGNORE, `${lead}# ${comment}\n${lines.map((line) => `${line}\n`).join('')}`);
 };
 
-// The kit's block: `.workkit/` ignored but settings.json and the add-ons, its comment, and the old comment it replaces.
+// The kit's block: `.workkit/` ignored but settings.json and the add-ons, and its comment.
 const WORKFLOW_LINES = [`${WORKKIT_DIR}/*`, `!${REPO_SETTINGS}`, `!${ADDONS_DIR}/`, `${ADDONS_DIR}/*`, `!${ADDONS_DIR}/*.md`];
 const WORKFLOW_COMMENT = "Workflow state (workflow spec): settings.json and the agents' add-ons are committed";
-const OLD_COMMENT = '# Workflow state (workflow spec): only settings.json is committed';
 
 // The probes the outcome is judged by: the first three ignored, the last two not.
 const ADDON_PROBE = `${ADDONS_DIR}/worker.md`;
@@ -64,7 +63,7 @@ const flagStillIgnored = (run, file, why) => {
 /**
  * The missing kit lines written: right after `!.workkit/settings.json` when it
  * follows `.workkit/*`, keeping the block one block, else appended as the
- * commented block; the kit's old comment line becomes the new one.
+ * commented block.
  * @param {string[]} missing the kit lines the file lacks
  */
 const writeWorkflowLines = (missing) => {
@@ -73,11 +72,12 @@ const writeWorkflowLines = (missing) => {
   const bare = rows.map((row) => row.replace(/\r$/, ''));
   const top = bare.indexOf(WORKFLOW_LINES[0]);
   const at = bare.indexOf(WORKFLOW_LINES[1]);
-  const inBlock = top !== -1 && at > top;
-  const kept = rows.map((row, i) => (bare[i] === OLD_COMMENT ? `# ${WORKFLOW_COMMENT}${cr}` : row));
-  if (inBlock) kept.splice(at + 1, 0, ...missing.map((line) => `${line}${cr}`));
-  if (kept.join('\n') !== rows.join('\n')) fs.writeFileSync(GITIGNORE, kept.join('\n'));
-  if (!inBlock) appendGitignoreBlock(WORKFLOW_COMMENT, missing);
+  if (top === -1 || at <= top) {
+    appendGitignoreBlock(WORKFLOW_COMMENT, missing);
+    return;
+  }
+  rows.splice(at + 1, 0, ...missing.map((line) => `${line}${cr}`));
+  fs.writeFileSync(GITIGNORE, rows.join('\n'));
 };
 
 /**

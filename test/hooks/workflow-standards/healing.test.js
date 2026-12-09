@@ -33,7 +33,7 @@ describe('workflow:standards: healing a repo', () => {
     const repo = makeRepo();
     assert.ok(say({ participation: 'enabled' }, heal(repo)).length > 0, 'the first heal reported');
     const again = say({ participation: 'enabled' }, heal(repo)).split('\n').slice(1);
-    assert.deepStrictEqual(again, ['labels: gh not installed; skipped'], 'an all-skip run says only the gh warning');
+    assert.deepStrictEqual(again, ['labels: gh is not on this machine; skipped'], 'an all-skip run says only the gh warning');
     cleanup(repo);
   });
 

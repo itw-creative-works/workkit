@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const {
-  WORLD, comments, viewer, step, judge, denyOf, textOf, BLOCK, SKIPPED, assertBlocks, passText,
+  WORLD, OFFLINE, comments, viewer, step, judge, denyOf, textOf, BLOCK, SKIPPED, assertBlocks, passText,
 } = require('./helpers');
 
 const COMPLETE = 'move to status:complete';
@@ -78,9 +78,9 @@ describe('proof-guard: scope and cross-repo', () => {
 });
 
 describe('proof-guard: wiring and fail-open', () => {
-  test('a gh view that fails: exit 0, and says the gate did not run: the notice, no deny', async () => {
-    const { r } = await judged(complete(9, []), WORLD, { fails: true });
-    assert.strictEqual(passText(r, 'a failing view fails open'), SKIPPED(9), 'says the gate stood down');
+  test("a gh view that fails: exit 0, and says the gate did not run on gh's reason: the notice, no deny", async () => {
+    const { r } = await judged(complete(9, []), WORLD, { fails: OFFLINE });
+    assert.strictEqual(passText(r, 'a failing view fails open'), SKIPPED(9, OFFLINE), "says the gate stood down, naming gh's reason");
   });
 
   test('missing command, exit 0: no steps', async () => {

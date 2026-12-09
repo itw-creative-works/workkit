@@ -7,6 +7,22 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- [#651](../../issues/651) - Every CI job that runs a kit script places the kit through one shared step, the `workkit-kit` composite action, instead of four copied clone steps. The `changelog` job moves into `ci.yml`, and `changelog.yml` is removed.
+- [#650](../../issues/650) - The batch opt-in test covers all six `workkit batch` verbs, `edit` included, each refused with the same one line in a repo that has not opted in.
+
+### Removed
+
+- [#645](../../issues/645) - Every backwards-compat path is gone: the standards heal's one-time moves and retired-file sweeps, `workkit convert`, `workkit ship protect`, the `workkit:migrate` skill and the spec v3 board reads. A new branch protection requires `checks / test` from the start.
+
+### Fixed
+
+- [#644](../../issues/644) - Opening a session no longer floods the chat with one line per unread batch issue: the catch-up waits for the first prompt, and any number of unread issues is one line naming them, with one hint for removing a gone one.
+- [#646](../../issues/646) - A failed `gh` call names gh's own reason in every line that reports it (labels, claims, the token mint, the git identity, the CI watch), and a brief or nightly post whose posts list cannot be read is skipped, never posted twice.
+- [#649](../../issues/649) - Removing a proof or ship copy never deletes past a link that will not unlink: every removal goes through `removeCopy`, and a stuck link keeps the run folder with one line naming it, never a recursive delete that could reach the live repo.
+- [#652](../../issues/652) - A Ctrl-C the moment a `workkit` command starts its program no longer ends the command and leaves the program running: the command holds the signal before the program starts and passes it on.
+
 ## [0.113.0] - 2026-12-08
 
 ### Added

@@ -144,15 +144,6 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     expect(heals(w)).toHaveLength(2)
   })
 
-  test("today's marker and the old layout's .workkit/agents/session.md: the session start heals again", async ($, on) => {
-    const w = mkWorld(on, { standards: { heal: HEAL } })
-    await start($, REPO)
-    expect(markerPath(w)).toBeDefined()
-    w.files.set(`${REPO}/.workkit/agents/session.md`, '# Session\n\n## Active\n')
-    await start($, REPO, { session_id: 'sess-2' })
-    expect(heals(w)).toHaveLength(2)
-  })
-
   test('a stale marker re-arms the run', async ($, on) => {
     const w = mkWorld(on, { standards: { heal: HEAL } })
     await start($, REPO)
@@ -238,7 +229,7 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
 
   for (const [name, settings] of [
     ['no .workkit/settings.json: offers to enable, writes nothing', null],
-    ['a .workkit/settings.json with no enabled key: offers to enable, writes nothing', '{ "version": 1 }\n'],
+    ['a .workkit/settings.json with no enabled key: offers to enable, writes nothing', '{}\n'],
     ['an empty .workkit/settings.json: offers to enable, writes nothing', ''],
   ] as const) {
     test(`${name}`, async ($, on) => {
@@ -426,7 +417,7 @@ describe('classic.SessionStart: docs:session (the Contract cases)', () => {
       files: {
         [STATE]: filled(3),
         [`${HOME}/.workkit/brief-status.json`]: marker(3),
-        [`${HOME}/.workkit/settings.json`]: JSON.stringify({ version: 1, site: { repo: 'owner/private-home' } }),
+        [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'owner/private-home' } }),
       },
     })
     const ctx = contextOf(await start($, REPO))
@@ -479,7 +470,7 @@ describe('classic.SessionStart: docs:session (session suite)', () => {
   })
 
   test('a marker that does not parse: silent', async ($, on) => {
-    mkWorld(on, { now: NOW, files: { [`${HOME}/.workkit/brief-status.json`]: '{ "version": 1, "lastBrief": ' } })
+    mkWorld(on, { now: NOW, files: { [`${HOME}/.workkit/brief-status.json`]: '{ "lastBrief": ' } })
     expect(contextOf(await start($, REPO))).toBe('')
   })
 
@@ -488,7 +479,7 @@ describe('classic.SessionStart: docs:session (session suite)', () => {
       now: NOW,
       files: {
         [`${HOME}/.workkit/brief-status.json`]: marker(10),
-        [`${HOME}/.workkit/settings.json`]: JSON.stringify({ version: 1, site: { repo: 'owner/private-home' } }),
+        [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'owner/private-home' } }),
       },
     })
     expect(contextOf(await start($, REPO))).toContain('gh run list')

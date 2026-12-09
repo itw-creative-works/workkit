@@ -16,6 +16,7 @@ const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, homeEnv, shellPath, stubToolJs, joinPath, skipWithoutCaughtSignal, skipWithoutHomebrewPath,
 } = require('../lib/platform');
 const { skipOnUsrLocalBin } = require('../lib/job-path');
+const { OFFLINE, FORBIDDEN } = require('../lib/gh-stub-answers');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'jobs', 'claude-nightly.js');
 
@@ -44,14 +45,15 @@ const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }
  *
  * `home` is the settings file's `"home"` key (null: none; `settings: null`:
  * no file). `logsDir: false` leaves ~/Library/Logs out. `categories` is what
- * the repo's Discussions offer; `ghFails` makes every API call refuse. `quiet`
+ * the repo's Discussions offer; `ghFails` is gh's stderr refusing every API
+ * call, `listFails` and `postFails` its stderr refusing the posts list or the post alone. `quiet`
  * drops the one session transcript that makes a day to summarize. `posted` is
  * what the Daily discussions already carry; `claudeStderr` is send noise that
  * must reach the log and never the published body.
  */
 const mkWorld = ({
   home = null, settings = {}, logsDir = true, categories = ['Daily', 'Weekly', 'Monthly'],
-  ghFails = false, summary = '## Went well\nThe suite is green.\n', quiet = false,
+  ghFails = '', listFails = '', postFails = '', summary = '## Went well\nThe suite is green.\n', quiet = false,
   posted = [], claudeStderr = '',
 } = {}) => {
   const root = mkTmp('claude-nightly-');
@@ -71,7 +73,7 @@ const mkWorld = ({
     fs.mkdirSync(workflowHome, { recursive: true });
     fs.writeFileSync(
       path.join(workflowHome, 'settings.json'),
-      JSON.stringify({ version: 1, site: { repo: home || null, publish: false, url: null }, ...settings }, null, 2),
+      JSON.stringify({ site: { repo: home || null, publish: false, url: null }, ...settings }, null, 2),
     );
   }
 
@@ -115,9 +117,12 @@ const mkWorld = ({
     stubToolJs(bin, 'gh', [
       "const fs = require('fs');",
       recordArgvJs(JSON.stringify(ghLog)),
-      ...(ghFails ? ['process.exit(1);'] : []),
+      "const refuse = (said) => { process.stderr.write(`${said}\\n`); process.exit(1); };",
+      ...(ghFails ? [`refuse(${JSON.stringify(ghFails)});`] : []),
       'const argv = process.argv.slice(2);',
       "const all = argv.join(' ');",
+      ...(listFails ? [`if (all.includes('discussions(first')) refuse(${JSON.stringify(listFails)});`] : []),
+      ...(postFails ? [`if (all.includes('createDiscussion')) refuse(${JSON.stringify(postFails)});`] : []),
       "if (all.includes('createDiscussion')) {",
       // The body travels as `@file`, and the file goes away with the run, so
       // what was actually published is kept here for the assertions.
@@ -171,6 +176,14 @@ const mkWorld = ({
 };
 
 const runJob = (world, args = []) => run(process.execPath, [SCRIPT, ...args], { env: world.env });
+
+// The job's main in a node of its own, its clock at `now` (epoch ms).
+const runJobAt = (world, now, args = []) => run(process.execPath, [
+  '-e', `require(${JSON.stringify(SCRIPT)}).main(${JSON.stringify(args)}, { now: ${now} }).then((code) => { process.exitCode = code; });`,
+], { env: world.env });
+
+// A Sunday that is not the 1st, at local noon: the daily and the weekly are due.
+const SUNDAY = new Date(2026, 7, 2, 12).getTime();
 
 describe('jobs/claude-nightly', () => {
   describe('jobs/claude-nightly: no home repo is a named skip', () => {
@@ -233,13 +246,24 @@ describe('jobs/claude-nightly', () => {
     });
 
     test('an API that refuses is logged, and the step still exits 0', () => {
-      const world = mkWorld({ home: 'owner/private-home', ghFails: true });
-      const res = runJob(world);
+      // A manual run reads nothing before the post, so the refusal it meets first is the category read's.
+      const world = mkWorld({ home: 'owner/private-home', ghFails: OFFLINE });
+      const res = runJob(world, ['--now']);
       assert.strictEqual(res.status, 0, 'a summary that cannot be posted never fails the morning');
       const logText = world.log();
       assert.match(logText, /skipped/, `the log says what happened: ${logText}`);
       assert.match(logText, /nothing was written to disk/, 'and that no file was left behind instead');
       assert.doesNotMatch(logText, /posted the daily summary/, 'and never claims to have published');
+      assert.ok(logText.includes(`summaries: could not resolve a discussion category on owner/private-home for the daily summary: ${OFFLINE}; skipped, and nothing was written to disk`), `the line ends on gh's reason: ${logText}`);
+      cleanup(world.root);
+    });
+
+    test("a post gh refused is logged ending on gh's own reason", () => {
+      const world = mkWorld({ home: 'owner/private-home', postFails: FORBIDDEN });
+      const res = runJob(world);
+      assert.strictEqual(res.status, 0, 'a summary that cannot be posted never fails the morning');
+      const logText = world.log();
+      assert.ok(logText.includes(`summaries: the daily summary could not be posted to owner/private-home: ${FORBIDDEN}; skipped, and nothing was written to disk`), `the line: ${logText}`);
       cleanup(world.root);
     });
 
@@ -371,6 +395,27 @@ describe('jobs/claude-nightly', () => {
       assert.strictEqual(world.calls().length, 0, 'nothing was composed');
       const created = world.ghCalls().filter((c) => c.join(' ').includes('createDiscussion'));
       assert.strictEqual(created.length, 0, `and nothing was posted: ${fmtCalls(world.ghCalls())}`);
+      cleanup(world.root);
+    });
+
+    test("a read of what the repo already carries that gh refused posts nothing, ending on gh's reason", () => {
+      const world = mkWorld({ home: 'owner/private-home', listFails: OFFLINE });
+      const res = runJob(world);
+      assert.strictEqual(res.status, 0, 'exit 0');
+      assert.ok(world.log().includes(`summaries: could not read whether owner/private-home already carries the daily summary for ${today()}: ${OFFLINE}; skipped`), `the line: ${world.log()}`);
+      assert.strictEqual(world.calls().length, 0, 'nothing was composed');
+      const created = world.ghCalls().filter((c) => c.join(' ').includes('createDiscussion'));
+      assert.strictEqual(created.length, 0, `and nothing was posted: ${fmtCalls(world.ghCalls())}`);
+      cleanup(world.root);
+    });
+
+    test("a rollup whose read of the daily summaries gh refused says so, ending on gh's reason, never that none were published", () => {
+      const world = mkWorld({ home: 'owner/private-home', listFails: OFFLINE });
+      const res = runJobAt(world, SUNDAY, ['--now']);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      const logText = world.log();
+      assert.ok(logText.includes(`summaries: the daily summaries published since 2026-07-26T00:00:00Z could not be read: ${OFFLINE}; the weekly rollup was skipped`), `the line: ${logText}`);
+      assert.doesNotMatch(logText, /no daily summaries published/, `never the quiet period's line: ${logText}`);
       cleanup(world.root);
     });
 

@@ -33,8 +33,8 @@ describe('proof-guard: a record holds only the tree it was written on', () => {
     assertBlocks(await flip({ suiteRecord: suiteRecord(OTHER_TREE) }), ON_ROOT, 'the suite record is another tree\'s');
   });
 
-  test('the settings losing its version key and a suite log written after the record: the flip passes; a code edit then blocks', async () => {
-    const dir = mkRepo({ scripts: { test: 'node test/a.test.js' } }, { '.workkit/settings.json': '{\n  "version": 9,\n  "enabled": true\n}\n' });
+  test('a settings edit and a suite log written after the record: the flip passes; a code edit then blocks', async () => {
+    const dir = mkRepo({ scripts: { test: 'node test/a.test.js' } }, { '.workkit/settings.json': OPT_IN_SHAPES.extraKey });
     fs.mkdirSync(path.join(dir, 'test'));
     fs.writeFileSync(path.join(dir, 'test', 'a.test.js'), "require('../app.js');\n");
     const { workflowHome, env: homeEnv } = scratchWorkflowHome('qa-record-home-');

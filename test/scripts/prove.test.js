@@ -12,8 +12,9 @@ const {
   describe, test, run, pidIn, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, NODE_DIR, SYSTEM_PATH, joinPath, which, stubToolJs, handOverJs, basePathWithout, skipWithoutCaughtSignal,
+  IS_WINDOWS, NODE_DIR, SYSTEM_PATH, joinPath, which, stubToolJs, handOverJs, basePathWithout, skipWithoutCaughtSignal, skipWithoutModes,
 } = require('../lib/platform');
+const { followingRemoval } = require('../lib/link-follow');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
 const { mkRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
 const { treeOf } = require('../lib/red-snapshot');
@@ -26,7 +27,7 @@ const {
 const { runCli } = require('./workkit-cli/helpers');
 const { gateOn } = require('../lib/real-gate');
 const {
-  homeOf, cacheBase, proofBase, runFolders, plantRun,
+  homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun,
 } = require('../lib/workflow-home');
 const {
   CHECK_MINUTES, skipOnWindows, checkSettings, reap, realOf,
@@ -191,14 +192,14 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       cleanup(w.dir);
     });
 
-    test('a record on the index tree, then the settings losing its version key staged: the gate still reads the commit as proved', async () => {
+    test('a record on the index tree, then a settings edit staged: the gate still reads the commit as proved', async () => {
       const w = mkWorld();
       stagePassing(w);
       plantRecord(w.workflowHome, w.repo, indexTree(w));
       const review = reviewMarkerPath(w.workflowHome, w.repo);
       fs.mkdirSync(path.dirname(review), { recursive: true });
       fs.writeFileSync(review, '');
-      w.write('.workkit/settings.json', OPT_IN_SHAPES.current);
+      w.write('.workkit/settings.json', OPT_IN_SHAPES.extraKey);
       w.git('add', '.workkit/settings.json');
       const out = await gateOn(w.repo, wiredNpmEnv(w));
       assert.strictEqual(out.deny, null, 'the commit passes the gate');
@@ -345,6 +346,34 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       const res = prove(w);
       assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
       assert.deepStrictEqual(runFolders(homeOf(w)), ['fresh1'], 'the stale folder removed, the fresh one and nothing else left');
+      cleanup(w.dir);
+    });
+
+    test('a suite that took write permission off the copy\'s node_modules, under a removal that follows links: exit 0, the record written, the kept line before prove: exit 0, the run folder kept, the live node_modules whole', {
+      skip: skipWithoutModes('a folder without write permission still lets its link go'),
+    }, () => {
+      const lock = "require('fs').chmodSync(require('path').join(__dirname, '..', 'node_modules'), 0o555);\n";
+      const w = mkWorld({ 'test/lock.test.js': lock });
+      w.write('node_modules/tiny/index.js', 'module.exports = 5;\n');
+      stagePassing(w);
+      const index = indexTree(w);
+      let res;
+      try {
+        res = prove(w, followingRemoval());
+      } finally {
+        unlockRuns(homeOf(w));
+      }
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      assertRecord(recorded(w), index, 'the record holds the index tree');
+      const runs = runFolders(homeOf(w));
+      assert.strictEqual(runs.length, 1, `the run folder is kept: ${res.said}`);
+      const run = `${proofBase(homeOf(w))}/${runs[0]}`;
+      const tail = res.out.replace(/\r/g, '').trimEnd().split('\n').slice(-2);
+      assert.deepStrictEqual(tail, [
+        `prove: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
+        'prove: exit 0',
+      ], `the kept line, then the last line: ${res.said}`);
+      assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
       cleanup(w.dir);
     });
 

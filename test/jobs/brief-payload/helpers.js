@@ -48,7 +48,7 @@ const mkNewsWorld = () => {
   fs.mkdirSync(path.join(home, '.workkit'), { recursive: true });
   fs.writeFileSync(
     path.join(home, '.workkit', 'settings.json'),
-    JSON.stringify({ version: 1, site: { repo: 'owner/private-home', publish: false, url: null } }),
+    JSON.stringify({ site: { repo: 'owner/private-home', publish: false, url: null } }),
   );
 
   const setBoard = (nodes) => fs.writeFileSync(
@@ -100,8 +100,8 @@ const mkWorld = () => {
   git(repo, 'config', 'user.name', 'Test');
   git(repo, 'remote', 'add', 'origin', `git@github.com:${SLUG}.git`);
   fs.mkdirSync(path.join(repo, '.workkit'), { recursive: true });
-  fs.writeFileSync(path.join(repo, '.workkit', 'settings.json'), JSON.stringify({ version: 7, enabled: true }));
-  fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), '# Changelog\n\n## [Unreleased]\n\n- [#1](u) \u2014 One thing.\n'); // \u2014 is the CHANGELOG entry separator (U+2014)
+  fs.writeFileSync(path.join(repo, '.workkit', 'settings.json'), JSON.stringify({ enabled: true }));
+  fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), '# Changelog\n\n## [Unreleased]\n\n- [#1](u) \u2014 One thing.\n'); // \u2014 is an em dash, spelled as an escape since the kit holds none
   git(repo, 'add', '-A');
   git(repo, 'commit', '-qm', 'initial');
   fs.writeFileSync(path.join(repo, 'scratch.txt'), 'uncommitted\n');
@@ -110,7 +110,7 @@ const mkWorld = () => {
   fs.mkdirSync(path.join(home, '.workkit'), { recursive: true });
   fs.writeFileSync(
     path.join(home, '.workkit', '.repos.json'),
-    JSON.stringify({ version: 1, repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
+    JSON.stringify({ repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
   );
 
   const world = {
@@ -179,7 +179,7 @@ const composeIn = (world, generatedAt = STAMP) => composeBrief({
 // published on. A world without one is a machine that has no board at all.
 const nameHomeRepo = (world, repo = 'owner/private-home') => fs.writeFileSync(
   path.join(world.home, '.workkit', 'settings.json'),
-  JSON.stringify({ version: 1, site: { repo, publish: false, url: null } }),
+  JSON.stringify({ site: { repo, publish: false, url: null } }),
 );
 
 const discussion = (title, day) => ({

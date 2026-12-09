@@ -31,7 +31,7 @@ const readerLines = (w: any) => w.logs.filter((l: string) => /reader/i.test(l))
 describe('classic.UserPromptSubmit: the Contract cases', () => {
   for (const [name, settings, files] of [
     ['"enabled": false', OPTED_OUT, {}],
-    ['no enabled key, under a machine file saying "enabled": true', '{ "version": 1 }\n', { [`${HOME}/.workkit/settings.json`]: '{ "enabled": true }\n' }],
+    ['no enabled key, under a machine file saying "enabled": true', '{}\n', { [`${HOME}/.workkit/settings.json`]: '{ "enabled": true }\n' }],
   ] as const) {
     test(`a repo with ${name}: no handler adds context and the gated lines read stood-down`, async ($, on) => {
       const w = mkWorld(on, { model: MODELS.fable, repos: { [REPO]: settings }, files })

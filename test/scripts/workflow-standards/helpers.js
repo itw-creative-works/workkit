@@ -82,31 +82,21 @@ const kitRepo = () => {
   return repo;
 };
 
-// A protection as GitHub answers it: `test` from Actions beside a check of the repo's own.
-const PROTECTED = JSON.stringify({
-  required_status_checks: {
-    strict: true,
-    contexts: ['test', 'lint'],
-    checks: [{ context: 'test', app_id: 15368 }, { context: 'lint', app_id: null }],
-  },
-  enforce_admins: { enabled: true },
-});
-
 // PATH shim: records each `gh` invocation with its argument boundaries (a label
 // description has spaces, so an unquoted expansion must not pass) and answers
 // `label list` and `issue list` from fixtures, through answerStandards.
 const makeGhStub = ({
   labels = [], issues = [], authed = true, createFails = false, editFails = false, issueEditFails = false, commentFails = false,
+  // gh's stderr refusing the repo's own `label list`, or the public repo's (`--repo`).
+  labelListFails = false, publicListFails = false,
   // `labeled` maps a label name to the issues carrying it, so
   // `gh issue list --label <name>` answers per label instead of handing back
-  // the whole fixture. `labelQueryFails` makes that query fail.
+  // the whole fixture. `labelQueryFails` is gh's stderr refusing that query.
   labeled = {}, labelQueryFails = false,
-  // Branch protection: 'absent' (404s, PUT accepted), 'present' (GET answers
-  // `protectionBody`, empty by default), 'denied' (404s, PUT rejected: the
-  // free-plan private repo), 'unreadable' (GET rate-limited, PUT accepted).
-  // `patchFails` refuses the PATCH; `remoteChecks`: workkit-checks.yml, null a 404;
-  // `remoteRetired`: the caller's old name, checks.yml, null a 404.
-  protection = 'absent', protectionBody = '', patchFails = false, remoteChecks = null, remoteRetired = null,
+  // Branch protection: 'absent' (404s, PUT accepted), 'present' (GET answers),
+  // 'denied' (404s, PUT rejected with PUT_DENIED: the free-plan private repo),
+  // 'unreadable' (GET rate-limited, PUT accepted).
+  protection = 'absent',
   // `repoRead`: answer the repo's REST read, `defaultBranch` its branch; off by
   // default, so a case meets the "cannot resolve" bail-out unless it opts in.
   repoRead = false, defaultBranch = 'main',
@@ -115,29 +105,26 @@ const makeGhStub = ({
   const logFile = path.join(dir, 'gh.log');
   const binDir = path.join(dir, 'bin');
   const putBody = path.join(dir, 'put-body.json');
-  const patchBody = path.join(dir, 'patch-body.json');
   fs.mkdirSync(binDir, { recursive: true });
   writeGh(binDir, {
     log: logFile,
     answer: { module: require.resolve('./standards-answers'), name: 'answerStandards' },
     config: {
-      labels, issues, authed, createFails, editFails, issueEditFails, commentFails, labelQueryFails,
+      labels, issues, authed, createFails, editFails, issueEditFails, commentFails, labelListFails, publicListFails, labelQueryFails,
       // An entry is a bare number, or a whole object when the fields matter (the
       // stale-claim sweep reads updatedAt and assignees).
       labeled: Object.fromEntries(Object.entries(labeled).map(([label, numbers]) => [
         label, numbers.map((n) => (typeof n === 'object' ? n : { number: n })),
       ])),
-      protection, protectionBody, patchFails, remoteChecks, remoteRetired, repoRead, defaultBranch, putBody, patchBody,
+      protection, repoRead, defaultBranch, putBody,
     },
   });
-  return { binDir, logFile, dir, putBody, patchBody };
+  return { binDir, logFile, dir, putBody };
 };
 
 const readFile = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
-// The body the stub's protection PUT or PATCH sent, parsed, or null when none was sent.
-const bodyOf = (file) => (fs.existsSync(file) ? JSON.parse(readFile(file)) : null);
-const putOf = (stub) => bodyOf(stub.putBody);
-const patchOf = (stub) => bodyOf(stub.patchBody);
+// The body the stub's protection PUT sent, parsed, or null when none was sent.
+const putOf = (stub) => (fs.existsSync(stub.putBody) ? JSON.parse(readFile(stub.putBody)) : null);
 // One argv array per recorded `gh` invocation.
 const ghCalls = (stub) => readArgv(stub.logFile);
 
@@ -252,6 +239,6 @@ const copyKitSiblings = (root) => {
 
 module.exports = {
   copyKitSiblings, WORKFLOW_DIR, SCRIPT, MANIFEST, IGNORE_GLOB, IGNORE_GLOB_ALL, IGNORE_NEGATION,
-  desiredLabels, cleanup, rosterOf, winRosterKey, makeRepo, kitRepo, PROTECTED, makeGhStub, readFile, ghCalls,
-  putOf, patchOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome, finishedPid,
+  desiredLabels, cleanup, rosterOf, winRosterKey, makeRepo, kitRepo, makeGhStub, readFile, ghCalls,
+  putOf, pathWithout, seededEnv, heal, runScript, claudeHomeWith, linkedClaudeHome, finishedPid,
 };

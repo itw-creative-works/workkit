@@ -14,7 +14,7 @@ describe('tower/board: the soft skip', () => {
   test('gh missing returns the skip shape, never throws', () => {
     const res = fetchBoard(ROSTER, { exec: fakeGh({}, { versionFails: true }) });
     assert.strictEqual(res.ok, false, 'not ok');
-    assert.strictEqual(res.reason, 'gh not found', 'the reason names it');
+    assert.strictEqual(res.reason, 'gh is not on this machine', 'the reason names it');
     assert.strictEqual(res.issues.length, 0, 'no issues');
   });
 

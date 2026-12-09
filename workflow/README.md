@@ -22,7 +22,8 @@
 | `lib/floor.js` | The kit's Node floor, read off the root `package.json`'s `engines.node`, and the line a Node below it gets, which every program the machine starts checks first, in syntax an older Node still reads |
 | `lib/run.js` | The one Node home for starting a program |
 | `lib/tree-hash.js` | The one home of the tree ids the records hold: the working tree's, a package's own and the real index's, and the index's scratch copy and its tree `prove.js` takes, CJS, requiring `lib/run.js` and, for a package, `lib/workspaces.js` |
-| `lib/tree-copy.js` | The Node home of a tree copy: the copy less `.git`, every package's `node_modules` and the kit's own paths, the fill that links each package's `node_modules`, and the worktree a copy is made in, checked out and filled with the live repo's gitignored files, and the removal of a copy that unlinks its links first, CJS |
+| `lib/tree-copy.js` | The Node home of a tree copy: the copy less `.git`, every package's `node_modules` and the kit's own paths, the fill that links each package's `node_modules`, and the worktree a copy is made in, checked out and filled with the live repo's gitignored files, and removed with its run folder, its links unlinked first, CJS |
+| `lib/remove-copy.js` | The one recursive removal of a folder that may hold links, every link unlinked first, CJS, a leaf requiring only `lib/read.js` |
 | `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the empty Claude home a run hands its copy, CJS |
 | `lib/snapshot.js` | The red-proof snapshot: `take`, `add`, `stale` and `drop`, as exports and as the command `workflow:snapshot` runs, CJS |
 | `lib/records.js` | The suite and package records' writes and reads, the rules in `hooks/mods/suite.js` bound to the disk, CJS |
@@ -52,10 +53,10 @@
 | `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/pause.js` |
 | `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, CJS, requiring `hooks/mods/log.js` for its `pad` |
 | `lib/interrupt.js` | An end signal held off for a run that must clean up first, as a shell's EXIT trap lets a script: the run stops, cleans up, then ends by that same signal (on Windows, by its code), CJS, requiring `lib/run.js` and `lib/detach.js` |
-| `lib/say.js` | The line helpers the kit's Node commands share, CJS, requiring only `lib/pause.js` |
+| `lib/say.js` | The line helpers the kit's Node commands share, CJS, requiring only `lib/pause.js` at load, and `hooks/mods/text.js` at an `errLine` call |
 | `lib/read.js` | The read of a file that may not be there, CJS, requiring nothing beyond Node |
 | `lib/stdin.js` | A verb's stdin both ways, CJS, requiring `lib/scratch.js`: `stdinText()`, all of fd 0, never via `process.stdin`; `withStdinFile(text, run)`, a body that may pass a pipe's size handed to a child as a scratch file on its stdin, removed after; a file that fails is a failed start naming the reason (ENOSPC); `lib/verb.js` uses the first, `issue/lib.js`, `ship/commit.js` the second |
-| `lib/verb.js` | The one opening the ship's `commit`, `push`, `protect` and `close` and the `workkit issue` verbs share (`verbMain`), CJS, requiring `lib/git.js`, `lib/settings.js`, `lib/say.js` and `lib/stdin.js` (the `lib/verb.js` entry) |
+| `lib/verb.js` | The one opening the ship's `commit`, `push` and `close` and the `workkit issue` verbs share (`verbMain`), CJS, requiring `lib/git.js`, `lib/settings.js`, `lib/say.js` and `lib/stdin.js` (the `lib/verb.js` entry) |
 | `lib/reach.js` | The reach of a call from a repo (`inReach`), the one home of the rule, CJS; its users `issue/lib.js` and `safety:reach-guard` (the `lib/reach.js` entry) |
 | `lib/checks-leaves.js` | The kit's one reader of a workflow file's keys, `checksLeaves(text)`, one `<path>\t<value>` line per key, and `splitLeaf(line)`, one such line as its trimmed keys and its value, CJS, requiring nothing of the kit: `standards/checks.js`, `ship/caller.js` and `ship/triggers.js` read through it |
 | `lib/step-value.js` | The one append a CI step's value takes (`appendTo`), to the file `GITHUB_ENV` or `GITHUB_OUTPUT` names, for the scripts under `.github/scripts/`, CJS, requiring only `lib/say.js` |
@@ -112,12 +113,12 @@
 | `note.js` | The capture command, `workkit note`'s program: `node note.js <text...>` appends one bullet to the right capture file, or files an issue on the home repo outside one |
 | `changelog/lint.js` | Machine SSOT for the CHANGELOG entry rules, and the CLI both guarding hooks call (`linterPath` in `hooks/mods/changelog-guard.js`) and npm's script shell runs (`script-shell.js`): `workkit changelog lint <file> [--added-only [--base=<ref>]] [--staged] [--unreleased-only]` |
 | `changelog/changelog-links.js` | Release-time backfill of each entry's commit link and contributor handle: `node changelog-links.js [--file X] [--range A..B] [--dry-run]` |
-| `changelog/job.js` | A repo's `workkit-checks.yml` as the heal writes it, and the retired linter copies: the heal requires it, the commit gate runs it, `node job.js rewrite [template] \| copies \| names <file\|-> [copy]` |
+| `changelog/job.js` | A repo's `workkit-checks.yml` as the heal writes it: the heal requires it, the commit gate runs it, `node job.js rewrite [template]` |
 | `ship/release.js` | The ship's release commit, the three edits in their order |
 | `ship/plan.js` | The ship's publish plan: which packages go to npm, in dependency order, and which are skipped and why |
 | `ship/publish.js` | The ship's publish, `workkit ship publish [--dir <root>]`, of what HEAD holds: from a copy of HEAD when the folder differs from it |
 | `ship/cut.js` | The ship's GitHub release, which CI makes: `workkit ship cut <x.y.z>` creates nothing; a cut that exits 0 then brings every plan on the machine up to GitHub (`catchUpRoster` in `batch/lib.js`): every read first, then every plan written in one hold of the plan lock; a `batch:` line per unread issue (one per plan reading none of 2+), failure or lock not taken, never the cut's |
-| `ship/caller.js` | A repo's checks caller, no CLI: `CALLER`, `RETIRED_CALLER` (its old path), `CALLER_CHECK`, `KIT_WORKFLOWS`, `carriesCaller`, `hasReleaseJob`, `preCaller` and `kitWroteChecks` (text reads), `callerAtHead(root)` and `callerPending(root)` (the pending paths); `cut.js`, `release.js`, `standards/checks.js`, `standards/labels.js` and `hooks/mods/commit-gate/heal.js` load it |
+| `ship/caller.js` | A repo's checks caller, no CLI: `CALLER`, `CALLER_CHECK`, `ownCaller`, `hasReleaseJob` (a text read), `callerAtHead(root)` and `callerPending(root)` (whether the caller is uncommitted); `cut.js`, `release.js`, `changelog/job.js`, `standards/checks.js`, `standards/labels.js` and `hooks/mods/commit-gate/heal.js` load it |
 | `ship/deploy.js` | The ship's deploy: `workkit ship deploy`, from inside the repo, run at its root |
 | `ship/commit.js` | The ship's commit: `workkit ship commit`, from inside the repo, what is staged committed with the message read whole from stdin (`git commit -F -`); a blank message and a repo that has not opted in are refused (`verbMain`) |
 | `ship/push.js` | The ship's push: `workkit ship push`, from inside the repo, the current branch to `origin` (`-u` with no upstream), the sha pushed printed, refused in a repo that has not opted in |
@@ -125,7 +126,6 @@
 | `ship/hooks.js` | The ship hooks, a library with no CLI |
 | `ship/entries.js` | The one shape of a `hooks.<event>` declaration and its check, CJS, requiring `isPlain` from `hooks/mods/settings.js`: `commandsOf(settings, event)` answers `[{ command, local }]` or throws `HooksError` naming the first misshapen entry; `ship/hooks.js` and `.github/scripts/ci-hooks.js` (`hooks.ciSetup`, `hooks.ciPostInstall`, on the kit's Node) both call it |
 | `ship/watch.js` | The ship's CI watch: `workkit ship watch <sha>`, under a node at the kit's floor |
-| `ship/protect.js` | The ship's protection swap, `workkit ship protect <branch>`, from inside the repo, before it merges a pull request: when `<branch>` carries the kit's caller, the default branch's required `test` becomes `checks / test` (`swapRequiredTestCheck`); a refused swap is exit 1, refused in a repo that has not opted in |
 | `ship/triggers.js` | Two rules over one workflow file, read in Node through `checksLeaves` (`lib/checks-leaves.js`): `listensTo(file, event)`, whether its top-level `on:` names an event, which `ship/watch.js` and `.github/scripts/ci-release.js` require, and `takesInput(file, input)`, whether its dispatch declares an input, which `ci-release.js` requires |
 | `ship/semver.js` | The kit's one version comparison, `compareVersions(a, b)` in semver's order (a missing part reads as 0, a prerelease sorts below its release), and `isSemver(v)` beside it. Required by `plan.js`, `release.js` and `cut.js` for the version shape and by `jobs/morning/brief/cc-news.js` for the upstream releases; it requires nothing |
 | `ship/items.js` | The ship's Step 0c read, `workkit ship items [--repo owner/name]`, under a node at the kit's floor: every open issue at `status:qa` or `status:complete`, one line each |
@@ -139,7 +139,7 @@
 | `batch/remove.js` | `workkit batch remove <issue>...`: issues out of the plan, a batch left empty with them; an issue the plan lacks is said and passed over, exit 0 |
 | `batch/move.js` | `workkit batch move <n> <place>`: batch n, the shown plan's, to a place in the caught-up plan, a number or `last`, the batches between shifting one (`planMoved`); a number the shown plan lacks, or a batch no longer in the plan, refuses the call, exit 1; a batch put at its own place changes nothing, exit 0 |
 | `batch/go.js` | `workkit batch go <n>...`: the owner's go, each named waiting batch (the shown plan's) set to `building` (`planStarted`); one already building, complete or no longer in the plan is passed over; a number the shown plan lacks refuses the call; a batch holding an issue not yet specced (`unspecced`) is refused alone, the rest started, exit 1 |
-| `batch/feed.js` | The `workflow:batch` hook's program, never a verb: `feed.js '{"op","home","session","events"}'`, an opted-in home (else exit 1): `events` moves the plans listing an issue, locked (`plansAfter`), then catches up each listing a park's or a listed claim's (`catchUpPlans`); `start` (session start, refresh) the home plan; one JSON line, `{}` or `{ notes }` |
+| `batch/feed.js` | The `workflow:batch` hook's program, never a verb: `feed.js '{"op","home","session","events"}'`, an opted-in home (else exit 1): `events` moves the plans listing an issue, locked (`plansAfter`), then catches up each listing a park's or a listed claim's (`catchUpPlans`); `start` (a prompt's refresh) the home plan; one JSON line, `{}` or `{ notes }` |
 | `proof/red.js` | The verifier's red run, `workkit proof red [--live] [--head] <path>... -- <command>...` |
 | `proof/place.js` | The place a red run's command runs in: the copy (`copyPlace`, or `headPlace` with `--head`), or the live swap with `--live` (`livePlace`, its versions from a worktree of HEAD at `<run>/head` with `--head`), each with its restore; `pathsAtTake` and `changedAtTake` read the snapshot's `paths` and the late-claim paths |
 | `proof/reading.js` | How a red run's output is read: the test summary and the modules that failed to load |
@@ -158,33 +158,22 @@
     - A create or edit gh refuses is a warning, `labels: could not create <label>: <why>` or `could not update`, `<why>` gh's first stderr line (`ghSaid`), and it flags the run.
     - A gh that cannot sync them (not installed or not signed in) is a warning that never flags the run, `labels: <why>; skipped`, so the session-start heal under `QUIET=1` says it too.
       - A repo with no origin remote is a quiet skip, `labels: no origin remote; skipped`: a local-only repo is one by design (`ghReadiness` returns its reason and whether it is that).
-      - A GitHub it cannot reach is a quiet skip, `labels: could not reach GitHub; skipped`: being offline passes, and the next day's heal retries.
+      - A GitHub it cannot reach is a quiet skip, `labels: could not reach GitHub: <why>; skipped`, `<why>` gh's first stderr line (`ghSaid`): being offline passes, and the next day's heal retries.
     - In a Claude session the `gh` shim runs these label writes as the workkit App, so on an owner without the App the why is the shim's install page; installing the App there, or `workkit setup --bot`, is the fix.
   - It installs the issue templates.
-  - It rewrites `.github/workflows/workkit-checks.yml` to the kit's CI caller whenever it differs, then removes the caller's old `checks.yml`, in every repo, the kit's own included.
-    - A replaced copy gets one warning per customization it held: a step to move into `hooks.ciSetup` or `hooks.ciPostInstall`, a kit step changed, a trigger, a job or workflow setting.
-  - It removes a vendored linter copy.
-  - It converts a `CHANGELOG.md` written with em dash separators to spaced hyphens once.
-    - One that is not valid UTF-8 is left as it is, with a warning that flags the run.
-  - It asks for branch protection on the check the default branch reports (best effort): `checks / test` once the default branch on GitHub carries the caller, else `test`.
-    - A branch carries the caller when its `workkit-checks.yml` has a top-level `checks` job calling the kit's `ci.yml`, at any ref and whatever else the file holds (`carriesCaller`, `ship/caller.js`), read through the contents API; a read that fails, or a branch with only the old `checks.yml`, counts as no.
-      - In the kit's own checkout (`isKitCheckout`, `lib/repo.js`) a `checks` job calling `./.github/workflows/ci.yml` counts too; in any other repo that local file is the repo's own.
-    - The check asked for or swapped to is `CALLER_CHECK` (`ship/caller.js`) in every repo, the kit's own included.
-  - A protection that already requires `test`, a copy's own job, gets that one check swapped for `checks / test` once.
-    - The swap waits until the default branch on GitHub carries the caller, any version of it. Until then it leaves the check as it is.
-      - It prints one warning in place of `already protected`, at every heal and never flagging the run: `protection: <branch> keeps requiring test until the kit's caller is on <branch>; the heal after that, or the ship of a pull request that brings the caller, swaps it for checks / test`.
-    - The swap is `swapRequiredTestCheck` (`standards/labels.js`), a PATCH of the required checks alone; every other check and app is kept.
-    - A refused swap is a warning that flags the run.
-    - The ship makes the same swap right before it merges a pull request that brings the caller, the caller read on the pull request's branch: `workkit ship protect <branch>` (`ship/protect.js`).
+  - It rewrites `.github/workflows/workkit-checks.yml` to the kit's CI caller whenever it differs, in every repo, the kit's own included.
+    - A replaced copy gets one warning per customization it held: a step to move into `hooks.ciSetup` or `hooks.ciPostInstall`, a trigger, a job or workflow setting.
+  - It asks for branch protection on the caller's check (best effort): `CALLER_CHECK` (`ship/caller.js`), `checks / test`, in every repo, the kit's own included, whether or not the default branch carries the caller yet.
+    - A PUT gh refuses is a quiet skip, `protection: not applied to <branch> (needs admin, and GitHub enforces it on private repos only on paid plans): <why>`.
+    - A protection already there is left as found: `protection: <branch> already protected`.
   - It keeps `.workkit/` in `.gitignore`, `settings.json` and the add-ons in `.workkit/agents/` excepted, along with the basics every repo needs (`.DS_Store`, `.env`).
     - Those basics are appended only when nothing already covers them.
   - It points git's `core.hooksPath` at the kit's commit hooks (`githooks/`), the repo's own hooks chained after them.
   - It seeds `.workkit/capture.md` and `.workkit/state/session.md`.
-  - It removes the retired `version` key from `.workkit/settings.json` (§ Every heal runs).
-  - It removes the kit's own log names left at the top of `.workkit/` once the log folder is elsewhere (§ Every heal runs).
-  - It moves the agents' working files out of `.workkit/agents/` into `.workkit/state/` (§ Every heal runs).
   - It releases agent claims that went quiet. A released `status:building` issue goes back to `status:specced` in the same edit.
+    - A list of the claimed issues gh refuses is a warning that flags the run: `claims: could not list the issues carrying agent:claimed: <why>; every claim is left in place`.
   - It flips the other direction too. An open `status:specced` issue carrying `agent:claimed` is work in flight, so it moves to `status:building` with a comment.
+    - The same refused list there is `claims: could not list the issues carrying agent:claimed: <why>; nothing was flipped`.
     - The label is the claim. An assignee is a person's mark and moves nothing, and the release leaves it in place.
   - It checks that the hook layer beside it is alive.
   - It reports an open issue whose status labels are missing or doubled, and flags the run so the next session hears it again.
@@ -217,15 +206,13 @@
   - `temps.js`: `removeLeftTemps(run, task, file, spell)`, the heal's sweep of the temp files killed writes of a file it owns left (`leftTemps`, `lib/temp.js`), a write still in flight never among them.
     - Each removal is one line, `<task>: removed <path>, a temp file an interrupted write left`, the path as `spell` spells it; a folder it cannot read, or a temp it cannot remove, is a warning that flags the run.
     - `repoSpell(run)` is the `spell` for a file in the repo: its path from the repo root, with `/`.
-    - Its callers, each step sweeping the file it writes first: the caller's step (`checks.js`), for `workkit-checks.yml` and `checks.yml`; the engine's address (`engine-link.js`); the version key's removal and the roster (`state.js`), for `.workkit/settings.json` and the roster; and the separator (`changelog.js`), for `CHANGELOG.md`.
+    - Its callers, each step sweeping the file it writes first: the caller's step (`checks.js`), for `workkit-checks.yml`; the engine's address (`engine-link.js`); and the opt-in's sweep and the roster (`state.js`), for `.workkit/settings.json` and the roster.
   - `engine-link.js`: the engine's address (`ensureEngineLink`), after the temp links a killed write of it left (`removeLeftTemps`): `engine: removed <claude home>/workkit.tmp.<pid>, a temp file an interrupted write left`.
-  - `state.js`: participation, the seeds, the version key's removal, the roster, the opt-in.
-    - `seedUserSettings`, `resolveState`, `offerLine`, `recordDecline`, `writeRepoOptin`, `registerInRoster`, `reportUserSettings`, `removeVersionStamp`.
+  - `state.js`: participation, the seeds, the roster, the opt-in.
+    - `seedUserSettings`, `resolveState`, `offerLine`, `recordDecline`, `writeRepoOptin`, `removeSettingsTemps`, `registerInRoster`, `reportUserSettings`.
     - It reads a settings file's flag through `repoFlag` (`hooks/mods/gate.js`), and edits a settings file or the roster through `editJson` (`lib/write.js`), a decline and the roster under the state mutex (`stateLockPath` in `lib/lock.js`).
-  - `logs.js`: the old run logs at the top of `.workkit/` (`removeTopLogs`), run after the version key's removal.
-  - `agents-move.js`: the agents' working files out of `.workkit/agents/` into `.workkit/state/` (`moveAgentsScratch`), run after `removeTopLogs` and before `ensureWorkflowIgnored` and the session file's seed.
   - `gitignore.js`: `.gitignore` and the local working files (`ensureWorkflowIgnored`, `ensureGitignoreBasics`, `ensureLocalFile`).
-    - `ensureWorkflowIgnored` writes the kit's five lines (`docs/project-state.md` § The model), only the missing ones: right after `!.workkit/settings.json` when it follows `.workkit/*`, else appended as the commented block; the kit's old comment line becomes the new one.
+    - `ensureWorkflowIgnored` writes the kit's five lines (`docs/project-state.md` § The model), only the missing ones: right after `!.workkit/settings.json` when it follows `.workkit/*`, else appended as the commented block.
   - `githooks.js`: `ensureGitHooks(run)`, for the run's root.
     - It runs after the `.gitignore` basics, and alone through `--git-hooks <repo>`, which `workkit setup` runs on `standards.js`; the script shell calls it in process after an install-time script (`script-shell.js --git-hooks`).
     - It sets git's `core.hooksPath` to the folder `githooksAddress` names, in git's spelling of the path.
@@ -241,37 +228,28 @@
     - The ok line is `git hooks: installed (<path>)`. The changed line is `git hooks: set|repointed core.hooksPath → <path>`.
     - Whether the hooks are set is `core.hooksPath` naming a kit's hooks folder: `gitHooksInstalled(root)` of `lib/participation.js`, which the script shell's re-point, `workkit setup` and `doctor` ask.
   - `templates.js`: the issue forms (`ensureIssueForms`).
-  - `checks.js`: `workkit-checks.yml`, the kit's caller, and the removal of the `checks.yml` the kit wrote (`ensureCiWorkflow`).
-    - First it removes each temp file a killed write left beside `workkit-checks.yml` or `checks.yml`: `<name>.tmp.<digits>` in that folder whose process is gone (`removeLeftTemps`, `standards/temps.js`), nothing else; a live writer's is kept.
-      - Each removal is one line: `checks: removed .github/workflows/checks.yml.tmp.<pid>, a temp file an interrupted write left`; one it cannot remove is a warning that flags the run.
+  - `checks.js`: `workkit-checks.yml`, the kit's caller (`ensureCiWorkflow`).
+    - First it removes each temp file a killed write left beside `workkit-checks.yml`: `<name>.tmp.<digits>` in that folder whose process is gone (`removeLeftTemps`, `standards/temps.js`), nothing else; a live writer's is kept.
+      - Each removal is one line: `checks: removed .github/workflows/workkit-checks.yml.tmp.<pid>, a temp file an interrupted write left`; one it cannot remove is a warning that flags the run.
     - It writes the rendered template (`checksRewrite`, `changelog/job.js`) through `writeWhole` (`lib/write.js`) whenever the file differs, and nothing when it matches.
       - A template it cannot render, or a caller it cannot write (a `.github` that is a file included), is a warning that flags the run.
-    - Then it removes `checks.yml` when the kit wrote it (`kitWroteChecks`, `ship/caller.js`):
-      - one carrying the caller (`carriesCaller`, any version): `checks: removed .github/workflows/checks.yml, the caller's old name; commit the removal with .github/workflows/workkit-checks.yml`;
-      - the standalone suite the kit installed before the caller, known by its header line `PRE_CALLER_MARK` (`preCaller`): the same line, `the kit's suite from before the caller` in place of `the caller's old name`.
-      - The new file is written first, so a failed write never leaves a repo with no caller; a second run writes and removes nothing.
-      - Any other `checks.yml` is the repo's own, left byte for byte, with one warning at every heal, the session start's included, that never flags the run: `checks: kept .github/workflows/checks.yml, the repo's own workflow: it holds neither the kit's caller nor the header of the kit's old suite`.
-      - One that cannot be read is kept and flagged (`could not read ...; kept it, so remove it by hand once ... is committed`), and so is one that cannot be removed.
-    - Before replacing or removing a file it reads it into `<path>\t<value>` leaves (`checksLeaves`, `lib/checks-leaves.js`).
-    - It names every customization in a `<file name>: replaced by the kit's caller; <reason>: <what>` warning that flags the run (`checksKeptOut`), the file name `workkit-checks.yml` or `checks.yml`.
+      - A copy that cannot be read is kept and flagged (`could not read ...; kept it, so replace it with the kit's caller by hand`).
+    - Before replacing a file it reads it into `<path>\t<value>` leaves (`checksLeaves`, `lib/checks-leaves.js`).
+    - It names every customization in a `workkit-checks.yml: replaced by the kit's caller; <reason>: <what>` warning that flags the run (`checksKeptOut`).
     - A customization is any of these:
-      - a step the kit's templates never carried, its `with:` and `env:` said:
+      - a step, its `with:` and `env:` said:
         - a `run:` step: `move this step into hooks.ciSetup, or into hooks.ciPostInstall when it needs the installed packages`;
         - a `uses:` step: `a uses: step cannot run in the kit's CI; do its work as a command in hooks.ciSetup or hooks.ciPostInstall`;
-      - a kit step whose body differs from every template's (`the kit's own step runs in place of this one`);
-      - a trigger or a trigger filter past `pull_request`, a push on exactly the default branch and an old copy's CHANGELOG `paths-ignore` (the caller's release-push skip took its place);
-      - a job setting past `runs-on: ubuntu-latest`, `steps` and the kit's changelog `uses:`;
-      - any top-level key but `name`, `on` and `jobs`;
-      - the retired kit clone step (`the kit no longer clones itself; a repo whose tests need WORKKIT_ENGINE sets it in hooks.ciSetup`).
-    - A kit step is known by `name:`, else by the action a nameless one `uses:`, its version aside.
+      - a trigger or a trigger filter past `pull_request` and a push on exactly the default branch;
+      - a job setting past `steps` and a job's `name:`;
+      - any top-level key but `name`, `on` and `jobs`.
     - A key the template itself holds at the same value is never one, and neither is a changed top-level `name:`.
     - The kit's own checkout gets the same caller, with no special case.
-    - A repo with no origin remote gets no caller and keeps any `checks.yml` it has.
+    - A repo with no origin remote gets no caller and keeps any `workkit-checks.yml` it has.
     - A repo whose default branch nothing names keeps its file, with a warning naming `git remote set-head origin -a`.
-  - `changelog.js`: the linter copies, the separator (`removeChangelogLinterCopies`, `ensureChangelogSeparator`).
   - `labels.js`: branch protection, the label sync, and the public pairing (its key, the `status:` labels on the public repo, the mirror sweep).
-    - `ensureBranchProtection`, `readProtection`, `swapRequiredTestCheck`, `readPublicRepo`, `syncLabels`, `syncPublicLabels`, `sweepPublicMirror`.
-    - `readProtection` and `swapRequiredTestCheck` are the heal's protection read and swap, which `ship/protect.js` runs too; the swap takes the ref the caller is looked for on and answers `none`, `waiting`, `swapped` or `refused`.
+    - `ensureBranchProtection`, `readPublicRepo`, `syncLabels`, `syncPublicLabels`, `sweepPublicMirror`.
+    - A read of the public repo's labels gh refuses is a warning that does not flag the run: `public labels: could not read the labels of <repo>: <why>; skipped`.
     - Its `gh` reads and writes go through `runGh` (`public/lib.js`); the one whose wait shows is the read of the default branch, through `spin` (`lib/spin.js`): frames at a terminal, `⏳ reading the default branch...` once anywhere else.
   - `claims.js`: the claim sweeps and the issue label check (`sweepStaleClaims`, `flipClaimedSpecced`, `checkIssueLabels`).
     - A released `status:building` issue returns to `status:specced` in the same edit.
@@ -295,14 +273,16 @@
     - Job `release` runs on a push only (`if: github.event_name == 'push'`), so a pull request's token stays read-only.
     - `release` has `contents: write` and `actions: write`, and calls the kit's `.github/workflows/release.yml@main` with no secrets. The job's own token is its only credential.
   - The reusable `ci.yml` runs as four jobs, `scope`, `suite`, `test` and `changelog`, every caller's, the kit's own included.
-    - Its `scope` and `suite` jobs run the kit's `.github/scripts/` from a shallow clone of the kit's main in `$RUNNER_TEMP`, outside the workspace.
-      - In the kit's own repo (`hashFiles('workflow/workkit.js') != ''`: the workspace holds the kit's command, the `KIT_FILE` `isKitCheckout` reads, never a repo name) that folder is `git worktree add --detach` of the checkout instead, the commit under test; the clone step and the worktree step each carry the `if:` that picks it, after the checkout.
+    - Its `scope`, `suite` and `changelog` jobs run the kit's `.github/scripts/` from `$RUNNER_TEMP/workkit-kit`, outside the workspace, placed by one step after the checkout, `uses: $/.github/actions/workkit-kit` (`The workkit kit`); `release.yml`'s `release` job places its kit with the same step.
+      - `$/` is the repo of the running workflow at its running commit: main's kit for every caller, the commit under test in the kit's own repo, whose caller calls `ci.yml` and `release.yml` by path.
+      - The action, `.github/actions/workkit-kit/action.yml`, is a composite of one bash step, `node "$GITHUB_ACTION_PATH/../../scripts/ci-kit.js"`, on the runner's own Node; the kit's Node is set up after it.
+      - The action's download is the kit, so `ci-kit.js` copies the action folder's third parent to `$RUNNER_TEMP/workkit-kit` with Node's own copy. Its lines lead `ci-kit:`, each with exit 1 and nothing written: `GITHUB_ACTION_PATH names no folder`, `RUNNER_TEMP names no folder`, `<root> holds no workflow/workkit.js, so it is not the kit` (`KIT_FILE`, `lib/repo.js`).
     - `scope`, on `ubuntu-latest`: the kit's Node (`ci-env.js`), the scope (`release-push.js`, output `run`), the runners (`ci-os.js`, output `os`).
     - `suite`, one leg per runner (`matrix.os` from `os`, `fail-fast: false`, 60 minutes, bash):
       - git's `core.autocrlf false` and identity before the checkout, the kit's Node, the long-form temp folder on Windows (`ci-env.js temp`);
       - the Node version (`ci-node-version.js`), the repo's `hooks.ciSetup` (`ci-hooks.js`), the install (`ci-install.js`), its `hooks.ciPostInstall`, the suite (`ci-test.js`, under `xvfb-run -a` on Linux).
-    - A `run:` block in the kit's workflows and in the templates holds program starts only, one per line: no `if`, loop, `$(...)`, pipe, `>>`, `||` or `&&`. `test/scripts/ci-workflow.test.js` holds the rule.
-    - Every kit script runs on the kit's own Node, never the repo's, which may be older: right after the kit's clone, `actions/setup-node` sets up `lts/*`, and a `Kit Node` step keeps its path in `WORKKIT_NODE`.
+    - A `run:` block in the kit's workflows, its actions and the templates holds program starts only, one per line: no `if`, loop, `$(...)`, pipe, `>>`, `||` or `&&`. `test/scripts/ci-workflow.test.js` holds the rule.
+    - Every kit script runs on the kit's own Node, never the repo's, which may be older: right after the kit's step, `actions/setup-node` sets up `lts/*`, and a `Kit Node` step keeps its path in `WORKKIT_NODE`.
       - That step is `node <kit>/.github/scripts/ci-env.js node`, which appends `WORKKIT_NODE=<the Node that ran it>` to the file `GITHUB_ENV` names.
       - Each later script's step is `"$WORKKIT_NODE" "<kit>/.github/scripts/<name>.js"`. The `scope` and `suite` jobs each have the two steps.
       - The repo's Node is set up after the `Scope` step, at the version `ci-node-version.js` names; the install, the hook commands and the suite run on it, through PATH. A `workkit` command started inside them runs on PATH's `node`, the repo's, and stops on its floor line where that Node is below the kit's floor (§ The one command).
@@ -322,8 +302,8 @@
       - A version stamp is the commit gate's version-only rule (`isManifest` and `versionOnly` in `hooks/mods/commit-gate/checks.js`), so a release that also moves the dependency pins equal to the version, as a workspace releasing in lockstep does, skips too.
     - The `suite` job runs only on `run=true`, its job `if:` holding the rule for every step.
     - On `run=false` one last step of the `scope` job prints one line saying every change is the CHANGELOG or a version stamp.
-  - Its `changelog` job calls the kit's `changelog.yml`, whose header says what a push and a pull request judge.
-    - Its one step is `.github/scripts/ci-changelog.js`, on the kit's checkout (in the kit's own repo a worktree of the commit under test, though `ci.yml` calls `changelog.yml` itself at main there too): no `CHANGELOG.md` prints `no CHANGELOG.md, nothing to check` and passes.
+  - Its `changelog` job is the CHANGELOG entry format check, its comment saying what a push and a pull request judge.
+    - Its one script is `.github/scripts/ci-changelog.js`, on `lts/*`, after a checkout at depth 2 that keeps a pull request's merge commit with its first parent: no `CHANGELOG.md` prints `no CHANGELOG.md, nothing to check` and passes.
     - With `BASE_REF` set (a pull request) it runs the linter with `--added-only --base=HEAD^1`, else with `--unreleased-only`, and passes the linter's exit code on.
   - `ci.yml`'s `test` job (`needs: [scope, suite]`, `if: always()`) fans the matrix legs in: every caller reports it as `checks / test`, the one check branch protection requires by name.
     - Its one step's `if:` holds the rule, `needs.suite.result != 'success' && (needs.scope.result != 'success' || needs.scope.outputs.run != 'false')`, and its line is `exit 1`.
@@ -356,8 +336,8 @@
   - The heal rewrites the caller whenever it differs, so a hand edit lasts until the next heal (`standards/checks.js`).
 - `workkit.js`:
   - Its verbs: `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `state` · `note`.
-  - Its test and run verbs: `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `convert [paths...]` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`.
-  - And: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship items|commit|push|release|watch|protect|close|cut|plan|publish|deploy` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
+  - Its test and run verbs: `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`.
+  - And: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship items|commit|push|release|watch|close|cut|plan|publish|deploy` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
   - Its first line is `#!/usr/bin/env node`, so the Node it runs on is the first `node` on PATH. Giving one at the kit's floor is the machine's job; the kit looks for no other.
     - On Windows cmd and PowerShell reach it through `~/.local/bin/workkit.cmd` (the `workkit.cmd` row), Git Bash through the link.
   - The floor check comes first, in syntax an older Node still reads (`lib/floor.js`).
@@ -367,7 +347,7 @@
   - Then `main` (`workkit/main.js`) answers the help asked, then runs the list guard, the command log and the route, in that order.
     - The help comes first (`helpAsked`), before the kit is read, so it opens no log, starts no program, calls no `gh` or `git` and reads no stdin.
       - `help`, `-h`, `--help` (`HELP_WORDS`) and no word as the first word print the whole map on stdout, exit 0, whatever follows.
-      - `-h` or `--help` (`HELP_FLAGS`) anywhere after a listed command prints that command's entries of the map alone (`usage` in `workkit/help.js`) on stdout, exit 0: `ship protect --help` its one entry, `ship --help` every `ship` verb's, `setup --help` setup's six.
+      - `-h` or `--help` (`HELP_FLAGS`) anywhere after a listed command prints that command's entries of the map alone (`usage` in `workkit/help.js`) on stdout, exit 0: `ship close --help` its one entry, `ship --help` every `ship` verb's, `setup --help` setup's six.
       - A bare `help` after a command is a value (a branch, a note, a label), never a help word; a path or note that really is `-h` is written `./-h`.
       - Words after a bare `--` belong to the command they start: `supervise -- npm test -- --help` hands the flag on.
       - A verb the command does not hold asks for no entries: `ship nope --help` gets the route's refusal, exit 1.
@@ -414,8 +394,6 @@
   - `npm-shell.js`: npm's `script-shell` pointed at the kit (`scriptShell(kit, mode)`), the Windows executable built from `script-shell.cs` (`scriptShellExe`), and `windowsPath(p)`, a path's Windows form.
   - `allow.js`: the kit's allow rules (`ALLOW_RULES`, at `permissions.allow`) and ask rules (`ASK_RULES`, at `permissions.ask`) in the global `~/.claude/settings.json`, setup's step (`keepAllowRules`) and doctor's lines (`reportAllowRules`).
     - `ALLOW_RULES` is `Bash(workkit <command>:*)` for each `allow` entry of `COMMANDS`, and no other rule: the kit keeps no git, gh or npm rule, and the ship's writes run through its own verbs; `ASK_RULES` the same for each `ask` entry. A `none` entry gets no rule.
-    - `RETIRED_ALLOW_RULES` is taken out of `permissions.allow` at every run, and doctor names each one still held: `Bash(workkit ship:*)`, `Bash(workkit checkpoint:*)`, then the ship worker's old 17 git, gh and npm write rules, spelled as setup wrote them (`Bash(gh api repos/*)` among them). Read-only rules (`Bash(git status:*)`, `Bash(gh issue view:*)`) are never retired.
-      - A rule the owner typed in the same spelling goes too; another spelling stays, and `permissions.ask` and `permissions.deny` are never read for retired rules.
   - `schedule.js`: the 9am schedule's drift (`cronDrift`), its update (`updateCron`) and its first install (`installCron`), through `jobs/install.js`.
   - `install.js`: the plugin, the gh login and its account (`ghAccount`, `gh api user`, the command's one reader of it), the tower pointer, this repo's state and its opt-in offer.
   - `git-identity.js`: a cloud session's git identity (`gitIdentity`), set in git's global config to the gh login's account (`accountIdentity`, its name and GitHub noreply address) whenever it is Claude or unset ([`docs/cloud.md`](../docs/cloud.md) § Git identity in a session).
@@ -429,7 +407,7 @@
   - `setup.js`: the wizard, its flags, its `--cloud` form, the home steps, the git hooks line, and `cloudNa`, the not-applicable line `update` and `doctor` print too.
   - `update.js`: `update` and `update --auto`.
   - `doctor.js`: `doctor`, every report in its order under its four sections, and the closing line; `doctor-machine.js` holds its checks of this machine (the home variables' among them, `reportHomes`), `roster.js` the roster's line.
-  - `commands.js`: `publish`, `brief`, `test`, `tools` and `convert`, each handing its run to a program; the last two run the kit's own `packages/core/bin/workkit.js`.
+  - `commands.js`: `publish`, `brief`, `test` and `tools`, each handing its run to a program; `tools` runs the kit's own `packages/core/bin/workkit.js`.
   - `log.js`: `log`, the hooks log's last 40 lines, or `-n N`, and `--follow` printing each line added after.
     - It prints one skip line when there is no log yet.
 - `lib/`:
@@ -539,12 +517,13 @@
   - `proofDir()` makes a new run folder, `<proofBase>/<id>` with `<id>` six random characters, and answers it; null when none can be made.
     - `workkit prove`, `workkit proof red` and `workkit ship publish` (when the folder differs from HEAD) each make theirs through it, so `HOME` moves the copy and `TMPDIR` does not.
     - The copy's path stays short (43 bytes under a default macOS home) and has no crowded parent.
-    - It first removes each run folder there last changed more than a day ago, through `removeCopy` (`lib/tree-copy.js`), every link in it unlinked first, since no system cleaner reaches the cache folder.
-    - One holding `live` is left: a `--live` run that could not restore keeps the live files there.
-    - One it cannot remove is left, and never fails the run; a removed copy's worktree entry is left for git's own prune.
+    - It first removes each run folder there last changed more than a day ago, through `removeCopy` (`lib/remove-copy.js`), every link in it unlinked first, since no system cleaner reaches the cache folder.
+    - So a run folder a run kept for a link that would not unlink is retried a day on; the prune of any later `worktreeRemove` in that repo drops its worktree entry once it is gone.
+    - One holding `live` is left: a `--live` run that could not restore keeps the live files there. A run that put every live file back removes its `live/`, so a folder it kept for a stuck link is retried too.
+    - One it cannot remove is left, and never fails the run; a removed copy's worktree entry is left for that prune.
   - `proofClaudeHome(dir)` makes the empty `<dir>/claude-home` that `workkit prove` hands its suite and `workkit proof red` its copy's command as `WORKFLOW_CLAUDE_HOME`, so nothing run in a copy reaches the machine's Claude home; null when it cannot be made.
 - `lib/tree-copy.js`:
-  - The Node home of a tree copy, CJS, which `lib/snapshot.js`, `prove.js`, `proof/place.js` and `ship/publish.js` share.
+  - The Node home of a tree copy, CJS, which `lib/snapshot.js`, `prove.js`, `proof/place.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share; its removal is `lib/remove-copy.js`'s.
   - `copyTree(src, root, dest, only)` copies every entry of `src` but `.git`, or only the paths in `only` whose parent `dest` holds.
     - It leaves out each package's `node_modules` the live repo `root` holds (`heldModules`) and the kit's paths inside it; the list and the walk: `../docs/hooks.md` § Platforms.
     - Every entry it copies whole goes through `copyEntry`, on every platform; what is kept and what is not: `../docs/hooks.md` § Platforms.
@@ -563,10 +542,21 @@
     - It lists them with `status --ignored=matching`, never refreshing the index, and throws `could not list the gitignored files of <root>` when git cannot.
     - A failed fill throws `could not fill the copy's gitignored files from <root>`, the fill's own words its `cause`.
     - `prove.js`, `ship/publish.js` and `proof/place.js` (`headPlace`) fill their copies through it.
-  - `worktreeRemove(root, dest)` unlinks every link in the copy first, never entering one, then removes it, deleting the folder and pruning the list when git cannot; false when the prune fails too.
-    - A link that will not unlink skips git's removal: the folder is deleted in Node and the list pruned.
-  - `removeCopy(dir)` removes a copy that is no worktree, every link in it unlinked first; a missing folder is no failure, and a link that will not unlink throws `could not unlink <path> in the copy`, the folder left in place. `lib/snapshot.js` removes every snapshot and sibling through it, and `lib/proof-dir.js` every old run folder.
-  - Both removals read the copy's own path first: one that is itself a link is unlinked alone, never entered.
+  - `worktreeRemove(root, dest)` unlinks every link in the copy first (`dropLinks`), never entering one, then removes it through git, else removes the folder (`removeCopy`); false when git's removal and the prune both fail.
+    - It prunes the list either way, so the entry of a copy kept earlier that the run folder sweep has removed since goes too.
+    - A link that will not unlink throws `could not unlink <path> in the copy` (`StuckLink`), having run no git and removed nothing: the folder and its list entry stay for the caller to keep.
+  - `stillListed(copy, root)` is the line for a worktree git still lists after its removal, `git still lists the removed worktree <copy> (run git -C <root> worktree prune)`, both paths as the caller prints them; `removeRun` and `proof/place.js`'s worktree restore say it.
+  - `removeRun(root, { tmp, copy }, say, spell)` is a run's end, the one `prove.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share: the worktree removed (`worktreeRemove`), then its run folder (`removeCopy`), either null when there is none.
+    - A worktree git still lists says its `stillListed` line through `say`, the command's own voice and stream.
+    - A link that will not unlink keeps the run folder, removing nothing past it, and says its kept line (`StuckLink`'s `kept`); `spell` prints both paths the command's way.
+- `lib/remove-copy.js`:
+  - The one recursive removal of a folder that may hold links, CJS, a leaf requiring only `lib/read.js`, so `lib/snapshot.js`, `lib/proof-dir.js` and the tower sync (`home/seed.js`) remove a folder without `lib/tree-copy.js`.
+  - `removeCopy(dir)` removes a folder, every link in it unlinked first; a missing folder is no failure, and a link that will not unlink throws, the folder left in place.
+    - Its callers: `worktreeRemove` and `removeRun` (`lib/tree-copy.js`), the second for each run folder and the dashboard publish's worktree; `lib/snapshot.js` for every snapshot and sibling; `lib/proof-dir.js` for every old run folder.
+    - And `proof/place.js` for each path it clears and the `live/` a restore emptied, the dashboard publish's fresh temp folder and mirror (`publish.js`), and the tower sync's retired folders (`home/seed.js`).
+  - `dropLinks(at)` unlinks every link at or under a path, none entered; a path that is itself a link is unlinked alone, never read.
+  - `StuckLink` is the throw of a link that will not unlink: `could not unlink <path> in the copy`, `at` the link, its `cause` the unlink's error.
+    - `kept(dir, spell)` is the line a command says for the folder it keeps, in its own voice: `<voice>: could not unlink <path> in the copy (<code>); <run folder> is kept`, `<code>` the cause's (`EACCES`, `EPERM`, `EBUSY`), both paths as `spell` prints them (as given without it).
   - Each throws its step's own words, which its caller puts in its line.
 - `lib/snapshot.js`:
   - The red-proof snapshot, CJS, as exports (`take`, `add`, `stale`, `drop`, and `workingPaths`, the working diff's list) and as the command `workflow:snapshot` runs: `node snapshot.js take <root> [issue]... | add <root> <issue>... | stale <root> [repo] | drop <root>`.
@@ -622,7 +612,7 @@
       - It says that work has to finish (tests green, its `Proof:` comment, its own park), or move to `status:blocked` when it stops to wait on the owner.
       - It rules out a label that is not true, `HOOK_DISABLE` and a cleared `CLAUDECODE`.
       - It asks for the narrowest test.
-    - A `gh` that is missing or cannot answer lets the run go, with one `suite-hold:` note on stderr.
+    - A `gh` that is missing or cannot answer lets the run go, with one `suite-hold:` note on stderr naming why: gh's first stderr line, `gh returned nothing`, or `gh's answer did not parse`.
   - The stage label alone holds a run, never `agent:claimed`, since an `agent:ok` item keeps that claim through the park.
   - Every run is judged by the root it runs in, which npm has already resolved.
     - A `cd`, `--prefix` or `-w` lands it in its own repo.
@@ -898,7 +888,7 @@
   - `hasCommit(root, rev)` is whether `rev` names a commit the repo holds (`git cat-file -e <rev>^{commit}`), false for any other answer.
     - Its callers: `.github/scripts/release-push.js` and `.github/scripts/ci-release.js`, for a push's `before`.
   - `textAt(root, rev, file)` is the text of `file` at `rev` (`git show <rev>:<file>`), or null when git cannot read it there.
-    - Its callers: `ship/caller.js`'s `callerAtHead`, `review/covers.js`'s settings file at HEAD, `.github/scripts/release-push.js`'s two sides of a version file, `.github/scripts/ci-release.js`'s CHANGELOG at a commit, `home/committed.js`'s `file` for a tracked folder.
+    - Its callers: `ship/caller.js`'s `callerAtHead`, `.github/scripts/release-push.js`'s two sides of a version file, `.github/scripts/ci-release.js`'s CHANGELOG at a commit, `home/committed.js`'s `file` for a tracked folder.
   - `localConfig(root, args)` is a local git config value in `root` (`git config --local <args>`), its trailing newlines dropped, or `''` when git has none.
     - Its callers: the heal's git hooks step (`standards/githooks.js`, `core.hooksPath` and the saved `workkit.hooksPath`) and the command's git hooks line (`workkit/setup.js`).
   - `commitIdentity()` is the `-c` pairs a kit commit runs under, so a machine with no git identity still commits: `user.name` is `GIT_AUTHOR_NAME`, else `workkit`, and `user.email` is `GIT_AUTHOR_EMAIL`, else `workkit@localhost`.
@@ -924,14 +914,15 @@
     - It is the one phrasing of the ship's failure lines.
     - Its callers: `ship/hooks.js`, `ship/cut.js`, `ship/caller.js`, `ship/deploy.js`, `.github/scripts/ci-release.js`, and `plan.js`'s `npmEnd`, which puts `npm` before it.
   - `errLine(res, fallback)` is a failed child's first stderr line, else `fallback` (`endOf(res)` by default).
-    - It is the why of a failure line.
-    - Its callers: `ship/cut.js`'s gh view failure, `.github/scripts/ci-release.js`'s dispatch failure, `public/lib.js`'s `ghSaid`, `ship/publish.js`'s npm check, with `npmEnd` as its fallback.
+    - It is the why of a failure line, read through `firstErrLine` of `hooks/mods/text.js`, the one home of the rule `ghSaid` reads too.
+    - It requires `firstErrLine` at the call, so the file loads with no `hooks/` beside it.
+    - Its callers: `ship/cut.js`'s gh view failure, `.github/scripts/ci-release.js`'s dispatch failure, `ship/publish.js`'s npm check, with `npmEnd` as its fallback.
   - `lastErrLine(res)` is its last-line twin: a child's last stderr line that is not empty, trimmed, else the empty string.
     - Its callers: `jobs/lib/task-scheduler.js` (the reason a refused `schtasks /create` ends its line on) and `tower/api/server/writes.js`'s `detailOf`.
 - `lib/read.js`:
   - `readOrNull(file)` is its text, or null when it cannot be read.
   - `readJsonOrNull(file)` is its parsed JSON, or null when it cannot be read or does not parse.
-  - `present(p)` is whether anything is there, a dangling link included, the shell's `-e || -L`; `lib/tree-copy.js` and `proof/` read it, beside `isDir` in `lib/lock.js`.
+  - `present(p)` is whether anything is there, a dangling link included, the shell's `-e || -L`; `lib/tree-copy.js`, `lib/remove-copy.js` and `proof/` read it, beside `isDir` in `lib/lock.js`.
   - `filesUnder(root, skipName)` is every plain file under `root` in name order, as `find -type f` lists them: a link is no file, a linked folder is never walked, and a name `skipName` answers true for is neither listed nor walked into.
     - A folder it cannot read, the root included, holds nothing: it never throws for one.
     - Its callers: home's seed and sync (`home/seed.js`), the export of a committed copy (`home/committed.js`) and the runner's sweep of `brief/` (`home/runner.js`).
@@ -962,18 +953,18 @@
     - Its callers: `.github/scripts/ci-hooks.js` (`hooks.ciSetup`, `hooks.ciPostInstall`) and `ci-os.js` (`ci.windows`).
   - `notParticipating(root, undone)` is the one line for a repo that has not opted in: `<root> is not a participating repo, so <undone>; \`workkit enable\` joins it`.
   - `participatingRoot(root, undone, say)` is a verb's root when it opted in, else null, said: a null root is `<cwd> is not inside a git repo, so <undone>`, one not opted in `notParticipating`'s line.
-    - Its callers: the batch verbs (`verbRoot` in `batch/lib.js`) and `verbMain` (`lib/verb.js`), the opening of the ship's `commit.js`, `push.js`, `protect.js` and `close.js` and of the `workkit issue` verbs (`issue/lib.js`).
+    - Its callers: the batch verbs (`verbRoot` in `batch/lib.js`) and `verbMain` (`lib/verb.js`), the opening of the ship's `commit.js`, `push.js` and `close.js` and of the `workkit issue` verbs (`issue/lib.js`).
   - `rosterRoots()` is the roster walk: each enabled roster repo (`enabledRoots` in `hooks/mods/optin.js`) that opted in, in the roster's order; no roster file is none, and a roster that does not parse is null.
     - `ROSTER_UNPARSED` (`the roster does not parse`) opens each caller's line for that null, the caller adding its own consequence.
     - Its callers: the batch catch-up (`catchUpRoster` in `batch/lib.js`), the batch feed (`batch/feed.js`) and the reach (`inReach` in `lib/reach.js`).
 - `lib/verb.js`:
-  - `verbMain({ who, usage, undone, plan })` answers a verb's main, `(argv) => code`, or a promise of one when the step's answer is: the one opening the ship's `commit`, `push`, `protect` and `close` and the `workkit issue` verbs share. In order:
+  - `verbMain({ who, usage, undone, plan })` answers a verb's main, `(argv) => code`, or a promise of one when the step's answer is: the one opening the ship's `commit`, `push` and `close` and the `workkit issue` verbs share. In order:
     - the voice, `sayAs(who)`;
     - `plan(argv)`, null for a call the verb does not take: the usage line, exit 2;
     - stdin read whole (`stdinText`) when the plan names what it `reads`; none, or only blanks: `<reads> goes on stdin, as a quoted here-doc; <undone>`, exit 2;
     - the caller's repo root and its opt-in (`participatingRoot`): none is exit 1;
     - then the plan's own `step(root, text, say)`, whose answer is the verb's.
-  - `ship/commit.js` (it reads `the message`), `push.js`, `protect.js` and `close.js` each keep only their usage, their `undone` line and their step.
+  - `ship/commit.js` (it reads `the message`), `push.js` and `close.js` each keep only their usage, their `undone` line and their step.
   - `issueVerb` (`issue/lib.js`) is built on it: its plan reads the flags (`callOf`) and the verb's own plan, and its step runs the reach, then the verb's step or the one `gh` run.
 - `lib/reach.js`:
   - `inReach(slug, root)` is whether `owner/name` is in reach of a call from `root`, any letter case: `root`'s origin slug, an enabled roster repo still opted in (`rosterRoots`), or the home repo (`homeSlug`).
@@ -990,7 +981,7 @@
     - What `change` returns is written as two-space JSON and one newline, through `writeWhole` beside the target, the target's mode kept, so a link stays a link.
     - It answers true when written. A failure warns the shell's `settings:` line, leaves the file as it was and no temp file, and answers false.
     - With `create: true` a missing file starts as `{}`, and a failed edit takes it away again.
-    - Its callers: the heal's state step (`standards/state.js`), for the opt-in, the decline, the roster and the version key's removal; the home slug's write (`home/options.js`), the `file:` specs' repoint (`home/repo.js`), the Discussions cache (`lib/discussions.js`), and the command's allow rules and site answers (`workkit/allow.js`, `workkit/site.js`).
+    - Its callers: the heal's state step (`standards/state.js`), for the opt-in, the decline and the roster; the home slug's write (`home/options.js`), the `file:` specs' repoint (`home/repo.js`), the Discussions cache (`lib/discussions.js`), and the command's allow rules and site answers (`workkit/allow.js`, `workkit/site.js`).
   - `readJsonText(file)` is a JSON file's value as jq reads it: `{ value }`, null for a blank file, undefined when it cannot be read or does not parse.
     - `editJson` reads the old value through it, and the publish's preflight (`publish.js`) refuses a settings file it answers undefined for.
 - `lib/temp.js`:
@@ -1075,14 +1066,17 @@
 - `lib/repo.js`:
   - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `isKitCheckout(dir)` and `hasCorePackage(dir)`.
   - `isKitCheckout` is whether `dir` lies in a git working tree whose top holds `KIT_FILE`, `workflow/workkit.js`, the kit's command: a checkout of the kit itself under any origin or none, never a repo merely named `workkit` such as the home repo's clone. A copy outside git is none.
-    - The engine's address, `cloneOutranks`, the caller's by-path form (`checksRewrite`) and the caller check (`carriesCallerAt`) read it; the kit's workflows test the same path with `hashFiles`, and `test/scripts/ci-workflow.test.js` holds the two equal.
+    - The engine's address, `cloneOutranks` and the caller's by-path form (`checksRewrite`) read it, and the kit's CI copy (`.github/scripts/ci-kit.js`) checks the kit it copies by it.
   - `hasCorePackage` is whether `<dir>/package.json` names `workkit-core` in its devDependencies, which the heal's test runner check asks.
     - It requires `isPlain` from `hooks/mods/settings.js` at the call, so the file loads with no `hooks/` beside it.
 - `lib/discussions.js`:
   - `ready()`, `meta(slug, { refresh })`, `enable(slug)`, `CATEGORIES` and `BRIEF_CATEGORY` (`Brief`, one of the four).
-    - `ready()` is `gh` on PATH. `meta` answers the cached or fetched meta as an object, or null with no `gh` or when the API could not answer; `enable` answers 0 turned on, 2 already on, 1 could not.
-  - `resolveCategory(slug, name)` is the category a post lands in, `{ id, name, fellBack }`: a miss is refreshed once, then falls back to `General`, `Announcements`, then the repo's first category; null when the API could not answer or the repo has none.
-  - `list(slug, category, since, limit)` is the posts in a category created at or after `since`, newest first, `{ title, createdAt, body }` each, or null; `create(slug, categoryId, title, bodyFile)` posts one, answering its URL, `''` for an answer with none, or null.
+    - `ready()` is `gh` on PATH. `meta` answers the cached or fetched meta as an object, or null with no `gh` or when the API could not answer; `enable` answers `{ code, why }`, code 0 turned on, 2 already on, 1 could not, `why` then its cause (`ghSaid`, `readWhy`), which the wizard's warning ends on.
+  - `resolveCategory(slug, name)` answers `{ found, why }`, `found` the category a post lands in, `{ id, name, fellBack }`: a miss is refreshed once, then falls back to `General`, `Announcements`, then the repo's first category.
+    - `found` is null when the API could not answer or the repo has none, `why` then its cause: `GH_MISSING`, gh's reason (`readWhy`), or `the repo has no discussion category`.
+  - `list(slug, category, since, limit)` answers `{ posts, why }`, `posts` the posts in a category created at or after `since`, newest first, `{ title, createdAt, body }` each, or null with its cause.
+  - `create(slug, categoryId, title, bodyFile)` posts one, answering `{ url, why }`: its URL, or null with its cause, `gh's answer did not parse` for an answer holding no URL.
+  - The summaries' and the brief's lines for a post that did not land end on that `why`, before their `; skipped` or `; nothing posted` tail.
   - Each `gh` call goes through `spin` with its message and `{ line: false }`, and the cache is written through `editJson` under the state mutex.
   - Its callers: home's Discussions step (`home/services.js`), the summaries (`jobs/claude-nightly.js`), the brief's post (`jobs/morning/brief-publish.js`), and the `gh` check of the marker and the cloud brief (`jobs/morning/`).
 - `lib/day.js`:
@@ -1126,7 +1120,7 @@
     - `WK_COMMAND_TERMINAL` is the terminal device's name where the call's stderr is a terminal: `/dev/tty` on a Mac and on Linux, `CONOUT$` on Windows (`terminalDevice(platform)`).
     - `WK_COMMAND_MARKS=1` says the logger reads a secret step's marks (below). The logger sets or removes these two itself, so neither is ever taken from the caller's own variables.
     - It sets no `FORCE_COLOR`, so a Node or Go tool the command runs (`npm` under `ship publish`, `gh`) sees a pipe and prints without its own color.
-    - While the child runs, INT is held off: a Ctrl-C at the terminal ends the child, and the log is written; the code is then 130. HUP and TERM are passed on to the child, the log is written when it ends, and the logger exits 129 or 143 (`childEnd`, `lib/child-end.js`).
+    - From before the child's start to its end, INT is held off: a Ctrl-C at the terminal ends the child, and the log is written; the code is then 130. HUP and TERM are passed on to the child, the log is written when it ends, and the logger exits 129 or 143 (`childEnd`, `lib/child-end.js`).
     - At the end `plainLog(raw)` is the raw file as a terminal leaves it: each line's text after its last carriage return, its color and title codes removed, a line of blanks empty, every line closed by a newline.
     - The line `workkit <name>: exit <code>` follows, and the file is written beside the log first, then moved onto it (`writeWhole`). So the next run replaces the last, and two runs at once never mix.
     - A log folder that cannot be made, or a raw file that cannot be written, is the one line `workkit: could not write <file>, so <name> runs without its log`, and the command runs unlogged in the same process, with its own code.
@@ -1149,10 +1143,12 @@
     - With the variable unset, or a device that does not open, they draw on stderr, and only when stderr is a terminal, as an unlogged command does.
     - In Git Bash's own window a native Node sees no terminal at all, so no frames draw there; in cmd, PowerShell and Windows Terminal the device is `CONOUT$`.
 - `lib/child-end.js`:
-  - `childEnd(child, { reraise })` waits on a child as a shell waits on its foreground command, and answers `{ code, signal }`: its code (a signal's as 128 + its number), and the HUP or TERM this process caught.
-    - While it waits, INT is held off (the terminal gave it to the child too), and HUP and TERM are passed on to the child.
+  - `childEnd(start, { reraise })` starts a child and waits on it as a shell waits on its foreground command, and answers `{ code, signal }`: its code (a signal's as 128 + its number), and the HUP or TERM this process caught.
+    - `start` is a function answering the child (`spawn` of `lib/run.js`), called once the signals are held, so a Ctrl-C at any moment of the child's run, its start included, is the child's to answer and never ends this process by itself.
+    - From before the start to the child's end, INT is held off (the terminal gave it to the child too), and HUP and TERM are passed on to the child.
+    - A `start` that throws lets the signals go and rejects with its error; a child that fails to start later (`'error'`, a refused launch, `ENOENT`) rejects with that error.
     - A child that died by INT ends this process as by that INT, as bash does: its own INT handlers run, and with none it dies by the signal. `reraise: false`, the command log's own wait, answers that death as 130 instead, so the log is still written.
-  - Its callers: `nodeRun` (`workkit/kit.js`), the command log, `workkit test`'s npm and the token mint's pty.
+  - Its callers: `nodeRun` (`workkit/kit.js`), the command log, `workkit test`'s npm, the token mint's pty and the `gh` shim's `handOver` (`identity/shim.js`).
 - `lib/bounded.js`:
   - `bounded(command, args, { bound, stdio, ...options })` runs one program to its end, stdin closed and both streams read by default, and answers `{ status, output, stdout, stderr, timedOut }`, `output` in the order the bytes came.
     - Past `bound` milliseconds its whole tree is ended (`endTreeOf`, `lib/tree.js`) and it answers 124, as `timeout` exits; a hang is a failure with no code of its own.
@@ -1179,9 +1175,15 @@
     - One already closed is left alone.
     - Its reads of the private body and the public state are the bounded view (`ghView`): a read past `GH_TIMEOUT_MS` is a failed read. A failed body read fails that issue; a failed state read counts as open.
   - `lib.js`: the key, the link line, the `gh` calls; `ship/items.js` makes its own through `runGh` and `ghJson`.
-    - `runGh(args, { cwd, input, timeoutMs })` runs `gh` by name, `input` its stdin when given, a run past `timeoutMs`, when given, ended and failed.
+    - `runGh(args, { cwd, input, timeoutMs })` runs `gh` by name, `input` its stdin when given, a run past `timeoutMs`, when given, ended and failed on `boundedGh`'s line.
       - The heal's label and branch protection steps (`standards/labels.js`) and `ship/close.js` call it too.
-    - `ghSaid(res)` is a failed gh call's first stderr line, its cause (a hint such as the shim's `or run: workkit setup --bot` may follow it), else `gh failed`: the why of the heal's label and claim warnings, of `ship/close.js`'s failure lines and of the `PublicError` a refused `ghWrite`, `ghJson`, `ghView` or `ghViewAsync` throws.
+    - `ghSaid(res)` is a failed gh call's first stderr line, its cause (a hint such as the shim's `or run: workkit setup --bot` may follow it), `gh is not on this machine` (`GH_MISSING`) when the spawn's own error is ENOENT, else `gh failed`; its one home is `hooks/mods/gh.js`, which the guards read too, and `lib.js` hands it on.
+      - It is the why of the heal's label and claim warnings, of `ship/close.js`'s failure lines, of `workkit/secrets.js`'s `gh secret set` warnings, of the home wizard's repo create, Discussions and Pages warnings, and of the publish's Pages teardown warning.
+      - And of the gh login warning (`workkit/install.js`, `gh auth status`'s reason), of the brief dispatch's refusals (`jobs/brief-dispatch.js`), of the ship's CI watch (`ship/watch.js`), and of the `PublicError` a refused `ghWrite`, `ghJson`, `ghView` or `ghViewAsync` throws.
+    - `readWhy(read)` (`hooks/mods/gh.js`) is why a read in the `{ ok, text, stderr }` shape gave no answer: `ghSaid` when gh failed, `gh returned nothing` (`GH_EMPTY`) when it succeeded with nothing, `gh's answer did not parse` (`GH_UNPARSED`) when its text was not what the reader takes. A cause gh never gave is never named.
+      - It is the why of the token handover's skips, of the secrets listing and `gh auth token` lines, of the home wizard's login line, of the account read (`ghAccount`, `workkit/install.js`) behind the cloud's gh login and git identity warnings, of the morning's brief marker, of the note's `gh issue create` lines (`note.js`) and of the Discussions answers (`lib/discussions.js`).
+    - `GH_MISSING` (`hooks/mods/gh.js`, `gh is not on this machine`) is the cause a step names when gh is not on PATH: the home wizard's (`home/repo.js`), the Discussions calls, the brief dispatch, the note, the publish's Pages teardown, the heal's label sync, setup's and doctor's gh check (`checkGh`, `workkit/install.js`) and the tower board's sweep (`tower/api/lib/board.js`).
+    - `boundedGh(r, bound)` (`hooks/mods/gh.js`) is a `bounded` gh run in `runGh`'s shape, a run cut off at its bound carrying `no answer within <bound> ms` as its stderr, so `ghSaid` names the bound: `ghViewAsync`'s reads, the token handover's (`workkit/token.js`), the secrets listing and the brief marker's board read go through it, and so does a `runGh` run past its `timeoutMs`.
     - `issueNumberOf(arg)` is an `N` or `#N` argument's number, or null; `issueNumbers(args)` throws a `PublicError` on the first null; `numbersOf(args)` is null on it, which `ship/close.js` and the `issue/` verbs read as the usage line.
     - The one bounded issue view is `gh issue view <n> [--repo <repo>] --json <fields>`, its arguments `viewArgs` (`issueViewArgv` of `hooks/mods/gh.js`, `gh` left off), each read bound to `GH_TIMEOUT_MS` there.
       - `ghView(gh, n, fields, repo, cwd)` reads it through the runner; the three verbs and `ship/close.js` call it. A refusal, a timeout or an answer that is no JSON throws a `PublicError`.
@@ -1209,6 +1211,7 @@
     - That is why the cloud morning pins `WORKFLOW_HOME` to that folder.
   - `towerDir(dir)` is the tower clone, `tower/` in the machine folder (`userDir()` by default), its one spelling; the heal's state step, the tower's repo list and the capture command read it.
   - `WORKKIT_DIR` is the folder's name, `.workkit`, in a home and in every repo alike.
+  - `USER_SETTINGS_SEED` and `USER_REPOS_SEED` are the first text of the folder's settings file and roster: the heal's state step seeds them, `home/options.js` seeds the settings file before it records the home repo, and the cloud brief's machine (`jobs/morning/cloud-machine.js`) builds its two files on them.
   - Beyond Node it requires `lib/platform.js` alone, whose `nativePath` reads a set `WORKFLOW_HOME` in its native spelling.
 - `identity/app.js`:
   - `CLIENT_ID`: the App's Client ID, a public value, the device flow's `client_id`.
@@ -1268,7 +1271,8 @@
     - Every folder met at or before that one is skipped, so a hop through another shim lands further down PATH and none loops.
     - None: `gh: no gh on PATH after the workkit shim at <path>`, and 127.
   - `handOver(gh, args, env, { onHeld, onExit })` runs the real `gh` as a child on the caller's own stdin, stdout and stderr, waited on as a shell waits on its foreground command (`childEnd` of `lib/child-end.js`).
-    - `onHeld` runs once the child's wait holds the signals, in the same synchronous run as the spawn, so the caller's handlers give way to the wait's with no gap; `onExit` runs once the child has ended.
+    - The wait holds the signals before the spawn, which it is handed as a function; `onExit` is attached inside that function and runs once the child has ended.
+    - `onHeld` runs right after, in the same synchronous run as the hold and the spawn, so the caller's handlers give way to the wait's with no gap.
     - HUP and TERM are passed on, INT is left to the terminal that sent it to both, and the shim ends with the child's code, a signal's as 128 plus its number.
   - At or above the floor it hands the call to `call` of `identity/call.js`, the real `gh` found.
   - A failure the call did not answer is one line and 1, never a stack (`errorStop`): `unreadPathStop`'s line for a path it could not read, else `gh: the workkit shim failed: <reason>`, the same line when the kit's `lib/platform.js` will not load.
@@ -1424,7 +1428,7 @@
     - `exportOf` catches a failed `git` alone; any other error is thrown.
   - `seed.js`: the project's seed and sync, both reading the app's committed files through `committed.js`.
     - `manifestsOf(home)` lists the root `package.json` and each target's, a dot-named folder skipped: the seed's repoint and the publish's install check.
-    - Its lists: `TOWER_APP_EXCLUDE`, `TOWER_APP_KEEP` and `TOWER_APP_RETIRED`.
+    - Its lists: `TOWER_APP_EXCLUDE` and `TOWER_APP_KEEP`.
   - `runner.js`: the cloud brief's runner; `runner-files.js`: its list, `[source, destination]` pairs.
   - `install.js`: the install, the catch-up, the commit and push, the clone's heal.
   - `services.js`: Discussions and Pages.
@@ -1454,8 +1458,9 @@
     - A step that hands back a code ends the run with it; the worktree goes however the run ends.
   - An end signal (INT, TERM or HUP) does not cut the cleanup short: it is held (`holdSignals`, `lib/interrupt.js`).
     - The run stops at the step in hand; a wait under way (a git call, `build.js`) is handed the signal and stops there.
-    - Then the cleanup runs: the temp worktree is removed and unregistered (`git worktree prune`), so a later publish never finds it still registered.
-    - The cleanup is the publish's own three git calls: `worktreeRemove` of `lib/tree-copy.js` would load the hook layer, which a publish has no other use for.
+    - Then the cleanup runs: the temp worktree is removed and unregistered, every link in it unlinked first, so a later publish never finds it still registered.
+    - The cleanup is the proof runs' own removal (`removeRun`, `lib/tree-copy.js`): a link in the worktree that will not unlink keeps it, removing nothing, and warns `publish: could not unlink <path> in the copy (<code>); <worktree> is kept`; the exit code stays the run's.
+    - The mirror's removal of the branch's old files goes through `removeCopy` too.
     - Then the process ends by that same signal, on Windows by its code.
     - A signal sent to the Node process alone first waits for a sync child in hand to end: home's catch-up, commit and push, or heal.
 - `publish/build.js`:
@@ -1610,7 +1615,8 @@
     - Its `WORKFLOW_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), beside the copy, so a start in the copy never points the machine's engine address at it; the rest of the env is the caller's.
   - On green, with the copy's tree unchanged, the index's tree is recorded for the real repo (`writeSuiteRecord` in `lib/records.js`).
   - The working folder and the index are never changed.
-  - The copy is removed on every exit (`worktreeRemove`, the shared removal beside the add), and its run folder with it.
+  - The copy is removed on every exit, and its run folder with it (`removeRun`, the shared removal beside the add), but one.
+    - A link in them that will not unlink keeps the run folder, removing nothing, and prints `prove: could not unlink <path> in the copy (<code>); <run folder> is kept` on stdout before `prove: exit <code>`; the exit code stays the suite's, the record written on green, since the live tree is untouched.
   - It shares the root run's log and lock (`runPaths(root, 'suite')` in `lib/run-paths.js`), its body run through `run` (`lib/runs.js`) in process as this file again with `--body <root>`.
     - So one full run goes at a time. A second prints `prove: a root suite run is already running (pid <n>); its output is in <log>`, exit 1.
     - Its run is saved as the root run's is (the `script-shell.js` entry): `suite.log` copied to its saved log once it launched, named by the call's start and pid (`launchSaved`, `lib/saved-runs.js`).
@@ -1756,15 +1762,9 @@
     - With no `node` on PATH it says `git: the workkit check cannot run: no node on PATH` on stderr and exits 1. A Node below the floor gets the judge's floor line and 1.
   - `WORKKIT_ALLOW_DISCARD=1` in its environment is the owner's escape, said on stderr.
 - `changelog/job.js`:
-  - Required by the heal (`standards/checks.js`, `changelog.js`), CJS.
-  - `safety:commit-gate` runs it as a program, `node job.js <mode>` (`rewrite [template]`, `copies`, `names <file|-> [copy]`); any other call prints the usage line and exits 64.
+  - Required by the heal (`standards/checks.js`), CJS.
+  - `safety:commit-gate` runs it as a program, `node job.js rewrite [template]`; any other call prints the usage line and exits 64.
     - Its own lines open `changelog-job:`.
-  - The copies' two names (`LINTER_COPIES`), the `copies` mode's lines.
-  - Whether a text names a copy (`namesLinterCopy(text, copy)`): a mention outside a comment line.
-    - It is the one definition the heal and the gate both ask.
-    - The heal asks it over a workflow folder (`workflowsRunCopy(root, copy)`): 0 yes, 1 no or no folder, 2 for a folder or file that could not be read, which the heal reads as keep.
-    - Its walk is its own (`filesOrThrow`), which throws on a folder it cannot read, where `filesUnder` (`lib/read.js`) reads one as empty.
-    - The gate asks it through `names`, over the workflow texts on stdin (`-`): 0 named, 1 not, 2 a file that could not be read, which it holds on by name.
   - The template's address (`TEMPLATE`).
   - The rewrite (`checksRewrite(template, root)`, the program's `rewrite [template]`).
     - It is the template with the repo's default branch in place of `__DEFAULT_BRANCH__`, whatever the file held. So no file is read.
@@ -1772,7 +1772,7 @@
     - It is GitHub's answer, else `origin/HEAD`'s, else a failure, never a guess.
     - On a failure the rewrite exits 2, naming `git remote set-head origin -a` on stderr; an unread template exits 1.
   - The heal writes the rewrite.
-  - The gate proves a committed `workkit-checks.yml` blob is exactly it, a first caller included, and holds where the rewrite fails; the old `checks.yml`'s removal is bookkeeping too when its HEAD blob is one the kit wrote (`kitWroteChecks`: the caller, or the suite from before it) and the index holds the new file.
+  - The gate proves a committed `workkit-checks.yml` blob is exactly it, a first caller included, and holds where the rewrite fails.
 - `ship/release.js`:
   - It sets `version` in every version file carrying one; a file with no version is left alone.
     - `package.json`, every workspace package's `package.json` at the old version, and their `package-lock.json` spots move through one npm call.
@@ -1807,8 +1807,7 @@
     - an entry linked by its line whose issue is not passed, each named with its stage: `release: #N is at status:qa: an entry linked by the commit that wrote its line needs its issue passed: pass it or add --keep N; nothing was written.`;
     - a stage gh cannot read: `release: reading #N's stage: <gh's failure>; nothing was written.`;
     - a CHANGELOG.md git cannot blame;
-    - a pending caller (`ship/caller.js`'s `callerPending`: a changed, staged or untracked `workkit-checks.yml`, or a pending removal of a `checks.yml` whose HEAD blob is one the kit wrote, `kitWroteChecks`), under `--dry-run` too, each path named: `release: changes to <paths, joined by ", "> are not committed; commit the caller before the release commit; nothing was written.`
-      - A `checks.yml` whose HEAD blob the kit did not write, a repo's own suite, is never pending.
+    - a pending caller (`ship/caller.js`'s `callerPending`: a changed, staged or untracked `workkit-checks.yml`), under `--dry-run` too: `release: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
   - It never commits, tags or pushes.
 - `ship/plan.js`:
   - The command: `workkit ship plan [--dir <root>]`. It publishes nothing.
@@ -1825,7 +1824,8 @@
       - Those files (a build output, `node_modules`) come from the folder, so a build output no publish script rebuilds is the folder's, not HEAD's.
       - The filled copy's tree must still be HEAD's (`treeId` against `indexTreeId` of the copy, `lib/tree-hash.js`); a file HEAD's ignore rules do not ignore, filled by the folder's, refuses it.
     - It prints `publish-plan: the folder differs from HEAD (<N> paths), so this publishes from a copy of <sha7>.` on stderr (`1 path` for one), then runs the plan, the npm check and every publish there; a `--dir` workspace package maps to its own path inside the copy.
-    - The copy and its run folder are removed on every return, a failed publish included; a worktree git still lists after the removal prints `publish-plan: git still lists the removed worktree <copy> (run git -C <root> worktree prune).`
+    - The copy and its run folder are removed on every return, a failed publish included; a worktree git still lists after the removal prints `publish-plan: git still lists the removed worktree <copy> (run git -C <root> worktree prune)` (`removeRun`).
+    - A link in them that will not unlink keeps the run folder, removing nothing, and prints `publish-plan: could not unlink <path> in the copy (<code>); <run folder> is kept` on stderr; the exit code stays the publish's.
     - A copy it cannot make or fill exits 1 with `publish-plan: could not make a copy of <sha7> to publish from (<why>); nothing was published.`, never falling back to the folder.
   - It prints the plan `plan.js` prints, then publishes it in order from the root.
   - It asks npm first whether each version is already out: a `skipped` line, and the run goes on.
@@ -1988,7 +1988,6 @@
 - `review/covers.js`:
   - The full-panel time the review marker's text holds must be newer, in whole seconds, than every modified, staged and untracked path, and than the folder a deleted path left.
     - A marker holding no full-panel time, no marker, and a time older than 7 days (`MARKER_KEEP_DAYS` in `lib/lock.js`) all print `review-covers: stale: no full-panel marker`.
-    - The one change it passes over is the heal's removal of the retired `version` key from `.workkit/settings.json`.
   - It prints `review-covers: covered` and exits 0, or `review-covers: stale: <why>` and exits 1.
   - A folder outside a repo, or a working diff git cannot list, exits 2 with one `review-covers:` line (`docs/hooks.md` § `safety:commit-gate`).
   - It and `review/mark.js` key the marker in Node (`markerPath` in `hooks/mods/markers.js`), so neither needs `shasum` or `sha1sum`.
@@ -1998,7 +1997,10 @@
     - That is in a worktree copy (`copyPlace` in `proof/place.js`, `headPlace` with `--head`), or, with `--live`, swapped in the live tree (`livePlace`, which takes HEAD's versions from its own worktree of HEAD at `<run>/head` with `--head`).
     - `--live` and `--head` may both come before the first path, in either order (`parsed`).
     - A green from the snapshot prints the late-claim line right before its verdict when a named path was already changed at the take (`HELD_AT_TAKE`, `changedAtTake` over `pathsAtTake`'s one read of the snapshot's `paths`).
-    - Either mode's run folder is `proofDir`'s (`lib/proof-dir.js`), under `~/.cache/workkit/proof`, removed on every exit but one: a `--live` run that cannot restore the live tree keeps it.
+    - Either mode's run folder is `proofDir`'s (`lib/proof-dir.js`), under `~/.cache/workkit/proof`, removed on every exit (`removeRun`) but two: a `--live` run that cannot restore the live tree keeps it, and so does a run with a link in it that will not unlink.
+      - That second one removes nothing and prints `red-proof: could not unlink <path> in the copy (<code>); <run folder> is kept` on stderr, once, both paths spelled as its other lines spell them; the exit code stays the verdict's.
+      - The place's restore records that error on the job (`job.stuck`) rather than throwing, so a `--live` restore that put every live path back is never cut short by its worktree's removal.
+      - A `--live` restore that put every live path back removes the emptied `live/`, so the sweep retries a folder kept for a stuck link (`lib/proof-dir.js`).
     - Each place answers the folder the command runs in and a `restore()` that leaves the live tree and the worktree list as they were.
     - In the copy mode the command's `WORKFLOW_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), as `prove.js` hands its suite; a `--live` command keeps the caller's.
     - In the copy mode its `npm_config_script_shell` is also the `sh` on PATH (`onPath`), so an npm there runs its script with plain sh, needs no wrapper behind that Claude home and writes no record, as in `workkit prove`; with no `sh` on PATH, and in `--live`, it is the caller's.
@@ -2032,7 +2034,7 @@ node workflow/workkit.js setup
   - On Windows it first builds `script-shell.exe` from `script-shell.cs` into `~/.workkit`, with the compiler every Windows ships.
   - It then points npm at that, in git's spelling.
   - A machine without the compiler gets one skip line, and nothing is set.
-- It adds each of the kit's allow rules and ask rules missing from `~/.claude/settings.json`, made from `COMMANDS` alone (the `workkit/command-list.js` entry), and takes the retired ones out (the `workkit/allow.js` entry).
+- It adds each of the kit's allow rules and ask rules missing from `~/.claude/settings.json`, made from `COMMANDS` alone (the `workkit/command-list.js` entry), in one write (`keepAllowRules`, the `workkit/allow.js` entry).
   - Every other key is untouched, and a file already holding them all is never written.
 - It installs the 9am schedule through `jobs/install.js`: a launchd agent on a Mac, a Task Scheduler task on Windows, and one skip line on any other system.
 - It creates the home repo, and clones the tower project into `~/.workkit/tower`.
@@ -2042,7 +2044,7 @@ node workflow/workkit.js setup
 - It hands this machine's `gh` login token to the dashboard it just published.
 - It offers to enable the repo the shell is standing in.
 - It symlinks itself (`workkit.js`) to `~/.local/bin/workkit`, and the `gh` shim to `~/.local/bin/gh` beside it.
-  - A link there that names anything else, an old `workkit.sh` included, is repointed; a real file there is left, with a warning to move it aside.
+  - A link there that names anything else is repointed; a real file there is left, with a warning to move it aside.
   - On Windows it also writes `~/.local/bin/workkit.cmd` from the `workkit.cmd` template, so cmd and PowerShell find the command; the file ends in CRLF and is rewritten only when its text differs.
   - `{{ENGINE}}` is the engine's address in its Windows form (`<claude home>\workkit`), so a plugin update that repoints the address needs no rewrite.
   - Where that directory is not on the PATH it prints the one `export` line to add; on Windows the line names the folder in its Windows form, to add in Windows' own settings.
@@ -2083,13 +2085,12 @@ node workflow/workkit.js setup
 | `workkit log [-n N] [--follow]` | the hooks log (`docs/hooks.md` § The hooks log): the last 40 lines, `-n <N>` that many, `--follow` keeps printing new ones |
 | `workkit test [paths] [--filter=<text>] [--pool=<n>]` | hands its arguments to this repo's `npm test`, run at the repo root, so the one recorder, npm's script shell, sees the run |
 | `workkit tools` | prints every command this repo's suites name through `needs()`, one per line, sorted and unique, for a setup to install |
-| `workkit convert [paths...]` | rewrites this repo's suites in the old shape in place onto Node's test functions, one `converted` or `left` line per file (`docs/tests.md` § The kit's runner) |
 | `workkit prove` | `prove.js`, under a node at the kit's floor: the root suite on exactly the staged tree, in a copy outside the repo, recorded on green (refused with `CI` set), so a commit of it passes the gate while other work stays in the folder unstaged |
 | `workkit supervise -- <command> [args...]` | `supervise.js`, under a node at the kit's floor: the command run detached under the supervisor, as the root suite runs, its output tailed to the call and kept in the run log; it exits with the command's code, or the code of a check's verdict (`docs/tests.md` § The checks) |
 | `workkit watch [--end] [suite\|run\|<pid>]` | `watch.js`, under a node at the kit's floor: the call attached again to the live run, the suite's before the supervised one before the one narrowed run, or the one named (a narrowed run by its pid); `--end` asks the supervisor to end it, and with several runs live and no name it refuses, exit 2 |
 | `workkit public intake` · `mirror <N>... \| --all` · `close <version> <N>...` | the public pairing, run from the private repo: `public/intake.js`, `public/mirror.js`, `public/close.js` (the `public/` row above); the triage drain runs the intake, `workflow:public-mirror` and the daily heal the mirror, the ship's close step the close |
 | `workkit issue comment <owner/name> <N>` · `create <owner/name> --title <title> [--label <labels>]` · `edit <owner/name> <N>... [--add-label] [--remove-label] [--body]` · `close <owner/name> <N> [--reason] [--duplicate-of <M>]` · `transfer <owner/name> <N> <owner/name>` · `ask <owner/name> <what>` | an issue write on another repo in reach, a new one on the owner's word: `issue/<verb>.js` |
-| `workkit ship items` · `commit` · `push` · `release <x.y.z> [--keep N,M]` · `watch <sha>` · `protect <branch>` · `close <x.y.z\|sha> <N>...` · `cut <x.y.z>` · `plan` · `publish` · `deploy` | the ship's steps, run by `workkit:ship`: `ship/<step>.js` each, `ship/items.js` to `ship/deploy.js` (their rows above) |
+| `workkit ship items` · `commit` · `push` · `release <x.y.z> [--keep N,M]` · `watch <sha>` · `close <x.y.z\|sha> <N>...` · `cut <x.y.z>` · `plan` · `publish` · `deploy` | the ship's steps, run by `workkit:ship`: `ship/<step>.js` each, `ship/items.js` to `ship/deploy.js` (their rows above) |
 | `workkit review covers` · `mark [full]` | the review tier and the review marker: `review/covers.js`, `review/mark.js`, under a node at the kit's floor |
 | `workkit triage mark` | the triage marker: `triage/mark.js`, under a node at the kit's floor |
 | `workkit batch show` · `add <issue>... [--batch <n>] [--name <words>] [--description <words>]` · `edit <n> [--name <words>] [--description <words>]` · `remove <issue>...` · `move <n> <place>` · `go <n>...` | the batch plan (`docs/hooks.md` § `workflow:batch`): `batch/<verb>.js` (their rows above), each bringing the plan up to GitHub first, each refused in a repo that has not opted in |
@@ -2098,7 +2099,7 @@ node workflow/workkit.js setup
 
 - **The commands that do work write a log**, one whole run per file, replaced by the next run (`lib/command-log.js`):
   - `setup` (every form), `update`, `doctor` and `publish` to `~/.workkit/logs/<command>.log`, since they may run outside any repo;
-  - `ship items`, `commit`, `push`, `release`, `protect`, `close`, `cut`, `plan`, `publish` and `deploy` to `ship-<step>.log` (`ship-commit.log`, `ship-push.log`, `ship-close.log` among them), and `proof red` to `proof-red.log`, each placed as `logPathOf` places a log (`lib/run-paths.js`, `logs.dir`, [The two settings files](#the-two-settings-files)); outside a repo they write none;
+  - `ship items`, `commit`, `push`, `release`, `close`, `cut`, `plan`, `publish` and `deploy` to `ship-<step>.log` (`ship-commit.log`, `ship-push.log`, `ship-close.log` among them), and `proof red` to `proof-red.log`, each placed as `logPathOf` places a log (`lib/run-paths.js`, `logs.dir`, [The two settings files](#the-two-settings-files)); outside a repo they write none;
   - `ship watch` keeps its `ci.log`, and `test`, `prove` and `supervise` their own logs; every other command writes none.
   - A file holds stdout and stderr as plain text, no color code and no spinner frame, and ends `workkit <command>: exit <code>`.
   - The call shows what it shows without the log: the same color and spinner, the same questions answered from its stdin, its own exit code. The one exception is a `gh` call with no sign-in, which offers none under a logged command (the `lib/command-log.js` entry).
@@ -2120,6 +2121,8 @@ node workflow/workkit.js setup
   - It creates the private `<login>/workkit`, and makes `~/.workkit/tower` its clone.
   - Then it runs every later home step as setup runs it, asking nothing, with or without a terminal.
   - A stop before anything is written exits 1: no gh login, a repo it could not create, a clone that did not land.
+    - The login line and the create line end on why: `home: gh could not say who you are: <why>`, `home: could not create <repo>: <why>`; so do the Discussions and Pages warnings, before their fix.
+      - The why is gh's first stderr line, `gh returned nothing` (`GH_EMPTY`), `gh's answer did not parse` (`GH_UNPARSED`, a Discussions read holding no repo id) or `gh is not on this machine` (`GH_MISSING`).
 - `workkit setup --cloud`:
   - It runs the gh login check, then git's identity (`gitIdentity`), then the engine's address, the `workkit` command and the `gh` shim (making `~/.local/bin`).
     - git's identity, when it is Claude or unset, is set in git's global config to the gh login's account, one ok line; the person's already is one skip line, and an unreadable account one warning.
@@ -2146,7 +2149,7 @@ node workflow/workkit.js setup
         - with no `cygpath` to answer there is no root, and only a value still starting with `/` is named;
     - whether `~/.local/bin` is on PATH, and on Windows `workkit.cmd`: ``command: <file> is missing or differs; run `workkit update` `` when it is not the template's text;
     - the `git` shim: present and executable in the kit, and in a session the `git` the PATH finds first;
-    - each of the kit's allow rules and ask rules missing from `~/.claude/settings.json`, and each retired one still in it;
+    - each of the kit's allow rules and ask rules missing from `~/.claude/settings.json` (`reportAllowRules`);
     - schedule vintage, the roster count;
     - the tower clone's state (unset · absent · clone · other, plus ahead/behind/diverged);
     - whether that clone was written by a NEWER kit than this one;
@@ -2168,10 +2171,6 @@ node workflow/workkit.js setup
   - It runs the kit's own `packages/core/bin/workkit.js` with the command's Node at the repo root, never the repo's installed package.
     - So it answers before `npm install`.
   - No `workkit-core` beside the engine is one error line and exit 1 (`docs/tests.md` § The kit's runner).
-- `workkit convert [paths...]`:
-  - It runs the kit's own `packages/core/bin/workkit.js` with the command's Node at the repo root, through the one helper `workkit tools` runs through too (`runCoreBin` in `workkit/commands.js`), its paths read from there.
-  - A path naming no suite is `No suite matches <arg>`, exit 1, before any file is touched.
-  - No `workkit-core` beside the engine is one error line and exit 1.
 - **Upkeep is automatic.** Claude Code has no plugin-install hook, so the trigger is the one this kit owns.
   - The `workflow:standards` SessionStart hook's once-per-day run calls `workkit update --auto`; in a cloud session an exit 1, git's identity left unset, caches no day.
   - It starts `node <engine>/workkit.js update --auto`, resolved beside the engine, never through the PATH or the symlink, which are exactly what may not exist yet.
@@ -2279,7 +2278,8 @@ workkit note fix the tower poller
     - its `.workkit/settings.json` says the repo participates (`settingsOptedIn` in `hooks/mods/gate.js`), and its `.workkit` is not the machine folder.
 - Standing outside one, there is no capture file to write to.
   - The note is filed as a `status:inbox` issue on the home repo instead.
-  - Where there is no clone yet (or no way to reach GitHub), it hands the note back on stderr and exits 1.
+  - Where there is no clone yet (or no way to reach GitHub), it hands the note back on stderr and exits 1; a create gh refused names gh's reason before the note.
+  - A home repo lacking the `status:inbox` and `type:idea` labels takes the issue without them, in one warning ending on gh's reason.
   - It does so rather than buffering a thought no triage run reads.
 - A missing capture file is created from `templates/capture.md`, so a hand-made file reads exactly like a seeded one.
 - Existing content is only ever appended to.
@@ -2302,16 +2302,11 @@ workkit note fix the tower poller
   - `changelog/lint.js` is where they are executable.
 - The two guarding hooks run only where the plugin is installed.
   - So the format is also checked in CI, which every author passes through.
-- The kit publishes a reusable workflow, `.github/workflows/changelog.yml`.
-  - It checks the kit out beside the calling repo, and runs its `changelog/lint.js` over the caller's `CHANGELOG.md`.
-  - It runs in the mode its header gives a push and a pull request, which the kit's `.github/scripts/ci-changelog.js` picks (the `templates/github-workflows/` entry, its `changelog` job).
-- A participating repo's `changelog` job is the one line `uses: itw-creative-works/workkit/.github/workflows/changelog.yml@main`.
+- The kit's reusable `ci.yml`, which every repo's caller calls, runs the check as its `changelog` job.
+  - It places the kit at `$RUNNER_TEMP/workkit-kit` (the `workkit-kit` action), and runs its `changelog/lint.js` over the caller's `CHANGELOG.md`.
+  - It runs in the mode its comment gives a push and a pull request, which the kit's `.github/scripts/ci-changelog.js` picks (the `templates/github-workflows/` entry, its `changelog` job).
   - So no repo carries a copy of the linter, and a change to it reaches every repo on its next run.
-- The heal removes a linter copy at `.github/changelog-lint.cjs` or `.js` whose line 2 carries the kit's `// Vendored` header.
-  - A file without it, or one a workflow still runs, is reported and kept.
-- It rewrites a `changelog` job that still runs such a copy into the one-line form.
-- It swaps a retired header paragraph for the template's wherever it is found, even above a job already in that form.
-- Both changes are left unstaged for the owner to commit.
+- The heal writes the whole caller from the template whenever the file differs (`changelog/job.js`).
 - A repo with no `CHANGELOG.md` passes cleanly.
 
 ## Every heal runs
@@ -2319,23 +2314,7 @@ workkit note fix the tower poller
 - Nothing in a repo records which heals it has had.
   - Every heal is idempotent, so `standards.js` runs all of them on each daily heal.
   - A heal with nothing to do writes nothing.
-- A `version` key an older kit left in `.workkit/settings.json` is removed by the heal (`removeVersionStamp`, `standards/state.js`), the file otherwise untouched.
-  - A failed edit warns, leaves the file as it was, and flags the run.
-- The kit's own logs left at the top of `.workkit/` are removed by the heal (`removeTopLogs`, `standards/logs.js`), once the repo's log folder is elsewhere.
-  - The names are `KIT_LOGS`, `test.log.<digits>` and a saved run's `test-run.log.<start>-<pid>` (`isKitLog` in `hooks/mods/workkit-guard.js`); every other entry stays.
-  - It removes nothing when `logs.dir` is `.workkit` itself, or a bad value (the `lib/run-paths.js` entry).
-  - One `logs:` line names what went; a log that will not go warns and flags the run.
-- The agents' working files left in `.workkit/agents/`, the repo's committed add-ons folder, are moved by the heal to the same name under `.workkit/state/` (`moveAgentsScratch`, `standards/agents-move.js`), each top entry renamed whole, contents untouched.
-  - An entry git tracks (`git ls-files`) never moves, and neither does a `<name>.md` the kit ships an agent for (`kitAgentFile` in `hooks/mods/addon.js`), which is an add-on.
-    - While `.workkit/agents/session.md` is there at the step's start, the layout before the add-ons, a `<name>.md` there is scratch and moves with the rest.
-  - One `state: moved <entries> from .workkit/agents/ to .workkit/state/` line names what went; with nothing to move it prints nothing.
-  - An entry both folders hold stays, and so does one whose rename fails; each warns and flags the run, and the other entries still move.
-  - The machine folder's `~/.workkit/agents/`, the machine's add-on layer, is never touched.
-  - `workflow:standards` runs the heal past the day's marker while `.workkit/agents/session.md` is there (`docs/hooks.md` § `workflow:standards`).
-- What a script must not decide alone is the `workkit:migrate` skill's own scan, run when someone asks for it:
-  - `PROGRESS.md`, `INBOX.md`, `TODO.md` and `plans/`, each still holding work items nobody migrated;
-  - and a `CHANGELOG.md` history outside the entry format.
-- The format of new entries stays judged at the edit, at the commit, in the root `npm test`, in CI and at the ship.
+- A CHANGELOG entry's format is judged at the edit, at the commit, in the root `npm test`, in CI and at the ship, never by the heal.
 
 ## The hook layer self-check
 
@@ -2367,8 +2346,8 @@ workkit note fix the tower poller
 | File | Owner | Holds |
 |---|---|---|
 | `<repo>/.workkit/settings.json` | the project (committed) | `{ "enabled": true }`: the repo's yes, the only one |
-| `~/.workkit/settings.json` (`$WORKFLOW_HOME` overrides) | one developer, BY HAND | Seeded `{ "version": 1 }`, holding no setting |
-| `~/.workkit/.repos.json` | the engine | `{ "version": 1, "repos": { "<absolute repo root>": "enabled" \| "declined" } }`: the machine's roster and this developer's declines |
+| `~/.workkit/settings.json` (`$WORKFLOW_HOME` overrides) | one developer, BY HAND | Seeded `{}`, holding no setting |
+| `~/.workkit/.repos.json` | the engine | `{ "repos": { "<absolute repo root>": "enabled" \| "declined" } }`: the machine's roster and this developer's declines |
 | `~/.workkit/.cache.json` | the engine, disposably | `{ "homeCache": { … } }`: the cached GitHub node ids, and nothing else since the upstream-news cursor moved onto the board. Safe to delete: every reader rebuilds what it does not find |
 
 - **`<repo>/.workkit/settings.json`**, the project's file:
@@ -2524,7 +2503,6 @@ workkit note fix the tower poller
      - The next setup finishes the job.
    - The seed also SUBTRACTS: `brief/` is engine territory.
      - A file under it the list no longer names (what a rename left behind) is removed, and folders it empties with it.
-     - So is the workflow's old name, `.github/workflows/brief.yml` (`RETIRED_OUTSIDE` in `home/runner.js`), the one retired file outside `brief/`; the doctor counts it among the retired files too.
      - The removal counts as a change, so it rides that same commit.
      - The removal waits while any listed file is missing from the committed kit.
      - So a committed list naming a file its commit lacks never strips a file the committed scripts still need.
@@ -2598,11 +2576,12 @@ workkit note fix the tower poller
     - Every ending is a NAMED SKIP and setup carries on.
     - Most of them print the Settings URL WITHOUT the fragment, since that is where the same handover is done by hand:
       - no opener (`open` on macOS, `xdg-open` elsewhere);
-      - no readable `gh-pages` head;
+      - no readable `gh-pages` head, the line ending on its reason (`readWhy`) before the URL, `no answer within <ms> ms` for a read cut off at `WORKKIT_GH_TIMEOUT` (`boundedGh`);
       - a Pages build that errored;
       - a wait that ran out;
-      - a login with no token to give;
-      - and three reads of the latest Pages build that came back with nothing.
+      - a login with no token to give, `` `gh auth token` gave no token``, the line ending on its reason before the fix;
+      - and three reads of the latest Pages build that came back with nothing, the line ending on the last read's reason.
+      - Each reason is gh's own first stderr line for a call that failed, and `gh returned nothing` for one that succeeded with nothing.
         - This one carries the repo's own Pages settings page as well.
         - That condition is either Pages switched off or GitHub unreachable.
     - Two endings point somewhere else instead:
@@ -2698,7 +2677,8 @@ workkit note fix the tower poller
     - There Ctrl-C is forwarded to a CLI that ignores it, which is what the expect path exists to fix.
 - Reading comes first and decides everything.
   - These are a NAMED SKIP, never a missing value: no `gh`, a kit with no `home.js` beside the engine, no home repo yet.
-  - So is a `gh secret list` that did not come back as a JSON array.
+  - So is a `gh secret list` that did not come back as a JSON array: `secrets: <slug>'s secrets could not be read: <why>`, `<why>` the listing's reason (`readWhy`).
+  - A `gh secret set` gh refuses is a warning, `secrets: <name> could not be written to <slug>: <why>; run ... by hand`, `<why>` gh's first stderr line (`ghSaid`).
   - A repo that could not be read must never send someone to mint a token that is already there.
     - It must never be written to either.
   - A secret's age is read in Node off the listing's `updatedAt` (`secretAgeDays`), and a timestamp that does not read is an age it cannot judge, never a stale one.
@@ -2912,8 +2892,6 @@ workkit note fix the tower poller
     - So a root-level file the app retired is left alone, rather than risking another step's work.
   - A whole top-level folder the app dropped or renamed goes the same way.
     - The sync removes a clone folder its stamp's list names and the app no longer ships.
-    - `TOWER_APP_RETIRED` (`workflow/home/seed.js`) names the folders earlier app layouts shipped before the stamp carried the list.
-    - So a clone from before then is cleaned on its next sync.
     - `TOWER_APP_EXCLUDE` still wins.
   - It sits above the source push, so the refreshed project rides to the default branch in the same commit.
   - It sits above the site switch too, since the clone is the cloud brief's home as well.

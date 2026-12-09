@@ -18,6 +18,7 @@ const {
 const { mkRepo: mkGitRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
 const { suiteMarkerPath, plantRecord, kitIndexTree } = require('../lib/suite-record');
 const { makeGhStub, ghCalls } = require('../lib/gh-stub');
+const { OFFLINE } = require('../lib/gh-stub-answers');
 const {
   cleanup, git, skipWithoutWrapper, mkRepo, mkWorld, npm, recorded, wiredNpmEnv,
 } = require('../lib/script-shell');
@@ -25,7 +26,7 @@ const { runCli } = require('./workkit-cli/helpers');
 
 const issue = (number) => ({ number, labels: [{ name: 'status:building' }, { name: 'type:feature' }] });
 const OPT_IN = OPT_IN_SHAPES.current;
-const DECLINED = '{ "version": 1, "enabled": false }\n';
+const DECLINED = '{ "enabled": false }\n';
 const RAN = 'echo ran > "$WK_RAN"';
 const HELD = (n) => `still building: #${n}`;
 const PROVED = 'this tree is already proved';
@@ -119,14 +120,14 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
       cleanup(world.root); cleanup(repo);
     });
 
-    test('case 6: gh failing: the run goes on, with a note on stderr', () => {
+    test("case 6: gh failing: the run goes on, with a note on stderr naming gh's reason", () => {
       const world = mkWorld();
       const repo = repoWith();
       const gh = makeGhStub({ lists: {}, fails: true });
       const res = npmRun(world, repo, ['test'], gh);
       assert.ok(ghCalls(gh).length > 0, 'the building list was asked for');
       assertRuns(res, 'gh failing');
-      assert.match(res.err, /\bgh\b/, `a note naming gh on stderr, got: ${JSON.stringify(res.err)}`);
+      assert.ok(res.err.includes(`(${OFFLINE})`), `a note naming gh's reason on stderr, got: ${JSON.stringify(res.err)}`);
       cleanup(world.root); cleanup(repo);
     });
 

@@ -2,13 +2,15 @@
 # workkit-checks.yml, the caller the kit owns, calls this file with one job,
 #   uses: itw-creative-works/workkit/.github/workflows/ci.yml@main
 # and the kit's own repo by path (./.github/workflows/ci.yml), from the commit under test.
-# The logic sits in the kit's .github/scripts/*.js, run from a clone of the kit's main
-# (in the kit's own repo, a worktree of the commit under test) on the kit's own Node
-# ($WORKKIT_NODE); the repo's install, hooks and tests run on its Node.
+# The logic sits in the kit's .github/scripts/*.js, run from the kit the kit's
+# workkit-kit action places at $RUNNER_TEMP/workkit-kit (main's kit, in the kit's own repo
+# the commit under test) on the kit's own Node ($WORKKIT_NODE); the repo's install, hooks
+# and tests run on its Node.
 #
 # Four jobs: scope (whether the event needs the suite, and the runners it runs on),
 # suite (the tests, one leg per runner), test (the fan-in every caller reports as
-# `checks / test`, the one check branch protection requires) and changelog.
+# `checks / test`, the one check branch protection requires) and changelog (the
+# CHANGELOG entry format).
 # A repo customizes its CI in its own .workkit/settings.json: its hooks.ciSetup
 # commands run before the dependency install, its hooks.ciPostInstall commands after
 # it and before the tests (one sets a variable for the later steps by appending it to
@@ -27,15 +29,10 @@ jobs:
       os: ${{ steps.os.outputs.os }}
     steps:
       - uses: actions/checkout@v5
-      # Outside the workspace, so no glob of the repo's own tests reaches the kit's.
-      # The kit's own repo, the workspace holding the kit's file (isKitCheckout's
-      # KIT_FILE, workflow/lib/repo.js), runs the commit under test, never main.
-      - name: Fetch the workkit kit
-        if: ${{ hashFiles('workflow/workkit.js') == '' }}
-        run: git clone --depth 1 https://github.com/itw-creative-works/workkit.git "$RUNNER_TEMP/workkit-kit"
-      - name: The kit under test
-        if: ${{ hashFiles('workflow/workkit.js') != '' }}
-        run: git worktree add --detach "$RUNNER_TEMP/workkit-kit"
+      # `$/` is the repo of this workflow at its running commit: main's kit for a caller,
+      # the commit under test in the kit's own repo.
+      - name: The workkit kit
+        uses: $/.github/actions/workkit-kit
       # The kit's scripts run on this Node, never the repo's, which may be older.
       - uses: actions/setup-node@v5
         with:
@@ -88,12 +85,8 @@ jobs:
           git config --global user.name "checks"
           git config --global user.email "checks@ci.local"
       - uses: actions/checkout@v5
-      - name: Fetch the workkit kit
-        if: ${{ hashFiles('workflow/workkit.js') == '' }}
-        run: git clone --depth 1 https://github.com/itw-creative-works/workkit.git "$RUNNER_TEMP/workkit-kit"
-      - name: The kit under test
-        if: ${{ hashFiles('workflow/workkit.js') != '' }}
-        run: git worktree add --detach "$RUNNER_TEMP/workkit-kit"
+      - name: The workkit kit
+        uses: $/.github/actions/workkit-kit
       - uses: actions/setup-node@v5
         with:
           node-version: lts/*
@@ -138,6 +131,24 @@ jobs:
     steps:
       - if: needs.suite.result != 'success' && (needs.scope.result != 'success' || needs.scope.outputs.run != 'false')
         run: exit 1
-  # At main in every repo, the kit's own too; there its kit step still runs the commit under test's script.
+  # The CHANGELOG entry format check, through the kit's linter, so no repo carries a copy.
+  # ci-changelog.js picks the mode: a push judges only the caller's [Unreleased] section,
+  # released history being published already; a pull request judges every entry it adds
+  # against its base, so one carrying its own release commit is still judged. No CHANGELOG.md passes.
   changelog:
-    uses: itw-creative-works/workkit/.github/workflows/changelog.yml@main
+    runs-on: ubuntu-latest
+    steps:
+      # Depth 2 keeps a pull request's merge commit with its first parent, the
+      # base it was built on.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: The workkit kit
+        uses: $/.github/actions/workkit-kit
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+      - name: CHANGELOG entry format
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-changelog.js"

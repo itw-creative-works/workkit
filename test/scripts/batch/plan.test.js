@@ -10,7 +10,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const {
-  mkBatchWorld, ghIssue, issue, batchOf, naming, said, outLines, UUID_V4, UNREAD, remedyOf, APP, LIB, SESSION,
+  mkBatchWorld, ghIssue, issue, batchOf, naming, said, outLines, UUID_V4, UNREAD, UNREAD_LIST, remedyOf, APP, LIB, SESSION,
 } = require('./helpers');
 
 const NAME = 'batch names and ids';
@@ -167,11 +167,11 @@ describe('workkit batch: the catch-up every call makes first', () => {
     assert.deepStrictEqual(added.plan(), { batches: [batchOf('one', 'building', issue(12), issue(13), issue(16)), batchOf('two', 'waiting', issue(14))] }, 'add --batch 1');
   });
 
-  test('a GitHub that cannot be read at all: show leaves the plan as it is and says one line for the plan\'s four issues', () => {
+  test('a GitHub that cannot be read at all: show leaves the plan as it is and says one line naming the plan\'s four issues', () => {
     const world = mkBatchWorld({ issues: NOW, plans: { app: BEHIND }, unreadable: [APP] });
     const res = world.run(['show']);
     assert.deepStrictEqual(world.plan(), BEHIND, 'the plan as it was');
-    assert.strictEqual(res.err.trim(), 'batch: GitHub could not be read for any of the 4 planned issues, so the batch plan stays as it is.', said(res));
+    assert.strictEqual(res.err.trim(), `batch: ${UNREAD_LIST(['app#12', 'app#13', 'app#14', 'app#15'])}`, said(res));
   });
 
   test('one issue GitHub cannot read beside the rest at qa: the batch keeps its status, one line names it, and the line\'s remedy takes it out', () => {

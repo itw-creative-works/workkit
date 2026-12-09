@@ -58,7 +58,7 @@ const mkWorld = () => {
   fs.mkdirSync(workflowHome, { recursive: true });
   fs.writeFileSync(
     path.join(workflowHome, '.repos.json'),
-    JSON.stringify({ version: 1, repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
+    JSON.stringify({ repos: { [gitPath(repo)]: 'enabled' } }, null, 2),
   );
 
   const home = path.join(root, 'home');

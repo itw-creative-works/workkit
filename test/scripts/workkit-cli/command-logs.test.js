@@ -21,7 +21,7 @@ const { OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { takeSnapshot } = require('../../lib/red-snapshot');
 const { deviceFlowRoutes, hostsOf, startServer } = require('../../lib/identity');
 const {
-  CLI, mkWorld, runCli, mkRepo, mkSetupKit, mkKit, seedSettings, signInEnv, SLUG, HOME,
+  WORKFLOW_DIR, CLI, mkWorld, runCli, mkRepo, mkSetupKit, mkKit, seedSettings, signInEnv, SLUG, HOME,
 } = require('./helpers');
 
 /** A scratch machine whose machine folder is its home's `.workkit`, the `~/.workkit` the logs go under. */
@@ -162,8 +162,8 @@ describe('workkit-cli: the repo commands log to the repo\'s log folder', () => {
       "const path = require('path');",
       "if (path.basename(process.argv[1] || '') === 'plan.js') {",
       `  fs.writeFileSync(path.join(${jsPath(held)}, \`plan.\${process.pid}\`), '');`,
-      '  const tick = new Int32Array(new SharedArrayBuffer(4));',
-      `  while (!fs.existsSync(path.join(${jsPath(held)}, 'go'))) Atomics.wait(tick, 0, 0, 50);`,
+      `  const { pause } = require(${jsPath(path.join(WORKFLOW_DIR, 'lib', 'pause.js'))});`,
+      `  while (!fs.existsSync(path.join(${jsPath(held)}, 'go'))) pause(0.05);`,
       '}',
     ].join('\n'));
     const env = { ...w.env, ...w.repoEnv, NODE_OPTIONS: `--require ${JSON.stringify(hold.replace(/\\/g, '/'))}` };

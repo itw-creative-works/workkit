@@ -6,7 +6,7 @@ import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, LADDER, DEFAULTS, HOME, REPO, PLAIN, MODELS, OPTED_IN } from '../lib/mod-world.ts'
 
 const FAST = LADDER.ladder[DEFAULTS.manager.tiers.fast as keyof typeof LADDER.ladder]
-const settings = (manager: unknown) => JSON.stringify({ version: 1, enabled: true, manager })
+const settings = (manager: unknown) => JSON.stringify({ enabled: true, manager })
 
 const spawn = ($: any, subagentType: string, extra: any = {}) => $.agent.spawn({
   tool_use_id: 'toolu_1',

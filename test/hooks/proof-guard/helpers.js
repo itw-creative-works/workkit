@@ -11,6 +11,7 @@ const { mods, textOf } = require('../../lib/mods-inputs');
 const { NODE_DIR, joinPath, spawnSync } = require('../../lib/platform');
 const { scratchWorkflowHome } = require('../../lib/workflow-home');
 const { ioIn, runResult } = require('../../../workflow/lib/io');
+const { OFFLINE, NO_ISSUE } = require('../../lib/gh-stub-answers');
 
 const ROOT = '/w/repo';
 const TREE = 'a'.repeat(40);
@@ -27,16 +28,17 @@ const WORLD = {
 
 /**
  * The issueView fact over `views` (number to gh's parsed answer): it records
- * each read as `[number, repo or null]` and answers gh's JSON text, or null
- * for a number gh does not know and for every read when `fails`.
+ * each read as `[number, repo or null]` and answers `{ text, why }`: gh's JSON
+ * text, or no text and gh's reason for a number gh does not know, and for
+ * every read when `fails` (gh's stderr line, false for none).
  */
 const viewer = (views = WORLD, { fails = false } = {}) => {
   const calls = [];
   const issueView = async (n, repo) => {
     calls.push([String(n), repo || null]);
-    if (fails) return null;
+    if (fails) return { text: null, why: fails };
     const view = views[String(n)];
-    return view === undefined ? null : JSON.stringify(view);
+    return view === undefined ? { text: null, why: NO_ISSUE } : { text: JSON.stringify(view), why: '' };
   };
   return { issueView, calls };
 };
@@ -119,7 +121,7 @@ const sessionOf = (dir, prefix) => {
 };
 
 const BLOCK = (n, what) => `proof-guard: BLOCKED this command. Issue #${n} carries no comment whose line starts with "Proof:", so it cannot ${what} (docs/project-state.md, "The proof": the proof is a hard gate).\nThe proof is written at the PARK by the agent that built the item, from the layers it actually ran (skills/feature/SKILL.md section 6): comment the Proof: line on the issue first, one entry per layer with the command or the reason that layer was skipped, then run this again. It is never invented at ship time and never written on the owner's behalf.`;
-const SKIPPED = (n) => `proof-guard: could not read issue #${n} (gh could not answer), so the proof gate did not run on this command.`;
+const SKIPPED = (n, why) => `proof-guard: could not read issue #${n} (${why}), so the proof gate did not run on this command.`;
 const QA_BLOCK = (count, ...lines) => `proof-guard: BLOCKED this flip to status:qa: the ${count} touched test file(s) below have no green test run recorded on this tree. In each package named, run its own tests narrowed to those files (\`npm test -- <files>\` from that folder, with the paths in the form its runner takes), then flip again.\n${lines.join('\n')}`;
 // <why> is `exited <rc>`, or `did not start`.
 const DIFF_BLOCK = (root, args, why) => `proof-guard: BLOCKED this flip to status:qa: the working diff of ${root} could not be read (git ${args} ${why}), so the touched test files are unknown. Fix git, then flip again.`;
@@ -136,6 +138,6 @@ const passText = (r, what) => {
 };
 
 module.exports = {
-  ROOT, TREE, OTHER_TREE, WORLD, comments, viewer, packagesOf, pkgRecord, suiteRecord, step, judge, denyOf, textOf,
+  ROOT, TREE, OTHER_TREE, WORLD, OFFLINE, comments, viewer, packagesOf, pkgRecord, suiteRecord, step, judge, denyOf, textOf,
   QA, VIEW, flip, sessionOf, BLOCK, SKIPPED, QA_BLOCK, DIFF_BLOCK, HASH_BLOCK, ROOT_ONLY, assertBlocks, passText,
 };

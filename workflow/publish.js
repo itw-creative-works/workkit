@@ -29,6 +29,8 @@ const { isDir, isFile } = require('./lib/lock');
 const { nativePath, unreadPathStop } = require('./lib/platform');
 const { executable } = require('./lib/participation');
 const { onPath } = require('./lib/run');
+const { StuckLink, removeCopy } = require('./lib/remove-copy');
+const { removeRun } = require('./lib/tree-copy');
 const { writeErr } = require('./lib/say');
 const { settingsAt } = require('./lib/settings');
 const { spin } = require('./lib/spin');
@@ -45,6 +47,7 @@ const {
 const { catchUp, commitPush, heal } = require('./home/install');
 const { manifestsOf, sync } = require('./home/seed');
 const { chomp } = require('../hooks/mods/text.js');
+const { GH_MISSING, ghSaid } = require('../hooks/mods/gh.js');
 
 const BUILD = path.join(__dirname, 'publish', 'build.js');
 
@@ -165,7 +168,7 @@ const siteTeardown = async (run) => {
   gitHushed(run.home, ['branch', '-qD', PAGES_BRANCH]);
 
   if (!onPath('gh')) {
-    skip(`publish: gh is not on this machine; Pages is still configured on ${repo} with nothing to serve; turn it off at https://github.com/${repo}/settings/pages`);
+    skip(`publish: ${GH_MISSING}; Pages is still configured on ${repo} with nothing to serve; turn it off at https://github.com/${repo}/settings/pages`);
     return;
   }
   const res = await waitFor(run, `taking the Pages site on ${repo} down`, 'gh', ['api', '-X', 'DELETE', `repos/${repo}/pages`], { stdio: ['inherit', 'pipe', 'pipe'] });
@@ -174,7 +177,7 @@ const siteTeardown = async (run) => {
   } else if (`${res.stdout ?? ''}${res.stderr ?? ''}`.includes('404')) {
     skip(`publish: Pages was not configured on ${repo}; there was nothing to disable`);
   } else {
-    warn(`publish: could not disable Pages on ${repo}; the branch is gone, so it serves nothing, but the configuration is still there; turn it off at https://github.com/${repo}/settings/pages`);
+    warn(`publish: could not disable Pages on ${repo}: ${ghSaid(res)}; the branch is gone, so it serves nothing, but the configuration is still there; turn it off at https://github.com/${repo}/settings/pages`);
   }
 };
 
@@ -384,7 +387,7 @@ const publishBuild = async (run) => {
  */
 const publishBranch = async (run) => {
   const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'publish.'));
-  fs.rmSync(worktree, { recursive: true, force: true });
+  removeCopy(worktree);
   const state = await pagesRemoteState(run);
   if (state === 'unreachable') {
     warn(`publish: the home remote could not be reached to see whether it already carries ${PAGES_BRANCH}; nothing was published and no local branch was touched; run it again when the network is back`);
@@ -417,15 +420,13 @@ const publishBranch = async (run) => {
 
 /**
  * The worktree goes, however the run ends, once its path exists, and git
- * forgets it: a registration left behind refuses every later checkout. Its
- * own three calls, not `worktreeRemove` of lib/tree-copy.js: that file loads
- * the hook layer, which a publish has no other use for.
+ * forgets it: a registration left behind refuses every later checkout. It is
+ * the proof runs' removal (removeRun): its links unlinked first, and one that
+ * will not unlink keeps the folder, said in one warning.
  */
 const cleanupWorktree = (run) => {
   if (!run.worktree) return;
-  gitHushed(run.home, ['worktree', 'remove', '--force', run.worktree]);
-  fs.rmSync(run.worktree, { recursive: true, force: true });
-  gitHushed(run.home, ['worktree', 'prune']);
+  removeRun(run.home, { tmp: run.worktree, copy: run.worktree }, (text) => warn(`publish: ${text}`), nativePath);
 };
 
 // ── The mirror ────────────────────────────────────────────────────────────────
@@ -439,9 +440,10 @@ const cleanupWorktree = (run) => {
 const publishMirror = (run) => {
   for (const name of fs.readdirSync(run.worktree)) {
     try {
-      if (name !== '.git') fs.rmSync(path.join(run.worktree, name), { recursive: true, force: true });
-    } catch {
+      if (name !== '.git') removeCopy(path.join(run.worktree, name));
+    } catch (err) {
       // What cannot go is overwritten by the copy, or named by its failure.
+      if (err instanceof StuckLink) warn(`publish: ${err.kept(path.join(run.worktree, name), nativePath)}`);
     }
   }
   try {

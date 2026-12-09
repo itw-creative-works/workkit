@@ -22,6 +22,7 @@ const { settingsOptedIn } = require('../hooks/mods/gate.js');
 const { repoSettingsFile } = require('../hooks/mods/settings.js');
 const { CAPTURE_PATH } = require('../hooks/mods/changed.js');
 const { chomp } = require('../hooks/mods/text.js');
+const { GH_MISSING, readWhy } = require('../hooks/mods/gh.js');
 
 // The longest title an issue gets; a longer note is cut to one less and marked.
 const TITLE_MAX = 72;
@@ -105,12 +106,13 @@ const titleOf = (note) => {
   return title.replaceAll(String.fromCharCode(REPLACEMENT), '') || title;
 };
 
-/** `gh issue create` with <args>, spun with no one line, its stderr dropped: its last answer line, or '' when it failed or said nothing. */
+/** `gh issue create` with <args>, spun with no one line: `url` its answer, '' when it failed or said nothing, `why` then gh's cause (readWhy). */
 const ghCreate = (kit, message, args) => {
   const res = spin(message, () => spawnSync('gh', ['issue', 'create', ...args], {
-    encoding: 'utf8', stdio: ['inherit', 'pipe', 'ignore'], env: kit.env, windowsHide: true,
+    encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], env: kit.env, windowsHide: true,
   }), { line: false });
-  return res.status === 0 ? chomp(res.stdout) : '';
+  const url = res.status === 0 ? chomp(res.stdout) : '';
+  return { url, why: url ? '' : readWhy({ ok: res.status === 0, text: res.stdout ?? '', stderr: res.stderr }) };
 };
 
 /**
@@ -123,7 +125,7 @@ const ghCreate = (kit, message, args) => {
  */
 const homeIssue = (kit, note) => {
   if (onPath('gh', { env: kit.env }) === null) {
-    error(`gh is not on this machine, so the note could not be filed on the home repo: ${note}`);
+    error(`${GH_MISSING}, so the note could not be filed on the home repo: ${note}`);
     return 1;
   }
   const named = homeRun(kit, ['slug']);
@@ -131,16 +133,17 @@ const homeIssue = (kit, note) => {
   const slug = chomp(named.stdout);
   const fields = ['--repo', slug, '--title', titleOf(note)];
   const body = ['--body', `## Description\n\n${note}\n\n## Spec\n\nNone needed: small item.`];
-  let url = ghCreate(kit, `filing the note on ${slug}`, [...fields, '--label', 'status:inbox,type:idea', ...body]);
-  if (url === '') {
-    url = ghCreate(kit, 'filing the note without labels', [...fields, ...body]);
-    if (url === '') {
-      error(`\`gh issue create\` on ${slug} did not finish, so the note was not filed: ${note}`);
+  let made = ghCreate(kit, `filing the note on ${slug}`, [...fields, '--label', 'status:inbox,type:idea', ...body]);
+  if (made.url === '') {
+    const unlabelled = made.why;
+    made = ghCreate(kit, 'filing the note without labels', [...fields, ...body]);
+    if (made.url === '') {
+      error(`\`gh issue create\` on ${slug} did not finish (${made.why}), so the note was not filed: ${note}`);
       return 1;
     }
-    warn(`the status:inbox and type:idea labels could not be applied on ${slug}; the issue is filed without them`);
+    warn(`the status:inbox and type:idea labels could not be applied on ${slug}: ${unlabelled}; the issue is filed without them`);
   }
-  ok(`noted → ${url.slice(url.lastIndexOf('\n') + 1)}`);
+  ok(`noted → ${made.url.slice(made.url.lastIndexOf('\n') + 1)}`);
   return 0;
 };
 

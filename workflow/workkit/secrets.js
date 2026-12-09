@@ -22,6 +22,9 @@ const { secretStep } = require('../lib/command-log');
 const { nodeRead, homeMissing } = require('./kit');
 const { runUnderPty } = require('./pty');
 const { chomp } = require('../../hooks/mods/text.js');
+const {
+  boundedGh, readWhy, ghSaid,
+} = require('../../hooks/mods/gh.js');
 
 /**
  * The scratch folder, TMPDIR else the system's temp folder, for the mint's
@@ -55,17 +58,18 @@ const tempFile = (kit, prefix, suffix = '') => {
 const homeValue = (kit, verb) => chomp(nodeRead(kit, kit.files.home, [verb], { stdio: ['inherit', 'pipe', 'ignore'] }).stdout);
 
 /**
- * `gh secret list --json name,updatedAt` for <slug>, bounded
- * by kit.secrets.timeout, or whatever it printed when it failed (an
- * unauthenticated gh, no Actions, no network).
+ * `gh secret list --json name,updatedAt` for <slug>, bounded by
+ * kit.secrets.timeout, in the read shape: `text` whatever it printed, a
+ * failure's (an unauthenticated gh, no Actions, no network) included.
  * @param {object} kit
  * @param {string} slug
- * @returns {Promise<string>}
+ * @returns {Promise<{ok: boolean, text: string, stderr: string}>}
  */
 const secretsJson = async (kit, slug) => {
   const list = ['secret', 'list', '--repo', slug, '--json', 'name,updatedAt'];
-  const read = await spin(`reading the secrets on ${slug}`, () => bounded('gh', list, { bound: kit.secrets.timeout * 1000, env: kit.env }), { line: false });
-  return chomp(read.stdout);
+  const bound = kit.secrets.timeout * 1000;
+  const read = boundedGh(await spin(`reading the secrets on ${slug}`, () => bounded('gh', list, { bound, env: kit.env }), { line: false }), bound);
+  return { ok: read.ok, text: chomp(read.stdout), stderr: read.stderr };
 };
 
 /**
@@ -117,22 +121,30 @@ const extractToken = (text) => {
   return bare.length ? bare[bare.length - 1].replace(/[ \t\v\f]/g, '') : '';
 };
 
-/** `printf '%s' "$token" | gh secret set <name> --repo <slug>` under its wait, both streams away; whether it landed. */
-const setSecret = (kit, name, slug, token) => spin(`setting ${name} on ${slug}`, () => spawnSync('gh', ['secret', 'set', name, '--repo', slug], {
-  input: token, stdio: ['pipe', 'ignore', 'ignore'], env: kit.env, windowsHide: true,
-}), { line: false }).status === 0;
+/**
+ * `printf '%s' "$token" | gh secret set <name> --repo <slug>` under its wait, stdout away and
+ * stderr kept for ghSaid; whether it landed, as `ok`.
+ * @returns {{ok: boolean, stderr: string}}
+ */
+const setSecret = (kit, name, slug, token) => {
+  const set = spin(`setting ${name} on ${slug}`, () => spawnSync('gh', ['secret', 'set', name, '--repo', slug], {
+    input: token, stdio: ['pipe', 'ignore', 'pipe'], encoding: 'utf8', env: kit.env, windowsHide: true,
+  }), { line: false });
+  return { ok: set.status === 0, stderr: set.stderr || '' };
+};
 
 /**
- * This machine's gh login token, `gh auth token` under its wait, its stderr
- * away; never printed.
+ * This machine's gh login token, `gh auth token` under its wait, in the heal's
+ * read shape: `text` the token, never printed, `stderr` gh's for readWhy.
  * @param {object} kit
- * @returns {string} the token, '' when gh failed or answered nothing
+ * @returns {{ok: boolean, text: string, stderr: string}} ok when gh exited 0, `text` '' when it gave no token
  */
 const ghAuthToken = (kit) => {
   const read = spin('reading the gh login token', () => spawnSync('gh', ['auth', 'token'], {
-    stdio: ['inherit', 'pipe', 'ignore'], encoding: 'utf8', env: kit.env, windowsHide: true,
+    stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8', env: kit.env, windowsHide: true,
   }), { line: false });
-  return read.status === 0 ? chomp(read.stdout) : '';
+  const ok = read.status === 0;
+  return { ok, text: ok ? chomp(read.stdout) : '', stderr: read.stderr || '' };
 };
 
 /** The capture's removal, for this process's exit and its INT and TERM, after which the run goes on. */
@@ -183,8 +195,9 @@ const mintClaudeToken = async (kit, slug) => {
     warn(`secrets: \`claude setup-token\` printed no token this run; run it by hand, then \`gh secret set ${name} --repo ${slug}\``);
     return 0;
   }
-  if (!setSecret(kit, name, slug, token)) {
-    warn(`secrets: ${name} could not be written to ${slug}; run \`gh secret set ${name} --repo ${slug}\` by hand`);
+  const set = setSecret(kit, name, slug, token);
+  if (!set.ok) {
+    warn(`secrets: ${name} could not be written to ${slug}: ${ghSaid(set)}; run \`gh secret set ${name} --repo ${slug}\` by hand`);
     return 0;
   }
   ok(`secrets: ${name} is set on ${slug}; the value went from the mint into the secret, and the file it passed through is gone`);
@@ -240,13 +253,15 @@ const offerClaudeToken = async (kit, slug, reason) => {
  */
 const pushHomeToken = (kit, slug) => {
   const name = kit.secrets.home;
-  const token = ghAuthToken(kit);
+  const login = ghAuthToken(kit);
+  const token = login.text;
   if (!token) {
-    warn(`secrets: ${name} is not set on ${slug} and \`gh auth token\` returned nothing; run \`gh auth login\`, then re-run \`workkit setup\``);
+    warn(`secrets: ${name} is not set on ${slug} and \`gh auth token\` gave no token: ${readWhy(login)}; run \`gh auth login\`, then re-run \`workkit setup\``);
     return 0;
   }
-  if (!setSecret(kit, name, slug, token)) {
-    warn(`secrets: ${name} could not be written to ${slug}; run \`gh auth token | gh secret set ${name} --repo ${slug}\` by hand`);
+  const set = setSecret(kit, name, slug, token);
+  if (!set.ok) {
+    warn(`secrets: ${name} could not be written to ${slug}: ${ghSaid(set)}; run \`gh auth token | gh secret set ${name} --repo ${slug}\` by hand`);
     return 0;
   }
   ok(`secrets: ${name} is set on ${slug} from this machine's gh login; the run on ${slug} reads every board with it, so it carries that login's reach (jobs/README.md names the narrower alternative)`);
@@ -277,9 +292,10 @@ const secretsPrecheck = async (kit) => {
     skip("secrets: this machine names no home repo; the cloud brief runs there and posts the morning brief there, so its secrets live there too; setup's home step makes one");
     return 1;
   }
-  kit.run.secretsJson = await secretsJson(kit, kit.run.secretsSlug);
-  if (!isListing(kit.run.secretsJson)) {
-    skip(`secrets: ${kit.run.secretsSlug}'s secrets could not be read; \`gh secret list --repo ${kit.run.secretsSlug}\` says why`);
+  const listing = await secretsJson(kit, kit.run.secretsSlug);
+  kit.run.secretsJson = listing.text;
+  if (!isListing(listing.text)) {
+    skip(`secrets: ${kit.run.secretsSlug}'s secrets could not be read: ${readWhy(listing)}`);
     return 1;
   }
   return 0;

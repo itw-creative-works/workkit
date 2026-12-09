@@ -29,19 +29,8 @@ npm i -D workkit-core
   - So a cloud setup can install them.
   - It reads the suites without loading one.
   - A `needs()` argument that is not a string literal is one `✖ tools: <file>:<line>: needs() takes string literals only` line, exit 1.
-- `workkit convert [paths...]` rewrites each suite in the old shape (an exported runner function on the removed words) in place onto Node's test functions through `workkit-core/test`.
-  - No path means every suite a bare run finds; a path names suites by the bare run's rule, so a path git ignores names none, and one naming no suite is `No suite matches <arg>`, exit 1, before any file is touched.
-  - It prints `converted <path> (<n> cases)` (`(1 case)` for one), or `left <path>:<line> <why>` with the file left byte for byte, and exits 0 once it ran.
-  - It leaves a removed word with no mapped form, likeliest of all (`expect`, `failureOf`, `stripAnsi`, the harness `log`), or a local named like one, as `uses <word>, which has no mapped form here`.
-    - A `log` the file owns stays as written: one no require takes, or, when only the harness line takes it, one in a block declaring it with a value and no default, or taking it as a parenthesised parameter of a block-bodied function.
-    - A file that takes `log` from any other require, or reads it off a module bound whole, is left.
-    - `expect` becomes Node's `node:assert/strict`, `failureOf` Node's `assert.throws(fn, ...)` or `await assert.rejects(promise, ...)`.
-  - It also leaves cases made in a loop, an awaited line or a helper call between cases, a whole-file skip, and a backtick inside a template's placeholder (`a template literal nested in another template's placeholder`).
-  - And a constant or same-file alias one group declares and a later one reads (`<name>, a constant of an earlier group, read in a later one`).
-  - Its assertions become Node's checks: `assert(value, message)` is `assert.ok(value, message)`, `assertEq(actual, wanted, message)` is `assert.strictEqual(actual, wanted, message)`, and a file with either gains `const assert = require('node:assert/strict');` above the door's require.
-  - So a repo runs it, then converts by hand each file it lists. The mapping in full: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md).
-- The bin runs only `test`, `tools` and `convert`; any other verb exits 2 and names the global `workkit` command it belongs to.
-  - With the workkit plugin installed, the global `workkit tools` and `workkit convert` run the plugin's own copy of this bin at the repo root.
+- The bin runs only `test` and `tools`; any other verb exits 2 and names the global `workkit` command it belongs to.
+  - With the workkit plugin installed, the global `workkit tools` runs the plugin's own copy of this bin at the repo root.
 
 ## The run
 
@@ -55,8 +44,6 @@ npm i -D workkit-core
   - A suite's printed name is its path from the start folder, with `/` on every platform (`test/hooks/x.test.js`).
 - A suite named `*.serial.test.js` (`.mjs` and `.cjs` too) runs alone, after the parallel wave: the serial suites run one at a time, in sorted order, whatever the width `--pool` sets.
 - The runner runs Node suites and nothing else, and reads no list file. A case that must not run on a machine skips itself in its own suite.
-  - A `test/lib/serial.js` left in the repo stops the run before any suite, exit 1: `test/lib/serial.js is no longer read: name a suite *.serial.test.js to run it alone`.
-  - A `test/lib/skip.js` does the same: `test/lib/skip.js is no longer read: skip a case in its own suite`.
 - A path after `--` is read from the start folder too, a `\` in it read as `/`: a suite file, or a folder naming every suite under it by the bare run's rule.
   - A folder named beside a path inside it steps aside, so only the inner path's suites run: `workkit test dist-test dist-test/a.test.js` runs `dist-test/a.test.js` alone, whatever the order, for a tracked folder or a git-ignored one at any depth.
     - So `npm test -- <file>` narrows a test script that names a folder (`"test": "<build> && workkit test dist-test"`).

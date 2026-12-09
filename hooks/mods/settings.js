@@ -96,9 +96,6 @@ export const STATE_DIR = '.workkit/state';
 /** The session queue file, from the repo root. */
 export const SESSION_FILE = `${STATE_DIR}/session.md`;
 
-/** Where the layout before the add-ons kept the session file, which the heal moves to SESSION_FILE. */
-export const OLD_SESSION_FILE = `${ADDONS_DIR}/session.md`;
-
 // The three files read and walked once: mergedView's answer, a promise of it
 // when `read` is async.
 const walk = (read, { kit, root, user }) => {

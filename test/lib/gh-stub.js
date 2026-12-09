@@ -36,11 +36,11 @@ const writeGh = (binDir, spec) => writeAnswered(binDir, 'gh', spec);
 
 /**
  * A `gh` on its own bin folder answering `issue view <N> --json <field>` with `{ <field>: issues[N] }`
- * (an unknown number exits 1) and, given `list`, every `issue list` with that array whatever its flags;
+ * (an unknown number exits 1, NO_ISSUE on stderr) and, given `list`, every `issue list` with that array whatever its flags;
  * given `lists`, an `issue list` answers per repo instead (`-R`/`--repo`, else the folder's origin, keyed
  * by its last path segment, `repo` for FIXTURE_ORIGIN; `[]` for any other repo). `field` is the JSON field
  * the fixture fills (`comments`, `body`); `list` is shaped like gh's (`[{ number, labels: [{ name }] }]`);
- * `fails`: every view (and list) exits 1 with a line on stderr, as an offline gh does; `env`: variable
+ * `fails`: every view (and list) exits 1 with OFFLINE on stderr, as an offline gh does; `env`: variable
  * names each call records, read by `ghEnvs`; `api`: `gh api` answers by `<METHOD> <route>`, each
  * `{ status, body }` or `{ pages }` (`answerApi`, gh-stub-answers.js), kept in `<dir>/api.json` and read on every call.
  * @param {{field?: string, issues?: object, list?: object[], lists?: object, fails?: boolean, env?: string[], api?: object}} [opts]

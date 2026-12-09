@@ -1,13 +1,15 @@
 // Tests for safety:ship-guard's shipGuardVerdict({ kind, held, root, cloud, agentOk }) in hooks/mods/ship-guard.js:
 // a commit or a push goes through with no pass file, under a ship that covers its repo, or on its own one-time word,
 // and is refused otherwise; a commit the owner's agent:ok covers is granted. settleShipPass: a spend lets its call
-// through only when its own edit used the word up. The wiring, a real commit and push in git's own hooks:
+// through only when its own edit used the word up; shipGuardOf keeps the deny for a Fixes issue gh cannot
+// answer for, naming gh's reason. The wiring, a real commit and push in git's own hooks:
 // test/scripts/githooks.test.js.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mods, passFacts, chainFacts } = require('../lib/mods-inputs');
 const { NOT_WRITTEN, USED_FIRST } = require('../lib/ship-pass');
+const { OFFLINE } = require('../lib/gh-stub-answers');
 
 const verdict = ({
   kind = 'commit', held, root = '/a', cloud = false, agentOk = false,
@@ -89,5 +91,13 @@ describe('ship-guard: the owner\'s agent:ok', () => {
   test('case 21: a commit no word covers whose issues all carry agent:ok is granted; a push never is', () => {
     assert.deepStrictEqual(verdict({ kind: 'commit', held: '', agentOk: true }), { grant: true }, 'a commit over an empty pass');
     denied(verdict({ kind: 'push', held: '', agentOk: true }), 'a push over an empty pass with agentOk');
+  });
+
+  test("a Fixes issue gh cannot answer for keeps the commit refused, its line naming gh's reason", async () => {
+    const { facts, root } = chainFacts('ship', '');
+    const issueView = async () => ({ text: null, why: OFFLINE });
+    const r = await mods('ship-guard').shipGuardOf(facts, { kind: 'commit', root, message: 'fix: a thing\n\nFixes #4\n', issueView });
+    const lines = denied(r, 'a commit over an empty pass with #4 unread').split('\n');
+    assert.strictEqual(lines.pop(), `ship-guard: could not read issue #4 (${OFFLINE}), so its agent:ok label could not be checked.`, `the last line, got: ${lines}`);
   });
 });

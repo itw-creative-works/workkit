@@ -170,7 +170,7 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     assert.strictEqual(mine[1].closedDay, 4, 'and what the day closed');
 
     const home = mkTmp('app-history-');
-    fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ version: 1, site: { repo: 'owner/private-home' } }));
+    fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ site: { repo: 'owner/private-home' } }));
     const theirs = apiHistory.briefHistory({
       workflowHome: home,
       exec: () => JSON.stringify({ data: { repository: { discussions: { nodes } } } }),
@@ -214,7 +214,7 @@ describe('tower/app: github - the roster, the brief and the summaries', () => {
     assert.strictEqual(mine[0].url, 'https://github.com/owner/private-home/discussions/9', 'and each one links back to the post');
 
     const home = mkTmp('app-documents-');
-    fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ version: 1, site: { repo: 'owner/private-home' } }));
+    fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ site: { repo: 'owner/private-home' } }));
     const theirs = apiDocuments.documentsFrom(apiHistory.readDiscussions({
       workflowHome: home,
       exec: () => JSON.stringify({ data: { repository: { discussions: { nodes } } } }),

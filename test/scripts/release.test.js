@@ -16,7 +16,6 @@ const {
 const { mods } = require('../lib/mods-inputs');
 const { skipWithoutNpm, npmEnv } = require('../lib/core-repo');
 const { writeGh } = require('../lib/gh-stub');
-const { OLD_CHECKS } = require('../lib/checks-template');
 const { lintText } = require('../../workflow/changelog/lint');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'ship', 'release.js');
@@ -677,19 +676,14 @@ describe('release', { skip: skipWithoutNpm() }, () => {
 
   describe('release: a checks caller not committed', () => {
     const CALLER = '.github/workflows/workkit-checks.yml';
-    const RETIRED = '.github/workflows/checks.yml';
     const CHECKS = 'name: workkit checks\non:\n  push:\n    branches: [main]\njobs:\n  checks:\n    uses: itw-creative-works/workkit/.github/workflows/ci.yml@main\n';
-    // The caller at its old name, and a checks.yml of the repo's own, carrying no caller.
-    const OLD_CALLER = CHECKS.replace('name: workkit checks', 'name: checks');
-    const OWN_SUITE = 'name: checks\non:\n  push:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n';
     const RELEASE_JOB = '  release:\n    uses: o/r/.github/workflows/release.yml@main\n';
-    const pending = (...paths) => `release: changes to ${paths.join(', ')} are not committed; commit the caller before the release commit; nothing was written.`;
-    const PENDING = pending(CALLER);
+    const PENDING = `release: changes to ${CALLER} are not committed; commit the caller before the release commit; nothing was written.`;
     const WRITTEN = ['CHANGELOG.md', 'package.json', 'package-lock.json', PLUGIN_FILE];
 
-    /** A repo with every version file, the caller committed unless `committed` is false, and any `more` files. */
-    const callerRepo = (committed = true, more = {}) => mkRepo({
-      plugin: PLUGIN, files: { 'package-lock.json': LOCK, ...(committed ? { [CALLER]: CHECKS } : {}), ...more },
+    /** A repo with every version file, the caller committed unless `committed` is false. */
+    const callerRepo = (committed = true) => mkRepo({
+      plugin: PLUGIN, files: { 'package-lock.json': LOCK, ...(committed ? { [CALLER]: CHECKS } : {}) },
     });
     const bytes = (dir) => WRITTEN.map((f) => fs.readFileSync(path.join(dir, f)));
     const writeCaller = (dir) => {
@@ -697,10 +691,10 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       fs.writeFileSync(path.join(dir, CALLER), `${CHECKS}${RELEASE_JOB}`);
     };
 
-    /** The refusal (`line`, the caller's by default), and the CHANGELOG and every version file byte for byte as before. */
-    const assertPending = (dir, args, line = PENDING) => {
+    /** The refusal, and the CHANGELOG and every version file byte for byte as before. */
+    const assertPending = (dir, args) => {
       const before = bytes(dir);
-      assertRefused(dir, release(dir, args), line);
+      assertRefused(dir, release(dir, args), PENDING);
       bytes(dir).forEach((b, i) => assert.ok(b.equals(before[i]), `${WRITTEN[i]} byte for byte as it was`));
     };
 
@@ -727,37 +721,6 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       writeCaller(dir);
       assertPending(dir, ['1.3.0', '--dry-run']);
       cleanup(dir);
-    });
-
-    test('the old caller removed, alone and beside a changed workkit-checks.yml: the refusal names each pending path', () => {
-      const alone = callerRepo(true, { [RETIRED]: OLD_CALLER });
-      fs.rmSync(path.join(alone.dir, RETIRED));
-      assertPending(alone.dir, ['1.3.0'], pending(RETIRED));
-      const both = callerRepo(false, { [RETIRED]: OLD_CALLER });
-      git(both.dir, 'rm', '-q', RETIRED);
-      writeCaller(both.dir);
-      assertPending(both.dir, ['1.3.0'], pending(CALLER, RETIRED));
-      cleanup(alone.dir); cleanup(both.dir);
-    });
-
-    test('the kit\'s suite from before the caller removed: the refusal names it', () => {
-      const { dir } = callerRepo(true, { [RETIRED]: OLD_CHECKS });
-      fs.rmSync(path.join(dir, RETIRED));
-      assertPending(dir, ['1.3.0'], pending(RETIRED));
-      cleanup(dir);
-    });
-
-    test('a checks.yml of the repo\'s own changed or removed, the caller committed: it releases', () => {
-      for (const [what, change] of [
-        ['changed', (dir) => fs.appendFileSync(path.join(dir, RETIRED), '# a note\n')],
-        ['removed', (dir) => fs.rmSync(path.join(dir, RETIRED))],
-      ]) {
-        const { dir } = callerRepo(true, { [RETIRED]: OWN_SUITE });
-        change(dir);
-        const res = release(dir, ['1.3.0']);
-        assert.strictEqual(res.code, 0, `${what}: exit 0 (stderr: ${res.stderr})`);
-        cleanup(dir);
-      }
     });
 
     test('a committed caller with no change: it releases', () => {

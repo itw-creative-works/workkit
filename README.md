@@ -103,7 +103,7 @@ claude
 
 ### Skills
 
-- `workkit:feature` · `workkit:interview` · `workkit:diagnose` · `workkit:review` · `workkit:triage` · `workkit:status` · `workkit:checkpoint` · `workkit:migrate` · `workkit:ship`.
+- `workkit:feature` · `workkit:interview` · `workkit:diagnose` · `workkit:review` · `workkit:triage` · `workkit:status` · `workkit:checkpoint` · `workkit:ship`.
 - Each is one `SKILL.md` of bullets.
 
 ## Requirements

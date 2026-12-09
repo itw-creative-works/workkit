@@ -1,7 +1,7 @@
 // A scratch workflow home, where every marker and record lives, a HOME's cache
-// and its proof run folders, and a file or run folder aged by its mtime for the
-// sweeps. Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker,
-// review-covers, detach, records, proof-dir, red-proof, red-proof --head and prove suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
+// and its proof run folders (unlocked after a case that locked one), and a file or
+// run folder aged by its mtime for the sweeps. Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker,
+// review-covers, detach, records, proof-dir, red-proof, red-proof --head, prove and publish-plan suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -75,6 +75,19 @@ const runFolders = (home) => {
 };
 
 /**
+ * Each run folder's `copy/node_modules` under proofBase(home) made writable
+ * again, after a case whose command took the write permission off it, so its
+ * scratch can be removed.
+ * @param {string} home - the HOME, native
+ */
+const unlockRuns = (home) => {
+  for (const name of runFolders(home)) {
+    const held = path.join(proofBase(home), name, 'copy', 'node_modules');
+    if (fs.existsSync(held)) fs.chmodSync(held, 0o755);
+  }
+};
+
+/**
  * A run folder `name` under proofBase(home) holding the empty file `rel`,
  * it and every folder from it up to the run folder last changed <days> days back.
  * @param {string} home - the HOME, native
@@ -90,5 +103,5 @@ const plantRun = (home, name, days, rel = 'copy/left.js') => {
 };
 
 module.exports = {
-  scratchWorkflowHome, daysAgo, agedFile, homeOf, cacheBase, proofBase, runFolders, plantRun,
+  scratchWorkflowHome, daysAgo, agedFile, homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun,
 };

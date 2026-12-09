@@ -11,8 +11,9 @@ const { readArgv, isCall, fmtCalls } = require('../../lib/argv-log');
 const { stubToolJs, jsPath, RUN_JS } = require('../../lib/platform');
 const {
   WORKFLOW_DIR, cleanup, recordCall, mkWorld, skipWithoutPty, runCli, seedSettings, inNode, mkKit, SLUG,
-  HOME, mkHomeWorld,
+  HOME, mkHomeWorld, NO_OAUTH, setRefusal,
 } = require('./helpers');
+const { OFFLINE, RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
 
 // Fictional values with no vendor's prefix: a committed credential-shaped
 // literal trips push protection for everyone who clones the repo. What is
@@ -71,9 +72,17 @@ describe('workkit setup: the cloud secrets', () => {
     const world = mkHomeWorld();
     const { kit, script } = mkKit(SLUG);
     const { out } = runCli(world, ['setup'], { script });
-    assert.match(out, new RegExp(`secrets: ${HOME}'s secrets could not be read`), `it says it could not read them, got: ${out}`);
+    assert.ok(out.includes(`secrets: ${HOME}'s secrets could not be read: ${RETURNED_NOTHING}`), `it says it could not read them, and why, got: ${out}`);
     assert.doesNotMatch(out, /is not set/, `and claims nothing about what is on the repo, got: ${out}`);
     cleanup(world.root); cleanup(kit);
+  });
+
+  test("a listing gh refuses is a skip ending on gh's reason", () => {
+    const world = mkHomeWorld({ secretsFails: OFFLINE });
+    const { said } = inNode(world, { file: 'workkit/secrets.js', fn: 'secretsReport', args: ['doctor'] });
+    assert.ok(said.includes(`secrets: ${HOME}'s secrets could not be read: ${OFFLINE}`), `gh's reason, got: ${said}`);
+    assert.doesNotMatch(said, /is not set/, `and claims nothing about what is on the repo, got: ${said}`);
+    cleanup(world.root);
   });
 
   test('without a terminal, an absent Claude token gets the two commands, never a mint', () => {
@@ -106,6 +115,16 @@ describe('workkit setup: the cloud secrets', () => {
     assert.match(out, /left as it is/, `an empty answer is a no, got: ${out}`);
     assert.ok(!world.claudeCalls().some((c) => isCall(c, 'setup-token')), 'nothing was minted');
     assert.strictEqual(world.secretStdin('CLAUDE_CODE_OAUTH_TOKEN'), undefined, 'and no secret was written');
+    cleanup(world.root);
+  });
+
+  test("a mint gh refuses to write warns on gh's reason before the by-hand command", { skip: skipWithoutPty() }, () => {
+    const world = mkWorld({ claudeToken: MINTED });
+    const { said } = inNode(world, {
+      file: 'workkit/secrets.js', fn: 'offerClaudeToken', args: [HOME, 'is not set'], kit: { ...AT_KIT, secrets: { claude: 'GITHUB_MINT' } }, input: 'y\n',
+    });
+    assert.ok(said.includes(`secrets: GITHUB_MINT could not be written to ${HOME}: ${setRefusal('GITHUB_MINT')}; run`), `gh's reason before the fix, got: ${said}`);
+    assert.strictEqual(world.secretStdin('GITHUB_MINT'), undefined, 'and nothing was written');
     cleanup(world.root);
   });
 
@@ -187,12 +206,28 @@ describe('workkit setup: the cloud secrets', () => {
       file: 'workkit/secrets.js', fn: 'pushHomeToken', args: [HOME], kit,
     });
     const refused = push({ secrets: { home: 'GITHUB_TOKEN' } });
-    assert.match(refused.said, /GITHUB_TOKEN could not be written/, `a leading GITHUB_ is refused: ${refused.said}`);
+    assert.ok(refused.said.includes(`GITHUB_TOKEN could not be written to ${HOME}: ${setRefusal('GITHUB_TOKEN')}; run`), `a leading GITHUB_ is refused, on gh's reason before the fix: ${refused.said}`);
     assert.strictEqual(world.secretStdin('GITHUB_TOKEN'), undefined, 'and nothing was written under it');
 
     const shipped = push({});
     assert.match(shipped.said, /WORKKIT_GITHUB_TOKEN is set on/, `a name that merely contains it lands: ${shipped.said}`);
     assert.strictEqual(world.secretStdin('WORKKIT_GITHUB_TOKEN'), LOGIN_TOKEN, 'with the value on stdin');
+    cleanup(world.root);
+  });
+
+  test('a `gh auth token` gh refuses leaves the token unset, on a line ending on gh\'s reason before the fix', () => {
+    const world = mkHomeWorld({ authTokenFails: NO_OAUTH });
+    const { said } = inNode(world, { file: 'workkit/secrets.js', fn: 'pushHomeToken', args: [HOME] });
+    assert.ok(said.includes(`secrets: WORKKIT_GITHUB_TOKEN is not set on ${HOME} and \`gh auth token\` gave no token: ${NO_OAUTH}; run \`gh auth login\``), `gh's reason before the fix, got: ${said}`);
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `and nothing was written: ${fmtCalls(world.ghCalls())}`);
+    cleanup(world.root);
+  });
+
+  test('a `gh auth token` that succeeds with nothing says it returned nothing, never a cause gh did not give', () => {
+    const world = mkHomeWorld();
+    const { said } = inNode(world, { file: 'workkit/secrets.js', fn: 'pushHomeToken', args: [HOME] });
+    assert.ok(said.includes(`secrets: WORKKIT_GITHUB_TOKEN is not set on ${HOME} and \`gh auth token\` gave no token: ${RETURNED_NOTHING}; run \`gh auth login\``), `the empty answer named as such, got: ${said}`);
+    assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'set')), `and nothing was written: ${fmtCalls(world.ghCalls())}`);
     cleanup(world.root);
   });
 

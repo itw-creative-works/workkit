@@ -17,6 +17,7 @@ const { recordArgvJs, readArgv, isCall, eqArgv, fmtCalls } = require('../lib/arg
 const { ciLockPath, suiteLogPath } = require('../lib/suite-record');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'ship', 'watch.js');
+const PAUSE = path.join(__dirname, '..', '..', 'workflow', 'lib', 'pause.js');
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 const OTHER_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
 const LIST_ARGV = ['run', 'list', '--commit', SHA, '--json', 'databaseId,name,status,conclusion,url'];
@@ -32,7 +33,7 @@ const runRow = (id, name) => ({
  * and a `gh` stub answering from fixtures. `runs` is the list `gh run list` answers once it answers anything,
  * after `empty` empty answers; `red` the run ids whose watch exits 1; `views` and `logs` a run id's
  * `--json conclusion,jobs` answer and `--log-failed` text; `down` the run ids whose watch AND view fail the
- * way an unreachable GitHub does; `listFails` a `gh run list` that fails, and `listRaw` one that answers that
+ * way an unreachable GitHub does; `listFails` a `gh run list` that fails (a string: its stderr), and `listRaw` one that answers that
  * text instead of a list. `watches` gives a run id one exit code per watch, the last repeated, a failing one
  * with GitHub's 502 on stderr; `viewFails` the run ids whose `--json` view fails with it. `prs` is what
  * `gh pr list` answers, `prFails` one that fails, `prRaw` one that answers that text instead. `watchSleep`
@@ -59,7 +60,7 @@ const makeWorld = ({
 
   fs.writeFileSync(path.join(fx, 'list.json'), listRaw === null ? JSON.stringify(runs) : listRaw);
   fs.writeFileSync(path.join(fx, 'list.empty'), String(empty));
-  if (listFails) fs.writeFileSync(path.join(fx, 'list.fail'), '');
+  if (listFails) fs.writeFileSync(path.join(fx, 'list.fail'), listFails === true ? 'HTTP 401: Bad credentials\n' : listFails);
   fs.writeFileSync(path.join(fx, 'pr.json'), prRaw === null ? JSON.stringify(prs) : prRaw);
   if (prFails) fs.writeFileSync(path.join(fx, 'pr.fail'), '');
   if (watchSleep !== null) fs.writeFileSync(path.join(fx, 'watch-sleep'), String(watchSleep));
@@ -98,14 +99,14 @@ const makeWorld = ({
     '};',
     "const BAD_GATEWAY = 'HTTP 502: Bad Gateway\\nwhile reading the annotations\\n';",
     "if (command === 'run list') {",
-    "  if (fs.existsSync(at('list.fail'))) fail('HTTP 401: Bad credentials\\n');",
+    "  if (fs.existsSync(at('list.fail'))) fail(fs.readFileSync(at('list.fail'), 'utf8'));",
     "  else if (counted('list.count') <= Number(fs.readFileSync(at('list.empty'), 'utf8'))) process.stdout.write('[]\\n');",
     "  else cat('list.json');",
     "} else if (command === 'run watch') {",
     '  drain();',
     '  fs.writeFileSync(at(`watch-${argv[2]}.pid`), String(process.pid));',
     "  if (fs.existsSync(at('watch-sleep'))) {",
-    "    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(fs.readFileSync(at('watch-sleep'), 'utf8')) * 1000);",
+    `    require(${JSON.stringify(PAUSE)}).pause(Number(fs.readFileSync(at('watch-sleep'), 'utf8')));`,
     '  }',
     '  process.stdout.write(`watching ${argv[2]}\\n`);',
     "  if (fs.existsSync(at(`down-${argv[2]}`))) process.stderr.write('error connecting to api.github.com\\n');",
@@ -629,6 +630,14 @@ describe('ship watch: refusals', () => {
     assert.ok(shown.includes('HTTP 401: Bad credentials'), 'carrying what gh said');
     assert.strictEqual(shown.trim().split('\n').length, 1, 'one line');
     assert.strictEqual(listCalls(w).length, 1, 'not retried: a failure is not an empty list');
+    cleanup(w.dir);
+  });
+
+  test('a failing `gh run list` whose stderr opens on a blank line names gh failed, never an empty cause', async () => {
+    const w = makeWorld({ listFails: '\n' });
+    const r = runWatch(w, [SHA]);
+    assert.strictEqual(r.code, 4, 'exit 4');
+    assert.strictEqual(answered(r), `ci-watch: gh run list --commit ${SHA} failed: gh failed\n`, 'the one gh line');
     cleanup(w.dir);
   });
 

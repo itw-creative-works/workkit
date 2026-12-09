@@ -19,6 +19,7 @@ const { spin } = require('../lib/spin');
 const { opener } = require('../lib/flows');
 const { nativePath } = require('../lib/platform');
 const { chomp } = require('../../hooks/mods/text.js');
+const { boundedGh, readWhy } = require('../../hooks/mods/gh.js');
 const { homeMissing } = require('./kit');
 const { settingsOf } = require('./site');
 const {
@@ -60,10 +61,16 @@ const settingsUrl = (kit, slug) => {
   return `https://${owner}.github.io/${name}/settings`;
 };
 
-/** One bounded `gh api <route> --jq <filter>` under its wait line, its stdout as `$(...)` takes it. */
+/**
+ * One bounded `gh api <route> --jq <filter>` under its wait line, in the heal's
+ * read shape: `text` its stdout as `$(...)` takes it, `stderr` gh's for readWhy,
+ * the bound's own line for a read cut off at it (boundedGh).
+ * @returns {Promise<{ok: boolean, text: string, stderr: string}>}
+ */
 const ghRead = async (kit, message, route, filter) => {
-  const read = await spin(message, () => bounded('gh', ['api', route, '--jq', filter], { bound: kit.secrets.timeout * 1000, env: kit.env }), { line: false });
-  return chomp(read.stdout);
+  const bound = kit.secrets.timeout * 1000;
+  const read = boundedGh(await spin(message, () => bounded('gh', ['api', route, '--jq', filter], { bound, env: kit.env }), { line: false }), bound);
+  return { ok: read.ok, text: chomp(read.stdout), stderr: read.stderr };
 };
 
 /**
@@ -76,14 +83,15 @@ const pagesServed = async (kit, slug, sha, url) => {
   let waited = 0;
   let blanks = 0;
   for (;;) {
-    const latest = await ghRead(kit, 'reading the latest Pages build', `repos/${slug}/pages/builds/latest`, '[.status, .commit] | @tsv');
+    const read = await ghRead(kit, 'reading the latest Pages build', `repos/${slug}/pages/builds/latest`, '[.status, .commit] | @tsv');
+    const latest = read.text;
     const status = latest.split('\t')[0];
     const commit = latest.slice(latest.lastIndexOf('\t') + 1);
     // Any status, `building` included, resets the count.
     if (!latest) {
       blanks += 1;
       if (blanks >= BLANKS_LIMIT) {
-        skip(`site: three reads of ${slug}'s latest Pages build came back with nothing, so the token was not handed over; Pages may be off (https://github.com/${slug}/settings/pages) or unreachable; open ${url} and paste \`gh auth token\` on its Settings page`);
+        skip(`site: three reads of ${slug}'s latest Pages build came back with nothing, so the token was not handed over: ${readWhy(read)}; Pages may be off (https://github.com/${slug}/settings/pages) or unreachable; open ${url} and paste \`gh auth token\` on its Settings page`);
         return false;
       }
     } else {
@@ -175,17 +183,19 @@ const handoverToken = async (kit) => {
   }
   // The commit the publish pushed: waiting on any build would hand the token to whatever Pages serves.
   const { PAGES_BRANCH } = require('../home/options');
-  const sha = await ghRead(kit, `reading ${PAGES_BRANCH} on ${slug}`, `repos/${slug}/git/ref/heads/${PAGES_BRANCH}`, '.object.sha');
+  const head = await ghRead(kit, `reading ${PAGES_BRANCH} on ${slug}`, `repos/${slug}/git/ref/heads/${PAGES_BRANCH}`, '.object.sha');
+  const sha = head.text;
   if (!sha) {
-    skip(`site: ${slug}'s ${PAGES_BRANCH} head could not be read, so there is no publish to wait for; open ${url} and paste \`gh auth token\` on its Settings page`);
+    skip(`site: ${slug}'s ${PAGES_BRANCH} head could not be read, so there is no publish to wait for: ${readWhy(head)}; open ${url} and paste \`gh auth token\` on its Settings page`);
     return 0;
   }
   info('site: waiting for GitHub Pages to serve the publish');
   if (!await pagesServed(kit, slug, sha, url)) return 0;
 
-  const token = ghAuthToken(kit);
+  const login = ghAuthToken(kit);
+  const token = login.text;
   if (!token) {
-    skip(`site: \`gh auth token\` returned nothing, so there was no token to hand over; run \`gh auth login\`, then open ${url} and paste it on the Settings page`);
+    skip(`site: \`gh auth token\` gave no token, so there was none to hand over: ${readWhy(login)}; run \`gh auth login\`, then open ${url} and paste it on the Settings page`);
     return 0;
   }
   // A gh token is URL-safe as it stands; anything else is not escaped on a guess.

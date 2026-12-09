@@ -25,6 +25,7 @@ const { sayAs } = require('../lib/say');
 const { listensTo } = require('./triggers');
 const { parseJson, isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
+const { ghSaid } = require('../../hooks/mods/gh.js');
 
 const USAGE = [
   'usage: workkit ship watch <sha>',
@@ -111,7 +112,7 @@ const stepsOf = (sha, aborted) => {
   // The sha's runs; gh failing, or answering anything but a run list, is exit 4.
   const listRuns = async () => {
     const res = await ask(['run', 'list', '--commit', sha, '--json', 'databaseId,name,status,conclusion,url']);
-    if (res.code !== 0) stop(4, `gh run list --commit ${sha} failed: ${firstLine(res.err)}`);
+    if (res.code !== 0) stop(4, `gh run list --commit ${sha} failed: ${ghSaid({ stderr: res.err })}`);
     const list = parseJson(res.out);
     if (!Array.isArray(list) || !list.every(isRow)) stop(4, `gh run list --commit ${sha} answered no run list: ${firstLine(res.out)}`);
     return list.map((row) => ({ id: textOf(row?.databaseId), name: textOf(row?.name), url: textOf(row?.url) }));
@@ -135,7 +136,7 @@ const stepsOf = (sha, aborted) => {
     const name = currentBranch(root);
     if (name === null || headSha(root) !== sha) return '';
     const res = await ask(['pr', 'list', '--head', name, '--state', 'open', '--json', 'number,url', '--limit', '1']);
-    if (res.code !== 0) stop(4, `gh pr list --head ${name} failed: ${firstLine(res.err)}`);
+    if (res.code !== 0) stop(4, `gh pr list --head ${name} failed: ${ghSaid({ stderr: res.err })}`);
     const list = parseJson(res.out);
     if (!Array.isArray(list) || (list.length > 0 && !isRow(list[0]))) stop(4, `gh pr list --head ${name} answered no PR list: ${firstLine(res.out)}`);
     return textOf(list[0]?.number);
@@ -162,7 +163,7 @@ const stepsOf = (sha, aborted) => {
       const view = await ask(['run', 'view', id, '--json', 'conclusion,jobs']);
       shown = view.code === 0 ? parseJson(view.out) : null;
       if (isPlain(shown) && textOf(shown.conclusion) !== '') break;
-      const error = firstLine(`${watched.err}${view.err}`);
+      const error = ghSaid({ stderr: `${watched.err}${view.err}` });
       if (attempt >= tries) stop(4, `gh run watch ${id} failed: ${error}`);
       say(`gh run watch ${id} failed: ${error}; watching again (${attempt + 1} of ${tries})`);
       await pause();

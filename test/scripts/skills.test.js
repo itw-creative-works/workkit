@@ -1,4 +1,4 @@
-// Skills parity: the nine workflow skills ship here, each folder's name is the
+// Skills parity: the eight workflow skills ship here, each folder's name is the
 // frontmatter name (plugin namespacing supplies the `workkit:` prefix), and
 // nothing that ships still points at the dotfiles they came from.
 const path = require('path');
@@ -11,7 +11,7 @@ const SKILLS_DIR = path.join(REPO, 'skills');
 const AGENTS_DIR = path.join(REPO, 'agents');
 const BRIEFS_DIR = path.join(REPO, 'briefs');
 
-const SKILLS = ['feature', 'interview', 'diagnose', 'review', 'triage', 'status', 'checkpoint', 'migrate', 'ship'];
+const SKILLS = ['feature', 'interview', 'diagnose', 'review', 'triage', 'status', 'checkpoint', 'ship'];
 
 const frontmatterField = (file, field) => {
   const text = fs.readFileSync(file, 'utf8');
@@ -35,7 +35,7 @@ const skillFolders = () =>
     .map((e) => e.name)
     .sort();
 
-describe('skills: the nine folders', () => {
+describe('skills: the eight folders', () => {
   for (const name of SKILLS) {
     test(`${name}/SKILL.md exists and its frontmatter name matches the folder`, () => {
       const file = path.join(SKILLS_DIR, name, 'SKILL.md');

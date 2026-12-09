@@ -17,8 +17,6 @@ const CODE = 'Change tracker: uncommitted code changes detected.'
 const ENTRIES = 'Change tracker: unfiled entries detected.'
 const FINDINGS_OFF = 'FINDINGS: findings.file is off. Build a finding that belongs to the issue in hand into it; say every other finding in chat under **🧭 Findings**, one bullet each in the cold-reader line, for the owner to answer file or drop. File nothing on your own.'
 const FINDINGS_ON = 'FINDINGS: findings.file is on. File each finding outside the issue in hand as a `status:inbox` issue and print the `Filed:` trail for what you filed. If GitHub cannot be reached, put the finding in chat and stop there. The owner decides.'
-const BOARD = "BOARD: PROGRESS.md still exists in this repo. Migrate it to issues (recipe: the workkit plugin's docs/project-state.md § Migration), then delete the file. Until that happens, keep it true this turn."
-const INBOX = (n: number) => `INBOX: ${n} unfiled entries in ${REPO}/INBOX.md. Surface the count to the user and offer the workkit:triage skill. Filing stays deliberate: never empty the inbox as a side effect.`
 const SCRATCH = (n: number) => `SCRATCH: ${n} unfiled entries in ${REPO}/.workkit/capture.md. Surface the count and offer the workkit:triage skill. Filing stays deliberate: never drain the local capture file as a side effect.`
 const DIFF = (to: string) => `diff --git a/app.js b/app.js\n--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-one\n+${to}\n`
 
@@ -210,23 +208,6 @@ describe('classic.PostToolUse Bash: docs:change-tracker, the gathering', () => {
   test('findings.file true in the global file: the status:inbox line with the Filed trail', async ($, on) => {
     const w = world(on, { files: { '/w/home/.workkit/settings.json': JSON.stringify({ findings: { file: true } }) } })
     expect(await parked($, w)).toContain(FINDINGS_ON)
-  })
-
-  test('the board reminder rides along only while PROGRESS.md is present', async ($, on) => {
-    const w = world(on)
-    expect(await parked($, w)).not.toContain('BOARD:')
-    w.files.set(`${REPO}/PROGRESS.md`, '# PROGRESS\n')
-    w.diffs[REPO] = DIFF('six')
-    expect(await parked($, w)).toContain(BOARD)
-  })
-
-  test('a clean tree: unfiled INBOX entries counted, a header-only INBOX silent', async ($, on) => {
-    const w = world(on, { status: {}, diff: {}, files: { [`${REPO}/INBOX.md`]: '# INBOX\n> header line\n\nan idea\nanother note\n' } })
-    const nag = await parked($, w)
-    expect(nag?.startsWith(ENTRIES)).toBe(true)
-    expect(nag).toContain(INBOX(2))
-    w.files.set(`${REPO}/INBOX.md`, '# INBOX\n> Dump anything here.\n\n')
-    expect(await parked($, w)).toBeNull()
   })
 
   test('a clean tree: scratch entries counted, a header-only capture file silent', async ($, on) => {

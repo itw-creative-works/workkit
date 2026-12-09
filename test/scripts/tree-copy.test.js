@@ -2,10 +2,10 @@
 // copy equal to its source on every platform (links kept as links, modes and times kept, no
 // `cp` started); fillCopy, each package's node_modules a real folder of links to the live
 // repo's entries, a workspace link pointed into the copy; heldModules; worktreeAdd and
-// worktreeRemove on a real scratch repo, a removal under a git that deletes through links
-// keeping every file the copy's links reach; removeCopy of a copy that is itself a link. The whole copy a take makes (.git, every package's
-// node_modules and the kit's own paths left out) is test/hooks/workflow-snapshot.test.js's,
-// through the snapshot command.
+// worktreeRemove on a real scratch repo, its prune dropping a swept copy's entry, a removal under a git that deletes through links
+// keeping every file the copy's links reach, one whose link will not unlink removing nothing, and one with an unreadable folder skipping git;
+// removeCopy (workflow/lib/remove-copy.js) of a copy that is itself a link. The whole copy a take
+// makes is test/hooks/workflow-snapshot.test.js's, through the snapshot command.
 
 const fs = require('fs');
 const path = require('path');
@@ -17,8 +17,10 @@ const {
   IS_WINDOWS, homeEnv, samePath, skipWithoutFileLink, skipWithoutModes, stubToolJs, handOverJs, which, pathWith, spawnSync,
 } = require('../lib/platform');
 const { recordArgvJs, readArgv } = require('../lib/argv-log');
-const { throughJs } = require('../lib/link-follow');
+const { throughJs, followingRemoval } = require('../lib/link-follow');
 const { underEnv } = require('../lib/under-env');
+const { kitUnder } = require('../lib/kit-under');
+const { escapeRegex } = require('../../workflow/lib/regex');
 const { mkRepo } = require('../lib/git-repo');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
 
@@ -29,8 +31,9 @@ Object.assign(process.env, homeEnv(HOME, { WORKFLOW_HOME: path.join(HOME, '.work
 delete process.env.XDG_CONFIG_HOME;
 
 const {
-  copyTree, fillCopy, fillIgnored, heldModules, worktreeAdd, worktreeRemove, removeCopy,
+  copyTree, fillCopy, fillIgnored, heldModules, worktreeAdd, worktreeRemove,
 } = require('../../workflow/lib/tree-copy');
+const { removeCopy } = require('../../workflow/lib/remove-copy');
 
 /** A fresh empty folder to copy into. */
 const emptyDest = () => mkTmp('tree-copy-dest-');
@@ -239,6 +242,18 @@ describe('worktreeAdd and worktreeRemove', () => {
     assert.strictEqual(worktrees(w).length, 1, 'the list is back to one');
   });
 
+  test('remove that git does itself: the entry of a kept copy the sweep has removed since is pruned too, the list back to one', () => {
+    const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
+    const kept = path.join(mkTmp('tree-copy-wt-kept-'), 'copy');
+    const dest = path.join(mkTmp('tree-copy-wt-run-'), 'copy');
+    worktreeAdd(w.repo, kept);
+    worktreeAdd(w.repo, dest);
+    removeCopy(path.dirname(kept));
+    assert.strictEqual(worktreeRemove(w.repo, dest), true, 'git removed the copy itself');
+    assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
+    assert.strictEqual(worktrees(w).length, 1, `the swept copy's entry is pruned, the list back to one: ${worktrees(w)}`);
+  });
+
   test('add over a folder git refuses: no worktree, and the failure is said', () => {
     const w = mkRepo('tree-copy-wt-', { 'src/x.js': 'module.exports = 1;\n' });
     const dest = mkTmp('tree-copy-wt-taken-');
@@ -277,7 +292,7 @@ describe('worktreeAdd and worktreeRemove', () => {
       "if (args.includes('worktree') && args.includes('remove')) through(path.resolve(at >= 0 ? args[at + 1] : process.cwd(), args[args.length - 1]));",
       handOverJs(which('git')),
     ].join('\n'));
-    return { path: pathWith(bin), removes: () => readArgv(log).filter((argv) => argv.includes('worktree') && argv.includes('remove')) };
+    return { path: pathWith(bin), worktreeCalls: () => readArgv(log).filter((argv) => argv.includes('worktree')) };
   };
 
   /** A repo whose gitignored node_modules holds tiny/index.js, and `linked` ignored too. */
@@ -330,7 +345,7 @@ describe('worktreeAdd and worktreeRemove', () => {
     assert.strictEqual(fs.existsSync(dest), false, 'the copy is gone');
   });
 
-  test('remove of a copy whose link will not unlink: git is never asked to remove the worktree, and the live node_modules/tiny/index.js is kept', {
+  test('remove of a copy whose link will not unlink, under a removal that follows links: it throws naming the link, no git worktree call runs, the copy and the live node_modules/tiny/index.js stay', {
     skip: skipWithoutModes('a folder without write permission still lets its link go'),
   }, async () => {
     const w = liveRepo();
@@ -339,11 +354,34 @@ describe('worktreeAdd and worktreeRemove', () => {
     fs.chmodSync(held, 0o555);
     const git = followingGit();
     try {
-      await underEnv({ PATH: git.path }, () => worktreeRemove(w.repo, dest));
+      assert.throws(
+        () => kitUnder({ ...process.env, PATH: git.path, ...followingRemoval() }, 'tree-copy.js', 'worktreeRemove', [[w.repo, dest]]),
+        { message: new RegExp(`threw: could not unlink ${escapeRegex(path.join(held, 'tiny'))} in the copy$`) },
+        'the removal throws naming the link that would not go',
+      );
     } finally {
       fs.chmodSync(held, 0o755);
     }
-    assert.deepStrictEqual(git.removes(), [], 'no git worktree remove was run');
+    assert.deepStrictEqual(git.worktreeCalls(), [], 'no git worktree call was run');
+    assert.deepStrictEqual(fs.readdirSync(dest).sort(), ['.git', 'node_modules'], 'the copy is still there, whole');
+    assert.strictEqual(fs.readFileSync(TINY(w), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
+  });
+
+  test('remove of a copy holding a folder it cannot read, under a git that deletes through links: no throw, no git worktree remove, the prune runs, the live node_modules/tiny/index.js kept', {
+    skip: skipWithoutModes('a folder without read permission still reads'),
+  }, async () => {
+    const w = liveRepo();
+    const dest = await filledWorktree(w);
+    const blocked = path.join(dest, 'blocked');
+    fs.mkdirSync(blocked);
+    fs.chmodSync(blocked, 0o000);
+    const git = followingGit();
+    try {
+      await underEnv({ PATH: git.path }, () => assert.doesNotThrow(() => worktreeRemove(w.repo, dest), 'the unreadable folder ends no removal'));
+    } finally {
+      fs.chmodSync(blocked, 0o755);
+    }
+    assert.deepStrictEqual(git.worktreeCalls().map((argv) => argv.slice(-1)), [['prune']], 'the prune alone ran, no git worktree remove');
     assert.strictEqual(fs.readFileSync(TINY(w), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
   });
 });

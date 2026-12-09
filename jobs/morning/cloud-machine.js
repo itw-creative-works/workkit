@@ -18,7 +18,7 @@ const { homeSlug } = require('../../workflow/lib/settings');
 const { spin } = require('../../workflow/lib/spin');
 const { error } = require('../../workflow/lib/voice');
 const { writeWhole } = require('../../workflow/lib/write');
-const { WORKKIT_DIR } = require('../../workflow/user-dir');
+const { USER_REPOS_SEED, USER_SETTINGS_SEED, WORKKIT_DIR } = require('../../workflow/user-dir');
 const { publishBrief } = require('./brief-publish');
 const { compose, send } = require('./brief');
 const { chomp } = require('../../hooks/mods/text.js');
@@ -97,7 +97,7 @@ const cloudMachine = (run) => {
       return false;
     }
     fs.mkdirSync(run.wkDir, { recursive: true });
-    writeWhole(settings, `${JSON.stringify({ version: 1, site: { repo } }, null, 2)}\n`);
+    writeWhole(settings, `${JSON.stringify({ ...JSON.parse(USER_SETTINGS_SEED), site: { repo } }, null, 2)}\n`);
     note(`settings: wrote ${nativePath(settings)} for ${repo}`);
   }
   const home = homeSlug(run.wkDir);
@@ -112,7 +112,7 @@ const cloudMachine = (run) => {
   const slugs = listed.includes(home) ? listed : [...listed, home];
   const entries = checkoutsOf(run.wkDir, slugs);
   const repos = Object.fromEntries(entries.map((entry) => [entry, 'enabled']));
-  writeWhole(roster, `${JSON.stringify({ version: 1, repos }, null, 2)}\n`);
+  writeWhole(roster, `${JSON.stringify({ ...JSON.parse(USER_REPOS_SEED), repos }, null, 2)}\n`);
   note(`roster: ${entries.length} repos in ${nativePath(roster)}`);
   return true;
 };

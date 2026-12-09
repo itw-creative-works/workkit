@@ -20,7 +20,11 @@ const { skipWithoutNpm } = require('../lib/core-repo');
 const { coreBin } = require('../lib/workkit-bin');
 const { linesOf } = require('../lib/run-lists');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
-const { homeOf, proofBase, runFolders, plantRun } = require('../lib/workflow-home');
+const {
+  homeOf, proofBase, runFolders, unlockRuns, plantRun, daysAgo,
+} = require('../lib/workflow-home');
+const { kitUnder } = require('../lib/kit-under');
+const { followingRemoval } = require('../lib/link-follow');
 const {
   SCRIPT, FOR_NODE, mkWorld, runScript, TEST_OF, LIVE_TEST_OF, lines, field, cleanup, assertNoWorktree, liveState, assertRestored,
 } = require('../lib/red-proof-world');
@@ -1336,6 +1340,42 @@ describe('proof red --live', () => {
     cleanup(w.dir);
   });
 
+  test('--live --head whose run folder holds a link that will not unlink: green, exit 1, the kept line, the file back, the kept folder holds no live/ and the sweep takes it a day on', {
+    skip: skipWithoutModes('a folder without write permission still lets its link go'),
+  }, () => {
+    const w = mkWorld();
+    w.write('src/x.js', 'module.exports = 2;\n');
+    const before = liveState(w, 'src/x.js');
+    const outside = path.join(w.dir, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'a.txt'), 'a\n');
+    // The command leaves a link in a folder of the run folder it then locks, and passes.
+    const command = [
+      "const fs = require('fs'), path = require('path');",
+      "const locked = path.join(path.dirname(process.env.WORKKIT_TEST_SUMMARY), 'locked');",
+      'fs.mkdirSync(locked);',
+      `fs.symlinkSync(${jsPath(outside)}, path.join(locked, 'l'), 'dir');`,
+      'fs.chmodSync(locked, 0o555);',
+    ].join(' ');
+    const res = runScript(w, ['--live', '--head', 'src/x.js', '--', 'node', '-e', command]);
+    const runs = runFolders(homeOf(w));
+    const run = runs.length === 1 ? path.join(proofBase(homeOf(w)), runs[0]) : null;
+    if (run !== null) fs.chmodSync(path.join(run, 'locked'), 0o755);
+    const { code, out, err } = res;
+    assert.strictEqual(code, 1, `exit 1: ${out}${err}`);
+    assert.strictEqual(runs.length, 1, `the run folder is kept: ${err}`);
+    assert.deepStrictEqual(lines(err).filter((l) => l.includes(' is kept')), [
+      `red-proof: could not unlink ${path.join(run, 'locked', 'l')} in the copy (EACCES); ${run} is kept`,
+    ], `one kept line: ${err}`);
+    assertRestored(w, 'src/x.js', before);
+    assert.deepStrictEqual(fs.readdirSync(run).filter((name) => name === 'live'), [], 'the kept folder holds no live/');
+    fs.utimesSync(run, daysAgo(2), daysAgo(2));
+    kitUnder(w.env, 'proof-dir.js', 'proofDir', [[]]);
+    assert.strictEqual(fs.existsSync(run), false, 'the sweep removed the kept folder a day on');
+    assert.strictEqual(fs.readFileSync(path.join(outside, 'a.txt'), 'utf8'), 'a\n', 'the linked folder outside is whole');
+    cleanup(w.dir);
+  });
+
   test('--live whose stdout reader has closed: exit 2, the live tree as it was, no run folder left', async (t) => {
     const w = mkWorld();
     takeSnapshot(w);
@@ -1491,6 +1531,54 @@ describe('proof red: the run folder', () => {
     assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
     const last = lines(err).pop() || '';
     assert.ok(last.startsWith('red-proof: could not make a run folder under ') && last.endsWith('.cache/workkit/proof'), `the last stderr line names the folder: ${err}`);
+    cleanup(w.dir);
+  });
+});
+
+describe('proof red: a removal that follows links', () => {
+  test('a command that took write permission off the copy\'s node_modules: red, exit 0, one kept line, the run folder kept, the live node_modules whole', {
+    skip: skipWithoutModes('a folder without write permission still lets its link go'),
+  }, () => {
+    const w = mkWorld();
+    w.write('package.json', `${JSON.stringify({ name: 'root', private: true })}\n`);
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'root package');
+    w.write('node_modules/tiny/index.js', 'module.exports = 5;\n');
+    takeSnapshot(w);
+    w.write('src/x.js', 'module.exports = 2;\n');
+    w.write('tests/x.test.js', `require('fs').chmodSync(require('path').join(__dirname, '..', 'node_modules'), 0o555);\n${TEST_OF(2)}`);
+    let res;
+    try {
+      res = runScript(w, ['src/x.js', '--', 'node', 'tests/x.test.js'], w.repo, { ...w.env, ...followingRemoval() });
+    } finally {
+      unlockRuns(homeOf(w));
+    }
+    const { code, out, err } = res;
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
+    const runs = runFolders(homeOf(w));
+    assert.strictEqual(runs.length, 1, `the run folder is kept: ${err}`);
+    const run = path.join(proofBase(homeOf(w)), runs[0]);
+    assert.deepStrictEqual(lines(err).filter((l) => l.includes(' is kept')), [
+      `red-proof: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
+    ], `one kept line: ${err}`);
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
+    cleanup(w.dir);
+  });
+
+  test('a named package folder the snapshot lacks, the claim having removed its tracked files: the live packages/a/node_modules/dep/index.js still there', () => {
+    const w = mkWorkspaces();
+    // The take finds no packages/a at all; its node_modules is back in the live tree by the proof.
+    const live = path.join(w.repo, 'packages', 'a');
+    const aside = path.join(w.dir, 'a-modules');
+    fs.renameSync(path.join(live, 'node_modules'), aside);
+    fs.rmSync(live, { recursive: true });
+    takeSnapshot(w);
+    fs.mkdirSync(live);
+    fs.renameSync(aside, path.join(live, 'node_modules'));
+    runScript(w, ['packages/a', '--', 'node', 'tests/a.test.js'], w.repo, { ...w.env, ...followingRemoval() });
+    assert.strictEqual(fs.readFileSync(path.join(w.repo, 'packages', 'a', 'node_modules', 'dep', 'index.js'), 'utf8'), 'module.exports = 7;\n', 'the live dep is still there');
+    assertNoWorktree(w);
     cleanup(w.dir);
   });
 });

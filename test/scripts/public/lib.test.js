@@ -10,7 +10,9 @@ const { stubToolJs, joinPath, SYSTEM_PATH } = require('../../lib/platform');
 const { underEnv } = require('../../lib/under-env');
 const { APP_REFUSAL, SHIM_REFUSAL } = require('../../lib/identity');
 
-const { ghWrite, ghViewAsync, PublicError } = require(path.join(__dirname, '..', '..', '..', 'workflow', 'public', 'lib.js'));
+const {
+  ghWrite, ghViewAsync, runGh, PublicError,
+} = require(path.join(__dirname, '..', '..', '..', 'workflow', 'public', 'lib.js'));
 
 // A runner answering every call as the gh shim's refusal of a bot write.
 const refused = () => ({ ok: false, stdout: '', stderr: SHIM_REFUSAL });
@@ -31,6 +33,17 @@ describe('public/lib.js: a refused gh call names its cause', () => {
     await underEnv({ PATH: joinPath(bin, SYSTEM_PATH) }, () => assert.rejects(ghViewAsync(44, 'state', 'acme/public', cwd), (err) => {
       assert.ok(err instanceof PublicError, `a PublicError, got: ${err}`);
       assert.strictEqual(err.message, `gh issue view failed: ${APP_REFUSAL}`);
+      return true;
+    }));
+  });
+
+  test('a gh write through the runner that outlives its timeout names the bound, as a bounded read does', async () => {
+    const bin = mkTmp('public-lib-');
+    stubToolJs(bin, 'gh', 'setInterval(() => {}, 2 ** 30);');
+    const cwd = fs.realpathSync(mkTmp('public-lib-cwd-'));
+    await underEnv({ PATH: joinPath(bin, SYSTEM_PATH) }, () => assert.throws(() => ghWrite(runGh, ['issue', 'view', '44'], cwd, { timeoutMs: 200 }), (err) => {
+      assert.ok(err instanceof PublicError, `a PublicError, got: ${err}`);
+      assert.strictEqual(err.message, 'gh issue view failed: no answer within 200 ms');
       return true;
     }));
   });

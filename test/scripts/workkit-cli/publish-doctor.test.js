@@ -108,7 +108,7 @@ describe('workkit doctor', () => {
     fs.mkdirSync(world.workflowHome, { recursive: true });
     fs.writeFileSync(
       path.join(world.workflowHome, '.repos.json'),
-      JSON.stringify({ version: 1, repos: {} }, null, 2),
+      JSON.stringify({ repos: {} }, null, 2),
     );
     const { out } = runCli(world, ['doctor']);
     const line = out.split('\n').find((l) => l.includes('roster:'));

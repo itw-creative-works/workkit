@@ -20,7 +20,6 @@ const ROUTES = {
   brief: ['commands', 'brief'],
   test: ['commands', 'test'],
   tools: ['commands', 'tools'],
-  convert: ['commands', 'convert'],
   log: ['log', 'log'],
 };
 

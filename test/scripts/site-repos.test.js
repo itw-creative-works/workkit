@@ -40,14 +40,14 @@ const mkWorkflowHome = (root, repos = [], { homeSlug = 'owner/workkit', roster }
     fs.rmSync(path.join(dir, '.repos.json'), { force: true });
   } else {
     const body = roster === undefined
-      ? `${JSON.stringify({ version: 1, repos: registered }, null, 2)}\n`
+      ? `${JSON.stringify({ repos: registered }, null, 2)}\n`
       : (typeof roster === 'string' ? roster : `${JSON.stringify(roster, null, 2)}\n`);
     fs.writeFileSync(path.join(dir, '.repos.json'), body);
   }
 
   fs.writeFileSync(
     path.join(dir, 'settings.json'),
-    `${JSON.stringify({ version: 1, site: { repo: homeSlug, publish: false, url: null } }, null, 2)}\n`,
+    `${JSON.stringify({ site: { repo: homeSlug, publish: false, url: null } }, null, 2)}\n`,
   );
   return dir;
 };

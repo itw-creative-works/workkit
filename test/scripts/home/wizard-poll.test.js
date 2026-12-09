@@ -14,6 +14,7 @@ const {
 const {
   cleanup, mkWorld, runHomeSteps, runHomeStepsHeld, startHomeStepsHeld,
 } = require('./helpers');
+const { ENABLE_REFUSED } = require('./home-answers');
 
 describe('workflow/home: the wizard, Discussions and the categories poll', () => {
   const DISCUSSIONS = [['services', 'discussions', ['owner/workkit']]];
@@ -29,6 +30,15 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     assert.match(out, /discussions\/categories/, 'and the page that makes them');
     assert.match(out, /no API that creates one/, 'saying why it cannot do it itself');
     assert.strictEqual(world.openerCalls().length, 0, 'and nothing opened: this run has no terminal');
+    cleanup(world.root);
+  });
+
+  test("a Discussions switch gh refuses warns on gh's reason before the fix, and the categories are never asked about", () => {
+    const world = mkWorld({ login: 'owner', enableFails: true });
+    const { code, out } = runHomeSteps(world, DISCUSSIONS);
+    assert.strictEqual(code, 0, 'a refusal never stops the wizard');
+    assert.ok(out.includes(`home: could not enable Discussions on owner/workkit: ${ENABLE_REFUSED}; turn them on at https://github.com/owner/workkit/settings`), `gh's reason before the fix, got: ${out}`);
+    assert.doesNotMatch(out, /categories/, `and nothing is said of the categories, got: ${out}`);
     cleanup(world.root);
   });
 
