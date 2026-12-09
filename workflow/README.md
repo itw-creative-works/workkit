@@ -50,6 +50,7 @@
 | `lib/scratch.js` | The scratch folder's one frame, `withScratch(run, prefix, unmade)`: a folder under the temp folder made for one piece of work and removed whatever the work did, CJS, requiring nothing beyond Node |
 | `lib/git.js` | The git reads the kit's Node scripts share, CJS, requiring only `lib/run.js` |
 | `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(seconds)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/cut.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
+| `lib/limit.js` | A cap on how many async jobs run at once, `limiter(width)`, one count for every caller holding it, each job started in the order asked as a place frees, CJS, requiring nothing; its user: `batch/lib.js`'s GitHub reads |
 | `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/pause.js` |
 | `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, CJS, requiring `hooks/mods/log.js` for its `pad` |
 | `lib/interrupt.js` | An end signal held off for a run that must clean up first, as a shell's EXIT trap lets a script: the run stops, cleans up, then ends by that same signal (on Windows, by its code), CJS, requiring `lib/run.js` and `lib/detach.js` |
@@ -117,7 +118,7 @@
 | `ship/release.js` | The ship's release commit, the three edits in their order |
 | `ship/plan.js` | The ship's publish plan: which packages go to npm, in dependency order, and which are skipped and why |
 | `ship/publish.js` | The ship's publish, `workkit ship publish [--dir <root>]`, of what HEAD holds: from a copy of HEAD when the folder differs from it |
-| `ship/cut.js` | The ship's GitHub release, which CI makes: `workkit ship cut <x.y.z>` creates nothing; a cut that exits 0 then brings every plan on the machine up to GitHub (`catchUpRoster` in `batch/lib.js`): every read first, then every plan written in one hold of the plan lock; a `batch:` line per unread issue (one per plan reading none of 2+), failure or lock not taken, never the cut's |
+| `ship/cut.js` | The ship's GitHub release, which CI makes: `workkit ship cut <x.y.z>` creates nothing: it waits for `v<x.y.z>`, runs the repo's afterRelease hooks, and a cut that exits 0 ends the ship's grant |
 | `ship/caller.js` | A repo's checks caller, no CLI: `CALLER`, `CALLER_CHECK`, `ownCaller`, `hasReleaseJob` (a text read), `callerAtHead(root)` and `callerPending(root)` (whether the caller is uncommitted); `cut.js`, `release.js`, `changelog/job.js`, `standards/checks.js`, `standards/labels.js` and `hooks/mods/commit-gate/heal.js` load it |
 | `ship/deploy.js` | The ship's deploy: `workkit ship deploy`, from inside the repo, run at its root |
 | `ship/commit.js` | The ship's commit: `workkit ship commit`, from inside the repo, what is staged committed with the message read whole from stdin (`git commit -F -`); a blank message and a repo that has not opted in are refused (`verbMain`) |
@@ -132,14 +133,14 @@
 | `review/covers.js` | The ship's review tier, `workkit review covers`, under a node at the kit's floor: whether the last full-panel review the review marker's text holds (`reviewFullMs`) covers the working diff; a full-panel time older than 7 days (`MARKER_KEEP_DAYS`) counts as none |
 | `review/mark.js` | The review marker's writer, `workkit review mark [full]`, under a node at the kit's floor: the `workkit:review` skill's record that it ran on this repo, one marker keyed on the repo root, its file time the last review's; `full` writes the time in ms as its text, a plain run the text it holds. An unknown argument, or no repo, exits 1 |
 | `triage/mark.js` | The triage marker's writer, `workkit triage mark`, under a node at the kit's floor: the `workkit:triage` skill's record that a drain is under way, keyed on the repo root or `$HOME` outside one, which `safety:capture-guard` reads before it lets the capture file open (`docs/hooks.md` § `safety:capture-guard`) |
-| `batch/lib.js` | The verbs' and `feed.js`'s shared steps, over `hooks/mods/batch.js`: the plan (the batch home, else the folder's repo), its write (ids minted, `withIds`), an issue argument, a naming flag read into its field (`namingFlag`), the plan lock, `planCall` (refuse, ask GitHub, then locked: re-read, catch up, change, write), `shownBatch`, `catchUpPlans`, `catchUpRoster` |
+| `batch/lib.js` | The verbs' and `feed.js`'s shared steps, over `hooks/mods/batch.js`: the plan (the batch home, else the folder's repo), its write (ids minted, `withIds`), an issue argument, a naming flag read into its field (`namingFlag`), the plan lock, `planCall` (refuse, ask GitHub, then locked: re-read, catch up, change, write), `shownBatch`, `catchUpPlan` (one plan's catch-up) |
 | `batch/show.js` | `workkit batch show`: one line per batch, `<n> <name> [<status>]: <issue> <stage>, ...`, the stage as GitHub answered in that call (`?` for an issue not read), its description indented under it, then the plan's `[Batch N/M • <name> • <status>]` line; `batch: no plan` for an empty plan |
 | `batch/add.js` | `workkit batch add <issue>... [--batch <n>] [--name <words>] [--description <words>]`: planned-stage issues into a new last waiting batch, named and described, or batch n (shown, not complete), judged by labels and words (`admit`), then the status set. One refusal, or before any read a settings fault (`capsAt`) or a passed cap, refuses the call |
 | `batch/edit.js` | `workkit batch edit <n> [--name <words>] [--description <words>]`: rename batch n, the shown plan's, any status, one field or both (`planEdited`); a number the shown plan lacks, a batch no longer in the plan, or a field outside its words refuses the call, `nothing was changed`, exit 1 |
 | `batch/remove.js` | `workkit batch remove <issue>...`: issues out of the plan, a batch left empty with them; an issue the plan lacks is said and passed over, exit 0 |
 | `batch/move.js` | `workkit batch move <n> <place>`: batch n, the shown plan's, to a place in the caught-up plan, a number or `last`, the batches between shifting one (`planMoved`); a number the shown plan lacks, or a batch no longer in the plan, refuses the call, exit 1; a batch put at its own place changes nothing, exit 0 |
 | `batch/go.js` | `workkit batch go <n>...`: the owner's go, each named waiting batch (the shown plan's) set to `building` (`planStarted`); one already building, complete or no longer in the plan is passed over; a number the shown plan lacks refuses the call; a batch holding an issue not yet specced (`unspecced`) is refused alone, the rest started, exit 1 |
-| `batch/feed.js` | The `workflow:batch` hook's program, never a verb: `feed.js '{"op","home","session","events"}'`, an opted-in home (else exit 1): `events` moves the plans listing an issue, locked (`plansAfter`), then catches up each listing a park's or a listed claim's (`catchUpPlans`); `start` (a prompt's refresh) the home plan; one JSON line, `{}` or `{ notes }` |
+| `batch/feed.js` | The `workflow:batch` hook's program, never a verb: `feed.js '{"op","home","session","events"}'`, an opted-in home (else exit 1): `events` moves the home plan alone, locked (`planAfterEvents`), then catches it up when it lists a park's or a listed claim's issue (`catchUpPlan`); `start` (a prompt's refresh) catches up the home plan; one JSON line, `{}` or `{ notes }` |
 | `proof/red.js` | The verifier's red run, `workkit proof red [--live] [--head] <path>... -- <command>...` |
 | `proof/place.js` | The place a red run's command runs in: the copy (`copyPlace`, or `headPlace` with `--head`), or the live swap with `--live` (`livePlace`, its versions from a worktree of HEAD at `<run>/head` with `--head`), each with its restore; `pathsAtTake` and `changedAtTake` read the snapshot's `paths` and the late-claim paths |
 | `proof/reading.js` | How a red run's output is read: the test summary and the modules that failed to load |
@@ -955,8 +956,8 @@
   - `participatingRoot(root, undone, say)` is a verb's root when it opted in, else null, said: a null root is `<cwd> is not inside a git repo, so <undone>`, one not opted in `notParticipating`'s line.
     - Its callers: the batch verbs (`verbRoot` in `batch/lib.js`) and `verbMain` (`lib/verb.js`), the opening of the ship's `commit.js`, `push.js` and `close.js` and of the `workkit issue` verbs (`issue/lib.js`).
   - `rosterRoots()` is the roster walk: each enabled roster repo (`enabledRoots` in `hooks/mods/optin.js`) that opted in, in the roster's order; no roster file is none, and a roster that does not parse is null.
-    - `ROSTER_UNPARSED` (`the roster does not parse`) opens each caller's line for that null, the caller adding its own consequence.
-    - Its callers: the batch catch-up (`catchUpRoster` in `batch/lib.js`), the batch feed (`batch/feed.js`) and the reach (`inReach` in `lib/reach.js`).
+    - `ROSTER_UNPARSED` (`the roster does not parse`) opens the caller's line for that null, the caller adding its own consequence (`issueStep` in `issue/lib.js`).
+    - Its caller: the reach (`inReach` in `lib/reach.js`).
 - `lib/verb.js`:
   - `verbMain({ who, usage, undone, plan })` answers a verb's main, `(argv) => code`, or a promise of one when the step's answer is: the one opening the ship's `commit`, `push` and `close` and the `workkit issue` verbs share. In order:
     - the voice, `sayAs(who)`;
@@ -1187,7 +1188,7 @@
     - `issueNumberOf(arg)` is an `N` or `#N` argument's number, or null; `issueNumbers(args)` throws a `PublicError` on the first null; `numbersOf(args)` is null on it, which `ship/close.js` and the `issue/` verbs read as the usage line.
     - The one bounded issue view is `gh issue view <n> [--repo <repo>] --json <fields>`, its arguments `viewArgs` (`issueViewArgv` of `hooks/mods/gh.js`, `gh` left off), each read bound to `GH_TIMEOUT_MS` there.
       - `ghView(gh, n, fields, repo, cwd)` reads it through the runner; the three verbs and `ship/close.js` call it. A refusal, a timeout or an answer that is no JSON throws a `PublicError`.
-      - `ghViewAsync(n, fields, repo, cwd)` starts it as a child of its own (`bounded`), so many reads run at once; `batch/lib.js` asks every issue through it.
+      - `ghViewAsync(n, fields, repo, cwd)` starts it as a child of its own (`bounded`), so many reads run at once; `batch/lib.js` asks every issue through it, `GH_READS_AT_ONCE` (`hooks/mods/gh.js`, 16) at a time across the process (`limiter` in `lib/limit.js`).
   - A repo with no `public` key does nothing.
   - A key that is no slug is one line on stderr, and the pairing off.
   - A failed issue is one warning line and exit 1; the rest still run ([`docs/project-state.md`](../docs/project-state.md) § Capture).
@@ -2720,8 +2721,9 @@ workkit note fix the tower poller
     - A subcommand is read under its real name (`subOf`), so gh's aliases (`new`, `ls`, `co`) count as the subcommand they stand for.
     - So does a read, a call that posts nothing (`postsNothing` in `identity/argv.js`: `list`, `view`, `status`, `checks`, `diff`, and `issue develop --list`).
       - A read posts nothing, and the hooks and the heal depend on reads.
-    - So do the owner's `pr` subcommands in `PR_OWNER_SUBCOMMANDS` (`create`, `merge`, `checkout`, `revert`, `update-branch`).
-    - `BOT_VERBS` and `PR_OWNER_SUBCOMMANDS` are tables of `identity/call.js`; the read rule is `identity/argv.js`'s.
+    - So do the subcommands each verb leaves to the owner, in `OWNER_SUBCOMMANDS`: `pr`'s `create`, `merge`, `checkout`, `revert` and `update-branch`, and `issue`'s `transfer`.
+      - A transfer is the owner's because the App's token covers only the repo the call names, never the one the issue moves into.
+    - `OWNER_SUBCOMMANDS` is the table of `identity/call.js`, its keys the `BOT_VERBS`; the read rule is `identity/argv.js`'s.
   - A bookkeeping call takes its repo from the first of these:
     - `-R`/`--repo`, its last when given twice, as gh reads it (`flagRepo`);
     - else `GH_REPO`;

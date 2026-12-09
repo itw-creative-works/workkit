@@ -261,7 +261,7 @@ user-invocable: true
      - A ship with no version (the bump skipped) closes none and says so.
    - Then PRUNE, if the repo participates: delete from `.workkit/state/session.md` every entry this ship completed (the issues closed, the release cut).
      - Their facts now live in the CHANGELOG and the issues; the file is the next session's queue, not an archive.
-     - The batch plan needs no prune: the catch-up after `workkit ship cut` drops each batch whose every issue is closed, and the batches behind it move up.
+     - The batch plan needs no prune: the ship's close is a park, so the session's plan is caught up right after it, and any plan missed then catches up at its session's next prompt refresh or `workkit batch` call. A catch-up drops each batch whose every issue is closed, and the batches behind it move up.
 
 7. **Verify**: `git status` shows a clean tree, and `git log --oneline -2` shows the expected commits on the default branch (in a cloud session, on its `claude/<name>` branch at the merge).
 

@@ -7,6 +7,15 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- (no issue) - A batch plan now deals only with itself: a ship no longer reads every plan on the machine, and an issue's label change moves only the session's own plan; another repo's plan catches up the next time its own session uses it.
+
+### Fixed
+
+- (no issue) - The batch catch-up reads GitHub at most 16 issues at a time, instead of starting every read at once, so a plan with many issues catches up instead of timing out on every read and reporting each one unread.
+- (no issue) - `workkit issue transfer` runs as the owner, as `gh pr create` does, so a move into another repo works; the workkit App's token covers only the issue's starting repo.
+
 ## [0.114.0] - 2026-12-09
 
 ### Changed

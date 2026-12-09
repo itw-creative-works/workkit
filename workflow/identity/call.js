@@ -27,9 +27,14 @@ const { isCloud } = require('../lib/cloud');
 const { drained, writeErr } = require('../lib/say');
 const { END_SIGNALS, signalCode } = require('../lib/detach');
 
-// The bookkeeping verbs, and the `pr` subcommands that stay the owner's.
-const BOT_VERBS = new Set(['issue', 'label', 'pr']);
-const PR_OWNER_SUBCOMMANDS = new Set(['create', 'merge', 'checkout', 'revert', 'update-branch']);
+// The bookkeeping verbs, and the subcommands of each that stay the owner's.
+// A transfer stays his: the App's token covers only the repo the call names, never the destination.
+const OWNER_SUBCOMMANDS = {
+  issue: new Set(['transfer']),
+  label: new Set(),
+  pr: new Set(['create', 'merge', 'checkout', 'revert', 'update-branch']),
+};
+const BOT_VERBS = new Set(Object.keys(OWNER_SUBCOMMANDS));
 // The verbs a cloud session serves through rest.js: the gate's, and `auth`, which the gate never sees.
 const REST_VERBS = new Set([...CLOUD_VERBS, 'auth']);
 // The flags whose value is prose, never the repo a URL in it names: under every verb, as gh's issue and pr spell them.
@@ -76,8 +81,8 @@ const repoOf = (args, env) => {
 
 /**
  * Whether the call is bookkeeping: a bot verb whose call posts something
- * (postsNothing) and, for `pr`, whose subcommand (subOf, its real name) is none the owner keeps; no subcommand,
- * or a help flag left on (asksHelp), is the owner's.
+ * (postsNothing) and whose subcommand (subOf, its real name) is none the owner keeps (OWNER_SUBCOMMANDS);
+ * no subcommand, or a help flag left on (asksHelp), is the owner's.
  * @param {string[]} args gh's argv, the verb first
  * @returns {boolean}
  */
@@ -86,7 +91,7 @@ const botVerb = (args) => {
   if (!BOT_VERBS.has(verb) || asksHelp(rest)) return false;
   const sub = subOf(args);
   if (sub === '' || postsNothing(args)) return false;
-  return !(verb === 'pr' && PR_OWNER_SUBCOMMANDS.has(sub));
+  return !OWNER_SUBCOMMANDS[verb].has(sub);
 };
 
 /**

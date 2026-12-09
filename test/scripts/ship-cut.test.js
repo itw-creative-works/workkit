@@ -15,16 +15,11 @@ const { fmtCalls, isCall } = require('../lib/argv-log');
 const {
   enabledWith, mkShipRepo, runShip, lines,
 } = require('../lib/ship-world');
-const { commitGh, mkOriginRepo } = require('../lib/git-repo');
-const { mkGhWorld } = require('../lib/gh-world');
-const { gitPath, samePath } = require('../lib/platform');
+const { commitGh } = require('../lib/git-repo');
 const {
   SESSION_ID, passFile, plantPass, heldLines, lockPass,
 } = require('../lib/ship-pass');
 const { skipWithoutModes } = require('../lib/platform');
-const {
-  UNREAD, UNREAD_LIST, UUID_V4, holdPlanLock, idsOf, lockNamed, withoutIds,
-} = require('./batch/helpers');
 const { kitCallerOn } = require('../lib/checks-template');
 const { KIT_FILE } = require('../../workflow/lib/repo');
 
@@ -367,149 +362,6 @@ describe('ship cut: the session\'s ship pass', () => {
     } finally {
       unlock();
     }
-  });
-});
-
-describe('ship cut: the batch plans on the machine', () => {
-  const planFile = (root) => path.join(root, '.workkit', 'state', 'batch.json');
-  const writePlan = (root, plan) => {
-    fs.mkdirSync(path.dirname(planFile(root)), { recursive: true });
-    fs.writeFileSync(planFile(root), `${JSON.stringify(plan)}\n`);
-  };
-  // An absent or blank file is the empty plan.
-  const filePlan = (root) => {
-    const text = fs.existsSync(planFile(root)) ? fs.readFileSync(planFile(root), 'utf8') : '';
-    return text.trim() === '' ? { batches: [] } : JSON.parse(text);
-  };
-  const readPlan = (root) => withoutIds(filePlan(root));
-  // A plan the catch-up wrote: each batch holds a version 4 uuid id.
-  const assertIds = (root) => {
-    const ids = idsOf(filePlan(root));
-    assert.ok(ids.every((id) => UUID_V4.test(id)), `each batch's id a version 4 uuid, got: ${ids.join(', ')}`);
-  };
-  const OWN = { batches: [{ name: 'repo#8', status: 'building', issues: [{ repo: 'owner/repo', number: 8 }] }] };
-  const OTHER = { batches: [{ name: 'other#3', status: 'building', issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
-  const OWN_COMPLETE = { batches: [{ name: 'repo#8', status: 'complete', issues: [{ repo: 'owner/repo', number: 8 }] }] };
-  const OTHER_COMPLETE = { batches: [{ name: 'other#3', status: 'complete', issues: [{ repo: 'owner/other', number: 3 }, { repo: 'owner/other', number: 4 }] }] };
-
-  /**
-   * The cut repo and a second repo, both on the roster, each holding a plan behind GitHub; the second's
-   * settings are `otherSettings`, opted in by default.
-   */
-  const mkPlansWorld = (otherSettings = enabledWith()) => {
-    const g = mkCutRepo();
-    const other = path.join(fs.realpathSync(g.dir), 'other');
-    fs.mkdirSync(path.join(other, '.workkit'), { recursive: true });
-    mkOriginRepo(other, 'https://github.com/owner/other.git');
-    fs.writeFileSync(path.join(other, '.workkit', 'settings.json'), otherSettings);
-    const roots = [fs.realpathSync(g.repo), other];
-    fs.mkdirSync(g.workflowHome, { recursive: true });
-    fs.writeFileSync(path.join(g.workflowHome, '.repos.json'),
-      `${JSON.stringify({ repos: Object.fromEntries(roots.map((r) => [gitPath(r), 'enabled'])) })}\n`);
-    writePlan(g.repo, OWN);
-    writePlan(other, OTHER);
-    return { g, other };
-  };
-  const GITHUB = {
-    'owner/repo': [{ number: 8, labels: ['status:qa'] }],
-    'owner/other': [{ number: 3, labels: ['status:complete'], state: 'closed' }, { number: 4, labels: ['status:complete'] }],
-  };
-
-  test('after a release every roster repo\'s batch whose issues GitHub has at qa, complete or closed is complete', () => {
-    const { g, other } = mkPlansWorld();
-    const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
-    const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
-    assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan');
-    assert.deepStrictEqual(readPlan(other), OTHER_COMPLETE, 'the other repo\'s plan');
-    assertIds(g.repo);
-    assertIds(other);
-  });
-
-  test('a cut exiting 0 with every issue of a roster plan\'s first batch closed: that batch is gone, and the batch behind it is batch 1', () => {
-    const { g, other } = mkPlansWorld();
-    const next = { name: 'other#5', status: 'waiting', issues: [{ repo: 'owner/other', number: 5 }] };
-    writePlan(other, { batches: [...OTHER.batches, next] });
-    const shipped = {
-      ...GITHUB,
-      'owner/other': [{ number: 3, labels: ['status:complete'], state: 'closed' }, { number: 4, labels: ['status:complete'], state: 'closed' }, { number: 5, labels: ['status:specced'] }],
-    };
-    const gh = mkGhWorld(shipped, { releases: ['v1.2.3'] });
-    const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.deepStrictEqual(readPlan(other), { batches: [next] }, 'the other repo\'s plan');
-    assertIds(other);
-  });
-
-  test('a cut exiting 0 with every listed issue closed: every plan is empty after its catch-up', () => {
-    const { g, other } = mkPlansWorld();
-    const closed = {
-      'owner/repo': [{ number: 8, labels: ['status:complete'], state: 'closed' }],
-      'owner/other': [{ number: 3, labels: ['status:complete'], state: 'closed' }, { number: 4, labels: ['status:qa'], state: 'closed' }],
-    };
-    const gh = mkGhWorld(closed, { releases: ['v1.2.3'] });
-    const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.deepStrictEqual(readPlan(g.repo), { batches: [] }, 'the cut repo\'s plan');
-    assert.deepStrictEqual(readPlan(other), { batches: [] }, 'the other repo\'s plan');
-  });
-
-  test('a GitHub that cannot be read there keeps each batch\'s status and gives each batch an id, says one line naming the two-issue plan\'s issues and repo#8\'s own line, and the cut still exits 0', () => {
-    const { g, other } = mkPlansWorld();
-    const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'], unreadable: ['owner/repo', 'owner/other'] });
-    const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
-    assert.deepStrictEqual(readPlan(g.repo), OWN, 'the cut repo\'s plan, statuses as they were');
-    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan, statuses as they were');
-    assertIds(g.repo);
-    assertIds(other);
-    const unread = `${out}${err}`.split('\n').map((l) => l.trim()).filter((l) => l.includes('GitHub could not be read')).sort();
-    assert.deepStrictEqual(unread, [
-      `batch: ${UNREAD_LIST(['other#3', 'other#4'])}`,
-      'batch: GitHub could not be read for repo#8; its batch stays as it is. If the issue is gone: workkit batch remove owner/repo#8',
-    ], `${out}${err}`);
-  });
-
-  test('one issue GitHub cannot read: its batch keeps its status and its line is said, the other plan\'s batch is complete, and the cut still exits 0', () => {
-    const { g, other } = mkPlansWorld();
-    const gone = { ...GITHUB, 'owner/other': GITHUB['owner/other'].filter((i) => i.number !== 4) };
-    const gh = mkGhWorld(gone, { releases: ['v1.2.3'] });
-    const { code, out, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan');
-    assert.deepStrictEqual(readPlan(other), OTHER, 'the other repo\'s plan');
-    assertIds(g.repo);
-    assertIds(other);
-    assert.ok(`${out}${err}`.includes(UNREAD('other#4')));
-    assert.ok(!`${out}${err}`.includes(UNREAD('other#3')), 'no line for an issue it read');
-  });
-
-  test('a roster repo enabled there but not opted in: its plan is never read from GitHub or written', () => {
-    const { g, other } = mkPlansWorld(`${JSON.stringify({ enabled: false })}\n`);
-    const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
-    const { code, err } = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
-    assert.deepStrictEqual(filePlan(other), OTHER, 'the other repo\'s plan, no id given');
-    assert.deepStrictEqual(gh.calls().filter((argv) => argv.includes('owner/other')), [], 'no read of its issues');
-    assert.deepStrictEqual(readPlan(g.repo), OWN_COMPLETE, 'the cut repo\'s plan still moves');
-    assertIds(g.repo);
-  });
-
-  test('the plan lock held by another process past the wait: the lock\'s line, every plan file as it was, and the cut still exits 0', async (t) => {
-    const { g, other } = mkPlansWorld();
-    const before = [g.repo, other].map((root) => fs.readFileSync(planFile(root), 'utf8'));
-    const gh = mkGhWorld(GITHUB, { releases: ['v1.2.3'] });
-    const lock = await holdPlanLock(t, g.env, g.repo);
-    t.after(() => lock.release());
-    const res = runShip(waiting(g), 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
-    assert.strictEqual(res.code, 0, `exit 0, got: ${res.err}`);
-    assert.strictEqual(g.order(), 'hook\n', 'the afterRelease hook ran');
-    const named = lockNamed(res.err, 'no batch plan was brought up to date');
-    assert.notStrictEqual(named, null, `the lock's line, got: ${res.out}${res.err}`);
-    assert.strictEqual(samePath(named, path.join(g.workflowHome, '.batch.lock'), process.platform), true, `the lock in the machine folder, got ${named}`);
-    assert.deepStrictEqual([g.repo, other].map((root) => fs.readFileSync(planFile(root), 'utf8')), before, 'both plan files byte for byte');
   });
 });
 

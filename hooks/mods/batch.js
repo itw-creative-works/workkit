@@ -290,24 +290,20 @@ export function planAfter(plan, event) {
   return next;
 }
 
-// Whether a claim no plan lists is placed: only by the chain of the session that made the gh call.
+// Whether a claim the plan does not list is placed: only by the chain of the session that made the gh call.
 const placesClaim = (event, session) => event.kind === 'claim' && Boolean(event.session) && event.session === session;
 
 /**
- * Several plans after a call's events, in order: each event moves every plan
- * that lists its issue; a claim no plan lists goes to the first plan only when
+ * The session's own plan after a call's events, in order: each event moves it
+ * when it lists the event's issue; a claim it does not list is placed only when
  * the event's session is set and is <session>.
- * @param {Array<{batches: object[]}>} plans the session's own plan first, then the roster repos'
+ * @param {{batches: object[]}} plan the session's own plan
  * @param {Array<{repo: string, number: number, kind: string, session: string|null}>} events journalEvents's
  * @param {string|null} session the session whose chain read the events
- * @returns {Array<{batches: object[]}>} the new plans, in the same order
+ * @returns {{batches: object[]}} the new plan, or <plan> itself when no event moved it
  */
-export function plansAfter(plans, events, session) {
-  return events.reduce((at, event) => {
-    const listing = at.map((_, i) => i).filter((i) => batchIndexOf(at[i], event) !== -1);
-    const moved = listing.length > 0 || !placesClaim(event, session) ? listing : [0];
-    return at.map((plan, i) => (moved.includes(i) ? planAfter(plan, event) : plan));
-  }, plans);
+export function planAfterEvents(plan, events, session) {
+  return events.reduce((at, event) => (batchIndexOf(at, event) !== -1 || placesClaim(event, session) ? planAfter(at, event) : at), plan);
 }
 
 // The event a status label added names, or null: `status:inbox` and `status:specced` name none.

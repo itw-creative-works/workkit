@@ -492,6 +492,14 @@ describe('identity/gh: the bot\'s bookkeeping', () => {
     }
   });
 
+  test('gh issue transfer runs as the owner on a rostered repo; gh issue close there still gets the client\'s token', async () => {
+    const world = mkWorld();
+    const transfer = ['issue', 'transfer', '5', 'other/rostered', '--repo', 'acme/rostered'];
+    assertRan(runShim(world, transfer), transfer, null, 'gh issue transfer 5 other/rostered --repo acme/rostered');
+    const close = ['issue', 'close', '5', '--repo', 'acme/rostered'];
+    assertWrote(runShim(world, close), close, 'ghs_testtoken', 'gh issue close 5 --repo acme/rostered');
+  });
+
   test('case 17a: the reads run the real gh once with no GH_TOKEN on a rostered repo, signed in or not', async () => {
     const reads = [['issue', 'list'], ['issue', 'view', '1'], ['label', 'list'], ['pr', 'checks', '3'], ['pr', 'status']];
     for (const [label, world] of [['signed in', mkWorld()], ['not signed in', mkWorld({ signedIn: false, cache: false })]]) {

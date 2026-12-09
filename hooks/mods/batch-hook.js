@@ -161,8 +161,8 @@ async function withRepos(facts, roster) {
  * The journal feed, a guard on POST_BASH_GUARDS: the call's journal lines
  * turned into events (journalEvents), each under the session that ran its gh
  * call, and handed once to the feed program's `events` with the chain's
- * session and the home root; the program moves the plans (plansAfter) and, for
- * a park or a claim of a listed issue, catches up each plan listing its issue.
+ * session and the home root; the program moves the home plan (planAfterEvents) and,
+ * for a park or a claim of a listed issue, catches it up.
  * It never blocks, adds no context and writes no plan.
  * @param {object} facts the chain's facts after a Bash call (bashFacts in facts.js), `session` among them
  * @returns {Promise<null>}

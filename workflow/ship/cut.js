@@ -25,7 +25,6 @@ const { sayAs, endOf, errLine } = require('../lib/say');
 const { pause } = require('../lib/pause');
 const { nonNegativeOf } = require('../lib/bounded');
 const { CALLER, hasReleaseJob, callerAtHead } = require('./caller');
-const { catchUpRoster } = require('../batch/lib');
 
 const USAGE = 'usage: workkit ship cut <x.y.z>';
 const NO_RELEASE_JOB = `${CALLER} has no release job; run the standards heal (workkit heal) and commit the caller`;
@@ -246,12 +245,7 @@ const main = async (argv) => {
     say(err.message);
     return 1;
   }
-  if (code === 0) {
-    await endShipGrant(root);
-    // Every roster repo's batch plan, brought up to GitHub under the plan lock; an
-    // unread issue, a failure or a lock not taken is a `batch:` line, never the cut's.
-    await catchUpRoster(sayAs('batch'));
-  }
+  if (code === 0) await endShipGrant(root);
   return code;
 };
 

@@ -1,6 +1,6 @@
 // Tests for hooks/mods/batch.js, the batch plan's rules, pure over plain data: planOf, currentIndex, batchLine
 // and nextIndex (the batch in hand, the line's batch and the next), contextLine and namingDue, stopNote,
-// journalEvents (a Bash call's gh journal lines as claim, leave and park events), planAfter, plansAfter,
+// journalEvents (a Bash call's gh journal lines as claim, leave and park events), planAfter, planAfterEvents,
 // planCaughtUp (GitHub's answers: leaves, shipped batches dropped, a claimed agent:ok issue moved apart, each
 // status set, every batch keeping its place), each rule keeping a batch's id and description, admit, namingRefusal,
 // planEdited, withIds, batchRefusal, batchAfter, unspecced and capRefusal; and batch-hook.js's batchPromptGather
@@ -432,40 +432,26 @@ describe('batch: planAfter', () => {
   });
 });
 
-describe('batch: plansAfter, every plan on the machine', () => {
-  // The session's own plan first, then a roster repo's.
-  const OWN = frozen(planWith(waiting('a', planIssue(1))));
-  const THEIRS = frozen(planWith(waiting('b', planIssue(7, LIB), planIssue(8, LIB))));
+describe('batch: planAfterEvents, the session\'s own plan', () => {
+  const OWN = frozen(planWith(waiting('a', planIssue(1), planIssue(7, LIB))));
   const by = (e, session) => ({ ...e, session });
 
-  test('a leave of an issue the second plan lists: only that plan moves', () => {
-    assert.deepStrictEqual(batch().plansAfter([OWN, THEIRS], [by(event(7, 'leave', LIB), T)], S), [
-      OWN,
-      planWith(waiting('b', planIssue(8, LIB))),
-    ]);
+  test('a leave of an issue the plan lists, by any session: the issue leaves it', () => {
+    assert.deepStrictEqual(batch().planAfterEvents(OWN, [by(event(7, 'leave', LIB), T)], S), planWith(waiting('a', planIssue(1))));
   });
 
-  test('a claim no plan lists by the chain\'s own session: the first plan gains a new last batch at building', () => {
-    assert.deepStrictEqual(batch().plansAfter([OWN, THEIRS], [by(event(21, 'claim'), S)], S), [
-      planWith(waiting('a', planIssue(1)), building('repo#21', planIssue(21))),
-      THEIRS,
-    ]);
+  test('a claim the plan does not list by the chain\'s own session: a new last batch at building', () => {
+    assert.deepStrictEqual(batch().planAfterEvents(OWN, [by(event(21, 'claim'), S)], S), planWith(
+      waiting('a', planIssue(1), planIssue(7, LIB)),
+      building('repo#21', planIssue(21)),
+    ));
   });
 
-  test('a claim no plan lists by another session, by none, or by none in a chain with no session: no plan moves', () => {
+  test('a claim the plan does not list by another session, by none, or by none in a chain with no session: the plan as it was', () => {
     const shapes = [['another session', T, S], ['no session', null, S], ['no session, the chain none', null, null]];
     for (const [shape, from, chain] of shapes) {
-      assert.deepStrictEqual(batch().plansAfter([OWN, THEIRS], [by(event(21, 'claim'), from)], chain), [OWN, THEIRS], shape);
+      assert.deepStrictEqual(batch().planAfterEvents(OWN, [by(event(21, 'claim'), from)], chain), OWN, shape);
     }
-  });
-
-  test('a leave of an issue two plans list moves both, in their order', () => {
-    const first = frozen(planWith(waiting('a', planIssue(5), planIssue(4))));
-    const second = frozen(planWith(waiting('b', planIssue(5), planIssue(6))));
-    assert.deepStrictEqual(batch().plansAfter([first, second], [by(event(5, 'leave'), S)], S), [
-      planWith(waiting('a', planIssue(4))),
-      planWith(waiting('b', planIssue(6))),
-    ]);
   });
 });
 

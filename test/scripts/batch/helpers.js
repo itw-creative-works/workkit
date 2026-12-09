@@ -87,8 +87,7 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
 /**
  * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list as names), the slugs in
  * `unreadable` failing every issue read, each repo's plan file written from `plans` (`{ app, lib, plain }`,
- * absent: no file; a string is the file's text as given), the repos `roster` names enabled on the machine's
- * roster (`plain` there is enabled but has not opted in; a string is the roster file's text), `settings` the
+ * absent: no file; a string is the file's text as given), `app` and `lib` enabled on the machine's roster, `settings` the
  * keys `app`'s .workkit/settings.json holds beside its opt-in, and every `issue view` waiting `viewWaitMs`.
  * @returns {object} `run(args, { cwd, session })` runs `workkit batch <args>` from a
  *   repo's folder (`app` by default), `startRun` without waiting; `feed(request)`
@@ -96,7 +95,7 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
  *   `startFeed` without waiting; `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back; `holdLock(t)` is holdPlanLock under its env
  */
 const mkBatchWorld = ({
-  issues = {}, unreadable = [], plans = {}, roster = ['app', 'lib'], settings = null, viewWaitMs = 0,
+  issues = {}, unreadable = [], plans = {}, settings = null, viewWaitMs = 0,
 } = {}) => {
   const dir = mkTmp('wk-batch-');
   seed(dir);
@@ -104,8 +103,8 @@ const mkBatchWorld = ({
   if (settings) fs.writeFileSync(path.join(roots.app, W, 'settings.json'), `${JSON.stringify({ enabled: true, ...settings }, null, 2)}\n`);
   const home = path.join(dir, 'home');
   const workflowHome = path.join(home, '.workkit');
-  fs.writeFileSync(path.join(workflowHome, '.repos.json'), typeof roster === 'string' ? roster
-    : `${JSON.stringify({ repos: Object.fromEntries(roster.map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
+  fs.writeFileSync(path.join(workflowHome, '.repos.json'),
+    `${JSON.stringify({ repos: Object.fromEntries(['app', 'lib'].map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
   const planFile = (name) => path.join(roots[name], W, 'state', 'batch.json');
   for (const [name, plan] of Object.entries(plans)) {
     fs.mkdirSync(path.dirname(planFile(name)), { recursive: true });
@@ -208,5 +207,5 @@ const remedyOf = (text, short) => {
 };
 
 module.exports = {
-  mkBatchWorld, holdPlanLock, lockNamed, ghIssue, issue, batchOf, UUID_V4, idsOn, withoutIds, idsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, lockNamed, ghIssue, issue, batchOf, UUID_V4, idsOn, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
 };

@@ -2,10 +2,10 @@
 // lock, held only for a re-read, the rules and the write; the plan a verb acts on (the session's
 // batch home, else the folder's repo's, refused unless it opted in), its read and whole write (ids
 // minted there), the issue and batch number arguments (a number read against the shown plan) and a
-// naming flag's words, GitHub's answers read all at once before the lock, and the catch-up every verb,
-// the feed program and `workkit ship cut` run, over lib/settings.js's roster walk. The rules are hooks/mods/batch.js's.
+// naming flag's words, GitHub's answers read before the lock, a bounded number at once, and the catch-up every verb
+// and the feed program run, each on its one plan. The rules are hooks/mods/batch.js's.
 // Usage: const { planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, NAMING_FLAGS,
-//   namingFlag, shownBatch, notOptedIn, unwritten, verbRoot, planCall, catchUpPlans, catchUpRoster } = require('./lib');
+//   namingFlag, shownBatch, notOptedIn, unwritten, verbRoot, planCall, catchUpPlan } = require('./lib');
 
 const fs = require('fs');
 const path = require('path');
@@ -17,10 +17,10 @@ const { writeOut } = require('../lib/say');
 const { repoRoot } = require('../lib/git');
 const { repoSlug } = require('../lib/repo');
 const { home } = require('../lib/records');
-const {
-  notParticipating, participatingRoot, rosterRoots, ROSTER_UNPARSED,
-} = require('../lib/settings');
+const { notParticipating, participatingRoot } = require('../lib/settings');
 const { ghViewAsync, SLUG_RE } = require('../public/lib');
+const { limiter } = require('../lib/limit');
+const { GH_READS_AT_ONCE } = require('../../hooks/mods/gh.js');
 const { batchHomePath } = require('../../hooks/mods/markers.js');
 const {
   planPath, planOf, planText, planCaughtUp, shortForm, batchRefusal, batchAfter, withIds,
@@ -212,9 +212,13 @@ const unwritten = (root, err) => `the batch plan at ${planPath(root)} could not 
  */
 const verbRoot = (say) => participatingRoot(planRootOf(process.cwd()), NO_PLAN, say);
 
+// The one limiter of the process's reads, so every read of a call shares GH_READS_AT_ONCE.
+const ghRead = limiter(GH_READS_AT_ONCE);
+
 /**
- * GitHub's answer for each issue, every read started at once (ghViewAsync,
- * bound to GH_TIMEOUT_MS): `{ ...issue, state, labels }`, or `{ ...issue, error }`
+ * GitHub's answer for each issue, GH_READS_AT_ONCE reads at once across the
+ * process (ghRead), each read bound to GH_TIMEOUT_MS from its own start
+ * (ghViewAsync): `{ ...issue, state, labels }`, or `{ ...issue, error }`
  * for a read that failed or timed out.
  * @param {Array<{repo: string, number: number}>} issues
  * @param {string} cwd the folder gh runs in
@@ -222,7 +226,7 @@ const verbRoot = (say) => participatingRoot(planRootOf(process.cwd()), NO_PLAN, 
  */
 const askIssues = (issues, cwd) => Promise.all(issues.map(async (issue) => {
   try {
-    const { state, labels } = await ghViewAsync(issue.number, 'state,labels', issue.repo, cwd);
+    const { state, labels } = await ghRead(() => ghViewAsync(issue.number, 'state,labels', issue.repo, cwd));
     return { ...issue, state, labels };
   } catch (err) {
     return { ...issue, error: err.message };
@@ -248,7 +252,7 @@ const sayUnread = (unread, say) => {
 
 /**
  * A catch-up's first half, no lock held: the plan read, judged by <refuse>, then
- * GitHub asked for its listed issues and <extra> all at once (askIssues).
+ * GitHub asked for its listed issues and <extra> together (askIssues).
  * @param {string} root
  * @param {Array<{repo: string, number: number}>} [extra] issues asked besides the listed ones (`add`'s)
  * @param {function(object): string[]} [refuse] `refuse(plan)`, pure: the lines refusing the call
@@ -334,44 +338,30 @@ const planCall = async (root, say, { extra = [], refuse, change = () => ({ code:
 };
 
 /**
- * The catch-up of each root's plan: each plan read and GitHub asked, all with
- * no lock held (askAhead), then one hold of the plan lock for every re-read and
- * write (settle); the unread issues (sayUnread), each failure and a lock not taken
- * said through <say>, never a throw.
- * @param {string[]} roots
+ * The catch-up of <root>'s plan: the plan read and GitHub asked with no lock
+ * held (askAhead), then the plan lock held for its re-read and write (settle);
+ * the unread issues (sayUnread), a failure and a lock not taken said through
+ * <say>, never a throw.
+ * @param {string} root
  * @param {(line: string) => void} say
  * @returns {Promise<void>}
  */
-const catchUpPlans = async (roots, say) => {
-  const notUp = (root, err) => `the batch plan of ${root} could not be brought up to date: ${err.message}`;
-  const ahead = (await Promise.all(roots.map((root) => askAhead(root).then((asked) => ({ root, ...asked }), (err) => {
-    say(notUp(root, err));
-    return null;
-  })))).filter(Boolean);
-  const settled = await withPlanLock(() => ahead.map((asked) => settle(asked.root, asked, () => ({ code: 0 }))));
-  if (settled === null) {
-    say(lockBusy('no batch plan was brought up to date'));
+const catchUpPlan = async (root, say) => {
+  const notUp = (err) => `the batch plan of ${root} could not be brought up to date: ${err.message}`;
+  let ahead;
+  try {
+    ahead = await askAhead(root);
+  } catch (err) {
+    say(notUp(err));
     return;
   }
-  ahead.forEach(({ root, unread }, i) => {
-    if (settled[i].failed) say(notUp(root, settled[i].failed));
-    else sayUnread(unread, say);
-  });
-};
-
-/**
- * The catch-up of every plan on the machine, each roster repo's (catchUpPlans);
- * a roster that does not parse is one line through <say>, and no plan is caught up.
- * @param {(line: string) => void} say
- * @returns {Promise<void>}
- */
-const catchUpRoster = async (say) => {
-  const roots = rosterRoots();
-  if (roots === null) say(`${ROSTER_UNPARSED}, so no batch plan was brought up to date`);
-  else await catchUpPlans(roots, say);
+  const settled = await withPlanLock(() => settle(root, ahead, () => ({ code: 0 })));
+  if (settled === null) say(lockBusy('no batch plan was brought up to date'));
+  else if (settled.failed) say(notUp(settled.failed));
+  else sayUnread(ahead.unread, say);
 };
 
 module.exports = {
   planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch, notOptedIn,
-  unwritten, verbRoot, planCall, catchUpPlans, catchUpRoster,
+  unwritten, verbRoot, planCall, catchUpPlan,
 };

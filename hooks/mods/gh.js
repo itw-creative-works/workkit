@@ -12,6 +12,12 @@ import { firstErrLine } from './text.js';
 /** The bound on one gh read, in ms: a hook's, `workkit batch`'s and a `workkit public` verb's issue view. */
 export const GH_TIMEOUT_MS = 5000;
 
+/**
+ * The most gh reads `workkit batch`'s catch-up runs at once in one process: past about 24
+ * a machine's reads slow each other, and a few hundred at once each run past GH_TIMEOUT_MS.
+ */
+export const GH_READS_AT_ONCE = 16;
+
 /** The cause a gh read that succeeded with nothing names, since gh gave none. */
 export const GH_EMPTY = 'gh returned nothing';
 

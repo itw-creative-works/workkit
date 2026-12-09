@@ -186,6 +186,7 @@
   - `slug.js`: the slug rule `slugFromRemote`.
   - `changed.js`: the files a repo's working tree changed since a moment (`changedSince`), and the capture file's path `CAPTURE_PATH`.
   - `gh.js`: the `gh` calls, `issueView` and its argv `issueViewArgv`, `stageList`, the reach-guard's graphql node read `nodeRead` and its argv `nodeReadArgv`, the gh guards' `denyAfter` and `ghSkipped`, and `GH_TIMEOUT_MS`, the bound on one gh read: a hook's, `workkit batch`'s and a `workkit public` verb's issue view (`close`, `intake`, `mirror`).
+    - Beside it, `GH_READS_AT_ONCE` is the most of `workkit batch`'s reads one process runs at once.
     - It also holds `buildingList`, the `status:building` list no guard reads: the snapshot's `stale` (`workflow/lib/snapshot.js`) and the full-suite hold (`workflow/lib/hold.js`) read it.
     - `issueView`, `stageList` and `buildingList` answer `{ text, why }`: gh's JSON text, or null and why, gh's first stderr line (`ghSaid`) for a call that failed, `gh returned nothing` (`GH_EMPTY`) for one that printed nothing.
     - So every line about an issue or a list gh could not answer names that why in its parentheses.
@@ -1815,20 +1816,20 @@
 - **The lock**: every write of a batch plan is made under one lock, so no two writers ever overlap and no reader sees half a file.
   - It is one lock for every batch plan on the machine, `.batch.lock` in the machine folder (`planLockPath` in `workflow/batch/lib.js`), taken by `takeLock` of `workflow/lib/lock.js`.
   - `withPlanLock(fn)` in the same file runs `fn` holding it and drops it on every way out; it resolves `null` when the lock was not taken.
-  - Its takers: the `workkit batch` verbs, the catch-up every verb and `workkit ship cut` run, and the hook's program.
-  - It is held for moments, never across a `gh` read: a caller asks GitHub first, for every issue at once, then takes the lock, reads the plan again, applies the answers and its own change, and writes.
+  - Its takers: the `workkit batch` verbs, the catch-up every verb runs, and the hook's program.
+  - It is held for moments, never across a `gh` read: a caller asks GitHub first, for every issue, then takes the lock, reads the plan again, applies the answers and its own change, and writes.
   - A lock not taken in time is one said line naming the lock and no write; a verb or the program's `events` then exits non-zero.
-    - A catch-up that does not take the lock (a prompt's refresh, the one after a park or a listed claim, `workkit ship cut`'s) is one line ending `no batch plan was brought up to date`, and its caller still exits 0.
+    - A catch-up that does not take the lock (a prompt's refresh, the one after a park or a listed claim) is one line ending `no batch plan was brought up to date`, and its caller still exits 0.
   - A read needs no lock, since every write is a whole file put in place by a rename. So the prompt's line and the stop check read the plan in the engine.
 - **The program** is `workflow/batch/feed.js`, the kit's program the hook runs, never a verb. The hook writes no plan.
   - The hook runs it once from the home root, as `workflow:snapshot` runs its engine file: `node <engine>/batch/feed.js '<request>'`, the engine `WORKFLOW_DIR` or the plugin's own `workflow/`.
     - Its `timeoutMs` is the caller's: 600 seconds after a Bash call, `READER_LIMIT_MS` (8 seconds) at a prompt's refresh.
   - The request is one JSON argument, `{ op, home, session, events? }`: `home` the session's plan's repo root (`batchRoot`), `session` the session id or null, read only by `events`.
-  - `op: events` (after a Bash call): the events move every plan that lists their issue, under the lock; then each plan that lists the issue of a `park` event, or of a `claim` event it listed before the events, is caught up (feed one, below).
-  - `op: start` (a prompt's refresh only): the session's plan is caught up on the same path as after a park (`catchUpPlans`, feed two, below). A plan that does not read and a lock not taken are notes, and it exits 0.
+  - `op: events` (after a Bash call): the events move the session's plan, `home`'s, under the lock; then it is caught up when it lists the issue of a `park` event, or of a `claim` event it listed before the events (feed one, below).
+  - `op: start` (a prompt's refresh only): the session's plan is caught up on the same path as after a park (`catchUpPlan`, feed two, below). A plan that does not read and a lock not taken are notes, and it exits 0.
     - A session start runs no program: the hook writes the session's marker and nothing else, so opening a session after a long idle asks GitHub nothing, and its first refresh, at its first prompt once the refresh marker is stale, is its first catch-up.
     - Before it runs `start`, the hook writes the refresh marker with the time (the refresh, below).
-  - The answer of either op is `{}`, or `{ "notes": [...] }` when the run has lines the owner should see (a roster that does not parse, each line of a catch-up); the hook shows each note as one `$.ui.log` line starting `workflow:batch`.
+  - The answer of either op is `{}`, or `{ "notes": [...] }` when the run has lines the owner should see (each line of a catch-up); the hook shows each note as one `$.ui.log` line starting `workflow:batch`.
   - The answer is one JSON line on stdout, and each line the program says goes to stderr after `batch:`.
   - It refuses a home that has not opted in: one line, exit 1, nothing made or written there. A request that does not read is its usage line and exit 2.
   - A run that exits non-zero, cannot start, answers no JSON or passes its limit is one `$.ui.log` line for the owner: `workflow:batch: the plan was not updated (<the program's last stderr line>)`.
@@ -1860,13 +1861,13 @@
   - Its events are the call's gh journal lines (`journalEvents(lines)`), by an `edit`'s first added `status:` label: `status:building` a claim; `status:backlog` or `status:blocked` a leave; `status:qa` or `status:complete` a park.
   - A `close` is a park too. Any other line is no event, a `status:inbox` or `status:specced` one among them.
   - A line naming no repo is placed as its siblings place one (`placeLine` in `hooks/mods/optin.js`), its folder the call's when it names none, and takes that folder's origin.
-  - The guard hands the call's events to the program's `events` once, with the chain's session and the home root; the program moves the plans under the lock.
-  - Then the program catches up each plan that lists a park's issue, or a claim's issue it listed before the events (feed two): GitHub asked with no lock held, then the lock. Any other journal line asks GitHub nothing.
-    - So a `status:building` on an issue of a waiting or complete batch sets it to `building` in the same call; one carrying `agent:ok` in a waiting batch beside other issues moves apart instead (feed two). A claim of an issue no plan listed is placed with no read.
-  - Each event moves every plan on the machine that lists the issue: the session's own, then each enabled roster repo that opted in.
+  - The guard hands the call's events to the program's `events` once, with the chain's session and the home root; the program moves the home plan under the lock.
+  - Then the program catches the home plan up when it lists a park's issue, or a claim's issue it listed before the events (feed two): GitHub asked with no lock held, then the lock. Any other journal line asks GitHub nothing.
+    - So a `status:building` on an issue of a waiting or complete batch sets it to `building` in the same call; one carrying `agent:ok` in a waiting batch beside other issues moves apart instead (feed two). A claim of an issue the plan did not list is placed with no read.
+  - An event moves only the session's own plan, never another repo's. Another plan listing the issue catches up when its own session next uses it: its next prompt's refresh or any `workkit batch` call there.
   - Each event carries the session that made its `gh` call, the journal line's ninth field, never the session whose Bash call read it.
-  - A claim no plan lists is placed only by the chain of the session that made the `gh` call, in that session's own plan, the first. A claim line of another session, or of none, that no plan lists places nothing.
-  - The rule that places events over several plans is one function, `plansAfter(plans, events, session)` in `hooks/mods/batch.js`.
+  - A claim the plan does not list is placed only by the chain of the session that made the `gh` call. A claim line of another session, or of none, that the plan does not list places nothing.
+  - The rule that places a call's events in the plan is one function, `planAfterEvents(plan, events, session)` in `hooks/mods/batch.js`.
   - It never blocks and adds no context; a failed program run is the owner line above.
 - **Feed two, the catch-up**: GitHub is asked for each listed issue's state and labels, and `planCaughtUp(plan, seen)` brings the plan up to the answers.
   - An issue seen open at `status:backlog` or `status:blocked`, or with no status label, is taken out, and a batch left empty goes with it. One seen at `status:inbox` stays.
@@ -1885,17 +1886,17 @@
   - An issue GitHub could not read keeps its batch as it is: a batch holding one is not set `complete` or dropped, and keeps its status unless another of its issues sets it `building` or `waiting`.
   - The catch-up never adds an issue the plan lacks: only `workkit batch add` and a claim do.
   - GitHub is asked first, with no lock held; then, under the lock, the plan is read again and the answers applied to it.
-  - It runs at a prompt's refresh, the program's `start`, for the session's plan, never at a session start; on every `workkit batch` call, for the plan it acts on, written only by a call not refused (the verbs, below); after `workkit ship cut` finishes a release, for every plan on the machine; and after a Bash call with a park or a claim of a listed issue, for each plan listing it.
+  - It runs at a prompt's refresh, the program's `start`, for the session's plan, never at a session start; on every `workkit batch` call, for the plan it acts on, written only by a call not refused (the verbs, below); and after a Bash call with a park or a claim of a listed issue, for the session's plan when it lists it.
+  - Each run deals with its one plan.
   - A limit, taken on purpose: an answer read in the same seconds another chat moved that issue back to a label the plan holds can take the issue out. The issue stays out until `workkit batch add` enters it again, or until it leaves and is claimed again.
-  - Every plan on the machine is each enabled roster repo that opted in, in feed one and in `workkit ship cut`'s catch-up.
-    - The walk is `rosterRoots` in `workflow/lib/settings.js`, through `enabledRoots` in `hooks/mods/optin.js`, the one home of the enabled roster repos.
-    - A roster that does not parse adds no plan. In the program's `events` it is one note, and the home plan still moves; in `workkit ship cut`'s catch-up it is one said line, and no plan is brought up to date.
   - At a prompt's refresh and after a Bash call, each line of the catch-up is a note, one `$.ui.log` line for the owner starting `workflow:batch`.
   - The catch-up says its unread issues in one line per plan, naming the remedy `workkit batch remove <owner/name>#<n>`, which works from any folder (`sayUnread` in `workflow/batch/lib.js`); every read succeeding says nothing.
     - One unread issue is its own line with its concrete remedy: `GitHub could not be read for app#12; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#12`.
     - Two or more, whether or not any other read succeeded, are one line naming each in its short form in plan order: `GitHub could not be read for <k> planned issues (<issue>, <issue>, ...), so their batches stay as they are. If one is gone: workkit batch remove <owner/name>#<n>`.
-    - The rule holds wherever the catch-up runs: a prompt's refresh, the one after a park or a listed claim, every `workkit batch` verb, and `workkit ship cut`'s catch-up of every plan.
-  - Every read is `gh issue view <n> --repo <owner/name> --json state,labels`, every issue asked at once (`ghViewAsync` in `workflow/public/lib.js`), each bound by the one constant `GH_TIMEOUT_MS`, 5000 ms, in `hooks/mods/gh.js`.
+    - The rule holds wherever the catch-up runs: a prompt's refresh, the one after a park or a listed claim, and every `workkit batch` verb.
+  - Every read is `gh issue view <n> --repo <owner/name> --json state,labels` (`ghViewAsync` in `workflow/public/lib.js`), each bound by the one constant `GH_TIMEOUT_MS`, 5000 ms, in `hooks/mods/gh.js`, counted from its own start.
+    - At most `GH_READS_AT_ONCE` reads run at once, 16, beside it, one count for the whole process (`limiter` in `workflow/lib/limit.js`), the next read started as one answers.
+    - Past about 24 at once a machine's `gh` reads slow each other, and a few hundred started together each run past the bound.
     - A read past the bound is a read that failed. No read happens under the lock.
 - **The line** is `[Batch N/M • <name> • <status>]` (`batchLine(plan)`, over `lineAt`), for example `[Batch 2/4 • batch names and ids • building]`: N the batch the line names, M the number of batches, then that batch's name and status, a bullet between each.
   - Every reader and writer of the line takes this shape: `batchLine`, the context line, `workkit batch show`'s last line and the stop check.
