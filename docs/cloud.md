@@ -62,6 +62,14 @@
     - `issue list|view|edit|comment|close|create`, `label list|create|edit` and `auth status` (`workflow/identity/rest.js`);
     - `pr create|list|view|checks|merge` (`rest-pr.js` beside it);
     - `release view` (`rest-release.js`).
+  - The kit's one GraphQL read is served too: the issues read (`issuesReadArgv` in `hooks/mods/gh.js`), which `workkit batch`'s catch-up, the commit gate, the ship and the proof and spec guards make.
+    - `rest.js` reads the query back (`issuesQueryOf`) and makes one `gh api repos/<owner>/<repo>/issues/<n>` per number, each its own bounded child (`GH_TIMEOUT_MS`), plus the first page of each issue's comments route (100, as GraphQL's first page) when `comments` is asked and it has some. The kit reads an issue with more again by `gh issue view`, as on a machine.
+    - At most `READS_AT_ONCE` (16, `hooks/mods/gh.js`) issues are read at once, the next started as one ends: a wider fan-out from one process measured slower on a Mac.
+    - So a read of 100 issues runs in seven waves, and the kit's bounded callers (`boundedRead` in `workflow/public/lib.js`: `workkit batch`'s catch-up, the ship's release and close reads) bound an issues read in a cloud session by all seven, two reads per issue, `issuesReadBound`: 70 seconds, against 5 on a machine.
+    - It prints GraphQL's answer shape: `{ data: { repository: { i0: {...}, ... } } }`, each field made from REST's issue by `ISSUE_READ_FIELDS`, the one table of the fields, a merged pull request's state `MERGED`.
+    - An issue that is not there, REST's 404 or a deleted one's 410 Gone, is that alias null beside a `NOT_FOUND` error naming its path, the line `gh: Could not resolve to an issue or pull request with the number of <n>.` on stderr and exit 1, as gh answers a missing issue, the rest still read.
+    - Any other refusal is relayed whole, its stderr and exit, so every issue of the read is unread with the proxy's cause.
+    - gh's `{owner}`/`{repo}` placeholders name the shim's repo. Any other GraphQL query runs the real gh.
   - So the hooks, the heal, `workkit note` and the skills run unchanged, the ship's PR path included.
   - `gh api` on a REST route works as it does anywhere.
   - Every verb the shim passes to the real gh gets the clone's repo as `GH_REPO`.
@@ -95,7 +103,7 @@
 - **What does not.** Any other verb or subcommand (`gh repo view`, `gh pr edit`, `gh release list`) runs the real gh.
   - So does any `-h`/`--help` left on (its last not `false`, `0` or `f`, as gh reads it).
   - A served subcommand is served under gh's own alias of it too (`issue new`, `pr ls`, `release new`).
-  - So a GraphQL one answers the proxy's 403.
+  - So a GraphQL one, but the issues read above, answers the proxy's 403.
   - A field or flag of a served verb the shim does not serve (`--json blockedBy`, `--web`, `pr create --draft`) stops with a line naming it.
     - The status skill's query asks only fields the shim serves.
   - `issue list --search` goes through REST's search route, which the proxy may refuse.

@@ -20,6 +20,7 @@ import { rootOf } from './optin.js';
 import { publicMirrorGuard } from './public-mirror.js';
 import { scriptWriteGuard } from './script-write.js';
 import { snapshotGuard } from './snapshot.js';
+import { inboxGuard } from './state-check.js';
 import { vendorGuardGuard } from './vendor-guard.js';
 import { workkitGuardGuard } from './workkit-guard.js';
 
@@ -47,6 +48,7 @@ export const POST_BASH_GUARDS = [
   { hook: 'workflow:public-mirror', run: publicMirrorGuard },
   { hook: 'safety:script-write', run: scriptWriteGuard },
   { hook: 'workflow:batch', run: batchGuard },
+  { hook: 'docs:state-check', run: inboxGuard },
   { hook: 'docs:change-tracker', run: changeTrackerGuard },
 ];
 

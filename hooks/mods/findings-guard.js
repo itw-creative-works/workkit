@@ -48,9 +48,8 @@ export function findingsVerdict({ steps, facts }) {
  */
 export async function findingsRouteOf(facts, repo) {
   const root = facts.cwd ? await facts.top(facts.cwd) : null;
-  const slugOf = (dir) => repoSlug(dir, facts.run);
-  if (!repo || (root && ghRepoIsHere(repo, await slugOf(root)))) return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
-  const folder = await rosterPath(repo, await rosterOf(facts.env, facts.read), slugOf);
+  if (!repo || (root && ghRepoIsHere(repo, await repoSlug(root, facts.run)))) return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
+  const folder = await rosterPath(repo, await rosterOf(facts.env, facts.read), facts.read, (dir) => repoSlug(dir, facts.run));
   return findingsRoute(await rootSettings(folder, facts.env, facts));
 }
 

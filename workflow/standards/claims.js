@@ -2,7 +2,8 @@
  * workflow/standards/claims.js: the heals that read the open issues: stale
  * agent claims released, claimed specs flipped to building, and the check that
  * every open issue carries conforming labels. Each reads the label list the
- * sync kept (`run.labels`, labels.js).
+ * sync kept (`run.labels`, labels.js); the two sweeps share one claimed list
+ * (`run.claimed`).
  * Usage: const { sweepStaleClaims, flipClaimedSpecced, checkIssueLabels } = require('./claims');
  */
 
@@ -12,7 +13,7 @@ const { ok, warn } = require('../lib/voice');
 const { flag } = require('./flag');
 const { ghSaid } = require('../public/lib');
 const {
-  LABELS_JSON, ghRead, ghStep, ghReadiness,
+  LABELS_JSON, ghRead, ghStep, memo, ghReadiness,
 } = require('./labels');
 
 // An agent's claim and how long it may sit idle before the heal releases it.
@@ -31,6 +32,16 @@ const hasLabel = (labels, name) => Array.isArray(labels) && labels.some((label) 
 const issuesOf = (list) => (Array.isArray(list) ? list : []);
 
 /**
+ * The open issues carrying CLAIM_LABEL, with the fields both sweeps read,
+ * listed once a heal and kept as `run.claimed`.
+ * @param {{root: string, claimed?: object}} run
+ * @returns {{ok: boolean, text: string, list: any, stderr: string}} ghRead's answer
+ */
+const claimedIssues = (run) => memo(run, 'claimed', () => ghRead(run, [
+  'issue', 'list', '--state', 'open', '--label', CLAIM_LABEL, '--json', 'number,updatedAt,labels', '--limit', '1000',
+]));
+
+/**
  * Agent claims that went quiet are released. Only an answer from GitHub
  * licenses a write. The release takes CLAIM_LABEL off and leaves every
  * assignee; a building issue goes back to specced in the same edit.
@@ -45,9 +56,7 @@ const sweepStaleClaims = (run) => {
   // SPECCED_LABEL releases without the flip.
   const canFlip = hasLabel(run.labels, SPECCED_LABEL);
 
-  const read = ghRead(run, [
-    'issue', 'list', '--state', 'open', '--label', CLAIM_LABEL, '--json', 'number,updatedAt,labels', '--limit', '1000',
-  ]);
+  const read = claimedIssues(run);
   if (!read.ok) {
     flag(run, `claims: could not list the issues carrying ${CLAIM_LABEL}: ${ghSaid(read)}; every claim is left in place`);
     return;
@@ -57,6 +66,7 @@ const sweepStaleClaims = (run) => {
 
   let moved = 0;
   let failed = false;
+  const unclaimed = new Set();
   for (const issue of stale) {
     const n = issue.number;
     const args = ['--remove-label', CLAIM_LABEL];
@@ -71,6 +81,7 @@ const sweepStaleClaims = (run) => {
       failed = true;
       continue;
     }
+    unclaimed.add(n);
     // The comment follows the release: a comment about a release that then
     // failed would record something that did not happen.
     let body = `Released by the standards stale-claim sweep: this issue carried ${CLAIM_LABEL} with no activity for 24 hours, so the label was cleared. Any assignee stays: an assignee is a person, never the claim. It is free to claim again.`;
@@ -83,6 +94,8 @@ const sweepStaleClaims = (run) => {
     }
     moved += 1;
   }
+  // A released issue carries no claim now, so the flip after this never reads it as one.
+  run.claimed = { ...read, list: issuesOf(read.list).filter((issue) => !unclaimed.has(issue.number)) };
 
   if (failed) run.needsAttention = true;
   if (moved > 0) ok(`claims: released ${moved} stale ${CLAIM_LABEL} claim(s); idle for over 24 hours`);
@@ -98,9 +111,7 @@ const flipClaimedSpecced = (run) => {
   if (ghReadiness(run) !== null) return;
   if (!run.labels || !hasLabel(run.labels, BUILDING_LABEL) || !hasLabel(run.labels, CLAIM_LABEL)) return;
 
-  const read = ghRead(run, [
-    'issue', 'list', '--state', 'open', '--label', CLAIM_LABEL, '--json', 'number,labels', '--limit', '1000',
-  ]);
+  const read = claimedIssues(run);
   if (!read.ok) {
     flag(run, `claims: could not list the issues carrying ${CLAIM_LABEL}: ${ghSaid(read)}; nothing was flipped`);
     return;

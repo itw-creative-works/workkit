@@ -33,7 +33,7 @@ export function publicMirrorPlan({ lines, cwd }) {
 // The root of the repo a step acted on (its folder, or the repo's roster
 // folder), when that repo's settings pair it with a public one; else null.
 async function pairedRoot(step, facts, roster) {
-  const placed = await placeLine(step, { roster, slugOf: (dir) => repoSlug(dir, facts.run) });
+  const placed = await placeLine(step, { roster, slugOf: (dir) => repoSlug(dir, facts.run), read: facts.read });
   const root = placed.dir ? await facts.top(placed.dir) : null;
   if (!root) return null;
   const repo = (await rootSettings(root, facts.env, facts)).public;

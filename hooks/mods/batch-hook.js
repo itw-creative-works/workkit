@@ -152,7 +152,7 @@ async function withRepos(facts, roster) {
     return asked.get(dir);
   };
   return Promise.all(facts.lines.map(async (line) => {
-    const placed = await placeLine({ dir: line.cwd || facts.cwd, repo: line.repo }, { roster, slugOf });
+    const placed = await placeLine({ dir: line.cwd || facts.cwd, repo: line.repo }, { roster, slugOf, read: facts.read });
     return placed.repo || !placed.dir ? line : { ...line, repo: await slugOf(placed.dir) };
   }));
 }

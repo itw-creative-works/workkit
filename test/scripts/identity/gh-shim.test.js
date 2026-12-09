@@ -33,7 +33,7 @@ const {
 } = require('../../lib/identity');
 const { plantPkgRecord } = require('../../lib/suite-record');
 const { BLOCK: PROOF_BLOCK, SKIPPED: PROOF_SKIPPED, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
-const { NO_ISSUE } = require('../../lib/gh-stub-answers');
+const { NOT_FOUND } = require('../../lib/issues-read-answers');
 
 // The client's cache, one token per repo, so a token names the repo it was read for.
 const CACHED = {
@@ -279,15 +279,15 @@ const assertRan = (res, argv, token, what) => {
 /**
  * assertRan for a write the gate may read around in a Claude session: the real
  * gh ran `argv` once, with GH_TOKEN `token`, and every other call it saw was the
- * gate's own `issue view`.
+ * gate's own issues read.
  */
 const assertWrote = (res, argv, token, what) => {
   assert.strictEqual(res.code, 0, `${what}: the exit (stderr: ${res.stderr.trim()})`);
   const at = res.calls.map((c, i) => (eqArgv(c, argv) ? i : -1)).filter((i) => i >= 0);
   assert.strictEqual(at.length, 1, `${what}: the real gh ran it once, got ${fmtCalls(res.calls)}`);
   assert.strictEqual(res.envs[at[0]].GH_TOKEN, token, `${what}: GH_TOKEN`);
-  const others = res.calls.filter((c, i) => i !== at[0] && !(c[0] === 'issue' && c[1] === 'view'));
-  assert.strictEqual(others.length, 0, `${what}: no other call but the gate's view, got ${fmtCalls(res.calls)}`);
+  const others = res.calls.filter((c, i) => i !== at[0] && !(c[0] === 'api' && c[1] === 'graphql'));
+  assert.strictEqual(others.length, 0, `${what}: no other call but the gate's issues read, got ${fmtCalls(res.calls)}`);
 };
 
 /**
@@ -968,6 +968,17 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assertBounced(runShim(world, create), create, FINDINGS_BLOCK, 'the review notes create');
   });
 
+  test('a flip of three issues to status:specced makes one issues read for spec-guard: #8 with no Contract bounces, as one read each did', async () => {
+    const world = mkGateWorld();
+    const specced = ['issue', 'edit', '7', '8', '9', '--add-label', 'status:specced'];
+    const contracted = '## Spec\n\nBuild it.\n\n### Contract\n\n- Cases: one.\n';
+    const body = { field: 'body', issues: { 7: contracted, 8: '## Spec\n\nBuild the thing, carefully.\n', 9: contracted } };
+    const res = runShim(world, specced, body);
+    assertBounced(res, specced, SPEC_BLOCK(8), 'the uncontracted #8');
+    const reads = res.calls.filter((c) => (c[0] === 'api' && c[1] === 'graphql') || (c[0] === 'issue' && c[1] === 'view'));
+    assert.deepStrictEqual(reads.map((c) => c.slice(0, 2).join(' ')), ['api graphql'], `one issues read, got ${fmtCalls(res.calls)}`);
+  });
+
   test('case 26: a findings pass holding file lets one review notes create through with findings.file off and is then gone, file twice lets two; an empty pass, none, another session\'s, or no session id, still bounces; an ordinary create uses the file up too', async () => {
     const create = ['issue', 'create', '--title', 'review notes from the 0.3.0 ship', '--body', 'notes'];
     const world = mkGateWorld();
@@ -1079,12 +1090,39 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assertBounced(runShim(world, completed, NO_PROOF), completed, PROOF_BLOCK(9, 'be closed'), 'completed means built');
   });
 
+  test('a flip of three issues to status:complete makes one issues read for proof-guard: #9 unproved bounces, as one read each did; all proved passes', async () => {
+    const world = mkGateWorld();
+    const flip = ['issue', 'edit', '7', '8', '9', '--add-label', 'status:complete'];
+    const proof = [{ body: 'Proof: unit: npm test -- test/a.test.js' }];
+    const reads = (res) => res.calls.filter((c) => (c[0] === 'api' && c[1] === 'graphql') || (c[0] === 'issue' && c[1] === 'view'));
+    const unproved = runShim(world, flip, { field: 'comments', issues: { 7: proof, 8: proof, 9: [{ body: 'looks good to me' }] } });
+    assertBounced(unproved, flip, PROOF_BLOCK(9, 'move to status:complete'), 'the unproved #9');
+    assert.deepStrictEqual(reads(unproved).map((c) => c.slice(0, 2).join(' ')), ['api graphql'], `one issues read, got ${fmtCalls(unproved.calls)}`);
+    const proved = runShim(world, flip, { field: 'comments', issues: { 7: proof, 8: proof, 9: proof } });
+    assert.strictEqual(proved.code, 0, `every issue proved passes (stderr: ${proved.stderr.trim()})`);
+    assert.strictEqual(reads(proved).length, 1, `one issues read, got ${fmtCalls(proved.calls)}`);
+  });
+
+  test('a close of three issues makes one issues read for proof-guard: #9 unproved bounces; all proved, the real gh closes them', async () => {
+    const world = mkGateWorld();
+    const close = ['issue', 'close', '7', '8', '9'];
+    const proof = [{ body: 'Proof: unit: npm test -- test/a.test.js' }];
+    const reads = (res) => res.calls.filter((c) => (c[0] === 'api' && c[1] === 'graphql') || (c[0] === 'issue' && c[1] === 'view'));
+    const unproved = runShim(world, close, { field: 'comments', issues: { 7: proof, 8: proof, 9: [{ body: 'looks good to me' }] } });
+    assertBounced(unproved, close, PROOF_BLOCK(9, 'be closed'), 'the unproved #9');
+    assert.deepStrictEqual(reads(unproved).map((c) => c.slice(0, 2).join(' ')), ['api graphql'], `one issues read, got ${fmtCalls(unproved.calls)}`);
+    const proved = runShim(world, close, { field: 'comments', issues: { 7: proof, 8: proof, 9: proof } });
+    assert.strictEqual(proved.code, 0, `every issue proved passes (stderr: ${proved.stderr.trim()})`);
+    assert.strictEqual(reads(proved).length, 1, `one issues read, got ${fmtCalls(proved.calls)}`);
+    assert.strictEqual(callsOf(proved, close).length, 1, `the real gh ran the close, got ${fmtCalls(proved.calls)}`);
+  });
+
   test('a close whose issue gh cannot read passes with proof-guard\'s notice on stderr, and the real gh runs it', async () => {
     const world = mkGateWorld();
     const close = ['issue', 'close', '9'];
     const res = runShim(world, close, { field: 'comments', issues: {} });
     assert.strictEqual(res.code, 0, `the close passes (stderr: ${res.stderr.trim()})`);
-    assert.ok(res.stderr.includes(PROOF_SKIPPED(9, NO_ISSUE)), `stderr carries the notice naming gh's reason, got: ${res.stderr}`);
+    assert.ok(res.stderr.includes(PROOF_SKIPPED(9, NOT_FOUND(9))), `stderr carries the notice naming gh's reason, got: ${res.stderr}`);
     assert.strictEqual(callsOf(res, close).length, 1, `the real gh ran the close, got ${fmtCalls(res.calls)}`);
   });
 

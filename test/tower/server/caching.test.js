@@ -11,6 +11,37 @@ const {
   createServer, cleanup, mkWorld, listen, worldOpts, start, getJson, ghCalls,
 } = require('./helpers');
 
+const { cached } = require(path.join(__dirname, '..', '..', '..', 'tower', 'api', 'server', 'http.js'));
+const { pause } = require(path.join(__dirname, '..', '..', '..', 'workflow', 'lib', 'pause.js'));
+
+// A roster walk reads each repo's origin from its git config and starts no git; an include in
+// the fixture's config is a file only git reads, so each walk asks git once, its one trace.
+const traceWalks = (w) => {
+  fs.appendFileSync(path.join(w.repo, '.git', 'config'), '[include]\n\tpath = none.config\n');
+  return () => w.calls.filter((call) => call[0] === 'git' && call.includes('get-url')).length;
+};
+
+describe('tower/api/server/http: cached', () => {
+  test('a round outliving its TTL is shared, never started again, and its answer is kept a TTL from when it resolved', async () => {
+    let rounds = 0;
+    let finish;
+    const slot = cached(30, () => {
+      rounds += 1;
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    const first = slot();
+    pause(0.06);
+    assert.strictEqual(slot(), first, 'the round in flight past its TTL is shared');
+    finish('answer');
+    await first;
+    assert.strictEqual(await slot(), 'answer', 'its answer kept, the TTL counted from when it resolved');
+    assert.strictEqual(rounds, 1, 'one round');
+    pause(0.06);
+    slot();
+    assert.strictEqual(rounds, 2, 'a read a TTL past the answer starts the next round');
+  });
+});
+
 describe('tower/api/server: caching', () => {
   test('two board reads inside the TTL make ONE graphql call', async (t) => {
     const w = mkWorld();
@@ -24,13 +55,13 @@ describe('tower/api/server: caching', () => {
 
   test('the roster cache means the board and health share one disk walk', async (t) => {
     const w = mkWorld();
+    const walks = traceWalks(w);
     const c = await start(w);
     t.after(() => c.stop());
     await getJson(c, '/api/repos');
     await getJson(c, '/api/board');
     await getJson(c, '/api/health');
-    const remotes = w.calls.filter((c2) => c2[0] === 'git' && c2.includes('get-url'));
-    assert.strictEqual(remotes.length, 1, 'discovery ran once for all three endpoints');
+    assert.strictEqual(walks(), 1, 'discovery ran once for all three endpoints');
     cleanup(w.root);
   });
 
@@ -79,6 +110,7 @@ describe('tower/api/server: caching', () => {
 
   test('?fresh=1 bypasses and repopulates the cache - the refresh button works', async (t) => {
     const w = mkWorld();
+    const walks = traceWalks(w);
     const c = await start(w);
     t.after(() => c.stop());
     await getJson(c, '/api/board');
@@ -89,7 +121,6 @@ describe('tower/api/server: caching', () => {
     await getJson(c, '/api/board');
     assert.strictEqual(ghCalls(w, 'api').length, 2, 'and it repopulated the slot');
 
-    const walks = () => w.calls.filter((call) => call[0] === 'git' && call.includes('get-url')).length;
     const before = walks();
     await getJson(c, '/api/repos?fresh=1');
     assert.strictEqual(walks(), before + 1, 'the roster takes the same flag');

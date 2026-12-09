@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { defaultBranch } = require('../lib/git');
+const { githubRepo } = require('../lib/git');
 const { isKitCheckout } = require('../lib/repo');
 const { sayAs } = require('../lib/say');
 const { ownCaller } = require('../ship/caller');
@@ -19,20 +19,21 @@ const say = sayAs('changelog-job');
 
 /**
  * workkit-checks.yml as the heal writes it, whatever the file held: the template with
- * the repo's default branch (defaultBranch) for its __DEFAULT_BRANCH__ placeholder,
+ * the repo's default branch for its __DEFAULT_BRANCH__ placeholder,
  * in the kit's own checkout (isKitCheckout) its form calling the kit's workflows by path (ownCaller).
  * @param {string} template - the template's path
- * @param {string} root - the repo whose default branch it names
+ * @param {string} root - the repo it is written for
+ * @param {function(): (string|null)} branchOf - that repo's default branch, asked only once the template reads
  * @returns {{status: number, text?: string}} 0 with the text, 1 an unread template, 2 no branch
  */
-const checksRewrite = (template, root) => {
+const checksRewrite = (template, root, branchOf) => {
   let text;
   try {
     text = fs.readFileSync(template, 'utf8');
   } catch {
     return { status: 1 };
   }
-  const branch = defaultBranch(root);
+  const branch = branchOf();
   if (!branch) return { status: 2 };
   const caller = `${chomp(text).split('__DEFAULT_BRANCH__').join(branch)}\n`;
   return { status: 0, text: isKitCheckout(root) ? ownCaller(caller) : caller };
@@ -45,7 +46,7 @@ const usage = () => {
 };
 
 const rewriteMode = (template) => {
-  const res = checksRewrite(template || TEMPLATE, process.cwd());
+  const res = checksRewrite(template || TEMPLATE, process.cwd(), () => githubRepo(process.cwd()).branch);
   if (res.status === 1) say(`cannot read ${template || TEMPLATE}`);
   if (res.status === 2) say('no default branch: GitHub did not answer and origin/HEAD is unset; run git remote set-head origin -a');
   if (res.status === 0) process.stdout.write(res.text);

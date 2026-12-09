@@ -4,8 +4,9 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker,
+  mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
 } from '../lib/mod-world.ts'
+import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 
 const start = ($: any, cwd: string, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd, ...extra })
 const HEAL = { exitCode: 0, stdout: '', stderr: '  ✓ issue forms: installed\n  ✓ gitignore: added .workkit/*\n' }
@@ -100,18 +101,65 @@ describe('classic.SessionStart: docs:state-check (state-check suite)', () => {
     expect(w.ghCalls()).toHaveLength(1)
   })
 
-  test('a count worth announcing is never cached: the next session asks again', async ($, on) => {
+  test('a count worth announcing is cached too: a second session inside 30 minutes says it with no gh call', async ($, on) => {
     const w = mkWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
     expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
     expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('2 open status:inbox')
+    expect(w.ghCalls()).toHaveLength(1)
+  })
+
+  test('the inbox read asks git nothing: the opted-in start already found the repo', async ($, on) => {
+    const w = mkWorld(on, { gh: { issues: [{ number: 1 }] } })
+    await start($, REPO)
+    expect(w.runs('--is-inside-work-tree')).toHaveLength(0)
+  })
+
+  test('triage drains the inbox and the first session past the window goes quiet', async ($, on) => {
+    const w = mkWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
+    const before = new Set(w.files.keys())
+    expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
+    const cache = [...w.files.keys()].filter((p: string) => !before.has(p) && p.startsWith(`${HOME}/.claude/logs/`) && w.files.get(p) !== today())
+    expect(cache.length).toBeGreaterThan(0)
+    for (const p of cache) w.mtimes.set(p, Date.now() - 90 * 60 * 1000)
+    w.gh = { issues: [] }
+    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toBe('')
     expect(w.ghCalls()).toHaveLength(2)
   })
 
-  test('triage drains the inbox and the very next session goes quiet', async ($, on) => {
+  test('a gh call that takes status:inbox off an issue clears the cached count: the next session start reads again', async ($, on) => {
     const w = mkWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
     expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
-    w.gh = { issues: [] }
-    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toBe('')
+    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('2 open status:inbox')
+    expect(w.ghCalls()).toHaveLength(1)
+    // Triage routes #1: one Bash call whose gh edit the shim journaled.
+    await $.tool.call({ tool: 'Bash', command: 'bash triage.sh', description: 'x', tool_use_id: 'toolu_1' })
+    w.files.set(GH_JOURNAL, journalText(ghEntry({ numbers: [1], add: ['status:specced'], remove: ['status:inbox'] })))
+    await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'bash triage.sh' }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO })
+    w.gh = { issues: [{ number: 2 }] }
+    expect(contextOf(await start($, REPO, { session_id: 'sess-3' }))).toContain('1 open status:inbox')
+    expect(w.ghCalls().filter((c: any) => c.argv.includes('status:inbox'))).toHaveLength(2)
+  })
+
+  for (const sub of ['transfer', 'reopen', 'delete']) {
+    test(`a gh ${sub} clears the cached count: the next session start reads again`, async ($, on) => {
+      const w = mkWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
+      expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
+      await $.tool.call({ tool: 'Bash', command: `gh issue ${sub} 1`, description: 'x', tool_use_id: 'toolu_1' })
+      w.files.set(GH_JOURNAL, journalText(ghEntry({ sub, numbers: [1] })))
+      await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: `gh issue ${sub} 1` }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO })
+      w.gh = { issues: [{ number: 2 }] }
+      expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('1 open status:inbox')
+    })
+  }
+
+  test('a gh call that moves no issue onto or off status:inbox keeps the cached count', async ($, on) => {
+    const w = mkWorld(on, { gh: { issues: [{ number: 1 }] } })
+    await start($, REPO)
+    await $.tool.call({ tool: 'Bash', command: 'bash flip.sh', description: 'x', tool_use_id: 'toolu_1' })
+    w.files.set(GH_JOURNAL, journalText(ghEntry({ numbers: [5], add: ['status:qa'], remove: ['status:building'] })))
+    await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'bash flip.sh' }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO })
+    expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toContain('1 open status:inbox')
+    expect(w.ghCalls().filter((c: any) => c.argv.includes('status:inbox'))).toHaveLength(1)
   })
 
   test('a cached silence older than 30 minutes re-queries', async ($, on) => {

@@ -1,6 +1,6 @@
 // Tests for safety:commit-gate's logic, commitMsgVerdict(facts) in
 // hooks/mods/commit-gate.js: check 6, a closed issue carries its Proof:
-// comment, read through `issueView`.
+// comment, read through `issueViews`.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
 const assert = require('node:assert/strict');
@@ -28,7 +28,7 @@ describe('commit-gate: check 6, a closed issue carries its Proof: comment (issue
     touchMarker(r);
     withComments(r, { 4: ['looks good to me'] });
     passes(await judge(r, 'feat: a thing\n\nFixes #4'), '', 'allowed outside the pipeline');
-    assert.strictEqual(r.calls.issueView.length, 0, 'and gh is never asked');
+    assert.strictEqual(r.calls.issueViews.length, 0, 'and gh is never asked');
   });
 
   test('the same commit passes once the issue carries its proof', async () => {
@@ -44,6 +44,6 @@ describe('commit-gate: check 6, a closed issue carries its Proof: comment (issue
   test('no trailer, no proof read', async () => {
     const r = withComments(shipReadyRepo(), {});
     passes(await judge(r, 'feat: a thing that closes nothing'), '', 'a commit closing nothing is never asked for a proof');
-    assert.strictEqual(r.calls.issueView.length, 0, 'and nothing is read');
+    assert.deepStrictEqual(r.calls.issueViews.flat(), [], 'and no issue is read');
   });
 });

@@ -8,13 +8,16 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../../lib/harness');
+const { spawnSync, stubToolJs } = require('../../lib/platform');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
+const { mods } = require('../../lib/mods-inputs');
 const {
   cloudWorld, assertOk, printedJson, writes, routes,
 } = require('../../lib/identity');
 
+const REST = path.join(__dirname, '..', '..', '..', 'workflow', 'identity', 'rest.js');
 const CREATED = '2026-10-20T08:00:00Z';
 const UPDATED = '2026-10-28T21:38:46Z';
 
@@ -428,6 +431,131 @@ describe('identity/gh in a cloud session: labels', () => {
     assertOk(res, 'label edit --name');
     assert.deepStrictEqual(routes(writes(res)), [['PATCH', 'repos/acme/rostered/labels/status:qa']], 'one PATCH to the old label');
     assert.strictEqual(writes(res)[0].body.new_name, 'status:check', 'carrying the new name');
+  });
+});
+
+describe('identity/gh in a cloud session: the issues read', () => {
+  const { issuesReadArgv, issuesAnswered } = mods('gh');
+  const FIELDS = 'state,labels,url,body,comments';
+  const PULL = 'https://github.com/acme/rostered/pull/14';
+  const READ_API = {
+    'GET repos/acme/rostered/issues/12': { body: restIssue('acme/rostered', 12, { labels: ['status:qa'], body: 'Body 12', comments: 2 }) },
+    'GET repos/acme/rostered/issues/12/comments': {
+      pages: [[
+        restComment(12, 1001, { body: 'Claimed.', login: 'octocat', createdAt: CREATED }),
+        restComment(12, 1002, { body: 'Proof: green.', login: 'hubot', createdAt: UPDATED }),
+      ]],
+    },
+    'GET repos/acme/rostered/issues/14': {
+      body: restIssue('acme/rostered', 14, {
+        state: 'closed', html_url: PULL, pull_request: { url: 'https://api.github.com/repos/acme/rostered/pulls/14', html_url: PULL, merged_at: UPDATED },
+      }),
+    },
+  };
+  const NOT_FOUND = 'Could not resolve to an issue or pull request with the number of 13.';
+
+  test('a plan read in a cloud session answers through REST in GraphQL\'s shape: one GET per issue, a missing one null with its NOT_FOUND line, a bad number never sent, exit 1', async () => {
+    const res = runCloud(issuesReadArgv([12, 13, 0, 14], FIELDS, 'acme/rostered').slice(1), { api: READ_API });
+    assert.strictEqual(res.code, 1, `exit 1 as gh's for a missing issue, stderr: ${res.stderr}`);
+    assert.strictEqual(res.stderr, `gh: ${NOT_FOUND}\n`, 'gh\'s line for the missing issue');
+    assert.deepStrictEqual(printedJson(res, 'the issues read'), {
+      data: {
+        repository: {
+          i0: {
+            state: 'OPEN', labels: { nodes: [{ name: 'status:qa' }] }, url: 'https://github.com/acme/rostered/issues/12', body: 'Body 12',
+            comments: { totalCount: 2, nodes: [{ body: 'Claimed.' }, { body: 'Proof: green.' }] },
+          },
+          i1: null,
+          i3: {
+            state: 'MERGED', labels: { nodes: [] }, url: PULL, body: '', comments: { totalCount: 0, nodes: [] },
+          },
+        },
+      },
+      errors: [{ type: 'NOT_FOUND', path: ['repository', 'i1'], message: NOT_FOUND }],
+    });
+    assert.deepStrictEqual(routes(res.requests).map((r) => r.join(' ')).sort(), [
+      'GET repos/acme/rostered/issues/12', 'GET repos/acme/rostered/issues/12/comments', 'GET repos/acme/rostered/issues/13', 'GET repos/acme/rostered/issues/14',
+    ], 'one GET per number asked, comments only where there are some');
+    const issues = [12, 13, 0, 14].map((number) => ({ repo: 'acme/rostered', number }));
+    assert.deepStrictEqual(issuesAnswered({ ok: false, stdout: res.stdout, stderr: res.stderr }, issues, 'state').map((a) => a.state ?? a.error),
+      ['OPEN', NOT_FOUND, 'no issue can have the number 0', 'MERGED'], 'the answers the kit reads, as from GraphQL');
+  });
+
+  test('the read with gh\'s {owner} and {repo} placeholders reads the shim\'s repo; any other graphql query runs the real gh whole', async () => {
+    const res = runCloud(issuesReadArgv([14], 'state,url').slice(1), { api: READ_API });
+    assertOk(res, 'the placeholder read');
+    assert.deepStrictEqual(printedJson(res, 'the placeholder read'), { data: { repository: { i0: { state: 'MERGED', url: PULL } } } });
+
+    const other = ['api', 'graphql', '-f', 'query=query { viewer { login } }'];
+    const passed = runCloud(other, { api: {} });
+    assert.strictEqual(passed.calls.length, 1, `the real gh runs once, got ${fmtCalls(passed.calls)}`);
+    assert.ok(eqArgv(passed.calls[0], other), `every argument passed through, got ${fmtCalls(passed.calls)}`);
+    assert.deepStrictEqual(routes(passed.requests), [['POST', 'graphql']], 'the real gh\'s own graphql request alone, no REST one');
+  });
+
+  test('comments past 100 are read as GraphQL reads them: one GET of the first 100, the full count beside them', async () => {
+    const page = (from, n) => Array.from({ length: n }, (_, k) => restComment(15, from + k, { body: `c${from + k}`, login: 'octocat', createdAt: CREATED }));
+    const api = {
+      'GET repos/acme/rostered/issues/15': { body: restIssue('acme/rostered', 15, { comments: 102 }) },
+      'GET repos/acme/rostered/issues/15/comments': { pages: [page(1, 100), page(101, 2)] },
+    };
+    const res = runCloud(issuesReadArgv([15], 'comments', 'acme/rostered').slice(1), { api });
+    assertOk(res, 'the read of an issue with 102 comments');
+    const { comments } = printedJson(res, 'the read').data.repository.i0;
+    assert.deepStrictEqual([comments.totalCount, comments.nodes.length, comments.nodes.at(-1).body], [102, 100, 'c100'], 'the first 100 and the full count');
+    const asked = res.requests.filter((r) => r.path.endsWith('/comments'));
+    assert.deepStrictEqual(asked.map((r) => r.query.per_page), ['100'], 'one comments GET, 100 a page');
+    assert.strictEqual(issuesAnswered({ ok: true, stdout: res.stdout, stderr: '' }, [{ repo: 'acme/rostered', number: 15 }], 'comments')[0].more, true,
+      'the kit reads the rest by gh issue view, as on a machine');
+  });
+
+  test('a deleted issue, REST\'s 410 Gone, is unread as a missing one is: its alias null beside its NOT_FOUND line, the rest read', async () => {
+    const api = { ...READ_API, 'GET repos/acme/rostered/issues/13': { status: 410, body: { message: 'This issue was deleted' } } };
+    const res = runCloud(issuesReadArgv([12, 13], 'state', 'acme/rostered').slice(1), { api });
+    assert.strictEqual(res.code, 1, `exit 1 as gh's for a missing issue, stderr: ${res.stderr}`);
+    assert.strictEqual(res.stderr, `gh: ${NOT_FOUND}\n`, 'gh\'s line for the missing issue');
+    assert.deepStrictEqual(printedJson(res, 'the issues read'), {
+      data: { repository: { i0: { state: 'OPEN' }, i1: null } },
+      errors: [{ type: 'NOT_FOUND', path: ['repository', 'i1'], message: NOT_FOUND }],
+    });
+  });
+
+  test('a read of 40 issues runs at most 16 REST reads at once, and more than one', async () => {
+    const dir = mkTmp('rest-width-');
+    const running = path.join(dir, 'running');
+    const seen = path.join(dir, 'seen');
+    fs.mkdirSync(running);
+    // Each GET marks itself running, waits, notes how many run beside it, then answers its issue.
+    const gh = stubToolJs(dir, 'gh', [
+      "const fs = require('fs');",
+      "const path = require('path');",
+      `const { pause } = require(${JSON.stringify(require.resolve('../../../workflow/lib/pause'))});`,
+      `const mine = path.join(${JSON.stringify(running)}, String(process.pid));`,
+      "fs.writeFileSync(mine, '');",
+      'pause(0.2);',
+      `fs.appendFileSync(${JSON.stringify(seen)}, \`\${fs.readdirSync(${JSON.stringify(running)}).length}\\n\`);`,
+      'fs.rmSync(mine);',
+      "const n = Number(process.argv[3].split('/').pop());",
+      "process.stdout.write(JSON.stringify({ number: n, state: 'open', labels: [], comments: 0 }));",
+    ].join('\n'));
+    const numbers = Array.from({ length: 40 }, (_, i) => i + 1);
+    const res = spawnSync(process.execPath, [REST, ...issuesReadArgv(numbers, 'state', 'acme/rostered').slice(1)], {
+      encoding: 'utf8', env: { ...process.env, WORKKIT_REAL_GH: gh, GH_REPO: 'acme/rostered' }, timeout: SPAWN_DEADLINE,
+    });
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    const counts = fs.readFileSync(seen, 'utf8').trim().split('\n').map(Number);
+    assert.strictEqual(counts.length, 40, 'every issue read');
+    assert.ok(Math.max(...counts) <= 16, `at most 16 at once, got ${Math.max(...counts)}`);
+    assert.ok(Math.max(...counts) > 1, 'and side by side');
+  });
+
+  test('a REST read refused for any cause but a missing issue is relayed whole, its stderr and exit, no JSON answer', async () => {
+    const api = { ...READ_API, 'GET repos/acme/rostered/issues/13': { status: 403, body: { message: NOT_ATTACHED } } };
+    const res = runCloud(issuesReadArgv([12, 13], 'state', 'acme/rostered').slice(1), { api });
+    assert.strictEqual(res.code, 1, `exit 1, stderr: ${res.stderr}`);
+    assert.ok(res.stderr.includes(NOT_ATTACHED), `the proxy's message, got: ${res.stderr}`);
+    const issues = [12, 13].map((number) => ({ repo: 'acme/rostered', number }));
+    assert.ok(issuesAnswered({ ok: false, stdout: res.stdout, stderr: res.stderr }, issues).every((a) => a.error?.includes(NOT_ATTACHED)), 'every issue unread, naming the refusal');
   });
 });
 

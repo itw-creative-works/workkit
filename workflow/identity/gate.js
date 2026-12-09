@@ -17,7 +17,7 @@ const { ioIn } = require('../lib/io');
 const { slugFromRemote } = require('../slug');
 const { isCloud } = require('../lib/cloud');
 const {
-  subAt, subOf, flagWord, flagRepo, flagOn, postsNothing, CLOUD_VERBS, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
+  subAt, subOf, flagWord, flagRepo, flagOn, postsNothing, cloudServed, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
 } = require('./argv');
 
 const MODS = path.join(__dirname, '..', '..', 'hooks', 'mods');
@@ -241,7 +241,7 @@ function factsIn(cwd, env) {
     if (argv[0] !== 'gh') return io.run(argv, init);
     const gh = env.WORKKIT_REAL_GH;
     if (!gh) throw new Error('gate.js: no real gh to run; the shim hands its path over in WORKKIT_REAL_GH');
-    if (!isCloud(env) || !CLOUD_VERBS.has(argv[1])) return io.run([gh, ...argv.slice(1)], init);
+    if (!isCloud(env) || !cloudServed(argv.slice(1))) return io.run([gh, ...argv.slice(1)], init);
     const handed = { WORKKIT_REAL_GH: gh, GH_REPO: flagRepo(argv) || env.WORKKIT_GATE_REPO || '' };
     return io.run([process.execPath, REST, ...argv.slice(1)], { ...init, env: { ...init.env, ...handed } });
   };

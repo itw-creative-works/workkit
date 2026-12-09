@@ -22,7 +22,9 @@ const defaultExec = (cmd, args, opts = {}) => execFileSync(cmd, args, {
 
 /**
  * Memoize a producer for `ttl` ms in one slot, no key. A failure is never
- * stored, so a briefly broken read cannot pin its error for the whole TTL;
+ * stored, so a briefly broken read cannot pin its error for the whole TTL.
+ * A promise is shared while it runs, however long, and takes the slot when it
+ * resolves, its TTL counted from then; one that rejects leaves no answer.
  * `fresh` bypasses the slot and repopulates it.
  * @param {number} ttl
  * @param {Function} produce
@@ -32,14 +34,29 @@ const defaultExec = (cmd, args, opts = {}) => execFileSync(cmd, args, {
 const cached = (ttl, produce, keep = (value) => !(value && value.ok === false)) => {
   let stored;
   let at = 0;
+  let running = null;
+  const store = (value, answer) => {
+    if (!keep(answer)) return;
+    stored = value;
+    at = Date.now();
+  };
   return ({ fresh = false } = {}) => {
-    const now = Date.now();
-    if (!fresh && stored !== undefined && now - at < ttl) return stored;
+    if (!fresh && running) return running;
+    if (!fresh && stored !== undefined && Date.now() - at < ttl) return stored;
     const value = produce();
-    if (keep(value)) {
-      stored = value;
-      at = now;
+    if (!(value instanceof Promise)) {
+      store(value, value);
+      return value;
     }
+    running = value;
+    // A round a fresh read has since replaced is not the slot's to fill.
+    value.then((answer) => {
+      if (running !== value) return;
+      running = null;
+      store(value, answer);
+    }, () => {
+      if (running === value) running = null;
+    });
     return value;
   };
 };

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The ship's close: each named issue still open is closed with the shipped
+// The ship's close: one issues read of every named issue, then each still open is closed with the shipped
 // comment, one closed already is passed over, then ONE `gh issue edit` takes off
 // the work labels the closed ones carry, none when they carry none; an issue whose
 // close failed keeps its labels. It refuses in a repo that has not opted in (verbMain).
@@ -9,7 +9,7 @@
 const { SHA_RE } = require('../lib/git');
 const { verbMain } = require('../lib/verb');
 const {
-  PublicError, runGh, ghSaid, ghView, numbersOf,
+  runGh, ghSaid, ghIssues, issueReadFailed, numbersOf,
 } = require('../public/lib');
 const { isSemver } = require('./semver');
 
@@ -30,30 +30,23 @@ const commentOf = (given) => {
 };
 
 /**
- * Issue <n>'s state and label names, read through the bounded view (ghView), or
- * `{ failed }`, the view's own error message.
+ * Each issue's state and label names, all read in one issues read (ghIssues), or
+ * `{ error }`, the read's cause, by number.
  * @param {string} root
- * @param {number|string} n
- * @returns {{state: string, labels: string[]}|{failed: string}}
+ * @param {Array<number|string>} numbers
+ * @returns {Promise<Map<number|string, {state: string, labels: string[]}|{error: string}>>}
  */
-const stateOf = (root, n) => {
-  try {
-    const { state, labels } = ghView(runGh, n, 'state,labels', '', root);
-    return { state: String(state), labels: labels.map((label) => label.name) };
-  } catch (err) {
-    if (!(err instanceof PublicError)) throw err;
-    return { failed: err.message };
-  }
-};
+const statesOf = async (root, numbers) => new Map((await ghIssues(numbers, 'state,labels', root)).map(({ number, error, state, labels }) => [
+  number, error === undefined ? { state: String(state), labels: labels.map((label) => label.name) } : { error },
+]));
 
 /**
- * Close issue <n> unless it is closed already, saying which.
+ * Close issue <n> unless it is closed already (its `view`, statesOf's), saying which.
  * @returns {string[]|null} the labels of an issue that ends closed, null for one that does not
  */
-const closeOne = (root, n, comment, say) => {
-  const view = stateOf(root, n);
-  if ('failed' in view) {
-    say(`#${n} was not closed: ${view.failed}`);
+const closeOne = (root, n, view, comment, say) => {
+  if ('error' in view) {
+    say(`#${n} was not closed: ${issueReadFailed(view.error)}`);
     return null;
   }
   if (view.state === 'CLOSED') {
@@ -69,9 +62,11 @@ const closeOne = (root, n, comment, say) => {
   return view.labels;
 };
 
-/** Each issue closed, then one edit taking off the work labels they carry. */
-const closeAll = (root, comment, numbers, say) => {
-  const ended = numbers.map((n) => ({ n, labels: closeOne(root, n, comment, say) })).filter(({ labels }) => labels !== null);
+/** Each issue closed once, however often it is named, then one edit taking off the work labels they carry. */
+const closeAll = async (root, comment, named, say) => {
+  const numbers = [...new Set(named)];
+  const views = await statesOf(root, numbers);
+  const ended = numbers.map((n) => ({ n, labels: closeOne(root, n, views.get(n), comment, say) })).filter(({ labels }) => labels !== null);
   if (ended.length === 0) return 1;
   const carried = WORK_LABELS.filter((label) => ended.some(({ labels }) => labels.includes(label)));
   const closed = ended.map(({ n }) => n);
@@ -98,5 +93,5 @@ const main = verbMain({
 });
 
 if (require.main === module) {
-  process.exitCode = main(process.argv.slice(2));
+  Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });
 }

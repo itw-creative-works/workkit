@@ -39,9 +39,10 @@ const unreadLine = (n, why) => `ship-guard: could not read issue #${n} (${why}),
 
 // Whether the message's Fixes lines name at least one issue, each carrying
 // agent:ok, and a line for each issue gh could not answer for.
-async function agentOkOf(message, issueView) {
+async function agentOkOf(message, issueViews) {
   const fixes = closedIssues(message);
-  const views = await Promise.all(fixes.map((n) => issueView(n)));
+  const read = await issueViews(fixes);
+  const views = fixes.map((n) => read.get(n));
   return {
     ok: fixes.length > 0 && views.every((view) => hasLabel(parseJson(view.text), 'agent:ok')),
     unread: fixes.flatMap((n, i) => (views[i].text === null ? [unreadLine(n, views[i].why)] : [])),
@@ -63,18 +64,18 @@ async function merging(run, root) {
  * `Fixes` issues asked about `agent:ok`, and one gh cannot answer for keeps
  * the deny, named.
  * @param {{env: object, read: function, run: function}} g the judge's facts (facts.js bashFacts)
- * @param {{kind: 'commit'|'push', root: string, message?: string, issueView?: function}} call
- *   `root` the repo root the judge resolved; `message` and `issueView(n)` (commitFacts in commit-gate.js) for a commit
+ * @param {{kind: 'commit'|'push', root: string, message?: string, issueViews?: function}} call
+ *   `root` the repo root the judge resolved; `message` and `issueViews(numbers)` (commitFacts in commit-gate.js) for a commit
  * @returns {Promise<{deny: string}|{spend: true}|{grant: true}|null>}
  */
-export async function shipGuardOf(g, { kind, root, message = '', issueView }) {
+export async function shipGuardOf(g, { kind, root, message = '', issueViews }) {
   const cloud = g.env.CLAUDE_CODE_REMOTE === 'true';
   const held = await heldPass('ship', g);
   const verdict = shipGuardVerdict({ kind, held, root, cloud, agentOk: false });
   if (verdict === null || kind !== 'commit') return verdict;
   if (await merging(g.run, root)) return null;
   if (!verdict.deny) return verdict;
-  const { ok, unread } = await agentOkOf(message, issueView);
+  const { ok, unread } = await agentOkOf(message, issueViews);
   if (unread.length > 0) return { deny: [verdict.deny, ...unread].join('\n') };
   return shipGuardVerdict({ kind, held, root, cloud, agentOk: ok });
 }

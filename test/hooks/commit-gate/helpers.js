@@ -3,7 +3,7 @@
 // tree), the facts preCommitVerdict(facts) and commitMsgVerdict(facts) in
 // hooks/mods/commit-gate.js read off it, and the block and notice texts, byte
 // for byte the shell hook's. The stubbed reads answer from the same repo:
-// `show`, `run` (git, npm's script-shell), `issueView`;
+// `show`, `run` (git, npm's script-shell), `issueViews`;
 // `lint` runs the real changelog linter over a scratch copy of the repo,
 // `jobRewrite` the gate's own start of the real changelog job's rewrite.
 
@@ -88,7 +88,7 @@ const mkRepo = ({ optIn = true, origin = FIXTURE_ORIGIN } = {}) => {
     failOn: null,
     // The default branch the workkit-checks.yml rewrite reads at the root; null for none.
     defaultBranch: 'main',
-    calls: { run: [], show: [], issueView: [], lint: [], jobRewrite: [] },
+    calls: { run: [], show: [], issueViews: [], lint: [], jobRewrite: [] },
   };
 };
 
@@ -344,13 +344,16 @@ const factsOf = (r) => {
       return file in side ? side[file] : null;
     },
     run: runStub(r, ROOT),
-    issueView: async (n) => {
-      r.calls.issueView.push(String(n));
-      const issue = r.issues[n];
-      if (r.ghFails) return { text: null, why: r.ghFails };
-      if (!issue) return { text: null, why: NO_ISSUE };
-      const { comments = [], state = 'OPEN', labels = ['status:complete'], url = `https://github.com/o/r/issues/${n}` } = issue;
-      return { text: JSON.stringify({ state, url, labels: labels.map((name) => ({ name })), comments: comments.map((body) => ({ body })) }), why: '' };
+    issueViews: async (numbers) => {
+      r.calls.issueViews.push(numbers.map(String));
+      const viewOf = (n) => {
+        const issue = r.issues[n];
+        if (r.ghFails) return { text: null, why: r.ghFails };
+        if (!issue) return { text: null, why: NO_ISSUE };
+        const { comments = [], state = 'OPEN', labels = ['status:complete'], url = `https://github.com/o/r/issues/${n}` } = issue;
+        return { text: JSON.stringify({ state, url, labels: labels.map((name) => ({ name })), comments: comments.map((body) => ({ body })) }), why: '' };
+      };
+      return new Map(numbers.map((n) => [n, viewOf(n)]));
     },
     lint: async (p, ...rest) => {
       r.calls.lint.push([p, ...rest]);

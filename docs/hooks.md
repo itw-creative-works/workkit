@@ -75,7 +75,7 @@
     - `~/.claude/settings.json` and a path through `~/.claude/skills` name the dotfiles checkout only behind the link;
   - a Bash call before it runs, for `safety:capture-guard` and `safety:background-guard`: the repo holding the call's real folder, `$.session.cwd()` (a subagent's own in a subagent).
     - No command text is read for the gate;
-  - a Bash call that already ran, for `workflow:snapshot`, `workflow:public-mirror` and `safety:script-write`: two roots, and no command text read.
+  - a Bash call that already ran, for `workflow:snapshot`, `workflow:public-mirror`, `safety:script-write` and `docs:state-check`: two roots, and no command text read.
     - The roots are the repo the call began in, recorded before it ran (the call's record, § The hooks module), and the repo holding the folder it ended in, the event's `cwd`.
     - Each is asked once, and only a root that opted in is kept.
     - The chain runs when a root was kept, or when the call left a gh journal line.
@@ -185,10 +185,25 @@
     - The facts carry no command text. The `gh` shim's gate and the git hooks' judge build theirs here too.
   - `slug.js`: the slug rule `slugFromRemote`.
   - `changed.js`: the files a repo's working tree changed since a moment (`changedSince`), and the capture file's path `CAPTURE_PATH`.
-  - `gh.js`: the `gh` calls, `issueView` and its argv `issueViewArgv`, `stageList`, the reach-guard's graphql node read `nodeRead` and its argv `nodeReadArgv`, the gh guards' `denyAfter` and `ghSkipped`, and `GH_TIMEOUT_MS`, the bound on one gh read: a hook's, `workkit batch`'s and a `workkit public` verb's issue view (`close`, `intake`, `mirror`).
-    - Beside it, `GH_READS_AT_ONCE` is the most of `workkit batch`'s reads one process runs at once.
+  - `gh.js`: the `gh` calls, the issue view's argv `issueViewArgv`, `stageList`, the reach-guard's graphql node read `nodeRead` and its argv `nodeReadArgv`, the gh guards' `denyAfter` and `ghSkipped`, and `GH_TIMEOUT_MS`, the bound on one gh read: a hook's and a `workkit public` verb's issue view (`close`, `intake`, `mirror`), and an issues read.
+    - Beside it, the graphql issues read every reader of many issues of one repo shares: `workkit batch`'s catch-up (§ `workflow:batch`), `safety:commit-gate`'s checks 6 and 7, `safety:ship-guard`, `safety:proof-guard`, `safety:spec-guard`, and `workkit ship release` and `close`.
+      - Its argv `issuesReadArgv(numbers, fields, repo)`, `repo` '' (the folder's) when left out, as `issueViewArgv` takes it: one `gh api graphql` request, one aliased `issueOrPullRequest(number:)` per number (`i0`, `i1`...), so a pull request answers as `gh issue view` answers one.
+        - Each alias asks the `fields` (`ISSUE_READ_FIELDS`: `state`, `labels`, `url`, `body`, `comments`, each list's first 100 as gh's view asks).
+        - `ISSUE_READ_FIELDS` is the one table of the fields: each one's `select`, its GraphQL selection, beside its `rest`, the same answer made from REST's issue, which the cloud's answer prints (`docs/cloud.md`).
+        - The owner and name ride as `-f owner=`/`-f name=`, or as gh's `{owner}`/`{repo}` placeholders for the folder's repo.
+      - A number that is not a whole number from 1 to 2147483647 (`issueNumberOk`) is never put in the query, where it would fail the whole request: it is its own unread answer, `no issue can have the number <n>`, and the rest of its request reads. With no number left, nothing is sent.
+      - Its answers' reader `issuesAnswered` reads gh's JSON whatever the exit (gh exits 1 when any issue is not found and still prints the rest): each issue's fields in `gh issue view --json`'s shape, or its own error, else the request's cause (`readWhy`).
+      - `readIssues(read, issues, fields)` is the one reader every caller shares: each repo's issues in runs of at most 100 (`ISSUES_PER_READ`, the most one request asks for), every request at once through the caller's `read` (boundedGh's shape), each issue's answer `issuesAnswered`'s, in the issues' order.
+        - An issue whose comments run past the first page is read again alone by `gh issue view` (`issueViewArgv`), which reads every page, as gh's view does; a view that fails or does not parse is that issue's error (`readWhy`).
+        - An empty list asks gh nothing, so a caller hands it whatever list it has.
+        - Its callers keep their own shapes: `issueViews` here, `ghIssues` (`workflow/public/lib.js`, the ship's release and close) and `askIssues` (`workflow/batch/lib.js`).
+      - `issueViews(run, numbers, fields, { repo })` is the guards' form: each issue's answer as `{ text, why }` in a Map, the text its fields' JSON as `gh issue view --json` prints it, so the verdicts read the same text one view each gave them.
+      - `ghIssues` keeps each unread issue's `error`; `workkit ship release` and `close` print it as `gh api graphql failed: <error>` (`issueReadFailed`).
+      - `issuesReadBound(cloud)` is the bound a bounded caller puts on one request: `GH_TIMEOUT_MS`, and in a cloud session the waves of REST reads the shim answers it with, two per issue (`READS_AT_ONCE`, `docs/cloud.md`).
+      - `settledAtMost(jobs)` is the one pool that holds a fan-out to `READS_AT_ONCE` (16) jobs at once, each next job started as one ends: the cloud's REST reads and the tower's health reads (`tower/README.md`).
+      - `issuesQueryOf(query)` reads back the numbers and fields of a query `issuesReadArgv` built, null for any other: the cloud's REST answer reads it (`docs/cloud.md`).
     - It also holds `buildingList`, the `status:building` list no guard reads: the snapshot's `stale` (`workflow/lib/snapshot.js`) and the full-suite hold (`workflow/lib/hold.js`) read it.
-    - `issueView`, `stageList` and `buildingList` answer `{ text, why }`: gh's JSON text, or null and why, gh's first stderr line (`ghSaid`) for a call that failed, `gh returned nothing` (`GH_EMPTY`) for one that printed nothing.
+    - `stageList` and `buildingList` answer `{ text, why }`: gh's JSON text, or null and why, gh's first stderr line (`ghSaid`) for a call that failed, `gh returned nothing` (`GH_EMPTY`) for one that printed nothing.
     - So every line about an issue or a list gh could not answer names that why in its parentheses.
     - An answer that does not parse is named `gh's answer did not parse` (`GH_UNPARSED`) by `safety:commit-gate`, `safety:proof-guard`, `safety:spec-guard` and the full-suite hold; `safety:ship-guard` prints no line for one, and reads that issue as lacking `agent:ok`.
     - `gh is not on this machine` (`GH_MISSING`) is the cause an engine step names when gh is not on PATH.
@@ -197,7 +212,7 @@
   - `proof.js`: the `gh` calls' answers and the `Proof:` pattern.
   - `settings.js`: the settings and the one safe JSON parse (`parseJson`, `isPlain`).
   - `suite.js`: the proved-tree records, the tree hash and the tested package, with `LONG_RUN_MS`, the ceiling of every long program run.
-  - `optin.js`: the roster, a folder's origin (`repoSlug`, `originless`) and the folder a gh journal line's call acted on (`placeLine`).
+  - `optin.js`: the roster, a folder's origin (`repoSlug`, `originless`; `configSlug` and `configSlugSync` from its git config file, for the roster search) and the folder a gh journal line's call acted on (`placeLine`).
   - `turn.js`: the turn `manager:close-guard` reads (`turnMessages`), and the one test of whether a stop already continued the turn (`stopContinued`, over `stop_hook_active`), which `manager:close-guard`, `safety:background-guard` and `workflow:batch` call.
     - It holds the stop's notes too: the store key `STOP_NOTES` and the next prompt's entry `stopNotesContext` (§ The hooks module, the `classic.Stop` row's detail).
   - `markers.js`: the marker paths, the folder rule for what the shell spelled, and the home variables it cannot read (`shellOnlyHomes`, given Git Bash's root to name one Git Bash rewrote), which `workkit doctor` names.
@@ -297,7 +312,7 @@
   - A short name two entries share is no bare name, so it grants neither; its slug form still grants the one whose origin it is.
   - A bare line is a line holding only names, joined by spaces, commas or `and`, with an optional closing `.` or `!` (`workkit`, `workkit and omega.`): it grants each with no model asked.
   - Any other mention goes to the reader with the words, which answers `repos`: the names the owner tells the agent to make a new issue or pull request in now (file an issue, open a pull request or move an issue there). An order to comment on, label or close an issue there grants nothing, since those writes need no grant; nor does a question, a mention, talk about a repo or a plan for later.
-  - A granted name becomes its slug only at the pass's write, through that checkout's `git remote get-url origin` (the home repo's slug is known), so a prompt naming no repo runs no `git`; an `owner/<name>` matching no entry's origin grants nothing.
+  - A granted name becomes its slug only at the pass's write, through that checkout's origin read from its git config file (`configSlug` in `hooks/mods/optin.js`; the home repo's slug is known), so a grant runs `git` only for a checkout whose config reads in another file or rewrites urls; an `owner/<name>` matching no entry's origin grants nothing.
   - `file` grants no repo: it says whether to file, and the owner names where ("file it in workkit").
 - `mention` is the tripwire: a line holding it may give the word, and the reader says whether it does.
   - An order word's and `pass`'s is the whole word anywhere. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `triage-guard`, `triaged`.
@@ -392,7 +407,7 @@
 | Hook | Event | What it does |
 |---|---|---|
 | `workflow:standards` | `classic.SessionStart` | The daily heal in a participating repo, `workkit update --auto`, and the setup pester above every gate |
-| `docs:state-check` | `classic.SessionStart` | Announces open `status:inbox` issues, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md` to delete, rename or merge, an AGENTS.md over its line or density budget |
+| `docs:state-check` | `classic.SessionStart`, and after a Bash call | Announces open `status:inbox` issues, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md` to delete, rename or merge, an AGENTS.md over its line or density budget; empties the cached inbox counts after a gh call that changes one |
 | `workflow:reload-guard` | `classic.SessionStart` + `classic.UserPromptSubmit` | Nags once when a surface that loads at session start has changed: the case `/reload-plugins` exists for |
 | `manager:resolver` | `agent.spawn` | Supplies each crew spawn's model from `manager/resources/ladder.json` and the session's own model |
 | `manager:spawn-guard` | `classic.PreToolUse` (Task/Agent) | Warns (never blocks) on a hand-passed spawn `model`, or a frontier session spawning the advisor |
@@ -453,7 +468,7 @@
 | `session.end` | it deletes every `$.store` key of the ending session; then `workflow:batch`: the session's marker ended; then `workflow:crew`: the session's crew record ended |
 | `tool.call` (Bash) | `BASH_GUARDS` in `hooks/mods/guards.js`: `safety:capture-guard`, then `safety:background-guard`; once the chain has answered, `safety:background-guard`'s record of a subagent's background task |
 | `tool.call` (Edit/Write) and (Read/Grep) | `FILE_GUARDS` (`safety:vendor-guard`, then `safety:capture-guard`, then `safety:workkit-guard`) and `READ_GUARDS` (`safety:capture-guard`) in `hooks/mods/guards.js` |
-| `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | `POST_BASH_GUARDS` in `hooks/mods/guards.js`: `workflow:snapshot`, then `workflow:public-mirror`, then `safety:script-write`, then `workflow:batch`, then `docs:change-tracker` |
+| `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | `POST_BASH_GUARDS` in `hooks/mods/guards.js`: `workflow:snapshot`, then `workflow:public-mirror`, then `safety:script-write`, then `workflow:batch`, then `docs:state-check`, then `docs:change-tracker` |
 
 - **`classic.SessionStart`**, the row's detail:
   - Its first context is the engine floor line, said on every source in a repo that opted in; it stands down with the rest elsewhere.
@@ -658,7 +673,7 @@
   - Outside a repo the pester is all it says.
 - A missing `standards.js` (`workflow engine not found at <engine>/standards.js`) or unreadable `labels.json` is a broken install, said once, only for a repo whose settings said yes.
 
-### `docs:state-check`: SessionStart
+### `docs:state-check`: SessionStart + PostToolUse
 
 - Announces open `status:inbox` issues, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md`, and an AGENTS.md that breaks its budget.
 - A repo `CLAUDE.md` is announced with the one fix its shape calls for (the spec § Repo docs).
@@ -678,13 +693,14 @@
   - The limits and the measurement are the ones board-guard reads: `AGENTS_MAX_LINES`, `AGENTS_MAX_BYTES` and `agentsBudget` in `hooks/mods/board-guard.js`.
   - They count in BYTES, the same unit board-guard uses.
 - The inbox count is the one network call.
-  - It is `gh issue list` through `$.process.run` with a 5-second limit, inside a git work tree only.
+  - It is `gh issue list` through `$.process.run` with a 5-second limit, asked only in an opted-in repo, which the session start already found, so no git call is made for it.
   - A `gh` that is missing, fails or runs out of time is a silent skip.
-  - The count is cached about 30 minutes per repo, and only silence is cached.
-  - The reason: triage drains `status:inbox` on GitHub and leaves no local trace.
-  - So a non-empty count empties the cache file (`$.fs` has no delete) and is asked again every session.
-  - And the first session after the drain goes quiet with no help from the skill.
-- The logic is `stateCheckContext(facts)` and `inboxCount(stdout)` in `hooks/mods/state-check.js`.
+  - The count is cached about 30 minutes per repo (`inboxCacheDir`, one file per session folder), silence and a non-empty count alike, so a session inside the window makes no `gh` call.
+- A gh call that changes an inbox count empties every cached count, so the next session start asks GitHub again.
+  - It is the hook's guard on the chain after a Bash call (`inboxGuard` on `POST_BASH_GUARDS`, after `workflow:batch`), reading the call's gh journal lines: an edit adding or removing `status:inbox`, or a close, reopen, transfer or delete.
+  - Every count, not one repo's: a count is kept per session folder, which a journal line's folder need not be, and an emptied count costs one `gh` read at the next session start.
+  - A count that cannot be emptied keeps its window. The guard never blocks and adds no context.
+- The logic is `stateCheckContext(facts)`, `inboxCount(stdout)` and `inboxGuard(facts)` in `hooks/mods/state-check.js`.
   - The capture count is `unfiledCount` in `hooks/mods/change-tracker.js`, the change tracker's own.
 
 ### `workflow:reload-guard`: SessionStart + UserPromptSubmit
@@ -1182,7 +1198,7 @@
   - The rewrite is `workflow/changelog/job.js`'s, the file the heal requires.
     - The arm runs it as a program, `node job.js rewrite`, so the two cannot disagree.
     - `rewrite [template]` (`checksRewrite`): the kit's template (`TEMPLATE`) by default.
-    - The rewrite fills the template with the repo's default branch, `defaultBranch`'s (`workflow/lib/git.js`): GitHub's answer, else `origin/HEAD`'s.
+    - The rewrite fills the template with the repo's default branch, `githubRepo`'s (`workflow/lib/git.js`), read once the template reads: GitHub's answer, else `origin/HEAD`'s.
     - With neither it exits 2 naming `git remote set-head origin -a`, which the arm holds on like any failed tool.
   - That caller is all the CI a repo carries.
     - The repo's own `npm test` script is the one test command it runs.
@@ -1245,8 +1261,9 @@
     - `owner/repo2#N` is another repo's, `page#12` a URL fragment, `&#12` an entity, `$#` shell.
     - A run of digits alone opens none, so `#123#456` reads as #123 and #456.
     - One in a code span IS read, since the rule is plain text, not markdown.
-  - Checks 6 and 7 share ONE read per named issue.
-    - The read is `gh issue view <n> --json state,labels,comments,url` at the repo root (`issueView` in `hooks/mods/gh.js`).
+  - Checks 6 and 7 share ONE issues read of every named issue, one request per 100 (`issueViews` in `hooks/mods/gh.js`).
+    - It asks `state,labels,comments,url` at the repo root, the repo gh's `{owner}`/`{repo}` placeholders name, as `gh issue view` would read it.
+    - Each issue is read once per commit: `safety:ship-guard`'s `Fixes` read after it asks nothing again.
     - Its answers are `viewStage` and `viewHasProof` in `hooks/mods/proof.js`; the pass rule on the stage is `unpassedOf` there, its one home, which `workkit ship release` calls too.
     - Checks 6 and 7 run only where a `CHANGELOG.md` marks the repo as in the pipeline.
     - They fail open the same way: one line per issue `gh` could not answer, on the stand-down notice.
@@ -1281,7 +1298,7 @@
     - `show(rev, path)`: a `HEAD:` or `:` blob, null when git cannot;
     - `run(argv, init)`;
     - `read(path)`: a file's text, null when missing;
-    - `issueView(n)`;
+    - `issueViews(numbers)`: each number's view as `{ text, why }` in a Map, each issue read once;
     - `lint(path)`: the linter's run over the commit's index, null with no linter; `{ skipped }` when the linter did not start;
     - `jobRewrite()`: the entry's caller for this repo, run at its root;
     - `hashOf(path, text)`: the blob id.
@@ -1377,8 +1394,8 @@
 - `agent:ok` is the owner's word given in advance.
   - At `commit-msg`, when no grant covers the commit and every issue the message's `Fixes` lines name (at least one) carries `agent:ok`, the commit goes through.
   - Once every `commit-msg` ruling has passed, the judge adds `ship` to the pass and drops this repo's `shipped` line (`openShip`), so the release commit and the pushes of that run pass too.
-  - The issues are read through the commit gate's `issueView` (`commitFacts`), the `agent:ok` label through `hasLabel` (`hooks/mods/proof.js`), only when the commit would be refused. A push never does this.
-  - An issue `gh` cannot answer for keeps the commit refused, and the line names it in the commit gate's wording: `ship-guard: could not read issue #N (<why>), so its agent:ok label could not be checked.`, `<why>` the read's cause (`issueView`'s `why`).
+  - The issues are read in one read through the commit gate's `issueViews` (`commitFacts`), the `agent:ok` label through `hasLabel` (`hooks/mods/proof.js`), only when the commit would be refused. A push never does this.
+  - An issue `gh` cannot answer for keeps the commit refused, and the line names it in the commit gate's wording: `ship-guard: could not read issue #N (<why>), so its agent:ok label could not be checked.`, `<why>` the read's cause (its view's `why`).
 - A merge commit is not judged: while a merge is in progress (`git rev-parse -q --verify MERGE_HEAD` answers), the commit goes through with no line and uses nothing up, so a `git pull` that merges always finishes.
 - A pass that cannot be written at a spend or a grant refuses the commit or push with its own line: it passed every ruling, the ship pass at `<path>` could not be written, so its grant could not be recorded.
 - A spend whose locked edit removed no word (another call at the same moment used it, or the pass went) refuses the commit or push: another call used the word `commit` or `push` first, so no grant is left, and the owner's word opens it again.
@@ -1388,7 +1405,7 @@
   - a `git revert` commit goes through unjudged;
   - a plain `git rebase` rewrites its commits unjudged.
 - The logic is `shipGuardVerdict({ kind, held, root, cloud, agentOk })` in `hooks/mods/ship-guard.js`: null lets the call through using nothing up, `{ spend: true }` lets it through on its one-time word, `{ grant: true }` lets a commit through on `agent:ok`, `{ deny }` refuses it.
-  - `shipGuardOf(g, { kind, root, message, issueView })` beside it reads the pass (`heldPass`), the cloud from `g.env`, the merge and the `agent:ok` answer for the judge.
+  - `shipGuardOf(g, { kind, root, message, issueViews })` beside it reads the pass (`heldPass`), the cloud from `g.env`, the merge and the `agent:ok` answer for the judge.
   - `settleShipPass(g, kind, root, verdict)` writes what the verdict owes the pass through `editPass` (`spend` for a spend, `openShip` for a grant), resolving null, the deny line for a pass it could not write, or the deny line for a spend that wrote nothing.
 
 ### `safety:tree-guard`: the git shim
@@ -1561,7 +1578,8 @@
 - A block exits the call 1 before the real `gh` runs, its text on the call's stderr.
 - A pass lets the call run and writes the guard's notice, when it has one, on the call's stderr, a line each.
   - This is what `workflow/githooks/judge.js` does for the git hooks.
-- Blocks `gh issue edit <N> ... --add-label status:complete` and `gh issue close <N>` when one `gh issue view <N> --json comments` finds no comment whose line starts `Proof:`. The rule is the spec's (§ The proof): a missing proof is a hard gate, not a note at ship time.
+- Blocks `gh issue edit <N> ... --add-label status:complete` and `gh issue close <N>` when the issue's `comments` hold no comment whose line starts `Proof:`. The rule is the spec's (§ The proof): a missing proof is a hard gate, not a note at ship time.
+  - Every issue of the call is read in one issues read (`issueViews` in `hooks/mods/gh.js`, § `gh.js` above), its answers judged in the call's order, so a flip of many issues is one request.
 - Three closes pass: `--reason "not planned"`, `--reason duplicate` (`-r` is the same flag, any letter case) and `--duplicate-of <M>`. Nothing was built on any of them, so there is nothing to prove. Every other label flip but the qa one below, and every read, is untouched.
 - The issue is read from every positional argument (`classify` in `workflow/identity/gate.js`): a bare number or `#N` wherever it sits among the flags, and an issue URL.
   - A flag takes the next word as its value unless gh gives it none, so `--milestone 12 ... 14` reads only #14.
@@ -1573,6 +1591,9 @@
   - One on another repo is checked in that repo's folder on this machine's roster. Its base, touched list and records are all keyed on that folder.
   - The roster read is `rosterPath` in `hooks/mods/optin.js`, the rule the `gh` shim's bot check reads the roster by too.
     - It takes the enabled entries of `~/.workkit/.repos.json` whose origin is that slug, any letter case.
+    - Each entry's origin is read from its git config file (`configSlug`): `.git/config`, or for a `.git` file its `gitdir:` folder, through that folder's `commondir` for a worktree.
+    - The first `remote.origin.url` there is the origin, a value continued past a line break by a trailing `\` read on as git reads it; a folder with none, or a `.git` file git cannot read, has no origin.
+    - A config holding an `[include]`, an `[includeIf]` or a `[url]` section (an `insteadOf` rewrite) can name another origin than its own text, so for that folder alone `git remote get-url origin` is asked, and the answer is always git's. Every other folder starts no `git`.
     - A declined entry never matches.
   - A repo the roster does not hold, or holds as declined, is not a yes. So its flip is not judged, as no hook judges such a repo.
 - The touched list is the working diff at the repo root plus the committed leg below, deletions excluded.
@@ -1626,7 +1647,7 @@
 - The tower Board's own move of a card to Complete applies the same gate off the same read, on both of its write paths; the one difference is that a read the board cannot make refuses the move, where this guard lets the call go ahead. Detail: `tower/README.md`.
 - The logic is `proofVerdict({ steps, cwd, repo, facts })` in `hooks/mods/proof-guard.js`.
   - It takes one step `{ sub, number, add, remove }` per issue, and `repo` '' for the cwd's.
-  - `facts` is `{ root, issueView, touched, packages, suiteRecord, packageRecord, treeId, pkgTree, roster, rootOnly, settingsFaults, slugOf, toplevel, baseless }`.
+  - `facts` is `{ root, issueViews, touched, unread, packages, suiteRecord, packageRecord, treeId, pkgTree, roster, rootOnly, settingsFaults, slugOf, read, toplevel, baseless }`.
   - The qa facts may be async functions of the repo root.
   - `proofFacts` builds them from the gate's reads (`workflow/lib/io.js`), each gathered only when the qa check asks, once per root.
 
@@ -1641,10 +1662,10 @@
 - Matches `gh issue edit <N> ... --add-label status:specced`, the label read whole from each comma list (`--add-label=status:specced`, `priority:high,status:specced`).
   - A `--remove-label status:specced`, a body that names the label, and every other call pass untouched and read nothing.
   - The issue numbers and the repo are the gate's `classify` reads, the ones `safety:proof-guard` judges by. So a cross-repo flip is judged against its own issue.
-- Reads the issue once, `gh issue view <N> --json body`, from the shim's cwd, and takes the `## Spec` section: the text from that heading to the next `## ` heading outside a code fence, or the end, CRLF read as LF.
+- Reads each flipped issue's `body` once, every issue of the call in one issues read (`issueViews` in `hooks/mods/gh.js`) from the shim's cwd, and takes the `## Spec` section: the text from that heading to the next `## ` heading outside a code fence, or the end, CRLF read as LF.
 - Passes when the section's non-blank text is exactly `None needed: small item.`, or when it holds a `### Contract` heading (`specOk` in `hooks/mods/spec-guard.js`). The Contract's shape (Files, Names, Cases) is the spec's: `docs/project-state.md` § Specs. A `### Contract` outside the Spec section does not count.
 - Anything else blocks, a body with no `## Spec` section included, with one line that leads with `BLOCKED this flip`, names the issue, and asks for the Contract's three parts or the small-item line before the flip.
-- A flip whose call also edits the body (`--body`, `-b`, `--body-file`, `-F`) blocks before any read, with one line that leads with `BLOCKED this flip` and says to edit the body in its own command first, since the read would judge the old body.
+- A flip whose call also edits the body (`--body`, `-b`, `--body-file`, `-F`) blocks with no read of its issue, with one line that leads with `BLOCKED this flip` and says to edit the body in its own command first, since the read would judge the old body.
 - Fails open, out loud: a view `gh` cannot give (no `gh`, a non-zero exit) or a body that does not parse lets the call go ahead, one line on its stderr naming the issue and why.
 - The tower Board holds the same rule on its drag to Specced, in both move twins.
   - The twins are `specOk` in `tower/api/server/validate.js`, restated in the dashboard's `libs/tower/github/writes.js`.
@@ -1652,7 +1673,7 @@
   - The rule's three homes (`specOk` in `hooks/mods/spec-guard.js` and the two `specOk` copies) change together, the two headings and the small-item line alike.
   - The bodies in `test/tower/spec-bodies.js` hold the two `specOk` copies to one answer.
   - Detail: `tower/README.md`.
-- The logic is `specVerdict({ steps, cwd, repo, facts })` in `hooks/mods/spec-guard.js`, one step `{ sub, number, add, remove, body }` per issue (`body` when the call also edits the body), `facts` `{ issueView }` (`specFacts` builds it), `issueView(n, repo)` gh's view as `{ text, why }`.
+- The logic is `specVerdict({ steps, cwd, repo, facts })` in `hooks/mods/spec-guard.js`, one step `{ sub, number, add, remove, body }` per issue (`body` when the call also edits the body), `facts` `{ issueViews }` (`specFacts` builds it), `issueViews(numbers, repo)` each issue's view as `{ text, why }` in a Map.
 
 ### `safety:findings-guard`: the gh shim
 
@@ -1857,7 +1878,7 @@
     - Code makes no name of its own: the prompt's context line asks the manager to name it at the next prompt (below).
   - A leave takes the issue out, and a batch left empty goes with it.
   - A park changes no plan: it is what makes the program run a catch-up.
-- **Feed one, the journal**: the guard on the chain after a Bash call (`batchGuard` on `POST_BASH_GUARDS`), after `safety:script-write` and before `docs:change-tracker`.
+- **Feed one, the journal**: the guard on the chain after a Bash call (`batchGuard` on `POST_BASH_GUARDS`), after `safety:script-write` and before `docs:state-check`.
   - Its events are the call's gh journal lines (`journalEvents(lines)`), by an `edit`'s first added `status:` label: `status:building` a claim; `status:backlog` or `status:blocked` a leave; `status:qa` or `status:complete` a park.
   - A `close` is a park too. Any other line is no event, a `status:inbox` or `status:specced` one among them.
   - A line naming no repo is placed as its siblings place one (`placeLine` in `hooks/mods/optin.js`), its folder the call's when it names none, and takes that folder's origin.
@@ -1894,10 +1915,15 @@
     - One unread issue is its own line with its concrete remedy: `GitHub could not be read for app#12; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#12`.
     - Two or more, whether or not any other read succeeded, are one line naming each in its short form in plan order: `GitHub could not be read for <k> planned issues (<issue>, <issue>, ...), so their batches stay as they are. If one is gone: workkit batch remove <owner/name>#<n>`.
     - The rule holds wherever the catch-up runs: a prompt's refresh, the one after a park or a listed claim, and every `workkit batch` verb.
-  - Every read is `gh issue view <n> --repo <owner/name> --json state,labels` (`ghViewAsync` in `workflow/public/lib.js`), each bound by the one constant `GH_TIMEOUT_MS`, 5000 ms, in `hooks/mods/gh.js`, counted from its own start.
-    - At most `GH_READS_AT_ONCE` reads run at once, 16, beside it, one count for the whole process (`limiter` in `workflow/lib/limit.js`), the next read started as one answers.
-    - Past about 24 at once a machine's `gh` reads slow each other, and a few hundred started together each run past the bound.
-    - A read past the bound is a read that failed. No read happens under the lock.
+  - Every listed issue is read, a complete batch's included, since a finished issue can be reopened.
+  - The reads are GitHub's GraphQL API, one `gh api graphql` request per `ISSUES_PER_READ` (100) issues of one repo, each issue an aliased `issueOrPullRequest(number:)` asking its state and labels (`issuesReadArgv` and the one reader `readIssues` in `hooks/mods/gh.js`; `askIssues` in `workflow/batch/lib.js`).
+    - A cloud session answers the same request over REST (`workflow/identity/rest.js`, `docs/cloud.md`), so the catch-up reads there as it does on a machine.
+    - A number no issue can have (`issueNumberOk`) is never sent: that issue is unread, `no issue can have the number <n>`, and the rest of its request reads.
+    - Every request of a call starts at once, each bound from its own start by `issuesReadBound` in `hooks/mods/gh.js`: `GH_TIMEOUT_MS`, 5000 ms, on a machine. So a plan of 112 issues of one repo is two requests at once, read in about a second.
+    - In a cloud session the bound is 70 seconds: the shim answers each request with up to two REST reads per issue (the issue and its first page of comments), 16 issues at a time, and a request of 100 measured about 3 seconds from a Mac straight to GitHub, so the 5 of one GraphQL request leaves the proxy's hop too little room.
+    - gh exits 1 when any issue of a request is not found, yet prints the rest, so its JSON is read whatever its exit (`issuesAnswered`): an issue answered null is unread, carrying its own error's message.
+    - A request with no JSON answer (a refusal, the network, no gh, a request past the bound) leaves every issue of it unread, carrying gh's cause.
+    - No read happens under the lock.
 - **The line** is `[Batch N/M • <name> • <status>]` (`batchLine(plan)`, over `lineAt`), for example `[Batch 2/4 • batch names and ids • building]`: N the batch the line names, M the number of batches, then that batch's name and status, a bullet between each.
   - Every reader and writer of the line takes this shape: `batchLine`, the context line, `workkit batch show`'s last line and the stop check.
     - A reader takes any name with no `]` and no `•`: a name of 3 to 5 words, an old one-word name, and a name holding `#`, `.` or `:` (`app#9`, `v1.2`, `docs: pass`).
@@ -2072,6 +2098,7 @@
   - So a common word of 8 or more characters there (`API_KEY="development"`) blocks a call whose text holds it, the block naming the key.
 - Nor does a value that is, ignoring case, a public GitHub name the outbound text itself names (`publicNames`):
   - an owner or repository segment of a `github.com/<owner>/<name>` URL, of a `repos/<owner>/<name>` API path or of a `--repo`/`-R <owner>/<name>` flag, in the argv or its body files (one trailing punctuation character dropped);
+  - the owner or name an issues read names in its `-f owner=<owner> -f name=<name>` pair (`issuesReadArgv` in `hooks/mods/gh.js`), as a `--repo` flag names them;
   - or the owner or name of the repository the shim's cwd stands in (its `origin` slug).
 - The shim fetches the bot's token only after the gate has judged the call and hands it to `gh` through the environment (`GH_TOKEN`), never in argv, so a `ghs_` token written into the call is still blocked.
 - The logic is `leakVerdict({ text, bodies, envFiles, slug, parseEnv })` in `hooks/mods/issue-guard.js`.
@@ -2183,7 +2210,7 @@
 
 ### `docs:change-tracker`: classic.PostToolUse and classic.PostToolUseFailure (Bash)
 
-- Runs last on the chain after a Bash call (`POST_BASH_GUARDS`, after `workflow:batch`), so its bookkeeping lands before the final reply of the agent that made the call.
+- Runs last on the chain after a Bash call (`POST_BASH_GUARDS`, after `docs:state-check`), so its bookkeeping lands before the final reply of the agent that made the call.
 - Fires only at an endpoint call: one whose gh journal lines (`facts.lines`, § The hooks module, the Bash `classic.PostToolUse` row's detail) record an issue `close`, or an `edit` adding `status:qa` or `status:blocked`.
   - The test is `endpointCall(lines)` in `hooks/mods/change-tracker.js`.
   - A call that failed after its journal line (`classic.PostToolUseFailure`) fires the same.

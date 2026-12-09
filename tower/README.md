@@ -646,13 +646,15 @@ tailscale serve --bg http://127.0.0.1:8693
 | `GET /api/repos` | the roster: the repos this machine has registered in `~/.workkit/.repos.json` that still carry their committed opt-in, plus the home clone at `~/.workkit/tower`, which carries no opt-in of its own and is recognized by path; the settings location is a library option, not an environment knob (cache 60s, `?fresh=1` bypasses) |
 | `GET /api/board` | the GraphQL sweep, normalized to the label vocabulary (cache 60s, `?fresh=1` bypasses) |
 | `GET /api/sessions` | live sessions from the kit's crew records (cache 5s) |
-| `GET /api/health` | git health per roster repo, plus a `meta` block beside the per-repo map: `bootCommit`, `startedAt` and the live `currentHead` of the checkout this process runs from (cache 5s) |
+| `GET /api/health` | git health per roster repo, from one `git status --porcelain=v2 --branch` (the uncommitted and unpushed counts) and one `git describe` (the last tag) each, at most 16 repos read at once without blocking the server, plus a `meta` block beside the per-repo map: `bootCommit`, `startedAt` and the live `currentHead` of the checkout this process runs from (cache 5s) |
 | `GET /api/telemetry` | token accounting and subagent attribution (cache 5s) |
 | `GET /api/telemetry/<id>` | one session's row of that same answer |
 | `GET /api/brief` | the daily brief, assembled from the board and health above, plus the summaries and the history read back off the home repo's Discussions. The board it reads is the last FINISHED one, never a sweep still arriving: where none has finished it drives the sweep to its end and waits, because a morning composed from half a repo's issues is a wrong answer rather than an early one |
 | `POST /api/intake` | `{ repo, title, body? }` filed through `gh issue create`; the repo must be on the roster |
 | `POST /api/issues/status` | `{ repo, number, from, to }` relabelled through `gh issue edit --remove-label --add-label` |
 
+- **`GET /api/repos`**: each repo's origin slug is read from its git config file (`configSlugSync`, `hooks/mods/optin.js`).
+  - `git` is asked only for a config that reads in another file or rewrites urls, so a poll starts no git per repo.
 - **`GET /api/board`**:
   - Each issue carries the body, dates and comment count the issue dialog reads.
   - Bodies over 4,000 characters are cut and flagged `bodyTruncated`.
@@ -714,6 +716,8 @@ tailscale serve --bg http://127.0.0.1:8693
 
 - Failures are soft and never cached.
   - A lapsed `gh` login returns `{ ok: false, reason: … }`, and the next read retries.
+  - A read answered later (`/api/health`, `/api/brief`) that rejects is a 500 with one log line, as a throw is, and its round leaves the cache, so the next read asks again.
+- A read answered later shares its round with every read while it runs, however long, and is cached from when it answers, so a round longer than its cache never starts a second.
 - One unresolvable repo does not blank the board: its entry carries the error and the rest render.
 - A SPENT RATE LIMIT is told apart from a refused token and says when it lifts.
   - The sweep asks `gh` for the response headers (`--include`).

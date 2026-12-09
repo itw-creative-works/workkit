@@ -4,24 +4,31 @@
 // problem in `error`, so one checkout never takes the pane down.
 //
 // Usage:
-//   repoHealth('/path/to/repo');
+//   await repoHealth('/path/to/repo');
 
 const path = require('path');
-const { execFileSync } = require('../../../workflow/lib/run');
+const { bounded } = require('../../../workflow/lib/bounded');
 const { readOrNull } = require('../../../workflow/lib/read');
 
 const UNRELEASED_RE = /^##\s+\[Unreleased\]/i;
 const SECTION_RE = /^##\s+\[/;
 const BULLET_RE = /^-\s/;
+const AHEAD_RE = /^# branch\.ab \+(\d+) /m;
 
-const defaultExec = (cmd, args, opts = {}) => execFileSync(cmd, args, {
-  encoding: 'utf8',
-  stdio: ['ignore', 'pipe', 'ignore'],
-  windowsHide: true,
-  ...opts,
-});
+// What git says when the folder holds no repository, or is not there at all.
+const NO_REPO_RE = /not a git repository|cannot change to/;
 
-const countLines = (text) => text.split('\n').filter((l) => l.trim() !== '').length;
+// A git read past this is ended and reads as failed, so one stuck repo never holds the poll.
+const GIT_BOUND_MS = 10000;
+
+// Fails the way execFileSync does, an Error carrying `stderr`, its message the command
+// then git's own words (or the bound's line), so a seam may be either.
+const defaultExec = async (cmd, args) => {
+  const res = await bounded(cmd, args, { bound: GIT_BOUND_MS });
+  if (res.status === 0) return res.stdout;
+  const said = res.timedOut ? `no answer within ${GIT_BOUND_MS} ms` : res.stderr.trim();
+  throw Object.assign(new Error(`Command failed: ${cmd} ${args.join(' ')}${said ? `\n${said}` : ''}`), { stderr: res.stderr });
+};
 
 /**
  * Bullets under `## [Unreleased]`, stopping at the next version section. A repo
@@ -47,51 +54,41 @@ const unreleasedCount = (file) => {
 };
 
 /**
- * One repo's health.
+ * One repo's health from two git reads run side by side: `status --porcelain=v2
+ * --branch` (the entries, and `branch.ab` ahead of an upstream that is there) and
+ * `describe`, since no status field names a tag.
  * @param {string} repoPath
  * @param {object} [opts]
- * @param {Function} [opts.exec] (cmd, args) => stdout: the git seam
- * @returns {{unpushed: number|null, uncommitted: number|null, unreleasedEntries: number, lastTag: string|null, error: string|null}}
+ * @param {Function} [opts.exec] (cmd, args) => stdout or its promise: the git seam
+ * @returns {Promise<{unpushed: number|null, uncommitted: number|null, unreleasedEntries: number, lastTag: string|null, error: string|null}>}
  */
-const repoHealth = (repoPath, opts = {}) => {
+const repoHealth = async (repoPath, opts = {}) => {
   const exec = opts.exec || defaultExec;
-  const git = (...args) => exec('git', ['-C', repoPath, ...args]);
+  const git = async (...args) => exec('git', ['-C', repoPath, ...args]);
+  const [status, tag] = await Promise.allSettled([
+    git('status', '--porcelain=v2', '--branch'),
+    git('describe', '--tags', '--abbrev=0'),
+  ]);
 
   const health = {
     unpushed: null,
     uncommitted: null,
     unreleasedEntries: unreleasedCount(path.join(repoPath, 'CHANGELOG.md')),
-    lastTag: null,
+    // An unreleased repo has no tags. Expected, not an error.
+    lastTag: (tag.status === 'fulfilled' && tag.value.trim()) || null,
     error: null,
   };
 
-  try {
-    git('rev-parse', '--git-dir');
-  } catch {
-    health.error = `not a git repository: ${repoPath}`;
+  if (status.status === 'rejected') {
+    const err = status.reason;
+    health.error = NO_REPO_RE.test(String(err.stderr ?? '')) ? `not a git repository: ${repoPath}` : err.message;
     return health;
   }
-
-  try {
-    health.uncommitted = countLines(git('status', '--porcelain'));
-  } catch (err) {
-    health.error = err.message;
-  }
-
-  try {
-    // No upstream makes this fail; that is the null, not an error to report.
-    health.unpushed = countLines(git('log', '@{u}..HEAD', '--oneline'));
-  } catch {
-    health.unpushed = null;
-  }
-
-  try {
-    health.lastTag = git('describe', '--tags', '--abbrev=0').trim() || null;
-  } catch {
-    // An unreleased repo has no tags. Expected, not an error.
-    health.lastTag = null;
-  }
-
+  const lines = status.value.split('\n').filter((l) => l.trim() !== '');
+  health.uncommitted = lines.filter((l) => !l.startsWith('#')).length;
+  // No upstream, or one that is gone, has no `branch.ab` line: that is the null.
+  const ahead = status.value.match(AHEAD_RE);
+  health.unpushed = ahead ? Number(ahead[1]) : null;
   return health;
 };
 

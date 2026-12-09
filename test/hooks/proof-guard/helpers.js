@@ -1,7 +1,7 @@
 // The shared prologue of the safety:proof-guard logic suites beside this one,
 // which call proofVerdict({ steps, cwd, repo, facts }) in hooks/mods/proof-guard.js,
 // one step per issue ({ sub, number, add, remove }) and `facts` the plain facts
-// { root, issueView, touched, packages, suiteRecord, packageRecord, treeId, pkgTree,
+// { root, issueViews, touched, packages, suiteRecord, packageRecord, treeId, pkgTree,
 // roster, rootOnly, settingsFaults }: the steps, the issue-view stub, the facts' defaults, the
 // package lookup, the real-facts flip and its session, and the hook's exact texts.
 
@@ -27,20 +27,23 @@ const WORLD = {
 };
 
 /**
- * The issueView fact over `views` (number to gh's parsed answer): it records
- * each read as `[number, repo or null]` and answers `{ text, why }`: gh's JSON
+ * The issueViews fact over `views` (number to gh's parsed answer): it records
+ * each issue read as `[number, repo or null]` and answers a Map of `{ text, why }`: gh's JSON
  * text, or no text and gh's reason for a number gh does not know, and for
  * every read when `fails` (gh's stderr line, false for none).
  */
 const viewer = (views = WORLD, { fails = false } = {}) => {
   const calls = [];
-  const issueView = async (n, repo) => {
-    calls.push([String(n), repo || null]);
+  const viewOf = (n) => {
     if (fails) return { text: null, why: fails };
     const view = views[String(n)];
     return view === undefined ? { text: null, why: NO_ISSUE } : { text: JSON.stringify(view), why: '' };
   };
-  return { issueView, calls };
+  const issueViews = async (numbers, repo) => {
+    calls.push(...numbers.map((n) => [String(n), repo || null]));
+    return new Map(numbers.map((n) => [n, viewOf(n)]));
+  };
+  return { issueViews, calls };
 };
 
 /**
@@ -75,7 +78,7 @@ const judge = (steps, { cwd = ROOT, repo = null, ...over } = {}) => mods('proof-
   repo,
   facts: {
     root: ROOT,
-    issueView: viewer().issueView,
+    issueViews: viewer().issueViews,
     touched: [],
     packages: packagesOf(),
     suiteRecord: null,

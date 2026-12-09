@@ -239,8 +239,8 @@ describe('standards.js: labels', () => {
 });
 
 describe('standards.js: the wait line of a gh call', () => {
-  // The branch protection step's read of the default branch: the one gh call whose
-  // wait line the heal shows, since every other call's output is captured.
+  // The heal's one repo read, its full name and default branch: the one gh call
+  // whose wait line the heal shows, since every other call's output is captured.
   const WAIT = '⏳ reading the default branch...';
   // The heal's own env as runScript builds it, colors off, no quiet or spin setting carried in.
   const healEnv = (stub, extra = {}) => {
@@ -274,17 +274,14 @@ describe('standards.js: the wait line of a gh call', () => {
 
   test('with the frames forced: frames while the default branch is read, then the line cleared', async (t) => {
     const stub = makeGhStub({ labels: desiredLabels() });
-    // A gh ahead of the stub that holds the protection step's read of the default branch (the one after its
-    // `.full_name` read) until the case has seen a frame; the checks step's read before it passes through.
+    // A gh ahead of the stub that holds the heal's one repo read, the default branch's, until the case has seen a frame.
     const dir = mkTmp('wf-std-');
-    const [armed, release, bin] = ['armed', 'release', 'bin'].map((name) => path.join(dir, name));
+    const [release, bin] = ['release', 'bin'].map((name) => path.join(dir, name));
     fs.mkdirSync(bin);
     t.after(() => fs.writeFileSync(release, ''));
     stubToolJs(bin, 'gh', [
       "const fs = require('fs');",
-      "const asks = (field) => process.argv.slice(2).some((arg) => arg.includes(field));",
-      `if (asks('.full_name')) fs.writeFileSync(${JSON.stringify(armed)}, '');`,
-      `const held = !asks('.full_name') && asks('.default_branch') && fs.existsSync(${JSON.stringify(armed)});`,
+      "const held = process.argv.slice(2).some((arg) => arg.includes('.default_branch'));",
       'const until = Date.now() + 60000;',
       'const go = () => {',
       `  if (held && !fs.existsSync(${JSON.stringify(release)}) && Date.now() < until) return setTimeout(go, 50);`,

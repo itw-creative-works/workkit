@@ -28,7 +28,7 @@ import { engineDirOf, homeOf, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, passPath, sessionPath, sha1Hex, windowsKit } from './mods/markers.js';
 import { workkit } from './mods/noun.js';
-import { ghRepoIsHere, repoNames, repoSlug, rootOf } from './mods/optin.js';
+import { configSlug, ghRepoIsHere, repoNames, repoSlug, rootOf } from './mods/optin.js';
 import { pendingAsks } from './mods/owner-pass.js';
 import { READER_LIMIT_MS, ownerReader } from './mods/owner-reader.js';
 import { passContext } from './mods/pass.js';
@@ -39,7 +39,7 @@ import { WRITE_CHECKS, dirOf, writeChecks } from './mods/script-write.js';
 import { sessionGather } from './mods/session.js';
 import { spawnGuardWarning } from './mods/spawn-guard.js';
 import { standardsGather } from './mods/standards.js';
-import { inboxCount, stateCheckContext } from './mods/state-check.js';
+import { inboxCacheDir, inboxCount, stateCheckContext } from './mods/state-check.js';
 import { wordsIn, wordsVerdict } from './mods/triggers.js';
 import { STOP_NOTES, stopNotesContext } from './mods/turn.js';
 
@@ -99,13 +99,14 @@ async function sessionPathHook($) {
   if (next !== current) await $.env.set('PATH', next);
 }
 
-// The open inbox count; only silence is cached, about 30 minutes per repo,
-// since a count worth announcing can be drained at any moment.
+// The open inbox count, cached about 30 minutes per repo, silence and a count
+// alike, until a gh call changes one (inboxGuard). Asked only for an opted-in
+// folder (folderOpted), so a repo holds it.
 async function inboxOf($, env, cwd) {
-  if ((await run($, ['git', 'rev-parse', '--is-inside-work-tree'], { cwd })).exitCode !== 0) return 0;
-  const cache = `${env.STATE_CHECK_CACHE || `${homeOf(env)}/.claude/logs/state-check`}/${await sha1Hex(cwd)}`;
+  const cache = `${inboxCacheDir(env)}/${await sha1Hex(cwd)}`;
   try {
-    if ((await now($)) - (await $.fs.stat(cache)).mtimeMs < INBOX_CACHE_MS && (await readText($, cache)) === '0') return 0;
+    const held = await readText($, cache);
+    if ((await now($)) - (await $.fs.stat(cache)).mtimeMs < INBOX_CACHE_MS && /^\d+$/.test(held ?? '')) return Number(held);
   } catch {
     // No cache yet: ask.
   }
@@ -113,7 +114,7 @@ async function inboxOf($, env, cwd) {
   if (gh.exitCode !== 0 || !gh.stdout.trim()) return 0;
   const count = inboxCount(gh.stdout);
   try {
-    await $.fs.write(cache, count === 0 ? '0' : '');
+    await $.fs.write(cache, String(count));
   } catch {
     // An unwritten cache asks again next session.
   }
@@ -199,10 +200,11 @@ async function promptWords($, env, e, opted) {
 }
 
 // The slug of each repo name the prompt granted (wordsIn's `repos`), through its checkout's
-// origin (the home repo's is known): a bare name its one entry's, an `owner/name` the entry
+// origin read from its git config (the home repo's is known): a bare name its one entry's, an `owner/name` the entry
 // of that name whose slug it is. A name that resolves to none grants nothing.
 async function grantedSlugs($, { said, names }) {
-  const slugOf = async (entry) => entry.slug ?? (await repoSlug(entry.dir, (argv, init) => run($, argv, init)));
+  const gitSlug = (dir) => repoSlug(dir, (argv, init) => run($, argv, init));
+  const slugOf = async (entry) => entry.slug ?? (await configSlug(entry.dir, (path) => readText($, path), gitSlug));
   const slugs = [];
   for (const granted of said.repos) {
     const [owner, name] = granted.includes('/') ? granted.split('/') : [null, granted];

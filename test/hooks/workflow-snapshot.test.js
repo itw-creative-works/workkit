@@ -60,6 +60,11 @@ const planOf = async (lines, {
     cwd,
     roster,
     slugOf: async (dir) => slugs[dir] ?? '',
+    // Each folder's git config naming its slug as origin, what the roster search reads.
+    read: async (p) => {
+      const slug = p.endsWith('/.git/config') ? slugs[p.slice(0, -'/.git/config'.length)] : null;
+      return slug ? `[remote "origin"]\n\turl = https://github.com/${slug}.git\n` : null;
+    },
     building: async () => { asked++; return list === null ? null : json(list); },
   });
   return { plan, asked };

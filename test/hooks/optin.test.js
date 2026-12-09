@@ -4,10 +4,14 @@
 // own ($.session.cwd() before a Bash call, the event's cwd after it), never one read off the command's text: the
 // wiring cases, the hooks-log and HOOK_DISABLE ones included, are test/mods/guards-tree-guard.test.ts.
 
+const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test } = require('../lib/harness');
+const { describe, test, mkTmp } = require('../lib/harness');
 const { mods } = require('../lib/mods-inputs');
-const { OPT_IN_SHAPES } = require('../lib/git-repo');
+const { OPT_IN_SHAPES, mkRepo, mkOriginRepo } = require('../lib/git-repo');
+const { spawnSync } = require('../lib/platform');
+const { slugFromRemote } = require('../../workflow/slug');
 
 // Each repo's .workkit/settings.json as text, the form the gate reads.
 const SETTINGS = {
@@ -83,29 +87,139 @@ describe('optin.js: repoNames, the names the owner may grant a repo by', () => {
   });
 });
 
+// A git config whose origin is `url`, the way `git remote add` writes it.
+const configWith = (url) => `[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`;
+
+// The files a read answers, each path normalized as the disk resolves `..`; any other path is null.
+const readOf = (files) => async (p) => files[path.posix.normalize(p)] ?? null;
+
 describe('optin.js: rosterPath, the rostered folder of a slug', () => {
-  // One enabled and one declined folder, each with its origin's slug.
+  // One enabled and one declined folder, each with its origin in its git config.
   const ROSTER = { repos: { '/w/mine': 'enabled', '/w/theirs': 'declined' } };
-  const ORIGINS = { '/w/mine': 'Owner/Mine', '/w/theirs': 'owner/theirs' };
-  const slugOf = async (dir) => ORIGINS[dir] ?? '';
+  const read = readOf({
+    '/w/mine/.git/config': configWith('git@github.com:Owner/Mine.git'),
+    '/w/theirs/.git/config': configWith('https://github.com/owner/theirs.git'),
+  });
 
   test('an enabled entry whose origin is the slug answers its folder, in any letter case', async () => {
     const { rosterPath } = mods('optin');
-    assert.strictEqual(await rosterPath('Owner/Mine', ROSTER, slugOf), '/w/mine', 'as the origin spells it');
-    assert.strictEqual(await rosterPath('owner/MINE', ROSTER, slugOf), '/w/mine', 'another letter case');
+    assert.strictEqual(await rosterPath('Owner/Mine', ROSTER, read), '/w/mine', 'as the origin spells it');
+    assert.strictEqual(await rosterPath('owner/MINE', ROSTER, read), '/w/mine', 'another letter case');
   });
 
   test('a declined entry, a slug no entry carries and no roster at all answer null', async () => {
     const { rosterPath } = mods('optin');
-    assert.strictEqual(await rosterPath('owner/theirs', ROSTER, slugOf), null, 'a declined repo has not opted in');
-    assert.strictEqual(await rosterPath('owner/absent', ROSTER, slugOf), null, 'not on the roster');
-    assert.strictEqual(await rosterPath('Owner/Mine', null, slugOf), null, 'no roster');
+    assert.strictEqual(await rosterPath('owner/theirs', ROSTER, read), null, 'a declined repo has not opted in');
+    assert.strictEqual(await rosterPath('owner/absent', ROSTER, read), null, 'not on the roster');
+    assert.strictEqual(await rosterPath('Owner/Mine', null, read), null, 'no roster');
   });
 
   test('with several folders answering the slug, the first enabled one in the roster wins, a declined one before it passed over', async () => {
     const { rosterPath } = mods('optin');
-    // Each folder names acme/public, as the bot's public-repo read answers for a pairing.
     const roster = { repos: { '/w/declined': 'declined', '/w/one': 'enabled', '/w/two': 'enabled' } };
-    assert.strictEqual(await rosterPath('Acme/Public', roster, async () => 'acme/public'), '/w/one', 'the first enabled folder');
+    const same = readOf(Object.fromEntries(['/w/declined', '/w/one', '/w/two'].map((dir) => [`${dir}/.git/config`, configWith('https://github.com/acme/public.git')])));
+    assert.strictEqual(await rosterPath('Acme/Public', roster, same), '/w/one', 'the first enabled folder');
+  });
+
+  test('the search reads files and asks git nothing for a config that names its origin itself', async () => {
+    const { rosterPath } = mods('optin');
+    const asked = [];
+    const logged = async (p) => { asked.push(p); return read(p); };
+    const git = [];
+    const slugOf = async (dir) => { git.push(dir); return ''; };
+    assert.strictEqual(await rosterPath('owner/MINE', ROSTER, logged, slugOf), '/w/mine', 'found');
+    assert.deepStrictEqual(asked, ['/w/mine/.git/config'], 'one read for the one enabled folder');
+    assert.deepStrictEqual(git, [], 'and no git');
+  });
+});
+
+describe('optin.js: configSlug, a folder\'s origin from its git config', () => {
+  test('the origin url as git reads it: either section spelling, quotes, an inline comment, the first url of two', async () => {
+    const { configSlug } = mods('optin');
+    const cases = [
+      ['[remote "origin"]\n\turl = https://github.com/acme/one.git\n', 'acme/one'],
+      ['[remote.origin]\n\tURL=git@github.com:acme/two.git\n', 'acme/two'],
+      ['[remote "origin"]\n\turl = "https://github.com/acme/three.git" ; a note\n', 'acme/three'],
+      ['[remote "origin"]\n\turl = https://github.com/acme/first.git\n\turl = https://github.com/acme/second.git\n', 'acme/first'],
+      ['[remote "upstream"]\n\turl = https://github.com/acme/up.git\n[remote "origin"] url = https://github.com/acme/inline.git\n', 'acme/inline'],
+      ['[remote "Origin"]\n\turl = https://github.com/acme/cased.git\n', ''],
+      ['[remote "upstream"]\n\turl = https://github.com/acme/up.git\n', ''],
+    ];
+    for (const [config, slug] of cases) {
+      assert.strictEqual(await configSlug('/w/r', readOf({ '/w/r/.git/config': config })), slug, JSON.stringify(config));
+    }
+  });
+
+  test('a .git file is followed: a worktree to its common folder\'s config, a separate git folder to its own, a path relative or absolute', async () => {
+    const { configSlug } = mods('optin');
+    const main = { '/w/main/.git/config': configWith('https://github.com/acme/main.git') };
+    const worktree = readOf({ ...main, '/w/wt/.git': 'gitdir: /w/main/.git/worktrees/wt\n', '/w/main/.git/worktrees/wt/commondir': '../..\n' });
+    assert.strictEqual(await configSlug('/w/wt', worktree), 'acme/main', 'a worktree, absolute');
+    const relative = readOf({ ...main, '/w/wt/.git': 'gitdir: ../main/.git/worktrees/wt\n', '/w/main/.git/worktrees/wt/commondir': '../..\n' });
+    assert.strictEqual(await configSlug('/w/wt', relative), 'acme/main', 'a worktree, relative');
+    const separate = readOf({ '/w/sub/.git': 'gitdir: /w/store/sub.git\n', '/w/store/sub.git/config': configWith('https://github.com/acme/sub.git') });
+    assert.strictEqual(await configSlug('/w/sub', separate), 'acme/sub', 'a separate git folder');
+  });
+
+  test('a value continued with a trailing backslash reads on across the line break, as git reads it', async () => {
+    const { configSlug } = mods('optin');
+    const config = '[remote "origin"]\n\turl = https://github.com/acme/\\\nlong.git\n';
+    assert.strictEqual(await configSlug('/w/r', readOf({ '/w/r/.git/config': config })), 'acme/long');
+    const fetchFirst = '[remote "origin"]\n\tfetch = +refs/heads/*:\\\nrefs/remotes/origin/*\n\turl = https://github.com/acme/after.git\n';
+    assert.strictEqual(await configSlug('/w/r', readOf({ '/w/r/.git/config': fetchFirst })), 'acme/after', 'a continued entry before the url');
+  });
+
+  test('a config holding an [include], an [includeIf] or a [url] rewrite asks git for that folder, sync and async alike', async () => {
+    const { configSlug, configSlugSync } = mods('optin');
+    const origin = '[remote "origin"]\n\turl = https://github.com/acme/written.git\n';
+    for (const extra of ['[include]\n\tpath = more.config\n', '[includeIf "gitdir:/w/"]\n\tpath = more.config\n', '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n']) {
+      const files = { '/w/r/.git/config': `${extra}${origin}` };
+      const asked = [];
+      assert.strictEqual(await configSlug('/w/r', readOf(files), async (dir) => { asked.push(dir); return 'acme/git'; }), 'acme/git', JSON.stringify(extra));
+      assert.strictEqual(configSlugSync('/w/r', (p) => files[p] ?? null, (dir) => { asked.push(dir); return 'acme/git'; }), 'acme/git', `sync: ${JSON.stringify(extra)}`);
+      assert.deepStrictEqual(asked, ['/w/r', '/w/r'], 'git asked once each, for the folder');
+    }
+  });
+
+  test('no repository, a .git file git cannot read and a config with no origin each answer no origin', async () => {
+    const { configSlug } = mods('optin');
+    assert.strictEqual(await configSlug('/w/none', readOf({})), '', 'nothing there');
+    assert.strictEqual(await configSlug('/w/bad', readOf({ '/w/bad/.git': 'not a gitfile\n' })), '', 'an invalid gitfile');
+    assert.strictEqual(await configSlug('/w/bare', readOf({ '/w/bare/.git/config': '[core]\n\tbare = false\n' })), '', 'no remote');
+  });
+
+  test('real repositories: the answer is the one git remote get-url gives, for a plain repo, a worktree, a separate git folder, a url rewrite, an include and a continued value', async () => {
+    const { configSlug, configSlugSync } = mods('optin');
+    const tmp = fs.realpathSync(mkTmp('optin-config-'));
+    const { repo, git, env } = mkRepo('optin-config-', {});
+    git('remote', 'set-url', 'origin', 'git@github.com:acme/real.git');
+    const wt = path.join(tmp, 'wt');
+    git('worktree', 'add', '-q', wt);
+    const sub = path.join(tmp, 'sub');
+    fs.mkdirSync(sub);
+    mkOriginRepo(sub, 'https://github.com/acme/separate.git');
+    const store = path.join(tmp, 'store.git');
+    spawnSync('git', ['init', '-q', '--separate-git-dir', store], { cwd: sub });
+    const readFile = async (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
+    const readSync = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
+    // A rewrite, an include holding the remote, and a continued url, each in a repo of its own.
+    const rewritten = mkRepo('optin-insteadof-', {});
+    rewritten.git('remote', 'set-url', 'origin', 'https://example.invalid/acme/old.git');
+    rewritten.git('config', 'url.https://github.com/acme/new.insteadOf', 'https://example.invalid/acme/old');
+    const included = mkRepo('optin-include-', {});
+    included.git('remote', 'remove', 'origin');
+    fs.writeFileSync(path.join(included.repo, '.git', 'more.config'), '[remote "origin"]\n\turl = https://github.com/acme/included.git\n');
+    included.git('config', 'include.path', 'more.config');
+    const continued = mkRepo('optin-continued-', {});
+    continued.git('remote', 'remove', 'origin');
+    fs.appendFileSync(path.join(continued.repo, '.git', 'config'), '[remote "origin"]\n\turl = https://github.com/acme/\\\ncontinued.git\n');
+    // git under the scratch home, so no global config of this machine rewrites its answer.
+    const gitSlug = (dir) => slugFromRemote(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: dir, env, encoding: 'utf8' }).stdout) ?? '';
+    const cases = [[repo, 'acme/real'], [wt, 'acme/real'], [sub, 'acme/separate'], [rewritten.repo, 'acme/new'], [included.repo, 'acme/included'], [continued.repo, 'acme/continued']];
+    for (const [dir, slug] of cases) {
+      assert.strictEqual(gitSlug(dir), slug, `git's own answer in ${dir}`);
+      assert.strictEqual(await configSlug(dir, readFile, async (d) => gitSlug(d)), slug, `configSlug in ${dir}`);
+      assert.strictEqual(configSlugSync(dir, readSync, gitSlug), slug, `configSlugSync in ${dir}`);
+    }
   });
 });

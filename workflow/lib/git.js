@@ -1,7 +1,7 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
 // caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, defaultBranch, SHA_RE } = require('../lib/git');
+// Usage: const { repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE } = require('../lib/git');
 
 const { spawnSync } = require('./run');
 
@@ -108,24 +108,30 @@ const commitIdentity = () => [
   '-c', `user.email=${process.env.GIT_AUTHOR_EMAIL || 'workkit@localhost'}`,
 ];
 
-/**
- * The default branch of the repo at `root`, the one read the checks caller and
- * branch protection share: GitHub's answer, else origin/HEAD's, else null:
- * neither is a failure, never a guess.
- * @param {string} root
- * @returns {string|null}
- */
-const defaultBranch = (root) => {
-  const gh = spawnSync('gh', ['api', 'repos/{owner}/{repo}', '--jq', '.default_branch'], {
-    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
-  });
-  const branch = gh.status === 0 ? gh.stdout.trim() : '';
-  if (branch) return branch;
+// The branch origin/HEAD names in the repo at `root`, less its `origin/`, or null when it is unset.
+const originHead = (root) => {
   const head = gitIn(root, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const origin = head.status === 0 ? head.stdout.trim().replace(/^origin\//, '') : '';
   return origin || null;
 };
 
+/**
+ * The repo at `root` as GitHub names it, the one read the checks caller and branch protection share:
+ * one `gh api repos/{owner}/{repo}` when `ask` holds. `name` its full name, '' when GitHub did not
+ * answer or was not asked; `branch` its default branch, else origin/HEAD's, else null: neither is a
+ * failure, never a guess.
+ * @param {string} root
+ * @param {boolean} [ask] whether to ask GitHub; false reads origin/HEAD alone
+ * @returns {{name: string, branch: string|null}}
+ */
+const githubRepo = (root, ask = true) => {
+  const gh = ask ? spawnSync('gh', ['api', 'repos/{owner}/{repo}', '--jq', '.full_name, .default_branch'], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+  }) : null;
+  const [name = '', branch = ''] = gh?.status === 0 ? gh.stdout.trim().split('\n') : [];
+  return { name, branch: branch || originHead(root) };
+};
+
 module.exports = {
-  repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, defaultBranch, SHA_RE,
+  repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE,
 };

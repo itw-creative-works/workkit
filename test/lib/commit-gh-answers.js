@@ -4,6 +4,7 @@
 
 const fs = require('fs');
 const { ghJq } = require('./gh-jq');
+const { servedIssuesRead } = require('./issues-read-answers');
 
 // What the fake gh's refused `workflow run` prints, as an Actions token without write gets.
 const DISPATCH_REFUSAL = 'could not create workflow dispatch event: HTTP 403: Resource not accessible by integration';
@@ -26,6 +27,8 @@ const answerCommitGh = ({
     complain('gh: To get started with GitHub CLI, please run: gh auth login\n');
     return 1;
   }
+  const read = servedIssuesRead(argv, (n) => issues[n]);
+  if (read !== null) return read;
   const command = `${argv[0]} ${argv[1]}`;
   const tag = argv[2];
   if (command === 'issue view') {

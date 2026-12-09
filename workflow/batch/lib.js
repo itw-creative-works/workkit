@@ -2,7 +2,7 @@
 // lock, held only for a re-read, the rules and the write; the plan a verb acts on (the session's
 // batch home, else the folder's repo's, refused unless it opted in), its read and whole write (ids
 // minted there), the issue and batch number arguments (a number read against the shown plan) and a
-// naming flag's words, GitHub's answers read before the lock, a bounded number at once, and the catch-up every verb
+// naming flag's words, GitHub's answers read before the lock, one request per 100 issues, and the catch-up every verb
 // and the feed program run, each on its one plan. The rules are hooks/mods/batch.js's.
 // Usage: const { planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, NAMING_FLAGS,
 //   namingFlag, shownBatch, notOptedIn, unwritten, verbRoot, planCall, catchUpPlan } = require('./lib');
@@ -18,9 +18,8 @@ const { repoRoot } = require('../lib/git');
 const { repoSlug } = require('../lib/repo');
 const { home } = require('../lib/records');
 const { notParticipating, participatingRoot } = require('../lib/settings');
-const { ghViewAsync, SLUG_RE } = require('../public/lib');
-const { limiter } = require('../lib/limit');
-const { GH_READS_AT_ONCE } = require('../../hooks/mods/gh.js');
+const { SLUG_RE, boundedRead } = require('../public/lib');
+const { readIssues } = require('../../hooks/mods/gh.js');
 const { batchHomePath } = require('../../hooks/mods/markers.js');
 const {
   planPath, planOf, planText, planCaughtUp, shortForm, batchRefusal, batchAfter, withIds,
@@ -212,26 +211,15 @@ const unwritten = (root, err) => `the batch plan at ${planPath(root)} could not 
  */
 const verbRoot = (say) => participatingRoot(planRootOf(process.cwd()), NO_PLAN, say);
 
-// The one limiter of the process's reads, so every read of a call shares GH_READS_AT_ONCE.
-const ghRead = limiter(GH_READS_AT_ONCE);
-
 /**
- * GitHub's answer for each issue, GH_READS_AT_ONCE reads at once across the
- * process (ghRead), each read bound to GH_TIMEOUT_MS from its own start
- * (ghViewAsync): `{ ...issue, state, labels }`, or `{ ...issue, error }`
- * for a read that failed or timed out.
+ * GitHub's answer for each issue, every one asked whatever its batch, through the one issues reader
+ * (readIssues in hooks/mods/gh.js, each read its own bounded child, boundedRead):
+ * `{ repo, number, state, labels }`, or `{ repo, number, error }` for one its read did not answer.
  * @param {Array<{repo: string, number: number}>} issues
  * @param {string} cwd the folder gh runs in
  * @returns {Promise<object[]>} in the issues' order
  */
-const askIssues = (issues, cwd) => Promise.all(issues.map(async (issue) => {
-  try {
-    const { state, labels } = await ghRead(() => ghViewAsync(issue.number, 'state,labels', issue.repo, cwd));
-    return { ...issue, state, labels };
-  } catch (err) {
-    return { ...issue, error: err.message };
-  }
-}));
+const askIssues = (issues, cwd) => readIssues(boundedRead(cwd), issues);
 
 /**
  * The one line said through <say> for the listed issues of one plan the catch-up could not read:

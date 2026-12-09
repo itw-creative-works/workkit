@@ -1,16 +1,20 @@
 // workflow/identity/rest.js: the gh shim's cloud half. The cloud proxy serves REST
-// alone, as the account, so the kit's issue, label, auth, pr and release verbs
-// become `gh api` calls in gh's own shape (pr in ./rest-pr.js, release in
-// ./rest-release.js); any other call runs the real gh as it came.
-// Usage: served(<gh argv>, { gh, repo, env }) in the shim's process, or
+// alone, as the account, so the kit's issue, label, auth, pr and release verbs, and
+// the kit's graphql issues read, become `gh api` calls in gh's own shape (pr in ./rest-pr.js,
+// release in ./rest-release.js); any other call runs the real gh as it came.
+// Usage: await served(<gh argv>, { gh, repo, env }) in the shim's process, or
 // WORKKIT_REAL_GH=<gh> GH_REPO=<owner/name> node rest.js <gh argv> (the gate's reads)
 
 const fs = require('fs');
 const { spawnSync } = require('../lib/run');
+const { bounded } = require('../lib/bounded');
 const { writeErr } = require('../lib/say');
 const {
   subAt, subOf, flagWord, asksHelp,
 } = require('./argv');
+const {
+  GH_TIMEOUT_MS, ISSUE_READ_FIELDS, boundedGh, issueNumberOk, issuesQueryOf, settledAtMost,
+} = require('../../hooks/mods/gh.js');
 
 const HOST = 'https://github.com';
 const NOT_LOGGED_IN = 'You are not logged into any GitHub hosts. To log in, run: gh auth login';
@@ -570,8 +574,88 @@ const labelEdit = (ctx, argv) => {
   return 0;
 };
 
+/**
+ * A GET's JSON as its own bounded child (GH_TIMEOUT_MS), so many run at once. A non-zero exit throws GhFailure,
+ * a run past the bound naming it.
+ * @param {{gh: string, env?: object}} ctx
+ * @param {string} route
+ * @param {string[]} [extra]
+ * @returns {Promise<any>}
+ */
+const getAsync = async (ctx, route, extra = []) => {
+  const r = await bounded(ctx.gh, ['api', route, ...extra], { bound: GH_TIMEOUT_MS, env: ctx.env });
+  const read = boundedGh(r, GH_TIMEOUT_MS);
+  if (!read.ok) throw new GhFailure({ status: r.status, stdout: read.stdout, stderr: read.stderr.endsWith('\n') ? read.stderr : `${read.stderr}\n` });
+  return JSON.parse(read.stdout);
+};
+
+// A REST answer for an issue that is not there: 404 for one never made, 410 Gone for one deleted.
+const GONE = /\(HTTP (?:404|410)\)/;
+
+/**
+ * The issues read argv asks after `graphql` (issuesReadArgv in hooks/mods/gh.js): its repo, numbers and
+ * fields; null for any other call. gh's `{owner}` and `{repo}` placeholders name the shim's repo.
+ * @param {string[]} argv
+ * @param {{repo: string}} ctx
+ * @returns {{repo: string, numbers: number[], fields: string[]}|null}
+ */
+const issuesReadOf = (argv, ctx) => {
+  const given = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const [key, value] = String(argv[i + 1] ?? '').split(/=(.*)/s);
+    if ((argv[i] !== '-f' && argv[i] !== '-F') || value === undefined || key in given) return null;
+    given[key] = { flag: argv[i], value };
+  }
+  const { query, owner, name } = given;
+  if (Object.keys(given).length !== 3 || query?.flag !== '-f' || !owner || !name) return null;
+  const placed = owner.flag === '-F' && owner.value === '{owner}' && name.flag === '-F' && name.value === '{repo}';
+  if (!placed && (owner.flag !== '-f' || name.flag !== '-f')) return null;
+  const read = issuesQueryOf(query.value);
+  if (read === null) return null;
+  return { repo: placed ? repoOf(ctx) : `${owner.value}/${name.value}`, numbers: read.numbers, fields: read.fields.split(',') };
+};
+
+// gh's GraphQL line for a number no issue or pull request of the repo has.
+const notFound = (n) => `Could not resolve to an issue or pull request with the number of ${n}.`;
+
+/**
+ * `api graphql` with the kit's issues read: one bounded REST GET per number asked, and its first 100 comments,
+ * as GraphQL's first page, when asked, READS_AT_ONCE (hooks/mods/gh.js) issues at a time (settledAtMost), printed in GraphQL's answer shape, each field as
+ * ISSUE_READ_FIELDS makes it from REST's. An issue not there (GONE) is its alias null beside a NOT_FOUND
+ * error, then exit 1 as gh's; any other failure is relayed whole (GhFailure). Any other graphql call runs the real gh.
+ * @returns {Promise<number>}
+ */
+const issuesRead = async (ctx, argv) => {
+  const asked = issuesReadOf(argv, ctx);
+  if (asked === null) return passThrough(ctx.gh, ['api', 'graphql', ...argv], ctx.env);
+  const { repo, numbers, fields } = asked;
+  const nodeOf = async (n) => {
+    let issue;
+    try {
+      issue = await getAsync(ctx, `repos/${repo}/issues/${n}`);
+    } catch (err) {
+      if (err instanceof GhFailure && GONE.test(err.result.stderr)) return null;
+      throw err;
+    }
+    const comments = fields.includes('comments') && issue.comments ? await getAsync(ctx, `repos/${repo}/issues/${n}/comments?per_page=100`) : [];
+    return Object.fromEntries(fields.map((field) => [field, ISSUE_READ_FIELDS[field].rest(issue, comments)]));
+  };
+  const reads = numbers.map((n, i) => ({ n, alias: `i${i}` })).filter(({ n }) => issueNumberOk(n));
+  const settled = await settledAtMost(reads.map(({ n }) => () => nodeOf(n)));
+  const failed = settled.find((s) => s.status === 'rejected');
+  if (failed) throw failed.reason;
+  const repository = Object.fromEntries(reads.map(({ alias }, k) => [alias, settled[k].value]));
+  const errors = reads.filter((_, k) => settled[k].value === null)
+    .map(({ n, alias }) => ({ type: 'NOT_FOUND', path: ['repository', alias], message: notFound(n) }));
+  printJson(errors.length > 0 ? { data: { repository }, errors } : { data: { repository } });
+  if (errors.length === 0) return 0;
+  process.stderr.write(`gh: ${errors.map((e) => e.message).join('\n')}\n`);
+  return 1;
+};
+
 // The verbs served here, as "<verb> <subcommand>"; `verbs()` adds pr's and release's.
 const VERBS = {
+  'api graphql': issuesRead,
   'auth status': authStatus,
   'issue list': issueList,
   'issue view': issueView,
@@ -611,16 +695,16 @@ const passThrough = (gh, argv, env) => {
  * @param {string[]} argv gh's argv, the verb first
  * @param {{gh: string, repo?: string, env?: object}} opts the real gh's path, the
  *   repo the shim resolved, and the variables every real gh it starts gets
- * @returns {number} the exit code; a failed `gh api` call's own, its output relayed
+ * @returns {Promise<number>} the exit code; a failed `gh api` call's own, its output relayed
  */
-const run = (argv, { gh, repo = '', env = process.env }) => {
+const run = async (argv, { gh, repo = '', env = process.env }) => {
   if (!gh) throw new Error('rest.js: no real gh to run; the shim hands its path over in WORKKIT_REAL_GH');
   const [verb, ...rest] = argv;
   const at = subAt(rest);
   const serve = !asksHelp(rest) && at >= 0 && verbs()[`${verb} ${subOf(argv)}`];
   if (!serve) return passThrough(gh, argv, env);
   try {
-    return serve({ gh, repo, env }, rest.filter((_, i) => i !== at));
+    return await serve({ gh, repo, env }, rest.filter((_, i) => i !== at));
   } catch (err) {
     if (err instanceof GhFailure) {
       process.stdout.write(err.result.stdout);
@@ -638,11 +722,11 @@ const run = (argv, { gh, repo = '', env = process.env }) => {
  * shim's call in its own process, and this file's program.
  * @param {string[]} argv gh's argv, the verb first
  * @param {{gh: string, repo?: string, env?: object}} opts run's
- * @returns {number} run's code, else 1
+ * @returns {Promise<number>} run's code, else 1
  */
-const served = (argv, opts) => {
+const served = async (argv, opts) => {
   try {
-    return run(argv, opts);
+    return await run(argv, opts);
   } catch (err) {
     process.stderr.write(`${err.message}\n`);
     return 1;
@@ -656,5 +740,7 @@ module.exports = {
 };
 
 if (require.main === module) {
-  process.exitCode = served(process.argv.slice(2), { gh: process.env.WORKKIT_REAL_GH, repo: process.env.GH_REPO || '' });
+  served(process.argv.slice(2), { gh: process.env.WORKKIT_REAL_GH, repo: process.env.GH_REPO || '' }).then((code) => {
+    process.exitCode = code;
+  });
 }

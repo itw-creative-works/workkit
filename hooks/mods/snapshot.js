@@ -49,10 +49,10 @@ const releases = (line) => onIssue(line)
  * the repo), drop (a release GitHub says left nothing building or at qa), or
  * a note for a line naming a repo off the roster. A release that leaves an
  * issue building or at qa is no step.
- * @param {{lines: object[], cwd: string, roster: object|null, slugOf: function, building: function}} facts
- *   the journal lines the call wrote (journalLines in markers.js), the session's folder, the parsed
- *   ~/.workkit/.repos.json, `slugOf(dir)` async a folder's origin slug, `building(dir, repo)` async
- *   gh's status:building list there, its status:qa list when none is building, null when unread
+ * @param {{lines: object[], cwd: string, roster: object|null, slugOf: function, read: function, building: function}} facts
+ *   the journal lines the call wrote (journalLines in markers.js), the session's folder, the parsed .repos.json,
+ *   `slugOf(dir)` async a folder's origin slug, `read(path)` async a file's text or null (rosterPath), `building(dir,
+ *   repo)` async gh's status:building list there, its status:qa list when none is building, null when unread
  * @returns {Promise<Array<{take: string, issues: string[], repo: string}|{drop: string, repo: string}|{note: string}>>}
  */
 export async function snapshotPlan(facts) {
@@ -131,6 +131,7 @@ export async function snapshotGuard(facts) {
     cwd: facts.cwd,
     roster: await rosterOf(facts.env, facts.read),
     slugOf: (dir) => repoSlug(dir, facts.run),
+    read: facts.read,
     // A release with no snapshot there has nothing to drop, so GitHub is not asked.
     building: async (dir, repo) => {
       const root = await facts.top(dir);

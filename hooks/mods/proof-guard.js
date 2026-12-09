@@ -9,7 +9,7 @@
  * § safety:proof-guard).
  */
 
-import { GH_UNPARSED, denyAfter, ghSkipped, issueView } from './gh.js';
+import { GH_UNPARSED, denyAfter, ghSkipped, issueViews } from './gh.js';
 import { userDirOf } from './log.js';
 import { pkgMarkerPath, suiteMarkerPath } from './markers.js';
 import { ghRepoIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
@@ -120,13 +120,14 @@ async function checkQa(root, facts) {
   return { context: `proof-guard: every touched test file has a green npm test recorded on this tree: ${proved.join(', ')}.${notes}` };
 }
 
-// The proof check of one repo's steps: a close, or a flip adding
-// status:complete, whose issue carries no Proof: line answers its deny text;
+// The proof check of one repo's steps, every issue read in one issues read: a close, or a flip
+// adding status:complete, whose issue carries no Proof: line answers its deny text;
 // an issue gh could not read adds a notice to `notes`.
 async function proofSteps(steps, repo, facts, notes) {
-  for (const { sub, number: n, add } of steps) {
-    if (sub !== 'close' && !(sub === 'edit' && add.includes('status:complete'))) continue;
-    const { text: view, why } = await facts.issueView(n, repo);
+  const proving = steps.filter(({ sub, add }) => sub === 'close' || (sub === 'edit' && add.includes('status:complete')));
+  const views = await facts.issueViews(proving.map(({ number }) => number), repo);
+  for (const { sub, number: n } of proving) {
+    const { text: view, why } = views.get(n);
     const proved = view === null ? null : viewHasProof(view);
     if (proved === true) continue;
     if (proved === null) notes.push(skipped(n, view === null ? why : GH_UNPARSED));
@@ -143,7 +144,7 @@ async function qaOn(repo, cwd, facts) {
       ? checkQa(facts.root, facts)
       : { context: `proof-guard: ${cwd} is inside no git repository, so the park's test-record check did not run at the qa flip.` };
   }
-  const folder = await rosterPath(repo.toLowerCase(), facts.roster, facts.slugOf);
+  const folder = await rosterPath(repo.toLowerCase(), facts.roster, facts.read, facts.slugOf);
   const root = folder ? await facts.toplevel(folder) : null;
   if (!folder) return { context: `proof-guard: ${repo.toLowerCase()} is not opted in on this machine's workkit roster (absent or declined), so the park's test-record check did not run.` };
   if (!root) return { context: `proof-guard: ${folder} is inside no git repository, so the park's test-record check did not run at the qa flip.` };
@@ -154,12 +155,12 @@ async function qaOn(repo, cwd, facts) {
  * proof-guard's verdict on one gh call's steps: a block (the failed-read lines before it), one notice, or null.
  * A close the gate ignores is never handed in; lazy facts are async functions of the repo root (factOf).
  * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[]}>, cwd: string, repo: string, facts: object}} call
- *   the repo is '' for the cwd's; the facts: `root` (cwd's repo root or null); `issueView(n, repo)`
- *   async gh's `--json comments` view as issueView's `{ text, why }`; `touched` (lazy) the working paths, null when unread; `packages(path,
+ *   the repo is '' for the cwd's; the facts: `root` (cwd's repo root or null); `issueViews(numbers, repo)`
+ *   async gh's `--json comments` view of each, a Map of issueViews' `{ text, why }`; `touched` (lazy) the working paths, null when unread; `packages(path,
  *   root)` async the owning package, `.` the root, null with no root test script; `suiteRecord`,
  *   `packageRecord`, `treeId` (lazy) text or null; `pkgTree(root, pkg)` async a package's own `{ id, note }` (treeHash); `roster` the parsed .repos.json; `rootOnly`
  *   (lazy) proof.rootOnly from the merged settings, undefined none; `settingsFaults` (lazy) the settingsFaults faults,
- *   `[]` none; `slugOf`, `toplevel` async; `baseless`; `unread` (lazy) the working-diff read that failed when `touched` is null
+ *   `[]` none; `slugOf`, `toplevel`, `read` (a file's text or null) async; `baseless`; `unread` (lazy) the working-diff read that failed when `touched` is null
  * @returns {Promise<{deny: string}|{context: string}|null>}
  */
 export async function proofVerdict({ steps, cwd, repo, facts }) {
@@ -225,8 +226,9 @@ export async function proofFacts(facts) {
     root: await facts.top(facts.cwd),
     roster: await rosterOf(env, read),
     slugOf: (dir) => repoSlug(dir, run),
+    read,
     toplevel: facts.top,
-    issueView: (n, repo) => issueView(run, n, 'comments', { repo, cwd: facts.cwd, timeoutMs: LONG_RUN_MS }),
+    issueViews: (numbers, repo) => issueViews(run, numbers, 'comments', { repo, cwd: facts.cwd, timeoutMs: LONG_RUN_MS }),
     touched: async (root) => (await touchedAt(root)).paths,
     unread: async (root) => (await touchedAt(root)).unread,
     baseless: async (root) => !(await touchedAt(root)).base,

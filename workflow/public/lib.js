@@ -1,18 +1,19 @@
 // workflow/public/lib.js: what the three `workkit public` verbs share: the
 // pairing key, the `Public:` link line, the status labels, the line writers, and
 // `gh` called by name so the shim and a test's stub answer it, its issue view
-// bound to GH_TIMEOUT_MS here alone, `workkit batch` reading it (workflow/README.md, the
+// bound to GH_TIMEOUT_MS here alone (workflow/README.md, the
 // public/ row; docs/project-state.md § Capture, the public pairing).
 // Usage: const { pairing, publicLink, gh } = require('./lib');
 
 const { spawnSync } = require('../lib/run');
-const { bounded } = require('../lib/bounded');
 const git = require('../lib/git');
 const { unreadPathStop } = require('../lib/platform');
 const { settingsAt } = require('../lib/settings');
+const { bounded } = require('../lib/bounded');
+const { isCloud } = require('../lib/cloud');
 // ghSaid's one home is gh.js, the guards' as well; it is handed on here to the verbs and the heal.
 const {
-  GH_TIMEOUT_MS, issueViewArgv, ghSaid, boundedGh,
+  GH_TIMEOUT_MS, issueViewArgv, ghSaid, boundedGh, readIssues, issuesReadBound,
 } = require('../../hooks/mods/gh.js');
 
 // An owner/name slug, the pairing key's and the heal's (standards/labels.js).
@@ -96,30 +97,34 @@ const viewArgs = (n, fields, repo) => issueViewArgv(n, fields, repo).slice(1);
  */
 const ghView = (gh, n, fields, repo, cwd) => ghJson(gh, viewArgs(n, fields, repo), cwd, { timeoutMs: GH_TIMEOUT_MS });
 
-// A gh read started as a child of its own (bounded), bound to GH_TIMEOUT_MS: its
-// answer parsed, or a PublicError naming the call (`gh <first two args>`).
-const boundedJson = async (args, cwd) => {
-  const what = `gh ${args.slice(0, 2).join(' ')}`;
-  const r = boundedGh(await bounded('gh', args, { bound: GH_TIMEOUT_MS, cwd }), GH_TIMEOUT_MS);
-  if (!r.ok) throw new PublicError(`${what} failed: ${ghSaid(r)}`);
-  try {
-    return JSON.parse(r.stdout);
-  } catch {
-    throw new PublicError(`${what} answered no JSON`);
-  }
+/**
+ * The issues read's runner in `cwd` (readIssues in hooks/mods/gh.js): each gh run a child of its own
+ * (`bounded`), bound from its own start by issuesReadBound, so the reads run at once.
+ * @param {string} cwd the folder gh runs in
+ * @returns {function(string[]): Promise<{ok: boolean, stdout: string, stderr: string}>} `gh` first, boundedGh's shape
+ */
+const boundedRead = (cwd) => async ([gh, ...args]) => {
+  const bound = issuesReadBound(isCloud());
+  return boundedGh(await bounded(gh, args, { bound, cwd }), bound);
 };
 
 /**
- * The bounded issue view started as a child of its own (bounded), so many
- * reads run at once.
- * @param {string|number} n the issue
- * @param {string} fields the `--json` fields, comma-joined
- * @param {string} repo owner/name; '' for the folder's
+ * Many issues of the folder's repo (readIssues through boundedRead): each issue's asked fields, or
+ * readIssues' `error`, its cause, beside its number.
+ * @param {Array<string|number>} numbers the issues
+ * @param {string} fields the ISSUE_READ_FIELDS asked, comma-joined
  * @param {string} cwd
- * @returns {Promise<any>} the parsed answer
- * @throws {PublicError} gh's refusal or timeout, or an answer that is no JSON
+ * @returns {Promise<object[]>} in the numbers' order, `{ number, <field>: value }` or `{ number, error }`
  */
-const ghViewAsync = (n, fields, repo, cwd) => boundedJson(viewArgs(n, fields, repo), cwd);
+const ghIssues = async (numbers, fields, cwd) => (await readIssues(boundedRead(cwd), numbers.map((number) => ({ repo: '', number })), fields))
+  .map(({ repo, ...answer }) => answer);
+
+/**
+ * The line naming an issue ghIssues could not read, as ghWrite names a failed call.
+ * @param {string} error the issue's `error`
+ * @returns {string}
+ */
+const issueReadFailed = (error) => `gh api graphql failed: ${error}`;
 
 /** A verb's default line writer to stdout. */
 const outLine = (line) => process.stdout.write(`${line}\n`);
@@ -244,6 +249,6 @@ const main = (verb) => {
 };
 
 module.exports = {
-  SLUG_RE, STATUS, PublicError, runGh, ghSaid, ghJson, ghWrite, ghView, ghViewAsync, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
+  SLUG_RE, STATUS, PublicError, runGh, ghSaid, ghJson, ghWrite, ghView, boundedRead, ghIssues, issueReadFailed, outLine, warnLine, repoRoot, publicKey, pairing, publicLink,
   linkLine, statusLabels, issueNumberOf, numbersOf, issueNumbers, main,
 };

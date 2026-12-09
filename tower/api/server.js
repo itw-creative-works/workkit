@@ -53,6 +53,18 @@ const createServer = (opts = {}) => {
   } = createFeeds({ opts, exec, seam, log });
   const { intake, moveStatus } = createWrites({ exec, slugsNow });
 
+  // A bug in a lib is a 500 on the request that met it, never the end of this
+  // process: tower/start.js takes the dashboard down with the API.
+  const failed = (req, res, err) => {
+    const reason = String((err && err.message) || err);
+    log.error(`${req.method} ${req.url} failed: ${reason}`);
+    if (res.headersSent) res.end();
+    else sendJson(res, 500, { ok: false, reason });
+  };
+
+  // A read whose answer arrives later fails through the same door a throw does.
+  const later = (req, res, read) => read.then((body) => sendJson(res, 200, body)).catch((err) => failed(req, res, err));
+
   /**
    * One request, start to finish. Separated from the listener below only so
    * that every path out of it - including a throw - passes through one place.
@@ -119,9 +131,9 @@ const createServer = (opts = {}) => {
     if (pathname === '/api/repos') return sendJson(res, 200, roster({ fresh }));
     if (pathname === '/api/board') return sendJson(res, 200, board({ fresh }));
     if (pathname === '/api/sessions') return sendJson(res, 200, sessions());
-    if (pathname === '/api/health') return sendJson(res, 200, healthPayload());
+    if (pathname === '/api/health') return later(req, res, healthPayload());
     if (pathname === '/api/telemetry') return sendJson(res, 200, telemetry());
-    if (pathname === '/api/brief') return sendJson(res, 200, brief());
+    if (pathname === '/api/brief') return later(req, res, brief());
 
     const drill = pathname.match(/^\/api\/telemetry\/(.+)$/);
     if (drill) {
@@ -140,16 +152,11 @@ const createServer = (opts = {}) => {
     return sendJson(res, 404, { ok: false, reason: `no such endpoint: ${pathname}` });
   };
 
-  // A bug in a lib is a 500 on the request that met it, never the end of this
-  // process: tower/start.js takes the dashboard down with the API.
   return http.createServer((req, res) => {
     try {
       handle(req, res);
     } catch (err) {
-      const reason = String((err && err.message) || err);
-      log.error(`${req.method} ${req.url} failed: ${reason}`);
-      if (res.headersSent) res.end();
-      else sendJson(res, 500, { ok: false, reason });
+      failed(req, res, err);
     }
   });
 };

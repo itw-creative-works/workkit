@@ -1,6 +1,6 @@
 // Tests for safety:commit-gate's logic, commitMsgVerdict(facts) in hooks/mods/commit-gate.js:
-// check 7, an issue the message names is at status:complete, read once per issue through
-// `issueView`, beside check 6's proof read.
+// check 7, an issue the message names is at status:complete, every named issue read in one
+// `issueViews` call, beside check 6's proof read.
 // The shared prologue (the repo in memory, the facts, the texts) is ./helpers.js.
 
 const assert = require('node:assert/strict');
@@ -32,7 +32,7 @@ describe('commit-gate: check 7, a named issue is at status:complete', () => {
   test('one read per issue serves the stage and the proof, however often it is named', async () => {
     const { r, v } = await commit('feat: a thing for #4\n\nFixes #4\nRefs #4', { issues: { 4: { comments: PROVED } } });
     passes(v, '', 'a proved, passed issue commits');
-    assert.deepStrictEqual(r.calls.issueView, ['4'], 'one view of #4');
+    assert.deepStrictEqual(r.calls.issueViews, [['4']], 'one read, of #4 once');
   });
 
   test('an issue at status:complete passes', async () => {
@@ -61,7 +61,7 @@ describe('commit-gate: check 7, a named issue is at status:complete', () => {
   test('owner/repo#N is another repo and is never read', async () => {
     const { r, v } = await commit('feat: a thing\n\nRefs ITW-Creative-Works/other#12', { issues: { 12: { labels: ['status:qa'] } } });
     passes(v, '', "another repo's issue is not checked");
-    assert.strictEqual(r.calls.issueView.length, 0, 'and never read');
+    assert.deepStrictEqual(r.calls.issueViews.flat(), [], 'and never read');
   });
 
   test('a #N inside a URL or after a $ is not an issue; one in a code span is', async () => {

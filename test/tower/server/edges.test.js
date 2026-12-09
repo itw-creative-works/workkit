@@ -60,6 +60,31 @@ describe('tower/api/server: the edges', () => {
     cleanup(w.root);
   });
 
+  // A read that answers later fails through the same door: a rejected health round is a
+  // 500 and one log line on /api/health and /api/brief alike, and is not kept for its 5 s.
+  test('a read that rejects answers 500 and logs as a throw does, and the failed round is not kept', async (t) => {
+    const w = mkWorld();
+    const plain = w.exec;
+    let broken = true;
+    // An answer no status reader expects: the health round's promise rejects.
+    w.exec = (cmd, args) => (broken && cmd === 'git' && args.includes('--porcelain=v2') ? null : plain(cmd, args));
+    const c = await start(w);
+    t.after(() => c.stop());
+    const said = [];
+    t.mock.method(console, 'error', (line) => said.push(line));
+    for (const endpoint of ['/api/health', '/api/brief']) {
+      const res = await getJson(c, endpoint);
+      assert.strictEqual(res.status, 500, `${endpoint}: the request that broke is the only thing that failed`);
+      assert.strictEqual(res.body.ok, false, `${endpoint}: the soft shape everywhere`);
+      assert.ok(said.at(-1).includes(`GET ${endpoint} failed: ${res.body.reason}`), `${endpoint}: one line naming the request, got: ${said.at(-1)}`);
+    }
+    assert.strictEqual(said.length, 2, 'one log line each');
+    broken = false;
+    const again = await getJson(c, '/api/health');
+    assert.strictEqual(again.status, 200, 'the next read inside the 5 s asks git again');
+    cleanup(w.root);
+  });
+
   // The same bug one page later, where no request is left to answer it: the
   // continuations run on a timer, off the request stack, so a round that cannot
   // finish is dropped, not fatal.

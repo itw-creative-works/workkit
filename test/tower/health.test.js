@@ -63,61 +63,108 @@ const CHANGELOG = [
 ].join('\n');
 
 describe('tower/health: git counts', () => {
-  test('unpushed counts commits ahead of the upstream', () => {
+  test('unpushed counts commits ahead of the upstream', async () => {
     const tmp = mkTmp('tower-health-');
     const dir = mkTrackedRepo(tmp);
-    assert.strictEqual(repoHealth(dir).unpushed, 0, 'level with origin');
+    assert.strictEqual((await repoHealth(dir)).unpushed, 0, 'level with origin');
     commit(dir, 'a.txt', 'a');
     commit(dir, 'b.txt', 'b');
-    assert.strictEqual(repoHealth(dir).unpushed, 2, 'two ahead');
+    assert.strictEqual((await repoHealth(dir)).unpushed, 2, 'two ahead');
     cleanup(tmp);
   });
 
-  test('no upstream reads null, which is NOT the same as zero', () => {
+  test('no upstream reads null, which is NOT the same as zero', async () => {
     const tmp = mkTmp('tower-health-');
-    const health = repoHealth(mkRepo(tmp));
+    const health = await repoHealth(mkRepo(tmp));
     assert.strictEqual(health.unpushed, null, 'never pushed anywhere');
     assert.strictEqual(health.error, null, 'a local-only repo is healthy, not broken');
     cleanup(tmp);
   });
 
-  test('uncommitted counts working-tree entries', () => {
+  test('an upstream that is gone reads null too', async () => {
     const tmp = mkTmp('tower-health-');
-    const dir = mkRepo(tmp);
-    assert.strictEqual(repoHealth(dir).uncommitted, 0, 'clean');
-    fs.writeFileSync(path.join(dir, 'new.txt'), 'x');
-    fs.writeFileSync(path.join(dir, 'README.md'), '# changed\n');
-    assert.strictEqual(repoHealth(dir).uncommitted, 2, 'one untracked, one modified');
+    const dir = mkTrackedRepo(tmp);
+    git(dir, 'push', '-q', '-u', 'origin', 'main:gone');
+    git(dir, 'push', '-q', 'origin', '--delete', 'gone');
+    git(dir, 'fetch', '-q', '--prune');
+    assert.strictEqual((await repoHealth(dir)).unpushed, null, 'the tracked branch was deleted');
     cleanup(tmp);
   });
 
-  test('lastTag is the most recent tag, or null when there is none', () => {
+  test('uncommitted counts working-tree entries', async () => {
     const tmp = mkTmp('tower-health-');
     const dir = mkRepo(tmp);
-    assert.strictEqual(repoHealth(dir).lastTag, null, 'never released');
+    assert.strictEqual((await repoHealth(dir)).uncommitted, 0, 'clean');
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'x');
+    fs.writeFileSync(path.join(dir, 'README.md'), '# changed\n');
+    assert.strictEqual((await repoHealth(dir)).uncommitted, 2, 'one untracked, one modified');
+    cleanup(tmp);
+  });
+
+  test('lastTag is the most recent tag, or null when there is none', async () => {
+    const tmp = mkTmp('tower-health-');
+    const dir = mkRepo(tmp);
+    assert.strictEqual((await repoHealth(dir)).lastTag, null, 'never released');
     git(dir, 'tag', 'v1.0.0');
     commit(dir, 'c.txt', 'c');
     git(dir, 'tag', 'v1.1.0');
-    assert.strictEqual(repoHealth(dir).lastTag, 'v1.1.0', 'the latest');
+    assert.strictEqual((await repoHealth(dir)).lastTag, 'v1.1.0', 'the latest');
+    cleanup(tmp);
+  });
+});
+
+describe('tower/health: the git calls', () => {
+  test('one status read gives both counts, and the last tag is the one other call', async () => {
+    const tmp = mkTmp('tower-health-');
+    const dir = mkTrackedRepo(tmp);
+    commit(dir, 'a.txt', 'a');
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'x');
+    const calls = [];
+    const exec = (cmd, args) => {
+      calls.push(args.slice(2).join(' '));
+      return git(dir, ...args.slice(2));
+    };
+    const health = await repoHealth(dir, { exec });
+    assert.deepStrictEqual(calls.toSorted(), ['describe --tags --abbrev=0', 'status --porcelain=v2 --branch'], 'two git calls');
+    assert.strictEqual(health.unpushed, 1, 'one ahead');
+    assert.strictEqual(health.uncommitted, 1, 'one untracked');
+    cleanup(tmp);
+  });
+
+  test('the two reads run side by side: the health is a promise before either answers', async () => {
+    const tmp = mkTmp('tower-health-');
+    const dir = mkRepo(tmp);
+    git(dir, 'tag', 'v1.0.0');
+    const started = [];
+    const answers = [];
+    const exec = (cmd, args) => new Promise((resolve) => {
+      started.push(args[2]);
+      answers.push(() => resolve(git(dir, ...args.slice(2))));
+    });
+    const pending = repoHealth(dir, { exec });
+    await new Promise((resolve) => { setImmediate(resolve); });
+    assert.deepStrictEqual(started.toSorted(), ['describe', 'status'], 'both asked before either answered');
+    for (const answer of answers) answer();
+    assert.strictEqual((await pending).lastTag, 'v1.0.0', 'the tag, read beside the status');
     cleanup(tmp);
   });
 });
 
 describe('tower/health: the CHANGELOG', () => {
-  test('only bullets under [Unreleased] are counted', () => {
+  test('only bullets under [Unreleased] are counted', async () => {
     const tmp = mkTmp('tower-health-');
     const dir = mkRepo(tmp);
     fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), CHANGELOG);
-    assert.strictEqual(repoHealth(dir).unreleasedEntries, 2, 'the preamble and the released section are excluded');
+    assert.strictEqual((await repoHealth(dir)).unreleasedEntries, 2, 'the preamble and the released section are excluded');
     cleanup(tmp);
   });
 
-  test('no CHANGELOG, and an empty [Unreleased], both count zero', () => {
+  test('no CHANGELOG, and an empty [Unreleased], both count zero', async () => {
     const tmp = mkTmp('tower-health-');
     const dir = mkRepo(tmp);
-    assert.strictEqual(repoHealth(dir).unreleasedEntries, 0, 'no file');
+    assert.strictEqual((await repoHealth(dir)).unreleasedEntries, 0, 'no file');
     fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), '# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-01-01\n\n- [#1](../../issues/1) - Shipped.\n');
-    assert.strictEqual(repoHealth(dir).unreleasedEntries, 0, 'just released');
+    assert.strictEqual((await repoHealth(dir)).unreleasedEntries, 0, 'just released');
     cleanup(tmp);
   });
 
@@ -132,22 +179,36 @@ describe('tower/health: the CHANGELOG', () => {
 });
 
 describe('tower/health: nothing throws', () => {
-  test('a path that is not a git repository reports an error and nulls', () => {
+  test('a path that is not a git repository reports an error and nulls', async () => {
     const tmp = mkTmp('tower-health-');
-    const health = repoHealth(path.join(tmp, 'not-a-repo'));
-    assert.match(health.error, /not a git repository/, 'the error names the problem');
-    assert.strictEqual(health.unpushed, null, 'null');
-    assert.strictEqual(health.uncommitted, null, 'null');
-    assert.strictEqual(health.lastTag, null, 'null');
-    assert.strictEqual(health.unreleasedEntries, 0, 'zero');
+    const folder = path.join(tmp, 'plain');
+    fs.mkdirSync(folder);
+    for (const dir of [path.join(tmp, 'not-a-repo'), folder]) {
+      const health = await repoHealth(dir);
+      assert.strictEqual(health.error, `not a git repository: ${dir}`, 'the error names the problem');
+      assert.strictEqual(health.unpushed, null, 'null');
+      assert.strictEqual(health.uncommitted, null, 'null');
+      assert.strictEqual(health.lastTag, null, 'null');
+      assert.strictEqual(health.unreleasedEntries, 0, 'zero');
+    }
     cleanup(tmp);
   });
 
-  test('every field is present on every path, so a tile always renders', () => {
+  test("a git read that fails in a repo names the command and git's own words", async () => {
+    const tmp = mkTmp('tower-health-');
+    const dir = mkRepo(tmp);
+    fs.writeFileSync(path.join(dir, '.git', 'index'), 'not an index');
+    const health = await repoHealth(dir);
+    assert.ok(health.error.startsWith(`Command failed: git -C ${dir} status --porcelain=v2 --branch\n`), `the command, got: ${health.error}`);
+    assert.match(health.error, /index/, 'and what git said is wrong');
+    cleanup(tmp);
+  });
+
+  test('every field is present on every path, so a tile always renders', async () => {
     const tmp = mkTmp('tower-health-');
     const expected = ['error', 'lastTag', 'uncommitted', 'unpushed', 'unreleasedEntries'];
-    assert.deepStrictEqual(Object.keys(repoHealth(mkRepo(tmp))).toSorted(), expected, 'healthy repo');
-    assert.deepStrictEqual(Object.keys(repoHealth(path.join(tmp, 'nope'))).toSorted(), expected, 'broken path');
+    assert.deepStrictEqual(Object.keys(await repoHealth(mkRepo(tmp))).toSorted(), expected, 'healthy repo');
+    assert.deepStrictEqual(Object.keys(await repoHealth(path.join(tmp, 'nope'))).toSorted(), expected, 'broken path');
     cleanup(tmp);
   });
 });

@@ -16,6 +16,7 @@ const { execFileSync } = require('../../../workflow/lib/run');
 const { slugFromRemote } = require('../../../workflow/slug');
 const { homeUserDir, towerDir, WORKKIT_DIR } = require('../../../workflow/user-dir');
 const { settingsOptedIn } = require('../../../hooks/mods/gate.js');
+const { configSlugSync } = require('../../../hooks/mods/optin.js');
 const { rosterFile } = require('../../../hooks/mods/log.js');
 const { homeSlug } = require('../../../workflow/lib/settings');
 const { readJsonOrNull, readOrNull } = require('../../../workflow/lib/read');
@@ -51,21 +52,26 @@ const readRoster = (workflowHome) => {
   return roster ? { status: 'ok', roster } : { status: 'unreadable', roster: null };
 };
 
+// The origin slug git answers for a repo, '' for none, through the exec seam.
+const gitSlug = (repoPath, exec) => {
+  try {
+    return slugFromRemote(exec('git', ['-C', repoPath, 'remote', 'get-url', 'origin'])) ?? '';
+  } catch {
+    return '';
+  }
+};
+
 /**
- * The origin slug for a repo, or null when it has no origin remote. A repo
- * without one is still listed: health works on a local-only repo; only the
- * board, which needs a GitHub name to query, skips it.
+ * The origin slug for a repo, or null when it has no origin remote, read from
+ * its git config file (configSlugSync), git asked only where the config reads
+ * in another file or rewrites urls, so a poll starts no git process per repo.
+ * A repo without one is still listed: health works on a local-only repo; only
+ * the board, which needs a GitHub name to query, skips it.
  * @param {string} repoPath
  * @param {Function} exec
  * @returns {string|null}
  */
-const originSlug = (repoPath, exec) => {
-  try {
-    return slugFromRemote(exec('git', ['-C', repoPath, 'remote', 'get-url', 'origin']));
-  } catch {
-    return null;
-  }
-};
+const originSlug = (repoPath, exec) => configSlugSync(repoPath, readOrNull, (dir) => gitSlug(dir, exec)) || null;
 
 /**
  * Does this directory carry a committed opt-in? The hooks' one opt-in reader

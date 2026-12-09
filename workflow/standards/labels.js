@@ -3,12 +3,14 @@
  * itself: branch protection (best effort), the label sync from labels.json, and
  * the public pairing: its key, the status labels on the public repo, the mirror
  * sweep. The sync's answer is kept as `run.labels`, the public repo as
- * `run.publicRepo`, since the claim sweeps (claims.js) and the mirror read them.
+ * `run.publicRepo`, since the claim sweeps (claims.js) and the mirror read them;
+ * gh's readiness and the repo read are asked once a heal, kept as
+ * `run.ghReady` and `run.repo` for every step that needs them.
  * Usage: const { ensureBranchProtection, syncLabels } = require('./labels');
  */
 
 const path = require('path');
-const { gitIn, defaultBranch } = require('../lib/git');
+const { gitIn, githubRepo } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
 const { readJsonOrNull } = require('../lib/read');
@@ -60,13 +62,19 @@ const ghRead = (run, args) => {
 };
 
 /**
- * Whether the repo can talk to GitHub: null when gh is on PATH, signed in, and
- * the repo has an origin; else why not, in syncLabels's words, and whether that
- * is the repo being local-only by design rather than a gh to fix.
- * @param {{root: string}} run
- * @returns {{reason: string, localOnly: boolean}|null}
+ * A heal's answer asked once: `run[key]`, set to `fn(run)` the first time it is asked.
+ * @param {object} run
+ * @param {string} key
+ * @param {function(object): *} fn
+ * @returns {*}
  */
-const ghReadiness = (run) => {
+const memo = (run, key, fn) => {
+  if (!(key in run)) run[key] = fn(run);
+  return run[key];
+};
+
+// Whether the repo can talk to GitHub: null, else why not and whether it is local-only by design.
+const readiness = (run) => {
   if (onPath('gh') === null) return { reason: GH_MISSING, localOnly: false };
   if (!ghStep(run, ['auth', 'status']).ok) return { reason: 'gh not authenticated', localOnly: false };
   if (gitIn(run.root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status !== 0) return { reason: 'no origin remote', localOnly: true };
@@ -74,19 +82,35 @@ const ghReadiness = (run) => {
 };
 
 /**
+ * Whether the repo can talk to GitHub: null when gh is on PATH, signed in, and
+ * the repo has an origin; else why not, in syncLabels's words, and whether that
+ * is the repo being local-only by design rather than a gh to fix. Asked once
+ * a heal, the answer kept as `run.ghReady`.
+ * @param {{root: string, ghReady?: object|null}} run
+ * @returns {{reason: string, localOnly: boolean}|null}
+ */
+const ghReadiness = (run) => memo(run, 'ghReady', readiness);
+
+/**
+ * The repo as GitHub names it (githubRepo), read once a heal and kept as
+ * `run.repo`, GitHub asked only when gh can talk to it (ghReadiness).
+ * @param {{root: string, repo?: {name: string, branch: string|null}}} run
+ * @returns {{name: string, branch: string|null}}
+ */
+const repoRead = (run) => memo(run, 'repo', () => (ghReadiness(run) === null
+  // The heal's one gh wait a person sees: every other call's output is captured.
+  ? spin('reading the default branch', () => githubRepo(run.root))
+  : githubRepo(run.root, false)));
+
+/**
  * The read the protection write starts from: the repo's full name, its
- * default branch, and gh's answer for that branch's protection.
+ * default branch (repoRead), and gh's answer for that branch's protection.
  * @param {{root: string}} run
  * @returns {{repo: string, branch: string, probe: {ok: boolean, stdout: string, stderr: string}}|null}
  *   null when gh cannot talk to GitHub, or the full name or the default branch does not read
  */
 const readProtection = (run) => {
-  if (ghReadiness(run) !== null) return null;
-  const read = ghStep(run, ['api', 'repos/{owner}/{repo}', '-q', '.full_name']);
-  if (!read.ok) return null;
-  const repo = chomp(read.stdout);
-  // The heal's one gh wait a person sees: every other call's output is captured.
-  const branch = spin('reading the default branch', () => defaultBranch(run.root));
+  const { name: repo, branch } = repoRead(run);
   if (!repo || !branch) return null;
   const probe = ghStep(run, ['api', `repos/${repo}/branches/${branch}/protection`]);
   return { repo, branch, probe };
@@ -282,7 +306,9 @@ module.exports = {
   LABELS_JSON,
   ghRead,
   ghStep,
+  memo,
   ghReadiness,
+  repoRead,
   ensureBranchProtection,
   readPublicRepo,
   syncLabels,

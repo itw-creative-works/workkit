@@ -30,14 +30,20 @@ export function viewHasProof(view) {
 }
 
 /**
- * The stage of gh's view read with `url`, `state` and `labels`: `pull` for a
- * pull request, which gh answers by number too but is no work item; `closed`
- * for anything not OPEN; else its status: label, else `none`.
+ * The stage of gh's view read with `url`, `state` and `labels` (issueStage).
  * @param {string} view gh's answer
  * @returns {string|null} null when the view cannot be read
  */
-export function viewStage(view) {
-  const issue = parseJson(view);
+export const viewStage = (view) => issueStage(parseJson(view));
+
+/**
+ * The stage of an issue read with `url`, `state` and `labels`: `pull` for a
+ * pull request, which gh answers by number too but is no work item; `closed`
+ * for anything not OPEN; else its status: label, else `none`.
+ * @param {*} issue the issue as gh's JSON answers it, parsed
+ * @returns {string|null} null when it is no object
+ */
+export function issueStage(issue) {
   if (!issue || typeof issue !== 'object') return null;
   if (/\/pull\/[0-9]+$/.test(String(issue.url ?? ''))) return 'pull';
   if (issue.state !== 'OPEN') return 'closed';

@@ -55,7 +55,7 @@ async function commitMsg(g, root, file) {
   const facts = mod('commit-gate').commitFacts(g, root, message);
   const steps = [
     () => mod('commit-gate').commitMsgVerdict(facts),
-    () => mod('ship-guard').shipGuardOf(g, { kind: 'commit', root, message, issueView: facts.issueView }),
+    () => mod('ship-guard').shipGuardOf(g, { kind: 'commit', root, message, issueViews: facts.issueViews }),
     async () => ((await g.originless()) ? null : mod('commit-language').commitLanguageVerdict(message)),
     async () => {
       if (!mod('settings').attributionOff(await mod('settings').rootSettings(root, g.env, g))) return null;

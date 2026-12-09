@@ -8,6 +8,7 @@ const path = require('path');
 const { spawnSync } = require('../../workflow/lib/run');
 const { pause } = require('../../workflow/lib/pause');
 const { ghJq } = require('./gh-jq');
+const { issuesAsked, answerIssuesRead } = require('./issues-read-answers');
 
 const HOST = 'https://github.com';
 const STAMP = '2026-10-29T00:00:00Z';
@@ -71,6 +72,18 @@ const numberOf = (arg) => {
 
 const urlOf = (slug, i) => `${HOST}/${slug}/issues/${i.number}`;
 
+// An issues read over `state`, as GitHub answers one (issues-read-answers.js); any other graphql call refuses.
+const serveIssuesRead = (state, argv) => {
+  const read = issuesAsked(argv);
+  if (read === null || read.asked.length === 0) refuse('the fake gh serves only an issues read of gh api graphql');
+  if (state.unreadable.includes(read.slug)) refuse('HTTP 502: Server Error');
+  const { out, err, code } = answerIssuesRead(read, (number) => {
+    const i = (state.repos[read.slug] || []).find((one) => one.number === number);
+    return i && ghFields(read.slug, i);
+  });
+  return { out: [out], err, code };
+};
+
 // One issue as `gh issue --json` names its fields.
 const ghFields = (slug, i) => ({
   number: i.number,
@@ -115,6 +128,7 @@ const serve = (state, argv) => {
     out.push(`${argv[2]}\n`);
     return { out, code: 0 };
   }
+  if (command === 'api graphql') return serveIssuesRead(state, argv);
   if (!FLAGS[command]) refuse(`the fake gh does not serve gh ${command}`);
   const { flags, args } = parse(argv.slice(2), FLAGS[command], command);
 
@@ -196,9 +210,10 @@ const record = (stateFile, kind, text) => {
 /** One call against the state file at `stateFile`, the fake gh's answer: what it prints, and its exit code. */
 const answerWorld = (stateFile, argv) => {
   const { viewWaitMs } = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  // A slow `issue view`: a file of its own in `asked/` first, then the wait, then one in
-  // `answered/` holding how many were asked by then; a call ended in its wait answers nothing.
-  const slow = viewWaitMs > 0 && argv[0] === 'issue' && argv[1] === 'view';
+  // A slow issue read, an `issue view` or an `api graphql` issues read: a file of its own in `asked/` first, then
+  // the wait, then one in `answered/` holding how many were asked by then; a call ended in its wait answers nothing.
+  const command = `${argv[0]} ${argv[1]}`;
+  const slow = viewWaitMs > 0 && (command === 'issue view' || command === 'api graphql');
   if (slow) {
     record(stateFile, 'asked', JSON.stringify(argv));
     pause(viewWaitMs / 1000);

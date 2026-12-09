@@ -88,7 +88,7 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
  * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list as names), the slugs in
  * `unreadable` failing every issue read, each repo's plan file written from `plans` (`{ app, lib, plain }`,
  * absent: no file; a string is the file's text as given), `app` and `lib` enabled on the machine's roster, `settings` the
- * keys `app`'s .workkit/settings.json holds beside its opt-in, and every `issue view` waiting `viewWaitMs`.
+ * keys `app`'s .workkit/settings.json holds beside its opt-in, and every issues read waiting `viewWaitMs`.
  * @returns {object} `run(args, { cwd, session })` runs `workkit batch <args>` from a
  *   repo's folder (`app` by default), `startRun` without waiting; `feed(request)`
  *   runs the hook's program from `app` (a string request as given, else its JSON),

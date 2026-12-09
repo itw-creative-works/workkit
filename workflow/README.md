@@ -50,7 +50,6 @@
 | `lib/scratch.js` | The scratch folder's one frame, `withScratch(run, prefix, unmade)`: a folder under the temp folder made for one piece of work and removed whatever the work did, CJS, requiring nothing beyond Node |
 | `lib/git.js` | The git reads the kit's Node scripts share, CJS, requiring only `lib/run.js` |
 | `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(seconds)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/cut.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
-| `lib/limit.js` | A cap on how many async jobs run at once, `limiter(width)`, one count for every caller holding it, each job started in the order asked as a place frees, CJS, requiring nothing; its user: `batch/lib.js`'s GitHub reads |
 | `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/pause.js` |
 | `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, CJS, requiring `hooks/mods/log.js` for its `pad` |
 | `lib/interrupt.js` | An end signal held off for a run that must clean up first, as a shell's EXIT trap lets a script: the run stops, cleans up, then ends by that same signal (on Windows, by its code), CJS, requiring `lib/run.js` and `lib/detach.js` |
@@ -123,7 +122,7 @@
 | `ship/deploy.js` | The ship's deploy: `workkit ship deploy`, from inside the repo, run at its root |
 | `ship/commit.js` | The ship's commit: `workkit ship commit`, from inside the repo, what is staged committed with the message read whole from stdin (`git commit -F -`); a blank message and a repo that has not opted in are refused (`verbMain`) |
 | `ship/push.js` | The ship's push: `workkit ship push`, from inside the repo, the current branch to `origin` (`-u` with no upstream), the sha pushed printed, refused in a repo that has not opted in |
-| `ship/close.js` | The ship's close: `workkit ship close <x.y.z\|sha> <N>...`, from inside the repo, each named issue still open closed with the shipped comment, then one `gh issue edit` taking off the work labels the closed ones carry (`stateOf`'s view; none, no edit), refused in a repo that has not opted in |
+| `ship/close.js` | The ship's close: `workkit ship close <x.y.z\|sha> <N>...`, from inside the repo, each named issue once, all read in one issues read (`statesOf`, through `ghIssues`), each still open closed with the shipped comment, then one `gh issue edit` taking off the work labels the closed ones carry (none, no edit), refused in a repo that has not opted in |
 | `ship/hooks.js` | The ship hooks, a library with no CLI |
 | `ship/entries.js` | The one shape of a `hooks.<event>` declaration and its check, CJS, requiring `isPlain` from `hooks/mods/settings.js`: `commandsOf(settings, event)` answers `[{ command, local }]` or throws `HooksError` naming the first misshapen entry; `ship/hooks.js` and `.github/scripts/ci-hooks.js` (`hooks.ciSetup`, `hooks.ciPostInstall`, on the kit's Node) both call it |
 | `ship/watch.js` | The ship's CI watch: `workkit ship watch <sha>`, under a node at the kit's floor |
@@ -197,6 +196,8 @@
     - `root` (git's top level, the process's folder), `rosterKey` (`nativePath(root)`), `kit` (the kit root, physical), `userDir`;
     - `claudeHome` (`claudeHome()` of `lib/platform.js`), `hooksDir` (`WORKFLOW_HOOKS_DIR`, else the kit's `hooks/`), `state` (the participation answer);
     - and `needsAttention`, which a step sets to flag the run. A step never ends the process.
+    - The answers more than one step reads are asked of GitHub once a heal, by the first step that needs them, and kept on it: `ghReady` (`ghReadiness`, one `gh auth status`), `repo` (`repoRead`, one `gh api repos/{owner}/{repo}` for the full name and the default branch) and `claimed` (the open `agent:claimed` issues, one `gh issue list`).
+      - Each is kept under its key by the one helper `memo(run, key, fn)` (`standards/labels.js`).
   - It needs no `jq`, `perl`, `awk` or `sed`: what it reads, it reads in Node, and it starts `git` and `gh` by name from PATH.
 - `standards/`:
   - Each file CJS, required by `standards.js`, each step taking the run object.
@@ -251,8 +252,10 @@
   - `labels.js`: branch protection, the label sync, and the public pairing (its key, the `status:` labels on the public repo, the mirror sweep).
     - `ensureBranchProtection`, `readPublicRepo`, `syncLabels`, `syncPublicLabels`, `sweepPublicMirror`.
     - A read of the public repo's labels gh refuses is a warning that does not flag the run: `public labels: could not read the labels of <repo>: <why>; skipped`.
-    - Its `gh` reads and writes go through `runGh` (`public/lib.js`); the one whose wait shows is the read of the default branch, through `spin` (`lib/spin.js`): frames at a terminal, `⏳ reading the default branch...` once anywhere else.
+    - `ghReadiness` and `repoRead` answer every step that asks, the checks step's default branch included: `repoRead` is `githubRepo`'s (`lib/git.js`), and gh that cannot talk to GitHub makes no read, so its branch is `origin/HEAD`'s alone.
+    - Its `gh` reads and writes go through `runGh` (`public/lib.js`); the one whose wait shows is the repo read, through `spin` (`lib/spin.js`): frames at a terminal, `⏳ reading the default branch...` once anywhere else.
   - `claims.js`: the claim sweeps and the issue label check (`sweepStaleClaims`, `flipClaimedSpecced`, `checkIssueLabels`).
+    - The two sweeps read one list of the claimed issues (`claimedIssues`); the release drops each issue it unclaimed from it, so the flip never reads one as claimed.
     - A released `status:building` issue returns to `status:specced` in the same edit.
     - Its Spec is still written, and leaving it building would count it as in flight everywhere.
     - The staleness test reads each issue's `updatedAt` in Node, so no platform's `date` is asked.
@@ -268,7 +271,7 @@
   - `workkit-checks.yml` (`name: workkit checks`) is the CI caller written into a repo's `.github/workflows/`, the kit's and never the repo's.
     - Its header names the three settings a repo customizes its CI with: `hooks.ciSetup`, `hooks.ciPostInstall` and `ci.windows`.
     - The triggers: every pull request, and every push to the default branch.
-    - The default branch is the `__DEFAULT_BRANCH__` placeholder the heal fills through `defaultBranch` (`lib/git.js`).
+    - The default branch is the `__DEFAULT_BRANCH__` placeholder the heal fills from its repo read (`repoRead`, `standards/labels.js`).
     - Job `checks` calls the kit's `.github/workflows/ci.yml@main` with `secrets: inherit`.
     - In the kit's own checkout (`isKitCheckout`) the heal writes both jobs' `uses:` by path, `./.github/workflows/ci.yml` and `./.github/workflows/release.yml` (`ownCaller`, `ship/caller.js`, applied in `checksRewrite`), so a kit run judges its own commit's workflows; the template stays one.
     - Job `release` runs on a push only (`if: github.event_name == 'push'`), so a pull request's token stays read-only.
@@ -894,8 +897,10 @@
     - Its callers: the heal's git hooks step (`standards/githooks.js`, `core.hooksPath` and the saved `workkit.hooksPath`) and the command's git hooks line (`workkit/setup.js`).
   - `commitIdentity()` is the `-c` pairs a kit commit runs under, so a machine with no git identity still commits: `user.name` is `GIT_AUTHOR_NAME`, else `workkit`, and `user.email` is `GIT_AUTHOR_EMAIL`, else `workkit@localhost`.
     - It is that fallback's one home; its callers: the publish commit (`publish.js`) and home's commit and push (`home/install.js`).
-  - `defaultBranch(root)` is the repo's default branch: GitHub's answer (`gh api repos/{owner}/{repo} --jq .default_branch`, run in `root`), else `origin/HEAD` less its `origin/`, else null, never a guess.
-    - Its callers: the checks caller's rewrite (`changelog/job.js`), and the heal's checks and branch protection steps (`standards/checks.js`, `standards/labels.js`).
+  - `githubRepo(root, ask)` is the repo as GitHub names it, the default branch's one rule: one `gh api repos/{owner}/{repo} --jq '.full_name, .default_branch'` run in `root` when `ask` holds (the default).
+    - `name` is the full name, `''` when GitHub did not answer or was not asked.
+    - `branch` is GitHub's default branch, else the branch `origin/HEAD` names less its `origin/`, else null, never a guess.
+    - Its callers: `node changelog/job.js rewrite`, the commit gate's rewrite, and the heal's `repoRead` (`standards/labels.js`), which asks GitHub only when gh can talk to it.
   - `gitLine(root, args)` is `gitIn`'s answer as one trimmed text, or null when git fails; `headSha`, `currentBranch` and `ship/push.js`'s reads use it.
   - `currentBranch(root)` is the branch HEAD is on (`git symbolic-ref --quiet --short HEAD`), or null for a detached or no HEAD.
     - Its callers: `ship/push.js`, `ship/watch.js`'s open-PR read, and `home/options.js`'s `homeBranch`, which reads null as `main`.
@@ -968,7 +973,7 @@
   - `ship/commit.js` (it reads `the message`), `push.js` and `close.js` each keep only their usage, their `undone` line and their step.
   - `issueVerb` (`issue/lib.js`) is built on it: its plan reads the flags (`callOf`) and the verb's own plan, and its step runs the reach, then the verb's step or the one `gh` run.
 - `lib/reach.js`:
-  - `inReach(slug, root)` is whether `owner/name` is in reach of a call from `root`, any letter case: `root`'s origin slug, an enabled roster repo still opted in (`rosterRoots`), or the home repo (`homeSlug`).
+  - `inReach(slug, root)` is whether `owner/name` is in reach of a call from `root`, any letter case: `root`'s origin slug, an enabled roster repo still opted in (`rosterRoots`, each origin read from its git config by `configSlugSync` in `hooks/mods/optin.js`, `git` started only for a config that reads in another file or rewrites urls), or the home repo (`homeSlug`).
     - Null when the roster does not parse and the slug is neither `root`'s nor the home repo's.
   - Its users: the `workkit issue` verbs (`issue/lib.js`) and `safety:reach-guard` (`reachFacts` in `hooks/mods/reach-guard.js`).
 - `lib/write.js`:
@@ -1159,7 +1164,14 @@
     - Its readers: `WORKKIT_GH_TIMEOUT` (`kitOf` in `workkit/kit.js`, and the morning's marker read in `jobs/morning/marker.js`), `WORKKIT_JOB_TIMEOUT` (`jobTimeout` in `jobs/lib/machine.js`) and `WORKKIT_HOME_POLL_INTERVAL` (the categories poll in `home/services.js`, where 0 would check back to back).
   - `nonNegativeOf(value, fallback)` is the rule a wait's variable is read by: a finite number of 0 or more, else the default, so unset, blank or junk is the default's and 0 stays 0.
     - Its readers: `WORKKIT_PAGES_WAIT` (`kitOf` in `workkit/kit.js`), `WK_LAUNCH_WAIT` and `WK_END_WAIT` (`lib/run-lock.js`), `WORKKIT_CUT_RELEASE_TIMEOUT` and `WORKKIT_CUT_RELEASE_POLL` (`releaseWait` in `ship/cut.js`), and `WORKKIT_CI_WATCH_WAIT` (`ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a whole number of 1 or more, else 6).
-  - Its callers: the cloud brief's secrets listing (`workkit/secrets.js`), the bot identity's install lookup (`workkit/identity.js`), the token handover's reads (`workkit/token.js`), and the jobs' children through `bounded` of `jobs/lib/machine.js`, which adds the jobs' default bound.
+  - Its callers:
+    - the cloud brief's secrets listing (`workkit/secrets.js`);
+    - the bot identity's install lookup (`workkit/identity.js`);
+    - the token handover's reads (`workkit/token.js`);
+    - the tower's per-repo git reads (`tower/api/lib/health.js`);
+    - the jobs' children, through `bounded` of `jobs/lib/machine.js`, which adds the jobs' default bound;
+    - the issues read's children (`boundedRead` in `public/lib.js`), which `workkit batch`'s catch-up (`askIssues` in `batch/lib.js`) and the ship's release and close reads (`ghIssues`) make;
+    - the cloud's REST answer to an issues read, a GET per issue (`getAsync` in `identity/rest.js`).
 - `public/`:
   - Each script calls `gh` by name, so the shim (and in the cloud `identity/rest.js`) answers it.
   - `intake.js`: each open public issue with no `status:` label becomes a private `status:inbox`, `type:idea` issue.
@@ -1180,15 +1192,21 @@
       - The heal's label and branch protection steps (`standards/labels.js`) and `ship/close.js` call it too.
     - `ghSaid(res)` is a failed gh call's first stderr line, its cause (a hint such as the shim's `or run: workkit setup --bot` may follow it), `gh is not on this machine` (`GH_MISSING`) when the spawn's own error is ENOENT, else `gh failed`; its one home is `hooks/mods/gh.js`, which the guards read too, and `lib.js` hands it on.
       - It is the why of the heal's label and claim warnings, of `ship/close.js`'s failure lines, of `workkit/secrets.js`'s `gh secret set` warnings, of the home wizard's repo create, Discussions and Pages warnings, and of the publish's Pages teardown warning.
-      - And of the gh login warning (`workkit/install.js`, `gh auth status`'s reason), of the brief dispatch's refusals (`jobs/brief-dispatch.js`), of the ship's CI watch (`ship/watch.js`), and of the `PublicError` a refused `ghWrite`, `ghJson`, `ghView` or `ghViewAsync` throws.
+      - And of the gh login warning (`workkit/install.js`, `gh auth status`'s reason), of the brief dispatch's refusals (`jobs/brief-dispatch.js`), of the ship's CI watch (`ship/watch.js`), and of the `PublicError` a refused `ghWrite`, `ghJson` or `ghView` throws.
     - `readWhy(read)` (`hooks/mods/gh.js`) is why a read in the `{ ok, text, stderr }` shape gave no answer: `ghSaid` when gh failed, `gh returned nothing` (`GH_EMPTY`) when it succeeded with nothing, `gh's answer did not parse` (`GH_UNPARSED`) when its text was not what the reader takes. A cause gh never gave is never named.
       - It is the why of the token handover's skips, of the secrets listing and `gh auth token` lines, of the home wizard's login line, of the account read (`ghAccount`, `workkit/install.js`) behind the cloud's gh login and git identity warnings, of the morning's brief marker, of the note's `gh issue create` lines (`note.js`) and of the Discussions answers (`lib/discussions.js`).
+      - And of each issue of a `workkit batch` issues read that came back with no data and no error of its own (`issuesAnswered` in `hooks/mods/gh.js`).
     - `GH_MISSING` (`hooks/mods/gh.js`, `gh is not on this machine`) is the cause a step names when gh is not on PATH: the home wizard's (`home/repo.js`), the Discussions calls, the brief dispatch, the note, the publish's Pages teardown, the heal's label sync, setup's and doctor's gh check (`checkGh`, `workkit/install.js`) and the tower board's sweep (`tower/api/lib/board.js`).
-    - `boundedGh(r, bound)` (`hooks/mods/gh.js`) is a `bounded` gh run in `runGh`'s shape, a run cut off at its bound carrying `no answer within <bound> ms` as its stderr, so `ghSaid` names the bound: `ghViewAsync`'s reads, the token handover's (`workkit/token.js`), the secrets listing and the brief marker's board read go through it, and so does a `runGh` run past its `timeoutMs`.
+    - `boundedGh(r, bound)` (`hooks/mods/gh.js`) is a `bounded` gh run in `runGh`'s shape, a run cut off at its bound carrying `no answer within <bound> ms` as its stderr, so `ghSaid` names the bound.
+      - The issues reads (`boundedRead`, below), the token handover's (`workkit/token.js`), the secrets listing and the brief marker's board read go through it, and so does a `runGh` run past its `timeoutMs`.
     - `issueNumberOf(arg)` is an `N` or `#N` argument's number, or null; `issueNumbers(args)` throws a `PublicError` on the first null; `numbersOf(args)` is null on it, which `ship/close.js` and the `issue/` verbs read as the usage line.
     - The one bounded issue view is `gh issue view <n> [--repo <repo>] --json <fields>`, its arguments `viewArgs` (`issueViewArgv` of `hooks/mods/gh.js`, `gh` left off), each read bound to `GH_TIMEOUT_MS` there.
-      - `ghView(gh, n, fields, repo, cwd)` reads it through the runner; the three verbs and `ship/close.js` call it. A refusal, a timeout or an answer that is no JSON throws a `PublicError`.
-      - `ghViewAsync(n, fields, repo, cwd)` starts it as a child of its own (`bounded`), so many reads run at once; `batch/lib.js` asks every issue through it, `GH_READS_AT_ONCE` (`hooks/mods/gh.js`, 16) at a time across the process (`limiter` in `lib/limit.js`).
+      - `ghView(gh, n, fields, repo, cwd)` reads it through the runner; the three verbs call it. A refusal, a timeout or an answer that is no JSON throws a `PublicError`.
+    - `boundedRead(cwd)` is the issues read's runner: each gh run a child of its own (`bounded`), bound from its own start by `issuesReadBound` (`hooks/mods/gh.js`: `GH_TIMEOUT_MS`, longer in a cloud session), so the requests run at once.
+    - `ghIssues(numbers, fields, cwd)` answers a promise of many issues of the folder's repo, read by the one issues reader (`readIssues` of `hooks/mods/gh.js`) through `boundedRead`, one request per 100.
+      - Each issue answers its fields, or `error`, its own error or the request's cause; one whose comments run past the first page is viewed whole.
+      - `issueReadFailed(error)` is the line the two callers print for one unread: `gh api graphql failed: <error>`.
+      - `ship/close.js` and `ship/release.js` call it, one read for every issue they name.
   - A repo with no `public` key does nothing.
   - A key that is no slug is one line on stderr, and the pairing off.
   - A failed issue is one warning line and exit 1; the rest still run ([`docs/project-state.md`](../docs/project-state.md) § Capture).
@@ -1263,7 +1281,7 @@
   - Two lines, mode 755: `#!/usr/bin/env node`, then the line that runs `main` of `identity/shim.js` and ends with its code.
   - It is a Node file, so with no `node` on PATH `gh` does not start at all.
   - One Node process serves the call: the gate, the cloud calls and the token are functions it calls in process.
-  - Two of the gate's reads still start a child Node. In a cloud session each `gh` read it makes of an issue, label, pr or release runs `identity/rest.js` (`identity/gate.js`). A proof-gated step under `WORKKIT_GATE_JUDGES=1` takes its tree id from `lib/tree-hash.js` (below).
+  - Two of the gate's reads still start a child Node. In a cloud session each `gh` read it makes of an issue, label, pr or release, and its issues read (`gh api graphql`), runs `identity/rest.js` (`identity/gate.js`). A proof-gated step under `WORKKIT_GATE_JUDGES=1` takes its tree id from `lib/tree-hash.js` (below).
 - `identity/shim.js`:
   - `main(argv, env)` answers the exit code. Its floor check and its hand-over to the real `gh` are in syntax an older Node still reads.
   - Below the kit's floor (`lib/floor.js`) a Claude session's call (`CLAUDECODE=1`) gets the floor line on stderr and 1, but `gh auth` and a call under `WORKKIT_IDENTITY_OFF=1`.
@@ -1289,11 +1307,12 @@
   - The gate's session half rules only where `sessionJudges` (`hooks/mods/gate.js`) holds for the cwd's git toplevel.
     - There the call hands the gate `WORKKIT_GATE_JUDGES=1`.
     - Everywhere else, outside a repo included, the variable is unset: the leak scan runs, and `safety:reach-guard` alone where the session's own project root opted in (the gate's `reachJudges`).
-  - In a cloud session (`isCloud`) the kit's issue, label, auth, pr and release verbs go to `served` of `identity/rest.js`, in process; any other verb runs the real `gh` with the repo in `GH_REPO`.
+  - In a cloud session (`isCloud`) the kit's issue, label, auth, pr and release verbs and every `gh api graphql` call go to `served` of `identity/rest.js`, in process; any other verb runs the real `gh` with the repo in `GH_REPO`.
+    - `rest.js` answers the kit's issues read over REST and hands any other graphql call to the real `gh` as it came.
     - No token is fetched there ([The bot identity](#the-bot-identity)).
   - Inside a Claude session, a bookkeeping call (`botVerb`) runs the real `gh` with the App's token in `GH_TOKEN` for that one child, or not at all.
     - That holds for a call on a rostered repo, and for one on the public repo an enabled rostered one names as its `public` in its merged settings.
-    - The roster is read as JSON, and both matches are `rosterPath` (`hooks/mods/optin.js`).
+    - The roster is read as JSON. The rostered match is `rosterPath` (`hooks/mods/optin.js`), each folder's origin read from its git config file, `git` started only for a config that reads in another file or rewrites urls (`docs/hooks.md` § `safety:proof-guard`); the public match reads each enabled folder's merged settings.
     - The token is `tokenAnswer` of `identity/token.js`: code 0 hands it over; any other ends the call with the client's code, its message already on stderr.
   - It keeps no copy of the credential rules: it relays the client's exit code and message.
   - Everything else runs the real `gh` untouched, through `handOver`.
@@ -1316,7 +1335,8 @@
   - `flagOn(values)`: whether a boolean flag is on from its values in order, its last read as gh reads it (bare is on, `false`, `0` or `f` in any case off); `asksHelp(rest)` is it over the `-h`/`--help` words, for `rest.js` and `botVerb`.
   - `postsNothing(argv)`: whether a call posts nothing, a read subcommand (`list`, `view`, `status`, `checks`, `diff`) or `issue develop --list` (`-l`) left on (`flagOn`).
     - The rule's one home: the gate's kind and `botVerb` call it.
-  - `CLOUD_VERBS` (`issue`, `label`, `pr`, `release`), `ISSUE_URL`, and `ALIASES`, the short flags the gate reads as their long names, by verb.
+  - `cloudServed(argv)`: whether a cloud session's shim hands the call to `rest.js`, an `issue`, `label`, `pr` or `release` verb or `gh api graphql` (whose issues read `rest.js` answers); `call.js` and the gate's reads ask it.
+  - `ISSUE_URL`, and `ALIASES`, the short flags the gate reads as their long names, by verb.
   - `spellingsOf(verb, longs)` is every spelling of some long flags under a verb, the long names, then each short one `ALIASES` gives; the shim's prose, stdin and field flags are built through it.
   - It requires nothing, so a call the gate never sees loads no gate.
 - `identity/gate.js`:
@@ -1382,8 +1402,10 @@
     - The program form's `deadline` is its one budget, `budgetDeadline(origin)`: `READER_LIMIT_MS` (`hooks/mods/owner-reader.js`, the hook's limit on the run) from the process's start, less `START_ROOM_MS`, the room for the node start and the writes after the deadline.
   - It exits 0 once all are written; a failed write is one stderr line through `sayAs` (`lib/say.js`), `pass-write: <why>`, and 1, the passes after it not written ([`docs/hooks.md`](../docs/hooks.md) § `safety:owner-pass`).
 - `identity/rest.js`:
-  - `run(argv, { gh, repo })` serves the kit's issue, label and auth verbs; `served(argv, { gh, repo })` is `run` with any failure it does not relay said as its message on stderr and 1, the shim's call in its own process and this file's program (`node rest.js <gh argv>`, the gate's reads).
+  - `run(argv, { gh, repo })` serves the kit's issue, label and auth verbs and its issues read (`api graphql`), and answers a promise of the exit code.
+    - `served(argv, { gh, repo })` is `run` with any failure it does not relay said as its message on stderr and 1: the shim's call in its own process, and this file's program (`node rest.js <gh argv>`, the gate's reads), which sets its exit code once the promise settles.
     - Through `verbs()` it serves the pr and release ones of the two files below.
+    - The issues read is one GET per issue, and one of its first 100 comments when asked, each its own bounded child (`getAsync`), at most `READS_AT_ONCE` (`hooks/mods/gh.js`) at once (`settledAtMost`), in GraphQL's answer shape; any other graphql call runs the real `gh` ([`docs/cloud.md`](../docs/cloud.md) § gh in a session).
     - It serves them as `gh api` calls through the real `gh`, its path and the repo handed by the shim (the program reads them from `WORKKIT_REAL_GH` and `GH_REPO`).
     - It prints gh's own output, and returns the exit code.
     - A failed `gh api` call's output and code are relayed as they came.
@@ -1767,10 +1789,10 @@
   - `safety:commit-gate` runs it as a program, `node job.js rewrite [template]`; any other call prints the usage line and exits 64.
     - Its own lines open `changelog-job:`.
   - The template's address (`TEMPLATE`).
-  - The rewrite (`checksRewrite(template, root)`, the program's `rewrite [template]`).
+  - The rewrite (`checksRewrite(template, root, branchOf)`, the program's `rewrite [template]`).
     - It is the template with the repo's default branch in place of `__DEFAULT_BRANCH__`, whatever the file held. So no file is read.
-    - That branch is `defaultBranch` (`lib/git.js`), the one read branch protection shares.
-    - It is GitHub's answer, else `origin/HEAD`'s, else a failure, never a guess.
+    - That branch is `branchOf()`, asked only once the template reads, so an unread template asks GitHub nothing: the heal's `repoRead` (`standards/labels.js`), the one read branch protection shares; the program's `githubRepo` (`lib/git.js`).
+    - Either is GitHub's answer, else `origin/HEAD`'s, else a failure, never a guess.
     - On a failure the rewrite exits 2, naming `git remote set-head origin -a` on stderr; an unread template exits 1.
   - The heal writes the rewrite.
   - The gate proves a committed `workkit-checks.yml` blob is exactly it, a first caller included, and holds where the rewrite fails.
@@ -1789,7 +1811,8 @@
   - It then runs the `changelog-links.js` backfill, through its own functions.
     - An entry links to the commits whose `Fixes #N` closes its issue.
     - With none, it links to the commit that wrote its `[Unreleased]` line (`commitsByLine`, a `git blame -M` of the working tree): the commit a code-only item's code rode.
-      - That link needs the owner's pass: the release reads the issue's stage as the commit gate does (`gh issue view <N> --json url,state,labels`, through `viewStage`), which must be closed or `status:complete` (`unpassedOf` in `hooks/mods/proof.js`, the pass rule's one home, beside `viewStage`).
+      - That link needs the owner's pass: the release reads the issue's stage as the commit gate does, every such issue in one issues read (`ghIssues` asking `url,state,labels`, through `issueStage`), which must be closed or `status:complete` (`unpassedOf` in `hooks/mods/proof.js`, the pass rule's one home, beside `issueStage`).
+      - An issue the read did not answer refuses the release: `release: reading #N's stage: gh api graphql failed: <why>; nothing was written.`
     - A `--keep` entry takes no such link; its link waits for the release that moves it.
   - Then it moves every `[Unreleased]` entry whose issue is not in `--keep` under a new `## [x.y.z] - <today>` section.
     - The section sits directly below the emptied heading.
@@ -2250,7 +2273,7 @@ node workflow/workkit.js setup
   - It draws frames with `WORKKIT_SPIN=1` always, with `WORKKIT_SPIN=0` never, and otherwise only on a terminal: a suite sees the frames with no terminal through `WORKKIT_SPIN=1`.
   - Anywhere else (a pipe, a log file, a scheduler, the suites) it prints `wait(message)`'s one line, `⏳ <message>...`, once on stderr, nothing under quiet.
   - `{ line: false }` prints no `⏳` line when no frames draw, for a call whose stderr is sent away; the frames still draw.
-  - Every slow call of home, publish, the build and the command goes through it, and so does the heal's read of the default branch (`standards/labels.js`). The poll's countdown (`poll` in `lib/flows.js`) draws through the same frames.
+  - Every slow call of home, publish, the build and the command goes through it, and so does the heal's repo read (`repoRead`, `standards/labels.js`). The poll's countdown (`poll` in `lib/flows.js`) draws through the same frames.
   - `wait(message)` alone prints only the static line, once, at a terminal too; its caller then runs the command.
   - The publish's `--quiet` is `setQuiet` of `lib/voice.js`: quiet for the publish's own process, never in the environment of a program it starts.
   - Under a command log the frames go to the terminal device the logger names (`WK_COMMAND_TERMINAL`), never into the log, and the poll's countdown does the same (the `lib/command-log.js` entry).
@@ -2485,7 +2508,7 @@ workkit note fix the tower poller
    - The rest lands under `brief/` with its checkout-relative subpaths intact.
      - Those are `brief/jobs/`, `brief/workflow/`, `brief/tower/api/lib/`, and `brief/tower/app/targets/web/src/assets/js/libs/tower/`.
      - The last is the shared sweep module `board.js` requires by relative path.
-     - And `brief/hooks/`: the `hooks/mods/` files the runner requires (`markers.js`, `gate.js`, `settings.js`, `log.js`, `text.js`), with the `hooks/package.json` that loads them as modules.
+     - And `brief/hooks/`: the `hooks/mods/` files the runner requires (`markers.js`, `gate.js`, `settings.js`, `log.js`, `text.js`, `gh.js`, and the roster's origin reader `optin.js` with `owner-pass.js` and `slug.js`, which it loads), with the `hooks/package.json` that loads them as modules.
      - So every relative address inside those scripts resolves in the clone exactly as it does here.
    - The list is `workflow/home/runner-files.js`, a plain list of `[source, destination]` pairs.
      - It is the require closure of `morning.js` (its floor reader `workflow/lib/floor.js` first) and of the `brief-payload.js` it starts, and the files those read (`defaults/settings.json`, `workflow/labels.json`, `hooks/package.json`). It holds no `.sh` file; the workflow runs `node brief/jobs/morning.js`.
@@ -2708,8 +2731,9 @@ workkit note fix the tower poller
     - The leak scan runs always.
     - The reach, label and filing gates run where `sessionJudges` holds for the cwd's git toplevel, and the reach gate also where it holds for the session's own project root, from any folder (the `identity/call.js` and `identity/gate.js` entries).
     - A bounce ends the call before any `gh` runs.
-  - In a cloud session (`isCloud`: `CLAUDE_CODE_REMOTE=true`) it hands every `issue`, `label`, `auth`, `pr` and `release` call to `identity/rest.js`.
+  - In a cloud session (`isCloud`: `CLAUDE_CODE_REMOTE=true`) it hands every `issue`, `label`, `auth`, `pr` and `release` call, and every `api graphql` call, to `identity/rest.js` (`cloudServed` in `identity/argv.js`).
     - The repo is resolved as below, and it fetches no token.
+    - `rest.js` serves the kit's issues read over REST and runs any other graphql call through the real `gh`.
     - Every other verb runs the real `gh` with the resolved repo as `GH_REPO`, whatever host the proxy origin names.
     - The session's GitHub proxy serves REST alone and signs every request as the account, so those calls post as the owner.
     - What `rest.js` serves is [`docs/cloud.md`](../docs/cloud.md) § gh in a session.

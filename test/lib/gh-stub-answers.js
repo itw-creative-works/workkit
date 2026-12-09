@@ -5,6 +5,7 @@
 const fs = require('fs');
 const { spawnSync } = require('../../workflow/lib/run');
 const { ghJq } = require('./gh-jq');
+const { servedIssuesRead } = require('./issues-read-answers');
 
 // An offline gh's stderr line, and gh's for an issue number it does not know.
 const OFFLINE = 'error connecting to api.github.com';
@@ -103,8 +104,8 @@ const answerApi = (fixtureFile, requestFile, argv) => {
 
 /**
  * makeGhStub's answers to one call: the call's directory and asked-for env
- * recorded, then `gh api` from the route fixtures, `issue view` and `issue list`
- * from their fixtures, and any other call exits 0 saying nothing.
+ * recorded, then an issues read of `field` and `gh api` from the route fixtures, `issue view` and
+ * `issue list` from their fixtures, and any other call exits 0 saying nothing.
  * @returns {number} the exit code
  */
 const answerFixtures = ({
@@ -113,6 +114,14 @@ const answerFixtures = ({
   fs.appendFileSync(cwdFile, `${process.cwd()}\n`);
   // A blank value and an absent one read apart: the absent one is null.
   if (env.length) fs.appendFileSync(envFile, `${JSON.stringify(Object.fromEntries(env.map((name) => [name, name in process.env ? process.env[name] : null])))}\n`);
+  if (field && argv[0] === 'api' && argv[1] === 'graphql') {
+    if (fails) {
+      process.stderr.write(`${OFFLINE}\n`);
+      return 1;
+    }
+    const read = servedIssuesRead(argv, (n) => (Object.hasOwn(issues, String(n)) ? { [field]: issues[n] } : null));
+    if (read !== null) return read;
+  }
   if (apiFile && argv[0] === 'api') return answerApi(apiFile, requestFile, argv);
   const command = `${argv[0]} ${argv[1]}`;
   const listed = command === 'issue list' && (list || lists);

@@ -16,6 +16,7 @@ const {
 const { mods } = require('../lib/mods-inputs');
 const { skipWithoutNpm, npmEnv } = require('../lib/core-repo');
 const { writeGh } = require('../lib/gh-stub');
+const { readArgv } = require('../lib/argv-log');
 const { lintText } = require('../../workflow/changelog/lint');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'ship', 'release.js');
@@ -164,13 +165,19 @@ const mkRepo = ({
 /**
  * A bin folder whose `gh` answers each issue's stage read with `issues[N]`
  * (`{ state, labels }`), every read failing when `fails`, and the handle's
- * `gh api` with `login` when given (release-answers.js).
+ * `gh api` with `login` when given (release-answers.js); every call it answers recorded in
+ * `<bin>/calls.log` (stageCalls).
  */
 const stageGh = (issues, { fails = false, login = null } = {}) => {
   const bin = mkTmp('release-gh-');
-  writeGh(bin, { answer: { module: require.resolve('./release-answers'), name: 'answerStage' }, config: { issues, fails, login } });
+  writeGh(bin, {
+    log: path.join(bin, 'calls.log'), answer: { module: require.resolve('./release-answers'), name: 'answerStage' }, config: { issues, fails, login },
+  });
   return bin;
 };
+
+/** Every argv the stageGh in `bin` answered, in order. */
+const stageCalls = (bin) => readArgv(path.join(bin, 'calls.log'));
 
 /** Each issue open at `status:complete`, the owner's pass. */
 const passed = (...numbers) => Object.fromEntries(numbers.map((n) => [n, { state: 'OPEN', labels: [{ name: 'status:complete' }] }]));
@@ -492,6 +499,15 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       cleanup(dir);
     });
 
+    test('the stages of the issues linked by their line are one issues read, never one read each', () => {
+      const { dir } = codeOnlyRepo();
+      const gh = stageGh(passed(2, 4));
+      assert.strictEqual(release(dir, ['1.3.0'], gh).code, 0, 'exit 0');
+      const reads = stageCalls(gh).filter(([noun, verb]) => (noun === 'api' && verb === 'graphql') || (noun === 'issue' && verb === 'view'));
+      assert.deepStrictEqual(reads.map((c) => c.slice(0, 2).join(' ')), ['api graphql'], 'one issues read for #2 and #4');
+      cleanup(dir);
+    });
+
     test('an entry a Fixes commit closes keeps that link over the commit that wrote its line', () => {
       const { dir, shas } = codeOnlyRepo();
       assert.strictEqual(release(dir, ['1.3.0'], stageGh(passed(2, 4))).code, 0, 'exit 0');
@@ -559,7 +575,7 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       const { dir } = codeOnlyRepo();
       const before = ['package.json', 'CHANGELOG.md'].map((f) => read(dir, f));
       const res = release(dir, ['1.3.0'], stageGh({}, { fails: true }));
-      assertRefused(dir, res, 'reading #2\'s stage: gh issue view failed: error connecting to api.github.com');
+      assertRefused(dir, res, 'reading #2\'s stage: gh api graphql failed: error connecting to api.github.com');
       assert.deepStrictEqual(['package.json', 'CHANGELOG.md'].map((f) => read(dir, f)), before, 'nothing written');
       cleanup(dir);
     });

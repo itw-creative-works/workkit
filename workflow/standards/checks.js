@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { ok, skip } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
-const { gitIn, defaultBranch } = require('../lib/git');
+const { gitIn } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { readOrNull } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
@@ -18,6 +18,7 @@ const { checksLeaves, splitLeaf, SEP, trim } = require('../lib/checks-leaves');
 const { CALLER } = require('../ship/caller');
 const { TEMPLATE, checksRewrite } = require('../changelog/job');
 const { flag } = require('./flag');
+const { repoRead } = require('./labels');
 const { removeLeftTemps, repoSpell } = require('./temps');
 
 const cat = (a, b, sep) => (a === '' ? b : b === '' ? a : `${a}${sep}${b}`);
@@ -216,12 +217,12 @@ const ensureCiWorkflow = (run) => {
     flag(run, `checks: template missing at ${nativePath(TEMPLATE)}; reinstall the workflow core`);
     return;
   }
-  const branch = defaultBranch(run.root);
+  const { branch } = repoRead(run);
   if (!branch) {
     flag(run, `checks: cannot tell the default branch (GitHub did not answer and origin/HEAD is unset), so ${CALLER} is left as it is; run \`git remote set-head origin -a\``);
     return;
   }
-  const rendered = checksRewrite(TEMPLATE, run.root);
+  const rendered = checksRewrite(TEMPLATE, run.root, () => branch);
   if (rendered.status !== 0) {
     flag(run, `checks: could not render the kit's caller from ${nativePath(TEMPLATE)}`);
     return;

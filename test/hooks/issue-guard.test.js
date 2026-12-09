@@ -271,6 +271,12 @@ describe('issue-guard: public GitHub names', () => {
     await passes(['issue', 'comment', '1', '--body', 'see (https://github.com/alice/itw-creative-works)'], { envFiles: ORG_ENV });
   });
 
+  test("the issues read's -f owner= and -f name= pair naming the org, from another origin: the read passes as a --repo would", async () => {
+    const read = mods('gh').issuesReadArgv([4], 'state,labels', 'itw-creative-works/workkit').slice(1);
+    await passes(read, { envFiles: ORG_ENV, slug: 'alice/dotfiles' });
+    await blocks([...read, '-f', `x=${SECRET}`], ENV_VALUE('API_SECRET'), { envFiles: ORG_ENV, slug: 'alice/dotfiles' });
+  });
+
   test('a real secret beside a public REST path: refused naming API_SECRET', async () => {
     await blocks(['api', 'repos/itw-creative-works/workkit/issues/4/comments', '-f', `body=${SECRET}`], ENV_VALUE('API_SECRET'), { envFiles: ORG_ENV });
   });

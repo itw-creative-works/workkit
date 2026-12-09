@@ -7,6 +7,13 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- (no issue) - A batch plan's catch-up reads its issues in one GitHub request per 100 issues instead of one gh process each, so a big plan (112 issues) reads in about a second and the prompt refresh no longer runs out of time; every listed issue is still read, finished batches included.
+- (no issue) - The daily standards heal asks GitHub once for each answer its steps share: one `gh auth status`, one repo read for the full name and default branch, and one list of the claimed issues, where it made five, four and two; every line it prints is the same.
+- (no issue) - The commit gate, `workkit ship release` and `close`, and the proof and spec guards read every named issue in one GitHub request instead of one each, with the same verdicts; a cloud session answers that request too, so a plan's catch-up works there.
+- (no issue) - The tower's health poll reads each repo with two git calls instead of four, 16 at once, without blocking the server; the session start caches any inbox count until a gh call changes it, at most 30 minutes; the roster search reads each origin from its git config.
+
 ## [0.114.1] - 2026-12-09
 
 ### Changed

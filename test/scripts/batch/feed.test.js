@@ -17,9 +17,11 @@ const {
   mkBatchWorld, lockNamed, ghIssue, issue, batchOf, idsOn, naming, said, endedRun, UUID_V4, UNREAD_WORDS, UNREAD_LIST, APP, LIB, PLAIN, SESSION,
 } = require('./helpers');
 const { mods } = require('../../lib/mods-inputs');
-const { GH_READS_AT_ONCE } = require('../../../hooks/mods/gh.js');
 
 const OTHER = 'sess2';
+
+/** Each gh call's command, its first two words: `api graphql` for an issues read. */
+const commandsOf = (world) => world.gh.calls().map((argv) => argv.slice(0, 2).join(' '));
 
 /** One journal event of `repo#number`, worked under `session`. */
 const event = (number, kind, session = SESSION, repo = APP) => ({
@@ -61,7 +63,7 @@ describe('batch feed: events', () => {
     const res = world.feed(eventsOf(world, [event(12, 'park')]));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12))] }, 'the home plan caught up');
-    assert.deepStrictEqual(world.gh.calls().filter((argv) => argv.includes(LIB)), [], 'no read of lib#7');
+    assert.deepStrictEqual(world.gh.queried(), [`${APP}#12`], 'app#12 read, and no read of lib#7');
     assert.strictEqual(world.planText('lib'), theirs, 'the roster repo\'s plan file byte for byte');
   });
 
@@ -414,33 +416,51 @@ describe('batch feed: no GitHub read inside the lock', () => {
     assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] }, 'the claim\'s batch and the catch-up\'s complete batch');
   });
 
-  test('a catch-up of five issues asks GitHub for all five before any answer comes back', () => {
-    const FIVE = [1, 2, 3, 4, 5];
+});
+
+describe('batch feed: one GitHub request per 100 issues of a repo', () => {
+  test('a catch-up of a plan of 101 issues, app#1 in a complete batch and reopened at status:specced: two issues reads, both asked before either answers, every issue read and the complete batch back at building', () => {
+    const numbers = Array.from({ length: 101 }, (_, i) => i + 1);
+    const rest = numbers.slice(1).map((n) => issue(n));
+    // The wait gives the second request time to start on a loaded machine, and stays under GH_TIMEOUT_MS.
     const world = mkBatchWorld({
-      viewWaitMs: 1000,
-      issues: { [APP]: FIVE.map((n) => ghIssue(n, ['status:qa'])) },
-      plans: { app: { batches: [batchOf('one', 'waiting', ...FIVE.map((n) => issue(n)))] } },
+      viewWaitMs: 2000,
+      issues: { [APP]: [ghIssue(1, ['status:specced']), ...numbers.slice(1).map((n) => ghIssue(n, ['status:qa']))] },
+      plans: { app: { batches: [batchOf('done', 'complete', issue(1)), batchOf('one', 'building', ...rest)] } },
     });
     const res = world.run(['show']);
     assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
-    assert.deepStrictEqual(world.gh.answered(), [5, 5, 5, 5, 5], 'each answer saw all five reads asked');
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', ...FIVE.map((n) => issue(n)))] });
+    assert.deepStrictEqual(commandsOf(world), ['api graphql', 'api graphql'], 'two issues reads, no gh issue view');
+    assert.deepStrictEqual(world.gh.answered(), [2, 2], 'each answer saw both requests asked');
+    assert.deepStrictEqual(world.gh.queried().sort(), numbers.map((n) => `${APP}#${n}`).sort(), 'every listed issue asked once, app#1 of the complete batch among them');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('done', 'building', issue(1)), batchOf('one', 'complete', ...rest)] });
   });
 
-  test('a catch-up of a plan of more than GH_READS_AT_ONCE issues: never past the limit, the next read begun only as one answers', () => {
-    const numbers = Array.from({ length: GH_READS_AT_ONCE + 4 }, (_, i) => i + 1);
-    // Each view's wait gives the first round time to start on a loaded machine, and stays under GH_TIMEOUT_MS.
+  test('a start whose plan lists app#13, which GitHub does not hold: one issues read, app#13 named unread with its batch as it was, and app#12 and app#14 caught up', () => {
     const world = mkBatchWorld({
-      viewWaitMs: 3000,
-      issues: { [APP]: numbers.map((n) => ghIssue(n, ['status:qa'])) },
-      plans: { app: { batches: [batchOf('one', 'building', ...numbers.map((n) => issue(n)))] } },
+      issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(14, ['status:specced'])] },
+      plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'complete', issue(14))] } },
     });
-    const res = world.feed(eventsOf(world, [event(1, 'park')]));
+    const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
-    const seen = world.gh.answered();
-    assert.strictEqual(seen.length, numbers.length, `every read answered (${said(res)})`);
-    seen.forEach((asked, i) => assert.ok(asked <= GH_READS_AT_ONCE + i, `answer ${i + 1} saw ${asked} asked, past the limit plus the ${i} answered before it: ${seen}`));
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', ...numbers.map((n) => issue(n)))] });
+    assert.deepStrictEqual(commandsOf(world), ['api graphql'], 'one issues read');
+    assert.deepStrictEqual(answerOf(res), {
+      notes: ['GitHub could not be read for app#13; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#13'],
+    }, 'the unread line for app#13 alone');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'building', issue(14))] });
+  });
+
+  test('a start whose plan lists app#12 and lib#7 and lib#8, every read of lib failing with no JSON: one request per repo, lib#7 and lib#8 unread, and app#12 caught up', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:qa'])], [LIB]: [ghIssue(7, ['status:qa']), ghIssue(8, ['status:qa'])] },
+      unreadable: [LIB],
+      plans: { app: { batches: [batchOf('one', 'building', issue(12)), batchOf('two', 'building', issue(7, LIB), issue(8, LIB))] } },
+    });
+    const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(commandsOf(world), ['api graphql', 'api graphql'], 'one issues read per repo');
+    assert.deepStrictEqual(answerOf(res), { notes: [UNREAD_LIST(['lib#7', 'lib#8'])] }, 'one line naming both lib issues');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12)), batchOf('two', 'building', issue(7, LIB), issue(8, LIB))] });
   });
 });
 

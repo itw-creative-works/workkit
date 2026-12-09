@@ -6,7 +6,7 @@
 // scratch file `WORKKIT_BRIEF_MARK_FILE` names.
 //
 // Usage: node jobs/morning/brief/brief-payload.js   // the payload on stdout
-//   composeBrief({ workflowHome, exec })              // offline, against fixtures
+//   await composeBrief({ workflowHome, exec })        // offline, against fixtures
 
 const fs = require('fs');
 
@@ -14,6 +14,7 @@ const { unreadPathStop } = require('../../../workflow/lib/platform');
 const { discoverRepos } = require('../../../tower/api/lib/repos');
 const { fetchBoard } = require('../../../tower/api/lib/board');
 const { repoHealth } = require('../../../tower/api/lib/health');
+const { settledAtMost } = require('../../../hooks/mods/gh.js');
 const { buildBrief } = require('../../../tower/api/lib/brief');
 const { briefSummaries, homeSlugFor } = require('../../../tower/api/lib/summaries');
 const { collectCcNews, renderCcNews, renderVersionMark } = require('./cc-news');
@@ -122,9 +123,9 @@ const attachSummaries = (payload, opts) => {
  * @param {string} [opts.home] overrides ~ for the libs that resolve it
  * @param {string} [opts.generatedAt] ISO stamp, injectable so the suite is not a clock test
  * @param {Function} [opts.exec] (cmd, args) => stdout: the git/gh seam
- * @returns {object} the brief payload
+ * @returns {Promise<object>} the brief payload
  */
-const composeBrief = (opts = {}) => {
+const composeBrief = async (opts = {}) => {
   const { exec } = opts;
   const seam = exec ? { exec } : {};
 
@@ -149,8 +150,11 @@ const composeBrief = (opts = {}) => {
 
   const board = fetchBoard(repos, seam);
   warnUnreadable(board);
-  const health = {};
-  for (const repo of repos) health[repo.path] = repoHealth(repo.path, seam);
+  // The repos read side by side, at most READS_AT_ONCE at once, as the tower reads them.
+  const settled = await settledAtMost(repos.map((repo) => () => repoHealth(repo.path, seam)));
+  const failed = settled.find((s) => s.status === 'rejected');
+  if (failed) throw failed.reason;
+  const health = Object.fromEntries(repos.map((repo, i) => [repo.path, settled[i].value]));
 
   return attachSummaries(buildBrief(board, health, repos, opts.generatedAt), opts);
 };
@@ -192,7 +196,7 @@ if (require.main === module) {
   (async () => {
     try {
       const news = await collectCcNews();
-      const payload = composeBrief();
+      const payload = await composeBrief();
       process.stdout.write(render(payload, news));
       writeBriefMarks(news, payload);
     } catch (err) {

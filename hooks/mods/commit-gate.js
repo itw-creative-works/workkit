@@ -13,7 +13,7 @@ import { isChangelog, linterPath } from './changelog-guard.js';
 import { closedIssues, closesAny, isDocPath, isManifest, namedIssues, sharedTrailers } from './commit-gate/checks.js';
 import { budgetLine } from './commit-gate/budget.js';
 import { HealHeld, exitOf, healArms, held, started } from './commit-gate/heal.js';
-import { GH_UNPARSED, issueView } from './gh.js';
+import { GH_UNPARSED, issueViews } from './gh.js';
 import { scriptShellExeOf, userDirOf } from './log.js';
 import { markerPath, reviewMarkerPath, suiteMarkerPath, windowsKit } from './markers.js';
 import { unpassedOf, viewHasProof, viewStage } from './proof.js';
@@ -138,13 +138,15 @@ async function lintCheck(facts, root, files, notices) {
   return null;
 }
 
-// Checks 6 and 7: one read per named issue answers the proof and the stage.
+// Checks 6 and 7: one issues read of every named issue answers the proof and the stage.
 async function issueChecks(facts, message, notices) {
   const closes = new Set(closedIssues(message));
   const unpassed = [];
   let unproved = '';
-  for (const n of namedIssues(message)) {
-    const { text: view, why } = await facts.issueView(n);
+  const named = namedIssues(message);
+  const views = await facts.issueViews(named);
+  for (const n of named) {
+    const { text: view, why } = views.get(n);
     const stage = view === null ? null : viewStage(view);
     if (stage === null) {
       notices.push(`commit-gate: could not read issue #${n} (${view === null ? why : GH_UNPARSED}), so its stage and proof checks did not run.`);
@@ -266,7 +268,7 @@ export function preCommitVerdict(facts) {
  * pre-commit stood down on no origin or the first commit, and run on an
  * amend that stages nothing new.
  * @param {object} facts preCommitVerdict's facts plus `message`, the text git
- *   commits, and `issueView(n)`
+ *   commits, and `issueViews(numbers)`, each number's view as issueViews' `{ text, why }` in a Map
  * @returns {Promise<{deny: string}|{context: string}|null>}
  */
 export function commitMsgVerdict(facts) {
@@ -277,6 +279,17 @@ export function commitMsgVerdict(facts) {
 const once = (fn) => {
   let value;
   return () => (value ??= fn());
+};
+
+// The issue views of a commit's issues, each issue read once: one issues read of the numbers not
+// read yet, so ship-guard's `Fixes` issues after checks 6 and 7 ask nothing again.
+const viewsOnce = (at) => {
+  const held = new Map();
+  return async (numbers) => {
+    const unread = numbers.filter((n) => !held.has(n));
+    for (const [n, view] of await issueViews(at, unread, 'state,labels,comments,url')) held.set(n, view);
+    return new Map(numbers.map((n) => [n, held.get(n)]));
+  };
 };
 
 // The facts the verdicts read, off the repo at `root`, each read only when a
@@ -330,7 +343,7 @@ function gatherFacts(g, root) {
     show: (rev, path) => text(['git', 'show', `${rev}:${path}`], { timeoutMs: LONG_RUN_MS }),
     run: g.run,
     read: g.read,
-    issueView: (n) => issueView(at, n, 'state,labels,comments,url'),
+    issueViews: viewsOnce(at),
     lint: async (path) => {
       if (!(await g.stat(linter))) return null;
       const r = await at(['node', linter, path, '--added-only', '--staged']);

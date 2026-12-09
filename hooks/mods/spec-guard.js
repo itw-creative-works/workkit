@@ -7,7 +7,7 @@
  * docs/hooks.md § safety:spec-guard).
  */
 
-import { GH_UNPARSED, denyAfter, ghSkipped, issueView } from './gh.js';
+import { GH_UNPARSED, denyAfter, ghSkipped, issueViews } from './gh.js';
 import { parseJson } from './settings.js';
 
 /**
@@ -54,21 +54,23 @@ function bodyOf(view) {
  * status:specced whose issue has a Spec with no Contract, or a flip that also
  * edits the body; one notice line per issue it could not read; else null. A
  * block carries the notices before it.
- * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[], body?: boolean}>, cwd: string, repo: string, facts: {issueView: function}}} call
+ * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[], body?: boolean}>, cwd: string, repo: string, facts: {issueViews: function}}} call
  *   one step per issue (`body` when the same call edits the body), the call's
- *   folder, the repo it acts on ('' for the folder's), and `issueView(n, repo)`
- *   async, gh's `--json body` view of the issue as issueView's `{ text, why }`
+ *   folder, the repo it acts on ('' for the folder's), and `issueViews(numbers, repo)`
+ *   async, gh's `--json body` view of each issue in one issues read, a Map of issueViews' `{ text, why }`
  * @returns {Promise<{deny: string}|{context: string}|null>}
  */
 export async function specVerdict({ steps, repo, facts }) {
   const notes = [];
   const deny = denyAfter(notes);
-  for (const { sub, number: n, add, body } of steps) {
-    if (sub !== 'edit' || !add.includes('status:specced')) continue;
+  const flips = steps.filter(({ sub, add }) => sub === 'edit' && add.includes('status:specced'));
+  const read = flips.filter(({ body }) => !body).map(({ number }) => number);
+  const views = await facts.issueViews(read, repo);
+  for (const { number: n, body } of flips) {
     if (body) {
       return deny(`spec-guard: BLOCKED this flip: #${n} edits its body and flips in one command, so the read would judge the old body. Edit the body in its own command, then flip.`);
     }
-    const { text: view, why } = await facts.issueView(n, repo);
+    const { text: view, why } = views.get(n);
     if (view === null) {
       notes.push(skipped(n, why));
       continue;
@@ -85,8 +87,8 @@ export async function specVerdict({ steps, repo, facts }) {
 /**
  * The facts specVerdict reads, over the call's: gh asked from the call's folder.
  * @param {{cwd: string, run: function}} facts the call's facts (facts.js bashFacts)
- * @returns {{issueView: function}}
+ * @returns {{issueViews: function}}
  */
 export const specFacts = ({ cwd, run }) => ({
-  issueView: (n, repo) => issueView(run, n, 'body', { repo, cwd }),
+  issueViews: (numbers, repo) => issueViews(run, numbers, 'body', { repo, cwd }),
 });

@@ -15,7 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  subOf, spellingsOf, flagRepo, asksHelp, postsNothing, CLOUD_VERBS, ISSUE_URL,
+  subOf, spellingsOf, flagRepo, asksHelp, postsNothing, cloudServed, ISSUE_URL,
 } = require('./argv');
 const { handOver } = require('./shim');
 const { slugFromRemote } = require('../slug');
@@ -35,8 +35,6 @@ const OWNER_SUBCOMMANDS = {
   pr: new Set(['create', 'merge', 'checkout', 'revert', 'update-branch']),
 };
 const BOT_VERBS = new Set(Object.keys(OWNER_SUBCOMMANDS));
-// The verbs a cloud session serves through rest.js: the gate's, and `auth`, which the gate never sees.
-const REST_VERBS = new Set([...CLOUD_VERBS, 'auth']);
 // The flags whose value is prose, never the repo a URL in it names: under every verb, as gh's issue and pr spell them.
 const PROSE_FLAGS = new Set(spellingsOf('pr', ['--body', '--body-file', '--title']));
 // The flags whose `-` value gh reads from stdin (api's --input has no short one), and the ones whose field's `@-` it does.
@@ -166,15 +164,16 @@ const shellEnv = (env) => require('../../hooks/mods/markers.js').shellEnvOf(env,
  * @returns {Promise<boolean>}
  */
 const rostered = async (repo, env) => {
-  const { rosterOf, rosterPath } = require('../../hooks/mods/optin.js');
+  const { enabledRoots, ghRepoIsHere, rosterOf, rosterPath } = require('../../hooks/mods/optin.js');
   const { settingsAt } = require('../lib/settings');
-  const roster = await rosterOf(shellEnv(env), async (file) => readOrNull(file));
-  if ((await rosterPath(repo, roster, async (dir) => repoSlug(dir))) !== null) return true;
-  const publicOf = async (dir) => {
+  const { repoSlug } = require('../lib/repo');
+  const read = async (file) => readOrNull(file);
+  const roster = await rosterOf(shellEnv(env), read);
+  if ((await rosterPath(repo, roster, read, async (dir) => repoSlug(dir))) !== null) return true;
+  return enabledRoots(roster).some((dir) => {
     const value = settingsAt(dir).public;
-    return typeof value === 'string' ? value : null;
-  };
-  return (await rosterPath(repo, roster, publicOf)) !== null;
+    return typeof value === 'string' && ghRepoIsHere(repo, value);
+  });
 };
 
 /**
@@ -251,7 +250,8 @@ const call = async (argv, env, gh) => {
     // account, so no bot token is fetched there; every other verb is given the
     // repo, whatever host the clone's proxy origin names.
     if (isCloud(env)) {
-      if (REST_VERBS.has(args[0])) {
+      // The gate's calls (cloudServed), and `auth`, which the gate never sees.
+      if (auth || cloudServed(args)) {
         await drained(process.stderr);
         // The real gh rest.js starts reads the repo from GH_REPO; this process's env keeps none.
         return require('./rest').served(args, { gh, repo, env: { ...env, GH_REPO: repo } });

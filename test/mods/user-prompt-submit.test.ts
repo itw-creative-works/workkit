@@ -189,6 +189,19 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(SHIP)).toBe('ship')
   })
 
+  test('a granted roster name becomes its slug from the folder\'s git config, with no git started', async ($, on) => {
+    const w = mkWorld(on, {
+      reader: () => reply({}),
+      files: {
+        [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { '/w/omega': 'enabled' } }),
+        '/w/omega/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/omega.git\n',
+      },
+    })
+    await prompt($, 'omega')
+    expect(passRequests(w)[0].said.repos).toEqual(['acme/omega'])
+    expect(w.runs('get-url')).toEqual([])
+  })
+
   test('each owner prompt hands its read to one run of the pass program; the hook writes no pass or stamp itself', async ($, on) => {
     const w = mkWorld(on, { reader: () => reply({}) })
     await prompt($, 'ship')

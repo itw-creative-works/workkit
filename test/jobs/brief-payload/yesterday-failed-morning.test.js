@@ -9,7 +9,7 @@ const {
 } = require('./helpers');
 
 describe('jobs/brief-payload: yesterday and the week', () => {
-  test('the newest daily summary is the findings, every morning', () => {
+  test('the newest daily summary is the findings, every morning', async () => {
     const world = mkWorld();
     nameHomeRepo(world);
     world.discussions = [
@@ -17,30 +17,30 @@ describe('jobs/brief-payload: yesterday and the week', () => {
       discussion('daily: 2026-08-02', '2026-08-02'),
       discussion('weekly: 2026-08-02', '2026-08-02'),
     ];
-    const out = composeIn(world, TUESDAY);
+    const out = await composeIn(world, TUESDAY);
     assert.strictEqual(out.findings.title, 'daily: 2026-08-02', 'what yesterday produced, said by the artifact that recorded it');
     assert.ok(out.findings.url.includes('/discussions/'), `and its link: ${out.findings.url}`);
     assert.ok(!('week' in out), 'and a Tuesday carries no rollup at all');
     cleanup(world.root);
   });
 
-  test('Monday, and only Monday, also carries the week', () => {
+  test('Monday, and only Monday, also carries the week', async () => {
     const world = mkWorld();
     nameHomeRepo(world);
     world.discussions = [discussion('daily: 2026-08-02', '2026-08-02'), discussion('weekly: 2026-08-02', '2026-08-02')];
-    const monday = composeIn(world, MONDAY);
+    const monday = await composeIn(world, MONDAY);
     assert.strictEqual(monday.week.title, 'weekly: 2026-08-02', 'one brief a day, richer on a Monday');
     assert.strictEqual(monday.findings.title, 'daily: 2026-08-02', 'beside the day before');
-    assert.ok(!('week' in composeIn(world, TUESDAY)), 'the day after asks for no rollup');
+    assert.ok(!('week' in await composeIn(world, TUESDAY)), 'the day after asks for no rollup');
     cleanup(world.root);
   });
 
-  test('unreachable Discussions still compose a brief, and the gap is named', (t) => {
+  test('unreachable Discussions still compose a brief, and the gap is named', async (t) => {
     const world = mkWorld();
     nameHomeRepo(world);
     world.discussionsError = new Error('gh: not authenticated');
     let out;
-    const stderr = captureStderr(t, () => { out = composeIn(world, MONDAY); });
+    const stderr = await captureStderr(t, async () => { out = await composeIn(world, MONDAY); });
     assert.strictEqual(out.ok, true, 'the morning is not lost to a summary nobody could read');
     assert.strictEqual(out.counts.open, 2, 'and the board is all there');
     assert.strictEqual(out.findings, null, 'the key says there was nothing to read');
@@ -52,28 +52,28 @@ describe('jobs/brief-payload: yesterday and the week', () => {
     cleanup(world.root);
   });
 
-  test('a machine with no home repo says nothing about summaries', (t) => {
+  test('a machine with no home repo says nothing about summaries', async (t) => {
     // It has no board to have read: a fact about the machine, not a gap in
     // this morning, and a line every day would be noise.
     const world = mkWorld();
-    const stderr = captureStderr(t, () => composeIn(world, MONDAY));
+    const stderr = await captureStderr(t, () => composeIn(world, MONDAY));
     assert.strictEqual(stderr, '', `nothing is said: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 });
 
 describe('jobs/brief-payload: a failed morning is still a morning', () => {
-  test('gh missing prints a failed sweep, not a quiet board', () => {
+  test('gh missing prints a failed sweep, not a quiet board', async () => {
     const world = mkWorld();
     world.ghMissing = true;
-    const out = composeIn(world);
+    const out = await composeIn(world);
     assert.strictEqual(out.ok, false, 'the brief is not ok');
     assert.strictEqual(out.reason, 'gh is not on this machine', 'and says why');
     assert.strictEqual(out.counts.open, 0, 'with no invented work');
     cleanup(world.root);
   });
 
-  test('a repo the sweep could not read is named on stderr', (t) => {
+  test('a repo the sweep could not read is named on stderr', async (t) => {
     // The shape a short token scope takes: the board answers, ok stays true, and
     // the repo it could not read is a per-repo error the payload never carries.
     const world = mkWorld();
@@ -82,21 +82,21 @@ describe('jobs/brief-payload: a failed morning is still a morning', () => {
       errors: [{ type: 'NOT_FOUND', path: ['r0'], message: 'Could not resolve to a Repository' }],
     };
     let out;
-    const stderr = captureStderr(t, () => { out = composeIn(world); });
+    const stderr = await captureStderr(t, async () => { out = await composeIn(world); });
     assert.strictEqual(out.ok, true, 'the sweep itself answered: this is not a failed morning');
     assert.strictEqual(stderr, `brief: 1 repos unreadable: ${SLUG}\n`, `the gap is said out loud: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 
-  test('a clean sweep says nothing', (t) => {
+  test('a clean sweep says nothing', async (t) => {
     const world = mkWorld();
-    const stderr = captureStderr(t, () => composeIn(world));
+    const stderr = await captureStderr(t, () => composeIn(world));
     assert.strictEqual(stderr, '', `no line when every repo answered: ${JSON.stringify(stderr)}`);
     cleanup(world.root);
   });
 
-  test('a roster read that throws is reported as one', () => {
-    const out = composeBrief({
+  test('a roster read that throws is reported as one', async () => {
+    const out = await composeBrief({
       generatedAt: STAMP,
       exec: () => { throw new Error('never called'); },
       // The read swallows an unreadable file, so the throw has to come from

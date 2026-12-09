@@ -95,8 +95,8 @@ describe('ship-guard: the owner\'s agent:ok', () => {
 
   test("a Fixes issue gh cannot answer for keeps the commit refused, its line naming gh's reason", async () => {
     const { facts, root } = chainFacts('ship', '');
-    const issueView = async () => ({ text: null, why: OFFLINE });
-    const r = await mods('ship-guard').shipGuardOf(facts, { kind: 'commit', root, message: 'fix: a thing\n\nFixes #4\n', issueView });
+    const issueViews = async (numbers) => new Map(numbers.map((n) => [n, { text: null, why: OFFLINE }]));
+    const r = await mods('ship-guard').shipGuardOf(facts, { kind: 'commit', root, message: 'fix: a thing\n\nFixes #4\n', issueViews });
     const lines = denied(r, 'a commit over an empty pass with #4 unread').split('\n');
     assert.strictEqual(lines.pop(), `ship-guard: could not read issue #4 (${OFFLINE}), so its agent:ok label could not be checked.`, `the last line, got: ${lines}`);
   });

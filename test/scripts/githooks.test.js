@@ -67,7 +67,9 @@ const mkWorld = ({ claude = true, issues, tags, files = {}, optIn = true, hooks 
   w.git('config', 'core.hooksPath', hooks);
   const gh = commitGh({ issues, tags });
   const env = { ...w.env, PATH: joinPath(gh.binDir, w.env.PATH), ...(claude ? { CLAUDECODE: '1' } : {}) };
-  return { ...w, env, ghDir: gh.binDir };
+  return {
+    ...w, env, ghDir: gh.binDir, ghCalls: gh.calls,
+  };
 };
 
 const commits = (w) => Number(w.git('rev-list', '--count', 'HEAD').trim());
@@ -241,6 +243,52 @@ describe('githooks: commit-msg judges the real message', () => {
     w.write('CHANGELOG.md', CHANGELOG('- [#1](https://github.com/owner/repo/issues/1) - The thing the issue asked for.'));
     w.git('add', 'CHANGELOG.md');
     bounced(commit(w, ['-m', 'docs: changelog\n\nFixes #1']), `${PREFIX}${T.unpassed('#1 is at status:building')}`, 'an issue still building');
+  });
+
+  test('a commit naming ten issues makes one issues read: one passed, the rest at status:complete, lands; #7 at status:qa bounces on check 7 as before', () => {
+    const issue = (n, label) => ({
+      state: 'OPEN', url: `https://github.com/owner/repo/issues/${n}`, labels: [{ name: label }], comments: [{ body: 'Proof: unit: npm test' }],
+    });
+    const message = `docs: changelog\n\nTouches ${Array.from({ length: 9 }, (_, i) => `#${i + 1}`).join(' ')}.\n\nFixes #10`;
+    const entry = '- [#10](https://github.com/owner/repo/issues/10) - The thing the issue asked for.';
+    const issuesAt = (qa) => Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, issue(i + 1, i + 1 === qa ? 'status:qa' : 'status:complete')]));
+    const reads = (w) => w.ghCalls().map((argv) => argv.slice(0, 2).join(' ')).filter((call) => call === 'api graphql' || call === 'issue view');
+
+    const passed = mkWorld({ issues: issuesAt(null) });
+    passed.write('CHANGELOG.md', CHANGELOG(entry));
+    passed.git('add', 'CHANGELOG.md');
+    landed(commit(passed, ['-m', message]), 'every named issue passed');
+    assert.deepStrictEqual(reads(passed), ['api graphql'], 'one issues read for the ten');
+
+    const unpassed = mkWorld({ issues: issuesAt(7) });
+    unpassed.write('CHANGELOG.md', CHANGELOG(entry));
+    unpassed.git('add', 'CHANGELOG.md');
+    bounced(commit(unpassed, ['-m', message]), `${PREFIX}${T.unpassed('#7 is at status:qa')}`, 'an issue at status:qa');
+    assert.deepStrictEqual(reads(unpassed), ['api graphql'], 'one issues read for the ten');
+  });
+
+  test('a Fixes issue whose Proof: line is its 150th comment, past the issues read\'s first page, is viewed whole and lands; with none there it bounces', () => {
+    const notes = Array.from({ length: 149 }, (_, i) => ({ body: `note ${i + 1}` }));
+    const withComments = (comments) => mkWorld({
+      issues: {
+        1: {
+          state: 'OPEN', url: 'https://github.com/owner/repo/issues/1', labels: [{ name: 'status:complete' }], comments,
+        },
+      },
+    });
+    const reads = (w) => w.ghCalls().map((argv) => argv.slice(0, 2).join(' ')).filter((call) => call === 'api graphql' || call === 'issue view');
+    const entry = '- [#1](https://github.com/owner/repo/issues/1) - The thing the issue asked for.';
+
+    const proved = withComments([...notes, { body: 'Proof: unit: npm test' }]);
+    proved.write('CHANGELOG.md', CHANGELOG(entry));
+    proved.git('add', 'CHANGELOG.md');
+    landed(commit(proved, ['-m', 'docs: changelog\n\nFixes #1']), 'the proof on comment 150');
+    assert.deepStrictEqual(reads(proved), ['api graphql', 'issue view'], 'the issues read, then #1 viewed alone for every page');
+
+    const unproved = withComments([...notes, { body: 'looks good' }]);
+    unproved.write('CHANGELOG.md', CHANGELOG(entry));
+    unproved.git('add', 'CHANGELOG.md');
+    bounced(commit(unproved, ['-m', 'docs: changelog\n\nFixes #1']), 'no comment there opens with a `Proof:` line', 'no proof on any page');
   });
 
   test('every #-led body line is judged: #497 by check 7, and a # line that says kill by commit-language', () => {

@@ -4,7 +4,7 @@
 // workkit, since the hooks module stands down in a repo that is not.
 // `mkOriginRepo` is the minimal form: an init and an origin, nothing committed.
 // `commitGh` is the `gh` the commit hooks, `workkit ship cut` and the CI release
-// scan ask: `issue view`, `release view`, `release create`, `run list` and
+// scan ask: `issue view`, the issues read, `release view`, `release create`, `run list` and
 // `workflow run` answered from fixtures (commit-gh-answers.js).
 
 const fs = require('fs');
@@ -88,7 +88,7 @@ const mkOriginRepo = (dir, origin) => {
 
 /**
  * A recording `gh` on its own bin folder, every answer from `opts`: `issue view <N>`
- * prints `issues[N]` as JSON (unknown: exit 1); `release view <tag>` runs `onView`
+ * prints `issues[N]` as JSON (unknown: exit 1), as an issues read does each; `release view <tag>` runs `onView`
  * (JavaScript, given `argv`, the call's arguments, and `require`), then prints the tag when `tags` holds it
  * or `late` (tag to its "not found" misses) has spent them, else "release not found",
  * exit 1; `release create` runs `onCreate` (JavaScript, as `onView`), prints

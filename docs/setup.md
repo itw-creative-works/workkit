@@ -149,7 +149,7 @@ claude plugin install workkit@workkit
   - It makes the engine's address, the `workkit` command and the `gh` shim (creating `~/.local/bin`).
   - It points npm's `script-shell` at the kit, and adds the kit's allow and ask rules to `~/.claude/settings.json`.
   - The bot does not act there: the session's GitHub proxy signs every request as your account.
-    - So the `gh` shim serves the kit's issue, label, auth, pr and release verbs through REST as you ([gh in a session](cloud.md#gh-in-a-session)).
+    - So the `gh` shim serves the kit's issue, label, auth, pr and release verbs, and the kit's issues read, through REST as you ([gh in a session](cloud.md#gh-in-a-session)).
     - Nothing signs in.
   - Every other step prints one not-applicable line: the plugin, the schedule, the tower, the home repo, the cloud brief's secrets, the sign-in, publishing, joining, the App's install.
   - It asks nothing and opens nothing.

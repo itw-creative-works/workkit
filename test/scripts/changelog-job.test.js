@@ -38,6 +38,7 @@ describe('changelog-job: the program', () => {
     const rewrite = job(['rewrite', missing], { cwd: w.repo, env: w.env });
     assert.strictEqual(rewrite.code, 1, `an unread template is 1, stderr: ${rewrite.err}`);
     assert.strictEqual(rewrite.out, '', 'and prints no caller');
+    assert.deepStrictEqual(w.asked(), [], 'and asks GitHub nothing');
     cleanup(w.dir);
   });
 });
@@ -48,7 +49,8 @@ const filled = (branch) => TEMPLATE.split('__DEFAULT_BRANCH__').join(branch);
 
 /**
  * A repo whose origin/HEAD names trunk unless `originHead` is false, and a gh
- * on PATH answering `answer` to the REST read (no gh when it is null).
+ * on PATH answering the REST read with the full name and `answer`, the default
+ * branch (nothing for '', a failure for 'fail', no gh when it is null).
  */
 function branchWorld({ answer, originHead = true }) {
   const dir = mkTmp('cl-job-branch-');
@@ -64,7 +66,7 @@ function branchWorld({ answer, originHead = true }) {
   if (answer !== null) {
     stubToolJs(bin, 'gh', [
       recordArgvJs(JSON.stringify(log)),
-      answer === 'fail' ? 'process.exitCode = 1;' : `process.stdout.write(${JSON.stringify(`${answer}\n`)});`,
+      answer === 'fail' ? 'process.exitCode = 1;' : `process.stdout.write(${JSON.stringify(answer ? `acme/repo\n${answer}\n` : '')});`,
     ].join('\n'));
   }
   const template = path.join(dir, 'checks.yml');
@@ -87,7 +89,7 @@ describe('changelog-job rewrite: the default branch the caller and branch protec
     const { code, out, err, asked } = rewriteAt({ answer: 'develop' });
     assert.strictEqual(code, 0, `exit 0, stderr: ${err}`);
     assert.strictEqual(out, filled('develop'), 'the template on GitHub\'s default branch');
-    assert.deepStrictEqual(asked, [['api', 'repos/{owner}/{repo}', '--jq', '.default_branch']], 'one REST read of the repo');
+    assert.deepStrictEqual(asked, [['api', 'repos/{owner}/{repo}', '--jq', '.full_name, .default_branch']], 'one REST read of the repo');
   });
 
   test('no answer from GitHub (gh failing, empty, or absent): origin/HEAD\'s branch', () => {

@@ -14,7 +14,7 @@ const {
 // reads no issue, so the view stub must stay unasked.
 const flip = async (touched, over = {}, steps = QA) => {
   const view = viewer();
-  const r = await judge(steps, { touched, issueView: view.issueView, ...over });
+  const r = await judge(steps, { touched, issueViews: view.issueViews, ...over });
   assert.strictEqual(view.calls.length, 0, `a qa flip reads no issue, got: ${JSON.stringify(view.calls)}`);
   return r;
 };
@@ -90,5 +90,20 @@ describe('proof-guard: the park stands down out loud', () => {
   test('a session outside any git repository: exit 0, one notice', async () => {
     const msg = passText(await flip([], { root: null, cwd: '/w/plain' }), 'no repo');
     assert.strictEqual(msg, "proof-guard: /w/plain is inside no git repository, so the park's test-record check did not run at the qa flip.", 'says so');
+  });
+
+  test('a flip on another repo finds its roster folder by the folder\'s git config, and says when none holds it', async () => {
+    const files = { '/w/other/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/other.git\n' };
+    const over = {
+      repo: 'Acme/Other',
+      slugOf: async () => 'acme/here',
+      roster: { repos: { '/w/other': 'enabled' } },
+      read: async (p) => files[p] ?? null,
+      toplevel: async () => null,
+    };
+    const found = passText(await flip([], over), 'rostered');
+    assert.strictEqual(found, "proof-guard: /w/other is inside no git repository, so the park's test-record check did not run at the qa flip.", 'the folder its config names');
+    const missing = passText(await flip([], { ...over, repo: 'acme/elsewhere' }), 'off the roster');
+    assert.strictEqual(missing, "proof-guard: acme/elsewhere is not opted in on this machine's workkit roster (absent or declined), so the park's test-record check did not run.", 'no folder holds it');
   });
 });

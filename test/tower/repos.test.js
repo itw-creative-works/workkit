@@ -327,6 +327,22 @@ describe('tower/repos: the origin slug', () => {
     cleanup(tmp);
   });
 
+  test('each slug is read from the repo\'s git config, no git run per repo; a url rewrite is git\'s to answer', () => {
+    const tmp = mkTmp('tower-repos-');
+    const plain = mkRepo(tmp, 'Owner/plain', { origin: 'https://github.com/acme/plain.git' });
+    const rewritten = mkRepo(tmp, 'Owner/rewritten', { origin: 'https://example.invalid/acme/old.git' });
+    git(rewritten, 'config', 'url.https://github.com/acme/new.insteadOf', 'https://example.invalid/acme/old');
+    const asked = [];
+    const exec = (cmd, args) => {
+      asked.push([cmd, ...args].join(' '));
+      return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    };
+    const found = discoverRepos({ workflowHome: mkWorkflowHome(tmp, [plain, rewritten]), exec });
+    assert.deepStrictEqual(found.map((r) => [r.name, r.slug]), [['plain', 'acme/plain'], ['rewritten', 'acme/new']]);
+    assert.deepStrictEqual(asked, [`git -C ${rosterKey(rewritten)} remote get-url origin`], 'git asked for the rewritten repo alone');
+    cleanup(tmp);
+  });
+
   test('a repo with no origin is still listed, with slug null', () => {
     const tmp = mkTmp('tower-repos-');
     const repo = mkRepo(tmp, 'Owner/local');

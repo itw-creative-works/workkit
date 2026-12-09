@@ -7,11 +7,44 @@
 
 import { AGENTS_MAX_BYTES, AGENTS_MAX_LINES, agentsBudget, plural } from './board-guard.js';
 import { unfiledCount } from './change-tracker.js';
+import { homeOf } from './log.js';
+import { onIssue } from './markers.js';
 import { rowsOf } from './session-guard.js';
 import { parseJson } from './settings.js';
 
 /** The close of every nudge whose fix is mechanical: the agent makes it, never asks. */
 export const FIX_NOW = "Make this fix now, in this session, without asking; it rides the session's next commit like any small fix found on the way.";
+
+/**
+ * The folder the session start's inbox counts are cached in, one file per session folder:
+ * STATE_CHECK_CACHE, else <home>/.claude/logs/state-check.
+ * @param {object} env the variables the module read
+ * @returns {string}
+ */
+export const inboxCacheDir = (env) => env.STATE_CHECK_CACHE || `${homeOf(env)}/.claude/logs/state-check`;
+
+// The gh issue subcommands that can change an inbox count whatever labels they name.
+const MOVES_ISSUE = new Set(['close', 'reopen', 'transfer', 'delete']);
+
+// A gh journal line that changes an inbox count: an issue moved onto or off status:inbox, or one
+// closed, reopened, transferred or deleted.
+const changesInbox = (line) => onIssue(line)
+  && (MOVES_ISSUE.has(line.sub) || line.add.includes('status:inbox') || line.remove.includes('status:inbox'));
+
+/**
+ * docs:state-check on the chain after a Bash call: a gh journal line that changes an inbox
+ * count (changesInbox) empties every cached count, so the next session start asks GitHub again
+ * rather than say a count triage drained. It never blocks and adds no context.
+ * @param {object} facts the chain's facts after a Bash call (bashFacts in facts.js): `lines`, `env`, `list`, `write`
+ * @returns {Promise<null>}
+ */
+export async function inboxGuard(facts) {
+  if (!facts.lines.some(changesInbox)) return null;
+  const dir = inboxCacheDir(facts.env);
+  // A count that cannot be emptied keeps its window, as an unwritten count does.
+  await Promise.all((await facts.list(dir)).map((name) => facts.write(`${dir}/${name}`, '').catch(() => null)));
+  return null;
+}
 
 /**
  * The open inbox count `gh issue list --json number` printed; 0 for anything

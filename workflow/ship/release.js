@@ -21,9 +21,8 @@ const { CALLER, callerPending } = require('./caller');
 const {
   expandWorkspaces, PlanError, npmEnd,
 } = require('./plan');
-const { PublicError, runGh, ghWrite } = require('../public/lib');
-const { GH_TIMEOUT_MS, issueViewArgv } = require('../../hooks/mods/gh.js');
-const { unpassedOf, viewStage } = require('../../hooks/mods/proof.js');
+const { ghIssues, issueReadFailed } = require('../public/lib');
+const { unpassedOf, issueStage } = require('../../hooks/mods/proof.js');
 const { spawnSync } = require('../lib/run');
 const { relSlashed } = require('../lib/platform');
 const { today } = require('../lib/day');
@@ -236,19 +235,12 @@ const moveUnreleased = (lines, { version, date, keep }) => {
  * @param {string[]} numbers the issues fill linked through their line
  * @param {string} root the repo root, where gh finds the repo
  */
-const refuseUnpassed = (numbers, root) => {
+const refuseUnpassed = async (numbers, root) => {
   const unpassed = [];
-  for (const n of numbers) {
-    let stage;
-    try {
-      stage = viewStage(ghWrite(runGh, issueViewArgv(n, 'url,state,labels').slice(1), root, { timeoutMs: GH_TIMEOUT_MS }));
-    } catch (err) {
-      if (!(err instanceof PublicError)) throw err;
-      throw new ReleaseError(`release: reading #${n}'s stage: ${err.message}; nothing was written.`);
-    }
-    if (stage === null) throw new ReleaseError(`release: reading #${n}'s stage: gh answered no readable issue; nothing was written.`);
+  for (const { number: n, error, ...issue } of await ghIssues(numbers, 'url,state,labels', root)) {
+    if (error !== undefined) throw new ReleaseError(`release: reading #${n}'s stage: ${issueReadFailed(error)}; nothing was written.`);
     // The commit gate's pass (unpassedOf).
-    const said = unpassedOf(n, stage);
+    const said = unpassedOf(n, issueStage(issue));
     if (said) unpassed.push({ n, said });
   }
   if (unpassed.length === 0) return;
@@ -259,10 +251,10 @@ const refuseUnpassed = (numbers, root) => {
  * Make the release in `root`: every check, then every write.
  * @param {string} root - the repo root holding the version files and CHANGELOG.md
  * @param {object} options - { version, keep: Set<string>, dryRun, date }
- * @returns {{bumped: string[], moved: number, kept: number, warnings: string[]}}
+ * @returns {Promise<{bumped: string[], moved: number, kept: number, warnings: string[]}>}
  *   `bumped` names each version file written, by path from the root
  */
-const release = (root, { version, keep, dryRun, date }) => {
+const release = async (root, { version, keep, dryRun, date }) => {
   if (!isSemver(version)) {
     throw new ReleaseError(`release: ${version} is not a semver version; nothing was written.`);
   }
@@ -328,7 +320,7 @@ const release = (root, { version, keep, dryRun, date }) => {
   if (unlinked.length > 0) {
     throw new ReleaseError(`release: ${unlinked.join(', ')} ${unlinked.length === 1 ? 'has' : 'have'} no closing commit in ${range} and no committed [Unreleased] line to link: commit the entry with its code, or add a "Fixes #N" trailer; nothing was written.`);
   }
-  refuseUnpassed([...new Set(filled.fromLine)], root);
+  await refuseUnpassed([...new Set(filled.fromLine)], root);
   const warnings = result.strays.map((n) => `release: --keep #${n} matches no [Unreleased] entry.`);
 
   // npm goes first: it is the write that can still fail, and then nothing else is written.
@@ -370,7 +362,7 @@ const parseArgs = (argv) => {
   return args;
 };
 
-const main = (argv) => {
+const main = async (argv) => {
   const args = parseArgs(argv);
   if (args.usage) {
     console.error(args.usage);
@@ -378,7 +370,7 @@ const main = (argv) => {
   }
   let result;
   try {
-    result = release(path.resolve(args.dir || process.cwd()), { ...args, date: today() });
+    result = await release(path.resolve(args.dir || process.cwd()), { ...args, date: today() });
   } catch (err) {
     if (!(err instanceof ReleaseError)) throw err;
     console.error(err.message);
@@ -394,5 +386,5 @@ const main = (argv) => {
 if (require.main === module) {
   // Set the code, never process.exit(): exiting discards console.log output
   // still buffered for a pipe.
-  process.exitCode = main(process.argv.slice(2));
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 }

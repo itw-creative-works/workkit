@@ -10,12 +10,13 @@ import { repoSlug } from './optin.js';
 import { chomp } from './text.js';
 
 // The public GitHub names a text spells: a github.com/<o>/<n> URL, a REST
-// repos/<o>/<n> path and a --repo/-R <o>/<n> flag (-R attached too, the value
-// on the next line where an argv is joined by newlines), the name cut at the
-// first character no name holds, then one trailing punctuation mark.
+// repos/<o>/<n> path, a --repo/-R <o>/<n> flag (-R attached too, the value
+// on the next line where an argv is joined by newlines) and the issues read's
+// `-f owner=<o> -f name=<n>` pair, the name cut at the first character no name holds, then one trailing punctuation mark.
 const GH_URL = /github\.com\/([^/\s#?"']+)\/([^/\s#?"']+)/g;
 const REST_NAMED = /(?:^|[^A-Za-z0-9_.-])repos\/([^/\s#?"']+)\/([^/\s#?"']+)/g;
 const REPO_NAMED = /(?:^|\s)(?:--repo(?:=|\s+)|-R(?:=|\s*))["']?([^/\s"']+)\/([^/\s#?"']+)/g;
+const READ_NAMED = /(?:^|\s)-f\s+owner=([^/\s"']+)\s+-f\s+name=([^/\s#?"']+)/g;
 const NAME_TAIL = /[.,;:)\]>`"']$/;
 
 // The committed example and template variants hold public placeholders.
@@ -66,7 +67,7 @@ function isPlain(key, value) {
 
 /**
  * The lowercase owner and name segments the text's GitHub URLs, REST repo
- * paths and repo flags spell, plus the two segments of the origin slug:
+ * paths, repo flags and issues reads spell, plus the two segments of the origin slug:
  * public by construction.
  * @param {string} text the outbound text
  * @param {string|null} slug the origin's `owner/name`, null for no origin
@@ -78,7 +79,7 @@ export function publicNames(text, slug) {
     names.add(owner.toLowerCase());
     names.add(name.replace(NAME_TAIL, '').replace(/\.git$/, '').toLowerCase());
   };
-  for (const re of [GH_URL, REST_NAMED, REPO_NAMED]) {
+  for (const re of [GH_URL, REST_NAMED, REPO_NAMED, READ_NAMED]) {
     for (const m of text.matchAll(re)) add(m[1], m[2]);
   }
   if (slug) add(...slug.split('/'));

@@ -2,7 +2,7 @@
  * workflow/identity/argv.js: what the shim and its gate know of gh's argv: the
  * subcommand's place and real name, the subcommands that post nothing, the short
  * flags that take a value as their long names, the repo flag and the help flag as
- * gh reads them, an issue or pull request URL, a `gh api` endpoint's repo route, and the verbs a cloud session hands
+ * gh reads them, an issue or pull request URL, a `gh api` endpoint's repo route, and the calls a cloud session hands
  * to rest.js. It requires nothing, so a call the gate never sees loads no gate.
  * Usage: const { subOf, spellingsOf, ISSUE_URL } = require('./argv');
  */
@@ -70,6 +70,17 @@ function subOf([verb = '', ...rest]) {
   if (at < 0) return '';
   const aliases = Object.hasOwn(SUB_ALIASES, verb) ? SUB_ALIASES[verb] : {};
   return Object.hasOwn(aliases, rest[at]) ? aliases[rest[at]] : rest[at];
+}
+
+/**
+ * Whether a cloud session's shim hands the call to ./rest.js: a CLOUD_VERBS verb, or `gh api graphql`,
+ * whose issues read rest.js answers over REST (any other query it hands to the real gh).
+ * ./call.js and ./gate.js's reads ask it.
+ * @param {string[]} argv gh's argv, the verb first
+ * @returns {boolean}
+ */
+function cloudServed(argv) {
+  return CLOUD_VERBS.has(argv[0]) || (argv[0] === 'api' && subOf(argv) === 'graphql');
 }
 
 /**
@@ -163,5 +174,5 @@ function postsNothing(argv) {
 }
 
 module.exports = {
-  subAt, subOf, spellingsOf, flagWord, flagRepo, flagOn, asksHelp, postsNothing, CLOUD_VERBS, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
+  subAt, subOf, spellingsOf, flagWord, flagRepo, flagOn, asksHelp, postsNothing, cloudServed, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
 };

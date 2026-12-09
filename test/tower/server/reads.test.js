@@ -286,6 +286,36 @@ describe('tower/api/server: the read endpoints', () => {
     cleanup(w.root);
   });
 
+  test('/api/health over a roster of 40 reads at most 16 repos at once, and more than one, every repo answered', async (t) => {
+    const w = mkWorld();
+    const roster = path.join(w.root, 'workflow-home', '.repos.json');
+    const repos = Array.from({ length: 40 }, (_, i) => path.join(w.root, 'many', `r${i}`));
+    for (const dir of repos) {
+      fs.mkdirSync(path.join(dir, '.workkit'), { recursive: true });
+      fs.mkdirSync(path.join(dir, '.git'));
+      fs.writeFileSync(path.join(dir, '.workkit', 'settings.json'), JSON.stringify({ enabled: true }));
+      fs.writeFileSync(path.join(dir, '.git', 'config'), '[remote "origin"]\n\turl = git@github.com:acme/many.git\n');
+    }
+    fs.writeFileSync(roster, JSON.stringify({ repos: Object.fromEntries(repos.map((dir) => [gitPath(dir), 'enabled'])) }));
+    let running = 0;
+    let most = 0;
+    // Each repo's status read answers on a later turn of the loop, so every read started before it overlaps.
+    const exec = (cmd, args) => {
+      if (cmd !== 'git' || !args.includes('--porcelain=v2')) return w.exec(cmd, args);
+      running += 1;
+      most = Math.max(most, running);
+      return new Promise((resolve) => { setImmediate(() => { running -= 1; resolve('# branch.head main\n'); }); });
+    };
+    const c = await start(w, { exec });
+    t.after(() => c.stop());
+    const { status, body } = await getJson(c, '/api/health');
+    assert.strictEqual(status, 200, 'ok');
+    assert.strictEqual(tiles(body).length, 40, 'every repo answered');
+    assert.ok(most <= 16, `at most 16 at once, got ${most}`);
+    assert.ok(most > 1, `and side by side, got ${most}`);
+    cleanup(w.root);
+  });
+
   test('/api/health carries a meta block naming the process that is answering', async (t) => {
     const w = mkWorld();
     const c = await start(w);

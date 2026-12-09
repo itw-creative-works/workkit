@@ -6,6 +6,7 @@
  */
 
 import { rosterFile, userDirOf } from './log.js';
+import { absolutePath } from './markers.js';
 import { homeSlugOf, isPlain, parseJson } from './settings.js';
 import { slugFromRemote } from './slug.js';
 
@@ -32,17 +33,139 @@ export function enabledRoots(roster) {
 
 /**
  * The rostered folder whose origin is `slug`, any letter case, enabled
- * entries only (enabledRoots).
+ * entries only (enabledRoots), each origin read from its git config (configSlug).
  * @param {string} slug the repo, owner/name
  * @param {object|null} roster the parsed roster (rosterOf)
- * @param {function} slugOf async, a folder's origin slug
+ * @param {function} read async, a file's text or null
+ * @param {function} slugOf async, a folder's origin slug as git answers it, for a config only git can read
  * @returns {Promise<string|null>}
  */
-export async function rosterPath(slug, roster, slugOf) {
+export async function rosterPath(slug, roster, read, slugOf) {
   for (const path of enabledRoots(roster)) {
-    if (ghRepoIsHere(slug, String((await slugOf(path)) ?? ''))) return path;
+    if (ghRepoIsHere(slug, await configSlug(path, read, slugOf))) return path;
   }
   return null;
+}
+
+// One git config value as git reads it: leading blanks dropped, quotes
+// removed, `\t` `\n` `\b` and `\x` unescaped, an unquoted `#` or `;` ending it.
+const configValue = (raw) => {
+  let out = '';
+  let blanks = 0;
+  let quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (!quoted && /\s/.test(c)) {
+      if (out) blanks++;
+      continue;
+    }
+    if (!quoted && (c === '#' || c === ';')) break;
+    out += ' '.repeat(blanks);
+    blanks = 0;
+    if (c === '"') quoted = !quoted;
+    else if (c === '\\' && i + 1 < raw.length) out += { t: '\t', n: '\n', b: '\b' }[raw[++i]] ?? raw[i];
+    else out += c;
+  }
+  return out;
+};
+
+// A config's lines as git reads them: one ending in an unescaped `\` outside a
+// comment goes on into the next, the `\` and the line break dropped.
+const configLines = (config) => {
+  const lines = [];
+  let held = '';
+  for (const raw of (config ?? '').split(/\r?\n/)) {
+    const line = held + raw;
+    held = !/^\s*[#;]/.test(line) && /(?:^|[^\\])(?:\\\\)*\\$/.test(line) ? line.slice(0, -1) : '';
+    if (!held) lines.push(line);
+  }
+  if (held) lines.push(held);
+  return lines;
+};
+
+// The sections that make git's origin another than the file's own text: a file
+// read in (`include`, `includeIf`) or a url rewrite (`url.<base>.insteadOf`).
+const ELSEWHERE = new Set(['include', 'includeif', 'url']);
+
+/** What originUrlOf answers for a config only git can read to its origin. */
+const ASK_GIT = Symbol('ask git');
+
+/**
+ * The first `remote.origin.url` of a git config's text, as `git remote get-url
+ * origin` reads it: the section either spelled `[remote "origin"]` or
+ * `[remote.origin]`, the key in any letter case; null when it has none; ASK_GIT
+ * when the config holds an ELSEWHERE section, whose answer is git's alone.
+ * @param {string|null} config the config file's text
+ * @returns {string|null|symbol}
+ */
+function originUrlOf(config) {
+  let section = '';
+  let url = null;
+  for (const text of configLines(config)) {
+    let line = text.trim();
+    const header = line.match(/^\[\s*([\w.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\](.*)$/);
+    if (header) {
+      const name = header[1].toLowerCase();
+      if (ELSEWHERE.has(name.split('.')[0])) return ASK_GIT;
+      section = header[2] === undefined ? name : `${name}.${header[2].replace(/\\(.)/g, '$1')}`;
+      line = header[3].trim();
+    }
+    const entry = line.match(/^([A-Za-z][\w-]*)\s*=(.*)$/);
+    if (url === null && entry && section === 'remote.origin' && entry[1].toLowerCase() === 'url') url = configValue(entry[2]);
+  }
+  return url;
+}
+
+// A path git names inside a git folder, joined to the folder it is relative to.
+const gitPathFrom = (base, named) => (absolutePath(named) ? named : `${base}/${named}`);
+
+// A config's origin slug, '' for none; git asked for the folder (`{ git: dir }`) where only it can say.
+function* slugIn(dir, config) {
+  const url = originUrlOf(config);
+  return url === ASK_GIT ? yield { git: dir } : slugFromRemote(url) ?? '';
+}
+
+// The files git reads from a folder to its origin, yielded one at a time, each
+// answered with its text or null: `.git/config`, else a `.git` file's
+// `gitdir:` and that folder's `commondir` (a worktree's) to the config.
+function* originWalk(dir) {
+  const own = yield `${dir}/.git/config`;
+  if (own !== null) return yield* slugIn(dir, own);
+  const gitFile = (yield `${dir}/.git`)?.match(/^gitdir: (.+?)\s*$/);
+  if (!gitFile) return '';
+  const gitDir = gitPathFrom(dir, gitFile[1]);
+  const common = (yield `${gitDir}/commondir`)?.trim();
+  return yield* slugIn(dir, yield `${common ? gitPathFrom(gitDir, common) : gitDir}/config`);
+}
+
+/**
+ * The origin slug of the repo whose top is `dir`, from its git config file
+ * (originWalk), git asked through `slugOf` only for a config that reads in
+ * another file or rewrites urls (ELSEWHERE); '' when it has none.
+ * @param {string} dir the repo's top folder
+ * @param {function} read async, a file's text or null
+ * @param {function} slugOf async, a folder's origin slug as git answers it, '' for none (repoSlug)
+ * @returns {Promise<string>}
+ */
+export async function configSlug(dir, read, slugOf) {
+  const walk = originWalk(dir);
+  let step = walk.next();
+  while (!step.done) step = walk.next(typeof step.value === 'string' ? await read(step.value) : await slugOf(step.value.git));
+  return step.value;
+}
+
+/**
+ * configSlug through a read and a git read that answer at once, for a caller that cannot wait.
+ * @param {string} dir the repo's top folder
+ * @param {function} read a file's text or null
+ * @param {function} slugOf a folder's origin slug as git answers it, '' for none
+ * @returns {string}
+ */
+export function configSlugSync(dir, read, slugOf) {
+  const walk = originWalk(dir);
+  let step = walk.next();
+  while (!step.done) step = walk.next(typeof step.value === 'string' ? read(step.value) : slugOf(step.value.git));
+  return step.value;
 }
 
 /**
@@ -129,12 +252,13 @@ export async function repoPathOf(dir, run, name) {
  * workflow:snapshot, when the roster holds none; workflow:public-mirror reads
  * the folder alone.
  * @param {{dir: string, repo: string}} call the call's folder and the repo the shim resolved, '' for none
- * @param {{roster: object|null, slugOf: function}} facts the roster (rosterOf) and `slugOf(dir)` async
+ * @param {{roster: object|null, slugOf: function, read: function}} facts the roster (rosterOf), `slugOf(dir)` async
+ *   a folder's origin as git answers it, and `read(path)` async a file's text or null, for the roster search (rosterPath)
  * @returns {Promise<{dir: string, repo: string}|{note: string}>}
  */
-export async function placeLine({ dir, repo }, { roster, slugOf }) {
+export async function placeLine({ dir, repo }, { roster, slugOf, read }) {
   if (!repo || ghRepoIsHere(repo, String((await slugOf(dir)) ?? ''))) return { dir, repo };
-  const folder = await rosterPath(repo, roster, slugOf);
+  const folder = await rosterPath(repo, roster, read, slugOf);
   if (!folder) return { note: `${repo} is not opted in on this machine's workkit roster (absent or declined), so no snapshot was taken or dropped for it.` };
   return { dir: folder, repo };
 }

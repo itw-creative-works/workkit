@@ -17,7 +17,7 @@ const CLOSE = 'be closed';
 // One verdict over `steps` read through a fresh view stub; hands back both.
 const judged = async (steps, views = WORLD, opts = {}, over = {}) => {
   const view = viewer(views, opts);
-  const r = await judge(steps, { issueView: view.issueView, ...over });
+  const r = await judge(steps, { issueViews: view.issueViews, ...over });
   return { r, calls: view.calls };
 };
 

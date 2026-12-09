@@ -13,6 +13,7 @@ const { buildBrief } = require('../lib/brief');
 const { briefSummaries } = require('../lib/summaries');
 const { readDiscussions, historyFrom, briefFreshness } = require('../lib/history');
 const { documentsFrom } = require('../lib/documents');
+const { settledAtMost } = require('../../../hooks/mods/gh.js');
 const { cached } = require('./http');
 
 // The roster is a disk read and the board a network round trip; both change on
@@ -130,10 +131,16 @@ const createFeeds = ({ opts, exec, seam, log }) => {
     home: opts.home,
     idleMinutes: opts.idleMinutes,
   }));
-  const health = cached(LIVE_TTL, () => {
-    const out = {};
-    for (const repo of roster()) out[repo.path] = repoHealth(repo.path, seam);
-    return out;
+  // The repos read side by side, at most READS_AT_ONCE at once (settledAtMost), through
+  // health's own async git unless a seam was given: the server's default exec is synchronous.
+  // The slot shares one round however long it runs.
+  const healthSeam = opts.exec ? seam : {};
+  const health = cached(LIVE_TTL, async () => {
+    const repos = roster();
+    const settled = await settledAtMost(repos.map((repo) => () => repoHealth(repo.path, healthSeam)));
+    const failed = settled.find((s) => s.status === 'rejected');
+    if (failed) throw failed.reason;
+    return Object.fromEntries(repos.map((repo, i) => [repo.path, settled[i].value]));
   });
 
   // What this process is, as against the checkout now: the boot commit and the
@@ -152,8 +159,8 @@ const createFeeds = ({ opts, exec, seam, log }) => {
 
   // The per-repo map with one `meta` block beside it, flat because every consumer
   // reads by repo path (absolute, so never `meta`). The brief reads `health()` alone.
-  const healthPayload = () => ({
-    ...health(),
+  const healthPayload = async () => ({
+    ...(await health()),
     meta: { bootCommit, startedAt, currentHead: currentHead() },
   });
 
@@ -180,11 +187,12 @@ const createFeeds = ({ opts, exec, seam, log }) => {
   // and the Brief page cannot disagree; the summaries attach the way
   // jobs/morning/brief/brief-payload.js attaches them. The freshness derives from
   // the charts' own array, so the two agree on which morning was the last.
-  const brief = () => {
+  const brief = async () => {
+    const repoHealths = await health();
     const { nodes, reason } = discussions();
     const entries = nodes && historyFrom(nodes);
     return Object.assign(
-      buildBrief(finishedBoard(), health(), roster()),
+      buildBrief(finishedBoard(), repoHealths, roster()),
       summaries(),
       {
         history: entries,

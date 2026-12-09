@@ -1,4 +1,4 @@
-// Tests for safety:spec-guard's specVerdict({ steps, cwd, repo, facts: { issueView } }) in hooks/mods/spec-guard.js,
+// Tests for safety:spec-guard's specVerdict({ steps, cwd, repo, facts: { issueViews } }) in hooks/mods/spec-guard.js,
 // one step per issue ({ sub, number, add, remove }, `body: true` when the call edits the body too): a flip to
 // status:specced needs a `## Spec` that is the small-item line or carries a `### Contract`, and no body edit beside it;
 // an unreadable view fails open. In test/scripts/identity/: argv spelling, gate.test.js; a real gh call, gh-shim.test.js.
@@ -38,13 +38,16 @@ const FLIP = (n) => [step(n)];
 // the verdict and each read as [number, repo].
 const judged = async (steps, { fails = false, repo = null } = {}) => {
   const calls = [];
-  const issueView = async (n, r) => {
-    calls.push([String(n), r || null]);
+  const viewOf = (n) => {
     if (fails) return { text: null, why: fails };
     return BODIES[String(n)] === undefined ? { text: null, why: NO_ISSUE } : { text: JSON.stringify({ body: BODIES[String(n)] }), why: '' };
   };
+  const issueViews = async (numbers, r) => {
+    calls.push(...numbers.map((n) => [String(n), r || null]));
+    return new Map(numbers.map((n) => [n, viewOf(n)]));
+  };
   const r = await mods('spec-guard').specVerdict({
-    steps, cwd: CWD, repo, facts: { issueView },
+    steps, cwd: CWD, repo, facts: { issueViews },
   });
   return { r, calls, deny: r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '') : null };
 };
