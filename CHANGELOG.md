@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.114.1] - 2026-12-09
+
 ### Changed
 
 - (no issue) - A batch plan now deals only with itself: a ship no longer reads every plan on the machine, and an issue's label change moves only the session's own plan; another repo's plan catches up the next time its own session uses it.

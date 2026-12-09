@@ -2,7 +2,7 @@
   "name": "workkit",
   "displayName": "workkit",
   "description": "Workkit is an agent orchestration and issue pipeline workflow system. It brings the standards heal, the manager crew, the guard hooks, and the workflow skills to any repo.",
-  "version": "0.114.0",
+  "version": "0.114.1",
   "author": {
     "name": "ITW Creative Works",
     "url": "https://github.com/ITW-Creative-Works"
