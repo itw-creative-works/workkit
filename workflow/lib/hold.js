@@ -11,7 +11,7 @@ const { suiteHolds, suiteRecordPath } = require('./records');
 const { sayAs } = require('./say');
 const { sessionJudges } = require('../../hooks/mods/gate.js');
 const { GH_UNPARSED, buildingList } = require('../../hooks/mods/gh.js');
-const { repoSlug } = require('../../hooks/mods/optin.js');
+const { ghRepoSlug } = require('./repo');
 const { issuesAt } = require('../../hooks/mods/proof.js');
 const { repoSettingsFile } = require('../../hooks/mods/settings.js');
 
@@ -44,8 +44,8 @@ const suiteHold = async (root, readTree) => {
     say(`this tree is already proved: the full suite ran green on it and ${await suiteRecordPath(root)} records it. ${NARROW}; the commit gate reads the same record for a commit whose staged tree matches it. Never set HOOK_DISABLE or clear CLAUDECODE to get past this hold.`);
     return false;
   }
+  if (!ghRepoSlug(root, process.env)) return true;
   const { run } = ioIn(process.env);
-  if (!(await repoSlug(root, run))) return true;
   const { text: list, why } = await buildingList(run, { cwd: root });
   const building = list === null ? null : issuesAt(list, STAGE);
   if (building === null) {

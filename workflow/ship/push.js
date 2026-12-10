@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // The ship's push: the current branch to `origin` under the same name, `-u` when
 // it has no upstream, git's output passed through, so git's own `pre-push` hook
-// judges it as any push. A branch origin already holds is one line and no push.
-// It refuses in a repo that has not opted in (verbMain). Every line of its own is
-// `ship-push:` on stderr, the last naming the full sha pushed. Run from inside the repo:
+// judges it as any push, then the repo's afterPush hooks (hooks.js). A branch origin
+// already holds is one line, no push and no hook. It refuses in a repo that has not
+// opted in (verbMain). Every line of its own is `ship-push:` on stderr, the last
+// naming the full sha pushed. Run from inside the repo:
 //   workkit ship push
 
 const {
@@ -11,8 +12,9 @@ const {
 } = require('../lib/git');
 const { verbMain } = require('../lib/verb');
 const { endOf } = require('../lib/say');
+const { runHooks } = require('./hooks');
 
-/** <root>'s branch pushed to origin: 0, or 1 with why said. */
+/** <root>'s branch pushed to origin, then its afterPush hooks: 0, or 1 with why said. */
 const pushStep = (root, text, say) => {
   const branch = currentBranch(root);
   if (branch === null) {
@@ -32,7 +34,9 @@ const pushStep = (root, text, say) => {
     return 1;
   }
   say(`pushed ${sha} to origin/${branch}`);
-  return 0;
+  if (runHooks(root, 'afterPush') === 0) return 0;
+  say(`${sha} was pushed to origin/${branch}; an afterPush hook failed`);
+  return 1;
 };
 
 const main = verbMain({

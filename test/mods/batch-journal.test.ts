@@ -100,10 +100,20 @@ describe('classic.PostToolUse Bash: workflow:batch, a journal line\'s repo', () 
     files: { ...STARTED, ...PLAN },
   })
 
-  test('a line with no repo takes its folder\'s origin', async ($, on) => {
+  test('a line with no repo takes the repo gh acts on from its folder, its origin there', async ($, on) => {
     const w = twoRepos(on)
     await journaledCall($, w, ghEntry({ repo: '', cwd: OTHER, numbers: [7], add: ['status:qa'] }))
     expect(feedRequests(w)).toMatchObject([{ events: [{ repo: 'acme/other', number: 7, kind: 'park' }] }])
+  })
+
+  test('a line with no repo from a fork clone takes the repo gh acts on there, its upstream, never its origin', async ($, on) => {
+    const w = mkWorld(on, {
+      repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN },
+      files: { ...STARTED, ...PLAN },
+      remotes: { [OTHER]: 'remote.upstream.url https://github.com/acme/upstream.git\n' },
+    })
+    await journaledCall($, w, ghEntry({ repo: '', cwd: OTHER, numbers: [7], add: ['status:qa'] }))
+    expect(feedRequests(w)).toMatchObject([{ events: [{ repo: 'acme/upstream', number: 7, kind: 'park' }] }])
   })
 
   test('a line with neither repo nor folder takes the call\'s folder', async ($, on) => {

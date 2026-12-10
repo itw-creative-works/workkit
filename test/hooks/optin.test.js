@@ -1,6 +1,6 @@
 // Tests for the opt-in gate's logic: folderOpted(io, dir) in hooks/mods/guards.js, whether the repo holding a
-// call's real folder opted in, and rosterOf, enabledRoots, repoNames and rosterPath in hooks/mods/optin.js, the one roster
-// read, its enabled folders, the names they are granted by, and its lookup. The folder is the call's
+// call's real folder opted in, and rosterOf, enabledRoots, repoNames, rosterPath and originless in hooks/mods/optin.js, the one roster
+// read, its enabled folders, the names they are granted by, its lookup, and a work tree outside the pipeline. The folder is the call's
 // own ($.session.cwd() before a Bash call, the event's cwd after it), never one read off the command's text: the
 // wiring cases, the hooks-log and HOOK_DISABLE ones included, are test/mods/guards-tree-guard.test.ts.
 
@@ -12,6 +12,8 @@ const { mods } = require('../lib/mods-inputs');
 const { OPT_IN_SHAPES, mkRepo, mkOriginRepo } = require('../lib/git-repo');
 const { spawnSync } = require('../lib/platform');
 const { slugFromRemote } = require('../../workflow/slug');
+const { ioIn } = require('../../workflow/lib/io');
+const { scratchWorkflowHome } = require('../lib/workflow-home');
 
 // Each repo's .workkit/settings.json as text, the form the gate reads.
 const SETTINGS = {
@@ -221,5 +223,34 @@ describe('optin.js: configSlug, a folder\'s origin from its git config', () => {
       assert.strictEqual(await configSlug(dir, readFile, async (d) => gitSlug(d)), slug, `configSlug in ${dir}`);
       assert.strictEqual(configSlugSync(dir, readSync, gitSlug), slug, `configSlugSync in ${dir}`);
     }
+  });
+});
+
+describe('optin.js: originless, a work tree no gh call names a repo from', () => {
+  test('no remote is originless; an origin, or an upstream alone, names the repo gh acts on, so is not; a folder in no repo is not', async () => {
+    const base = mkTmp('optin-originless-');
+    const repoWith = (name, remotes) => {
+      const dir = path.join(base, name);
+      fs.mkdirSync(dir);
+      spawnSync('git', ['init', '-q'], { cwd: dir });
+      for (const [remote, url] of remotes) spawnSync('git', ['remote', 'add', remote, url], { cwd: dir });
+      return dir;
+    };
+    const dirs = {
+      none: repoWith('none', []),
+      origin: repoWith('origin', [['origin', 'https://github.com/acme/widgets.git']]),
+      upstream: repoWith('upstream', [['upstream', 'https://github.com/acme/widgets.git']]),
+      plain: path.join(base, 'plain'),
+    };
+    fs.mkdirSync(dirs.plain);
+    const env = { ...process.env, ...scratchWorkflowHome('optin-originless-home-').env };
+    const io = ioIn(env);
+    const facts = { run: io.run, read: io.read, env, pluginRoot: io.pluginRoot };
+    const { originless } = mods('optin');
+    const answers = {};
+    for (const [name, dir] of Object.entries(dirs)) answers[name] = await originless(dir, facts);
+    assert.deepStrictEqual(answers, {
+      none: true, origin: false, upstream: false, plain: false,
+    }, 'by folder');
   });
 });

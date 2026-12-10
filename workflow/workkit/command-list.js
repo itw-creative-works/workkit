@@ -31,9 +31,11 @@ const COMMANDS = [
   { command: 'ship watch', permission: 'allow' },
   { command: 'ship close', permission: 'allow' },
   { command: 'ship cut', permission: 'allow' },
+  { command: 'ship consumers', permission: 'allow' },
   { command: 'ship plan', permission: 'allow' },
   { command: 'ship publish', permission: 'allow' },
   { command: 'ship deploy', permission: 'ask' },
+  { command: 'ship end', permission: 'allow' },
   { command: 'review', permission: 'allow', verbs: ['covers', 'mark'] },
   { command: 'triage', permission: 'allow', verbs: ['mark'] },
   { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] },
@@ -68,7 +70,7 @@ const commandListed = (word) => COMMANDS.some((entry) => entry.command.split(' '
 /**
  * The verbs of <word>: its entry's `verbs` (`batch`), else the second word of
  * each entry whose first word is <word>, in the list's order (`ship` gives its
- * ten); `setup` none.
+ * twelve); `setup` none.
  * @param {string} word
  * @returns {string[]}
  */

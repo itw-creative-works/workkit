@@ -25,7 +25,7 @@ const { cleanup, mkWorld, runCli, mkRepo } = require('./helpers');
 const VERBS = {
   public: ['intake', 'mirror', 'close'],
   issue: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'],
-  ship: ['items', 'commit', 'push', 'release', 'watch', 'close', 'plan', 'publish', 'cut', 'deploy'],
+  ship: ['items', 'commit', 'push', 'release', 'watch', 'close', 'plan', 'publish', 'cut', 'consumers', 'deploy', 'end'],
   review: ['covers', 'mark'],
   triage: ['mark'],
   batch: ['show', 'add', 'edit', 'remove', 'move', 'go'],

@@ -476,6 +476,19 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
   });
 });
 
+describe('the steps that run ship hooks, terminal steps', () => {
+  test('at a terminal ship commit, push, release and end each run on the terminal, and each log holds the note line and the closing line', { skip: NO_TERMINAL }, () => {
+    const world = mkWorld();
+    // Each call a usage refusal, so it moves nothing whatever the repo holds.
+    for (const [step, args] of [['commit', ['-m', 'x']], ['push', ['--force']], ['release', []], ['end', ['1.2']]]) {
+      const repo = logRepo();
+      const res = atTerminal(CLI, ['ship', step, ...args], { cwd: repo, env: world.env });
+      assert.notStrictEqual(res.status, null, `ship ${step} ended, said: ${res.stdout}${res.stderr}`);
+      assert.strictEqual(readOr(path.join(repo, '.workkit', 'logs', `ship-${step}.log`)), `workkit: ship ${step} ran on the terminal and is not in this log\nworkkit ship ${step}: exit ${res.status}\n`, `ship ${step}: the note line and the closing line`);
+    }
+  });
+});
+
 describe('workkit ship cut, a terminal step', () => {
   const cutRepo = () => logRepo({ 'CHANGELOG.md': '# Changelog\n\n## [1.2.3] - 2026-11-01\n\n### Added\n\n- A thing.\n' });
 

@@ -31,6 +31,7 @@ export const guardEnv = (io, env) => shellEnvOf(env, windowsKit(io.pluginRoot) ?
  */
 export function bashFacts(io, env, { cwd, background = false, agent = null, lines = [], namesCapture = false, since = null, roots = [], session = null }) {
   let origin = null;
+  const shellEnv = guardEnv(io, env);
   return {
     cwd,
     background,
@@ -40,8 +41,8 @@ export function bashFacts(io, env, { cwd, background = false, agent = null, line
     since,
     roots,
     session,
-    env: guardEnv(io, env),
-    originless: () => (origin ??= originless(cwd, io.run)),
+    env: shellEnv,
+    originless: () => (origin ??= originless(cwd, { ...io, env: shellEnv })),
     exists: io.exists,
     top: io.top,
     sessionRoot: io.sessionRoot,

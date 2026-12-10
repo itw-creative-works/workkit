@@ -3,7 +3,8 @@
 // The ship's release commit in one command: the bump (through npm, so the
 // lockfile moves too), the backfill, and the move of every `[Unreleased]` entry
 // not in `--keep` under a new version section (`workflow/README.md`, the
-// ship/release.js row). Every check passes before a write; CRLF stays CRLF.
+// ship/release.js row). Every check, then the repo's beforeRelease hooks
+// (hooks.js), passes before a write; CRLF stays CRLF.
 //
 // Run from the repo root:
 //   workkit ship release <x.y.z> [--keep N,M] [--dir <root>] [--dry-run]
@@ -23,7 +24,10 @@ const {
 } = require('./plan');
 const { ghIssues, issueReadFailed } = require('../public/lib');
 const { unpassedOf, issueStage } = require('../../hooks/mods/proof.js');
+const { runHooks } = require('./hooks');
 const { spawnSync } = require('../lib/run');
+const { repoRoot } = require('../lib/git');
+const { readJsonOrNull } = require('../lib/read');
 const { relSlashed } = require('../lib/platform');
 const { today } = require('../lib/day');
 const { escapeRegex } = require('../lib/regex');
@@ -42,6 +46,22 @@ class ReleaseError extends Error {
     this.name = 'ReleaseError';
   }
 }
+
+/**
+ * A tree's version: that of the first of VERSION_FILES at `root` carrying one,
+ * when it is semver (isSemver), the one read of it the publish, the deploy and
+ * the consumers list share.
+ * @param {string} root - the tree's root
+ * @returns {string|null} null when no version file carries a version, or the
+ *   first that does carries one that is not semver (`next`)
+ */
+const treeVersion = (root) => {
+  for (const name of VERSION_FILES) {
+    const version = readJsonOrNull(path.join(root, name))?.version;
+    if (typeof version === 'string' && version !== '') return isSemver(version) ? version : null;
+  }
+  return null;
+};
 
 /** A version file's top-level version, refusing a file that does not parse. */
 const versionOf = (text, name) => {
@@ -323,8 +343,13 @@ const release = async (root, { version, keep, dryRun, date }) => {
   await refuseUnpassed([...new Set(filled.fromLine)], root);
   const warnings = result.strays.map((n) => `release: --keep #${n} matches no [Unreleased] entry.`);
 
+  // The beforeRelease hooks gate every write, read and run at the git top level
+  // above a --dir (never null here: commitsByIssue already threw outside a repo);
   // npm goes first: it is the write that can still fail, and then nothing else is written.
   if (!dryRun) {
+    if (runHooks(repoRoot(root), 'beforeRelease', version) !== 0) {
+      throw new ReleaseError('release: a beforeRelease hook failed; nothing was written.');
+    }
     if (byNpm) npmVersion(root, version, npm);
     for (const f of byText) fs.writeFileSync(f.file, bumpVersion(f.text, f.current, version));
     fs.writeFileSync(logFile, result.lines.join(eol));
@@ -388,3 +413,5 @@ if (require.main === module) {
   // still buffered for a pipe.
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 }
+
+module.exports = { VERSION_FILES, treeVersion };

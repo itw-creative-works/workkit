@@ -1,15 +1,16 @@
 /**
  * workflow/lib/repo.js: what a repo is, for the kit's Node scripts: its origin
- * slug, whether it is a checkout of the kit itself (and the file that tells),
- * and whether its package.json takes the kit's test runner.
- * Usage: const { repoSlug, KIT_FILE, isKitCheckout, hasCorePackage } = require('../lib/repo');
+ * slug, the repo gh acts on from it, whether it is a checkout of the kit itself
+ * (and the file that tells), and whether its package.json takes the kit's test runner.
+ * Usage: const { repoSlug, ghRepoSlug, KIT_FILE, isKitCheckout, hasCorePackage } = require('../lib/repo');
  */
 
 const path = require('path');
 const { gitIn, repoRoot } = require('./git');
 const { isFile } = require('./lock');
-const { readJsonOrNull } = require('./read');
-const { slugFromRemote } = require('../slug');
+const { readJsonOrNull, readOrNull } = require('./read');
+const { isCloud } = require('./cloud');
+const { slugFromRemote, ghDefaultRepo, ghHostsOf } = require('../slug');
 
 // The file only the kit's own tree holds, its command, by its path from the
 // tree's top; the kit's CI copy (.github/scripts/ci-kit.js) checks the same path.
@@ -24,6 +25,33 @@ const KIT_FILE = 'workflow/workkit.js';
 const repoSlug = (dir = '.') => {
   const res = gitIn(dir, ['remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return res.status === 0 ? slugFromRemote(res.stdout) ?? '' : '';
+};
+
+/**
+ * The `owner/repo` gh acts on from `dir` for a call naming no repo, `''` when
+ * none: ghDefaultRepo over its remotes, each on a host gh knows (ghHostsOf over
+ * its hosts file and GH_HOST), every host counted in a cloud session, whose
+ * origin is its proxy's. The hooks module's twin: ghRepoSlug in hooks/mods/optin.js.
+ * @param {string} [dir] the cwd by default
+ * @param {object} [env] the variables, process.env by default
+ * @returns {string}
+ */
+const ghRepoSlug = (dir = '.', env = process.env) => {
+  const res = gitIn(dir, ['config', '--get-regexp', '^remote\\.'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  if (res.status !== 0) return '';
+  return ghDefaultRepo(res.stdout, isCloud(env) ? null : knownHosts(env)) ?? '';
+};
+
+/**
+ * The hosts gh resolves remotes on, on this machine (ghHostsOf over its hosts file and GH_HOST).
+ * @param {object} env the variables
+ * @returns {string[]}
+ */
+const knownHosts = (env) => {
+  // At the call, not at load, and never in a cloud session: an engine-only copy has no hooks/ beside it.
+  const { ghHostsPath } = require('../../hooks/mods/optin.js');
+  const { shellEnvOf } = require('../../hooks/mods/markers.js');
+  return ghHostsOf(readOrNull(ghHostsPath(shellEnvOf(env, process.platform), process.platform)), env.GH_HOST);
 };
 
 /**
@@ -52,4 +80,6 @@ const hasCorePackage = (dir = '.') => {
   return isPlain(dev) && Object.hasOwn(dev, 'workkit-core');
 };
 
-module.exports = { repoSlug, KIT_FILE, isKitCheckout, hasCorePackage };
+module.exports = {
+  repoSlug, ghRepoSlug, KIT_FILE, isKitCheckout, hasCorePackage,
+};

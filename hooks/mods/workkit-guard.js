@@ -41,7 +41,7 @@ function resolveDots(path) {
 export const KIT_LOGS = [
   'suite.log', 'run.log', 'ci.log', 'proof-red.log',
   'ship-items.log', 'ship-commit.log', 'ship-push.log', 'ship-release.log',
-  'ship-close.log', 'ship-cut.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log',
+  'ship-close.log', 'ship-cut.log', 'ship-consumers.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log', 'ship-end.log',
 ];
 
 /** A saved test run's log name, ended by `.<start>-<pid>` (workflow/lib/saved-runs.js). */

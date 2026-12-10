@@ -1,14 +1,14 @@
 /**
  * hooks/mods/optin.js: the roster's one reader and its enabled roots, the
- * names the owner gives repos by, a folder's origin slug, a file's path from
+ * names the owner gives repos by, a folder's origin slug and the repo gh acts on from it, a file's path from
  * its repo root, the root of the repo holding a folder, and the folder a gh
  * journal line's call acted on.
  */
 
-import { rosterFile, userDirOf } from './log.js';
-import { absolutePath } from './markers.js';
+import { homeOf, rosterFile, userDirOf } from './log.js';
+import { absolutePath, windowsKit } from './markers.js';
 import { homeSlugOf, isPlain, parseJson } from './settings.js';
-import { slugFromRemote } from './slug.js';
+import { ghDefaultRepo, ghHostsOf, slugFromRemote } from './slug.js';
 
 /**
  * This machine's roster, `<user dir>/.repos.json`, parsed; null when absent
@@ -41,6 +41,7 @@ export function enabledRoots(roster) {
  * @returns {Promise<string|null>}
  */
 export async function rosterPath(slug, roster, read, slugOf) {
+  // The origin, never the remote gh takes: a rostered fork clone's upstream is someone else's repo.
   for (const path of enabledRoots(roster)) {
     if (ghRepoIsHere(slug, await configSlug(path, read, slugOf))) return path;
   }
@@ -220,16 +221,59 @@ export async function repoSlug(dir, run) {
 }
 
 /**
- * Whether `cwd` is inside a git work tree with no origin: a scratch or fixture
- * repo, outside the pipeline. An empty cwd, or one in no repo, is not.
+ * gh's hosts file, `hosts.yml` in gh's config folder, found in gh's order:
+ * GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on Windows APPDATA/GitHub CLI,
+ * else <home>/.config/gh.
+ * @param {object} env the variables
+ * @param {string} platform `win32` on Windows
+ * @returns {string}
+ */
+export function ghHostsPath(env, platform) {
+  const dir = env.GH_CONFIG_DIR
+    || (env.XDG_CONFIG_HOME && `${env.XDG_CONFIG_HOME}/gh`)
+    || (platform === 'win32' && env.APPDATA && `${env.APPDATA}/GitHub CLI`)
+    || `${homeOf(env)}/.config/gh`;
+  return `${dir}/hosts.yml`;
+}
+
+/**
+ * The hosts gh resolves a folder's remotes on (ghHostsOf over its hosts file's
+ * text and GH_HOST), or null to count every host in a cloud session, whose
+ * origin is its proxy's (the engine's rule: ghRepoSlug in workflow/lib/repo.js).
+ * @param {string|null} text the hosts file's text, null when there is none
+ * @param {object} env the variables: GH_HOST and CLAUDE_CODE_REMOTE
+ * @returns {string[]|null}
+ */
+export function ghCountedHosts(text, env) {
+  return env.CLAUDE_CODE_REMOTE === 'true' ? null : ghHostsOf(text, env.GH_HOST);
+}
+
+/**
+ * The `owner/repo` gh acts on from `dir` for a call naming no repo, '' when
+ * none: ghDefaultRepo over its remotes, each on a host ghCountedHosts counts.
+ * @param {string} dir the folder
+ * @param {{run: function, read: function, env: object, pluginRoot: string}} facts `run` and `read` (a file's text or null) async
+ * @returns {Promise<string>}
+ */
+export async function ghRepoSlug(dir, { run, read, env, pluginRoot }) {
+  const remotes = await run(['git', 'config', '--get-regexp', '^remote\\.'], { cwd: dir });
+  if (remotes.exitCode !== 0) return '';
+  const platform = windowsKit(pluginRoot) ? 'win32' : 'posix';
+  return ghDefaultRepo(remotes.stdout, ghCountedHosts(await read(ghHostsPath(env, platform)), env)) ?? '';
+}
+
+/**
+ * Whether `cwd` is inside a git work tree no gh call names a repo from (ghRepoSlug
+ * answers none): a scratch or fixture repo, outside the pipeline. An empty cwd,
+ * or one in no repo, is not.
  * @param {string} cwd the folder
- * @param {function} run runs `(argv, { cwd })`, resolving `{ exitCode, stdout }`
+ * @param {{run: function, read: function, env: object, pluginRoot: string}} facts as ghRepoSlug takes them
  * @returns {Promise<boolean>}
  */
-export async function originless(cwd, run) {
+export async function originless(cwd, facts) {
   if (!cwd) return false;
-  const inside = await run(['git', 'rev-parse', '--is-inside-work-tree'], { cwd });
-  return inside.exitCode === 0 && (await repoSlug(cwd, run)) === '';
+  const inside = await facts.run(['git', 'rev-parse', '--is-inside-work-tree'], { cwd });
+  return inside.exitCode === 0 && (await ghRepoSlug(cwd, facts)) === '';
 }
 
 /**
@@ -246,19 +290,33 @@ export async function repoPathOf(dir, run, name) {
 }
 
 /**
+ * Whether a gh call's repo is the folder's own: none named, the folder's origin
+ * (repoSlug) or the repo gh acts on from it (ghRepoSlug), owner/name in any
+ * letter case. No folder holds no named repo.
+ * @param {string} repo the call's repo, '' for none
+ * @param {string|null} dir the folder, null for none
+ * @param {{run: function, read: function, env: object, pluginRoot: string}} facts as ghRepoSlug takes them
+ * @returns {Promise<boolean>}
+ */
+export async function callIsHere(repo, dir, facts) {
+  if (!repo) return true;
+  if (!dir) return false;
+  return ghRepoIsHere(repo, await repoSlug(dir, facts.run)) || ghRepoIsHere(repo, await ghRepoSlug(dir, facts));
+}
+
+/**
  * The folder a gh journal line's call acted on and the repo it named: the
- * call's own folder when the repo is that folder's origin (or none), else the
- * repo's folder on this machine's roster, or a note, worded for
- * workflow:snapshot, when the roster holds none; workflow:public-mirror reads
- * the folder alone.
+ * call's own folder when the repo is its own (callIsHere), else the repo's
+ * folder on this machine's roster, or a note, worded for workflow:snapshot,
+ * when the roster holds none; workflow:public-mirror reads the folder alone.
  * @param {{dir: string, repo: string}} call the call's folder and the repo the shim resolved, '' for none
- * @param {{roster: object|null, slugOf: function, read: function}} facts the roster (rosterOf), `slugOf(dir)` async
- *   a folder's origin as git answers it, and `read(path)` async a file's text or null, for the roster search (rosterPath)
+ * @param {{roster: object|null, run: function, read: function, env: object, pluginRoot: string}} facts the roster (rosterOf),
+ *   and the reads callIsHere and the roster search (rosterPath) take
  * @returns {Promise<{dir: string, repo: string}|{note: string}>}
  */
-export async function placeLine({ dir, repo }, { roster, slugOf, read }) {
-  if (!repo || ghRepoIsHere(repo, String((await slugOf(dir)) ?? ''))) return { dir, repo };
-  const folder = await rosterPath(repo, roster, read, slugOf);
+export async function placeLine({ dir, repo }, facts) {
+  if (await callIsHere(repo, dir, facts)) return { dir, repo };
+  const folder = await rosterPath(repo, facts.roster, facts.read, (at) => repoSlug(at, facts.run));
   if (!folder) return { note: `${repo} is not opted in on this machine's workkit roster (absent or declined), so no snapshot was taken or dropped for it.` };
   return { dir: folder, repo };
 }

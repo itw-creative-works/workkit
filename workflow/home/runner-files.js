@@ -52,6 +52,7 @@ module.exports = [
   ['workflow/lib/run.js', 'brief/workflow/lib/run.js'],
   ['workflow/lib/discussions.js', 'brief/workflow/lib/discussions.js'],
   ['workflow/lib/day.js', 'brief/workflow/lib/day.js'],
+  ['workflow/lib/cloud.js', 'brief/workflow/lib/cloud.js'],
   ['workflow/lib/git.js', 'brief/workflow/lib/git.js'],
   ['workflow/lib/interrupt.js', 'brief/workflow/lib/interrupt.js'],
   ['workflow/lib/link.js', 'brief/workflow/lib/link.js'],

@@ -24,8 +24,8 @@ const { commandVerbs } = require('../workkit/command-list');
 const MACHINE_COMMANDS = ['setup', 'update', 'doctor', 'publish'];
 
 // The programs handed the terminal (npm publish's one-time password, a deploy
-// script, a ship hook), which run off the log where the call has a terminal.
-const TERMINAL_STEPS = ['ship cut', 'ship publish', 'ship deploy'];
+// script, a ship hook): every step that runs hooks, run off the log where the call has a terminal.
+const TERMINAL_STEPS = ['ship commit', 'ship push', 'ship release', 'ship cut', 'ship publish', 'ship deploy', 'ship end'];
 
 // A control sequence (color, cursor) and an operating system command (a title, a link), as bytes.
 const CSI = /\x1b\[[0-9;?]*[A-Za-z]/g;

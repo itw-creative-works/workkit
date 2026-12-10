@@ -110,9 +110,26 @@
   - `proof`, its `rootOnly`: the packages the root run alone proves (§ The proof);
   - `tests`, its `budget`: the minutes a root run may take ([`tests.md`](tests.md) § The budget), and its `check`: the minutes between the supervisor's checks of a run ([`tests.md`](tests.md) § The checks);
   - `commit`, its `attribution`: `true` by default, and `false` refuses a commit whose author or committer identity is Claude or whose message carries a Claude attribution line ([`hooks.md`](hooks.md) § `safety:commit-attribution`), and leaves a Claude author out of the release's thanks (§ CHANGELOG entries);
-  - `hooks`, the ship hooks: the commands its `afterRelease`, `afterPublish` and `afterDeploy` arrays name, for `workkit ship cut`, `publish` and `deploy` to run once their step succeeds.
+  - `hooks`, the ship hooks: the commands its nine ship event arrays name, each run by the ship verb that owns its step.
+    - `afterCommit` after each commit `workkit ship commit` makes, `afterPush` after each push `workkit ship push` makes; a plain `git commit` or `git push` runs none.
+    - `beforeRelease` in `workkit ship release`, after every check and before the first write; `afterRelease` in `workkit ship cut`, after each version's release appears.
+    - `beforePublish` in `workkit ship publish`, before its first `npm publish`, and `afterPublish` after a run that published.
+    - `beforeDeploy` in `workkit ship deploy`, before the script, and `afterDeploy` after it exits 0.
+    - `afterShip` in `workkit ship end [<x.y.z>]`, the `ship` reach's last call, once every step ran without a stop.
     - They run in a repo whose file says `"enabled": true`, an entry marked `"local": true` skipped in a cloud session (`workflow/README.md`, the `ship/hooks.js` row).
-    - An `afterRelease` hook must be idempotent. The ship's no-commit path reruns `workkit ship cut` for a version already released, and so reruns every `afterRelease` hook.
+    - A failing before-hook leaves its step undone, and a failing after-hook leaves its step standing; either way the verb exits 1 and the ship stops (`skills/ship/SKILL.md` § The handoff).
+    - Each hook runs with five variables, every outer value dropped first, and one with no value unset:
+      - `WORKKIT_EVENT`, the event, and `WORKKIT_REPO`, the `owner/name` of a GitHub origin;
+      - `WORKKIT_VERSION`, the version the step ships (none for `afterCommit` and `afterPush`, nor for `afterShip` with no version), so a cut that catches up earlier versions hands each run its own;
+      - `WORKKIT_TAG`, `v<WORKKIT_VERSION>`, and `WORKKIT_PREVIOUS_TAG`, the tag of the newest release commit in HEAD's history below it with no `Release: none`, unset on a first release.
+      - The version a publish or a deploy reads from the tree counts only when it is semver: a tree at `next` runs its hooks with none of the three set.
+      - In a shallow clone that holds no release commit below the version, the hooks first print a line saying `WORKKIT_PREVIOUS_TAG` is unset and `git fetch --unshallow` gives them the full history.
+    - A hook a rerun can run again for the same thing must be idempotent:
+      - `beforeRelease`, `beforePublish` and `beforeDeploy` run again at every retry of their step;
+      - `afterRelease` runs again when the ship's no-commit path reruns `workkit ship cut` for a version already released;
+      - `afterShip` runs again when `/ship skip` on the clean tree ends a finished ship again.
+    - `afterCommit` and `afterPush` run once per commit and per push, several times in one ship (the work, caller and release commits and their pushes), so they never assume one run per ship.
+    - `workkit ship consumers` is the kit's ready-made `afterRelease` entry: it prints the release's entries and the other opted-in repos on the machine's roster for the manager, who checks and fixes each consumer; the ship worker only relays it (`skills/ship/SKILL.md` § The handoff).
     - `hooks` also holds its `ciSetup` and `ciPostInstall`, the repo's own CI setup before and after the install, which the ship never runs (§ The system works without the harness).
   - `ci`, its `windows`: `false` by default, and `true` runs the repo's CI suite on `windows-latest` beside `ubuntu-latest`, read off the repo's own file alone (§ The system works without the harness).
   - `batch`, the batch plan's two caps: `maxBatches`, the most batches not complete a plan holds (10 by default), and `maxSize`, the most issues one batch holds (40 by default).

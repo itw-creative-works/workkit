@@ -30,6 +30,7 @@ const { mods } = require('../lib/mods-inputs');
 const commitGate = require('./commit-gate/helpers');
 const { agedFile, daysAgo } = require('../lib/workflow-home');
 const { readOrNull } = require('../../workflow/lib/read');
+const { ioIn } = require('../../workflow/lib/io');
 
 const KIT = path.join(__dirname, '..', '..');
 const lib = (...parts) => shellPath(path.join(KIT, ...parts));
@@ -434,6 +435,92 @@ describe('the slug, slugFromRemote in workflow/slug.js and hooks/mods/slug.js', 
       ? [] : [`${JSON.stringify(remote)}: workflow/slug.js ${JSON.stringify(engine(remote))}, hooks/mods/slug.js ${JSON.stringify(module(remote))}`]));
     assert.deepStrictEqual(wrong, [], 'the remotes a reader answers wrongly');
   });
+
+  test('the two gh repo readers give every repo gh takes its slug: bare, with a host, or a remote', () => {
+    const { slugFromGhRepo: engine } = require(path.join(KIT, 'workflow', 'slug.js'));
+    const { slugFromGhRepo: module } = mods('slug');
+    const NAMES = [['acme/widgets', 'acme/widgets'], ['github.com/acme/widgets', 'acme/widgets'],
+      ['https://github.com/acme/widgets.git', 'acme/widgets'], ['widgets', null], ['', null]];
+    const wrong = NAMES.flatMap(([name, slug]) => (engine(name) === slug && module(name) === slug
+      ? [] : [`${JSON.stringify(name)}: workflow/slug.js ${JSON.stringify(engine(name))}, hooks/mods/slug.js ${JSON.stringify(module(name))}`]));
+    assert.deepStrictEqual(wrong, [], 'the names a reader answers wrongly');
+  });
+
+  test('the two gh default readers take the repo gh acts on: a gh-resolved remote, else upstream, github, origin, the rest', () => {
+    const engine = require(path.join(KIT, 'workflow', 'slug.js'));
+    const module = mods('slug');
+    const url = (name, slug) => `remote.${name}.url https://github.com/${slug}.git\n`;
+    // [the remotes as `git config --get-regexp ^remote\.` lists them, the repo gh acts on].
+    const ROWS = [
+      [url('origin', 'me/fork'), 'me/fork'],
+      [`${url('origin', 'me/fork')}${url('upstream', 'acme/widgets')}`, 'acme/widgets'],
+      [`${url('origin', 'me/fork')}remote.origin.fetch +refs/heads/*:refs/remotes/origin/*\n${url('github', 'gh/widgets')}`, 'gh/widgets'],
+      [`${url('origin', 'me/fork')}remote.origin.gh-resolved base\n${url('upstream', 'acme/widgets')}`, 'me/fork'],
+      [`${url('origin', 'me/fork')}remote.origin.gh-resolved acme/picked\n`, 'acme/picked'],
+      [`${url('my.fork', 'me/dotted')}${url('zed', 'z/z')}`, 'me/dotted'],
+      [`${url('zed', 'z/z')}${url('alpha', 'a/alpha')}`, 'a/alpha'],
+      [`${url('origin', 'me/fork')}${url('Upstream', 'acme/upper')}`, 'acme/upper'],
+      [`${url('Upstream', 'acme/upper')}${url('zed', 'z/z')}remote.zed.gh-resolved base\n`, 'z/z'],
+      ['', null],
+    ];
+    const wrong = ROWS.flatMap(([remotes, repo]) => {
+      const answers = [engine.ghDefaultRepo(remotes, null), module.ghDefaultRepo(remotes, null)];
+      return answers.every((answer) => answer === repo) ? [] : [`${JSON.stringify(remotes)}: ${JSON.stringify(answers)}`];
+    });
+    assert.deepStrictEqual(wrong, [], 'the remotes a reader answers wrongly');
+  });
+
+  test('the two gh default readers pass over a remote whose host gh does not know, as gh does, unless that leaves none (an ssh alias such as github-work); null hosts keeps every remote', () => {
+    const engine = require(path.join(KIT, 'workflow', 'slug.js'));
+    const module = mods('slug');
+    const line = (name, url) => `remote.${name}.url ${url}\n`;
+    const FORK = line('origin', 'https://github.com/me/fork.git');
+    const LAB = line('upstream', 'https://gitlab.com/acme/widgets.git');
+    const GH = ['github.com'];
+    // [the remotes as `git config --get-regexp ^remote\.` lists them, the hosts gh knows or null, the repo gh acts on].
+    const ROWS = [
+      [`${FORK}${LAB}`, GH, 'me/fork'],
+      [`${FORK}${LAB}`, null, 'acme/widgets'],
+      [`${FORK}${line('upstream', 'https://ghe.acme.com/acme/widgets.git')}`, ['github.com', 'ghe.acme.com'], 'acme/widgets'],
+      [`${FORK}${line('upstream', 'https://user@ghe.acme.com:8443/acme/widgets.git')}`, ['github.com', 'ghe.acme.com'], 'acme/widgets'],
+      [`${FORK}${line('upstream', 'https://ghe.acme.com/acme/widgets.git')}`, GH, 'me/fork'],
+      [`${line('origin', 'https://GitHub.com/me/fork.git')}${LAB}`, GH, 'me/fork'],
+      [`${line('origin', 'ssh://git@ssh.github.com:443/me/fork.git')}${LAB}`, GH, 'me/fork'],
+      [`${line('origin', 'ssh://git@github.com/me/fork.git')}${line('upstream', 'git@gitlab.com:acme/widgets.git')}`, GH, 'me/fork'],
+      [`${line('origin', 'git@github.com:me/fork.git')}${line('upstream', 'git@gitlab.com:acme/widgets.git')}`, GH, 'me/fork'],
+      [`${FORK}${line('lab', 'https://gitlab.com/acme/widgets.git')}remote.lab.gh-resolved base\n`, GH, 'me/fork'],
+      [`${LAB}${line('local', '/srv/git/acme/widgets.git')}`, GH, 'acme/widgets'],
+      [line('origin', 'git@github-work:org/repo.git'), GH, 'org/repo'],
+      [LAB, null, 'acme/widgets'],
+      ['', GH, null],
+    ];
+    const wrong = ROWS.flatMap(([remotes, hosts, repo]) => {
+      const answers = [engine.ghDefaultRepo(remotes, hosts), module.ghDefaultRepo(remotes, hosts)];
+      return answers.every((answer) => answer === repo) ? [] : [`${JSON.stringify([remotes, hosts])}: ${JSON.stringify(answers)}`];
+    });
+    assert.deepStrictEqual(wrong, [], 'the remotes a reader answers wrongly');
+  });
+
+  test('the two gh hosts readers know github.com and each host of gh\'s hosts.yml, lowercased, once each; a set GH_HOST alone, as gh then resolves only its remotes', () => {
+    const engine = require(path.join(KIT, 'workflow', 'slug.js'));
+    const module = mods('slug');
+    const HOSTS_YML = 'github.com:\n    users:\n        me:\n    git_protocol: https\n    user: me\nghe.acme.com:\n    oauth_token: x\n';
+    // [hosts.yml's text or null, GH_HOST or undefined, the hosts gh resolves remotes on].
+    const ROWS = [
+      [null, undefined, ['github.com']],
+      ['', '', ['github.com']],
+      [HOSTS_YML, undefined, ['github.com', 'ghe.acme.com']],
+      ['# a comment: here\r\n---\r\nGHE.Acme.com:\r\n  user: me\r\n', undefined, ['github.com', 'ghe.acme.com']],
+      ['# a comment: here\r\n---\r\nGHE.Acme.com:\r\n  user: me\r\n', 'Other.Host', ['other.host']],
+      [HOSTS_YML, ' GitHub.com', ['github.com']],
+      [null, 'ghe.acme.com', ['ghe.acme.com']],
+    ];
+    const wrong = ROWS.flatMap(([text, ghHost, hosts]) => {
+      const answers = [engine.ghHostsOf(text, ghHost), module.ghHostsOf(text, ghHost)];
+      return answers.every((answer) => JSON.stringify(answer) === JSON.stringify(hosts)) ? [] : [`${JSON.stringify([text, ghHost])}: ${JSON.stringify(answers)}`];
+    });
+    assert.deepStrictEqual(wrong, [], 'the hosts texts a reader answers wrongly');
+  });
 });
 
 describe('the public slug, SLUG_RE against the Public: link in workflow/public/lib.js', () => {
@@ -655,7 +742,7 @@ const originRepo = (dir, origin) => {
   return dir;
 };
 
-describe('the repo slug and the kit checkout, repoSlug and isKitCheckout in workflow/lib/repo.js', () => {
+describe('the repo slug and the kit checkout, repoSlug, ghRepoSlug and isKitCheckout in workflow/lib/repo.js', () => {
   // [name, origin]: undefined adds no origin.
   const ORIGINS = [
     ['ssh', 'git@github.com:acme/workkit.git'], ['cased', 'https://github.com/ITW-Creative-Works/WorkKit'],
@@ -680,6 +767,58 @@ describe('the repo slug and the kit checkout, repoSlug and isKitCheckout in work
     assert.deepStrictEqual(names.map((n) => repoSlug(dirs[n])), [
       'acme/workkit', 'ITW-Creative-Works/WorkKit', 'acme/workkit-extra', 'workkit/widgets', 'acme/workkit', '', 'acme/workkit', '', '',
     ], `each folder's slug, by ${names.join(', ')}`);
+  });
+
+  test('ghRepoSlug in workflow/lib/repo.js and hooks/mods/optin.js name each folder\'s repo gh acts on alike: upstream first, a host gh does not know passed over, a known host from gh\'s hosts file, every host in a cloud session', async () => {
+    const base = mkTmp('twins-gh-slug-');
+    const ghConfig = path.join(base, 'gh');
+    fs.mkdirSync(ghConfig);
+    fs.writeFileSync(path.join(ghConfig, 'hosts.yml'), 'github.com:\n    user: me\nghe.acme.com:\n    user: me\n');
+    const withUpstream = (name, upstream) => {
+      const dir = originRepo(path.join(base, name), 'https://github.com/me/fork.git');
+      if (upstream) spawnSync('git', ['remote', 'add', 'upstream', upstream], { cwd: dir });
+      return dir;
+    };
+    const dirs = {
+      origin: withUpstream('origin', null),
+      fork: withUpstream('fork', 'https://github.com/acme/widgets.git'),
+      lab: withUpstream('lab', 'https://gitlab.com/acme/widgets.git'),
+      ghe: withUpstream('ghe', 'git@ghe.acme.com:acme/enterprise.git'),
+      local: originRepo(path.join(base, 'local'), '/srv/git/acme/workkit.git'),
+      bare: originRepo(path.join(base, 'bare'), undefined),
+      missing: path.join(base, 'missing'),
+    };
+    const { ghRepoSlug: engine } = require(path.join(KIT, 'workflow', 'lib', 'repo.js'));
+    const { ghRepoSlug: module } = mods('optin');
+    const both = async (env) => {
+      const io = ioIn(env);
+      const facts = { run: io.run, read: io.read, env, pluginRoot: io.pluginRoot };
+      const names = Object.keys(dirs);
+      return Promise.all(names.map(async (n) => [n, engine(dirs[n], env), await module(dirs[n], facts)]));
+    };
+    const env = { ...process.env, GH_CONFIG_DIR: ghConfig };
+    assert.deepStrictEqual(await both(env), [
+      ['origin', 'me/fork', 'me/fork'], ['fork', 'acme/widgets', 'acme/widgets'], ['lab', 'me/fork', 'me/fork'],
+      ['ghe', 'acme/enterprise', 'acme/enterprise'], ['local', 'acme/workkit', 'acme/workkit'], ['bare', '', ''], ['missing', '', ''],
+    ], 'off the cloud, by folder: [name, engine, module]; a lone remote on no known host still answers');
+    const cloud = (await both({ ...env, CLAUDE_CODE_REMOTE: 'true' })).filter(([n]) => n === 'lab');
+    assert.deepStrictEqual(cloud, [['lab', 'acme/widgets', 'acme/widgets']], 'in a cloud session every host counts');
+  });
+
+  test('ghRepoSlug in both homes under GH_HOST: only a remote on that host counts, as gh resolves remotes then, so an upstream on github.com is passed over', async () => {
+    const base = mkTmp('twins-gh-host-');
+    const dir = originRepo(path.join(base, 'ghe'), 'https://ghe.acme.com/me/fork.git');
+    spawnSync('git', ['remote', 'add', 'upstream', 'https://github.com/acme/widgets.git'], { cwd: dir });
+    const { ghRepoSlug: engine } = require(path.join(KIT, 'workflow', 'lib', 'repo.js'));
+    const { ghRepoSlug: module } = mods('optin');
+    const both = async (env) => {
+      const io = ioIn(env);
+      return [engine(dir, env), await module(dir, { run: io.run, read: io.read, env, pluginRoot: io.pluginRoot })];
+    };
+    // No hosts file: github.com is the host gh resolves remotes on, or GH_HOST alone when set.
+    const env = { ...process.env, GH_CONFIG_DIR: path.join(base, 'no-gh'), CLAUDE_CODE_REMOTE: '' };
+    assert.deepStrictEqual(await both(env), ['acme/widgets', 'acme/widgets'], 'no GH_HOST: upstream on github.com, by rank');
+    assert.deepStrictEqual(await both({ ...env, GH_HOST: 'ghe.acme.com' }), ['me/fork', 'me/fork'], 'GH_HOST: the origin on that host alone');
   });
 
   test('isKitCheckout reads a git tree holding the kit\'s workflow/workkit.js as the kit, its subfolder too, under any origin or none; a tree only named workkit is not', () => {

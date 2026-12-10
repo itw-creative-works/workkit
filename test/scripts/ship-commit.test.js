@@ -1,6 +1,7 @@
 // Tests for workflow/ship/commit.js (`workkit ship commit`): a real `git commit -F -`
 // of what is staged in the fixture repo, the message read whole from stdin, git's
-// output passed through and the new HEAD's sha said last. A call refused before git
+// output passed through and the new HEAD's sha said, then the repo's afterCommit
+// hooks run (each noting to the world's order file). A call refused before git
 // (its argument, a blank message, no repo, a repo not opted in) moves nothing.
 
 const fs = require('fs');
@@ -10,10 +11,10 @@ const {
   describe, test, mkTmp, start,
 } = require('../lib/harness');
 const {
-  stubToolJs, handOverJs, which, nodeTempEnv, skipWithoutModes, NODE_DIR, SYSTEM_PATH, joinPath,
+  stubToolJs, handOverJs, which, nodeTempEnv, skipWithoutModes, shellPath, NODE_DIR, SYSTEM_PATH, joinPath,
 } = require('../lib/platform');
 const {
-  mkShipRepo, runShip, lines, OPT_OUTS,
+  enabledWith, mkShipRepo, runShip, lines, OPT_OUTS, versionSeen, withOuterVersion,
 } = require('../lib/ship-world');
 const { feedSlowly } = require('../lib/slow-pipe');
 
@@ -40,8 +41,22 @@ const mkStaged = () => {
   return g;
 };
 
+/**
+ * A ship world whose committed settings declare the afterCommit hooks `hooksOf(g)`,
+ * with `sub/note.md` staged; each version variable a hook sees, `<unset>` when unset.
+ */
+const mkHooked = (hooksOf) => {
+  const g = mkShipRepo();
+  g.write('.workkit/settings.json', enabledWith({ afterCommit: hooksOf(g) }));
+  g.git('add', '-A');
+  g.git('commit', '-q', '-m', 'chore: hooks');
+  g.write('sub/note.md', '# note\n');
+  g.git('add', 'sub/note.md');
+  return g;
+};
+
 describe('ship commit: the commit', () => {
-  test('a staged change and a message on stdin, run from a subfolder: HEAD holds that message exactly, the last line names HEAD, exit 0', () => {
+  test('a staged change and a message on stdin, run from a subfolder: HEAD holds that message exactly, the committed line names HEAD, exit 0', () => {
     const g = mkStaged();
     const before = headOf(g);
     const { code, out, err } = runShip(g, 'commit', [], { cwd: g.sub, input: MESSAGE });
@@ -49,7 +64,7 @@ describe('ship commit: the commit', () => {
     const head = headOf(g);
     assert.notStrictEqual(head, before, 'a commit landed');
     assert.strictEqual(storedMessage(g), MESSAGE, 'HEAD\'s message is the text given on stdin');
-    assert.strictEqual(lines(err).pop(), `ship-commit: committed ${head}`, `the last line names the new HEAD, got: ${err}`);
+    assert.ok(lines(err).includes(`ship-commit: committed ${head}`), `the committed line names the new HEAD, got: ${err}`);
   });
 
   test('a message that reaches the pipe slowly: the verb waits for all of it, HEAD holds it whole, and no stack shows', async (t) => {
@@ -122,6 +137,48 @@ describe('ship commit: the commit', () => {
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(fs.readFileSync(ran, 'utf8'), 'ran\n', 'the repo\'s pre-commit ran once');
     assert.strictEqual(headOf(g), before, 'HEAD did not move');
+  });
+});
+
+describe('ship commit: the afterCommit hooks', () => {
+  test('a commit made: the hook runs once, after the committed line, on the new HEAD, exit 0', () => {
+    const g = mkHooked((w) => [`git rev-parse HEAD >> "${shellPath(w.orderPath)}"`]);
+    const { code, out, err } = runShip(g, 'commit', [], { input: MESSAGE });
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    const head = headOf(g);
+    assert.strictEqual(g.order(), `${head}\n`, 'the hook ran once, and saw the commit made');
+    const said = lines(err);
+    const committed = said.indexOf(`ship-commit: committed ${head}`);
+    assert.ok(committed >= 0, `the committed line, got: ${err}`);
+    assert.ok(said.findIndex((l) => l.startsWith('ship-hooks: afterCommit [1/1] ')) > committed, `the hook after the committed line, got: ${err}`);
+  });
+
+  test('an afterCommit hook exiting 1: the commit stands, the hook-failed line names it, exit 1', () => {
+    const g = mkHooked(() => ['exit 1']);
+    const before = headOf(g);
+    const { code, out, err } = runShip(g, 'commit', [], { input: MESSAGE });
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    const head = headOf(g);
+    assert.notStrictEqual(head, before, 'the commit landed');
+    assert.strictEqual(storedMessage(g), MESSAGE, 'with the message given');
+    assert.strictEqual(lines(err).pop(), `ship-commit: ${head} was committed; an afterCommit hook failed`, `the hook-failed line, got: ${err}`);
+  });
+
+  test('a commit the repo\'s own pre-commit bounces: no afterCommit hook runs', () => {
+    const g = mkHooked((w) => [w.note('hook')]);
+    stubToolJs(path.join(g.repo, '.git', 'hooks'), 'pre-commit', 'process.exitCode = 1;');
+    const before = headOf(g);
+    const { code, out, err } = runShip(g, 'commit', [], { input: MESSAGE });
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(headOf(g), before, 'HEAD did not move');
+    assert.strictEqual(g.order(), null, 'no hook ran');
+  });
+
+  test('an afterCommit hook sees no version, tag or previous tag, an outer one dropped', () => {
+    const g = mkHooked((w) => [versionSeen(w)]);
+    const { code, out, err } = runShip(withOuterVersion(g), 'commit', [], { input: MESSAGE });
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    assert.strictEqual(g.order(), '<unset> <unset> <unset>\n', 'all three unset');
   });
 });
 

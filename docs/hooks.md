@@ -150,6 +150,20 @@
     - That is the module's copy of the engine's, shape for shape, since the session's hooks module cannot import CommonJS.
     - The two change together.
   - `safety:release-taken` names the repo in its github-release bounce through that same `slugFromRemote`.
+  - `slugFromGhRepo`, beside it in both copies, reads a repo as gh takes one (`--repo`, `GH_REPO`): a bare `owner/repo` too, which a remote never is.
+  - `ghDefaultRepo(remotes, hosts)`, beside them in both copies, is the repo a gh call naming none acts on (a named one is `slugFromGhRepo`'s), in gh's own order, over the folder's `git config --get-regexp ^remote\.`.
+    - That is the remote whose `remote.<name>.gh-resolved` is set (`gh repo set-default` writes it; `base` means that remote's url, any other value is an `owner/repo`), else the first remote by name: `upstream`, `github`, `origin` (any letter case), then the rest in name order. So a fork clone with an `upstream` acts on upstream.
+    - Only a remote whose url's host is in `hosts` (any letter case) counts, as gh passes over a remote on a host it does not know; null counts every remote. The host is read from an `https://` or `ssh://` url or the SSH shorthand `host:path`, every `*.github.com` as `github.com`; a local path has none.
+      - When no remote is on a known host, every remote counts, as with null: an ssh alias such as `github-work`, which gh resolves through ssh and the kit cannot, keeps its repo, and where gh would refuse the call the answer only picks the token.
+    - `ghHostsOf(text, ghHost)`, beside them in both copies, is the hosts gh resolves remotes on, lowercased, once each: `GH_HOST` alone when set, since gh then takes only a remote on that host; else `github.com` and each top-level key of its `hosts.yml` text.
+    - The I/O over them is `ghRepoSlug`, the repo gh acts on from a folder for a call naming none, `''` for none: `workflow/lib/repo.js` for the engine, `hooks/mods/optin.js` for the module.
+      - Each reads the folder's remotes once, and gh's hosts file at `ghHostsPath(env, platform)` in `hooks/mods/optin.js`: in gh's config folder, `GH_CONFIG_DIR`, else `XDG_CONFIG_HOME/gh`, else on Windows `%AppData%/GitHub CLI`, else `~/.config/gh`.
+      - In a cloud session each counts every host, since there the origin is the session's proxy and `GH_REPO` names the repo.
+    - The gh shim reads a call's repo by it; `safety:proof-guard`, `safety:findings-guard` and `placeLine` (`workflow:snapshot`, `workflow:public-mirror`, `workflow:batch`) count the repo it answers as the cwd's own through `callIsHere` in `hooks/mods/optin.js`; `workkit batch` reads a bare issue number by it when `GH_REPO` is unset.
+    - `originless` (the commit gate's and commit-language's skip) and the full-suite hold read a repo with no remote it answers as outside the pipeline; `workflow:batch` gives a journal line naming no repo the repo it answers from the line's folder.
+    - The roster search (`rosterPath`) reads each folder's origin alone: a rostered fork clone's upstream is someone else's repo.
+    - Both homes and the `$.workkit.ghRepo` noun method count the hosts `ghCountedHosts(hostsText, env)` in `hooks/mods/optin.js` answers: `ghHostsOf(hostsText, GH_HOST)`, the gh shim's host filter, or every host in a cloud session (`CLAUDE_CODE_REMOTE` is `true`), whose origin is its proxy's.
+    - The noun answers `slugFromGhRepo(named)`, else `ghDefaultRepo` over those hosts. It reads no variable and no file, so its caller reads gh's hosts file at the path the noun's `ghHostsPath` answers (`ghHostsPath` above), `GH_HOST` and `CLAUDE_CODE_REMOTE`, and hands them in.
 - `nativePath` in `workflow/lib/platform.js`: the spelling of a path a person reads.
   - Git Bash hands a program `/d/a/x` where Windows and Node print `D:/a/x`.
   - So every path a kit line prints for a person goes through it, the path unchanged off Windows.
@@ -212,7 +226,8 @@
   - `proof.js`: the `gh` calls' answers and the `Proof:` pattern.
   - `settings.js`: the settings and the one safe JSON parse (`parseJson`, `isPlain`).
   - `suite.js`: the proved-tree records, the tree hash and the tested package, with `LONG_RUN_MS`, the ceiling of every long program run.
-  - `optin.js`: the roster, a folder's origin (`repoSlug`, `originless`; `configSlug` and `configSlugSync` from its git config file, for the roster search) and the folder a gh journal line's call acted on (`placeLine`).
+  - `optin.js`: the roster, a folder's origin (`repoSlug`; `configSlug` and `configSlugSync` from its git config file, for the roster search), the repo gh acts on from a folder (`ghRepoSlug`, over gh's hosts file at `ghHostsPath`, § Platforms; `originless` when it answers none).
+    - Beside them: whether a gh call's repo is the folder's own (`callIsHere`: none named, its origin or its `ghRepoSlug`) and the folder a gh journal line's call acted on (`placeLine`, the folder's own by `callIsHere`).
   - `turn.js`: the turn `manager:close-guard` reads (`turnMessages`), and the one test of whether a stop already continued the turn (`stopContinued`, over `stop_hook_active`), which `manager:close-guard`, `safety:background-guard` and `workflow:batch` call.
     - It holds the stop's notes too: the store key `STOP_NOTES` and the next prompt's entry `stopNotesContext` (§ The hooks module, the `classic.Stop` row's detail).
   - `markers.js`: the marker paths, the folder rule for what the shell spelled, and the home variables it cannot read (`shellOnlyHomes`, given Git Bash's root to name one Git Bash rewrote), which `workkit doctor` names.
@@ -272,8 +287,8 @@
   - `public` (`workflow:public-mirror`, `workflow/public/lib.js`);
   - `proof.rootOnly` (`safety:proof-guard`);
   - the `manager` block (`managerConfig` in `hooks/mods/manager.js`);
-  - `hooks.<event>` (`workflow/ship/hooks.js`, the ship's `afterRelease`, `afterPublish` and `afterDeploy`).
-    - An `afterRelease` hook must be idempotent: [`project-state.md`](project-state.md) § The model.
+  - `hooks.<event>` (`workflow/ship/hooks.js`, the ship's nine events: `beforeRelease`, `afterRelease`, `beforePublish`, `afterPublish`, `beforeDeploy`, `afterDeploy`, `afterCommit`, `afterPush` and `afterShip`).
+    - A hook a rerun can run again must be idempotent: [`project-state.md`](project-state.md) § The model.
   - `identity.tokenUrl` (`workflow/identity/token.js`);
   - `site.repo` (`docs:session`, `tower/api/lib/repos.js` and `summaries.js`, `workflow/publish/site-repos.js`, `jobs/morning/brief/cc-news.js`).
     - Each reads it through `homeSlugOf` in `hooks/mods/settings.js`, the scripts by way of `homeSlug` in `workflow/lib/settings.js`.
@@ -580,8 +595,8 @@
     - So a crash never lets the call through.
   - The `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) chains never block.
   - Every other handler's `.catch` passes the event on.
-- **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's path rules instead of copying them.
-  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer, the kit's own export over the same input, with no rule of its own.
+- **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's path and name rules instead of copying them.
+  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` also null), the kit's own export over the same input, with no rule of its own.
     - `tempDir({ env, platform })`: the temp folder the kit keeps per-session files under (`tempDirOf`, § Platforms).
     - `sessionKey({ sessionId })`: a session id as a marker's file name, every character but a letter or a digit as `_` (`sessionKey`).
     - `passPath({ pass, sessionId, env, platform })`: the session's `findings` or `ship` owner pass (`passPath`) in the machine folder, `userDirOf(shellEnvOf(env, platform))`.
@@ -589,15 +604,18 @@
     - `planPath({ root })`: a repo root's batch plan (`planPath` in `hooks/mods/batch.js`).
     - `shippedPrefix()`: `shipped `, the start of a ship pass's line for a repo whose ship has ended (`SHIPPED` in `hooks/mods/owner-pass.js`).
     - `sessionFile()`: `.workkit/state/session.md`, the session file's path from the repo root (`SESSION_FILE` in `hooks/mods/settings.js`), so a plugin beside the kit tells a session-file edit and names the file without spelling the path.
-  - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKFLOW_HOME`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP` and `LOCALAPPDATA`. `platform` is `win32` on Windows, any other string elsewhere.
+    - `ghHostsPath({ env, platform })`: gh's hosts file (`ghHostsPath` in `hooks/mods/optin.js`, § Platforms), whose text `ghRepo` takes.
+    - `ghRepo({ named, remotes, hostsText, env })`: the `owner/repo` a gh call acts on, `named` a repo as gh takes one (`GH_REPO`, `--repo`) or null, `remotes` the folder's `git config --get-regexp ^remote\.` stdout or null, `hostsText` the text of the file `ghHostsPath` names or null when there is none, `env` the caller's `GH_HOST` and `CLAUDE_CODE_REMOTE`; null when neither names a repo.
+      - It is `slugFromGhRepo`, else `ghDefaultRepo` over `ghCountedHosts(hostsText, env)` in `hooks/mods/optin.js`, gh's own order (§ Platforms), the rule and the host filter `ghRepoSlug` reads a folder's repo by.
+  - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKFLOW_HOME`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `LOCALAPPDATA`, for `ghHostsPath` `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA`, and for `ghRepo` `GH_HOST` and `CLAUDE_CODE_REMOTE`. `platform` is `win32` on Windows, any other string elsewhere.
     - The noun reads no variable and touches no `$`, so it answers the same in every environment.
-  - The paths behind it are the kit's own and may change; the noun follows them, since each method only calls the export that names the path.
+  - The paths behind it are the kit's own and may change; the noun follows them, since each method only calls the export that names the path or the name.
   - One export is a contract of its own: a program no `$` reaches, such as a scheduled job outside any session, loads `tempDirOf(env, platform)` from `hooks/mods/markers.js` by path, through the kit's engine link, to find its marker folder.
     - That export's file, name and form are held like a noun method's; a change to any of them is a change to this contract.
   - The contract is `types/index.d.ts` (`Workkit`, `WorkkitEnv`, `WorkkitPlace`, `WorkkitSession`, `WorkkitPass`), named in `.claude-plugin/plugin.json` as `"types"`; `noun.js` types `workkit` from it.
   - A consumer lists `workkit@workkit` under `dependencies` in its own `plugin.json` and calls `await $.workkit.batchHomePath({ sessionId, env, platform })`.
     - The engine lays the contract into the consumer's `.claude-plugin/types/workkit/index.d.ts`; a consumer whose dependency is not installed or is off does not load.
-  - The noun stays on `$` in every folder and under `HOOK_DISABLE=1`: it only answers paths, and each consumer keeps its own switch.
+  - The noun stays on `$` in every folder and under `HOOK_DISABLE=1`: it only answers paths and names, and each consumer keeps its own switch.
 - **The parity suite.** A rule the thin shell must hold itself keeps a shell home beside the Node one, because the shell starts no Node to ask it.
   - For those, `test/hooks/twins.test.js` runs both on the same inputs and holds them to one answer:
     - the kit's hooks folder, the loop guard (`wk_githooks_kit`, `wk_githooks_kitlike` and `wk_githooks_spelled` in `workflow/githooks/hook.sh`, their Node halves in `workflow/lib/participation.js`);
@@ -626,6 +644,7 @@
   - `RELOAD_GUARD_ROOT` (the folder whose surfaces reload-guard reads, the plugin root by default);
   - `MANAGER_LADDER`, `MANAGER_USER_SETTINGS`, `MANAGER_DEBUG`, `MANAGER_CLOSE_EDITS`;
   - `CLAUDE_CODE_REMOTE` (the cloud session flag the setup pester reads);
+  - `GH_HOST`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA` (the hosts gh knows and its config folder, for `ghRepoSlug`, § Platforms);
   - and `PATH`, which `classic.SessionStart` sets again through `$.env.set` with the `git` shim's folder first.
   - `claude plugin validate .` lists them, with the twelve events (`engine.create` among them), every `$` call and the noun the module adds (`adds to $: workkit`).
   - Each folder the shell spelled (`TMPDIR`, `/tmp` when unset, `WORKFLOW_HOME`, `WORKFLOW_CLAUDE_HOME` and `HOME`) is read as the folder Git Bash means by it (`shellEnvOf` in `hooks/mods/markers.js`).
@@ -1244,7 +1263,7 @@
     - A deleted file is not the kit's wrapper either.
     - A nested package's suite is the root `test` script's job, never the gate's (spec § The proof).
 - The gate judges the repo the commit lands in, its git toplevel, however the command reached it (a `cd`, `git -C`, `sh -c`).
-  - It skips one with no origin (the `originless` fact).
+  - It skips one with no remote gh acts on (the `originless` fact, `ghRepoSlug` answering none).
   - A scratch or fixture repo is outside the pipeline, so its commit passes and says nothing.
   - A brand-new local repo gets the gate the moment it has a remote.
 - Check 6 is the proof: every issue the message closes must already carry a comment whose line starts `Proof:`.
@@ -1512,7 +1531,7 @@
   - elsewhere (a folder in no repo, a repo not on the kit), alone, where `sessionJudges` holds for the session's own project root (`reachJudges`): the proof, spec and findings gates keep the cwd's rule.
   - With neither root opted in it does not run.
 - It judges only a call that makes a new issue or pull request (`creates`) on a repo that is not the session's own:
-  - `gh issue create` and `gh pr create`, gh's alias `new` of either too, on the repo the shim resolved (`WORKKIT_GATE_REPO`: the last `--repo`, as gh reads a repeated one, an issue or pull request URL among the arguments, else the cwd's origin);
+  - `gh issue create` and `gh pr create`, gh's alias `new` of either too, on the repo the shim resolved (`WORKKIT_GATE_REPO`: the last `--repo`, as gh reads a repeated one, an issue or pull request URL among the arguments, else the cwd's remote gh takes, `ghRepoSlug`, § Platforms);
   - `gh issue transfer`, on its destination alone (`dest`), since the issue lands there as a new one: a transfer out of another repo into the session's own runs;
   - a `gh api` POST (its last `-X`/`--method`, as gh reads it) to exactly `repos/<o>/<n>/issues` or `repos/<o>/<n>/pulls` (`CREATE_PATH`), on that endpoint's repo; a path below either (a comment, a label, a merge) is no creation;
     - `CREATE_PATH` and the gate's two other endpoint patterns are built by `repoRoute` in `workflow/identity/argv.js`, the one home of the `repos/<owner>/<name>/` prefix, and its issues-or-pulls route `THREADS_ROUTE`.
@@ -1547,6 +1566,7 @@
     - a call that passed and then ended non-zero gets each line back (`giveBackReachPass(facts, slugs)`, `giveBack`, through `editPass`), as § `safety:owner-pass` rules; a pass it cannot write adds `reach-guard: the grant this new issue or pull request used on <slug> is lost, since <why>.` to the call's stderr;
     - the two grants below are checked first: a creation they cover uses no slug line, one held beside them included.
   - the repos pass holds `triage` or `checkpoint`: every repo in the verb's reach (`inReach` in `workflow/lib/reach.js`, the one home of the rule: the cwd's repo, else the session's own from a folder in no repo, each enabled roster repo still opted in, the home repo), since those steps file each entry on the repo it belongs to;
+    - the cwd's repo there is its origin, never the remote gh takes (`ghRepoSlug`): from a fork clone, a write to upstream is a write to someone else's repo, so it stays an ask;
   - the repos pass holds `ship`, or the ship pass covers the cwd's repo root (`shipCovers`): the repo of the folder the call runs in, the repo being shipped, since a ship's calls run from its root.
 - The refusal, on the call's stderr, exit 1, before the real `gh` runs: `reach-guard: BLOCKED this gh <verb> <sub> on <slug>: it makes a new issue or pull request on a repo other than this session's own (<own>), and the owner has not asked for one there in his current message.` (`gh issue create`, `gh issue transfer`, `gh pr create`, `gh api post`, `gh api graphql`).
   - Then: ``Ask the owner for his permission: record the ask with `workkit issue ask <slug> <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes in his next message, in any words, opens each ask it covers.`` A graphql creation names each repo not covered, joined `and`, and asks for each.
@@ -1587,7 +1607,8 @@
   - The view runs from the shim's cwd with a 600-second `timeoutMs`.
 - Fails open, out loud: a view `gh` cannot give (no `gh`, a non-zero exit, an answer that does not parse) lets the call go ahead, its line carried at the head of any block that follows, else on the call's stderr.
 - The flip to `status:qa` reads the records of the touched test files, once per call, in the repo the flip names, and runs no test.
-  - A flip on the cwd's own repo (the resolved repo is its origin, owner/name, any letter case) is checked in the cwd's repo.
+  - A flip on the cwd's own repo is checked in the cwd's repo: the resolved repo is its origin, or the repo gh acts on from it (`ghRepoSlug`, § Platforms), owner/name, any letter case.
+    - So a fork clone's flip on its upstream is checked in the clone, whose tree and records are the ones for the repo gh acts on from it.
   - One on another repo is checked in that repo's folder on this machine's roster. Its base, touched list and records are all keyed on that folder.
   - The roster read is `rosterPath` in `hooks/mods/optin.js`, the rule the `gh` shim's bot check reads the roster by too.
     - It takes the enabled entries of `~/.workkit/.repos.json` whose origin is that slug, any letter case.
@@ -1681,7 +1702,7 @@
 - Makes the off default of `findings.file` hold on the ship path.
   - A `gh issue create` whose title starts `review notes from` (the ship's review-notes issue, `skills/ship/SKILL.md` step 3.2b), letter case ignored, bounces while the setting reads anything but `true`.
   - The setting is `findingsOn` in `hooks/mods/settings.js`, read from the target repo's settings (`findingsRouteOf(facts, repo)`):
-    - the cwd's repo, its `.workkit/settings.json` over `~/.workkit/settings.json`, when the call's repo is the cwd's own or none;
+    - the cwd's repo, its `.workkit/settings.json` over `~/.workkit/settings.json`, when the call's repo is none or the cwd's own: its origin, or the repo gh acts on from it (`ghRepoSlug`, § Platforms), so a fork clone's create on its upstream reads the clone's settings;
     - else that repo's folder on this machine's roster (`rosterPath`), its `.workkit/settings.json` over `~/.workkit/settings.json`;
     - else (the home repo, or a repo on no roster) `~/.workkit/settings.json` alone.
     - So a review-notes create on a repo with filing off is held whatever the caller's repo says, and one on a repo with filing on passes from a caller whose filing is off.
@@ -1740,7 +1761,7 @@
   - A later fix round at qa proves red against that newer one, which holds the first round's edits and not the fix.
 - Only a claim of a new number replaces a stale snapshot; a re-claim of a recorded number keeps it.
 - The repo is the one the journal line names:
-  - the cwd's repo when the line's repo is its origin;
+  - the cwd's repo when the line's repo is its origin, or the repo gh acts on from it (`ghRepoSlug`, § Platforms), so a fork clone's claim on its upstream snapshots the clone;
   - otherwise another repo's folder on this machine's roster (`rosterPath` in `hooks/mods/optin.js`), as `safety:proof-guard` finds it.
   - A repo off the roster gets one notice and no snapshot.
 - Every line that claims or releases is one step, run in order.
@@ -1792,7 +1813,7 @@
   - It acts after a Bash call whose gh journal lines (read as `workflow:snapshot` reads them) record an issue `edit` adding any `status:` label.
   - It runs the engine's `public/mirror.js` with the issues that line named, from the root of the repo the line acts on.
   - The script reads each private issue's `Public:` line and makes the public issue's `status:` label the private one's, posting nothing.
-- The repo is the one the line names, as `workflow:snapshot` finds it: the cwd's when the line's repo is its origin, another repo's folder on this machine's roster (`rosterPath` in `hooks/mods/optin.js`) otherwise. A repo off the roster (the public repo itself among them) is no mirror.
+- The repo is the one the line names, as `workflow:snapshot` finds it: the cwd's when the line's repo is its origin or the repo gh acts on from it, another repo's folder on this machine's roster (`rosterPath` in `hooks/mods/optin.js`) otherwise. A repo off the roster (the public repo itself among them) is no mirror.
 - It acts only in a paired repo: one whose merged settings hold a `public` string (`rootSettings` in `hooks/mods/settings.js`, the repo's `.workkit/settings.json` over the machine's, the kit's default `null`). Everywhere else it calls nothing, and for a line adding no `status:` label it reads nothing either, returning before the roster.
 - A `gh` edit that failed leaves no journal line, so it mirrors nothing; the daily heal's `mirror.js --all` sweep catches a miss.
 - A mirror that fails, or a `public` key that is no slug, is one notice carrying the script's stderr, to Claude as context and to the owner as one `$.ui.log` line; never a block. A mirror that worked says nothing.
@@ -1881,7 +1902,7 @@
 - **Feed one, the journal**: the guard on the chain after a Bash call (`batchGuard` on `POST_BASH_GUARDS`), after `safety:script-write` and before `docs:state-check`.
   - Its events are the call's gh journal lines (`journalEvents(lines)`), by an `edit`'s first added `status:` label: `status:building` a claim; `status:backlog` or `status:blocked` a leave; `status:qa` or `status:complete` a park.
   - A `close` is a park too. Any other line is no event, a `status:inbox` or `status:specced` one among them.
-  - A line naming no repo is placed as its siblings place one (`placeLine` in `hooks/mods/optin.js`), its folder the call's when it names none, and takes that folder's origin.
+  - A line naming no repo is placed as its siblings place one (`placeLine` in `hooks/mods/optin.js`), its folder the call's when it names none, and takes the repo gh acts on from that folder (`ghRepoSlug`, § Platforms).
   - The guard hands the call's events to the program's `events` once, with the chain's session and the home root; the program moves the home plan under the lock.
   - Then the program catches the home plan up when it lists a park's issue, or a claim's issue it listed before the events (feed two): GitHub asked with no lock held, then the lock. Any other journal line asks GitHub nothing.
     - So a `status:building` on an issue of a waiting or complete batch sets it to `building` in the same call; one carrying `agent:ok` in a waiting batch beside other issues moves apart instead (feed two). A claim of an issue the plan did not list is placed with no read.

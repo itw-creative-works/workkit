@@ -115,12 +115,15 @@ usage: workkit <command> [args]
   ship items           list the open issues at qa then complete, each with
                        whether it carries its Proof: line
   ship commit          commit what is staged, the message read whole from
-                       stdin; git's hooks judge it as any commit
+                       stdin; git's hooks judge it as any commit, then run
+                       the repo's afterCommit hooks
   ship push            push the current branch to origin (its upstream set
-                       when it has none) and print the sha pushed
+                       when it has none), print the sha pushed, then run the
+                       repo's afterPush hooks
   ship release <x.y.z> [--keep N,M]
                        the release: the bump, the [Unreleased] move and the
-                       entry backfill, every check before any write
+                       entry backfill, every check and then the repo's
+                       beforeRelease hooks before any write
   ship watch <sha>     watch every CI run for a pushed sha and answer green or
                        red by exit code
   ship close <x.y.z|sha> <N>...
@@ -130,12 +133,21 @@ usage: workkit <command> [args]
                        earlier unreleased ones first), then run the repo's
                        afterRelease hooks; a caller with no release job, or no
                        release within the wait, is one line and exit 1
+  ship consumers       print, for the manager, the repo's version, its
+                       CHANGELOG entries and the opted-in repos on this
+                       machine's roster, each a consumer to bring in line;
+                       changes nothing, always exit 0
   ship plan            print which packages publish to npm, in which order,
                        and which are skipped and why; publishes nothing
   ship publish         publish that plan in order, asking npm first, stopping
-                       at the first failure, then the repo's afterPublish hooks
-  ship deploy          run the deploy script (else the release script), then
-                       the repo's afterDeploy hooks; never asks
+                       at the first failure; the repo's beforePublish hooks
+                       run before it publishes, its afterPublish hooks after
+  ship deploy          run the repo's beforeDeploy hooks, the deploy script
+                       (else the release script), then its afterDeploy hooks;
+                       never asks
+  ship end [<x.y.z>]   run the repo's afterShip hooks once every step of the
+                       ship ran, with the version it shipped (none on a ship
+                       with no bump)
   review covers        whether the full-panel review marker covers the
                        working diff: exit 0 covered, 1 stale
   review mark [full]   record that the review ran on this repo; full records

@@ -90,6 +90,17 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
   });
 });
 
+describe('proof-guard: a flip on the repo gh acts on from the folder', () => {
+  test('a fork clone with origin and upstream, the flip resolved to upstream: the record check runs in the folder, the touched file blocking', async () => {
+    const { dir, env } = world('qa-reads-fork-', { tracked: true });
+    for (const args of [['set-url', 'origin', 'https://github.com/me/fork.git'], ['add', 'upstream', 'https://github.com/acme/widgets.git']]) {
+      const ran = spawnSync('git', ['remote', ...args], { cwd: dir, encoding: 'utf8' });
+      assert.strictEqual(ran.status, 0, `git remote ${args.join(' ')}: ${ran.stderr}`);
+    }
+    assertBlocks(await flip(dir, env, undefined, 'acme/widgets'), ON_ROOT, 'upstream is the folder\'s own repo to gh, so its flip is judged here');
+  });
+});
+
 describe('proof-guard: a repo with no commit yet', () => {
   test('a staged and an untracked test file, no record: the qa flip is denied naming both, never a Fix git deny', async () => {
     const dir = unborn('qa-reads-unborn-', {

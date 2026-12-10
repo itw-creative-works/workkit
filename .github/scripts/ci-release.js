@@ -17,8 +17,9 @@ const {
   sayAs, writeErr, endOf, errLine,
 } = require('../../workflow/lib/say');
 const {
-  sectionBody, noSection, releaseCommits, isReleased, missingBefore, ReleaseViewError,
+  sectionBody, noSection, isReleased, missingBefore, ReleaseViewError,
 } = require('../../workflow/ship/cut');
+const { releaseCommits } = require('../../workflow/ship/release-commits');
 const { compareVersions } = require('../../workflow/ship/semver');
 const { listensTo, takesInput } = require('../../workflow/ship/triggers');
 

@@ -22,9 +22,15 @@
     "paths": ["AGENTS.md", "README.md", "docs/"]
   },
   "hooks": {
+    "beforeRelease": [],
     "afterRelease": [],
+    "beforePublish": [],
     "afterPublish": [],
+    "beforeDeploy": [],
     "afterDeploy": [],
+    "afterCommit": [],
+    "afterPush": [],
+    "afterShip": [],
     "ciSetup": [],
     "ciPostInstall": []
   },

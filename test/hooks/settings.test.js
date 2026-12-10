@@ -55,8 +55,19 @@ describe('settings: a key set in neither file', () => {
     const s = await view(world({}));
     assert.strictEqual(s.enabled, false, 'enabled');
     assert.strictEqual(s.findings.file, false, 'findings.file');
-    assert.deepStrictEqual(s.hooks.afterRelease, [], 'hooks.afterRelease');
-    assert.deepStrictEqual(s.hooks.afterDeploy, [], 'hooks.afterDeploy');
+    assert.deepStrictEqual(s.hooks, {
+      beforeRelease: [],
+      afterRelease: [],
+      beforePublish: [],
+      afterPublish: [],
+      beforeDeploy: [],
+      afterDeploy: [],
+      afterCommit: [],
+      afterPush: [],
+      afterShip: [],
+      ciSetup: [],
+      ciPostInstall: [],
+    }, 'an empty list for each of the nine ship events and the two CI events');
     assert.strictEqual(s.tests.budget, null, 'tests.budget');
     assert.strictEqual(s.public, null, 'public');
     assert.strictEqual(s.site.publish, null, 'site.publish');

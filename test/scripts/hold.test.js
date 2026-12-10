@@ -146,7 +146,7 @@ describe('suiteHold', () => {
     assert.strictEqual(ghCalls(gh).length, 0, 'gh never asked');
   });
 
-  test('no slug: a repo with no origin allows and says nothing, gh never asked', () => {
+  test('no slug: a repo with no remote allows and says nothing, gh never asked', () => {
     const w = world();
     run('git', ['remote', 'remove', 'origin'], { cwd: w.repo });
     const gh = makeGhStub({ lists: { repo: [building(7)] } });
@@ -154,6 +154,16 @@ describe('suiteHold', () => {
     assert.strictEqual(said.runs, true, `the run may go on, stderr: ${said.err}`);
     assert.strictEqual(said.err, '', 'nothing said');
     assert.strictEqual(ghCalls(gh).length, 0, 'gh never asked');
+  });
+
+  test('no origin but an upstream gh acts on: the building hold judges, refused with its one line', () => {
+    const w = world();
+    plantRecord(w.workflowHome, w.repo, OTHER_TREE);
+    run('git', ['remote', 'rename', 'origin', 'upstream'], { cwd: w.repo });
+    // Every list answered alike: the stub keys `lists` by the folder's origin, which this repo has none of.
+    const said = ask(w, TREE, makeGhStub({ list: [building(7), building(9)] }));
+    assert.strictEqual(said.runs, false, `refused, stderr: ${said.err}`);
+    assert.strictEqual(said.err, `${BUILDING_LINE}\n`, 'the one line');
   });
 
   test("a building list gh cannot answer: its one line naming gh's reason, and the run may go on", () => {

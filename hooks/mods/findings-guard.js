@@ -8,7 +8,7 @@
  */
 
 import { editPass, heldPass } from './markers.js';
-import { ghRepoIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
+import { callIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
 import { giveBack, holds, spend } from './owner-pass.js';
 import { findingsRoute, rootSettings, settingsOf } from './settings.js';
 import { lowered } from './text.js';
@@ -39,8 +39,8 @@ export function findingsVerdict({ steps, facts }) {
 
 /**
  * The findingsRoute answer for the repo a call files on, read from that
- * repo's settings: the cwd's repo (settingsOf) when `repo` is its own or
- * none; else the repo's roster folder (rosterPath), its settings over the
+ * repo's settings: the cwd's repo (settingsOf) when `repo` is its own (callIsHere);
+ * else the repo's roster folder (rosterPath), its settings over the
  * machine's; else the machine's alone (the home repo, a repo on no roster).
  * @param {{cwd: string, env: object, top: function, read: function, run: function, pluginRoot: string}} facts the call's facts (facts.js bashFacts)
  * @param {string} repo the call's repo, owner/name, '' for none
@@ -48,7 +48,7 @@ export function findingsVerdict({ steps, facts }) {
  */
 export async function findingsRouteOf(facts, repo) {
   const root = facts.cwd ? await facts.top(facts.cwd) : null;
-  if (!repo || (root && ghRepoIsHere(repo, await repoSlug(root, facts.run)))) return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
+  if (await callIsHere(repo, root, facts)) return findingsRoute(await settingsOf(facts.cwd, facts.env, facts));
   const folder = await rosterPath(repo, await rosterOf(facts.env, facts.read), facts.read, (dir) => repoSlug(dir, facts.run));
   return findingsRoute(await rootSettings(folder, facts.env, facts));
 }

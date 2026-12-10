@@ -14,7 +14,7 @@
 const path = require('path');
 const { parseEnv } = require('util');
 const { ioIn } = require('../lib/io');
-const { slugFromRemote } = require('../slug');
+const { slugFromGhRepo } = require('../slug');
 const { isCloud } = require('../lib/cloud');
 const {
   subAt, subOf, flagWord, flagRepo, flagOn, postsNothing, cloudServed, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
@@ -182,7 +182,7 @@ function classify(argv, repo = '') {
     if (/^[0-9]+$/.test(n) && !numbers.includes(n)) numbers.push(n);
   }
   const lastRepo = flags['--repo']?.at(-1);
-  const repoFlag = lastRepo ? slugFromRemote(`/${lastRepo}`) ?? '' : '';
+  const repoFlag = lastRepo ? slugFromGhRepo(lastRepo) ?? '' : '';
   const add = labelsOf(sub === 'create' ? flags['--label'] : flags['--add-label']);
   const remove = labelsOf(flags['--remove-label']);
   const reason = String(flags['--reason']?.at(-1) ?? '').toLowerCase().replace(/[\s_]+/g, ' ').trim();
@@ -190,7 +190,7 @@ function classify(argv, repo = '') {
   const labeled = sub === 'edit' || sub === 'create';
   const title = flags['--title']?.at(-1) ?? null;
   // `gh issue transfer <N> <destination>`: the destination is the positional after the issue.
-  const dest = verb === 'issue' && sub === 'transfer' && positionals[1] ? slugFromRemote(`/${positionals[1]}`) ?? '' : '';
+  const dest = verb === 'issue' && sub === 'transfer' && positionals[1] ? slugFromGhRepo(positionals[1]) ?? '' : '';
   const steps = numbers.map((number) => ({
     sub, number, add: labeled ? add : [], remove: labeled ? remove : [], ...(body && sub === 'edit' ? { body } : {}),
   }));

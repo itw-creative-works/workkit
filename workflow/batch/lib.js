@@ -15,7 +15,8 @@ const { writeWhole } = require('../lib/write');
 const { takeLock, dropLock } = require('../lib/lock');
 const { writeOut } = require('../lib/say');
 const { repoRoot } = require('../lib/git');
-const { repoSlug } = require('../lib/repo');
+const { ghRepoSlug } = require('../lib/repo');
+const { slugFromGhRepo } = require('../slug');
 const { home } = require('../lib/records');
 const { notParticipating, participatingRoot } = require('../lib/settings');
 const { SLUG_RE, boundedRead } = require('../public/lib');
@@ -107,32 +108,39 @@ const writePlan = (root, plan) => {
 };
 
 /**
- * An issue argument as `{ repo, number }`: `<n>` and `#<n>` are the repo of
- * <cwd>, `owner/name#<n>` that repo.
+ * An issue argument as `{ repo, number }`: `<n>` and `#<n>` the repo `here()`
+ * answers; `owner/name#<n>` that repo.
  * @param {string} arg
- * @param {string} cwd the verb's folder
+ * @param {() => string} here the repo a bare number reads from, '' for none
  * @returns {{repo: string, number: number}}
- * @throws {Error} an argument of neither form, or `<n>` in a folder whose repo has no origin
+ * @throws {Error} an argument of neither form, or `<n>` where neither GH_REPO nor a remote gh takes names a repo
  */
-const issueOf = (arg, cwd) => {
+const issueOf = (arg, here) => {
   const [, repo, number] = /^(?:(.+)#|#)?([0-9]+)$/.exec(arg) ?? [];
   if (!number || (repo !== undefined && !SLUG_RE.test(repo))) throw new Error(`${arg} is not an issue: use <n>, #<n> or owner/name#<n>`);
   if (repo) return { repo, number: Number(number) };
-  const here = repoSlug(cwd);
-  if (!here) throw new Error(`${arg} names no repo, and this folder is in no repo with an origin: use owner/name#<n>`);
-  return { repo: here, number: Number(number) };
+  const named = here();
+  if (!named) throw new Error(`${arg} names no repo, and neither GH_REPO nor this folder's remotes name one gh takes: use owner/name#<n>`);
+  return { repo: named, number: Number(number) };
 };
 
 /**
  * Every issue argument read (issueOf), or null after the first that does not
- * read, said through <say>.
+ * read, said through <say>. A bare number is the repo `gh issue view <n>` reads
+ * from the cwd: GH_REPO's (slugFromGhRepo), else the folder's (ghRepoSlug), read
+ * once for the call and only when a bare number asks.
  * @param {string[]} args
  * @param {(line: string) => void} say
  * @returns {Array<{repo: string, number: number}>|null}
  */
 const issuesOf = (args, say) => {
+  let here;
+  const hereOf = () => {
+    here ??= (process.env.GH_REPO ? slugFromGhRepo(process.env.GH_REPO) : ghRepoSlug(process.cwd(), process.env)) ?? '';
+    return here;
+  };
   try {
-    return args.map((arg) => issueOf(arg, process.cwd()));
+    return args.map((arg) => issueOf(arg, hereOf));
   } catch (err) {
     say(err.message);
     return null;

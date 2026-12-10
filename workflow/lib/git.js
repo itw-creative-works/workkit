@@ -1,7 +1,7 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
 // caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE } = require('../lib/git');
+// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE } = require('../lib/git');
 
 const { spawnSync } = require('./run');
 
@@ -54,6 +54,14 @@ const gitLine = (root, args) => {
  * @returns {string|null}
  */
 const headSha = (cwd) => gitLine(cwd, ['rev-parse', 'HEAD']);
+
+/**
+ * Whether the repo at `root` is a shallow clone, its history cut below some
+ * commit; false outside a repo.
+ * @param {string} root
+ * @returns {boolean}
+ */
+const isShallow = (root) => gitLine(root, ['rev-parse', '--is-shallow-repository']) === 'true';
 
 /**
  * The branch HEAD is on in the repo at `root`, or null for a detached HEAD or
@@ -133,5 +141,5 @@ const githubRepo = (root, ask = true) => {
 };
 
 module.exports = {
-  repoRoot, headSha, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE,
+  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE,
 };

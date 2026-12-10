@@ -419,6 +419,24 @@ describe('identity/gh: the bot\'s bookkeeping', () => {
     assertRan(runShim(world, byUrl), byUrl, 'ghs_othertoken', 'gh issue comment <url> from acme/rostered');
   });
 
+  test('a call naming no repo from a fork clone acts on its upstream remote, as gh does: gh issue comment gets upstream\'s token, not origin\'s', async () => {
+    const world = mkWorld();
+    const fork = mkOriginRepo(mkTmp('wk-gh-fork-'), 'https://github.com/acme/unrostered.git');
+    const added = spawnSync('git', ['remote', 'add', 'upstream', 'https://github.com/other/rostered.git'], { cwd: fork, encoding: 'utf8' });
+    assert.strictEqual(added.status, 0, added.stderr);
+    const comment = ['issue', 'comment', '1', '--body', 'x'];
+    assertRan(runShim(world, comment, { cwd: fork }), comment, 'ghs_othertoken', 'gh issue comment from a clone with origin and upstream');
+  });
+
+  test('a call naming no repo from a clone whose upstream is on a host gh does not know acts on origin, as gh does: gh issue comment gets origin\'s token', async () => {
+    const world = mkWorld();
+    const clone = mkOriginRepo(mkTmp('wk-gh-lab-'), 'https://github.com/other/rostered.git');
+    const added = spawnSync('git', ['remote', 'add', 'upstream', 'https://gitlab.com/acme/unrostered.git'], { cwd: clone, encoding: 'utf8' });
+    assert.strictEqual(added.status, 0, added.stderr);
+    const comment = ['issue', 'comment', '1', '--body', 'x'];
+    assertRan(runShim(world, comment, { cwd: clone }), comment, 'ghs_othertoken', 'gh issue comment from a clone with a gitlab.com upstream');
+  });
+
   test('a pull request URL after a boolean flag names the repo: gh pr review --approve <url> gets that repo\'s token, from any cwd', async () => {
     const world = mkWorld();
     const review = ['pr', 'review', '--approve', 'https://github.com/other/rostered/pull/3'];

@@ -1,26 +1,38 @@
 // Tests for workflow/ship/hooks.js, the library every ship command runs its
-// event's hooks through: `runHooks(root, event)` runs the commands the repo's
+// event's hooks through: `runHooks(root, event, version)` runs the commands the repo's
 // `.workkit/settings.json` declares under `hooks.<event>`, in order, from the
-// root, only where that file says `"enabled": true`. Each case calls it in a
+// root, only where that file says `"enabled": true`, each with the five
+// WORKKIT_* context variables. Each case calls it in a
 // child node, since the hooks share the caller's stdio, and each fixture command
 // leaves a mark on disk, so order, cwd and "the rest did not run" read from files.
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const { IS_WINDOWS, SYSTEM_PATH, homeEnv } = require('../lib/platform');
 const { enabledWith, lines } = require('../lib/ship-world');
+const { mkRepo } = require('../lib/git-repo');
 
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'ship', 'hooks.js');
 
-// Calls runHooks(root, event) and exits with what it returned; any return but 0 or 1 is exit 9.
+// The nine ship events, in the order the library lists them.
+const EVENTS = ['beforeRelease', 'afterRelease', 'beforePublish', 'afterPublish', 'beforeDeploy', 'afterDeploy', 'afterCommit', 'afterPush', 'afterShip'];
+
+// The context a hook runs with; SEES is a hook writing each as NAME=value, `<unset>` for one unset.
+const CONTEXT = ['WORKKIT_EVENT', 'WORKKIT_REPO', 'WORKKIT_VERSION', 'WORKKIT_TAG', 'WORKKIT_PREVIOUS_TAG'];
+const SEES = `printf '%s\\n' ${CONTEXT.map((v) => `"${v}=$\{${v}-<unset>}"`).join(' ')} >> context.txt`;
+const GITHUB_ORIGIN = 'https://github.com/acme/app.git';
+const SHALLOW = 'ship-hooks: this clone is shallow, so WORKKIT_PREVIOUS_TAG is unset; git fetch --unshallow gives the hooks the full history';
+
+// Calls runHooks(root, event, version) and exits with what it returned; any return but 0 or 1 is exit 9.
 const DRIVER = [
-  'const [lib, root, event] = process.argv.slice(1);',
-  'Promise.resolve(require(lib).runHooks(root, event))',
+  'const [lib, root, event, version] = process.argv.slice(1);',
+  'Promise.resolve(require(lib).runHooks(root, event, version))',
   '  .then((code) => process.exit(code === 0 || code === 1 ? code : 9));',
 ].join('\n');
 
@@ -40,14 +52,47 @@ const mkWorld = (settings) => {
     fs.mkdirSync(path.join(repo, WORKKIT_DIR), { recursive: true });
     fs.writeFileSync(path.join(repo, WORKKIT_DIR, 'settings.json'), typeof settings === 'string' ? settings : JSON.stringify(settings));
   }
-  const mark = (name) => {
-    const file = path.join(repo, name);
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-  };
-  return { dir, home, repo, sub: path.join(repo, 'sub'), mark };
+  return { dir, home, repo, sub: path.join(repo, 'sub'), mark: markIn(repo) };
 };
 
-const spawnDriver = (w, event, stdio, PATH, env = {}) => spawnSync(process.execPath, ['-e', DRIVER, LIB, w.repo, event], {
+/** Reads a file at the repo root, null when it is not there. */
+const markIn = (repo) => (name) => {
+  const file = path.join(repo, name);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+};
+
+/**
+ * mkWorld's shape as a git repo: `origin` its origin URL (the fixture's, on no
+ * GitHub, unless given), then one empty `chore(release): <version>` commit per
+ * `[version, body]`, `body` its message body or null: the walk reads messages only.
+ */
+const mkGitWorld = (settings, { origin = null, releases = [] } = {}) => {
+  const g = mkRepo('ship-hooks-git-', { 'sub/.keep': '' });
+  if (origin) g.git('remote', 'set-url', 'origin', origin);
+  g.write(`${WORKKIT_DIR}/settings.json`, typeof settings === 'string' ? settings : JSON.stringify(settings));
+  for (const [version, body] of releases) {
+    g.git('commit', '-q', '--allow-empty', '-m', `chore(release): ${version}`, ...(body === null ? [] : ['-m', body]));
+  }
+  return {
+    dir: g.dir, home: path.join(g.dir, 'home'), repo: g.repo, sub: path.join(g.repo, 'sub'), mark: markIn(g.repo),
+  };
+};
+
+/** The context each SEES hook wrote, as one object per run, each unset variable left out. */
+const contextsOf = (w) => {
+  const text = w.mark('context.txt');
+  if (text === null) return [];
+  const runs = [];
+  lines(text).forEach((line, i) => {
+    if (i % CONTEXT.length === 0) runs.push({});
+    const [name, ...rest] = line.split('=');
+    const value = rest.join('=');
+    if (value !== '<unset>') runs[runs.length - 1][name] = value;
+  });
+  return runs;
+};
+
+const spawnDriver = (w, event, stdio, PATH, env = {}, version = null) => spawnSync(process.execPath, ['-e', DRIVER, LIB, w.repo, event, ...(version ? [version] : [])], {
   cwd: w.sub,
   env: homeEnv(w.home, { ...env, PATH }),
   stdio,
@@ -55,13 +100,13 @@ const spawnDriver = (w, event, stdio, PATH, env = {}) => spawnSync(process.execP
   timeout: SPAWN_DEADLINE,
 });
 
-/** runHooks with stdout and stderr in one file: `all` is that file, in write order. */
-const run = (w, event = 'afterPublish', PATH = SYSTEM_PATH, env = {}) => {
+/** runHooks with stdout and stderr in one file: `all` is that file, in write order. `version` is runHooks' third argument. */
+const run = (w, event = 'afterPublish', PATH = SYSTEM_PATH, env = {}, version = null) => {
   const outFile = path.join(w.dir, 'output.log');
   const fd = fs.openSync(outFile, 'w');
   let res;
   try {
-    res = spawnDriver(w, event, ['ignore', fd, fd], PATH, env);
+    res = spawnDriver(w, event, ['ignore', fd, fd], PATH, env, version);
   } finally {
     fs.closeSync(fd);
   }
@@ -143,10 +188,10 @@ describe('ship hooks: an enabled repo', () => {
     }
   });
 
-  test('each of the three events runs its own hooks and no other event\'s', () => {
-    assert.deepStrictEqual([...require(LIB).EVENTS].sort(), ['afterDeploy', 'afterPublish', 'afterRelease'], 'the events');
-    const settings = enabledWith(Object.fromEntries(['afterRelease', 'afterPublish', 'afterDeploy'].map((e) => [e, [`echo ${e} >> ran.txt`]])));
-    for (const event of ['afterRelease', 'afterPublish', 'afterDeploy']) {
+  test('each of the nine ship events, in the library\'s order, runs its own hooks and no other event\'s', () => {
+    assert.deepStrictEqual([...require(LIB).EVENTS], EVENTS, 'the events, in order');
+    const settings = enabledWith(Object.fromEntries(EVENTS.map((e) => [e, [`echo ${e} >> ran.txt`]])));
+    for (const event of EVENTS) {
       const w = mkWorld(settings);
       const { code, all } = run(w, event);
       assert.strictEqual(code, 0, `${event}: 0, got: ${all}`);
@@ -159,7 +204,7 @@ describe('ship hooks: an enabled repo', () => {
       enabled: true,
       hooks: { ciSetup: [{ command: 'echo ci >> ci.txt' }], afterRelease: [{ command: 'echo afterRelease >> ran.txt' }] },
     };
-    for (const event of ['afterRelease', 'afterPublish', 'afterDeploy']) {
+    for (const event of EVENTS) {
       const w = mkWorld(settings);
       const { code, all } = run(w, event);
       assert.strictEqual(code, 0, `${event}: 0, got: ${all}`);
@@ -189,6 +234,78 @@ describe('ship hooks: an enabled repo', () => {
     assert.strictEqual(piped.code, 0, `0, got: ${piped.err}`);
     assert.strictEqual(piped.out, 'out-mark\n', 'stdout is the command\'s alone');
     assert.deepStrictEqual(lines(piped.err), ['ship-hooks: afterPublish [1/1] echo out-mark; echo err-mark >&2', 'err-mark'], 'the hooks line and the command\'s stderr on stderr');
+  });
+
+});
+
+describe('ship hooks: the context a hook runs with', () => {
+  test('a calling run\'s five values never reach a hook: it sees its own, and one with no value is unset, never empty', () => {
+    const OUTER = Object.fromEntries(CONTEXT.map((v) => [v, 'outer']));
+    const full = mkGitWorld(enabledWith({ afterRelease: [SEES] }), { origin: GITHUB_ORIGIN, releases: [['1.0.0', null], ['1.1.0', null]] });
+    const released = run(full, 'afterRelease', SYSTEM_PATH, OUTER, '1.1.0');
+    assert.strictEqual(released.code, 0, `afterRelease: 0, got: ${released.all}`);
+    assert.deepStrictEqual(contextsOf(full), [{
+      WORKKIT_EVENT: 'afterRelease', WORKKIT_REPO: 'acme/app', WORKKIT_VERSION: '1.1.0', WORKKIT_TAG: 'v1.1.0', WORKKIT_PREVIOUS_TAG: 'v1.0.0',
+    }], 'all five the run\'s own');
+    const bare = mkGitWorld(enabledWith({ afterCommit: [SEES] }));
+    const committed = run(bare, 'afterCommit', SYSTEM_PATH, OUTER);
+    assert.strictEqual(committed.code, 0, `afterCommit: 0, got: ${committed.all}`);
+    assert.deepStrictEqual(contextsOf(bare), [{ WORKKIT_EVENT: 'afterCommit' }], 'no version and no GitHub origin: the event alone, the other four unset');
+  });
+
+  test('every event: WORKKIT_EVENT is the event and WORKKIT_REPO the GitHub origin\'s owner/name', () => {
+    for (const event of EVENTS) {
+      const w = mkGitWorld(enabledWith({ [event]: [SEES] }), { origin: GITHUB_ORIGIN });
+      const { code, all } = run(w, event);
+      assert.strictEqual(code, 0, `${event}: 0, got: ${all}`);
+      assert.deepStrictEqual(contextsOf(w), [{ WORKKIT_EVENT: event, WORKKIT_REPO: 'acme/app' }], `${event}: its name and the repo`);
+    }
+  });
+
+  test('an origin on no GitHub, or a root in no git repo: WORKKIT_REPO unset', () => {
+    const worlds = {
+      'an origin on another host': mkGitWorld(enabledWith({ afterShip: [SEES] })),
+      'no git repo': mkWorld(enabledWith({ afterShip: [SEES] })),
+    };
+    for (const [name, w] of Object.entries(worlds)) {
+      const { code, all } = run(w, 'afterShip');
+      assert.strictEqual(code, 0, `${name}: 0, got: ${all}`);
+      assert.deepStrictEqual(contextsOf(w), [{ WORKKIT_EVENT: 'afterShip' }], `${name}: no WORKKIT_REPO`);
+    }
+  });
+
+  test('release commits 1.0.0, 1.1.0 carrying Release: none, and 1.2.0: the hooks for 1.2.0 see v1.0.0 as the previous tag', () => {
+    const w = mkGitWorld(enabledWith({ afterRelease: [SEES] }), { releases: [['1.0.0', null], ['1.1.0', 'Release: none'], ['1.2.0', null]] });
+    const { code, all } = run(w, 'afterRelease', SYSTEM_PATH, {}, '1.2.0');
+    assert.strictEqual(code, 0, `0, got: ${all}`);
+    assert.deepStrictEqual(contextsOf(w), [{
+      WORKKIT_EVENT: 'afterRelease', WORKKIT_VERSION: '1.2.0', WORKKIT_TAG: 'v1.2.0', WORKKIT_PREVIOUS_TAG: 'v1.0.0',
+    }], 'the Release: none commit passed over');
+    assert.ok(!lines(all).includes(SHALLOW), `a full history prints no shallow line, got: ${all}`);
+  });
+
+  test('a shallow clone holding no release commit: the shallow line once, WORKKIT_PREVIOUS_TAG unset', () => {
+    const g = mkRepo('ship-hooks-shallow-', { 'sub/.keep': '' });
+    g.git('commit', '-q', '--allow-empty', '-m', 'chore(release): 1.0.0');
+    g.git('commit', '-q', '--allow-empty', '-m', 'feat: work');
+    const clone = path.join(g.dir, 'clone');
+    g.git('clone', '-q', '--depth', '1', pathToFileURL(g.repo).href, clone);
+    fs.writeFileSync(path.join(clone, WORKKIT_DIR, 'settings.json'), enabledWith({ beforeRelease: [SEES] }));
+    const w = {
+      dir: g.dir, home: path.join(g.dir, 'home'), repo: clone, sub: path.join(clone, 'sub'), mark: markIn(clone),
+    };
+    const { code, all } = run(w, 'beforeRelease', SYSTEM_PATH, {}, '1.1.0');
+    assert.strictEqual(code, 0, `0, got: ${all}`);
+    assert.strictEqual(lines(all).filter((line) => line === SHALLOW).length, 1, `the shallow line once, got: ${all}`);
+    assert.deepStrictEqual(contextsOf(w), [{ WORKKIT_EVENT: 'beforeRelease', WORKKIT_VERSION: '1.1.0', WORKKIT_TAG: 'v1.1.0' }], 'no previous tag');
+  });
+
+  test('no release commit below the version: WORKKIT_PREVIOUS_TAG unset, the version and its tag set', () => {
+    const w = mkGitWorld(enabledWith({ beforeRelease: [SEES] }), { releases: [['1.2.0', null]] });
+    const { code, all } = run(w, 'beforeRelease', SYSTEM_PATH, {}, '1.2.0');
+    assert.strictEqual(code, 0, `0, got: ${all}`);
+    assert.deepStrictEqual(contextsOf(w), [{ WORKKIT_EVENT: 'beforeRelease', WORKKIT_VERSION: '1.2.0', WORKKIT_TAG: 'v1.2.0' }], 'a first release');
+    assert.ok(!lines(all).includes(SHALLOW), `a first release in a full clone prints no shallow line, got: ${all}`);
   });
 });
 
@@ -289,7 +406,7 @@ describe('ship hooks: a local-only entry', () => {
   });
 
   test('in a cloud session a local entry is skipped with its line, and the entries after it still run, for every event', () => {
-    for (const event of ['afterRelease', 'afterPublish', 'afterDeploy']) {
+    for (const event of EVENTS) {
       const w = mkWorld(enabledEntries(event, [
         { command: 'echo one >> order.txt' },
         { command: 'echo local >> order.txt', local: true },

@@ -465,6 +465,62 @@ describe('ship publish: the afterPublish hooks', () => {
   });
 });
 
+describe('ship publish: the beforePublish hooks, and the version the hooks see', () => {
+  // A hook noting the version it sees beside the repo, where the fake npm reads it back from the repo root.
+  const NOTE_VERSION = 'echo "$WORKKIT_VERSION" >> ../hook.txt';
+  const SEEN = '../hook.txt';
+
+  /** The package repo `spec` committed, enabled, with `hooks` (an event to its commands). */
+  const withHooks = (spec, hooks) => mkPackagesRepo(spec, { [`${WORKKIT_DIR}/settings.json`]: enabledWith(hooks) });
+  const hookMarks = (w) => {
+    const file = path.join(w.dir, 'hook.txt');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  };
+
+  test('a plan whose first package npm lacks: the hook runs once, before the first npm publish, seeing the tree\'s version', () => {
+    const w = withHooks(SPEC, { beforePublish: [NOTE_VERSION] });
+    const stub = makeNpmStub({ taken: ['@s/a@0.5.0'], read: [SEEN] });
+    const { code, stderr } = runPublish(w.repo, stub, w.env);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    const seen = publishes(stub).map((r) => r.text[SEEN]);
+    assert.deepStrictEqual(seen, ['0.5.0\n', '0.5.0\n'], 'each npm publish found the one mark already there');
+    assert.strictEqual(hookMarks(w), '0.5.0\n', 'the hook ran once');
+    cleanup(w.dir);
+    cleanup(stub.dir);
+  });
+
+  test('every package already on npm: no beforePublish hook runs', () => {
+    const w = withHooks(SPEC, { beforePublish: [NOTE_VERSION] });
+    const stub = makeNpmStub({ taken: ['@s/a@0.5.0', '@s/b@0.5.0', '@s/c@0.5.0'] });
+    const { code, stderr } = runPublish(w.repo, stub, w.env);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.strictEqual(hookMarks(w), null, 'no hook ran');
+    cleanup(w.dir);
+    cleanup(stub.dir);
+  });
+
+  test('a beforePublish hook exiting 1: nothing publishes, its line, exit 1', () => {
+    const w = withHooks({ root: pub('widget', '2.1.0') }, { beforePublish: ['exit 1'] });
+    const stub = makeNpmStub();
+    const { code, stderr } = runPublish(w.repo, stub, w.env);
+    assert.strictEqual(code, 1, `exit 1, stderr: ${stderr}`);
+    assert.ok(stderr.endsWith('publish-plan: a beforePublish hook failed; nothing was published.\n'), `the line, got: ${stderr}`);
+    assert.deepStrictEqual(publishes(stub), [], 'npm publish never ran');
+    cleanup(w.dir);
+    cleanup(stub.dir);
+  });
+
+  test('a repo at 2.0.0: an afterPublish hook sees WORKKIT_VERSION=2.0.0', () => {
+    const w = withHooks({ root: pub('widget', '2.0.0') }, { afterPublish: [NOTE_VERSION] });
+    const stub = makeNpmStub();
+    const { code, stderr } = runPublish(w.repo, stub, w.env);
+    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
+    assert.strictEqual(hookMarks(w), '2.0.0\n', 'the tree\'s version');
+    cleanup(w.dir);
+    cleanup(stub.dir);
+  });
+});
+
 describe('ship publish: what HEAD holds, never the folder', () => {
   test('a folder equal to HEAD publishes in place, with no copy line', () => {
     const w = widgetRepo();

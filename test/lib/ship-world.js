@@ -1,9 +1,11 @@
 // The ship commands' world: a committed repo whose `.workkit/settings.json`
 // turns workkit on and declares hooks, and `node workflow/ship/<name>.js` run
 // under a scratch home with only node and the system tools on PATH. Consumers:
-// test/scripts/ship-cut, ship-deploy, ship-commit, ship-push, ship-close and
-// githooks, ship-commit, ship-push and ship-close its `OPT_OUTS` too; ship-hooks,
-// publish-plan and ci-scripts its `enabledWith`, ship-hooks its `lines`.
+// test/scripts/ship-cut, ship-deploy, ship-commit, ship-push, ship-close, ship-end and
+// githooks, ship-commit, ship-push, ship-close and ship-end its `OPT_OUTS` too;
+// ship-commit, ship-push and ship-end its `versionSeen` and `withOuterVersion`, ship-deploy its
+// `versionSeen`; ship-hooks,
+// publish-plan, release and ci-scripts its `enabledWith`, ship-hooks its `lines`.
 
 const fs = require('fs');
 const path = require('path');
@@ -62,6 +64,14 @@ const runShip = (g, name, args = [], { cwd = g.repo, binDirs = [], input = '' } 
 
 const lines = (text) => text.split('\n').filter(Boolean);
 
+/** A hook noting the three version variables to the world's order file, `<unset>` for each unset. */
+const versionSeen = (g) => g.note('"${WORKKIT_VERSION-<unset>} ${WORKKIT_TAG-<unset>} ${WORKKIT_PREVIOUS_TAG-<unset>}"');
+
+/** The same world run with an outer value for each version variable, which no hook should see. */
+const withOuterVersion = (g) => ({
+  ...g, env: { ...g.env, WORKKIT_VERSION: '9.9.9', WORKKIT_TAG: 'v9.9.9', WORKKIT_PREVIOUS_TAG: 'v9.9.8' },
+});
+
 // The two repos that have not opted in, each a step committing it onto a ship
 // world: no `.workkit/settings.json`, and one saying `"enabled": false`.
 const OPT_OUTS = [
@@ -76,5 +86,5 @@ const OPT_OUTS = [
 }]);
 
 module.exports = {
-  enabledWith, mkShipRepo, runShip, lines, OPT_OUTS,
+  enabledWith, mkShipRepo, runShip, lines, OPT_OUTS, versionSeen, withOuterVersion,
 };

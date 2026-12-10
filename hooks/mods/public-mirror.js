@@ -9,7 +9,7 @@
 
 import { engineDirOf } from './log.js';
 import { onIssue } from './markers.js';
-import { placeLine, repoSlug, rosterOf } from './optin.js';
+import { placeLine, rosterOf } from './optin.js';
 import { rootSettings } from './settings.js';
 import { LONG_RUN_MS } from './suite.js';
 
@@ -33,7 +33,7 @@ export function publicMirrorPlan({ lines, cwd }) {
 // The root of the repo a step acted on (its folder, or the repo's roster
 // folder), when that repo's settings pair it with a public one; else null.
 async function pairedRoot(step, facts, roster) {
-  const placed = await placeLine(step, { roster, slugOf: (dir) => repoSlug(dir, facts.run), read: facts.read });
+  const placed = await placeLine(step, { ...facts, roster });
   const root = placed.dir ? await facts.top(placed.dir) : null;
   if (!root) return null;
   const repo = (await rootSettings(root, facts.env, facts)).public;

@@ -11,7 +11,7 @@
 import { stageList } from './gh.js';
 import { cacheDirOf, engineDirOf } from './log.js';
 import { onIssue, sha1Hex } from './markers.js';
-import { placeLine, repoSlug, rosterOf } from './optin.js';
+import { placeLine, rosterOf } from './optin.js';
 import { issuesAt } from './proof.js';
 import { LONG_RUN_MS } from './suite.js';
 
@@ -49,10 +49,10 @@ const releases = (line) => onIssue(line)
  * the repo), drop (a release GitHub says left nothing building or at qa), or
  * a note for a line naming a repo off the roster. A release that leaves an
  * issue building or at qa is no step.
- * @param {{lines: object[], cwd: string, roster: object|null, slugOf: function, read: function, building: function}} facts
+ * @param {{lines: object[], cwd: string, roster: object|null, run: function, read: function, env: object, pluginRoot: string, building: function}} facts
  *   the journal lines the call wrote (journalLines in markers.js), the session's folder, the parsed .repos.json,
- *   `slugOf(dir)` async a folder's origin slug, `read(path)` async a file's text or null (rosterPath), `building(dir,
- *   repo)` async gh's status:building list there, its status:qa list when none is building, null when unread
+ *   the reads placeLine takes (`run` and `read(path)`, a file's text or null, async), `building(dir, repo)` async gh's
+ *   status:building list there, its status:qa list when none is building, null when unread
  * @returns {Promise<Array<{take: string, issues: string[], repo: string}|{drop: string, repo: string}|{note: string}>>}
  */
 export async function snapshotPlan(facts) {
@@ -130,8 +130,10 @@ export async function snapshotGuard(facts) {
     lines: facts.lines,
     cwd: facts.cwd,
     roster: await rosterOf(facts.env, facts.read),
-    slugOf: (dir) => repoSlug(dir, facts.run),
+    run: facts.run,
     read: facts.read,
+    env: facts.env,
+    pluginRoot: facts.pluginRoot,
     // A release with no snapshot there has nothing to drop, so GitHub is not asked.
     building: async (dir, repo) => {
       const root = await facts.top(dir);

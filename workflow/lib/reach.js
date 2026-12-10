@@ -17,6 +17,7 @@ const { configSlugSync, ghRepoIsHere } = require('../../hooks/mods/optin.js');
  * @returns {boolean|null} null when the roster does not parse and <slug> is neither <root>'s nor the home repo's
  */
 const inReach = (slug, root) => {
+  // The origin, never the remote gh takes (ghRepoSlug): from a fork clone, upstream is someone else's repo.
   if (ghRepoIsHere(slug, repoSlug(root)) || ghRepoIsHere(slug, homeSlug(userDir()))) return true;
   const roots = rosterRoots();
   if (roots === null) return null;

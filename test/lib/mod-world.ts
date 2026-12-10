@@ -120,8 +120,8 @@ const commitGit = (args: string[], git: any) => {
  * argv and init), `fsOps` (each fs read and write, in order, a write with `runs`, the count of `calls` before it), `logs`
  * ($.ui.log lines), `spawned` (what reached the spawn), `reached` (each classic event past the module), `messages`
  * ($.session.messages(), `opts.messages`: `row` rows). `opts.links`: link to target, every read goes through it, a resolving
- * stat answers `realPath`. `opts.origins`: a root's origin url, null for none; `opts.npm`: `{ taken, known }` or `offline`;
- * `opts.releases`: `{ tags }` or `offline`; `opts.treeId`. `opts.status`, `opts.diff`: a root's `git status --porcelain` and
+ * stat answers `realPath`. `opts.origins`: a root's origin url, null for none; `opts.remotes`: its other `remote.` config lines;
+ * `opts.npm`: `{ taken, known }` or `offline`; `opts.releases`: `{ tags }` or `offline`; `opts.treeId`. `opts.status`, `opts.diff`: a root's `git status --porcelain` and
  * `git diff HEAD` text; `opts.ignored`: the paths `git check-ignore` answers for, one ending in `/` a whole folder. `opts.git`,
  * `opts.scriptShell`, `opts.rewrite`: the commit reads (`commitGit`, the npm branch). `opts.dirs`: folders that exist with
  * nothing in them; a run whose `cwd` is no folder the world holds (PLAIN and the session folder always are) does not start,
@@ -166,6 +166,7 @@ export const mkWorld = (on: any, opts: any = {}) => {
     diffs: Object.fromEntries(Object.entries(opts.diff || {}).map(([r, t]) => [norm(r, '/'), t])),
     ignored: (opts.ignored || []).map((p: string) => ({ path: norm(p, '/'), folder: p.endsWith('/') })),
     origins: Object.fromEntries(Object.keys(repos).map((root) => [root, `https://github.com/acme/${root.split('/').pop()}.git`])),
+    remotes: Object.fromEntries(Object.entries(opts.remotes || {}).map(([r, t]) => [norm(r, '/'), t])),
     lint: opts.lint ?? { exitCode: 0, stdout: '', stderr: '' },
     git: { staged: [], changed: [], added: [], deleted: [], headTime: Math.floor(now / 1000) - 60, blobs: {}, indexTree: opts.treeId ?? 'a'.repeat(40), ...(opts.git || {}) },
     standards: { state: 'enabled', inCache: { exitCode: 0, stdout: 'no\n', stderr: '' }, heal: { exitCode: 0, stdout: '', stderr: '' }, update: { exitCode: 0, stdout: '', stderr: '' }, ...(opts.standards || {}) },
@@ -301,6 +302,12 @@ export const mkWorld = (on: any, opts: any = {}) => {
       if (rest[0] === 'remote' && rest[1] === 'get-url' && rest[2] === 'origin') {
         const url = world.origins[root]
         return url ? ok(`${url}\n`) : ok('', "error: No such remote 'origin'\n", 2)
+      }
+      // The remotes gh picks from: the origin's url, then the root's `opts.remotes` lines; none exits 1, as git's does.
+      if (rest[0] === 'config' && rest[1] === '--get-regexp') {
+        const url = world.origins[root]
+        const lines = `${url ? `remote.origin.url ${url}\n` : ''}${world.remotes[root] ?? ''}`
+        return lines ? ok(lines) : ok('', '', 1)
       }
       if (rest[0] === 'status' && rest.some((a) => a.startsWith('--porcelain'))) return ok(world.status[root] ?? '')
       if (rest[0] === 'diff' && rest.includes('HEAD') && !rest.some((a) => /^--(cached|staged|name-only|name-status|stat)$/.test(a))) return ok(world.diffs[root] ?? '')

@@ -10,7 +10,7 @@ import { contextLine, journalEvents, planOf, planPath, stopNote } from './batch.
 import { rootOptedIn } from './gate.js';
 import { engineDirOf, userDirOf } from './log.js';
 import { batchFreshPath, batchHomePath, writeOrSay } from './markers.js';
-import { placeLine, repoSlug, rosterOf } from './optin.js';
+import { ghRepoSlug, placeLine, rosterOf } from './optin.js';
 import { READER_LIMIT_MS } from './owner-reader.js';
 import { LONG_RUN_MS } from './suite.js';
 import { stopContinued } from './turn.js';
@@ -144,16 +144,16 @@ export async function batchStopGather(io, e, root) {
 
 // Each journal line placed as the sibling guards place one (placeLine), its
 // folder the call's when it names none. The feed needs the repo alone: a line
-// naming none takes its folder's origin, each folder asked once.
+// naming none takes the repo gh acts on from its folder, each folder asked once.
 async function withRepos(facts, roster) {
   const asked = new Map();
-  const slugOf = (dir) => {
-    if (!asked.has(dir)) asked.set(dir, repoSlug(dir, facts.run));
+  const ghSlugOf = (dir) => {
+    if (!asked.has(dir)) asked.set(dir, ghRepoSlug(dir, facts));
     return asked.get(dir);
   };
   return Promise.all(facts.lines.map(async (line) => {
-    const placed = await placeLine({ dir: line.cwd || facts.cwd, repo: line.repo }, { roster, slugOf, read: facts.read });
-    return placed.repo || !placed.dir ? line : { ...line, repo: await slugOf(placed.dir) };
+    const placed = await placeLine({ dir: line.cwd || facts.cwd, repo: line.repo }, { ...facts, roster });
+    return placed.repo || !placed.dir ? line : { ...line, repo: await ghSlugOf(placed.dir) };
   }));
 }
 

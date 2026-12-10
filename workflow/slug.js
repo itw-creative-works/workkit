@@ -1,7 +1,7 @@
 // workflow/slug.js: what a repo is called, for the engine. hooks/mods/slug.js is
 // the hooks module's copy, shape for shape: change both together. It requires
 // nothing, so the engine stays self-contained.
-// Usage: const { slugFromRemote, splitRepo } = require('./slug');
+// Usage: const { slugFromRemote, slugFromGhRepo, ghHostsOf, ghDefaultRepo, splitRepo } = require('./slug');
 
 /**
  * `owner/repo` from a git remote URL, in either form git writes.
@@ -21,6 +21,78 @@ const slugFromRemote = (url) => {
 };
 
 /**
+ * `owner/repo` from a repo as gh takes one (`--repo`, GH_REPO): `owner/repo`,
+ * `host/owner/repo` or a remote URL; null when it names none.
+ * @param {string} name
+ * @returns {string|null}
+ */
+// The leading slash lets a bare owner/repo through the remote rule's path match.
+const slugFromGhRepo = (name) => (name ? slugFromRemote(`/${name}`) : null);
+
+// gh's rank of a remote by its name, any letter case: these first, in this order, then the rest by name.
+const GH_REMOTE_RANK = ['upstream', 'github', 'origin'];
+
+// The host gh always knows; gh reads every `*.github.com` (ssh.github.com among them) as it.
+const GITHUB_HOST = 'github.com';
+
+/**
+ * The host of a remote URL, lowercased, as gh reads it: `https://` or `ssh://` (a user and a
+ * port dropped), or the SSH shorthand `[user@]host:path`; null for a local path.
+ * @param {string|undefined} url
+ * @returns {string|null}
+ */
+const remoteHost = (url) => {
+  const trimmed = (url ?? '').trim();
+  // A one-letter host is a Windows drive letter, never a shorthand.
+  const m = trimmed.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^:/]+)/i) ?? trimmed.match(/^(?:[^@/:\\]*@)?([^@/:\\]{2,}):/);
+  if (!m) return null;
+  const host = m[1].toLowerCase();
+  return host.endsWith(`.${GITHUB_HOST}`) ? GITHUB_HOST : host;
+};
+
+/**
+ * The hosts gh resolves a repo's remotes on, lowercased, once each: GH_HOST alone when set, since
+ * gh then takes only a remote on it; else github.com and each top-level key of its hosts.yml text.
+ * @param {string|null} text hosts.yml's text, null when there is none
+ * @param {string} [ghHost] GH_HOST
+ * @returns {string[]}
+ */
+const ghHostsOf = (text, ghHost) => {
+  if (ghHost?.trim()) return [ghHost.trim().toLowerCase()];
+  const keys = (text ?? '').split(/\r?\n/).map((line) => line.match(/^([^\s#][^:]*):/)?.[1]);
+  return [...new Set([GITHUB_HOST, ...keys].filter(Boolean).map((host) => host.trim().toLowerCase()))];
+};
+
+/**
+ * `owner/repo` a gh call naming no repo acts on, picked from the remotes as gh picks it: of
+ * the remotes on a host gh knows (every remote when none is), the one whose `gh-resolved` is
+ * set (`base` its own url, any other value an `owner/repo`), else the first by name,
+ * `upstream`, `github`, `origin` (any letter case), then the rest in name order.
+ * @param {string|null} remotes the stdout of `git config --get-regexp ^remote\.`
+ * @param {string[]|null} hosts the hosts gh resolves remotes on (ghHostsOf), any letter case; null counts every remote
+ * @returns {string|null} null when no remote names a repo
+ */
+const ghDefaultRepo = (remotes, hosts) => {
+  const byName = new Map();
+  for (const line of (remotes ?? '').split(/\r?\n/)) {
+    const m = line.match(/^remote\.(\S+)\.(url|gh-resolved) (.*)$/);
+    if (!m) continue;
+    const remote = byName.get(m[1]) ?? {};
+    remote[m[2]] ??= m[3];
+    byName.set(m[1], remote);
+  }
+  const rank = (name) => (GH_REMOTE_RANK.includes(name.toLowerCase()) ? GH_REMOTE_RANK.indexOf(name.toLowerCase()) : GH_REMOTE_RANK.length);
+  const byRank = ([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : Number(a > b));
+  const known = (remote) => hosts === null || hosts.some((host) => host.toLowerCase() === remoteHost(remote.url));
+  const all = [...byName].sort(byRank).map(([, remote]) => remote);
+  // None on a known host (an ssh alias gh resolves and the kit cannot): gh refuses, so every remote counts.
+  const ranked = all.some(known) ? all.filter(known) : all;
+  const resolved = ranked.find((remote) => remote['gh-resolved']);
+  if (resolved) return resolved['gh-resolved'] === 'base' ? slugFromRemote(resolved.url) : slugFromGhRepo(resolved['gh-resolved']);
+  return ranked.map((remote) => slugFromRemote(remote.url)).find(Boolean) ?? null;
+};
+
+/**
  * `owner/name` split into its two parts, or a throw: a repo in any other shape
  * is a caller's bug.
  * @param {string} repo
@@ -32,4 +104,6 @@ const splitRepo = (repo) => {
   return { owner: m[1], name: m[2] };
 };
 
-module.exports = { slugFromRemote, splitRepo };
+module.exports = {
+  slugFromRemote, slugFromGhRepo, ghHostsOf, ghDefaultRepo, splitRepo,
+};

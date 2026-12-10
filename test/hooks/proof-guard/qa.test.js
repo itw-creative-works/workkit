@@ -96,7 +96,8 @@ describe('proof-guard: the park stands down out loud', () => {
     const files = { '/w/other/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/other.git\n' };
     const over = {
       repo: 'Acme/Other',
-      slugOf: async () => 'acme/here',
+      // The cwd's origin is acme/here, and git lists no remote config beyond it.
+      run: async (argv) => (argv.includes('get-url') ? { exitCode: 0, stdout: 'https://github.com/acme/here.git\n' } : { exitCode: 1, stdout: '' }),
       roster: { repos: { '/w/other': 'enabled' } },
       read: async (p) => files[p] ?? null,
       toplevel: async () => null,

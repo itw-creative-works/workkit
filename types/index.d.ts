@@ -1,8 +1,8 @@
 /**
  * The contract of the `workkit` noun the kit adds to `$` at engine.create
  * (hooks/mods/noun.js): the paths of the kit's session markers, a repo's batch
- * plan, the kit's temp folder, the ship pass's `shipped ` prefix and the
- * session file's path from the repo root, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
+ * plan, the kit's temp folder, the ship pass's `shipped ` prefix, the
+ * session file's path from the repo root, gh's hosts file and the repo a gh call acts on, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
  * `dependencies` gets this file laid into its `.claude-plugin/types/workkit/`.
  */
 
@@ -18,6 +18,11 @@ export type WorkkitEnv = {
   TMP?: string;
   TEMP?: string;
   LOCALAPPDATA?: string;
+  GH_CONFIG_DIR?: string;
+  XDG_CONFIG_HOME?: string;
+  APPDATA?: string;
+  GH_HOST?: string;
+  CLAUDE_CODE_REMOTE?: string;
 };
 
 /**
@@ -37,7 +42,7 @@ export type WorkkitSession = WorkkitPlace & {
 /** An owner pass a reader outside the kit may find. */
 export type WorkkitPass = 'findings' | 'ship';
 
-/** The noun: every method one plain-data argument and a string answer. */
+/** The noun: every method one plain-data argument and a string answer (`ghRepo` also null). */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
   tempDir: (input: WorkkitPlace) => Promise<string>;
@@ -53,6 +58,16 @@ export type Workkit = {
   shippedPrefix: () => Promise<string>;
   /** The session file's path from the repo root: the agents' session queue. */
   sessionFile: () => Promise<string>;
+  /** gh's hosts file, whose text `ghRepo` takes: in GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on Windows APPDATA/GitHub CLI, else the home's .config/gh. */
+  ghHostsPath: (input: WorkkitPlace) => Promise<string>;
+  /**
+   * The `owner/repo` a gh call acts on, in gh's own order: `named` (GH_REPO, `--repo`) when given, else from
+   * `remotes` (the stdout of `git config --get-regexp ^remote\.`) the remote gh takes, counting only a remote on a host
+   * gh knows, as the gh shim does: `env.GH_HOST` alone when set, else github.com and each host `hostsText`
+   * (the text of the file at `ghHostsPath`, null when there is none) names; every host when `env.CLAUDE_CODE_REMOTE`
+   * is `true`, a cloud session, whose origin is its proxy's. Null when none names a repo.
+   */
+  ghRepo: (input: { named: string | null; remotes: string | null; hostsText: string | null; env: WorkkitEnv }) => Promise<string | null>;
 };
 
 declare module 'claude-code' {

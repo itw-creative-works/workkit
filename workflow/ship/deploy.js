@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The ship's deploy: the root package.json's `deploy` script, else its
-// `release` script, then the repo's afterDeploy hooks (hooks.js). It never asks:
+// The ship's deploy: the repo's beforeDeploy hooks (hooks.js), the root
+// package.json's `deploy` script, else its `release` script, then its afterDeploy hooks. It never asks:
 // the owner's yes is the ship skill's. Every line of its own is `ship-deploy:` on stderr.
 //
 // Run from inside the repo:
@@ -11,6 +11,7 @@ const path = require('path');
 const { repoRoot } = require('../lib/git');
 const { spawnSync } = require('../lib/run');
 const { runHooks } = require('./hooks');
+const { treeVersion } = require('./release');
 const { sayAs, endOf } = require('../lib/say');
 
 const say = sayAs('ship-deploy');
@@ -53,13 +54,18 @@ const main = (argv) => {
     return 0;
   }
 
+  const version = treeVersion(root);
+  if (runHooks(root, 'beforeDeploy', version) !== 0) {
+    say('a beforeDeploy hook failed, so nothing was deployed');
+    return 1;
+  }
   const res = spawnSync('npm', ['run', name], { cwd: root, stdio: 'inherit' });
   if (res.status !== 0) {
     say(`npm run ${name} ${endOf(res)}`);
     return 1;
   }
 
-  if (runHooks(root, 'afterDeploy') === 0) return 0;
+  if (runHooks(root, 'afterDeploy', version) === 0) return 0;
   say('the deploy ran; an afterDeploy hook failed');
   return 1;
 };

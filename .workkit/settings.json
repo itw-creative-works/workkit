@@ -6,5 +6,8 @@
   },
   "ci": {
     "windows": true
+  },
+  "hooks": {
+    "afterRelease": [{ "command": "workkit ship consumers" }]
   }
 }

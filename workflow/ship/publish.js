@@ -2,8 +2,8 @@
 /* eslint-disable no-console */
 // The ship's publish: the plan plan.js prints, then each `publish` line in plan
 // order, asking npm first and stopping at the first failure (the rules and the
-// lines: `skills/ship/SKILL.md` Step 5); a run that published runs the repo's
-// afterPublish hooks (hooks.js). It publishes what HEAD holds: a folder that
+// lines: `skills/ship/SKILL.md` Step 5); the repo's beforePublish hooks (hooks.js)
+// run before its first publish, its afterPublish hooks after a run that published. It publishes what HEAD holds: a folder that
 // differs from HEAD publishes from a copy of HEAD, never from the folder.
 //
 // Run from the repo root:
@@ -14,6 +14,7 @@ const path = require('path');
 const { rootArg, report, npmEnd } = require('./plan');
 const { spawnSync } = require('../lib/run');
 const { runHooks } = require('./hooks');
+const { treeVersion } = require('./release');
 const { repoRoot, headSha, gitIn } = require('../lib/git');
 const { errLine } = require('../lib/say');
 const { proofBase, proofDir } = require('../lib/proof-dir');
@@ -42,15 +43,21 @@ const onRegistry = (root, { name, version }) => {
 
 /**
  * Publish the plan's `publish` lines in order from `root`; the first failure
- * stops the run, and a run that published at least one package ends on the
- * afterPublish hooks of `hooksAt`.
+ * stops the run. The beforePublish hooks of `hooksAt` run once, before the first
+ * package npm lacks, and a run that published at least one package ends on its
+ * afterPublish hooks, each with the version of the tree at `root` (treeVersion).
  */
 const publishAll = (root, result, hooksAt) => {
+  const version = treeVersion(root);
   let published = 0;
   for (const [i, p] of result.publish.entries()) {
     if (onRegistry(root, p)) {
       console.log(`skipped ${p.name} ${p.version} already on npm`);
       continue;
+    }
+    if (published === 0 && runHooks(hooksAt, 'beforePublish', version) !== 0) {
+      console.error('publish-plan: a beforePublish hook failed; nothing was published.');
+      return 1;
     }
     const args = ['publish'];
     if (result.workspaces) args.push(`--workspace=${p.name}`);
@@ -68,7 +75,7 @@ const publishAll = (root, result, hooksAt) => {
     if (result.publish.length > 0) console.log('nothing to publish: every package is already on npm at its version');
     return 0;
   }
-  if (runHooks(hooksAt, 'afterPublish') === 0) return 0;
+  if (runHooks(hooksAt, 'afterPublish', version) === 0) return 0;
   console.error(`publish-plan: ${published} published; an afterPublish hook failed.`);
   return 1;
 };

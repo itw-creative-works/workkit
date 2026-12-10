@@ -11,8 +11,9 @@ const {
   describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
-  spawnSync, execFileSync, joinPath, NODE_DIR, SYSTEM_PATH,
+  spawnSync, execFileSync, joinPath, shellPath, NODE_DIR, SYSTEM_PATH,
 } = require('../lib/platform');
+const { enabledWith } = require('../lib/ship-world');
 const { mods } = require('../lib/mods-inputs');
 const { skipWithoutNpm, npmEnv } = require('../lib/core-repo');
 const { writeGh } = require('../lib/gh-stub');
@@ -739,12 +740,81 @@ describe('release', { skip: skipWithoutNpm() }, () => {
       cleanup(dir);
     });
 
+    test('a release the pending caller refuses runs no beforeRelease hook', () => {
+      const { dir } = callerRepo();
+      const marks = mkTmp('release-marks-');
+      fs.mkdirSync(path.join(dir, '.workkit'));
+      fs.writeFileSync(path.join(dir, '.workkit', 'settings.json'), enabledWith({ beforeRelease: [`echo ran >> "${shellPath(path.join(marks, 'ran'))}"`] }));
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-qm', 'chore: hooks');
+      writeCaller(dir);
+      assertPending(dir, ['1.3.0']);
+      assert.strictEqual(fs.existsSync(path.join(marks, 'ran')), false, 'no hook ran');
+      cleanup(dir);
+    });
+
     test('a committed caller with no change: it releases', () => {
       const { dir } = callerRepo();
       const res = release(dir, ['1.3.0']);
       assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
       assert.strictEqual(res.stdout, 'released 1.3.0 (package.json, .claude-plugin/plugin.json, package-lock.json): 3 entries moved, 0 kept under [Unreleased]\n', 'the released line');
       assert.strictEqual(read(dir, PLUGIN_FILE), bumped(PLUGIN), 'the manifest bumped');
+      cleanup(dir);
+    });
+  });
+
+  describe('release: the beforeRelease hooks', () => {
+    /**
+     * A repo whose committed settings declare `command` as its one beforeRelease
+     * hook, `marks` a scratch folder outside it for the hook to write in.
+     */
+    const hookedRepo = (command) => {
+      const marks = mkTmp('release-marks-');
+      const settings = enabledWith({ beforeRelease: [command(shellPath(marks))] });
+      return { ...mkRepo({ files: { '.workkit/settings.json': settings } }), marks };
+    };
+
+    test('a release past its checks: the hook runs before any file changes, seeing WORKKIT_VERSION, and the release is written after it', () => {
+      const { dir, marks } = hookedRepo((m) => `cp package.json CHANGELOG.md "${m}/" && echo "$WORKKIT_VERSION" > "${m}/version"`);
+      const res = release(dir, ['1.3.0']);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(read(marks, 'version'), '1.3.0\n', 'the hook saw the version it releases');
+      assert.strictEqual(read(marks, 'package.json'), PACKAGE, 'package.json as it was when the hook ran');
+      assert.strictEqual(read(marks, 'CHANGELOG.md'), CHANGELOG, 'the CHANGELOG as it was when the hook ran');
+      assert.strictEqual(parsed(dir, 'package.json').version, '1.3.0', 'the bump written after');
+      assert.ok(read(dir, 'CHANGELOG.md').includes(`## [1.3.0] - ${today()}`), 'the section written after');
+      cleanup(dir);
+    });
+
+    test('a beforeRelease hook exiting 1: no version file or CHANGELOG line changes, its line, exit 1', () => {
+      const { dir } = hookedRepo(() => 'exit 1');
+      const res = release(dir, ['1.3.0']);
+      assert.strictEqual(res.code, 1, `exit 1 (stderr: ${res.stderr})`);
+      assert.strictEqual(res.stderr.trim().split('\n').pop(), 'release: a beforeRelease hook failed; nothing was written.', `the line, got: ${res.stderr}`);
+      assert.strictEqual(read(dir, 'package.json'), PACKAGE, 'package.json untouched');
+      assert.strictEqual(read(dir, 'CHANGELOG.md'), CHANGELOG, 'CHANGELOG untouched');
+      cleanup(dir);
+    });
+
+    test('--dir naming a workspace package: the root\'s hook runs once, at the git top level, seeing WORKKIT_VERSION', () => {
+      const marks = mkTmp('release-marks-');
+      const hook = `pwd -P >> "${shellPath(marks)}/where" && echo "$WORKKIT_VERSION" >> "${shellPath(marks)}/version"`;
+      const { dir } = mkRepo({
+        pkg: WORKSPACE_ROOT,
+        files: { ...PACKAGES, 'packages/core/CHANGELOG.md': CHANGELOG, '.workkit/settings.json': enabledWith({ beforeRelease: [hook] }) },
+      });
+      const res = release(path.join(dir, 'packages', 'core'), ['1.3.0']);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.strictEqual(read(marks, 'where'), `${shellPath(fs.realpathSync(dir))}\n`, 'once, at the repo root, not the package folder');
+      assert.strictEqual(read(marks, 'version'), '1.3.0\n', 'the hook saw the version it releases');
+      cleanup(dir);
+    });
+
+    test('--dry-run runs no beforeRelease hook', () => {
+      const { dir, marks } = hookedRepo((m) => `echo ran >> "${m}/ran"`);
+      const res = release(dir, ['1.3.0', '--dry-run']);
+      assert.strictEqual(res.code, 0, `exit 0 (stderr: ${res.stderr})`);
+      assert.ok(!exists(marks, 'ran'), 'no hook ran');
       cleanup(dir);
     });
   });

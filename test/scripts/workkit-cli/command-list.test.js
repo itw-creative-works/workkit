@@ -33,7 +33,7 @@ describe('command-list.js', () => {
   test('commandVerbs answers an entry\'s verbs, else the second words of the entries a command starts, in order, else none', () => {
     assert.deepStrictEqual(commandVerbs('batch'), ['show', 'add', 'edit', 'remove', 'move', 'go'], 'batch\'s verbs');
     assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer', 'ask'], 'issue\'s verbs');
-    assert.deepStrictEqual(commandVerbs('ship'), ['items', 'commit', 'push', 'release', 'watch', 'close', 'cut', 'plan', 'publish', 'deploy'], 'ship\'s second words');
+    assert.deepStrictEqual(commandVerbs('ship'), ['items', 'commit', 'push', 'release', 'watch', 'close', 'cut', 'consumers', 'plan', 'publish', 'deploy', 'end'], 'ship\'s second words');
     assert.deepStrictEqual(commandVerbs('proof'), ['red'], 'proof\'s second words');
     assert.deepStrictEqual(commandVerbs('setup'), [], 'a command with none');
   });
@@ -100,12 +100,12 @@ describe('workkit: the dispatch reads the list', () => {
     cleanup(world.root);
   });
 
-  test('case 20: an unknown ship verb is one line naming the ten verbs in their order', () => {
+  test('case 20: an unknown ship verb is one line naming the twelve verbs in their order', () => {
     const world = mkWorld();
     const { code, err, said } = runCli(world, ['ship', 'nope']);
     assert.strictEqual(code, 1, `exit 1, got: ${said}`);
     assert.strictEqual(err.split('\n').filter(Boolean).length, 1, `one line, got: ${err}`);
-    assert.ok(err.includes('items, commit, push, release, watch, close, cut, plan, publish or deploy'), `the verbs in order, got: ${err}`);
+    assert.ok(err.includes('items, commit, push, release, watch, close, cut, consumers, plan, publish, deploy or end'), `the verbs in order, got: ${err}`);
     cleanup(world.root);
   });
 

@@ -18,8 +18,8 @@ const {
   subOf, spellingsOf, flagRepo, asksHelp, postsNothing, cloudServed, ISSUE_URL,
 } = require('./argv');
 const { handOver } = require('./shim');
-const { slugFromRemote } = require('../slug');
-const { repoSlug } = require('../lib/repo');
+const { slugFromGhRepo } = require('../slug');
+const { ghRepoSlug } = require('../lib/repo');
 const { repoRoot } = require('../lib/git');
 const { readOrNull } = require('../lib/read');
 const { cwdOf } = require('../lib/link');
@@ -64,7 +64,7 @@ const urlRepo = (args) => {
 
 /**
  * The repo a call acts on: the flag, else GH_REPO, else an issue or pull
- * request URL among the arguments, else the cwd's origin; '' when none answers.
+ * request URL among the arguments, else the cwd's remote gh takes (ghRepoSlug); '' when none answers.
  * A flag's value goes through the slug rule, so every spelling gh takes reads.
  * @param {string[]} args
  * @param {object} env
@@ -72,9 +72,8 @@ const urlRepo = (args) => {
  */
 const repoOf = (args, env) => {
   const flag = flagRepo(args) ?? (env.GH_REPO || '');
-  // The leading slash lets a bare owner/name through the slug rule's path match.
-  if (flag) return slugFromRemote(`/${flag}`) ?? '';
-  return urlRepo(args) ?? repoSlug('.');
+  if (flag) return slugFromGhRepo(flag) ?? '';
+  return urlRepo(args) ?? ghRepoSlug('.', env);
 };
 
 /**

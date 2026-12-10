@@ -1,4 +1,4 @@
-// Tests for workflow:snapshot: snapshotPlan({ lines, cwd, roster, slugOf, building }) in hooks/mods/snapshot.js decides,
+// Tests for workflow:snapshot: snapshotPlan({ lines, cwd, roster, run, read, env, building }) in hooks/mods/snapshot.js decides,
 // over one Bash call's gh journal lines, a take at a claim and a drop at a release leaving none building or at qa (a real gh
 // call through the shim proves the line read); `node workflow/lib/snapshot.js take|add|stale|drop <root>` copies for
 // real in a temp repo with its own home. The wiring, the loader's take, a claim's mode: test/mods/post-tool-use-bash.test.ts.
@@ -48,18 +48,26 @@ const SLUGS = { [HERE]: 'acme/repo', [OTHER]: 'owner/other' };
 
 /**
  * snapshotPlan over the journal `lines` of one Bash call from the session repo,
- * gh's building or qa answer `list` (null when it cannot answer); hands back the
- * plan and how often that list was read.
+ * gh's building or qa answer `list` (null when it cannot answer), `ghSlugs` each folder's
+ * repo gh acts on where it is not its origin; hands back the plan and how often that list was read.
  */
 const planOf = async (lines, {
-  list = [], roster = ROSTER, cwd = HERE, slugs = SLUGS,
+  list = [], roster = ROSTER, cwd = HERE, slugs = SLUGS, ghSlugs = {},
 } = {}) => {
   let asked = 0;
   const plan = await mods('snapshot').snapshotPlan({
     lines,
     cwd,
     roster,
-    slugOf: async (dir) => slugs[dir] ?? '',
+    // Each folder's remotes as git answers them: its slug as origin, and an upstream where gh acts on another repo.
+    run: async (argv, { cwd: dir }) => {
+      const origin = slugs[dir] ? `https://github.com/${slugs[dir]}.git` : null;
+      if (argv.includes('get-url')) return origin ? { exitCode: 0, stdout: `${origin}\n` } : { exitCode: 2, stdout: '' };
+      const upstream = ghSlugs[dir] ? `remote.upstream.url https://github.com/${ghSlugs[dir]}.git\n` : '';
+      const lines = `${origin ? `remote.origin.url ${origin}\n` : ''}${upstream}`;
+      return lines ? { exitCode: 0, stdout: lines } : { exitCode: 1, stdout: '' };
+    },
+    env: {},
     // Each folder's git config naming its slug as origin, what the roster search reads.
     read: async (p) => {
       const slug = p.endsWith('/.git/config') ? slugs[p.slice(0, -'/.git/config'.length)] : null;
@@ -525,6 +533,11 @@ describe('workflow:snapshot: which repo', () => {
     const { plan } = await planOf([CLAIM(5, { repo: 'owner/other' })],
       { list: building(5), roster: { repos: { [HERE]: 'enabled' } } });
     assert.deepStrictEqual([...takes(plan), ...drops(plan)], [], 'no snapshot taken or dropped');
+  });
+
+  test('a fork clone\'s claim journaled on its upstream, the repo gh acts on there, snapshots the session folder, though upstream is on no roster', async () => {
+    const { plan } = await planOf([CLAIM(5, { repo: 'acme/upstream' })], { list: building(5), ghSlugs: { [HERE]: 'acme/upstream' } });
+    assert.deepStrictEqual(takes(plan), [HERE], 'the take is the session folder');
   });
 });
 

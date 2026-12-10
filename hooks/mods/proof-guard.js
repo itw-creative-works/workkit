@@ -12,7 +12,7 @@
 import { GH_UNPARSED, denyAfter, ghSkipped, issueViews } from './gh.js';
 import { userDirOf } from './log.js';
 import { pkgMarkerPath, suiteMarkerPath } from './markers.js';
-import { ghRepoIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
+import { callIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
 import { viewHasProof } from './proof.js';
 import { faultsUnder, parseJson, repoSettingsFile, rootFaults, rootSettings } from './settings.js';
 import { LONG_RUN_MS, factOf, hasTestScript, pkgProved, suiteProved, testPackageDir, treeHash } from './suite.js';
@@ -136,15 +136,15 @@ async function proofSteps(steps, repo, facts, notes) {
   return null;
 }
 
-// The qa check for flips to status:qa on `repo`: the session's repo ('' or
-// the cwd's origin) is checked at facts.root, another in its roster folder.
+// The qa check for flips to status:qa on `repo`: the session's repo (the
+// cwd's own, callIsHere) is checked at facts.root, another in its roster folder.
 async function qaOn(repo, cwd, facts) {
-  if (!repo || ghRepoIsHere(repo, String((await facts.slugOf(cwd)) ?? ''))) {
+  if (await callIsHere(repo, cwd, facts)) {
     return facts.root
       ? checkQa(facts.root, facts)
       : { context: `proof-guard: ${cwd} is inside no git repository, so the park's test-record check did not run at the qa flip.` };
   }
-  const folder = await rosterPath(repo.toLowerCase(), facts.roster, facts.read, facts.slugOf);
+  const folder = await rosterPath(repo.toLowerCase(), facts.roster, facts.read, (dir) => repoSlug(dir, facts.run));
   const root = folder ? await facts.toplevel(folder) : null;
   if (!folder) return { context: `proof-guard: ${repo.toLowerCase()} is not opted in on this machine's workkit roster (absent or declined), so the park's test-record check did not run.` };
   if (!root) return { context: `proof-guard: ${folder} is inside no git repository, so the park's test-record check did not run at the qa flip.` };
@@ -159,8 +159,8 @@ async function qaOn(repo, cwd, facts) {
  *   async gh's `--json comments` view of each, a Map of issueViews' `{ text, why }`; `touched` (lazy) the working paths, null when unread; `packages(path,
  *   root)` async the owning package, `.` the root, null with no root test script; `suiteRecord`,
  *   `packageRecord`, `treeId` (lazy) text or null; `pkgTree(root, pkg)` async a package's own `{ id, note }` (treeHash); `roster` the parsed .repos.json; `rootOnly`
- *   (lazy) proof.rootOnly from the merged settings, undefined none; `settingsFaults` (lazy) the settingsFaults faults,
- *   `[]` none; `slugOf`, `toplevel`, `read` (a file's text or null) async; `baseless`; `unread` (lazy) the working-diff read that failed when `touched` is null
+ *   (lazy) proof.rootOnly from the merged settings, undefined none; `settingsFaults` (lazy) the settingsFaults faults, `[]` none;
+ *   `run`, `toplevel`, `read` (a file's text or null) async, `env` and `pluginRoot` (callIsHere's); `baseless`; `unread` (lazy) the working-diff read that failed when `touched` is null
  * @returns {Promise<{deny: string}|{context: string}|null>}
  */
 export async function proofVerdict({ steps, cwd, repo, facts }) {
@@ -225,8 +225,10 @@ export async function proofFacts(facts) {
   return {
     root: await facts.top(facts.cwd),
     roster: await rosterOf(env, read),
-    slugOf: (dir) => repoSlug(dir, run),
+    run,
     read,
+    env,
+    pluginRoot: facts.pluginRoot,
     toplevel: facts.top,
     issueViews: (numbers, repo) => issueViews(run, numbers, 'comments', { repo, cwd: facts.cwd, timeoutMs: LONG_RUN_MS }),
     touched: async (root) => (await touchedAt(root)).paths,

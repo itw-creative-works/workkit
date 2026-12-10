@@ -1,7 +1,7 @@
 // Tests for `workkit batch add <issue>... [--batch <n>] [--name <words>] [--description <words>]`: open
 // issues at a stage the plan holds, inbox included, go into a new last batch at waiting, named and described
 // in range, or batch n (never a complete one), an issue the plan holds moves to batch n, an issue of another
-// repo is stored and judged by that repo, the write gives a new batch its id, and a call naming any issue it
+// repo is stored and judged by that repo, a bare number is the repo gh acts on from the folder, the write gives a new batch its id, and a call naming any issue it
 // may not take, or a new batch's name or description out of range, writes nothing, one past a plan cap, over a
 // batch setting set aside or under a settings file adding nothing before any GitHub read. Each case runs the
 // verb whole against the fake GitHub in ./helpers.js.
@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
+const { spawnSync } = require('../../lib/platform');
 const {
   mkBatchWorld, ghIssue, issue, batchOf, naming, said, saysInOrder, UUID_V4, UNREAD_ADD, APP, LIB,
 } = require('./helpers');
@@ -100,6 +101,26 @@ describe('workkit batch add', () => {
     assert.notStrictEqual(refused.code, 0, `add ${LIB}#8, blocked there, is refused (${said(refused)})`);
     assert.deepStrictEqual(world.plan(), { batches: [added(NAME, 'waiting', issue(7, LIB))] }, 'nothing written');
     assert.deepStrictEqual(world.plan('lib'), { batches: [] }, 'and the other repo\'s plan is empty');
+  });
+
+  test('a bare 7 from a folder whose upstream remote is another repo is that repo\'s #7, the repo gh acts on, not origin\'s', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(7, ['status:backlog'])], [LIB]: [ghIssue(7, ['status:specced'])] },
+    });
+    const upstream = spawnSync('git', ['remote', 'add', 'upstream', `https://github.com/${LIB}.git`], { cwd: world.roots.app, encoding: 'utf8' });
+    assert.strictEqual(upstream.status, 0, upstream.stderr);
+    const res = world.run(addNamed(NAME, '7'));
+    assert.strictEqual(res.code, 0, `add 7 exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [added(NAME, 'waiting', issue(7, LIB))] });
+  });
+
+  test('a bare 7 under GH_REPO naming another repo is that repo\'s #7, as gh issue view 7 reads it, before the folder\'s remotes', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(7, ['status:backlog'])], [LIB]: [ghIssue(7, ['status:specced'])] },
+    });
+    const res = world.run(addNamed(NAME, '7'), { env: { GH_REPO: LIB } });
+    assert.strictEqual(res.code, 0, `add 7 exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [added(NAME, 'waiting', issue(7, LIB))] });
   });
 
   test('--batch n adds to batch n; --name and --description name and describe the new last batch', () => {

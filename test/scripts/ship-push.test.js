@@ -1,7 +1,8 @@
 // Tests for workflow/ship/push.js (`workkit ship push`): a real `git push` of the
 // current branch to the fixture repo's bare `origin`, under the same name, its
-// upstream set when it has none, the sha pushed said last. A branch `origin`
-// already holds is one line and no push; a call refused before git moves nothing.
+// upstream set when it has none, the sha pushed said, then the repo's afterPush
+// hooks. A branch `origin` already holds is one line, no push and no hook; a call
+// refused before git moves nothing.
 
 const fs = require('fs');
 const path = require('path');
@@ -9,9 +10,9 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp,
 } = require('../lib/harness');
-const { stubToolJs } = require('../lib/platform');
+const { stubToolJs, shellPath } = require('../lib/platform');
 const {
-  mkShipRepo, runShip, lines, OPT_OUTS,
+  enabledWith, mkShipRepo, runShip, lines, OPT_OUTS, versionSeen, withOuterVersion,
 } = require('../lib/ship-world');
 
 const headOf = (g) => g.git('rev-parse', 'HEAD').trim();
@@ -32,11 +33,24 @@ const commitFile = (g, rel) => {
   g.git('commit', '-q', '-m', `docs: add ${rel}`);
 };
 
+// The verb's own lines, a hook's left out.
+const pushLines = (err) => lines(err).filter((l) => l.startsWith('ship-push: '));
+
+/** The bare origin mkPushRepo makes for `g`. */
+const originOf = (g) => path.join(g.dir, 'origin.git');
+
+/** A step committing settings that declare the afterPush hooks `hooksOf(g)`. */
+const hooked = (hooksOf) => (g) => {
+  g.write('.workkit/settings.json', enabledWith({ afterPush: hooksOf(g) }));
+  g.git('add', '-A');
+  g.git('commit', '-q', '-m', 'chore: hooks');
+};
+
 /** A ship world whose `origin` is a bare repo holding its `main`, with no upstream set. */
 const mkPushRepo = (step = () => {}) => {
   const g = mkShipRepo();
   step(g);
-  const origin = path.join(g.dir, 'origin.git');
+  const origin = originOf(g);
   g.git('init', '-q', '--bare', origin);
   g.git('remote', 'set-url', 'origin', origin);
   g.git('push', '-q', 'origin', 'main');
@@ -44,14 +58,14 @@ const mkPushRepo = (step = () => {}) => {
 };
 
 describe('ship push: the push', () => {
-  test('a branch with one commit its origin lacks: origin\'s branch is HEAD, the last line names it, exit 0', () => {
+  test('a branch with one commit its origin lacks: origin\'s branch is HEAD, the last ship-push line names it, exit 0', () => {
     const g = mkPushRepo();
     commitFile(g, 'one.md');
     const { code, out, err } = runShip(g, 'push');
     assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
     const head = headOf(g);
     assert.strictEqual(originHas(g, 'main'), head, 'origin\'s main is HEAD');
-    assert.strictEqual(lines(err).pop(), `ship-push: pushed ${head} to origin/main`, `the last line names the sha pushed, got: ${err}`);
+    assert.strictEqual(pushLines(err).pop(), `ship-push: pushed ${head} to origin/main`, `the last ship-push line names the sha pushed, got: ${err}`);
   });
 
   test('a new branch with no upstream: origin has it and its upstream is origin/<branch>', () => {
@@ -92,6 +106,41 @@ describe('ship push: the push', () => {
     assert.strictEqual(err.includes('[rejected]'), true, `git's refusal passes through, got: ${err}`);
     assert.strictEqual(lines(err).includes('ship-push: git push exited 1, so main was not pushed'), true, `the not-pushed line, got: ${err}`);
     assert.strictEqual(originRefs(g), before, 'origin did not move');
+  });
+});
+
+describe('ship push: the afterPush hooks', () => {
+  test('a push that lands: the hook runs once, after origin holds HEAD, exit 0', () => {
+    const g = mkPushRepo(hooked((w) => [`git --git-dir "${shellPath(originOf(w))}" rev-parse main >> "${shellPath(w.orderPath)}"`]));
+    commitFile(g, 'one.md');
+    const { code, out, err } = runShip(g, 'push');
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    assert.strictEqual(g.order(), `${headOf(g)}\n`, 'the hook ran once, and origin\'s main was HEAD by then');
+  });
+
+  test('origin already holding HEAD: no afterPush hook runs', () => {
+    const g = mkPushRepo(hooked((w) => [w.note('hook')]));
+    const { code, out, err } = runShip(g, 'push');
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    assert.strictEqual(g.order(), null, 'no hook ran');
+  });
+
+  test('an afterPush hook exiting 1 after a push lands: the last ship-push line names the full sha pushed and the failure, exit 1', () => {
+    const g = mkPushRepo(hooked(() => ['exit 1']));
+    commitFile(g, 'one.md');
+    const { code, out, err } = runShip(g, 'push');
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    const head = headOf(g);
+    assert.strictEqual(originHas(g, 'main'), head, 'the push stands');
+    assert.strictEqual(pushLines(err).pop(), `ship-push: ${head} was pushed to origin/main; an afterPush hook failed`, `the hook-failed line, got: ${err}`);
+  });
+
+  test('an afterPush hook sees no version, tag or previous tag, an outer one dropped', () => {
+    const g = mkPushRepo(hooked((w) => [versionSeen(w)]));
+    commitFile(g, 'one.md');
+    const { code, out, err } = runShip(withOuterVersion(g), 'push');
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    assert.strictEqual(g.order(), '<unset> <unset> <unset>\n', 'all three unset');
   });
 });
 

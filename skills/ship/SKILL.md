@@ -26,13 +26,13 @@ user-invocable: true
 
 | Reach | The owner's word | The manager's steps | The worker's last step |
 |---|---|---|---|
-| `ship` | "ship", `/workkit:ship` | every step above | Step 7 |
+| `ship` | "ship", `/workkit:ship` | every step above | Step 8 |
 | `commit` | "commit" | every step above but the bump and the deploy question; Step 0c names the `Fixes` lines: whatever the qa or complete stage, a pass is never asked for, and Step 0c says what an item still at `status:building` holds | the commit (Step 3 item 5), the root `npm test` before it |
 | `commit and push` | "commit and push" | the same as `commit` | the close (Step 3 item 6), after the work commit's push and its CI watch (§ Watching a push's CI run) |
 | `push` | "push" | the repo (Step 0) alone | the close (Step 3 item 6), after the push of the commits already made and its CI watch |
 
 - What each reach leaves out:
-  - no reach but `ship` writes a release commit, takes the pull request path (Step 3 item 5), cuts, publishes or deploys (Steps 4 to 7);
+  - no reach but `ship` writes a release commit, takes the pull request path (Step 3 item 5), cuts, publishes, deploys or ends the ship (Steps 4 to 8);
   - `commit` pushes and closes nothing;
   - `push` reads no diff, and stages, commits and reviews nothing.
 - The worker reads this file as a file, since it has no Skill tool, and runs every step not marked the manager's, in order, starting at Step 3 item 3 (a `push` at the push, below), through its reach's last step.
@@ -43,12 +43,34 @@ user-invocable: true
     - a red CI, a refused release, a refused commit or push, an unproved item, a refused plan or check;
     - a prompt nobody answered, a frozen root run, a hook's bounce no step says how to fix;
     - a call Claude Code refused, a pull request's merge among them (Step 3 item 5);
-    - `workkit ship commit`, `push` or `close` refusing a repo that has not opted in (its line naming `workkit enable`): nothing else commits, pushes or closes there, and the owner joins the repo or makes that write outside the kit.
+    - `workkit ship commit`, `push` or `close` refusing a repo that has not opted in (its line naming `workkit enable`): nothing else commits, pushes or closes there, and the owner joins the repo or makes that write outside the kit;
+    - a failed ship hook (§ A failed ship hook).
   - The manager decides or asks the owner, then resumes the same worker.
+
+### A failed ship hook
+
+- Every ship verb that runs the repo's hooks (`docs/project-state.md` § The model, the `hooks` bullet) exits 1 when one fails, after the hook's `ship-hooks: <event> <command> exited <code>` line, on its own line:
+  - `ship-commit: <sha> was committed; an afterCommit hook failed`, the commit standing;
+  - `ship-push: <full sha> was pushed to origin/<branch>; an afterPush hook failed`, the push standing, the verb's last line still naming what it pushed;
+  - `release: a beforeRelease hook failed; nothing was written.`;
+  - `ship-cut: v<version> was released; an afterRelease hook failed`, the release standing;
+  - `publish-plan: a beforePublish hook failed; nothing was published.`, or `publish-plan: <N> published; an afterPublish hook failed.`, what published standing;
+  - `ship-deploy: a beforeDeploy hook failed, so nothing was deployed`, or `ship-deploy: the deploy ran; an afterDeploy hook failed`, the deploy standing;
+  - `ship-end: an afterShip hook failed`, the whole ship standing.
+- The worker stops there with `BLOCKED` and runs nothing past it. Its report names:
+  - the step and the verb's line above;
+  - the hook's `ship-hooks:` lines with the command's output tail;
+  - what already stands: the pushed work commit before a `beforeRelease`, the release and the publish before a `beforeDeploy`.
+- The manager fixes the cause or asks the owner, then resumes the same worker:
+  - after a before-hook, the worker reruns the same step, which runs its before-hooks again;
+  - after an after-hook, it goes on at the next step; `workkit ship cut` and `workkit ship end` may be rerun first to rerun theirs, both safe to rerun;
+  - a failed `afterCommit`, `afterPush`, `afterPublish` or `afterDeploy` hook is never rerun by rerunning its step (a commit or push cannot be remade; a rerun publish or deploy would publish or deploy again), so the manager runs its command by hand when the owner wants it.
 - The owner's word reaches the worker: its Bash calls carry the main session's id, so git's hooks read the same ship pass, its `commit` or `push` grant read as its `ship` grant is (§ The commit gates).
 - The worker's writes run through the kit's verbs, which keep their rules from `COMMANDS` (§ The kit's verbs run as one call): `workkit ship deploy` still asks, and `workkit prove` prompts.
   - The kit keeps no git, gh or npm rule, so every other call is judged by Claude Code as any command is: the checker in auto mode, a prompt otherwise.
 - The manager relays the worker's report in the shape § The reply is the outcome names.
+- Lines an `afterRelease` hook printed for the manager (`workkit ship consumers`' block, or a repo's own) ride in the worker's report whole, in their own `For the manager` section; the worker acts on none of them.
+  - After the relay the manager acts on them: it checks each consumer against each entry, makes the fixes, or asks the owner where a fix needs his word.
 
 ## Invocation args
 
@@ -73,7 +95,7 @@ user-invocable: true
 | `/ship minor no deploy` | minor | all | skip deploy (no prompt) |
 | `/ship src/ docs/` | picked from the diff | only those paths | none |
 | `/ship major deploy` | major | all | deploy to production |
-| `/ship skip` on a clean tree | none | none | the no-commit path (Step 3's opening): watch the newest work commit, run the cut (its wait, then the afterRelease hooks), publish where npm lacks it |
+| `/ship skip` on a clean tree | none | none | the no-commit path (Step 3's opening): watch the newest work commit, run the cut (its wait, then the afterRelease hooks), publish where npm lacks it, end the ship (Step 8) |
 | `ship all items in qa`, `ship 210 211` | picked from the diff | all | the sentence passes the named qa items first (Step 0c) |
 | `ship` with nothing at `status:complete` | none | none | nothing commits, Step 0c says so, then the no-commit path |
 | `commit` or `commit and push` with nothing at `status:complete` | none | all | the tree commits with no `Fixes` line, every qa item riding as code only and no pass asked for; Step 0c says what an item still at `status:building` holds |
@@ -81,14 +103,14 @@ user-invocable: true
 ## The kit's verbs run as one call
 
 - Every `workkit` verb is ONE Bash call, `cd <repo root> && workkit <verb> <args>`, in the main chat and in a worker alike (a `cd` into the folder the call is already in changes nothing).
-  - Its rule comes from the kit's one list, `COMMANDS` (`workflow/workkit/command-list.js`), and `workkit setup` keeps it in the global settings: an allow rule for each verb a ship runs but two. `workkit ship deploy` has an ask rule, so it prompts (Step 6); `workkit prove` has none, and this skill's `allowed-tools` grants it.
+  - Its rule comes from the kit's one list, `COMMANDS` (`workflow/workkit/command-list.js`), and `workkit setup` keeps it in the global settings: an allow rule for each verb a ship runs, `workkit ship end` included, but two. `workkit ship deploy` has an ask rule, so it prompts (Step 6); `workkit prove` has none, and this skill's `allowed-tools` grants it.
   - A `cd` into a working directory is read-only and the verb meets its rule, so the call resolves on the rules, in auto mode and from a worker too. The repo must be one of the session's working directories: a `cd` outside them asks.
   - This skill's `allowed-tools` names kit commands alone, no git, gh or npm entry, and never `workkit ship deploy`: no grant here can stand above the deploy's ask rule.
   - Nothing else goes in the call: no pipe, no redirect, no trailing `; echo`, no variable prefix, no command substitution, since each is another part no rule covers. The one addition is `workkit ship commit`'s message as a quoted here-doc (Step 3 item 4); the second is a `workkit issue` body or closing comment, the same way (`docs/project-state.md` § Labels).
 - A refused verb is first checked for its shape: one run with more than the `cd`, the verb and, for `workkit ship commit` or `workkit issue`, its here-doc is retried as one call of just those. Only a refused call of that shape is reported, with the allow line `workkit doctor` names; the command is never handed to the owner to run.
 - Each step but `watch` also writes its run, plain, to `ship-<step>.log` in the repo's log folder (`.workkit/logs/` unless `logs.dir` names another: `docs/project-state.md` § The model, its logs bullet).
   - The log exists once the step has ended, and its last line is `workkit ship <step>: exit <code>`; a call cut off before that has no log of this run to read, only the last run's or none.
-  - At a terminal `cut`, `publish` and `deploy` keep the terminal for the hooks, npm's one-time password and the deploy script, and their log holds one note line and the closing line; away from a terminal (an agent's call) they are logged whole.
+  - At a terminal every step that runs hooks (`commit`, `push`, `release`, `cut`, `publish`, `deploy`, `end`) keeps the terminal for the hooks, npm's one-time password and the deploy script, and its log holds one note line and the closing line; away from a terminal (an agent's call) they are logged whole.
 
 ## Step 0: Resolve target project
 
@@ -147,7 +169,8 @@ user-invocable: true
     - A release already there passes the wait at once, so the afterRelease hooks a stopped ship never ran run now.
     - An afterRelease hook is idempotent by the kit's rule: `docs/project-state.md` § The model.
   - For a version whose release commit carries `Release: none`, the cut prints one line and exits 0, with no wait and no hook.
-  - It then ENDS after Step 5: it publishes the tree's version where npm lacks it, or says in one line that every package is out, or "Nothing to ship" when no line publishes.
+  - It then runs Step 5: it publishes the tree's version where npm lacks it, or says in one line that every package is out, or "Nothing to ship" when no line publishes.
+  - It ENDS with Step 8 for the tree's version, skipping Steps 6 and 7.
 
 1. **Analyze**: review the diff and session context for what changed and why.
    - The manager's step (§ The handoff).
@@ -208,6 +231,7 @@ user-invocable: true
        - The worker keeps it in the foreground and watches it per the worker's half of `docs/agents.md` § Watching a run.
      - Either fails: the folder holds work the commit leaves out, so run `workkit prove` once instead, never the whole-folder run, which cannot satisfy the gate in that state.
      - Then `workkit ship commit` (item 4), which hands git no flag of the caller's: a git hook's bounce is fixed, never skipped.
+     - Every `workkit ship commit` that commits runs the repo's afterCommit hooks after its `ship-commit: committed <sha>` line, and every `workkit ship push` that pushes runs its afterPush hooks: the work, caller and release commits and their pushes each run theirs, at every reach; one that fails is a stop (§ A failed ship hook).
      - A `commit` reach stops here, after the commit and before the push.
      - Every other reach pushes the work commit with `workkit ship push`, BEFORE any release commit. The backfill maps each `@handle` through the GitHub API, which cannot see an unpushed sha.
      - Watch its CI run on the sha the push printed.
@@ -221,6 +245,7 @@ user-invocable: true
      - `safety:release-taken` bounces the commit when npm or a GitHub release already holds the version, so a taken number surfaces here, not at the publish.
      - A pending caller stops it, exit 1, under `--dry-run` too: `release: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
        - Commit and push the caller (the caller rule above), then run the release step again.
+     - Once every check passes, before any write, it runs the repo's beforeRelease hooks (none under `--dry-run`); one failing is `release: a beforeRelease hook failed; nothing was written.`, exit 1, a stop (§ A failed ship hook).
    - It sets `version` in each version file carrying one.
      - npm sets it in `package.json`, in each lockstep workspace package's and in `package-lock.json`, and the step sets `.claude-plugin/plugin.json`'s by text.
      - It then backfills each entry's commit link, and moves `[Unreleased]` into `[<x.y.z>] - <date>`, the kept entries staying.
@@ -244,7 +269,7 @@ user-invocable: true
      - A merge commit, never a squash, so the shas the CHANGELOG's commit links name land on the default branch as they are.
      - A merge that leaves its branch says so in one line (a cloud session cannot delete one: `gh: merged #<N>; branch <name> left, this cloud session cannot delete branches`).
      - An AGENT never merges unasked: `agent:ok` authorizes the work, not the merge, so its PR stops at green and says so, and the owner's "ship" merges it.
-   - Then check out the default branch and `git pull`, so Steps 4 to 7 run on the merge.
+   - Then check out the default branch and `git pull`, so Steps 4 to 8 run on the merge.
      - A cloud session instead stays on its `claude/<name>` branch and fast-forwards it to the merge (`git pull --ff-only origin <default>`).
      - The cloud pushes only to that branch, so a second ship in the session pushes there again.
 
@@ -275,7 +300,7 @@ user-invocable: true
   - 3 not queued yet (a sha at the tip of a branch with an open PR waits for that PR's run first, when a workflow runs on `pull_request`);
   - 4 no answer;
   - 5 a watch already runs here.
-- Steps 4 to 7 run only after `ci-watch: exit 0`; any other code ends the ship right there.
+- Steps 4 to 8 run only after `ci-watch: exit 0`; any other code ends the ship right there.
 - That wait applies to every ship.
   - One that pushed a work commit watches it (on the PR path, the branch tip).
   - The no-commit path and a release-only ship watch the newest commit that is not a release commit.
@@ -285,7 +310,7 @@ user-invocable: true
   - Ctrl-C ends it with 130.
 - Green: one line in the reply.
 - Not queued, or no answer: say which, and that the ship ended without a conclusion, never red and never clean.
-  - It ends with no cut and no publish (the release CI makes on the release commit's push may already stand).
+  - It ends with no cut, no publish and no end (the release CI makes on the release commit's push may already stand).
   - Once CI is green, a later `/ship skip` on the clean tree cuts (running the afterRelease hooks) and publishes.
 - On the direct path the work commit's run is the ship's CI conclusion and the one that lints the `[Unreleased]` entries.
   - A release commit never waits on it (Step 3 item 5).
@@ -293,7 +318,7 @@ user-invocable: true
 - Either way the GitHub release (Step 4) targets the release sha.
 - RED goes at the TOP of the reply: the workflow, the failing job and the run URL the script printed, with its log tail.
   - Say plainly the default branch is red and what needs fixing; never call the ship clean.
-  - Red also STOPS the pipeline (no Steps 4 to 7); fix it and continue only on the owner's word.
+  - Red also STOPS the pipeline (no Steps 4 to 8); fix it and continue only on the owner's word.
   - On the direct path CI's release job may already have published `v<version>` (and started a pages deploy) before the run went red: say so, since the release is public.
   - The fix ships forward as the next version.
   - The local gate proved the suite on THIS machine; red CI is that proof failing elsewhere.
@@ -327,9 +352,11 @@ user-invocable: true
   - A history with no release at all waits for nothing.
 - The afterRelease hooks are `hooks.afterRelease` in the repo's `.workkit/settings.json`, run only where that file says `"enabled": true`.
   - A cloud session skips an entry marked `"local": true` with its `skipped: local only` line.
+  - Every ship hook runs with the five context variables, the release's version, tag and previous tag among them (`docs/project-state.md` § The model, the `hooks` bullet).
 - The call gets a long timeout, as Step 7's setup run: the wait and a hook may take minutes. Report its `ship-hooks:` and `ship-cut:` lines.
-- A FAILED hook is loud, like a failed publish (`ship-cut: v<version> was released; an afterRelease hook failed`, exit 1), and the release itself stands.
-  - Fix the hook, then `/ship skip` on the clean tree reruns the cut, which finds the release at once and reruns every afterRelease hook.
+  - Lines a hook printed for the manager (`workkit ship consumers`' block) go whole into the report's `For the manager` section (§ The handoff), the one hook output carried in full.
+- A FAILED hook is loud, like a failed publish (`ship-cut: v<version> was released; an afterRelease hook failed`, exit 1), and the release itself stands: a stop (§ A failed ship hook).
+  - Once the hook is fixed, a rerun of the cut finds the release at once and reruns every afterRelease hook, the same as `/ship skip` on the clean tree.
 - Never a `gh release create` typed by hand: it runs no hook, and auto mode refuses it as a new public page. The one exception is the owner's own release after the two 403 lines below; the agent still never types it.
 - A release job GitHub refuses with `HTTP 403` adds two lines to its log after gh's own, when the target's `.github/workflows` differs from the pushed head's (which a target that is the pushed head never does):
   - `ci-release: GitHub refuses a job's token a release at a commit that is no branch head or tag when its .github/workflows differs from the branch's (it needs the workflow scope, which no job's token holds)`
@@ -357,7 +384,8 @@ user-invocable: true
   - `workkit ship plan` reads the folder, so there the plan `workkit ship publish` prints from the copy is the one that counts.
   - The copy's gitignored files (a build output, `node_modules`) come from the folder, so a build output no publish script rebuilds is the folder's, not HEAD's.
   - A copy it cannot make exits 1 with `publish-plan: could not make a copy of <sha7> to publish from (<why>); nothing was published.`: report it and STOP, never publish the folder by hand.
-- A run that published at least one package then runs the repo's afterPublish hooks (`hooks.afterPublish`, the same rule as Step 4's), so it gets the same long timeout; report its `ship-hooks:` lines. A failed hook exits 1 with `publish-plan: <N> published; an afterPublish hook failed.`, and what published stands. A run that publishes nothing runs none.
+- Right before its first `npm publish` (the first package npm lacks) it runs the repo's beforePublish hooks once (`hooks.beforePublish`, the same rule as Step 4's). A failed one exits 1 with `publish-plan: a beforePublish hook failed; nothing was published.`, a stop (§ A failed ship hook). Every package already on npm runs none.
+- A run that published at least one package then runs the repo's afterPublish hooks (`hooks.afterPublish`), so it gets the same long timeout; report its `ship-hooks:` lines. A failed hook exits 1 with `publish-plan: <N> published; an afterPublish hook failed.`, and what published stands. A run that publishes nothing runs none.
 - The agent runs it; it never hands the command back to the owner. Never a shell loop or a compound with prepare: when `workkit ship publish` is unavailable, ONE plain `npm publish --workspace=<name> [--access public]` per Bash call, in plan order, each after `npm view <name>@<version> version` shows the version not yet out.
   - That fallback runs only when `git status --porcelain` prints nothing; otherwise stop and report, never publish the folder by hand.
 - `workkit setup` keeps the kit's allow and ask rules (`ALLOW_RULES` and `ASK_RULES` in `workflow/workkit/allow.js`) in the global `~/.claude/settings.json`, and `workkit doctor` names a missing one. A refused call follows § The kit's verbs run as one call. A refused plan or failed check: print which and STOP.
@@ -370,10 +398,11 @@ user-invocable: true
 - After the yes, run `workkit ship deploy` from the repo root, with a long timeout.
   - Claude Code then asks at every `workkit ship deploy`, inside a ship too, since the kit's ask rule `Bash(workkit ship deploy:*)` (its `ask` entry in `COMMANDS`, made a rule in `ASK_RULES`, `workflow/workkit/allow.js`) beats any allow rule; `deploy` in the args skips this step's question, never that prompt.
   - With no one to answer that prompt, or with the prompt declined, the deploy does not run: say plainly that it did not run and tell the owner, never work around it.
-  - `workkit ship deploy` runs `npm run deploy` when `scripts.deploy` exists, else `npm run release`, then the repo's afterDeploy hooks (`hooks.afterDeploy`, Step 4's rule).
+  - `workkit ship deploy` runs the repo's beforeDeploy hooks, then `npm run deploy` when `scripts.deploy` exists, else `npm run release`, then its afterDeploy hooks (`hooks.beforeDeploy` and `hooks.afterDeploy`, Step 4's rule).
   - Report its `ship-deploy:` and `ship-hooks:` lines.
-  - A failed script (`ship-deploy: npm run <name> exited <code>`) runs no hook; a failed hook (`ship-deploy: the deploy ran; an afterDeploy hook failed`) leaves the deploy done.
-  - Either is loud, exit 1.
+  - A failed beforeDeploy hook (`ship-deploy: a beforeDeploy hook failed, so nothing was deployed`) runs no script.
+  - A failed script (`ship-deploy: npm run <name> exited <code>`) runs no afterDeploy hook; a failed afterDeploy hook (`ship-deploy: the deploy ran; an afterDeploy hook failed`) leaves the deploy done.
+  - Each is loud, exit 1, and stops the ship (a failed hook: § A failed ship hook).
 
 ## Step 7: Republish the dashboard, and re-run setup, if the ship touched them
 
@@ -385,6 +414,15 @@ user-invocable: true
 - Give it a long timeout: the token handover waits up to three minutes on GitHub Pages, plus the dashboard build. Report every `skip` and `warn` line, one each. Also each `info` line asking for a terminal (repo opt-in, publish question, secrets prompt, home-repo confirm). A human step then becomes one owner action. A FAILED setup is loud.
 - Setup publishes the dashboard last. So when both clauses fire (a diff touching `workflow/publish.js` or `home.js` or a folder one of them requires, or `tower/app/` beside `hooks/`), it is ONE run. The setup run REPLACES the separate `workkit publish`; the reply says the republish rode it. Neither clause: skip silently.
 
+## Step 8: End the ship
+
+- The worker's last call at the `ship` reach, once every step before it ran without a stop: `workkit ship end <x.y.z>`, one call (§ The kit's verbs run as one call), after Step 7, or after Step 5 on the no-commit path.
+  - The version is the bumped one; on the no-commit path, `/ship skip` on a clean tree included, the tree's version; on a bump-skipped ship with a commit none, as `workkit ship end` alone.
+  - A stop anywhere before it (red CI, a refused step, a failed hook, a `BLOCKED` report) skips it: the ship did not end well.
+- It runs the repo's afterShip hooks (`hooks.afterShip`, Step 4's rule), with the version, its tag and the tag before it; with no version those three are unset.
+  - An afterShip hook must be idempotent: `/ship skip` on the clean tree after a finished ship ends well again for the same version (`docs/project-state.md` § The model).
+- Report its `ship-hooks:` lines. A failed hook exits 1 with `ship-end: an afterShip hook failed`, the whole ship standing: a stop (§ A failed ship hook).
+
 ## The owner's word is the invocation, and it authorizes that ship alone
 
 - Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "commit" or "push" runs it the same way, at that reach (§ The handoff).
@@ -394,6 +432,7 @@ user-invocable: true
 ## The reply is the outcome, not the working
 
 - The working is already written where it is read. Do NOT print the commit message, the diff or a narration of it, or the step 3.1 analysis. Nor the CHANGELOG entry, raw review output, or a file-by-file walk. Every issue the reply names reads in the cold-reader line (`docs/project-state.md` § Restating an issue).
+- The one exception: the `For the manager` section an `afterRelease` hook printed (§ The handoff) is carried whole, its CHANGELOG entries included.
 - DO print, briefly: the version and the bump picked, the commit shas, and what pushed. Add every direct push's CI conclusion (§ Watching a push's CI run), the issues closed, and every step deliberately skipped. A bump-skipped PR-path ship prints the PR checks' conclusion.
 - Also the one-line outcomes the steps name (the review tier `workkit review covers` picked, the plan's lines, the missing allow rule, what published, Step 7). Name every ≥80 finding said or filed rather than fixed, a filed one with its issue, and the review-notes issue when one was filed or added to (step 3.2b; this wins over the do-not-print list). Name anything that failed or needs the owner.
 

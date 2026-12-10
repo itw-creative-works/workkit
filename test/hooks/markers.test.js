@@ -430,6 +430,10 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
   const noun = () => mods('noun').workkit;
   const WIN_TEMP = { TMP: 'C:\\Users\\x\\AppData\\Local\\Temp', TEMP: 'C:\\Users\\x\\AppData\\Local\\Temp', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' };
   const TESTER = { HOME: '/home/tester' };
+  // A fork clone whose upstream is on a GHE host and origin on github.com.
+  const CORP_UPSTREAM = 'remote.origin.url https://github.com/me/app.git\nremote.upstream.url https://git.corp.example/A/B.git\n';
+  // A cloud session's origin is its proxy's, so there every host counts, an upstream on a host gh does not know too.
+  const LAB_UPSTREAM = 'remote.origin.url https://github.com/me/app.git\nremote.upstream.url https://gitlab.com/A/B.git\n';
   const ROWS = {
     tempPosix: [
       ['tempDir', { env: { TMPDIR: '/t/' }, platform: 'posix' }, '/t/'],
@@ -460,6 +464,29 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     sessionFile: [
       ['sessionFile', undefined, '.workkit/state/session.md'],
     ],
+    ghRepo: [
+      ['ghRepo', { named: 'A/B', remotes: null, hostsText: null, env: {} }, 'A/B'],
+      ['ghRepo', { named: 'github.com/a/b', remotes: null, hostsText: null, env: {} }, 'a/b'],
+      ['ghRepo', { named: 'widgets', remotes: null, hostsText: null, env: {} }, null],
+      ['ghRepo', { named: null, remotes: 'remote.origin.url https://github.com/me/fork.git\nremote.upstream.url git@github.com:A/B.git\n', hostsText: null, env: {} }, 'A/B'],
+      ['ghRepo', { named: 'A/B', remotes: 'remote.origin.url https://github.com/me/fork.git\n', hostsText: null, env: {} }, 'A/B'],
+      ['ghRepo', { named: null, remotes: null, hostsText: null, env: {} }, null],
+    ],
+    ghHosts: [
+      ['ghRepo', { named: null, remotes: CORP_UPSTREAM, hostsText: 'github.com:\n    user: me\n', env: {} }, 'me/app'],
+      ['ghRepo', { named: null, remotes: CORP_UPSTREAM, hostsText: 'github.com:\n    user: me\ngit.corp.example:\n    user: me\n', env: {} }, 'A/B'],
+      ['ghRepo', { named: null, remotes: 'remote.origin.url https://git.corp.example/me/app.git\nremote.upstream.url https://github.com/A/B.git\n', hostsText: null, env: { GH_HOST: 'git.corp.example' } }, 'me/app'],
+      ['ghRepo', { named: 'c/d', remotes: CORP_UPSTREAM, hostsText: null, env: { GH_HOST: 'git.corp.example' } }, 'c/d'],
+      ['ghRepo', { named: null, remotes: LAB_UPSTREAM, hostsText: 'github.com:\n    user: me\n', env: {} }, 'me/app'],
+      ['ghRepo', { named: null, remotes: LAB_UPSTREAM, hostsText: 'github.com:\n    user: me\n', env: { CLAUDE_CODE_REMOTE: 'true' } }, 'A/B'],
+    ],
+    ghHostsPath: [
+      ['ghHostsPath', { env: TESTER, platform: 'linux' }, '/home/tester/.config/gh/hosts.yml'],
+      ['ghHostsPath', { env: { ...TESTER, GH_CONFIG_DIR: '/g', XDG_CONFIG_HOME: '/x' }, platform: 'linux' }, '/g/hosts.yml'],
+      ['ghHostsPath', { env: { ...TESTER, XDG_CONFIG_HOME: '/x', APPDATA: 'C:\\Users\\x\\AppData\\Roaming' }, platform: 'win32' }, '/x/gh/hosts.yml'],
+      ['ghHostsPath', { env: { USERPROFILE: 'C:\\Users\\x', APPDATA: 'C:\\Users\\x\\AppData\\Roaming' }, platform: 'win32' }, 'C:\\Users\\x\\AppData\\Roaming/GitHub CLI/hosts.yml'],
+      ['ghHostsPath', { env: { ...TESTER, APPDATA: '/a' }, platform: 'linux' }, '/home/tester/.config/gh/hosts.yml'],
+    ],
   };
 
   const answers = async (rows) => {
@@ -482,6 +509,12 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('sessionFile is the session file\'s path from the repo root', () => answers(ROWS.sessionFile));
 
+  test('ghRepo is the owner/repo a gh call acts on: GH_REPO\'s, else the remote gh takes, null for none', () => answers(ROWS.ghRepo));
+
+  test('ghRepo counts only a remote on a host gh knows: github.com and the hosts text\'s hosts, GH_HOST alone when given; a named repo wins over both', () => answers(ROWS.ghHosts));
+
+  test('ghHostsPath is gh\'s hosts file: GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on win32 APPDATA/GitHub CLI, else the home\'s .config/gh', () => answers(ROWS.ghHostsPath));
+
   test('every row above: the noun answers what the export it calls answers over the same input', async () => {
     const machineDir = (env, platform) => mods('log').userDirOf(markers().shellEnvOf(env, platform));
     const exportOf = {
@@ -492,13 +525,17 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       planPath: ({ root }) => mods('batch').planPath(root),
       shippedPrefix: () => mods('owner-pass').SHIPPED,
       sessionFile: () => mods('settings').SESSION_FILE,
+      ghRepo: ({ named, remotes, hostsText, env }) => (named
+        ? mods('slug').slugFromGhRepo(named)
+        : mods('slug').ghDefaultRepo(remotes, mods('optin').ghCountedHosts(hostsText, env))),
+      ghHostsPath: ({ env, platform }) => mods('optin').ghHostsPath(env, platform),
     };
     for (const [method, arg] of Object.values(ROWS).flat()) {
       assert.strictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
     }
   });
 
-  test('the noun holds these seven methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'tempDir']);
+  test('the noun holds these nine methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'tempDir']);
   });
 });

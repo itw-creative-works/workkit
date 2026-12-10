@@ -1,17 +1,19 @@
 /**
  * hooks/mods/noun.js: the `workkit` noun the hooks module adds to `$` at
  * engine.create, so a plugin that lists the kit under `dependencies` calls the
- * kit's own path rules instead of copying them (docs/hooks.md § The hooks
+ * kit's own path and name rules instead of copying them (docs/hooks.md § The hooks
  * module, `$.workkit`). Each method is one plain-data argument and a string
- * answer over the export it names, with no rule of its own; it reads no
+ * answer (or null) over the export it names, with no rule of its own; it reads no
  * variable and touches no `$`. The types are the contract, types/index.d.ts.
  */
 
 import { planPath } from './batch.js';
 import { userDirOf } from './log.js';
 import { batchHomePath, passPath, sessionKey, shellEnvOf, tempDirOf } from './markers.js';
+import { ghCountedHosts, ghHostsPath } from './optin.js';
 import { SHIPPED } from './owner-pass.js';
 import { SESSION_FILE } from './settings.js';
+import { ghDefaultRepo, slugFromGhRepo } from './slug.js';
 
 // The machine folder every session-keyed marker is written under.
 const machineDir = (env, platform) => userDirOf(shellEnvOf(env, platform));
@@ -25,4 +27,9 @@ export const workkit = {
   planPath: async ({ root }) => planPath(root),
   shippedPrefix: async () => SHIPPED,
   sessionFile: async () => SESSION_FILE,
+  ghHostsPath: async ({ env, platform }) => ghHostsPath(env, platform),
+  // The caller reads the hosts file at ghHostsPath, GH_HOST and CLAUDE_CODE_REMOTE, so gh's own host rule applies.
+  ghRepo: async ({ named, remotes, hostsText, env }) => (named
+    ? slugFromGhRepo(named)
+    : ghDefaultRepo(remotes, ghCountedHosts(hostsText, env))),
 };

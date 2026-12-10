@@ -86,13 +86,13 @@ const changelogOf = (versions) => `${[
 ].join('\n')}\n`;
 
 /**
- * A repo with the caller, one afterRelease hook noting `hook`, and one release
+ * A repo with the caller, one afterRelease hook noting `hook` (or `noted`), and one release
  * commit per `[version, body]` in order, `body` its message body or null; the
  * CHANGELOG grows a section per commit. Returns the world and each version's sha.
  */
-const mkHistoryRepo = (releases) => {
+const mkHistoryRepo = (releases, noted = 'hook') => {
   const g = mkShipRepo({ [CALLER]: caller() });
-  g.write('.workkit/settings.json', enabledWith({ afterRelease: [g.note('hook')] }));
+  g.write('.workkit/settings.json', enabledWith({ afterRelease: [g.note(noted)] }));
   const shas = {};
   const done = [];
   for (const [version, body] of releases) {
@@ -294,6 +294,23 @@ describe('ship cut: earlier versions without a release', () => {
     assert.deepStrictEqual(waitLines(err), [`ship-cut: v1.1.0 has a release commit but no release; waiting for CI to release it at ${shas['1.1.0'].slice(0, 7)}`], `one wait line, for v1.1.0 and not v0.9.0 below the released v1.0.0, got: ${err}`);
     assert.strictEqual(g.order(), 'hook\nhook\n', 'the hooks ran for v1.1.0, then for v1.2.3');
     assert.strictEqual(creates(gh).length, 0, `no gh create, got: ${fmtCalls(gh.calls())}`);
+  });
+
+  test('a catch-up cut hands each release\'s hooks its own WORKKIT_VERSION, the earlier first, over an outer one', () => {
+    const { g } = mkHistoryRepo([['1.0.0', null], ['1.1.0', null], ['1.2.3', null]], '"$WORKKIT_VERSION"');
+    const gh = commitGh({ tags: ['v1.0.0', 'v1.2.3'], late: { 'v1.1.0': 1 } });
+    const outer = { ...waiting(g), env: { ...waiting(g).env, WORKKIT_VERSION: '9.9.9' } };
+    const { code, err } = runShip(outer, 'cut', ['1.2.3'], { binDirs: [gh.binDir] });
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), '1.1.0\n1.2.3\n', 'v1.1.0\'s hooks saw 1.1.0, then v1.2.3\'s saw 1.2.3');
+  });
+
+  test('a catch-up cut of 1.1.0 then 1.2.0 after 1.0.0: 1.1.0\'s hooks see v1.0.0 as the previous tag, 1.2.0\'s see v1.1.0', () => {
+    const { g } = mkHistoryRepo([['1.0.0', null], ['1.1.0', null], ['1.2.0', null]], '"$WORKKIT_VERSION $WORKKIT_PREVIOUS_TAG"');
+    const gh = commitGh({ tags: ['v1.0.0', 'v1.2.0'], late: { 'v1.1.0': 1 } });
+    const { code, err } = runShip(waiting(g), 'cut', ['1.2.0'], { binDirs: [gh.binDir] });
+    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(g.order(), '1.1.0 v1.0.0\n1.2.0 v1.1.0\n', 'each release\'s hooks saw the release before it');
   });
 
   test('an older version shipped with Release: none is passed over, never waited for', () => {

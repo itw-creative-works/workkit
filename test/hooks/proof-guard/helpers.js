@@ -2,7 +2,7 @@
 // which call proofVerdict({ steps, cwd, repo, facts }) in hooks/mods/proof-guard.js,
 // one step per issue ({ sub, number, add, remove }) and `facts` the plain facts
 // { root, issueViews, touched, packages, suiteRecord, packageRecord, treeId, pkgTree,
-// roster, rootOnly, settingsFaults }: the steps, the issue-view stub, the facts' defaults, the
+// roster, run, rootOnly, settingsFaults }: the steps, the issue-view stub, the facts' defaults, the
 // package lookup, the real-facts flip and its session, and the hook's exact texts.
 
 const assert = require('node:assert/strict');
@@ -86,6 +86,8 @@ const judge = (steps, { cwd = ROOT, repo = null, ...over } = {}) => mods('proof-
     treeId: TREE,
     pkgTree: async () => ({ id: 'treeId' in over ? over.treeId : TREE, note: null }),
     roster: null,
+    // git answering nothing: the cwd has no remote, so a named repo is never its own.
+    run: async () => ({ exitCode: 1, stdout: '', stderr: '' }),
     rootOnly: undefined,
     settingsFaults: [],
     ...over,
@@ -100,10 +102,10 @@ const QA = [step('edit', 3, ['status:qa'], ['status:building'])];
 const VIEW = JSON.stringify({ state: 'OPEN', labels: [{ name: 'status:building' }], comments: [{ body: 'Proof: unit: npm test' }], body: '' });
 
 /**
- * proofVerdict on the qa flip in <dir>, its facts the real proofFacts over the io of a session whose variables are <env>;
- * <answer>(argv) stands in for any run it answers (a run result), the rest run for real.
+ * proofVerdict on the qa flip in <dir> of <repo> (null: the cwd's), its facts the real proofFacts over the io of a session
+ * whose variables are <env>; <answer>(argv) stands in for any run it answers (a run result), the rest run for real.
  */
-const flip = async (dir, env, answer = () => undefined) => {
+const flip = async (dir, env, answer = () => undefined, repo = null) => {
   const io = ioIn(env);
   const run = (argv, init) => {
     if (argv[0] === 'gh') return Promise.resolve(runResult({ stdout: VIEW }));
@@ -112,7 +114,7 @@ const flip = async (dir, env, answer = () => undefined) => {
   };
   const { proofVerdict, proofFacts } = mods('proof-guard');
   const facts = await proofFacts(mods('facts').bashFacts({ ...io, run }, env, { cwd: dir }));
-  return proofVerdict({ steps: QA, cwd: dir, repo: null, facts });
+  return proofVerdict({ steps: QA, cwd: dir, repo, facts });
 };
 
 /** The session flip reads <dir> in, over a scratch workflow home, and the repo's root as git names it. */

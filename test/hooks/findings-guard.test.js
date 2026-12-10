@@ -3,15 +3,21 @@
 // findingsRoute's answer over the repo and machine settings. How an argv spells the title is the caller's; the wiring,
 // a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js.
 // spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up;
-// giveBackFindingsPass: a grant a later spend refused held again.
+// giveBackFindingsPass: a grant a later spend refused held again. findingsRouteOf, over a real fork clone: the repo
+// gh acts on from the folder reads the folder's own settings.
 
 const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test } = require('../lib/harness');
+const { describe, test, mkTmp } = require('../lib/harness');
+const { spawnSync } = require('../lib/platform');
 const {
   mods, textOf, mergedSettings, chainFacts,
 } = require('../lib/mods-inputs');
 const { USED_FIRST } = require('../lib/ship-pass');
+const { mkOriginRepo } = require('../lib/git-repo');
+const { scratchWorkflowHome } = require('../lib/workflow-home');
+const { ioIn } = require('../../workflow/lib/io');
 
 const CWD = '/w/repo';
 const create = (title) => [{
@@ -85,6 +91,21 @@ describe('findings-guard: spendFindingsPass, one grant for one create', () => {
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'file', 'the grant held again');
     const unwritable = { ...facts, editMarker: async () => { throw new Error('EACCES'); } };
     assert.match(await giveBack(unwritable) ?? '', /^findings-guard: the file grant this create used is lost, since the findings pass at .* could not be written \(EACCES\)\.$/, 'the lost grant named');
+  });
+});
+
+describe('findings-guard: findingsRouteOf, the settings of the repo a create files on', () => {
+  test('a fork clone with origin and upstream, the create resolved to upstream: the folder\'s own settings answer, filing on', async () => {
+    const dir = mkOriginRepo(mkTmp('wk-findings-fork-'), 'https://github.com/me/fork.git');
+    const added = spawnSync('git', ['remote', 'add', 'upstream', 'https://github.com/acme/widgets.git'], { cwd: dir, encoding: 'utf8' });
+    assert.strictEqual(added.status, 0, added.stderr);
+    fs.mkdirSync(path.join(dir, '.workkit'));
+    fs.writeFileSync(path.join(dir, '.workkit', 'settings.json'), JSON.stringify({ enabled: true, findings: { file: true } }));
+    const env = { ...process.env, ...scratchWorkflowHome('wk-findings-fork-home-').env };
+    const facts = mods('facts').bashFacts(ioIn(env), env, { cwd: dir });
+    const { findingsRouteOf } = mods('findings-guard');
+    const filing = mods('settings').findingsRoute({ findings: { file: true } });
+    assert.strictEqual(await findingsRouteOf(facts, 'acme/widgets'), filing, 'upstream is the folder\'s own repo to gh, so its settings are the folder\'s');
   });
 });
 

@@ -26,6 +26,7 @@ export async function envOf($) {
     HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
     STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
     MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
+    GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
   ] = await Promise.all([
     quiet($.env.get('HOOK_DISABLE')), quiet($.env.get('WORKFLOW_HOME')), quiet($.env.get('HOME')),
     quiet($.env.get('USERPROFILE')), quiet($.env.get('TMPDIR')), quiet($.env.get('TMP')),
@@ -35,11 +36,14 @@ export async function envOf($) {
     quiet($.env.get('MANAGER_LADDER')), quiet($.env.get('MANAGER_USER_SETTINGS')),
     quiet($.env.get('MANAGER_DEBUG')), quiet($.env.get('MANAGER_CLOSE_EDITS')),
     quiet($.env.get('CLAUDE_CODE_REMOTE')),
+    quiet($.env.get('GH_HOST')), quiet($.env.get('GH_CONFIG_DIR')), quiet($.env.get('XDG_CONFIG_HOME')),
+    quiet($.env.get('APPDATA')),
   ]);
   return shellEnvOf({
     HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
     STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
     MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
+    GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
   }, windowsKit($.plugin.root) ? 'win32' : 'posix');
 }
 

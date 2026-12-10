@@ -55,7 +55,7 @@ describe('workkit <command> --help: the entries, and nothing run', () => {
     }
   });
 
-  test('ship --help and ship -h: the ten ship entries in the map\'s order, exit 0', () => {
+  test('ship --help and ship -h: the twelve ship entries in the map\'s order, exit 0', () => {
     const world = mkWorld();
     for (const flag of ['--help', '-h']) {
       const { code, out, err } = runCli(world, ['ship', flag]);
@@ -123,7 +123,7 @@ describe('workkit <command>: words that are no help request', () => {
     assert.deepStrictEqual(readArgv(log), [['--', 'node', 'x.js', '--help']], 'one start, the flag handed on');
   });
 
-  test('ship nope --help: the one unknown-subcommand line naming the ten verbs on stderr, nothing on stdout, exit 1', () => {
+  test('ship nope --help: the one unknown-subcommand line naming the twelve verbs on stderr, nothing on stdout, exit 1', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['ship', 'nope', '--help']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);

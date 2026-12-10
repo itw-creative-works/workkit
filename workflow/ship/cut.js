@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The ship's GitHub release, which CI makes: the repo's workkit-checks.yml `release` job
 // creates `v<x.y.z>` once its release commit reaches the default branch
-// (.github/scripts/ci-release.js, which reads its notes and release commits from
-// here). The cut waits for it, then runs the repo's afterRelease hooks (hooks.js),
+// (.github/scripts/ci-release.js, which reads its notes from here and its release
+// commits from release-commits.js). The cut waits for it, then runs the repo's afterRelease hooks (hooks.js),
 // an earlier version with a release commit but no release waited for first. A
 // cut that exits 0 ends the ship's grant for its repo in the session's ship pass.
 // Every line of its own is `ship-cut:` on stderr. Run from inside the repo:
@@ -16,12 +16,12 @@ const { repoSlug } = require('../changelog/changelog-links');
 const { repoRoot, headSha } = require('../lib/git');
 const { compareVersions, isSemver } = require('./semver');
 const { runHooks } = require('./hooks');
-const { RELEASE_SUBJECT } = require('../../hooks/mods/release-taken.js');
+const { releaseCommits } = require('./release-commits');
 const { bashFacts } = require('../../hooks/mods/facts.js');
 const { editPass } = require('../../hooks/mods/markers.js');
 const { endShip } = require('../../hooks/mods/owner-pass.js');
 const { ioIn } = require('../lib/io');
-const { sayAs, endOf, errLine } = require('../lib/say');
+const { sayAs, errLine } = require('../lib/say');
 const { pause } = require('../lib/pause');
 const { nonNegativeOf } = require('../lib/bounded');
 const { CALLER, hasReleaseJob, callerAtHead } = require('./caller');
@@ -46,36 +46,11 @@ const sectionBody = (text, version) => {
   return lines.slice(sectionHeadingAt(lines, entries[0]) + 1, entries[entries.length - 1].endLine).join('\n').trim();
 };
 
-/** The line for a version the CHANGELOG has no entries for. */
-const noSection = (version) => `CHANGELOG.md has no [${version}] section with entries, so v${version} was not released`;
+/** What a CHANGELOG with no entries for the version lacks, the part every line saying so shares. */
+const noEntries = (version) => `CHANGELOG.md has no [${version}] section with entries`;
 
-/**
- * The release commits the revisions reach, newest first, one per version (its
- * newest): each a commit whose subject is exactly `chore(release): <x.y.z>`.
- * `noRelease` marks one whose message carries the `Release: none` trailer, the
- * mark a ship run with `no release` leaves.
- * @param {string} root - the repo root
- * @param {string[]} [revs] - git log's revision arguments, HEAD's history by default
- * @returns {{sha: string, version: string, noRelease: boolean}[]}
- * @throws {Error} when git log fails, which a repo with a HEAD never should
- */
-const releaseCommits = (root, revs = ['HEAD']) => {
-  const format = '--format=%H%x1f%s%x1f%(trailers:key=Release,valueonly,separator=%x2C)%x1e';
-  const res = spawnSync('git', ['log', '--fixed-strings', '--grep=chore(release): ', format, ...revs], {
-    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  if (res.status !== 0) throw new Error(`ship-cut: git log ${endOf(res)}: ${(res.stderr || '').trim()}`);
-  const seen = new Set();
-  const commits = [];
-  for (const record of res.stdout.split('\x1e')) {
-    const [sha, subject = '', release = ''] = record.trim().split('\x1f');
-    const version = RELEASE_SUBJECT.exec(subject)?.[1].replace(/^v/, '');
-    if (!version || seen.has(version)) continue;
-    seen.add(version);
-    commits.push({ sha, version, noRelease: release.split(',').some((v) => v.trim().toLowerCase() === 'none') });
-  }
-  return commits;
-};
+/** The line for a version the CHANGELOG has no entries for. */
+const noSection = (version) => `${noEntries(version)}, so v${version} was not released`;
 
 /** `gh release view` failing for a reason other than "release not found". */
 class ReleaseViewError extends Error {}
@@ -156,7 +131,7 @@ const releaseOne = (root, wait, version) => {
     say(`no release ${tag} after ${wait.seconds}s; check the release job: ${runUrl(root)}`);
     return 1;
   }
-  if (runHooks(root, 'afterRelease') === 0) return 0;
+  if (runHooks(root, 'afterRelease', version) === 0) return 0;
   say(`${tag} was released; an afterRelease hook failed`);
   return 1;
 };
@@ -254,5 +229,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  sectionBody, noSection, releaseCommits, isReleased, missingBefore, ReleaseViewError,
+  sectionBody, noEntries, noSection, isReleased, missingBefore, ReleaseViewError,
 };
