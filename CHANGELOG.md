@@ -7,11 +7,13 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.115.0] - 2026-12-09
+
 ### Added
 
 - (no issue) - The gh shim reads a call's repo as gh does: `upstream` before origin, an unknown host's remote skipped, only `GH_HOST`'s when set. The hooks, `workkit batch`, the commit gate, the full-suite hold and `$.workkit.ghRepo` (its `env` carries `GH_HOST` and `CLAUDE_CODE_REMOTE`) read a repo so; the cloud counts every host.
 - (no issue) - `workkit ship consumers` prints the release's CHANGELOG entries, the machine's other opted-in repos and the manager's lines: bring each repo to the release, check it against the entries, name its state. The kit runs it as its `afterRelease` hook; the ship worker passes it on whole.
-- [#653](../../issues/653) - Six ship hook events: `beforeRelease`, `beforePublish` and `beforeDeploy` can stop their step, `afterCommit` and `afterPush` follow each commit and push, and the new `workkit ship end` runs `afterShip` once a ship ends well. Every hook sees the event, repo, version (each catch-up version its own), tag and previous tag.
+- [#653](../../issues/653) [`06bf4eb2`](../../commit/06bf4eb2) Thanks [@ianwieds]! - Six ship hook events: `beforeRelease`, `beforePublish` and `beforeDeploy` can stop their step, `afterCommit` and `afterPush` follow each commit and push, and the new `workkit ship end` runs `afterShip` once a ship ends well. Every hook sees the event, repo, version (each catch-up version its own), tag and previous tag.
 
 ### Fixed
 
