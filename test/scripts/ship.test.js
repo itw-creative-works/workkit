@@ -164,6 +164,17 @@ describe('ship: the release wait', () => {
     assert.deepStrictEqual(orderOf(w, 'afterRelease').map((l) => l.split(' ').slice(0, 3).join(' ')), ['afterRelease 1.2.0 v1.2.0'], 'the hooks ran once, for v1.2.0');
   });
 
+  test('a lockfile the repo ignores: the release bumps it on disk and the release commit leaves it out, exit 0', () => {
+    const w = mkShipWorld({ files: { '.gitignore': '.workkit/*\n!.workkit/settings.json\npackage-lock.json\n' } });
+    w.write('package-lock.json', `${JSON.stringify({ name: 'fixture', version: '1.1.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'fixture', version: '1.1.0' } } }, null, 2)}\n`);
+    dirty(w);
+    const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(w.git('log', '-1', '--format=%s', 'HEAD').trim(), 'chore(release): 1.2.0', 'the release commit landed');
+    assert.doesNotMatch(w.git('show', '--name-only', '--format=', 'HEAD'), /package-lock\.json/, 'the ignored lockfile is not in it');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.repo, 'package-lock.json'), 'utf8')).version, '1.2.0', 'the lockfile on disk carries the new version');
+  });
+
   test('no release within the wait: a stop, no afterRelease and no afterShip, and the grant still open', () => {
     const w = mkShipWorld({ never: ['v1.2.0'], hooks: noting('afterRelease', 'afterShip') });
     dirty(w);

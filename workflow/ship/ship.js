@@ -30,7 +30,7 @@ const { publishTree } = require('./publish');
 const { deployScript, runDeploy } = require('./deploy');
 const { withHooks } = require('../lib/hooks');
 const {
-  repoRoot, headSha, currentBranch, gitIn, gitLine,
+  repoRoot, headSha, currentBranch, gitIn, gitLine, ignored,
 } = require('../lib/git');
 const { participatingRoot } = require('../lib/settings');
 const { sayAs, endOf } = require('../lib/say');
@@ -179,12 +179,14 @@ const releaseCommitStage = async (ctx) => {
   if (outcome === 'held') say('a beforeRelease hook failed; nothing was written');
   if (outcome !== 'written') return 1;
   const quiet = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
-  const added = gitIn(root, ['add', '--', ...files], quiet);
+  // A version file the repo ignores (a lockfile) is bumped on disk, but git refuses to add it.
+  const kept = files.filter((file) => !ignored(root, file));
+  const added = gitIn(root, ['add', '--', ...kept], quiet);
   if (added.status !== 0) say(`git add ${endOf(added)}, so the release commit was not made`);
   const sha = added.status === 0 ? gitCommit(root, releaseMessage(version, inputs.noRelease), say) : null;
   if (sha === null) {
     undo();
-    const reset = gitIn(root, ['reset', '-q', '--', ...files], quiet);
+    const reset = gitIn(root, ['reset', '-q', '--', ...kept], quiet);
     if (reset.status !== 0) say(`git reset ${endOf(reset)}, so the index still stages the release's files`);
     say(`${files.join(', ')} put back as they were before the release`);
     return 1;
