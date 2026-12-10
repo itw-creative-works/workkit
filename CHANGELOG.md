@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.116.1] - 2026-12-10
+
 ### Added
 
 - (no issue) - The hooks module's `$.workkit.stagesCall({ argv })` answers whether a `workkit` call runs the ship program, from the stage words' one home, `hooks/mods/stages.js`.
