@@ -20,7 +20,7 @@ const {
   homeOf, proofBase, runFolders, unlockRuns,
 } = require('../lib/workflow-home');
 const {
-  MESSAGE, SHIP_SAY, mkShipWorld, runShip, shipCall, orderOf, dirty, noting, versionSeen,
+  MESSAGE, SHIP_SAY, mkShipWorld, runShip, ship, shipCall, orderOf, dirty, noting, versionSeen,
 } = require('../lib/ship-world');
 const {
   mkPackages, mkPackagesRepo, makeNpmStub, view, pub, SPEC, SPEC_FIXTURE,
@@ -499,7 +499,7 @@ const TAKEN = ['@s/a@1.1.0', '@s/b@1.1.0', '@s/c@1.1.0'];
 /** `ship publish <args>` in world `w`, a change in its tree. */
 const publishShip = (w, args = []) => {
   dirty(w);
-  return runShip(w, 'publish', args, { input: MESSAGE });
+  return ship(w, 'publish', args);
 };
 
 describe('ship publish: the publish stage', () => {

@@ -487,6 +487,16 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       ['ghHostsPath', { env: { USERPROFILE: 'C:\\Users\\x', APPDATA: 'C:\\Users\\x\\AppData\\Roaming' }, platform: 'win32' }, 'C:\\Users\\x\\AppData\\Roaming/GitHub CLI/hosts.yml'],
       ['ghHostsPath', { env: { ...TESTER, APPDATA: '/a' }, platform: 'linux' }, '/home/tester/.config/gh/hosts.yml'],
     ],
+    stagesCall: [
+      ['stagesCall', { argv: ['ship'] }, true],
+      ['stagesCall', { argv: ['ship', 'push'] }, true],
+      ['stagesCall', { argv: ['ship', '--version', '1.0.0'] }, true],
+      ['stagesCall', { argv: ['ship', 'items'] }, false],
+      ['stagesCall', { argv: ['ship', 'plan'] }, false],
+      ['stagesCall', { argv: ['ship', 'nope'] }, false],
+      ['stagesCall', { argv: ['publish'] }, false],
+      ['stagesCall', { argv: [] }, false],
+    ],
   };
 
   const answers = async (rows) => {
@@ -515,6 +525,8 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('ghHostsPath is gh\'s hosts file: GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on win32 APPDATA/GitHub CLI, else the home\'s .config/gh', () => answers(ROWS.ghHostsPath));
 
+  test('stagesCall is whether a call runs a command\'s stages program: bare `ship`, a flag first or a stage word; `ship items`, `ship plan`, `ship nope` and a command with no stages do not', () => answers(ROWS.stagesCall));
+
   test('every row above: the noun answers what the export it calls answers over the same input', async () => {
     const machineDir = (env, platform) => mods('log').userDirOf(markers().shellEnvOf(env, platform));
     const exportOf = {
@@ -529,13 +541,14 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
         ? mods('slug').slugFromGhRepo(named)
         : mods('slug').ghDefaultRepo(remotes, mods('optin').ghCountedHosts(hostsText, env))),
       ghHostsPath: ({ env, platform }) => mods('optin').ghHostsPath(env, platform),
+      stagesCall: ({ argv }) => mods('stages').stagesCall(argv),
     };
     for (const [method, arg] of Object.values(ROWS).flat()) {
       assert.strictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
     }
   });
 
-  test('the noun holds these nine methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'tempDir']);
+  test('the noun holds these ten methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir']);
   });
 });

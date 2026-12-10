@@ -2,12 +2,16 @@
  * workflow/lib/body.js: a detached body's end, CJS: its last line is always
  * `<prefix>: exit <code>`, and a HUP, INT or TERM ends it with the code a
  * shell gives it, once its command has ended. Its traps (endTraps) serve a
- * run under a supervisor too (script-shell.js).
- * Usage: const { bodyEnd, endTraps } = require('./body');
+ * run under a supervisor too (script-shell.js); a caller reads a run's answer
+ * against that last line (unfinished).
+ * Usage: const { bodyEnd, endTraps, unfinished } = require('./body');
  */
 
 const fs = require('fs');
 const { signalCode, END_SIGNALS } = require('./detach');
+const { lastLines } = require('./attach');
+const { readOrNull } = require('./read');
+const { chomp } = require('../../hooks/mods/text.js');
 
 /**
  * A shell's traps on HUP, INT and TERM: a signal ends nothing at once and
@@ -48,4 +52,19 @@ const bodyEnd = (prefix, cleanup = () => {}) => {
   return traps.stop;
 };
 
-module.exports = { bodyEnd, endTraps };
+/**
+ * Whether a run's answer is no answer: not interrupted, and a code other than 0
+ * the command never recorded, or one <log>'s last line does not name as
+ * `<prefix>: exit <code>`, the line a body that ended writes last.
+ * @param {{rc: number, code: (number|null), int?: boolean}} done run's or runForeground's answer
+ * @param {string} log the run's log
+ * @param {string} prefix the body's, `ship`
+ * @returns {boolean}
+ */
+const unfinished = (done, log, prefix) => {
+  if (done.int || done.rc === 0) return false;
+  const last = chomp(lastLines(Buffer.from(readOrNull(log) ?? ''), 1).toString());
+  return done.code === null || last !== `${prefix}: exit ${done.rc}`;
+};
+
+module.exports = { bodyEnd, endTraps, unfinished };

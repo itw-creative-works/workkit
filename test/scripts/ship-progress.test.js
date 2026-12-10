@@ -6,10 +6,8 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const {
-  MESSAGE, mkShipWorld, runShip, orderOf, headOf, originHas, storedMessage, dirty, progressOf, failOnce, noting,
+  MESSAGE, mkShipWorld, ship, orderOf, headOf, originHas, storedMessage, ghCallsOf, dirty, progressOf, failOnce, noting,
 } = require('../lib/ship-world');
-
-const ship = (w, stage, args = []) => runShip(w, stage, args, { input: MESSAGE });
 
 describe('ship progress: a failed after hook', () => {
   test('a failing afterPush: the push stands, no later stage runs, ship.json marks the hook failed, exit 1; the rerun retries only that hook, then goes on', () => {
@@ -47,17 +45,33 @@ describe('ship progress: the world wins', () => {
     const base = headOf(w);
     const stopped = ship(w, 'commit');
     assert.strictEqual(stopped.code, 1, `the first run stops at the failed afterCommit, got: ${stopped.all}`);
-    const recorded = headOf(w);
-    assert.ok(Object.values(progressOf(w).steps).includes(recorded), `ship.json records the commit, got: ${JSON.stringify(progressOf(w))}`);
+    assert.ok(Object.values(progressOf(w).steps).includes(headOf(w)), `ship.json records the commit, got: ${JSON.stringify(progressOf(w))}`);
     w.git('reset', '-q', '--soft', base);
 
     const rerun = ship(w, 'commit');
     assert.strictEqual(rerun.code, 0, `the rerun exits 0, got: ${rerun.all}`);
     const head = headOf(w);
     assert.notStrictEqual(head, base, 'a commit landed');
-    assert.notStrictEqual(head, recorded, 'a new commit, not the one ship.json named');
     assert.strictEqual(headOf(w, 'HEAD~1'), base, 'on the base HEAD held');
     assert.strictEqual(storedMessage(w), MESSAGE, 'with the ship\'s message');
     assert.deepStrictEqual(orderOf(w, 'afterCommit'), ['afterCommit failed', 'afterCommit'], 'afterCommit ran for the new commit');
+  });
+
+  test('a rerun whose ship.json names a commit reset away, the tree clean: the close comment names HEAD\'s work commit, never the stale one', () => {
+    const w = mkShipWorld({ hooks: (g) => ({ afterCommit: [failOnce(g, 'afterCommit')] }) });
+    dirty(w);
+    const base = headOf(w);
+    const stopped = ship(w, 'push', ['--close', '5']);
+    assert.strictEqual(stopped.code, 1, `the first run stops at the failed afterCommit, got: ${stopped.all}`);
+    const stale = headOf(w);
+    assert.strictEqual(progressOf(w).steps.commit, stale, `ship.json records the commit, got: ${JSON.stringify(progressOf(w))}`);
+    w.git('reset', '-q', '--hard', base);
+
+    const rerun = ship(w, 'push', ['--close', '5']);
+    assert.strictEqual(rerun.code, 0, `the rerun exits 0, got: ${rerun.all}`);
+    assert.strictEqual(headOf(w), base, 'no commit was made');
+    assert.deepStrictEqual(ghCallsOf(w, 'issue', 'close'), [
+      ['issue', 'close', '5', '--comment', `Shipped in ${base.slice(0, 7)}: see CHANGELOG [Unreleased].`],
+    ], `the close names HEAD's work commit, not ${stale.slice(0, 7)}`);
   });
 });

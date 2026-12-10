@@ -9,10 +9,8 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { shellPath } = require('../lib/platform');
 const {
-  MESSAGE, mkShipWorld, runShip, orderOf, headOf, originHas, ghCallsOf, dirty, versionSeen, noting,
+  mkShipWorld, ship, orderOf, headOf, originHas, ghCallsOf, dirty, versionSeen, noting,
 } = require('../lib/ship-world');
-
-const ship = (w, stage, args = [], opts = {}) => runShip(w, stage, args, { input: MESSAGE, ...opts });
 
 // Every ref the bare origin holds, one `<ref> <sha>` line each.
 const originRefs = (w) => w.git('--git-dir', w.origin, 'for-each-ref', '--format=%(refname) %(objectname)');

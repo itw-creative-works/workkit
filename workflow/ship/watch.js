@@ -18,12 +18,11 @@ const { exitOf, startFailed } = require('../lib/detach');
 const { nonNegativeOf } = require('../lib/bounded');
 const { lastLines } = require('../lib/attach');
 const { run } = require('../lib/runs');
-const { bodyEnd } = require('../lib/body');
+const { bodyEnd, unfinished } = require('../lib/body');
 const { runPaths, LogsDirError } = require('../lib/run-paths');
 const { sayAs } = require('../lib/say');
 const { listensTo } = require('./triggers');
 const { parseJson, isPlain } = require('../../hooks/mods/settings.js');
-const { chomp } = require('../../hooks/mods/text.js');
 const { ghSaid } = require('../../hooks/mods/gh.js');
 
 const BODY = '--watch-body';
@@ -237,8 +236,7 @@ const foreground = async (sha, say) => {
     say(`a watch is already running for ${await watchedSha(log)} (pid ${done.held}); its output is in ${log}`);
     return 5;
   }
-  const last = chomp(lastLines(Buffer.from(readOrNull(log) ?? ''), 1).toString());
-  if (done.rc !== 0 && (done.code === null || last !== `ci-watch: exit ${done.rc}`)) {
+  if (unfinished(done, log, 'ci-watch')) {
     say(`the watch did not finish, so there is no answer; its output is in ${log}`);
     return 4;
   }

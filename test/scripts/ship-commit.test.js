@@ -9,11 +9,9 @@ const {
 } = require('../lib/harness');
 const { stubToolJs } = require('../lib/platform');
 const {
-  SHIP, MESSAGE, mkShipWorld, runShip, orderOf, headOf, originHas, storedMessage, dirty, versionSeen, noting,
+  SHIP, MESSAGE, mkShipWorld, ship, orderOf, headOf, originHas, storedMessage, dirty, versionSeen, noting,
 } = require('../lib/ship-world');
 const { feedSlowly } = require('../lib/slow-pipe');
-
-const ship = (w, stage, args = [], opts = {}) => runShip(w, stage, args, { input: MESSAGE, ...opts });
 
 describe('ship commit: the commit', () => {
   test('a change in the tree and a message on stdin, run from a subfolder: HEAD holds that message exactly, exit 0', () => {
@@ -44,7 +42,8 @@ describe('ship commit: the commit', () => {
   test('a message that reaches the pipe slowly: the program waits for all of it, HEAD holds it whole, and no stack shows', async (t) => {
     const w = mkShipWorld();
     dirty(w);
-    const head = `feat(ship): a long message\n\n${'A line of the body.\n'.repeat(16384)}`;
+    // Past every system's argument limit (macOS's is 1 MiB), so the inputs cannot ride the body's argv.
+    const head = `feat(ship): a long message\n\n${'A line of the body.\n'.repeat(65536)}`;
     const tail = 'The last line.\n';
     const started = start(process.execPath, [SHIP, 'commit'], { cwd: w.repo, env: w.env, stdin: 'open' });
     t.after(() => started.end('SIGKILL'));

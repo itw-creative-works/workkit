@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const {
-  MESSAGE, mkShipWorld, runShip, orderOf, dirty, noting,
+  mkShipWorld, ship, orderOf, dirty, noting,
 } = require('../lib/ship-world');
 
 const MARKS = ['deploy', 'release', 'beforeDeploy', 'afterDeploy', 'later', 'afterShip'];
@@ -18,7 +18,7 @@ const deployShip = (scripts, hooks = noting('beforeDeploy', 'afterDeploy', 'afte
     hooks,
   });
   dirty(w);
-  return { w, ...runShip(w, 'deploy', [], { input: MESSAGE }) };
+  return { w, ...ship(w, 'deploy') };
 };
 
 describe('ship deploy: which script', () => {

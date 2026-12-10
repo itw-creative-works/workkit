@@ -68,6 +68,12 @@ export type Workkit = {
    * is `true`, a cloud session, whose origin is its proxy's. Null when none names a repo.
    */
   ghRepo: (input: { named: string | null; remotes: string | null; hostsText: string | null; env: WorkkitEnv }) => Promise<string | null>;
+  /**
+   * Whether the call `argv` (a `workkit` call's arguments, the command first) runs the ship's stages program:
+   * `ship` bare, with a flag first or with a stage word (`ship`, `ship --version 1.2.0`, `ship push`);
+   * `ship items` and `ship nope` do not.
+   */
+  stagesCall: (input: { argv: string[] }) => Promise<boolean>;
 };
 
 declare module 'claude-code' {

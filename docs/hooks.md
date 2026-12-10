@@ -248,6 +248,8 @@
     - `outputCut` is the stderr line of a run failed for output past the cap, which the engine's `run` and `workflow/lib/io.js`'s `run` share.
     - `firstErrLine(stderr, fallback)` is a failed program's cause, its first stderr line trimmed, else the fallback: `ghSaid`, `errLine` (`workflow/lib/say.js`), the reach-guard's node read and the release-taken lookups read it.
     - The engine's Node files and the jobs `require()` it too.
+  - `stages.js`: the ship's stage words in order (`STAGES`), the command that runs them (`STAGES_COMMAND`) and whether a call runs that program (`stagesCall`), which the `$.workkit` noun answers.
+    - `workflow/ship/stages.js` and `workflow/workkit/command-list.js` `require()` it.
 - Four hook files are shared homes as well:
   - `test-reminder.js`: the code and test path shapes, `CODE_EXT`, `JS_FILE`, the regex escape `escaped`;
   - `changelog-guard.js`: `isChangelog`, `linterPath`;
@@ -599,7 +601,7 @@
   - The `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) chains never block.
   - Every other handler's `.catch` passes the event on.
 - **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's path and name rules instead of copying them.
-  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` also null), the kit's own export over the same input, with no rule of its own.
+  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` also null, `stagesCall` a boolean), the kit's own export over the same input, with no rule of its own.
     - `tempDir({ env, platform })`: the temp folder the kit keeps per-session files under (`tempDirOf`, § Platforms).
     - `sessionKey({ sessionId })`: a session id as a marker's file name, every character but a letter or a digit as `_` (`sessionKey`).
     - `passPath({ pass, sessionId, env, platform })`: the session's `findings` or `ship` owner pass (`passPath`) in the machine folder, `userDirOf(shellEnvOf(env, platform))`.
@@ -610,6 +612,8 @@
     - `ghHostsPath({ env, platform })`: gh's hosts file (`ghHostsPath` in `hooks/mods/optin.js`, § Platforms), whose text `ghRepo` takes.
     - `ghRepo({ named, remotes, hostsText, env })`: the `owner/repo` a gh call acts on, `named` a repo as gh takes one (`GH_REPO`, `--repo`) or null, `remotes` the folder's `git config --get-regexp ^remote\.` stdout or null, `hostsText` the text of the file `ghHostsPath` names or null when there is none, `env` the caller's `GH_HOST` and `CLAUDE_CODE_REMOTE`; null when neither names a repo.
       - It is `slugFromGhRepo`, else `ghDefaultRepo` over `ghCountedHosts(hostsText, env)` in `hooks/mods/optin.js`, gh's own order (§ Platforms), the rule and the host filter `ghRepoSlug` reads a folder's repo by.
+    - `stagesCall({ argv })`: whether the `workkit` call whose arguments are `argv`, the command first, runs the ship's stages program: bare `ship`, or `ship` with a flag first or a stage word (`ship push`, `ship --version 1.2.0`), never `ship items`, `ship plan` or an unknown word.
+      - It is `stagesCall` in `hooks/mods/stages.js`, the stage words' one home, which `workflow/ship/stages.js` and `workflow/workkit/command-list.js` require.
   - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKFLOW_HOME`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `LOCALAPPDATA`, for `ghHostsPath` `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA`, and for `ghRepo` `GH_HOST` and `CLAUDE_CODE_REMOTE`. `platform` is `win32` on Windows, any other string elsewhere.
     - The noun reads no variable and touches no `$`, so it answers the same in every environment.
   - The paths behind it are the kit's own and may change; the noun follows them, since each method only calls the export that names the path or the name.

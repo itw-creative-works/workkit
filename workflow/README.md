@@ -34,7 +34,7 @@
 | `lib/run-lock.js` | The run lock: the take and its judge, the pid file, the record beside the lock, the live and held reads, the end request, the end of a run's processes and the listing and sweep of the narrowed runs' slots, CJS |
 | `lib/run-paths.js` | Where a detached run logs and locks, the suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot; the slots a repo holds, a slot removed, and the record beside a lock of the test run it holds, CJS |
 | `lib/saved-runs.js` | Each test run's whole output saved in a log of its own, named by the start recorded at its launch, the newest 20 kept; the launch-and-save every test run goes through, and a narrowed run's slot cleared, CJS |
-| `lib/body.js` | A detached Node body's end: its last line `<prefix>: exit <code>`, and its signal codes, CJS |
+| `lib/body.js` | A detached Node body's end: its last line `<prefix>: exit <code>`, its signal codes, and a run's answer read against that line, CJS |
 | `lib/lock.js` | The lock folder's rules: the claim, a run lock's mark, its retire and adopt, the plain mutex and the state mutex's path, the marker write, its locked edit and the markers' sweep, CJS, requiring `lib/run.js`, `lib/read.js` and `lib/proc-state.js`, and `hooks/mods/markers.js` only for the sweep |
 | `lib/proc-state.js` | A process's state: its `/proc` fields, whether it ended and waits uncollected, and whether it still runs (`pidAlive`, the kit's one rule for that), CJS, requiring nothing beyond Node; a program it starts goes through the starter its caller hands it |
 | `lib/attach.js` | A call attached to a run: the tail of its log, painted in process, its look, the run under a supervisor already, and the view, the log reads and the path compare `watch.js` shares, CJS |
@@ -118,7 +118,7 @@
 | `changelog/changelog-links.js` | Release-time backfill of each entry's commit link and contributor handle: `node changelog-links.js [--file X] [--range A..B] [--dry-run]` |
 | `changelog/job.js` | A repo's `workkit-checks.yml` as the heal writes it: the heal requires it, the commit gate runs it, `node job.js rewrite [template]` |
 | `ship/ship.js` | The ship, `workkit ship [<stage>]`: every stage up to the one named, each stage's write between its own hooks, the body detached with its log `ship.log` (the `ship/ship.js` entry) |
-| `ship/stages.js` | `STAGES`, the ship's six stages in order, and `COVERED_BY`, the owner's words that cover each; it requires nothing |
+| `ship/stages.js` | `STAGES`, the ship's six stages in order, and `COVERED_BY`, the owner's words that cover each; it requires only `hooks/mods/stages.js`, the stage words' home |
 | `ship/preflight.js` | The ship's checks before any write and before the root test: the message rulings, the proof the commit takes, the release dry run, the caller check, the owner's word (`stageCovered`) |
 | `ship/progress.js` | The ship's progress file, `.workkit/state/ship.json`: the run's inputs, each step done and each hook's result, so a rerun resumes |
 | `ship/merge.js` | The ship's branch path: the default branch, the pull request opened when none is, its merge as a merge commit, the clone moved onto it |
@@ -394,12 +394,12 @@
     - A program's output as a shell's `$(...)` takes it, its trailing newlines dropped, is `chomp(text)` of `hooks/mods/text.js`.
   - `command-list.js`: `COMMANDS`, the kit's one list of its commands, each `{ command, permission, verbs?, stages?, event?, writes? }` with a permission of `allow`, `ask` or `none`, and its readers.
     - A command whose verbs share its permission lists them in `verbs` (`batch`); a command whose verbs each need their own permission is one entry per verb, `<command> <verb>` (`ship deploy`).
-    - `stages` is the ship's `STAGES` (`ship/stages.js`); `event` names a write command's `<Name>`, its `before<Name>` and `after<Name>`, joined to each `writes` verb of an entry with `verbs` (`Issue` and `comment` give `IssueComment`).
+    - `stages` is the ship's `STAGES` on its `STAGES_COMMAND` entry, both from `hooks/mods/stages.js`; `event` names a write command's `<Name>`, its `before<Name>` and `after<Name>`, joined to each `writes` verb of an entry with `verbs` (`Issue` and `comment` give `IssueComment`).
     - `commandsWith(permission)` answers that permission's commands in the list's order, never reading `verbs`; `commandListed(word)` whether an entry's first word is `<word>`.
     - `commandVerbs(word)` answers the `verbs` of the entry whose command is `<word>`, else its `stages` then the second word of each entry whose first word is `<word>`, in the list's order (`ship` gives its six stages, `items` and `plan`); none for a command with neither.
     - `verbCommands()` answers the first words that have verbs, in the list's order. The route reads verbs through these two and the command log through `commandVerbs`, so no other file reads an entry's shape.
-    - `eventName(prefix, word)`, `commandEvents()` (every `<Name>` a command fires, which `EVENTS` in `lib/hooks.js` derives from), `stagesCall(argv)` (whether a call runs the stages program) and `wrappedEvent(argv)` (the `<Name>` the router wraps a call in, or null).
-    - It requires only `ship/stages.js`, so the guard reads it before any other piece loads.
+    - `eventName(prefix, word)`, `commandEvents()` (every `<Name>` a command fires, which `EVENTS` in `lib/hooks.js` derives from), `stagesCall(argv)` (whether a call runs the stages program, `hooks/mods/stages.js`'s, which the `$.workkit` noun answers too) and `wrappedEvent(argv)` (the `<Name>` the router wraps a call in, or null).
+    - It requires only `hooks/mods/stages.js`, so the guard reads it before any other piece loads.
     - The ship is one `allow` entry with its `stages`, so one rule, `Bash(workkit ship:*)`, covers every stage, `ship items` and `ship plan`; `ship deploy` is an `ask` entry of its own, whose rule beats it.
     - A new command needs its entry here, or the guard refuses it.
     - A new verb of a command with `verbs` is typed in that entry's `verbs`; a new ship stage is a `STAGES` word; a new `ship` or `proof` subcommand is its own entry, `<command> <verb>`.
@@ -646,6 +646,7 @@
     - A HUP, INT or TERM ends nothing at once: the body ends as it would once its command has ended, with the first signal's code, 129, 130 or 143 (`signalCode` in `lib/detach.js`).
     - It answers an `AbortSignal` aborted at that signal, so a body starts no command after it.
   - `endTraps()` is those traps alone, `{ stop, code }`: `stop` aborted at the first signal, `code()` its code or null. `bodyEnd` and `script-shell.js`'s run under a supervisor set them through it.
+  - `unfinished(done, log, prefix)` is whether a run's answer is no answer: not interrupted, and a non-zero code the command never recorded, or one the log's last line does not carry as `<prefix>: exit <code>`. The CI watch (`ship/watch.js`) and the ship (`ship/ship.js`) exit 4 on it.
 - `lib/runs.js`:
   - A detached run, CJS. In process, `run(job, { launch, endRun })` takes `{ log, lock, root, argv, start }` (`start` a test run's alone) and resolves `{ rc, held, code, look, int }`: the exit code, a live holder's pid with 3, the code the command recorded, a look, an interrupt. `supervise.js`, `prove.js`, `script-shell.js` and `ship/watch.js` call it so.
     - Its `rc`: the run's own code; 125 on a look; 130 on an interrupt; 3 with `held` set for a live holder; 1 when the lock or the run cannot be made.
@@ -1855,9 +1856,11 @@
   - The body runs detached through `run` (`lib/runs.js`), as the CI watch does, its log `ship.log` and its lock `runPaths(root, 'ship')` (`lib/run-paths.js`; a bad `logs.dir` is its line, exit 1).
     - The program's own lines speak as `ship:`, its release's, its publish plan's and its publish's included, all through its one `say`, so `ship.log` holds one voice (a refused plan reads `ship: publish-plan: <why>`).
       - The hooks' `hooks:` lines, the CI wait's `ci-watch:` lines and the deny a message ruling prints in preflight keep their own; so do git, gh and npm's own output.
+    - The inputs, the message included, reach the body through `inputs.json` in a fresh `workkit-ship-*` folder under the system temp folder, never its arguments; the body removes it once read, and the call removes it after the run either way.
     - The call streams the log; a cut-off call leaves the body going to its end, and the log's last line is `ship: exit <code>` (`bodyEnd` in `lib/body.js`).
     - When stdout or stderr is a terminal the body runs in the foreground instead (`runForeground` in `lib/attach.js` with `terminal: 'ship'`), on the terminal's own streams and untee'd, for npm's one-time password and a deploy script; its log then holds `ship: ran on the terminal and is not in this log` and `ship: exit <code>`.
     - One ship runs per repo, under that lock: a second prints `ship: a ship is already running here (pid <n>); its output is in <log>`, exit 5.
+    - A run that ends non-zero while the log's last line does not carry its code (`unfinished` in `lib/body.js`) is the body dying or the runner failing, so no answer: `ship: the ship did not finish, so there is no answer; its output is in <log>`, exit 4.
   - The body is `withHooks(root, 'Ship', ..., version)` (`lib/hooks.js`): `beforeShip` is its first act, and `afterShip` its last, once the stage asked for is done.
     - `version` is `--version` when the stage asked for reaches `release`, a resumed run whose release commit is already made included; an earlier stage, or no `--version`, hands its pair none. Its progress file is removed on exit 0 (`ship/progress.js`).
   - Inside, in order, each step only after the one before passed:
@@ -1878,7 +1881,7 @@
     - A stage that writes nothing fires neither: no change to commit, a branch origin already holds, a merge on the default branch, versions npm already has, a repo with no `deploy` or `release` script (`ship: no deploy or release script, so nothing was deployed`).
     - A rerun retries an `after` hook the progress file records failed, even where the stage now writes nothing.
   - CI not green is `ship: CI did not answer green for <sha7> (the watch exited <code>), so no later stage ran`, exit 1.
-  - Exits: 0 done, 1 a stop, 2 usage, 5 a ship already running here.
+  - Exits: 0 done, 1 a stop, 2 usage, 4 a ship that did not finish (no answer), 5 a ship already running here.
 - `ship/preflight.js`:
   - `preflight(root, inputs, plan, say)` runs every check that needs no root test, before any write; the first failure stops the ship, exit 1.
   - Only where git's hooks judge (`judges`, from `judged` in `githooks/judge.js`: a Claude session in an opted-in repo), for a work commit to make, commit-msg's four message rulings on the stdin message: the commit gate's, commit-language's, commit-attribution's and release-taken's `taken` (`messageRulings`).
@@ -2051,7 +2054,7 @@
     - Its first line is `ci-watch: watching <sha>`.
     - Its last is `ci-watch: exit <code>` (`bodyEnd` in `lib/body.js`), the code the foreground exits with, but after an INT.
     - A signal to the body ends it once its `gh` call has ended, and it starts no `gh` call or wait after it.
-  - A run that fails non-zero while that last line does not carry its code is the runner failing, never a red.
+  - A run that fails non-zero while that last line does not carry its code is the runner failing, never a red (`unfinished` in `lib/body.js`).
     - That is when the runner could not start, or the supervisor died.
     - It prints `ci-watch: the watch did not finish, so there is no answer; its output is in <log>` on stderr, exit 4.
   - A second watch while one runs starts nothing.

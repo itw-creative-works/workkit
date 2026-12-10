@@ -7,6 +7,16 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- (no issue) - The hooks module's `$.workkit.stagesCall({ argv })` answers whether a `workkit` call runs the ship program, from the stage words' one home, `hooks/mods/stages.js`.
+
+### Fixed
+
+- (no issue) - `workkit ship` exits 4 with one line naming its log when its run ended without its exit line, as the CI watch does.
+- (no issue) - A rerun whose recorded work commit was reset away names the work commit HEAD's history holds in its close comment.
+- (no issue) - A ship whose commit message is past the system's argument limit (128 KB for one argument on Linux) runs: its inputs reach the detached run through a file, never its arguments.
+
 ## [0.116.0] - 2026-12-10
 
 ### Added

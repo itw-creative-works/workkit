@@ -99,7 +99,7 @@
   - `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `repos` · `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`;
   - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
     - The ship's six stages, and bare `ship` (through `publish`), run `workflow/ship/ship.js` instead.
-    - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`workflow/workkit/command-list.js`); a new ship stage is a `STAGES` word (`workflow/ship/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
+    - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`workflow/workkit/command-list.js`); a new ship stage is a `STAGES` word (`hooks/mods/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
   - Every write command fires its own `before<Name>` and `after<Name>` hooks through one wrapper, `withHooks` in `workflow/lib/hooks.js`, the runner every event shares (`docs/project-state.md` § The model, the `hooks` bullet).
 - Beside it live:

@@ -261,6 +261,9 @@ const runShip = (g, stage, args = [], {
   };
 };
 
+/** runShip with MESSAGE on stdin, unless `opts` gives its own input. */
+const ship = (w, stage, args = [], opts = {}) => runShip(w, stage, args, { input: MESSAGE, ...opts });
+
 /**
  * The node argv calling the exports of workflow/ship/<file>: `call` is the source of a
  * function handed them, its answer written as JSON to fd 3 (`answer`) or made the exit code (`exit`).
@@ -314,6 +317,20 @@ const assertOrder = (w, want, why) => {
   const names = [...new Set(want)];
   const seen = orderOf(w, ...names).map((l) => names.find((n) => l === n || l.startsWith(`${n} `)));
   assert.deepStrictEqual(seen, want, `${why}, got: ${w.order().join(' | ')}`);
+};
+
+/** The index of the first order line that is `name` or starts with it and a space; -1 when none. */
+const at = (w, name) => w.order().findIndex((l) => l === name || l.startsWith(`${name} `));
+
+/** releaseAll for <version> in world <w>, each version its hooks ran for recorded; <env> over the world's. */
+const releaseAllOf = (w, version, env = {}) => {
+  const call = `({ releaseAll }) => {
+    const seen = [];
+    const code = releaseAll(process.cwd(), ${JSON.stringify(version)}, (v) => { seen.push(v); return 0; });
+    return { code, seen };
+  }`;
+  const { answer, err } = shipCall({ ...w.env, ...env }, w.repo, 'releases.js', call);
+  return { ...answer, err };
 };
 
 const headOf = (w, rev = 'HEAD') => w.git('rev-parse', rev).trim();
@@ -388,7 +405,7 @@ const rootOf = (w) => w.git('rev-parse', '--show-toplevel').trim();
 
 module.exports = {
   KIT, SHIP, CALLER, CHANGELOG, MESSAGE, SHIP_SAY,
-  enabledWith, lines, passedIssue, mkShipWorld, runShip, startShip, shipCallArgv, shipCall, startShipCall, orderOf, assertOrder, headOf, originHas,
+  enabledWith, lines, passedIssue, mkShipWorld, runShip, ship, startShip, shipCallArgv, shipCall, startShipCall, releaseAllOf, orderOf, assertOrder, at, headOf, originHas,
   originSubjects, originMessage, storedMessage, ghCallsOf, dirty, shipLog, progressOf, gateHook, openGate, failOnce,
   versionSeen, noting, rootOf,
 };

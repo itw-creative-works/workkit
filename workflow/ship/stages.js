@@ -1,10 +1,10 @@
 // workflow/ship/stages.js: the ship's stages in their order, and the owner's
 // words that cover each: `workkit ship <stage>` runs every stage up to the one
 // named, and the session's ship pass must hold one of the stage's words.
+// The stages' home is hooks/mods/stages.js, which the hooks module imports too.
 // Usage: const { STAGES, COVERED_BY } = require('./stages');
 
-// The stages in the order the ship runs them; bare `workkit ship` goes through publish.
-const STAGES = ['commit', 'push', 'merge', 'release', 'publish', 'deploy'];
+const { STAGES } = require('../../hooks/mods/stages.js');
 
 // Each stage's covering words: commit by `commit` or `ship`, push by `push` or
 // `ship`, every later stage by `ship` alone.

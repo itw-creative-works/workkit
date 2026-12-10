@@ -152,7 +152,7 @@ user-invocable: true
 - The body runs detached: the call streams its log, `.workkit/logs/ship.log` (or the folder `logs.dir` names), whose last line is `ship: exit <code>`.
   - A cut-off call leaves it running: read the log, never poll `gh`.
   - At a terminal it runs in the foreground instead, for npm's one-time password and a deploy script.
-- Its exit codes: 0 done, 1 a stop, 2 a call it does not take, 5 a ship already running here (its pid and log named): wait for that one's exit line, never start a second.
+- Its exit codes: 0 done, 1 a stop, 2 a call it does not take, 4 a ship that did not finish (its log named, no `ship: exit` line in it): read the log for where it died, then rerun to resume, 5 a ship already running here (its pid and log named): wait for that one's exit line, never start a second.
 - A rerun with the same inputs resumes where the last one stopped (`ship: resuming at <step>`), retrying only a failed hook; what already stands is never redone.
 
 ## Step 5: Deploy (if applicable)

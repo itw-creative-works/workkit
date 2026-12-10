@@ -10,7 +10,7 @@
  *   eventName, commandEvents, stagesCall, wrappedEvent } = require('./command-list');
  */
 
-const { STAGES } = require('../ship/stages');
+const { STAGES, STAGES_COMMAND, stagesCall } = require('../../hooks/mods/stages.js');
 
 // allow keeps `Bash(workkit <command>:*)` at permissions.allow, ask at
 // permissions.ask, none keeps no rule (a command that runs other code); `event`
@@ -41,7 +41,7 @@ const COMMANDS = [
     writes: ['comment', 'create', 'edit', 'close', 'transfer'],
   },
   {
-    command: 'ship', permission: 'allow', stages: STAGES, event: 'Ship',
+    command: STAGES_COMMAND, permission: 'allow', stages: STAGES, event: 'Ship',
   },
   { command: 'ship items', permission: 'allow' },
   { command: 'ship plan', permission: 'allow' },
@@ -121,19 +121,6 @@ const namesOf = (entry) => {
  * @returns {string[]}
  */
 const commandEvents = () => COMMANDS.flatMap(namesOf);
-
-/**
- * Whether the call <argv> runs a command's stages program: a command with
- * `stages` bare, with a flag first or with a stage word (`ship`, `ship
- * --version 1.2.0`, `ship push`); `ship items` and `ship nope` do not.
- * @param {string[]} argv the command's arguments
- * @returns {boolean}
- */
-const stagesCall = ([word = '', sub]) => {
-  const entry = COMMANDS.find((each) => each.command === word);
-  if (!entry?.stages) return false;
-  return sub === undefined || sub.startsWith('-') || entry.stages.includes(sub);
-};
 
 /**
  * The <Name> the router wraps the call <argv> in, or null: a read, marker or

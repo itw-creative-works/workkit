@@ -7,17 +7,12 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const {
-  MESSAGE, mkShipWorld, runShip, orderOf, assertOrder, headOf, originHas, originSubjects, originMessage, ghCallsOf, dirty,
+  mkShipWorld, ship, orderOf, assertOrder, at, headOf, originHas, originSubjects, originMessage, ghCallsOf, dirty,
   versionSeen, noting,
 } = require('../lib/ship-world');
 
 const BRANCH = 'issue/5-x';
 const SUBJECT = 'fix(ship): the thing the ship fixes';
-
-const ship = (w, stage, args = []) => runShip(w, stage, args, { input: MESSAGE });
-
-// The index of the first order line that is `name` or starts with it and a space; -1 when none.
-const at = (w, name) => w.order().findIndex((l) => l === name || l.startsWith(`${name} `));
 
 /** That the local checkout is back on main, at the merge origin's main holds. */
 const backOnMain = (w) => {

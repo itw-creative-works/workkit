@@ -16,7 +16,7 @@ const {
 const { recordArgvJs, readArgv, isCall, eqArgv, fmtCalls } = require('../lib/argv-log');
 const { ciLockPath, suiteLogPath } = require('../lib/suite-record');
 const {
-  CALLER, MESSAGE, SHIP_SAY, mkShipWorld, runShip, orderOf, headOf, ghCallsOf, dirty, noting, shipCall, shipCallArgv, startShipCall,
+  CALLER, SHIP_SAY, mkShipWorld, ship, orderOf, headOf, ghCallsOf, dirty, noting, shipCall, shipCallArgv, startShipCall,
 } = require('../lib/ship-world');
 
 const PAUSE = path.join(__dirname, '..', '..', 'workflow', 'lib', 'pause.js');
@@ -753,7 +753,7 @@ const watched = (run, { stage = 'push', args = [], files = {}, hooks = noting('a
     run, files, hooks, publishable: true,
   });
   dirty(w);
-  return { w, ...runShip(w, stage, ['--close', '5', ...args], { input: MESSAGE }) };
+  return { w, ...ship(w, stage, ['--close', '5', ...args]) };
 };
 
 describe('ship watch: the program waits on the work commit', () => {

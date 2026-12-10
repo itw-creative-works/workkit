@@ -14,13 +14,11 @@ const {
   IS_WINDOWS, shellPath, skipWithoutModes, stubToolJs,
 } = require('../lib/platform');
 const {
-  KIT, CHANGELOG, MESSAGE, mkShipWorld, runShip, startShip, shipCall, orderOf, assertOrder, headOf, originHas, originSubjects,
+  KIT, CHANGELOG, MESSAGE, mkShipWorld, ship, startShip, shipCall, releaseAllOf, orderOf, assertOrder, at, headOf, originHas, originSubjects,
   originMessage, storedMessage, ghCallsOf, dirty, shipLog, progressOf, gateHook, openGate, failOnce, versionSeen, noting,
   rootOf, passedIssue,
 } = require('../lib/ship-world');
 const { heldLines, passFile, lockPass } = require('../lib/ship-pass');
-
-const ship = (w, stage, args = [], opts = {}) => runShip(w, stage, args, { input: MESSAGE, ...opts });
 
 // A hook noting `<name> <HEAD's sha>`, so a case sees which commit it ran around.
 const atHead = (w, name) => w.note(`"${name} $(git rev-parse HEAD)"`);
@@ -30,9 +28,6 @@ const diskVersion = (w, name) => w.note(`"${name} $(node -p "require('./package.
 
 // A beforePublish hook noting whether the session's grant had ended by then.
 const grantSeen = (w) => `if grep -q "^shipped " "${shellPath(passFile(w))}"; then ${w.note('grant-ended')}; else ${w.note('grant-open')}; fi`;
-
-// The index of the first order line that is `name` or starts with it and a space; -1 when none.
-const at = (w, name) => w.order().findIndex((l) => l === name || l.startsWith(`${name} `));
 
 // The origin a ship world takes when a case needs the repo to read as a GitHub one.
 const GITHUB_ORIGIN = 'https://github.com/owner/repo.git';
@@ -216,17 +211,6 @@ const changelogOf = (versions) => `${[
   ...versions.flatMap((v) => [`## [${v}] - 2026-11-01`, '', '### Fixed', '', `- [#8](../../issues/8) - A fix in ${v}.`, '']),
 ].join('\n')}\n`;
 
-/** `releaseAll` of the world's repo for <version> in a node of its own: its code, the versions its callback saw, its lines. */
-const releaseAllOf = (w, version) => {
-  const call = `({ releaseAll }) => {
-    const seen = [];
-    const code = releaseAll(process.cwd(), ${JSON.stringify(version)}, (v) => { seen.push(v); return 0; });
-    return { code, seen };
-  }`;
-  const { answer, err } = shipCall(w.env, w.repo, 'releases.js', call);
-  return { ...answer, err };
-};
-
 /** The ship lines naming an earlier version the wait waits for. */
 const waitLines = (err) => err.split('\n').filter((l) => l.includes('has a release commit but no release'));
 
@@ -259,7 +243,8 @@ describe('ship: the release wait, as releaseAll answers it', () => {
 });
 
 describe('ship: the grant\'s end, as endShipGrant writes it', () => {
-  const endGrant = (w) => shipCall(w.env, w.repo, 'releases.js', '({ endShipGrant }) => endShipGrant(process.cwd())');
+  // The root as the ship hands it over, git's spelling, which on Windows is not process.cwd()'s.
+  const endGrant = (w) => shipCall(w.env, w.repo, 'releases.js', `({ endShipGrant }) => endShipGrant(${JSON.stringify(rootOf(w))})`);
 
   test('a pass holding ship gains shipped <root>; a session with no pass file gets none', () => {
     const w = mkShipWorld();
@@ -392,6 +377,7 @@ describe('ship: failures and running', () => {
     const done = await first.done;
     assert.strictEqual(done.status, 0, `the first ship ends 0, got: ${first.stdout()}${first.stderr()}`);
     assert.strictEqual(storedMessage(w), MESSAGE, 'HEAD holds the first ship\'s message alone');
+    assert.deepStrictEqual(fs.readdirSync(w.tmp).filter((name) => name.startsWith('workkit-ship-')), [], 'no inputs folder is left, the refused call\'s included');
   });
 
   test('a cut-off call: the body runs on, and ship.log ends with ship: exit 0', {
@@ -407,6 +393,19 @@ describe('ship: failures and running', () => {
     openGate(w, 'held');
     await t.waitFor(() => assert.ok((shipLog(w) || '').endsWith('ship: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(shipLog(w))}`), { timeout: SPAWN_DEADLINE });
     assert.strictEqual(originHas(w, 'main'), headOf(w), 'the body went on to push');
+  });
+
+  test('a body killed before its exit line: no answer, exit 4 and the line naming the log', {
+    skip: IS_WINDOWS && 'a Git Bash $PPID is no Windows pid Node can signal',
+  }, () => {
+    // The beforeShip hook's bash is the body's child, so its $PPID is the body.
+    const w = mkShipWorld({ hooks: () => ({ beforeShip: ['kill -9 $PPID'] }) });
+    dirty(w);
+    const { code, all } = ship(w, 'commit');
+    assert.strictEqual(code, 4, `exit 4, never the body's own code, got: ${all}`);
+    const log = path.join(rootOf(w), '.workkit', 'logs', 'ship.log');
+    assert.ok(all.includes(`ship: the ship did not finish, so there is no answer; its output is in ${log}`), `the line naming the log, got: ${JSON.stringify(all)}`);
+    assert.doesNotMatch(shipLog(w), /^ship: exit /m, 'the log holds no exit line');
   });
 });
 

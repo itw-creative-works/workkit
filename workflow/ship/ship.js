@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // workflow/ship/ship.js: `workkit ship [<stage>]`, the whole mechanical ship in one
-// program: every stage up to the one named (STAGES; bare `ship` goes through publish),
-// each stage's write between its own before and after hooks, the body between
-// beforeShip and afterShip. The body runs detached with its log, `ship.log`, whose last
-// line is `ship: exit <code>`; at a terminal it runs in the foreground. One ship runs
-// per repo. Exits: 0 done, 1 a stop, 2 usage, 5 a ship already running here.
+// program: every stage up to the one named (STAGES; bare `ship` goes through publish), each
+// stage's write between its own before and after hooks, the body between beforeShip and
+// afterShip. The body runs detached with its log, `ship.log`, whose last line is `ship: exit
+// <code>`; at a terminal it runs in the foreground. One ship runs per repo. Exits: 0 done,
+// 1 a stop, 2 usage, 4 a body that never logged its exit line (no answer), 5 a ship already running here.
 //   workkit ship [<stage>] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]...
 //     [--no-release] [--branch <name>]   the message on stdin (none: no commit; `ship commit` needs one)
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { STAGES } = require('./stages');
 const { isSemver } = require('./semver');
 const {
@@ -39,7 +42,7 @@ const { isCloud } = require('../lib/cloud');
 const { today } = require('../lib/day');
 const { run } = require('../lib/runs');
 const { runForeground } = require('../lib/attach');
-const { bodyEnd } = require('../lib/body');
+const { bodyEnd, unfinished } = require('../lib/body');
 const { runPaths, LogsDirError } = require('../lib/run-paths');
 const { eventName } = require('../workkit/command-list');
 
@@ -92,6 +95,9 @@ const reaches = (inputs, stage) => STAGES.indexOf(inputs.stage) >= STAGES.indexO
 /** Whether <sha> is HEAD or below it. */
 const atHead = (root, sha) => gitIn(root, ['merge-base', '--is-ancestor', sha, 'HEAD'], { stdio: 'ignore' }).status === 0;
 
+/** The work commit ship.json records, when HEAD's history still holds it, else null: the world wins. */
+const standingCommit = (root, steps) => (steps.commit && atHead(root, steps.commit) ? steps.commit : null);
+
 /** Whether HEAD's history holds the version's release commit. */
 const releaseCommitted = (root, version) => releaseCommits(root).some((c) => c.version === version);
 
@@ -128,8 +134,8 @@ const between = async (ctx, stage, { key, version = null, write }) => {
 /** The work commit: the scope staged, proved and committed between the commit hooks. */
 const commitStage = async (ctx) => {
   const { root, inputs, progress } = ctx;
-  const made = progress.steps.commit;
-  if (made && atHead(root, made)) return retryAfter(ctx, 'commit', made, null, `the commit ${made.slice(0, 7)}`);
+  const made = standingCommit(root, progress.steps);
+  if (made) return retryAfter(ctx, 'commit', made, null, `the commit ${made.slice(0, 7)}`);
   if (!ctx.plan.commit) return 0;
   return between(ctx, 'commit', {
     key: headSha(root) ?? 'HEAD',
@@ -321,7 +327,7 @@ const startBranch = (root, name) => {
  */
 const planOf = (root, inputs, steps) => {
   const reach = (stage) => reaches(inputs, stage);
-  const made = steps.commit && atHead(root, steps.commit);
+  const made = standingCommit(root, steps) !== null;
   const commit = !made && inputs.message !== null && pendingChanges(root, inputs.add);
   const releaseCommit = reach('release') && inputs.version !== null && !releaseCommitted(root, inputs.version);
   const releaseWait = reach('release') && inputs.version !== null && !inputs.noRelease && steps.release !== inputs.version;
@@ -361,7 +367,7 @@ const stages = async (ctx) => {
   if (await pushStage(ctx) !== 0) return 1;
   const versioned = reach('release') && inputs.version !== null;
   if (versioned && (await releaseCommitStage(ctx) !== 0 || await pushStage(ctx) !== 0)) return 1;
-  const work = progress.steps.commit ?? newestWork(root);
+  const work = standingCommit(root, progress.steps) ?? newestWork(root);
   const shipped = versioned ? inputs.version : work;
   if (currentBranch(root) === base) {
     if (versioned && await closeStage(ctx, shipped) !== 0) return 1;
@@ -431,15 +437,24 @@ const main = async (argv) => {
     return 1;
   }
   const { log, lock } = paths;
-  const bodyArgv = [process.execPath, __filename, BODY, JSON.stringify(inputs)];
+  // The inputs travel in a file: a long message passes no system's argument limit.
+  const inputsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workkit-ship-'));
+  fs.writeFileSync(path.join(inputsDir, 'inputs.json'), JSON.stringify(inputs));
+  const bodyArgv = [process.execPath, __filename, BODY, path.join(inputsDir, 'inputs.json')];
   const done = process.stdout.isTTY || process.stderr.isTTY
     ? await runForeground(log, lock, bodyArgv, { terminal: 'ship' })
     : await run({
       log, lock, root: null, argv: bodyArgv,
     });
+  // The body removes the folder once read; one that never started, or died first, leaves it here.
+  fs.rmSync(inputsDir, { recursive: true, force: true });
   if (done.held !== null && done.held !== undefined) {
     say(`a ship is already running here (pid ${done.held}); its output is in ${log}`);
     return 5;
+  }
+  if (unfinished(done, log, 'ship')) {
+    say(`the ship did not finish, so there is no answer; its output is in ${log}`);
+    return 4;
   }
   return done.rc;
 };
@@ -448,7 +463,9 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   if (argv[0] === BODY) {
     bodyEnd('ship');
-    body(JSON.parse(argv[1])).then((code) => { process.exitCode = code; });
+    const inputs = JSON.parse(fs.readFileSync(argv[1], 'utf8'));
+    fs.rmSync(path.dirname(argv[1]), { recursive: true, force: true });
+    body(inputs).then((code) => { process.exitCode = code; });
   } else {
     main(argv).then((code) => { process.exitCode = code; });
   }

@@ -38,7 +38,7 @@ const releasedOnOrigin = (origin) => {
 /** What a `--json` call prints: the value through `--jq` when one is given, else as JSON. */
 const printed = (argv, value) => {
   const q = flagOf(argv, '-q', '--jq');
-  return q ? `${ghJq(q, value).join('\n')}\n` : `${JSON.stringify(value)}\n`;
+  return q ? ghJq(q, value) : `${JSON.stringify(value)}\n`;
 };
 
 /** The pull request `ref` (a number, its URL or its head branch) names among `prs`; none given: the open one on HEAD's branch. */
