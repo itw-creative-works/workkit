@@ -141,9 +141,8 @@ const FULL_RUN = [
   offerSitePublish,
   async (kit) => {
     if (kit.run.sitePublish !== 'true') return 0;
-    await publish(kit);
     // A token handed to an unfinished publish is handed to a stale site.
-    if (!kit.run.publishFailed) return handoverToken(kit);
+    if (await publish(kit) === 0) return handoverToken(kit);
     skip('site: the token handover waits for a publish that finished');
     return 0;
   },

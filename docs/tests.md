@@ -81,8 +81,8 @@
   - One that answers through a module is written by `writeAnswered(binDir, name, spec)` of `test/lib/gh-stub.js` (`writeGh` is it named `gh`), its `answer.module` a `*-answers.js` file beside the helper that writes it, named as `require.resolve('./<what>-answers')`.
     - That file loads only Node's own modules, the kit's `workflow/lib` and plain test files, never `test/lib/platform.js`, `test/lib/harness.js` or a `helpers.js`, directly or through what it loads.
     - The stand-in runs on the PATH of the program under test, and on Windows `platform.js` throws as it loads on a PATH with no Git Bash. A value the answer needs from the suite arrives in its `config`.
-    - The answer files today: `gh-stub-answers.js`, `commit-gh-answers.js` (`commitGh`) and `gh-world-answers.js` in `test/lib/`, and `home-answers.js`, `standards-answers.js` and `login-answers.js` beside the home, heal and changelog-links helpers, and `release-answers.js` beside the release suite.
-    - `issues-read-answers.js` in `test/lib/` is the issues read every gh fake answers (`gh api graphql`, `issuesReadArgv` in `hooks/mods/gh.js`), read apart from the kit's own reader: the gh-world, `commitGh`, `makeGhStub`, release and ship-close fakes load it.
+    - The answer files today: `gh-stub-answers.js`, `commit-gh-answers.js` (`commitGh`), `gh-world-answers.js` and `ship-gh-answers.js` (`test/lib/ship-world.js`'s) in `test/lib/`, and `home-answers.js`, `standards-answers.js` and `login-answers.js` beside the home, heal and changelog-links helpers, and `release-answers.js` beside the release suite.
+    - `issues-read-answers.js` in `test/lib/` is the issues read every gh fake answers (`gh api graphql`, `issuesReadArgv` in `hooks/mods/gh.js`), read apart from the kit's own reader: the gh-world, `commitGh`, `makeGhStub`, release and ship-world fakes load it.
 - `test/scripts/shell-list.test.js` holds three lists, each entry with its reason, read against the tree's own text:
   - the test files that may hold a shell `#!` line or start `bash` or `sh`;
   - the programs a kit Node file outside `test/` may start by name;

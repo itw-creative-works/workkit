@@ -1,8 +1,7 @@
 // Tests for workflow/lib/command-log.js, the command log: the plain text a log
 // keeps and the names it is kept under, in this process; the logger around a
 // small Node program that plays the command, in a node of its own; the entry's
-// hand-off for the edges a real command shows; a secret step's two stdio, and a
-// terminal step on a pipe and at a terminal.
+// hand-off for the edges a real command shows; a secret step's two stdio.
 // The shared prologue is ./helpers.js.
 
 const fs = require('fs');
@@ -14,10 +13,9 @@ const {
 const {
   SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, skipWithoutCaughtSignal, RUN_JS,
 } = require('../../lib/platform');
-const { atTerminal, NO_TERMINAL } = require('../../lib/terminal');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const {
-  WORKFLOW_DIR, CLI, mkWorld, mkRepo, runCli, inNode, startInNode,
+  WORKFLOW_DIR, SHIP_STAGES, mkWorld, mkRepo, runCli, inNode, startInNode,
 } = require('./helpers');
 
 const COMMAND_LOG = path.join(WORKFLOW_DIR, 'lib', 'command-log.js');
@@ -119,13 +117,14 @@ describe('command-log.js: plainLog, what a terminal leaves', () => {
 });
 
 describe('command-log.js: which commands are logged, under which name', () => {
-  test('the machine commands, proof red and each ship verb but watch have a name; the rest none', () => {
+  test('the machine commands, proof red, ship items and ship plan have a name; bare ship and every stage, which write their own ship.log, and the rest none', () => {
     const NAMED = [
       [['setup'], 'setup'], [['update', '--auto'], 'update'], [['doctor'], 'doctor'], [['publish'], 'publish'],
-      [['proof', 'red', 'src/x.js', '--', 'true'], 'proof red'], [['ship', 'cut', '1.2.3'], 'ship cut'], [['ship', 'items'], 'ship items'],
+      [['proof', 'red', 'src/x.js', '--', 'true'], 'proof red'], [['ship', 'items'], 'ship items'], [['ship', 'plan'], 'ship plan'],
     ];
     for (const [argv, name] of NAMED) assert.strictEqual(logName(argv), name, `[${argv.join(' ')}]`);
-    for (const argv of [['ship', 'watch', 'abc123'], ['brief'], ['help'], ['proof'], ['note', 'a']]) {
+    const ship = [['ship'], ['ship', '--version', '1.2.0'], ...SHIP_STAGES.map((stage) => ['ship', stage, '--close', '5'])];
+    for (const argv of [...ship, ['brief'], ['help'], ['proof'], ['note', 'a']]) {
       assert.ok(!logName(argv), `[${argv.join(' ')}] is not logged`);
     }
   });
@@ -473,64 +472,5 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
     assert.strictEqual(closing, 'workkit doctor: exit 0', 'the closing line');
     assert.strictEqual(body.includes('plain'), true, `the plain line is logged, got: ${JSON.stringify(body)}`);
     assert.strictEqual(body.some((line) => line.includes('hidden') || line.includes('workkit:secret')), false, `nothing of the pair or its tail is, got: ${JSON.stringify(body)}`);
-  });
-});
-
-describe('the steps that run ship hooks, terminal steps', () => {
-  test('at a terminal ship commit, push, release and end each run on the terminal, and each log holds the note line and the closing line', { skip: NO_TERMINAL }, () => {
-    const world = mkWorld();
-    // Each call a usage refusal, so it moves nothing whatever the repo holds.
-    for (const [step, args] of [['commit', ['-m', 'x']], ['push', ['--force']], ['release', []], ['end', ['1.2']]]) {
-      const repo = logRepo();
-      const res = atTerminal(CLI, ['ship', step, ...args], { cwd: repo, env: world.env });
-      assert.notStrictEqual(res.status, null, `ship ${step} ended, said: ${res.stdout}${res.stderr}`);
-      assert.strictEqual(readOr(path.join(repo, '.workkit', 'logs', `ship-${step}.log`)), `workkit: ship ${step} ran on the terminal and is not in this log\nworkkit ship ${step}: exit ${res.status}\n`, `ship ${step}: the note line and the closing line`);
-    }
-  });
-});
-
-describe('workkit ship cut, a terminal step', () => {
-  const cutRepo = () => logRepo({ 'CHANGELOG.md': '# Changelog\n\n## [1.2.3] - 2026-11-01\n\n### Added\n\n- A thing.\n' });
-
-  test('away from a terminal it is logged whole: the log holds the lines the call printed, then the closing line', () => {
-    const world = mkWorld();
-    const repo = cutRepo();
-    const call = runCli(world, ['ship', 'cut', '1.2'], { cwd: repo });
-    assert.strictEqual(call.code, 2, `the script's usage code, got: ${call.said}`);
-    const printed = [...linesOf(call.out), ...linesOf(call.err)].sort();
-    assert.strictEqual(printed.length > 0, true, 'the script printed its usage');
-    assert.deepStrictEqual(logParts(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')) || ''), { body: printed, closing: 'workkit ship cut: exit 2' });
-  });
-
-  test('at a terminal it runs on the terminal, and its log holds the note line and the closing line', { skip: NO_TERMINAL }, () => {
-    const world = mkWorld();
-    const repo = cutRepo();
-    const res = atTerminal(CLI, ['ship', 'cut', '1.2'], { cwd: repo, env: world.env });
-    assert.strictEqual(res.status, 2, `the script's usage code, said: ${res.stdout}${res.stderr}`);
-    assert.match(res.stdout, /usage/i, `the terminal showed the script's usage, said: ${res.stdout}`);
-    assert.strictEqual(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 2\n', 'the note line and the closing line');
-  });
-
-  test('at a terminal the step\'s program gets the terminal and no WK_COMMAND_MARKS: nothing reads marks there', { skip: NO_TERMINAL }, () => {
-    const world = mkWorld();
-    const repo = cutRepo();
-    const dir = mkTmp('wk-log-exp-');
-    const seen = path.join(dir, 'seen.json');
-    const program = path.join(dir, 'program.js');
-    fs.writeFileSync(program, [
-      "const fs = require('fs');",
-      `fs.writeFileSync(${jsPath(seen)}, JSON.stringify({ marks: process.env.WK_COMMAND_MARKS ?? null, tty: Boolean(process.stdout.isTTY) }));`,
-    ].join('\n'));
-    const caller = path.join(dir, 'caller.js');
-    fs.writeFileSync(caller, [
-      `const { runLogged } = require(${jsPath(COMMAND_LOG)});`,
-      `const { kitOf } = require(${jsPath(path.join(WORKFLOW_DIR, 'workkit', 'kit.js'))});`,
-      `const { dispatch } = require(${jsPath(path.join(WORKFLOW_DIR, 'workkit', 'main.js'))});`,
-      `Promise.resolve(runLogged(kitOf({ files: { entry: ${jsPath(program)} } }), 'ship cut', ['ship', 'cut'], dispatch)).then((code) => process.exit(code));`,
-    ].join('\n'));
-    const res = atTerminal(caller, [], { cwd: repo, env: world.env });
-    assert.strictEqual(res.status, 0, `exit 0, said: ${res.stdout}${res.stderr}`);
-    assert.deepStrictEqual(JSON.parse(readOr(seen) || 'null'), { marks: null, tty: true }, 'the program ran on the terminal, with no marks variable');
-    assert.strictEqual(readOr(path.join(repo, '.workkit', 'logs', 'ship-cut.log')), 'workkit: ship cut ran on the terminal and is not in this log\nworkkit ship cut: exit 0\n', 'the terminal road: the note line and the closing line');
   });
 });

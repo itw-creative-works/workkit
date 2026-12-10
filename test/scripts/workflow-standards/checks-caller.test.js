@@ -20,8 +20,8 @@ const {
 const USES = 'itw-creative-works/workkit/.github/workflows/ci.yml@main';
 const RELEASE_USES = 'itw-creative-works/workkit/.github/workflows/release.yml@main';
 // The heal's advice for a repo's own step it replaced: a run: step, then a uses: step.
-const RUN_ADVICE = 'move this step into hooks.ciSetup, or into hooks.ciPostInstall when it needs the installed packages';
-const USES_ADVICE = 'a uses: step cannot run in the kit\'s CI; do its work as a command in hooks.ciSetup or hooks.ciPostInstall';
+const RUN_ADVICE = 'move this step into hooks.beforeInstall, or into hooks.afterInstall when it needs the installed packages';
+const USES_ADVICE = 'a uses: step cannot run in the kit\'s CI; do its work as a command in hooks.beforeInstall or hooks.afterInstall';
 // The heal's line for the caller written fresh.
 const CREATED = 'checks: created .github/workflows/workkit-checks.yml, the kit\'s caller; commit it so it runs on every pull request and push';
 // The heal's line for the build job withJob puts in, a job the caller does not keep.
@@ -139,7 +139,7 @@ describe('standards.js: the workkit-checks.yml caller', () => {
     w.done();
   });
 
-  test('a customized copy with a job of extra run: steps is replaced by the caller, one line per step advising ciSetup or ciPostInstall', () => {
+  test('a customized copy with a job of extra run: steps is replaced by the caller, one line per step advising beforeInstall or afterInstall', () => {
     const w = trunkWorld();
     w.write(withJob(callerOn('trunk'), [
       '      - name: Install Hugo',

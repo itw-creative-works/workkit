@@ -1,8 +1,8 @@
 // The session's ship pass as a real-git or ship-command case plants and reads it: the file of the session
 // `sess-a.1` (`SESSION_ID`, its file named `sess_a_1`) under a world's machine folder, its text the pass's
 // words, one per line, a pass file made readable and not writable, and the words of a pass edit's refusals.
-// Consumers: test/scripts/githooks.test.js, ship-cut.test.js, lock.test.js, identity/gh-shim.test.js and
-// gate.test.js, and test/hooks/ship-guard.test.js and findings-guard.test.js.
+// Consumers: test/lib/ship-world.js, test/scripts/githooks.test.js, ship.test.js, lock.test.js,
+// identity/gh-shim.test.js and gate.test.js, and test/hooks/ship-guard.test.js and findings-guard.test.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +11,7 @@ const SESSION_ID = 'sess-a.1';
 
 /**
  * The ship pass file of `SESSION_ID` under the world's machine folder.
- * @param {{workflowHome: string}} world - a world from mkRepo or mkShipRepo
+ * @param {{workflowHome: string}} world - a world from mkRepo or mkShipWorld
  * @returns {string}
  */
 const passFile = (world) => path.join(world.workflowHome, 'markers', 'claude-ship-pass', 'sess_a_1');

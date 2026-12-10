@@ -90,9 +90,11 @@ const run = async ({
 }, { launch = launchApart, endRun = runLock.endRun } = {}) => {
   const leftSaved = () => (start ? saveLeft(root, { log, lock }, say) : null);
   if (isSupervised(process.env)) {
-    const done = await runForeground(log, lock, argv, async () => {
-      await leftSaved();
-      if (start) markStart(lock, start);
+    const done = await runForeground(log, lock, argv, {
+      onTaken: async () => {
+        await leftSaved();
+        if (start) markStart(lock, start);
+      },
     });
     return answered(done.rc, { held: done.held ?? null, code: done.code });
   }

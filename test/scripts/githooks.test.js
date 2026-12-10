@@ -1,7 +1,7 @@
 // Tests for workflow/githooks/: git's own pre-commit, commit-msg and pre-push hooks,
 // installed through core.hooksPath, judging the commit or push git is about to make in
-// a Claude session (CLAUDECODE=1). Every case is a real `git commit` or `git push`, bare
-// or run by `workkit ship commit|push`, in a
+// a Claude session (CLAUDECODE=1). Every case is a real `git commit` or `git push`, or
+// a `workkit ship commit|push` its word check refuses before either, in a
 // scratch opted-in repo from test/lib/git-repo.js, its `gh` a stub on PATH, so
 // the hooks see the real staged tree and the real message in every form a
 // commit is typed; the verdicts' own cases are test/hooks/commit-gate/.
@@ -874,42 +874,33 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the good commit');
   });
 
-  // `workkit ship <name>` in the session, its git judged by the same hooks a bare call meets.
-  const shipVerb = (w, name, input = '') => runShip({ ...w, env: { ...w.env, ...SESSION } }, name, [], { binDirs: [w.ghDir], input });
+  // `workkit ship <stage>` in the session, the message on stdin.
+  const shipStage = (w, stage, input) => runShip({ ...w, env: { ...w.env, ...SESSION } }, stage, [], { binDirs: [w.ghDir], input });
   const headOf = (w) => w.git('rev-parse', 'HEAD').trim();
+  const wordLine = (stage, word) => `ship: the owner's word does not cover ${stage}: say ${word}`;
 
-  test('workkit ship commit under an empty ship pass: the guard\'s refusal, exit 1, HEAD unchanged; under a pass holding commit it lands and the pass no longer holds commit', () => {
+  test('workkit ship commit under an empty ship pass: the program\'s word line, exit 1, nothing committed', () => {
     const w = mkWorld();
     stageReadme(w);
     plantPass(w);
     const before = headOf(w);
-    const refused = shipVerb(w, 'commit', 'docs: note\n');
-    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.out}${refused.err}`);
-    assert.strictEqual(refused.err.includes('ship-guard: BLOCKED this commit'), true, `the guard's refusal shows, got: ${refused.err}`);
+    const refused = shipStage(w, 'commit', 'docs: note\n');
+    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.all}`);
+    assert.ok(refused.all.split('\n').includes(wordLine('commit', 'commit')), `the word line, got: ${refused.all}`);
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
-
-    plantPass(w, 'commit');
-    const res = shipVerb(w, 'commit', 'docs: note\n');
-    assert.strictEqual(res.code, 0, `exit 0, got: ${res.out}${res.err}`);
-    assert.notStrictEqual(headOf(w), before, 'the commit landed');
-    assert.strictEqual(heldLines(w).includes('commit'), false, `the pass holds no commit, got: ${JSON.stringify(heldLines(w))}`);
   });
 
-  test('workkit ship push under an empty ship pass: the guard\'s refusal, exit 1, the remote unchanged; under a pass holding push it lands and the pass no longer holds push', () => {
+  test('workkit ship push under an empty ship pass: the program\'s word line, exit 1, nothing committed or pushed', () => {
     const w = mkWorld();
     const bare = remoteOf(w);
     w.git('remote', 'set-url', 'origin', bare);
     plantPass(w);
-    const refused = shipVerb(w, 'push');
-    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.out}${refused.err}`);
-    assert.strictEqual(refused.err.includes('ship-guard: BLOCKED this push'), true, `the guard's refusal shows, got: ${refused.err}`);
+    const before = headOf(w);
+    const refused = shipStage(w, 'push', '');
+    assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.all}`);
+    assert.ok(refused.all.split('\n').includes(wordLine('push', 'push')), `the word line, got: ${refused.all}`);
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
-
-    plantPass(w, 'push');
-    const res = shipVerb(w, 'push');
-    assert.strictEqual(res.code, 0, `exit 0, got: ${res.out}${res.err}`);
-    assert.strictEqual(remoteMain(w, bare), headOf(w), 'the remote main is HEAD');
-    assert.strictEqual(heldLines(w).includes('push'), false, `the pass holds no push, got: ${JSON.stringify(heldLines(w))}`);
   });
 
   test('case 40: a pass holding ship and shipped <root> refuses a commit in that repo, and lets one land in another', () => {

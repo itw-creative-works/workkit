@@ -35,24 +35,26 @@ const LABEL = 'com.workkit.claude-daily';
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
+// The ship's stage words, in their order.
+const SHIP_STAGES = ['commit', 'push', 'merge', 'release', 'publish', 'deploy'];
+
 // The issue's table, in its order: each kit command, the permission its rule lands
-// in, and on a command whose verbs share that permission, its verbs. Typed here,
-// never read from workflow/, so the list is checked against it.
+// in, and its other keys: the verbs that share that permission, the event a write
+// command fires (with `writes`, its write verbs), and the ship's stages. Typed
+// here, never read from workflow/, so the list is checked against it.
 const COMMAND_TABLE = [
-  ['help', 'allow'], ['setup', 'allow'], ['update', 'allow'], ['doctor', 'allow'],
-  ['publish', 'allow'], ['brief', 'allow'], ['log', 'allow'],
+  ['help', 'allow'], ['setup', 'allow', { event: 'Setup' }], ['update', 'allow', { event: 'Update' }], ['doctor', 'allow'],
+  ['publish', 'allow', { event: 'SitePublish' }], ['brief', 'allow', { event: 'Brief' }], ['log', 'allow'],
   ['test', 'none'],
-  ['tools', 'allow'], ['public', 'allow', ['intake', 'mirror', 'close']],
-  ['issue', 'allow', ['comment', 'create', 'edit', 'close', 'transfer', 'ask']],
-  ['ship items', 'allow'], ['ship commit', 'allow'], ['ship push', 'allow'],
-  ['ship release', 'allow'], ['ship watch', 'allow'], ['ship close', 'allow'],
-  ['ship cut', 'allow'], ['ship consumers', 'allow'], ['ship plan', 'allow'], ['ship publish', 'allow'],
-  ['ship deploy', 'ask'], ['ship end', 'allow'],
-  ['review', 'allow', ['covers', 'mark']], ['triage', 'allow', ['mark']],
-  ['batch', 'allow', ['show', 'add', 'edit', 'remove', 'move', 'go']],
+  ['tools', 'allow'],
+  ['public', 'allow', { verbs: ['intake', 'mirror', 'close'], event: 'Public', writes: ['intake', 'mirror', 'close'] }],
+  ['issue', 'allow', { verbs: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'], event: 'Issue', writes: ['comment', 'create', 'edit', 'close', 'transfer'] }],
+  ['ship', 'allow', { stages: SHIP_STAGES, event: 'Ship' }], ['ship items', 'allow'], ['ship plan', 'allow'], ['ship deploy', 'ask'],
+  ['review', 'allow', { verbs: ['covers', 'mark'] }], ['triage', 'allow', { verbs: ['mark'] }],
+  ['batch', 'allow', { verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] }],
   ['proof red', 'none'],
-  ['changelog', 'allow', ['lint']], ['tower', 'none'], ['enable', 'allow'], ['decline', 'allow'],
-  ['heal', 'allow'], ['state', 'allow'], ['note', 'allow'],
+  ['changelog', 'allow', { verbs: ['lint'] }], ['tower', 'none'], ['enable', 'allow', { event: 'Enable' }], ['decline', 'allow'],
+  ['heal', 'allow', { event: 'Heal' }], ['state', 'allow'], ['repos', 'allow'], ['note', 'allow', { event: 'Note' }],
   ['prove', 'none'], ['supervise', 'none'],
   ['watch', 'allow'],
 ];
@@ -332,17 +334,19 @@ const viewsOf = (res) => ({
 /**
  * `workkit <args>` through the entry at `script` (the real workflow/workkit.js by
  * default; the world's link, or a partial checkout's copy, to ask where a run
- * thinks it stands), started by this node, stdin an empty pipe so a prompt that
- * forgot to check its terminal fails here. `cwd` defaults to the world's root,
- * `env` lies over the world's. A check about what the user was told reads
- * `said`; a check about which stream reads `out` or `err`.
+ * thinks it stands), started by this node, stdin a pipe holding `input` (empty
+ * by default, so a prompt that forgot to check its terminal fails here). `cwd`
+ * defaults to the world's root, `env` lies over the world's. A check about what
+ * the user was told reads `said`; a check about which stream reads `out` or `err`.
  * @returns {{code: number, out: string, err: string, said: string}}
  */
-const runCli = (world, args, { cwd, script, env } = {}) => {
+const runCli = (world, args, {
+  cwd, script, env, input = '',
+} = {}) => {
   const res = runSync(process.execPath, [script || CLI, ...args], {
     cwd: cwd || world.root,
     env: { ...world.env, ...(env || {}) },
-    input: '',
+    input,
     encoding: 'utf8',
     timeout: SPAWN_DEADLINE,
   });
@@ -446,6 +450,37 @@ const mkRepo = ({ optIn = false } = {}) => {
   return dir;
 };
 
+// The file at a hooked repo's root each of its hooks appends its event to.
+const HOOK_MARKS = 'hook-marks.txt';
+
+/**
+ * The settings text of a hooked repo: workkit on, one hook on every event
+ * workflow/lib/hooks.js lists and on each name in `also`, each appending its event
+ * to HOOK_MARKS at the repo root; the hook of each event in `failing` then exits 1.
+ */
+const hookSettings = ({ also = [], failing = [] } = {}) => {
+  const { EVENTS } = require(path.join(WORKFLOW_DIR, 'lib', 'hooks.js'));
+  const hook = (event) => ({ command: `echo ${event} >> ${HOOK_MARKS}${failing.includes(event) ? '; exit 1' : ''}` });
+  const hooks = Object.fromEntries([...EVENTS, ...also].map((event) => [event, [hook(event)]]));
+  return `${JSON.stringify({ enabled: true, hooks }, null, 2)}\n`;
+};
+
+/** A real git repo (origin `origin` when given) holding hookSettings' file. */
+const hookedRepo = ({ origin = null, ...hooks } = {}) => {
+  const dir = mkTmp('workkit-cli-');
+  if (origin) mkOriginRepo(dir, origin);
+  else spawnSync('git', ['init', '-q'], { cwd: dir });
+  fs.mkdirSync(path.join(dir, W), { recursive: true });
+  fs.writeFileSync(path.join(dir, W, 'settings.json'), hookSettings(hooks));
+  return dir;
+};
+
+/** The events a hooked repo's hooks marked, in order; null when none ran. */
+const hookMarks = (repo) => {
+  const file = path.join(repo, HOOK_MARKS);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : null;
+};
+
 /**
  * Give `repo` the origin github.com/`slug`, its HEAD on main as a clone's is, and
  * enable it on the roster through the entry at `script`, with `env` naming the
@@ -493,8 +528,8 @@ const seedSettings = (world, site) => {
  */
 const signIn = (world) => writeLogin(world.home, { token: 'ghu_doctoruser', login: 'octocat' }, world.workflowHome);
 
-// The workflow/ entries of the command and of every module it loads; the programs it starts stay out.
-const COMMAND_FILES = ['workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js'];
+// The workflow/ entries of the command and of every module it loads (the hook event list reads the ship's stages); the programs it starts stay out.
+const COMMAND_FILES = ['workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js', path.join('ship', 'stages.js')];
 
 // The files outside hooks/ that hooks/ itself loads (test-bar.js's two imports), and the package.json that makes them ES modules.
 const HOOKS_REACH = ['packages/core/package.json', 'packages/core/test/lib/lexer.js', 'packages/core/test/lib/serial-name.js'];
@@ -629,9 +664,9 @@ const mkHomeWorld = (opts = {}) => {
 };
 
 module.exports = {
-  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE,
+  WORKFLOW_DIR, CLI, LABEL, COMMAND_TABLE, SHIP_STAGES,
   HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED, cleanup, recordCall, mkWorld, withNpm, skipWithoutPty, runCli, inNode, startInNode, npmrcEnv, machineLinks, windowsForm, lines,
-  signInEnv, ACTED, mkRepo, rosterRepo,
+  signInEnv, ACTED, mkRepo, HOOK_MARKS, hookSettings, hookedRepo, hookMarks, rosterRepo,
   installSchedule, seedSettings, signIn, copyHooks, mkPartialKit, mkKit, mkSetupKit, mkCacheKit,
   mkInstallerKit, mkScheduleKit, SLUG, HOME, mkHomeWorld, NOT_FOUND, NO_OAUTH, NOT_LOGGED_IN, setRefusal,
 };

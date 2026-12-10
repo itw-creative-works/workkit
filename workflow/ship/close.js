@@ -1,40 +1,34 @@
-#!/usr/bin/env node
-// The ship's close: one issues read of every named issue, then each still open is closed with the shipped
-// comment, one closed already is passed over, then ONE `gh issue edit` takes off
-// the work labels the closed ones carry, none when they carry none; an issue whose
-// close failed keeps its labels. It refuses in a repo that has not opted in (verbMain).
-// Every line of its own is `ship-close:` on stderr. Run from inside the repo:
-//   workkit ship close <x.y.z|sha> <N>...
+// workflow/ship/close.js: the ship's close, a library of the ship program (ship.js):
+// one issues read of every shipped issue, then each still open is closed with the
+// shipped comment, one closed already is passed over, then ONE `gh issue edit` takes
+// off the work labels the closed ones carry, none when they carry none; an issue
+// whose close failed keeps its labels. A shipped version then closes the paired
+// public issues as `workkit public close` does.
+// Usage: const { closeShipped } = require('./close');
 
-const { SHA_RE } = require('../lib/git');
-const { verbMain } = require('../lib/verb');
 const {
-  runGh, ghSaid, ghIssues, issueReadFailed, numbersOf,
+  runGh, ghSaid, ghIssues, issueReadFailed, PublicError,
 } = require('../public/lib');
+const { close: publicClose } = require('../public/close');
 const { isSemver } = require('./semver');
 
-const USAGE = 'usage: workkit ship close <x.y.z|sha> <N>...';
 const WORK_LABELS = ['status:complete', 'status:qa', 'status:building', 'agent:claimed'];
 
 /**
- * The shipped comment for <given>, a version (a leading `v` dropped) or a sha;
- * null when it is neither.
+ * The shipped comment for <given>, a version or a sha.
  * @param {string} given
- * @returns {string|null}
+ * @returns {string}
  */
-const commentOf = (given) => {
-  const version = given.replace(/^v/, '');
-  if (isSemver(version)) return `Shipped in v${version}: see CHANGELOG [${version}].`;
-  if (SHA_RE.test(given)) return `Shipped in ${given.slice(0, 7)}: see CHANGELOG [Unreleased].`;
-  return null;
-};
+const commentOf = (given) => (isSemver(given)
+  ? `Shipped in v${given}: see CHANGELOG [${given}].`
+  : `Shipped in ${given.slice(0, 7)}: see CHANGELOG [Unreleased].`);
 
 /**
  * Each issue's state and label names, all read in one issues read (ghIssues), or
  * `{ error }`, the read's cause, by number.
  * @param {string} root
- * @param {Array<number|string>} numbers
- * @returns {Promise<Map<number|string, {state: string, labels: string[]}|{error: string}>>}
+ * @param {string[]} numbers
+ * @returns {Promise<Map<string, {state: string, labels: string[]}|{error: string}>>}
  */
 const statesOf = async (root, numbers) => new Map((await ghIssues(numbers, 'state,labels', root)).map(({ number, error, state, labels }) => [
   number, error === undefined ? { state: String(state), labels: labels.map((label) => label.name) } : { error },
@@ -62,9 +56,8 @@ const closeOne = (root, n, view, comment, say) => {
   return view.labels;
 };
 
-/** Each issue closed once, however often it is named, then one edit taking off the work labels they carry. */
-const closeAll = async (root, comment, named, say) => {
-  const numbers = [...new Set(named)];
+/** Each issue closed once, then one edit taking off the work labels they carry: 0, or 1 with why said. */
+const closeAll = async (root, comment, numbers, say) => {
   const views = await statesOf(root, numbers);
   const ended = numbers.map((n) => ({ n, labels: closeOne(root, n, views.get(n), comment, say) })).filter(({ labels }) => labels !== null);
   if (ended.length === 0) return 1;
@@ -80,18 +73,25 @@ const closeAll = async (root, comment, named, say) => {
   return closed.length === numbers.length ? 0 : 1;
 };
 
-const main = verbMain({
-  who: 'ship-close',
-  usage: USAGE,
-  undone: 'no issue was closed',
-  plan: ([given = '', ...rest]) => {
-    const comment = commentOf(given);
-    const numbers = numbersOf(rest);
-    if (comment === null || numbers === null || numbers.length === 0) return null;
-    return { step: (root, text, say) => closeAll(root, comment, numbers, say) };
-  },
-});
+/**
+ * The shipped issues closed with <given>, then, for a version, their paired public
+ * issues; a public issue left open is its warning line, never a stop.
+ * @param {string} root - the repo root
+ * @param {string} given - the version the run released, else the work commit's sha
+ * @param {string[]} numbers - the issues the ship completes, each once
+ * @param {function(string): void} say - the ship's line
+ * @returns {Promise<number>} 0, or 1 when an issue was not closed, said
+ */
+const closeShipped = async (root, given, numbers, say) => {
+  const code = await closeAll(root, commentOf(given), numbers, say);
+  if (code !== 0 || !isSemver(given)) return code;
+  try {
+    publicClose({ args: [given, ...numbers], cwd: root });
+  } catch (err) {
+    if (!(err instanceof PublicError)) throw err;
+    say(`the public issues were not closed: ${err.message}`);
+  }
+  return 0;
+};
 
-if (require.main === module) {
-  Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });
-}
+module.exports = { closeShipped };

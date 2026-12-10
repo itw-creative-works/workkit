@@ -239,7 +239,7 @@ export function ghHostsPath(env, platform) {
 /**
  * The hosts gh resolves a folder's remotes on (ghHostsOf over its hosts file's
  * text and GH_HOST), or null to count every host in a cloud session, whose
- * origin is its proxy's (the engine's rule: ghRepoSlug in workflow/lib/repo.js).
+ * origin is its proxy's. The engine's twin: ghCountedHosts in workflow/lib/repo.js.
  * @param {string|null} text the hosts file's text, null when there is none
  * @param {object} env the variables: GH_HOST and CLAUDE_CODE_REMOTE
  * @returns {string[]|null}

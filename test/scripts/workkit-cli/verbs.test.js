@@ -1,11 +1,9 @@
 // Tests for workflow/workkit/verbs.js, the script verbs' routing table:
 // `workkit <verb> <sub>` runs workflow/<verb>/<sub>.js with the arguments it was
-// given, and its output and exit code are the script's; a verb's unknown or
-// missing subcommand is one line naming the subcommands, exit 1. What each script
-// does is its own suite's; `review mark` and `triage mark` run through the
-// skills' own lines (test/hooks/commit-gate/marker.test.js,
-// test/hooks/capture-guard/user-level.test.js).
-// The shared prologue is ./helpers.js.
+// given, and its output and exit code are the script's; bare `ship` and each stage
+// word run workflow/ship/ship.js; an unknown or missing subcommand is one line
+// naming the subcommands, exit 1. Each script's work, `review mark` and `triage
+// mark` included, is its own suite's. The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -14,18 +12,19 @@ const {
   describe, test, mkTmp,
 } = require('../../lib/harness');
 const { NODE_DIR, joinPath } = require('../../lib/platform');
-const { fmtCalls } = require('../../lib/argv-log');
+const { fmtCalls, recordArgvJs, readArgv } = require('../../lib/argv-log');
 const { mkRepo: mkGitRepo } = require('../../lib/git-repo');
 const {
   makeNpmStub, pub, mkPackages,
 } = require('../../lib/publish-world');
-const { cleanup, mkWorld, runCli, mkRepo } = require('./helpers');
+const {
+  SLUG, SHIP_STAGES, cleanup, mkWorld, runCli, mkRepo, mkKit, hookedRepo, hookMarks,
+} = require('./helpers');
 
-// Each verb and every subcommand it runs.
+// Each verb and every subcommand it runs; ship's are below, since bare ship runs too.
 const VERBS = {
   public: ['intake', 'mirror', 'close'],
   issue: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'],
-  ship: ['items', 'commit', 'push', 'release', 'watch', 'close', 'plan', 'publish', 'cut', 'consumers', 'deploy', 'end'],
   review: ['covers', 'mark'],
   triage: ['mark'],
   batch: ['show', 'add', 'edit', 'remove', 'move', 'go'],
@@ -62,32 +61,6 @@ describe('workkit ship', () => {
     cleanup(world.root);
   });
 
-  test('ship release hands its version to the script: a version that is not semver is refused, exit 1', () => {
-    const world = mkWorld();
-    const g = mkGitRepo('wk-release-', {
-      'package.json': '{ "name": "scratch", "version": "1.2.3" }\n',
-      'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n\n### Added\n- [#1](../../issues/1) - A thing.\n',
-    });
-    const before = fs.readFileSync(path.join(g.repo, 'package.json'), 'utf8');
-    const { code, out, err } = runCli(world, ['ship', 'release', '1.3', '--dir', g.repo], { cwd: g.repo, env: withNode(world) });
-    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
-    assert.strictEqual(out, '', 'nothing on stdout');
-    assert.strictEqual(lines(err).length, 1, `one line, got: ${err}`);
-    assert.ok(err.startsWith('release: ') && err.includes('not a semver version'), `the refusal names why, got: ${err}`);
-    assert.strictEqual(fs.readFileSync(path.join(g.repo, 'package.json'), 'utf8'), before, 'package.json untouched');
-    cleanup(g.dir);
-    cleanup(world.root);
-  });
-
-  test('ship watch hands its sha to the script: one that is no sha is usage, exit 2, gh never asked', () => {
-    const world = mkWorld();
-    const { code, out, err } = runCli(world, ['ship', 'watch', 'main'], { env: withNode(world) });
-    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
-    assert.match(err, /usage: .*<sha>/, `the script's usage, got: ${err}`);
-    assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
-    cleanup(world.root);
-  });
-
   test('ship plan prints the plan in order and publishes nothing', () => {
     const world = mkWorld();
     const dir = chain();
@@ -101,38 +74,58 @@ describe('workkit ship', () => {
     cleanup(world.root);
   });
 
-  // What the publish does is publish-plan.test.js's; here, that its exit code
-  // and its lines are the command's.
-  test('ship publish hands its run to the script: its published line and its exit 1', () => {
+  test('bare ship and each stage word run workflow/ship/ship.js once, each argument as typed, the message on stdin, its exit the command\'s, and the router fires no hook', () => {
     const world = mkWorld();
-    const dir = chain();
-    const npm = makeNpmStub({ failPublish: '@s/b' });
-    const { code, out, err } = runCli(world, ['ship', 'publish', '--dir', dir], { cwd: dir, env: withNode(world, npm.binDir) });
-    assert.strictEqual(code, 1, `a failed publish is exit 1, got: ${out}${err}`);
-    assert.ok(out.endsWith('published @s/a 1.0.0\n'), `the published line, got: ${out}`);
-    cleanup(npm.dir);
-    cleanup(dir);
+    const { kit, script } = mkKit(SLUG);
+    const argvLog = path.join(world.root, 'ship-argv.log');
+    const stdinLog = path.join(world.root, 'ship-stdin.log');
+    fs.writeFileSync(path.join(kit, 'workflow', 'ship', 'ship.js'), [
+      "const fs = require('fs');",
+      recordArgvJs(JSON.stringify(argvLog)),
+      `fs.appendFileSync(${JSON.stringify(stdinLog)}, \`\${JSON.stringify(fs.readFileSync(0, 'utf8'))}\\n\`);`,
+      'process.exit(3);',
+    ].join('\n'));
+    const repo = hookedRepo();
+    const message = 'feat: a thing\n\nThe body, with "quotes" and $HOME.\n';
+    const calls = [
+      [[], []],
+      [['--version', '1.2.0', '--close', '5'], ['--version', '1.2.0', '--close', '5']],
+      ...SHIP_STAGES.map((stage) => [[stage, '--add', 'a b.js'], [stage, '--add', 'a b.js']]),
+    ];
+    for (const [args] of calls) {
+      const { code, said } = runCli(world, ['ship', ...args], { script, cwd: repo, input: message });
+      assert.strictEqual(code, 3, `[ship ${args.join(' ')}]: the program's exit, got: ${said}`);
+    }
+    assert.deepStrictEqual(readArgv(argvLog), calls.map(([, wanted]) => wanted), 'one run each, every argument as typed');
+    const stdins = fs.readFileSync(stdinLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepStrictEqual(stdins, calls.map(() => message), 'each run read the message whole');
+    assert.strictEqual(hookMarks(repo), null, 'no hook fired in the router\'s process');
+    cleanup(world.root); cleanup(kit); cleanup(repo);
+  });
+
+  test('ship with an unknown word is one line naming every stage, items and plan, exit 1', () => {
+    const world = mkWorld();
+    const { code, out, err } = runCli(world, ['ship', 'nope']);
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.strictEqual(lines(err).length, 1, `one line, got: ${err}`);
+    assert.ok(err.includes('unknown subcommand nope'), `the router's unknown-subcommand line, got: ${err}`);
+    const missing = [...SHIP_STAGES, 'items', 'plan'].filter((word) => !new RegExp(`\\b${word}\\b`).test(err));
+    assert.deepStrictEqual(missing, [], `the words the line leaves out, got: ${err}`);
     cleanup(world.root);
   });
 
-  test('ship cut hands its version to the script: a version that is no x.y.z is usage, exit 2, gh never asked', () => {
+  test('ship cut, end, consumers, watch and close: the router\'s unknown-subcommand line, exit 1, nothing run', () => {
     const world = mkWorld();
-    const g = mkGitRepo('wk-cut-', { 'CHANGELOG.md': '# Changelog\n\n## [1.2.3] - 2026-11-01\n\n### Added\n\n- A thing.\n' });
-    const { code, out, err } = runCli(world, ['ship', 'cut', '1.2'], { cwd: g.repo, env: withNode(world) });
-    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
-    assert.match(err, /usage/i, `the script's usage, got: ${err}`);
+    const nope = runCli(world, ['ship', 'nope']);
+    const calls = [['cut', '1.2.3'], ['end'], ['consumers'], ['watch', 'a'.repeat(40)], ['close', '1.2.3', '5']];
+    for (const args of calls) {
+      const { code, out, err } = runCli(world, ['ship', ...args], { env: withNode(world) });
+      assert.strictEqual(code, 1, `[ship ${args.join(' ')}]: exit 1, got: ${out}${err}`);
+      assert.strictEqual(out, '', `[ship ${args.join(' ')}]: nothing on stdout`);
+      assert.strictEqual(err, nope.err.replace('nope', args[0]), `[ship ${args.join(' ')}]: the line ship nope gets, naming ${args[0]}`);
+    }
     assert.strictEqual(world.ghCalls().length, 0, `gh never asked, got: ${fmtCalls(world.ghCalls())}`);
-    cleanup(g.dir);
-    cleanup(world.root);
-  });
-
-  test('ship deploy hands its run to the script: a repo with no deploy or release script is its line, exit 0', () => {
-    const world = mkWorld();
-    const g = mkGitRepo('wk-deploy-', { 'package.json': '{ "name": "scratch", "scripts": { "test": "true" } }\n' });
-    const { code, out, err } = runCli(world, ['ship', 'deploy'], { cwd: g.repo, env: withNode(world) });
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.ok(lines(err).includes('ship-deploy: no deploy or release script'), `the script's own line, got: ${err}`);
-    cleanup(g.dir);
     cleanup(world.root);
   });
 });

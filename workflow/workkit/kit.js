@@ -99,7 +99,7 @@ const kitOf = (overrides = {}) => {
     // A wait of 0 skips at once; junk, a negative or a blank value is the default.
     pagesWait: nonNegativeOf(env.WORKKIT_PAGES_WAIT, 180),
     run: {
-      sitePublish: '', publishFailed: false, secretsSlug: '', secretsJson: '', identity: null, atEnd: [],
+      sitePublish: '', secretsSlug: '', secretsJson: '', identity: null, atEnd: [],
     },
   };
   return merged(base, overrides);

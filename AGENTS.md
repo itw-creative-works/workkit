@@ -21,7 +21,7 @@
 ├── .github/workflows/    # workkit-checks.yml (the rendered caller every repo gets, which the heal keeps) · ci.yml, release.yml (the reusable CI and release job every caller calls; ci.yml's changelog job is the entry check) · pages.yml (the central dashboard, on a release)
 ├── .github/actions/      # workkit-kit/action.yml (the one step that places the kit, `uses: $/.github/actions/workkit-kit` in each ci.yml and release.yml job that starts a kit script: the kit at the running commit, copied to $RUNNER_TEMP/workkit-kit by ci-kit.js)
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (ci.yml's changelog lint, its flags)
-│                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's hooks.ciSetup and hooks.ciPostInstall, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
+│                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's beforeInstall and afterInstall hooks, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
 │   ├── register.js       # the hooks module: the twenty-eight in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
@@ -35,6 +35,7 @@
 ├── defaults/             # settings.json: every setting with its default, the layer under ~/.workkit/settings.json and each repo's .workkit/settings.json (docs/project-state.md § The model)
 ├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js` and `workflow/lib/proc-state.js` packed for the runner and its library, a workspace package at the kit's version
 ├── tower/                # mission control: api/ (the JSON API + its libs) + app/ (the OMEGA dashboard)
+├── scripts/              # the kit repo's own hook scripts, no verb: after-ship.js, its afterShip hook, and after-release.js, its afterRelease hook (.workkit/settings.json)
 ├── jobs/                 # scheduled work: the 9am daily brief (morning.js), its launchd plist and Task Scheduler task template, install.js, lib/schedule.js and lib/task-scheduler.js
 ├── docs/                 # project-state.md (the spec) · agents.md (the crew contract) · hooks.md (the hook detail) · tests.md (the test bar and runner) · setup.md (the install walkthrough) · cloud.md (remote provisioning) · history-purge.md (the rewrite runbook)
 │   └── assets/           # the README's hero and its mark in two inks, rendered by the showcase repo (ITW-Creative-Works/showcase, private)
@@ -48,10 +49,11 @@
   - One pass, each step checked before it acts.
   - The steps in order, the plugin-only install, the home repo, opting a repo in and the layout: `docs/setup.md`.
   - Every mechanic: `workflow/README.md`.
-- A SHIP re-runs it: when the shipped diff touched the setup surface, the ship runs `workkit setup` itself.
-  - It runs once the work commit's CI is green.
-  - So the install follows the kit rather than waiting on the owner.
-  - The paths and the clause: `skills/ship/SKILL.md` Step 7.
+- A SHIP re-runs it: the kit repo's own `afterShip` hook, `scripts/after-ship.js`, runs `workkit setup` when a versioned ship's diff touched the setup surface, else `workkit publish` when it touched the dashboard's, so the install follows the kit.
+- After a kit release the kit repo's own `afterRelease` hook, `scripts/after-release.js`, heals each other opted-in repo on the roster `workkit repos` prints and reports one line per repo (`current`, `healed` and left uncommitted, `needs attention`, `could not read its git status`), never failing on another repo's state. Then the manager:
+  - moves every other machine that runs the kit to the release;
+  - checks each CHANGELOG entry that changes what a repo must do, and fixes by hand what the heal did not;
+  - names each repo's state in the ship summary.
 - The engine's stable filesystem address is `~/.claude/workkit` → this repo's `workflow/`.
   - The hooks resolve the engine from their own location instead, so they never wait on it.
   - Mechanics: `workflow/README.md` § How it is reached.
@@ -94,14 +96,15 @@
   - Those are the plugin's install and list, and `claude setup-token`.
   - The test library's `modCase` (`claude plugin test`) lives in `workkit-core`.
 - `workkit.js` is the one command and the from-zero entry point, a Node program `~/.local/bin/workkit` links to (on Windows also `~/.local/bin/workkit.cmd`, for cmd and PowerShell):
-  - `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`;
-  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship items|commit|push|release|watch|close|cut|consumers|plan|publish|deploy|end` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
-    - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`workflow/workkit/command-list.js`); a new `ship` or `proof` verb is its own entry there, `<command> <verb>`.
+  - `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `repos` · `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`;
+  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
+    - The ship's six stages, and bare `ship` (through `publish`), run `workflow/ship/ship.js` instead.
+    - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`workflow/workkit/command-list.js`); a new ship stage is a `STAGES` word (`workflow/ship/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
+  - Every write command fires its own `before<Name>` and `after<Name>` hooks through one wrapper, `withHooks` in `workflow/lib/hooks.js`, the runner every event shares (`docs/project-state.md` § The model, the `hooks` bullet).
 - Beside it live:
   - the label SSOT, the heal, the CHANGELOG linter in `changelog/`, the capture CLI;
-  - the ship's steps in `ship/`: `items.js`, `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `cut.js`, `plan.js`, `publish.js`, `deploy.js`, `end.js`, `consumers.js`, and `hooks.js`;
-    - `hooks.js` holds the hooks a repo declares for the ship's events, which the commit, the push, the release, the cut, the publish, the deploy and the end run;
+  - the ship in `ship/`: the program `ship.js` with its `stages.js`, `preflight.js`, `progress.js` (`.workkit/state/ship.json`), `merge.js` and `releases.js` (CI's release wait), its libraries `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `publish.js`, `deploy.js`, and the read-only `items.js` and `plan.js`;
   - the review and triage markers and the review tier in `review/` and `triage/`, the batch plan's verbs and the program the `workflow:batch` hook runs (`feed.js`) in `batch/`, the verifier's red run in `proof/`;
   - the templates a repo receives on enable, the bot identity (`workflow/README.md` § The bot identity) and the program the `safety:owner-pass` hook runs (`pass-write.js`) in `identity/`, and the home repo's whole lifecycle.
 - Every file and every step: `workflow/README.md`.
@@ -212,9 +215,7 @@
   - A tag push runs nothing.
 - Every participating repo's caller skips a release push by the same script.
   - It does so in `ci.yml`'s `scope` job, ahead of the `suite` legs; the `test` job fans the legs in as `checks / test`.
-- A push to `main` also runs the `release` job (`release.yml`, as every caller does).
-  - The job makes the GitHub release of each `chore(release): <x.y.z>` commit the push brought.
-  - `workkit ship cut` waits for it.
+- A push to `main` also runs the `release` job (`release.yml`, as every caller does): it makes the GitHub release of each `chore(release): <x.y.z>` commit the push brought, and the ship's `release` stage waits for it.
 - Lanes per layer (`docs/project-state.md` § The proof):
   - Unit: a module called directly.
   - Integration: a script run whole with a stubbed `gh`.

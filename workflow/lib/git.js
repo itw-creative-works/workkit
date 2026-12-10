@@ -1,12 +1,11 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
 // caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE } = require('../lib/git');
+// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, ignored, textAt, localConfig, commitIdentity, githubRepo } = require('../lib/git');
 
 const { spawnSync } = require('./run');
 
 // A commit id as a verb takes one: 7 to 40 hex digits, short or full.
-const SHA_RE = /^[0-9a-fA-F]{7,40}$/;
 
 /**
  * git run in `root` (`git -C <root> <args>`), as spawnSync answers, its output
@@ -81,6 +80,14 @@ const currentBranch = (root) => gitLine(root, ['symbolic-ref', '--quiet', '--sho
 const hasCommit = (root, rev) => gitIn(root, ['cat-file', '-e', `${rev}^{commit}`], { stdio: 'ignore' }).status === 0;
 
 /**
+ * Whether git ignores `file` in the repo at `root` (`git check-ignore -q`).
+ * @param {string} root
+ * @param {string} file the path from the repo root
+ * @returns {boolean}
+ */
+const ignored = (root, file) => gitIn(root, ['check-ignore', '-q', '--', file], { stdio: 'ignore' }).status === 0;
+
+/**
  * The text of `file` at `rev` in the repo at `root` (`git show <rev>:<file>`),
  * or null when git cannot read it there: no such commit, or no such file in it.
  * @param {string} root
@@ -141,5 +148,5 @@ const githubRepo = (root, ask = true) => {
 };
 
 module.exports = {
-  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, textAt, localConfig, commitIdentity, githubRepo, SHA_RE,
+  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, ignored, textAt, localConfig, commitIdentity, githubRepo,
 };

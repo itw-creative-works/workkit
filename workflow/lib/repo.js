@@ -2,7 +2,7 @@
  * workflow/lib/repo.js: what a repo is, for the kit's Node scripts: its origin
  * slug, the repo gh acts on from it, whether it is a checkout of the kit itself
  * (and the file that tells), and whether its package.json takes the kit's test runner.
- * Usage: const { repoSlug, ghRepoSlug, KIT_FILE, isKitCheckout, hasCorePackage } = require('../lib/repo');
+ * Usage: const { repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage } = require('../lib/repo');
  */
 
 const path = require('path');
@@ -29,9 +29,8 @@ const repoSlug = (dir = '.') => {
 
 /**
  * The `owner/repo` gh acts on from `dir` for a call naming no repo, `''` when
- * none: ghDefaultRepo over its remotes, each on a host gh knows (ghHostsOf over
- * its hosts file and GH_HOST), every host counted in a cloud session, whose
- * origin is its proxy's. The hooks module's twin: ghRepoSlug in hooks/mods/optin.js.
+ * none: ghDefaultRepo over its remotes, each on a host ghCountedHosts counts.
+ * The hooks module's twin: ghRepoSlug in hooks/mods/optin.js.
  * @param {string} [dir] the cwd by default
  * @param {object} [env] the variables, process.env by default
  * @returns {string}
@@ -39,19 +38,30 @@ const repoSlug = (dir = '.') => {
 const ghRepoSlug = (dir = '.', env = process.env) => {
   const res = gitIn(dir, ['config', '--get-regexp', '^remote\\.'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   if (res.status !== 0) return '';
-  return ghDefaultRepo(res.stdout, isCloud(env) ? null : knownHosts(env)) ?? '';
+  // A cloud session counts every host, so its hosts file goes unread there.
+  return ghDefaultRepo(res.stdout, ghCountedHosts(isCloud(env) ? null : ghHostsText(env), env)) ?? '';
 };
 
 /**
- * The hosts gh resolves remotes on, on this machine (ghHostsOf over its hosts file and GH_HOST).
- * @param {object} env the variables
- * @returns {string[]}
+ * The hosts gh resolves a folder's remotes on (ghHostsOf over its hosts file's
+ * text and GH_HOST), or null to count every host in a cloud session, whose
+ * origin is its proxy's. The hooks module's twin: ghCountedHosts in hooks/mods/optin.js.
+ * @param {string|null} text the hosts file's text, null when there is none
+ * @param {object} env the variables: GH_HOST and CLAUDE_CODE_REMOTE
+ * @returns {string[]|null}
  */
-const knownHosts = (env) => {
+const ghCountedHosts = (text, env) => (isCloud(env) ? null : ghHostsOf(text, env.GH_HOST));
+
+/**
+ * The text of gh's hosts file on this machine, null when there is none.
+ * @param {object} env the variables
+ * @returns {string|null}
+ */
+const ghHostsText = (env) => {
   // At the call, not at load, and never in a cloud session: an engine-only copy has no hooks/ beside it.
   const { ghHostsPath } = require('../../hooks/mods/optin.js');
   const { shellEnvOf } = require('../../hooks/mods/markers.js');
-  return ghHostsOf(readOrNull(ghHostsPath(shellEnvOf(env, process.platform), process.platform)), env.GH_HOST);
+  return readOrNull(ghHostsPath(shellEnvOf(env, process.platform), process.platform));
 };
 
 /**
@@ -81,5 +91,5 @@ const hasCorePackage = (dir = '.') => {
 };
 
 module.exports = {
-  repoSlug, ghRepoSlug, KIT_FILE, isKitCheckout, hasCorePackage,
+  repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage,
 };

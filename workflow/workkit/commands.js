@@ -26,21 +26,20 @@ const rootHere = () => repoRoot(process.cwd()) ?? process.cwd();
 
 /**
  * The site publish, the engine's own program, reachable from the one command.
- * A failure is a line and `kit.run.publishFailed`, never the code.
+ * A failure is a line and exit 1, so afterSitePublish never fires on it;
+ * setup and update go on past it, setup reading the code.
  * @param {object} kit
  * @param {...string} args handed to publish.js
- * @returns {Promise<number>} 0
+ * @returns {Promise<number>} 0 published or nothing to publish, 1 the publish did not finish
  */
 const publish = async (kit, ...args) => {
-  kit.run.publishFailed = false;
   if (!isFile(kit.files.publish)) {
     warn(missingLine('site', kit.files.publish));
-    kit.run.publishFailed = true;
-    return 0;
+    return 1;
   }
   if (await nodeRun(kit, kit.files.publish, args) !== 0) {
     warn(`site: the publish did not finish; run \`node ${nativePath(path.join(kit.engine, 'publish.js'))}\` to see why`);
-    kit.run.publishFailed = true;
+    return 1;
   }
   return 0;
 };

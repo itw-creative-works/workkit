@@ -16,7 +16,7 @@ import { firstErrLine } from './text.js';
 
 /**
  * A release commit's subject, `chore(release): <x.y.z>`, its version the first
- * group (a leading `v` included): the one rule this hook and the ship's cut read.
+ * group (a leading `v` included): the one rule this hook and the ship's release wait read.
  */
 export const RELEASE_SUBJECT = new RegExp(`^chore\\(release\\): (${VERSION_RE})$`);
 const LOOKUP_TIMEOUT_MS = 15000;

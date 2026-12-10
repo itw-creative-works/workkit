@@ -1,7 +1,6 @@
-// The one shape of a `hooks.<event>` declaration and its check, shared by the
-// ship hooks (hooks.js) and CI's hook steps (.github/scripts/ci-hooks.js), which
-// CI loads on the kit's Node.
-// Usage: const { HooksError, commandsOf } = require('./entries');
+// workflow/lib/hook-entries.js: the one shape of a `hooks.<event>` declaration
+// and its check, which the hook runner (hooks.js) reads every event's entries by.
+// Usage: const { HooksError, commandsOf } = require('./hook-entries');
 
 const { isPlain } = require('../../hooks/mods/settings.js');
 

@@ -39,7 +39,7 @@ describe('floor.js', () => {
   test('review covers and proof red stop with 2, since their 1 is an answer; every other command with 1', () => {
     assert.strictEqual(floorCode(['review', 'covers']), 2, 'review covers');
     assert.strictEqual(floorCode(['proof', 'red', 'src/x.js', '--', 'true']), 2, 'proof red');
-    for (const argv of [['review', 'mark'], ['proof'], ['doctor'], ['ship', 'watch', 'abc'], []]) {
+    for (const argv of [['review', 'mark'], ['proof'], ['doctor'], ['ship', 'push', '--close', '5'], []]) {
       assert.strictEqual(floorCode(argv), 1, `[${argv.join(' ')}]`);
     }
   });

@@ -344,8 +344,8 @@ if (require.main === module) {
 
 // Exported for the guards (RULES, parseEntries, lintText), for changelog-links.js,
 // which must agree with this file on an entry's shape and issue and on "already
-// linked", and for release.js and cut.js, which find a section's heading and an
-// entry's issue by the same rule: one home, no second copy.
+// linked", and for the ship's release.js and releases.js, which find a section's heading
+// and an entry's issue by the same rule: one home, no second copy.
 module.exports = {
   RULES, COMMIT_RE, ISSUE_LINK_RE, META_RE, SECTION_RE, sectionKind, parseEntries, sectionHeadingAt, leadIssue, lintText,
 };

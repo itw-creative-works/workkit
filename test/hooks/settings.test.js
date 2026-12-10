@@ -12,6 +12,8 @@ const {
 const { mods } = require('../lib/mods-inputs');
 
 const KIT_DEFAULTS = path.join(__dirname, '..', '..', 'defaults', 'settings.json');
+// The event list, whose own suite pins it to the issue's event table.
+const HOOKS_LIB = path.join(__dirname, '..', '..', 'workflow', 'lib', 'hooks.js');
 
 const HOME = '/w/home';
 const ROOT = '/w/repo';
@@ -51,23 +53,12 @@ const slashed = (found) => found.map(({ line }) => line.replace(/\\/g, '/'));
 const REPO_FILE = `${ROOT}/.workkit/settings.json`;
 
 describe('settings: a key set in neither file', () => {
-  test('reads the kit default: enabled and findings.file false, the hooks lists empty, the unset keys null', async () => {
+  test('reads the kit default: enabled and findings.file false, an empty hooks list for every event and no other, the unset keys null', async () => {
     const s = await view(world({}));
     assert.strictEqual(s.enabled, false, 'enabled');
     assert.strictEqual(s.findings.file, false, 'findings.file');
-    assert.deepStrictEqual(s.hooks, {
-      beforeRelease: [],
-      afterRelease: [],
-      beforePublish: [],
-      afterPublish: [],
-      beforeDeploy: [],
-      afterDeploy: [],
-      afterCommit: [],
-      afterPush: [],
-      afterShip: [],
-      ciSetup: [],
-      ciPostInstall: [],
-    }, 'an empty list for each of the nine ship events and the two CI events');
+    const { EVENTS } = require(HOOKS_LIB);
+    assert.deepStrictEqual(s.hooks, Object.fromEntries([...EVENTS].map((event) => [event, []])), 'the defaults and the event list agree');
     assert.strictEqual(s.tests.budget, null, 'tests.budget');
     assert.strictEqual(s.public, null, 'public');
     assert.strictEqual(s.site.publish, null, 'site.publish');

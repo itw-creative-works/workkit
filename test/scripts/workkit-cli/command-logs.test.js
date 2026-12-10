@@ -2,8 +2,8 @@
 // one whole run to a file, plain text ending on `workkit <command>: exit <code>`,
 // a machine command to ~/.workkit/logs/ and a repo command to the repo's log
 // folder, while the terminal, the code and an answer on stdin stay the command's
-// own; the quick commands write none, a secret step reaches the terminal alone,
-// and a terminal step stays out of the log only at a terminal. The shared
+// own; the quick commands and a ship call write none, the ship keeping the
+// caller's streams, and a secret step reaches the terminal alone. The shared
 // prologue is ./helpers.js.
 
 const fs = require('fs');
@@ -200,36 +200,49 @@ describe('workkit-cli: the repo commands log to the repo\'s log folder', () => {
   });
 });
 
-describe('workkit-cli: ship commit reads its message on stdin through the log', () => {
-  const MESSAGE = 'docs: note the change\n\nThe body says why.\n';
-  // A repo opted in, a change staged.
-  const stagedWorld = () => {
-    const w = mkRepoWorld({ '.workkit/settings.json': OPT_IN_SHAPES.current });
-    fs.writeFileSync(path.join(w.repo, 'note.md'), '# note\n');
-    w.git('add', 'note.md');
-    return w;
-  };
-  const headOf = (w) => w.git('rev-parse', 'HEAD').trim();
+/**
+ * A kit copy whose ship program is a stand-in of <lines>, so no real ship runs.
+ * @returns {{kit: string, script: string}}
+ */
+const standInShip = (lines) => {
+  const { kit, script } = mkKit(SLUG);
+  fs.writeFileSync(path.join(kit, 'workflow', 'ship', 'ship.js'), `${lines.join('\n')}\n`);
+  return { kit, script };
+};
 
-  test('workkit ship commit on a pipe, the message on stdin: the commit holds the message, and ship-commit.log ends exit 0', () => {
-    const w = stagedWorld();
-    const before = headOf(w);
-    const res = run(process.execPath, [CLI, 'ship', 'commit'], { cwd: w.repo, env: { ...w.env, ...w.repoEnv }, input: MESSAGE });
-    assert.strictEqual(res.status, 0, `exit 0, said: ${res.stdout}${res.stderr}`);
-    assert.notStrictEqual(headOf(w), before, 'a commit landed');
-    assert.strictEqual(w.git('log', '-1', '--format=%B'), `${MESSAGE}\n`, 'HEAD holds the message given on stdin');
-    const log = readOr(repoLog(w, 'ship-commit.log'));
-    assert.strictEqual(log !== null && linesOf(log).pop(), 'workkit ship commit: exit 0', `ship-commit.log ends on its closing line, got: ${JSON.stringify(log)}`);
+describe('workkit-cli: a ship call writes no command log and keeps the caller\'s streams', () => {
+  const MESSAGE = 'docs: note the change\n\nThe body says why.\n';
+  const logsOf = (w) => {
+    const dir = path.join(w.repo, '.workkit', 'logs');
+    return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  };
+
+  test('workkit ship and workkit ship commit on a pipe, the message on stdin: the program reads it, its code is the call\'s, and the router writes no log', () => {
+    const { script } = standInShip([
+      "const words = process.argv.slice(2).join(' ') || '(bare)';",
+      "console.log(`ship ${words}: ${require('fs').readFileSync(0, 'utf8').split('\\n')[0]}`);",
+      'process.exitCode = 3;',
+    ]);
+    for (const args of [[], ['commit']]) {
+      const w = mkRepoWorld({ '.workkit/settings.json': OPT_IN_SHAPES.current });
+      const call = runCli(w, ['ship', ...args], {
+        script, cwd: w.repo, env: w.repoEnv, input: MESSAGE,
+      });
+      const what = `ship ${args.join(' ')}`.trim();
+      assert.strictEqual(call.code, 3, `${what}: the program's own code, got: ${call.said}`);
+      assert.strictEqual(call.out, `ship ${args[0] || '(bare)'}: docs: note the change\n`, `${what}: the program read the message on stdin, got: ${call.said}`);
+      assert.deepStrictEqual(logsOf(w), [], `${what}: no command log written`);
+    }
   });
 
-  test('workkit ship commit at a terminal with no stdin of its own: the stdin line, exit 2, HEAD unchanged', { skip: NO_TERMINAL }, () => {
-    const w = stagedWorld();
-    const before = headOf(w);
-    const res = atTerminal(CLI, ['ship', 'commit'], { cwd: w.repo, env: { ...w.env, ...w.repoEnv }, answers: ANSWERS });
-    assert.strictEqual(res.status, 2, `exit 2, said: ${res.stdout}${res.stderr}`);
+  test('workkit ship deploy at a terminal: the program sees the terminal, its line is on it, and the router writes no log', { skip: NO_TERMINAL }, () => {
+    const w = mkRepoWorld({ '.workkit/settings.json': OPT_IN_SHAPES.current });
+    const { script } = standInShip(["console.log(process.stdout.isTTY ? 'stdout-is: tty' : 'stdout-is: pipe');"]);
+    const res = atTerminal(script, ['ship', 'deploy'], { cwd: w.repo, env: { ...w.env, ...w.repoEnv }, answers: ANSWERS });
+    assert.strictEqual(res.status, 0, `exit 0, said: ${res.stdout}${res.stderr}`);
     const shown = res.stdout.split('\n').map((l) => l.replace(/\r$/, ''));
-    assert.strictEqual(shown.includes('ship-commit: the message goes on stdin, as a quoted here-doc; nothing was committed'), true, `the stdin line, said: ${res.stdout}`);
-    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+    assert.ok(shown.includes('stdout-is: tty'), `the program ran on the terminal, said: ${res.stdout}`);
+    assert.deepStrictEqual(logsOf(w), [], 'no command log written');
   });
 });
 
@@ -314,43 +327,5 @@ describe('workkit-cli: a secret step runs outside the log', () => {
     } finally {
       await server.close();
     }
-  });
-});
-
-describe('workkit-cli: a terminal step runs outside the log only at a terminal', () => {
-  // A deploy script that says whether its stdout is a terminal, in Node so every platform's npm runs it alike.
-  const DEPLOYS = {
-    '.workkit/settings.json': `${JSON.stringify({ enabled: true })}\n`,
-    'tty.js': "console.log(process.stdout.isTTY ? 'stdout-is: tty' : 'stdout-is: pipe');\n",
-    'package.json': `${JSON.stringify({ name: 'fixture', private: true, scripts: { deploy: 'node tty.js' } })}\n`,
-  };
-  const deployWorld = () => {
-    const w = mkRepoWorld(DEPLOYS);
-    const npmrc = path.join(w.dir, 'npmrc');
-    // npm's own wait frame, drawn on a terminal under load, would land in front of the script's line.
-    fs.writeFileSync(npmrc, 'progress=false\n');
-    return { ...w, deployEnv: { ...w.env, ...w.repoEnv, NPM_CONFIG_USERCONFIG: npmrc } };
-  };
-
-  test('workkit ship deploy at a terminal: the script sees a terminal, its line is on the terminal and not in ship-deploy.log', { skip: NO_TERMINAL }, () => {
-    const w = deployWorld();
-    const res = atTerminal(CLI, ['ship', 'deploy'], { cwd: w.repo, env: w.deployEnv, answers: ANSWERS });
-    assert.strictEqual(res.status, 0, `exit 0, said: ${res.stdout}${res.stderr}`);
-    // Whole lines only, so no line npm echoes around the script can stand in for its answer.
-    const shown = res.stdout.split('\n').map((l) => l.replace(/\r$/, ''));
-    assert.ok(shown.includes('stdout-is: tty'), `the deploy script ran on the terminal, said: ${res.stdout}`);
-    const log = readOr(repoLog(w, 'ship-deploy.log'));
-    assert.notStrictEqual(log, null, 'ship-deploy.log is written');
-    assert.deepStrictEqual(linesOf(log).filter((l) => /^stdout-is: /.test(l)), [], `ship-deploy.log holds none of the script's output, got: ${JSON.stringify(log)}`);
-    assert.strictEqual(linesOf(log).pop(), 'workkit ship deploy: exit 0', 'and ends on the closing line');
-  });
-
-  test('workkit ship deploy on a pipe: the script sees a pipe, and the output and ship-deploy.log both hold its line', () => {
-    const w = deployWorld();
-    const call = runCli(w, ['ship', 'deploy'], { cwd: w.repo, env: w.deployEnv });
-    assert.strictEqual(call.code, 0, `exit 0, got: ${call.said}`);
-    assert.ok(call.out.split('\n').includes('stdout-is: pipe'), `the output holds the script's line, got: ${call.said}`);
-    const log = readOr(repoLog(w, 'ship-deploy.log'));
-    assert.ok(linesOf(log || '').includes('stdout-is: pipe'), `and so does ship-deploy.log, got: ${JSON.stringify(log)}`);
   });
 });

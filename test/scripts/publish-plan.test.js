@@ -1,76 +1,40 @@
-// Tests for workflow/ship/plan.js (`workkit ship plan`) and workflow/ship/publish.js
-// (`workkit ship publish`): the ship's publish step reads the plan it prints, so the
-// plan is the whole question here. Each case builds a fixture repo; the plan cases
-// stub nothing, and the publish cases put a fake `npm` first on PATH and read back
-// every argv it was handed and the folder it ran in. Both speak as `publish-plan:`.
+// Tests for workflow/ship/plan.js (`workkit ship plan`) and workflow/ship/publish.js, the ship
+// program's publish stage: the publish reads the plan it prints, so the plan is most of the
+// question. The plan cases stub nothing; the publish cases run `workkit ship publish` in a ship
+// world (test/lib/ship-world.js), whose fake npm records every view and publish and the folder
+// it ran in. The plan alone speaks as `publish-plan:`; under the ship every line is its `ship:` line.
 
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE, WORKKIT_DIR,
+  describe, test, mkTmp, SPAWN_DEADLINE,
 } = require('../lib/harness');
 const {
   gitPath, pathWith, stubToolJs, skipWithoutModes,
 } = require('../lib/platform');
 const { fmtCalls } = require('../lib/argv-log');
 const { followingRemoval } = require('../lib/link-follow');
-const { enabledWith } = require('../lib/ship-world');
-const { homeOf, proofBase, runFolders, unlockRuns } = require('../lib/workflow-home');
+const {
+  homeOf, proofBase, runFolders, unlockRuns,
+} = require('../lib/workflow-home');
+const {
+  MESSAGE, SHIP_SAY, mkShipWorld, runShip, shipCall, orderOf, dirty, noting, versionSeen,
+} = require('../lib/ship-world');
 const {
   mkPackages, mkPackagesRepo, makeNpmStub, view, pub, SPEC, SPEC_FIXTURE,
 } = require('../lib/publish-world');
 
-const SHIP = path.join(__dirname, '..', '..', 'workflow', 'ship');
-const PLAN = path.join(SHIP, 'plan.js');
-const PUBLISH = path.join(SHIP, 'publish.js');
+const PLAN = path.join(__dirname, '..', '..', 'workflow', 'ship', 'plan.js');
 const { plan } = require(PLAN);
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
-
-/**
- * The package repo `spec` committed, enabled and declaring one afterPublish
- * hook, by default one that marks ran.txt in the folder it runs in; `ran()`
- * reads the repo root's mark, null when it never ran there.
- */
-const withAfterPublish = (spec, command = 'echo hook >> ran.txt') => {
-  const w = mkPackagesRepo(spec, { [`${WORKKIT_DIR}/settings.json`]: enabledWith({ afterPublish: [command] }) });
-  const mark = path.join(w.repo, 'ran.txt');
-  return { w, ran: () => (fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8') : null) };
-};
 
 const runPlan = (dir, ...extra) => {
   const res = spawnSync('node', [PLAN, '--dir', dir, ...extra], { encoding: 'utf8', timeout: SPAWN_DEADLINE });
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
 };
-
-/** The publish with the stub's npm first on PATH, under `env` (a git world's own scratch home). */
-const runPublish = (dir, stub, env = process.env) => {
-  const res = spawnSync('node', [PUBLISH, '--dir', dir], {
-    env: { ...env, PATH: pathWith(stub.binDir) },
-    encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
-  });
-  return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
-};
-
-/** The line a publish from a copy prints first, for `n` changed paths and the world's HEAD. */
-const differs = (w, n) => `publish-plan: the folder differs from HEAD (${n} ${n === 1 ? 'path' : 'paths'}), so this publishes from a copy of ${w.git('rev-parse', 'HEAD').trim().slice(0, 7)}.\n`;
-
-/** The stub's `npm publish` runs, each with the folder it ran in and the text it read there. */
-const publishes = (stub) => stub.runs().filter((r) => r.argv[0] === 'publish');
-
-/** That the copy a run used is gone: its folder, its run folder and git's worktree entry. */
-const assertCopyGone = (w, copyDir, label) => {
-  assert.strictEqual(fs.existsSync(copyDir), false, `${label}: the copy's folder ${copyDir} is gone`);
-  assert.deepStrictEqual(runFolders(homeOf(w)), [], `${label}: proof/ holds no run folder`);
-  const listed = w.git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '));
-  assert.strictEqual(listed.length, 1, `${label}: git lists only the repo, got: ${listed.join(', ')}`);
-};
-
-/** A committed one-package repo whose index.js says `committed`. */
-const widgetRepo = (extra = {}) => mkPackagesRepo({ root: pub('widget', '2.1.0') }, { 'index.js': 'committed\n', ...extra });
 
 describe('ship plan: which packages, in which order', () => {
   test('the CLI prints the publish lines in order, then the skips, and exits 0', () => {
@@ -287,261 +251,86 @@ describe('ship plan: refusals', () => {
   });
 });
 
-describe('ship publish', () => {
-  test('publishes in plan order, asking the registry first, with --workspace and --access public only when scoped', () => {
-    const dir = mkPackages({
-      root: { name: 'family', version: '1.0.0', private: true, workspaces: ['packages/*'] },
-      packages: {
-        'packages/ui': pub('@s/ui', '1.0.0', { dependencies: { core: '1.0.0' } }),
-        'packages/core': pub('core', '1.0.0'),
-      },
-    });
-    const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(dir, stub);
-    assert.strictEqual(code, 0, `a clean run is exit 0, stderr: ${stderr}`);
-    assert.strictEqual(stdout, [
-      'publish core 1.0.0 unscoped',
-      'publish @s/ui 1.0.0 scoped',
-      'published core 1.0.0',
-      'published @s/ui 1.0.0',
-      '',
-    ].join('\n'), 'the plan, then one line per package published');
-    const want = [
-      view('core@1.0.0'),
-      ['publish', '--workspace=core'],
-      view('@s/ui@1.0.0'),
-      ['publish', '--workspace=@s/ui', '--access', 'public'],
-    ];
-    assert.strictEqual(fmtCalls(stub.calls()), fmtCalls(want), 'every npm call, in order');
-    cleanup(dir);
-    cleanup(stub.dir);
-  });
+/**
+ * `publishTree` of `dir` called in a node of its own (shipCall) with the stub's npm first on PATH,
+ * under `env` (a git world's own scratch home), each hook passing, its lines the ship's.
+ */
+const runPublish = (dir, stub, env = process.env) => {
+  const call = `({ publishTree }) => publishTree(${JSON.stringify(dir)}, { before: () => 0, after: () => 0 }, ${SHIP_SAY})`;
+  const { answer, out, err } = shipCall({ ...env, PATH: pathWith(stub.binDir) }, dir, 'publish.js', call);
+  return { code: answer.code, stdout: out, stderr: err };
+};
 
+// The plan line and the published line of the one-package widget repo.
+const WIDGET_PLAN = 'ship: publish widget 2.1.0 unscoped\n';
+const WIDGET_PUBLISHED = 'ship: published widget 2.1.0\n';
+
+/** The line a publish from a copy prints first, for `n` changed paths and the world's HEAD. */
+const differs = (w, n) => `ship: the folder differs from HEAD (${n} ${n === 1 ? 'path' : 'paths'}), so this publishes from a copy of ${w.git('rev-parse', 'HEAD').trim().slice(0, 7)}.\n`;
+
+/** The stub's `npm publish` runs, each with the folder it ran in and the text it read there. */
+const publishes = (stub) => stub.runs().filter((r) => r.argv[0] === 'publish');
+
+/** That the copy a run used is gone: its folder, its run folder and git's worktree entry. */
+const assertCopyGone = (w, copyDir, label) => {
+  assert.strictEqual(fs.existsSync(copyDir), false, `${label}: the copy's folder ${copyDir} is gone`);
+  assert.deepStrictEqual(runFolders(homeOf(w)), [], `${label}: proof/ holds no run folder`);
+  const listed = w.git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '));
+  assert.strictEqual(listed.length, 1, `${label}: git lists only the repo, got: ${listed.join(', ')}`);
+};
+
+/** A committed one-package repo whose index.js says `committed`. */
+const widgetRepo = (extra = {}) => mkPackagesRepo({ root: pub('widget', '2.1.0') }, { 'index.js': 'committed\n', ...extra });
+
+describe('ship publish: the publish itself', () => {
   test('a single root package gets a plain npm publish', () => {
-    const dir = mkPackages({ root: pub('widget', '2.1.0') });
+    const w = mkPackagesRepo({ root: pub('widget', '2.1.0') });
     const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(dir, stub);
+    const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
     assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\npublished widget 2.1.0\n', 'the plan and the publish');
+    assert.strictEqual(stdout, '', 'nothing on stdout');
+    assert.strictEqual(stderr, `${WIDGET_PLAN}${WIDGET_PUBLISHED}`, 'the plan, then the publish');
     assert.strictEqual(fmtCalls(stub.calls()), fmtCalls([view('widget@2.1.0'), ['publish']]), 'no --workspace at a root with no workspaces');
-    cleanup(dir);
-    cleanup(stub.dir);
-  });
-
-  test('a package already on npm is skipped and the rest publish', () => {
-    const dir = SPEC_FIXTURE();
-    const stub = makeNpmStub({ taken: ['@s/a@0.5.0'] });
-    const { code, stdout, stderr } = runPublish(dir, stub);
-    assert.strictEqual(code, 0, `a skip is not a failure, stderr: ${stderr}`);
-    assert.ok(stdout.endsWith([
-      'skipped @s/a 0.5.0 already on npm',
-      'published @s/b 0.5.0',
-      'published @s/c 0.5.0',
-      '',
-    ].join('\n')), `the skip, then the publishes, got: ${stdout}`);
-    const published = stub.calls().filter((c) => c[0] === 'publish').map((c) => c[1]);
-    assert.deepStrictEqual(published, ['--workspace=@s/b', '--workspace=@s/c'], 'the taken one is never published');
-    cleanup(dir);
-    cleanup(stub.dir);
-  });
-
-  test('every package already on npm is one line and exit 0', () => {
-    const dir = SPEC_FIXTURE();
-    const stub = makeNpmStub({ taken: ['@s/a@0.5.0', '@s/b@0.5.0', '@s/c@0.5.0'] });
-    const { code, stdout, stderr } = runPublish(dir, stub);
-    assert.strictEqual(code, 0, `nothing to do is not a failure, stderr: ${stderr}`);
-    assert.ok(stdout.endsWith([
-      'skipped @s/c 0.5.0 already on npm',
-      'nothing to publish: every package is already on npm at its version',
-      '',
-    ].join('\n')), `the closing line, got: ${stdout}`);
-    assert.strictEqual(stub.calls().filter((c) => c[0] === 'publish').length, 0, 'nothing published');
-    cleanup(dir);
-    cleanup(stub.dir);
-  });
-
-  test('a failed publish stops the run, names what was and was not done, and exits 1', () => {
-    const dir = SPEC_FIXTURE();
-    const stub = makeNpmStub({ failPublish: '@s/b' });
-    const { code, stdout, stderr } = runPublish(dir, stub);
-    assert.strictEqual(code, 1, 'a failed publish is exit 1');
-    assert.ok(stdout.endsWith('published @s/a 0.5.0\n'), `only a published, got: ${stdout}`);
-    assert.ok(stderr.includes('npm error code E403\n'), `npm's own output reaches the terminal, got: ${stderr}`);
-    assert.ok(stderr.endsWith('publish-plan: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'), `the stop line, got: ${stderr}`);
-    assert.ok(!stub.calls().some((c) => c.some((arg) => arg.includes('@s/c'))), `c is never asked about, got: ${fmtCalls(stub.calls())}`);
-    cleanup(dir);
+    cleanup(w.dir);
     cleanup(stub.dir);
   });
 
   test('a registry check that cannot be made says so and still publishes', () => {
-    const dir = mkPackages({ root: pub('widget', '2.1.0') });
+    const w = mkPackagesRepo({ root: pub('widget', '2.1.0') });
     const stub = makeNpmStub({ viewBreaks: true });
-    const { code, stdout, stderr } = runPublish(dir, stub);
+    const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
     assert.strictEqual(code, 0, `a stand-down is not a failure, stderr: ${stderr}`);
-    assert.strictEqual(stderr, 'publish-plan: the npm check stood down for widget@2.1.0: npm error code ETIMEDOUT; publishing anyway, npm refuses a taken version.\n', 'the stand-down line, first stderr line only');
-    assert.ok(stdout.endsWith('published widget 2.1.0\n'), `the publish went ahead, got: ${stdout}`);
+    assert.strictEqual(stdout, '', 'nothing on stdout');
+    assert.strictEqual(stderr, `${WIDGET_PLAN}ship: the npm check stood down for widget@2.1.0: npm error code ETIMEDOUT; publishing anyway, npm refuses a taken version.\n${WIDGET_PUBLISHED}`,
+      'the plan, the stand-down line, first stderr line only, then the publish went ahead');
     assert.strictEqual(fmtCalls(stub.calls()), fmtCalls([view('widget@2.1.0'), ['publish']]), 'asked, then published');
-    cleanup(dir);
+    cleanup(w.dir);
     cleanup(stub.dir);
   });
 
   test('a refused plan publishes nothing', () => {
-    const dir = mkPackages({ root: pub('widget', '1.0') });
+    const w = mkPackagesRepo({ root: pub('widget', '1.0') });
     const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(dir, stub);
+    const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
     assert.strictEqual(code, 1, 'refused');
     assert.strictEqual(stdout, '', 'no plan printed');
-    assert.strictEqual(stderr, 'publish-plan: widget has the version 1.0, which is not a semver version.\n', 'the refusal, alone');
+    assert.strictEqual(stderr, 'ship: publish-plan: widget has the version 1.0, which is not a semver version.\n', 'the refusal, alone, on the ship\'s line');
     assert.strictEqual(stub.calls().length, 0, 'npm never spawned');
-    cleanup(dir);
-    cleanup(stub.dir);
-  });
-});
-
-describe('ship publish: the afterPublish hooks', () => {
-  test('a run that publishes a package runs the afterPublish hooks, exit 0', () => {
-    const { w, ran } = withAfterPublish({ root: pub('widget', '2.1.0') });
-    const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.ok(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`);
-    assert.strictEqual(ran(), 'hook\n', 'the hook ran once');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('a run from a workspace package folder runs the afterPublish hooks the repo root declares', () => {
-    const { w, ran } = withAfterPublish({
-      root: { name: 'family', version: '2.1.0', private: true, workspaces: ['packages/*'] },
-      packages: { 'packages/widget': pub('widget', '2.1.0') },
-    });
-    const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(path.join(w.repo, 'packages', 'widget'), stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.ok(stdout.includes('published widget 2.1.0\n'), `the package published, got: ${stdout}`);
-    assert.strictEqual(ran(), 'hook\n', 'the root hook ran once');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('a run that publishes a package and then fails an afterPublish hook names the count and exits 1', () => {
-    const { w } = withAfterPublish({ root: pub('widget', '2.1.0') }, 'exit 4');
-    const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 1, `exit 1, stderr: ${stderr}`);
-    assert.ok(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`);
-    assert.ok(stderr.endsWith('publish-plan: 1 published; an afterPublish hook failed.\n'), `the published-but line, got: ${stderr}`);
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('a run that publishes nothing, or fails, runs no afterPublish hook', () => {
-    const runs = {
-      'every package already on npm': [0, { taken: ['@s/a@0.5.0', '@s/b@0.5.0', '@s/c@0.5.0'] }],
-      'a publish failing after one published': [1, { failPublish: '@s/b' }],
-    };
-    for (const [name, [exit, opts]] of Object.entries(runs)) {
-      const { w, ran } = withAfterPublish(SPEC);
-      const stub = makeNpmStub(opts);
-      const { code, stderr } = runPublish(w.repo, stub, w.env);
-      assert.strictEqual(code, exit, `${name}: the run's own exit, stderr: ${stderr}`);
-      assert.strictEqual(ran(), null, `${name}: no hook ran, stderr: ${stderr}`);
-      cleanup(w.dir);
-      cleanup(stub.dir);
-    }
-  });
-
-  test('a publish from a copy runs the afterPublish hooks in the real repo root, never the copy', () => {
-    const { w, ran } = withAfterPublish({ root: pub('widget', '2.1.0') });
-    w.write('index.js', 'held\n');
-    const stub = makeNpmStub();
-    const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.ok(stderr.startsWith(differs(w, 1)), `the publish used a copy, got: ${stderr}`);
-    assert.ok(stdout.includes('published widget 2.1.0\n'), `the publish ran, got: ${stdout}`);
-    assert.strictEqual(ran(), 'hook\n', `the hook marked the repo root, stderr: ${stderr}`);
     cleanup(w.dir);
     cleanup(stub.dir);
   });
 });
 
-describe('ship publish: the beforePublish hooks, and the version the hooks see', () => {
-  // A hook noting the version it sees beside the repo, where the fake npm reads it back from the repo root.
-  const NOTE_VERSION = 'echo "$WORKKIT_VERSION" >> ../hook.txt';
-  const SEEN = '../hook.txt';
-
-  /** The package repo `spec` committed, enabled, with `hooks` (an event to its commands). */
-  const withHooks = (spec, hooks) => mkPackagesRepo(spec, { [`${WORKKIT_DIR}/settings.json`]: enabledWith(hooks) });
-  const hookMarks = (w) => {
-    const file = path.join(w.dir, 'hook.txt');
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-  };
-
-  test('a plan whose first package npm lacks: the hook runs once, before the first npm publish, seeing the tree\'s version', () => {
-    const w = withHooks(SPEC, { beforePublish: [NOTE_VERSION] });
-    const stub = makeNpmStub({ taken: ['@s/a@0.5.0'], read: [SEEN] });
-    const { code, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    const seen = publishes(stub).map((r) => r.text[SEEN]);
-    assert.deepStrictEqual(seen, ['0.5.0\n', '0.5.0\n'], 'each npm publish found the one mark already there');
-    assert.strictEqual(hookMarks(w), '0.5.0\n', 'the hook ran once');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('every package already on npm: no beforePublish hook runs', () => {
-    const w = withHooks(SPEC, { beforePublish: [NOTE_VERSION] });
-    const stub = makeNpmStub({ taken: ['@s/a@0.5.0', '@s/b@0.5.0', '@s/c@0.5.0'] });
-    const { code, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.strictEqual(hookMarks(w), null, 'no hook ran');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('a beforePublish hook exiting 1: nothing publishes, its line, exit 1', () => {
-    const w = withHooks({ root: pub('widget', '2.1.0') }, { beforePublish: ['exit 1'] });
-    const stub = makeNpmStub();
-    const { code, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 1, `exit 1, stderr: ${stderr}`);
-    assert.ok(stderr.endsWith('publish-plan: a beforePublish hook failed; nothing was published.\n'), `the line, got: ${stderr}`);
-    assert.deepStrictEqual(publishes(stub), [], 'npm publish never ran');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('a repo at 2.0.0: an afterPublish hook sees WORKKIT_VERSION=2.0.0', () => {
-    const w = withHooks({ root: pub('widget', '2.0.0') }, { afterPublish: [NOTE_VERSION] });
-    const stub = makeNpmStub();
-    const { code, stderr } = runPublish(w.repo, stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.strictEqual(hookMarks(w), '2.0.0\n', 'the tree\'s version');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-});
-
-describe('ship publish: what HEAD holds, never the folder', () => {
+describe('ship publish: what HEAD holds, never the folder, from a copy', () => {
   test('a folder equal to HEAD publishes in place, with no copy line', () => {
     const w = widgetRepo();
     const stub = makeNpmStub();
     const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
     assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\npublished widget 2.1.0\n', 'the plan and the publish');
-    assert.strictEqual(stderr.includes('differs from HEAD'), false, `no copy line, got: ${stderr}`);
+    assert.strictEqual(stdout, '', 'nothing on stdout');
+    assert.strictEqual(stderr, `${WIDGET_PLAN}${WIDGET_PUBLISHED}`, 'the plan, the publish, and no copy line');
     assert.deepStrictEqual(publishes(stub).map((r) => r.cwd), [w.repo], 'npm published from the repo itself');
     cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
-  test('a root in no git repo publishes in place, with no copy line', () => {
-    const dir = mkPackages({ root: pub('widget', '2.1.0') });
-    const stub = makeNpmStub();
-    const { code, stderr } = runPublish(dir, stub);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.strictEqual(stderr.includes('differs from HEAD'), false, `no copy line, got: ${stderr}`);
-    assert.deepStrictEqual(publishes(stub).map((r) => r.cwd), [dir], 'npm published from the folder itself');
-    cleanup(dir);
     cleanup(stub.dir);
   });
 
@@ -560,8 +349,9 @@ describe('ship publish: what HEAD holds, never the folder', () => {
       const stub = makeNpmStub({ read: ['index.js', 'extra.js'] });
       const { code, stdout, stderr } = runPublish(w.repo, stub, w.env);
       assert.strictEqual(code, 0, `${label}: exit 0, stderr: ${stderr}`);
-      assert.ok(stderr.startsWith(differs(w, 1)), `${label}: the copy line first, got: ${stderr}`);
-      assert.strictEqual(stdout, 'publish widget 2.1.0 unscoped\npublished widget 2.1.0\n', `${label}: the plan and the publish`);
+      assert.ok(stderr.startsWith(`${differs(w, 1)}${WIDGET_PLAN}`), `${label}: the copy line, then the plan, got: ${stderr}`);
+      assert.strictEqual(stdout, '', `${label}: nothing on stdout`);
+      assert.ok(stderr.endsWith(WIDGET_PUBLISHED), `${label}: the publish, got: ${stderr}`);
       const [run] = publishes(stub);
       assert.notStrictEqual(run.cwd, w.repo, `${label}: npm published from another folder, got: ${run.cwd}`);
       assert.ok(stub.runs().every((r) => r.cwd === run.cwd), `${label}: the npm check ran in the copy too, got: ${JSON.stringify(stub.runs())}`);
@@ -587,25 +377,6 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     cleanup(stub.dir);
   });
 
-  test('a --dir workspace package of a repo that differs publishes from the same package inside the copy', () => {
-    const w = mkPackagesRepo({
-      root: { name: 'family', version: '2.1.0', private: true, workspaces: ['packages/*'] },
-      packages: { 'packages/widget': pub('widget', '2.1.0') },
-    }, { 'packages/widget/index.js': 'committed\n' });
-    w.write('packages/widget/index.js', 'held\n');
-    w.write('notes.txt', 'held\n');
-    const stub = makeNpmStub({ read: ['index.js'] });
-    const { code, stderr } = runPublish(path.join(w.repo, 'packages', 'widget'), stub, w.env);
-    assert.strictEqual(code, 0, `exit 0, stderr: ${stderr}`);
-    assert.ok(stderr.startsWith(differs(w, 2)), `the copy line counts the whole repo, got: ${stderr}`);
-    const [run] = publishes(stub);
-    assert.ok(run.cwd.endsWith(path.join('copy', 'packages', 'widget')), `npm ran in the copy's package, got: ${run.cwd}`);
-    assert.strictEqual(run.text['index.js'], 'committed\n', 'the package\'s committed text');
-    assertCopyGone(w, path.dirname(path.dirname(run.cwd)), 'package');
-    cleanup(w.dir);
-    cleanup(stub.dir);
-  });
-
   test('a workspaces repo that differs runs each npm publish --workspace in the copy\'s root', () => {
     const w = mkPackagesRepo(SPEC);
     w.write('notes.txt', 'held\n');
@@ -625,13 +396,13 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     cleanup(stub.dir);
   });
 
-  test('npm failing in the copy is today\'s failure line, exit 1, and the copy is removed', () => {
+  test('npm failing in the copy is the failure line, exit 1, and the copy is removed', () => {
     const w = mkPackagesRepo(SPEC);
     w.write('notes.txt', 'held\n');
     const stub = makeNpmStub({ failPublish: '@s/b' });
     const { code, stderr } = runPublish(w.repo, stub, w.env);
     assert.strictEqual(code, 1, 'a failed publish is exit 1');
-    assert.ok(stderr.endsWith('publish-plan: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'), `the stop line, got: ${stderr}`);
+    assert.ok(stderr.endsWith('ship: npm publish failed for @s/b@0.5.0 (npm exited 1); 1 published, 1 not attempted: @s/c.\n'), `the stop line, got: ${stderr}`);
     assertCopyGone(w, publishes(stub)[0].cwd, 'failed');
     cleanup(w.dir);
     cleanup(stub.dir);
@@ -647,7 +418,7 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     const sha7 = w.git('rev-parse', 'HEAD').trim().slice(0, 7);
     assert.strictEqual(code, 1, `refused, stderr: ${stderr}`);
     assert.strictEqual(stdout, '', 'no plan printed');
-    assert.strictEqual(stderr, `publish-plan: could not make a copy of ${sha7} to publish from (could not make a run folder under ${gitPath(homeOf(w))}/.cache/workkit/proof); nothing was published.\n`, 'the refusal, alone');
+    assert.strictEqual(stderr, `ship: could not make a copy of ${sha7} to publish from (could not make a run folder under ${gitPath(homeOf(w))}/.cache/workkit/proof); nothing was published.\n`, 'the refusal, alone');
     assert.strictEqual(stub.calls().length, 0, `npm never spawned, got: ${fmtCalls(stub.calls())}`);
     cleanup(w.dir);
     cleanup(stub.dir);
@@ -662,7 +433,7 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     const sha7 = w.git('rev-parse', 'HEAD').trim().slice(0, 7);
     assert.strictEqual(code, 1, `refused, stderr: ${stderr}`);
     assert.strictEqual(stdout, '', 'no plan printed');
-    assert.strictEqual(stderr, `publish-plan: could not make a copy of ${sha7} to publish from (the copy holds a file HEAD's ignore rules do not ignore); nothing was published.\n`, 'the refusal, alone');
+    assert.strictEqual(stderr, `ship: could not make a copy of ${sha7} to publish from (the copy holds a file HEAD's ignore rules do not ignore); nothing was published.\n`, 'the refusal, alone');
     assert.strictEqual(stub.calls().length, 0, `npm never spawned, got: ${fmtCalls(stub.calls())}`);
     assert.deepStrictEqual(runFolders(homeOf(w)), [], 'proof/ holds no run folder');
     const listed = w.git('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree '));
@@ -694,9 +465,128 @@ describe('ship publish: what HEAD holds, never the folder', () => {
     assert.strictEqual(runs.length, 1, `the run folder is kept: ${res.stderr}`);
     const run = `${proofBase(homeOf(w))}/${runs[0]}`;
     assert.deepStrictEqual(res.stderr.split('\n').filter((l) => l.includes(' is kept')), [
-      `publish-plan: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
+      `ship: could not unlink ${path.join(run, 'copy', 'node_modules', 'tiny')} in the copy (EACCES); ${run} is kept`,
     ], `one kept line: ${res.stderr}`);
     assert.strictEqual(fs.readFileSync(path.join(w.repo, 'node_modules', 'tiny', 'index.js'), 'utf8'), 'module.exports = 5;\n', 'the live node_modules/tiny/index.js is still there');
     cleanup(w.dir);
+  });
+});
+
+// The publish cases' marks: each publish, and the publish hooks and afterShip noting their names.
+const MARKS = ['publish', 'beforePublish', 'afterPublish', 'later', 'afterShip'];
+
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** A ship world whose packages are `packages` (folder to package.json) under a private workspace root at 1.1.0. */
+const workspaceWorld = (packages, opts = {}) => mkShipWorld({
+  files: {
+    'package.json': json({
+      name: 'family', version: '1.1.0', private: true, workspaces: ['packages/*'], scripts: { test: 'node mark.js test' },
+    }),
+    ...Object.fromEntries(Object.entries(packages).map(([rel, pkg]) => [`${rel}/package.json`, json(pkg)])),
+  },
+  ...opts,
+});
+
+// Three public packages in a chain, c needing b and b needing a.
+const CHAIN = {
+  'packages/c': pub('@s/c', '1.1.0', { dependencies: { '@s/b': '1.1.0' } }),
+  'packages/b': pub('@s/b', '1.1.0', { dependencies: { '@s/a': '1.1.0' } }),
+  'packages/a': pub('@s/a', '1.1.0'),
+};
+const TAKEN = ['@s/a@1.1.0', '@s/b@1.1.0', '@s/c@1.1.0'];
+
+/** `ship publish <args>` in world `w`, a change in its tree. */
+const publishShip = (w, args = []) => {
+  dirty(w);
+  return runShip(w, 'publish', args, { input: MESSAGE });
+};
+
+describe('ship publish: the publish stage', () => {
+  test('publishes in plan order, asking the registry first, with --workspace and --access public only when scoped', () => {
+    const w = workspaceWorld({
+      'packages/ui': pub('@s/ui', '1.1.0', { dependencies: { core: '1.1.0' } }),
+      'packages/core': pub('core', '1.1.0'),
+    });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    const want = [
+      view('core@1.1.0'),
+      ['publish', '--workspace=core'],
+      view('@s/ui@1.1.0'),
+      ['publish', '--workspace=@s/ui', '--access', 'public'],
+    ];
+    assert.strictEqual(fmtCalls(w.npmCalls()), fmtCalls(want), 'every npm call, in order');
+  });
+
+  test('a package already on npm is skipped and the rest publish', () => {
+    const w = workspaceWorld(CHAIN, { taken: ['@s/a@1.1.0'] });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 0, `a skip is not a failure, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, 'publish'), ['publish @s/b', 'publish @s/c'], 'the taken one is never published');
+  });
+
+  test('every package already on npm: the publish writes nothing and fires neither hook, exit 0', () => {
+    const w = workspaceWorld(CHAIN, { taken: TAKEN, hooks: noting('beforePublish', 'afterPublish', 'afterShip') });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 0, `nothing to do is not a failure, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, ...MARKS), ['afterShip'], 'nothing published, no publish hook');
+  });
+
+  test('a failed publish stops the ship: the packages after it never asked, no afterPublish and no afterShip, exit 1', () => {
+    const w = workspaceWorld(CHAIN, { failPublish: '@s/b', hooks: noting('afterPublish', 'afterShip') });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.ok(all.includes('npm error code E403'), `npm's own output shows, got: ${all}`);
+    assert.match(all, /^ship: npm publish failed for @s\/b@1\.1\.0 \(npm exited 1\); 1 published, 1 not attempted: @s\/c\.$/m, 'the stop line names what was and was not done');
+    assert.deepStrictEqual(orderOf(w, ...MARKS), ['publish @s/a'], 'a alone published, no hook after');
+    assert.ok(!w.npmCalls().some((c) => c.some((arg) => arg.includes('@s/c'))), `c is never asked about, got: ${fmtCalls(w.npmCalls())}`);
+  });
+});
+
+describe('ship publish: the publish hooks', () => {
+  test('a beforePublish hook exiting 1: nothing publishes, its line, exit 1', () => {
+    const w = mkShipWorld({ publishable: true, hooks: (g) => ({ beforePublish: ['exit 1'], afterShip: [g.note('afterShip')] }) });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /^ship: a beforePublish hook failed; nothing was \S/m, 'the before-hook line');
+    assert.deepStrictEqual(orderOf(w, ...MARKS), [], 'npm publish never ran, no afterShip');
+  });
+
+  test('a publish and then a failing afterPublish hook: the publish stands, its line, exit 1, the later hooks never run', () => {
+    const w = mkShipWorld({ publishable: true, hooks: (g) => ({ afterPublish: ['exit 4', g.note('later')], afterShip: [g.note('afterShip')] }) });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /^ship: .+ stands; an afterPublish hook failed$/m, 'the after-hook line');
+    assert.deepStrictEqual(orderOf(w, ...MARKS), ['publish fixture'], 'the publish ran; nothing after the failure');
+  });
+
+  test('a versioned ship: beforePublish runs once before the first npm publish and afterPublish after, each seeing v1.2.0 and the release before it', () => {
+    const w = mkShipWorld({
+      publishable: true,
+      hooks: (g) => ({ beforePublish: [versionSeen(g, 'beforePublish')], afterPublish: [versionSeen(g, 'afterPublish')] }),
+    });
+    const { code, all } = publishShip(w, ['--version', '1.2.0']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, ...MARKS), [
+      'beforePublish 1.2.0 v1.2.0 v1.1.0', 'publish fixture', 'afterPublish 1.2.0 v1.2.0 v1.1.0',
+    ], 'before, the publish, after, each with the version');
+  });
+});
+
+describe('ship publish: what HEAD holds, never the folder', () => {
+  test('a folder that differs from HEAD by the time the publish comes publishes from a copy of HEAD, removed after, its afterPublish hooks run in the repo root', () => {
+    const w = mkShipWorld({
+      publishable: true,
+      hooks: (g) => ({ afterPush: ['echo held > index.js'], afterPublish: [g.note('"afterPublish $(node -p "process.cwd()")"')] }),
+    });
+    const { code, all } = publishShip(w);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    const [run] = w.npmRuns().filter((r) => r.argv[0] === 'publish');
+    assert.ok(run, `npm published, got: ${JSON.stringify(w.npmRuns())}`);
+    assert.notStrictEqual(run.cwd, w.repo, 'npm published from another folder');
+    assert.strictEqual(run.held, 'module.exports = 1;\n', 'the copy holds HEAD\'s text, never the folder\'s');
+    assert.strictEqual(fs.existsSync(run.cwd), false, 'the copy is gone');
+    assert.deepStrictEqual(orderOf(w, 'afterPublish'), [`afterPublish ${fs.realpathSync(w.repo)}`], 'the hook ran in the real repo root, never the copy');
   });
 });

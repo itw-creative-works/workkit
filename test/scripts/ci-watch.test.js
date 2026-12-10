@@ -1,26 +1,29 @@
-// Tests for workflow/ship/watch.js (`workkit ship watch`), started under the suite's
-// own node: the ship's CI watch, a sha in and one answer out as an exit code, so every
-// case asserts the code and the line together. `gh` is a stub answering from fixture
-// files the case writes, and the retries are env overrides set to two tries with no wait.
+// Tests for workflow/ship/watch.js, the ship program's CI wait. Its answer cases call `watchCi`
+// in a node of its own (shipCall), a sha in and one code out, so each asserts the code and the
+// line together; their `gh` is a stub answering from fixture files the case writes. The program
+// cases run `workkit ship push` and later stages in a ship world (test/lib/ship-world.js), where
+// every stage after the push runs only on green. The retries are env overrides: two tries, no wait.
 
 const path = require('path');
 const fs = require('fs');
-const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, alive, pidIn, start, endTree, SPAWN_DEADLINE, waitTimedOut,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, BASH, NODE_DIR, NO_RC, shellPath, gitPath, homeEnv, stubToolJs, systemPathWith, spawnSync: startSync,
+  IS_WINDOWS, BASH, NODE_DIR, NO_RC, shellPath, gitPath, homeEnv, stubToolJs, systemPathWith, spawnSync,
 } = require('../lib/platform');
 const { recordArgvJs, readArgv, isCall, eqArgv, fmtCalls } = require('../lib/argv-log');
 const { ciLockPath, suiteLogPath } = require('../lib/suite-record');
+const {
+  CALLER, MESSAGE, SHIP_SAY, mkShipWorld, runShip, orderOf, headOf, ghCallsOf, dirty, noting, shipCall, shipCallArgv, startShipCall,
+} = require('../lib/ship-world');
 
-const SCRIPT = path.join(__dirname, '..', '..', 'workflow', 'ship', 'watch.js');
 const PAUSE = path.join(__dirname, '..', '..', 'workflow', 'lib', 'pause.js');
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 const OTHER_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
 const LIST_ARGV = ['run', 'list', '--commit', SHA, '--json', 'databaseId,name,status,conclusion,url'];
+const RUN_URL = 'https://github.com/owner/repo/actions/runs/42';
 
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
@@ -148,26 +151,27 @@ const watchEnv = (w, env = {}) => homeEnv(w.home, {
   ...env,
 });
 
-const runWatch = (w, args, { cwd = w.repo, env = {} } = {}) => {
-  const res = startSync(process.execPath, [SCRIPT, ...args], {
-    cwd, env: watchEnv(w, env), encoding: 'utf8', timeout: SPAWN_DEADLINE,
-  });
-  return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
+/** The call watching <sha>, the source shipCall hands watch.js's exports, the foreground's lines the ship's. */
+const watching = (sha) => `({ watchCi }) => watchCi(${JSON.stringify(sha)}, ${SHIP_SAY})`;
+
+/** watchCi(<sha>) from `cwd` (the repo by default) under the world's env: its code and what it printed. */
+const runWatch = (w, sha, { cwd = w.repo, env = {} } = {}) => {
+  const { answer, out, err } = shipCall(watchEnv(w, env), cwd, 'watch.js', watching(sha));
+  return { code: answer, out, err };
 };
 
-// The same run, started without waiting as the harness `start()` handle: a case
+// The same call, started without waiting as the harness `start()` handle: a case
 // that signals it or races it. `result()` resolves once it exits (null when the
-// spawn deadline ended it), with what it printed; `cmd` and `argv` start it another
-// way; `detached` makes it a process group leader, so a case can end the group.
-const startWatch = (w, args = [SHA], { cmd = process.execPath, argv = [SCRIPT, ...args], detached = false } = {}) => {
-  const handle = start(cmd, argv, { cwd: w.repo, env: watchEnv(w), detached });
+// spawn deadline ended it), with what it printed.
+const startWatch = (w, sha = SHA, { env = {} } = {}) => {
+  const handle = startShipCall(watchEnv(w, env), w.repo, 'watch.js', watching(sha));
   const result = () => handle.done.then(({ status, signal, timedOut }) => (timedOut
     ? null
     : { code: status, signal, out: handle.stdout(), err: handle.stderr() }));
   return { ...handle, result };
 };
 
-// The body's answer as the terminal shows it: stdout must open with the
+// The body's answer as the call shows it: stdout must open with the
 // watching line and end with the exit line naming the run's own code, and what
 // comes between, from either stream, is the answer. `sha` is the one watched.
 const answered = ({ code, out, err }, sha = SHA) => {
@@ -214,10 +218,20 @@ const onPrBranch = (w) => {
   return full;
 };
 
+// The supervisor of a detached body the case left running, ended before the world goes.
+const endBody = async (t, w, call) => {
+  const pidFile = path.join(ciLockPath(path.join(w.home, '.workkit'), w.repo), 'pid');
+  await call.end('SIGKILL');
+  const supervisor = pidIn(pidFile);
+  if (supervisor > 0) endTree(supervisor, 'SIGKILL');
+  await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_DEADLINE });
+  cleanup(w.dir);
+};
+
 describe('ship watch: green', () => {
-  test('one green run prints one line naming the workflow and the URL, exit 0', async () => {
+  test('one green run prints one line naming the workflow and the URL, exit 0', () => {
     const w = makeWorld({ runs: [runRow(11, 'Checks')] });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
     assert.strictEqual(answered(r), 'ci-watch: green: Checks https://github.com/o/r/actions/runs/11\n', 'the one line, and nothing of the watch');
     const watched = watchCalls(w);
@@ -226,9 +240,9 @@ describe('ship watch: green', () => {
     cleanup(w.dir);
   });
 
-  test('two green runs are both watched, in order, one line each', async () => {
+  test('two green runs are both watched, in order, one line each', () => {
     const w = makeWorld({ runs: [runRow(21, 'Checks'), runRow(22, 'CHANGELOG')] });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, 'exit 0');
     assert.strictEqual(answered(r), [
       'ci-watch: green: Checks https://github.com/o/r/actions/runs/21',
@@ -241,7 +255,7 @@ describe('ship watch: green', () => {
 });
 
 describe('ship watch: red', () => {
-  test('a red run names the workflow, the failing job and the URL, prints the log tail, exit 1', async () => {
+  test('a red run names the workflow, the failing job and the URL, prints the log tail, exit 1', () => {
     const tail = Array.from({ length: 50 }, (_, i) => `log line ${i + 1}`).join('\n');
     const w = makeWorld({
       runs: [runRow(31, 'Checks'), runRow(32, 'CHANGELOG')],
@@ -249,7 +263,7 @@ describe('ship watch: red', () => {
       views: { 32: { conclusion: 'failure', jobs: [{ name: 'lint', conclusion: 'success' }, { name: 'changelog', conclusion: 'failure' }, { name: 'late', conclusion: 'failure' }] } },
       logs: { 32: `${tail}\n` },
     });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 1, 'exit 1');
     const shown = answered(r);
     const lines = shown.split('\n');
@@ -262,14 +276,14 @@ describe('ship watch: red', () => {
     cleanup(w.dir);
   });
 
-  test('a red run with no failed job names the job unknown, exit 1', async () => {
+  test('a red run with no failed job names the job unknown, exit 1', () => {
     const w = makeWorld({
       runs: [runRow(33, 'Checks')],
       red: [33],
       views: { 33: { conclusion: 'cancelled', jobs: [{ name: 'test', conclusion: 'success' }] } },
       logs: { 33: '' },
     });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 1, 'exit 1');
     const shown = answered(r);
     assert.strictEqual(shown.split('\n')[0], 'ci-watch: RED: Checks, job unknown: https://github.com/o/r/actions/runs/33', `the RED line, got: ${shown}`);
@@ -279,9 +293,9 @@ describe('ship watch: red', () => {
     cleanup(w.dir);
   });
 
-  test('a watch that fails for want of GitHub on every try is a gh failure, exit 4, never red', async () => {
+  test('a watch that fails for want of GitHub on every try is a gh failure, exit 4, never red', () => {
     const w = makeWorld({ runs: [runRow(34, 'Checks')], down: [34] });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 4, `exit 4 (stderr: ${r.err})`);
     assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 34 failed: error connecting to api.github.com; watching again (2 of 2)',
@@ -292,9 +306,9 @@ describe('ship watch: red', () => {
     cleanup(w.dir);
   });
 
-  test('a watch that fails on every try while its run is still going is a gh failure after exactly the tries, exit 4', async () => {
+  test('a watch that fails on every try while its run is still going is a gh failure after exactly the tries, exit 4', () => {
     const w = makeWorld({ runs: [runRow(35, 'Checks')], watches: { 35: [1] }, views: { 35: { conclusion: '', jobs: [] } } });
-    const r = runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
+    const r = runWatch(w, SHA, { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
     assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 35 failed: HTTP 502: Bad Gateway; watching again (2 of 3)',
@@ -310,9 +324,9 @@ describe('ship watch: red', () => {
 });
 
 describe('ship watch: a watch that fails', () => {
-  test('a run still going is watched again, and the next watch answers green, exit 0', async () => {
+  test('a run still going is watched again, and the next watch answers green, exit 0', () => {
     const w = makeWorld({ runs: [runRow(36, 'Checks')], watches: { 36: [1, 0] }, views: { 36: { conclusion: '', jobs: [] } } });
-    const r = runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
+    const r = runWatch(w, SHA, { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 36 failed: HTTP 502: Bad Gateway; watching again (2 of 3)',
@@ -323,22 +337,22 @@ describe('ship watch: a watch that fails', () => {
     cleanup(w.dir);
   });
 
-  test('a run that ended green is green, exit 0, never red, and never watched again', async () => {
+  test('a run that ended green is green, exit 0, never red, and never watched again', () => {
     const w = makeWorld({
       runs: [runRow(37, 'Checks')],
       watches: { 37: [1] },
       views: { 37: { conclusion: 'success', jobs: [{ name: 'test', conclusion: 'success' }] } },
     });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r), 'ci-watch: green: Checks https://github.com/o/r/actions/runs/37\n', 'the green line alone, no RED line');
     assert.strictEqual(watchCalls(w).length, 1, `one watch: ${fmtCalls(watchCalls(w))}`);
     cleanup(w.dir);
   });
 
-  test('a run whose view fails too is watched again, and the next watch answers green, exit 0', async () => {
+  test('a run whose view fails too is watched again, and the next watch answers green, exit 0', () => {
     const w = makeWorld({ runs: [runRow(38, 'Checks')], watches: { 38: [1, 0] }, viewFails: [38] });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r), [
       'ci-watch: gh run watch 38 failed: HTTP 502: Bad Gateway; watching again (2 of 2)',
@@ -351,16 +365,9 @@ describe('ship watch: a watch that fails', () => {
 
   test('a run still going is watched again only after the wait: no second watch comes at once', async (t) => {
     const w = makeWorld({ runs: [runRow(39, 'Checks')], watches: { 39: [1, 0] }, views: { 39: { conclusion: '', jobs: [] } } });
-    const watch = start(process.execPath, [SCRIPT, SHA], { cwd: w.repo, env: watchEnv(w, { WORKKIT_CI_WATCH_WAIT: '10' }) });
+    const watch = startWatch(w, SHA, { env: { WORKKIT_CI_WATCH_WAIT: '10' } });
     const pidFile = path.join(ciLockPath(path.join(w.home, '.workkit'), w.repo), 'pid');
-    t.after(async () => {
-      // The body runs detached, its supervisor's pid in the lock: its group ends before the world goes.
-      await watch.end('SIGKILL');
-      const supervisor = pidIn(pidFile);
-      if (supervisor > 0) endTree(supervisor, 'SIGKILL');
-      await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_DEADLINE });
-      cleanup(w.dir);
-    });
+    t.after(() => endBody(t, w, watch));
     const again = 'ci-watch: gh run watch 39 failed: HTTP 502: Bad Gateway; watching again (2 of 2)\n';
     await t.waitFor(() => assert.ok((readLog(w) || '').includes(again) && pidIn(pidFile) > 0, `the watch again line reached the log: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
     await assert.rejects(t.waitFor(() => assert.ok(watchCalls(w).length >= 2), { interval: 1, timeout: 500 }), waitTimedOut, `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`);
@@ -368,9 +375,9 @@ describe('ship watch: a watch that fails', () => {
 });
 
 describe('ship watch: finding the run', () => {
-  test('a list that is empty first is asked again, and the run it then finds is watched', async () => {
+  test('a list that is empty first is asked again, and the run it then finds is watched', () => {
     const w = makeWorld({ runs: [runRow(41, 'Checks')], empty: 1 });
-    const { code, out } = runWatch(w, [SHA]);
+    const { code, out } = runWatch(w, SHA);
     assert.strictEqual(code, 0, 'exit 0');
     assert.ok(out.includes('ci-watch: green: Checks'), `green, got: ${out}`);
     const lists = listCalls(w);
@@ -379,9 +386,9 @@ describe('ship watch: finding the run', () => {
     cleanup(w.dir);
   });
 
-  test('a run that never shows up is asked for exactly the retry count', async () => {
+  test('a run that never shows up is asked for exactly the retry count', () => {
     const w = makeWorld({ empty: 99 });
-    runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
+    runWatch(w, SHA, { env: { WORKKIT_CI_WATCH_TRIES: '3' } });
     assert.strictEqual(listCalls(w).length, 3, 'three tries reach the stub');
     assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
     cleanup(w.dir);
@@ -390,7 +397,7 @@ describe('ship watch: finding the run', () => {
   test('a retry count that is no whole number of 1 or more is the default six tries', () => {
     for (const tries of ['abc', '0', '2.5']) {
       const w = makeWorld({ empty: 99 });
-      runWatch(w, [SHA], { env: { WORKKIT_CI_WATCH_TRIES: tries } });
+      runWatch(w, SHA, { env: { WORKKIT_CI_WATCH_TRIES: tries } });
       assert.strictEqual(listCalls(w).length, 6, `${JSON.stringify(tries)}: six tries reach the stub`);
       cleanup(w.dir);
     }
@@ -398,45 +405,11 @@ describe('ship watch: finding the run', () => {
 
   test('a wait that is no number of 0 or more is the default ten seconds: no second ask comes at once', async (t) => {
     const w = makeWorld({ empty: 99 });
-    const watch = start(process.execPath, [SCRIPT, SHA], { cwd: w.repo, env: watchEnv(w, { WORKKIT_CI_WATCH_WAIT: 'abc' }) });
+    const watch = startWatch(w, SHA, { env: { WORKKIT_CI_WATCH_WAIT: 'abc' } });
     const pidFile = path.join(ciLockPath(path.join(w.home, '.workkit'), w.repo), 'pid');
-    t.after(async () => {
-      // The body runs detached, its supervisor's pid in the lock: its group ends before the world goes.
-      await watch.end('SIGKILL');
-      const supervisor = pidIn(pidFile);
-      if (supervisor > 0) endTree(supervisor, 'SIGKILL');
-      await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_DEADLINE });
-      cleanup(w.dir);
-    });
+    t.after(() => endBody(t, w, watch));
     await t.waitFor(() => assert.ok(listCalls(w).length >= 1 && pidIn(pidFile) > 0, `the first ask reached the stub, the body's pid in the lock: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
     await assert.rejects(t.waitFor(() => assert.ok(listCalls(w).length >= 2), { interval: 1, timeout: 500 }), waitTimedOut, `the second ask waits out the default: ${fmtCalls(listCalls(w))}`);
-  });
-});
-
-describe('ship watch: a short sha', () => {
-  test('a seven-character sha of a commit the repo holds is watched as the full sha, in the list and the log', async () => {
-    const w = makeWorld({ runs: [runRow(91, 'Checks')] });
-    const full = commitOne(w);
-    const r = runWatch(w, [full.slice(0, 7)]);
-    assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
-    const lists = listCalls(w);
-    assert.ok(lists.length >= 1, `gh run list was asked: ${fmtCalls(w.calls())}`);
-    const fullArgv = ['run', 'list', '--commit', full, '--json', 'databaseId,name,status,conclusion,url'];
-    assert.ok(lists.every((c) => eqArgv(c, fullArgv)), `every list asks for the full sha ${full}: ${fmtCalls(lists)}`);
-    assert.strictEqual((readLog(w) || '').split('\n')[0], `ci-watch: watching ${full}`, 'the log opens naming the full sha');
-    cleanup(w.dir);
-  });
-
-  test('a short sha this clone does not know is exit 2, the fetch line on stderr, no gh call', async () => {
-    const w = makeWorld({ runs: [runRow(92, 'Checks')] });
-    const full = commitOne(w);
-    // Seven hex characters that cannot open the one commit's id.
-    const unknown = `${full[0] === 'a' ? 'b' : 'a'}${full.slice(1, 7)}`;
-    const r = runWatch(w, [unknown]);
-    assert.strictEqual(r.code, 2, `exit 2 (stdout: ${r.out}, stderr: ${r.err})`);
-    assert.strictEqual(r.err, `ci-watch: ${unknown} is not a commit this clone knows; fetch it or pass the full sha\n`, 'the one line on stderr');
-    assert.strictEqual(w.calls().length, 0, `gh never asked: ${fmtCalls(w.calls())}`);
-    cleanup(w.dir);
   });
 });
 
@@ -450,19 +423,19 @@ describe('ship watch: no run', () => {
     ['a push named only in a comment after the on: key', { 'ci.yml': 'name: CI\non: pull_request # push comes later\njobs: {}\n' }],
   ];
   for (const [label, workflows] of noCi) {
-    test(`${label}: no CI configured for push, exit 0`, async () => {
+    test(`${label}: no CI configured for push, exit 0`, () => {
       const w = makeWorld({ empty: 99, workflows });
-      const r = runWatch(w, [SHA]);
+      const r = runWatch(w, SHA);
       assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
       assert.strictEqual(answered(r), 'ci-watch: no CI configured for push\n', 'the one quiet line');
       cleanup(w.dir);
     });
   }
 
-  test('a folder named like a workflow, which cannot be read: no trigger, no CI configured for push, exit 0', async () => {
+  test('a folder named like a workflow, which cannot be read: no trigger, no CI configured for push, exit 0', () => {
     const w = makeWorld({ empty: 99, workflows: {} });
     fs.mkdirSync(path.join(w.repo, '.github', 'workflows', 'ci.yml'));
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
     assert.strictEqual(answered(r), 'ci-watch: no CI configured for push\n', 'the one quiet line');
     cleanup(w.dir);
@@ -474,14 +447,14 @@ describe('ship watch: no run', () => {
     ['`on: [pull_request, push]`', { 'ci.yml': 'name: CI\non: [pull_request, push]\njobs: {}\n' }],
     ['the list form beside a dispatch-only file', { 'a.yml': DISPATCH, 'b.yml': 'on:\n  - push\n' }],
     ["a CRLF file with a quoted 'on': key", { 'crlf.yml': "name: CI\r\n'on':\r\n  push:\r\n    branches: [main]\r\njobs: {}\r\n" }],
-    ['a quoted `"on" :` key, a space before its colon (case 26)', { 'ci.yml': 'name: CI\n"on" :\n  push:\njobs: {}\n' }],
+    ['a quoted `"on" :` key, a space before its colon', { 'ci.yml': 'name: CI\n"on" :\n  push:\njobs: {}\n' }],
     ['a block whose first lines are a comment and a blank', { 'ci.yml': 'name: CI\non:\n# the triggers\n\n      # one deeper\n  push:\njobs: {}\n' }],
   ];
   for (const [label, workflows] of pushForms) {
-    test(`a push trigger in ${label}: run not queued yet, exit 3`, async () => {
+    test(`a push trigger in ${label}: run not queued yet, exit 3`, () => {
       const w = makeWorld({ empty: 99, workflows });
       // From a subdirectory, since the workflows are the repo's, not the cwd's.
-      const r = runWatch(w, [SHA], { cwd: w.sub });
+      const r = runWatch(w, SHA, { cwd: w.sub });
       assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out})`);
       assert.strictEqual(answered(r), `ci-watch: run not queued yet for ${SHA}\n`, 'the line names the sha');
       cleanup(w.dir);
@@ -490,11 +463,11 @@ describe('ship watch: no run', () => {
 });
 
 describe('ship watch: a branch with an open PR', () => {
-  test('an open PR for the branch whose tip is the sha: the waiting line, the list asked again, and the run it finds watched', async () => {
+  test('an open PR for the branch whose tip is the sha: the waiting line, the list asked again, and the run it finds watched', () => {
     // Two tries come back empty, so only the second round can find the run.
     const w = makeWorld({ runs: [runRow(61, 'Checks')], empty: 2, prs: [OPEN_PR], workflows: PR_ONLY });
     const full = onPrBranch(w);
-    const r = runWatch(w, [full]);
+    const r = runWatch(w, full);
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r, full), [
       `ci-watch: waiting for PR #7's run for ${full}`,
@@ -508,10 +481,10 @@ describe('ship watch: a branch with an open PR', () => {
     cleanup(w.dir);
   });
 
-  test('an open PR whose run never comes: one more round of tries, then exit 3 naming the PR', async () => {
+  test('an open PR whose run never comes: one more round of tries, then exit 3 naming the PR', () => {
     const w = makeWorld({ empty: 99, prs: [OPEN_PR], workflows: PR_ONLY });
     const full = onPrBranch(w);
-    const r = runWatch(w, [full]);
+    const r = runWatch(w, full);
     assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r, full), [
       `ci-watch: waiting for PR #7's run for ${full}`,
@@ -520,16 +493,6 @@ describe('ship watch: a branch with an open PR', () => {
     ].join('\n'), 'the waiting line, then the not-queued line naming the PR');
     assert.strictEqual(listCalls(w).length, 4, `two rounds of two tries: ${fmtCalls(listCalls(w))}`);
     assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
-    cleanup(w.dir);
-  });
-
-  test('a short sha of the branch tip is compared in full: the PR is still waited on', async () => {
-    const w = makeWorld({ empty: 99, prs: [OPEN_PR], workflows: PR_ONLY });
-    const full = onPrBranch(w);
-    const r = runWatch(w, [full.slice(0, 7)]);
-    assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`);
-    assert.strictEqual(prCalls(w).length, 1, `the PR looked up: ${fmtCalls(w.calls())}`);
-    assert.ok(`${r.out}${r.err}`.includes(`ci-watch: run not queued yet for ${full} (PR #7)`), `the PR's not-queued line, got: ${r.out} ${r.err}`);
     cleanup(w.dir);
   });
 
@@ -545,10 +508,10 @@ describe('ship watch: a branch with an open PR', () => {
     ['a branch whose tip is not the sha', { prs: [OPEN_PR] }, (w) => { onPrBranch(w); return SHA; }, 0],
   ];
   for (const [label, world, setup, lookups] of offPrPath) {
-    test(`${label}, a push workflow and no run: exit 3, the plain not-queued line`, async () => {
+    test(`${label}, a push workflow and no run: exit 3, the plain not-queued line`, () => {
       const w = makeWorld({ empty: 99, workflows: PUSH_TOO, ...world });
       const sha = setup(w);
-      const r = runWatch(w, [sha]);
+      const r = runWatch(w, sha);
       assert.strictEqual(r.code, 3, `exit 3 (stdout: ${r.out}, stderr: ${r.err})`);
       assert.strictEqual(answered(r, sha), `ci-watch: run not queued yet for ${sha}\n`, 'the one line, no PR named');
       assert.strictEqual(prCalls(w).length, lookups, `PR lookups: ${fmtCalls(prCalls(w))}`);
@@ -557,10 +520,10 @@ describe('ship watch: a branch with an open PR', () => {
     });
   }
 
-  test('no open PR for the branch and no push workflow: no CI configured for push, exit 0', async () => {
+  test('no open PR for the branch and no push workflow: no CI configured for push, exit 0', () => {
     const w = makeWorld({ empty: 99, workflows: PR_ONLY });
     const full = onPrBranch(w);
-    const r = runWatch(w, [full]);
+    const r = runWatch(w, full);
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r, full), 'ci-watch: no CI configured for push\n', 'the one quiet line');
     assert.strictEqual(prCalls(w).length, 1, `the PR looked up: ${fmtCalls(prCalls(w))}`);
@@ -574,10 +537,10 @@ describe('ship watch: a branch with an open PR', () => {
     ['a push-only workflow', { 'ci.yml': 'name: CI\non: push\njobs: {}\n' }, 3, null],
   ];
   for (const [label, workflows, code, line] of noPrTrigger) {
-    test(`an open PR and ${label}: no PR wait, exit ${code} as off the PR path`, async () => {
+    test(`an open PR and ${label}: no PR wait, exit ${code} as off the PR path`, () => {
       const w = makeWorld({ empty: 99, prs: [OPEN_PR], workflows });
       const full = onPrBranch(w);
-      const r = runWatch(w, [full]);
+      const r = runWatch(w, full);
       assert.strictEqual(r.code, code, `exit ${code} (stdout: ${r.out}, stderr: ${r.err})`);
       assert.strictEqual(answered(r, full), line || `ci-watch: run not queued yet for ${full}\n`, 'the one line, no PR wait');
       assert.strictEqual(prCalls(w).length, 0, `no PR lookup: ${fmtCalls(prCalls(w))}`);
@@ -586,10 +549,10 @@ describe('ship watch: a branch with an open PR', () => {
     });
   }
 
-  test('a failing `gh pr list` is one ci-watch: gh line naming the branch and its first stderr line, exit 4', async () => {
+  test('a failing `gh pr list` is one ci-watch: gh line naming the branch and its first stderr line, exit 4', () => {
     const w = makeWorld({ empty: 99, prFails: true, workflows: PUSH_TOO });
     const full = onPrBranch(w);
-    const r = runWatch(w, [full]);
+    const r = runWatch(w, full);
     assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
     assert.strictEqual(answered(r, full), `ci-watch: gh pr list --head ${PR_BRANCH} failed: HTTP 403: Resource not accessible by integration\n`, 'the one gh line');
     assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
@@ -597,10 +560,10 @@ describe('ship watch: a branch with an open PR', () => {
   });
 
   for (const raw of ['not json', '{}', 'null']) {
-    test(`a \`gh pr list\` answer of ${raw} is no PR list: one ci-watch: gh line, exit 4`, async () => {
+    test(`a \`gh pr list\` answer of ${raw} is no PR list: one ci-watch: gh line, exit 4`, () => {
       const w = makeWorld({ empty: 99, prRaw: `${raw}\n`, workflows: PUSH_TOO });
       const full = onPrBranch(w);
-      const r = runWatch(w, [full]);
+      const r = runWatch(w, full);
       assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
       assert.strictEqual(answered(r, full), `ci-watch: gh pr list --head ${PR_BRANCH} answered no PR list: ${raw}\n`, 'the one gh line');
       assert.strictEqual(watchCalls(w).length, 0, 'nothing watched');
@@ -609,21 +572,10 @@ describe('ship watch: a branch with an open PR', () => {
   }
 });
 
-describe('ship watch: refusals', () => {
-  test('no sha, a non-hex sha, and one too short or too long are usage, exit 2, no gh call', async () => {
-    const w = makeWorld({ runs: [runRow(51, 'Checks')] });
-    for (const args of [[], ['main'], ['abc123'], [`${SHA}0`], [SHA, 'extra']]) {
-      const { code, err } = runWatch(w, args);
-      assert.strictEqual(code, 2, `exit 2 for [${args}]`);
-      assert.match(err, /usage: .*<sha>/, `usage on stderr for [${args}], got: ${err}`);
-    }
-    assert.strictEqual(w.calls().length, 0, 'gh never asked');
-    cleanup(w.dir);
-  });
-
-  test('a failing `gh run list` is one ci-watch: gh line, exit 4', async () => {
+describe('ship watch: gh failing', () => {
+  test('a failing `gh run list` is one ci-watch: gh line, exit 4', () => {
     const w = makeWorld({ listFails: true });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 4, 'exit 4');
     const shown = answered(r);
     assert.ok(shown.startsWith('ci-watch: gh '), `the line, got: ${shown}`);
@@ -633,17 +585,17 @@ describe('ship watch: refusals', () => {
     cleanup(w.dir);
   });
 
-  test('a failing `gh run list` whose stderr opens on a blank line names gh failed, never an empty cause', async () => {
+  test('a failing `gh run list` whose stderr opens on a blank line names gh failed, never an empty cause', () => {
     const w = makeWorld({ listFails: '\n' });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 4, 'exit 4');
     assert.strictEqual(answered(r), `ci-watch: gh run list --commit ${SHA} failed: gh failed\n`, 'the one gh line');
     cleanup(w.dir);
   });
 
-  test('a `gh run list` answer that is not a run list is a gh failure too, exit 4', async () => {
+  test('a `gh run list` answer that is not a run list is a gh failure too, exit 4', () => {
     const w = makeWorld({ listRaw: 'Welcome to GitHub CLI!\n' });
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 4, `exit 4 (stderr: ${r.err})`);
     const shown = answered(r);
     assert.ok(shown.startsWith('ci-watch: gh ') && shown.includes('Welcome to GitHub CLI!'), `the line, got: ${shown}`);
@@ -653,9 +605,9 @@ describe('ship watch: refusals', () => {
 });
 
 describe('ship watch: the detached watch', () => {
-  test('the answer reaches stdout and .workkit/logs/ci.log alike, from the watching line to the exit line', async () => {
+  test('the answer reaches stdout and .workkit/logs/ci.log alike, from the watching line to the exit line', () => {
     const w = makeWorld({ runs: [runRow(81, 'Checks')] });
-    const { code, out, err } = runWatch(w, [SHA]);
+    const { code, out, err } = runWatch(w, SHA);
     const lines = [
       `ci-watch: watching ${SHA}`,
       'ci-watch: green: Checks https://github.com/o/r/actions/runs/81',
@@ -670,12 +622,12 @@ describe('ship watch: the detached watch', () => {
     cleanup(w.dir);
   });
 
-  test('logs.dir logs, git ignoring logs/: the watch logs to logs/ci.log and writes nothing under .workkit/', async () => {
+  test('logs.dir logs, git ignoring logs/: the watch logs to logs/ci.log and writes nothing under .workkit/', () => {
     const w = makeWorld({ runs: [runRow(88, 'Checks')] });
     fs.writeFileSync(path.join(w.repo, '.gitignore'), '.workkit/*\nlogs/\n');
     fs.mkdirSync(path.join(w.repo, '.workkit'), { recursive: true });
     fs.writeFileSync(path.join(w.repo, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     const logFile = path.join(w.repo, 'logs', 'ci.log');
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : null;
@@ -684,11 +636,11 @@ describe('ship watch: the detached watch', () => {
     cleanup(w.dir);
   });
 
-  test('logs.dir logs, git not ignoring logs/: the watch logs under the machine\'s markers folder, nothing in the repo', async () => {
+  test('logs.dir logs, git not ignoring logs/: the watch logs under the machine\'s markers folder, nothing in the repo', () => {
     const w = makeWorld({ runs: [runRow(89, 'Checks')] });
     fs.mkdirSync(path.join(w.repo, '.workkit'), { recursive: true });
     fs.writeFileSync(path.join(w.repo, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
-    const r = runWatch(w, [SHA]);
+    const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stdout: ${r.out}, stderr: ${r.err})`);
     // The CI log's marker, shaped as the suite log's: <machine folder>/markers/claude-ci.log/<sha1 of the root>.
     const suite = suiteLogPath(path.join(w.home, '.workkit'), w.repo);
@@ -704,11 +656,10 @@ describe('ship watch: the detached watch', () => {
   }, async (t) => {
     const w = makeWorld({ runs: [runRow(82, 'Checks')], watchSleep: 2 });
     // The invoking shell leads its own group and the TERM goes to the whole
-    // group, watch.js included, the way a tool's cut ends a call.
-    const shell = startWatch(w, [], {
-      cmd: BASH,
-      argv: [...NO_RC, '-c', '"$0" "$1" "$2"; exit $?', process.execPath, SCRIPT, SHA],
-      detached: true,
+    // group, the call's node included, the way a tool's cut ends a call.
+    const [flag, source] = shipCallArgv('watch.js', watching(SHA), 'exit');
+    const shell = start(BASH, [...NO_RC, '-c', '"$0" "$1" "$2"; exit $?', process.execPath, flag, source], {
+      cwd: w.repo, env: watchEnv(w), detached: true,
     });
     t.after(() => shell.end('SIGKILL'));
     await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the watch never reached gh'), { timeout: SPAWN_DEADLINE });
@@ -716,7 +667,7 @@ describe('ship watch: the detached watch', () => {
     await t.waitFor(() => assert.ok(shell.child.signalCode !== null || shell.child.exitCode !== null, 'the invoking shell never ended'), { timeout: SPAWN_DEADLINE });
     assert.strictEqual(shell.child.signalCode, 'SIGTERM', 'the invoking shell died of the TERM, not of the watch ending');
     await t.waitFor(() => assert.ok((readLog(w) || '').endsWith('ci-watch: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
-    await shell.result();
+    await shell.done;
     cleanup(w.dir);
   });
 
@@ -727,9 +678,9 @@ describe('ship watch: the detached watch', () => {
     await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the first watch never reached gh'), { timeout: SPAWN_DEADLINE });
     // The same sha, then another: both refusals name the sha being watched.
     for (const sha of [SHA, OTHER_SHA]) {
-      const second = runWatch(w, [sha]);
+      const second = runWatch(w, sha);
       assert.strictEqual(second.code, 5, `exit 5 for ${sha} (stdout: ${second.out}, stderr: ${second.err})`);
-      const line = /^ci-watch: a watch is already running for (\S+) \(pid (\d+)\); its output is in (.+)\n$/.exec(second.err);
+      const line = /^ship: a watch is already running for (\S+) \(pid (\d+)\); its output is in (.+)\n$/.exec(second.err);
       assert.ok(line, `the already-running line on stderr for ${sha}, got: ${JSON.stringify(second.err)}`);
       assert.strictEqual(line[1], SHA, `asked for ${sha}, it names the watched sha`);
       assert.ok([w.ciLog, shellPath(w.ciLog), gitPath(w.ciLog)].includes(line[3]), `it names the log ${w.ciLog}, got: ${line[3]}`);
@@ -766,23 +717,21 @@ describe('ship watch: the detached watch', () => {
     cleanup(w.dir);
   });
 
-  test('a runner that cannot start is no answer, never red: exit 4 and the line naming the log', async () => {
+  test('a runner that cannot start is no answer, never red: exit 4 and the line naming the log', () => {
     const w = makeWorld({ runs: [runRow(85, 'Checks')] });
     // logs.dir names a folder git ignores, and a plain file stands where it goes, so the run's log cannot be made.
     fs.writeFileSync(path.join(w.repo, '.gitignore'), '.workkit/*\nlogs/\n');
     fs.mkdirSync(path.join(w.repo, '.workkit'), { recursive: true });
     fs.writeFileSync(path.join(w.repo, '.workkit', 'settings.json'), `${JSON.stringify({ logs: { dir: 'logs' } })}\n`);
     fs.writeFileSync(path.join(w.repo, 'logs'), 'not a folder\n');
-    const r = runWatch(w, [SHA]);
-    assert.notStrictEqual(r.code, null, `the watch finished (no timeout), stderr: ${r.err}`);
-    assert.notStrictEqual(r.code, 1, `never the red code, stderr: ${r.err}`);
-    assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
-    assert.ok(r.err.includes('ci-watch: the watch did not finish, so there is no answer; its output is in '), `the line says there is no answer, got: ${JSON.stringify(r.err)}`);
+    const r = runWatch(w, SHA);
+    assert.strictEqual(r.code, 4, `exit 4, never the red code (stdout: ${r.out}, stderr: ${r.err})`);
+    assert.ok(r.err.includes('ship: the watch did not finish, so there is no answer; its output is in '), `the line says there is no answer, got: ${JSON.stringify(r.err)}`);
     assert.strictEqual(watchCalls(w).length, 0, 'no watch ran');
     cleanup(w.dir);
   });
 
-  test('a lock that cannot be taken, over the log an earlier red watch left, is no answer, never red: exit 4', async () => {
+  test('a lock that cannot be taken, over the log an earlier red watch left, is no answer, never red: exit 4', () => {
     const w = makeWorld({ runs: [runRow(87, 'Checks')] });
     // A plain file at the CI lock path: no mkdir can take it.
     const lock = ciLockPath(path.join(w.home, '.workkit'), w.repo);
@@ -790,11 +739,72 @@ describe('ship watch: the detached watch', () => {
     fs.writeFileSync(lock, 'not a lock\n');
     fs.mkdirSync(path.dirname(w.ciLog), { recursive: true });
     fs.writeFileSync(w.ciLog, `ci-watch: watching ${OTHER_SHA}\nci-watch: exit 1\n`);
-    const r = runWatch(w, [SHA]);
-    assert.notStrictEqual(r.code, 1, `never the red code (stdout: ${r.out}, stderr: ${r.err})`);
-    assert.strictEqual(r.code, 4, `exit 4 (stdout: ${r.out}, stderr: ${r.err})`);
+    const r = runWatch(w, SHA);
+    assert.strictEqual(r.code, 4, `exit 4, never the red code (stdout: ${r.out}, stderr: ${r.err})`);
     assert.ok(r.err.includes('the watch did not finish'), `the line says the watch did not finish, got: ${JSON.stringify(r.err)}`);
     assert.strictEqual(watchCalls(w).length, 0, 'no watch ran');
     cleanup(w.dir);
+  });
+});
+
+/** `ship <stage> --close 5 <args>` in a world whose CI run is `run`, its hooks `hooks`. */
+const watched = (run, { stage = 'push', args = [], files = {}, hooks = noting('afterRelease', 'afterShip') } = {}) => {
+  const w = mkShipWorld({
+    run, files, hooks, publishable: true,
+  });
+  dirty(w);
+  return { w, ...runShip(w, stage, ['--close', '5', ...args], { input: MESSAGE }) };
+};
+
+describe('ship watch: the program waits on the work commit', () => {
+  test('a green run: the work commit\'s run is the one watched, then the close and afterShip, exit 0', () => {
+    const { w, code, all } = watched({});
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    const asked = ghCallsOf(w, 'run', 'list').map((c) => c[c.indexOf('--commit') + 1]);
+    assert.ok(asked.includes(headOf(w)), `the run list asked for the work commit ${headOf(w)}, got: ${asked}`);
+    assert.deepStrictEqual(ghCallsOf(w, 'run', 'watch').map((c) => c[2]), ['42'], 'its run watched');
+    assert.strictEqual(orderOf(w, 'close #5').length, 1, 'the close ran');
+  });
+
+  test('a watch that fails once for want of GitHub, then answers: no stop, the ship goes on, exit 0', () => {
+    const { w, code, all } = watched({ watches: [1, 0] });
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, 'afterShip'), ['afterShip'], 'the ship ran to its end');
+  });
+
+  test('a red run under ship push: the run named, no afterShip, exit 1', () => {
+    const { w, code, all } = watched({ conclusion: 'failure' });
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.ok(all.includes(RUN_URL), `the run's URL shows, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, 'afterShip'), [], 'no afterShip');
+  });
+
+  test('a red run under bare ship --version 1.2.0: no release wait, no afterRelease, no publish, exit 1', () => {
+    const { w, code, all } = watched({ conclusion: 'failure' }, { stage: null, args: ['--version', '1.2.0'] });
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.deepStrictEqual(ghCallsOf(w, 'run', 'watch').map((c) => c[2]), ['42'], 'the program reached the watch of its run');
+    assert.ok(all.includes(RUN_URL), `the red run's URL shows, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, 'afterRelease', 'publish', 'afterShip'), [], 'no stage after the push ran');
+  });
+
+  test('a run list that fails: a stop, never green, exit 1', () => {
+    const { w, code, all } = watched({ listFails: true });
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, new RegExp(`^ci-watch: gh run list --commit ${headOf(w)} failed: HTTP 401: Bad credentials$`, 'm'), 'the watch asked gh for the work commit\'s runs');
+    assert.deepStrictEqual(orderOf(w, 'afterShip'), [], 'no afterShip');
+  });
+
+  test('a push workflow whose run never comes: a stop, never green, exit 1', () => {
+    const { w, code, all } = watched({ none: true });
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, new RegExp(`^ci-watch: run not queued yet for ${headOf(w)}$`, 'm'), 'the watch asked for the work commit\'s run and found none');
+    assert.deepStrictEqual(orderOf(w, 'afterShip'), [], 'no afterShip');
+  });
+
+  test('no workflow at all and no run: no CI configured, the ship goes on to the close, exit 0', () => {
+    const { w, code, all } = watched({ none: true }, { files: { [CALLER]: null } });
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(ghCallsOf(w, 'run', 'watch'), [], 'nothing watched');
+    assert.strictEqual(orderOf(w, 'close #5').length, 1, 'the close ran');
   });
 });

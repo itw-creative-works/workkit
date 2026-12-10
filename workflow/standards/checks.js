@@ -110,8 +110,8 @@ const checksKeptOut = (text, branch, rendered) => {
     if (s.with !== '') what += ` (with: ${s.with})`;
     if (s.env !== '') what += ` (env: ${s.env})`;
     if (s.other !== '') what += ` (${s.other})`;
-    const why = s.uses !== '' ? 'a uses: step cannot run in the kit\'s CI; do its work as a command in hooks.ciSetup or hooks.ciPostInstall'
-      : 'move this step into hooks.ciSetup, or into hooks.ciPostInstall when it needs the installed packages';
+    const why = s.uses !== '' ? 'a uses: step cannot run in the kit\'s CI; do its work as a command in hooks.beforeInstall or hooks.afterInstall'
+      : 'move this step into hooks.beforeInstall, or into hooks.afterInstall when it needs the installed packages';
     out.push([why, `${s.name || s.uses || 'a nameless step'}: ${what}`]);
   };
 
@@ -203,7 +203,7 @@ const writeCaller = (run, text, branch) => {
  * The CI caller: the temp files a killed write of it left go first
  * (removeLeftTemps); the kit owns workkit-checks.yml, so any file there that is
  * not the rendered caller is rewritten, each customization it held named, for
- * hooks.ciSetup, hooks.ciPostInstall or by hand.
+ * hooks.beforeInstall, hooks.afterInstall or by hand.
  * @param {object} run - the heal's run object (`root`, `needsAttention`)
  */
 const ensureCiWorkflow = (run) => {

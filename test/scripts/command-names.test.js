@@ -10,7 +10,7 @@ const { mdSection } = require('../lib/md-section');
 
 const REPO = path.join(__dirname, '..', '..');
 const WORKFLOW_DIR = path.join(REPO, 'workflow');
-const { verbCommands, commandVerbs } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
+const { verbCommands, commandVerbs, stagesCall } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
 const { HELP } = require(path.join(WORKFLOW_DIR, 'workkit', 'help.js'));
 
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
@@ -45,8 +45,11 @@ const lineHolding = (text, marker, file) => {
 /** The text of the section `heading` opens in `text`. */
 const section = (text, heading) => mdSection(text, heading).lines.join('\n');
 
-/** The verbs of `command` the help text names: each line `  <command> <verb>`. */
-const helpVerbs = (help, command) => [...help.matchAll(new RegExp(`^  ${command} ([a-z]+)\\b`, 'gm'))].map((m) => m[1]);
+/** A verb word as named, or each verb of a `[a|b|c]` choice (the ship's stages). */
+const choiceWords = (word) => (/^\[[a-z|]+\]$/.test(word) ? word.slice(1, -1).split('|') : [word]);
+
+/** The verbs of `command` the help text names: each line `  <command> <verb>` or `  <command> [<verb>|<verb>]`. */
+const helpVerbs = (help, command) => [...help.matchAll(new RegExp(`^  ${command} (\\[[a-z|]+\\]|[a-z]+\\b)`, 'gm'))].flatMap((m) => choiceWords(m[1]));
 
 /** The verbs of the `` `<command> <verb>|<verb>` `` group on a verbs line. */
 const pipeVerbs = (line, command) => {
@@ -62,7 +65,7 @@ const tableVerbs = (text, command) => {
   const cell = rows[0].slice(0, rows[0].indexOf(' | ', 1));
   const spans = [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   spans[0] = spans[0].slice(lead.length);
-  return { named: spans.map((span) => span.split(' ')[0]) };
+  return { named: spans.flatMap((span) => choiceWords(span.split(' ')[0])) };
 };
 
 /** The verbs docs/hooks.md's batch section names on its verbs line, as `{ named }`, else `{ gap }`. */
@@ -74,8 +77,8 @@ const hooksVerbs = (text) => {
   return { named: spans };
 };
 
-/** The path under workflow/ that `<command> <verb>` runs. */
-const verbFile = (command, verb) => `${command}/${verb}.js`;
+/** The path under workflow/ that `<command> <verb>` runs: a stage word its command's stages program, `ship/ship.js`. */
+const verbFile = (command, verb) => (stagesCall([command, verb]) ? `${command}/${command}.js` : `${command}/${verb}.js`);
 
 /** No line when `listed` and `named` hold the same verbs, else a line for each way they differ. */
 const gaps = (place, command, listed, named) => {

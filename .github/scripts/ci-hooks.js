@@ -1,77 +1,30 @@
 #!/usr/bin/env node
-// .github/scripts/ci-hooks.js <event> [repo]: ci.yml's ciSetup and ciPostInstall steps. Runs each
-// hooks.<event> entry of the repo's .workkit/settings.json (repoOwnSettings, commandsOf) through `bash -c` from the
-// repo root in order, on PATH's Node, not the kit's; the first failure names it and exits with its
-// code. No file or key runs nothing.
+// .github/scripts/ci-hooks.js <event> [repo]: ci.yml's beforeInstall and afterInstall steps, the
+// repo's hooks for the event run through the one hook runner (runHooks in workflow/lib/hooks.js):
+// the merged settings, only where the repo's own file says "enabled": true, each command with
+// the context variables, a `local` one skipped, folded in the Actions log; a failure exits 1.
 
-const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('../../workflow/lib/run');
-const { repoOwnSettings } = require('../../workflow/lib/settings');
 const { isDir } = require('../../workflow/lib/lock');
 const { sayAs } = require('../../workflow/lib/say');
-const { codeOf } = require('../../workflow/lib/detach');
-const { HooksError, commandsOf } = require('../../workflow/ship/entries');
-const { isPlain } = require('../../hooks/mods/settings.js');
+const { runHooks } = require('../../workflow/lib/hooks');
 
-const PREFIXES = { ciSetup: 'ci-setup', ciPostInstall: 'ci-post-install' };
-const SETTINGS = '.workkit/settings.json';
+const CI_EVENTS = ['beforeInstall', 'afterInstall'];
 
-/** One line on stdout, written to the fd so it lands before a child's output that follows it. */
-const out = (line) => fs.writeSync(1, `${line}\n`);
-
-/**
- * The entries the repo declares for the event, or a line saying why none can run.
- * @returns {{entries: {command: string, local: boolean}[]}|{fault: string}}
- */
-const entriesOf = (root, event) => {
-  const read = repoOwnSettings(root);
-  if (read.fault) return read;
-  const { settings } = read;
-  if (settings.hooks === undefined || settings.hooks === null) return { entries: [] };
-  if (!isPlain(settings.hooks)) return { fault: `hooks in ${SETTINGS} is not an object` };
-  if (settings.hooks[event] === undefined || settings.hooks[event] === null) return { entries: [] };
-  try {
-    return { entries: commandsOf(settings, event) };
-  } catch (err) {
-    if (!(err instanceof HooksError)) throw err;
-    return { fault: err.message };
-  }
-};
+const say = sayAs('ci-hooks');
 
 const main = (argv) => {
   const [event, dir = '.'] = argv;
-  if (!Object.hasOwn(PREFIXES, event ?? '')) {
-    sayAs('ci-hooks')(`the event is ciSetup or ciPostInstall, got: ${event || 'none'}`);
+  if (!CI_EVENTS.includes(event ?? '')) {
+    say(`the event is beforeInstall or afterInstall, got: ${event || 'none'}`);
     return 1;
   }
-  const say = sayAs(PREFIXES[event]);
   const root = path.resolve(dir);
   if (!isDir(root)) {
-    sayAs('ci-hooks')(`${dir} is no folder`);
+    say(`${dir} is no folder`);
     return 1;
   }
-  const found = entriesOf(root, event);
-  if (found.fault) {
-    say(found.fault);
-    return 1;
-  }
-  for (const { command, local } of found.entries) {
-    if (local) {
-      out(`${PREFIXES[event]}: skipped, local only: ${command}`);
-      continue;
-    }
-    out(`::group::${PREFIXES[event]}: ${command}`);
-    // By name through a shell, so the command finds PATH's Node; stdin stays the step's own.
-    const res = spawnSync('bash', ['-c', command], { cwd: root, stdio: 'inherit' });
-    out('::endgroup::');
-    const code = codeOf(res);
-    if (code !== 0) {
-      say(`failed: ${command}`);
-      return code;
-    }
-  }
-  return 0;
+  return runHooks(root, event);
 };
 
 if (require.main === module) {

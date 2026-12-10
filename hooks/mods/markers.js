@@ -315,7 +315,7 @@ export const promptEdits = (session, home, said) => [
 ];
 
 /**
- * The one writer a guard, the cut and the ask change a session's pass through: the facts'
+ * The one writer a guard, the ship program and the ask change a session's pass through: the facts'
  * locked edit (editMarker in workflow/lib/lock.js) of the session's pass file. No session
  * id, no pass file (unless `create`, the ask's: the edit handed null) or an unchanged text
  * writes nothing. A pass that keeps no empty file is removed where the edit empties it (passEdit).

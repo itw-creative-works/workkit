@@ -272,6 +272,13 @@ const runHere = ([cmd, ...args], log, teed, unstartedLine = unstartedOf) => new 
   child.on('close', (code, sig) => settle(exitOf(code, sig)));
 });
 
+/**
+ * The line a run off the log leaves in it, in its place.
+ * @param {string} lead what ran, in its voice (`workkit: <step>`, `ship:`)
+ * @returns {string}
+ */
+const offLogLine = (lead) => `${lead} ran on the terminal and is not in this log\n`;
+
 /** Whether two spellings of a path name one: resolved, and on Windows without regard to case. */
 const samePath = (a, b) => {
   if (!a || !b) return false;
@@ -287,11 +294,11 @@ const samePath = (a, b) => {
  * @param {string} log
  * @param {string} lock
  * @param {string[]} argv
- * @param {function(): Promise<void>} [onTaken] run once the lock is taken, before the log is written
- * @returns {Promise<{rc: number, code: (number|null), held?: number}>} the command's
- *   code, or 3 with a live holder's pid, or 1 when the lock cannot be made
+ * @param {{onTaken?: function(): Promise<void>, terminal?: (string|null)}} [options] `onTaken` run once the lock is taken, before the log is written;
+ *   `terminal` a prefix that keeps the command on this process's own stdio, untee'd, its log a note and `<terminal>: exit <code>`
+ * @returns {Promise<{rc: number, code: (number|null), held?: number}>} the command's code, or 3 with a live holder's pid, or 1 when the lock cannot be made
  */
-const runForeground = async (log, lock, argv, onTaken = async () => {}) => {
+const runForeground = async (log, lock, argv, { onTaken = async () => {}, terminal = null } = {}) => {
   const enclosing = process.env.WK_RUN_LOCK || '';
   for (const signal of END_SIGNALS) process.on(signal, () => {});
   if (samePath(lock, enclosing)) {
@@ -307,7 +314,8 @@ const runForeground = async (log, lock, argv, onTaken = async () => {}) => {
   try {
     fs.mkdirSync(path.dirname(log), { recursive: true });
   } catch { /* the open below says why */ }
-  const rc = await runHere(argv, log, true);
+  const rc = await runHere(argv, log, terminal === null);
+  if (terminal !== null) writeWhole(log, `${offLogLine(`${terminal}:`)}${terminal}: exit ${rc}\n`);
   writeWhole(path.join(lock, 'done'), `${rc}\n`);
   leaveRecord(lock, process.pid, rc);
   await dropRunLock(lock, process.pid);
@@ -315,5 +323,5 @@ const runForeground = async (log, lock, argv, onTaken = async () => {}) => {
 };
 
 module.exports = {
-  attachRun, runForeground, runHere, viewOf, samePath, sizeOf, bytesOf, lastLines,
+  attachRun, runForeground, runHere, viewOf, samePath, sizeOf, bytesOf, lastLines, offLogLine,
 };

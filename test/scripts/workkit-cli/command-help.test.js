@@ -11,15 +11,15 @@ const { NODE_DIR, joinPath } = require('../../lib/platform');
 const { readArgv, fmtCalls } = require('../../lib/argv-log');
 const { makeRepo, makeGhStub, ghCalls } = require('../workflow-standards/helpers');
 const {
-  WORKFLOW_DIR, SLUG, HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED,
+  WORKFLOW_DIR, SLUG, SHIP_STAGES, HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED,
   recordCall, mkWorld, runCli, mkRepo, mkKit,
 } = require('./helpers');
 
 const { usage } = require(path.join(WORKFLOW_DIR, 'workkit', 'help.js'));
 const { COMMANDS } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
 
-/** An opted-in repo with an origin, and a gh that records every call ship close would make. */
-const closeWorld = () => {
+/** An opted-in repo with an origin, and a gh that records every call a ship would make. */
+const shipWorld = () => {
   const world = mkWorld();
   const repo = makeRepo();
   const stub = makeGhStub({ repoRead: true });
@@ -35,33 +35,41 @@ const usageText = (command) => {
 };
 
 describe('workkit <command> --help: the entries, and nothing run', () => {
-  test('ship close --help in an opted-in repo: its entry whole on stdout, nothing on stderr, exit 0, no gh call, no ship-close.log', () => {
-    const { repo, stub, at } = closeWorld();
-    const { code, out, err } = at(['ship', 'close', '--help']);
+  test('ship push --help in an opted-in repo: the ship entry whole on stdout, nothing on stderr, exit 0, no gh call, no ship.log', () => {
+    const { repo, stub, at } = shipWorld();
+    const { code, out, err } = at(['ship', 'push', '--help']);
     assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(out, HELP_SHIP.close, 'the ship close entry, whole');
+    assert.strictEqual(out, HELP_SHIP.ship, 'the ship entry, whole');
     assert.strictEqual(err, '', 'nothing on stderr');
     assert.deepStrictEqual(ghCalls(stub), [], `gh never asked, got: ${fmtCalls(ghCalls(stub))}`);
-    assert.strictEqual(fs.existsSync(path.join(repo, W, 'logs', 'ship-close.log')), false, 'no command log written');
+    assert.strictEqual(fs.existsSync(path.join(repo, W, 'logs', 'ship.log')), false, 'no command log written');
   });
 
-  test('ship close -h and ship close 1.0.0 7 --help: the same entry, exit 0, no gh call', () => {
-    for (const args of [['ship', 'close', '-h'], ['ship', 'close', '1.0.0', '7', '--help']]) {
-      const { stub, at } = closeWorld();
+  test('ship deploy -h and ship release --version 1.0.0 --close 7 --help: the ship entry, exit 0, no gh call', () => {
+    for (const args of [['ship', 'deploy', '-h'], ['ship', 'release', '--version', '1.0.0', '--close', '7', '--help']]) {
+      const { stub, at } = shipWorld();
       const { code, out, err } = at(args);
       assert.strictEqual(code, 0, `[${args.join(' ')}]: exit 0, got: ${out}${err}`);
-      assert.strictEqual(out, HELP_SHIP.close, `[${args.join(' ')}]: the ship close entry`);
+      assert.strictEqual(out, HELP_SHIP.ship, `[${args.join(' ')}]: the ship entry`);
       assert.deepStrictEqual(ghCalls(stub), [], `[${args.join(' ')}]: gh never asked, got: ${fmtCalls(ghCalls(stub))}`);
     }
   });
 
-  test('ship --help and ship -h: the twelve ship entries in the map\'s order, exit 0', () => {
+  test('ship --help and ship -h: the three ship entries in the map\'s order, exit 0', () => {
     const world = mkWorld();
     for (const flag of ['--help', '-h']) {
       const { code, out, err } = runCli(world, ['ship', flag]);
       assert.strictEqual(code, 0, `ship ${flag}: exit 0, got: ${out}${err}`);
       assert.strictEqual(out, Object.values(HELP_SHIP).join(''), `ship ${flag}: every ship entry, in order`);
     }
+  });
+
+  test('ship --version 1.2.0 --help, a flag before the help flag: every ship entry as ship --help prints them, exit 0, no gh call', () => {
+    const { stub, at } = shipWorld();
+    const { code, out, err } = at(['ship', '--version', '1.2.0', '--help']);
+    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
+    assert.strictEqual(out, Object.values(HELP_SHIP).join(''), `every ship entry, in order, got: ${out}${err}`);
+    assert.deepStrictEqual(ghCalls(stub), [], `the ship program never ran, gh never asked, got: ${fmtCalls(ghCalls(stub))}`);
   });
 
   test('batch add --help is the batch add entry alone; proof red --help the proof red entry alone', () => {
@@ -123,7 +131,7 @@ describe('workkit <command>: words that are no help request', () => {
     assert.deepStrictEqual(readArgv(log), [['--', 'node', 'x.js', '--help']], 'one start, the flag handed on');
   });
 
-  test('ship nope --help: the one unknown-subcommand line naming the twelve verbs on stderr, nothing on stdout, exit 1', () => {
+  test('ship nope --help: the one unknown-subcommand line naming the six stages, items and plan on stderr, nothing on stdout, exit 1', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['ship', 'nope', '--help']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
@@ -131,7 +139,7 @@ describe('workkit <command>: words that are no help request', () => {
     const said = err.split('\n').filter(Boolean);
     assert.strictEqual(said.length, 1, `one line, got: ${err}`);
     assert.ok(said[0].includes('nope'), `it names the word, got: ${err}`);
-    const missing = Object.keys(HELP_SHIP).filter((verb) => !new RegExp(`\\b${verb}\\b`).test(said[0]));
+    const missing = [...SHIP_STAGES, 'items', 'plan'].filter((verb) => !new RegExp(`\\b${verb}\\b`).test(said[0]));
     assert.deepStrictEqual(missing, [], `the verbs the line leaves out, got: ${err}`);
   });
 
@@ -167,7 +175,12 @@ describe('help.js: usage(stream, command)', () => {
       const heads = written.filter((line) => /^ {2}\S/.test(line));
       assert.ok(heads.length >= 1, `${command}: at least one entry, got: ${JSON.stringify(text)}`);
       assert.ok(/^ {2}\S/.test(written[0]), `${command}: the text opens on an entry, got: ${JSON.stringify(text)}`);
-      const strays = heads.filter((line) => line !== `  ${command}` && !line.startsWith(`  ${command} `));
+      // A head's word is the command's word, or a `[a|b|c]` choice holding it (the ship's stages).
+      const holds = (lead, word) => lead === word || (/^\[[^\]]*\]$/.test(lead) && lead.slice(1, -1).split('|').includes(word));
+      const strays = heads.filter((line) => {
+        const lead = line.trim().split(/\s+/);
+        return !command.split(' ').every((word, i) => holds(lead[i], word));
+      });
       assert.deepStrictEqual(strays, [], `${command}: entries of another command`);
       const loose = written.filter((line) => !/^ {2}\S/.test(line) && !/^ {3,}\S/.test(line));
       assert.deepStrictEqual(loose, [], `${command}: lines that are no entry`);

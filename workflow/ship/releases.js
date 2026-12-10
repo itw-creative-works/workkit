@@ -1,21 +1,17 @@
-#!/usr/bin/env node
-// The ship's GitHub release, which CI makes: the repo's workkit-checks.yml `release` job
-// creates `v<x.y.z>` once its release commit reaches the default branch
-// (.github/scripts/ci-release.js, which reads its notes from here and its release
-// commits from release-commits.js). The cut waits for it, then runs the repo's afterRelease hooks (hooks.js),
-// an earlier version with a release commit but no release waited for first. A
-// cut that exits 0 ends the ship's grant for its repo in the session's ship pass.
-// Every line of its own is `ship-cut:` on stderr. Run from inside the repo:
-//   workkit ship cut <x.y.z>
+// workflow/ship/releases.js: the ship's GitHub releases, which CI makes: the repo's
+// workkit-checks.yml `release` job creates `v<x.y.z>` once its release commit reaches
+// the default branch (.github/scripts/ci-release.js, which reads its notes and its
+// catch-up walk from here). The ship's release stage waits for each version CI owes,
+// oldest first, each followed by its afterRelease hooks, then ends the ship's grant.
+// Usage: const { releaseAll, missingBefore, endShipGrant, callerLine } = require('./releases');
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('../lib/run');
 const { parseEntries, sectionHeadingAt } = require('../changelog/lint');
 const { repoSlug } = require('../changelog/changelog-links');
-const { repoRoot, headSha } = require('../lib/git');
-const { compareVersions, isSemver } = require('./semver');
-const { runHooks } = require('./hooks');
+const { headSha } = require('../lib/git');
+const { compareVersions } = require('./semver');
 const { releaseCommits } = require('./release-commits');
 const { bashFacts } = require('../../hooks/mods/facts.js');
 const { editPass } = require('../../hooks/mods/markers.js');
@@ -24,13 +20,10 @@ const { ioIn } = require('../lib/io');
 const { sayAs, errLine } = require('../lib/say');
 const { pause } = require('../lib/pause');
 const { nonNegativeOf } = require('../lib/bounded');
+const { readOrNull } = require('../lib/read');
 const { CALLER, hasReleaseJob, callerAtHead } = require('./caller');
 
-const USAGE = 'usage: workkit ship cut <x.y.z>';
-const NO_RELEASE_JOB = `${CALLER} has no release job; run the standards heal (workkit heal) and commit the caller`;
-const UNCOMMITTED_RELEASE_JOB = `${CALLER} has a release job on disk but not in the last commit; commit the caller and push it, then run the cut again`;
-
-const say = sayAs('ship-cut');
+const say = sayAs('ship');
 
 /**
  * The body of the CHANGELOG's `[version]` section: every line from its heading
@@ -46,11 +39,8 @@ const sectionBody = (text, version) => {
   return lines.slice(sectionHeadingAt(lines, entries[0]) + 1, entries[entries.length - 1].endLine).join('\n').trim();
 };
 
-/** What a CHANGELOG with no entries for the version lacks, the part every line saying so shares. */
-const noEntries = (version) => `CHANGELOG.md has no [${version}] section with entries`;
-
 /** The line for a version the CHANGELOG has no entries for. */
-const noSection = (version) => `${noEntries(version)}, so v${version} was not released`;
+const noSection = (version) => `CHANGELOG.md has no [${version}] section with entries, so v${version} was not released`;
 
 /** `gh release view` failing for a reason other than "release not found". */
 class ReleaseViewError extends Error {}
@@ -88,13 +78,13 @@ const missingBefore = (root, commits, version) => {
 };
 
 /**
- * One wait every version of a cut shares: `gh release view` asked every POLL
- * seconds until TIMEOUT seconds in all have passed, about ten minutes by default.
+ * One wait every version of a ship shares: `gh release view` asked every WORKKIT_RELEASE_POLL
+ * seconds until WORKKIT_RELEASE_TIMEOUT seconds in all have passed, about ten minutes by default.
  * @returns {{seconds: number, until: (root: string, tag: string) => boolean}}
  */
 const releaseWait = () => {
-  const seconds = nonNegativeOf(process.env.WORKKIT_CUT_RELEASE_TIMEOUT, 600);
-  const poll = nonNegativeOf(process.env.WORKKIT_CUT_RELEASE_POLL, 10);
+  const seconds = nonNegativeOf(process.env.WORKKIT_RELEASE_TIMEOUT, 600);
+  const poll = nonNegativeOf(process.env.WORKKIT_RELEASE_POLL, 10);
   const deadline = Date.now() + seconds * 1000;
   const until = (root, tag) => {
     while (!isReleased(root, tag)) {
@@ -121,113 +111,104 @@ const runUrl = (root) => {
   return slug ? `https://github.com/${slug}/actions` : "the repo's Actions page";
 };
 
+/** The CHANGELOG's notes for a version at the root, null for none. */
+const notesAt = (root, version) => {
+  const log = readOrNull(path.join(root, 'CHANGELOG.md'));
+  return log === null ? null : sectionBody(log, version);
+};
+
 /**
- * Wait for one version's release, then run the afterRelease hooks.
- * @returns {number} 0 released and every hook passed; else the code to exit with
+ * Wait for one version's release, then its afterRelease hooks.
+ * @returns {number} 0 released and every hook passed; else 1, said
  */
-const releaseOne = (root, wait, version) => {
+const releaseOne = (root, wait, version, afterRelease) => {
   const tag = `v${version}`;
   if (!wait.until(root, tag)) {
     say(`no release ${tag} after ${wait.seconds}s; check the release job: ${runUrl(root)}`);
     return 1;
   }
-  if (runHooks(root, 'afterRelease', version) === 0) return 0;
+  if (afterRelease(version) === 0) return 0;
   say(`${tag} was released; an afterRelease hook failed`);
   return 1;
 };
 
 /**
  * Wait for every earlier version with a release commit but no release, then the
- * version itself, each followed by its afterRelease hooks.
- * @returns {number} the code to exit with
+ * version itself, oldest first, each followed by its afterRelease hooks. A
+ * version whose release commit carries `Release: none` waits for nothing and fires nothing.
+ * @param {string} root - the repo root, HEAD on the default branch
+ * @param {string} version - the ship's own version
+ * @param {(version: string) => number} afterRelease - one version's afterRelease hooks, 0 passed
+ * @returns {number} 0, or 1 with its line said
  */
-const releaseAll = (root, version, notesOf) => {
+const releaseAll = (root, version, afterRelease) => {
   const tag = `v${version}`;
-  const commits = releaseCommits(root);
-  const own = commits.find((c) => c.version === version);
-  if (own?.noRelease) {
-    say(`the chore(release): ${version} commit carries Release: none, so there is no ${tag} to wait for and no hook ran`);
-    return 0;
-  }
-  // A version released before it had a release commit still runs its hooks.
-  if (!own && !isReleased(root, tag)) {
-    say(`${tag} has no release commit; nothing for CI to release`);
-    return 1;
-  }
-
-  const wait = releaseWait();
-  for (const { sha, version: earlier } of missingBefore(root, commits, version)) {
-    if (notesOf(earlier) === null) {
-      say(noSection(earlier));
+  try {
+    const commits = releaseCommits(root);
+    const own = commits.find((c) => c.version === version);
+    if (own?.noRelease) {
+      say(`the chore(release): ${version} commit carries Release: none, so there is no ${tag} to wait for and no hook ran`);
+      return 0;
+    }
+    // A version released before it had a release commit still runs its hooks.
+    if (!own && !isReleased(root, tag)) {
+      say(`${tag} has no release commit; nothing for CI to release`);
       return 1;
     }
-    say(`v${earlier} has a release commit but no release; waiting for CI to release it at ${sha.slice(0, 7)}`);
-    const code = releaseOne(root, wait, earlier);
-    if (code !== 0) return code;
+    if (notesAt(root, version) === null) {
+      say(noSection(version));
+      return 1;
+    }
+    const wait = releaseWait();
+    for (const { sha, version: earlier } of missingBefore(root, commits, version)) {
+      if (notesAt(root, earlier) === null) {
+        say(noSection(earlier));
+        return 1;
+      }
+      say(`v${earlier} has a release commit but no release; waiting for CI to release it at ${sha.slice(0, 7)}`);
+      const code = releaseOne(root, wait, earlier, afterRelease);
+      if (code !== 0) return code;
+    }
+    return releaseOne(root, wait, version, afterRelease);
+  } catch (err) {
+    if (!(err instanceof ReleaseViewError)) throw err;
+    say(err.message);
+    return 1;
   }
-  return releaseOne(root, wait, version);
+};
+
+/**
+ * The caller check: the line refusing a release wait CI cannot answer, since the
+ * caller HEAD holds (the file CI runs) has no `release` job, or null when it has one.
+ * A work commit still to come that carries the caller counts as HEAD's.
+ * @param {string} root - the repo root
+ * @param {boolean} carried - whether the run's work commit will carry the caller on disk
+ * @returns {string|null}
+ */
+const callerLine = (root, carried) => {
+  const committed = callerAtHead(root);
+  if (committed !== null && hasReleaseJob(committed)) return null;
+  const onDisk = hasReleaseJob(readOrNull(path.join(root, CALLER)) ?? '');
+  if (onDisk && carried) return null;
+  return onDisk
+    ? `${CALLER} has a release job on disk but not in the last commit; commit the caller and push it, then run the ship again`
+    : `${CALLER} has no release job; run the standards heal (workkit heal) and commit the caller`;
 };
 
 /**
  * Ends the ship's grant for the repo at `root` in the ship pass of the session
  * in CLAUDE_CODE_SESSION_ID (endShip, through editPass), with the facts the
  * judge's guard reads; no session id or no pass file writes nothing. A pass
- * that cannot be written is one line, and the cut still passes.
+ * that cannot be written is one line, and the ship goes on.
  * @param {string} root - the repo root (repoRoot)
  * @returns {Promise<void>}
  */
 const endShipGrant = async (root) => {
   const g = bashFacts(ioIn(process.env), process.env, { cwd: root });
   const { failed } = await editPass('ship', g, (held) => endShip(held, root));
-  if (failed !== null) say(`the release is out, but the ship's grant for ${root} could not be ended: ${failed}`);
+  if (failed !== null) say(`the ship's grant for ${root} could not be ended: ${failed}`);
 };
-
-const main = async (argv) => {
-  const [version] = argv;
-  if (argv.length !== 1 || !isSemver(version)) {
-    say(USAGE);
-    return 2;
-  }
-  const tag = `v${version}`;
-  const root = repoRoot(process.cwd());
-  if (root === null) {
-    say(`${process.cwd()} is not inside a git repo, so ${tag} was not released`);
-    return 1;
-  }
-
-  // HEAD's caller is the one CI ran; the disk only tells which line explains its lack.
-  const committed = callerAtHead(root);
-  if (committed === null || !hasReleaseJob(committed)) {
-    const callerFile = path.join(root, CALLER);
-    const onDisk = fs.existsSync(callerFile) && hasReleaseJob(fs.readFileSync(callerFile, 'utf8'));
-    say(onDisk ? UNCOMMITTED_RELEASE_JOB : NO_RELEASE_JOB);
-    return 1;
-  }
-
-  const logFile = path.join(root, 'CHANGELOG.md');
-  const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : null;
-  const notesOf = (v) => (log === null ? null : sectionBody(log, v));
-  if (notesOf(version) === null) {
-    say(noSection(version));
-    return 1;
-  }
-
-  let code;
-  try {
-    code = releaseAll(root, version, notesOf);
-  } catch (err) {
-    if (!(err instanceof ReleaseViewError)) throw err;
-    say(err.message);
-    return 1;
-  }
-  if (code === 0) await endShipGrant(root);
-  return code;
-};
-
-if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
-}
 
 module.exports = {
-  sectionBody, noEntries, noSection, isReleased, missingBefore, ReleaseViewError,
+  sectionBody, noSection, isReleased, missingBefore, ReleaseViewError, releaseAll, callerLine, endShipGrant,
 };

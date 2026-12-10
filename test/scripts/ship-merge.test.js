@@ -1,0 +1,86 @@
+// Tests for workflow/ship/merge.js through the ship program (`workkit ship [<stage>]` off the
+// default branch): the branch pushed, the pull request opened when none is, its CI waited for,
+// the merge made as a merge commit with the work subject and the Fixes lines, then the local
+// checkout back on the default branch. The fake gh keeps the pull requests and merges on the
+// world's bare origin (test/lib/ship-gh-answers.js).
+
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
+const {
+  MESSAGE, mkShipWorld, runShip, orderOf, assertOrder, headOf, originHas, originSubjects, originMessage, ghCallsOf, dirty,
+  versionSeen, noting,
+} = require('../lib/ship-world');
+
+const BRANCH = 'issue/5-x';
+const SUBJECT = 'fix(ship): the thing the ship fixes';
+
+const ship = (w, stage, args = []) => runShip(w, stage, args, { input: MESSAGE });
+
+// The index of the first order line that is `name` or starts with it and a space; -1 when none.
+const at = (w, name) => w.order().findIndex((l) => l === name || l.startsWith(`${name} `));
+
+/** That the local checkout is back on main, at the merge origin's main holds. */
+const backOnMain = (w) => {
+  assert.strictEqual(w.git('rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main', 'the checkout is on main');
+  assert.strictEqual(headOf(w), originHas(w, 'main'), 'main is pulled to origin\'s');
+};
+
+/** That origin's main ends on a merge commit carrying the work subject and its Fixes line. */
+const mergedAsWork = (w) => {
+  assert.strictEqual(w.git('--git-dir', w.origin, 'rev-list', '--parents', '-n', '1', 'main').trim().split(' ').length, 3, 'origin\'s main is a merge commit');
+  assert.strictEqual(originSubjects(w)[0], SUBJECT, 'the merge\'s subject is the work subject exactly, no PR number added');
+  assert.match(originMessage(w).split('\n').slice(1).join('\n'), /^Fixes #5$/m, 'and the Fixes line in its body');
+};
+
+describe('ship merge: the branch path', () => {
+  test('bare ship --version 1.2.0 --close 5 on a work branch: the release commit rides the branch, the PR opened and its CI waited for, the merge between its hooks, the close, then the release wait', () => {
+    const w = mkShipWorld({
+      hooks: (g) => ({
+        ...noting('beforeMerge', 'afterMerge')(g),
+        afterRelease: [versionSeen(g, 'afterRelease')],
+      }),
+    });
+    w.git('switch', '-q', '-c', BRANCH);
+    dirty(w);
+    const { code, all } = ship(w, null, ['--version', '1.2.0', '--close', '5']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(originSubjects(w, BRANCH).slice(0, 2), ['chore(release): 1.2.0', SUBJECT], 'the branch holds the work commit, then the release commit');
+    assert.strictEqual(ghCallsOf(w, 'pr', 'create').length, 1, 'one pull request opened');
+    assertOrder(w, ['pr-create', 'beforeMerge', 'merge', 'afterMerge', 'close #5', 'afterRelease'], 'the PR, the merge between its hooks, the close, then the release');
+    assert.ok(at(w, 'ci') > at(w, 'pr-create') && at(w, 'ci') < at(w, 'merge'), `the PR's CI waited for before the merge, got: ${w.order().join(' | ')}`);
+    assert.ok(orderOf(w, 'close #5')[0].includes('v1.2.0'), `the close names v1.2.0, got: ${orderOf(w, 'close #5')}`);
+    assert.deepStrictEqual(orderOf(w, 'afterRelease'), ['afterRelease 1.2.0 v1.2.0 v1.1.0'], 'afterRelease once, for v1.2.0');
+    mergedAsWork(w);
+    backOnMain(w);
+  });
+
+  test('a local ship on the default branch with --branch issue/5-x: the branch path on that new branch', () => {
+    const w = mkShipWorld({ hooks: noting('beforeMerge', 'afterMerge') });
+    dirty(w);
+    const before = originHas(w, 'main');
+    const { code, all } = ship(w, null, ['--branch', BRANCH, '--close', '5']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.notStrictEqual(originHas(w, BRANCH), null, 'origin holds the new branch');
+    const [create] = ghCallsOf(w, 'pr', 'create');
+    assert.ok(create, 'a pull request was opened');
+    assert.notStrictEqual(originHas(w, 'main'), before, 'origin\'s main moved by the merge alone');
+    assertOrder(w, ['pr-create', 'beforeMerge', 'merge', 'afterMerge', 'close #5'], 'the PR, the merge between its hooks, then the close');
+    mergedAsWork(w);
+    backOnMain(w);
+  });
+
+  test('a pull request already open for the branch: no new one is opened, and that one is merged', () => {
+    const w = mkShipWorld({
+      prs: [{
+        number: 9, url: 'https://github.com/owner/repo/pull/9', state: 'OPEN', headRefName: BRANCH, baseRefName: 'main', title: SUBJECT,
+      }],
+    });
+    w.git('switch', '-q', '-c', BRANCH);
+    dirty(w);
+    const { code, all } = ship(w, null, ['--close', '5']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
+    assert.deepStrictEqual(orderOf(w, 'pr-create', 'merge'), ['merge'], 'the open one merged');
+    mergedAsWork(w);
+  });
+});

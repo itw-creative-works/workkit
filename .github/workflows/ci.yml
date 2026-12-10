@@ -11,8 +11,8 @@
 # suite (the tests, one leg per runner), test (the fan-in every caller reports as
 # `checks / test`, the one check branch protection requires) and changelog (the
 # CHANGELOG entry format).
-# A repo customizes its CI in its own .workkit/settings.json: its hooks.ciSetup
-# commands run before the dependency install, its hooks.ciPostInstall commands after
+# A repo customizes its CI in its own .workkit/settings.json: its hooks.beforeInstall
+# commands run before the dependency install, its hooks.afterInstall commands after
 # it and before the tests (one sets a variable for the later steps by appending it to
 # $GITHUB_ENV), and "ci": { "windows": true } adds a windows-latest leg to ubuntu-latest.
 # A release push runs no suite: the scope job answers skip.
@@ -107,16 +107,16 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
       # Before the install, so a tool or a $GITHUB_ENV value it needs is in place.
-      - name: Setup (hooks.ciSetup)
+      - name: Before install (hooks.beforeInstall)
         run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" ciSetup
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" beforeInstall
       - name: Install dependencies
         run: |
           "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-install.js"
       # After the install, so a command that needs an installed package can run.
-      - name: Post-install (hooks.ciPostInstall)
+      - name: After install (hooks.afterInstall)
         run: |
-          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" ciPostInstall
+          "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-hooks.js" afterInstall
       # No FORCE_COLOR here: it would reach every program a suite starts, and Node then colors what they print.
       - name: Test
         run: |

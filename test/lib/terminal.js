@@ -1,6 +1,5 @@
 // A program run at a real terminal through `expect`, for the cases that need one:
-// the command logs' terminal road, the ship cut's terminal step, and the stdin
-// line of `workkit issue`. Consumers: test/scripts/workkit-cli/command-logs.test.js,
+// the command logs' terminal road and the stdin line of `workkit issue`. Consumers: test/scripts/workkit-cli/command-logs.test.js,
 // command-log.test.js and test/scripts/issue-verbs.test.js.
 
 const fs = require('fs');

@@ -46,6 +46,29 @@ function messageOf(text) {
   return kept.join('\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
 }
 
+/**
+ * commit-msg's rulings on the message that write nothing, each a thunk: the
+ * commit gate's, commit-language's (none on an originless repo),
+ * commit-attribution's and release-taken's; the ship's preflight runs the same ones.
+ * @param {object} g the judge's facts (facts.js bashFacts)
+ * @param {string} root the repo root
+ * @param {string} message the message as git commits it
+ * @param {object} facts commitFacts(g, root, message)
+ * @returns {{gate: function, language: function, attribution: function, taken: function}}
+ */
+function messageRulings(g, root, message, facts) {
+  return {
+    gate: () => mod('commit-gate').commitMsgVerdict(facts),
+    language: async () => ((await g.originless()) ? null : mod('commit-language').commitLanguageVerdict(message)),
+    attribution: async () => {
+      if (!mod('settings').attributionOff(await mod('settings').rootSettings(root, g.env, g))) return null;
+      const { author, committer } = await mod('commit-attribution').commitIdentities(g, root);
+      return mod('commit-attribution').commitAttributionVerdict({ message, author, committer });
+    },
+    taken: () => mod('release-taken').releaseCommitVerdict({ subject: message.split('\n')[0], root, facts: g }),
+  };
+}
+
 // commit-msg's five rulings in order, the first deny ending it, the notices
 // kept; a ship-guard spend or grant writes the ship pass once every ruling
 // passed, and a pass that cannot be written, or a word another call used
@@ -53,16 +76,15 @@ function messageOf(text) {
 async function commitMsg(g, root, file) {
   const message = messageOf(fs.readFileSync(path.resolve(root, file), 'utf8'));
   const facts = mod('commit-gate').commitFacts(g, root, message);
+  const {
+    gate, language, attribution, taken,
+  } = messageRulings(g, root, message, facts);
   const steps = [
-    () => mod('commit-gate').commitMsgVerdict(facts),
+    gate,
     () => mod('ship-guard').shipGuardOf(g, { kind: 'commit', root, message, issueViews: facts.issueViews }),
-    async () => ((await g.originless()) ? null : mod('commit-language').commitLanguageVerdict(message)),
-    async () => {
-      if (!mod('settings').attributionOff(await mod('settings').rootSettings(root, g.env, g))) return null;
-      const { author, committer } = await mod('commit-attribution').commitIdentities(g, root);
-      return mod('commit-attribution').commitAttributionVerdict({ message, author, committer });
-    },
-    () => mod('release-taken').releaseCommitVerdict({ subject: message.split('\n')[0], root, facts: g }),
+    language,
+    attribution,
+    taken,
   ];
   const notices = [];
   let guard = null;
@@ -196,4 +218,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, messageOf };
+module.exports = {
+  main, messageOf, judged, messageRulings,
+};

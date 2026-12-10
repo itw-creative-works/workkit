@@ -71,6 +71,8 @@
     - Any other refusal is relayed whole, its stderr and exit, so every issue of the read is unread with the proxy's cause.
     - gh's `{owner}`/`{repo}` placeholders name the shim's repo. Any other GraphQL query runs the real gh.
   - So the hooks, the heal, `workkit note` and the skills run unchanged, the ship's PR path included.
+    - A cloud session is always on its own `claude/<name>` branch, so `workkit ship` takes the branch path: its `push` pushes that branch, and its `merge` stage opens the PR through `pr list` and `pr create`, waits for the PR's run, and merges it with `pr merge --merge --delete-branch`.
+    - After the merge the session fast-forwards its own branch to the default branch (`git pull --ff-only origin <default>`), so a second ship pushes there again.
   - `gh api` on a REST route works as it does anywhere.
   - Every verb the shim passes to the real gh gets the clone's repo as `GH_REPO`.
     - So `repos/{owner}/{repo}` placeholders and `gh run list` name the clone's repo, whatever host its proxy origin names.
@@ -99,7 +101,7 @@
   - The proxy refuses every release write, so `release create` stops before any call with this line:
     - `gh: a cloud session cannot create a release (the proxy refuses release writes); CI's release job makes it when the release commit reaches the default branch`.
   - No ship needs it: the repo's `workkit-checks.yml` `release` job makes every release.
-    - `workkit ship cut` waits for it through `release view`, the same in a cloud session as on a machine.
+    - The ship's `release` stage waits for it through `release view`, the same in a cloud session as on a machine.
 - **What does not.** Any other verb or subcommand (`gh repo view`, `gh pr edit`, `gh release list`) runs the real gh.
   - So does any `-h`/`--help` left on (its last not `false`, `0` or `f`, as gh reads it).
   - A served subcommand is served under gh's own alias of it too (`issue new`, `pr ls`, `release new`).

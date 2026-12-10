@@ -3,7 +3,7 @@
 # and on a push the GitHub release of each release commit it brings (release.yml).
 # The kit owns this file and its standards step rewrites it, so no edit here
 # survives: a repo customizes its CI in .workkit/settings.json, its setup commands
-# in hooks.ciSetup to run before the dependency install or in hooks.ciPostInstall
+# in hooks.beforeInstall to run before the dependency install or in hooks.afterInstall
 # to run after it and before the tests, and its Windows runs in ci.windows.
 name: workkit checks
 

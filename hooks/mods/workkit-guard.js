@@ -37,11 +37,13 @@ function resolveDots(path) {
   return `${head}${kept.join('/')}`;
 }
 
-/** The kit's own repo log names; a narrowed run's `test.log` also ends in its pid, and a saved run's name in its start and pid (isKitLog). */
+/**
+ * The kit's own repo log names; a narrowed run's `test.log` also ends in its pid, and a saved run's name in its start and pid (isKitLog).
+ * The first line is RUNS' logs (workflow/lib/run-paths.js), spelled here: a file the hooks module loads imports no workflow/ file.
+ */
 export const KIT_LOGS = [
-  'suite.log', 'run.log', 'ci.log', 'proof-red.log',
-  'ship-items.log', 'ship-commit.log', 'ship-push.log', 'ship-release.log',
-  'ship-close.log', 'ship-cut.log', 'ship-consumers.log', 'ship-plan.log', 'ship-publish.log', 'ship-deploy.log', 'ship-end.log',
+  'suite.log', 'run.log', 'ci.log', 'ship.log',
+  'proof-red.log', 'ship-items.log', 'ship-plan.log',
 ];
 
 /** A saved test run's log name, ended by `.<start>-<pid>` (workflow/lib/saved-runs.js). */
@@ -136,7 +138,7 @@ function kitWorkflowVerdict(path) {
   const resolved = resolveDots(path);
   if (!resolved || !KIT_WORKFLOW.test(resolved)) return null;
   return {
-    deny: `workkit-guard: BLOCKED writing ${resolved}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.ciSetup or hooks.ciPostInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`,
+    deny: `workkit-guard: BLOCKED writing ${resolved}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`,
   };
 }
 

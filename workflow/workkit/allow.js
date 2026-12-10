@@ -18,8 +18,10 @@ const { isPlain } = require('../../hooks/mods/settings.js');
 
 const ruleOf = (command) => `Bash(workkit ${command}:*)`;
 
-// Kept at permissions.allow: one rule per `allow` entry, and no other.
-const ALLOW_RULES = commandsWith('allow').map(ruleOf);
+// Kept at permissions.allow: one rule per `allow` entry another one's rule does
+// not already cover (`ship` covers `ship items` and `ship plan`), and no other.
+const ALLOWED = commandsWith('allow');
+const ALLOW_RULES = ALLOWED.filter((command) => !ALLOWED.some((other) => command.startsWith(`${other} `))).map(ruleOf);
 
 // Kept at permissions.ask, one rule per `ask` entry: an ask rule beats an
 // allow rule, in auto mode too, so Claude Code asks at every such call.

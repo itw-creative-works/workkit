@@ -186,8 +186,8 @@ describe('workkit setup: the token handover', () => {
 
   test('a publish that did not finish holds the handover back', () => {
     // A token handed to a publish that failed is a token handed to whatever
-    // Pages was already serving. The publish never fails a run, so the step
-    // reads what it did off the run's publishFailed answer.
+    // Pages was already serving. Setup goes on past a failed publish, so the
+    // step reads what it did off the publish's exit code.
     const world = mkPagesWorld(PUBLISHED);
     const { kit, script } = mkKit('owner/kit');
     fs.writeFileSync(path.join(kit, 'workflow', 'publish.js'), "process.stderr.write('publish: this one broke\\n');\nprocess.exit(1);\n");

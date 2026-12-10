@@ -39,7 +39,8 @@
       - A workspace package a root run started saves no run of its own: the root's saved run holds its output. A package run by hand saves its own.
       - Each save keeps the repo's newest 20 and removes the rest.
     - `ci.log`, the ship's CI watch's;
-    - `ship-<step>.log` for each other ship step and `proof-red.log`, a repo command's plain run (`workflow/README.md` § The one command).
+    - `ship.log`, the ship program's, its last line `ship: exit <code>`;
+    - `ship-items.log`, `ship-plan.log` and `proof-red.log`, a repo command's plain run (`workflow/README.md` § The one command).
     - Each but the saved runs is replaced per run, and each is written there only where git ignores it, else under `~/.workkit/markers`, so a log never changes the tree.
     - `logs.dir` in the repo's settings names the folder, a path from the repo root, default `.workkit/logs`; an empty value reads as that default.
       - A repo can name its own `logs/`. An absolute value, or one that leaves the repo, stops the command with one line naming the key.
@@ -98,7 +99,7 @@
     - the session start names every fault, one `settings:` line each, so the manager tells the owner;
     - the qa flip names every fault in the repo's own file and under `proof`;
     - the token client refuses a machine file that is no JSON object, or whose `identity` is set aside, rather than fall back to the hosted service;
-    - the ship hooks run nothing from a repo file that is no JSON object, or from a `hooks` set aside in any layer;
+    - the hooks run nothing from a repo file that is no JSON object, and a `hooks` set aside in any layer fails the event;
     - `workkit batch add` adds nothing under a settings file that is no JSON object, or a `batch` set aside, in any layer.
   - `enabled` alone is the repo file's (the table above).
   - The kit's defaults missing or not parsing is an error naming the file, never a silent fallback.
@@ -110,27 +111,41 @@
   - `proof`, its `rootOnly`: the packages the root run alone proves (§ The proof);
   - `tests`, its `budget`: the minutes a root run may take ([`tests.md`](tests.md) § The budget), and its `check`: the minutes between the supervisor's checks of a run ([`tests.md`](tests.md) § The checks);
   - `commit`, its `attribution`: `true` by default, and `false` refuses a commit whose author or committer identity is Claude or whose message carries a Claude attribution line ([`hooks.md`](hooks.md) § `safety:commit-attribution`), and leaves a Claude author out of the release's thanks (§ CHANGELOG entries);
-  - `hooks`, the ship hooks: the commands its nine ship event arrays name, each run by the ship verb that owns its step.
-    - `afterCommit` after each commit `workkit ship commit` makes, `afterPush` after each push `workkit ship push` makes; a plain `git commit` or `git push` runs none.
-    - `beforeRelease` in `workkit ship release`, after every check and before the first write; `afterRelease` in `workkit ship cut`, after each version's release appears.
-    - `beforePublish` in `workkit ship publish`, before its first `npm publish`, and `afterPublish` after a run that published.
-    - `beforeDeploy` in `workkit ship deploy`, before the script, and `afterDeploy` after it exits 0.
-    - `afterShip` in `workkit ship end [<x.y.z>]`, the `ship` reach's last call, once every step ran without a stop.
-    - They run in a repo whose file says `"enabled": true`, an entry marked `"local": true` skipped in a cloud session (`workflow/README.md`, the `ship/hooks.js` row).
-    - A failing before-hook leaves its step undone, and a failing after-hook leaves its step standing; either way the verb exits 1 and the ship stops (`skills/ship/SKILL.md` § The handoff).
+  - `hooks`, the repo's own commands for the kit's events: `hooks.<event>` is an array of `{ "command": "<shell command>", "local": true|false }` entries, `local` optional.
+    - Every event runs by one mechanism, a command's, a ship stage's and CI's alike (`runHooks` in `workflow/lib/hooks.js`):
+      - it reads the merged settings above, and runs only where the repo's own file parses and says `"enabled": true`, so a command run outside an opted-in repo fires no hook;
+      - it runs each entry in order through `bash -c` from the repo root, and the first failure stops the rest;
+      - in a cloud session and in CI an entry marked `"local": true` is skipped with its `skipped: local only` line, since neither is the developer's machine;
+      - each command's line is `hooks: <event> [i/n] <command>`, and a failure's `hooks: <event> <command> exited <code>`; in GitHub Actions each command's output also folds under `::group::`/`::endgroup::`.
+    - Every event is `before<Name>` or `after<Name>`:
+
+      | Source | Events |
+      |---|---|
+      | `setup`, `update` | `beforeSetup`/`afterSetup`, `beforeUpdate`/`afterUpdate` |
+      | `publish` (the dashboard) | `beforeSitePublish`, `afterSitePublish` |
+      | `brief` | `beforeBrief`, `afterBrief` |
+      | `public intake`, `mirror`, `close` | `beforePublicIntake`/`afterPublicIntake`, and the same for `PublicMirror` and `PublicClose` |
+      | `issue comment`, `create`, `edit`, `close`, `transfer` | `beforeIssueComment`/`afterIssueComment`, and the same for `IssueCreate`, `IssueEdit`, `IssueClose`, `IssueTransfer` |
+      | `enable`, `heal`, `note` | `beforeEnable`/`afterEnable`, `beforeHeal`/`afterHeal`, `beforeNote`/`afterNote` |
+      | `ship`, any stage | `beforeShip`, the program's first act, and `afterShip`, its last, once the stage asked for is done |
+      | the ship's stages | `beforeCommit`/`afterCommit`, `beforePush`/`afterPush`, `beforeMerge`/`afterMerge`, `beforeRelease`/`afterRelease`, `beforePublish`/`afterPublish`, `beforeDeploy`/`afterDeploy` |
+      | CI's dependency install | `beforeInstall`, `afterInstall` |
+
+    - The list is derived from the kit's command list (`COMMANDS`) and the ship's stages, and `defaults/settings.json` holds every event's `[]`. The read, marker, run and plan commands fire none: `ship items`, `ship plan` and `repos` among them.
+    - A command's pair wraps its whole run through the one wrapper, `withHooks(root, name, work, version)`, so no command can forget it: `after` fires only on exit 0. A command's hooks belong to the repo it acts on (`enable <repo>`, `heal <repo>`).
+      - A ship stage's pair wraps that stage's write, and a stage that writes nothing fires neither: a push of a branch origin already holds, a publish of versions npm already has. A step inside the ship (its issue close) fires the ship's events, never `IssueClose`.
+      - A kit hook that starts a program by path (`workflow:public-mirror`, the daily heal) fires no command hooks: only a command run through `workkit` does. A plain `git commit` or `git push` fires none.
+    - A failing `before` hook means the work did not run and nothing was written; a failing `after` hook is a stop, the work standing; either way the command exits 1 naming the event.
     - Each hook runs with five variables, every outer value dropped first, and one with no value unset:
       - `WORKKIT_EVENT`, the event, and `WORKKIT_REPO`, the `owner/name` of a GitHub origin;
-      - `WORKKIT_VERSION`, the version the step ships (none for `afterCommit` and `afterPush`, nor for `afterShip` with no version), so a cut that catches up earlier versions hands each run its own;
+      - `WORKKIT_VERSION`, the version a ship ships, set only for a ship stage or the ship's own pair on a versioned ship, so a release wait that catches up earlier versions hands each `afterRelease` its own;
       - `WORKKIT_TAG`, `v<WORKKIT_VERSION>`, and `WORKKIT_PREVIOUS_TAG`, the tag of the newest release commit in HEAD's history below it with no `Release: none`, unset on a first release.
       - The version a publish or a deploy reads from the tree counts only when it is semver: a tree at `next` runs its hooks with none of the three set.
       - In a shallow clone that holds no release commit below the version, the hooks first print a line saying `WORKKIT_PREVIOUS_TAG` is unset and `git fetch --unshallow` gives them the full history.
-    - A hook a rerun can run again for the same thing must be idempotent:
-      - `beforeRelease`, `beforePublish` and `beforeDeploy` run again at every retry of their step;
-      - `afterRelease` runs again when the ship's no-commit path reruns `workkit ship cut` for a version already released;
-      - `afterShip` runs again when `/ship skip` on the clean tree ends a finished ship again.
-    - `afterCommit` and `afterPush` run once per commit and per push, several times in one ship (the work, caller and release commits and their pushes), so they never assume one run per ship.
-    - `workkit ship consumers` is the kit's ready-made `afterRelease` entry: it prints the release's entries and the other opted-in repos on the machine's roster for the manager, who checks and fixes each consumer; the ship worker only relays it (`skills/ship/SKILL.md` § The handoff).
-    - `hooks` also holds its `ciSetup` and `ciPostInstall`, the repo's own CI setup before and after the install, which the ship never runs (§ The system works without the harness).
+    - Every hook stays idempotent, since a rerun can run it again for the same thing:
+      - a ship's rerun retries a hook its progress file records failed, and a release already out with no recorded hook runs its `afterRelease` again;
+      - a `before` hook runs again at every retry of its step.
+    - `afterCommit` runs once, after the work commit; the release commit fires `beforeRelease` instead. `afterPush` runs once per push, twice in a versioned ship (the work push and the release commit's push), so it never assumes one run per ship.
   - `ci`, its `windows`: `false` by default, and `true` runs the repo's CI suite on `windows-latest` beside `ubuntu-latest`, read off the repo's own file alone (§ The system works without the harness).
   - `batch`, the batch plan's two caps: `maxBatches`, the most batches not complete a plan holds (10 by default), and `maxSize`, the most issues one batch holds (40 by default).
     - `workkit batch add` refuses, before it asks GitHub anything, an add that would pass either ([`hooks.md`](hooks.md) § `workflow:batch`). Each is a whole number above 0; a larger one raises its cap, and there is no off switch.
@@ -174,7 +189,7 @@
 | `status:specced` | The issue's `## Spec` is written, its `### Contract` included (or the literal `None needed: small item.`), and the issue waits for the owner's go. The flip authorizes nothing (§ Queue semantics, the Batches bullet). It is the only stage builds start from. |
 | `status:building` | Authorized and in flight. The work has started. Carried through build and verify, then the flip to `status:qa`, on an `agent:ok` issue too, where the agent performs the check itself, moves it to `status:complete` and ships in the same run. |
 | `status:qa` | Built, tests green, review passed. WAITING on the check: the owner's normally, the agent's own on an `agent:ok` issue. The work sits in the working tree; a passing check moves it to `status:complete`, a failing one leaves it here. |
-| `status:complete` | The check PASSED: QA'd, ready to ship. The verdict is the owner's: only their explicit word flips `qa` → `complete`, or the agent's own check on an `agent:ok` issue. The ship reads from this stage, and the ship close ends it. |
+| `status:complete` | The check PASSED: QA'd, ready to ship. The verdict is the owner's: only their explicit word flips `qa` → `complete`, or the agent's own check on an `agent:ok` issue. The ship reads from this stage, and the ship's close ends it. |
 | `status:blocked` | Waiting on a human decision: the question lives in the issue body or a comment. |
 | `status:backlog` | Kept on purpose, not now. |
 | `type:bug` · `type:enhancement` · `type:idea` · `type:chore` | What kind of thing it is, exactly one per open issue, like `status:`. Applied by the issue templates at capture (a dump is `type:idea`); a chore is maintenance with no behavior change (a migration, a rename, a cleanup), set by whoever files it; rarely changes. (Native GitHub issue types are org-only, so labels carry this.) |
@@ -184,7 +199,7 @@
 
 - **`agent:claimed`**, the claim in full:
   - The agent applies it in the edit that moves the issue to `status:building`, comments `Claimed by workkit-agent[bot] for @<login>'s session.`, and removes it at release.
-  - The claim covers `status:building`, and an `agent:ok` pass-through until its ship close.
+  - The claim covers `status:building`, and an `agent:ok` pass-through until its ship's close.
   - A block releases it: `agent:claimed` comes off in the flip to `status:blocked`, since the agent now waits on a human.
     - The answered issue is claimed again from `status:specced`.
     - A build that stops part way blocks the same way: a question, or the owner's word on when the next part starts.
@@ -220,7 +235,7 @@
   - No stage label comes off by hand:
     - the flip to `qa` is mechanical;
     - the flip to `complete` is the owner's verdict;
-    - the ship close ends whichever one the issue is carrying.
+    - the ship's close ends whichever one the issue is carrying.
 
 ```mermaid
 %%{init: {"flowchart": {"curve": "linear"}}}%%
@@ -265,7 +280,7 @@ flowchart TB
     - A claim left standing is swept as stale after 24 idle hours.
   - The work stays in that tree, and `status:qa` is what says so.
   - On an `agent:ok` pass-through the claim HOLDS through the park.
-    - The agent is still working, its own check comes next, and the ship close is what releases the labels.
+    - The agent is still working, its own check comes next, and the ship's close is what releases the labels.
 - **The proof**. Tests green means green at every layer the change has a surface on:
   - unit: known inputs.
   - integration: the pieces together, real where they can run real.
@@ -380,11 +395,12 @@ flowchart TB
   - the CHANGELOG move;
   - the commit;
   - the close of each issue against its entry, which releases the label.
-  - The owner's "commit", "commit and push" and "push" take the ship's handoff with a shorter reach (`skills/ship/SKILL.md`, its reach table).
+  - The owner's "commit", "commit and push" and "push" are the same ship stopped at an earlier stage, `workkit ship commit` or `workkit ship push` (`skills/ship/SKILL.md` § The owner's word is the stage).
     - A "commit" commits the whole tree whatever the qa or complete stage of its items, closing nothing: the `status:complete` items get their `Fixes` lines and every other item rides as code only.
       - An item still at `status:building` holds its root run until it parks (the full-suite hold, § The proof).
     - A pass is never asked for to unblock a commit; it stays the owner's to give when the owner chooses.
-    - A "commit and push" or a "push" lands the `Fixes` lines, so it runs the close as a ship does.
+    - A "push" is `workkit ship push` with no message: it skips the commit, pushes what is already committed, and leaves the rest of the tree as it is.
+    - A "commit and push" or a "push" on the default branch lands the `Fixes` lines, so it runs the close as a ship does; on any other branch nothing lands until the merge.
   - Only that close ends a complete stage: a ship's, or the one after a "commit and push" or a "push".
 - **A failed check** is fixed in place and re-commented on the same issue. The label does not move; qa is where the item stays until it passes.
 - **An item still at qa survives a ship untouched**. Its issue stays open and its `[Unreleased]` entry stays where it is.
@@ -404,11 +420,11 @@ flowchart TB
   - Parking the work on a branch instead is a later upgrade under the same label.
     - The label and its meaning never change, only the parking mechanics, and nothing migrates when it lands.
 - **Ship authorization**: nothing ships without the owner's word, and THE WORD IS THE PERMISSION.
-  - "ship" in chat or `/workkit:ship` authorizes that run, and "commit", "commit and push" or "push" the run at its shorter reach (§ The nod), with no follow-up permission prompt and no re-asking.
+  - "ship" in chat or `/workkit:ship` authorizes that run, and "commit", "commit and push" or "push" the run at its earlier stage (§ The nod), with no follow-up permission prompt and no re-asking.
     - Harness-level git prompts were considered and rejected.
   - A passing mention ("we'll ship this later") is not the word.
   - `agent:ok` is the one exception, granted per issue in advance.
-  - No agent starts a ship without the owner's word, and a worker runs one only from the manager's ship brief (`workkit:ship` § The handoff).
+  - No agent starts a ship without the owner's word.
   - `safety:ship-guard` holds a Claude session's `git commit` and `git push` to it, per ask: each order the owner's message gives leaves a grant the commit or push it names uses up. The grant rules have one home, `docs/hooks.md` § `safety:owner-pass`.
     - A grant is needed for a commit or a push and is never enough by itself: it starts nothing, and only the owner's word runs a ship.
 
@@ -457,7 +473,7 @@ flowchart TB
 - **The label** mirrors silently: the public issue's `status:` label becomes the private one's, with no comment.
   - It mirrors right after each status change in the private repo (`workflow:public-mirror`).
   - The daily heal mirrors it for any miss.
-- **The close** is the ship's: `workkit public close <version> <N>...` comments "Fixed in v<version>: <the issue's CHANGELOG entry>. Thanks for reporting it." and closes the public issue.
+- **The close** is the ship's: right after its own close, a versioned ship runs what `workkit public close <version> <N>...` runs, which comments "Fixed in v<version>: <the issue's CHANGELOG entry>. Thanks for reporting it." and closes the public issue.
   - Those two are the only comments posted there.
   - A question is answered on the public issue directly, and any other free-form public reply waits for the owner's word.
 
@@ -766,7 +782,7 @@ flowchart TB
   - The issue closes when its work ships, not when a PR merges partway there.
 - **Delivery is hybrid, decided by WHERE the work runs**:
   - A local session runs the hooks, so it commits DIRECTLY to the default branch, whether or not the owner is watching.
-    - The exception: the owner says `pr`, or the work sits on a branch with an open PR.
+    - The exception: the owner says `pr` (the ship's `--branch`), or the work sits on another branch: the branch decides the path, the same on a machine and in the cloud.
     - The local hook gates (tests, review, message lint) are its enforcement.
     - A PR would re-review work they already reviewed.
   - A PULL REQUEST is the path everywhere else:
@@ -774,13 +790,13 @@ flowchart TB
       - there the owner's "ship" is the ask the cloud platform needs before a PR;
     - an outside contributor;
     - the owner's literal `pr`;
-    - or a work branch with an open PR.
+    - or a work branch.
   - PR mechanics: ONE pull request carries the work commit and then the `chore(release)` commit, both pushed to its branch.
-    - The branch is a cloud session's own `claude/<name>`, or a local `pr` ship's `issue/<N>-slug` (no issue → `ship/<slug>`).
-    - The pull request lands as ONE merge commit, never a squash.
-    - That commit's subject ends `(#<PR>)`, and its body carries the `Fixes #N` trailers.
+    - The branch is a cloud session's own `claude/<name>`, a local work branch, or the one a local ship from the default branch starts with `--branch` (`issue/<N>-slug`, no issue → `ship/<slug>`).
+    - The ship's `merge` stage opens the pull request when none is open, waits for its checks, and lands it as ONE merge commit, never a squash.
+    - That commit's subject is the work commit's, and its body carries the `Fixes #N` trailers.
     - So the CHANGELOG's commit links stay valid, and nothing pushes to the default branch directly.
-  - An `agent:ok` agent stops at the green PR and says so; the owner's "ship" merges it.
+  - The merge runs under the owner's `ship` word, or an `agent:ok` on every issue the ship's `Fixes` lines name, which covers the whole ship ([`hooks.md`](hooks.md) § `safety:owner-pass`).
   - The `workkit-checks.yml` workflow installed by the standards heal runs the test suite on every PR, in the kit's own repo as in every other.
     - So an author without the hooks still meets the bar.
   - It also runs on every push to the default branch but a release push (every change the CHANGELOG or a version stamp).
@@ -789,7 +805,7 @@ flowchart TB
   - On the direct path the `chore(release)` commit pushes straight to the default branch after the work commit.
     - The changelog backfill needs the work commit's pushed sha.
   - The push that brings a release commit to the default branch, direct or a PR's merge, runs the caller's `release` job.
-    - That job makes the GitHub release; `workkit ship cut` only waits for it.
+    - That job makes the GitHub release; the ship's `release` stage only waits for it, then runs its `afterRelease` hooks.
     - So a cloud session releases the way a machine does.
   - The standards heal also asks GitHub to REQUIRE the caller's check, `checks / test` (branch protection), as a best effort.
     - That check is the suite the caller runs, the fan-in of its every leg, so a repo with Windows runs still requires one check.
@@ -817,7 +833,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - `[@who]` is a markdown shortcut reference. Its one definition sits at the bottom of the file, however many entries a person appears in.
   - The depth assumes a CHANGELOG at the repo root.
 - **Nobody types the metadata.** During ordinary work you write only the issue link and the sentence.
-  - The commit link and the handle are filled in at release time by `~/.claude/workkit/changelog/changelog-links.js`, which `workkit ship release` runs through its own functions.
+  - The commit link and the handle are filled in at release time by `~/.claude/workkit/changelog/changelog-links.js`, which the ship's release commit runs through its own functions.
   - It finds each entry's commits through the closing trailer they already carry (`Fixes #N`, or any keyword the commit gate reads).
   - The release links an entry no such commit closes to the commit that wrote its `[Unreleased]` line, the commit a code-only item's code rode.
     - That link needs the owner's pass: the release reads the issue, and one not at `status:complete` and not closed refuses the release, naming the entry and its stage.
@@ -833,7 +849,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - The commit keeps its link, an entry a person's commit closed too thanks the person alone, and a skipped commit is no unresolved handle.
     - The Contributors section gains no Claude handle; a definition already there is carried over, as every one is.
 - It fills **`[Unreleased]` entries only**.
-  - That is why the ship skill runs it BEFORE moving them into the version section.
+  - That is why the ship's release commit runs it BEFORE moving them into the version section.
   - A released section is history and is never rewritten.
 - The rules, with `~/.claude/workkit/changelog/lint.js` (`workkit changelog lint`) as their machine SSOT:
 
@@ -902,7 +918,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - What is left on disk is scratch (the capture inbox, session state, caches, logs), and none of it is a source of truth.
 - Two surfaces, both generic.
   - There is no assumed folder layout anywhere, and no path outside them but one.
-  - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and `workkit ship publish` (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
+  - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
 - **1. `~/.workkit`**: workkit's user-level home on any machine (`$WORKFLOW_HOME` overrides it).
   - It is a PLAIN FOLDER and never a git repo.
   - Nothing in it is versioned, so nothing in it has to be kept out of a commit.
@@ -1068,27 +1084,24 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - A `ci.windows` that is not `true`, `false` or absent fails the scope job with one line naming it, so the required check fails rather than quietly dropping the Windows leg.
   - Otherwise its `suite` job runs one leg per runner, each in bash, with git's line endings left as committed. Each sets up Node from the repo's root `.nvmrc`, else its root `.node-version`, else `lts/*`.
     - It reads the file as nvm reads it: blank and comment lines skipped, `v22/*` and `v22` as `22`.
-  - It runs each entry of the repo's `hooks.ciSetup` before the dependency install.
+  - It runs the repo's `beforeInstall` hooks before the dependency install.
     - So a tool or a `$GITHUB_ENV` value the install needs is in place.
-  - It installs the dependencies, then runs each entry of the repo's `hooks.ciPostInstall`.
+  - It installs the dependencies, then runs the repo's `afterInstall` hooks.
     - So a command that needs an installed package (a browser an installed package downloads) runs before the tests.
-  - The two lists share one shape and one set of rules.
-    - Each key lives in `.workkit/settings.json`, with the ship hooks' shape and check (`workflow/ship/entries.js`): `[{ "command": "<shell command>" }]`.
-    - Each entry runs through `bash` from the repo root, in order.
-    - An entry marked `"local": true` is skipped with a line.
-    - The first failure fails the job and names the command.
+  - Both are events of the one hook mechanism (§ The model, the `hooks` bullet): the merged settings, only where the repo's own file says `"enabled": true`, the context variables, an entry marked `"local": true` skipped with its line, each command folded in the Actions log.
+    - The first failure fails the job, exit 1, naming the command.
     - A variable for the later steps is appended to `$GITHUB_ENV`.
-    - The kit's CI takes no `uses:` step from a repo: an action's work is a command in one of the two lists.
+    - The kit's CI takes no `uses:` step from a repo: an action's work is a command in one of the two events.
   - Then it runs `xvfb-run -a npm test` on Linux, plain `npm test` on Windows, when the repo has a test script.
   - Its `test` job fans the legs in: it fails unless every leg passed or the scope job answered skip, and it is the one check every caller reports, `checks / test`.
   - The changelog check is a job of its own that runs either way.
-- A repo customizes its CI only through its own `.workkit/settings.json`: `hooks.ciSetup`, `hooks.ciPostInstall` and `ci.windows`.
+- A repo customizes its CI only through its own `.workkit/settings.json`: `hooks.beforeInstall`, `hooks.afterInstall` and `ci.windows`.
 - The repo's own `npm test` script is the one test command CI runs.
   - A repo that wants a narrower run in CI reads `$CI` (set on every runner) in that script.
 - No job setting a copy carried (`env`, `timeout-minutes`, `services`, a matrix) is carried into the caller.
 - A newer push to the same pull request cancels the older run's legs; the legs of one run never cancel each other.
 - A heal that replaces a customized copy warns once per customization, so nothing is dropped unnamed. It names:
-  - a step of the repo's own, its inputs said: a `run:` step to move into `hooks.ciSetup`, or `hooks.ciPostInstall` when it needs the installed packages, and a `uses:` step whose work becomes a command in either;
+  - a step of the repo's own, its inputs said: a `run:` step to move into `hooks.beforeInstall`, or `hooks.afterInstall` when it needs the installed packages, and a `uses:` step whose work becomes a command in either;
   - a trigger;
   - a job setting (`env`, `timeout-minutes`, `services`, a matrix);
   - or a workflow setting (`concurrency`).
@@ -1114,7 +1127,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 1. **Manual**: humans file and label; sessions work "issue #42" or pull from the queue.
 2. **Scheduled read-only digest**: an Actions cron sweeps the roster's repos and posts the digest as a GitHub Discussion (announcements, not work items). Digest items are numbered and linked, so "file item 3" creates the linked `status:inbox` issue.
 3. **Capture bots**: a plain script on an Actions cron (Sentry, etc.): query → dedupe → `gh issue create` with `status:inbox` + `type:bug`. Files only, fixes nothing.
-4. **Agent execution**: an agent action fires on the `agent:ok` label (or an @mention) → branch + PR; a human always merges.
+4. **Agent execution**: an agent action fires on the `agent:ok` label (or an @mention) → branch + PR, merged by the ship under the owner's `ship` word or the `agent:ok` itself.
 
 - `agent:ok` = standing, provider-agnostic permission for the WHOLE pipeline.
   - It is the owner's to grant, never applied on their behalf.
@@ -1129,12 +1142,13 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - the qa check that grants `status:complete`;
   - the word "ship".
 - Self-ratification is the defined meaning of the grant, given per issue with that understanding.
-- Cloud self-merge stays CLOSED even under the label, a dial to open deliberately later.
+- The ship it covers is the whole ship, the merge included, in the cloud as on a machine.
+  - Claude Code's ask rule on `workkit ship deploy` still prompts under it; with no one to answer, the deploy does not run.
 - Imperative dispatch ("this agent, now") is adapter wiring (an @mention or a bot assignee), not part of this spec.
   - Both coexist, and neither replaces the label.
 - GitHub Actions is the runtime for everything above rung 1, machine-independent and teammate-visible.
 - Three rules bind any agent working the pipeline, granted or dispatched:
-  - **Never merge without an explicit grant.** `agent:ok` authorizes the work, not the merge; merging is asked for in words, every time.
+  - **Never merge without an explicit grant.** The grant is the owner's `ship` word, or an `agent:ok` on every issue the ship's `Fixes` lines name, which covers the whole ship from wherever it is ([`hooks.md`](hooks.md) § `safety:owner-pass`).
   - **Resume someone else's branch or PR only when it came from a trusted maintainer, or from an earlier run on this same issue.**
     - Anything else is started fresh: a stranger's branch is unverified input, not a starting point.
   - **When several issues are eligible, order by dependency, then risk, then reviewability**: blockers, bugs, and shared seams before dependent feature work.

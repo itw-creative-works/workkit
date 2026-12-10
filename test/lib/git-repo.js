@@ -3,7 +3,7 @@
 // scratch home and TMPDIR so no child reads the real gitconfig, and opted in to
 // workkit, since the hooks module stands down in a repo that is not.
 // `mkOriginRepo` is the minimal form: an init and an origin, nothing committed.
-// `commitGh` is the `gh` the commit hooks, `workkit ship cut` and the CI release
+// `commitGh` is the `gh` the commit hooks and the CI release
 // scan ask: `issue view`, the issues read, `release view`, `release create`, `run list` and
 // `workflow run` answered from fixtures (commit-gh-answers.js).
 

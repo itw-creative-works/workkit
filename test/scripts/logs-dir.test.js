@@ -1,8 +1,8 @@
 // Tests for the log folder, `logs.dir` in a repo's .workkit/settings.json: a root
 // and a narrowed `npm test` and `workkit supervise` log there when git ignores it,
 // under the machine's markers folder when git does not, in .workkit/logs/ with no
-// setting, and a value outside the repo stops the run. The ship watch's ci.log is
-// ci-watch.test.js's case. The world is test/lib/supervise-world.js.
+// setting, and a value outside the repo stops the run. Where the ship's CI wait puts
+// its ci.log is run-paths.test.js's case. The world is test/lib/supervise-world.js.
 
 const fs = require('fs');
 const path = require('path');

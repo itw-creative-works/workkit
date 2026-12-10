@@ -10,7 +10,6 @@ const { mdSection } = require('../lib/md-section');
 const REPO = path.join(__dirname, '..', '..');
 const BRIEFS_DIR = path.join(REPO, 'briefs');
 
-const REACHES = ['commit', 'commit and push', 'push', 'ship'];
 const SLOTS = {
   'spec-worker.md': ['guides', 'issue', 'kit', 'out', 'repo', 'task', 'title'],
   'status-scout.md': ['kit', 'mode', 'plan', 'repo', 'scope'],
@@ -100,15 +99,5 @@ describe('briefs: the handoff table lists every template', () => {
       return span.slice('briefs/'.length);
     });
     assert.deepStrictEqual([...new Set(listed)].sort(), briefFiles(), 'the table\'s templates');
-  });
-});
-
-describe('briefs: a commit and a push take the ship\'s handoff', () => {
-  test('ship-worker.md carries the reach slot, and the ship skill\'s reach table holds the four reaches', () => {
-    assert.match(read('briefs', 'ship-worker.md'), /^- Reach: \{\{reach\}\}/m, 'ship-worker.md has no "- Reach: {{reach}}" line');
-    const { lines } = mdSection(read('skills', 'ship', 'SKILL.md'), '## The handoff');
-    const rows = tableRows(lines, (cells) => cells[0] === 'Reach', 'Reach');
-    const reaches = rows.map((cells) => codeSpan(cells[0]) ?? `not a code span: ${cells[0]}`);
-    assert.deepStrictEqual(reaches.sort(), REACHES, 'the reach column');
   });
 });

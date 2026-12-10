@@ -21,6 +21,7 @@ const ROUTES = {
   test: ['commands', 'test'],
   tools: ['commands', 'tools'],
   log: ['log', 'log'],
+  repos: ['repos', 'repos'],
 };
 
 // The help words: all three in the command's place, only the flags after a
@@ -62,22 +63,34 @@ const helpAsked = (argv) => {
   const words = cut < 0 ? rest : rest.slice(0, cut);
   if (!words.some((each) => HELP_FLAGS.includes(each))) return null;
   const verbs = list.commandVerbs(word);
-  if (verbs.length === 0 || HELP_FLAGS.includes(words[0])) return word;
+  // A flag first (`ship --version 1.2.0 --help`) names no verb, as a help flag first does not.
+  if (verbs.length === 0 || words[0].startsWith('-')) return word;
   // An unknown verb asks for no entries: the route's refusal answers it.
   return verbs.includes(words[0]) ? `${word} ${words[0]}` : null;
 };
 
+/** The command <argv> run by its own file or the routing table. */
+const routeOf = (kit, [verb, ...args]) => {
+  if (!(verb in ROUTES)) return own('verbs.js').route(kit, verb, args);
+  const [file, fn] = ROUTES[verb];
+  return own(`${file}.js`)[fn](kit, ...args);
+};
+
 /**
- * The command <argv> routed, unlogged, in this process.
+ * The command <argv> routed, unlogged, in this process: a write command between
+ * its before and after hooks (withHooks, for the repo holding the folder it acts
+ * on, commandDir), so every one is wrapped here, once.
  * @param {object} kit
  * @param {string[]} argv the command's arguments, a listed command first
  * @returns {Promise<number>} the code the command ends with
  */
 const dispatch = async (kit, argv) => {
+  const name = own('command-list.js').wrappedEvent(argv);
   const [verb, ...args] = argv;
-  if (!(verb in ROUTES)) return own('verbs.js').route(kit, verb, args);
-  const [file, fn] = ROUTES[verb];
-  return own(`${file}.js`)[fn](kit, ...args);
+  // Outside a repo no hook runs, so the hooks' pieces are not loaded there.
+  const root = name === null ? null : own('../lib/git.js').repoRoot(own('verbs.js').commandDir(verb, args));
+  if (root === null) return routeOf(kit, argv);
+  return own('../lib/hooks.js').withHooks(root, name, () => routeOf(kit, argv));
 };
 
 /** The refusal of a word the list does not hold: the error, an empty line and the map on stderr, 1. */

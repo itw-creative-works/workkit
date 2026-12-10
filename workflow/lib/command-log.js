@@ -18,14 +18,11 @@ const { withScratch } = require('./scratch');
 const { writeWhole } = require('./write');
 const { signalCode } = require('./detach');
 const { childEnd } = require('./child-end');
-const { commandVerbs } = require('../workkit/command-list');
+const { offLogLine } = require('./attach');
+const { commandVerbs, stagesCall } = require('../workkit/command-list');
 
 // The commands that may run outside any repo, so they log to the machine folder.
 const MACHINE_COMMANDS = ['setup', 'update', 'doctor', 'publish'];
-
-// The programs handed the terminal (npm publish's one-time password, a deploy
-// script, a ship hook): every step that runs hooks, run off the log where the call has a terminal.
-const TERMINAL_STEPS = ['ship commit', 'ship push', 'ship release', 'ship cut', 'ship publish', 'ship deploy', 'ship end'];
 
 // A control sequence (color, cursor) and an operating system command (a title, a link), as bytes.
 const CSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -39,20 +36,19 @@ const SECRET_END = '\x1b]workkit:secret:end\x07';
 const BEGIN_BYTES = Buffer.from(SECRET_BEGIN, 'latin1');
 const END_BYTES = Buffer.from(SECRET_END, 'latin1');
 
-/** The line a run off the log leaves in it, in its place. */
-const offLogLine = (what) => `workkit: ${what} ran on the terminal and is not in this log\n`;
-
 /**
  * The name a `workkit` call logs under (`setup`, `ship plan`, `proof red`), or
- * null for a command that writes no log. The CI watch keeps its own log.
+ * null for a command that writes no log. The ship bare, with a flag first or
+ * with a stage word writes its own `ship.log`, as the CI watch keeps its own,
+ * so it is handed over unlogged and keeps the terminal.
  * @param {string[]} argv the command's arguments
  * @returns {string|null}
  */
 const logName = ([verb, sub]) => {
   if (MACHINE_COMMANDS.includes(verb)) return verb;
   if (verb === 'proof' && sub === 'red') return 'proof red';
-  if (verb === 'ship' && sub !== 'watch' && commandVerbs('ship').includes(sub)) return `ship ${sub}`;
-  return null;
+  if (verb !== 'ship' || stagesCall([verb, sub])) return null;
+  return commandVerbs('ship').includes(sub) ? `ship ${sub}` : null;
 };
 
 /**
@@ -103,19 +99,18 @@ const plainLog = (raw) => {
 const terminalDevice = (platform) => (platform === 'win32' ? 'CONOUT$' : '/dev/tty');
 
 /**
- * The child's variables: the raw log, the terminal device when this stderr is
- * one, and WK_COMMAND_MARKS only where <piped> (the relay reads the marks).
- * Neither of the last two is ever taken from the caller's own variables.
+ * The child's variables: the raw log, WK_COMMAND_MARKS (the relay reads the
+ * marks), and the terminal device when this stderr is one, never taken from
+ * the caller's own variables.
  */
-const childEnv = (kit, raw, piped) => {
+const childEnv = (kit, raw) => {
   const env = {
     ...kit.env,
     WK_COMMAND_LOGGED: raw,
+    WK_COMMAND_MARKS: '1',
     ...(process.stdout.isTTY ? { WORKKIT_COLOR: kit.env.WORKKIT_COLOR || '1' } : {}),
   };
-  delete env.WK_COMMAND_MARKS;
   delete env.WK_COMMAND_TERMINAL;
-  if (piped) env.WK_COMMAND_MARKS = '1';
   if (process.stderr.isTTY) env.WK_COMMAND_TERMINAL = terminalDevice(kit.platform);
   return env;
 };
@@ -192,18 +187,14 @@ const relay = (from, write, rawFd) => {
 /** The child run under its log, the log written plain once it ends; answers the code the command ends with. */
 const logRun = async (kit, name, argv, file, raw) => {
   const rawFd = fs.openSync(raw, 'a');
-  const atTerminal = TERMINAL_STEPS.includes(name) && Boolean(process.stdout.isTTY || process.stderr.isTTY);
   let end;
   try {
-    if (atTerminal) fs.writeSync(rawFd, offLogLine(name));
     const start = () => {
       const child = spawn(process.execPath, [kit.files.entry, ...argv], {
-        stdio: atTerminal ? 'inherit' : ['inherit', 'pipe', 'pipe'], env: childEnv(kit, raw, !atTerminal), windowsHide: true,
+        stdio: ['inherit', 'pipe', 'pipe'], env: childEnv(kit, raw), windowsHide: true,
       });
-      if (!atTerminal) {
-        relay(child.stdout, writeOut, rawFd);
-        relay(child.stderr, writeErr, rawFd);
-      }
+      relay(child.stdout, writeOut, rawFd);
+      relay(child.stderr, writeErr, rawFd);
       return child;
     };
     // A child ended by INT is this logger's 130: the log is written, never cut off by a raised INT.
@@ -291,9 +282,10 @@ const secretStep = async (kit, what, start) => {
   const raw = kit.env.WK_COMMAND_LOGGED;
   if (!raw) return start({ stdout: 'inherit', stderr: 'inherit' });
   const fd = openDevice(kit.env.WK_COMMAND_TERMINAL);
+  const note = offLogLine(`workkit: ${what}`);
   if (fd !== null) {
     try {
-      fs.appendFileSync(raw, offLogLine(what));
+      fs.appendFileSync(raw, note);
       return await start({ stdout: fd, stderr: fd });
     } finally {
       fs.closeSync(fd);
@@ -303,7 +295,7 @@ const secretStep = async (kit, what, start) => {
     skip(`${what}: skipped; this command's output is not on a terminal`);
     return null;
   }
-  fs.appendFileSync(raw, offLogLine(what));
+  fs.appendFileSync(raw, note);
   await markBoth(SECRET_BEGIN);
   try {
     return await start({ stdout: 'inherit', stderr: 'inherit' });

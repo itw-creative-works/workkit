@@ -3,7 +3,7 @@
  * order words open, as text only: what each pass file (passPath in markers.js)
  * takes for what an owner prompt said (wordsIn in triggers.js), the stamp of
  * each owner message beside them, and the edits
- * the guards and the cut make to it through editPass in markers.js
+ * the guards and the ship program make to it through editPass in markers.js
  * (docs/hooks.md § safety:owner-pass). A pass whose empty file means nothing
  * (the findings pass) has no file while it holds nothing.
  */

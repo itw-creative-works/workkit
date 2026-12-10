@@ -32,7 +32,7 @@
 | `lib/hold.js` | The full-suite hold, which the script shell's bare root run and `prove.js` ask in process, CJS |
 | `lib/runs.js` | A detached run, one Node process from the lock to the answer: the take, the launch, the attach and the end, its answers handed back in process, CJS |
 | `lib/run-lock.js` | The run lock: the take and its judge, the pid file, the record beside the lock, the live and held reads, the end request, the end of a run's processes and the listing and sweep of the narrowed runs' slots, CJS |
-| `lib/run-paths.js` | Where a detached run logs and locks, the suite's, the supervised run's, the CI watch's and a narrowed run's slot; the slots a repo holds, a slot removed, and the record beside a lock of the test run it holds, CJS |
+| `lib/run-paths.js` | Where a detached run logs and locks, the suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot; the slots a repo holds, a slot removed, and the record beside a lock of the test run it holds, CJS |
 | `lib/saved-runs.js` | Each test run's whole output saved in a log of its own, named by the start recorded at its launch, the newest 20 kept; the launch-and-save every test run goes through, and a narrowed run's slot cleared, CJS |
 | `lib/body.js` | A detached Node body's end: its last line `<prefix>: exit <code>`, and its signal codes, CJS |
 | `lib/lock.js` | The lock folder's rules: the claim, a run lock's mark, its retire and adopt, the plain mutex and the state mutex's path, the marker write, its locked edit and the markers' sweep, CJS, requiring `lib/run.js`, `lib/read.js` and `lib/proc-state.js`, and `hooks/mods/markers.js` only for the sweep |
@@ -48,15 +48,18 @@
 | `lib/ports.js` | The processes listening on a TCP port and the end of one, `lsof` off Windows and `netstat -ano` on it, CJS, requiring only `lib/run.js` |
 | `lib/regex.js` | The engine's regex escape, `escapeRegex(text)`, CJS, requiring nothing |
 | `lib/scratch.js` | The scratch folder's one frame, `withScratch(run, prefix, unmade)`: a folder under the temp folder made for one piece of work and removed whatever the work did, CJS, requiring nothing beyond Node |
+| `lib/node-merged.js` | A Node program run whole by the running Node, `runMerged(args, cwd)`: its stdout and stderr in the one order they came, answered as `{ rc, out }`; its users the home repo's heal (`home/install.js`) and the kit's own `scripts/after-release.js`, CJS, requiring `lib/run.js`, `lib/scratch.js` and `hooks/mods/text.js` |
 | `lib/git.js` | The git reads the kit's Node scripts share, CJS, requiring only `lib/run.js` |
-| `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(seconds)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/cut.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
+| `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(seconds)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/releases.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
 | `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/pause.js` |
 | `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, CJS, requiring `hooks/mods/log.js` for its `pad` |
 | `lib/interrupt.js` | An end signal held off for a run that must clean up first, as a shell's EXIT trap lets a script: the run stops, cleans up, then ends by that same signal (on Windows, by its code), CJS, requiring `lib/run.js` and `lib/detach.js` |
 | `lib/say.js` | The line helpers the kit's Node commands share, CJS, requiring only `lib/pause.js` at load, and `hooks/mods/text.js` at an `errLine` call |
 | `lib/read.js` | The read of a file that may not be there, CJS, requiring nothing beyond Node |
 | `lib/stdin.js` | A verb's stdin both ways, CJS, requiring `lib/scratch.js`: `stdinText()`, all of fd 0, never via `process.stdin`; `withStdinFile(text, run)`, a body that may pass a pipe's size handed to a child as a scratch file on its stdin, removed after; a file that fails is a failed start naming the reason (ENOSPC); `lib/verb.js` uses the first, `issue/lib.js`, `ship/commit.js` the second |
-| `lib/verb.js` | The one opening the ship's `commit`, `push`, `close` and `end` and the `workkit issue` verbs share (`verbMain`), CJS, requiring `lib/git.js`, `lib/settings.js`, `lib/say.js` and `lib/stdin.js` (the `lib/verb.js` entry) |
+| `lib/verb.js` | The one opening the `workkit issue` verbs share (`verbMain`), CJS, requiring `lib/git.js`, `lib/settings.js`, `lib/say.js` and `lib/stdin.js` (the `lib/verb.js` entry) |
+| `lib/hooks.js` | The one hook mechanism, CJS: `EVENTS`, `hookEnv`, `runHooks(root, event, version)` and `withHooks(root, name, work, version)`, every event's runner, a command's, a ship stage's and CI's (the `lib/hooks.js` entry) |
+| `lib/hook-entries.js` | The one shape of a `hooks.<event>` declaration and its check, CJS, requiring `isPlain` from `hooks/mods/settings.js`: `commandsOf(settings, event)` answers `[{ command, local }]` or throws `HooksError` naming the first misshapen entry; `lib/hooks.js` calls it |
 | `lib/reach.js` | The reach of a call from a repo (`inReach`), the one home of the rule, CJS; its users `issue/lib.js` and `safety:reach-guard` (the `lib/reach.js` entry) |
 | `lib/checks-leaves.js` | The kit's one reader of a workflow file's keys, `checksLeaves(text)`, one `<path>\t<value>` line per key, and `splitLeaf(line)`, one such line as its trimmed keys and its value, CJS, requiring nothing of the kit: `standards/checks.js`, `ship/caller.js` and `ship/triggers.js` read through it |
 | `lib/step-value.js` | The one append a CI step's value takes (`appendTo`), to the file `GITHUB_ENV` or `GITHUB_OUTPUT` names, for the scripts under `.github/scripts/`, CJS, requiring only `lib/say.js` |
@@ -72,7 +75,7 @@
 | `lib/participation.js` | What the kit means by its own git hooks folder, the Node half of the `wk_githooks_*` rules in `githooks/hook.sh`, whether `core.hooksPath` names one, and whether a file is executable, CJS |
 | `lib/repo.js` | What a repo is: its origin slug, the repo gh acts on from it, whether it is a git checkout of the kit (its top holds `KIT_FILE`, `workflow/workkit.js`), whether its `package.json` takes the kit's test runner, CJS |
 | `lib/settings.js` | The settings loader bound to the disk for the kit's Node scripts, CJS, `repoOwnSettings(root)` (CI's read of a repo's own file), and `optedIn(root)`, whether a repo opted in, with `notParticipating` and `participatingRoot`, a verb's refusal where it has not; `rosterRoots` (the roster walk) and `ROSTER_UNPARSED` |
-| `lib/cloud.js` | Whether this is a claude.ai/code cloud session, CJS, requiring nothing beyond Node: `isCloud(env)` is `CLAUDE_CODE_REMOTE` being `true` (`env` is `process.env` when absent), read by `ship/hooks.js`, `identity/gate.js`, `identity/call.js` and `workkit/`: `allow`, `doctor`, `doctor-machine`, `identity`, `install`, `update` |
+| `lib/cloud.js` | A cloud session or a GitHub Actions run, CJS, requiring nothing: `isCloud(env)`, `CLAUDE_CODE_REMOTE` is `true`, read by `lib/hooks.js`, `ship/ship.js`, `identity/gate.js`, `identity/call.js` and `workkit/`'s `allow`, `doctor`, `doctor-machine`, `identity`, `install`, `update`; `inActions(env)`, `GITHUB_ACTIONS` is `true`, read by `lib/hooks.js` and `jobs/morning.js` |
 | `public/` | The public pairing's three verbs, each a Node script run from the private repo |
 | `issue/lib.js` | What the `workkit issue` verbs share, CJS: `issueVerb` on `verbMain` (`lib/verb.js`), its plan the fixed flags, the target `owner/name` and the words after it (`callOf`, `SLUG_RE`) and the verb's plan; its step the reach (`inReach`, `lib/reach.js`) of each repo named, then the verb's step or the one `gh` run from the caller's root |
 | `issue/comment.js` | `workkit issue comment <owner/name> <N>`, from inside an opted-in repo: the body read whole from stdin, posted as `gh issue comment <N> --repo <owner/name> --body-file -` on a repo in reach (`inReach`) |
@@ -114,21 +117,22 @@
 | `changelog/lint.js` | Machine SSOT for the CHANGELOG entry rules, and the CLI both guarding hooks call (`linterPath` in `hooks/mods/changelog-guard.js`) and npm's script shell runs (`script-shell.js`): `workkit changelog lint <file> [--added-only [--base=<ref>]] [--staged] [--unreleased-only]` |
 | `changelog/changelog-links.js` | Release-time backfill of each entry's commit link and contributor handle: `node changelog-links.js [--file X] [--range A..B] [--dry-run]` |
 | `changelog/job.js` | A repo's `workkit-checks.yml` as the heal writes it: the heal requires it, the commit gate runs it, `node job.js rewrite [template]` |
-| `ship/release.js` | The ship's release commit, the three edits in their order, after every check and the repo's beforeRelease hooks; `treeVersion(root)`, the one read of a tree's version, the first of `VERSION_FILES` carrying one, when semver |
-| `ship/plan.js` | The ship's publish plan: which packages go to npm, in dependency order, and which are skipped and why |
-| `ship/publish.js` | The ship's publish, `workkit ship publish [--dir <root>]`, of what HEAD holds: from a copy of HEAD when the folder differs from it; the repo's beforePublish hooks before its first `npm publish`, its afterPublish hooks after a run that published |
-| `ship/cut.js` | The ship's GitHub release, which CI makes: `workkit ship cut <x.y.z>` creates nothing: it waits for `v<x.y.z>`, runs the repo's afterRelease hooks, and a cut that exits 0 ends the ship's grant |
-| `ship/release-commits.js` | The release commits a history holds, no CLI: `releaseCommits(root, revs)`, which `ship/cut.js` and `.github/scripts/ci-release.js` read, and `previousTag(root, version)`, each ship hook's `WORKKIT_PREVIOUS_TAG` |
-| `ship/consumers.js` | The ship's consumers list, `workkit ship consumers`, the kit's ready-made afterRelease hook: the released version (`WORKKIT_VERSION`, else `treeVersion`) and its CHANGELOG section, then the other opted-in repos on this machine's roster, one block on stdout for the manager; it changes nothing and always exits 0 |
-| `ship/caller.js` | A repo's checks caller, no CLI: `CALLER`, `CALLER_CHECK`, `ownCaller`, `hasReleaseJob` (a text read), `callerAtHead(root)` and `callerPending(root)` (whether the caller is uncommitted); `cut.js`, `release.js`, `changelog/job.js`, `standards/checks.js`, `standards/labels.js` and `hooks/mods/commit-gate/heal.js` load it |
-| `ship/deploy.js` | The ship's deploy: `workkit ship deploy`, from inside the repo, run at its root, between the repo's beforeDeploy and afterDeploy hooks |
-| `ship/commit.js` | The ship's commit: `workkit ship commit`, from inside the repo, what is staged committed with the message read whole from stdin (`git commit -F -`), then the repo's afterCommit hooks; a blank message and a repo that has not opted in are refused (`verbMain`) |
-| `ship/push.js` | The ship's push: `workkit ship push`, from inside the repo, the current branch to `origin` (`-u` with no upstream), the sha pushed printed, then the repo's afterPush hooks; refused in a repo that has not opted in |
-| `ship/end.js` | The ship's end: `workkit ship end [<x.y.z>]`, from inside the repo, the `ship` reach's last call, which runs the repo's afterShip hooks; refused in a repo that has not opted in (`verbMain`) |
-| `ship/close.js` | The ship's close: `workkit ship close <x.y.z\|sha> <N>...`, from inside the repo, each named issue once, all read in one issues read (`statesOf`, through `ghIssues`), each still open closed with the shipped comment, then one `gh issue edit` taking off the work labels the closed ones carry (none, no edit), refused in a repo that has not opted in |
-| `ship/hooks.js` | The ship hooks, a library with no CLI, for the nine events the ship's verbs run; each hook runs with the five context variables `hookEnv` builds |
-| `ship/entries.js` | The one shape of a `hooks.<event>` declaration and its check, CJS, requiring `isPlain` from `hooks/mods/settings.js`: `commandsOf(settings, event)` answers `[{ command, local }]` or throws `HooksError` naming the first misshapen entry; `ship/hooks.js` and `.github/scripts/ci-hooks.js` (`hooks.ciSetup`, `hooks.ciPostInstall`, on the kit's Node) both call it |
-| `ship/watch.js` | The ship's CI watch: `workkit ship watch <sha>`, under a node at the kit's floor |
+| `ship/ship.js` | The ship, `workkit ship [<stage>]`: every stage up to the one named, each stage's write between its own hooks, the body detached with its log `ship.log` (the `ship/ship.js` entry) |
+| `ship/stages.js` | `STAGES`, the ship's six stages in order, and `COVERED_BY`, the owner's words that cover each; it requires nothing |
+| `ship/preflight.js` | The ship's checks before any write and before the root test: the message rulings, the proof the commit takes, the release dry run, the caller check, the owner's word (`stageCovered`) |
+| `ship/progress.js` | The ship's progress file, `.workkit/state/ship.json`: the run's inputs, each step done and each hook's result, so a rerun resumes |
+| `ship/merge.js` | The ship's branch path: the default branch, the pull request opened when none is, its merge as a merge commit, the clone moved onto it |
+| `ship/releases.js` | The ship's GitHub releases, which CI makes: the wait for each version CI owes and its afterRelease hooks (`releaseAll`), the caller check, the end of the ship's grant; `.github/scripts/ci-release.js` reads its notes and its catch-up walk |
+| `ship/release.js` | The ship's release commit's files, a library: the three edits in their order, after every check and the beforeRelease hooks; `treeVersion(root)`, the one read of a tree's version, the first of `VERSION_FILES` carrying one, when semver |
+| `ship/plan.js` | The ship's publish plan, `workkit ship plan [--dir <root>]`: which packages go to npm, in dependency order, and which are skipped and why |
+| `ship/publish.js` | The ship's publish, a library, of what HEAD holds: from a copy of HEAD when the folder differs from it, between the caller's before and after (the publish hooks) |
+| `ship/release-commits.js` | The release commits a history holds, no CLI: `releaseCommits(root, revs)`, which `ship/releases.js` and `.github/scripts/ci-release.js` read, and `previousTag(root, version)`, each hook's `WORKKIT_PREVIOUS_TAG` |
+| `ship/caller.js` | A repo's checks caller, no CLI: `CALLER`, `CALLER_CHECK`, `ownCaller`, `hasReleaseJob` (a text read), `callerAtHead(root)` and `callerPending(root)` (whether the caller is uncommitted); `releases.js`, `commit.js`, `release.js`, `changelog/job.js`, `standards/checks.js`, `standards/labels.js` and `hooks/mods/commit-gate/heal.js` load it |
+| `ship/deploy.js` | The ship's deploy, a library: the root `package.json`'s `deploy` script, else `release`, run at the root |
+| `ship/commit.js` | The ship's commit, a library: the files it will carry (`scopeFiles`, for preflight), the scope staged, its proof (the root `npm test`, or `workkit prove` on a subset), `git commit -F -` |
+| `ship/push.js` | The ship's push, a library: the current branch to `origin` (`-u` with no upstream); a branch origin already holds is no push |
+| `ship/close.js` | The ship's close, a library: each shipped issue once, all read in one issues read (`statesOf`, through `ghIssues`), each still open closed with the shipped comment, then one `gh issue edit` taking off the work labels the closed ones carry, then a version's paired public issues |
+| `ship/watch.js` | The ship's CI wait, a library (`watchCi`) and its detached `--watch-body <sha>` form |
 | `ship/triggers.js` | Two rules over one workflow file, read in Node through `checksLeaves` (`lib/checks-leaves.js`): `listensTo(file, event)`, whether its top-level `on:` names an event, which `ship/watch.js` and `.github/scripts/ci-release.js` require, and `takesInput(file, input)`, whether its dispatch declares an input, which `ci-release.js` requires |
 | `ship/semver.js` | The kit's one version comparison, `compareVersions(a, b)` in semver's order (a missing part reads as 0, a prerelease sorts below its release), and `isSemver(v)`. Required by the ship's verbs, `home/stamp.js`, `public/close.js` and `ci-release.js` for the version shape, and by `cc-news.js` for upstream releases; it requires nothing |
 | `ship/items.js` | The ship's Step 0c read, `workkit ship items [--repo owner/name]`, under a node at the kit's floor: every open issue at `status:qa` or `status:complete`, one line each |
@@ -165,7 +169,7 @@
     - In a Claude session the `gh` shim runs these label writes as the workkit App, so on an owner without the App the why is the shim's install page; installing the App there, or `workkit setup --bot`, is the fix.
   - It installs the issue templates.
   - It rewrites `.github/workflows/workkit-checks.yml` to the kit's CI caller whenever it differs, in every repo, the kit's own included.
-    - A replaced copy gets one warning per customization it held: a step to move into `hooks.ciSetup` or `hooks.ciPostInstall`, a trigger, a job or workflow setting.
+    - A replaced copy gets one warning per customization it held: a step to move into `hooks.beforeInstall` or `hooks.afterInstall`, a trigger, a job or workflow setting.
   - It asks for branch protection on the caller's check (best effort): `CALLER_CHECK` (`ship/caller.js`), `checks / test`, in every repo, the kit's own included, whether or not the default branch carries the caller yet.
     - A PUT gh refuses is a quiet skip, `protection: not applied to <branch> (needs admin, and GitHub enforces it on private repos only on paid plans): <why>`.
     - A protection already there is left as found: `protection: <branch> already protected`.
@@ -243,8 +247,8 @@
     - It names every customization in a `workkit-checks.yml: replaced by the kit's caller; <reason>: <what>` warning that flags the run (`checksKeptOut`).
     - A customization is any of these:
       - a step, its `with:` and `env:` said:
-        - a `run:` step: `move this step into hooks.ciSetup, or into hooks.ciPostInstall when it needs the installed packages`;
-        - a `uses:` step: `a uses: step cannot run in the kit's CI; do its work as a command in hooks.ciSetup or hooks.ciPostInstall`;
+        - a `run:` step: `move this step into hooks.beforeInstall, or into hooks.afterInstall when it needs the installed packages`;
+        - a `uses:` step: `a uses: step cannot run in the kit's CI; do its work as a command in hooks.beforeInstall or hooks.afterInstall`;
       - a trigger or a trigger filter past `pull_request` and a push on exactly the default branch;
       - a job setting past `steps` and a job's `name:`;
       - any top-level key but `name`, `on` and `jobs`.
@@ -272,7 +276,7 @@
   - Each template, and the workflow written from it, carries the `workkit-` prefix in its file name and its `name:`, the mark `safety:workkit-guard` refuses an agent's edit by.
   - `workkit-brief.yml` (`name: workkit brief`) is the cloud morning brief, seeded onto the HOME repo by home's runner seed (`home/runner.js`) and nowhere else.
   - `workkit-checks.yml` (`name: workkit checks`) is the CI caller written into a repo's `.github/workflows/`, the kit's and never the repo's.
-    - Its header names the three settings a repo customizes its CI with: `hooks.ciSetup`, `hooks.ciPostInstall` and `ci.windows`.
+    - Its header names the three settings a repo customizes its CI with: `hooks.beforeInstall`, `hooks.afterInstall` and `ci.windows`.
     - The triggers: every pull request, and every push to the default branch.
     - The default branch is the `__DEFAULT_BRANCH__` placeholder the heal fills from its repo read (`repoRead`, `standards/labels.js`).
     - Job `checks` calls the kit's `.github/workflows/ci.yml@main` with `secrets: inherit`.
@@ -287,7 +291,7 @@
     - `scope`, on `ubuntu-latest`: the kit's Node (`ci-env.js`), the scope (`release-push.js`, output `run`), the runners (`ci-os.js`, output `os`).
     - `suite`, one leg per runner (`matrix.os` from `os`, `fail-fast: false`, 60 minutes, bash):
       - git's `core.autocrlf false` and identity before the checkout, the kit's Node, the long-form temp folder on Windows (`ci-env.js temp`);
-      - the Node version (`ci-node-version.js`), the repo's `hooks.ciSetup` (`ci-hooks.js`), the install (`ci-install.js`), its `hooks.ciPostInstall`, the suite (`ci-test.js`, under `xvfb-run -a` on Linux).
+      - the Node version (`ci-node-version.js`), the repo's `beforeInstall` hooks (`ci-hooks.js beforeInstall`, through `runHooks` in `lib/hooks.js`: the merged settings, only an enabled repo, the context variables, `hooks:` lines, each command folded under `::group::`), the install (`ci-install.js`), its `afterInstall` hooks, the suite (`ci-test.js`, under `xvfb-run -a` on Linux).
     - A `run:` block in the kit's workflows, its actions and the templates holds program starts only, one per line: no `if`, loop, `$(...)`, pipe, `>>`, `||` or `&&`. `test/scripts/ci-workflow.test.js` holds the rule.
     - Every kit script runs on the kit's own Node, never the repo's, which may be older: right after the kit's step, `actions/setup-node` sets up `lts/*`, and a `Kit Node` step keeps its path in `WORKKIT_NODE`.
       - That step is `node <kit>/.github/scripts/ci-env.js node`, which appends `WORKKIT_NODE=<the Node that ran it>` to the file `GITHUB_ENV` names.
@@ -319,11 +323,11 @@
     - It takes each `chore(release): <x.y.z>` commit the push brought, oldest first.
       - The range is `before..after` from the event, a merged branch's included.
       - A new branch or a force push reads the pushed commit alone.
-    - It also takes every release commit the cut would wait for that an earlier run never released.
-      - Those are the branch's newest, and the ones `cut.js`'s `missingBefore` walk finds below it.
+    - It also takes every release commit the ship's release wait would wait for that an earlier run never released.
+      - Those are the branch's newest, and the ones `ship/releases.js`'s `missingBefore` walk finds below it.
       - Each prints `ci-release: v<x.y.z> has a release commit but no release, so it is released too`.
     - Each with no `Release: none` trailer and no release yet gets `gh release create v<x.y.z> --target <sha> --title v<x.y.z> --notes-file <notes>`.
-    - The notes are `cut.js`'s `sectionBody` of that commit's CHANGELOG. None is the cut's line and a failed job.
+    - The notes are `ship/releases.js`'s `sectionBody` of that commit's CHANGELOG. None is the ship's own line (`noSection`) and a failed job.
     - gh's stderr is read and written to the job's stderr as it was, on success and on failure.
     - A failed create is `ci-release: gh release create v<x.y.z> exited <code>`, and the job exits with gh's code.
       - Another run that made the release meanwhile is `ci-release: gh release create v<x.y.z> exited <code>, but v<x.y.z> is there now, so it is released` instead, exit 0.
@@ -342,9 +346,9 @@
     - It names a workflow on `release` alone in a `ci-release: warning:` line.
   - The heal rewrites the caller whenever it differs, so a hand edit lasts until the next heal (`standards/checks.js`).
 - `workkit.js`:
-  - Its verbs: `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `state` · `note`.
+  - Its verbs: `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `state` · `repos` · `note`.
   - Its test and run verbs: `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`.
-  - And: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship items|commit|push|release|watch|close|cut|consumers|plan|publish|deploy|end` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
+  - And: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `proof red` · `changelog lint`.
   - Its first line is `#!/usr/bin/env node`, so the Node it runs on is the first `node` on PATH. Giving one at the kit's floor is the machine's job; the kit looks for no other.
     - On Windows cmd and PowerShell reach it through `~/.local/bin/workkit.cmd` (the `workkit.cmd` row), Git Bash through the link.
   - The floor check comes first, in syntax an older Node still reads (`lib/floor.js`).
@@ -354,7 +358,8 @@
   - Then `main` (`workkit/main.js`) answers the help asked, then runs the list guard, the command log and the route, in that order.
     - The help comes first (`helpAsked`), before the kit is read, so it opens no log, starts no program, calls no `gh` or `git` and reads no stdin.
       - `help`, `-h`, `--help` (`HELP_WORDS`) and no word as the first word print the whole map on stdout, exit 0, whatever follows.
-      - `-h` or `--help` (`HELP_FLAGS`) anywhere after a listed command prints that command's entries of the map alone (`usage` in `workkit/help.js`) on stdout, exit 0: `ship close --help` its one entry, `ship --help` every `ship` verb's, `setup --help` setup's six.
+      - `-h` or `--help` (`HELP_FLAGS`) anywhere after a listed command prints that command's entries of the map alone (`usage` in `workkit/help.js`) on stdout, exit 0: `ship plan --help` its one entry, `ship push --help` the stages' entry, `ship --help` every `ship` entry, `setup --help` setup's six.
+        - A flag first names no verb: `ship --version 1.2.0 --help` gets every `ship` entry.
       - A bare `help` after a command is a value (a branch, a note, a label), never a help word; a path or note that really is `-h` is written `./-h`.
       - Words after a bare `--` belong to the command they start: `supervise -- npm test -- --help` hands the flag on.
       - A verb the command does not hold asks for no entries: `ship nope --help` gets the route's refusal, exit 1.
@@ -362,10 +367,14 @@
     - A command the log names runs again under it as a child (the `lib/command-log.js` entry); a call made inside a logged command is in that log already, and routes here.
     - The route loads each verb's file where it runs it, so one missing file stops only the commands that need it.
   - A program the command starts is its child, started by the running Node (`process.execPath`); its output and exit code are the command's.
-    - That is every verb file of a verb with subcommands, `standards.js` for `enable`, `decline`, `heal` and `state`, `tower/start.js`, `prove.js`, `supervise.js`, `watch.js` and `note.js`.
+    - That is every verb file of a verb with subcommands, `ship/ship.js` for bare `ship` and each stage, `standards.js` for `enable`, `decline`, `heal` and `state`, `tower/start.js`, `prove.js`, `supervise.js`, `watch.js` and `note.js`.
     - A Ctrl-C at the terminal reaches the child too; HUP and TERM are passed on to it; an INT sent to the command's pid alone is not.
   - A verb with subcommands follows one rule: `workkit <verb> <sub>` runs `<verb>/<sub>.js`, as `batch show` runs `batch/show.js` (`workkit/verbs.js`).
+    - The one exception is a command with `stages`: bare `ship`, `ship` with a flag first, and `ship <stage>` run `ship/ship.js`, every argument passed on as given (`stagesCall`); `ship items` and `ship plan` are subcommands.
     - An unknown or missing subcommand exits 1 with one line naming the ones there are.
+  - A write command runs between its own hooks: `dispatch` wraps its route in `withHooks` (`lib/hooks.js`) for the repo holding the folder it acts on (`commandDir`), once, where its work runs.
+    - The event is `wrappedEvent(argv)`'s (`workkit/command-list.js`): none for a read, marker, run or plan command, a verb outside `writes`, or a command with `stages`, whose own program fires its events.
+    - Outside a repo the command runs alone, and the hooks' pieces never load.
   - A kit missing one of the command's own files ends with `workkit: the kit is incomplete: <path> is missing` and 1. A program it starts that is missing gives the line of the step that guards it, naming the `.js` file (`site: publish.js is missing at <path>; the kit is incomplete`), else Node's own `Cannot find module` error and 1.
     - A path it cannot read on Windows ends with `unreadPathStop`'s one line (the `lib/platform.js` row) and 1.
     - The programs of each `<verb> <sub>` and of `enable`, `decline`, `heal`, `state`, `prove`, `supervise`, `watch` and `note` are guarded in the routing table: `<verb>: <file>.js is missing at <path>; the kit is incomplete` (`<verb> <sub>:` for a subcommand) as an error, and 1.
@@ -373,7 +382,8 @@
   - The command starts loud whatever its caller set (`QUIET=0`); `update --auto` quiets itself.
 - `workkit/`:
   - CJS, each file one concern, each step `fn(kit, ...args)` answering a number: the step's code, or a count of lines that need attention. Only `workkit.js` and `main.js` end the process.
-  - `main.js`: `main(argv)`, the help asked first, then the guard, the command log and the route; `helpAsked(argv)`, the help a call asks for (`''` the whole map, `<command>` or `<command> <verb>` its entries, null none); `dispatch(kit, argv)`, the route alone, which the command log runs in its own process for a call it writes no log for (a repo command outside a repo, a log that cannot be made).
+  - `main.js`: `main(argv)`, the help asked first, then the guard, the command log and the route; `helpAsked(argv)`, the help a call asks for (`''` the whole map, `<command>` or `<command> <verb>` its entries, null none).
+    - `dispatch(kit, argv)` is the route alone between a write command's hooks (`withHooks`, above), which the command log runs in its own process for a call it writes no log for (a repo command outside a repo, a log that cannot be made).
   - `kit.js`: `kitOf(overrides)`, the one context every step takes: the variables, the system (`platform`), the home, the engine and the kit's root, the kit's own files, the machine addresses, `interactive`, the secrets' names and bounds, and `run`, the answers one run carries between steps.
     - The home is `machineHome(env)` of `lib/machine-home.js`, the jobs' reading too.
     - The machine folder is `userDir`: `WORKFLOW_HOME`, else `<home>/.workkit` (`userDir` of `hooks/mods/log.js`), native. Its `shellExe` (`script-shell.exe`) and `hooksLog` (`hooks.log`) keep that module's spellings, and the roster, the site settings, the state lock, the command logs and `workkit note` read the folder there.
@@ -382,18 +392,21 @@
     - `missingLine(step, file)` is the line a step prints for a program of the kit that is not there: `<step>: <file name> is missing at <path>; the kit is incomplete`. `homeMissing(kit, step)` is that line for `home.js`.
     - `flagged(code)` is a step's code as one count.
     - A program's output as a shell's `$(...)` takes it, its trailing newlines dropped, is `chomp(text)` of `hooks/mods/text.js`.
-  - `command-list.js`: `COMMANDS`, the kit's one list of its commands, each `{ command, permission, verbs? }` with a permission of `allow`, `ask` or `none`, and its four readers.
+  - `command-list.js`: `COMMANDS`, the kit's one list of its commands, each `{ command, permission, verbs?, stages?, event?, writes? }` with a permission of `allow`, `ask` or `none`, and its readers.
     - A command whose verbs share its permission lists them in `verbs` (`batch`); a command whose verbs each need their own permission is one entry per verb, `<command> <verb>` (`ship deploy`).
+    - `stages` is the ship's `STAGES` (`ship/stages.js`); `event` names a write command's `<Name>`, its `before<Name>` and `after<Name>`, joined to each `writes` verb of an entry with `verbs` (`Issue` and `comment` give `IssueComment`).
     - `commandsWith(permission)` answers that permission's commands in the list's order, never reading `verbs`; `commandListed(word)` whether an entry's first word is `<word>`.
-    - `commandVerbs(word)` answers the `verbs` of the entry whose command is `<word>`, else the second word of each entry whose first word is `<word>`, in the list's order; none for a command with neither.
+    - `commandVerbs(word)` answers the `verbs` of the entry whose command is `<word>`, else its `stages` then the second word of each entry whose first word is `<word>`, in the list's order (`ship` gives its six stages, `items` and `plan`); none for a command with neither.
     - `verbCommands()` answers the first words that have verbs, in the list's order. The route reads verbs through these two and the command log through `commandVerbs`, so no other file reads an entry's shape.
-    - It requires nothing, so the guard reads it before any other piece loads.
-    - The ship's verbs are entries one by one (`ship items` to `ship deploy`), so each rule is read off it and a deploy gets a rule of its own.
+    - `eventName(prefix, word)`, `commandEvents()` (every `<Name>` a command fires, which `EVENTS` in `lib/hooks.js` derives from), `stagesCall(argv)` (whether a call runs the stages program) and `wrappedEvent(argv)` (the `<Name>` the router wraps a call in, or null).
+    - It requires only `ship/stages.js`, so the guard reads it before any other piece loads.
+    - The ship is one `allow` entry with its `stages`, so one rule, `Bash(workkit ship:*)`, covers every stage, `ship items` and `ship plan`; `ship deploy` is an `ask` entry of its own, whose rule beats it.
     - A new command needs its entry here, or the guard refuses it.
-    - A new verb of a command with `verbs` is typed in that entry's `verbs`; a new `ship` or `proof` verb is its own entry, `<command> <verb>`.
+    - A new verb of a command with `verbs` is typed in that entry's `verbs`; a new ship stage is a `STAGES` word; a new `ship` or `proof` subcommand is its own entry, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
   - `help.js`: `HELP`, the map, and `usage(stream, command)`: the whole map for `''`, else that command's entries; it throws for a command the map has no entry for.
-  - `verbs.js`: `route(kit, verb, args)`, the routing table of every command that hands its whole run to a program of the kit: the commands with verbs, `tower`, `enable`, `decline`, `heal`, `state`, `prove`, `supervise`, `watch` and `note`.
+  - `verbs.js`: `route(kit, verb, args)`, the routing table of every command that hands its whole run to a program of the kit: the commands with verbs (bare `ship` and each stage `ship/ship.js`), `tower`, `enable`, `decline`, `heal`, `state`, `prove`, `supervise`, `watch` and `note`; `commandDir(verb, args)`, the folder a command acts on (a standards verb's first argument, else this folder).
+  - `repos.js`: `workkit repos`, each opted-in repo on this machine's roster (`rosterRoots` in `lib/settings.js`), one absolute path per line in the roster's order on stdout; it reads only and fires no hook. A roster that does not parse is one stderr line and exit 1. No hook runs it: it is the listing a person or agent asks for.
     - Its table of the commands with verbs (`SUBCOMMANDS`) is read from `COMMANDS` (`verbCommands`, `commandVerbs`), so no verb is typed in it.
   - `links.js`: the pointers the command keeps on the machine, and `machineLinks`, the one order `update`, the wizard and `setup --cloud` make them in.
     - That order is the engine's address (`standards.js --engine-link`, its lines re-said), the `workkit` command and its PATH line, on Windows `workkit.cmd`, the `gh` shim, npm's `script-shell`, then the kit's allow and ask rules (`keepAllowRules` in `allow.js`).
@@ -522,7 +535,7 @@
   - `proofBase()` is `proof/` in the kit's cache folder (`cacheDirOf` in `hooks/mods/log.js`), `~/.cache/workkit/proof`, where every proof run folder lives.
     - `HOME` moves the cache folder; `WORKFLOW_HOME` does not, since on a machine where `~/.workkit` is a link into a repo a copy under it would sit inside that repo.
   - `proofDir()` makes a new run folder, `<proofBase>/<id>` with `<id>` six random characters, and answers it; null when none can be made.
-    - `workkit prove`, `workkit proof red` and `workkit ship publish` (when the folder differs from HEAD) each make theirs through it, so `HOME` moves the copy and `TMPDIR` does not.
+    - `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) each make theirs through it, so `HOME` moves the copy and `TMPDIR` does not.
     - The copy's path stays short (43 bytes under a default macOS home) and has no crowded parent.
     - It first removes each run folder there last changed more than a day ago, through `removeCopy` (`lib/remove-copy.js`), every link in it unlinked first, since no system cleaner reaches the cache folder.
     - So a run folder a run kept for a link that would not unlink is retried a day on; the prune of any later `worktreeRemove` in that repo drops its worktree entry once it is gone.
@@ -658,14 +671,14 @@
   - The repo's log folder is `logs.dir`, a path from the root, default `.workkit/logs` (`logDirOf` in `hooks/mods/settings.js`, which the commit gate reads too, so the gate's bounce names the same `suite.log`).
     - Each `.` and `..` in it is walked, so `./logs/` reads as `logs`, and `.` is the root itself; an empty value reads as `.workkit/logs`.
     - An absolute value (`/`, `\` or a drive letter first), or one whose `..` leaves the repo, is `workkit: logs.dir must be a folder inside the repo, written from its root (got <value>)` on stderr, and 1.
-    - Every caller of a log path stops on that line: a root or narrowed `npm test`, `workkit prove`, `supervise` and `watch` exit 1, `workkit ship watch` 4 (no answer).
+    - Every caller of a log path stops on that line: a root or narrowed `npm test`, `workkit prove`, `supervise`, `watch` and `workkit ship` exit 1, the ship's CI wait 4 (no answer).
   - `logPathOf(root, name, id)` is where a log of that name goes: `<root>/<log folder>/<name>` when git ignores it there, else `~/.workkit/markers/claude-<name>/<sha1 of the repo root>`.
     - Its place comes from `logPlaceOf(settings, name, id)` in `hooks/mods/commit-gate.js`, over `logDirOf`, the rule with no read: the log's place from the root, and its marker folder. The gate's suite log and this file both go through it, each asking git whether the place is ignored.
     - An `<id>` keeps one of several runs apart: `.<id>` ends the name in both places. So a log never changes the tree hash.
     - The command log names its repo logs through it.
-  - `runPaths(root, which, slot)` answers `{ log, lock }` for `which` of `suite`, `run`, `ci` or `test` (a `test` takes the slot's pid), keyed by the root as `git rev-parse --show-toplevel` prints it, the key `script-shell.js` uses.
-    - The log is `suite.log`, `run.log`, `ci.log` or `test.log.<pid>`, placed by `logPathOf`; a bad `logs.dir` throws `LogsDirError`, its message the line that names the key.
-    - The lock is the `claude-suite-lock`, `claude-run-lock`, `claude-ci-watch-lock` marker path, or `claude-test-lock`'s with `.<pid>` after it; `lockPathOf(root, which, slot)` answers it alone.
+  - `runPaths(root, which, slot)` answers `{ log, lock }` for `which` of `suite`, `run`, `ci`, `ship` or `test` (a `test` takes the slot's pid), keyed by the root as `git rev-parse --show-toplevel` prints it, the key `script-shell.js` uses.
+    - Each run's pair is one `RUNS` entry: the log `suite.log`, `run.log`, `ci.log`, `ship.log` or `test.log.<pid>`, placed by `logPathOf`; a bad `logs.dir` throws `LogsDirError`, its message the line that names the key.
+    - The lock is the `claude-suite-lock`, `claude-run-lock`, `claude-ci-watch-lock`, `claude-ship-lock` marker path, or `claude-test-lock`'s with `.<pid>` after it; `lockPathOf(root, which, slot)` answers it alone.
   - `testSlots(root)` is the pid of each narrowed run whose lock folder stands, live or not, through `slotsAt` in `lib/run-lock.js`, the one listing of a repo's slots.
   - `removeSlot({ log, lock })` removes a narrowed run's log and its lock's records at paths `runPaths` already answered, done at once, so `script-shell.js` finishes it before a Ctrl-C's exit on the loop's next turn.
     - Its start record goes unchecked: a slot is named by its own call's pid, so no other run records into it.
@@ -725,8 +738,9 @@
       - No record, or another run's, is `detach: the run of supervisor <pid> ended without recording an exit code; its output is in <log>`, and 1.
     - A done file that holds no number is `detach: the done file held no exit code (<text>)`, the lock dropped, and 1.
     - The code it answers is empty whenever the runner itself failed (no lock, no start, no done file), so a caller can tell the command's own 1 from the runner's.
-  - `runForeground(log, lock, argv, onTaken)` is a run under a supervisor already: `<cmd>` runs here, its stdout and stderr each copied to stdout and to `<log>` as they arrive, and its code comes back once every holder of that output is gone.
+  - `runForeground(log, lock, argv, { onTaken, terminal })` is a run under a supervisor already: `<cmd>` runs here, its stdout and stderr each copied to stdout and to `<log>` as they arrive, and its code comes back once every holder of that output is gone.
     - `onTaken` runs once it took `<lock>`, before `<log>` is written: `run`'s save of the run left on the lock and its record of its own.
+    - `terminal`, a prefix, keeps `<cmd>` on this process's own streams, untee'd, and the log then holds `<terminal>: ran on the terminal and is not in this log` and `<terminal>: exit <code>`: the ship's run at a terminal (`ship/ship.js`).
     - `<cmd>` starts through `runHere`: a file with no `#!` line is started again by `sh -c`, which finds it as a shell does (on PATH for a bare name) and runs it as a script, as bash does, and a start that fails, thrown or as an `error`, is one `detach: <cmd>:` line in both places and 127 (not found) or 126 (found, cannot run), never a crash.
       - A caller of `runHere` may hand its own line and code for that failure: the script shell's supervised package run says `script-shell: could not start sh: <error>`, as its other runs do.
     - It holds `<lock>` for the command's length, unless `<lock>` is the enclosing run's own (`WK_RUN_LOCK`, the two paths compared resolved, and on Windows without regard to case). A lock another live run holds is 3, as ever.
@@ -838,7 +852,7 @@
     - `exitOf(code, signal)` is a child's end as that code: its exit code, else `signalCode` of its signal. Every Node file that waits on a child reads it.
     - `startFailed` (127) is the code of a child that never started, beside it: the supervisor's, the jobs', the installer's, the script shell's, `prove`'s, the CI watch's, the red proof's, `runHere`'s, `bounded`'s and the token mint's pty.
     - `notRunnable` (126) is the code of a command found that cannot run, which the red proof and `runHere` give apart from `startFailed`.
-    - `codeOf(res)` is a `spawnSync` result read as that code: `startFailed` when it has no code and no signal, else `exitOf`. The jobs, the installer, `workflow/script-shell.js`, `.github/scripts/ci-install.js`, `.github/scripts/ci-changelog.js`, `.github/scripts/ci-hooks.js` and `.github/scripts/ci-test.js` read a sync child's end through it.
+    - `codeOf(res)` is a `spawnSync` result read as that code: `startFailed` when it has no code and no signal, else `exitOf`. The jobs, the installer, `workflow/script-shell.js`, `.github/scripts/ci-install.js`, `.github/scripts/ci-changelog.js` and `.github/scripts/ci-test.js` read a sync child's end through it.
   - `END_SIGNALS` are the three signals that end a run's caller (HUP, INT, TERM), and `INT_CODE` the code of an interrupted call.
   - The rule it runs (the checks, the verdicts, the evidence, the ends and every line they write): `../docs/tests.md` § The checks.
   - With `--root` the launcher first reads that root's `tests.check` (`checkMinutes` in `hooks/mods/settings.js`); a bad value exits 2 with nothing run.
@@ -879,10 +893,9 @@
   - Their callers each keep their own reaction to null:
     - `public/lib.js` throws its `PublicError`;
     - `changelog/changelog-links.js` prints `changelog-links: not a git repository.` and exits 1;
-    - `ship/cut.js` refuses the run on a null `repoRoot`, and its `runUrl` reads a null `headSha` as no run, naming the repo's Actions page;
-    - `ship/deploy.js`, `ship/commit.js`, `ship/push.js` and `ship/close.js` refuse the run;
+    - `ship/ship.js` refuses the run on a null `repoRoot` (`participatingRoot`), and `ship/releases.js`'s `runUrl` reads a null `headSha` as no run, naming the repo's Actions page;
     - `ship/release-commits.js`'s `previousTag` reads a null `headSha` as no previous tag;
-    - `ship/publish.js` reads its beforePublish and afterPublish hooks from its `--dir` itself on a null `repoRoot`, and refuses a folder that differs from HEAD on a null `headSha` (`publish-plan: could not make a copy of HEAD to publish from (the repo has no commit); nothing was published.`, exit 1);
+    - `ship/publish.js` refuses a folder that differs from HEAD on a null `headSha` (`ship: could not make a copy of HEAD to publish from (the repo has no commit); nothing was published.`, exit 1);
     - `lib/io.js`'s `top` answers it as is;
     - `prove.js` stops with `prove: <root> has no commit to add a worktree of` on a null `headSha`;
     - `lib/snapshot.js` reads a null `headSha` as a repo with no commit: its take stops with `<root> has no HEAD commit`, and its working-diff list reads the staged list instead;
@@ -895,6 +908,8 @@
     - And home's git calls (`home/*.js`) and the publish's (`publish.js`), but two that start git themselves: home's clone (`clone` in `home/repo.js`, `lib/run.js`'s `spawnSync` under the spinner) and the publish's waited calls (`gitWait`, through `waitFor` under the signal hold).
   - `hasCommit(root, rev)` is whether `rev` names a commit the repo holds (`git cat-file -e <rev>^{commit}`), false for any other answer.
     - Its callers: `.github/scripts/release-push.js` and `.github/scripts/ci-release.js`, for a push's `before`.
+  - `ignored(root, file)` is whether git ignores `file` in the repo at `root` (`git check-ignore -q`).
+    - Its callers: `standards/gitignore.js`, `lib/run-paths.js`'s log place, and `ship/commit.js`, which keeps the ship's progress file out of the commit.
   - `textAt(root, rev, file)` is the text of `file` at `rev` (`git show <rev>:<file>`), or null when git cannot read it there.
     - Its callers: `ship/caller.js`'s `callerAtHead`, `.github/scripts/release-push.js`'s two sides of a version file, `.github/scripts/ci-release.js`'s CHANGELOG at a commit, `home/committed.js`'s `file` for a tracked folder.
   - `localConfig(root, args)` is a local git config value in `root` (`git config --local <args>`), its trailing newlines dropped, or `''` when git has none.
@@ -906,10 +921,9 @@
     - `branch` is GitHub's default branch, else the branch `origin/HEAD` names less its `origin/`, else null, never a guess.
     - Its callers: `node changelog/job.js rewrite`, the commit gate's rewrite, and the heal's `repoRead` (`standards/labels.js`), which asks GitHub only when gh can talk to it.
   - `gitLine(root, args)` is `gitIn`'s answer as one trimmed text, or null when git fails; `headSha`, `isShallow`, `currentBranch` and `ship/push.js`'s reads use it.
-  - `isShallow(root)` is whether the repo is a shallow clone (`git rev-parse --is-shallow-repository`), false outside a repo; `ship/hooks.js`'s `hookEnv` reads it.
+  - `isShallow(root)` is whether the repo is a shallow clone (`git rev-parse --is-shallow-repository`), false outside a repo; `lib/hooks.js`'s `hookEnv` reads it.
   - `currentBranch(root)` is the branch HEAD is on (`git symbolic-ref --quiet --short HEAD`), or null for a detached or no HEAD.
-    - Its callers: `ship/push.js`, `ship/watch.js`'s open-PR read, and `home/options.js`'s `homeBranch`, which reads null as `main`.
-  - `SHA_RE` is a commit id as a verb takes one, 7 to 40 hex digits; `ship/watch.js` and `ship/close.js` read it.
+    - Its callers: `ship/ship.js` (the branch path), `ship/merge.js`, `ship/push.js`, `ship/watch.js`'s open-PR read, and `home/options.js`'s `homeBranch`, which reads null as `main`.
   - `hooks/engine.js` keeps its own `gitTop`, since the hooks module spawns through `$.process.run`.
 - `lib/say.js`:
   - `writeErr(text)` writes a text or Buffer to stderr whole, as it is.
@@ -923,11 +937,11 @@
     - A caller is a kit Node command, or a `lib/` file one requires, that prints its own `<prefix>:` lines on stderr.
   - `endOf(res)` is how a `spawnSync` child ended: `exited <code>`, `did not finish (<signal>)` or `could not be run, <error code>`.
     - It is the one phrasing of the ship's failure lines.
-    - Its callers: `ship/hooks.js`, `ship/release-commits.js`, `ship/caller.js`, `ship/deploy.js`, `ship/commit.js`, `ship/push.js`, `issue/lib.js`, `lib/platform.js`, `.github/scripts/ci-release.js`, and `plan.js`'s `npmEnd`, which puts `npm` before it.
+    - Its callers: `lib/hooks.js`, `ship/ship.js`, `ship/merge.js`, `ship/release-commits.js`, `ship/caller.js`, `ship/deploy.js`, `ship/commit.js`, `ship/push.js`, `issue/lib.js`, `lib/platform.js`, `.github/scripts/ci-release.js`, and `plan.js`'s `npmEnd`, which puts `npm` before it.
   - `errLine(res, fallback)` is a failed child's first stderr line, else `fallback` (`endOf(res)` by default).
     - It is the why of a failure line, read through `firstErrLine` of `hooks/mods/text.js`, the one home of the rule `ghSaid` reads too.
     - It requires `firstErrLine` at the call, so the file loads with no `hooks/` beside it.
-    - Its callers: `ship/cut.js`'s gh view failure, `.github/scripts/ci-release.js`'s dispatch failure, `ship/publish.js`'s npm check, with `npmEnd` as its fallback.
+    - Its callers: `ship/releases.js`'s gh view failure, `.github/scripts/ci-release.js`'s dispatch failure, `ship/publish.js`'s npm check, with `npmEnd` as its fallback.
   - `lastErrLine(res)` is its last-line twin: a child's last stderr line that is not empty, trimmed, else the empty string.
     - Its callers: `jobs/lib/task-scheduler.js` (the reason a refused `schtasks /create` ends its line on) and `tower/api/server/writes.js`'s `detailOf`.
 - `lib/read.js`:
@@ -946,37 +960,56 @@
   - `ioIn(env)` is the io chain for a process whose variables are `env`, answered off the real machine in the shape the engine answers the hooks module (`../docs/hooks.md` § The hooks module).
   - Its `run` starts a program with `env` laid over the process's own, a child named `node` under this process's own Node; `runResult` is the engine's run answer.
   - Its `write` makes the file's missing folders first, as the engine's does, so a marker written into a new folder lands and nothing starts to make one.
-  - Its `editMarker(file, edit)` is `lib/lock.js`'s `editMarker` over the machine folder `sessionPassPath` resolves from `env` (`guardEnv` in `hooks/mods/facts.js`); `bashFacts` hands it on to `editPass` (`hooks/mods/markers.js`), which a guard's or the cut's pass edit goes through. The engine's io has none.
+  - Its `editMarker(file, edit)` is `lib/lock.js`'s `editMarker` over the machine folder `sessionPassPath` resolves from `env` (`guardEnv` in `hooks/mods/facts.js`); `bashFacts` hands it on to `editPass` (`hooks/mods/markers.js`), which a guard's or the ship's pass edit goes through. The engine's io has none.
   - Its `readRange(path, offset, length)` is the twin of `ioOf`'s: at most `length` bytes from `offset`, empty past the end, null for a file it cannot read.
   - Its callers: the `gh` shim's gate (`identity/gate.js`), git's hooks' judge (`githooks/judge.js`), the `status:building` reads of `lib/hold.js` and `lib/snapshot.js` (its `run`), and the test library's real gate.
 - `lib/settings.js`:
   - `settingsAt(root, user?)` is `loadSettings` in `hooks/mods/settings.js`, read through `readOrNull` in `lib/read.js`.
     - The files: the kit's `defaults/settings.json`, then `<user dir>/settings.json` or `user`, then `<root>/.workkit/settings.json`, none with a null root.
-  - `faultsAt(root, user?)` is the `settingsFaults` of those same files (`identity/token.js`, `ship/hooks.js`, `batch/add.js`).
+  - `faultsAt(root, user?)` is the `settingsFaults` of those same files (`identity/token.js`, `lib/hooks.js`, `batch/add.js`).
     - That is one `{ file, key, line }` per layer or value the merge set aside.
   - `homeSlug(workflowHome)` is the `site.repo` a machine folder's merged settings name, null unless it is an `owner/name` string.
-    - Its callers: `identity/token.js`, `public/lib.js`, `lib/reach.js`, `ship/hooks.js`, `publish/site-repos.js`, `home/options.js`, `tower/api/lib/repos.js` and `summaries.js`, `jobs/morning/brief/cc-news.js`, and the jobs' (`jobs/brief-dispatch.js`, `jobs/claude-nightly.js`, and `cloud-machine.js`, `brief-publish.js` and `marker.js` under `jobs/morning/`).
+    - Its callers: `identity/token.js`, `public/lib.js`, `lib/reach.js`, `publish/site-repos.js`, `home/options.js`, `tower/api/lib/repos.js` and `summaries.js`, `jobs/morning/brief/cc-news.js`, and the jobs' (`jobs/brief-dispatch.js`, `jobs/claude-nightly.js`, and `cloud-machine.js`, `brief-publish.js` and `marker.js` under `jobs/morning/`).
   - `siteOption(key, user)` is one `site.<key>` of the machine's merged settings as text: a string raw, any other value as JSON, `''` for null or none.
     - Its callers: the site options of `home/options.js` and the command's site step (`workkit/site.js`).
   - `optedIn(root)` is whether a repo root opted in, by its own `.workkit/settings.json` (`settingsOptedIn` in `hooks/mods/gate.js`).
-    - Its callers: the batch feed (`batch/feed.js`), `participatingRoot` and `rosterRoots`.
+    - Its callers: the batch feed (`batch/feed.js`), the hook runner (`lib/hooks.js`), `participatingRoot` and `rosterRoots`.
   - `repoOwnSettings(root)` is a repo's own `.workkit/settings.json` alone, as CI reads it on a runner with no machine file: `{ settings }` (`{}` for no file or a blank one) or `{ fault }`, `.workkit/settings.json is not valid JSON: <message>` or `.workkit/settings.json is not a JSON object`.
-    - Its callers: `.github/scripts/ci-hooks.js` (`hooks.ciSetup`, `hooks.ciPostInstall`) and `ci-os.js` (`ci.windows`).
+    - Its caller: `.github/scripts/ci-os.js` (`ci.windows`). CI's hooks read the merged settings through `runHooks` instead.
   - `notParticipating(root, undone)` is the one line for a repo that has not opted in: `<root> is not a participating repo, so <undone>; \`workkit enable\` joins it`.
   - `participatingRoot(root, undone, say)` is a verb's root when it opted in, else null, said: a null root is `<cwd> is not inside a git repo, so <undone>`, one not opted in `notParticipating`'s line.
-    - Its callers: the batch verbs (`verbRoot` in `batch/lib.js`) and `verbMain` (`lib/verb.js`), the opening of the ship's `commit.js`, `push.js`, `close.js` and `end.js` and of the `workkit issue` verbs (`issue/lib.js`).
+    - Its callers: the batch verbs (`verbRoot` in `batch/lib.js`), the ship (`ship/ship.js`) and `verbMain` (`lib/verb.js`), the opening of the `workkit issue` verbs (`issue/lib.js`).
   - `rosterRoots()` is the roster walk: each enabled roster repo (`enabledRoots` in `hooks/mods/optin.js`) that opted in, in the roster's order; no roster file is none, and a roster that does not parse is null.
     - `ROSTER_UNPARSED` (`the roster does not parse`) opens the caller's line for that null, the caller adding its own consequence (`issueStep` in `issue/lib.js`).
-    - Its caller: the reach (`inReach` in `lib/reach.js`).
+    - Its callers: the reach (`inReach` in `lib/reach.js`) and `workkit repos` (`workkit/repos.js`).
 - `lib/verb.js`:
-  - `verbMain({ who, usage, undone, plan })` answers a verb's main, `(argv) => code`, or a promise of one when the step's answer is: the one opening the ship's `commit`, `push`, `close` and `end` and the `workkit issue` verbs share. In order:
+  - `verbMain({ who, usage, undone, plan })` answers a verb's main, `(argv) => code`, or a promise of one when the step's answer is: the one opening the `workkit issue` verbs share. In order:
     - the voice, `sayAs(who)`;
     - `plan(argv)`, null for a call the verb does not take: the usage line, exit 2;
     - stdin read whole (`stdinText`) when the plan names what it `reads`; none, or only blanks: `<reads> goes on stdin, as a quoted here-doc; <undone>`, exit 2;
     - the caller's repo root and its opt-in (`participatingRoot`): none is exit 1;
     - then the plan's own `step(root, text, say)`, whose answer is the verb's.
-  - `ship/commit.js` (it reads `the message`), `push.js`, `close.js` and `end.js` each keep only their usage, their `undone` line and their step.
   - `issueVerb` (`issue/lib.js`) is built on it: its plan reads the flags (`callOf`) and the verb's own plan, and its step runs the reach, then the verb's step or the one `gh` run.
+- `lib/hooks.js`:
+  - The one hook mechanism: every event, a command's, a ship stage's or CI's, runs through `runHooks(root, event, version)`, which returns 0 or 1. The rules and the event table: `docs/project-state.md` § The model, the `hooks` bullet.
+  - `EVENTS` is derived, each `<Name>` as its `before<Name>` and `after<Name>`: the commands' (`commandEvents` of `workkit/command-list.js`), the ship stages' (`STAGES`) and CI's `Install`. `defaults/settings.json` holds each one's `[]`, and an event outside it throws.
+  - `withHooks(root, name, work, version)` is a command's run between its hooks: `before<name>`, then `work()`, then `after<name>` once the work exits 0.
+    - It answers the work's code, or 1 after a failed hook's line; a failed `before<name>` means the work never ran.
+    - A null root (a command outside a repo) runs the work alone.
+    - Its callers: `dispatch` in `workkit/main.js`, for every write command the router wraps (`wrappedEvent`), and `ship/ship.js`'s body for `Ship`, with the ship's version.
+  - It reads the repo's merged settings (`settingsAt` in `lib/settings.js`): the kit's defaults, then `~/.workkit/settings.json`, then the repo's tracked `.workkit/settings.json`.
+  - It runs nothing unless the repo's own file parses and says `"enabled": true` (`optedIn`), so a repo whose file does not parse runs no hook and its command still runs.
+    - A repo without it whose merged settings declare hooks for the event prints `hooks: <event>: hooks run only where .workkit/settings.json says "enabled": true`, 0.
+  - The entries pass the one check (`commandsOf` in `lib/hook-entries.js`); each runs through `bash -c` from the repo root, in order, its output passed through, after a `hooks: <event> [i/n] <command>` line.
+    - In a cloud session and in CI (`isCloud`, `inActions` in `lib/cloud.js`) a `"local": true` entry is skipped with `hooks: <event> [i/n] <command> skipped: local only, this is a cloud session` (or `this is CI`), and the rest run.
+    - In GitHub Actions each command's output folds between `::group::<command>` and `::endgroup::`, printed on stdout so they land in order with the command's own output.
+    - A command exiting non-zero prints `hooks: <event> <command> exited <code>` (`did not finish (<signal>)`, `could not be run, <error code>`), 1, the later ones not run.
+  - These are one `hooks:` line naming the fault, 1, nothing run: a `hooks` in any layer that is no object (`faultsAt`, `faultsUnder`), or a `hooks.<event>` of the wrong shape (not an array, an entry with no non-empty string `command`, or a `local` that is not `true` or `false`).
+  - `hookEnv(root, event, version)` is each hook's environment: this process's, every outer value of the five dropped first, then each with a value set, one with none left unset:
+    - `WORKKIT_EVENT`, the event, and `WORKKIT_REPO`, the `owner/name` of a GitHub origin (`repoSlug` in `changelog/changelog-links.js`);
+    - with a version, `WORKKIT_VERSION`, `WORKKIT_TAG` (`v<version>`) and `WORKKIT_PREVIOUS_TAG` (`previousTag` in `ship/release-commits.js`); only a ship stage, or the ship's own pair on a versioned ship, passes one.
+    - A shallow clone (`isShallow` in `lib/git.js`) with a version and no previous tag found prints `hooks: this clone is shallow, so WORKKIT_PREVIOUS_TAG is unset; git fetch --unshallow gives the hooks the full history`.
+  - `.github/scripts/ci-hooks.js <beforeInstall|afterInstall> [repo]` is CI's caller, on the kit's Node, exiting with `runHooks`' code.
 - `lib/reach.js`:
   - `inReach(slug, root)` is whether `owner/name` is in reach of a call from `root`, any letter case: `root`'s origin slug, an enabled roster repo still opted in (`rosterRoots`, each origin read from its git config by `configSlugSync` in `hooks/mods/optin.js`, `git` started only for a config that reads in another file or rewrites urls), or the home repo (`homeSlug`).
     - Null when the roster does not parse and the slug is neither `root`'s nor the home repo's.
@@ -1076,8 +1109,9 @@
     - The script shell's re-point asks it first, so hooks already set start no heal; `workkit setup` and `doctor` ask it for their This repo line (`gitHooksLine` in `workkit/setup.js`).
   - `executable(file)` is whether a file is there and executable; the publish's switch step asks it of the clone's omega binary (`publish.js`).
 - `lib/repo.js`:
-  - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `ghRepoSlug(dir, env)`, `isKitCheckout(dir)` and `hasCorePackage(dir)`.
-  - `ghRepoSlug` is the `owner/name` gh acts on from `dir` for a call naming no repo, or `''`: `ghDefaultRepo` over its remotes, each on a host gh resolves them on (`ghHostsOf`), its hosts file read at `ghHostsPath` of `hooks/mods/optin.js`, every host counted in a cloud session (`docs/hooks.md` § Platforms).
+  - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `ghRepoSlug(dir, env)`, `ghCountedHosts(text, env)`, `isKitCheckout(dir)` and `hasCorePackage(dir)`.
+  - `ghRepoSlug` is the `owner/name` gh acts on from `dir` for a call naming no repo, or `''`: `ghDefaultRepo` over its remotes, each on a host `ghCountedHosts` counts, its hosts file read at `ghHostsPath` of `hooks/mods/optin.js` (never in a cloud session).
+  - `ghCountedHosts` is `ghHostsOf` over the hosts text and `GH_HOST`, or null in a cloud session, every host counted; the hooks module's twin is `ghCountedHosts` in `hooks/mods/optin.js` (`docs/hooks.md` § Platforms).
     - The `gh` shim's call repo, `workkit batch`'s bare issue numbers (after `GH_REPO`, as `gh issue view <n>` reads one, read once per call), and the full-suite hold (`lib/hold.js`) read it; the hooks module's twin is `ghRepoSlug` in `hooks/mods/optin.js`.
   - `isKitCheckout` is whether `dir` lies in a git working tree whose top holds `KIT_FILE`, `workflow/workkit.js`, the kit's command: a checkout of the kit itself under any origin or none, never a repo merely named `workkit` such as the home repo's clone. A copy outside git is none.
     - The engine's address, `cloneOutranks` and the caller's by-path form (`checksRewrite`) read it, and the kit's CI copy (`.github/scripts/ci-kit.js`) checks the kit it copies by it.
@@ -1124,7 +1158,8 @@
     - the command log (`lib/command-log.js`) and the command's schedule step (`workkit/schedule.js`);
     - the stdin hand-over (`lib/stdin.js`'s `withStdinFile`), whose `unmade` names the reason in its could-not-run line.
 - `lib/command-log.js`, the command's alone (`main.js` hands it a logged call):
-  - `logName(argv)` is the name a call logs under, or null: `setup`, `update`, `doctor`, `publish`, `ship <verb>` for each ship verb of `COMMANDS` but `watch`, and `proof red`.
+  - `logName(argv)` is the name a call logs under, or null: `setup`, `update`, `doctor`, `publish`, `ship items`, `ship plan` and `proof red`.
+    - The ship itself (bare, with a flag first or with a stage word, `stagesCall`) writes its own `ship.log` (the `ship/ship.js` entry), as the CI wait keeps its `ci.log`, so it is handed over unlogged and keeps the terminal.
   - `logPath(kit, name, cwd)` is its file.
     - A machine command's is `<user folder>/logs/<name>.log`, `~/.workkit/logs/` (`kit.userDir`, the machine folder `kitOf` reads).
     - A repo command's is `logPathOf` (`lib/run-paths.js`) of the repo holding the folder the call was made in, its space a dash (`ship-plan.log`, `proof-red.log`); outside a repo it is null, and the command runs unlogged.
@@ -1132,8 +1167,8 @@
     - Its stdout and its stderr are pipes. Each chunk reaches the call's own stdout and stderr as it comes, byte for byte, and is appended to a raw file in a scratch folder (`withScratch`). A reader of the call's own that went away stops the passing on, never the log.
     - The child's variables: `WK_COMMAND_LOGGED` is the raw file's path; `WORKKIT_COLOR=1` where the call's stdout is a terminal, unless it is set already, so the color shows as it does without the log.
     - `WK_COMMAND_TERMINAL` is the terminal device's name where the call's stderr is a terminal: `/dev/tty` on a Mac and on Linux, `CONOUT$` on Windows (`terminalDevice(platform)`).
-    - `WK_COMMAND_MARKS=1` says the logger reads a secret step's marks (below). The logger sets or removes these two itself, so neither is ever taken from the caller's own variables.
-    - It sets no `FORCE_COLOR`, so a Node or Go tool the command runs (`npm` under `ship publish`, `gh`) sees a pipe and prints without its own color.
+    - `WK_COMMAND_MARKS=1` says the logger reads a secret step's marks (below). The logger sets the first and sets or removes the second itself, so neither is ever taken from the caller's own variables.
+    - It sets no `FORCE_COLOR`, so a Node or Go tool the command runs (`npm`, `gh`) sees a pipe and prints without its own color.
     - From before the child's start to its end, INT is held off: a Ctrl-C at the terminal ends the child, and the log is written; the code is then 130. HUP and TERM are passed on to the child, the log is written when it ends, and the logger exits 129 or 143 (`childEnd`, `lib/child-end.js`).
     - At the end `plainLog(raw)` is the raw file as a terminal leaves it: each line's text after its last carriage return, its color and title codes removed, a line of blanks empty, every line closed by a newline.
     - The line `workkit <name>: exit <code>` follows, and the file is written beside the log first, then moved onto it (`writeWhole`). So the next run replaces the last, and two runs at once never mix.
@@ -1141,9 +1176,7 @@
     - A log that cannot be moved into place is `workkit: could not write <file>`; the code is still the child's.
     - A bad `logs.dir` exits 1 on its line, the command not run.
   - A call made with `WK_COMMAND_LOGGED` set is never logged again (`main.js`), so a step of a logged run writes no file of its own, and a `workkit` call under a logged command is in the outer log.
-  - The terminal steps, every step that runs ship hooks (`ship commit`, `ship push`, `ship release`, `ship cut`, `ship publish`, `ship deploy`, `ship end`), start a program handed the terminal, which may ask there: `npm publish`'s one-time password, the deploy script, a ship hook.
-    - Where the call's own stdout or stderr is a terminal, the logger starts that child with the terminal itself, no pipes, and its log holds the one line `workkit: <name> ran on the terminal and is not in this log` and the closing line.
-    - Anywhere else (an agent's call, CI, a pipe) the run is logged whole.
+  - Every logged command runs on pipes, logged whole; the one program that needs the terminal, the ship, is not logged here.
   - `secretStep(kit, what, start)` is a step that shows a secret, kept out of the log wherever a log holds the call's streams, at a terminal or not, so no token or sign-in code reaches a file:
     - the token mint, `claude setup-token` under its pty (`workkit/secrets.js`);
     - the bot identity's sign-in, `identity/login.js` (`workkit/identity.js`).
@@ -1171,7 +1204,7 @@
   - `secondsOf(value, fallback)` is the rule a bound's variable is read by: a positive number of seconds, else the default, so a bound set wrongly (0, negative, junk, empty) is the default's.
     - Its readers: `WORKKIT_GH_TIMEOUT` (`kitOf` in `workkit/kit.js`, and the morning's marker read in `jobs/morning/marker.js`), `WORKKIT_JOB_TIMEOUT` (`jobTimeout` in `jobs/lib/machine.js`) and `WORKKIT_HOME_POLL_INTERVAL` (the categories poll in `home/services.js`, where 0 would check back to back).
   - `nonNegativeOf(value, fallback)` is the rule a wait's variable is read by: a finite number of 0 or more, else the default, so unset, blank or junk is the default's and 0 stays 0.
-    - Its readers: `WORKKIT_PAGES_WAIT` (`kitOf` in `workkit/kit.js`), `WK_LAUNCH_WAIT` and `WK_END_WAIT` (`lib/run-lock.js`), `WORKKIT_CUT_RELEASE_TIMEOUT` and `WORKKIT_CUT_RELEASE_POLL` (`releaseWait` in `ship/cut.js`), and `WORKKIT_CI_WATCH_WAIT` (`ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a whole number of 1 or more, else 6).
+    - Its readers: `WORKKIT_PAGES_WAIT` (`kitOf` in `workkit/kit.js`), `WK_LAUNCH_WAIT` and `WK_END_WAIT` (`lib/run-lock.js`), `WORKKIT_RELEASE_TIMEOUT` and `WORKKIT_RELEASE_POLL` (`releaseWait` in `ship/releases.js`), and `WORKKIT_CI_WATCH_WAIT` (`ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a whole number of 1 or more, else 6).
   - Its callers:
     - the cloud brief's secrets listing (`workkit/secrets.js`);
     - the bot identity's install lookup (`workkit/identity.js`);
@@ -1224,7 +1257,7 @@
     - The hooks module's copy (`hooks/mods/slug.js`) keeps the same trims in the same order, and the same regex, so the roster and the home repo's project list never disagree about what a repo is called.
   - `slugFromGhRepo(name)` reads a repo as gh takes one (`--repo`, `GH_REPO`): a bare `owner/repo` and `host/owner/repo` too, which no remote is. The `gh` shim reads a call's named repo through it (`identity/call.js`, `identity/gate.js`).
   - `ghDefaultRepo(remotes, hosts)` is the repo a gh call naming none acts on, from `git config --get-regexp ^remote\.`, in gh's own order: the remote `gh-resolved` marks, else `upstream`, `github`, `origin` (any letter case), then the rest by name.
-    - Only a remote whose url's host is in `hosts` counts, as gh passes over a host it does not know; null counts every remote, and so does a folder with no remote on a known host (an ssh alias such as `github-work`, which the kit cannot resolve).
+    - Only a remote whose url's host is in `hosts` counts, as gh passes over a host it does not know; null counts every remote with a host, and so does a folder with no remote on a known host (an ssh alias such as `github-work`, which the kit cannot resolve). A local path, in any spelling, has no host and never counts.
     - `ghHostsOf(text, ghHost)` is the hosts gh resolves remotes on: `GH_HOST` alone when set, since gh then takes only a remote on it; else `github.com` and each top-level key of its `hosts.yml` text.
     - The `gh` shim reads a call's repo by them (`ghRepoSlug` in `lib/repo.js`, from `repoOf` in `identity/call.js`), and the hooks module's twin answers `$.workkit.ghRepo` (`docs/hooks.md` § Platforms).
   - It is its own file because three callers want the answer and none of them owns it:
@@ -1764,12 +1797,13 @@
     - Every line is kept, `#` lines included.
     - Only everything from the `--verbose` scissors line down, and the blank lines at either end, are dropped.
     - Then it runs, in this order: `commitMsgVerdict`, `shipGuardOf` (`hooks/mods/ship-guard.js`), `commitLanguageVerdict`, `commitAttributionVerdict` and `releaseCommitVerdict` (`hooks/mods/release-taken.js`).
+    - The four that judge the message and write nothing (the gate's, the language's, the attribution's and release-taken's `taken`) are `messageRulings(g, root, message, facts)`, exported with `judged(root)`, whether the session rule holds there, for the ship's preflight (`ship/preflight.js`), which runs all four on the work commit's message and on the release commit's.
     - Once every ruling passed, `settleShipPass` (`hooks/mods/ship-guard.js`) writes what the guard's verdict owes the session's ship pass; a refused commit writes nothing, and a pass it cannot write, or a spent word another call used first, refuses the commit with its own line.
     - `commitLanguageVerdict` is `hooks/mods/commit-language.js`, skipped in a repo with no remote gh acts on (`originless`).
     - `commitAttributionVerdict` is `hooks/mods/commit-attribution.js`, run only when `attributionOff` (`hooks/mods/settings.js`) reads `commit.attribution` false in the repo's merged settings.
       - Then `commitIdentities` reads the commit's author and committer with `git var` at the root, and the verdict judges them before the message; a read that fails throws, and the judge refuses the commit.
   - `pre-push` runs `shipGuardOf` alone, for the push, then `settleShipPass` the same way. What each grant covers is `docs/hooks.md` § `safety:owner-pass`.
-  - Both give the guard the root the judge resolved (`repoRoot` in `lib/git.js`), the spelling `workkit ship cut` writes into the pass's `shipped <root>` line at a finished cut.
+  - Both give the guard the root the judge resolved (`repoRoot` in `lib/git.js`), the spelling the ship's release stage writes into the pass's `shipped <root>` line when it ends the grant.
   - A deny exits 1; notices print and exit 0.
   - `git commit --no-verify` and `-c core.hooksPath=` skip both hooks, and `git push --no-verify` skips `pre-push`.
     - That is the accepted bypass, which no code watches for and the agent instructions forbid (`docs/hooks.md` § `safety:commit-gate`).
@@ -1808,6 +1842,68 @@
     - On a failure the rewrite exits 2, naming `git remote set-head origin -a` on stderr; an unread template exits 1.
   - The heal writes the rewrite.
   - The gate proves a committed `workkit-checks.yml` blob is exactly it, a first caller included, and holds where the rewrite fails.
+- `ship/ship.js`:
+  - The command: `workkit ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]`, the message read whole from stdin.
+    - The stages run in that order, each stage running every one before it; with no stage word it goes through `publish`.
+    - `--version` (a leading `v` allowed) is the release; with none there is no bump and no release commit.
+    - `--keep` and `--close` take issue numbers, `N,M` (each `#N` allowed), and may repeat: the open items whose `[Unreleased]` entries stay, and the issues the ship completes.
+    - `--add` names one path of the commit's scope, and may repeat; with none the scope is the whole tree. A pending `workkit-checks.yml` joins any scope (`ship/caller.js`).
+    - `--no-release` gives the release commit the `Release: none` trailer, so CI makes no release and the ship waits for none.
+    - `--branch <name>` starts that branch from HEAD (`git switch -c`) before the commit, unless HEAD is on it.
+    - Any other word, or a flag missing its value, is the usage line, exit 2.
+  - It runs only in an opted-in repo (`participatingRoot` in `lib/settings.js`): elsewhere one line, `nothing was shipped`, exit 1.
+  - The body runs detached through `run` (`lib/runs.js`), as the CI watch does, its log `ship.log` and its lock `runPaths(root, 'ship')` (`lib/run-paths.js`; a bad `logs.dir` is its line, exit 1).
+    - The program's own lines speak as `ship:`, its release's, its publish plan's and its publish's included, all through its one `say`, so `ship.log` holds one voice (a refused plan reads `ship: publish-plan: <why>`).
+      - The hooks' `hooks:` lines, the CI wait's `ci-watch:` lines and the deny a message ruling prints in preflight keep their own; so do git, gh and npm's own output.
+    - The call streams the log; a cut-off call leaves the body going to its end, and the log's last line is `ship: exit <code>` (`bodyEnd` in `lib/body.js`).
+    - When stdout or stderr is a terminal the body runs in the foreground instead (`runForeground` in `lib/attach.js` with `terminal: 'ship'`), on the terminal's own streams and untee'd, for npm's one-time password and a deploy script; its log then holds `ship: ran on the terminal and is not in this log` and `ship: exit <code>`.
+    - One ship runs per repo, under that lock: a second prints `ship: a ship is already running here (pid <n>); its output is in <log>`, exit 5.
+  - The body is `withHooks(root, 'Ship', ..., version)` (`lib/hooks.js`): `beforeShip` is its first act, and `afterShip` its last, once the stage asked for is done.
+    - `version` is `--version` when the stage asked for reaches `release`, a resumed run whose release commit is already made included; an earlier stage, or no `--version`, hands its pair none. Its progress file is removed on exit 0 (`ship/progress.js`).
+  - Inside, in order, each step only after the one before passed:
+    - the default branch (`defaultBranch` in `ship/merge.js`), read when the stage reaches `push` or `--branch` is given: none is one line, exit 1, and so is a HEAD on no branch at `push`;
+    - what the run still writes (`planOf`): a work commit, a release commit, a release wait and the stages whose write needs the owner's word;
+    - with no message, `push` and every later stage skip the work commit and ship what is already committed, while a `commit` stage is `ship: the commit message goes on stdin, as a quoted here-doc; nothing was shipped`, exit 2;
+    - `ship: resuming at <step>` on a resumed run, then preflight (`ship/preflight.js`), then `--branch`'s branch;
+    - the work commit (`ship/commit.js`); a `commit` stage ends there;
+    - the push (`ship/push.js`);
+    - with `--version` at `release` or later, the release commit (`ship/release.js`), `beforeRelease` before its first write, committed as `chore(release): <x.y.z>`, then pushed; a release commit git refuses puts back the files it wrote, so a rerun starts clean;
+    - on the default branch, with a version the close (`ship/close.js`) with the version, then CI's answer on the newest commit that is no release commit (`watchCi` in `ship/watch.js`); with none, CI's answer, then the close with the work commit's sha;
+    - on any other branch, a stage before `merge` ends there with `ship: a branch push runs no CI the ship waits for; the merge stage waits for its PR`, exit 0, nothing closed; at `merge` and later, the merge (`ship/merge.js`), then the close;
+    - at `release` and later, each version CI owes released and its `afterRelease` hooks run (`releaseAll` in `ship/releases.js`), then the ship's grant ended (`endShipGrant`);
+    - at `publish` and later, the publish (`ship/publish.js`); at `deploy`, the deploy (`ship/deploy.js`).
+  - Every stage's write runs between its own hooks, keyed in the progress file by the sha or version it is for:
+    - a failing `before<Stage>` is `ship: a before<Stage> hook failed; nothing was <committed|pushed|merged|written|published|deployed>`, exit 1, the write never run;
+    - a failing `after<Stage>` is `ship: <what> stands; an after<Stage> hook failed`, exit 1, `<what>` naming it (`the commit <sha7>`, `the push of <sha7> to origin/<branch>`, `the merge of #<n>`, `the publish of <n> packages`, `the deploy`).
+    - A stage that writes nothing fires neither: no change to commit, a branch origin already holds, a merge on the default branch, versions npm already has, a repo with no `deploy` or `release` script (`ship: no deploy or release script, so nothing was deployed`).
+    - A rerun retries an `after` hook the progress file records failed, even where the stage now writes nothing.
+  - CI not green is `ship: CI did not answer green for <sha7> (the watch exited <code>), so no later stage ran`, exit 1.
+  - Exits: 0 done, 1 a stop, 2 usage, 5 a ship already running here.
+- `ship/preflight.js`:
+  - `preflight(root, inputs, plan, say)` runs every check that needs no root test, before any write; the first failure stops the ship, exit 1.
+  - Only where git's hooks judge (`judges`, from `judged` in `githooks/judge.js`: a Claude session in an opted-in repo), for a work commit to make, commit-msg's four message rulings on the stdin message: the commit gate's, commit-language's, commit-attribution's and release-taken's `taken` (`messageRulings`).
+    - The gate reads the files the commit will carry, not the index as it stands, since the scope is staged later: what the index holds now and the working diff under the scope (`scopeFiles` in `ship/commit.js`).
+    - A deny prints its line, then `ship: the commit message is refused, so nothing was written`.
+  - The proof the commit takes: whether the scope leaves the index equal to the disk (`scopeWhole` in `ship/commit.js`), so the commit runs the root `npm test`, else `workkit prove` on the staged subset.
+  - For a release commit to make, the release step's dry run (`releaseFiles` with `dryRun`, `--keep` and the message's `Fixes` issues as the work commit's pending links).
+    - Then, only where git's hooks judge (`judges`), the same four rulings on its message, `chore(release): <x.y.z>`, against the tree as the release bumps it (`releasedFacts`): `taken` is the version check against npm and GitHub (`safety:release-taken`'s ruling). A deny prints its line, then `ship: the release commit chore(release): <x.y.z> is refused, so nothing was written`.
+  - For a release wait, the caller check (`callerLine` in `ship/releases.js`).
+  - Only where git's hooks judge, the owner's word for each stage still to write: `stageCovered(stage, held, issues)` over the words the session's ship pass holds for the repo (`passWords`; no pass lets it through, as `safety:ship-guard` does), else an `agent:ok` on every issue the message's `Fixes` lines name, read once (`ghIssues`).
+    - A stage no word covers is `ship: the owner's word does not cover <stage>: say <word>` (`COVERED_BY` in `ship/stages.js`); an issue gh could not read is its own line, `ship: could not read issue #N (<why>), so its agent:ok label could not be checked`.
+    - It spends nothing: git's hooks still spend the words at each commit and push.
+- `ship/progress.js`:
+  - `.workkit/state/ship.json` (`PROGRESS`): `{ inputs, steps: { <step>: <sha|version|true> }, hooks: { "<event>@<sha|version>": "done"|"failed" } }`, written whole at each change.
+  - A run whose inputs match the file's in all but the stage resumes it (`loadProgress`); any other run starts a fresh one.
+  - Where the file and the world disagree, the world wins: each stage asks the world first (a commit at HEAD, a branch origin holds, a release GitHub has, a version npm has).
+  - `fire` runs an event's hooks (`runHooks`) and records the result; `failedBefore` and `doneBefore` read it. The commit leaves the file out (`ship/commit.js`).
+- `ship/merge.js`:
+  - `defaultBranch(root)`: GitHub's answer, else `origin/HEAD`'s, else the one `git ls-remote --symref origin HEAD` names; null for none.
+  - `landed(root, base)`: whether HEAD already sits in origin's default branch, origin fetched first.
+  - `workLines(root, base)`: the merge's title, the subject of the branch's newest commit that is no release commit, and its body, one `Fixes #N` line for each issue the branch's commits close.
+  - `openPr`: the branch's open pull request (`PR #<n> is open for <branch>: <url>`), else one opened with `gh pr create` (`opened PR #<n>: <url>`); a failure is one line, exit 1.
+  - `mergePr`: `gh pr merge <n> --merge --delete-branch --subject <title> --body <body>`, a merge commit, never a squash, so the shas the CHANGELOG's links name land as they are; a branch the merge leaves is said.
+  - `followMerge`: a cloud session fast-forwards its own branch to the default branch (`git pull --ff-only origin <base>`); a machine checks the default branch out and pulls it.
+  - `gh` is called by name, so in a cloud session the shim serves each `pr` call over REST (`identity/rest-pr.js`).
 - `ship/release.js`:
   - It sets `version` in every version file carrying one; a file with no version is left alone.
     - `package.json`, every workspace package's `package.json` at the old version, and their `package-lock.json` spots move through one npm call.
@@ -1824,184 +1920,106 @@
     - An entry links to the commits whose `Fixes #N` closes its issue.
     - With none, it links to the commit that wrote its `[Unreleased]` line (`commitsByLine`, a `git blame -M` of the working tree): the commit a code-only item's code rode.
       - That link needs the owner's pass: the release reads the issue's stage as the commit gate does, every such issue in one issues read (`ghIssues` asking `url,state,labels`, through `issueStage`), which must be closed or `status:complete` (`unpassedOf` in `hooks/mods/proof.js`, the pass rule's one home, beside `issueStage`).
-      - An issue the read did not answer refuses the release: `release: reading #N's stage: gh api graphql failed: <why>; nothing was written.`
+      - An issue the read did not answer refuses the release: `ship: reading #N's stage: gh api graphql failed: <why>; nothing was written.`
     - A `--keep` entry takes no such link; its link waits for the release that moves it.
   - Then it moves every `[Unreleased]` entry whose issue is not in `--keep` under a new `## [x.y.z] - <today>` section.
     - The section sits directly below the emptied heading.
     - Categories are kept, and an emptied one dropped.
-  - The command: `workkit ship release <x.y.z> [--keep N,M] [--dir <root>] [--dry-run]`.
-  - It prints `released x.y.z (<each file bumped>): N entries moved, M kept under [Unreleased]`.
-  - Under `--dry-run`, writing nothing, it prints `dry run: would release x.y.z (<each file bumped>): N entries to move, M kept under [Unreleased]`.
+  - It is a library of the ship program: `releaseFiles(root, { version, keep, dryRun, date, pending, before }, say)`, the release made, its refusal or its warnings said through `say`, answering `{ outcome, files, undo }` (`written`, `refused`, or `held` when `before` answered non-zero).
+    - `undo` puts back the bytes of each file it snapshotted before the write; `ship.js` calls it when git refuses the release commit. After a dry run, a refusal or a hold it puts back nothing.
+  - It prints through the ship's `say`, so each of its lines opens `ship:`: `ship: released x.y.z (<each file bumped>): N entries moved, M kept under [Unreleased]`.
+  - The ship's preflight runs it with `dryRun`, writing nothing: `ship: dry run: would release x.y.z (<each file bumped>): N entries to move, M kept under [Unreleased]`; `pending` names the issues the work commit, not made yet, will close.
   - It names on stderr any `--keep` number matching no entry.
-  - It refuses with one `release:` line, writing nothing, on any of these:
+  - It refuses with one `ship:` line, writing nothing, on any of these:
     - a non-semver or unchanged version;
     - neither file carrying a version;
     - no `[Unreleased]` heading;
     - a release that would move nothing;
     - a stray line among the entries;
-    - a moved entry with no closing commit and no committed line, each one named: `release: #N has no closing commit in <range> and no committed [Unreleased] line to link: commit the entry with its code, or add a "Fixes #N" trailer; nothing was written.`;
-    - an entry linked by its line whose issue is not passed, each named with its stage: `release: #N is at status:qa: an entry linked by the commit that wrote its line needs its issue passed: pass it or add --keep N; nothing was written.`;
-    - a stage gh cannot read: `release: reading #N's stage: <gh's failure>; nothing was written.`;
+    - a moved entry with no closing commit and no committed line, each one named: `ship: #N has no closing commit in <range> and no committed [Unreleased] line to link: commit the entry with its code, or add a "Fixes #N" trailer; nothing was written.`;
+    - an entry linked by its line whose issue is not passed, each named with its stage: `ship: #N is at status:qa: an entry linked by the commit that wrote its line needs its issue passed: pass it or add --keep N; nothing was written.`;
+    - a stage gh cannot read: `ship: reading #N's stage: <gh's failure>; nothing was written.`;
     - a CHANGELOG.md git cannot blame;
-    - a pending caller (`ship/caller.js`'s `callerPending`: a changed, staged or untracked `workkit-checks.yml`), under `--dry-run` too: `release: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
-  - Once every check passes, and before the first write (npm's bump), it runs the repo's beforeRelease hooks (`ship/hooks.js`) with the version it was given.
-    - They are read from the git top level and run there, a `--dir` inside a workspace package included.
-    - `--dry-run`, or a check that refused, runs none.
-    - One failing is `release: a beforeRelease hook failed; nothing was written.`, exit 1.
-  - It never commits, tags or pushes.
-  - It also exports `treeVersion(root)`, the one read of a tree's version: the first of `VERSION_FILES` carrying one, when it is semver (`isSemver` in `ship/semver.js`), else null; `publish.js`, `deploy.js` and `consumers.js` read it, so a tree at `next` ships with no version.
+    - a pending caller (`ship/caller.js`'s `callerPending`: a changed, staged or untracked `workkit-checks.yml`), under `--dry-run` too: `ship: changes to .github/workflows/workkit-checks.yml are not committed; commit the caller before the release commit; nothing was written.`
+  - Once every check passes, and before the first write (npm's bump), it runs `before`, the ship's beforeRelease hooks with the version.
+    - A dry run, or a check that refused, runs none.
+    - One failing writes nothing, and the ship says `ship: a beforeRelease hook failed; nothing was written`.
+  - It never commits, tags or pushes: the ship commits the files it answers.
+  - It also exports `treeVersion(root)`, the one read of a tree's version: the first of `VERSION_FILES` carrying one, when it is semver (`isSemver` in `ship/semver.js`), else null; the ship's publish and deploy read it, so a tree at `next` ships with no version.
 - `ship/plan.js`:
-  - The command: `workkit ship plan [--dir <root>]`. It publishes nothing.
+  - The command: `workkit ship plan [--dir <root>]`. It publishes nothing, fires no hook, and prints one line per package:
+    - `publish <name> <version> <scoped|unscoped>`, in order: each after the packages it depends on (`dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`), so an exact internal pin is already on the registry;
+    - `skip <name> <version> <reason>`: `private` (`private: true`), `private absent` (no key, never opted in) or `no publish signal` (no `files` or `publishConfig`).
+  - A repo with no `workspaces` is one package. A workspaces monorepo publishes its workspace packages (their own `package.json` files, a literal folder or `dir/*`), never its root, whose `private: true` is expected there.
+  - A `dir/*` matching no package prints a `publish-plan:` stderr line, and the plan stands (exit 0).
+  - It refuses (non-zero, one `publish-plan:` line, nothing published) an unexpandable workspace pattern, a dependency cycle, or a workspace package it cannot read whole: no `package.json`, name or version, a non-semver version, or two packages with one name.
   - It is the library `release.js`, `publish.js` and `lib/workspaces.js` require.
     - It gives the first two how they name npm's end: `npmEnd`, `lib/say.js`'s `endOf` after `npm`.
     - It passes on `lib/expand-workspaces.js`'s `expandWorkspaces` and `PlanError` for `release.js`.
     - For `lib/workspaces.js` it gives `readJson` and `depNamesOf` (the dependency fields, `optionalDependencies` among them).
     - `safety:release-taken` (`hooks/mods/release-taken.js`) imports `skipReason`, the rule for which packages publish.
-  - Its lines and refusals speak as `publish-plan:`.
+  - `report(root, say, print)` makes the plan and prints it: the refusal and the notes through `say`, each `publish` and `skip` line through `print`.
+    - The command passes stderr and stdout, so its refusals and notes speak as `publish-plan:` and its plan lines go bare to stdout.
+    - The ship's publish passes its `say` for both, so every line opens `ship:`.
 - `ship/publish.js`:
   - It publishes what HEAD holds, never work the commit left out.
     - A folder equal to HEAD (no tracked file changed, staged or not, and no untracked file git does not ignore), or a root in no git repository, publishes in place.
     - A folder that differs makes one detached worktree of HEAD in a new run folder (`proofDir` in `lib/proof-dir.js`), checked out and filled with the repo's gitignored files as `prove.js` fills its copy (`checkOut` and `fillIgnored` in `lib/tree-copy.js`).
       - Those files (a build output, `node_modules`) come from the folder, so a build output no publish script rebuilds is the folder's, not HEAD's.
       - The filled copy's tree must still be HEAD's (`treeId` against `indexTreeId` of the copy, `lib/tree-hash.js`); a file HEAD's ignore rules do not ignore, filled by the folder's, refuses it.
-    - It prints `publish-plan: the folder differs from HEAD (<N> paths), so this publishes from a copy of <sha7>.` on stderr (`1 path` for one), then runs the plan, the npm check and every publish there; a `--dir` workspace package maps to its own path inside the copy.
-    - The copy and its run folder are removed on every return, a failed publish included; a worktree git still lists after the removal prints `publish-plan: git still lists the removed worktree <copy> (run git -C <root> worktree prune)` (`removeRun`).
-    - A link in them that will not unlink keeps the run folder, removing nothing, and prints `publish-plan: could not unlink <path> in the copy (<code>); <run folder> is kept` on stderr; the exit code stays the publish's.
-    - A copy it cannot make or fill exits 1 with `publish-plan: could not make a copy of <sha7> to publish from (<why>); nothing was published.`, never falling back to the folder.
-  - It prints the plan `plan.js` prints, then publishes it in order from the root.
-  - It asks npm first whether each version is already out: a `skipped` line, and the run goes on.
+    - It prints `ship: the folder differs from HEAD (<N> paths), so this publishes from a copy of <sha7>.` on stderr (`1 path` for one), then runs the plan, the npm check and every publish there.
+    - The copy and its run folder are removed on every return, a failed publish included; a worktree git still lists after the removal prints `ship: git still lists the removed worktree <copy> (run git -C <root> worktree prune)` (`removeRun`).
+    - A link in them that will not unlink keeps the run folder, removing nothing, and prints `ship: could not unlink <path> in the copy (<code>); <run folder> is kept` on stderr; the exit code stays the publish's.
+    - A copy it cannot make or fill exits 1 with `ship: could not make a copy of <sha7> to publish from (<why>); nothing was published.`, never falling back to the folder.
+  - It is a library of the ship program, `publishTree(root, { before, after }, say)`, answering `{ code, published }`; it prints through the ship's `say`, the plan's lines included, so each of its lines opens `ship:`.
+  - It says the plan through `say` (`report` in `plan.js`), then publishes it in order from the root: `npm publish`, `--workspace=<name>` in a workspaces repo, `--access public` when scoped.
+  - It asks npm first whether each version is already out: a `skipped` line, and the run goes on; every package already out is `ship: nothing to publish: every package is already on npm at its version`.
   - It stops at the first failed publish, naming what was and was not published.
-  - Right before its first `npm publish` (the first package npm lacks) it runs the beforePublish hooks (`ship/hooks.js`) of the repo `--dir` sits in, once per run.
-    - One failing prints `publish-plan: a beforePublish hook failed; nothing was published.` and exits 1.
-    - Every package already on npm, no `publish` line, or a refused plan runs none.
-  - A run that published at least one package and exits 0 then runs its afterPublish hooks.
-    - One failing prints `publish-plan: <N> published; an afterPublish hook failed.` and exits 1.
-  - A run that publishes nothing, or fails, runs no afterPublish hook.
-  - Both are read from the git top level, so a run from a workspace package folder reads the root's `.workkit/settings.json`, and run at the real repo root, a publish from a copy included.
-    - Their `WORKKIT_VERSION` is the version of the tree it publishes, the copy's when it publishes from one (`treeVersion` in `release.js`).
+  - Right before its first `npm publish` (the first package npm lacks) it runs `before`, the ship's beforePublish hooks, once per run; every package already on npm, no `publish` line, or a refused plan runs none.
+  - A run that published at least one package then runs `after`, the afterPublish hooks; a run that publishes nothing, or fails, runs none.
+    - The ship runs both from the real repo root, a publish from a copy included, their `WORKKIT_VERSION` the tree's (`treeVersion` in `release.js`).
   - It never runs `prepare`.
-- `ship/cut.js`:
-  - It runs from inside the repo, at its root (`repoRoot` in `lib/git.js`).
+- `ship/releases.js`:
   - The repo's `workkit-checks.yml` `release` job (`release.yml`, `.github/scripts/ci-release.js`) makes `v<x.y.z>` when the release commit reaches the default branch.
     - That is the same on a machine and in a cloud session, and in the kit's own repo as in any other.
-  - The cut first checks that `.github/workflows/workkit-checks.yml` (`CALLER`) at HEAD, the file CI ran, holds a top-level job named `release` (`ship/caller.js`).
-    - The disk is read only to choose the line when HEAD's has none.
-  - Then it checks that the CHANGELOG has an `[x.y.z]` section with entries.
-  - Then it waits for `gh release view v<x.y.z>` to answer, and runs the repo's afterRelease hooks (`ship/hooks.js`).
-  - A release already there answers at once.
-  - Only gh's "release not found" keeps it waiting (`isReleased`).
-    - Any other `gh release view` failure (auth, network, API) throws `ReleaseViewError` and ends the cut at once, exit 1, no hook run.
-    - The line is `ship-cut: gh release view v<x.y.z> failed: <gh's first stderr line>`.
-    - CI's scan says the same as `ci-release:`.
-  - Before any wait, a version with no `chore(release): <x.y.z>` commit and no release yet stops the cut, exit 1, no hook run.
-    - The line is `ship-cut: v<x.y.z> has no release commit; nothing for CI to release`.
-    - One released before it had a release commit still runs its hooks.
-  - The wait asks every `WORKKIT_CUT_RELEASE_POLL` seconds (10), for `WORKKIT_CUT_RELEASE_TIMEOUT` seconds in all (600, the `<n>` of its failure line); a value that is not a finite number of 0 or more counts as unset (`nonNegativeOf` in `lib/bounded.js`).
-    - Every version of the cut shares that one budget.
-  - It first waits for every earlier version with a release commit but no release.
-    - It walks down from the newest earlier one to the first released. None released waits for nothing.
-    - It passes over one whose release commit carries the `Release: none` trailer a `no release` ship leaves.
-    - It waits for them oldest first, each followed by its hooks.
-    - Each wait comes after `ship-cut: v<x.y.z> has a release commit but no release; waiting for CI to release it at <sha7>`.
-    - An earlier one with no CHANGELOG section, a wait that ends with no release, or a failed hook stops the cut there with its line.
-  - A cut that exits 0 ends the ship's grant for its repo (`docs/hooks.md` § `safety:owner-pass`): `endShip` through `editPass` on the ship pass of the session in `CLAUDE_CODE_SESSION_ID`, with the root `main` resolved once, the spelling the judge gives `safety:ship-guard`.
-    - No session id, or no pass file, writes nothing.
-    - A pass that reads and cannot be written is `ship-cut: the release is out, but the ship's grant for <root> could not be ended in <file>: <why>`, and the cut still exits 0.
-  - It also exports what CI reads:
-    - `sectionBody`: the CHANGELOG's `[x.y.z]` section, from its heading to its last entry;
-    - `sectionBody` finds it through `changelog/lint.js`'s `parseEntries` and `sectionHeadingAt`, the heading walk `ship/release.js` shares;
-    - `noSection`;
-    - `missingBefore(root, commits, version)`: the walk above, which CI runs too, so the two release the same versions;
-    - `isReleased` and its `ReleaseViewError`.
+  - `callerLine(root, carried)`, the caller check the ship's preflight runs before a release wait: whether `.github/workflows/workkit-checks.yml` (`CALLER`) at HEAD, the file CI ran, holds a top-level job named `release` (`ship/caller.js`), or null when it does.
+    - A work commit still to come that carries the caller counts as HEAD's; the disk is read only to choose the line.
+    - None at HEAD nor on disk (or no file): `ship: .github/workflows/workkit-checks.yml has no release job; run the standards heal (workkit heal) and commit the caller`.
+    - None at HEAD but one on disk: `ship: .github/workflows/workkit-checks.yml has a release job on disk but not in the last commit; commit the caller and push it, then run the ship again`.
+  - `releaseAll(root, version, afterRelease)`, the ship's release stage: it waits for `gh release view v<x.y.z>` to answer, then runs `afterRelease`, the version's afterRelease hooks.
+    - A version whose own release commit carries `Release: none` waits for nothing and fires nothing: `ship: the chore(release): <x.y.z> commit carries Release: none, so there is no v<x.y.z> to wait for and no hook ran`.
+    - A version with no `chore(release): <x.y.z>` commit and no release yet stops it, no hook run: `ship: v<x.y.z> has no release commit; nothing for CI to release`. One released before it had a release commit still runs its hooks.
+    - A version with no `[x.y.z]` CHANGELOG section with entries stops it with its line.
+    - A release already there answers at once. Only gh's "release not found" keeps it waiting (`isReleased`).
+      - Any other `gh release view` failure (auth, network, API) throws `ReleaseViewError` and ends it at once, no hook run: `ship: gh release view v<x.y.z> failed: <gh's first stderr line>`. CI's scan says the same as `ci-release:`.
+    - It first waits for every earlier version with a release commit but no release (`missingBefore`), oldest first, each followed by its own afterRelease hooks with its own version.
+      - It walks down from the newest earlier one to the first released, passing over one whose release commit carries `Release: none`. None released waits for nothing.
+      - Each wait comes after `ship: v<x.y.z> has a release commit but no release; waiting for CI to release it at <sha7>`.
+    - The wait asks every `WORKKIT_RELEASE_POLL` seconds (10), for `WORKKIT_RELEASE_TIMEOUT` seconds in all (600, the `<n>` of its failure line), every version of the ship sharing that one budget (`releaseWait`); a value that is not a finite number of 0 or more counts as unset (`nonNegativeOf` in `lib/bounded.js`).
+    - No release within the wait is `ship: no release v<x.y.z> after <n>s; check the release job: <url>`, no hook run; the url is HEAD's caller run (`gh run list --commit <sha> --workflow workkit-checks.yml`), else the repo's Actions page.
+    - A hook failing is `ship: v<x.y.z> was released; an afterRelease hook failed`, the release standing.
+    - The ship skips a version whose afterRelease hooks its progress file records done, so a rerun runs only what never passed.
+  - `endShipGrant(root)` ends the ship's grant for its repo (`docs/hooks.md` § `safety:owner-pass`): `endShip` through `editPass` on the ship pass of the session in `CLAUDE_CODE_SESSION_ID`.
+    - No session id, or no pass file, writes nothing; a pass that cannot be written is `ship: the ship's grant for <root> could not be ended: <why>`, and the ship goes on.
+  - It also exports what CI reads, so the two release the same versions with the same notes:
+    - `sectionBody`: the CHANGELOG's `[x.y.z]` section, from its heading to its last entry, found through `changelog/lint.js`'s `parseEntries` and `sectionHeadingAt`, the heading walk `ship/release.js` shares;
+    - `noSection`, `missingBefore(root, commits, version)`, `isReleased` and its `ReleaseViewError`.
   - The release commits both read come from `ship/release-commits.js`.
-  - Its own lines are `ship-cut:` on stderr:
-    - a version that is not semver, or none, is the usage line, exit 2;
-    - a version whose own release commit carries `Release: none` is exit 0, no wait and no hook;
-    - that line is `ship-cut: the chore(release): <x.y.z> commit carries Release: none, so there is no v<x.y.z> to wait for and no hook ran`;
-    - no `release` job at HEAD nor on disk (or no file) is `ship-cut: .github/workflows/workkit-checks.yml has no release job; run the standards heal (workkit heal) and commit the caller`, exit 1;
-    - no `release` job at HEAD but one on disk is `ship-cut: .github/workflows/workkit-checks.yml has a release job on disk but not in the last commit; commit the caller and push it, then run the cut again`, exit 1;
-    - both come before the wait and before any `gh` call;
-    - a repo with no HEAD commit has no caller at HEAD, so it gets one of the two caller lines above;
-    - no `[x.y.z]` section with entries or a folder outside a repo is one line, exit 1;
-    - no release within the wait is `ship-cut: no release v<x.y.z> after <n>s; check the release job: <url>`, exit 1, no hook run;
-    - that url is HEAD's caller run (`gh run list --commit <sha> --workflow workkit-checks.yml`, the base name of `CALLER`), else the repo's Actions page;
-    - a hook failing prints `ship-cut: v<x.y.z> was released; an afterRelease hook failed`, exit 1, the release standing.
 - `ship/release-commits.js`:
-  - `releaseCommits(root, revs)`: the release commits the revisions reach (HEAD's history by default), newest first, one per version, read by `ship/cut.js` and `.github/scripts/ci-release.js`.
+  - `releaseCommits(root, revs)`: the release commits the revisions reach (HEAD's history by default), newest first, one per version, read by `ship/releases.js`, `ship/ship.js` and `.github/scripts/ci-release.js`.
     - Each such commit has a subject exactly `chore(release): <x.y.z>`, and is marked when it carries `Release: none`.
     - A git log that fails throws, which a repo with a HEAD never should.
-  - `previousTag(root, version)`: `v<x.y.z>` of the newest release commit in HEAD's history below `version` with no `Release: none`, else null (a first release, or a repo with no commit); each ship hook's `WORKKIT_PREVIOUS_TAG`.
-  - It sits apart from `cut.js` because `cut.js` requires `ship/hooks.js`, which needs the walk.
-- `ship/consumers.js`:
-  - The command: `workkit ship consumers`, from inside the repo, run as an `afterRelease` entry (`docs/project-state.md` § The model, the `hooks` bullet).
-  - It prints one block on stdout, in four parts:
-    - a `ship-consumers: <owner/name> v<x.y.z>.` heading naming the repo the cut released (`WORKKIT_REPO`, set by `ship/hooks.js`, else the origin's GitHub owner/name, `repoSlug`, else its root; never the upstream, someone else's repo in a fork clone) and the released version, saying the block is for the manager and the ship worker passes it on whole and acts on none of it;
-      - the version is `WORKKIT_VERSION` (set by `ship/hooks.js`), else the tree's (`treeVersion` in `release.js`), so a cut that catches up earlier versions prints each one's own;
-    - `Entries of v<x.y.z>:` and that version's CHANGELOG section whole (`sectionBody` in `cut.js`), or `CHANGELOG.md has no [<x.y.z>] section with entries.` (`noEntries` in `cut.js`, the part `noSection` builds on);
-    - `The other repos:` and one `- <root>` line for each other opted-in repo on this machine's roster (`rosterRoots` in `lib/settings.js`), the releasing repo left out by its roster key (`nativePath` of its root), or one line saying it names none, or that it does not parse;
-    - the manager's lines, in this order: `The manager: bring every repo above to v<x.y.z>.`, `The manager: for each entry that changes what a repo must do, check each repo and fix by hand what its next heal or setup does not.`, `The manager: name each repo's state in the ship summary.`;
-      - a checkout of the kit itself (`isKitCheckout`) adds a fourth, `The manager: bring every other machine that runs the kit to v<x.y.z>.`, since no step brings another machine's kit to a release;
-      - dotfiles' `commands/scripts/consumers.js` prints the same shape for its machines.
-  - It changes nothing and exits 0 whatever it finds, a folder outside a repo included, so it never fails a released ship.
+  - `previousTag(root, version)`: `v<x.y.z>` of the newest release commit in HEAD's history below `version` with no `Release: none`, else null (a first release, or a repo with no commit); each hook's `WORKKIT_PREVIOUS_TAG`.
+  - It sits apart so `lib/hooks.js` reads `previousTag` without loading the ship's release wait.
 - `ship/deploy.js`:
-  - It runs `npm run deploy` when the root `package.json` has `scripts.deploy`.
-  - Else it runs `npm run release` when it has only `scripts.release`.
-  - It runs through `lib/run.js`'s `spawnSync`, output passed through.
-  - Before the script it runs the repo's beforeDeploy hooks (`ship/hooks.js`), on exit 0 its afterDeploy hooks, each with the root's version (`treeVersion` in `release.js`).
-  - It asks nothing itself: the owner's yes is the ship skill's Step 6, and Claude Code's ask rule prompts at the call as well.
-  - Its own lines are `ship-deploy:` on stderr:
-    - neither script (or no `package.json`) is `ship-deploy: no deploy or release script`, exit 0, no hook run;
-    - a beforeDeploy hook failing is `ship-deploy: a beforeDeploy hook failed, so nothing was deployed`, exit 1, the script never run;
-    - the script failing is `ship-deploy: npm run <name> exited <code>`, exit 1, no afterDeploy hook run;
-    - a hook failing is `ship-deploy: the deploy ran; an afterDeploy hook failed`, exit 1.
-  - An argument is the usage line, exit 2.
-  - A `package.json` that does not parse, or a folder outside a repo, is one line, exit 1.
-- `ship/hooks.js`:
-  - `EVENTS`, the nine ship events in order (`beforeRelease`, `afterRelease`, `beforePublish`, `afterPublish`, `beforeDeploy`, `afterDeploy`, `afterCommit`, `afterPush`, `afterShip`), and `runHooks(root, event, version)`, which returns 0 or 1.
-    - Its callers, each at its event's place (`docs/project-state.md` § The model, the `hooks` bullet): `commit.js` (`afterCommit`), `push.js` (`afterPush`), `release.js` (`beforeRelease`), `cut.js` (`afterRelease`), `publish.js` (`beforePublish`, `afterPublish`), `deploy.js` (`beforeDeploy`, `afterDeploy`) and `end.js` (`afterShip`).
-    - A before-hook failing leaves its step undone, an after-hook failing leaves it standing, and the verb exits 1 on its own line:
-      - `ship-commit: <sha> was committed; an afterCommit hook failed`;
-      - `ship-push: <full sha> was pushed to origin/<branch>; an afterPush hook failed`, the verb's last line, so it still names what it pushed;
-      - `release: a beforeRelease hook failed; nothing was written.`;
-      - `publish-plan: a beforePublish hook failed; nothing was published.`;
-      - `ship-deploy: a beforeDeploy hook failed, so nothing was deployed`;
-      - `ship-end: an afterShip hook failed`.
-  - `hookEnv(root, event, version)` is each hook's environment: this process's, every outer value of the five dropped first, then each with a value set, one with none left unset:
-    - `WORKKIT_EVENT`, the event;
-    - `WORKKIT_REPO`, the `owner/name` of a GitHub origin (`repoSlug` in `changelog/changelog-links.js`);
-    - `WORKKIT_VERSION`, the `version` the step ships: the release step's own, each version the cut releases (a catch-up cut's earlier versions each their own), the published tree's and the deployed root's (`treeVersion`), `workkit ship end`'s argument; none for `afterCommit` and `afterPush`;
-    - `WORKKIT_TAG`, `v<version>`, and `WORKKIT_PREVIOUS_TAG`, the tag before it (`previousTag` in `ship/release-commits.js`), both only with a version.
-    - A shallow clone (`isShallow` in `lib/git.js`) with a version and no previous tag found prints `ship-hooks: this clone is shallow, so WORKKIT_PREVIOUS_TAG is unset; git fetch --unshallow gives the hooks the full history` once per event.
-  - It reads the repo's merged settings (`settingsAt` in `lib/settings.js`).
-    - The layers: the kit's defaults, each event `[]`, then `~/.workkit/settings.json`, then the repo's tracked `.workkit/settings.json`.
-  - It also reads what that merge set aside (`faultsAt`, filtered by `faultsUnder`).
-  - It runs nothing unless the repo's own file says `"enabled": true`.
-    - A repo without it runs none silently, while no layer declares hooks for the event.
-    - A repo without `"enabled": true` whose merged settings declare hooks for the event prints a line, the command's own exit code standing.
-    - The line: `ship-hooks: <event>: hooks run only where .workkit/settings.json says "enabled": true`.
-  - The commands are `"hooks": { "<event>": [{ "command": "<shell command>", "local": true }] }`, `local` optional.
-    - Each runs through `bash -c` from the repo root, in order, its output passed through.
-    - Each comes after a `ship-hooks: <event> [i/n] <command>` line.
-    - Any language runs, since each is a shell command.
-  - An entry marked `"local": true` needs a machine.
-    - A cloud session (`CLAUDE_CODE_REMOTE=true`) runs none of it, and runs the entries after it.
-    - It prints `ship-hooks: <event> [i/n] <command> skipped: local only, this is a cloud session`.
-  - Every `ship-hooks:` line goes to stderr, so the command's stdout stays its own.
-  - An enabled repo with none for the event prints `ship-hooks: no <event> hooks`, 0.
-  - A command exiting non-zero prints `ship-hooks: <event> <command> exited <code>`, 1, the later ones not run.
-    - One ended by a signal prints `... did not finish (<signal>)`, 1 the same.
-    - One that could not start prints `... could not be run, <error code>`, 1 the same.
-  - These are one `ship-hooks:` line naming the fault, 1, nothing run:
-    - a repo file that does not parse;
-    - in an enabled repo, either of two shape faults:
-      - a `hooks` in any layer that is no object;
-      - a `hooks.<event>` of the wrong shape: not an array, an entry with no non-empty string `command`, or a `local` that is not `true` or `false`.
+  - A library of the ship program: `deployScript(root)`, `deploy` when the root `package.json` has `scripts.deploy`, else `release` when it has only `scripts.release`, else null; `runDeploy(root, name, say)`, `npm run <name>` at the root through `lib/run.js`'s `spawnSync`, output passed through.
+  - The ship's deploy stage runs it between the beforeDeploy and afterDeploy hooks, each with the root's version (`treeVersion` in `release.js`).
+    - Neither script (or no `package.json`) is `ship: no deploy or release script, so nothing was deployed`, exit 0, no hook run; a `package.json` that does not parse is one line, exit 1.
+    - The script failing is `ship: npm run <name> exited <code>`, exit 1, no afterDeploy hook run.
+  - It asks nothing itself: the owner's yes is the ship skill's Step 5, and Claude Code's ask rule on `workkit ship deploy` prompts at the call.
 - `ship/watch.js`:
-  - The command starts it as its child, as `supervise` and `watch` start; a Node below the floor gets the command's floor line, exit 1, before its usage is read.
-  - It expands a sha shorter than 40 characters to the full commit id, since `gh run list --commit` matches only that.
-    - It uses `git rev-parse --verify --quiet <sha>^{commit}` from the repo root.
-    - A full sha is used as given.
-  - Then it finds the sha's runs (`gh run list --commit`), each `gh` call started through `lib/run.js` and its JSON read in process.
+  - A library of the ship program: `watchCi(sha)`, CI's answer on one pushed commit by its full sha, since `gh run list --commit` matches only that; the ship waits on it before every stage after `push`.
+  - It finds the sha's runs (`gh run list --commit`), each `gh` call started through `lib/run.js` and its JSON read in process.
     - An empty list is asked again six times, ten seconds apart.
     - `WORKKIT_CI_WATCH_TRIES` and `WORKKIT_CI_WATCH_WAIT` override both, and bound a run's watches the same way (below).
   - With none, it may look for a PR, when some workflow's top-level `on:` names `pull_request`.
@@ -2017,9 +2035,7 @@
   - With no run after the retries:
     - 0 and `ci-watch: no CI configured for push`, when no workflow under the repo's `.github/workflows/` names `push` in its top-level `on:` (`listensTo` in `ship/triggers.js`);
     - 3 and `ci-watch: run not queued yet for <sha>`, when one does.
-  - A usage error is 2.
-    - So is a short sha the clone cannot resolve, with a line on stderr before any `gh` call.
-    - That line is `ci-watch: <sha> is not a commit this clone knows; fetch it or pass the full sha`.
+  - A body started with anything but `--watch-body <full sha>` is its usage line, 2.
   - gh failing is 4 with the line:
     - a `gh run list` that failed or answered no run list (an answer that is not a JSON list is gh failing, never an empty list);
     - a `gh pr list` that failed (`ci-watch: gh pr list --head <branch> failed: <its first error line>`);
@@ -2164,7 +2180,7 @@ node workflow/workkit.js setup
 | `workkit watch [--end] [suite\|run\|<pid>]` | `watch.js`, under a node at the kit's floor: the call attached again to the live run, the suite's before the supervised one before the one narrowed run, or the one named (a narrowed run by its pid); `--end` asks the supervisor to end it, and with several runs live and no name it refuses, exit 2 |
 | `workkit public intake` · `mirror <N>... \| --all` · `close <version> <N>...` | the public pairing, run from the private repo: `public/intake.js`, `public/mirror.js`, `public/close.js` (the `public/` row above); the triage drain runs the intake, `workflow:public-mirror` and the daily heal the mirror, the ship's close step the close |
 | `workkit issue comment <owner/name> <N>` · `create <owner/name> --title <title> [--label <labels>]` · `edit <owner/name> <N>... [--add-label] [--remove-label] [--body]` · `close <owner/name> <N> [--reason] [--duplicate-of <M>]` · `transfer <owner/name> <N> <owner/name>` · `ask <owner/name> <what>` | an issue write on another repo in reach, a new one on the owner's word: `issue/<verb>.js` |
-| `workkit ship items` · `commit` · `push` · `release <x.y.z> [--keep N,M]` · `watch <sha>` · `close <x.y.z\|sha> <N>...` · `cut <x.y.z>` · `consumers` · `plan` · `publish` · `deploy` · `end [<x.y.z>]` | the ship's steps, run by `workkit:ship`: `ship/<step>.js` each (their rows above); `consumers` runs as an afterRelease hook, `end` last |
+| `workkit ship commit` · `push` · `merge` · `release` · `publish` · `deploy` · `items` · `plan` | the ship, run by `workkit:ship`: bare or with a stage word, `ship/ship.js` through that stage (`publish` when none), the message on stdin (the `ship/ship.js` entry); `items` and `plan` read only, `ship/items.js` and `ship/plan.js` |
 | `workkit review covers` · `mark [full]` | the review tier and the review marker: `review/covers.js`, `review/mark.js`, under a node at the kit's floor |
 | `workkit triage mark` | the triage marker: `triage/mark.js`, under a node at the kit's floor |
 | `workkit batch show` · `add <issue>... [--batch <n>] [--name <words>] [--description <words>]` · `edit <n> [--name <words>] [--description <words>]` · `remove <issue>...` · `move <n> <place>` · `go <n>...` | the batch plan (`docs/hooks.md` § `workflow:batch`): `batch/<verb>.js` (their rows above), each bringing the plan up to GitHub first, each refused in a repo that has not opted in |
@@ -2173,13 +2189,12 @@ node workflow/workkit.js setup
 
 - **The commands that do work write a log**, one whole run per file, replaced by the next run (`lib/command-log.js`):
   - `setup` (every form), `update`, `doctor` and `publish` to `~/.workkit/logs/<command>.log`, since they may run outside any repo;
-  - `ship items`, `commit`, `push`, `release`, `close`, `cut`, `consumers`, `plan`, `publish`, `deploy` and `end` to `ship-<step>.log` (`ship-commit.log`, `ship-push.log`, `ship-close.log` among them), and `proof red` to `proof-red.log`, each placed as `logPathOf` places a log (`lib/run-paths.js`, `logs.dir`, [The two settings files](#the-two-settings-files)); outside a repo they write none;
-  - `ship watch` keeps its `ci.log`, and `test`, `prove` and `supervise` their own logs; every other command writes none.
+  - `ship items` and `ship plan` to `ship-items.log` and `ship-plan.log`, and `proof red` to `proof-red.log`, each placed as `logPathOf` places a log (`lib/run-paths.js`, `logs.dir`, [The two settings files](#the-two-settings-files)); outside a repo they write none;
+  - the ship keeps its own `ship.log` and its CI wait `ci.log`, and `test`, `prove` and `supervise` their own logs; every other command writes none.
   - A file holds stdout and stderr as plain text, no color code and no spinner frame, and ends `workkit <command>: exit <code>`.
   - The call shows what it shows without the log: the same color and spinner, the same questions answered from its stdin, its own exit code. The one exception is a `gh` call with no sign-in, which offers none under a logged command (the `lib/command-log.js` entry).
   - A command run as a step of a logged one in the same call (`setup`'s and `update`'s publish) writes no file of its own; its lines are in the outer log.
   - A step that shows a secret or signs in (the token mint, the GitHub sign-in) runs on the terminal device, or on the call's own streams between marks the logger keeps out of the log, and the log holds one line saying so in its place (`secretStep`).
-  - At a terminal `ship commit`, `ship push`, `ship release`, `ship end`, `ship publish`, `ship deploy` and `ship cut` keep the terminal for npm, the deploy script and the ship hooks, and their log holds that line and the closing line; away from one they are logged whole.
   - A log is moved into place when its run ends, so a call cut off before then has no log of that run to read.
 
 - `workkit setup --bot`:
@@ -2334,7 +2349,7 @@ node workflow/workkit.js setup
   - The caller reading them (`workkit update`) strips each one with `plain`, and re-says it under its own.
 - Three things print plain glyphless lines by design:
   - The kit's own hooks, whose output is context for an agent rather than a terminal.
-  - The engine's Node CLIs (`changelog/lint.js`, `changelog-links.js`, `release.js`, `cut.js`, `plan.js`, `publish.js`, `deploy.js`, `site-repos.js`), whose lines are read by CI, by a hook bounce or by the ship.
+  - The engine's Node CLIs and the ship's libraries (`changelog/lint.js`, `changelog-links.js`, `release.js`, `plan.js`, `publish.js`, `site-repos.js`), whose lines are read by CI, by a hook bounce or by the ship.
   - And the CHILDREN a command runs (`omega` under the tower, `npm` under the publish), which speak as themselves.
 
 ## The capture CLI
@@ -2444,13 +2459,16 @@ workkit note fix the tower poller
     - It is read over the global key of that name, and absent from both, or empty, it reads as the kit default, `.workkit/logs`.
     - A folder under `.workkit/` other than `logs` joins the closed list of that folder's top (`docs/project-state.md` § The model).
     - Where a log is written, and the line a bad value stops the command with, are the `lib/run-paths.js` entry's.
-  - An optional `"hooks": { "<event>": [{ "command": "<shell command>", "local": true }] }` declares the ship hooks for the nine ship events: `beforeRelease`, `afterRelease`, `beforePublish`, `afterPublish`, `beforeDeploy`, `afterDeploy`, `afterCommit`, `afterPush` and `afterShip`.
-    - `workkit ship commit`, `push`, `release`, `cut`, `publish`, `deploy` and `end` run them from the repo root, each at its event's place (`ship/hooks.js`).
+  - An optional `"hooks": { "<event>": [{ "command": "<shell command>", "local": true }] }` declares the repo's own commands for the kit's events: each write command's `before<Name>` and `after<Name>`, the ship stages' and CI's `beforeInstall` and `afterInstall` (`EVENTS`, the event table in `docs/project-state.md` § The model).
+    - It is read over the global key of that name, as every setting is; each event runs from the repo root through `runHooks` (the `lib/hooks.js` entry).
     - They run only where this file says `"enabled": true`.
-    - An entry's optional `"local": true` marks one that needs a machine, which a cloud session skips with its line (`ship/hooks.js`).
-  - The same shape under `"ciSetup"` and `"ciPostInstall"` is the repo's own CI setup, which the ship never runs.
-    - The kit's `ci.yml` runs each `ciSetup` entry on the runner before the dependency install, and each `ciPostInstall` entry after it and before the tests, skipping a `"local": true` one.
-    - Where: `.github/scripts/ci-hooks.js <event>`, through the one entry check in `ship/entries.js`.
+    - An entry's optional `"local": true` marks one that needs a machine, which a cloud session and CI skip with its line.
+    - The kit's `ci.yml` runs the `beforeInstall` hooks on the runner before the dependency install and the `afterInstall` hooks after it and before the tests (`.github/scripts/ci-hooks.js <event>`).
+    - This repo's own:
+      - `afterRelease` runs `node scripts/after-release.js` (`local`), which heals each other opted-in repo on this machine's roster (`rosterRoots`) through this checkout's `workflow/workkit.js`, reading `git status --porcelain` and each listed file's content before and after, so a rewrite of a file already dirty counts as a change.
+        - One `after-release: <path>: <state>` line per repo: `current`, `healed, N file(s) changed, uncommitted: they ride its next ship`, `needs attention (heal exit N)` and the heal's last 5 lines (heal exits 1 for an unfinished step as well as a failure), or `could not read its git status: <why>`, the next repo still tried.
+        - Then a closing line with the version, the `current`, `healed` and `needs attention` counts and what is left by hand; it exits 0 whatever each repo's state, and 1 with one line only when it runs outside a repo, the roster does not parse, or `WORKKIT_VERSION` is unset (it runs only as the afterRelease hook).
+      - `afterShip` runs `node scripts/after-ship.js` (`local`), which reruns `workkit setup` or `workkit publish` when a versioned ship's diff touched their surface.
   - An optional `"ci": { "windows": true }` runs the kit's `ci.yml` suite on `windows-latest` beside `ubuntu-latest` (`.github/scripts/ci-os.js`).
     - It is read off this file alone, on the runner (`repoOwnSettings`, `lib/settings.js`); absent, `null` or `false` is `ubuntu-latest` alone, the kit default.
     - Any other value fails the `scope` job with one line naming it, so the required `checks / test` fails.
@@ -2664,9 +2682,9 @@ workkit note fix the tower poller
         - A token handed to a publish that never landed is a token handed to a stale site.
     - Only `setup` does this, on the publish it just made: never `update --auto`, never `workkit publish` on its own.
     - A TERMINAL is not among the conditions: setup is a human's act or the SHIP's.
-      - A ship whose diff touched the setup surface runs `workkit setup` itself once the work commit's CI is green.
+      - A versioned ship of the kit whose diff touched the setup surface runs `workkit setup` through the kit repo's own `afterShip` hook (`scripts/after-ship.js`), after CI's green answer and the release.
       - So the handover happens on a piped run exactly as it does at a terminal.
-      - Every skip it prints rides the ship summary (`skills/ship/SKILL.md` Step 7).
+      - Every skip it prints is in the ship's log, `ship.log`, and rides the ship summary.
     - The ramification of handing a CLI login to a browser is stated where the token itself is documented: `tower/README.md`.
 
 14. **The clone's own heal**: `heal` in `home/install.js`, the home repo brought to the same standard every participating repo is brought to, by the same code.

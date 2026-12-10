@@ -127,7 +127,7 @@ describe('workkit-guard: a Write in a real repo', () => {
 });
 
 // The refusal's text after `writing <path>: `, the same for every workflow named workkit-*.
-const KIT_WORKFLOW = 'a workflow named workkit-* is workkit\'s, never an agent\'s edit, and workkit rewrites it; put the repo\'s own CI commands in hooks.ciSetup or hooks.ciPostInstall, and its Windows runs in ci.windows, in .workkit/settings.json.';
+const KIT_WORKFLOW = 'a workflow named workkit-* is workkit\'s, never an agent\'s edit, and workkit rewrites it; put the repo\'s own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.';
 
 describe('workkit-guard: a Write of a workflow named workkit-*', () => {
   test('.github/x/../workflows/workkit-checks.yml: refused, naming .github/workflows/workkit-checks.yml', async () => {
@@ -158,11 +158,11 @@ describe('workkit-guard: a Write of a workflow named workkit-*', () => {
 });
 
 describe('workkit-guard: the kit\'s log names', () => {
-  test('KIT_LOGS is the RUNS logs but the per-pid test.log, a ship-<verb>.log per logged ship verb, and proof-red.log', () => {
+  test('KIT_LOGS is the RUNS logs but the per-pid test.log, each logged ship verb\'s log (ship-items.log, ship-plan.log), and proof-red.log', () => {
     const fileOf = (name) => `${name.replace(/ /g, '-')}.log`;
     const runs = Object.values(RUNS).map((r) => r.log).filter((name) => name !== 'test.log');
-    const ship = commandVerbs('ship').map((verb) => logName(['ship', verb])).filter(Boolean).map(fileOf);
-    const wanted = [...runs, ...ship, fileOf(logName(['proof', 'red']))].sort();
+    const verbs = commandVerbs('ship').map((verb) => logName(['ship', verb])).filter(Boolean).map(fileOf);
+    const wanted = [...runs, ...verbs, fileOf(logName(['proof', 'red']))].sort();
     assert.deepStrictEqual([...mods('workkit-guard').KIT_LOGS].sort(), wanted);
   });
 

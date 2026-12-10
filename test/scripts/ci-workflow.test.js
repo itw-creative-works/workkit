@@ -311,7 +311,7 @@ describe('ci.yml: the scope, suite, test and changelog jobs', () => {
     assert.strictEqual(exprOf(lint.env.BASE_REF || ''), 'github.base_ref', 'its BASE_REF');
   });
 
-  test('the suite job: Configure git sets core.autocrlf false before the checkout, Long-form temp dir runs on Windows alone before the install, then Setup, Install, Post-install and Test, none gated on the scope answer', () => {
+  test('the suite job: Configure git sets core.autocrlf false before the checkout, Long-form temp dir runs on Windows alone before the install, then Before install, Install, After install and Test, none gated on the scope answer', () => {
     const steps = ciSteps('suite');
     const names = JSON.stringify(steps.map((s) => s.name || s.uses));
     const configure = steps.findIndex((s) => s.name === 'Configure git');
@@ -321,14 +321,14 @@ describe('ci.yml: the scope, suite, test and changelog jobs', () => {
     const temp = steps.findIndex((s) => s.name === 'Long-form temp dir');
     assert.ok(temp >= 0 && kitCalls(steps[temp]).some((c) => c.script === 'ci-env.js' && c.arg === 'temp'), `Long-form temp dir runs ci-env.js temp, got: ${names}`);
     assert.match(exprOf(steps[temp].if || ''), /windows/i, 'Long-form temp dir runs on Windows alone');
-    const order = ['Setup (hooks.ciSetup)', 'Install dependencies', 'Post-install (hooks.ciPostInstall)', 'Test'];
+    const order = ['Before install (hooks.beforeInstall)', 'Install dependencies', 'After install (hooks.afterInstall)', 'Test'];
     const at = order.map((name) => steps.findIndex((s) => s.name === name));
     assert.ok(at.every((i) => i >= 0), `each of ${order.join(', ')}, got: ${names}`);
     assert.ok(at.every((i, n) => n === 0 || at[n - 1] < i), `in that order, got steps ${at.join(', ')}`);
     assert.ok(temp < at[1], `the temp dir (step ${temp}) before Install dependencies (step ${at[1]})`);
     for (const i of at) assert.strictEqual(steps[i].if, null, `${steps[i].name}: no if:, the job's own holds the scope answer`);
-    assert.strictEqual(hooksEvent(steps[at[0]]), 'ciSetup', `Setup runs ci-hooks.js ciSetup, got: ${steps[at[0]].run}`);
-    assert.strictEqual(hooksEvent(steps[at[2]]), 'ciPostInstall', `Post-install runs ci-hooks.js ciPostInstall, got: ${steps[at[2]].run}`);
+    assert.strictEqual(hooksEvent(steps[at[0]]), 'beforeInstall', `Before install runs ci-hooks.js beforeInstall, got: ${steps[at[0]].run}`);
+    assert.strictEqual(hooksEvent(steps[at[2]]), 'afterInstall', `After install runs ci-hooks.js afterInstall, got: ${steps[at[2]].run}`);
   });
 
   test('the suite job\'s concurrency group holds matrix.os, so one run\'s legs never cancel each other', () => {
@@ -419,9 +419,9 @@ describe('ci.yml: the kit\'s scripts on the kit\'s Node, the repo on its own', (
     const repoNode = steps.findIndex((s) => isSetupNode(s) && (s.nodeVersion || '').includes(`steps.${steps[named].id}.outputs.`));
     assert.ok(repoNode >= 0, `a setup-node taking its version from steps.${steps[named].id}, got: ${JSON.stringify(steps)}`);
     const kitNode = steps.findIndex(isKitNode);
-    const setup = steps.findIndex((s) => s.name === 'Setup (hooks.ciSetup)');
+    const setup = steps.findIndex((s) => s.name === 'Before install (hooks.beforeInstall)');
     const install = steps.findIndex((s) => s.name === 'Install dependencies');
-    const order = [['the kit\'s lts/* setup', kitNode], ['the version step', named], ['the repo\'s setup-node', repoNode], ['Setup (hooks.ciSetup)', setup], ['Install dependencies', install]];
+    const order = [['the kit\'s lts/* setup', kitNode], ['the version step', named], ['the repo\'s setup-node', repoNode], ['Before install (hooks.beforeInstall)', setup], ['Install dependencies', install]];
     assert.ok(order.every(([, i], n) => i >= 0 && (n === 0 || order[n - 1][1] < i)), `in order: ${order.map(([what, i]) => `${what} ${i}`).join(', ')}`);
   });
 });

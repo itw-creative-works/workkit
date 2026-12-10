@@ -117,7 +117,7 @@
       - The call's record is dropped by the kit's own after-call event, whose order against another plugin's is not fixed, so a plugin that needs a call's start keeps its own record.
     - One is the owner passes, `markers/claude-<pass>-pass/<session>` (`passPath`), `findings`, `ship` and `repos`: the hooks module writes them through its pass program (§ `safety:owner-pass`).
     - Another is their stamp, `markers/claude-pass-stamp/<session>` (`passStampPath`): the count of the owner messages that wrote them, which the pass program writes and a give-back reads (§ `safety:owner-pass`).
-    - The `gh` shim's gate reads the repos and ship passes (§ `safety:reach-guard`) and reads and writes the findings pass (§ `safety:findings-guard`), git's hooks the ship pass (§ `safety:ship-guard`), and `workkit ship cut` writes it at a finished cut, each through `editPass`.
+    - The `gh` shim's gate reads the repos and ship passes (§ `safety:reach-guard`) and reads and writes the findings pass (§ `safety:findings-guard`), git's hooks the ship pass (§ `safety:ship-guard`), and the ship program reads it before any write and writes it once its release stage ends the grant, each through `editPass`.
     - Another is the batch home, `markers/claude-batch-home/<session>` (`batchHomePath`): the repo root of the session's project root and a newline, which `workkit batch` reads to find the session's plan from any folder (§ `workflow:batch`).
     - The last is the crew record, `markers/claude-crew-record/<session>` (`crewRecordPath`): one JSON line of the session's id, project root, transcript, model and effort (§ `workflow:crew`).
     - The tower lists the machine's live sessions from the crew records alone (`listSessions` in `tower/api/lib/sessions.js`), each read through the hook's own `crewRecordOf`.
@@ -153,8 +153,9 @@
   - `slugFromGhRepo`, beside it in both copies, reads a repo as gh takes one (`--repo`, `GH_REPO`): a bare `owner/repo` too, which a remote never is.
   - `ghDefaultRepo(remotes, hosts)`, beside them in both copies, is the repo a gh call naming none acts on (a named one is `slugFromGhRepo`'s), in gh's own order, over the folder's `git config --get-regexp ^remote\.`.
     - That is the remote whose `remote.<name>.gh-resolved` is set (`gh repo set-default` writes it; `base` means that remote's url, any other value is an `owner/repo`), else the first remote by name: `upstream`, `github`, `origin` (any letter case), then the rest in name order. So a fork clone with an `upstream` acts on upstream.
-    - Only a remote whose url's host is in `hosts` (any letter case) counts, as gh passes over a remote on a host it does not know; null counts every remote. The host is read from an `https://` or `ssh://` url or the SSH shorthand `host:path`, every `*.github.com` as `github.com`; a local path has none.
-      - When no remote is on a known host, every remote counts, as with null: an ssh alias such as `github-work`, which gh resolves through ssh and the kit cannot, keeps its repo, and where gh would refuse the call the answer only picks the token.
+    - Only a remote whose url's host is in `hosts` (any letter case) counts, as gh passes over a remote on a host it does not know; null counts every remote with a host. The host is read from an `https://` or `ssh://` url or the SSH shorthand `host:path`, every `*.github.com` as `github.com`.
+      - A local path has none, in any spelling (`/srv/x/owner/repo.git`, `file:///...`, `../repo`, `C:\x\repo.git`), so it never names a repo, under null hosts too: gh skips a remote with no host.
+      - When no remote is on a known host, every remote with a host counts, as with null: an ssh alias such as `github-work`, which gh resolves through ssh and the kit cannot, keeps its repo, and where gh would refuse the call the answer only picks the token.
     - `ghHostsOf(text, ghHost)`, beside them in both copies, is the hosts gh resolves remotes on, lowercased, once each: `GH_HOST` alone when set, since gh then takes only a remote on that host; else `github.com` and each top-level key of its `hosts.yml` text.
     - The I/O over them is `ghRepoSlug`, the repo gh acts on from a folder for a call naming none, `''` for none: `workflow/lib/repo.js` for the engine, `hooks/mods/optin.js` for the module.
       - Each reads the folder's remotes once, and gh's hosts file at `ghHostsPath(env, platform)` in `hooks/mods/optin.js`: in gh's config folder, `GH_CONFIG_DIR`, else `XDG_CONFIG_HOME/gh`, else on Windows `%AppData%/GitHub CLI`, else `~/.config/gh`.
@@ -162,7 +163,9 @@
     - The gh shim reads a call's repo by it; `safety:proof-guard`, `safety:findings-guard` and `placeLine` (`workflow:snapshot`, `workflow:public-mirror`, `workflow:batch`) count the repo it answers as the cwd's own through `callIsHere` in `hooks/mods/optin.js`; `workkit batch` reads a bare issue number by it when `GH_REPO` is unset.
     - `originless` (the commit gate's and commit-language's skip) and the full-suite hold read a repo with no remote it answers as outside the pipeline; `workflow:batch` gives a journal line naming no repo the repo it answers from the line's folder.
     - The roster search (`rosterPath`) reads each folder's origin alone: a rostered fork clone's upstream is someone else's repo.
-    - Both homes and the `$.workkit.ghRepo` noun method count the hosts `ghCountedHosts(hostsText, env)` in `hooks/mods/optin.js` answers: `ghHostsOf(hostsText, GH_HOST)`, the gh shim's host filter, or every host in a cloud session (`CLAUDE_CODE_REMOTE` is `true`), whose origin is its proxy's.
+    - Both homes and the `$.workkit.ghRepo` noun method count the hosts `ghCountedHosts(hostsText, env)` answers: `ghHostsOf(hostsText, GH_HOST)`, the gh shim's host filter, or every host in a cloud session (`CLAUDE_CODE_REMOTE` is `true`), whose origin is its proxy's.
+      - It lives in `hooks/mods/optin.js` for the module and the noun, and in `workflow/lib/repo.js` for the engine, shape for shape: change both together.
+      - The engine keeps its own copy because in a cloud session it loads nothing from `hooks/`: an engine-only copy has none beside it, so there it reads no hosts file either.
     - The noun answers `slugFromGhRepo(named)`, else `ghDefaultRepo` over those hosts. It reads no variable and no file, so its caller reads gh's hosts file at the path the noun's `ghHostsPath` answers (`ghHostsPath` above), `GH_HOST` and `CLAUDE_CODE_REMOTE`, and hands them in.
 - `nativePath` in `workflow/lib/platform.js`: the spelling of a path a person reads.
   - Git Bash hands a program `/d/a/x` where Windows and Node print `D:/a/x`.
@@ -200,7 +203,7 @@
   - `slug.js`: the slug rule `slugFromRemote`.
   - `changed.js`: the files a repo's working tree changed since a moment (`changedSince`), and the capture file's path `CAPTURE_PATH`.
   - `gh.js`: the `gh` calls, the issue view's argv `issueViewArgv`, `stageList`, the reach-guard's graphql node read `nodeRead` and its argv `nodeReadArgv`, the gh guards' `denyAfter` and `ghSkipped`, and `GH_TIMEOUT_MS`, the bound on one gh read: a hook's and a `workkit public` verb's issue view (`close`, `intake`, `mirror`), and an issues read.
-    - Beside it, the graphql issues read every reader of many issues of one repo shares: `workkit batch`'s catch-up (§ `workflow:batch`), `safety:commit-gate`'s checks 6 and 7, `safety:ship-guard`, `safety:proof-guard`, `safety:spec-guard`, and `workkit ship release` and `close`.
+    - Beside it, the graphql issues read every reader of many issues of one repo shares: `workkit batch`'s catch-up (§ `workflow:batch`), `safety:commit-gate`'s checks 6 and 7, `safety:ship-guard`, `safety:proof-guard`, `safety:spec-guard`, and the ship program's preflight, release commit and close.
       - Its argv `issuesReadArgv(numbers, fields, repo)`, `repo` '' (the folder's) when left out, as `issueViewArgv` takes it: one `gh api graphql` request, one aliased `issueOrPullRequest(number:)` per number (`i0`, `i1`...), so a pull request answers as `gh issue view` answers one.
         - Each alias asks the `fields` (`ISSUE_READ_FIELDS`: `state`, `labels`, `url`, `body`, `comments`, each list's first 100 as gh's view asks).
         - `ISSUE_READ_FIELDS` is the one table of the fields: each one's `select`, its GraphQL selection, beside its `rest`, the same answer made from REST's issue, which the cloud's answer prints (`docs/cloud.md`).
@@ -212,7 +215,7 @@
         - An empty list asks gh nothing, so a caller hands it whatever list it has.
         - Its callers keep their own shapes: `issueViews` here, `ghIssues` (`workflow/public/lib.js`, the ship's release and close) and `askIssues` (`workflow/batch/lib.js`).
       - `issueViews(run, numbers, fields, { repo })` is the guards' form: each issue's answer as `{ text, why }` in a Map, the text its fields' JSON as `gh issue view --json` prints it, so the verdicts read the same text one view each gave them.
-      - `ghIssues` keeps each unread issue's `error`; `workkit ship release` and `close` print it as `gh api graphql failed: <error>` (`issueReadFailed`).
+      - `ghIssues` keeps each unread issue's `error`; the ship's release commit and close print it as `gh api graphql failed: <error>` (`issueReadFailed`).
       - `issuesReadBound(cloud)` is the bound a bounded caller puts on one request: `GH_TIMEOUT_MS`, and in a cloud session the waves of REST reads the shim answers it with, two per issue (`READS_AT_ONCE`, `docs/cloud.md`).
       - `settledAtMost(jobs)` is the one pool that holds a fan-out to `READS_AT_ONCE` (16) jobs at once, each next job started as one ends: the cloud's REST reads and the tower's health reads (`tower/README.md`).
       - `issuesQueryOf(query)` reads back the numbers and fields of a query `issuesReadArgv` built, null for any other: the cloud's REST answer reads it (`docs/cloud.md`).
@@ -271,7 +274,7 @@
   - `docs:session` names every one at session start, a `settings: <line>` line each, through `rootFaults`.
   - `safety:proof-guard` adds the lines to the qa flip's notes: the repo file's faults and those under `proof`, through `rootFaults`.
   - `workflow/identity/token.js` turns one into a `settings` refusal: the machine file adding nothing, or a value under `identity`, through `faultsAt` in `workflow/lib/settings.js`.
-  - `workflow/ship/hooks.js` turns one into an error: the repo's own file adding nothing, or a `hooks` value set aside in any layer, through `faultsAt`.
+  - `workflow/lib/hooks.js` turns a `hooks` value set aside in any layer into a failed event, through `faultsAt`; a repo whose own file adds nothing is no opted-in repo, so it runs no hook and the command still runs.
   - `workflow/batch/add.js` refuses the add on a file adding nothing, or a value under `batch` set aside, in any layer, through `faultsAt`.
 - `rootSettings(root, env, io)` and `settingsOf(cwd, env, io)` bind it to a mod's io, the kit root its `pluginRoot`.
 - The readers:
@@ -287,16 +290,16 @@
   - `public` (`workflow:public-mirror`, `workflow/public/lib.js`);
   - `proof.rootOnly` (`safety:proof-guard`);
   - the `manager` block (`managerConfig` in `hooks/mods/manager.js`);
-  - `hooks.<event>` (`workflow/ship/hooks.js`, the ship's nine events: `beforeRelease`, `afterRelease`, `beforePublish`, `afterPublish`, `beforeDeploy`, `afterDeploy`, `afterCommit`, `afterPush` and `afterShip`).
-    - A hook a rerun can run again must be idempotent: [`project-state.md`](project-state.md) § The model.
+  - `hooks.<event>` (`runHooks` in `workflow/lib/hooks.js`, every event's one runner: each write command's `before<Name>` and `after<Name>`, the ship stages' and CI's `beforeInstall` and `afterInstall`; `EVENTS` lists them).
+    - The mechanism, the event table and the rule that every hook stays idempotent: [`project-state.md`](project-state.md) § The model, the `hooks` bullet.
   - `identity.tokenUrl` (`workflow/identity/token.js`);
   - `site.repo` (`docs:session`, `tower/api/lib/repos.js` and `summaries.js`, `workflow/publish/site-repos.js`, `jobs/morning/brief/cc-news.js`).
     - Each reads it through `homeSlugOf` in `hooks/mods/settings.js`, the scripts by way of `homeSlug` in `workflow/lib/settings.js`.
-- No reader parses a settings file outside the loader but one, `repoOwnSettings(root)` in `workflow/lib/settings.js`, for `hooks.ciSetup`, `hooks.ciPostInstall` and `ci.windows`.
+- No reader parses a settings file outside the loader but one, `repoOwnSettings(root)` in `workflow/lib/settings.js`, for `ci.windows`.
   - It reads the repo's own file alone, on a CI runner, which has no machine file: `{ settings }`, `{}` for no file or a blank one, or `{ fault }`, `.workkit/settings.json is not valid JSON: <message>` or `.workkit/settings.json is not a JSON object`.
-  - `.github/scripts/ci-hooks.js` reads the two hook lists through it, and `.github/scripts/ci-os.js` reads `ci.windows` (`true` or `false`, default `false`, the runners the suite fans out on).
+  - `.github/scripts/ci-os.js` reads `ci.windows` through it (`true` or `false`, default `false`, the runners the suite fans out on).
+  - `.github/scripts/ci-hooks.js` reads CI's `beforeInstall` and `afterInstall` through the loader instead, as `runHooks` reads every event, each entry passing the one check (`commandsOf` in `workflow/lib/hook-entries.js`).
   - Both run on the kit's Node (`WORKKIT_NODE`, which `.github/scripts/ci-env.js node` writes), and each hook command on the repo's.
-  - The hook entries pass the ship hooks' own check (`workflow/ship/entries.js`).
 - `docs:change-tracker`, `safety:capture-guard` and `safety:findings-guard` read `findings.file` through `findingsOn` and `findingsRoute`.
   - `findingsOn` is true when the setting reads `true`, the one read all three make.
   - `findingsRoute` is the route sentence the two guards print.
@@ -624,7 +627,7 @@
   - The same suite holds the rules whose shell half is gone as cases of the Node function alone, with hard-coded answers:
     - the opt-in read, the repo flag and the session rule (`settingsOptedIn`, `repoFlag` and `sessionJudges` in `hooks/mods/gate.js`), and the machine folder (`userDir` in `hooks/mods/log.js` and `workflow/user-dir.js`);
     - the marker sweep (`sweepMarkers` in `workflow/lib/lock.js`), the native path and the claude home (`nativePath`, `claudeHome` and `physicalPath` in `workflow/lib/platform.js`);
-    - the slug, the repo slug and the kit checkout (`slugFromRemote` in `workflow/slug.js` and `hooks/mods/slug.js`, `repoSlug` and `isKitCheckout` in `workflow/lib/repo.js`), and the public slug (`workflow/public/lib.js`);
+    - the slug, gh's repo choice, the repo slug and the kit checkout (`slugFromRemote`, `ghHostsOf` and `ghDefaultRepo` in `workflow/slug.js` and `hooks/mods/slug.js`; `repoSlug`, `ghRepoSlug` and `isKitCheckout` in `workflow/lib/repo.js`), the counted hosts (`ghCountedHosts` in `workflow/lib/repo.js` and `hooks/mods/optin.js`), and the public slug (`workflow/public/lib.js`);
     - the suite log's path the commit gate names, the CHANGELOG test (`isChangelog`), and the test-script read (`hasTestScript` in `hooks/mods/suite.js`);
     - the color gate and the voice lines (`colorOn`, `ok`, `skip`, `info`, `warn` and `warnLines` in `workflow/lib/voice.js`);
     - the plain mutex (`takeLock` in `workflow/lib/lock.js`), the tower folder (`towerDir` in `workflow/user-dir.js`) and the hooks log (`hooksLogOf` and `logLine` in `hooks/mods/log.js`);
@@ -854,7 +857,7 @@
 
 ### `safety:owner-pass`: UserPromptSubmit
 
-- The one home of the grant rules: what opens a grant, what a prompt does to a pass, and what uses a grant up. `safety:ship-guard`, `safety:findings-guard`, `safety:reach-guard` and `workkit ship cut` apply them.
+- The one home of the grant rules: what opens a grant, what a prompt does to a pass, and what uses a grant up. `safety:ship-guard`, `safety:findings-guard`, `safety:reach-guard` and the ship program (`workflow/ship/ship.js`) apply them.
 - Writes the session's three passes through its pass program, each one file under the machine folder, `markers/claude-<pass>-pass/<session>` (`passPath`, § Platforms), under that pass's lock, holding words, one per line, or nothing. No pass holds a time, and no clock ends one.
   - `findings`, for `file`: one `file` line for each filing the owner ordered. `safety:findings-guard` reads it in the `gh` shim. While it holds nothing it has no file, since an empty findings pass and none read the same.
   - `ship`, for `ship`, `commit` and `push`: one line for each commit or push ordered, one `ship` line, and a `shipped <root>` line for each repo whose ship has ended. `safety:ship-guard` reads it in git's hooks.
@@ -883,11 +886,13 @@
   - `commit` is good for one commit: a commit that passes every `commit-msg` ruling under it removes it.
   - `push` is good for one push that sends something: `pre-push` letting it through removes it.
   - A repos pass's slug line is good for one new issue or pull request on that repo: a creation that passes the `gh` gate on it removes one line of that slug, any letter case (`spendReachPass` in `hooks/mods/reach-guard.js`). One the session's own repo, `triage`, `checkpoint` or a ship covers uses nothing up, a slug line beside the word included.
-  - `ship` is good for one whole ship in each repo: every commit and push there, until that repo's `workkit ship cut` exits 0 and adds `shipped <root>`. So one "ship" covers a ship of two repos, one after the other.
+  - `ship` is good for one whole ship in each repo: every commit and push there, until that repo's ship program ends the grant and adds `shipped <root>`, once the ship's own version is released (or carries `Release: none`) and its `afterRelease` hooks passed. So one "ship" covers a ship of two repos, one after the other.
+  - The ship program checks the pass before any write, spending nothing, and refuses a stage no word covers (`ship: the owner's word does not cover <stage>: say <word>`): `commit` needs a held `commit` or `ship`, `push` a held `push` or `ship`, and `merge`, `release`, `publish` and `deploy` a `ship`. Git's hooks still spend the words at each commit and push.
+  - `agent:ok` covers the whole ship, from wherever it is: before the first commit, a ship is also covered when every issue the message's `Fixes` lines name carries `agent:ok`, the read `safety:ship-guard` makes; that commit opens the `ship` grant, and every later stage runs under it, a rerun included. Claude Code's ask rule on `workkit ship deploy` still prompts.
   - Where `ship` covers the repo, a commit or push uses nothing up, a held `commit` or `push` included.
   - The locked edit decides, never the read before it: a call let through on a one-time grant (`file`, `commit`, `push`, a repos slug line) goes through only when its own edit removed that line from the pass.
     - So of two calls at once that read one grant, the second finds it gone and is refused. An `agent:ok` commit opening a ship uses no word, and goes through whatever its edit wrote.
-  - A grant nobody used stays until it is used, or until the owner says no ("dont commit"). A ship that stops before its cut (a red CI run) keeps its grant, so the fix is pushed under the same word.
+  - A grant nobody used stays until it is used, or until the owner says no ("dont commit"). A ship that stops before its release stage ends the grant (a red CI run) keeps its grant, so the fix is pushed under the same word.
   - A call the `gh` gate refuses uses no grant of either kind: the repos spend runs last and never after a refusal, and a create it refuses, because another call used the slug line first or the repos pass could not be written, gets back the `file` the findings spend took (`giveBackFindingsPass`).
     - A give-back that cannot write the findings pass leaves that `file` grant lost, and the refusal says so (§ `safety:findings-guard`).
   - A creation the `gh` gate passed whose call then ends non-zero gets back every grant the gate used up for it, the `file` and each slug line: the token client refusing or throwing, the network dropping, the real `gh` or a cloud session's REST run exiting non-zero (`giveBackSpent` in `workflow/identity/gate.js`, through `giveBackFindingsPass` and `giveBackReachPass`).
@@ -910,7 +915,7 @@
   - `endShip(held, root)`, `shipped <root>` added once where `ship` is held; `openShip(held, root)`, `ship` added once and `shipped <root>` dropped. The prefix is `SHIPPED`.
   - `spendRepo(held, slug)`, one slug line of the repos pass removed, any letter case; an ask or a word is no such line. `giveBack(held, word)` undoes a spend of either kind, one line of the word or slug added. `nextStamp(held)`, the passes' stamp one owner message on.
   - A session's pass is read through `heldPass(pass, facts)` in `hooks/mods/markers.js`, over `sessionPassPath(pass, env)`: the file for `CLAUDE_CODE_SESSION_ID`, nothing read without one.
-  - Every guard, the cut and `workkit issue ask` change it through `editPass(pass, facts, edit, { create })` there, the one writer: it runs the facts' `editMarker(file, edit, { create })` on the session's pass file, a locked edit whose rules are the `lib/lock.js` entry of `workflow/README.md`.
+  - Every guard, the ship program and `workkit issue ask` change it through `editPass(pass, facts, edit, { create })` there, the one writer: it runs the facts' `editMarker(file, edit, { create })` on the session's pass file, a locked edit whose rules are the `lib/lock.js` entry of `workflow/README.md`.
     - Only the ask and a give-back pass `create`: a missing pass is made under the lock from the edit of null, so two asks recorded at once both stay, and a grant whose spend removed the pass is held again.
     - It hands the edit on through `passEdit`, which `promptEdits` uses too, holding the `keepsEmpty` rule's other half beside `passText`'s: a pass whose `keepsEmpty` is false that the edit empties is removed, the edit handed on answering null so `editMarker` removes the file.
       - An empty pass the edit leaves empty is unchanged, so a spend that removed no word writes nothing. A pass that keeps its empty file gets the edit itself.
@@ -1283,7 +1288,7 @@
   - Checks 6 and 7 share ONE issues read of every named issue, one request per 100 (`issueViews` in `hooks/mods/gh.js`).
     - It asks `state,labels,comments,url` at the repo root, the repo gh's `{owner}`/`{repo}` placeholders name, as `gh issue view` would read it.
     - Each issue is read once per commit: `safety:ship-guard`'s `Fixes` read after it asks nothing again.
-    - Its answers are `viewStage` and `viewHasProof` in `hooks/mods/proof.js`; the pass rule on the stage is `unpassedOf` there, its one home, which `workkit ship release` calls too.
+    - Its answers are `viewStage` and `viewHasProof` in `hooks/mods/proof.js`; the pass rule on the stage is `unpassedOf` there, its one home, which the ship's release commit calls too.
     - Checks 6 and 7 run only where a `CHANGELOG.md` marks the repo as in the pipeline.
     - They fail open the same way: one line per issue `gh` could not answer, on the stand-down notice.
 - Check 8 is one issue per closing line.
@@ -1401,7 +1406,8 @@
 - Refuses a Claude session's `git commit` and `git push` without the owner's word, the rule [`project-state.md`](project-state.md) § Ship authorization states.
 - It runs in git's `commit-msg` hook, right after the commit gate's message checks, and in git's `pre-push` hook (`workflow/githooks/`, the gate and the chain § `safety:commit-gate` names).
   - It judges under the session rule the other git checks use (`sessionJudges`): a Claude session, `HOOK_DISABLE` not `1`, and an opted-in repo.
-  - A cloud session (`CLAUDE_CODE_REMOTE` is `true`) is not judged: it commits to its own branch, and the merge is the owner's.
+  - A cloud session (`CLAUDE_CODE_REMOTE` is `true`) is not judged: it commits to its own branch, and only the ship's `merge` stage brings that to the default branch.
+    - The ship program's own word check runs wherever a Claude session judges, the cloud included, so in the cloud it is the one place the owner's word or `agent:ok` is checked before a ship writes.
   - A push that sends nothing is not judged and uses nothing up: git hands `pre-push` no ref line then (`git push` on a branch that is up to date). A `--dry-run` push carries its ref lines, so it is judged as a push and uses a `push` grant up.
   - After a pass, the repo's own `pre-push` still runs, with git's lines on stdin: `hook.sh` reads them once and hands the same lines on.
 - It reads the `ship` pass of the session in `CLAUDE_CODE_SESSION_ID` and the repo root the judge resolved (`repoRoot` in `workflow/lib/git.js`), and applies the grant rules § `safety:owner-pass` states:
@@ -1409,7 +1415,10 @@
   - a grant that covers the call (`grantFor`): through;
   - anything else, any text that is no grant included: refused. The line names the commit or the push, says the owner has not asked for it, and says the word (`commit` or `push`) or "ship" in the owner's own message opens it, the word alone on its line always.
 - The pass is settled only once the call has passed every ruling: at `commit-msg` after every ruling, so a commit another ruling refuses keeps its word; at `pre-push` when the guard lets the push through.
-- `workkit ship cut` exiting 0 adds `shipped <root>` to the session's ship pass (`endShip` through `editPass`), the root spelled as `repoRoot` spells it. No session id, or no pass file, writes nothing; a pass that cannot be written is one `ship-cut:` line, and the cut still exits 0.
+- The ship program's release stage adds `shipped <root>` to the session's ship pass (`endShipGrant` in `workflow/ship/releases.js`: `endShip` through `editPass`), the root spelled as `repoRoot` spells it.
+  - It does so once the ship's own version is released (or carries `Release: none`) and its `afterRelease` hooks passed.
+  - No session id, or no pass file, writes nothing; a pass that cannot be written is one `ship:` line, and the ship goes on.
+- Before any write the ship program asks the same pass whether each stage it still runs is covered (`stageCovered` in `workflow/ship/preflight.js`, § `safety:owner-pass`), spending nothing; this guard still judges each commit and push it makes.
 - `agent:ok` is the owner's word given in advance.
   - At `commit-msg`, when no grant covers the commit and every issue the message's `Fixes` lines name (at least one) carries `agent:ok`, the commit goes through.
   - Once every `commit-msg` ruling has passed, the judge adds `ship` to the pass and drops this repo's `shipped` line (`openShip`), so the release commit and the pushes of that run pass too.
@@ -1418,7 +1427,7 @@
 - A merge commit is not judged: while a merge is in progress (`git rev-parse -q --verify MERGE_HEAD` answers), the commit goes through with no line and uses nothing up, so a `git pull` that merges always finishes.
 - A pass that cannot be written at a spend or a grant refuses the commit or push with its own line: it passed every ruling, the ship pass at `<path>` could not be written, so its grant could not be recorded.
 - A spend whose locked edit removed no word (another call at the same moment used it, or the pass went) refuses the commit or push: another call used the word `commit` or `push` first, so no grant is left, and the owner's word opens it again.
-- It does not make a pass hard to forge, and it does not judge `gh pr merge`. What "ship" runs is still the ship skill's, started on the agent's reading of the owner's message.
+- It does not make a pass hard to forge, and it does not judge `gh pr merge`: the ship's merge runs inside the program, behind its word check. What "ship" runs is still the ship skill's, started on the agent's reading of the owner's message.
 - It does not judge a commit git makes with no `commit-msg` hook; the push that sends such a commit is judged:
   - a `git cherry-pick` commit goes through unjudged;
   - a `git revert` commit goes through unjudged;
@@ -2207,7 +2216,7 @@
   - The refusal is `workkit-guard: BLOCKED writing <path>: the batch plan is written by workkit batch alone; run it instead of editing the file.`
   - It is `batchPlanVerdict`, local to the same file, over `planPath` alone, in `hooks/mods/batch.js`.
 - An Edit or Write of a workflow workkit owns is refused right after it, before the `.workkit/` match: a path, its `.` and `..` parts resolved, whose folder is `.github/workflows/` and whose name starts `workkit-`, at any depth and with no git call.
-  - The refusal is `workkit-guard: BLOCKED writing <path>: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.ciSetup or hooks.ciPostInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
+  - The refusal is `workkit-guard: BLOCKED writing <path>: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
   - It matches by the prefix, never a list, so a workflow the kit adds later is guarded by its name alone: today `workkit-checks.yml`, the caller the heal writes, and the home repo's `workkit-brief.yml`, which the runner seed writes.
   - It guards workkit's files only: `checks.yml`, `web-build.yml`, an `omega-` workflow and every other name pass, and so do the kit's own `ci.yml`, `release.yml` and `pages.yml`.
   - It holds no branch for the kit's own repo, whose `workkit-checks.yml` is the rendered caller too, in the kit's form calling its workflows by path. A change to the CI goes in `ci.yml` or the caller's template under `workflow/templates/github-workflows/`, which sits in no `.github/workflows/` folder; `workkit heal` then rewrites the caller.

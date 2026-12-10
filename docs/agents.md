@@ -14,7 +14,7 @@
 |---|---|---|
 | `workkit:reviewer` | `reviewer.md` | the `workkit:review` flow (compliance lens) |
 | `workkit:scout` | `scout.md` | the manager profile (recon) + `workkit:review` lenses + the `workkit:status` handoff (the status brief) |
-| `workkit:worker` | `worker.md` | the manager profile (implementation, a test run) + the `workkit:feature` spec pass + the `workkit:ship` handoff (a ship, commit or push) |
+| `workkit:worker` | `worker.md` | the manager profile (implementation, a test run) + the `workkit:feature` spec pass |
 | `workkit:verifier` | `verifier.md` | `workkit:review` scorer/light tier + the manager profile |
 | `workkit:advisor` | `advisor.md` | the manager profile, in sessions below the frontier tier |
 
@@ -89,9 +89,9 @@ flowchart TB
     - It is one pair per group in a batch (§ Batches), save a group with no test surface.
   - The `verifier` runs twice: when the build claims done, and over the review's fixes (`skills/feature/SKILL.md` § 5).
   - The full review panel assembles only inside `workkit:review` and `workkit:ship`.
-  - A ship, a commit and a push are the manager's and one worker's, the brief's `Reach` line saying how far the worker goes (`../skills/ship/SKILL.md` § The handoff).
-    - The manager settles the owner's answers and, on every reach but `push`, runs the review panel in the main chat.
-    - One worker runs the rest of its reach, the close included wherever its push lands the `Fixes` lines, and its report is the ship report.
+  - A ship, a commit and a push are the manager's alone, with no crew past the review panel (`../skills/ship/SKILL.md`).
+    - The manager settles the owner's answers and runs the review panel in the main chat.
+    - Then one call, `workkit ship [<stage>]`, runs every mechanical step through the stage the owner's word names.
 - `scout` is recon. Dispatch it at any point.
 - Dispatch is one level deep throughout (§ Definition rules), so every stage is the manager's to open and close.
 - The manager keeps `.workkit/state/session.md` current as it goes.
@@ -368,7 +368,7 @@ flowchart TB
 - The manager may end, without asking, a run its own session started.
   - It never ends a process the run did not start.
 - Every freeze, its cause and what was done are said in the report.
-- The worker's half: a worker handed a run (the ship's root run, a test worker's list) keeps it in the foreground, one call with a timeout long enough to finish.
+- The worker's half: a worker handed a run (a test worker's list) keeps it in the foreground, one call with a timeout long enough to finish.
   - On a look (125) it uses the same reads the manager does: the evidence, the log's last lines, then `workkit watch` or `workkit watch --end`, each its own Bash call.
   - A frozen end, or an end it asked for, is a stop: it reports `BLOCKED` with the evidence, and the cause is the manager's to find.
 - A crew agent starts no background command and searches nothing outside the repo and the kit, the whole disk least of all.
@@ -447,7 +447,6 @@ flowchart TB
 | The status brief (`../skills/status/SKILL.md` § The handoff) | `workkit:scout` | `briefs/status-scout.md` |
 | A test run: a package the park's flip lists as missing, or a root run outside a ship or commit | `workkit:worker` | `briefs/test-worker.md` |
 | A plan or a hard call, in a session below the frontier tier | `workkit:advisor` | `briefs/plan-advisor.md` |
-| A ship, a commit or a push (`../skills/ship/SKILL.md` § The handoff) | `workkit:worker` | `briefs/ship-worker.md` |
 | The review's Compliance + spec lens (`../skills/review/SKILL.md` § 2) | `workkit:reviewer` | `briefs/compliance-reviewer.md` |
 | The review's Bugs lens | `workkit:scout` | `briefs/bugs-scout.md` |
 | The review's Simplification lens | `workkit:scout` | `briefs/simplification-scout.md` |

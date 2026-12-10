@@ -61,6 +61,8 @@ usage: workkit <command> [args]
                        pass a session makes once a day, without the wait
   state [repo]         print the repo's participation: enabled, disabled,
                        declined, undecided, home or nogit
+  repos                print the opted-in repos on this machine's roster, one
+                       absolute path per line; changes nothing
   note <text...>       append one bullet to the nearest capture file, or file it
                        as an issue on the home repo outside every project
   test [paths] [--filter=<text>] [--pool=<n>]
@@ -112,42 +114,15 @@ usage: workkit <command> [args]
                        issue or pull request on such a repo, then ask him in
                        chat; one ask opens one, so his yes in his next message
                        opens one there for this ask
+  ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]
+                       ship the work through the stage named, publish when
+                       none, each stage running every one before it; the
+                       commit message read whole from stdin. Each stage
+                       fires its own hooks where its work happens
   ship items           list the open issues at qa then complete, each with
                        whether it carries its Proof: line
-  ship commit          commit what is staged, the message read whole from
-                       stdin; git's hooks judge it as any commit, then run
-                       the repo's afterCommit hooks
-  ship push            push the current branch to origin (its upstream set
-                       when it has none), print the sha pushed, then run the
-                       repo's afterPush hooks
-  ship release <x.y.z> [--keep N,M]
-                       the release: the bump, the [Unreleased] move and the
-                       entry backfill, every check and then the repo's
-                       beforeRelease hooks before any write
-  ship watch <sha>     watch every CI run for a pushed sha and answer green or
-                       red by exit code
-  ship close <x.y.z|sha> <N>...
-                       close each named issue still open with the shipped
-                       comment, then take the work labels off them all
-  ship cut <x.y.z>     wait for the GitHub release CI's release job makes (any
-                       earlier unreleased ones first), then run the repo's
-                       afterRelease hooks; a caller with no release job, or no
-                       release within the wait, is one line and exit 1
-  ship consumers       print, for the manager, the repo's version, its
-                       CHANGELOG entries and the opted-in repos on this
-                       machine's roster, each a consumer to bring in line;
-                       changes nothing, always exit 0
   ship plan            print which packages publish to npm, in which order,
                        and which are skipped and why; publishes nothing
-  ship publish         publish that plan in order, asking npm first, stopping
-                       at the first failure; the repo's beforePublish hooks
-                       run before it publishes, its afterPublish hooks after
-  ship deploy          run the repo's beforeDeploy hooks, the deploy script
-                       (else the release script), then its afterDeploy hooks;
-                       never asks
-  ship end [<x.y.z>]   run the repo's afterShip hooks once every step of the
-                       ship ran, with the version it shipped (none on a ship
-                       with no bump)
   review covers        whether the full-panel review marker covers the
                        working diff: exit 0 covered, 1 stale
   review mark [full]   record that the review ran on this repo; full records
@@ -208,11 +183,14 @@ const entriesOf = (text) => {
 
 const ENTRIES = entriesOf(HELP);
 
+/** Whether an entry's lead word is <word>, or a `[a|b|c]` choice holding it (the ship's stages). */
+const leadHas = (lead, word) => lead === word || (/^\[[^\]]*\]$/.test(lead) && lead.slice(1, -1).split('|').includes(word));
+
 /**
  * The map on <stream>: whole, or the entries of one command, those whose
  * first word, or first two words, are <command>.
  * @param {{write: (text: string) => *}} [stream] process.stdout by default
- * @param {string} [command] '' the whole map, else `setup`, `ship`, `ship close`, ...
+ * @param {string} [command] '' the whole map, else `setup`, `ship`, `ship push`, `ship plan`, ...
  * @throws {Error} a command with no entry: the map lacks one the command list holds
  */
 const usage = (stream = process.stdout, command = '') => {
@@ -223,7 +201,7 @@ const usage = (stream = process.stdout, command = '') => {
   const words = command.split(' ');
   const entries = ENTRIES.filter((entry) => {
     const lead = entry.trim().split(/\s+/);
-    return words.every((word, i) => lead[i] === word);
+    return words.every((word, i) => leadHas(lead[i], word));
   });
   if (entries.length === 0) throw new Error(`workkit: the map has no entry for ${command}`);
   stream.write(`${entries.join('\n')}\n`);

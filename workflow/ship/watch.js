@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
-// workflow/ship/watch.js: `workkit ship watch <sha>`, the ship's CI watch, a pushed
-// sha in and one answer out. Exit 0 green (or no CI for push), 1 red, 2 usage or a
-// sha this clone does not know, 3 not queued yet, 4 gh failed or the watch did not
+// workflow/ship/watch.js: the ship's CI wait, a library of the ship program (ship.js):
+// a pushed sha in and one answer out. 0 green (or no CI for push), 1 red, 2 a sha
+// this clone does not know, 3 not queued yet, 4 gh failed or the watch did not
 // finish, 5 a watch already running, 130 interrupted; the lines and the log:
-// `workflow/README.md`, the ship/watch.js row. The foreground runs this file as
+// `workflow/README.md`, the ship/watch.js row. watchCi runs this file as
 // `--watch-body <sha>`, detached, and tails its log.
+// Usage: const { watchCi } = require('./watch');
 
 const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
-const { spawn, spawnSync } = require('../lib/run');
-const {
-  repoRoot, headSha, currentBranch, SHA_RE,
-} = require('../lib/git');
+const { spawn } = require('../lib/run');
+const { repoRoot, headSha, currentBranch } = require('../lib/git');
 const { readOrNull } = require('../lib/read');
 const { exitOf, startFailed } = require('../lib/detach');
 const { nonNegativeOf } = require('../lib/bounded');
@@ -26,11 +25,6 @@ const { listensTo } = require('./triggers');
 const { parseJson, isPlain } = require('../../hooks/mods/settings.js');
 const { chomp } = require('../../hooks/mods/text.js');
 const { ghSaid } = require('../../hooks/mods/gh.js');
-
-const USAGE = [
-  'usage: workkit ship watch <sha>',
-  '  finds the runs for a pushed sha, watches every one, and says green or red',
-].join('\n');
 
 const BODY = '--watch-body';
 const WATCHING = 'ci-watch: watching ';
@@ -223,16 +217,17 @@ const watchedSha = async (log) => {
  * answered. A held lock is 5, nothing run. A code the body never logged is
  * the runner failing, which is no answer, never a red.
  * @param {string} sha the full sha
+ * @param {function(string): void} say the caller's line, for the foreground's own lines
  * @returns {Promise<number>} the exit code
  */
-const foreground = async (sha) => {
+const foreground = async (sha, say) => {
   let paths;
   try {
     paths = await runPaths(rootHere(), 'ci');
   } catch (err) {
     // A bad logs.dir is no answer, never a red.
     if (!(err instanceof LogsDirError)) throw err;
-    console.error(err.message);
+    say(err.message);
     return 4;
   }
   const { log } = paths;
@@ -251,32 +246,28 @@ const foreground = async (sha) => {
 };
 
 /**
- * The call, `<sha>` or `--watch-body <sha>`. A sha shorter than 40 characters
- * is expanded, since `gh run list --commit` matches the full id only.
- * @param {string[]} argv
- * @returns {Promise<number>} the exit code
+ * The ship's CI wait on one pushed commit, run from inside its repo; the body's
+ * lines stay in its own log, `ci-watch:` each, tailed into the caller's.
+ * @param {string} sha the commit's full sha (`gh run list --commit` matches the full id only)
+ * @param {function(string): void} say the ship's line
+ * @returns {Promise<number>} the answer's code
  */
-const main = async (argv) => {
-  const body = argv.length === 2 && argv[0] === BODY;
-  const [given, ...rest] = body ? argv.slice(1) : argv;
-  if (rest.length > 0 || !SHA_RE.test(given ?? '')) {
-    console.error(USAGE);
+const watchCi = (sha, say) => foreground(sha, say);
+
+/** The detached body's call, `--watch-body <full sha>`. */
+const bodyMain = async (argv) => {
+  const [flag, sha, ...rest] = argv;
+  if (flag !== BODY || rest.length > 0 || !/^[0-9a-f]{40}$/i.test(sha ?? '')) {
+    say(`usage: watch.js ${BODY} <full sha>`);
     return 2;
   }
-  let sha = given;
-  if (sha.length < 40) {
-    const res = spawnSync('git', ['-C', rootHere(), 'rev-parse', '--verify', '--quiet', `${given}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    if (res.status !== 0) {
-      say(`${given} is not a commit this clone knows; fetch it or pass the full sha`);
-      return 2;
-    }
-    sha = res.stdout.trim();
-  }
-  return body ? watchBody(sha) : foreground(sha);
+  return watchBody(sha);
 };
 
+module.exports = { watchCi };
+
 if (require.main === module) {
-  main(process.argv.slice(2))
+  bodyMain(process.argv.slice(2))
     .catch((err) => {
       if (!(err instanceof Done)) throw err;
       return err.code;

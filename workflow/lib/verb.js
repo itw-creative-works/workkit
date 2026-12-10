@@ -1,7 +1,6 @@
-// workflow/lib/verb.js: the one opening the ship's `commit`, `push`, `close` and `end` and the
-// `workkit issue` verbs share, CJS: the voice, the call read by the verb's plan (else its usage
-// line), stdin read whole when the plan reads it, the caller's repo root and its opt-in, then the
-// plan's own step.
+// workflow/lib/verb.js: the one opening the `workkit issue` verbs share, CJS: the voice, the
+// call read by the verb's plan (else its usage line), stdin read whole when the plan reads it,
+// the caller's repo root and its opt-in, then the plan's own step.
 // Usage: const { verbMain } = require('../lib/verb');
 
 const { repoRoot } = require('./git');
@@ -13,7 +12,7 @@ const { stdinText } = require('./stdin');
  * A verb's main, in the order every verb keeps: the arguments, stdin, the
  * caller's repo and its opt-in, then the step.
  * @param {{who: string, usage: string, undone: string, plan: function(string[]): ({reads?: string, step: function}|null)}} spec
- *   `who` the voice (`ship-commit`); `undone` what a refused call left undone; `plan(argv)` null for a call
+ *   `who` the voice (`issue-comment`); `undone` what a refused call left undone; `plan(argv)` null for a call
  *   the verb does not take, else `{ reads, step(root, text, say) }`: `reads` what stdin holds (absent, none
  *   read), `step` the verb's own work, its answer the exit code or a promise of one
  * @returns {function(string[]): (number|Promise<number>)} 2 for the usage or a blank stdin, 1 outside an

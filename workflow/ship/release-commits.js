@@ -1,7 +1,8 @@
 // workflow/ship/release-commits.js: the release commits a history holds, the one
-// walk the cut (cut.js), CI's release step (.github/scripts/ci-release.js) and the
-// ship hooks' previous tag (hooks.js) read, never gh or local tags.
-// Usage: const { releaseCommits, previousTag } = require('./release-commits');
+// walk the ship's release wait (releases.js), CI's release step (.github/scripts/ci-release.js)
+// and the hooks' previous tag (workflow/lib/hooks.js) read, never gh or local tags,
+// and the message the ship writes one with.
+// Usage: const { releaseCommits, previousTag, releaseMessage } = require('./release-commits');
 
 const { spawnSync } = require('../lib/run');
 const { headSha } = require('../lib/git');
@@ -50,4 +51,12 @@ const previousTag = (root, version) => {
   return below ? `v${below.version}` : null;
 };
 
-module.exports = { releaseCommits, previousTag };
+/**
+ * The release commit's message, the one form the ship commits and its preflight judges.
+ * @param {string} version - the version it releases
+ * @param {boolean} noRelease - whether it carries the `Release: none` trailer
+ * @returns {string}
+ */
+const releaseMessage = (version, noRelease) => `chore(release): ${version}\n${noRelease ? '\nRelease: none\n' : ''}`;
+
+module.exports = { releaseCommits, previousTag, releaseMessage };

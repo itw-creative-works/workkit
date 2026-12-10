@@ -8,6 +8,7 @@
     "windows": true
   },
   "hooks": {
-    "afterRelease": [{ "command": "workkit ship consumers" }]
+    "afterRelease": [{ "command": "node scripts/after-release.js", "local": true }],
+    "afterShip": [{ "command": "node scripts/after-ship.js", "local": true }]
   }
 }

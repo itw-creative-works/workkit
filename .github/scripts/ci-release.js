@@ -2,9 +2,9 @@
 // .github/scripts/ci-release.js [repo]: release.yml's one step, from a clone of the
 // kit. Each `chore(release): <x.y.z>` commit the push brought (before..after in
 // the event; a new branch or a force push reads the pushed commit alone), and every
-// one the cut would wait for (the branch's newest and its missingBefore walk), with
-// no `Release: none` trailer and no release yet gets `gh release create v<x.y.z>` at
-// that commit, notes the cut's own. This token's release starts no workflow, so after
+// one the ship's release wait would wait for (the branch's newest and its missingBefore
+// walk), with no `Release: none` trailer and no release yet gets `gh release create
+// v<x.y.z>` at that commit, notes the ship's own (workflow/ship/releases.js). This token's release starts no workflow, so after
 // a create, or a re-run whose pushed release commit is released, each on `release` is
 // dispatched, with `-f tag=v<newest>` where its dispatch declares a `tag` input.
 
@@ -18,7 +18,7 @@ const {
 } = require('../../workflow/lib/say');
 const {
   sectionBody, noSection, isReleased, missingBefore, ReleaseViewError,
-} = require('../../workflow/ship/cut');
+} = require('../../workflow/ship/releases');
 const { releaseCommits } = require('../../workflow/ship/release-commits');
 const { compareVersions } = require('../../workflow/ship/semver');
 const { listensTo, takesInput } = require('../../workflow/ship/triggers');
@@ -42,7 +42,7 @@ const pushedRevs = (root, event, after) => {
 };
 
 /**
- * The CHANGELOG notes the cut gives a version, read at its release commit.
+ * The CHANGELOG notes the ship gives a version, read at its release commit.
  * @returns {string|null} null when that commit's CHANGELOG has no section for it
  */
 const notesAt = (root, sha, version) => {
@@ -127,8 +127,8 @@ const releasePush = (root, event) => {
   const after = event.after || 'HEAD';
 
   const pushed = releaseCommits(root, pushedRevs(root, event, after));
-  // What the cut would wait for that an earlier run never released: the branch's
-  // newest release commit and, by the cut's own walk, every unreleased one below it.
+  // What the ship's release wait would wait for that an earlier run never released: the
+  // branch's newest release commit and, by the same walk, every unreleased one below it.
   const history = releaseCommits(root, [after]);
   const late = [];
   if (history.length > 0) {

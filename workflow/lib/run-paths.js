@@ -1,13 +1,13 @@
 /**
  * workflow/lib/run-paths.js: where a detached run logs and locks, CJS: the
- * suite's, the supervised run's, the CI watch's and a narrowed run's slot, keyed
+ * suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot, keyed
  * by the root as `git rev-parse --show-toplevel` prints it; the slots a repo
  * holds, a slot removed, and the record beside a lock of the test run it holds.
  * Usage: const { runPaths, testSlots, removeSlot } = require('./run-paths');
  *        const { logPathOf } = require('./run-paths');   (a log of any name, the command log's)
  */
 
-const { spawnSync } = require('./run');
+const { ignored } = require('./git');
 const { settingsAt } = require('./settings');
 const { home } = require('./records');
 const { slotsAt } = require('./run-lock');
@@ -21,6 +21,7 @@ const RUNS = {
   run: { lock: 'claude-run-lock', log: 'run.log' },
   ci: { lock: 'claude-ci-watch-lock', log: 'ci.log' },
   test: { lock: 'claude-test-lock', log: 'test.log' },
+  ship: { lock: 'claude-ship-lock', log: 'ship.log' },
 };
 
 /** A `logs.dir` that names no folder inside the repo; its message is the line that says so. */
@@ -39,15 +40,14 @@ class LogsDirError extends Error {
 const logPathOf = async (root, name, id) => {
   const place = logPlaceOf(settingsAt(root), name, id);
   if ('error' in place) throw new LogsDirError(place.error);
-  const ignored = spawnSync('git', ['-C', root, 'check-ignore', '-q', place.rel], { stdio: 'ignore', windowsHide: true }).status === 0;
-  return ignored ? `${root}/${place.rel}` : `${await markerPath(place.marker, root, home())}${place.suffix}`;
+  return ignored(root, place.rel) ? `${root}/${place.rel}` : `${await markerPath(place.marker, root, home())}${place.suffix}`;
 };
 
 /**
  * A run's lock folder: the marker path of its lock, a narrowed run's ended
  * with `.<slot>` (an empty slot answers the slots' common base).
  * @param {string} root
- * @param {string} which `suite`, `run`, `ci` or `test`
+ * @param {string} which `suite`, `run`, `ci`, `test` or `ship`
  * @param {number|string} [slot] the pid of a narrowed run's script-shell.js
  * @returns {Promise<string>}
  */
@@ -59,7 +59,7 @@ const lockPathOf = async (root, which, slot = '') => {
 /**
  * A run's log and lock.
  * @param {string} root
- * @param {string} which `suite`, `run`, `ci` or `test`
+ * @param {string} which `suite`, `run`, `ci`, `test` or `ship`
  * @param {number|string} [slot] the pid of a `test` run's script-shell.js
  * @returns {Promise<{log: string, lock: string}>}
  * @throws {LogsDirError} a `logs.dir` outside the repo

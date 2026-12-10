@@ -55,12 +55,11 @@ describe('workkit: the engine commands', () => {
     cleanup(world.root); cleanup(named); cleanup(here);
   });
 
-  // publish answers 0 whatever came of it: setup reads the failure, never the code.
-  test('publish in a kit with no publish.js names the file and the incomplete kit, exit 0', () => {
+  test('publish in a kit with no publish.js names the file and the incomplete kit, exit 1', () => {
     const world = mkWorld();
     const { kit, script } = mkPartialKit();
     const { code, err } = runCli(world, ['publish'], { script });
-    assert.strictEqual(code, 0, `exit 0, got: ${err}`);
+    assert.strictEqual(code, 1, `exit 1, got: ${err}`);
     const line = `⚠ site: publish.js is missing at ${gitPath(path.join(kit, 'workflow', 'publish.js'))}; the kit is incomplete`;
     assert.ok(err.split(/\r?\n/).includes(line), `the line naming publish.js, got: ${err}`);
     cleanup(world.root); cleanup(kit);

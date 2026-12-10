@@ -14,7 +14,7 @@ const CALLER = `${REPO}/.github/workflows/workkit-checks.yml`
 const KIT_CHECKOUT = { files: { [`${REPO}/workflow/workkit.js`]: '\n' } }
 
 /** The refusal of a Write or Edit of <file>, a workflow named workkit-*. */
-const kitWorkflowRefusal = (file: string) => `workkit-guard: BLOCKED writing ${file}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.ciSetup or hooks.ciPostInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
+const kitWorkflowRefusal = (file: string) => `workkit-guard: BLOCKED writing ${file}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
 
 const editFile = ($: any, file: string) => $.tool.call({ tool: 'Edit', file_path: file, old_string: 'a', new_string: 'b' } as any)
 

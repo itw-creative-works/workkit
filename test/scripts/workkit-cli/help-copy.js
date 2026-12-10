@@ -4,53 +4,17 @@
 // The map's entries a case asks for alone, byte for byte, each in the map's order;
 // HELP below is built from them.
 const HELP_SHIP = {
+  ship: `  ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]
+                       ship the work through the stage named, publish when
+                       none, each stage running every one before it; the
+                       commit message read whole from stdin. Each stage
+                       fires its own hooks where its work happens
+`,
   items: `  ship items           list the open issues at qa then complete, each with
                        whether it carries its Proof: line
 `,
-  commit: `  ship commit          commit what is staged, the message read whole from
-                       stdin; git's hooks judge it as any commit, then run
-                       the repo's afterCommit hooks
-`,
-  push: `  ship push            push the current branch to origin (its upstream set
-                       when it has none), print the sha pushed, then run the
-                       repo's afterPush hooks
-`,
-  release: `  ship release <x.y.z> [--keep N,M]
-                       the release: the bump, the [Unreleased] move and the
-                       entry backfill, every check and then the repo's
-                       beforeRelease hooks before any write
-`,
-  watch: `  ship watch <sha>     watch every CI run for a pushed sha and answer green or
-                       red by exit code
-`,
-  close: `  ship close <x.y.z|sha> <N>...
-                       close each named issue still open with the shipped
-                       comment, then take the work labels off them all
-`,
-  cut: `  ship cut <x.y.z>     wait for the GitHub release CI's release job makes (any
-                       earlier unreleased ones first), then run the repo's
-                       afterRelease hooks; a caller with no release job, or no
-                       release within the wait, is one line and exit 1
-`,
-  consumers: `  ship consumers       print, for the manager, the repo's version, its
-                       CHANGELOG entries and the opted-in repos on this
-                       machine's roster, each a consumer to bring in line;
-                       changes nothing, always exit 0
-`,
   plan: `  ship plan            print which packages publish to npm, in which order,
                        and which are skipped and why; publishes nothing
-`,
-  publish: `  ship publish         publish that plan in order, asking npm first, stopping
-                       at the first failure; the repo's beforePublish hooks
-                       run before it publishes, its afterPublish hooks after
-`,
-  deploy: `  ship deploy          run the repo's beforeDeploy hooks, the deploy script
-                       (else the release script), then its afterDeploy hooks;
-                       never asks
-`,
-  end: `  ship end [<x.y.z>]   run the repo's afterShip hooks once every step of the
-                       ship ran, with the version it shipped (none on a ship
-                       with no bump)
 `,
 };
 
@@ -135,6 +99,8 @@ ${HELP_SETUP}  update [--auto]      re-run the machine-side installs: the engine
                        pass a session makes once a day, without the wait
   state [repo]         print the repo's participation: enabled, disabled,
                        declined, undecided, home or nogit
+  repos                print the opted-in repos on this machine's roster, one
+                       absolute path per line; changes nothing
 ${HELP_NOTE}  test [paths] [--filter=<text>] [--pool=<n>]
                        hand the paths and the flags to this repo's npm test, run
                        at its root, so the script shell records the run

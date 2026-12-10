@@ -42,8 +42,8 @@ const GITHUB_HOST = 'github.com';
  */
 function remoteHost(url) {
   const trimmed = (url ?? '').trim();
-  // A one-letter host is a Windows drive letter, never a shorthand.
-  const m = trimmed.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^:/]+)/i) ?? trimmed.match(/^(?:[^@/:\\]*@)?([^@/:\\]{2,}):/);
+  // A one-letter host is a Windows drive letter, and a `scheme://` url with none (file:///x) a local path, never a shorthand.
+  const m = trimmed.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^:/]+)/i) ?? trimmed.match(/^(?:[^@/:\\]*@)?([^@/:\\]{2,}):(?!\/\/)/);
   if (!m) return null;
   const host = m[1].toLowerCase();
   return host.endsWith(`.${GITHUB_HOST}`) ? GITHUB_HOST : host;
@@ -64,11 +64,12 @@ export function ghHostsOf(text, ghHost) {
 
 /**
  * `owner/repo` a gh call naming no repo acts on, picked from the remotes as gh picks it: of
- * the remotes on a host gh knows (every remote when none is), the one whose `gh-resolved` is
+ * the remotes on a host gh knows (every remote with a host when none is; a local path has
+ * none and never counts), the one whose `gh-resolved` is
  * set (`base` its own url, any other value an `owner/repo`), else the first by name,
  * `upstream`, `github`, `origin` (any letter case), then the rest in name order.
  * @param {string|null} remotes the stdout of `git config --get-regexp ^remote\.`
- * @param {string[]|null} hosts the hosts gh resolves remotes on (ghHostsOf), any letter case; null counts every remote
+ * @param {string[]|null} hosts the hosts gh resolves remotes on (ghHostsOf), any letter case; null counts every remote with a host
  * @returns {string|null} null when no remote names a repo
  */
 export function ghDefaultRepo(remotes, hosts) {
@@ -83,8 +84,9 @@ export function ghDefaultRepo(remotes, hosts) {
   const rank = (name) => (GH_REMOTE_RANK.includes(name.toLowerCase()) ? GH_REMOTE_RANK.indexOf(name.toLowerCase()) : GH_REMOTE_RANK.length);
   const byRank = ([a], [b]) => rank(a) - rank(b) || (a < b ? -1 : Number(a > b));
   const known = (remote) => hosts === null || hosts.some((host) => host.toLowerCase() === remoteHost(remote.url));
-  const all = [...byName].sort(byRank).map(([, remote]) => remote);
-  // None on a known host (an ssh alias gh resolves and the kit cannot): gh refuses, so every remote counts.
+  // A remote with no host (a local path in any spelling) never names a repo: gh skips one.
+  const all = [...byName].filter(([, remote]) => remoteHost(remote.url) !== null).sort(byRank).map(([, remote]) => remote);
+  // None on a known host (an ssh alias gh resolves and the kit cannot): gh refuses, so every remote with a host counts.
   const ranked = all.some(known) ? all.filter(known) : all;
   const resolved = ranked.find((remote) => remote['gh-resolved']);
   if (resolved) return resolved['gh-resolved'] === 'base' ? slugFromRemote(resolved.url) : slugFromGhRepo(resolved['gh-resolved']);

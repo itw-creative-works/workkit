@@ -69,6 +69,7 @@ const ALLOWED_STARTS = {
   npm: 'a repo\'s install, scripts and packages',
   node: 'the kit\'s own programs, each in a node of its own',
   claude: 'Claude Code itself',
+  workkit: 'the machine\'s installed command, which the kit repo\'s own afterShip hook runs for its setup or publish',
   bash: 'a repo\'s own hook command and suite, a person\'s morning.d .sh file, Git Bash\'s ps table, and Git Bash for a #! file on Windows',
   sh: 'an npm script, a shell line by npm\'s design, and a file with no #! line, by the system\'s rule',
   cmd: 'Windows runs a .cmd or .bat file only through its command interpreter',

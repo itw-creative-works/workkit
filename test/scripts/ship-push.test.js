@@ -1,189 +1,112 @@
-// Tests for workflow/ship/push.js (`workkit ship push`): a real `git push` of the
-// current branch to the fixture repo's bare `origin`, under the same name, its
-// upstream set when it has none, the sha pushed said, then the repo's afterPush
-// hooks. A branch `origin` already holds is one line, no push and no hook; a call
-// refused before git moves nothing.
+// Tests for workflow/ship/push.js through the ship program (`workkit ship push`): a real git
+// push of the current branch to the world's bare origin, under the same name, its upstream set
+// when it has none, between the beforePush and afterPush hooks. A push git refuses stops the
+// ship; a call refused before git moves nothing.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
+const { shellPath } = require('../lib/platform');
 const {
-  describe, test, mkTmp,
-} = require('../lib/harness');
-const { stubToolJs, shellPath } = require('../lib/platform');
-const {
-  enabledWith, mkShipRepo, runShip, lines, OPT_OUTS, versionSeen, withOuterVersion,
+  MESSAGE, mkShipWorld, runShip, orderOf, headOf, originHas, ghCallsOf, dirty, versionSeen, noting,
 } = require('../lib/ship-world');
 
-const headOf = (g) => g.git('rev-parse', 'HEAD').trim();
+const ship = (w, stage, args = [], opts = {}) => runShip(w, stage, args, { input: MESSAGE, ...opts });
 
 // Every ref the bare origin holds, one `<ref> <sha>` line each.
-const originRefs = (g) => g.git('--git-dir', g.origin, 'for-each-ref', '--format=%(refname) %(objectname)');
-
-// The sha `branch` names on the bare origin, null while it has none.
-const originHas = (g, branch) => {
-  const line = originRefs(g).split('\n').find((l) => l.startsWith(`refs/heads/${branch} `));
-  return line ? line.split(' ')[1] : null;
-};
-
-/** A commit of `rel` made outside the verb, so the branch holds one its origin lacks. */
-const commitFile = (g, rel) => {
-  g.write(rel, `# ${rel}\n`);
-  g.git('add', rel);
-  g.git('commit', '-q', '-m', `docs: add ${rel}`);
-};
-
-// The verb's own lines, a hook's left out.
-const pushLines = (err) => lines(err).filter((l) => l.startsWith('ship-push: '));
-
-/** The bare origin mkPushRepo makes for `g`. */
-const originOf = (g) => path.join(g.dir, 'origin.git');
-
-/** A step committing settings that declare the afterPush hooks `hooksOf(g)`. */
-const hooked = (hooksOf) => (g) => {
-  g.write('.workkit/settings.json', enabledWith({ afterPush: hooksOf(g) }));
-  g.git('add', '-A');
-  g.git('commit', '-q', '-m', 'chore: hooks');
-};
-
-/** A ship world whose `origin` is a bare repo holding its `main`, with no upstream set. */
-const mkPushRepo = (step = () => {}) => {
-  const g = mkShipRepo();
-  step(g);
-  const origin = originOf(g);
-  g.git('init', '-q', '--bare', origin);
-  g.git('remote', 'set-url', 'origin', origin);
-  g.git('push', '-q', 'origin', 'main');
-  return { ...g, origin };
-};
+const originRefs = (w) => w.git('--git-dir', w.origin, 'for-each-ref', '--format=%(refname) %(objectname)');
 
 describe('ship push: the push', () => {
-  test('a branch with one commit its origin lacks: origin\'s branch is HEAD, the last ship-push line names it, exit 0', () => {
-    const g = mkPushRepo();
-    commitFile(g, 'one.md');
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    const head = headOf(g);
-    assert.strictEqual(originHas(g, 'main'), head, 'origin\'s main is HEAD');
-    assert.strictEqual(pushLines(err).pop(), `ship-push: pushed ${head} to origin/main`, `the last ship-push line names the sha pushed, got: ${err}`);
+  test('a new branch with no upstream: origin has it at HEAD, its upstream is origin/<branch>, and no pull request opens', () => {
+    const w = mkShipWorld();
+    w.git('switch', '-q', '-c', 'topic');
+    dirty(w);
+    const { code, all } = ship(w, 'push');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(originHas(w, 'topic'), headOf(w), 'origin\'s topic is HEAD');
+    assert.strictEqual(w.git('rev-parse', '--abbrev-ref', 'topic@{upstream}').trim(), 'origin/topic', 'topic tracks origin/topic');
+    assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request at the push stage');
   });
 
-  test('a new branch with no upstream: origin has it and its upstream is origin/<branch>', () => {
-    const g = mkPushRepo();
-    g.git('switch', '-q', '-c', 'topic');
-    commitFile(g, 'topic.md');
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(originHas(g, 'topic'), headOf(g), 'origin\'s topic is HEAD');
-    assert.strictEqual(g.git('rev-parse', '--abbrev-ref', 'topic@{upstream}').trim(), 'origin/topic', 'topic tracks origin/topic');
-  });
-
-  test('origin already holding HEAD: the nothing-to-push line, exit 0, and the repo\'s own pre-push never ran', () => {
-    const g = mkPushRepo();
-    const ran = path.join(g.dir, 'pre-push-ran');
-    stubToolJs(path.join(g.repo, '.git', 'hooks'), 'pre-push', `require('fs').appendFileSync(${JSON.stringify(ran)}, 'ran\\n');`);
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(lines(err).includes(`ship-push: nothing to push: origin/main already holds ${headOf(g)}`), true, `the nothing-to-push line, got: ${err}`);
-    assert.strictEqual(fs.existsSync(ran), false, 'no push ran, so the repo\'s pre-push did not');
-  });
-
-  test('origin\'s branch ahead with a commit HEAD lacks: git\'s refusal, then the not-pushed line, exit 1, origin unchanged', () => {
-    const g = mkPushRepo();
+  test('origin\'s branch ahead with a commit HEAD lacks: git\'s refusal shows, exit 1, origin unchanged, no afterPush and no close', () => {
+    const w = mkShipWorld({ hooks: noting('afterPush') });
     // Another clone pushes first, so origin's main holds a commit this repo has never seen.
-    const other = path.join(g.dir, 'other');
-    g.git('clone', '-q', '-b', 'main', g.origin, other);
-    g.git('-C', other, 'config', 'user.email', 'other@example.com');
-    g.git('-C', other, 'config', 'user.name', 'Other');
+    const other = path.join(w.dir, 'other');
+    w.git('clone', '-q', '-b', 'main', w.origin, other);
+    w.git('-C', other, 'config', 'user.email', 'other@example.com');
+    w.git('-C', other, 'config', 'user.name', 'Other');
     fs.writeFileSync(path.join(other, 'theirs.md'), '# theirs\n');
-    g.git('-C', other, 'add', 'theirs.md');
-    g.git('-C', other, 'commit', '-q', '-m', 'docs: add theirs.md');
-    g.git('-C', other, 'push', '-q', 'origin', 'main');
-    commitFile(g, 'mine.md');
-    const before = originRefs(g);
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
-    assert.strictEqual(err.includes('[rejected]'), true, `git's refusal passes through, got: ${err}`);
-    assert.strictEqual(lines(err).includes('ship-push: git push exited 1, so main was not pushed'), true, `the not-pushed line, got: ${err}`);
-    assert.strictEqual(originRefs(g), before, 'origin did not move');
+    w.git('-C', other, 'add', 'theirs.md');
+    w.git('-C', other, 'commit', '-q', '-m', 'docs: add theirs.md');
+    w.git('-C', other, 'push', '-q', 'origin', 'main');
+    dirty(w);
+    const before = originRefs(w);
+    const { code, all } = ship(w, 'push', ['--close', '5']);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.strictEqual(all.includes('[rejected]'), true, `git's refusal passes through, got: ${all}`);
+    assert.strictEqual(originRefs(w), before, 'origin did not move');
+    assert.deepStrictEqual(orderOf(w, 'afterPush', 'close'), [], 'no afterPush and no close');
+  });
+
+  test('no message on a dirty tree: the commit already made is pushed, the change stays uncommitted, no commit hook, exit 0', () => {
+    const w = mkShipWorld({ hooks: noting('beforeCommit', 'afterCommit', 'afterPush') });
+    w.write('made.md', '# made\n');
+    w.git('add', 'made.md');
+    w.git('commit', '-q', '-m', 'docs: made by hand');
+    dirty(w);
+    const made = headOf(w);
+    const { code, all } = ship(w, 'push', [], { input: '' });
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(headOf(w), made, 'nothing new was committed');
+    assert.strictEqual(originHas(w, 'main'), made, 'the commit already made was pushed');
+    assert.strictEqual(w.git('status', '--porcelain'), '?? sub/note.md\n', 'the change is still in the tree, uncommitted');
+    assert.deepStrictEqual(orderOf(w, 'beforeCommit', 'afterCommit', 'afterPush'), ['afterPush'], 'no commit hook ran; the push\'s did');
   });
 });
 
-describe('ship push: the afterPush hooks', () => {
-  test('a push that lands: the hook runs once, after origin holds HEAD, exit 0', () => {
-    const g = mkPushRepo(hooked((w) => [`git --git-dir "${shellPath(originOf(w))}" rev-parse main >> "${shellPath(w.orderPath)}"`]));
-    commitFile(g, 'one.md');
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(g.order(), `${headOf(g)}\n`, 'the hook ran once, and origin\'s main was HEAD by then');
+describe('ship push: the push hooks', () => {
+  test('a push that lands: afterPush runs once, after origin holds HEAD', () => {
+    const w = mkShipWorld({ hooks: (g) => ({ afterPush: [`git --git-dir "${shellPath(g.origin)}" rev-parse main >> "${shellPath(g.orderPath)}"`] }) });
+    dirty(w);
+    const { code, all } = ship(w, 'push');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, headOf(w)), [headOf(w)], 'the hook ran once, and origin\'s main was HEAD by then');
   });
 
-  test('origin already holding HEAD: no afterPush hook runs', () => {
-    const g = mkPushRepo(hooked((w) => [w.note('hook')]));
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(g.order(), null, 'no hook ran');
-  });
-
-  test('an afterPush hook exiting 1 after a push lands: the last ship-push line names the full sha pushed and the failure, exit 1', () => {
-    const g = mkPushRepo(hooked(() => ['exit 1']));
-    commitFile(g, 'one.md');
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
-    const head = headOf(g);
-    assert.strictEqual(originHas(g, 'main'), head, 'the push stands');
-    assert.strictEqual(pushLines(err).pop(), `ship-push: ${head} was pushed to origin/main; an afterPush hook failed`, `the hook-failed line, got: ${err}`);
-  });
-
-  test('an afterPush hook sees no version, tag or previous tag, an outer one dropped', () => {
-    const g = mkPushRepo(hooked((w) => [versionSeen(w)]));
-    commitFile(g, 'one.md');
-    const { code, out, err } = runShip(withOuterVersion(g), 'push');
-    assert.strictEqual(code, 0, `exit 0, got: ${out}${err}`);
-    assert.strictEqual(g.order(), '<unset> <unset> <unset>\n', 'all three unset');
+  test('the push hooks see no version, tag or previous tag, an outer one dropped', () => {
+    const w = mkShipWorld({ hooks: (g) => ({ beforePush: [versionSeen(g, 'beforePush')], afterPush: [versionSeen(g, 'afterPush')] }) });
+    dirty(w);
+    const outer = { WORKKIT_VERSION: '9.9.9', WORKKIT_TAG: 'v9.9.9', WORKKIT_PREVIOUS_TAG: 'v9.9.8' };
+    const { code, all } = ship(w, 'push', [], { env: outer });
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, 'beforePush', 'afterPush'), [
+      'beforePush <unset> <unset> <unset>',
+      'afterPush <unset> <unset> <unset>',
+    ], 'all three unset for both');
   });
 });
 
-describe('ship push: refused before git', () => {
-  test('a detached HEAD: the no-branch line, exit 1, origin unchanged', () => {
-    const g = mkPushRepo();
-    g.git('switch', '-q', '--detach');
-    commitFile(g, 'loose.md');
-    const before = originRefs(g);
-    const { code, out, err } = runShip(g, 'push');
-    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
-    assert.strictEqual(lines(err).includes('ship-push: HEAD is on no branch, so nothing was pushed'), true, `the no-branch line, got: ${err}`);
-    assert.strictEqual(originRefs(g), before, 'origin did not move');
+describe('ship push: refused', () => {
+  test('a detached HEAD: exit 1, origin unchanged', () => {
+    const w = mkShipWorld();
+    w.git('switch', '-q', '--detach');
+    dirty(w);
+    const before = originRefs(w);
+    const { code, all } = ship(w, 'push');
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /^ship: HEAD is on no branch, so nothing was (shipped|pushed)$/m, 'the program reached the branch check');
+    assert.strictEqual(originRefs(w), before, 'origin did not move');
   });
 
-  test('--force: the usage line, exit 2, no push run', () => {
-    const g = mkPushRepo();
-    commitFile(g, 'one.md');
-    const before = originRefs(g);
-    const { code, out, err } = runShip(g, 'push', ['--force']);
-    assert.strictEqual(code, 2, `exit 2, got: ${out}${err}`);
-    assert.strictEqual(lines(err).some((l) => l.endsWith('usage: workkit ship push')), true, `the usage line, got: ${err}`);
-    assert.strictEqual(originRefs(g), before, 'origin did not move');
-  });
-
-  test('a folder outside any repo: the not-a-repo line, exit 1', () => {
-    const g = mkShipRepo();
-    const outside = mkTmp('ship-push-outside-');
-    const { code, out, err } = runShip(g, 'push', [], { cwd: outside });
-    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
-    assert.strictEqual(lines(err).includes(`ship-push: ${outside} is not inside a git repo, so nothing was pushed`), true, `the not-a-repo line, got: ${err}`);
-  });
-
-  test('a repo with no settings file, and one saying enabled false, a commit origin lacks: the not-participating line naming workkit enable, exit 1, origin unchanged', () => {
-    for (const [name, optOut] of OPT_OUTS) {
-      const g = mkPushRepo(optOut);
-      commitFile(g, 'one.md');
-      const root = g.git('rev-parse', '--show-toplevel').trim();
-      const before = originRefs(g);
-      const { code, out, err } = runShip(g, 'push');
-      assert.strictEqual(code, 1, `${name}: exit 1, got: ${out}${err}`);
-      assert.deepStrictEqual(lines(err), [`ship-push: ${root} is not a participating repo, so nothing was pushed; \`workkit enable\` joins it`], `${name}: the one not-participating line, got: ${err}`);
-      assert.strictEqual(originRefs(g), before, `${name}: origin did not move`);
-    }
+  test('--force: usage, exit 2, nothing committed or pushed', () => {
+    const w = mkShipWorld();
+    dirty(w);
+    const before = headOf(w);
+    const { code, all } = ship(w, 'push', ['--force']);
+    assert.strictEqual(code, 2, `exit 2, got: ${all}`);
+    assert.match(all, /^ship: usage: workkit ship /m, 'the usage line');
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+    assert.strictEqual(originHas(w, 'main'), before, 'origin did not move');
   });
 });

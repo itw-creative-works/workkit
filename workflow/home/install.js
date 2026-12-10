@@ -5,13 +5,13 @@
  * Usage: const { install, catchUp, commitPush, heal } = require('./install');
  */
 
-const fs = require('fs');
 const path = require('path');
 const { gitIn, commitIdentity } = require('../lib/git');
 const { isDir, isFile } = require('../lib/lock');
 const { executable } = require('../lib/participation');
 const { nativePath } = require('../lib/platform');
-const { spawnSync, onPath } = require('../lib/run');
+const { onPath } = require('../lib/run');
+const { runMerged } = require('../lib/node-merged');
 const { writeErr } = require('../lib/say');
 const { spin } = require('../lib/spin');
 const {
@@ -124,22 +124,6 @@ const commitPush = async (subject) => {
 };
 
 /**
- * The heal run whole by the running Node, its stdout and stderr in the one
- * order they came, as `2>&1` captures them.
- * @returns {{rc: number, out: string}}
- */
-const runHeal = (heal, log) => {
-  const fd = fs.openSync(log, 'w');
-  let res;
-  try {
-    res = spawnSync(process.execPath, [heal, '--home', towerDir()], { stdio: ['ignore', fd, fd], windowsHide: true });
-  } finally {
-    fs.closeSync(fd);
-  }
-  return { rc: res.status ?? 1, out: chomp(fs.readFileSync(log, 'utf8')) };
-};
-
-/**
  * The clone's own heal, the committed kit's `standards.js --home`. Every
  * failure is a named warning and 0.
  * @param {boolean} [quiet] print the heal's lines only when it failed or changed something
@@ -168,7 +152,7 @@ const heal = async (quiet = false) => {
       warn(`home: the heal is missing at ${nativePath(from)}/workflow/standards.js; the home repo's labels and issue templates were not healed`);
       return false;
     }
-    return runHeal(path.join(from, 'workflow', 'standards.js'), path.join(scratch, 'heal.log'));
+    return runMerged([path.join(from, 'workflow', 'standards.js'), '--home', towerDir()], process.cwd());
   }, 'workkit-home.');
   if (healed === null) {
     warn('home: could not make a scratch directory; the home repo\'s labels and issue templates were not healed');

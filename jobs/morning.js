@@ -27,6 +27,7 @@ const os = require('os');
 const path = require('path');
 const { holdSignals, Interrupted } = require('../workflow/lib/interrupt');
 const { unreadPathStop } = require('../workflow/lib/platform');
+const { inActions } = require('../workflow/lib/cloud');
 const { withScratch } = require('../workflow/lib/scratch');
 const { homeUserDir } = require('../workflow/user-dir');
 const { enterMachine, machineHome } = require('./lib/machine');
@@ -58,7 +59,7 @@ const newRun = (args, now, scratch) => {
   const markFile = path.join(scratch, 'cc-version');
   process.env.WORKKIT_BRIEF_MARK_FILE = markFile;
   const run = {
-    cloud: process.env.GITHUB_ACTIONS === 'true',
+    cloud: inActions(),
     manual,
     prompt: manual ? args.slice(1) : args,
     now,

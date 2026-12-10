@@ -15,10 +15,13 @@ const {
 } = require('./helpers');
 
 // The kit's rules, from the issue's table: one allow rule per `allow` command,
-// in the table's order, and nothing else; and an ask rule so a deploy always prompts.
+// in the table's order, but `ship items` and `ship plan`, which the one `ship`
+// rule covers, and nothing else; and an ask rule so a deploy always prompts.
+const SHIP_COVERED = ['ship items', 'ship plan'];
 const ALLOWED = COMMAND_TABLE.filter(([, p]) => p === 'allow').map(([c]) => c);
 const rule = (command) => `Bash(workkit ${command}:*)`;
-const RULES = ALLOWED.map(rule);
+const RULES = ALLOWED.filter((c) => !SHIP_COVERED.includes(c)).map(rule);
+const SHIP = rule('ship');
 const DEPLOY = rule('ship deploy');
 const ASK = [DEPLOY];
 const without = (...gone) => RULES.filter((r) => !gone.includes(r));
@@ -67,7 +70,7 @@ const shipSkillEntries = () => {
 const commandOf = (entry) => entry.replace(/^Bash\((.*)\)$/, '$1').replace(/ \*$/, '');
 
 describe('workkit: the allow and ask rules in the global settings', () => {
-  test('a settings file with none of the rules gains every allow rule in the table\'s order, the ship\'s commit, push and close among them and no git, gh or npm rule, then the ask rule', () => {
+  test('a settings file with none of the rules gains every allow rule in the table\'s order, one ship rule and the repos rule among them and no git, gh or npm rule, then the ask rule', () => {
     const world = mkWorld();
     seedJson(world, { permissions: { allow: [OWNER] } });
     const { code, said } = runCli(world, ['update']);
@@ -75,9 +78,8 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     const { allow, ask } = readJson(settingsFile(world)).permissions;
     assert.strictEqual(allow[0], OWNER, `the owner’s rule first, got: ${said}`);
     assert.deepStrictEqual(allow.slice(1), RULES, `then the kit’s, got: ${said}`);
-    for (const verb of ['commit', 'push', 'close']) {
-      assert.strictEqual(allow.includes(rule(`ship ${verb}`)), true, `the ship ${verb} rule is kept, got: ${json(allow)}`);
-    }
+    assert.deepStrictEqual(allow.filter((r) => r.startsWith('Bash(workkit ship')), [SHIP], `one ship rule, covering every stage, items and plan, got: ${json(allow)}`);
+    assert.strictEqual(allow.includes(rule('repos')), true, `the repos rule is kept, got: ${json(allow)}`);
     assert.deepStrictEqual(allow.filter((r) => TOOL_RULE.test(r)), [], 'no git, gh or npm rule is added');
     assert.deepStrictEqual(ask, ASK, `the deploy rule is at permissions.ask, got: ${said}`);
     cleanup(world.root);
@@ -264,7 +266,7 @@ describe('workkit: every machine run keeps the rules', () => {
     return kept;
   };
 
-  test('the ship skill grants the kit\'s commands alone, each but prove covered by a kept rule, the ship\'s commit, push and close among them and the deploy not', () => {
+  test('the ship skill grants the kit\'s commands alone, each but prove covered by a kept rule, every ship stage but the deploy, items and plan among them and the deploy not', () => {
     const { allow, said } = keptBySetup();
     const entries = shipSkillEntries();
     const commands = entries.map(commandOf);
@@ -272,16 +274,16 @@ describe('workkit: every machine run keeps the rules', () => {
     assert.deepStrictEqual(commands.filter((c) => !c.startsWith('workkit ')), [], 'each entry is a workkit command');
     const bare = commands.filter((c) => c !== 'workkit prove' && !allow.some((r) => covers(r, c)));
     assert.deepStrictEqual(bare, [], `each but workkit prove is covered by a kept allow rule, got: ${said}`);
-    for (const verb of ['commit', 'push', 'close']) {
+    for (const verb of ['commit', 'push', 'merge', 'release', 'publish', 'items', 'plan']) {
       assert.strictEqual(commands.includes(`workkit ship ${verb}`), true, `the skill grants workkit ship ${verb}, got: ${json(entries)}`);
     }
     assert.deepStrictEqual(entries.filter((e) => covers(e, 'workkit ship deploy')), [], 'no entry covers workkit ship deploy');
   });
 
-  test('the deploy still asks: its ask rule is kept and no kept allow rule covers it', () => {
+  test('the deploy still asks: its ask rule is kept, which beats the one ship allow rule covering it', () => {
     const { allow, ask, said } = keptBySetup();
     assert.ok(ask.includes(DEPLOY), `permissions.ask holds ${DEPLOY}, got: ${json(ask)}`);
-    assert.deepStrictEqual(allow.filter((r) => covers(r, 'workkit ship deploy')), [], `no allow rule lets a deploy through, got: ${said}`);
+    assert.deepStrictEqual(allow.filter((r) => covers(r, 'workkit ship deploy')), [SHIP], `the ship rule alone covers a deploy, got: ${said}`);
   });
 
   test('update --auto on a machine with no ~/.claude creates none', () => {

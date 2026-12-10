@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 // The ship's publish plan: which packages of a repo go to npm, in which order,
-// and which are skipped and why (the rules and the lines: `skills/ship/SKILL.md`
-// Step 5). Workspace packages are read from their own package.json files, never through
+// and which are skipped and why (the rules and the lines: workflow/README.md,
+// `ship/plan.js`). Workspace packages are read from their own package.json files, never through
 // `npm query .workspace`, which answers nothing before `npm install`. The
 // library release.js, publish.js and lib/workspaces.js require, with how the
 // first two name npm's end; publish.js does the publishing. The release-taken
@@ -171,21 +171,23 @@ const rootArg = (argv) => {
 /**
  * The CLI's other shared half: make the plan of `root` and print its lines.
  * @param {string} root
+ * @param {function(string): void} say - the caller's line, for the refusal and the notes
+ * @param {function(string): void} print - the caller's line, for each `publish` and `skip` line
  * @returns {{code: number, result?: object}} the exit code, and on 0 the plan,
  *   for publish.js to publish
  */
-const report = (root) => {
+const report = (root, say, print) => {
   let result;
   try {
     result = plan(root);
   } catch (err) {
     if (!(err instanceof PlanError)) throw err;
-    console.error(err.message);
+    say(err.message);
     return { code: 1 };
   }
-  for (const note of result.notes) console.error(note);
-  for (const p of result.publish) console.log(`publish ${p.name} ${p.version} ${p.scoped ? 'scoped' : 'unscoped'}`);
-  for (const s of result.skip) console.log(`skip ${s.name} ${s.version} ${s.reason}`);
+  for (const note of result.notes) say(note);
+  for (const p of result.publish) print(`publish ${p.name} ${p.version} ${p.scoped ? 'scoped' : 'unscoped'}`);
+  for (const s of result.skip) print(`skip ${s.name} ${s.version} ${s.reason}`);
   return { code: 0, result };
 };
 
@@ -193,7 +195,9 @@ if (require.main === module) {
   const arg = rootArg(process.argv.slice(2));
   // Set the code, never process.exit(): exiting discards console.log output
   // still buffered for a pipe.
-  process.exitCode = arg.root === undefined ? arg.code : report(arg.root).code;
+  process.exitCode = arg.root === undefined
+    ? arg.code
+    : report(arg.root, (text) => console.error(text), (text) => console.log(text)).code;
 }
 
 module.exports = {

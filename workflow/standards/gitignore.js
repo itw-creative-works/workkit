@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { ADDONS_DIR, SESSION_FILE } = require('../../hooks/mods/settings.js');
-const { gitIn } = require('../lib/git');
+const { gitIn, ignored } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
 const { readOrNull } = require('../lib/read');
@@ -23,9 +23,6 @@ const GITIGNORE = '.gitignore';
 
 // The two entries every .gitignore needs; only the missing ones are appended.
 const GITIGNORE_BASICS = ['.DS_Store', '.env'];
-
-/** Whether git ignores `file` in the repo at `root`. */
-const ignored = (root, file) => gitIn(root, ['check-ignore', '-q', '--', file], { stdio: 'ignore' }).status === 0;
 
 /** The .gitignore's lines, none when there is no file. */
 const gitignoreLines = () => (readOrNull(GITIGNORE) ?? '').split('\n');

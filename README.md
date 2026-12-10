@@ -69,9 +69,10 @@ claude
 3. **Spec.** Each issue joins the batch of work it will be built in, and Claude writes its Spec there: what done looks like, asking you each decision. Once it is written the issue is specced, and your go on its batch accepts its Spec and starts the build, unless you marked the issue `agent:ok`.
 4. **Build.** Your chat acts as a manager. It hands the work to helper agents: one writes the code, one writes the tests, and a third checks both without seeing how they were made.
 5. **Check.** The finished work waits in the tree until you say `commit`. A commit before your check carries it as code only; your check, trying it and saying it is good, is what lets it ship.
-6. **Ship.** Say `ship`. Claude writes the changelog entry, commits, releases, and closes the issue.
-   - In a cloud session, or when you say `pr`, it all goes through one pull request.
-   - Say `commit`, `commit and push` or `push` for the same handoff with a shorter reach: it stops there, with no release.
+6. **Ship.** Say `ship`. Claude writes the changelog entry, then one `workkit ship` command commits, pushes, waits for CI, releases, publishes and closes the issue.
+   - In a cloud session, on a work branch, or when you say `pr`, it all goes through one pull request the same command merges.
+   - Say `commit`, `commit and push` or `push` for the same command stopped at that step, with no release.
+   - Your repo can run its own commands before or after any step (`hooks` in its `.workkit/settings.json`, [docs/project-state.md](docs/project-state.md)).
 
 - Ask for more at any time, even mid-build: each ask travels this road on its own, its issues joining a running batch or a later one, each Spec shown to you before it builds.
 - Hooks guard each step on their own.
