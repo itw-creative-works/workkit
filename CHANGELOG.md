@@ -7,22 +7,24 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.116.0] - 2026-12-10
+
 ### Added
 
-- [#658](../../issues/658) - `workkit ship [commit|push|merge|release|publish|deploy]` is one command that runs the whole ship through the stage named, firing each stage's before and after hooks where its work happens; off the default branch its `merge` stage opens, waits on and merges the PR. A rerun resumes.
-- [#658](../../issues/658) - Every kit command that writes fires its own `before<Name>` and `after<Name>` hooks (`beforeIssueComment`, `afterSetup`, `afterShip`, ...), all through one runner: the merged settings, an opted-in repo only, `local` entries skipped in the cloud and CI.
-- [#658](../../issues/658) - `workkit repos` prints the opted-in repos on this machine's roster, one path per line. The kit's own `afterRelease` hook heals each of those repos and prints its state: current, healed with the changed files left for its next ship, or needs attention, never failing the ship.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - `workkit ship [commit|push|merge|release|publish|deploy]` is one command that runs the whole ship through the stage named, firing each stage's before and after hooks where its work happens; off the default branch its `merge` stage opens, waits on and merges the PR. A rerun resumes.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - Every kit command that writes fires its own `before<Name>` and `after<Name>` hooks (`beforeIssueComment`, `afterSetup`, `afterShip`, ...), all through one runner: the merged settings, an opted-in repo only, `local` entries skipped in the cloud and CI.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - `workkit repos` prints the opted-in repos on this machine's roster, one path per line. The kit's own `afterRelease` hook heals each of those repos and prints its state: current, healed with the changed files left for its next ship, or needs attention, never failing the ship.
 
 ### Changed
 
-- [#658](../../issues/658) - CI's setup hooks are `beforeInstall` and `afterInstall`, running like every other event: the merged settings, an enabled repo only, the context variables, `hooks:` lines folded in the Actions log, exit 1 on a failure. A repo still declaring `ciSetup` or `ciPostInstall` runs nothing until it renames them.
-- [#658](../../issues/658) - The ship skill makes its judgments and one `workkit ship` call; `agent:ok` now covers an issue's whole ship, its merge included, and Claude Code still asks before a deploy.
-- [#658](../../issues/658) - The ship's release wait reads `WORKKIT_RELEASE_TIMEOUT` and `WORKKIT_RELEASE_POLL`, renamed from `WORKKIT_CUT_RELEASE_TIMEOUT` and `WORKKIT_CUT_RELEASE_POLL`; the old names are no longer read.
-- [#658](../../issues/658) - `workkit publish` exits 1 when the site publish does not finish, so its `afterSitePublish` hooks run only on a finished publish.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - CI's setup hooks are `beforeInstall` and `afterInstall`, running like every other event: the merged settings, an enabled repo only, the context variables, `hooks:` lines folded in the Actions log, exit 1 on a failure. A repo still declaring `ciSetup` or `ciPostInstall` runs nothing until it renames them.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - The ship skill makes its judgments and one `workkit ship` call; `agent:ok` now covers an issue's whole ship, its merge included, and Claude Code still asks before a deploy.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - The ship's release wait reads `WORKKIT_RELEASE_TIMEOUT` and `WORKKIT_RELEASE_POLL`, renamed from `WORKKIT_CUT_RELEASE_TIMEOUT` and `WORKKIT_CUT_RELEASE_POLL`; the old names are no longer read.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - `workkit publish` exits 1 when the site publish does not finish, so its `afterSitePublish` hooks run only on a finished publish.
 
 ### Removed
 
-- [#658](../../issues/658) - `workkit ship cut`, `end`, `consumers`, `watch` and `close`, and the ship worker brief: the ship program does their work. Their allow rules stay in a machine's global settings until removed by hand.
+- [#658](../../issues/658) [`f8f4acd7`](../../commit/f8f4acd7) Thanks [@ianwieds]! - `workkit ship cut`, `end`, `consumers`, `watch` and `close`, and the ship worker brief: the ship program does their work. Their allow rules stay in a machine's global settings until removed by hand.
 
 ### Fixed
 
