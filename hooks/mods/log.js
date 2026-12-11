@@ -4,6 +4,8 @@
  * addresses under the home: its cache folder, the Windows script shell, the roster file.
  */
 
+import { rowsOf } from './text.js';
+
 const LOG_MAX_LINES = 10000;
 const LOG_KEEP_LINES = 5000;
 
@@ -125,7 +127,5 @@ export function logLine(iso, hook, event, sid, cwd, verdict) {
 export function appendLog(text, lines) {
   const count = (text.match(/\n/g) ?? []).length;
   if (count <= LOG_MAX_LINES) return `${text}${lines}`;
-  const rows = text.split('\n');
-  if (rows.at(-1) === '') rows.pop();
-  return `${rows.slice(-LOG_KEEP_LINES).join('\n')}\n${lines}`;
+  return `${rowsOf(text).slice(-LOG_KEEP_LINES).join('\n')}\n${lines}`;
 }

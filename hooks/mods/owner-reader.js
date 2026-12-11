@@ -25,7 +25,7 @@ Say which of these words the message gives as an order to the agent, each meanin
 - triage: run triage now, sorting the captured notes and findings into issues
 - pass: the person says an item passed their check
 - compact: the person compacts, clears or leaves this chat now, asks for a checkpoint now, or asks whether it is safe to do so now
-- issue: the person tells the agent to work on an issue or to go on with the queue
+- issue: the person tells the agent to work on an issue, to go on with the queue, or gives the go on a batch
 
 Say also which of the repo names asked about the person tells the agent to make a new issue or pull request in now: file an issue there, open a pull request there, or move an issue there. An order to comment on, label or close an issue there is no such order. Give them in "repos", each as written in the list.
 
@@ -34,6 +34,7 @@ A number or an item label beside another word of the list says what that word is
 "compact" is 1 for doing it now, or asking whether it is safe now. It is 0 for talk about what to do when a chat gets long, a plan for later, or a question about something said earlier.
 "pass" counts the items said to pass a check: "591 doesn't pass, 592 pass" is pass 1. Passing a value, an argument or data to code is pass 0, and so is a question about how to.
 Count the orders: "file 7 and 9" orders two filings.
+A misspelled word counts as the word it means: "contiinue" is "continue", an issue order.
 "ship" and "triage" are 0 or 1: one ship covers the whole release, one triage the whole drain.
 "no" holds only file, ship, commit, push and triage: each of them the person tells the agent not to do.
 "no release" or "skip release" is an option of a ship, never a no to ship.
@@ -70,6 +71,8 @@ Examples:
 "why did you say safe to compact twice" -> {"compact":0,"no":[]}
 "do 215" -> {"issue":1,"no":[]}
 "work on #12" -> {"issue":1,"no":[]}
+"go on batch 2" -> {"issue":1,"no":[]}
+"contiinue" -> {"issue":1,"no":[]}
 "port 8080 is taken" -> {"issue":0,"no":[]}
 "it failed in 2024" -> {"issue":0,"no":[]}
 "triage now" -> {"triage":1,"no":[]}
@@ -83,7 +86,7 @@ With the repo names asked about workkit, omega:
 "workkit's readme covers it" -> {"repos":[],"no":[]}
 "file in workkit, not omega" -> {"file":1,"repos":["workkit"],"no":[]}
 With an ask to file an issue in another repo:
-"yep go for it" -> {"approved":true,"no":[]}
+"yep go for it" -> {"approved":true,"issue":0,"no":[]}
 "no, keep it here" -> {"approved":false,"no":[]}
 "why does it need that repo?" -> {"approved":false,"no":[]}
 With asks to file issues in me/workkit and me/omega:

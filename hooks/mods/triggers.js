@@ -64,26 +64,43 @@ function reminderWord(mention, words, { marks = '.!?', commands = [] } = {}) {
 }
 
 /**
+ * The owner's own misspellings, by the word they misspell, taken from his past messages: each is one
+ * more spelling of its word, a mention where the word is, and alone on its line where the word is.
+ */
+export const TYPOS = {
+  ship: ['sihp', 'shuip', 'sghip', 'sphip', 'realease'],
+  commit: ['ocmmit', 'cmmit', 'sommit'],
+  file: ['fiel', 'fiule'],
+  pass: ['apss', 'passs'],
+  compact: ['comapct', 'cpmact', 'comact', 'coapct', 'copact', 'cpmapct', 'comoact', 'checkppint'],
+  continue: ['contnue', 'contonue', 'cotninue', 'contninue', 'contoniue', 'contineu', 'contine', 'conitnue', 'cntinue', 'contiinue', 'contiue', 'cotnineu', 'continnue', 'conrinue', 'cpontinue', 'contnunue', 'comtinue', 'cotnine'],
+  batch: ['bathc', 'abtch', 'batc'],
+};
+
+const PASS = ['pass', ...TYPOS.pass];
+
+/**
  * Every owner word, by name, in the table's order. The order words `file`,
  * `ship`, `commit`, `push` and `triage` open a grant (owner-pass.js); the
  * reminder words `pass` (workflow:pass), `compact` (docs:checkpoint, and the
  * repos pass's `checkpoint`) and `issue` (workflow:feature) hand the agent a reminder.
  */
 export const TRIGGERS = {
-  file: orderWord(['file']),
+  file: orderWord(['file', ...TYPOS.file]),
   // "release" is read as "ship": the whole flow, as the workflow:next line names its steps.
-  ship: orderWord(['ship', RELEASE], ['workkit:ship', 'ship']),
-  commit: orderWord(['commit']),
+  ship: orderWord(['ship', RELEASE, ...TYPOS.ship], ['workkit:ship', 'ship']),
+  commit: orderWord(['commit', ...TYPOS.commit]),
   push: orderWord(['push']),
   triage: orderWord(['triage'], ['workkit:triage', 'triage']),
   // "pass?" by itself is a question, so it goes to the reader.
-  pass: reminderWord(new RegExp(whole('pass'), 'm'), ['pass'], { marks: '.!' }),
+  pass: reminderWord(new RegExp(whole(`(?:${PASS.join('|')})`), 'm'), PASS, { marks: '.!' }),
   // `compact` is a substring on purpose (`compaction`, `/compact`), `checkpoint` a whole word; `context`
   // fires only beside a follower on its own line, each bounded by a non-letter.
-  compact: reminderWord(new RegExp(String.raw`compact|${whole('checkpoint')}|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context`, 'm'), ['compact', 'checkpoint'], { commands: ['compact', 'workkit:checkpoint', 'checkpoint'] }),
-  // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits.
-  // A go line (`go`, `go 2 3`) is a bare line, so a batch's go loads the feature skill.
-  issue: reminderWord(/#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|continue|resume|keep going|next one|go now|go [0-9]+|lets do|let's do|finish up|task list|the queue|the batch|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)/m, ['continue', 'resume', 'go(?: +[0-9]+)*']),
+  compact: reminderWord(new RegExp(String.raw`compact|${TYPOS.compact.join('|')}|${whole('checkpoint')}|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context`, 'm'), ['compact', 'checkpoint', ...TYPOS.compact], { commands: ['compact', 'workkit:checkpoint', 'checkpoint'] }),
+  // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits. `go` and `batch`
+  // are wide on purpose: the reader judges them. A go line (`go`, `go 2 3`) is a bare line, so a batch's go
+  // loads the feature skill.
+  issue: reminderWord(new RegExp(String.raw`#[0-9]+|(^|[^a-z])(work on|work the|do issue|the issues|next issue|continue|resume|${TYPOS.continue.join('|')}|keep going|next one|go|batch|${TYPOS.batch.join('|')}|lets do|let's do|finish up|task list|the queue|open items|the board)([^a-z]|$)|(^|[^a-z0-9])[0-9]{2,4}([^a-z0-9]|$)`, 'm'), ['continue', 'resume', ...TYPOS.continue, 'go(?: +[0-9]+)*']),
 };
 
 /** The order words, the entries an unread message orders nothing of, in the table's order: each opens a grant (owner-pass.js). */

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const KIT = path.join(__dirname, '..', '..');
-const PIECES = ['defaults/settings.json', 'hooks/package.json', 'hooks/mods/settings.js', 'hooks/mods/gate.js', 'hooks/mods/log.js'];
+const PIECES = ['defaults/settings.json', 'hooks/package.json', 'hooks/mods/settings.js', 'hooks/mods/gate.js', 'hooks/mods/log.js', 'hooks/mods/text.js'];
 
 /**
  * Copy the settings pieces into `kit`, a partial copy of the kit.

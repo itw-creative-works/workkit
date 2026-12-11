@@ -97,6 +97,29 @@ describe('triggers: a word\'s mention', () => {
     for (const prompt of silent) assert.ok(!(await askedOf(prompt)).includes('issue'), `${JSON.stringify(prompt)} asks nothing about issue`);
   });
 
+  test('issue: go or batch as a whole word is a mention the reader is asked about; a longer word is none', async () => {
+    for (const prompt of ['go on batch 2', 'go ahead', 'start batch 3']) {
+      assert.ok((await askedOf(prompt)).includes('issue'), `${JSON.stringify(prompt)} asks about issue`);
+    }
+    for (const prompt of ['batched writes', 'the gopher is fine', 'a cargo build', 'the context is fine', 'resolve it', 'counts', 'computing', 'construct', 'the country', 'cutting', 'it remains', 'contribute to it', 'they resemble']) {
+      assert.ok(!(await askedOf(prompt)).includes('issue'), `${JSON.stringify(prompt)} asks nothing about issue`);
+    }
+  });
+
+  test('a misspelling from the owner\'s history is a mention of its word, and alone on its line counts it with no read', async () => {
+    const table = [
+      ['ship', 'sihp it'], ['ship', 'realease it'], ['commit', 'ocmmit this'], ['commit', 'cmmit that'], ['file', 'fiel it'],
+      ['pass', '604 apss'], ['compact', 'can i comapct'], ['compact', 'cpmact now'], ['compact', 'checkppint pls'],
+      ['issue', 'contnue pls'], ['issue', 'cotninue please'], ['issue', 'ok contineu'], ['issue', 'contine now'], ['issue', 'next bathc'], ['issue', 'abtch 2'],
+    ];
+    for (const [word, prompt] of table) assert.ok((await askedOf(prompt)).includes(word), `${JSON.stringify(prompt)} asks about ${word}`);
+    for (const [word, prompt] of [['ship', 'sihp'], ['commit', 'ocmmit'], ['compact', 'comapct'], ['issue', 'contnue']]) {
+      const { got, calls } = await wordsOf(prompt);
+      assert.deepStrictEqual([got.counts[word], got.outcome, calls], [1, 'bare', []], `${JSON.stringify(prompt)} counts ${word} bare`);
+    }
+    for (const prompt of ['batch', 'bathc']) assert.deepStrictEqual(await askedOf(prompt), ['issue'], `${JSON.stringify(prompt)} alone asks the reader, like batch`);
+  });
+
   test('issue: "ok go 2" is a mention the reader is asked about; "gone 2" and "ago 2" mention nothing', async () => {
     assert.deepStrictEqual(await askedOf('ok go 2'), ['issue'], '"ok go 2" asks about issue');
     for (const prompt of ['gone 2', 'ago 2']) {
@@ -453,11 +476,16 @@ describe('triggers: the owner\'s answer to the agent\'s ask', () => {
   };
 
   test('with an ask pending, a yes in any words, which mentions no word, goes to the reader with the asks, and its approval is the message\'s', async () => {
-    const { got, calls } = await answerTo('sure, go ahead', answered({}, [], [], true));
+    const { got, calls } = await answerTo('sure, do it', answered({}, [], [], true));
     assert.strictEqual(calls.length, 1, 'the reader asked once');
-    assert.deepStrictEqual(calls[0], ['sure, go ahead', [], [], ASKS], 'the whole message, no word, no name, the asks');
+    assert.deepStrictEqual(calls[0], ['sure, do it', [], [], ASKS], 'the whole message, no word, no name, the asks');
     assert.strictEqual(got.approved, true, 'approved');
     assert.strictEqual(got.outcome, 'read', 'read');
+  });
+
+  test('with an ask pending, a yes holding go also asks the reader about issue, in the same one read', async () => {
+    const { calls } = await answerTo('sure, go ahead', answered({ issue: 0 }, [], [], true));
+    assert.deepStrictEqual([calls.length, calls[0][1]], [1, ['issue']], 'one read, asked about issue');
   });
 
   test('a no, or a message the reader says does not answer the ask, approves nothing', async () => {
@@ -476,7 +504,7 @@ describe('triggers: the owner\'s answer to the agent\'s ask', () => {
   });
 
   test('with no ask pending a message mentioning nothing asks no reader, and a reader\'s stray approval is ignored', async () => {
-    const quiet = await answerTo('sure, go ahead', answered({}, [], [], true), []);
+    const quiet = await answerTo('sure, do it', answered({}, [], [], true), []);
     assert.deepStrictEqual([quiet.calls.length, quiet.got.approved, quiet.got.outcome], [0, false, 'none'], 'no read, no approval');
     const mentioned = await answerTo('ship it', answered({ ship: 1 }, [], [], true), []);
     assert.strictEqual(mentioned.got.approved, false, 'a reader answering approved with no ask pending approves nothing');

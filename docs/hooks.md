@@ -250,7 +250,7 @@
     - `outputCut` is the stderr line of a run failed for output past the cap, which the engine's `run` and `workflow/lib/io.js`'s `run` share.
     - `firstErrLine(stderr, fallback)` is a failed program's cause, its first stderr line trimmed, else the fallback: `ghSaid`, `errLine` (`workflow/lib/say.js`), the reach-guard's node read and the release-taken lookups read it.
     - `lastErrLine(stderr, fallback)` is its last-line twin, a failed program's own last word: the owner-pass program's run in `hooks/register.js`, `workflow:batch`'s feed run, `workflow:next`'s program run and `lastErrLine` (`workflow/lib/say.js`) read it.
-    - `rowsOf(text)` is a text's rows, a final newline ending the last row: `docs:board-guard`, `docs:session-guard`, `docs:change-tracker` and `docs:state-check` read it.
+    - `rowsOf(text)` is a text's rows, a final newline ending the last row: `docs:board-guard`, `docs:session-guard`, `docs:change-tracker`, `docs:state-check` and the hooks log's cap (`appendLog` in `hooks/mods/log.js`) read it.
     - `plural(n)` is the plural ending a count takes, '' for one and 's' for any other: `docs:board-guard`, `docs:state-check` and `stages.js` read it.
     - The engine's Node files and the jobs `require()` it too.
   - `stages.js`: the ship's stage words in order (`STAGES`), the command that runs them (`STAGES_COMMAND`) and whether a call runs that program (`stagesCall`), which the `$.workkit` noun answers.
@@ -326,6 +326,23 @@
 
 ## Owner words
 
+### How it works, in plain words
+
+- The owner never has to type an exact phrase. A small, fast model (the reader, Haiku) decides what each message means.
+- Every prompt takes the same three steps, in `wordsIn` (`hooks/mods/triggers.js`):
+  1. **The tripwire.** A cheap pattern check looks for any hint of a word: `ship`, `go`, `batch`, `continue` and the rest. No hint, no repo name and no pending ask (§ `safety:reach-guard`): nothing counts, and no model is asked.
+  2. **The bare line.** A line holding only the word (`ship`, `go 2`, `continue`) counts at once, with no model asked, so it works even when the model is down.
+  3. **The reader.** Any other hint sends the whole message to the reader once. It answers which words the owner ordered, and how many times.
+- The tripwire is wide on purpose. A false hint costs one quick model call; a missed hint loses the order. With the model down, a false `issue` hint fires the feature reminder, since a reminder nobody could read still fires (`unanswered`, below). So it catches partial phrases (`go on batch 2`) and the reader sorts out the meaning.
+- Typos: `TYPOS` in `hooks/mods/triggers.js` lists the owner's own misspellings, by the word they misspell, taken from his past messages (`sihp`, `ocmmit`, `comapct`, `contnue`, `bathc`).
+  - Each acts like its word: a hint wherever the word is one, and alone on its line it counts with no model asked wherever the word does. A bare `bathc`, like a bare `batch`, still goes to the reader.
+  - A new typo the owner makes often joins the list.
+- An example: "go on batch 2" holds `go` and `batch`, so the reader is asked about `issue`. It answers 1, and the `workflow:feature` hook loads the `workkit:feature` skill.
+- To see how a prompt was read, run `workkit log`: the `safety:owner-pass` line shows `none`, `bare`, `read` or `unanswered` with the words (§ The hooks log).
+- A word lives in four places: its entry in `TRIGGERS` (and its typos in `TYPOS`), its meaning line and examples in `READER_RULES` (`hooks/mods/owner-reader.js`), the hook that acts on it, and its cases in `test/hooks/triggers.test.js` and `test/live/owner-reader.live.test.js`.
+
+### The detail
+
 - Every word in the owner's message that starts a workflow step lives in one table, `TRIGGERS` in `hooks/mods/triggers.js`: eight entries of one shape, `{ mention, alone, unanswered }`, and one path for all of them.
   - The five order words, `file`, `ship`, `commit`, `push` and `triage` (in that order, `ORDER_WORDS`), each open a grant (§ `safety:owner-pass`).
     - Each is built by `orderWord(words, commands)` from one or more spellings: `ship` from "ship" or "release", never "release" right after a whole "no " or "skip " (`orderWord(['ship', RELEASE], ['workkit:ship', 'ship'])`, `RELEASE` that spelling), every other from its one word.
@@ -346,15 +363,16 @@
   - A granted name becomes its slug only at the pass's write, through that checkout's origin read from its git config file (`configSlug` in `hooks/mods/optin.js`), so a grant runs `git` only for a checkout whose config reads in another file or rewrites urls; an `owner/<name>` matching no entry's origin grants nothing.
   - `file` grants no repo: it says whether to file, and the owner names where ("file it in workkit").
 - `mention` is the tripwire: a line holding it may give the word, and the reader says whether it does.
-  - An order word's and `pass`'s is the whole word anywhere, `ship`'s either spelling. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `released`, `pre-release`, `triage-guard`, `triaged`.
-  - `compact`'s is `compact` anywhere, `compaction` and `/compact` included; `checkpoint` as a whole word; `clear the chat`, `clear this chat`, `new chat`, `fresh session`, `start over`;
+  - An order word's and `pass`'s is the whole word anywhere, `ship`'s either spelling, or one of the word's `TYPOS`. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `released`, `pre-release`, `triage-guard`, `triaged`.
+  - `compact`'s is `compact` or one of its `TYPOS` anywhere, `compaction` and `/compact` included; `checkpoint` as a whole word; `clear the chat`, `clear this chat`, `new chat`, `fresh session`, `start over`;
     - and `context` beside `full`, `low`, `running out` or `window` on its line, or `running out of context`, `out of context`, `low on context`.
   - `issue`'s is `#N`, a bare number of 2 to 4 digits bounded by non-alphanumerics (a year, a port, a time), or a queue phrase as whole words:
     - `work on`, `work the`, `do issue`, `the issues`, `next issue`;
-    - `continue`, `resume`, `keep going`, `next one`, `go now`, `go <digits>` (`ok go 2`), `lets do`, `let's do`, `finish up`;
-    - `task list`, `the queue`, `the batch`, `open items`, `the board`.
-    - A phrase inside a longer word is no mention: `framework only`, `presume`, `discontinued`. Single digits (`1.2.3`) and digits glued to letters (`a1234b`) are none either.
-- `alone` is a line holding only the word, which counts it once with no model asked, so it works when the model cannot be reached:
+    - `go` and `batch` as whole words (`go on batch 2`, `start batch 3`, `go ahead`), `keep going`, `next one`, `lets do`, `let's do`, `finish up`;
+    - `continue`, `resume`, and the `TYPOS` of `continue` and `batch` (`contnue`, `bathc`);
+    - `task list`, `the queue`, `open items`, `the board`.
+    - A phrase inside a longer word is no mention: `framework only`, `presume`, `discontinued`, `gone`, `batched`. Single digits (`1.2.3`) and digits glued to letters (`a1234b`) are none either.
+- `alone` is a line holding only the word or one of its `TYPOS`, which counts it once with no model asked, so it works when the model cannot be reached:
   - `file`, `ship` (or `release`, counting `ship`), `commit`, `push`, `triage` and `pass`, each with an optional closing `.` or `!` (`ship`, `Release.`, `Commit.`). `pass?` is a question, and goes to the reader;
   - `compact` or `checkpoint` for `compact`, and `continue` or `resume` for `issue`, each with an optional closing `.`, `!` or `?` (`continue?`);
   - a go line for `issue`, `go` alone or with batch numbers (`go`, `go 2`, `go 2 3`, `Go 1.`), marks as above, so a batch's go loads the `workkit:feature` skill;
@@ -858,7 +876,7 @@
 ### `workflow:feature`: UserPromptSubmit
 
 - Fires on the `issue` owner word: the prompt's one read (§ Owner words) gives an `issue` count above 0.
-  - A bare `continue`, `resume` or go line (`go 2`) counts with no model asked; any other `#N`, bare number or queue phrase goes to the reader, which counts it when the owner tells the agent to work an issue or go on with the queue.
+  - A bare `continue`, `resume`, typo of continue (`contnue`) or go line (`go 2`) counts with no model asked; any other `#N`, bare number, queue phrase, `go`, `batch` or typo of either goes to the reader, which counts it when the owner tells the agent to work an issue or go on with the queue.
   - "do 215" and "work on #12" fire; "port 8080 is taken" does not.
   - A reader that gave no answer fires it on any issue mention.
 - Silent on a prompt Claude Code delivered itself (a frame line, a plugin's prompt's `The <name> plugin sent a message:` among them, or an opening tag other than `<pasted_content`), and to an issue mention inside a paste or any other block wrapped in a tag pair.
