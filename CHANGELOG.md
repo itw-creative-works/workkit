@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.117.1] - 2026-12-10
+
 ### Changed
 
 - (no issue) - The owner-word tripwire is wider: any `go` or `batch` now reaches the reader model, and the owner's own past misspellings of each word (`sihp`, `comapct`, `contnue`) count as that word. `docs/hooks.md` § Owner words opens with a plain how-it-works.
