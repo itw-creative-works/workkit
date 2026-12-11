@@ -1,7 +1,10 @@
 /**
  * hooks/mods/reload-guard.js: workflow:reload-guard's one nag per change to a
- * surface that loads at session start (docs/hooks.md § workflow:reload-guard).
+ * surface that loads at session start, and one line per plugin in use whose
+ * version or release changed (docs/hooks.md § workflow:reload-guard).
  */
+
+import { parseJson } from './settings.js';
 
 const NOTICE = 'workkit changed since this session loaded. /reload-plugins picks up new agents/skills, hook wiring and the hooks module; engine edits are already live';
 
@@ -55,4 +58,66 @@ export function reloadGuardContext(stamp, fingerprint) {
   const held = typeof stamp === 'string' ? { stamp } : stamp;
   if (!held?.stamp || held.stamp === fingerprint || held.notified === fingerprint) return null;
   return NOTICE;
+}
+
+/**
+ * The plugins in use, keyed by name: each `installed_plugins.json` record
+ * (its name the id before `@`, its folder its marketplace's `installLocation`)
+ * and each plugin folder by its manifest, so one name met twice is one entry.
+ * @param {{installed: string|null, marketplaces: string|null, dirs: {folder: string, manifest: string|null}[]}} files
+ *   the two Claude files' texts and each plugin folder with its manifest's text
+ * @returns {Object<string, {versions: string[], folders: string[]}>}
+ */
+export function pluginsInUse({ installed, marketplaces, dirs }) {
+  const plugins = {};
+  const add = (name, versions, folder) => {
+    const held = plugins[name] ?? (plugins[name] = { versions: [], folders: [] });
+    for (const version of versions) {
+      if (typeof version === 'string' && version && !held.versions.includes(version)) held.versions.push(version);
+    }
+    if (typeof folder === 'string' && folder && !held.folders.includes(folder)) held.folders.push(folder);
+  };
+  const places = parseJson(marketplaces) ?? {};
+  for (const [id, records] of Object.entries(parseJson(installed)?.plugins ?? {})) {
+    const at = id.indexOf('@');
+    if (at <= 0) continue;
+    add(id.slice(0, at), (Array.isArray(records) ? records : []).map((record) => record?.version), places[id.slice(at + 1)]?.installLocation);
+  }
+  for (const { folder, manifest } of dirs) {
+    const plugin = parseJson(manifest);
+    if (typeof plugin?.name === 'string' && plugin.name) add(plugin.name, [plugin.version], folder);
+  }
+  return plugins;
+}
+
+/**
+ * Each plugin's saved text: its versions, then its folders' distinct tags,
+ * each part sorted so a reordered record is no change, joined by `, `; a
+ * plugin with no text is left out.
+ * @param {Object<string, {versions: string[], folders: string[]}>} inUse pluginsInUse's map
+ * @param {Object<string, string|null>} tags each folder's release tag, null for none
+ * @returns {Object<string, string>}
+ */
+export function pluginStamp(inUse, tags) {
+  const stamp = {};
+  for (const [name, { versions, folders }] of Object.entries(inUse)) {
+    const found = [...new Set(folders.map((folder) => tags[folder]).filter(Boolean))].sort();
+    const text = [...[...versions].sort(), ...found].join(', ');
+    if (text) stamp[name] = text;
+  }
+  return stamp;
+}
+
+/**
+ * One line per plugin whose text now differs from the session start's and
+ * from the text last told; a plugin missing now or new since the start says nothing.
+ * @param {Object<string, string>} saved the texts at session start
+ * @param {Object<string, string>} told the text last told per plugin
+ * @param {Object<string, string>} now the texts now
+ * @returns {string[]}
+ */
+export function pluginNotices(saved, told, now) {
+  return Object.entries(now)
+    .filter(([name, text]) => saved[name] !== undefined && text !== saved[name] && text !== told[name])
+    .map(([name, text]) => `${name} updated from ${saved[name]} to ${text} since this session started: restart to load it.`);
 }

@@ -79,7 +79,11 @@ const errLine = (res, fallback = endOf(res)) => {
  * @param {object} res - the `spawnSync` result, its stderr read as text
  * @returns {string}
  */
-const lastErrLine = (res) => (res.stderr || '').trim().split('\n').pop().trim();
+const lastErrLine = (res) => {
+  // At the call, not at load: this file must load with no hooks/ beside it.
+  const { lastErrLine: lastLine } = require('../../hooks/mods/text.js');
+  return lastLine(res.stderr, '');
+};
 
 /**
  * Settles once everything written to `stream` so far has been handed on: an

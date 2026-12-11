@@ -345,9 +345,49 @@ describe('triggers: triage and checkpoint', () => {
   });
 });
 
+describe('triggers: release, read as ship', () => {
+  /** The ship pass a message's words leave over no pass file. */
+  const shipPass = (got) => mods('owner-pass').passText('ship', null, got);
+
+  test('"release" or "Release." alone on its line: ship 1 with no read, its outcome bare, and the ship pass opens with ship', async () => {
+    for (const prompt of ['release', 'Release.']) {
+      const { got, calls } = await wordsOf(prompt);
+      assert.deepStrictEqual([got.counts, got.outcome, calls], [counts({ ship: 1 }), 'bare', []], `${JSON.stringify(prompt)}: ship 1, bare, no read`);
+      assert.strictEqual(shipPass(got), 'ship', `${JSON.stringify(prompt)}: the ship pass`);
+    }
+  });
+
+  test('a mention of release asks the reader about ship: "release it" answered 1 counts ship 1; "should we release" and "the release job failed" answered 0 count 0 and open no pass', async () => {
+    const table = [['release it', 1, 'ship'], ['should we release', 0, ''], ['the release job failed', 0, '']];
+    for (const [prompt, n, pass] of table) {
+      const { got, calls } = await wordsOf(prompt, answered({ ship: n }));
+      assert.deepStrictEqual(calls, [[prompt, ['ship']]], `${JSON.stringify(prompt)}: one read, about ship`);
+      assert.strictEqual(got.counts.ship, n, `${JSON.stringify(prompt)}: ship`);
+      assert.strictEqual(shipPass(got), pass, `${JSON.stringify(prompt)}: the ship pass`);
+    }
+  });
+
+  test('"released" or "pre-release": no mention, no read, nothing counted', async () => {
+    for (const prompt of ['released', 'pre-release']) {
+      assert.strictEqual(mentions('ship', prompt), false, `${JSON.stringify(prompt)} mentions no ship`);
+      const { got, calls } = await wordsOf(prompt, answered({ ship: 1 }));
+      assert.deepStrictEqual([got.counts, calls], [counts(), []], `${JSON.stringify(prompt)}: nothing counted, no read`);
+    }
+  });
+
+  test('"no release" is a ship option, never a no to ship: "ship" then "no release" counts ship 1 with no read and opens the pass; "skip release" alone is no mention', async () => {
+    const { got, calls } = await wordsOf('ship\nno release', answered({ ship: 0 }, ['ship']));
+    assert.deepStrictEqual([got.counts, calls], [counts({ ship: 1 }), []], 'ship 1, no read');
+    assert.strictEqual(shipPass(got), 'ship', 'the ship pass');
+    assert.strictEqual(mentions('ship', 'skip release'), false, '"skip release" mentions no ship');
+    const skipped = await wordsOf('skip release', answered({ ship: 1 }));
+    assert.deepStrictEqual([skipped.got.counts, skipped.calls], [counts(), []], '"skip release": nothing counted, no read');
+  });
+});
+
 describe('triggers: the repo names', () => {
-  // The names wordsIn is handed, neither resolved to its slug yet.
-  const NAMES = [{ name: 'workkit', slug: null }, { name: 'omega', slug: null }];
+  // The names wordsIn is handed, as repoNames gives them.
+  const NAMES = [{ name: 'workkit', dir: '/repos/workkit' }, { name: 'omega', dir: '/repos/omega' }];
 
   /** A granted name as wordsIn or the reader lists it, a plain name or a { name } entry. */
   const nameOf = (entry) => (typeof entry === 'string' ? entry : entry.name);

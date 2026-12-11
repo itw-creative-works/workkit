@@ -2,23 +2,35 @@
 // the current branch to `origin` under the same name, `-u` when it has no upstream,
 // git's output passed through, so git's own `pre-push` hook judges it as any push.
 // A branch origin already holds is no push.
-// Usage: const { pushPending, gitPush } = require('./push');
+// Usage: const { aheadCount, pushPending, gitPush } = require('./push');
 
 const {
-  headSha, currentBranch, gitIn, gitLine,
+  headSha, currentBranch, gitIn, gitLine, hasOrigin,
 } = require('../lib/git');
 const { endOf } = require('../lib/say');
 
 /**
- * Whether the branch HEAD is on holds a commit origin's copy of it lacks; a
- * branch origin has never seen holds one.
+ * The commits the branch HEAD is on holds that origin's copy of it lacks: 0
+ * where nothing can be pushed (HEAD on no branch or with no commit, or no
+ * `origin` remote, hasOrigin), null for a branch origin has never seen.
+ * @param {string} root - the repo root
+ * @returns {number|null}
+ */
+const aheadCount = (root) => {
+  const branch = currentBranch(root);
+  if (branch === null || headSha(root) === null || !hasOrigin(root)) return 0;
+  const count = gitLine(root, ['rev-list', '--count', `refs/remotes/origin/${branch}..HEAD`]);
+  return count === null ? null : Number(count);
+};
+
+/**
+ * Whether the branch HEAD is on holds a commit origin's copy of it lacks
+ * (aheadCount); a branch origin has never seen holds one, a repo with no
+ * commit none. A repo with no `origin` holds one, so its push runs and fails loudly.
  * @param {string} root - the repo root
  * @returns {boolean}
  */
-const pushPending = (root) => {
-  const branch = currentBranch(root);
-  return branch !== null && gitLine(root, ['rev-list', '--count', `refs/remotes/origin/${branch}..HEAD`]) !== '0';
-};
+const pushPending = (root) => !hasOrigin(root) || aheadCount(root) !== 0;
 
 /**
  * The branch HEAD is on pushed to origin.
@@ -43,4 +55,6 @@ const gitPush = (root, say) => {
   return { sha, branch };
 };
 
-module.exports = { pushPending, gitPush };
+module.exports = {
+  aheadCount, pushPending, gitPush,
+};

@@ -3,11 +3,13 @@
 // the --add paths with a pending checks caller), the proof the commit gate reads
 // (the root `npm test` on a whole tree, `workkit prove` on a subset), and
 // `git commit -F -`, git's own hooks judging it as any commit.
-// Usage: const { pendingChanges, scopeWhole, scopeFiles, stageFiles, proveStaged, gitCommit } = require('./commit');
+// Usage: const { pendingPaths, pendingChanges, scopeWhole, scopeFiles, stageFiles, proveStaged, gitCommit } = require('./commit');
 
 const path = require('path');
 const { spawnSync } = require('../lib/run');
-const { headSha, gitIn, ignored } = require('../lib/git');
+const {
+  headSha, gitIn, ignored, statusEntries,
+} = require('../lib/git');
 const { endOf } = require('../lib/say');
 const { withStdinFile } = require('../lib/stdin');
 const { readJsonOrNull } = require('../lib/read');
@@ -51,12 +53,21 @@ const changesIn = (root, pathspec) => {
 };
 
 /**
- * Whether the scope holds anything to commit: a change, staged or not, or an untracked file git does not ignore.
+ * The paths the scope holds to commit: each change, staged or not, and each untracked file git does not ignore.
+ * A rename's or copy's source is no path of its own (statusEntries).
+ * @param {string} root - the repo root
+ * @param {string[]} add - the --add paths, none for the whole tree
+ * @returns {string[]}
+ */
+const pendingPaths = (root, add) => statusEntries(changesIn(root, scopeOf(root, add))).map((entry) => entry.path);
+
+/**
+ * Whether the scope holds anything to commit (pendingPaths).
  * @param {string} root - the repo root
  * @param {string[]} add - the --add paths, none for the whole tree
  * @returns {boolean}
  */
-const pendingChanges = (root, add) => changesIn(root, scopeOf(root, add)).length > 0;
+const pendingChanges = (root, add) => pendingPaths(root, add).length > 0;
 
 /**
  * Whether the scope staged leaves the index equal to the disk, untracked files
@@ -143,5 +154,5 @@ const gitCommit = (root, message, say) => {
 };
 
 module.exports = {
-  pendingChanges, scopeWhole, scopeFiles, stageFiles, proveStaged, gitCommit,
+  pendingPaths, pendingChanges, scopeWhole, scopeFiles, stageFiles, proveStaged, gitCommit,
 };

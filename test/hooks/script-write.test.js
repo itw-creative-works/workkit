@@ -138,7 +138,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     }
   });
 
-  test('a session file the heal already moved to state/, renamed over by a later call: no notice at all', async () => {
+  test('a session file the heal already moved to state/, renamed over by a later call: no new-entry note, and the session-guard reminder', async () => {
     const world = mkWorld();
     const sessionFile = mods('settings').SESSION_FILE;
     const session = path.join(world.repo, sessionFile);
@@ -155,6 +155,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
       `printf '%s' "$NEXT" > ${sessionFile}.next && mv ${sessionFile}.next ${sessionFile}`);
     assert.strictEqual(fs.readFileSync(session, 'utf8'), next, 'the call rewrote the session file');
     assert.ok(fs.statSync(state).mtimeMs > before.getTime(), 'and the rename moved state/\'s modified time');
-    assert.strictEqual(r.notice, '', 'nothing said');
+    assert.ok(!r.notice.includes('.workkit/state/held/<number>/'), `state/ is no new entry, got: ${r.notice}`);
+    assert.ok(r.notice.includes('session-guard: .workkit/state/session.md holds this session only.'), `the reminder rides the notice, got: ${r.notice}`);
   });
 });

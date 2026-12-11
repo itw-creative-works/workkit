@@ -1,17 +1,17 @@
 // Tests for workflow/batch/feed.js, the program the workflow:batch hook runs with
-// one JSON request: `events` moves the session's own plan, the request's home, and
-// never another repo's, places a claim the plan does not list only for the request's
-// own session, and after a park or a claim of a listed issue brings the plan up to
-// GitHub; `start` brings the session's plan up to GitHub the same
-// way, each line it says one note of its answer. Every write, the verbs' too, is under
-// one plan lock, and no GitHub read happens inside it. Each case runs the program
-// whole against the fake GitHub in ./helpers.js, which keeps one file per call.
+// one JSON request: `events` moves the session's own plan, the request's home, and never another
+// repo's, places a claim the plan does not list only for the request's own session, and after a park
+// or a claim of a listed issue brings the plan up to GitHub; `start` does the same and lists the open
+// inbox and specced issues of the plan's repo into .workkit/state/open-issues.json, each line it says one
+// note of its answer. Every write, the verbs' too, is under one plan lock, and no GitHub read happens
+// inside it. Each case runs the program whole against the fake GitHub in ./helpers.js, which
+// keeps one file per call.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE,
+  describe, test, SPAWN_DEADLINE, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
   mkBatchWorld, lockNamed, ghIssue, issue, batchOf, idsOn, naming, said, endedRun, UUID_V4, UNREAD_WORDS, UNREAD_LIST, APP, LIB, PLAIN, SESSION,
@@ -20,8 +20,17 @@ const { mods } = require('../../lib/mods-inputs');
 
 const OTHER = 'sess2';
 
-/** Each gh call's command, its first two words: `api graphql` for an issues read. */
-const commandsOf = (world) => world.gh.calls().map((argv) => argv.slice(0, 2).join(' '));
+/** Each gh issues read's command, its first two words, the open-issues lists `start` also makes left out. */
+const commandsOf = (world) => world.gh.calls().map((argv) => argv.slice(0, 2).join(' ')).filter((command) => command !== 'issue list');
+
+const OPEN_HEAD = 'the open issues of ';
+const OPEN_TAIL = '; the next line\'s plan step keeps the last list';
+
+/** The notes of a start's answer about its plan, the open-issues list's own note left out. */
+const planNotes = (res) => (answerOf(res).notes || []).filter((note) => !note.startsWith(OPEN_HEAD));
+
+/** The open-issues file of `name`'s repo. */
+const openIssuesFile = (world, name = 'app') => path.join(world.roots[name], W, 'state', 'open-issues.json');
 
 /** One journal event of `repo#number`, worked under `session`. */
 const event = (number, kind, session = SESSION, repo = APP) => ({
@@ -243,7 +252,7 @@ describe('batch feed: start', () => {
     });
   });
 
-  test('a plan of three issues and GitHub reading none of them: the answer\'s one note names all three, and the plan file is as it was', () => {
+  test('a plan of three issues and GitHub reading none of them: the answer\'s one plan note names all three, and the plan file is as it was', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa']), ghIssue(14, ['status:qa'])] },
       plans: { app: idsOn({ batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] }) },
@@ -252,13 +261,11 @@ describe('batch feed: start', () => {
     const before = world.planText('app');
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
-    assert.deepStrictEqual(answerOf(res), {
-      notes: [UNREAD_LIST(['app#12', 'app#13', 'app#14'])],
-    }, 'one line, not one per issue');
+    assert.deepStrictEqual(planNotes(res), [UNREAD_LIST(['app#12', 'app#13', 'app#14'])], 'one line, not one per issue');
     assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
   });
 
-  test('a plan of one issue and GitHub not reading it: the answer\'s one note names that issue and its remove hint', () => {
+  test('a plan of one issue and GitHub not reading it: the answer\'s one plan note names that issue and its remove hint', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12))] } },
@@ -266,9 +273,7 @@ describe('batch feed: start', () => {
     });
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
-    assert.deepStrictEqual(answerOf(res), {
-      notes: ['GitHub could not be read for app#12; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#12'],
-    }, 'the per-issue line');
+    assert.deepStrictEqual(planNotes(res), ['GitHub could not be read for app#12; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#12'], 'the per-issue line');
   });
 
   test('a plan file holding parked and no status, or a status of done: the catch-up taking #14 out writes each batch back waiting, holding only its new id, name, status, repo and number', () => {
@@ -330,6 +335,40 @@ describe('batch feed: start', () => {
     assert.notStrictEqual(named, null, `the note is the lock's line (${said(res)})`);
     assert.strictEqual(path.relative(world.workflowHome, named).startsWith('..'), false, `the lock is in the machine folder, got ${named}`);
     assert.strictEqual(world.planText('app'), before, 'the plan file as it was');
+  });
+});
+
+describe('batch feed: start, the open issues', () => {
+  test('open issues at inbox, specced, building and qa, and a closed specced one, app#13 in a waiting batch: the open-issues file holds the inbox and specced ones, batched or not, and no other', () => {
+    const world = mkBatchWorld({
+      issues: {
+        [APP]: [
+          ghIssue(12, ['status:inbox']), ghIssue(13, ['status:specced']), ghIssue(14, ['status:specced']),
+          ghIssue(15, ['status:building']), ghIssue(16, ['status:qa']), ghIssue(17, ['status:specced'], 'closed'),
+        ],
+        [LIB]: [ghIssue(7, ['status:inbox'])],
+      },
+      plans: { app: { batches: [batchOf('one', 'waiting', issue(13))] } },
+    });
+    const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(answerOf(res), {}, 'no note');
+    const held = JSON.parse(fs.readFileSync(openIssuesFile(world), 'utf8'));
+    assert.deepStrictEqual([...held].sort((a, b) => a.number - b.number), [issue(12), issue(13), issue(14)]);
+  });
+
+  test('gh failing every read of the plan\'s repo: one note that the open issues were not read, and the open-issues file as it was', () => {
+    const world = mkBatchWorld({ issues: { [APP]: [ghIssue(12, ['status:inbox'])] }, plans: { app: { batches: [] } }, unreadable: [APP] });
+    const before = `${JSON.stringify([issue(3)])}\n`;
+    fs.mkdirSync(path.dirname(openIssuesFile(world)), { recursive: true });
+    fs.writeFileSync(openIssuesFile(world), before);
+    const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    const notes = answerOf(res).notes || [];
+    assert.strictEqual(notes.length, 1, `one note (${said(res)})`);
+    const named = [world.homeOf('app'), world.roots.app].some((root) => notes[0].startsWith(`${OPEN_HEAD}${root} were not read (`));
+    assert.ok(named && notes[0].endsWith(`)${OPEN_TAIL}`), `the open issues' note naming the repo, got: ${notes[0]}`);
+    assert.strictEqual(fs.readFileSync(openIssuesFile(world), 'utf8'), before, 'the file as it was');
   });
 });
 

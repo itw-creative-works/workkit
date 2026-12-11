@@ -19,7 +19,7 @@ export const READER_RULES = `You classify one message a person typed to a coding
 
 Say which of these words the message gives as an order to the agent, each meaning:
 - file: file an issue
-- ship: ship a release
+- ship: ship or release (a release, publish or deploy)
 - commit: make a git commit
 - push: git push
 - triage: run triage now, sorting the captured notes and findings into issues
@@ -36,12 +36,16 @@ A number or an item label beside another word of the list says what that word is
 Count the orders: "file 7 and 9" orders two filings.
 "ship" and "triage" are 0 or 1: one ship covers the whole release, one triage the whole drain.
 "no" holds only file, ship, commit, push and triage: each of them the person tells the agent not to do.
+"no release" or "skip release" is an option of a ship, never a no to ship.
 A repo the person tells the agent not to write in is left out of "repos".
 When the agent asked for permission before this message (the asks are listed after these rules), say in "approved" whether the message gives it: true for a yes in any words that names no repo ("yes", "sure, go ahead", "ok do it"), which covers every ask; a list of the asked repos, each as its ask names it, for a yes that covers only some ("yes for workkit, not omega"); false for a no, a question back, or a message about something else. A repo the person refuses is never in the list.
 
 Examples:
 "should we ship" -> {"ship":0,"no":[]}
 "ship the code" -> {"ship":1,"no":[]}
+"release it" -> {"ship":1,"no":[]}
+"should we release" -> {"ship":0,"no":[]}
+"ship it, no release" -> {"ship":1,"no":[]}
 "581 pass, 582 yes ship" -> {"ship":1,"pass":1,"issue":0,"no":[]}
 "22 commit" -> {"commit":1,"issue":0,"no":[]}
 "no dont ship" -> {"ship":0,"no":["ship"]}

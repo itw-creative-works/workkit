@@ -2,10 +2,10 @@
 // lock, held only for a re-read, the rules and the write; the plan a verb acts on (the session's
 // batch home, else the folder's repo's, refused unless it opted in), its read and whole write (ids
 // minted there), the issue and batch number arguments (a number read against the shown plan) and a
-// naming flag's words, GitHub's answers read before the lock, one request per 100 issues, and the catch-up every verb
-// and the feed program run, each on its one plan. The rules are hooks/mods/batch.js's.
-// Usage: const { planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, NAMING_FLAGS,
-//   namingFlag, shownBatch, notOptedIn, unwritten, verbRoot, planCall, catchUpPlan } = require('./lib');
+// naming flag's words, GitHub's answers read before the lock, one request per 100 issues, the catch-up every verb
+// and the feed program run, each on its one plan, and the open-issues file's read and catch-up (hooks/mods/batch.js's rules).
+// Usage: const { planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag,
+//   shownBatch, notOptedIn, unwritten, verbRoot, planCall, catchUpPlan, readOpenIssues, catchUpOpenIssues } = require('./lib');
 
 const fs = require('fs');
 const path = require('path');
@@ -14,16 +14,20 @@ const { readOrNull } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
 const { takeLock, dropLock } = require('../lib/lock');
 const { writeOut } = require('../lib/say');
+const { ioIn } = require('../lib/io');
 const { repoRoot } = require('../lib/git');
 const { ghRepoSlug } = require('../lib/repo');
 const { slugFromGhRepo } = require('../slug');
 const { home } = require('../lib/records');
 const { notParticipating, participatingRoot } = require('../lib/settings');
 const { SLUG_RE, boundedRead } = require('../public/lib');
-const { readIssues } = require('../../hooks/mods/gh.js');
-const { batchHomePath } = require('../../hooks/mods/markers.js');
 const {
-  planPath, planOf, planText, planCaughtUp, shortForm, batchRefusal, batchAfter, withIds,
+  GH_TIMEOUT_MS, GH_UNPARSED, readIssues, stageList,
+} = require('../../hooks/mods/gh.js');
+const { batchHomePath } = require('../../hooks/mods/markers.js');
+const { issuesAt } = require('../../hooks/mods/proof.js');
+const {
+  planPath, planOf, planText, planCaughtUp, shortForm, batchRefusal, batchAfter, withIds, openIssuesPath,
 } = require('../../hooks/mods/batch.js');
 
 /** The session id the verb runs under, or null outside a session. */
@@ -357,7 +361,50 @@ const catchUpPlan = async (root, say) => {
   else sayUnread(ahead.unread, say);
 };
 
+// The stages an open issue waits at before a batch holds it.
+const OPEN_STAGES = ['status:inbox', 'status:specced'];
+
+/**
+ * The open-issues file's list of <root> (openIssuesPath), [] for no file.
+ * @param {string} root
+ * @returns {Array<{repo: string, number: number}>}
+ * @throws {Error} a file that is not JSON
+ */
+const readOpenIssues = (root) => JSON.parse(readOrNull(openIssuesPath(root)) ?? '[]');
+
+/**
+ * The open-issues file of <root> brought up to date: the open issues of the repo gh
+ * acts on from it at each OPEN_STAGES stage (stageList, the stages read at once), written whole when they changed;
+ * a repo gh names none for is skipped, and a list gh could not answer is one line said
+ * through <say>, the file left as it was.
+ * @param {string} root
+ * @param {(line: string) => void} say
+ * @returns {Promise<void>}
+ */
+const catchUpOpenIssues = async (root, say) => {
+  const repo = ghRepoSlug(root, process.env);
+  if (!repo) return;
+  const { run } = ioIn(process.env);
+  const open = [];
+  // Both lists at once, beside the plan's catch-up (feed.js), so all fit the prompt's wait on the feed.
+  const lists = await Promise.all(OPEN_STAGES.map((stage) => stageList(run, stage, { repo, cwd: root, timeoutMs: GH_TIMEOUT_MS })));
+  for (const [at, { text, why }] of lists.entries()) {
+    const stage = OPEN_STAGES[at];
+    const numbers = text === null ? null : issuesAt(text, stage);
+    if (numbers === null) {
+      say(`the open issues of ${root} were not read (${text === null ? why : GH_UNPARSED}); the next line's plan step keeps the last list`);
+      return;
+    }
+    open.push(...numbers.map((number) => ({ repo, number })));
+  }
+  const file = openIssuesPath(root);
+  const text = `${JSON.stringify(open, null, 2)}\n`;
+  if (readOrNull(file) === text) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeWhole(file, text);
+};
+
 module.exports = {
   planLockPath, withPlanLock, lockedRun, readPlan, writePlan, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch, notOptedIn,
-  unwritten, verbRoot, planCall, catchUpPlan,
+  unwritten, verbRoot, planCall, catchUpPlan, readOpenIssues, catchUpOpenIssues,
 };

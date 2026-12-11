@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Ship a release, commit (or PR), bump the version, publish, wait for the GitHub release, run the deploy, every step through one `workkit ship` call that fires the repo's hooks where each step happens; the owner's "commit" and "push" are the same call at an earlier stage. - Use when the OWNER commands a ship, a commit or a push, by /workkit:ship or the word in their own message ("ship it", "ship this", "commit", "commit and push", "push"). A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word.
+description: Ship the flow, commit, push, release (the version, the GitHub release and the publish), deploy, every step through one `workkit ship` call that fires the repo's hooks where each step happens; the owner's "commit" and "push" are the same call at an earlier stage, and "release" is "ship". - Use when the OWNER commands a ship, a release, a commit or a push, by /workkit:ship or the word in their own message ("ship it", "ship this", "release it", "commit", "commit and push", "push"). A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word.
 allowed-tools: Bash(workkit ship), Bash(workkit ship --*), Bash(workkit ship commit), Bash(workkit ship commit *), Bash(workkit ship push), Bash(workkit ship push *), Bash(workkit ship merge), Bash(workkit ship merge *), Bash(workkit ship release), Bash(workkit ship release *), Bash(workkit ship publish), Bash(workkit ship publish *), Bash(workkit ship items), Bash(workkit ship items *), Bash(workkit ship plan), Bash(workkit ship plan *), Bash(workkit review *), Bash(workkit issue *)
 user-invocable: true
 ---
@@ -10,6 +10,11 @@ user-invocable: true
 
 ## The owner's word is the stage
 
+- The flow the owner sees is commit, push, release, deploy: `merge` is the pull-request path's step between push and release, and release means the version and its publish.
+  - At each prompt and stop in an opted-in repo, the `workflow:next` hook names the first stage still pending from the repo's real state, `Next: <stage> (<count>), then <later steps>, then <work>`.
+    - The ship's steps come first, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
+    - Copy that line, never suggest a step of your own (`docs/hooks.md` § `workflow:next`).
+  - "ship" (or "release") runs every step the repo has, through its last one: deploy, where the repo has one, still behind Step 5's question and Claude Code's prompt.
 - The stages, in order: `commit`, `push`, `merge`, `release`, `publish`, `deploy`. Each runs every stage before it, and bare `workkit ship` goes through `publish`.
 
 | The owner's word | The call |
@@ -17,7 +22,7 @@ user-invocable: true
 | "commit" | `workkit ship commit` |
 | "commit and push" | `workkit ship push` |
 | "push" | `workkit ship push` with no message: it skips the commit and pushes what is already committed |
-| "ship", `/workkit:ship` | `workkit ship` |
+| "ship", "release", `/workkit:ship` | `workkit ship` |
 | a yes to deploy (Step 5) | `workkit ship deploy` |
 
 - The manager's work shrinks with the stage:
@@ -146,8 +151,9 @@ user-invocable: true
   - with `--version`, the release commit (the bump, the entry backfill and the `[Unreleased]` move) and its push;
   - on the default branch, CI's answer on the work commit; on any other branch, at `merge` and later, the pull request opened (or the open one found), its CI, and its merge as a merge commit, then the clone moved onto the merge;
   - the close of each `--close` issue right after the last landing on the default branch, and of their paired public issues;
-  - at `release`, the wait for CI's release of each version it owes, oldest first, each followed by its `afterRelease` hooks, then the end of the ship's grant;
-  - at `publish`, npm per package the plan names (`workkit ship plan` prints it alone); at `deploy`, the `deploy` script, else `release`.
+  - at `release`, the wait for CI's release of each version it owes, oldest first, each followed by its `afterRelease` hooks;
+  - at `publish`, npm per package the plan names (`workkit ship plan` prints it alone); at `deploy`, the `deploy` script, else `release`;
+  - once a run at `release` or later ends with exit 0, `afterShip` passed, the end of the ship's grant.
 - A branch push that stops before `merge` waits for no CI and closes nothing.
 - The body runs detached: the call streams its log, `.workkit/logs/ship.log` (or the folder `logs.dir` names), whose last line is `ship: exit <code>`.
   - A cut-off call leaves it running: read the log, never poll `gh`.
@@ -216,7 +222,7 @@ user-invocable: true
 - `safety:ship-guard` refuses every `git commit` and `git push` that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`) opens the grant; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
   - The program checks each stage first: `commit` needs the owner's `commit` or `ship`, `push` needs `push` or `ship`, every later stage `ship`.
   - An `agent:ok` ship is covered when every issue the message's `Fixes` lines name carries `agent:ok`: its work commit opens the `ship` grant, and every later stage runs under it, a rerun included.
-  - The grant ends once the ship's own version is released (or carries `Release: none`) and its `afterRelease` hooks passed: a later commit or push there needs the owner's word again.
+  - The grant ends once a ship run reaching `release` or later ends with exit 0, its `afterShip` hooks passed: a later commit or push there needs the owner's word again. A run that stops anywhere keeps it, so its rerun goes on under the same word.
 - The ship's one run is a root `npm test` on the final tree, or `workkit prove` when the folder holds work the commit leaves out; the program runs it, and the gate checks its record (`docs/project-state.md` § The proof).
   - The full-suite hold refuses the run while an issue is at `status:building`: park it first, or move work that waits on the owner to `status:blocked`, its true label (`docs/project-state.md` § The proof).
   - A no-code ship leans on the newest code commit's record.

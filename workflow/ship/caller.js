@@ -9,6 +9,7 @@
 const { gitIn, textAt } = require('../lib/git');
 const { endOf } = require('../lib/say');
 const { checksLeaves, splitLeaf } = require('../lib/checks-leaves');
+const { KIT_REPO } = require('../../hooks/mods/optin.js');
 
 const CALLER = '.github/workflows/workkit-checks.yml';
 
@@ -16,7 +17,7 @@ const CALLER = '.github/workflows/workkit-checks.yml';
 const CALLER_CHECK = 'checks / test';
 
 // The kit's reusable workflows, as a caller's job `uses:` names them.
-const KIT_WORKFLOWS = 'itw-creative-works/workkit/.github/workflows/';
+const KIT_WORKFLOWS = `${KIT_REPO}/.github/workflows/`;
 
 // The same workflows as the kit's own repo calls them: by path, from the commit under test.
 const OWN_WORKFLOWS = './.github/workflows/';

@@ -68,6 +68,17 @@ describe('releases: the caller check', () => {
 });
 
 describe('releases: the wait', () => {
+  test('a tag CI made on origin alone: the wait fetches the tags, so the hooks can read WORKKIT_PREVIOUS_TAG as a revision, exit 0', () => {
+    const w = mkShipWorld({ hooks: (g) => ({ afterRelease: [`git rev-parse -q --verify "$WORKKIT_PREVIOUS_TAG^{commit}" >/dev/null && ${g.note('previous-tag-here')}`] }) });
+    w.git('tag', 'v1.1.0', 'HEAD');
+    w.git('push', '-q', 'origin', 'v1.1.0');
+    w.git('tag', '-d', 'v1.1.0');
+    dirty(w);
+    const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(orderOf(w, 'previous-tag-here'), ['previous-tag-here'], `the afterRelease hook read v1.1.0 here, got: ${all}`);
+  });
+
   test('a version whose CHANGELOG has no section, its own or an earlier one CI owes: its line, 1, no hook', () => {
     const own = mkShipWorld({ released: ['1.1.0', '1.2.0'] });
     const refused = releaseAllOf(own, '1.2.0');

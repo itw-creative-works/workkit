@@ -106,8 +106,8 @@ const cloudMachine = (run) => {
     return false;
   }
   const { branch, slugs: listed } = sweepList(home);
-  // The home repo alone rather than an empty roster: its issues are the
-  // cross-project queue, and an empty board would say nothing is waiting.
+  // The home repo alone rather than an empty roster: its issues hold the
+  // cross-repo work, and an empty board would say nothing is waiting.
   if (listed.length === 0) note(`roster: no slug list on ${home} (${branch} data/repos.json); sweeping the home repo alone`);
   const slugs = listed.includes(home) ? listed : [...listed, home];
   const entries = checkoutsOf(run.wkDir, slugs);

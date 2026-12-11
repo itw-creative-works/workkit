@@ -389,7 +389,7 @@ node jobs/install.js
   - That minimum is a directory carrying a committed `.workkit/settings.json`, and a git repo whose origin is that slug.
 - Nothing else is faked.
   - There is no working tree, so health reads zeroes and a cloud brief carries no `ON THE TABLE` warnings.
-- When the list cannot be fetched, the fallback is the **home repo alone**, whose issues are the cross-project queue.
+- When the list cannot be fetched, the fallback is the **home repo alone**, whose issues hold the cross-repo work.
   - The list cannot be fetched when no `workkit publish` has ever run on the machine, or the read itself failed.
   - An empty roster would let the digest say "nothing is waiting on you" about a board it never looked at.
 - Publishing being OFF is no longer one of those reasons.

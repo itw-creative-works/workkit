@@ -23,7 +23,7 @@
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (ci.yml's changelog lint, its flags)
 │                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's beforeInstall and afterInstall hooks, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
-│   ├── register.js       # the hooks module: the twenty-eight in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
+│   ├── register.js       # the hooks module: the twenty-nine in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
 │   ├── mods/             # each hook's logic and the reads they share, plain functions over plain data (facts.js: the Bash guards' facts; changed.js: a call's changed files; slug.js)
 │   └── manager/          # resources/ladder.json (the rungs and the classes; the tiers' defaults are defaults/settings.json's)
@@ -60,7 +60,7 @@
 
 ## Hooks
 
-- Twenty-eight of the thirty-nine run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
+- Twenty-nine of the forty run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
   - The module is `hooks/register.js`, each hook's logic in `hooks/mods/`, loaded once per session.
   - It adds the `$.workkit` noun (`hooks/mods/noun.js`, its contract `types/index.d.ts`), so a plugin that depends on the kit calls its marker paths (`docs/hooks.md` § The hooks module).
 - Eleven guards run in the `gh` shim, the `git` shim and git's hooks, below.
@@ -76,7 +76,7 @@
   - The `gh` shim's secrets scan runs on every `gh` call.
 - No guard reads a command's text. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
   - `safety:script-write` runs after a Bash call: the five write checks on each file the call changed on disk, as notices.
-- The index of all thirty-nine and what each one does: `docs/hooks.md` § The hooks module.
+- The index of all forty and what each one does: `docs/hooks.md` § The hooks module.
 
 ## Agents
 
@@ -104,7 +104,7 @@
   - Every write command fires its own `before<Name>` and `after<Name>` hooks through one wrapper, `withHooks` in `workflow/lib/hooks.js`, the runner every event shares (`docs/project-state.md` § The model, the `hooks` bullet).
 - Beside it live:
   - the label SSOT, the heal, the CHANGELOG linter in `changelog/`, the capture CLI;
-  - the ship in `ship/`: the program `ship.js` with its `stages.js`, `preflight.js`, `progress.js` (`.workkit/state/ship.json`), `merge.js` and `releases.js` (CI's release wait), its libraries `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `publish.js`, `deploy.js`, and the read-only `items.js` and `plan.js`;
+  - the ship in `ship/`: the program `ship.js` with its `stages.js`, `preflight.js`, `progress.js` (`.workkit/state/ship.json`), `merge.js` and `releases.js` (CI's release wait), its libraries `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `publish.js`, `deploy.js`, the read-only `items.js` and `plan.js`, and `next.js`, the program the `workflow:next` hook runs;
   - the review and triage markers and the review tier in `review/` and `triage/`, the batch plan's verbs and the program the `workflow:batch` hook runs (`feed.js`) in `batch/`, the verifier's red run in `proof/`;
   - the templates a repo receives on enable, the bot identity (`workflow/README.md` § The bot identity) and the program the `safety:owner-pass` hook runs (`pass-write.js`) in `identity/`, and the home repo's whole lifecycle.
 - Every file and every step: `workflow/README.md`.

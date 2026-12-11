@@ -79,7 +79,7 @@ describe('ship: the stages on the default branch', () => {
     assert.deepStrictEqual(orderOf(w, 'beforeRelease', 'afterRelease'), [], 'no release hook ran');
   });
 
-  test('bare ship --version 1.2.0 --close 5: the work commit and push, the release commit after beforeRelease, the close with v1.2.0, green CI, the release wait and afterRelease once, the grant ended, publish, then afterShip', () => {
+  test('bare ship --version 1.2.0 --close 5: the work commit and push, the release commit after beforeRelease, the close with v1.2.0, green CI, the release wait and afterRelease once, publish with the grant still open, afterShip, then the grant ended', () => {
     const w = mkShipWorld({
       publishable: true,
       hooks: (g) => ({
@@ -96,15 +96,15 @@ describe('ship: the stages on the default branch', () => {
     assert.deepStrictEqual(originSubjects(w).slice(0, 2), ['chore(release): 1.2.0', 'fix(ship): the thing the ship fixes'],
       'origin\'s main holds the work commit, then the release commit');
     assertOrder(w, [
-      'beforeShip', 'beforeCommit', 'afterCommit', 'beforeRelease', 'close #5', 'afterRelease', 'grant-ended', 'publish', 'afterShip',
-    ], 'the ship\'s steps in order');
+      'beforeShip', 'beforeCommit', 'afterCommit', 'beforeRelease', 'close #5', 'afterRelease', 'grant-open', 'publish', 'afterShip',
+    ], 'the ship\'s steps in order, the grant open through publish');
     assert.deepStrictEqual(orderOf(w, 'beforeRelease'), ['beforeRelease 1.1.0'], 'beforeRelease ran before the version was written');
     assert.ok(orderOf(w, 'close #5')[0].includes('v1.2.0'), `the close names v1.2.0, got: ${orderOf(w, 'close #5')}`);
     assert.ok(at(w, 'ci') >= 0 && at(w, 'ci') < at(w, 'afterRelease'), `green CI before the release hooks, got: ${w.order().join(' | ')}`);
     assert.deepStrictEqual(orderOf(w, 'afterRelease'), ['afterRelease 1.2.0 v1.2.0 v1.1.0'], 'afterRelease once, with v1.2.0 and the release before it');
     assert.deepStrictEqual(orderOf(w, 'publish'), ['publish fixture'], 'the package published once');
     assert.deepStrictEqual(orderOf(w, 'afterShip'), ['afterShip 1.2.0 v1.2.0 v1.1.0'], 'afterShip saw the version shipped');
-    assert.ok(heldLines(w).includes(`shipped ${rootOf(w)}`), `the grant ended, got: ${heldLines(w)}`);
+    assert.ok(heldLines(w).includes(`shipped ${rootOf(w)}`), `the grant ended after the run, got: ${heldLines(w)}`);
     assert.strictEqual(progressOf(w), null, 'ship.json is gone once the run ends at its stage');
   });
 
@@ -189,6 +189,22 @@ describe('ship: the release wait', () => {
     assert.match(all, /^ship: v1\.2\.0 was released; an afterRelease hook failed$/m, 'the released-but line');
     assert.deepStrictEqual(orderOf(w, 'later', 'afterShip'), [], 'the hook after the failure and afterShip never ran');
     assert.deepStrictEqual(heldLines(w), ['ship'], 'the grant did not end');
+  });
+
+  test('a failing afterShip after the release: exit 1 and the grant still open; the same ship run again resumes under it, afterShip passes, and the grant ends', () => {
+    const w = mkShipWorld({ hooks: (g) => ({ afterShip: [failOnce(g, 'afterShip')] }) });
+    dirty(w);
+    const args = ['--version', '1.2.0', '--close', '5'];
+    const stopped = ship(w, null, args);
+    assert.strictEqual(stopped.code, 1, `the first run stops at the failed afterShip, got: ${stopped.all}`);
+    assert.deepStrictEqual(orderOf(w, 'afterShip'), ['afterShip failed'], 'afterShip ran once and failed');
+    assert.deepStrictEqual(heldLines(w), ['ship'], 'the grant did not end');
+
+    const resumed = ship(w, null, args);
+    assert.strictEqual(resumed.code, 0, `the rerun exits 0, got: ${resumed.all}`);
+    assert.doesNotMatch(resumed.all, /does not cover/, 'the rerun was not refused');
+    assert.deepStrictEqual(orderOf(w, 'afterShip'), ['afterShip failed', 'afterShip'], 'the rerun ran afterShip, and it passed');
+    assert.deepStrictEqual(heldLines(w), ['ship', `shipped ${rootOf(w)}`], 'the grant ended once the rerun ended');
   });
 
   test('--no-release: the release commit carries Release: none, no wait and no afterRelease, and the grant still ends', () => {
@@ -422,7 +438,7 @@ describe('ship: the owner\'s word', () => {
     assert.deepStrictEqual(orderOf(w, 'test'), [], 'the root test never ran');
   });
 
-  test('a pass holding commit and push: ship push runs; ship merge is refused before any write', () => {
+  test('a pass holding commit and push on the default branch: ship push runs; ship merge runs too, since no merge happens there', () => {
     const pushed = mkShipWorld({ pass: ['commit', 'push'] });
     dirty(pushed);
     const ran = ship(pushed, 'push');
@@ -431,12 +447,34 @@ describe('ship: the owner\'s word', () => {
 
     const merged = mkShipWorld({ pass: ['commit', 'push'] });
     dirty(merged);
-    const before = headOf(merged);
-    const refused = ship(merged, 'merge');
-    assert.strictEqual(refused.code, 1, `ship merge exits 1, got: ${refused.all}`);
-    assert.match(refused.all, wordLine('merge', 'ship'), 'the word line naming merge');
-    assert.strictEqual(headOf(merged), before, 'HEAD did not move');
-    assert.strictEqual(originHas(merged, 'main'), before, 'origin did not move');
+    const passed = ship(merged, 'merge');
+    assert.strictEqual(passed.code, 0, `ship merge exits 0, got: ${passed.all}`);
+    assert.doesNotMatch(passed.all, /does not cover/, 'no word line');
+    assert.strictEqual(originHas(merged, 'main'), headOf(merged), 'the push landed');
+  });
+
+  test('a pass holding commit and push on a branch: ship merge is refused before any write naming merge', () => {
+    const w = mkShipWorld({ pass: ['commit', 'push'] });
+    w.git('switch', '-q', '-c', 'issue/5-x');
+    dirty(w);
+    const before = headOf(w);
+    const { code, all } = ship(w, 'merge');
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, wordLine('merge', 'ship'), 'the word line naming merge');
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+    assert.strictEqual(originHas(w, 'issue/5-x'), null, 'nothing was pushed');
+  });
+
+  test('a pass holding commit and push on the default branch: ship release --version is refused before any write naming release, never merge', () => {
+    const w = mkShipWorld({ pass: ['commit', 'push'] });
+    dirty(w);
+    const before = headOf(w);
+    const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5']);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, wordLine('release', 'ship'), 'the word line naming release');
+    assert.doesNotMatch(all, wordLine('merge', 'ship'), 'no word line naming merge');
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+    assert.strictEqual(originHas(w, 'main'), before, 'origin did not move');
   });
 
   test('a pass holding ship: ship deploy runs every stage, the deploy script between beforeDeploy and afterDeploy, exit 0', () => {
@@ -499,6 +537,6 @@ describe('ship: agent:ok covers the whole ship', () => {
     assert.strictEqual(ghCallsOf(w, 'pr', 'merge').length, 1, 'the merge was not made again');
     assert.deepStrictEqual(orderOf(w, 'afterRelease'), ['afterRelease 1.2.0 v1.2.0 v1.1.0'], 'the release stage ran once, on the rerun');
     assert.deepStrictEqual(orderOf(w, 'afterDeploy'), ['afterDeploy'], 'the ship went on through the deploy');
-    assert.deepStrictEqual(heldLines(w), ['ship', `shipped ${rootOf(w)}`], 'the one ship grant, ended once v1.2.0 was released');
+    assert.deepStrictEqual(heldLines(w), ['ship', `shipped ${rootOf(w)}`], 'the one ship grant, ended once the rerun ended');
   });
 });

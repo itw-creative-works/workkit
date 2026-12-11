@@ -157,7 +157,7 @@ describe('tower/repos: which repos are in', () => {
   test('the tower clone is discovered by path, though no roster lists it', () => {
     // The home repo carries no committed opt-in of its own: the engine knows it
     // by path and so does the board, which exists to show exactly the
-    // cross-project issues it holds.
+    // cross-repo issues it holds.
     const tmp = mkTmp('tower-repos-');
     const listed = mkRepo(tmp, 'Owner/listed');
     const home = mkWorkflowHome(tmp, [listed], { homeSlug: 'owner/workkit' });

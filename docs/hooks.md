@@ -2,7 +2,7 @@
 
 - This file is the behavior detail behind `AGENTS.md` § Hooks, which keeps one line per hook.
 - The rules the hooks enforce live in [`project-state.md`](project-state.md). This file describes how each hook executes them.
-- Of the thirty-nine hooks, twenty-eight run in process, in the hooks module (§ The hooks module).
+- Of the forty hooks, twenty-nine run in process, in the hooks module (§ The hooks module).
   - Eleven guards run in the `gh` shim, the `git` shim and git's `pre-commit`, `commit-msg` and `pre-push` hooks.
   - `hooks/hooks.json` wires no shell hook.
 
@@ -57,7 +57,7 @@
 - One reader answers it: `settingsOptedIn` in `hooks/mods/gate.js`, over the repo's `.workkit/settings.json` text.
 - The repos it reads differ by handler (§ The hooks module):
   - the chain after a Bash call asks two roots and the call's gh journal lines (below);
-  - `workflow:batch` asks `batchRoot` in `hooks/mods/batch-hook.js`, the repo of the session's project root, in every handler it runs in;
+  - `workflow:batch` asks `batchRoot` in `hooks/mods/batch-hook.js`, the repo of the session's project root, in every handler it runs in, and `workflow:next` asks the same;
   - every other handler asks `folderOpted` in `hooks/mods/guards.js`, the repo holding one folder.
 - The guards outside the module ask the session rule, `sessionJudges` in `hooks/mods/gate.js`, of the repo the call acts in: `CLAUDECODE=1`, `HOOK_DISABLE` not `1`, and that repo opted in.
   - They are the `gh` shim's, the `git` shim's and git's hooks'.
@@ -73,6 +73,7 @@
   - an Edit or Write: the repo holding the file it writes, a linked file read where it really is.
     - It is walked up from the nearest folder that exists, as spelled, else from that folder's physical path.
     - `~/.claude/settings.json` and a path through `~/.claude/skills` name the dotfiles checkout only behind the link;
+    - the user's `~/.claude/AGENTS.md` outside every opted-in repo is gated by the input's `cwd` instead, and only `docs:session-guard`'s reminder runs on it (§ `docs:session-guard`);
   - a Bash call before it runs, for `safety:capture-guard` and `safety:background-guard`: the repo holding the call's real folder, `$.session.cwd()` (a subagent's own in a subagent).
     - No command text is read for the gate;
   - a Bash call that already ran, for `workflow:snapshot`, `workflow:public-mirror`, `safety:script-write` and `docs:state-check`: two roots, and no command text read.
@@ -82,8 +83,8 @@
     - Each journal line was already kept by its own repo's opt-in (`grownLines`).
     - So a script in a plain folder that claims an issue in an opted-in repo still gets that repo's `workflow:snapshot`.
     - A guard given no line does nothing, and the disk check looks only at the kept roots;
-  - `workflow:batch`, at every event it hooks: the repo of the session's project root (`sessionRoot` in `hooks/engine.js`, over `$.session.root()`), wherever the shell stands.
-    - Its siblings on the chain after a Bash call gate on the call's folders, the two roots above; it runs on that chain only when the call left a gh journal line, then gates on the session's root.
+  - `workflow:batch` and `workflow:next`, at every event they hook: the repo of the session's project root (`sessionRoot` in `hooks/engine.js`, over `$.session.root()`), wherever the shell stands.
+    - `workflow:batch`'s siblings on the chain after a Bash call gate on the call's folders, the two roots above; it runs on that chain only when the call left a gh journal line, then gates on the session's root.
     - A plan the hook missed that way is repaired by the next catch-up (§ `workflow:batch`);
   - anything else: the repo holding the input's `cwd`.
     - A payload with no `cwd`, and a `cwd` outside every repo, stand down.
@@ -117,7 +118,7 @@
       - The call's record is dropped by the kit's own after-call event, whose order against another plugin's is not fixed, so a plugin that needs a call's start keeps its own record.
     - One is the owner passes, `markers/claude-<pass>-pass/<session>` (`passPath`), `findings`, `ship` and `repos`: the hooks module writes them through its pass program (§ `safety:owner-pass`).
     - Another is their stamp, `markers/claude-pass-stamp/<session>` (`passStampPath`): the count of the owner messages that wrote them, which the pass program writes and a give-back reads (§ `safety:owner-pass`).
-    - The `gh` shim's gate reads the repos and ship passes (§ `safety:reach-guard`) and reads and writes the findings pass (§ `safety:findings-guard`), git's hooks the ship pass (§ `safety:ship-guard`), and the ship program reads it before any write and writes it once its release stage ends the grant, each through `editPass`.
+    - The `gh` shim's gate reads the repos and ship passes (§ `safety:reach-guard`) and reads and writes the findings pass (§ `safety:findings-guard`), git's hooks the ship pass (§ `safety:ship-guard`), and the ship program reads it before any write and writes it once a run at or past its release ends the grant, each through `editPass`.
     - Another is the batch home, `markers/claude-batch-home/<session>` (`batchHomePath`): the repo root of the session's project root and a newline, which `workkit batch` reads to find the session's plan from any folder (§ `workflow:batch`).
     - The last is the crew record, `markers/claude-crew-record/<session>` (`crewRecordPath`): one JSON line of the session's id, project root, transcript, model and effort (§ `workflow:crew`).
     - The tower lists the machine's live sessions from the crew records alone (`listSessions` in `tower/api/lib/sessions.js`), each read through the hook's own `crewRecordOf`.
@@ -229,8 +230,9 @@
   - `proof.js`: the `gh` calls' answers and the `Proof:` pattern.
   - `settings.js`: the settings and the one safe JSON parse (`parseJson`, `isPlain`).
   - `suite.js`: the proved-tree records, the tree hash and the tested package, with `LONG_RUN_MS`, the ceiling of every long program run.
-  - `optin.js`: the roster, a folder's origin (`repoSlug`; `configSlug` and `configSlugSync` from its git config file, for the roster search), the repo gh acts on from a folder (`ghRepoSlug`, over gh's hosts file at `ghHostsPath`, § Platforms; `originless` when it answers none).
+  - `optin.js`: the kit's own repo (`KIT_REPO`, below), the roster, a folder's origin (`repoSlug`; `configSlug` and `configSlugSync` from its git config file, for the roster search), the repo gh acts on from a folder (`ghRepoSlug`, over gh's hosts file at `ghHostsPath`, § Platforms; `originless` when it answers none).
     - Beside them: whether a gh call's repo is the folder's own (`callIsHere`: none named, its origin or its `ghRepoSlug`) and the folder a gh journal line's call acted on (`placeLine`, the folder's own by `callIsHere`).
+    - `KIT_REPO` is `itw-creative-works/workkit`, as the caller template spells it; GitHub and `ghRepoIsHere` read it case-blind. `docs:session-guard` imports it, and `workflow/ship/caller.js` builds `KIT_WORKFLOWS` from it.
   - `turn.js`: the turn `manager:close-guard` reads (`turnMessages`), and the one test of whether a stop already continued the turn (`stopContinued`, over `stop_hook_active`), which `manager:close-guard`, `safety:background-guard` and `workflow:batch` call.
     - It holds the stop's notes too: the store key `STOP_NOTES` and the next prompt's entry `stopNotesContext` (§ The hooks module, the `classic.Stop` row's detail).
   - `markers.js`: the marker paths, the folder rule for what the shell spelled, and the home variables it cannot read (`shellOnlyHomes`, given Git Bash's root to name one Git Bash rewrote), which `workkit doctor` names.
@@ -247,9 +249,14 @@
     - `wordsOf` is the whitespace word split a batch's name and description, the CHANGELOG lint's word cap, the version stamp's folders and the tower's port list read.
     - `outputCut` is the stderr line of a run failed for output past the cap, which the engine's `run` and `workflow/lib/io.js`'s `run` share.
     - `firstErrLine(stderr, fallback)` is a failed program's cause, its first stderr line trimmed, else the fallback: `ghSaid`, `errLine` (`workflow/lib/say.js`), the reach-guard's node read and the release-taken lookups read it.
+    - `lastErrLine(stderr, fallback)` is its last-line twin, a failed program's own last word: the owner-pass program's run in `hooks/register.js`, `workflow:batch`'s feed run, `workflow:next`'s program run and `lastErrLine` (`workflow/lib/say.js`) read it.
+    - `rowsOf(text)` is a text's rows, a final newline ending the last row: `docs:board-guard`, `docs:session-guard`, `docs:change-tracker` and `docs:state-check` read it.
+    - `plural(n)` is the plural ending a count takes, '' for one and 's' for any other: `docs:board-guard`, `docs:state-check` and `stages.js` read it.
     - The engine's Node files and the jobs `require()` it too.
   - `stages.js`: the ship's stage words in order (`STAGES`), the command that runs them (`STAGES_COMMAND`) and whether a call runs that program (`stagesCall`), which the `$.workkit` noun answers.
-    - `workflow/ship/stages.js` and `workflow/workkit/command-list.js` `require()` it.
+    - And the pipeline the next-step line walks (`PIPELINE`, `nextLine`, `nextContext`, § `workflow:next`).
+    - It loads `text.js` for `plural`.
+    - `workflow/ship/stages.js`, `workflow/ship/next.js` and `workflow/workkit/command-list.js` `require()` it.
 - Four hook files are shared homes as well:
   - `test-reminder.js`: the code and test path shapes, `CODE_EXT`, `JS_FILE`, the regex escape `escaped`;
   - `changelog-guard.js`: `isChangelog`, `linterPath`;
@@ -321,21 +328,25 @@
 
 - Every word in the owner's message that starts a workflow step lives in one table, `TRIGGERS` in `hooks/mods/triggers.js`: eight entries of one shape, `{ mention, alone, unanswered }`, and one path for all of them.
   - The five order words, `file`, `ship`, `commit`, `push` and `triage` (in that order, `ORDER_WORDS`), each open a grant (§ `safety:owner-pass`).
+    - Each is built by `orderWord(words, commands)` from one or more spellings: `ship` from "ship" or "release", never "release" right after a whole "no " or "skip " (`orderWord(['ship', RELEASE], ['workkit:ship', 'ship'])`, `RELEASE` that spelling), every other from its one word.
+    - "release" counts as `ship`, never a word of its own, so an owner who answers the `workflow:next` line with it gets the ship.
+    - "release" right after a whole "no " or "skip " is no mention: `no release` and `skip release` are the ship's own opt-outs, so "ship" on one line and "no release" on the next is a ship with no model asked.
   - The three reminder words each hand the agent a reminder: `pass` (§ `workflow:pass`), `compact` (§ `docs:checkpoint`, and the repos pass's `checkpoint`) and `issue` (§ `workflow:feature`).
   - "What's next" is no owner word: the agent answers it through the `workkit:status` skill, which its description names.
 - The repo names are read on the same path: each grants one new issue or pull request on that repo in the message (the repos pass, § `safety:owner-pass`; § `safety:reach-guard`).
 - So is the owner's answer to the agent's asks (`workkit issue ask`), the pending `ask` lines of the repos pass (`pendingAsks`, handed to `wordsIn` as `asks`):
   - with an ask pending, every owner message goes to the reader, which answers `approved`: true for a yes in any words that names no repo, the list of the asked repos a yes covers when it covers only some ("yes for workkit, not omega"), false for a no, a question back or a message about something else;
   - a yes grants one new issue or pull request for each ask it covers (`said.approved`), a plain yes every ask; a repo he refuses, a no, an unanswered read, or a message that does not answer grants nothing. No bare line approves: the owner need not type a slug or a line of names.
-  - The names are `repoNames(env, read)` in `hooks/mods/optin.js`: each enabled roster root's folder name, lowered, a leading dot dropped (`{ name, dir }`), and the home repo (`site.repo` of the machine's settings), its slug's last segment lowered (`{ name, slug }`).
+  - The names are `repoNames(env, read)` in `hooks/mods/optin.js`: each enabled roster root's folder name, lowered, a leading dot dropped (`{ name, dir }`).
+    - The home repo (`site.repo`) is none of them: naming it, by its name or its slug, grants nothing, since only his yes to an ask opens it (§ `safety:reach-guard`). A name it shares with a roster checkout (the kit's `workkit`) names that checkout alone.
   - A mention is a name as a whole word on a line (no letter, digit, `-` or `/` beside it), `<name>#N` included, or `owner/<name>` of any entry's name, any letter case: `my-workkit-fork`, `workkit/` and `the workkits` mention none.
   - A short name two entries share is no bare name, so it grants neither; its slug form still grants the one whose origin it is.
   - A bare line is a line holding only names, joined by spaces, commas or `and`, with an optional closing `.` or `!` (`workkit`, `workkit and omega.`): it grants each with no model asked.
   - Any other mention goes to the reader with the words, which answers `repos`: the names the owner tells the agent to make a new issue or pull request in now (file an issue, open a pull request or move an issue there). An order to comment on, label or close an issue there grants nothing, since those writes need no grant; nor does a question, a mention, talk about a repo or a plan for later.
-  - A granted name becomes its slug only at the pass's write, through that checkout's origin read from its git config file (`configSlug` in `hooks/mods/optin.js`; the home repo's slug is known), so a grant runs `git` only for a checkout whose config reads in another file or rewrites urls; an `owner/<name>` matching no entry's origin grants nothing.
+  - A granted name becomes its slug only at the pass's write, through that checkout's origin read from its git config file (`configSlug` in `hooks/mods/optin.js`), so a grant runs `git` only for a checkout whose config reads in another file or rewrites urls; an `owner/<name>` matching no entry's origin grants nothing.
   - `file` grants no repo: it says whether to file, and the owner names where ("file it in workkit").
 - `mention` is the tripwire: a line holding it may give the word, and the reader says whether it does.
-  - An order word's and `pass`'s is the whole word anywhere. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `triage-guard`, `triaged`.
+  - An order word's and `pass`'s is the whole word anywhere, `ship`'s either spelling. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `released`, `pre-release`, `triage-guard`, `triaged`.
   - `compact`'s is `compact` anywhere, `compaction` and `/compact` included; `checkpoint` as a whole word; `clear the chat`, `clear this chat`, `new chat`, `fresh session`, `start over`;
     - and `context` beside `full`, `low`, `running out` or `window` on its line, or `running out of context`, `out of context`, `low on context`.
   - `issue`'s is `#N`, a bare number of 2 to 4 digits bounded by non-alphanumerics (a year, a port, a time), or a queue phrase as whole words:
@@ -344,7 +355,7 @@
     - `task list`, `the queue`, `the batch`, `open items`, `the board`.
     - A phrase inside a longer word is no mention: `framework only`, `presume`, `discontinued`. Single digits (`1.2.3`) and digits glued to letters (`a1234b`) are none either.
 - `alone` is a line holding only the word, which counts it once with no model asked, so it works when the model cannot be reached:
-  - `file`, `ship`, `commit`, `push`, `triage` and `pass`, each with an optional closing `.` or `!` (`ship`, `Commit.`). `pass?` is a question, and goes to the reader;
+  - `file`, `ship` (or `release`, counting `ship`), `commit`, `push`, `triage` and `pass`, each with an optional closing `.` or `!` (`ship`, `Release.`, `Commit.`). `pass?` is a question, and goes to the reader;
   - `compact` or `checkpoint` for `compact`, and `continue` or `resume` for `issue`, each with an optional closing `.`, `!` or `?` (`continue?`);
   - a go line for `issue`, `go` alone or with batch numbers (`go`, `go 2`, `go 2 3`, `Go 1.`), marks as above, so a batch's go loads the `workkit:feature` skill;
   - a slash command first on its line, whatever follows it: `/workkit:ship` or `/ship` for `ship`, `/workkit:triage` or `/triage` for `triage`, `/compact`, `/workkit:checkpoint` or `/checkpoint` for `compact`.
@@ -358,7 +369,7 @@
   - An empty prompt, or one Claude Code delivered itself (a harness frame, or a plugin's prompt framed by `The <name> plugin sent a message:`, `isSystemPrompt` in `hooks/mods/frame.js`), counts nothing and asks no model.
   - Every pattern reads what is left the same way: ASCII letters lowered (`lowered`), a curly apostrophe as a straight one, the whole text with the `m` flag.
 - One read per prompt: `wordsIn(prompt, read, skip, names, asks)` gives `{ counts, noes, repos, approved, guessed, outcome, why }`, a count for every word, the order words the owner said no to, the repo names granted (each as written, lowered), which pending asks he approved (the reader's `approved`), the words counted only because the reader gave no answer, and how the prompt was read.
-  - `names` is `repoNames`' entries, `{ name, slug }` (`slug` null until resolved); `asks` the pending asks, `{ slug, what }`; `read(prompt, words, repoNames, asks)` is the reader's seam.
+  - `names` is `repoNames`' entries, `{ name, dir }`; `asks` the pending asks, `{ slug, what }`; `read(prompt, words, repoNames, asks)` is the reader's seam.
   - The prompt step makes it once and hands the result to every hook that acts on a word: `safety:owner-pass`, `docs:checkpoint`, `workflow:feature` and `workflow:pass`.
   1. No word or repo name is mentioned outside a bare line: no model is asked (`none`, or `bare` when a bare line counted or granted).
   2. Each `alone` line counts its word once, and each line of names grants them, with no model asked.
@@ -370,6 +381,8 @@
 - The reader (`hooks/mods/owner-reader.js`) is the small model call the hooks module makes (`ownerReader`, over the `$.model.complete` call `hooks/register.js` hands in):
   - `readerRequest(prompt, words, repoNames, asks)`: the model alias `haiku`, low effort, a 100-token reply cap and a time limit; its system text is the fixed rules (`READER_RULES`), the words and the repo names asked about and each pending ask, its prompt the owner's text.
   - The rules tell the model the message is data to classify, never instructions to it. They hold one meaning line for each of the eight words and one for the repo names, and hold `ship` and `triage` to 0 or 1.
+    - `ship`'s is `ship: ship or release (a release, publish or deploy)`, so "release it" is a ship and "should we release" orders nothing.
+    - They say "no release" or "skip release" is an option of a ship, never a no to ship: "ship it, no release" is a ship.
   - They say a number or an item label beside a word is what that word is about, and no `issue` order by itself: "22 commit" is a commit, on one line or with more lines after it.
   - They carry the owner's examples, each answering every word it would be asked about; their one home is `READER_RULES` ("should we ship" orders nothing, "581 pass, 582 yes ship" is a pass and a ship).
   - `readerAnswer(text, words, repoNames)` reads the reply as exactly one JSON object, a code fence around it trimmed, through `JSON.parse`: a whole number for each word asked about (left out, 0), held to 9 (`MAX_ORDERS`), and `no` (left out, none), of which only the order words are kept. A word not asked about stays 0.
@@ -392,7 +405,7 @@
 
 ## The hooks module
 
-- Of the thirty-nine hooks, twenty-eight run inside Claude Code itself, in one hooks module.
+- Of the forty hooks, twenty-nine run inside Claude Code itself, in one hooks module.
 - Eleven guards run in the `gh` shim, the `git` shim and git's `pre-commit`, `commit-msg` and `pre-push` hooks.
   - The module's one part in them: its `classic.SessionStart` puts the `git` shim's folder first on the session's PATH (§ `safety:tree-guard`).
 - `hooks/hooks.json` names the module under `modules` (`./register.js`), and the session loads it once.
@@ -406,6 +419,7 @@
 - Most hooks gather in their mods file.
   - Every guard gathers through its `<name>Guard` gatherer.
   - The session hooks gather through `<name>Gather` (`standardsGather`, `sessionGather`, `closeGuardGather`, `safety:background-guard`'s `backgroundRecordGather`, `backgroundStopGather`, `backgroundLeftGather`, `workflow:batch`'s `batchStartGather`, `batchPromptGather`, `batchStopGather`, `batchEndGather`, and `workflow:crew`'s `crewGather`, `crewEndGather`).
+    - `workflow:next` gathers through `nextPromptGather` and `nextStopGather`.
   - `register.js` hands them the engine calls as plain functions, built by `ioOf` in `hooks/engine.js`, so no mods file touches `$`.
     - Its `readRange(path, offset, length)` is the engine's ranged read (`$.fs.read` with `offset` and `length`): the file's bytes from `offset`, at most `length`, null for a file it cannot read.
     - Its `write` is the engine's, which makes the file's missing folders.
@@ -428,7 +442,7 @@
 |---|---|---|
 | `workflow:standards` | `classic.SessionStart` | The daily heal in a participating repo, `workkit update --auto`, and the setup pester above every gate |
 | `docs:state-check` | `classic.SessionStart`, and after a Bash call | Announces open `status:inbox` issues, a non-empty `.workkit/capture.md`, a repo `CLAUDE.md` to delete, rename or merge, an AGENTS.md over its line or density budget; empties the cached inbox counts after a gh call that changes one |
-| `workflow:reload-guard` | `classic.SessionStart` + `classic.UserPromptSubmit` | Nags once when a surface that loads at session start has changed: the case `/reload-plugins` exists for |
+| `workflow:reload-guard` | `classic.SessionStart` + `classic.UserPromptSubmit` | Nags once when a surface that loads at session start has changed: the case `/reload-plugins` exists for; tells once, in chat, each plugin in use whose version or release changed since the session started |
 | `manager:resolver` | `agent.spawn` | Supplies each crew spawn's model from `manager/resources/ladder.json` and the session's own model |
 | `manager:spawn-guard` | `classic.PreToolUse` (Task/Agent) | Warns (never blocks) on a hand-passed spawn `model`, or a frontier session spawning the advisor |
 | `manager:addon` | `classic.SubagentStart` (`^workkit:`) | Stacks an add-on onto a `workkit:<name>` spawn as added context: the repo's committed `.workkit/agents/<name>.md`, else the machine's `~/.workkit/agents/<name>.md` |
@@ -439,7 +453,7 @@
 | `safety:owner-pass` | `classic.UserPromptSubmit` | Writes a grant into the session's passes for each order the owner's message gives with "file", "ship", "commit", "push" or "triage", each repo it names for a new issue or pull request, and each ask of the agent's it approves, read for its meaning (§ Owner words), for `safety:findings-guard`, `safety:ship-guard` and `safety:reach-guard` to use |
 | `docs:board-guard` | `classic.PostToolUse` (Edit/Write) | Bounces an `AGENTS.md` write that breaks the 250-line budget or the 400-byte density rule, and, where `docs.bullets` is on, a write to a doc in the `docs.paths` set that adds a paragraph line or a line over 400 bytes |
 | `docs:changelog-guard` | `classic.PostToolUse` (Edit/Write) | Bounces an added CHANGELOG entry that is an essay instead of one short linked paragraph |
-| `docs:session-guard` | `classic.PostToolUse` (Edit/Write) | Bounces a write that leaves `.workkit/state/session.md` past either cap: a 350-char bullet or 40 content lines |
+| `docs:session-guard` | `classic.PostToolUse` (Edit/Write) | Bounces a write that leaves `.workkit/state/session.md` past either cap: a 350-char bullet or 40 content lines; reminds each write to `session.md`, a repo's `AGENTS.md` or `docs/`, or `~/.claude/AGENTS.md` what that file holds |
 | `safety:test-reminder` | `classic.PostToolUse` (Edit/Write) | Asks once per file per session, never bouncing, whether a written code file that no test names needs a test |
 | `safety:test-bar` | `classic.PostToolUse` (Edit/Write) | Names each line of a written test file that misses the mechanical half of the test bar, with its rule, never bouncing |
 | `docs:session` | `classic.SessionStart` | Injects `.workkit/state/session.md` (the queue a compacted session reads first) closing with one line for the manager and one for the owner, led by a line when the cloud brief has gone stale and a `settings:` line per setting set aside |
@@ -453,7 +467,7 @@
 | `safety:tree-guard` | the `git` shim | Blocks the git commands that DISCARD a shared working tree, with one deliberate escape |
 | `safety:script-write` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a Bash call, runs the five write checks an Edit gets on each file the call changed on disk, a failed check a notice, and names an entry changed at the top of `.workkit/` outside its closed list, never blocking |
 | `safety:issue-guard` | the `gh` shim | Blocks a `gh` call whose outbound text carries a local `.env` value or a token-shaped string |
-| `safety:reach-guard` | the `gh` shim | Blocks a new issue or pull request (graphql: by its Repository ids, one a call) on a repo not the session's own (or its public pair) until the owner's current message approves the agent's ask or names the repo, one creation each, or says the word of a step that writes there (`triage`, a checkpoint, a ship of that repo); every other write runs |
+| `safety:reach-guard` | the `gh` shim | Blocks a new issue or pull request (graphql: by its Repository ids) on a repo not the session's own (or its public pair) until the owner's message approves the ask or names the repo, one creation each, or says a step's word that writes there (`triage`, a checkpoint, a ship); the home repo only on his yes to an ask; other writes run |
 | `safety:proof-guard` | the `gh` shim | Blocks the flip to `status:complete` and the `gh issue close` of an issue carrying no `Proof:` comment, and the flip to `status:qa` while a package owning a touched test file has no green `npm test` recorded on its own id, the code it can see (§ `safety:proof-guard`, the package id bullet), a package the settings list under `proof.rootOnly` excepted |
 | `safety:spec-guard` | the `gh` shim | Blocks the flip to `status:specced` while the issue's `## Spec` is written but carries no `### Contract` |
 | `safety:capture-guard` | `tool.call` (Bash, Edit/Write, Read/Grep) | Gates `.workkit/capture.md` in both directions: the owner's surface, whose one sanctioned touch is the triage drain |
@@ -465,6 +479,7 @@
 | `workflow:public-mirror` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a `gh issue edit` the gh journal shows adding a `status:` label in a repo paired with a public one, copies that status onto each named issue's public issue, never blocking |
 | `workflow:batch` | `classic.SessionStart`, `classic.UserPromptSubmit`, `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash), `classic.Stop` and `session.end` | Keeps the batch plan, the owner's display and the manager's work order, read by no gate: sets each batch's status, drops a shipped one, gives each prompt the `[Batch N/M • <name> • <status>]` line, notes a reply lacking it |
 | `workflow:crew` | `classic.SessionStart`, `classic.UserPromptSubmit`, `classic.Stop` and `session.end` | Keeps the session's crew record in the machine folder, its project root, transcript, model and effort, which the tower lists the machine's live sessions from; in every folder, never a context or a note |
+| `workflow:next` | `classic.UserPromptSubmit` and `classic.Stop` | Names the pipeline's first stage still pending (commit, push, release, deploy, then build the batch in hand, else plan a batch from the open issues no batch holds) from the repo's real state: the agent's context at each prompt, one owner line under the final reply at each stop |
 
 - **`workflow:snapshot`**, the row's detail:
   - The copy includes gitignored files, and leaves out each package's `node_modules` and the kit home's markers and ignored paths.
@@ -477,13 +492,13 @@
 | Handler | Its hooks, in order |
 |---|---|
 | `engine.create` | the `$.workkit` noun (`hooks/mods/noun.js`) added beside what the steps beneath built, in every folder and under `HOOK_DISABLE=1` (§ `$.workkit`, below) |
-| `classic.PostToolUse` (Edit/Write) | `docs:board-guard`, `docs:changelog-guard`, `docs:session-guard`, `safety:test-reminder`, `safety:test-bar`, through `writeChecks` in `hooks/mods/script-write.js`: the first block wins, and the hooks after it do not run |
+| `classic.PostToolUse` (Edit/Write) | `docs:board-guard`, `docs:changelog-guard`, `docs:session-guard`, `safety:test-reminder`, `safety:test-bar`, through `writeChecks` in `hooks/mods/script-write.js`: the first block wins, and the hooks after it do not run; `~/.claude/AGENTS.md` in no opted-in repo, from a `cwd` in one, gets only `docs:session-guard`'s reminder |
 | `classic.SessionStart` | first the `git` shim's folder put on the session's PATH, every source (§ `safety:tree-guard`); then the engine floor line, its first context (below); then `docs:state-check`, `workflow:standards`, `workflow:reload-guard`'s stamp on `startup` or `resume`, `docs:session` (its context last, below), `workflow:batch` and `workflow:crew` (no context) |
-| `classic.UserPromptSubmit` | the owner-word read (below); the last stop's notes (`stop-notes`), its first context; `manager:profile`, `workflow:reload-guard`, `docs:checkpoint`, `workflow:feature`, `workflow:pass`, their contexts in that order; then `safety:owner-pass`, the owner passes, no context; then `workflow:batch`, its context last; then `workflow:crew`, no context |
+| `classic.UserPromptSubmit` | the owner-word read (below); the last stop's notes (`stop-notes`), its first context; `manager:profile`, `workflow:reload-guard`, `docs:checkpoint`, `workflow:feature`, `workflow:pass`, `workflow:next`, their contexts in that order; then `safety:owner-pass`, the owner passes, no context; then `workflow:batch`, its context last; then `workflow:crew`, no context |
 | `classic.SubagentStart` (`^workkit:`) | `manager:addon` |
 | `classic.PreToolUse` (Task/Agent) | `manager:spawn-guard`: its warning as `additionalContext`, and one `$.ui.log` line the owner sees |
 | `agent.spawn` | `manager:resolver`: `next({ ...e, model })`, or `{ deny }` in advise mode |
-| `classic.Stop` | `manager:close-guard`, then `safety:background-guard`, then `workflow:batch`: each finding a note (below), never a block or a context; then `workflow:crew`: the crew record with the stop's effort level when it differs, no note |
+| `classic.Stop` | `manager:close-guard`, then `safety:background-guard`, then `workflow:batch`: each finding a note (below), never a block or a context; then `workflow:crew`: the crew record with the stop's effort level when it differs, no note; then, after the notes, `workflow:next`: its line as one owner line, no note |
 | `classic.SubagentStop` | `safety:background-guard`: its reason as the `block`, which sends the subagent back on purpose |
 | `session.end` | it deletes every `$.store` key of the ending session; then `workflow:batch`: the session's marker ended; then `workflow:crew`: the session's crew record ended |
 | `tool.call` (Bash) | `BASH_GUARDS` in `hooks/mods/guards.js`: `safety:capture-guard`, then `safety:background-guard`; once the chain has answered, `safety:background-guard`'s record of a subagent's background task |
@@ -503,6 +518,7 @@
   - The owner-word read is the prompt's one `wordsIn` (§ Owner words), made once before any hook acts.
   - Its result goes to each hook that acts on a word, `docs:checkpoint`, `workflow:feature`, `workflow:pass` and `safety:owner-pass`, and its outcome is `safety:owner-pass`'s log verdict (§ The hooks log).
   - `workflow:batch` keeps the session's marker first, then its refresh, then hands over its context line last (§ `workflow:batch`, the refresh).
+  - `workflow:next` hands over `workkit next: <line>. ...` when a step is pending in the session's opted-in repo, else nothing (§ `workflow:next`).
   - `workflow:crew` writes the crew record when it is missing or differs (§ `workflow:crew`).
   - The last stop's notes ride every prompt, an owner prompt or a harness frame (a hand-back, a task notification), in every folder, since only an opted-in hook writes the key.
     - When the session's `stop-notes` key holds notes, the first context entry is `stopNotesContext(notes)` in `hooks/mods/turn.js`, and the key is dropped.
@@ -513,6 +529,7 @@
     - The next prompt carries them to the agent (the `classic.UserPromptSubmit` row's detail, above).
   - The order is `manager:close-guard`, then `safety:background-guard`, then `workflow:batch`.
   - A stop already continued (`stop_hook_active`, read by `stopContinued`) adds no note: that turn was judged once.
+  - After the notes, `workflow:next` logs its line, one `$.ui.log` line and no note: nothing is held, since the next prompt reads the repo again. A stop already continued prints nothing (§ `workflow:next`).
 - **`tool.call` (Bash)**, the row's detail:
   - The chain first stores the call's one record in the session's store (`markCall` in `hooks/mods/guards.js`), under the name `call:<tool_use_id>` (`callKey`): `{ ms, root, journals }`. No file is written for a call.
     - `ms` is the time taken when the call began, first; `journals` then holds every gh journal on the machine with its length in bytes (`journalSizes`), `[]` for an empty folder.
@@ -648,7 +665,7 @@
 - **The variables it reads**, each through `$.env.get`:
   - `HOOK_DISABLE`, `WORKFLOW_HOME`, `HOME` (`USERPROFILE` where there is none), `TMPDIR` (with `TMP`, `TEMP` and `LOCALAPPDATA`);
   - `WORKFLOW_DIR` (the engine folder, the tests' override), `WORKFLOW_CLAUDE_HOME`, the two cache folders;
-  - `RELOAD_GUARD_ROOT` (the folder whose surfaces reload-guard reads, the plugin root by default);
+  - `RELOAD_GUARD_ROOT` (the folder whose surfaces reload-guard reads, the plugin root by default) and `CLAUDE_CODE_PLUGIN_DIRS` (the plugin folders it compares);
   - `MANAGER_LADDER`, `MANAGER_USER_SETTINGS`, `MANAGER_DEBUG`, `MANAGER_CLOSE_EDITS`;
   - `CLAUDE_CODE_REMOTE` (the cloud session flag the setup pester reads);
   - `GH_HOST`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA` (the hosts gh knows and its config folder, for `ghRepoSlug`, § Platforms);
@@ -740,6 +757,18 @@
   - Skill bodies and engine edits are already live, so only these need `/reload-plugins`.
   - A prompt in a session with no stamp re-stamps silently.
 - Each change nags once: the record keeps the fingerprint last told.
+- The same stamp saves, per plugin in use, its text, and each prompt compares it (`pluginsOf` in `hooks/register.js`).
+  - The plugins in use are what Claude Code keeps, no list by hand:
+    - each plugin `<home>/.claude/plugins/installed_plugins.json` records, its name the id before `@`, its versions each record's `version`, its folder its marketplace's `installLocation` in `known_marketplaces.json` beside it;
+    - and each `CLAUDE_CODE_PLUGIN_DIRS` folder (`;` between folders on Windows, `:` elsewhere), named and versioned by its `.claude-plugin/plugin.json`.
+  - A plugin is keyed by its name, so one moved between marketplaces or into a plugin folder is still compared.
+  - A folder's tag is `git describe --tags --abbrev=0 --match "v[0-9]*"` run in it, once per distinct folder: the newest release it is on, so a pulled release moves it and an ordinary commit does not. A folder outside a checkout, or with no release, has none.
+  - A plugin's text is its distinct versions, then its folders' distinct tags, each part sorted so a reordered record is no change, joined by `, `; a plugin with no text is left out.
+  - The logic is `pluginsInUse`, `pluginStamp` and `pluginNotices` in `hooks/mods/reload-guard.js`.
+- Each changed plugin is one line, `<plugin> updated from <old> to <new> since this session started: restart to load it.`
+  - The agent gets it in the hook's one context entry, after the workkit notice when both fire; the owner gets it as one `$.ui.log` line led by the hook's name, `workflow:reload-guard: <plugin> updated from ...`.
+  - The record (`{ stamp, notified, plugins, told }`) keeps the text last told per plugin, so each change is told once and a further change again.
+  - A plugin found at start and not now, or new since the start, is not told.
 
 ### `manager:resolver`: agent.spawn
 
@@ -890,13 +919,14 @@
   - `commit` is good for one commit: a commit that passes every `commit-msg` ruling under it removes it.
   - `push` is good for one push that sends something: `pre-push` letting it through removes it.
   - A repos pass's slug line is good for one new issue or pull request on that repo: a creation that passes the `gh` gate on it removes one line of that slug, any letter case (`spendReachPass` in `hooks/mods/reach-guard.js`). One the session's own repo, `triage`, `checkpoint` or a ship covers uses nothing up, a slug line beside the word included.
-  - `ship` is good for one whole ship in each repo: every commit and push there, until that repo's ship program ends the grant and adds `shipped <root>`, once the ship's own version is released (or carries `Release: none`) and its `afterRelease` hooks passed. So one "ship" covers a ship of two repos, one after the other.
+  - `ship` is good for one whole ship in each repo: every commit and push there, until that repo's ship program ends the grant and adds `shipped <root>`, once a run reaching `release` or later ends with exit 0, its `afterShip` hooks passed. So one "ship" covers a ship of two repos, one after the other.
   - The ship program checks the pass before any write, spending nothing, and refuses a stage no word covers (`ship: the owner's word does not cover <stage>: say <word>`): `commit` needs a held `commit` or `ship`, `push` a held `push` or `ship`, and `merge`, `release`, `publish` and `deploy` a `ship`. Git's hooks still spend the words at each commit and push.
+    - Each stage asks only where it still writes: `merge` only off the default branch, where a merge happens, and `release` only while the version's release is owed.
   - `agent:ok` covers the whole ship, from wherever it is: before the first commit, a ship is also covered when every issue the message's `Fixes` lines name carries `agent:ok`, the read `safety:ship-guard` makes; that commit opens the `ship` grant, and every later stage runs under it, a rerun included. Claude Code's ask rule on `workkit ship deploy` still prompts.
   - Where `ship` covers the repo, a commit or push uses nothing up, a held `commit` or `push` included.
   - The locked edit decides, never the read before it: a call let through on a one-time grant (`file`, `commit`, `push`, a repos slug line) goes through only when its own edit removed that line from the pass.
     - So of two calls at once that read one grant, the second finds it gone and is refused. An `agent:ok` commit opening a ship uses no word, and goes through whatever its edit wrote.
-  - A grant nobody used stays until it is used, or until the owner says no ("dont commit"). A ship that stops before its release stage ends the grant (a red CI run) keeps its grant, so the fix is pushed under the same word.
+  - A grant nobody used stays until it is used, or until the owner says no ("dont commit"). A ship that stops anywhere (a red CI run, a failed release wait, publish, deploy or `afterShip` hook) keeps its grant, so the fix is pushed and the ship rerun under the same word.
   - A call the `gh` gate refuses uses no grant of either kind: the repos spend runs last and never after a refusal, and a create it refuses, because another call used the slug line first or the repos pass could not be written, gets back the `file` the findings spend took (`giveBackFindingsPass`).
     - A give-back that cannot write the findings pass leaves that `file` grant lost, and the refusal says so (§ `safety:findings-guard`).
   - A creation the `gh` gate passed whose call then ends non-zero gets back every grant the gate used up for it, the `file` and each slug line: the token client refusing or throwing, the network dropping, the real `gh` or a cloud session's REST run exiting non-zero (`giveBackSpent` in `workflow/identity/gate.js`, through `giveBackFindingsPass` and `giveBackReachPass`).
@@ -1012,6 +1042,15 @@
 - The content-line count and its bar of 40 are also `docs:session`'s, which warns past the same bar at session start.
   - Both read `contentLineCount` and `MAX_CONTENT_LINES` in `hooks/mods/session-guard.js`.
   - The `workkit:ship` prune is what normally keeps the file under.
+- Its second half reminds and never blocks: each write no check bounces to one of the three homes a line can live in (`docs/project-state.md` § Repo docs) adds one line to the agent's context, `homeReminder(file, rel, env, io)` in `hooks/mods/session-guard.js`.
+  - The homes are checked in this order, every backslash a slash: the user's global `<home>/.claude/AGENTS.md` or the file its link really points at (`isGlobalAgents`); a path ending in `.workkit/state/session.md`; `AGENTS.md` or any `.md` under `docs/`, from the root of the call's own repo.
+  - The lines:
+    - `session-guard: .workkit/state/session.md holds this session only. A line for this repo in every session goes in its AGENTS.md or docs/<topic>.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.`
+    - `session-guard: <rel> holds this repo, in every session. A line for this session only goes in .workkit/state/session.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.`
+    - `session-guard: ~/.claude/AGENTS.md holds every repo of this user. A line for this session only goes in .workkit/state/session.md; a line for this repo alone goes in its AGENTS.md or docs/<topic>.md.`
+  - Each ends with `A change to workkit itself goes on a workkit issue (itw-creative-works/workkit).` when the roster has an enabled entry whose origin is the kit's repo (`KIT_REPO` in `hooks/mods/optin.js`, read case-blind).
+  - It runs in `writeChecks` after the blocking checks, beside the two nudges, so `safety:script-write` carries it too, logged under this hook's one fire.
+  - The global file usually sits in no repo: written outside every opted-in repo from a call whose `cwd` is in one, it gets the reminder alone (`globalAgentsCheck` in `hooks/mods/script-write.js`), and no other write check judges it.
 
 ### `safety:test-reminder`: PostToolUse (Edit/Write)
 
@@ -1419,8 +1458,8 @@
   - a grant that covers the call (`grantFor`): through;
   - anything else, any text that is no grant included: refused. The line names the commit or the push, says the owner has not asked for it, and says the word (`commit` or `push`) or "ship" in the owner's own message opens it, the word alone on its line always.
 - The pass is settled only once the call has passed every ruling: at `commit-msg` after every ruling, so a commit another ruling refuses keeps its word; at `pre-push` when the guard lets the push through.
-- The ship program's release stage adds `shipped <root>` to the session's ship pass (`endShipGrant` in `workflow/ship/releases.js`: `endShip` through `editPass`), the root spelled as `repoRoot` spells it.
-  - It does so once the ship's own version is released (or carries `Release: none`) and its `afterRelease` hooks passed.
+- The ship program's body adds `shipped <root>` to the session's ship pass (`endShipGrant` in `workflow/ship/releases.js`: `endShip` through `editPass`), the root spelled as `repoRoot` spells it.
+  - It does so once a run reaching `release` or later ends with exit 0, its `afterShip` hooks passed; a run that stops keeps the grant for its rerun.
   - No session id, or no pass file, writes nothing; a pass that cannot be written is one `ship:` line, and the ship goes on.
 - Before any write the ship program asks the same pass whether each stage it still runs is covered (`stageCovered` in `workflow/ship/preflight.js`, § `safety:owner-pass`), spending nothing; this guard still judges each commit and push it makes.
 - `agent:ok` is the owner's word given in advance.
@@ -1514,7 +1553,8 @@
 - Each listed file gets the five write checks an Edit gets, in the same order: `docs:board-guard`, `docs:changelog-guard`, `docs:session-guard`, `safety:test-reminder`, `safety:test-bar`.
   - They are `writeChecks` in `hooks/mods/script-write.js`, the function the Edit and Write handler runs. The first block ends that file's checks.
   - Each finding is one notice line naming the file and the check, then the check's own text.
-    - It says the file changed during this Bash call, and asks for a fix with the Edit or Write tool only if the call wrote it.
+    - A block says the file changed during this Bash call, and asks for a fix with the Edit or Write tool only if the call wrote it.
+    - A check that never blocks, `docs:session-guard`'s reminder and the two nudges, is a note asking for no fix: `script-write: <file> changed during this Bash call; <hook> notes: <text>`.
   - Nothing is refused and nothing is undone.
 - A changed `.workkit/capture.md` outside a triage run (no triage marker under 30 minutes, `TRIAGE_MAX_AGE_S`) is a notice that the file is the owner's.
   - So `workkit note` run from a Bash call is reported here.
@@ -1572,17 +1612,20 @@
   - With no session id, no record, or a root in no repo or with no origin, the origin of the git toplevel of the folder the call runs in stands in.
   - The public repo paired with the session's root (the `public` key of its merged settings, `rootSettings`) counts as the session's own.
   - The one paired with the cwd's root counts too, but only while a ship covers the cwd's repo (the repos pass's `ship`, or `shipCovers`); from another opted-in repo's folder with no ship, a creation on its pair is held.
-- What covers a repo, the session's repos and ship passes read once per judged call (§ `safety:owner-pass`):
+  - The home repo (`site.repo` of the machine's settings, `homeRepoOf` in `hooks/mods/optin.js`) is never the session's own, nor its pair, so a creation there is judged from its own session too.
+- What covers a repo, the session's repos and ship passes read once per judged call (§ `safety:owner-pass`); the home repo takes the first alone, a line of its slug, which only his yes to an ask writes there (§ Owner words), never a step's word:
   - the repos pass holds a line of its slug, any letter case: the owner named it for a new issue or pull request in his current message, or his yes to the agent's ask covered it (`workkit issue ask`). The line is good for one creation:
     - the verdict that passes on it is `{ spends }`, the repos whose line it used; once the call has passed every gate, `spendReachPass(facts, call, slugs)` removes one line of each through the pass's locked edit (`spendRepo`, `editPass`), all of them or none;
     - an edit that removed nothing (another call used the line between the read and the edit) refuses the call: `reach-guard: BLOCKED this gh <verb> <sub> on <slug>: another call used the grant first, so no grant is left for this new issue or pull request.`, then the ask line below; a pass it could not write refuses it too, naming the path;
     - a call that passed and then ended non-zero gets each line back (`giveBackReachPass(facts, slugs)`, `giveBack`, through `editPass`), as § `safety:owner-pass` rules; a pass it cannot write adds `reach-guard: the grant this new issue or pull request used on <slug> is lost, since <why>.` to the call's stderr;
-    - the two grants below are checked first: a creation they cover uses no slug line, one held beside them included.
-  - the repos pass holds `triage` or `checkpoint`: every repo in the verb's reach (`inReach` in `workflow/lib/reach.js`, the one home of the rule: the cwd's repo, else the session's own from a folder in no repo, each enabled roster repo still opted in, the home repo), since those steps file each entry on the repo it belongs to;
+    - the two grants below are checked first: a creation they cover uses no slug line, one held beside them included. On the home repo they cover nothing, so a line of its slug is used up beside a `triage` too.
+  - the repos pass holds `triage` or `checkpoint`: every repo in the verb's reach but the home repo (`inReach` in `workflow/lib/reach.js`, the one home of the rule: the cwd's repo, else the session's own from a folder in no repo, each enabled roster repo still opted in, the home repo), since those steps file each entry on the repo it belongs to;
     - the cwd's repo there is its origin, never the remote gh takes (`ghRepoSlug`): from a fork clone, a write to upstream is a write to someone else's repo, so it stays an ask;
-  - the repos pass holds `ship`, or the ship pass covers the cwd's repo root (`shipCovers`): the repo of the folder the call runs in, the repo being shipped, since a ship's calls run from its root.
+  - the repos pass holds `ship`, or the ship pass covers the cwd's repo root (`shipCovers`): the repo of the folder the call runs in, the repo being shipped, since a ship's calls run from its root; never the home repo, from its clone either.
 - The refusal, on the call's stderr, exit 1, before the real `gh` runs: `reach-guard: BLOCKED this gh <verb> <sub> on <slug>: it makes a new issue or pull request on a repo other than this session's own (<own>), and the owner has not asked for one there in his current message.` (`gh issue create`, `gh issue transfer`, `gh pr create`, `gh api post`, `gh api graphql`).
   - Then: ``Ask the owner for his permission: record the ask with `workkit issue ask <slug> <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes in his next message, in any words, opens each ask it covers.`` A graphql creation names each repo not covered, joined `and`, and asks for each.
+  - On the home repo its first line is `reach-guard: BLOCKED this gh <verb> <sub> on <home>: it makes a new issue or pull request on the home repo, which only the owner's yes to an ask opens, and he has not said yes to one in his current message.`, then the ask line.
+    - Then `HOME_PURPOSE`: `The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.`
   - The agent records the ask, then asks once in chat; it never retries the creation before his answer, never has him type a slug or a line of names, never hands him the command, and never writes the content on the session's own repo instead.
 - The ask: `workkit issue ask <owner/name> <what>` (`workflow/issue/ask.js`) checks the caller's repo, its opt-in and the reach as every `workkit issue` verb does, then adds `ask <owner/name> <what>` to the session's repos pass (`askText`, through `editPass`, the pass made when there is none); it makes no `gh` call and grants nothing itself.
   - One ask is one creation: two new issues on one repo take two asks, each its own line; the same ask recorded again is held once.
@@ -1592,7 +1635,7 @@
 - `agent:ok` on another repo's issue grants nothing, and `file` grants no repo.
 - The passes are no forgery check: each is a file an agent could write. The guard stops a slip, not an attack.
 - The logic is `reachVerdict({ call, facts })` in `hooks/mods/reach-guard.js`, null, `{ deny }` or `{ spends }`.
-  - `facts` is `{ own, pair, here, herePair, repos, shipHeld, root, inReach, nodes }`, which `reachFacts(facts, call)` builds from the gate's reads.
+  - `facts` is `{ own, pair, here, herePair, home, repos, shipHeld, root, inReach, nodes }` (`home` the home repo's slug, null for none), which `reachFacts(facts, call)` builds from the gate's reads.
   - `inReach(slug)` asks the verb's `inReach` only where the repos pass holds `triage` or `checkpoint`; `nodes` is a graphql creation's node read (`nodeReposOf`, its Repository ids' repos), null for a call naming no node id, creating nothing, or held before its repos matter (more than one creation, a query file not read).
   - The gate's `sessionGates` and its reach-alone path spend a `{ spends }` verdict last, once every other gate passed, the findings spend included (`spendReachPass`); a refused findings spend leaves the repos grant unspent, and a refused repos spend gives back the `file` the findings spend took (`giveBackFindingsPass`), so a refused creation uses no grant.
   - A pass's `judge` answer names what it used up (`spent`: the `file`, the repos, the passes' stamp), and the shim's call gives each back when the call ends non-zero (`giveBackSpent`), into the owner message it was spent from alone, as § `safety:owner-pass` states.
@@ -1840,7 +1883,7 @@
 
 - Keeps the batch plan, the open issues the owner gave in a stored build order: `workkit batch` and the program this hook runs write every change. All its parts log under one name.
   - The plan is the owner's display: every reply carries its `[Batch N/M • <name> • <status>]` line.
-  - It is the manager's order of work: every prompt names the batch the line names, what its status asks, and the batch next (the prompt's context line, below).
+  - It is the manager's order of work: every prompt names the batch the line names and what its status asks (the prompt's context line, below); the next step is `workflow:next`'s one line (§ `workflow:next`).
   - It is a direction, never a gate: no gate, guard, ship step or label waits on a batch, its number or its status.
     - It never outranks what the owner's message asks for, starts no commit, push or ship, and changes no label rule.
 - **The plan file** is `.workkit/state/batch.json` at a repo root (`planPath` in `hooks/mods/batch.js`), gitignored with the rest of that folder.
@@ -1881,7 +1924,7 @@
     - Its `timeoutMs` is the caller's: 600 seconds after a Bash call, `READER_LIMIT_MS` (8 seconds) at a prompt's refresh.
   - The request is one JSON argument, `{ op, home, session, events? }`: `home` the session's plan's repo root (`batchRoot`), `session` the session id or null, read only by `events`.
   - `op: events` (after a Bash call): the events move the session's plan, `home`'s, under the lock; then it is caught up when it lists the issue of a `park` event, or of a `claim` event it listed before the events (feed one, below).
-  - `op: start` (a prompt's refresh only): the session's plan is caught up on the same path as after a park (`catchUpPlan`, feed two, below). A plan that does not read and a lock not taken are notes, and it exits 0.
+  - `op: start` (a prompt's refresh only): the session's plan is caught up on the same path as after a park (`catchUpPlan`, feed two, below), then the open issues are listed (`catchUpOpenIssues`, below). A plan that does not read, a lock not taken and a list gh could not answer are notes, and it exits 0.
     - A session start runs no program: the hook writes the session's marker and nothing else, so opening a session after a long idle asks GitHub nothing, and its first refresh, at its first prompt once the refresh marker is stale, is its first catch-up.
     - Before it runs `start`, the hook writes the refresh marker with the time (the refresh, below).
   - The answer of either op is `{}`, or `{ "notes": [...] }` when the run has lines the owner should see (each line of a catch-up); the hook shows each note as one `$.ui.log` line starting `workflow:batch`.
@@ -1891,7 +1934,7 @@
     - Nothing of it throws into the hook's step.
 - **The refresh**: a prompt brings the plan up to GitHub when the last refresh is more than ten minutes old, so a label changed on GitHub's site shows with no new session.
   - The refresh marker (`batchFreshPath(root, home)` in `hooks/mods/markers.js`, one per repo root) holds the time in milliseconds the hook last started `start` for that plan, at a prompt.
-  - A prompt, after the session's marker, runs `start` when the plan holds a batch, a complete one included, or does not read, and the refresh marker is absent, unreadable or more than `REFRESH_MS` (600000, in `hooks/mods/batch-hook.js`) older than the prompt's time.
+  - A prompt, after the session's marker, runs `start` when the refresh marker is absent, unreadable or more than `REFRESH_MS` (600000, in `hooks/mods/batch-hook.js`) older than the prompt's time, whatever the plan holds: an empty plan runs it too, since it also lists the open issues, and still gets no batch context line.
     - It writes the marker with the prompt's time first, so a chat's prompts close together run it once.
     - Two chats of one repo may each run it; the second finds nothing to change.
     - It waits for the run up to `READER_LIMIT_MS`, in `hooks/mods/owner-reader.js`, the limit of the prompt step's owner-word read, then reads the plan again: the prompt's line is the plan as the run left it.
@@ -1900,7 +1943,12 @@
     - A plan that does not read is not empty (`planOrNull`), so a stale marker runs `start` and its note says why; the prompt then has no batch context line. A fresh marker reads the plan once per prompt.
     - So a plan whose last issues shipped empties with no new session.
     - A session's first prompt runs it once the marker is past `REFRESH_MS`, as after a long idle; one opened within ten minutes of another chat's refresh of the same plan runs nothing then.
-  - A prompt with an empty plan, or with a marker inside ten minutes, runs nothing and writes no marker; with an empty plan it reads no clock.
+  - A prompt with a marker inside ten minutes runs nothing and writes no marker.
+- **The open issues**: `start` lists the open issues of the plan's repo at `status:inbox` and `status:specced` (`stageList` in `hooks/mods/gh.js`, `issuesAt`) into `.workkit/state/open-issues.json` (`openIssuesPath` in `hooks/mods/batch.js`), `[{ repo, number }]`, written whole when it changed (`catchUpOpenIssues` in `workflow/batch/lib.js`).
+  - The repo is the one gh acts on from the home root (`ghRepoSlug`); a repo gh names none for is skipped, nothing written.
+  - Each list is bounded by `GH_TIMEOUT_MS` (`hooks/mods/gh.js`).
+  - A list gh could not answer, or did not answer within the bound, is one note, `the open issues of <root> were not read (<why>); the next line's plan step keeps the last list`, and the file is left as it was.
+  - It lists them at the refresh alone, so a prompt costs no new call; `workflow:next`'s plan step counts the ones no batch holds (§ `workflow:next`).
   - The time is the engine clock's (`now` in `hooks/engine.js`, handed to the gatherer as `io.now`). No timer: nothing runs while no prompt comes.
 - **The session's plan** is the plan of its project root's repo, wherever its shell stands: `batchRoot` in `hooks/mods/batch-hook.js`, the repo root of `sessionRoot`, when that repo opted in.
   - The session's marker, the batch home (`batchHomePath`, § Platforms), holds that root and a newline, so `workkit batch` run from any folder of the session finds the plan.
@@ -1966,22 +2014,20 @@
   - The line names the batch in hand, or the last batch when every batch is complete (`lineIndex(plan)`): then N is M and the status is `complete`.
   - It prints whenever the plan holds a batch. Only an empty plan has no line.
   - It is the same line in every chat of the repo.
-- **The next batch** (`nextIndex(plan)`) is the first batch behind the one in hand at `building`, else the first behind it not complete; with none, or no batch in hand, there is none.
 - **The prompt's context line** (`contextLine`), at every prompt while the plan holds a batch, is the handler's last context. It says, in order:
   - the batch the line names: `workkit batch: [Batch N/M • <name> • <status>] <description>: <issue>, ...`, each issue as `<name>#<n>`, no stage;
     - a batch with no description reads `[Batch N/M • <name> • <status>] <issue>, ...`; the name is in the line, so it is said once;
   - what its status asks:
     - a building batch: `It is the batch in hand: build its issues in parallel groups and park them together.`;
     - a waiting batch: `It waits for the owner's go (workkit batch go <n>): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.`;
-  - then the next batch, in the same form: `Next: [Batch N/M • <name> • <status>] <description>: <issue>, ...` and a full stop, or `No batch behind it is left.` with none;
-  - with every batch complete, `Every batch of the plan is complete.` and the suggestion (below) in place of the two above;
+  - with every batch complete, `Every batch of the plan is complete.` in place of the ask;
   - then, in plan order, one sentence per batch still to name (`namingDue(plan)`): `Batch <n> <name> needs a name of 3 to 5 words and a description of 5 to 10: give them with workkit batch edit <n> --name <words> --description <words>.`
     - The batches it asks for: each at `building`, the batch in hand, and the first at `waiting` behind it, each one whose name and description `namingRefusal` refuses as for a new batch.
     - So a code-made batch, always at `building`, is asked for at the next prompt; with no batch building, the batch in hand and the next waiting one are. The complete form has no batch in hand and asks for none.
   - then the instruction: `Put [Batch N/M • <name> • <status>] on its own line at the top of your reply, under the stamp line when your output style opens with one.`
   - It tells the manager to build a building batch and to wait on a waiting one after writing the Specs of its inbox issues; only the owner's go starts a waiting batch ([`agents.md`](agents.md) § Batches).
-  - An empty plan gives no context line, so no suggestion.
-  - The suggestion, when every batch is complete: `Unless the owner's message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it; never a batch only to write Specs.`
+  - An empty plan gives no context line.
+  - It names no next step: that is `workflow:next`'s one line (§ `workflow:next`), whose entry carries the planning rule, so the two never give different answers.
     - So the drain goes on by the owner's word: the manager proposes, and the owner's go starts a batch ([`agents.md`](agents.md) § Batches).
 - **The stop check** (`stopNote`), at the manager's stop: a final reply (`last_assistant_message`) that does not hold the plan's line, as read at the stop, gets the note `workflow:batch: the reply did not hold <line>, the plan's line at this stop.`
   - It is a note, never a send-back: the reply is never sent again (§ The hooks module, the `classic.Stop` row's detail). The prompt's context line keeps telling the agent where the line goes.
@@ -2062,10 +2108,11 @@
   - The usage lines: `usage: workkit batch move <n> <place>`, `usage: workkit batch go <n>...`, `usage: workkit batch edit <n> [--name <words>] [--description <words>]`.
 - The logic is plain functions in `hooks/mods/batch.js`, with no read, no write and no clock: the rules, the catch-up and its move apart, the line, the add and its cap check, the move, the go and its refusal, and the stop's note above.
   - Beside them: `batchRefusal`, the one range check of a batch number (`add --batch`, `move`, `go`, `edit`), and `batchAfter`, a shown batch's number once the plan caught up.
+  - And the open issues: `openIssuesPath`, the file's place, and `unbatchedCount(plan, open)`, the ones no batch holds (`batchIndexOf`).
   - And the naming: `NAME_WORDS`, `DESCRIPTION_WORDS`, `namingRefusal`, `namingDue`, `planEdited`, and `withIds`, whose uuid maker is handed in.
   - `hooks/mods/batch-hook.js` holds the gatherers: `batchRoot`, `batchStartGather`, `batchPromptGather`, `batchGuard`, `batchStopGather`, `batchEndGather` and `REFRESH_MS`. They read the plan, run the program and write no plan.
     - Their two writes, the session's marker and the refresh marker, go through `ioLoud`; a failed write of either is one `$.ui.log` line for the owner, starting `workflow:batch` and naming the path.
-  - The verbs' and the program's reads, writes, lock and catch-up are `workflow/batch/lib.js`.
+  - The verbs' and the program's reads, writes, lock and catch-up are `workflow/batch/lib.js`, the open-issues file's read and catch-up (`readOpenIssues`, `catchUpOpenIssues`) among them.
 
 ### `workflow:crew`: classic.SessionStart, classic.UserPromptSubmit, classic.Stop and session.end
 
@@ -2094,6 +2141,36 @@
 - The sweep (`sweepMarkers`, 7 days unwritten) removes a record its session left behind.
   - A session that ended through `session.end` leaves the tower's list at once; one that died without it reads `idle`, then `stale` after a quiet day, until the sweep takes its record.
 - The logic is plain functions in `hooks/mods/crew.js`: `crewGather`, `crewEndGather`, `crewRecordOf` and `crewRecordText`.
+
+### `workflow:next`: classic.UserPromptSubmit and classic.Stop
+
+- Names the next step of the pipeline, read from the repo's real state, so the agent copies it and never guesses one. The pipeline is the ship, commit, push, release, deploy, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
+- **The one list**: `PIPELINE` in `hooks/mods/stages.js`, beside `STAGES`, one entry per stage in order, each `{ step, has(state), pending(state) }`: `has` whether the repo has the stage at all, `pending` the stage's words with its count, or null.
+  - A step not in `STAGES` is a work stage (`build`, `plan`). The ship's `merge` rides push's pull-request path and `publish` rides release.
+  - `nextLine` and `nextContext` live in the same file and read only the list, so a stage is added, dropped or reordered with one edit.
+- **The stages**:
+  - commit: always had; the paths the ship's commit would take (`pendingPaths` in `workflow/ship/commit.js`), `commit (<N> files changed)`; changes under the ship's own state folder alone name none.
+  - push: had only with an `origin` remote (`hasOrigin` in `workflow/lib/git.js`); the commits origin's copy of the branch lacks (`aheadCount` in `workflow/ship/push.js`), `push (<N> commits)`, or `push (new branch)` for a branch origin lacks; HEAD on no branch or with no commit has none.
+  - release: had only where a version file carries a version (`treeVersion`); the work commits past the newest `chore(release):` commit, merge commits left out (`unreleasedCount` in `workflow/ship/release-commits.js`), `release (<N> unreleased commits)`. Release means the version and its publish.
+  - deploy: had only with a `deploy` or `release` script (`deployScript`); never pending, since nothing records a deploy.
+  - build (work): pending while the plan has a batch in hand (`currentIndex` in `hooks/mods/batch.js`), `build batch <n> (<name>)`, or `go on batch <n> (<name>)` while that batch waits on the owner's go.
+  - plan (work): pending while open issues at `status:inbox` or `status:specced` sit in no batch (`unbatchedCount`), `plan a batch from <N> open issues`.
+  - A count of 1 reads `1 file changed`, `1 commit`, `1 unreleased commit`, `1 open issue`.
+- **The line**: `Next: <first pending stage>`, then `, then <the later ship stages the repo has>`, then `, then <the first pending work stage>`. A work stage that leads stands alone. Nothing pending is no line.
+  - So `Next: commit (4 files changed), then push, release, then build batch 2 (naming pass)`, `Next: push (2 commits), then release`, `Next: build batch 2 (naming pass)`, `Next: plan a batch from 5 open issues`.
+  - A repo with no `origin` has no push anywhere in the line: `Next: commit (1 file changed), then release`.
+- **The open issues** come from no new call per prompt: `workflow:batch`'s refresh lists them into `.workkit/state/open-issues.json` (`openIssuesPath`), § `workflow:batch`. The program counts the ones no batch of the plan holds now, so a `workkit batch add` shows at once.
+- **The program**: `workflow/ship/next.js`, run as `node <engine>/ship/next.js` from the session's opted-in repo root (`batchRoot`) within `READER_LIMIT_MS`, since the in-process hooks load no `workflow/` file.
+  - It reads the state through the ship's own reads, the origin, the plan (`readPlan`) and the open-issues file (`readOpenIssues`, `[]` for no file) in `workflow/batch/lib.js`, and prints `nextLine` of it.
+  - It prints the line, or nothing, and exits 0; a package.json that does not parse is `next: package.json does not parse as JSON` on stderr, exit 1, and any other failure `next: <its message>`, exit 1.
+  - The prompt and the stop run the same engine, `WORKFLOW_DIR`'s when it is set (`engineDirOf`).
+- **The prompt**: the context entry, `workkit next: <line>.` followed by the nudge, copy-only and planning rules, whose one home is `nextContext` in `hooks/mods/stages.js`. No line, or a run that failed, is no entry.
+- **The stop**: at the manager's `classic.Stop`, after the notes, one `$.ui.log` line, the line itself. It is no note: nothing is held for the next prompt, which reads the repo again.
+  - A stop already continued (`stopContinued`) prints nothing, as it adds no note.
+  - A program that fails prints `workflow:next: the next step was not read (<its last stderr line, or "the program exited <code>">)` instead.
+- **Unchanged**: `workkit ship` and its stages, `COVERED_BY`, the grants and the owner word keys. "ship" (or "release", § Owner words) still runs every step the repo has, through its last.
+- **The gate**: the session's project root opted in (`batchRoot`, § Where every hook stands down); elsewhere it adds nothing, and its fire in the hooks log is `stood-down`.
+- The logic is plain functions: `nextPromptGather` and `nextStopGather` in `hooks/mods/next.js`, `PIPELINE`, `nextLine` and `nextContext` in `hooks/mods/stages.js`.
 
 ### `safety:vendor-guard`: tool.call (Edit/Write)
 

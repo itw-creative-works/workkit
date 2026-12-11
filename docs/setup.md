@@ -89,6 +89,7 @@ claude plugin install workkit@workkit
        - An agent's issue write on another opted-in repo runs through `workkit issue comment|create|edit|close|transfer|ask`, whose one rule is `Bash(workkit issue:*)` ([`project-state.md`](project-state.md) § Labels).
        - Its reach is the caller's own repo, each opted-in repo on this machine's roster and the home repo; any other repo is refused before a `gh` call.
        - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that his current message did not grant, and the agent asks him with `workkit issue ask` ([`hooks.md`](hooks.md) § `safety:reach-guard`).
+         - It refuses a new one on the home repo without his yes to an ask, even when he named it or it is the session's own.
      - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.
      - A `none` command gets no rule, so Claude Code checks it as it checks any command: `test`, `proof red`, `tower`, `prove` and `supervise` each run other code.
      - `workkit` refuses a command whose first word the list does not name, so a new command cannot ship without its permission.
@@ -223,9 +224,10 @@ claude plugin install workkit@workkit
 ## The home repo
 
 - Setup creates one private repo, `<login>/workkit`, and clones it into `~/.workkit/tower`.
-- It holds the work that belongs to no single project:
-  - **Its issues** are the cross-project queue, and the nursery for projects that do not exist yet.
-    - A capture made outside every project lands there directly.
+- It holds:
+  - **Its issues**: big cross-repo work, a parent with a linked sub-issue holding the work in each repo, and an idea with no repo yet, the one other thing filed there. One repo's work is filed on that repo.
+    - An agent's new issue there is asked first: it opens on your yes to its ask alone.
+    - Your own `workkit note` from your terminal, made outside every project, lands there and is never judged.
     - Every triage run, from any repo, drains them.
     - It proposes turning a cluster of related captures into a real repo; nothing is created without your word.
   - **Its Discussions** are where the daily summaries and the morning brief are published.

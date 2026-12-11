@@ -5,18 +5,11 @@
  */
 
 import { repoPathOf } from './optin.js';
-import { rowsOf } from './session-guard.js';
 import { bulletsOn, rootSettings, shapePaths } from './settings.js';
+import { plural, rowsOf } from './text.js';
 
 export const AGENTS_MAX_LINES = 250;
 export const AGENTS_MAX_BYTES = 400;
-
-/**
- * The plural ending a count takes: '' for one, 's' for any other.
- * @param {number} n the count
- * @returns {string}
- */
-export const plural = (n) => (n === 1 ? '' : 's');
 
 const encoder = new TextEncoder();
 // Either separator: a Windows path's backslashes read as slashes.

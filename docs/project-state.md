@@ -25,7 +25,7 @@
   - `settings.json`, the tracked opt-in;
   - `capture.md`, the ONE owner-editable file (§ Capture);
   - `agents/`, the repo's committed add-ons, the owner's: one `<name>.md` per kit agent and nothing else ([`agents.md`](agents.md) § Personal add-ons);
-  - `state/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), and any scratch an agent makes for one job.
+  - `state/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), `open-issues.json` (the open issues at `status:inbox` and `status:specced` that hook's refresh lists, read by `workflow:next`), and any scratch an agent makes for one job.
     - A set-aside folder (a backup, a patch, the scripts that park and restore files) is `.workkit/state/held/<number>/`, the issue number alone.
   - `logs/`, the repo's log folder by default. The logs are the kit's own, the owner's and the agents' alike to read and neither's to write:
     - `suite.log`, a root `npm test`'s output;
@@ -169,6 +169,9 @@
 - The user-level `~/.claude/CLAUDE.md` is out of scope: it is no repo file, and Claude Code documents no global `AGENTS.md`, so that pointer stays.
 - `docs:state-check` names the fix at session start; making it stays the agent's.
 
+- A line lives in one of three homes, by how far it reaches: `.workkit/state/session.md` holds this session only; the repo's `AGENTS.md` and its `docs/<topic>.md` hold this repo, in every session; the user's `~/.claude/AGENTS.md` holds every repo of that user.
+  - Each write to one of them gets `docs:session-guard`'s reminder of what that file holds and where the other two kinds of line go; it never blocks.
+
 - `AGENTS.md` stays ≤250 lines AND carries no line over 400 BYTES.
   - It is the architectural overview; deep references live in `docs/<topic>.md` and AGENTS.md points at them.
   - The DENSITY half is the second budget: a markdown paragraph is one source line, so a line count alone passes a file carrying a book.
@@ -211,6 +214,7 @@
   - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
   - The word is in his current message, and lasts until his next one: his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit` or `push` for the repo being shipped.
   - A yes or a named repo opens one new issue or pull request: the creation uses it up. Two new issues there take two asks. A step's word covers every creation its step makes.
+  - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
   - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
   - The ask: the agent records it with `workkit issue ask <owner/name> <what>`, one for each new issue or pull request, then asks him in chat for permission. A no, or a message that does not answer it, grants nothing. He never has to type a slug or a line of names.
   - `file` alone grants no repo; `agent:ok` on another repo's issue grants nothing. The agent never hands him the command or writes the content on its own repo instead.
@@ -391,10 +395,12 @@ flowchart TB
     - The owner's "pass" is read on the one path every owner word takes, and the `workflow:pass` hook reminds the agent to record it: [`hooks.md`](hooks.md) § Owner words. The hook moves no label; the agent applies the pass from the owner's words.
   - On an `agent:ok` issue the agent's own passing check IS that word: it flips the label itself, comments the same way, and ships in the same run.
   - The stage exists so "checked and good to go" is queryable at a glance, however long the gap between the check and the ship.
-- **The nod.** The owner's word ("ship", or `/workkit:ship`) runs the normal ship over the `status:complete` items:
+- **The nod.** The owner's word ("ship", "release", or `/workkit:ship`) runs the normal ship over the `status:complete` items:
   - the CHANGELOG move;
   - the commit;
   - the close of each issue against its entry, which releases the label.
+  - The flow is commit, push, release, deploy, and "ship" runs every step the repo has, through its last. After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
+    - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent copies its line ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
   - The owner's "commit", "commit and push" and "push" are the same ship stopped at an earlier stage, `workkit ship commit` or `workkit ship push` (`skills/ship/SKILL.md` § The owner's word is the stage).
     - A "commit" commits the whole tree whatever the qa or complete stage of its items, closing nothing: the `status:complete` items get their `Fixes` lines and every other item rides as code only.
       - An item still at `status:building` holds its root run until it parks (the full-suite hold, § The proof).
@@ -420,7 +426,7 @@ flowchart TB
   - Parking the work on a branch instead is a later upgrade under the same label.
     - The label and its meaning never change, only the parking mechanics, and nothing migrates when it lands.
 - **Ship authorization**: nothing ships without the owner's word, and THE WORD IS THE PERMISSION.
-  - "ship" in chat or `/workkit:ship` authorizes that run, and "commit", "commit and push" or "push" the run at its earlier stage (§ The nod), with no follow-up permission prompt and no re-asking.
+  - "ship" (or "release") in chat or `/workkit:ship` authorizes that run, and "commit", "commit and push" or "push" the run at its earlier stage (§ The nod), with no follow-up permission prompt and no re-asking.
     - Harness-level git prompts were considered and rejected.
   - A passing mention ("we'll ship this later") is not the word.
   - `agent:ok` is the one exception, granted per issue in advance.
@@ -431,7 +437,9 @@ flowchart TB
 ## Capture
 
 - Three surfaces, all converging on issues.
-- There is no store outside a participating repo: the capture that belongs to no project is filed straight onto the home repo as a `status:inbox` issue.
+- There is no store outside a participating repo. The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; an idea with no repo yet is the one other thing filed there, as a `status:inbox` issue (§ The global layer).
+  - An agent's new issue there is asked first: it opens on the owner's yes to an ask alone (§ Labels).
+  - The owner's own `workkit note` from his terminal is never judged: `safety:reach-guard` reads a Claude session's `gh` calls alone.
 
 1. **Issue templates** (`.github/ISSUE_TEMPLATE/`: bug · enhancement · idea · dump): markdown templates that pre-fill the body with the issue anatomy (`## Description` then `## Spec`).
    - They auto-apply `status:inbox` + the `type:` label.
@@ -491,6 +499,7 @@ flowchart TB
   - Past 40 content lines the injection says so.
   - The `docs:session-guard` hook bounces the write itself: the same 40-line bar, plus a 350-character cap per bullet.
     - The reason: everything durable belonged on an issue the moment it existed.
+    - A write inside both caps gets its reminder instead: the file holds this session only, and a standing line goes in a repo doc or `~/.claude/AGENTS.md` (§ Repo docs).
   - A session.md growing into a board of work items is the failure the bar exists to catch.
 
 - Before a deliberate compaction, the `workkit:checkpoint` skill APPLIES the conversation to the board:
@@ -675,7 +684,7 @@ flowchart TB
 - Every entry is routed to exactly ONE home:
   - a comment on an existing issue;
   - a new routed issue;
-  - an issue on the home repo (cross-project);
+  - an issue on the home repo (cross-repo work or an idea with no repo, asked first);
   - another repo's issues;
   - `docs/`/`AGENTS.md` (a durable fact);
   - `_attic/inbox.md` (kept but rejected).
@@ -952,7 +961,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - `site.publish` is THREE-STATE: `true`/`false` are answers, and null (the default) is a machine nobody has asked yet.
 - **2. The home repo**: one private GitHub repo, `<login>/workkit`, created by `workkit setup`.
   - It is named in `~/.workkit/settings.json` as `site.repo`, and cloned at `~/.workkit/tower`.
-  - It is the queue for everything that belongs to no single repo.
+  - It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo. An idea for a project with no repo yet is filed there too.
+  - Every new issue on it is asked first: it opens on the owner's yes to an ask alone (§ Labels).
   - Its issues carry the standard's labels and issue anatomy like every other repo's.
 - It is also a real PROJECT: the clone is the tower's dashboard, seeded from the kit's own `tower/app`.
   - It is shaped like any other site project: a brand root with `targets/`, `config/`, its own `.gitignore`.
@@ -973,9 +983,10 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - The seed copies the two `@omega.js` npm pins as they are.
   - A `file:` spec, which only a maintainer's tree left in local mode carries, is made absolute against the machine that seeded it.
   - The reason: a relative one means nothing in the clone.
-- Its **issues** are the cross-project and business queue:
-  - whatever triage cannot route to a project repo;
-  - and where a capture made outside every participating repo lands directly, as a `status:inbox` issue.
+- Its **issues** are the cross-repo work and the ideas the bullet above names. The owner's own captures outside every project also land there, for triage to route:
+  - a `workkit note` run outside every participating repo files its note there directly, as a `status:inbox` issue;
+  - the owner runs that command himself, so it is his yes, and an agent's new issue there still waits on an ask;
+  - triage's HQ pass routes each such note to its home, as `skills/triage/SKILL.md` says.
   - There is no inbox file outside a project, so that one path needs the network.
     - Offline, the capture CLI prints the note back and exits non-zero rather than buffering it anywhere.
 - It is also the **nursery** for projects that do not exist yet.
@@ -1184,6 +1195,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - **`docs:session`** (SessionStart, every source): injects `.workkit/state/session.md` in a participating repo so a compacted or restarted session reads its own task state first, and says so when the file has grown past the ~40-line light bar. Silent for a header-only or absent file.
   - It also names each settings value the merge set aside, one `settings: <line>` line each, so the manager tells the owner.
 - **`docs:session-guard`** (PostToolUse): bounces a `.workkit/state/session.md` write that leaves the file over 40 content lines or any bullet over 350 characters: the write-time enforcement of the same bar `docs:session` warns about, with the `workkit:ship` close step (delete the entries a ship completed) as the workflow fix.
+  - Every write to one of the three homes (§ Repo docs) that no write check bounces gets its reminder line, what that file holds and where the other two kinds of line go; the reminder never blocks.
 - **`docs:change-tracker`** (after the Bash call that parks, blocks or closes an issue, with uncommitted work): re-injects the three obligations as that call's context, before the final reply: keep the issue true, promote durable findings out of `.workkit/`, doc parity on finalized work.
   - Once per change: it fingerprints the state it nags about and remembers it in the machine's markers folder, one marker per repo root, so the endpoints over an unchanged tree are silent.
 - **`docs:board-guard`** (PostToolUse): validates `AGENTS.md` (≤250 lines, and no line over 400 bytes) and the markdown shape below.

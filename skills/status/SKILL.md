@@ -46,9 +46,10 @@ disallowed-tools: AskUserQuestion
    - An empty plan (`batch: no plan`) is said in one line.
 6. **Inbox**: the count of the `status:inbox` issues no batch holds, then offer the `workkit:triage` skill.
    - An inbox issue a batch holds is that batch's work: it shows under **Up next**, and its Spec is written inside the batch.
-7. **The recommendation**: the digest ENDS with ONE explicit recommendation.
-   - It is the batch the plan's `[Batch N/M • <name> • <status>]` line names. When that batch is waiting, the recommendation is the spec pass of each inbox issue it holds, then the ask for its go (`workkit batch go <n>`).
-   - With an empty plan, or with every batch complete, it is the suggestion `docs/agents.md` § Batches gives, its proposed batch grouping the open issues the plan does not hold by the work they share, inbox and specced alike.
+7. **The recommendation**: the digest ENDS with ONE explicit recommendation: the first step the `workflow:next` line names (`docs/hooks.md` § `workflow:next`), handed over in the brief (§ Rules), never a second answer worked out from the plan.
+   - That step is a ship step (commit, push, release, deploy), else `build batch <n>` or `go on batch <n>`, else `plan a batch from <N> open issues`. A brief with no line says nothing is pending, and the recommendation says so.
+   - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then the ask for its go (`workkit batch go <n>`).
+   - A plan step proposes one batch as the planning rule of the `workflow:next` entry says (`nextContext` in `hooks/mods/stages.js`).
    - Never a batch of issues whose one link is needing a Spec.
    - Never cram a batch into one sentence. Each of its issues gets its own bullet with its outcome brief.
    - One recommendation either way, never a second ranked list.
@@ -64,7 +65,7 @@ disallowed-tools: AskUserQuestion
    - Its keys are absolute PATHS, not slugs. Resolve each to `owner/name` through its git remote (`git -C <path> remote get-url origin`) before any `gh issue list --repo <owner/name> ...`.
    - A machine missing these files: say so and answer from the cwd repo alone.
 2. Per project, ONE line: `<name>: <in-flight item or "idle">; ready to ship: <count or none>; waiting on your check: <count or none>; blocked: <count or none>; specced: <count>`.
-3. Then the home repo's own issues (`site.repo` in `~/.workkit/settings.json`), same shape as repo mode. That is where the cross-project and business queue lives. No `site.repo` set: say so.
+3. Then the home repo's own issues (`site.repo` in `~/.workkit/settings.json`), same shape as repo mode. They hold big cross-repo work, a parent with a linked sub-issue in each repo, and ideas with no repo yet. No `site.repo` set: say so.
 4. Flag unreachable repos (`(no remote)` / `(path missing)`) instead of skipping them.
 
 ## Rules
@@ -73,6 +74,7 @@ disallowed-tools: AskUserQuestion
   - `qa` mode skips the step, since its walkthrough reads no plan, and the brief's `{{plan}}` says so.
   - A `show` that refuses (the repo has not opted in, `gh` offline) hands `{{plan}}` its refusal line, and the digest says the plan was not read.
   - In Global mode `{{plan}}` holds the plan of the repo the session sits in.
+  - Under the show lines `{{plan}}` holds the `workkit next:` line of the prompt's context (`workflow:next`), or says the prompt carried none; `qa` mode skips it too.
 - Never start work, begin the top item, or edit an issue. The scout writes nothing. No digest files: the answer is generated on demand, never stored. `qa` mode never closes an issue: the owner confirms a check in chat and the manager acts on it there.
 - **The reply IS the deliverable.** End with the last section the mode carries, then STOP. In the full digest and `build`, that is the recommendation.
 - Never the AskUserQuestion tool (the frontmatter removes it). The owner picks in chat, and the manager acts on that word.
@@ -80,5 +82,4 @@ disallowed-tools: AskUserQuestion
 - Plain sentences over tables; this is the "explain simpler" surface.
 - Offline or no `gh`: say so plainly, then report from `.workkit/` alone. Never guess at the queue.
 - Nothing in flight and nothing blocked: say which batch the plan's line names.
-  - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete, then make the recommendation's suggestion.
-  - An empty plan takes the same suggestion as a complete one.
+  - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete. The step after it is the recommendation's alone.

@@ -1,11 +1,16 @@
-// Tests for docs:session-guard's logic, sessionGuardVerdict(path, text) in
-// hooks/mods/session-guard.js: `.workkit/state/session.md` held to the shape
-// of a queue, short bullets and few lines. The wiring cases are
-// test/mods/post-tool-use.test.ts.
+// Tests for docs:session-guard's logic in hooks/mods/session-guard.js: the bounce
+// (sessionGuardVerdict) holding session.md to a queue's shape, and the reminder
+// (homeReminder, isGlobalAgents) on a write to one of the three homes a line can
+// live in. The wiring cases are test/mods/post-tool-use.test.ts.
 
 const assert = require('node:assert/strict');
-const { describe, test, WORKKIT_DIR: W } = require('../lib/harness');
+const fs = require('fs');
+const path = require('path');
+const { describe, test, mkTmp, WORKKIT_DIR: W } = require('../lib/harness');
 const { mods, textOf, sessionFacts } = require('../lib/mods-inputs');
+const { ioIn } = require('../../workflow/lib/io');
+const { nodeHomeEnv } = require('../lib/platform');
+const { mkRosterHome } = require('../lib/roster');
 
 const SESSION = `/w/repo/${W}/state/session.md`;
 const verdict = (text, file = SESSION) => textOf(mods('session-guard').sessionGuardVerdict(file, text));
@@ -94,5 +99,56 @@ describe('session-guard: scope', () => {
     assert.strictEqual(note(over), true, 'and 41 to docs:session');
     const bullet = `- ${'x'.repeat(349)}`;
     assert.ok(verdict(doc([bullet])).includes('351 chars'), "the guard's bullet cap is 350");
+  });
+});
+
+const SESSION_LINE = 'session-guard: .workkit/state/session.md holds this session only. A line for this repo in every session goes in its AGENTS.md or docs/<topic>.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.';
+const DOCS_LINE = 'session-guard: docs/x.md holds this repo, in every session. A line for this session only goes in .workkit/state/session.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.';
+const GLOBAL_LINE = 'session-guard: ~/.claude/AGENTS.md holds every repo of this user. A line for this session only goes in .workkit/state/session.md; a line for this repo alone goes in its AGENTS.md or docs/<topic>.md.';
+const KIT_SENTENCE = 'A change to workkit itself goes on a workkit issue (itw-creative-works/workkit).';
+
+/**
+ * A scratch machine from mkTmp: its home, a repo in it, and a roster of `clones`
+ * (each an enabled folder with that origin slug); no roster file when null.
+ */
+const machine = (clones) => {
+  const clone = (slug) => {
+    const dir = mkTmp('clone-');
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.writeFileSync(path.join(dir, '.git', 'config'), `[remote "origin"]\n\turl = https://github.com/${slug}.git\n`);
+    return [dir, 'enabled'];
+  };
+  const home = clones ? mkRosterHome(clones.map(clone)) : mkTmp('home-reminder-');
+  const env = nodeHomeEnv(home);
+  return { env, io: ioIn(env), home, repo: path.join(home, 'repo') };
+};
+
+/** The reminder for each of the three homes on machine `m`, in the order session, repo docs, global. */
+const reminders = (m) => Promise.all([
+  [path.join(m.repo, W, 'state', 'session.md'), `${W}/state/session.md`],
+  [path.join(m.repo, 'docs', 'x.md'), 'docs/x.md'],
+  [path.join(m.home, '.claude', 'AGENTS.md'), null],
+].map(([file, rel]) => mods('session-guard').homeReminder(file, rel, m.env, m.io)));
+
+describe('session-guard: the reminder on a write to a home', () => {
+  test('with no roster each home gets its line, and none names a workkit issue', async () => {
+    assert.deepStrictEqual(await reminders(machine(null)), [SESSION_LINE, DOCS_LINE, GLOBAL_LINE]);
+  });
+
+  test('a roster whose enabled entry has the workkit origin in its display case: each line ends with the workkit-issue sentence, spelled lowercase', async () => {
+    const lines = await reminders(machine(['ITW-Creative-Works/workkit']));
+    [SESSION_LINE, DOCS_LINE, GLOBAL_LINE].forEach((line, i) => {
+      assert.ok(lines[i].startsWith(line), `the home's line first, got: ${lines[i]}`);
+      assert.ok(lines[i].endsWith(KIT_SENTENCE), `the sentence last, got: ${lines[i]}`);
+    });
+  });
+
+  test('a roster without the workkit entry: no line names a workkit issue', async () => {
+    assert.deepStrictEqual(await reminders(machine(['acme/other'])), [SESSION_LINE, DOCS_LINE, GLOBAL_LINE]);
+  });
+
+  test('a home of C:\\Users\\u: a write to C:/Users/u/.claude/AGENTS.md is the global file', async () => {
+    const env = { USERPROFILE: 'C:\\Users\\u' };
+    assert.strictEqual(await mods('session-guard').isGlobalAgents('C:/Users/u/.claude/AGENTS.md', env, ioIn(env)), true);
   });
 });

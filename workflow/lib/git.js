@@ -1,7 +1,7 @@
 // workflow/lib/git.js: the git reads the kit's Node scripts share, the default
 // branch GitHub names among them, so a lookup has one spelling and every
 // caller keeps its own reaction to a miss.
-// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, ignored, textAt, localConfig, commitIdentity, githubRepo } = require('../lib/git');
+// Usage: const { repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries } = require('../lib/git');
 
 const { spawnSync } = require('./run');
 
@@ -80,6 +80,13 @@ const currentBranch = (root) => gitLine(root, ['symbolic-ref', '--quiet', '--sho
 const hasCommit = (root, rev) => gitIn(root, ['cat-file', '-e', `${rev}^{commit}`], { stdio: 'ignore' }).status === 0;
 
 /**
+ * Whether the repo at `root` has an `origin` remote (`git remote get-url origin`).
+ * @param {string} root
+ * @returns {boolean}
+ */
+const hasOrigin = (root) => gitIn(root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status === 0;
+
+/**
  * Whether git ignores `file` in the repo at `root` (`git check-ignore -q`).
  * @param {string} root
  * @param {string} file the path from the repo root
@@ -147,6 +154,24 @@ const githubRepo = (root, ask = true) => {
   return { name, branch: branch || originHead(root) };
 };
 
+/**
+ * The entries of `git status --porcelain -z`'s output split on NUL, each
+ * `{ status, path }`: a rename's or copy's source, the field after an entry
+ * with R or C in either status column, is no entry of its own.
+ * @param {string[]} fields the output split on NUL, empty fields allowed
+ * @returns {{status: string, path: string}[]}
+ */
+const statusEntries = (fields) => {
+  const entries = [];
+  for (let i = 0; i < fields.length; i += 1) {
+    if (fields[i] === '') continue;
+    const status = fields[i].slice(0, 2);
+    entries.push({ status, path: fields[i].slice(3) });
+    if (/[RC]/.test(status)) i += 1;
+  }
+  return entries;
+};
+
 module.exports = {
-  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, ignored, textAt, localConfig, commitIdentity, githubRepo,
+  repoRoot, headSha, isShallow, currentBranch, gitIn, gitLine, hasCommit, hasOrigin, ignored, textAt, localConfig, commitIdentity, githubRepo, statusEntries,
 };

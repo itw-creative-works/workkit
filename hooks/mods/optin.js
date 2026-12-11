@@ -1,5 +1,5 @@
 /**
- * hooks/mods/optin.js: the roster's one reader and its enabled roots, the
+ * hooks/mods/optin.js: the kit's own repo, the roster's one reader and its enabled roots, the
  * names the owner gives repos by, a folder's origin slug and the repo gh acts on from it, a file's path from
  * its repo root, the root of the repo holding a folder, and the folder a gh
  * journal line's call acted on.
@@ -9,6 +9,9 @@ import { homeOf, rosterFile, userDirOf } from './log.js';
 import { absolutePath, windowsKit } from './markers.js';
 import { homeSlugOf, isPlain, parseJson } from './settings.js';
 import { ghDefaultRepo, ghHostsOf, slugFromRemote } from './slug.js';
+
+/** The kit's own repo, owner/name as the caller template spells it; GitHub and ghRepoIsHere read it case-blind. */
+export const KIT_REPO = 'itw-creative-works/workkit';
 
 /**
  * This machine's roster, `<user dir>/.repos.json`, parsed; null when absent
@@ -172,18 +175,16 @@ export function configSlugSync(dir, read, slugOf) {
 /**
  * The names the owner may give a repo by (docs/hooks.md § Owner words): each
  * enabled roster root's folder name, lowered, a leading dot dropped, with its
- * folder; then the home repo (`site.repo` of the machine's settings), its
- * slug's last segment lowered, with its slug. Every entry is kept: a name two
- * entries share grants neither as a bare name (wordsIn), and each still in slug form.
+ * folder. The home repo is none of them, since only his yes to an ask opens it.
+ * Every entry is kept: a name two entries share grants neither as a bare name
+ * (wordsIn), and each still in slug form.
  * @param {object} env the variables the module read
  * @param {function} read async, a file's text or null
- * @returns {Promise<Array<{name: string, dir: string}|{name: string, slug: string}>>}
+ * @returns {Promise<Array<{name: string, dir: string}>>}
  */
 export async function repoNames(env, read) {
   const nameOf = (text) => text.split(/[\\/]/).pop().replace(/^\./, '').toLowerCase();
-  const names = enabledRoots(await rosterOf(env, read)).map((dir) => ({ name: nameOf(dir), dir }));
-  const home = await homeRepoOf(env, read);
-  return home ? [...names, { name: nameOf(home), slug: home }] : names;
+  return enabledRoots(await rosterOf(env, read)).map((dir) => ({ name: nameOf(dir), dir }));
 }
 
 /**

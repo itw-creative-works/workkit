@@ -1,10 +1,10 @@
-// Tests for hooks/mods/batch.js, the batch plan's rules, pure over plain data: planOf, currentIndex, batchLine
-// and nextIndex (the batch in hand, the line's batch and the next), contextLine and namingDue, stopNote,
+// Tests for hooks/mods/batch.js, the batch plan's rules, pure over plain data: planOf, currentIndex and batchLine
+// (the batch in hand and the line's batch), contextLine and namingDue, unbatchedCount, stopNote,
 // journalEvents (a Bash call's gh journal lines as claim, leave and park events), planAfter, planAfterEvents,
 // planCaughtUp (GitHub's answers: leaves, shipped batches dropped, a claimed agent:ok issue moved apart, each
 // status set, every batch keeping its place), each rule keeping a batch's id and description, admit, namingRefusal,
 // planEdited, withIds, batchRefusal, batchAfter, unspecced and capRefusal; and batch-hook.js's batchPromptGather
-// (an empty plan, one read per fresh prompt, the read again after the feed, an unread plan), over an in-memory io.
+// (an empty plan's refresh, one read per fresh prompt, the read again after the feed, an unread plan), over an in-memory io.
 // Verbs and the program: test/scripts/batch/; wiring: test/mods/.
 
 const assert = require('node:assert/strict');
@@ -68,7 +68,6 @@ const after = (plan, events) => events.reduce((p, e) => batch().planAfter(p, e),
 const one = (status, name, n) => planBatch(name, status, planIssue(n, APP));
 
 const TAIL = 'on its own line at the top of your reply, under the stamp line when your output style opens with one.';
-const SUGGEST = 'Unless the owner\'s message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, inbox and specced alike, grouped by the work they share on the owner\'s word and specced inside it; never a batch only to write Specs.';
 
 describe('batch: planOf', () => {
   test('a file in the old shape, a session on each batch and a stage on each issue: only name, status, repo and number are kept, each batch waiting', () => {
@@ -160,34 +159,12 @@ describe('batch: currentIndex and batchLine', () => {
   });
 });
 
-describe('batch: nextIndex', () => {
-  test('batch 1 complete, batches 2 and 3 waiting: the batch in hand is 2 and the next is 3', () => {
-    const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2)), waiting('c', planIssue(3))));
-    assert.strictEqual(batch().nextIndex(plan), 2);
-  });
-
-  test('batches 1 and 3 waiting, batch 2 complete: the complete batch is passed over, the next is 3', () => {
-    const plan = frozen(planWith(waiting('a', planIssue(1)), complete('b', planIssue(2)), waiting('c', planIssue(3))));
-    assert.strictEqual(batch().nextIndex(plan), 2);
-  });
-
-  test('the batch in hand is the last not complete: -1', () => {
-    const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2)), complete('c', planIssue(3))));
-    assert.strictEqual(batch().nextIndex(plan), -1);
-  });
-
-  test('every batch complete, or an empty plan: -1', () => {
-    assert.strictEqual(batch().nextIndex(planWith(complete('a', planIssue(1)), complete('b', planIssue(2)))), -1, 'every batch complete');
-    assert.strictEqual(batch().nextIndex(planWith()), -1, 'an empty plan');
-  });
-});
-
 describe('batch: contextLine', () => {
   const DOCS = 'every doc quotes the new batch line';
 
-  test('building batch 1 batch names and ids and waiting batch 2 the docs pass, each described: the batch in hand, its direction, the next batch and the top-of-reply instruction, word for word, with no naming sentence', () => {
+  test('building batch 1 batch names and ids and waiting batch 2 the docs pass, each described: the batch in hand, its direction and the top-of-reply instruction, word for word, with no Next: sentence and no naming sentence', () => {
     const plan = frozen(planWith(described(NAME, DESCRIPTION, 'building', planIssue(1, APP)), described('the docs pass', DOCS, 'waiting', planIssue(2, APP))));
-    assert.strictEqual(batch().contextLine(plan), `workkit batch: [Batch 1/2 • batch names and ids • building] ${DESCRIPTION}: app#1. It is the batch in hand: build its issues in parallel groups and park them together. Next: [Batch 2/2 • the docs pass • waiting] ${DOCS}: app#2. Put [Batch 1/2 • batch names and ids • building] ${TAIL}`);
+    assert.strictEqual(batch().contextLine(plan), `workkit batch: [Batch 1/2 • batch names and ids • building] ${DESCRIPTION}: app#1. It is the batch in hand: build its issues in parallel groups and park them together. Put [Batch 1/2 • batch names and ids • building] ${TAIL}`);
   });
 
   test('the batch in hand gates with no description: it reads [Batch 1/2 • gates • building] app#1, and its naming sentence stands just before the Put sentence', () => {
@@ -197,16 +174,14 @@ describe('batch: contextLine', () => {
     assert.ok(line.includes(`${NAMING(1, 'gates')} Put [Batch 1/2 • gates • building] ${TAIL}`), line);
   });
 
-  test('four batches, waiting, complete, building and waiting: the line is [Batch 3/4 • c • building] and the next is [Batch 4/4 • d • waiting]', () => {
+  test('four batches, waiting, complete, building and waiting: the line is [Batch 3/4 • c • building], the building batch ahead of the waiting one before it', () => {
     const plan = frozen(planWith(one('waiting', 'a', 1), one('complete', 'b', 2), one('building', 'c', 3), one('waiting', 'd', 4)));
     assert.strictEqual(batch().batchLine(plan), '[Batch 3/4 • c • building]', 'the line');
-    assert.ok(batch().contextLine(plan).includes('Next: [Batch 4/4 • d • waiting] app#4.'));
   });
 
-  test('four batches, waiting, building, waiting and building: the line is [Batch 2/4 • b • building] and the next is [Batch 4/4 • d • building], passing the waiting batch 3', () => {
+  test('four batches, waiting, building, waiting and building: the line is [Batch 2/4 • b • building], the first building batch', () => {
     const plan = frozen(planWith(one('waiting', 'a', 1), one('building', 'b', 2), one('waiting', 'c', 3), one('building', 'd', 4)));
     assert.strictEqual(batch().batchLine(plan), '[Batch 2/4 • b • building]', 'the line');
-    assert.ok(batch().contextLine(plan).includes('Next: [Batch 4/4 • d • building] app#4.'));
   });
 
   test('batch 1 complete, batches 2 and 3 waiting: the batch in hand has its inbox issues specced, then waits for the owner\'s go', () => {
@@ -214,22 +189,30 @@ describe('batch: contextLine', () => {
     assert.ok(batch().contextLine(plan).includes('[Batch 2/3 • b • waiting] app#2. It waits for the owner\'s go (workkit batch go 2): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.'));
   });
 
-  test('batch 1 waiting, batch 2 building and batch 3 complete: the line is [Batch 2/3 • b • building], and no batch behind it is left', () => {
-    const plan = frozen(planWith(one('waiting', 'a', 1), one('building', 'b', 2), one('complete', 'c', 3)));
-    assert.strictEqual(batch().batchLine(plan), '[Batch 2/3 • b • building]', 'the line');
-    assert.ok(batch().contextLine(plan).includes('[Batch 2/3 • b • building] app#2. It is the batch in hand: build its issues in parallel groups and park them together. No batch behind it is left.'));
-  });
-
-  test('every batch complete: the every-batch-complete line and the suggestion of a batch of inbox and specced work, never one only for Specs, word for word, with no naming sentence', () => {
+  test('every batch complete: the every-batch-complete line and the put instruction, word for word, with no suggestion and no naming sentence', () => {
     const plan = frozen(planWith(one('complete', 'a', 1), one('complete', 'b', 2), one('complete', 'c', 3)));
-    const line = batch().contextLine(plan);
-    assert.strictEqual(line, `workkit batch: [Batch 3/3 • c • complete] app#3. Every batch of the plan is complete. ${SUGGEST} Put [Batch 3/3 • c • complete] ${TAIL}`);
-    assert.ok(line.includes('inbox and specced alike'), 'the suggestion groups inbox and specced issues alike');
-    assert.ok(line.includes('never a batch only to write Specs'), 'the suggestion rules out a batch only for Specs');
+    assert.strictEqual(batch().contextLine(plan), `workkit batch: [Batch 3/3 • c • complete] app#3. Every batch of the plan is complete. Put [Batch 3/3 • c • complete] ${TAIL}`);
   });
 
   test('an empty plan: no context line, so no suggestion', () => {
     assert.strictEqual(batch().contextLine(planWith()), null);
+  });
+});
+
+describe('batch: unbatchedCount, the open issues no batch holds', () => {
+  const open = [1, 2, 3, 4, 5, 6, 7].map((n) => planIssue(n, APP));
+
+  test('7 open issues, app#2 in a complete batch and app#5 in a waiting one: 5', () => {
+    const plan = frozen(planWith(complete('a', planIssue(2, APP)), waiting('b', planIssue(5, APP))));
+    assert.strictEqual(batch().unbatchedCount(plan, open), 5);
+  });
+
+  test('7 open issues and an empty plan: 7', () => {
+    assert.strictEqual(batch().unbatchedCount(planWith(), open), 7);
+  });
+
+  test('a batch holding lib#3, the same number of another repo: app#3 is still unbatched, 7', () => {
+    assert.strictEqual(batch().unbatchedCount(frozen(planWith(waiting('a', planIssue(3, LIB)))), open), 7);
   });
 });
 
@@ -286,11 +269,11 @@ describe('batch: batchPromptGather', () => {
   const gather = (w) => mods('batch-hook').batchPromptGather(w.io, ENV, S, ROOT);
 
   for (const [what, files] of [['no plan file', {}], ['a plan file with no batch', { [PLAN]: '{ "batches": [] }\n' }]]) {
-    test(`${what}: no context, no feed run, no clock read, and no refresh marker`, async () => {
+    test(`${what} and no refresh marker: the feed runs, the refresh marker is written, and no context`, async () => {
       const w = world(files);
       assert.strictEqual(await gather(w), null, 'no context');
-      assert.deepStrictEqual({ now: w.calls.now, run: w.calls.run }, { now: 0, run: 0 }, 'no clock read and no feed run');
-      assert.deepStrictEqual(w.calls.writes.filter((p) => !p.includes('claude-batch-home')), [], 'no write but the session\'s marker');
+      assert.strictEqual(w.calls.run, 1, 'the feed ran');
+      assert.ok(w.calls.writes.includes(FRESH), 'the refresh marker written');
     });
   }
 
@@ -300,10 +283,10 @@ describe('batch: batchPromptGather', () => {
     assert.deepStrictEqual({ reads: w.calls.reads, run: w.calls.run }, { reads: 1, run: 0 }, 'one read of the plan and no feed run');
   });
 
-  test('a plan holding a batch, no refresh marker: the feed runs, then the line is the plan it left, read again', async () => {
+  test('a plan holding a batch, no refresh marker: the feed runs once, then the line is the plan it left', async () => {
     const w = world({ [PLAN]: BEFORE }, AFTER);
     assert.match(await gather(w), /^workkit batch: \[Batch 1\/1 • caught up • building\] repo#12\. /, 'the plan after the feed');
-    assert.deepStrictEqual({ reads: w.calls.reads, run: w.calls.run }, { reads: 2, run: 1 }, 'a read before the feed and one after');
+    assert.strictEqual(w.calls.run, 1, 'one feed run');
     assert.ok(w.calls.writes.includes(FRESH), 'the refresh marker written');
   });
 

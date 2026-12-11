@@ -311,6 +311,8 @@ export const mkWorld = (on: any, opts: any = {}) => {
       }
       if (rest[0] === 'status' && rest.some((a) => a.startsWith('--porcelain'))) return ok(world.status[root] ?? '')
       if (rest[0] === 'diff' && rest.includes('HEAD') && !rest.some((a) => /^--(cached|staged|name-only|name-status|stat)$/.test(a))) return ok(world.diffs[root] ?? '')
+      // `opts.tags`: a root's release tag, `git describe`'s answer; a case moves it by setting the entry.
+      if (rest[0] === 'describe') return opts.tags?.[root] ? ok(`${opts.tags[root]}\n`) : ok('', 'fatal: No names found, cannot describe anything.\n', 128)
       if (rest[0] === 'check-ignore') {
         const isIgnored = (p: string) => world.ignored.some((i: any) => p === i.path || (i.folder && p.startsWith(`${i.path}/`)))
         const hits = rest.slice(1).filter((a) => !a.startsWith('-') && isIgnored(norm(a, dir)))
@@ -410,6 +412,8 @@ export const mkWorld = (on: any, opts: any = {}) => {
       const done = feedAnswer({})
       return ok(done.stdout, done.stderr, done.exitCode)
     }
+    // `node <kit>/workflow/ship/next.js`: `opts.next`'s `{ stdout, stderr, exitCode }`, else nothing pending: no line, exit 0.
+    if (argv.some((a) => a.endsWith('/workflow/ship/next.js'))) return ok(opts.next?.stdout ?? '', opts.next?.stderr ?? '', opts.next?.exitCode ?? 0)
     if (cmd === 'gh') {
       if (world.gh === 'absent') return { deny: 'spawn gh ENOENT' }
       if (world.gh === 'offline') return ok('', 'error connecting to api.github.com\n', 1)

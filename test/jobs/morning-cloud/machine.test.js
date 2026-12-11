@@ -95,7 +95,7 @@ describe('jobs/morning (cloud): the machine it makes', () => {
     const res = runJob(world);
     assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const slugs = world.roster().map((r) => r.slug);
-    assert.deepStrictEqual(slugs, [HOME_SLUG], `the home repo, whose issues are the cross-project queue: ${slugs}`);
+    assert.deepStrictEqual(slugs, [HOME_SLUG], `the home repo, whose issues hold the cross-repo work: ${slugs}`);
     assert.ok(res.stdout.includes('sweeping the home repo alone'), `and it says so: ${res.stdout}`);
     const calls = world.calls();
     assert.strictEqual(calls.length, 1, `the brief was still composed: ${fmtCalls(calls).slice(0, 200)}`);

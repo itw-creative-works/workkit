@@ -159,6 +159,10 @@ const commitStage = async (ctx) => {
 const pushStage = (ctx) => {
   const { root, progress } = ctx;
   const head = headSha(root);
+  if (head === null) {
+    say('HEAD has no commit, so nothing was pushed');
+    return 1;
+  }
   if (!pushPending(root)) return retryAfter(ctx, 'push', head, null, `the push of ${head.slice(0, 7)}`);
   return between(ctx, 'push', {
     key: head,
@@ -248,18 +252,17 @@ const mergeStage = async (ctx, base) => {
   return code === 0 ? followMerge(root, base, ctx.cloud, say) : code;
 };
 
-/** Each version CI owes released and its afterRelease hooks run once, then the ship's grant ended. */
-const releaseStage = async (ctx) => {
+/** Whether the release stage still owes the version's release wait and its afterRelease hooks. */
+const releaseOwed = (inputs, steps) => inputs.version !== null && steps.release !== inputs.version;
+
+/** Each version CI owes released and its afterRelease hooks run once. */
+const releaseStage = (ctx) => {
   const { root, inputs, progress } = ctx;
   const { version } = inputs;
-  if (version && progress.steps.release !== version) {
-    const afterRelease = (v) => (doneBefore(progress, 'afterRelease', v) ? 0 : fire(progress, root, 'afterRelease', v, v));
-    if (releaseAll(root, version, afterRelease) !== 0) return 1;
-    record(progress, 'release', version);
-  }
-  if (progress.steps.grant) return 0;
-  await endShipGrant(root);
-  record(progress, 'grant', true);
+  if (!releaseOwed(inputs, progress.steps)) return 0;
+  const afterRelease = (v) => (doneBefore(progress, 'afterRelease', v) ? 0 : fire(progress, root, 'afterRelease', v, v));
+  if (releaseAll(root, version, afterRelease) !== 0) return 1;
+  record(progress, 'release', version);
   return 0;
 };
 
@@ -323,19 +326,20 @@ const startBranch = (root, name) => {
 /**
  * What the run still writes, for preflight: a work commit (none with no message, the
  * tree's changes left where they are), a release commit, a release wait, and each
- * stage whose write needs the owner's word; `whole` preflight sets.
+ * stage whose write needs the owner's word; `whole` preflight sets. <base> is the default
+ * branch, or null when the run reaches no push; only a ship off it merges.
  */
-const planOf = (root, inputs, steps) => {
+const planOf = (root, inputs, steps, base) => {
   const reach = (stage) => reaches(inputs, stage);
   const made = standingCommit(root, steps) !== null;
   const commit = !made && inputs.message !== null && pendingChanges(root, inputs.add);
   const releaseCommit = reach('release') && inputs.version !== null && !releaseCommitted(root, inputs.version);
-  const releaseWait = reach('release') && inputs.version !== null && !inputs.noRelease && steps.release !== inputs.version;
+  const releaseWait = reach('release') && releaseOwed(inputs, steps) && !inputs.noRelease;
   const todo = {
     commit: commit || releaseCommit,
     push: reach('push') && (commit || releaseCommit || pushPending(root)),
-    merge: reach('merge') && !steps.merge,
-    release: reach('release') && !steps.grant,
+    merge: reach('merge') && (inputs.branch ?? currentBranch(root)) !== base && !steps.merge,
+    release: reach('release') && releaseOwed(inputs, steps),
     publish: reach('publish') && steps.publish === undefined,
     deploy: reach('deploy') && !steps.deploy,
   };
@@ -357,7 +361,7 @@ const stages = async (ctx) => {
     say('HEAD is on no branch, so nothing was shipped');
     return 1;
   }
-  ctx.plan = planOf(root, inputs, progress.steps);
+  ctx.plan = planOf(root, inputs, progress.steps, base);
   const last = STAGES.filter((stage) => progress.steps[stage] !== undefined).pop();
   if (progress.resumed && last !== undefined) say(`resuming at ${STAGES[STAGES.indexOf(last) + 1] ?? last}`);
   if (await preflight(root, inputs, ctx.plan, say) !== 0) return 1;
@@ -381,7 +385,7 @@ const stages = async (ctx) => {
     if (await mergeStage(ctx, base) !== 0 || await closeStage(ctx, shipped) !== 0) return 1;
   }
   if (!reach('release')) return 0;
-  if (await releaseStage(ctx) !== 0) return 1;
+  if (releaseStage(ctx) !== 0) return 1;
   if (reach('publish') && publishStage(ctx) !== 0) return 1;
   if (reach('deploy') && await deployStage(ctx) !== 0) return 1;
   return 0;
@@ -389,8 +393,9 @@ const stages = async (ctx) => {
 
 /**
  * The body: between beforeShip, its first act, and afterShip, its last, both
- * seeing the version only when the run reaches its release; the progress file
- * removed once the run ends at its stage.
+ * seeing the version only when the run reaches its release; once the run ends at
+ * its stage, the progress file removed, and at release or later the ship's grant
+ * ended, so any stop keeps the grant for the rerun.
  * @param {object} inputs parseArgs' answer with the message
  * @returns {Promise<number>}
  */
@@ -403,7 +408,9 @@ const body = async (inputs) => {
       root, inputs, progress, cloud: isCloud(), plan: null,
     });
   }, reaches(inputs, 'release') ? inputs.version : null);
-  if (code === 0 && progress !== null) clearProgress(progress);
+  if (code !== 0) return code;
+  if (reaches(inputs, 'release')) await endShipGrant(root);
+  if (progress !== null) clearProgress(progress);
   return code;
 };
 

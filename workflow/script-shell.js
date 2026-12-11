@@ -74,7 +74,7 @@ if (require.main === module && process.argv[2] === GIT_HOOKS) {
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('./lib/run');
-const { repoRoot, gitIn } = require('./lib/git');
+const { repoRoot, gitIn, statusEntries } = require('./lib/git');
 const { unreadPathStop } = require('./lib/platform');
 const { run } = require('./lib/runs');
 const { bodyEnd, endTraps } = require('./lib/body');
@@ -277,17 +277,9 @@ const changedLogs = (root) => {
   const res = gitIn(root, ['status', '--porcelain', '-z', '--untracked-files=no'], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
   });
-  const fields = (res.stdout || '').split('\0');
-  const found = [];
-  for (let i = 0; i < fields.length; i += 1) {
-    const entry = fields[i];
-    if (entry === '') continue;
-    const status = entry.slice(0, 2);
-    // A rename or a copy names its origin as the next field.
-    if (/^([RC]|.[RC])/.test(status)) i += 1;
-    if (!status.includes('D') && isChangelog(entry.slice(3))) found.push(entry.slice(3));
-  }
-  return found;
+  return statusEntries((res.stdout || '').split('\0'))
+    .filter(({ status, path: file }) => !status.includes('D') && isChangelog(file))
+    .map(({ path: file }) => file);
 };
 
 /**

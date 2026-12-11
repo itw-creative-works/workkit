@@ -4,7 +4,7 @@
 // its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, passRequests, HOME, REPO, SID, MODELS, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
@@ -200,6 +200,23 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     await prompt($, 'omega')
     expect(passRequests(w)[0].said.repos).toEqual(['acme/omega'])
     expect(w.runs('get-url')).toEqual([])
+  })
+
+  test('with site.repo set, naming the home repo by name or slug, bare or in "file it in", grants it nothing; his yes to a pending home-repo ask grants one', async ($, on) => {
+    const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
+    const ASK = 'ask me/home file the consumer migration parent'
+    // A reader that, asked, says the owner ordered a filing on the home repo, and approves the pending ask.
+    const w = mkWorld(on, {
+      reader: () => JSON.stringify({ file: 1, repos: ['home', 'me/home'], approved: true, no: [] }),
+      files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'me/home' } }) },
+    })
+    for (const text of ['home', 'me/home', 'file it in home', 'file it in me/home']) {
+      await prompt($, text)
+      expect([text, (w.files.get(REPOS) ?? '').split('\n').includes('me/home')]).toEqual([text, false])
+    }
+    w.files.set(REPOS, ASK)
+    await prompt($, 'yes, file it there')
+    expect(w.files.get(REPOS)).toBe('me/home')
   })
 
   test('each owner prompt hands its read to one run of the pass program; the hook writes no pass or stamp itself', async ($, on) => {
@@ -514,5 +531,82 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard (reload
     await sessionStart($)
     w.touchKit('agents/scout.md', '# scout\n')
     expect(contextOf(await prompt($, 'hello'))).toBe('')
+  })
+})
+
+describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard\'s plugin notice', () => {
+  const INSTALLED = `${HOME}/.claude/plugins/installed_plugins.json`
+  const MARKETS = `${HOME}/.claude/plugins/known_marketplaces.json`
+  const MARKET = '/w/market'
+  const HARNESS = '/w/harness'
+  // installed_plugins.json as Claude Code writes it, one user record per `<name>@acme` id at its version.
+  const installed = (versions: Record<string, string>) => JSON.stringify({
+    version: 2,
+    plugins: Object.fromEntries(Object.entries(versions).map(([name, version]) => [`${name}@acme`, [{ scope: 'user', installPath: `${HOME}/.claude/plugins/cache/acme/${name}/${version}`, version }]])),
+  })
+  const markets = JSON.stringify({ acme: { source: { source: 'github', repo: 'acme/plugins' }, installLocation: MARKET } })
+  const manifest = (name: string, version: string) => JSON.stringify({ name, version })
+  const RESTART = 'restart to load it'
+  const restartLogs = (w: any) => kitLogs(w).filter((l: string) => l.includes(RESTART))
+  const describedIn = (w: any, folder: string) => w.calls.filter((c: any) => c.argv[0].split('/').pop() === 'git' && c.argv.includes('describe')
+    && (c.init.cwd === folder || c.argv[c.argv.indexOf('-C') + 1] === folder)).length
+
+  test('a plugin folder whose checkout moves from v1.0.0 to v1.1.0: the next prompt tells it in its context and one owner line, the prompt after says nothing', async ($, on) => {
+    const tags = { [HARNESS]: 'v1.0.0' }
+    const w = mkWorld(on, {
+      env: { CLAUDE_CODE_PLUGIN_DIRS: HARNESS }, repos: { [REPO]: OPTED_IN, [HARNESS]: null }, tags,
+      files: { [`${HARNESS}/.claude-plugin/plugin.json`]: manifest('harness', '1.0.0') },
+    })
+    await sessionStart($)
+    tags[HARNESS] = 'v1.1.0'
+    const line = 'harness updated from 1.0.0, v1.0.0 to 1.0.0, v1.1.0 since this session started: restart to load it.'
+    expect(contextOf(await prompt($, 'hello'))).toContain(line)
+    expect(restartLogs(w)).toHaveLength(1)
+    expect(restartLogs(w)[0]).toBe(`workflow:reload-guard: ${line}`)
+    expect(contextOf(await prompt($, 'hello'))).not.toContain(RESTART)
+    expect(restartLogs(w)).toHaveLength(1)
+  })
+
+  test('an installed plugin with no checkout whose recorded version moves: the next prompt tells it', async ($, on) => {
+    const w = mkWorld(on, { dirs: [MARKET], files: { [INSTALLED]: installed({ omega: '1.0.0' }), [MARKETS]: markets } })
+    await sessionStart($)
+    w.files.set(INSTALLED, installed({ omega: '1.1.0' }))
+    expect(contextOf(await prompt($, 'hello'))).toContain('omega updated from 1.0.0 to 1.1.0 since this session started: restart to load it.')
+  })
+
+  test('a marketplace plugin removed from installed_plugins.json and loaded from a CLAUDE_CODE_PLUGIN_DIRS folder at another version: told under its name', async ($, on) => {
+    const dev = '/w/dev/omega'
+    const w = mkWorld(on, {
+      env: { CLAUDE_CODE_PLUGIN_DIRS: dev }, dirs: [MARKET, dev],
+      files: { [INSTALLED]: installed({ omega: '1.0.0' }), [MARKETS]: markets },
+    })
+    await sessionStart($)
+    w.files.set(INSTALLED, installed({}))
+    w.files.set(`${dev}/.claude-plugin/plugin.json`, manifest('omega', '2.0.0'))
+    expect(contextOf(await prompt($, 'hello'))).toContain('omega updated from 1.0.0 to 2.0.0 since this session started: restart to load it.')
+  })
+
+  test('two plugins from one marketplace folder: each prompt runs one git describe there', async ($, on) => {
+    const w = mkWorld(on, {
+      repos: { [REPO]: OPTED_IN, [MARKET]: null }, tags: { [MARKET]: 'v1.0.0' },
+      files: { [INSTALLED]: installed({ omega: '1.0.0', atlas: '2.0.0' }), [MARKETS]: markets },
+    })
+    await sessionStart($)
+    for (const _ of [1, 2]) {
+      const before = describedIn(w, MARKET)
+      await prompt($, 'hello')
+      expect(describedIn(w, MARKET) - before).toBe(1)
+    }
+  })
+
+  test('nothing changed: no plugin line in the context or the owner\'s log', async ($, on) => {
+    const w = mkWorld(on, {
+      env: { CLAUDE_CODE_PLUGIN_DIRS: HARNESS }, repos: { [REPO]: OPTED_IN, [HARNESS]: null, [MARKET]: null },
+      tags: { [HARNESS]: 'v1.0.0', [MARKET]: 'v3.0.0' },
+      files: { [`${HARNESS}/.claude-plugin/plugin.json`]: manifest('harness', '1.0.0'), [INSTALLED]: installed({ omega: '1.0.0' }), [MARKETS]: markets },
+    })
+    await sessionStart($)
+    expect(contextOf(await prompt($, 'hello'))).not.toContain(RESTART)
+    expect(restartLogs(w)).toEqual([])
   })
 })

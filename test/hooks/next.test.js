@@ -1,0 +1,92 @@
+// Tests for workflow:next's one pipeline in hooks/mods/stages.js and its gatherer in hooks/mods/next.js:
+// nextLine(state), the first pending stage of commit, push, release, deploy, build and plan, then the later
+// ship stages the repo has, then the first pending work stage; nextContext(line), the prompt's context entry;
+// nextPromptGather(io, env, root), the next-step program run once from the repo root within READER_LIMIT_MS,
+// its line handed on as that entry, no line no entry. The program: test/scripts/ship-next.test.js; the prompt
+// and the stop through the hooks module: test/mods/next.test.ts.
+
+const assert = require('node:assert/strict');
+const { describe, test } = require('../lib/harness');
+const { mods } = require('../lib/mods-inputs');
+
+const ROOT = '/next/repo';
+const ENV = { HOME: '/next/home' };
+const LINE = 'Next: commit (4 files changed), then push, release, deploy';
+const NAMING_PASS = { number: 2, name: 'naming pass', status: 'building' };
+
+// A repo with an origin and a version, no deploy script, and nothing pending: each case lays its own facts over it.
+const SHIPPED = {
+  changed: 0, origin: true, ahead: 0, unreleased: 0, version: true, deploy: false, batch: null, open: 0,
+};
+const lineOf = (facts) => mods('stages').nextLine({ ...SHIPPED, ...facts });
+
+/** The engine calls the gatherer makes, in memory: each run kept, answered with the program's `stdout`. */
+const world = (stdout) => {
+  const runs = [];
+  const logs = [];
+  const io = {
+    pluginRoot: '/kit',
+    read: async () => null,
+    run: async (argv, opts) => {
+      runs.push({ argv, opts });
+      return { exitCode: 0, stdout, stderr: '' };
+    },
+    log: (text) => logs.push(text),
+  };
+  return { io, runs, logs };
+};
+
+const gather = (w) => mods('next').nextPromptGather(w.io, ENV, ROOT);
+
+describe('next: the line', () => {
+  test('4 changed files, an origin, a version, no deploy script and batch 2 naming pass in hand: the ship stages, then the build', () => {
+    assert.strictEqual(lineOf({ changed: 4, batch: NAMING_PASS }), 'Next: commit (4 files changed), then push, release, then build batch 2 (naming pass)');
+  });
+
+  test('nothing to ship, batch 2 in hand and 5 open issues outside the plan: the build stands alone', () => {
+    assert.strictEqual(lineOf({ batch: NAMING_PASS, open: 5 }), 'Next: build batch 2 (naming pass)');
+  });
+
+  test('batch 2 waiting on the owner\'s go: the work step asks for the go, never a build, alone and after the ship stages', () => {
+    const waiting = { ...NAMING_PASS, status: 'waiting' };
+    assert.strictEqual(lineOf({ batch: waiting, open: 5 }), 'Next: go on batch 2 (naming pass)', 'alone');
+    assert.strictEqual(lineOf({ changed: 1, batch: waiting }), 'Next: commit (1 file changed), then push, release, then go on batch 2 (naming pass)', 'after the ship stages');
+  });
+
+  test('nothing to ship and no batch in hand: the plan step with its count, 1 open issue in the singular, and no line for none', () => {
+    assert.strictEqual(lineOf({ open: 5 }), 'Next: plan a batch from 5 open issues', '5 open issues');
+    assert.strictEqual(lineOf({ open: 1 }), 'Next: plan a batch from 1 open issue', '1 open issue');
+    assert.strictEqual(lineOf({}), null, 'none');
+  });
+
+  test('no origin, a version and 1 changed file: no push anywhere in the line', () => {
+    assert.strictEqual(lineOf({ origin: false, changed: 1 }), 'Next: commit (1 file changed), then release');
+  });
+});
+
+describe('next: the prompt\'s context entry', () => {
+  test('nextContext of a line: the workkit next entry holding the line and naming every pipeline step in its order', () => {
+    const entry = mods('stages').nextContext(LINE);
+    assert.ok(entry.startsWith(`workkit next: ${LINE}. `), `the line first, got: ${entry}`);
+    assert.ok(entry.includes('never a commit, push, release, deploy, build or plan of your own'), `every step in order, got: ${entry}`);
+  });
+
+  test('nextContext of no line: no entry', () => {
+    assert.strictEqual(mods('stages').nextContext(null), null);
+  });
+
+  test('a program that prints a line: that line\'s entry, from one run of the next-step program at the repo root within READER_LIMIT_MS, no owner line', async () => {
+    const w = world(`${LINE}\n`);
+    const entry = await gather(w);
+    assert.ok(entry.startsWith(`workkit next: ${LINE}. It is a nudge: `), `the line's entry, got: ${entry}`);
+    assert.strictEqual(w.runs.length, 1, 'one run');
+    assert.ok(w.runs[0].argv.some((a) => a.endsWith('/ship/next.js')), `the next-step program, got: ${JSON.stringify(w.runs[0].argv)}`);
+    const { cwd, timeoutMs } = w.runs[0].opts;
+    assert.deepStrictEqual({ cwd, timeoutMs }, { cwd: ROOT, timeoutMs: mods('owner-reader').READER_LIMIT_MS }, 'run from the root, within the limit');
+    assert.deepStrictEqual(w.logs, [], 'no owner line');
+  });
+
+  test('a program that prints nothing: no entry', async () => {
+    assert.strictEqual(await gather(world('')), null);
+  });
+});

@@ -1,7 +1,7 @@
 /**
  * hooks/mods/batch.js: the batch plan's rules, pure: the plan file's place and
- * text, each batch's status, the batch in hand, its `[Batch N/M • <name> • <status>]` line and
- * the next, the journal's events and the plan after them, the plan after a catch-up
+ * text, the open-issues file and the open issues no batch holds, each batch's status, the batch in
+ * hand and its `[Batch N/M • <name> • <status>]` line, the journal's events and the plan after them, the plan after a catch-up
  * from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, a
  * shown batch's number once caught up, the issues `workkit batch add` admits and its refusal past a cap,
  * a batch's name and description and their word rule, the ids a write mints, the move, the go and its
@@ -96,6 +96,22 @@ const sameIssue = (a, b) => ghRepoIsHere(a.repo, b.repo) && Number(a.number) ===
  */
 export const batchIndexOf = (plan, issue) => plan.batches.findIndex((batch) => batch.issues.some((held) => sameIssue(held, issue)));
 
+/**
+ * The open-issues file of a repo root: the feed's last list of its open issues
+ * at `status:inbox` and `status:specced`, `[{ repo, number }]`.
+ * @param {string} root the repo root
+ * @returns {string}
+ */
+export const openIssuesPath = (root) => `${root}/${STATE_DIR}/open-issues.json`;
+
+/**
+ * The open issues no batch of the plan holds (batchIndexOf).
+ * @param {{batches: object[]}} plan
+ * @param {Array<{repo: string, number: number}>} open the open-issues file's list
+ * @returns {number}
+ */
+export const unbatchedCount = (plan, open) => open.filter((issue) => batchIndexOf(plan, issue) === -1).length;
+
 // gh's `{ name }` labels by name.
 const labelNames = (labels) => (labels ?? []).map((label) => label.name);
 
@@ -105,21 +121,16 @@ const statusOf = (labels) => labelNames(labels).find((name) => name.startsWith('
 // Whether gh's state names a closed issue.
 const isClosed = (state) => String(state).toUpperCase() === 'CLOSED';
 
-// The first batch from index <from> at `building`, else the first from there not complete, or -1.
-const workFrom = (plan, from) => {
-  const behind = plan.batches.slice(from);
-  const building = behind.findIndex((batch) => batch.status === 'building');
-  const at = building !== -1 ? building : behind.findIndex((batch) => batch.status !== 'complete');
-  return at === -1 ? -1 : from + at;
-};
-
 /**
  * The index of the batch in hand: the first at `building`, else the first not
  * complete, or -1.
  * @param {{batches: object[]}} plan
  * @returns {number}
  */
-export const currentIndex = (plan) => workFrom(plan, 0);
+export const currentIndex = (plan) => {
+  const building = plan.batches.findIndex((batch) => batch.status === 'building');
+  return building !== -1 ? building : plan.batches.findIndex((batch) => batch.status !== 'complete');
+};
 
 /**
  * The index of the batch the line names: the batch in hand (currentIndex), or
@@ -130,17 +141,6 @@ export const currentIndex = (plan) => workFrom(plan, 0);
 export function lineIndex(plan) {
   const at = currentIndex(plan);
   return at === -1 ? plan.batches.length - 1 : at;
-}
-
-/**
- * The index of the next batch: the first behind the batch in hand at
- * `building`, else the first behind it not complete; -1 with none, or with no batch in hand.
- * @param {{batches: object[]}} plan
- * @returns {number}
- */
-export function nextIndex(plan) {
-  const at = currentIndex(plan);
-  return at === -1 ? -1 : workFrom(plan, at + 1);
 }
 
 // The `[Batch N/M • <name> • <status>]` line of the batch at an index.
@@ -219,16 +219,12 @@ export function namingDue(plan) {
 // The sentence asking the manager to name batch n.
 const namingAsk = (plan, at) => `Batch ${at + 1} ${plan.batches[at].name} needs a name of ${NAME_WORDS.min} to ${NAME_WORDS.max} words and a description of ${DESCRIPTION_WORDS.min} to ${DESCRIPTION_WORDS.max}: give them with workkit batch edit ${at + 1} --name <words> --description <words>.`;
 
-// With every batch complete: the next step is the owner's to take, so it is suggested, never started.
-const SUGGEST = "Unless the owner's message gives work, suggest the next step and start none of it: a ship of what is parked, then the next batch you propose from the open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it; never a batch only to write Specs.";
-
 /**
  * The context line a prompt gets, or null only for an empty plan: the batch
  * the line names, its description and its issues, what its status asks (build
- * it, or wait for the owner's go), then the next batch or that none is left,
- * then one sentence per batch still to name (namingDue), then where to put
- * the line. With every batch complete, that it is and the suggestion in place
- * of the two, and no batch to name.
+ * it, or wait for the owner's go), then one sentence per batch still to name
+ * (namingDue), then where to put the line. With every batch complete, that it
+ * is in place of the ask, and no batch to name. The next step is workflow:next's line alone.
  * @param {{batches: object[]}} plan
  * @returns {string|null}
  */
@@ -236,14 +232,12 @@ export function contextLine(plan) {
   const at = lineIndex(plan);
   if (at === -1) return null;
   const put = `Put ${lineAt(plan, at)} on its own line at the top of your reply, under the stamp line when your output style opens with one.`;
-  if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at)}. Every batch of the plan is complete. ${SUGGEST} ${put}`;
+  if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at)}. Every batch of the plan is complete. ${put}`;
   const hand = plan.batches[at].status === 'building'
     ? 'It is the batch in hand: build its issues in parallel groups and park them together.'
     : `It waits for the owner's go (workkit batch go ${at + 1}): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.`;
-  const next = nextIndex(plan);
-  const after = next === -1 ? 'No batch behind it is left.' : `Next: ${batchText(plan, next)}.`;
   const naming = namingDue(plan).map((due) => `${namingAsk(plan, due)} `).join('');
-  return `workkit batch: ${batchText(plan, at)}. ${hand} ${after} ${naming}${put}`;
+  return `workkit batch: ${batchText(plan, at)}. ${hand} ${naming}${put}`;
 }
 
 /**

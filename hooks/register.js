@@ -1,5 +1,5 @@
 /**
- * hooks/register.js: the workkit hooks module, the twenty-eight in-process
+ * hooks/register.js: the workkit hooks module, the twenty-nine in-process
  * hooks on twelve events (docs/hooks.md § The hooks module); eleven guards run in
  * the `gh` and `git` shims and git's hooks instead. With hooks/engine.js (the
  * engine's readers), one of the two files that touch `$`: each hook's logic is
@@ -27,19 +27,22 @@ import { BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, POST_BASH_GUARDS, READ_GUARDS,
 import { engineDirOf, homeOf, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
 import { absolutePath, passPath, sessionPath, sha1Hex, windowsKit } from './mods/markers.js';
+import { nextPromptGather, nextStopGather } from './mods/next.js';
 import { workkit } from './mods/noun.js';
 import { configSlug, ghRepoIsHere, repoNames, repoSlug, rootOf } from './mods/optin.js';
 import { pendingAsks } from './mods/owner-pass.js';
 import { READER_LIMIT_MS, ownerReader } from './mods/owner-reader.js';
 import { passContext } from './mods/pass.js';
 import { profileContext } from './mods/profile.js';
-import { reloadFingerprint, reloadGuardContext, surfacePaths } from './mods/reload-guard.js';
+import { pluginNotices, pluginStamp, pluginsInUse, reloadFingerprint, reloadGuardContext, surfacePaths } from './mods/reload-guard.js';
 import { resolverAdvice, resolverModel } from './mods/resolver.js';
-import { WRITE_CHECKS, dirOf, writeChecks } from './mods/script-write.js';
+import { WRITE_CHECKS, dirOf, globalAgentsCheck, writeChecks } from './mods/script-write.js';
 import { sessionGather } from './mods/session.js';
+import { isGlobalAgents } from './mods/session-guard.js';
 import { spawnGuardWarning } from './mods/spawn-guard.js';
 import { standardsGather } from './mods/standards.js';
 import { inboxCacheDir, inboxCount, stateCheckContext } from './mods/state-check.js';
+import { lastErrLine } from './mods/text.js';
 import { wordsIn, wordsVerdict } from './mods/triggers.js';
 import { STOP_NOTES, stopNotesContext } from './mods/turn.js';
 
@@ -61,6 +64,7 @@ const HOOK = {
   backgroundGuard: 'safety:background-guard',
   batch: 'workflow:batch',
   crew: 'workflow:crew',
+  next: 'workflow:next',
 };
 
 const INBOX_CACHE_MS = 30 * 60 * 1000;
@@ -155,22 +159,53 @@ async function fingerprintOf($, env) {
   return sha1Hex(reloadFingerprint(hooksJson ?? '', surfaces.filter(Boolean)));
 }
 
+// Each plugin in use and its text: Claude Code's two plugin files, each
+// CLAUDE_CODE_PLUGIN_DIRS folder's manifest, and one tag read per distinct folder.
+async function pluginsOf($, env) {
+  const plugins = `${homeOf(env)}/.claude/plugins`;
+  const folders = (env.CLAUDE_CODE_PLUGIN_DIRS ?? '').split(windowsKit($.plugin.root) ? ';' : ':').filter(Boolean);
+  const [installed, marketplaces, dirs] = await Promise.all([
+    readText($, `${plugins}/installed_plugins.json`),
+    readText($, `${plugins}/known_marketplaces.json`),
+    Promise.all(folders.map(async (folder) => ({ folder, manifest: await readText($, `${folder}/.claude-plugin/plugin.json`) }))),
+  ]);
+  const inUse = pluginsInUse({ installed, marketplaces, dirs });
+  const described = [...new Set(Object.values(inUse).flatMap((plugin) => plugin.folders))];
+  const tags = await Promise.all(described.map(async (folder) => {
+    const tag = await run($, ['git', 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*'], { cwd: folder });
+    return [folder, tag.exitCode === 0 ? tag.stdout.trim() || null : null];
+  }));
+  return pluginStamp(inUse, Object.fromEntries(tags));
+}
+
 async function reloadStampHook($, env, e) {
   if (!e.session_id) return null;
-  await storeSet($, e.session_id, 'reload-guard', { stamp: await fingerprintOf($, env) });
+  const [stamp, plugins] = await Promise.all([fingerprintOf($, env), pluginsOf($, env)]);
+  await storeSet($, e.session_id, 'reload-guard', { stamp, plugins });
   return null;
 }
 
+// The workkit notice and each plugin line, one context entry; each plugin
+// line also reaches the owner, and the record keeps the text last told.
 async function reloadPromptHook($, env, e) {
   if (!e.session_id) return null;
-  const [held, fingerprint] = await Promise.all([storeGet($, e.session_id, 'reload-guard'), fingerprintOf($, env)]);
+  const [held, fingerprint, plugins] = await Promise.all([
+    storeGet($, e.session_id, 'reload-guard'), fingerprintOf($, env), pluginsOf($, env),
+  ]);
   if (!held?.stamp) {
-    await storeSet($, e.session_id, 'reload-guard', { stamp: fingerprint });
+    await storeSet($, e.session_id, 'reload-guard', { stamp: fingerprint, plugins });
     return null;
   }
+  const saved = held.plugins ?? {};
   const context = reloadGuardContext(held, fingerprint);
-  if (context) await storeSet($, e.session_id, 'reload-guard', { ...held, notified: fingerprint });
-  return context;
+  const lines = pluginNotices(saved, held.told ?? {}, plugins);
+  if (context || lines.length > 0) {
+    await storeSet($, e.session_id, 'reload-guard', {
+      ...held, ...(context ? { notified: fingerprint } : {}), told: { ...held.told, ...plugins },
+    });
+  }
+  for (const line of lines) $.ui.log(`${HOOK.reloadGuard}: ${line}`);
+  return [context, ...lines].filter(Boolean).join('\n') || null;
 }
 
 async function profileHook($, env, e) {
@@ -200,11 +235,11 @@ async function promptWords($, env, e, opted) {
 }
 
 // The slug of each repo name the prompt granted (wordsIn's `repos`), through its checkout's
-// origin read from its git config (the home repo's is known): a bare name its one entry's, an `owner/name` the entry
+// origin read from its git config: a bare name its one entry's, an `owner/name` the entry
 // of that name whose slug it is. A name that resolves to none grants nothing.
 async function grantedSlugs($, { said, names }) {
   const gitSlug = (dir) => repoSlug(dir, (argv, init) => run($, argv, init));
-  const slugOf = async (entry) => entry.slug ?? (await configSlug(entry.dir, (path) => readText($, path), gitSlug));
+  const slugOf = (entry) => configSlug(entry.dir, (path) => readText($, path), gitSlug);
   const slugs = [];
   for (const granted of said.repos) {
     const [owner, name] = granted.includes('/') ? granted.split('/') : [null, granted];
@@ -246,7 +281,7 @@ async function ownerPassHook($, env, e, words) {
   const program = `${engineDirOf(env, $.plugin.root)}/identity/pass-write.js`;
   const ran = await run($, ['node', program, JSON.stringify(request)], { timeoutMs: READER_LIMIT_MS });
   if (ran.exitCode !== 0) {
-    const why = String(ran.stderr ?? '').trim().split('\n').pop() || `the pass program exited ${ran.exitCode}`;
+    const why = lastErrLine(ran.stderr, `the pass program exited ${ran.exitCode}`);
     $.ui.log(`${HOOK.ownerPass}: the passes were not all written (${why})`);
   }
   return null;
@@ -368,6 +403,15 @@ const postBashFacts = ($, e) => async (env) => {
   return { cwd: e.cwd ?? '', lines, since, roots, session: sid || null };
 };
 
+// An Edit or Write is gated by the file's repo. The global AGENTS.md usually
+// sits in no repo, so the call's folder gates docs:session-guard's reminder alone for it.
+async function editWriteChecks($, env, e, file) {
+  const io = ioOf($, env, e.session_id);
+  if (await folderOpted(io, file ? dirOf(file) : e.cwd)) return writeChecks(io, env, { file, cwd: e.cwd || (await sessionCwd($)) });
+  if ((await isGlobalAgents(file, env, io)) && (await folderOpted(io, e.cwd))) return globalAgentsCheck(io, env, file);
+  return { fires: WRITE_CHECKS.map((hook) => [hook, 'stood-down']), block: null, contexts: [] };
+}
+
 // A subagent's Bash call that left a background task: the task recorded under
 // the agent. tool.call carries no session id, so the store is the engine's
 // session's (sessionId), the one the stop events name.
@@ -389,11 +433,7 @@ export function register(on) {
   on('classic.PostToolUse', { tool_name: ['Edit', 'Write'] }, async ($, e, next) => {
     const env = await envOf($);
     if (env.HOOK_DISABLE === '1') return next(e);
-    const file = await physicalPath($, filePathOf(e));
-    const opted = await folderOpted(ioOf($, env), file ? dirOf(file) : e.cwd);
-    const checked = opted
-      ? await writeChecks(ioOf($, env, e.session_id), env, { file, cwd: e.cwd || (await sessionCwd($)) })
-      : { fires: WRITE_CHECKS.map((hook) => [hook, 'stood-down']), block: null, contexts: [] };
+    const checked = await editWriteChecks($, env, e, await physicalPath($, filePathOf(e)));
     await logFires($, env, 'PostToolUse', e, checked.fires);
     if (checked.block) return withBlocks(e, next, [checked.block.text]);
     return withContext(await next(e), checked.contexts.map((said) => said.text));
@@ -432,6 +472,9 @@ export function register(on) {
     const batchAt = await caught($, HOOK.batch, batchRoot(ioOf($, env)));
     const words = promptWords($, env, e, opted);
     const fires = [HOOK.profile, HOOK.reloadGuard, HOOK.checkpoint, HOOK.feature, HOOK.pass].map((hook) => [hook, verdictOf(hook, opted)]);
+    const batchLine = batchAt ? caught($, HOOK.batch, batchPromptGather(ioLoud($, env), env, e.session_id, batchAt)) : null;
+    // The next line reads the files the batch refresh writes, so it waits for that refresh.
+    const nextLine = batchAt ? batchLine.then(() => caught($, HOOK.next, nextPromptGather(ioOf($, env), env, batchAt))) : null;
     const contexts = await Promise.all([
       caught($, STOP_NOTES, stopNotesHook($, e)),
       opted ? caught($, HOOK.profile, profileHook($, env, e)) : null,
@@ -439,12 +482,13 @@ export function register(on) {
       opted ? caught($, HOOK.checkpoint, checkpointHook($, e, words)) : null,
       opted ? caught($, HOOK.feature, featureHook($, e, words)) : null,
       opted ? caught($, HOOK.pass, passHook(words)) : null,
+      nextLine,
       caught($, HOOK.ownerPass, ownerPassHook($, env, e, words)),
-      batchAt ? caught($, HOOK.batch, batchPromptGather(ioLoud($, env), env, e.session_id, batchAt)) : null,
+      batchLine,
       caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path })),
     ]);
     // safety:owner-pass's verdict is the read's outcome: none, bare, read or unanswered.
-    fires.push([HOOK.ownerPass, (await words).verdict], [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))], [HOOK.crew, 'run']);
+    fires.push([HOOK.next, verdictOf(HOOK.next, Boolean(batchAt))], [HOOK.ownerPass, (await words).verdict], [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))], [HOOK.crew, 'run']);
     await logFires($, env, 'UserPromptSubmit', e, fires);
     return withContext(await next(e), contexts.filter(Boolean));
   }).catch(passOn);
@@ -527,8 +571,10 @@ export function register(on) {
     // The stop is the one event the crew record's effort level is read from.
     await caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path, effort: e.effort?.level }));
     const fires = [HOOK.closeGuard, HOOK.backgroundGuard].map((hook) => [hook, verdictOf(hook, opted)]);
-    await logFires($, env, 'Stop', e, [...fires, [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))], [HOOK.crew, 'run']]);
+    await logFires($, env, 'Stop', e, [...fires, [HOOK.batch, verdictOf(HOOK.batch, Boolean(batchAt))], [HOOK.crew, 'run'], [HOOK.next, verdictOf(HOOK.next, Boolean(batchAt))]]);
     await caught($, STOP_NOTES, holdStopNotes($, e, [warned?.note, left?.note, unlined?.note].filter(Boolean)));
+    // workflow:next's line comes after the notes, and is no note: the next prompt reads the repo again.
+    if (batchAt) await caught($, HOOK.next, nextStopGather(io, env, e, batchAt));
     return next(e);
   }).catch(passOn);
 

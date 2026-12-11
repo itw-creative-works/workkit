@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { ok, skip } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
-const { gitIn } = require('../lib/git');
+const { hasOrigin } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { readOrNull } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
@@ -209,7 +209,7 @@ const writeCaller = (run, text, branch) => {
 const ensureCiWorkflow = (run) => {
   removeLeftTemps(run, 'checks', path.join(run.root, CALLER), repoSpell(run));
   // A repo with no GitHub remote has no Actions to call.
-  if (gitIn(run.root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status !== 0) {
+  if (!hasOrigin(run.root)) {
     skip('checks: no origin remote, so no CI to call');
     return;
   }

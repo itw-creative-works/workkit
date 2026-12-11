@@ -2,7 +2,7 @@
 // workkit-checks.yml `release` job creates `v<x.y.z>` once its release commit reaches
 // the default branch (.github/scripts/ci-release.js, which reads its notes and its
 // catch-up walk from here). The ship's release stage waits for each version CI owes,
-// oldest first, each followed by its afterRelease hooks, then ends the ship's grant.
+// oldest first, each followed by its afterRelease hooks; the ship's body ends its grant.
 // Usage: const { releaseAll, missingBefore, endShipGrant, callerLine } = require('./releases');
 
 const fs = require('fs');
@@ -10,7 +10,7 @@ const path = require('path');
 const { spawnSync } = require('../lib/run');
 const { parseEntries, sectionHeadingAt } = require('../changelog/lint');
 const { repoSlug } = require('../changelog/changelog-links');
-const { headSha } = require('../lib/git');
+const { headSha, gitIn } = require('../lib/git');
 const { compareVersions } = require('./semver');
 const { releaseCommits } = require('./release-commits');
 const { bashFacts } = require('../../hooks/mods/facts.js');
@@ -127,6 +127,9 @@ const releaseOne = (root, wait, version, afterRelease) => {
     say(`no release ${tag} after ${wait.seconds}s; check the release job: ${runUrl(root)}`);
     return 1;
   }
+  // CI made the tag on origin, so the hooks' WORKKIT_TAG and WORKKIT_PREVIOUS_TAG name no revision here until fetched.
+  const fetched = gitIn(root, ['fetch', '--quiet', '--tags', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (fetched.status !== 0) say(`git fetch --tags failed (${errLine(fetched)}), so the release tags may name no revision here`);
   if (afterRelease(version) === 0) return 0;
   say(`${tag} was released; an afterRelease hook failed`);
   return 1;

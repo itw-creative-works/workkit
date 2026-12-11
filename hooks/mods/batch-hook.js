@@ -13,6 +13,7 @@ import { batchFreshPath, batchHomePath, writeOrSay } from './markers.js';
 import { ghRepoSlug, placeLine, rosterOf } from './optin.js';
 import { READER_LIMIT_MS } from './owner-reader.js';
 import { LONG_RUN_MS } from './suite.js';
+import { lastErrLine } from './text.js';
 import { stopContinued } from './turn.js';
 
 // The session's marker or the refresh marker written (writeOrSay), a failure one owner line naming the hook.
@@ -35,9 +36,8 @@ async function markHome(io, env, session, root) {
 async function feed(io, env, request, timeoutMs) {
   const program = `${engineDirOf(env, io.pluginRoot)}/batch/feed.js`;
   const ran = await io.run(['node', program, JSON.stringify(request)], { cwd: request.home, timeoutMs });
-  const said = String(ran.stderr ?? '').trim().split('\n').pop();
   if (ran.exitCode !== 0) {
-    io.log(`workflow:batch: the plan was not updated (${said || `the feed program exited ${ran.exitCode}`})`);
+    io.log(`workflow:batch: the plan was not updated (${lastErrLine(ran.stderr, `the feed program exited ${ran.exitCode}`)})`);
     return null;
   }
   let answer;
@@ -104,10 +104,10 @@ export async function batchStartGather(io, env, session, root) {
 
 /**
  * A prompt's context line (contextLine), the session's marker kept first (markHome); the
- * session's catch-up, from its first prompt on. An empty plan is null, no clock read; else a
- * refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time and the feed's
- * `start` is waited for up to READER_LIMIT_MS: the line is the plan after it, read again.
- * A plan that does not read is no line (planOrNull).
+ * session's catch-up, from its first prompt on, an empty plan's too, since it also lists the
+ * open issues: a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time
+ * and the feed's `start` is waited for up to READER_LIMIT_MS: the line is the plan after it,
+ * read again. An empty plan, or one that does not read (planOrNull), is no line.
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -116,14 +116,12 @@ export async function batchStartGather(io, env, session, root) {
  */
 export async function batchPromptGather(io, env, session, root) {
   if (session) await markHome(io, env, session, root);
-  let plan = await planOrNull(io.read, root);
-  if (plan?.batches.length === 0) return null;
   const ms = await io.now();
   if (await stale(io, env, root, ms)) {
     await markFresh(io, env, root, ms);
     await feed(io, env, { op: 'start', home: root, session: session ?? null }, READER_LIMIT_MS);
-    plan = await planOrNull(io.read, root);
   }
+  const plan = await planOrNull(io.read, root);
   return plan === null ? null : contextLine(plan);
 }
 

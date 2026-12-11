@@ -21,6 +21,9 @@ const CASES = [
   ['i\'ll commit it myself later', { commit: 0 }],
   ['ship the code', { ship: 1 }],
   ['should we ship', { ship: 0 }],
+  ['release it', { ship: 1 }],
+  ['should we release', { ship: 0 }],
+  ['ship it, no release', { ship: 1 }],
   ['581 pass, 582 yes ship', { pass: 1, ship: 1 }],
   ['did you push', { push: 0 }],
   ['File: src/a.js is too big', { file: 0 }],
@@ -65,8 +68,8 @@ const HELD_OUT = [
   ['triage the inbox now', { triage: 1 }],
 ];
 
-// The repo names wordsIn is handed, neither resolved to its slug.
-const NAMES = [{ name: 'workkit', slug: null }, { name: 'omega', slug: null }];
+// The repo names wordsIn is handed, as repoNames gives them.
+const NAMES = [{ name: 'workkit', dir: '/repos/workkit' }, { name: 'omega', dir: '/repos/omega' }];
 
 /** A repo name as wordsIn or the reader lists it, a plain name or a { name } entry. */
 const nameOf = (entry) => (typeof entry === 'string' ? entry : entry.name);

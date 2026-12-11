@@ -1272,6 +1272,21 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
     assertBounced(runShim(world, argv, { env: SESSION }), argv, REACH_BLOCK('create', 'other/rostered'), 'the create with -R twice');
   });
 
+  test('with site.repo set, triage leaves a create on the home repo refused and gh files nothing; a line of its slug lets one run and is used up', async () => {
+    const world = mkReachWorld();
+    const machine = path.join(world.home, '.workkit', 'settings.json');
+    fs.writeFileSync(machine, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(machine, 'utf8')), site: { repo: 'me/home' } }, null, 2)}\n`);
+    const create = ['issue', 'create', '--repo', 'me/home', '--title', 'Move every consumer to the new standard', '--body', 'x'];
+    plantSessionPass(world, 'repos', 'triage');
+    const held = runShim(world, create, { env: SESSION });
+    assertBounced(held, create, 'reach-guard: BLOCKED this gh issue create on me/home: it makes a new issue or pull request on the home repo', 'the create under triage');
+    plantSessionPass(world, 'repos', 'me/home');
+    const granted = runShim(world, create, { env: SESSION });
+    assert.strictEqual(granted.code, 0, `the granted create passes (stderr: ${granted.stderr.trim()})`);
+    assert.strictEqual(callsOf(granted, create).length, 1, `gh filed it once, got ${fmtCalls(granted.calls)}`);
+    assert.strictEqual(fs.existsSync(sessionFile(world, 'claude-repos-pass')), false, 'the grant is used up');
+  });
+
   test('case 29: a reach-guard refusal of a create leaves the findings pass holding its file', async () => {
     const world = mkReachWorld();
     plantSessionPass(world, 'findings', 'file');

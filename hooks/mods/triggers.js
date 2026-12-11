@@ -16,6 +16,9 @@ export const MAX_ORDERS = 9;
 // The word whole: no letter, digit, `-` or `/` on either side (`pre-push`, `commit/ship`, `shipped`).
 const whole = (word) => String.raw`(?<![a-z0-9/-])${word}(?![a-z0-9/-])`;
 
+// "release" as the ship word, never right after a whole "no " or "skip ": `no release` is the ship's own opt-out.
+const RELEASE = String.raw`(?<!(?<![a-z0-9/-])(?:no|skip) )release`;
+
 /**
  * An entry's `alone` pattern: a line holding only one of `words`, maybe with
  * one closing mark of `marks`, and a line opening with one of the slash
@@ -32,16 +35,18 @@ function aloneLine(words, marks, commands) {
 }
 
 /**
- * An order word: `mention`, the whole word anywhere; `alone`, a line holding
- * only the word, maybe with a closing `.` or `!`, or one of its `commands`
- * first on its line; `unanswered` 0, since an order nobody could read orders
- * nothing.
- * @param {string} word the word, lowered
+ * An order word from one or more spellings, each a pattern: `ship`'s are
+ * "ship" and "release", never "release" right after a whole "no " or "skip "
+ * (RELEASE). `mention`, any of them whole
+ * anywhere; `alone`, a line holding only one of them, maybe with a closing `.`
+ * or `!`, or one of its `commands` first on its line; `unanswered` 0, since an
+ * order nobody could read orders nothing.
+ * @param {string[]} words its spellings, lowered, each a regex source
  * @param {string[]} [commands] its slash commands, without their `/`
  * @returns {{mention: RegExp, alone: RegExp, unanswered: 0}}
  */
-function orderWord(word, commands = []) {
-  return { mention: new RegExp(whole(word), 'm'), alone: aloneLine([word], '.!', commands), unanswered: 0 };
+function orderWord(words, commands = []) {
+  return { mention: new RegExp(whole(`(?:${words.join('|')})`), 'm'), alone: aloneLine(words, '.!', commands), unanswered: 0 };
 }
 
 /**
@@ -65,11 +70,12 @@ function reminderWord(mention, words, { marks = '.!?', commands = [] } = {}) {
  * repos pass's `checkpoint`) and `issue` (workflow:feature) hand the agent a reminder.
  */
 export const TRIGGERS = {
-  file: orderWord('file'),
-  ship: orderWord('ship', ['workkit:ship', 'ship']),
-  commit: orderWord('commit'),
-  push: orderWord('push'),
-  triage: orderWord('triage', ['workkit:triage', 'triage']),
+  file: orderWord(['file']),
+  // "release" is read as "ship": the whole flow, as the workflow:next line names its steps.
+  ship: orderWord(['ship', RELEASE], ['workkit:ship', 'ship']),
+  commit: orderWord(['commit']),
+  push: orderWord(['push']),
+  triage: orderWord(['triage'], ['workkit:triage', 'triage']),
   // "pass?" by itself is a question, so it goes to the reader.
   pass: reminderWord(new RegExp(whole('pass'), 'm'), ['pass'], { marks: '.!' }),
   // `compact` is a substring on purpose (`compaction`, `/compact`), `checkpoint` a whole word; `context`
@@ -146,7 +152,7 @@ function repoMatcher(names) {
  * is 0. Pending `asks` send every message to the reader, whose `approved` (readerAnswer's) alone grants them.
  * @param {string} prompt the owner's prompt
  * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, asks)`; `skip` the words left out
- * @param {Array<{name: string, slug: string|null}>} [names] the repo names (repoNames in optin.js), `asks` pendingAsks' (owner-pass.js)
+ * @param {Array<{name: string, dir: string}>} [names] the repo names (repoNames in optin.js), `asks` pendingAsks' (owner-pass.js)
  * @returns {Promise<{counts: Record<string, number>, noes: string[], repos: string[], approved: boolean|string[], guessed: string[], outcome: string, why?: string}>}
  */
 export async function wordsIn(prompt, read, skip = [], names = [], asks = []) {

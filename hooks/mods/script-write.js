@@ -13,7 +13,7 @@ import { CAPTURE_PATH, changedSince, workkitTopSince } from './changed.js';
 import { changelogGuardVerdict, isChangelog, linterPath } from './changelog-guard.js';
 import { triageGoing, triageMarkerAge } from './markers.js';
 import { repoPathOf } from './optin.js';
-import { sessionGuardVerdict } from './session-guard.js';
+import { homeReminder, sessionGuardVerdict } from './session-guard.js';
 import { testBarContext } from './test-bar.js';
 import { isCodePath, isTestPath, testReminderContext } from './test-reminder.js';
 import { isMachineFolder, logEntryOf, strayEntry, strayNote } from './workkit-guard.js';
@@ -61,7 +61,7 @@ async function changelogCheck(io, env, file, text) {
 }
 
 // A written file in the call's own repo as `{ root, rel }`, else null: the
-// gate test-reminder and test-bar share.
+// gate docs:session-guard's reminder, test-reminder and test-bar share.
 async function repoRel(io, cwd, file) {
   if (!file || !(await io.exists(file))) return null;
   const dir = dirOf(file);
@@ -89,9 +89,10 @@ async function testReminderCheck(io, where) {
 
 /**
  * The five write checks an Edit gets, in order, over one written file:
- * docs:board-guard, docs:changelog-guard, docs:session-guard, then the two
- * nudges safety:test-reminder and safety:test-bar. The first block wins and
- * the checks after it do not run.
+ * docs:board-guard, docs:changelog-guard, docs:session-guard, then
+ * docs:session-guard's reminder (homeReminder) and the two nudges
+ * safety:test-reminder and safety:test-bar. The first block wins and the
+ * checks after it do not run.
  * @param {object} io the engine calls (`ioOf`, or a guard's facts), `storeGet`/`storeSet` the session's
  * @param {object} env the variables the module read
  * @param {{file: string|null, cwd: string}} call the file where it really is, and the call's folder
@@ -110,14 +111,33 @@ export async function writeChecks(io, env, { file, cwd }) {
     const block = await check();
     if (block) return { fires, block: { hook, text: block }, contexts: [] };
   }
-  // The two nudges share one repo read; neither blocks.
-  const where = await caught(io, `${HOOK.testReminder}, ${HOOK.testBar} (repo read)`, () => repoRel(io, cwd, file));
+  // The reminder and the two nudges share one repo read; none blocks.
+  const where = await caught(io, `${HOOK.sessionGuard}, ${HOOK.testReminder}, ${HOOK.testBar} (repo read)`, () => repoRel(io, cwd, file));
   fires.push([HOOK.testReminder, 'run'], [HOOK.testBar, 'run']);
   const said = [
+    [HOOK.sessionGuard, await caught(io, HOOK.sessionGuard, () => homeReminder(file, where?.rel ?? null, env, io))],
     [HOOK.testReminder, await caught(io, HOOK.testReminder, () => testReminderCheck(io, where))],
     [HOOK.testBar, await caught(io, HOOK.testBar, async () => (where ? testBarContext({ ...where, text }) : null))],
   ];
   return { fires, block: null, contexts: said.filter(([, context]) => context).map(([hook, context]) => ({ hook, text: context })) };
+}
+
+/**
+ * docs:session-guard's reminder alone, for the user's global AGENTS.md written
+ * outside every opted-in repo; the other write checks stand down, so nothing
+ * else judges that file.
+ * @param {object} io the engine calls (`ioOf`)
+ * @param {object} env the variables the module read
+ * @param {string} file the file where it really is
+ * @returns {Promise<{fires: Array<[string, string]>, block: null, contexts: {hook: string, text: string}[]}>}
+ */
+export async function globalAgentsCheck(io, env, file) {
+  const text = await caught(io, HOOK.sessionGuard, () => homeReminder(file, null, env, io));
+  return {
+    fires: WRITE_CHECKS.map((hook) => [hook, hook === HOOK.sessionGuard ? 'run' : 'stood-down']),
+    block: null,
+    contexts: text ? [{ hook: HOOK.sessionGuard, text }] : [],
+  };
 }
 
 // The notice lines one changed file earns: the capture file's owner line, then
@@ -130,9 +150,11 @@ async function linesFor(facts, root, rel) {
   }
   // The root the file was listed under is its call folder, so the two nudges judge it in its own repo.
   const { block, contexts } = await writeChecks(facts, facts.env, { file, cwd: root });
-  for (const { hook, text } of [block, ...contexts].filter(Boolean)) {
-    lines.push(`script-write: ${file} changed during this Bash call, and ${hook} flags it (the file stays as written; if this call wrote it, fix it with the Edit or Write tool; if another writer did, leave it): ${text}`);
+  if (block) {
+    lines.push(`script-write: ${file} changed during this Bash call, and ${block.hook} flags it (the file stays as written; if this call wrote it, fix it with the Edit or Write tool; if another writer did, leave it): ${block.text}`);
   }
+  // A check that never blocks asks for no fix.
+  for (const { hook, text } of contexts) lines.push(`script-write: ${file} changed during this Bash call; ${hook} notes: ${text}`);
   return lines;
 }
 

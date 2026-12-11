@@ -36,6 +36,7 @@ user-invocable: true
 
 - **An issue exists**: update it with whichever apply: a dated comment quoting the owner's words under their `@<login>` (spec § The pass), a spec line, a label.
 - **No issue exists**: file one through the `workkit:triage` routing table, the SSOT for destination, the filing litmus test, and the issue anatomy (spec § Issue anatomy). An entry for another repo or for the home repo routes the same way triage routes it.
+  - An entry for the home repo is asked first, `workkit issue ask <site.repo> <what>`, then the owner in chat; it is filed only after his yes, never under the checkpoint word.
 - **An unanswered owner question**: `status:blocked`, with the question in the owner's own words under their `@<login>`. A question the agent answered in chat is not blocked; the answer goes on the issue.
 
 ## 3. Apply the status the owner spoke

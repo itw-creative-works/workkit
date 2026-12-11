@@ -74,7 +74,7 @@ describe('optin.js: enabledRoots, the roster\'s enabled folders', () => {
 });
 
 describe('optin.js: repoNames, the names the owner may grant a repo by', () => {
-  test('each enabled roster folder\'s name lowered, a leading dot dropped, a declined one left out, and the home repo by its slug\'s last segment', async () => {
+  test('each enabled roster folder\'s name lowered, a leading dot dropped, a declined one left out; the home repo set in site.repo is no name', async () => {
     const files = {
       '/w/home/.workkit/.repos.json': JSON.stringify({ repos: { '/w/o/.Dotfiles': 'enabled', '/w/o/gone': 'declined', '/w/o/Omega': 'enabled' } }),
       '/w/home/.workkit/settings.json': JSON.stringify({ site: { repo: 'me/workkit' } }),
@@ -84,8 +84,7 @@ describe('optin.js: repoNames, the names the owner may grant a repo by', () => {
     assert.deepStrictEqual(byName, [
       { name: 'dotfiles', dir: '/w/o/.Dotfiles' },
       { name: 'omega', dir: '/w/o/Omega' },
-      { name: 'workkit', slug: 'me/workkit' },
-    ], 'the roster\'s names and the home repo\'s');
+    ], 'the roster\'s names alone');
   });
 });
 

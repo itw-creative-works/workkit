@@ -11,10 +11,9 @@
 import { rootOptedIn } from './gate.js';
 import { userDirOf } from './log.js';
 import { changeTrackerPath, onIssue, sha1Hex, writeOrSay } from './markers.js';
-import { rowsOf } from './session-guard.js';
 import { findingsOn, settingsOf } from './settings.js';
 import { CODE_EXT } from './test-reminder.js';
-import { chomp } from './text.js';
+import { chomp, rowsOf } from './text.js';
 
 const PROMPT = 'hooks/mods/change-tracker/prompt.md';
 

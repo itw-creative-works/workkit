@@ -10,7 +10,7 @@
  */
 
 const path = require('path');
-const { gitIn, githubRepo } = require('../lib/git');
+const { githubRepo, hasOrigin } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
 const { readJsonOrNull } = require('../lib/read');
@@ -77,7 +77,7 @@ const memo = (run, key, fn) => {
 const readiness = (run) => {
   if (onPath('gh') === null) return { reason: GH_MISSING, localOnly: false };
   if (!ghStep(run, ['auth', 'status']).ok) return { reason: 'gh not authenticated', localOnly: false };
-  if (gitIn(run.root, ['remote', 'get-url', 'origin'], { stdio: 'ignore' }).status !== 0) return { reason: 'no origin remote', localOnly: true };
+  if (!hasOrigin(run.root)) return { reason: 'no origin remote', localOnly: true };
   return null;
 };
 

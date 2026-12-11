@@ -249,3 +249,54 @@ describe('classic.PostToolUse: test-bar (safety:test-bar suite)', () => {
     expect(contextOf(await write($, `${OTHER}/tests/thing.test.js`))).toBe('')
   })
 })
+
+describe('classic.PostToolUse: session-guard, the reminder on a write to a home', () => {
+  // Each home's line opens this way; the whole lines are test/hooks/session-guard.test.js's.
+  const SESSION = 'session-guard: .workkit/state/session.md holds this session only.'
+  const repoDocs = (rel: string) => `session-guard: ${rel} holds this repo, in every session.`
+  const GLOBAL = 'session-guard: ~/.claude/AGENTS.md holds every repo of this user.'
+  const globalFile = `${HOME}/.claude/AGENTS.md`
+
+  test('a Write to session.md inside both caps: nothing blocks, and the context carries the session line', async ($, on) => {
+    const file = `${REPO}/.workkit/state/session.md`
+    mkWorld(on, { files: { [file]: sessionDoc(['- #1: a queued entry.']) } })
+    const r = await write($, file)
+    expect(r.block).toBeUndefined()
+    expect(contextOf(r)).toContain(SESSION)
+  })
+
+  for (const [rel, text] of [['AGENTS.md', agentsLines(10)], ['docs/x.md', '# X\n\n- a bullet.\n']]) {
+    test(`a Write to ${rel} within its bars: the context carries the repo-docs line naming ${rel}`, async ($, on) => {
+      mkWorld(on, { files: { [`${REPO}/${rel}`]: text } })
+      const r = await write($, `${REPO}/${rel}`)
+      expect(r.block).toBeUndefined()
+      expect(contextOf(r)).toContain(repoDocs(rel))
+    })
+  }
+
+  for (const [rel, text] of [['README.md', '# x\n\n- a bullet.\n'], ['src/x.js', 'module.exports = 1;\n']]) {
+    test(`a Write to ${rel}: no reminder line`, async ($, on) => {
+      mkWorld(on, { files: { [`${REPO}/${rel}`]: text } })
+      expect(contextOf(await write($, `${REPO}/${rel}`))).not.toContain('session-guard:')
+    })
+  }
+
+  test('a Write to ~/.claude/AGENTS.md in no repo, from a cwd in an opted-in repo: the global line, and 251 lines is not bounced', async ($, on) => {
+    mkWorld(on, { files: { [globalFile]: agentsLines(251) } })
+    const r = await write($, globalFile)
+    expect(r.block).toBeUndefined()
+    expect(contextOf(r)).toContain(GLOBAL)
+  })
+
+  test('the same write from a cwd in no opted-in repo: nothing added', async ($, on) => {
+    mkWorld(on, { files: { [globalFile]: agentsLines(10) } })
+    expect(contextOf(await write($, globalFile, { cwd: PLAIN }))).toBe('')
+  })
+
+  test('~/.claude/AGENTS.md a link into an opted-in repo: a write through it carries the global line, never the repo-docs line', async ($, on) => {
+    mkWorld(on, { files: { [`${REPO}/AGENTS.md`]: agentsLines(10) }, links: { [globalFile]: `${REPO}/AGENTS.md` } })
+    const r = await write($, globalFile)
+    expect(contextOf(r)).toContain(GLOBAL)
+    expect(contextOf(r)).not.toContain(repoDocs('AGENTS.md'))
+  })
+})

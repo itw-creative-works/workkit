@@ -30,6 +30,15 @@ export const lowered = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 export const firstErrLine = (stderr, fallback) => String(stderr ?? '').trim().split('\n')[0].trim() || fallback;
 
 /**
+ * A failed program's own last word: the last line of its stderr, trimmed, or
+ * `fallback` when stderr says nothing.
+ * @param {string|Buffer|null|undefined} stderr what the program wrote to stderr
+ * @param {string} fallback the cause when stderr says nothing
+ * @returns {string}
+ */
+export const lastErrLine = (stderr, fallback) => String(stderr ?? '').trim().split('\n').pop().trim() || fallback;
+
+/**
  * A text's words, each a run of characters with no whitespace, as a batch's name
  * and description, the CHANGELOG word cap, the version stamp's folders and the
  * tower's port list read them.
@@ -37,6 +46,24 @@ export const firstErrLine = (stderr, fallback) => String(stderr ?? '').trim().sp
  * @returns {string[]} [] for blank text
  */
 export const wordsOf = (text) => text.split(/\s+/).filter(Boolean);
+
+/**
+ * The plural ending a count takes: '' for one, 's' for any other.
+ * @param {number} n the count
+ * @returns {string}
+ */
+export const plural = (n) => (n === 1 ? '' : 's');
+
+/**
+ * A text's rows, a final newline ending the last row rather than opening one.
+ * @param {string} text the text
+ * @returns {string[]}
+ */
+export function rowsOf(text) {
+  const rows = text === '' ? [] : text.split('\n');
+  if (rows.at(-1) === '') rows.pop();
+  return rows;
+}
 
 /**
  * The stderr line of a run failed because its output passed the limit a run

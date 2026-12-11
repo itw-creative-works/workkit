@@ -97,6 +97,30 @@ describe('ship push: refused', () => {
     assert.strictEqual(originRefs(w), before, 'origin did not move');
   });
 
+  test('an orphan branch with no commit, --add naming a path with no change: nothing to commit, exit 1, origin unchanged', () => {
+    const w = mkShipWorld();
+    const settings = fs.readFileSync(path.join(w.repo, '.workkit', 'settings.json'), 'utf8');
+    w.git('switch', '-q', '--orphan', 'fresh');
+    w.write('.workkit/settings.json', settings);
+    const before = originRefs(w);
+    const { code, all } = ship(w, 'push', ['--add', 'nope.txt']);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /^ship: HEAD has no commit, so nothing was pushed$/m, 'the push stage names the missing commit');
+    assert.strictEqual(originRefs(w), before, 'origin did not move');
+  });
+
+  test('a repo whose origin remote was removed: git push fails loudly, exit 1, nothing reported pushed', () => {
+    const w = mkShipWorld();
+    w.git('remote', 'remove', 'origin');
+    // GitHub's default branch answer, standing in for gh with GH_REPO set.
+    w.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    dirty(w);
+    const { code, all } = ship(w, 'push');
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /^ship: git push .*, so main was not pushed$/m, 'the push ran and its failure shows');
+    assert.doesNotMatch(all, /^ship: pushed /m, 'nothing reported as pushed');
+  });
+
   test('--force: usage, exit 2, nothing committed or pushed', () => {
     const w = mkShipWorld();
     dirty(w);

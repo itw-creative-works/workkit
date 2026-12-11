@@ -5,10 +5,10 @@
  * session's repos pass holds a line of that repo (he named it, or said yes to the
  * agent's `workkit issue ask`), each good for one creation, or holds the word of a
  * step that writes there (`triage`, `checkpoint`, `ship`), or the ship pass covers
- * the repo being shipped. Every other write runs. A graphql creation is judged on
- * the repos of its Repository node ids, one creation to a call. The gh shim's gate
- * runs it first of the session's gates, and alone where only the session's own root
- * opted in (workflow/identity/gate.js, docs/hooks.md § safety:reach-guard).
+ * the repo being shipped; the home repo (`site.repo`), never the session's own, on
+ * a line of its slug alone. Every other write runs; a graphql creation is judged on
+ * its Repository node ids' repos. The gh shim's gate runs it first of the session's
+ * gates, or alone (workflow/identity/gate.js, docs/hooks.md § safety:reach-guard).
  */
 
 import { crewRecordOf } from './crew.js';
@@ -17,7 +17,7 @@ import { nodeRead } from './gh.js';
 import { creations, createsIn, stringsIn } from './graphql.js';
 import { userDirOf } from './log.js';
 import { crewRecordPath, editPass, heldPass } from './markers.js';
-import { ghRepoIsHere, repoSlug } from './optin.js';
+import { ghRepoIsHere, homeRepoOf, repoSlug } from './optin.js';
 import { giveBack, linesOf, shipCovers, spendRepo } from './owner-pass.js';
 import { isPlain, parseJson, repoSettingsFile, rootSettings } from './settings.js';
 import { firstErrLine } from './text.js';
@@ -30,8 +30,11 @@ export const CREATE_PATH = repoRoute(`${THREADS_ROUTE}/?$`);
 // GitHub's node ids: today's `<TYPE>_<id>` (`I_kwDO...`) and the legacy base64 `MD...` form.
 const NODE_ID = /^(?:[A-Z]{1,5}_[A-Za-z0-9_-]{8,}|MD[A-Za-z0-9+/]{6,}={0,2})$/;
 
-// The repos pass words that cover every repo in the verb's reach.
+// The repos pass words that cover every repo in the verb's reach but the home repo.
 const REACH_WORDS = ['triage', 'checkpoint'];
+
+/** The home repo's refusal's last line: what the home repo is for. */
+export const HOME_PURPOSE = 'The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo\'s work is filed on that repo.';
 
 // Whether a call is a `gh api graphql` one.
 const graphqlCall = (call) => call.verb === 'api' && call.endpoint === 'graphql';
@@ -91,12 +94,14 @@ const shipping = ({ repos, shipHeld, root }) => linesOf(repos).includes('ship') 
 
 // What covers a creation on `slug`: `word` for a step that writes there (triage or checkpoint in
 // reach, a ship of the cwd's repo), which spends nothing; `grant` for a line of the slug, which the
-// creation uses up (spendReachPass); null for neither.
+// creation uses up (spendReachPass); null for neither. The home repo takes only a line of its slug.
 function coverOf(slug, facts) {
   const lines = linesOf(facts.repos);
+  const granted = lines.some((line) => ghRepoIsHere(slug, line)) ? 'grant' : null;
+  if (ghRepoIsHere(slug, facts.home)) return granted;
   if (REACH_WORDS.some((word) => lines.includes(word)) && facts.inReach(slug)) return 'word';
   if (shipping(facts) && ghRepoIsHere(slug, facts.here)) return 'word';
-  return lines.some((line) => ghRepoIsHere(slug, line)) ? 'grant' : null;
+  return granted;
 }
 
 // The call as the refusal names it: `gh issue create`, `gh pr create`, `gh api post`, `gh api graphql`.
@@ -135,9 +140,10 @@ function graphqlHeld(call, nodes) {
  * a graphql mutation's Repository node repos), or a graphql creation graphqlHeld holds. A creation
  * passing on a line of its repo in the repos pass answers `{ spends }`, those repos (spendReachPass);
  * one triage, checkpoint or a ship covers, on the session's own repo or its pair, or every other write, null.
- * @param {{call: object, facts: {own: string, pair: string|null, here: string, herePair: string|null, repos: string|null, shipHeld: string|null, root: string|null, inReach: function, nodes?: {ids: string[], slugs: string[], failed: string|null}|null}}} judged
+ * The home repo is never owned, and its refusal ends on HOME_PURPOSE.
+ * @param {{call: object, facts: {own: string, pair: string|null, here: string, herePair: string|null, home: string|null, repos: string|null, shipHeld: string|null, root: string|null, inReach: function, nodes?: {ids: string[], slugs: string[], failed: string|null}|null}}} judged
  *   the gate's call, and reachFacts' answer: the session's own slug and its public pair, the cwd's slug and
- *   its public pair, the passes' text, the cwd's repo root, `inReach(slug)`, and a mutation's node read
+ *   its public pair, the home repo's slug, the passes' text, the cwd's repo root, `inReach(slug)`, and a mutation's node read
  * @returns {{deny: string}|{spends: string[]}|null}
  */
 export function reachVerdict({ call, facts }) {
@@ -145,7 +151,7 @@ export function reachVerdict({ call, facts }) {
   // A graphql creation naming an id always has its node read here (reachFacts), so `nodes` is set past graphqlHeld.
   const held = graphqlCall(call) ? graphqlHeld(call, facts.nodes) : null;
   if (held) return held;
-  const owned = [facts.own, facts.pair, shipping(facts) ? facts.herePair : null].filter(Boolean);
+  const owned = [facts.own, facts.pair, shipping(facts) ? facts.herePair : null].filter((own) => own && !ghRepoIsHere(own, facts.home));
   const named = (graphqlCall(call) ? facts.nodes.slugs : landsOn(call))
     .filter((slug, i, all) => slug && !owned.some((own) => ghRepoIsHere(slug, own)) && all.findIndex((s) => ghRepoIsHere(s, slug)) === i);
   const covers = named.map((slug) => coverOf(slug, facts));
@@ -154,9 +160,12 @@ export function reachVerdict({ call, facts }) {
     const spends = named.filter((_, i) => covers[i] === 'grant');
     return spends.length > 0 ? { spends } : null;
   }
-  return {
-    deny: `reach-guard: BLOCKED this ${callName(call)} on ${open.join(' and ')}: it makes a new issue or pull request on a repo other than this session's own (${facts.own || 'none'}), and the owner has not asked for one there in his current message.\n${askLine(open.length === 1 ? open[0] : '<owner/name>', open.length > 1)}`,
-  };
+  const home = open.some((slug) => ghRepoIsHere(slug, facts.home));
+  const why = home
+    ? 'it makes a new issue or pull request on the home repo, which only the owner\'s yes to an ask opens, and he has not said yes to one in his current message.'
+    : `it makes a new issue or pull request on a repo other than this session's own (${facts.own || 'none'}), and the owner has not asked for one there in his current message.`;
+  const lines = [`reach-guard: BLOCKED this ${callName(call)} on ${open.join(' and ')}: ${why}`, askLine(open.length === 1 ? open[0] : '<owner/name>', open.length > 1)];
+  return { deny: (home ? [...lines, HOME_PURPOSE] : lines).join('\n') };
 }
 
 // The repos pass with one line used for each slug (spendRepo), or as it was where any has none left.
@@ -242,7 +251,8 @@ async function nodesOf(call, facts) {
 /**
  * reachVerdict's facts over the gate's: the session's own slug (its project root's origin, else the
  * cwd's) and the public repo its root pairs with, the cwd's slug and the public repo its root pairs with
- * (their merged settings' `public`), the cwd's repo root, the repos and ship passes, the verb's
+ * (their merged settings' `public`), the home repo's slug (homeRepoOf in optin.js, null for none),
+ * the cwd's repo root, the repos and ship passes, the verb's
  * reach (inReach in workflow/lib/reach.js, from the cwd's root, else the session's), asked only when a
  * check needs it, and a graphql creation's node read (nodeRead in gh.js, through the real gh), its Repository ids' repos.
  * @param {object} facts the call's facts (facts.js bashFacts)
@@ -265,6 +275,7 @@ export async function reachFacts(facts, call = null) {
     pair,
     here,
     herePair,
+    home: await homeRepoOf(facts.env, facts.read),
     repos,
     shipHeld,
     root,

@@ -20,7 +20,7 @@ describe('workflow/publish: the owner’s switches', () => {
     publish(world);
     const list = JSON.parse(fs.readFileSync(path.join(onMain(world), 'data', 'repos.json'), 'utf8'));
     assert.deepStrictEqual(list.repos.slice(0, 2), ['owner/omega', 'owner/workkit'], 'every registered repo, as a slug');
-    assert.ok(list.repos.includes('owner/workkit'), 'and the home repo rides along: its issues are the cross-project queue');
+    assert.ok(list.repos.includes('owner/workkit'), 'and the home repo rides along: its issues hold the cross-repo work');
     assert.strictEqual(list.home, 'owner/workkit', 'named again, because the summaries are Discussions on that one repo');
     assert.deepStrictEqual(Object.keys(list).sort(), ['home', 'machines', 'repos'], 'and the file says nothing else at all');
     cleanup(world.root);
@@ -45,7 +45,7 @@ describe('workflow/publish: the owner’s switches', () => {
 
   test('a machine with no roster writes a list with the home repo in it', () => {
     // A machine that has enabled nothing still has a home repo, and its issues
-    // are the cross-project queue, so the site is useful from the first
+    // hold the cross-repo work, so the site is useful from the first
     // publish rather than pointing at nothing.
     const world = mkWorld();
     publish(world);

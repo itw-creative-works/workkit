@@ -3,7 +3,7 @@
 // slug line answering the repos it spends, a graphql one judged on its Repository ids alone and one creation to a call;
 // every other write there passes untouched, the call read by the gate's classify from its argv and the repo the shim
 // resolved. `facts` are the session's own slug, the cwd's slug, the repos pass text, the ship pass text, the cwd's repo
-// root and the reach test. And spendReachPass then giveBackReachPass: a grant used, then held again once the call
+// root, the reach test and the home repo's slug, which only a slug line opens. And spendReachPass then giveBackReachPass: a grant used, then held again once the call
 // failed. The GraphQL document reading: test/hooks/graphql.test.js. The wiring, a real gh call
 // through the shim with a crew record and the pass files on disk: test/scripts/identity/gh-shim.test.js.
 
@@ -20,17 +20,17 @@ const OWN = 'me/here';
 const ROOT = '/w/shipped';
 
 /**
- * The verdict for `argv` acting on `repo` (the shim's resolved repo), the session at OWN, the call from `here`
+ * The verdict for `argv` acting on `repo` (the shim's resolved repo), the session at `own` (OWN), the call from `here`
  * at ROOT, the repos pass holding `repos` and the ship pass `ship` (null: no file), `reach` the slugs in reach,
- * `pair` the public repo paired with the session's root, `herePair` the one paired with the cwd's, and `nodes`
- * the node read of a graphql call's ids (null: no id).
+ * `pair` the public repo paired with the session's root, `herePair` the one paired with the cwd's, `nodes`
+ * the node read of a graphql call's ids (null: no id), and `home` the home repo's slug (null: none).
  */
 const verdict = (argv, repo, {
-  here = OWN, repos = null, ship = null, reach = [], pair = null, herePair = null, nodes = null,
+  own = OWN, here = OWN, repos = null, ship = null, reach = [], pair = null, herePair = null, nodes = null, home = null,
 } = {}) => mods('reach-guard').reachVerdict({
   call: classify(argv, repo),
   facts: {
-    own: OWN, pair, here, herePair, repos, shipHeld: ship, root: ROOT, inReach: (slug) => reach.includes(slug.toLowerCase()), nodes,
+    own, pair, here, herePair, repos, shipHeld: ship, root: ROOT, inReach: (slug) => reach.includes(slug.toLowerCase()), nodes, home,
   },
 });
 
@@ -209,6 +209,57 @@ describe('reach-guard: the refusal', () => {
     assert.strictEqual(first, 'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and the owner has not asked for one there in his current message.', 'the first line');
     assert.ok(rest.join('\n').includes('`workkit issue ask me/there '), `the ask verb on the repo, got: ${rest.join('\n')}`);
     assert.ok(rest.join('\n').includes('One ask opens one new issue or pull request'), `one ask opens one, got: ${rest.join('\n')}`);
+  });
+});
+
+// The home repo (`site.repo`), its refusal's first line for a gh issue create, and the line saying what it is for.
+const HOME_REPO = 'me/home';
+const HOME_FIRST = `reach-guard: BLOCKED this gh issue create on ${HOME_REPO}: it makes a new issue or pull request on the home repo, which only the owner's yes to an ask opens, and he has not said yes to one in his current message.`;
+const HOME_PURPOSE = 'The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo\'s work is filed on that repo.';
+
+/** The create is refused with the home repo's refusal. */
+const homeRefused = async (pending, what) => {
+  const deny = denyOf(await pending);
+  assert.strictEqual(deny?.split('\n')[0], HOME_FIRST, `${what} gets the home repo's refusal, got: ${deny}`);
+};
+
+describe('reach-guard: the home repo opens only on the owner\'s yes to an ask', () => {
+  test('under triage or checkpoint with the home repo in reach, a create on it is refused, while one on another repo in reach passes', async () => {
+    const reach = [HOME_REPO, 'me/there'];
+    for (const word of ['triage', 'checkpoint']) {
+      await homeRefused(verdict(CREATE, HOME_REPO, { home: HOME_REPO, repos: word, reach }), `${word}, a create on the home repo`);
+      await passes(verdict(CREATE, 'me/there', { home: HOME_REPO, repos: word, reach }), `${word}, a create on another repo in reach`);
+    }
+  });
+
+  test('from the home repo\'s own folder, the repos pass\'s ship and a ship pass covering it each leave a create there refused', async () => {
+    const from = { home: HOME_REPO, here: HOME_REPO, reach: [HOME_REPO] };
+    await homeRefused(verdict(CREATE, HOME_REPO, { ...from, repos: 'ship' }), 'the repos pass\'s ship');
+    await homeRefused(verdict(CREATE, HOME_REPO, { ...from, ship: 'ship' }), 'the ship pass');
+  });
+
+  test('a session whose own repo is the home repo is refused a create there with an empty repos pass', async () => {
+    await homeRefused(verdict(CREATE, HOME_REPO, { home: HOME_REPO, own: HOME_REPO, here: HOME_REPO }), 'the create on the session\'s own home repo');
+  });
+
+  test('a slug line of the home repo passes one create and spends it, triage beside it included; the next create is refused', async () => {
+    const given = { home: HOME_REPO, reach: [HOME_REPO] };
+    assert.deepStrictEqual(await verdict(CREATE, HOME_REPO, { ...given, repos: HOME_REPO }), { spends: [HOME_REPO] }, 'the slug line alone');
+    assert.deepStrictEqual(await verdict(CREATE, HOME_REPO, { ...given, repos: `triage\n${HOME_REPO}` }), { spends: [HOME_REPO] }, 'triage beside the slug line');
+    const { facts, file } = chainFacts('repos', `triage\n${HOME_REPO}`);
+    assert.strictEqual(await mods('reach-guard').spendReachPass(facts, classify(CREATE, HOME_REPO), [HOME_REPO]), null, 'the grant used');
+    await homeRefused(verdict(CREATE, HOME_REPO, { ...given, repos: fs.readFileSync(file, 'utf8') }), 'the second create');
+  });
+
+  test('the home repo\'s refusal is its first line, the ask line naming it, then what the home repo is for; another repo\'s refusal is unchanged', async () => {
+    const lines = denyOf(await verdict(CREATE, HOME_REPO, { home: HOME_REPO })).split('\n');
+    assert.strictEqual(lines.length, 3, `three lines, got: ${lines.join('\n')}`);
+    assert.strictEqual(lines[0], HOME_FIRST, 'the first line');
+    assert.ok(lines[1].startsWith('Ask the owner for his permission') && lines[1].includes(`\`workkit issue ask ${HOME_REPO} `), `the ask line on the home repo, got: ${lines[1]}`);
+    assert.strictEqual(lines[2], HOME_PURPOSE, 'what the home repo is for');
+    const other = denyOf(await verdict(CREATE, 'me/there', { home: HOME_REPO })).split('\n');
+    assert.strictEqual(other[0], 'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and the owner has not asked for one there in his current message.', 'another repo\'s first line');
+    assert.ok(!other.includes(HOME_PURPOSE), `another repo's refusal says nothing of the home repo, got: ${other.join('\n')}`);
   });
 });
 

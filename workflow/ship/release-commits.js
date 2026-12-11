@@ -1,8 +1,8 @@
 // workflow/ship/release-commits.js: the release commits a history holds, the one
 // walk the ship's release wait (releases.js), CI's release step (.github/scripts/ci-release.js)
 // and the hooks' previous tag (workflow/lib/hooks.js) read, never gh or local tags,
-// and the message the ship writes one with.
-// Usage: const { releaseCommits, previousTag, releaseMessage } = require('./release-commits');
+// the work past the newest (the next step's count, next.js), and the message the ship writes one with.
+// Usage: const { releaseCommits, unreleasedCount, previousTag, releaseMessage } = require('./release-commits');
 
 const { spawnSync } = require('../lib/run');
 const { headSha } = require('../lib/git');
@@ -39,6 +39,23 @@ const releaseCommits = (root, revs = ['HEAD']) => {
 };
 
 /**
+ * HEAD's commits that are no release commit and no merge commit, past the newest release
+ * commit (releaseCommits), all of them when there is none: the work a release would carry.
+ * @param {string} root - the repo root
+ * @returns {number} 0 for a repo with no commit
+ * @throws {Error} when git log fails, which a repo with a HEAD never should
+ */
+const unreleasedCount = (root) => {
+  if (headSha(root) === null) return 0;
+  const newest = releaseCommits(root)[0];
+  const res = spawnSync('git', ['log', '--no-merges', '--format=%x1e%s', newest ? `${newest.sha}..HEAD` : 'HEAD'], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (res.status !== 0) throw new Error(`release-commits: git log ${endOf(res)}: ${(res.stderr || '').trim()}`);
+  return res.stdout.split('\x1e').slice(1).filter((subject) => !RELEASE_SUBJECT.test(subject.trim())).length;
+};
+
+/**
  * The tag before `version`: that of the newest release commit in HEAD's history
  * below it that carries no `Release: none`.
  * @param {string} root - the repo root
@@ -59,4 +76,6 @@ const previousTag = (root, version) => {
  */
 const releaseMessage = (version, noRelease) => `chore(release): ${version}\n${noRelease ? '\nRelease: none\n' : ''}`;
 
-module.exports = { releaseCommits, previousTag, releaseMessage };
+module.exports = {
+  releaseCommits, unreleasedCount, previousTag, releaseMessage,
+};

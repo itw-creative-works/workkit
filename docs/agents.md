@@ -269,7 +269,7 @@ flowchart TB
   - A shared seam is handled by grouping, never by waiting.
 - The manager builds the batches at `building` in plan order, from the one the `[Batch N/M • <name> • <status>]` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
-  - With every batch complete, the manager suggests the next step and starts none of it: a ship of what is parked, then the next batch it proposes from the open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it (`hooks.md` § `workflow:batch`, the prompt's context line).
+  - With every batch complete, the manager suggests the next step and starts none of it: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
 - A waiting batch is not built: once its Specs are written, the manager names it and asks the owner for the go.
   - The go is the owner's word to start a batch ("go 3", "build it"). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
   - `workkit batch go` starts each named batch whose every issue is specced and refuses only a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).

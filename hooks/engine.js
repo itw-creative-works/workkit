@@ -24,7 +24,7 @@ export const quiet = (promise) => promise.catch(() => undefined);
 export async function envOf($) {
   const [
     HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
-    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
+    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT, CLAUDE_CODE_PLUGIN_DIRS,
     MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
     GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
   ] = await Promise.all([
@@ -33,7 +33,7 @@ export async function envOf($) {
     quiet($.env.get('TEMP')), quiet($.env.get('LOCALAPPDATA')), quiet($.env.get('WORKFLOW_DIR')),
     quiet($.env.get('WORKFLOW_CLAUDE_HOME')), quiet($.env.get('STATE_CHECK_CACHE')),
     quiet($.env.get('WORKFLOW_STANDARDS_CACHE')), quiet($.env.get('RELOAD_GUARD_ROOT')),
-    quiet($.env.get('MANAGER_LADDER')), quiet($.env.get('MANAGER_USER_SETTINGS')),
+    quiet($.env.get('CLAUDE_CODE_PLUGIN_DIRS')), quiet($.env.get('MANAGER_LADDER')), quiet($.env.get('MANAGER_USER_SETTINGS')),
     quiet($.env.get('MANAGER_DEBUG')), quiet($.env.get('MANAGER_CLOSE_EDITS')),
     quiet($.env.get('CLAUDE_CODE_REMOTE')),
     quiet($.env.get('GH_HOST')), quiet($.env.get('GH_CONFIG_DIR')), quiet($.env.get('XDG_CONFIG_HOME')),
@@ -41,7 +41,7 @@ export async function envOf($) {
   ]);
   return shellEnvOf({
     HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
-    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT,
+    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT, CLAUDE_CODE_PLUGIN_DIRS,
     MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
     GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
   }, windowsKit($.plugin.root) ? 'win32' : 'posix');

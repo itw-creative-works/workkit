@@ -123,8 +123,8 @@ describe('note.js: which capture file a note lands in', () => {
   });
 
   test('a non-participating cwd files the note as an issue on the home repo', async () => {
-    // A capture that belongs to no project goes straight to the queue triage
-    // would have put it in.
+    // A capture that belongs to no project goes straight to the home repo:
+    // the owner ran the command, so it is his yes.
     const t = makeTree();
     const { code, out } = runScript(t.outside, ['a stray thought'], t);
     assert.strictEqual(code, 0, `exit 0: ${out}`);
