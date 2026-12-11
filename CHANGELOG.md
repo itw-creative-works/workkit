@@ -7,15 +7,17 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.117.0] - 2026-12-10
+
 ### Added
 
-- [#660](../../issues/660) - `docs:session-guard` reminds each write to `.workkit/state/session.md`, a repo's `AGENTS.md` or `docs/<topic>.md`, or `~/.claude/AGENTS.md` what that file holds and where the other two kinds of line go, never blocking; on a machine whose roster holds the workkit repo it adds that a change to workkit itself goes on a workkit issue.
-- [#659](../../issues/659) - The new `workflow:next` hook names the next step from the repo's real state: commit, push, release, deploy, then the batch to build or give a go on, else a batch to plan from unbatched open issues. It shows under each reply. "release" now reads as "ship".
-- [#661](../../issues/661) - `workflow:reload-guard` tells once in chat when a plugin the session loaded moved to another version or release since the session started, naming the plugin, its version then and now, and to restart.
+- [#660](../../issues/660) [`00f2d532`](../../commit/00f2d532) Thanks [@ianwieds]! - `docs:session-guard` reminds each write to `.workkit/state/session.md`, a repo's `AGENTS.md` or `docs/<topic>.md`, or `~/.claude/AGENTS.md` what that file holds and where the other two kinds of line go, never blocking; on a machine whose roster holds the workkit repo it adds that a change to workkit itself goes on a workkit issue.
+- [#659](../../issues/659) [`00f2d532`](../../commit/00f2d532) Thanks [@ianwieds]! - The new `workflow:next` hook names the next step from the repo's real state: commit, push, release, deploy, then the batch to build or give a go on, else a batch to plan from unbatched open issues. It shows under each reply. "release" now reads as "ship".
+- [#661](../../issues/661) [`00f2d532`](../../commit/00f2d532) Thanks [@ianwieds]! - `workflow:reload-guard` tells once in chat when a plugin the session loaded moved to another version or release since the session started, naming the plugin, its version then and now, and to restart.
 
 ### Changed
 
-- [#654](../../issues/654) - An agent's new issue on the home repo (`site.repo`) needs the owner's yes to a recorded ask (`workkit issue ask`), one filing per ask; no `triage`, checkpoint or ship word and no naming of the repo opens it, and the refusal says what the home repo is for.
+- [#654](../../issues/654) [`00f2d532`](../../commit/00f2d532) Thanks [@ianwieds]! - An agent's new issue on the home repo (`site.repo`) needs the owner's yes to a recorded ask (`workkit issue ask`), one filing per ask; no `triage`, checkpoint or ship word and no naming of the repo opens it, and the refusal says what the home repo is for.
 
 ### Fixed
 
