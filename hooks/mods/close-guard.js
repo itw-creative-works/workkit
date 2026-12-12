@@ -39,7 +39,7 @@ export function turnFacts(messages, isSystemPrompt) {
  * @param {object} options the session's reading
  * @param {string|null} options.tier the session model's family (modelTier)
  * @param {string} options.frontier the frontier rung (the config's `tiers.frontier`)
- * @param {number|string} [options.closeEdits] MANAGER_CLOSE_EDITS; anything but digits reads 5
+ * @param {number|string} [options.closeEdits] WORKKIT_MANAGER_CLOSE_EDITS; anything but digits reads 5
  * @returns {string|null}
  */
 export function closeGuardWarning(facts, { tier, frontier, closeEdits }) {
@@ -61,7 +61,7 @@ export function closeGuardWarning(facts, { tier, frontier, closeEdits }) {
  * Stop hook sends a turn back.
  * @param {object} io the engine calls as plain functions: `config(cwd)` (the
  *   effective manager config), `model()`, `messages()`
- * @param {object} env the variables the module read, for MANAGER_CLOSE_EDITS
+ * @param {object} env the variables the module read, for WORKKIT_MANAGER_CLOSE_EDITS
  * @param {object} e the Stop input
  * @returns {Promise<{note: string}|null>}
  */
@@ -71,6 +71,6 @@ export async function closeGuardGather(io, env, e) {
   if (config.enabled === false) return null;
   const [model, messages] = await Promise.all([io.model(), io.messages()]);
   const facts = turnFacts(messages, isSystemPrompt);
-  const note = closeGuardWarning(facts, { tier: modelTier(model), frontier: config.tiers?.frontier, closeEdits: env.MANAGER_CLOSE_EDITS });
+  const note = closeGuardWarning(facts, { tier: modelTier(model), frontier: config.tiers?.frontier, closeEdits: env.WORKKIT_MANAGER_CLOSE_EDITS });
   return note ? { note } : null;
 }

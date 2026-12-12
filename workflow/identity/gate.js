@@ -306,23 +306,23 @@ async function reachGate(call, facts) {
   return reachVerdict({ call, facts: await reachFacts(facts, call) });
 }
 
-// The verdicts once a creation passed every gate on a repos grant (the reach verdict's `spends`): that
-// grant used up through the locked edit (spendReachPass), whose deny is the last verdict; else as they are.
+// The verdicts once a creation passed every gate with a repos grant (the reach verdict's `spends`): that
+// grant used up through the locked edit (spendReachPass), whose answer is the last verdict; else as they are.
 // A refused spend gives back the `file` grant the findings spend used (`spent`), so a refused call uses none.
 async function reachSpent(call, reach, verdicts, facts, stamp) {
   if (!reach?.spends || verdicts.some((verdict) => verdict?.deny)) return verdicts;
-  const spent = await mod('reach-guard').spendReachPass(facts, call, reach.spends);
+  const spent = await mod('reach-guard').spendReachPass(facts, call, reach.spends, reach.covered);
   if (!spent?.deny || !verdicts.some((verdict) => verdict?.spent)) return [...verdicts, spent];
   const lost = await givenBack({ file: true, repos: [], stamp }, facts);
   return [...verdicts, { deny: [spent.deny, ...lost].join('\n') }];
 }
 
-// What a passed call's gates used up: the `file` grant (spendFindingsPass's `spent`) and the repos of a
-// reach verdict's `spends`, which reachSpent used once every gate passed, with the owner message's stamp
-// read before any spend; null for nothing.
+// What a passed call's gates used up: the `file` grant (spendFindingsPass's `spent`) and the repos whose line
+// reachSpent used once every gate passed, all the reach verdict's `spends` but where spendReachPass names those
+// it `used`, with the owner message's stamp read before any spend; null for nothing.
 function spentOf(verdicts, stamp) {
   const file = verdicts.some((verdict) => verdict?.spent === true);
-  const repos = verdicts.find((verdict) => verdict?.spends)?.spends ?? [];
+  const repos = verdicts.find((verdict) => verdict?.used)?.used ?? verdicts.find((verdict) => verdict?.spends)?.spends ?? [];
   return file || repos.length > 0 ? { file, repos, stamp } : null;
 }
 
@@ -413,7 +413,7 @@ const folderOf = (given, env, platform) => mod('markers').shellDirOf(given || pr
  * they rule (gatesOf). A block goes to stderr and answers code 1; a pass writes each verdict's notice on
  * stderr and answers code 0, with the journal line of a write ('' for a read) and what its gates used up (`spent`).
  * @param {string[]} args the cwd, then gh's argv
- * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, CLAUDECODE, HOOK_DISABLE, and
+ * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, CLAUDECODE, WORKKIT_HOOKS_OFF, and
  *   CLAUDE_CODE_SESSION_ID, the session whose crew record and passes the guards read and the journal line names
  * @param {{platform?: string, now?: function}} [opts] the platform and clock
  * @returns {Promise<{code: number, line: string, spent: {file: boolean, repos: string[], stamp: string|null}|null}>} `spent`:

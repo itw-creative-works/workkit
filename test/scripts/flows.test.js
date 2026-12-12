@@ -14,15 +14,15 @@ const { recordArgvJs, readArgv } = require('../lib/argv-log');
 const { ioOf } = require('../lib/io-streams');
 const { savedEnv } = require('../lib/under-env');
 const {
-  drivePoll, secondsOf, CLEAR, POLL_SECONDS,
+  drivePoll, secondsOf, CLEAR, POLL_INTERVAL,
 } = require('../lib/spin-call');
 
 const {
   interactive, askYes, enterToOpen, poll,
 } = require(path.join(__dirname, '..', '..', 'workflow', 'lib', 'flows.js'));
 
-// A poll interval no case waits out: only a key moves the poll on.
-const NEVER = 3600;
+// A poll interval, in ms, no case waits out: only a key moves the poll on.
+const NEVER = 3600000;
 
 // The in-process polls draw on this suite's own stderr: the one line, never frames. The frames are drawn in a node of its own.
 let restoreSpin;
@@ -94,7 +94,7 @@ describe('flows: poll', () => {
       const env = homeEnv(mkTmp('flows-poll-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1' });
       const res = await drivePoll(t, key, { env, frames: 2, counts: 2 });
       const seconds = res.frames.map(secondsOf);
-      assert.strictEqual(seconds.every((s, i) => s <= POLL_SECONDS && (i === 0 || s <= seconds[i - 1])), true, `the seconds left never go up, got: ${JSON.stringify(seconds)}`);
+      assert.strictEqual(seconds.every((s, i) => s <= POLL_INTERVAL / 1000 && (i === 0 || s <= seconds[i - 1])), true, `the seconds left never go up, got: ${JSON.stringify(seconds)}`);
       assert.strictEqual(new Set(seconds).size >= 2, true, `and they went down while it waited, got: ${JSON.stringify(seconds)}`);
       const tail = `${CLEAR}answer: ${answer}\n`;
       assert.strictEqual(res.stderr.endsWith(tail), true, `the line cleared, then the answer, got: ${JSON.stringify(res.stderr.slice(-200))}`);
@@ -103,10 +103,20 @@ describe('flows: poll', () => {
     });
   }
 
-  test('WK_COMMAND_TERMINAL naming a file, the frames forced: the countdown\'s frames and its clear land in that file, and none reach stderr', async (t) => {
+  // Twenty seconds, since the poll's own timer is real: the key comes long before it.
+  test('poll(message, 20000, check) with the frames forced: its countdown reads (20s), then (19s) a second on', async (t) => {
+    const env = homeEnv(mkTmp('flows-poll-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1' });
+    const res = await drivePoll(t, '\n', {
+      env, frames: 2, counts: 2, interval: 20000, stepped: true,
+    });
+    const shown = res.frames.map(secondsOf).filter((s, i, all) => i === 0 || s !== all[i - 1]);
+    assert.deepStrictEqual(shown, [20, 19], 'the whole seconds left of a 20000 ms gap, in order');
+  });
+
+  test('WORKKIT_COMMAND_TERMINAL naming a file, the frames forced: the countdown\'s frames and its clear land in that file, and none reach stderr', async (t) => {
     const terminal = path.join(mkTmp('flows-poll-device-'), 'tty');
     const env = homeEnv(mkTmp('flows-poll-home-'), {
-      PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', WK_COMMAND_LOGGED: path.join(mkTmp('flows-poll-log-'), 'setup.log.raw'),
+      PATH: SYSTEM_PATH, WORKKIT_SPIN: '1', WORKKIT_COMMAND_LOG: path.join(mkTmp('flows-poll-log-'), 'setup.log.raw'),
     });
     const res = await drivePoll(t, '\n', { env, frames: 2, terminal });
     assert.strictEqual(res.drawn.endsWith(CLEAR), true, `the device ends on the clear, got: ${JSON.stringify(res.drawn.slice(-200))}`);

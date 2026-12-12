@@ -7,7 +7,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_TIMEOUT,
 } = require('./lib/harness');
 const { spawnSync, IS_WINDOWS } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
@@ -108,7 +108,7 @@ describe('stdout guard: a suite under the runner', () => {
     const log = path.join(mkTmp('stdout-guard-log-'), 'run.log');
     const fd = fs.openSync(log, 'w');
     const res = spawnSync(process.execPath, [RUNNER], {
-      cwd: dir, env: plain(), stdio: ['ignore', fd, fd], timeout: SPAWN_DEADLINE,
+      cwd: dir, env: plain(), stdio: ['ignore', fd, fd], timeout: SPAWN_TIMEOUT,
     });
     fs.closeSync(fd);
     const tail = tailOf(log);

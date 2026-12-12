@@ -1,6 +1,6 @@
 // Tests for docs:checkpoint's logic, checkpointContext(count, marker) in hooks/mods/checkpoint.js, on the compact
-// count of the prompt's one read, and the prompt-shape test the read stands on, isSystemPrompt(text) in
-// hooks/mods/frame.js. Which messages count compact: test/hooks/triggers.test.js; the marker and its repeat text:
+// count of the prompt's one read, and the two tests of who sent a prompt the read stands on, isSystemPrompt(text) and
+// isOwnerOrigin(origin) in hooks/mods/frame.js. Which messages count compact: test/hooks/triggers.test.js; the marker and its repeat text:
 // test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
@@ -60,5 +60,14 @@ describe('docs-checkpoint: the compact count', () => {
 describe('docs-checkpoint: a system-delivered prompt', () => {
   test("isSystemPrompt: a frame line, alone or inside longer text, or a tag opening is Claude Code's; a paste or plain text is the owner's", () => {
     for (const [label, text, system] of PROMPTS) assert.strictEqual(mods('frame').isSystemPrompt(text), system, label);
+  });
+
+  test('isOwnerOrigin: no origin and the seven kinds he sends by are his; a plugin\'s, one sent as the user too, and a kind not known are not', () => {
+    const table = [
+      [undefined, true], [{ kind: 'composer' }, true], [{ kind: 'bridge' }, true], [{ kind: 'sdk' }, true], [{ kind: 'slack-ping' }, true],
+      [{ kind: 'auto-continuation' }, true], [{ kind: 'scheduled-trigger' }, true], [{ kind: 'unclassified' }, true],
+      [{ kind: 'plugin', name: 'harness' }, false], [{ kind: 'plugin', name: 'harness', asUser: true }, false], [{ kind: 'carrier-pigeon' }, false],
+    ];
+    for (const [origin, owners] of table) assert.strictEqual(mods('frame').isOwnerOrigin(origin), owners, JSON.stringify(origin));
   });
 });

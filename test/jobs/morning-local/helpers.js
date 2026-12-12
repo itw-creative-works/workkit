@@ -1,6 +1,6 @@
 // The shared prologue of the jobs/morning.js local suites beside this one: the
 // program as the 9am launchd job runs it, one step each (the runner leg is
-// ../morning-cloud/). A scratch HOME and WORKFLOW_HOME, a fake `claude`, a fake
+// ../morning-cloud/). A scratch HOME and WORKKIT_USER_DIR, a fake `claude`, a fake
 // Notifly and a recording `gh` in ~/.local/bin, where the runner's own PATH puts
 // it ahead of the real one: nothing reaches GitHub, the screen, or the real home.
 
@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const assert = require('node:assert/strict');
-const { mkTmp, SPAWN_DEADLINE, waitTimedOut } = require('../../lib/harness');
+const { mkTmp, SPAWN_TIMEOUT, waitTimedOut } = require('../../lib/harness');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const {
   SYSTEM_PATH, NODE_DIR, homeEnv, stubToolJs, pathWith, joinPath, spawnSync,
@@ -40,9 +40,9 @@ const today = () => new Date().toLocaleDateString('en-CA');
  * (null: nowhere to publish). `badSettings` writes an unparseable settings file. `posted` is the discussions
  * already there, `{ title, body }`. `ghFails` makes every API call refuse, OFFLINE on stderr. `dispatch` is
  * whether `gh workflow run` lands (false: a briefless morning). `secrets` is the names `gh secret list`
- * reports, both by default. `homeClone` adds a home clone at `<WORKFLOW_HOME>/tower` whose remote is a local
+ * reports, both by default. `homeClone` adds a home clone at `<WORKKIT_USER_DIR>/tower` whose remote is a local
  * bare repo (WORKKIT_HOME_REMOTE), so every push runs offline. `ccChangelog` is the upstream CHANGELOG the news
- * read is pointed at. `notifier` is where the fake Notifly sits: 'seam' names it through NOTIFLY, 'home-app'
+ * read is pointed at. `notifier` is where the fake Notifly sits: 'seam' names it through WORKKIT_NOTIFLY_PATH, 'home-app'
  * puts it inside ~/Applications/Notifly.app with no seam, 'none' leaves no notifier and no seam.
  */
 const mkWorld = ({
@@ -146,10 +146,10 @@ const mkWorld = ({
 
   const env = homeEnv(home, {
     ...process.env,
-    ...(notifier === 'seam' ? { NOTIFLY: notifly } : {}),
+    ...(notifier === 'seam' ? { WORKKIT_NOTIFLY_PATH: notifly } : {}),
     PATH: pathWith(bin),
     // The summaries step's one seam: where it looks for the home repo.
-    WORKFLOW_HOME: workflowHome,
+    WORKKIT_USER_DIR: workflowHome,
     WORKKIT_CC_CHANGELOG: ccSource,
     // The runner is read from a committed copy of the kit, never this checkout,
     // whose HEAD lags its edits.
@@ -162,7 +162,7 @@ const mkWorld = ({
   // This suite is the machine's environment, and the script asks Actions' own
   // variable which one it woke up in.
   delete env.GITHUB_ACTIONS;
-  if (notifier !== 'seam') delete env.NOTIFLY;
+  if (notifier !== 'seam') delete env.WORKKIT_NOTIFLY_PATH;
 
   return {
     root,
@@ -204,7 +204,7 @@ const mkWorld = ({
 
 const runJob = (world, args = []) => spawnSync(process.execPath, [SCRIPT, ...args], {
   encoding: 'utf8',
-  timeout: SPAWN_DEADLINE,
+  timeout: SPAWN_TIMEOUT,
   env: world.env,
 });
 
@@ -245,7 +245,7 @@ const REFRESH = 'chore(home): refresh the cloud brief runner';
 // before the recorder has written, and an assertion on it has to wait a moment,
 // through the case's context <t>.
 const notified = async (t, world) => {
-  await t.waitFor(() => assert.ok(world.notifs().length > 0, 'no notification was fired'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(world.notifs().length > 0, 'no notification was fired'), { timeout: SPAWN_TIMEOUT });
   return world.notifs()[0];
 };
 
@@ -254,7 +254,7 @@ const notified = async (t, world) => {
 // recorded.
 const notifiedMatching = async (t, world, pattern) => {
   const match = () => world.notifs().find((c) => pattern.test(c[c.indexOf('--message') + 1] || ''));
-  await t.waitFor(() => assert.notStrictEqual(match(), undefined, `no notification matching ${pattern} was fired`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.notStrictEqual(match(), undefined, `no notification matching ${pattern} was fired`), { timeout: SPAWN_TIMEOUT });
   return match();
 };
 
@@ -323,12 +323,21 @@ const crashing = (world, name, code, said) => {
   world.env.NODE_OPTIONS = `--require ${preload}`;
 };
 
-// The job's bound as a case shortens it, in seconds: long enough for a step
+// The job's bound as a case shortens it, in milliseconds: long enough for a step
 // that answers on a loaded machine, short against one that never does.
-const SHORT_BOUND = '20';
+const SHORT_BOUND = '20000';
+
+/** A morning stopped by a bad time variable: exit 1, `line` once in the log and once on stderr, no stack in either. */
+const refusedWith = (world, res, line) => {
+  assert.strictEqual(res.status, 1, `a bad value is no morning: ${res.stderr}`);
+  for (const [where, text] of [['the log', world.log()], ['stderr', res.stderr]]) {
+    assert.strictEqual(text.split(line).length - 1, 1, `the refusal line once in ${where}: ${text}`);
+    assert.doesNotMatch(text, /^ +at /m, `no stack in ${where}`);
+  }
+};
 
 module.exports = {
   SCRIPT, INSTRUCTION, BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob, STALE_RUNNER, plantStaleRunner,
   pushFromElsewhere, subjects, REFRESH, notified, notifiedMatching, settle,
-  skipOnUsrLocalBin, withBarePath, SHELL_TOOLS, withoutTools, hangingGh, crashing, SHORT_BOUND,
+  skipOnUsrLocalBin, withBarePath, SHELL_TOOLS, withoutTools, hangingGh, crashing, SHORT_BOUND, refusedWith,
 };

@@ -1,8 +1,8 @@
-// The case deadline's wrap: Node's `test` or `it` with a default `timeout`, in
+// The case timeout's wrap: Node's `test` or `it` with a default `timeout`, in
 // every call form Node takes, and the door's `test` and `it` built from it.
 
 import { test as nodeTest, it as nodeIt } from 'node:test';
-import { CASE_DEADLINE } from './process.js';
+import { CASE_TIMEOUT } from './process.js';
 import { before, after } from './hook-order.js';
 
 const isOptions = (value) => value !== null && typeof value === 'object';
@@ -27,7 +27,7 @@ const withTimeout = (args, ms) => {
  * @param {number} ms
  * @returns {Function}
  */
-export const withDeadline = (word, ms) => Object.defineProperties(
+export const withCaseTimeout = (word, ms) => Object.defineProperties(
   (...args) => word(...withTimeout(args, ms)),
   Object.getOwnPropertyDescriptors(word),
 );
@@ -38,5 +38,5 @@ const withHookOrder = (word) => Object.defineProperties(word, {
   after: { ...Object.getOwnPropertyDescriptor(word, 'after'), value: after },
 });
 
-export const test = withHookOrder(withDeadline(nodeTest, CASE_DEADLINE));
-export const it = withHookOrder(withDeadline(nodeIt, CASE_DEADLINE));
+export const test = withHookOrder(withCaseTimeout(nodeTest, CASE_TIMEOUT));
+export const it = withHookOrder(withCaseTimeout(nodeIt, CASE_TIMEOUT));

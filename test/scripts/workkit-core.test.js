@@ -54,11 +54,11 @@ const packedRepo = () => {
 };
 
 // Every name the door exports, and nothing else, which `workkit-core/test` carries: Node's
-// words, the helpers Node has no equal for, the deadlines, the app seam, and the rest.
+// words, the helpers Node has no equal for, the timeouts, the app seam, and the rest.
 const DOOR_EXPORTS = [
   'describe', 'test', 'it', 'before', 'after', 'beforeEach', 'afterEach', 'mock',
   'mkTmp', 'seeded', 'alive', 'readPid', 'run', 'start', 'endTree', 'endGroup', 'groupLives',
-  'needs', 'noDisplay', 'SPAWN_DEADLINE', 'SUITE_DEADLINE', 'CASE_DEADLINE',
+  'needs', 'noDisplay', 'SPAWN_TIMEOUT', 'SUITE_TIMEOUT', 'CASE_TIMEOUT', 'suiteTimeout',
   'CASE_INDENT', 'PIPE_GRACE_MS', 'POOL', 'WORKKIT_DIR', 'findSuites', 'modCase', 'toolCase', 'pidIn', 'waitTimedOut', 'suiteName',
   'indentRest', 'indentWriter', 'EVENT_PREFIX', 'eventLine', 'parseEventLine', 'appCases',
 ];
@@ -73,16 +73,17 @@ const bin = (repo, args) => {
   return { code: res.status, output: stripVTControlCharacters(res.output) };
 };
 
-// The names `workkit-core/test` gives a `require()` and an `import` in a repo on the package, by file.
+// The names `workkit-core/test` gives a `require()` and an `import` in a repo on the package,
+// by file, with the three timeouts' values.
 const doorKeys = () => {
   const repo = mkCoreRepo();
-  const print = 'console.log(JSON.stringify(Object.keys(h)))';
+  const print = 'console.log(JSON.stringify({ keys: Object.keys(h), timeouts: [h.SPAWN_TIMEOUT, h.CASE_TIMEOUT, h.SUITE_TIMEOUT] }))';
   fs.writeFileSync(path.join(repo, 'cjs.cjs'), `const h = require('workkit-core/test');\n${print};\n`);
   fs.writeFileSync(path.join(repo, 'esm.mjs'), `import * as h from 'workkit-core/test';\n${print};\n`);
   return ['cjs.cjs', 'esm.mjs'].map((file) => {
     const res = run(process.execPath, [file], { cwd: repo });
     assert.strictEqual(res.status, 0, `${file} loads the package, got: ${res.output}`);
-    return { file, keys: JSON.parse(res.stdout.trim().split('\n').pop()) };
+    return { file, ...JSON.parse(res.stdout.trim().split('\n').pop()) };
   });
 };
 
@@ -127,9 +128,10 @@ describe('workkit-core', { skip: skipWithoutNpm() }, () => {
   });
 
   describe('workkit-core/test: the door through require and import', () => {
-    test('require(\'workkit-core/test\') and import both carry exactly the names the door keeps', () => {
-      for (const { file, keys } of doorKeys()) {
+    test('require(\'workkit-core/test\') and import both carry exactly the names the door keeps, SPAWN_TIMEOUT, CASE_TIMEOUT and SUITE_TIMEOUT in ms', () => {
+      for (const { file, keys, timeouts } of doorKeys()) {
         assert.deepStrictEqual([...keys].sort(), [...DOOR_EXPORTS].sort(), `${file}: exactly the kept names`);
+        assert.deepStrictEqual(timeouts, [60000, 120000, 600000], `${file}: SPAWN_TIMEOUT, CASE_TIMEOUT, SUITE_TIMEOUT`);
       }
     });
   });

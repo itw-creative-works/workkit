@@ -85,8 +85,8 @@ describe('classic.PreToolUse: manager:spawn-guard', () => {
     expect(hooksLog(w).some((l: any) => l.hook === 'manager:spawn-guard' && l.verdict === 'run')).toBe(true)
   })
 
-  test('HOOK_DISABLE=1 is a silent no-op', { plugins: [SPY] }, async ($, on) => {
-    const w = mkWorld(on, { env: { HOOK_DISABLE: '1' } })
+  test('WORKKIT_HOOKS_OFF=1 is a silent no-op', { plugins: [SPY] }, async ($, on) => {
+    const w = mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' } })
     await agentCall($, 'workkit:worker', { model: 'haiku' })
     expect(spied(w)[0]?.additionalContext).toBeUndefined()
     expect(w.toolRan).toBeDefined()

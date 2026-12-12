@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, jsPath, systemPathWith, homeEnv, samePath, skipWithoutModes,
@@ -93,6 +93,18 @@ describe('runs.js run: a lock with no holder', () => {
   });
 });
 
+describe('runs.js run: a bad WORKKIT_RUN_END_TIMEOUT', () => {
+  test('refused as the run starts, naming the variable and the value: nothing launched, no lock left', () => {
+    const lock = lockIn('runs-bad-end-');
+    const ran = path.join(path.dirname(lock), 'ran');
+    const { res } = runOn(lock, writesRan(ran), { env: envOf({ WORKKIT_RUN_END_TIMEOUT: 'abc' }) });
+    assert.strictEqual(res.status, 1, `exit 1, output: ${res.output}`);
+    assert.ok(res.stderr.includes('WORKKIT_RUN_END_TIMEOUT must be a positive whole number of milliseconds, got abc'), `the refusal, stderr: ${res.stderr}`);
+    assert.strictEqual(fs.existsSync(ran), false, 'the command never ran');
+    assert.strictEqual(holding(lock), null, 'no lock left');
+  });
+});
+
 describe('runs.js run: a lock that is there', () => {
   test('a run that is over, a done file and a gone pid: taken, the folder holding the new claim and mark and no file of the old run', () => {
     const lock = handLock(lockIn('runs-over-'), { claim: claimNaming('old'), 'id.old': '', pid: `${deadPid()}\n`, done: '0\n' });
@@ -150,7 +162,7 @@ describe('runs.js run: a lock that is there', () => {
       assert.strictEqual(fs.existsSync(ran), false, 'the second command never ran');
       assert.deepStrictEqual([marksIn(fs.readdirSync(lock)), claimOf(lock)], [marks, claim], 'the holder\'s mark and claim unchanged');
       fs.writeFileSync(go, '');
-      await t.waitFor(() => assert.ok(ended(first.child), `the first run never returned, output: ${first.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(first.child), `the first run never returned, output: ${first.output()}`), { timeout: SPAWN_TIMEOUT });
       await first.done;
       assert.strictEqual(first.child.exitCode, 0, `the first run's own code, output: ${first.output()}`);
     } finally {
@@ -210,9 +222,9 @@ describe('runs.js run: a lock whose launch is still under way', () => {
     }
   });
 
-  test('a taker alive and no pid file, under a one second launch wait: taken over with its own mark', () => {
+  test('a taker alive and no pid file, under WORKKIT_RUN_LAUNCH_TIMEOUT=1000: taken over with its own mark', () => {
     const { lock, mark } = startingLock('runs-still-', process.pid);
-    assert.notStrictEqual(tookOver(lock, envOf({ WK_LAUNCH_WAIT: '1' })).mark, mark, 'a new tag, not the starting run\'s');
+    assert.notStrictEqual(tookOver(lock, envOf({ WORKKIT_RUN_LAUNCH_TIMEOUT: '1000' })).mark, mark, 'a new tag, not the starting run\'s');
   });
 });
 
@@ -232,7 +244,7 @@ describe('runs.js run: two takers at one moment', () => {
       const env = envOf();
       const runs = [0, 1].map(() => startRun(jobOn(lock, script), { env }));
       try {
-        await t.waitFor(() => assert.ok(runs.every((r) => ended(r.child)), `round ${round}: both runs returned`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(runs.every((r) => ended(r.child)), `round ${round}: both runs returned`), { timeout: SPAWN_TIMEOUT });
         await Promise.all(runs.map((r) => r.done));
         runs.forEach((r, i) => {
           const code = r.child.exitCode;
@@ -275,10 +287,10 @@ describe('runs.js run: a signal before the pid is written', () => {
       const lock = path.join(dir, 'lock');
       const caller = startRun(runJob(dir, 'process.exit(0)'), { env: envOf(), launch: HOLDS_LAUNCH });
       try {
-        await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'claim')), `the lock was never taken, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'claim')), `the lock was never taken, output: ${caller.output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(fs.existsSync(path.join(lock, 'pid')), false, 'no pid while the launch hangs');
         process.kill(caller.pid, signal);
-        await t.waitFor(() => assert.ok(ended(caller.child), `the call never ended after the ${signal}, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(caller.child), `the call never ended after the ${signal}, output: ${caller.output()}`), { timeout: SPAWN_TIMEOUT });
         await caller.done;
         assert.strictEqual(caller.child.exitCode, code, `the call exits ${code}, output: ${caller.output()}`);
         if (signal === 'SIGINT') {
@@ -302,7 +314,7 @@ describe('runs.js endOnInt: an end of the run that fails', () => {
     // The holder never answers, so a one second wait runs out and the end is tried.
     let ends = 0;
     try {
-      const done = await underEndWait(1, () => endOnInt(lock, holder.pid, { endRun: () => { ends += 1; return false; } }));
+      const done = await underEndWait(1000, () => endOnInt(lock, holder.pid, { endRun: () => { ends += 1; return false; } }));
       assert.strictEqual(done, false, 'an end that failed');
       assert.ok(ends > 0, 'the end of the run was tried');
       assert.strictEqual(pidIn(path.join(lock, 'pid')), holder.pid, 'the lock is kept, still holding the supervisor');
@@ -374,8 +386,8 @@ describe('run-lock.js askEnd', () => {
       `fs.copyFileSync(${jsPath(path.join(lock, 'end'))}, ${jsPath(asked)}); fs.rmSync(${jsPath(lock)}, { recursive: true });`);
     try {
       fs.writeFileSync(path.join(lock, 'pid'), `${holder.pid}\n`);
-      // A wait far past the shared deadline, so only the drop answers in time.
-      const answer = await underEndWait(600, () => askEnd(lock, holder.pid));
+      // A wait far past the shared timeout, so only the drop answers in time.
+      const answer = await underEndWait(600000, () => askEnd(lock, holder.pid));
       assert.strictEqual(answer, 0, 'the lock no longer holds the pid, so 0');
       assert.ok(fs.existsSync(asked) && !fs.existsSync(lock), 'the request was written, then the lock dropped');
       assert.strictEqual(alive(holder.pid), true, 'the pid itself still lives');
@@ -398,7 +410,7 @@ describe('runs.js run under a supervisor already', () => {
       'process.exit(3);',
     ].join('\n');
     const job = runJob(dir, script);
-    const { res, answers } = runUnder(job, { env: envOf({ WORKKIT_SUPERVISED: '1', WK_RUN_LOCK: enclosing }) });
+    const { res, answers } = runUnder(job, { env: envOf({ WORKKIT_SUPERVISED: '1', WORKKIT_RUN_LOCK: enclosing }) });
     assert.strictEqual(res.status, 3, `the command's own code, output: ${res.output}`);
     assert.ok(res.stdout.includes('in the foreground'), `on stdout, got: ${JSON.stringify(res.stdout)}`);
     assert.ok(read(job.log).includes('in the foreground'), `in the log, got: ${JSON.stringify(read(job.log))}`);
@@ -412,7 +424,7 @@ describe('runs.js run under a supervisor already', () => {
     const lock = handLock(path.join(dir, 'lock'), { claim: claimNaming('enc'), 'id.enc': '', pid: `${process.pid}\n` });
     const job = runJob(dir, "console.log('bare line'); process.exit(3);", { lock });
     fs.writeFileSync(job.log, 'the enclosing run\'s line\n');
-    const { res } = runUnder(job, { env: envOf({ WORKKIT_SUPERVISED: '1', WK_RUN_LOCK: lock }) });
+    const { res } = runUnder(job, { env: envOf({ WORKKIT_SUPERVISED: '1', WORKKIT_RUN_LOCK: lock }) });
     assert.strictEqual(res.status, 3, `the command's own code, output: ${res.output}`);
     assert.ok(res.stdout.includes('bare line'), `on stdout, got: ${JSON.stringify(res.stdout)}`);
     assert.strictEqual(read(job.log), 'the enclosing run\'s line\n', 'the enclosing run\'s log as it was: its stdout is that log already');
@@ -426,12 +438,12 @@ describe('runs.js run under a supervisor already', () => {
     const lock = path.join(dir, 'lock');
     const pidFile = path.join(dir, 'cmd.pid');
     // The command ends on its own INT, with 7.
-    const env = envOf({ WORKKIT_SUPERVISED: '1', WK_RUN_LOCK: path.join(dir, 'enclosing-lock') });
+    const env = envOf({ WORKKIT_SUPERVISED: '1', WORKKIT_RUN_LOCK: path.join(dir, 'enclosing-lock') });
     const caller = startRun(runJob(dir, `process.on('SIGINT', () => process.exit(7));\n${silent(pidFile)}`), { env, detached: true });
     try {
       await pidOf(t, pidFile);
       process.kill(-caller.pid, 'SIGINT');
-      await t.waitFor(() => assert.ok(ended(caller.child), `the call never returned after the INT, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(caller.child), `the call never returned after the INT, output: ${caller.output()}`), { timeout: SPAWN_TIMEOUT });
       await caller.done;
       assert.strictEqual(caller.child.exitCode, 7, `the command's own code, output: ${caller.output()}`);
       assert.strictEqual(caller.answers() && caller.answers().code, 7, `run resolved the code, got: ${JSON.stringify(caller.answers())}`);
@@ -456,7 +468,7 @@ describe('runs.js run: a view whose reader goes away', () => {
     const viewer = startRun(runJob(dir, linesUntil(path.join(dir, 'cmd.pid'), path.join(dir, 'stop'), 5)), { env });
     const supervisor = await pidOf(t, path.join(lock, 'pid'));
     const cmd = await pidOf(t, path.join(dir, 'cmd.pid'));
-    await t.waitFor(() => assert.ok(viewer.stdout().includes('a line'), `the view never showed a line, output: ${viewer.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(viewer.stdout().includes('a line'), `the view never showed a line, output: ${viewer.output()}`), { timeout: SPAWN_TIMEOUT });
     viewer.child.stdout.destroy();
     return { lock, viewer, cmd, supervisor };
   };
@@ -467,7 +479,7 @@ describe('runs.js run: a view whose reader goes away', () => {
     try {
       gone = await viewGone(t, dir, envOf(COLOR_ON));
       const { lock, viewer, cmd, supervisor } = gone;
-      await t.waitFor(() => assert.ok(ended(viewer.child), `the call never ended once its view was gone, stderr: ${viewer.stderr()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(viewer.child), `the call never ended once its view was gone, stderr: ${viewer.stderr()}`), { timeout: SPAWN_TIMEOUT });
       await viewer.done;
       assert.strictEqual(viewer.child.exitCode, 1, `exit 1, stderr: ${viewer.stderr()}`);
       assert.ok(viewer.stderr().includes('detach: the painted view of the run ended'), `the view's line, stderr: ${viewer.stderr()}`);
@@ -490,7 +502,7 @@ describe('runs.js run: a view whose reader goes away', () => {
       const { lock, viewer } = gone;
       await assert.rejects(t.waitFor(() => assert.ok(ended(viewer.child)), { interval: 1, timeout: 1000 }), waitTimedOut, `the call ended with its reader, stderr: ${viewer.stderr()}`);
       fs.writeFileSync(path.join(dir, 'stop'), '');
-      await t.waitFor(() => assert.ok(ended(viewer.child), `the call never returned, stderr: ${viewer.stderr()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(viewer.child), `the call never returned, stderr: ${viewer.stderr()}`), { timeout: SPAWN_TIMEOUT });
       await viewer.done;
       assert.strictEqual(viewer.child.exitCode, 5, `the run's own code, stderr: ${viewer.stderr()}`);
       assert.strictEqual(holding(lock), null, 'the lock was dropped');
@@ -520,7 +532,7 @@ describe('runs.js run: the supervisor\'s parent', () => {
       assert.strictEqual(parent > 0, true, `ps read the supervisor's parent, got: ${ps.output}`);
       assert.notStrictEqual(parent, caller.pid, `the supervisor ${supervisor}'s parent is not the call ${caller.pid}`);
       fs.writeFileSync(go, '');
-      await t.waitFor(() => assert.ok(ended(caller.child), `the call never returned, output: ${caller.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(caller.child), `the call never returned, output: ${caller.output()}`), { timeout: SPAWN_TIMEOUT });
       await caller.done;
       assert.strictEqual(caller.child.exitCode, 0, `the run's own code, output: ${caller.output()}`);
     } finally {
@@ -557,7 +569,7 @@ describe('run-lock.js: the owner\'s drop and the end of a run', () => {
     try {
       command = await pidOf(t, pidFile);
       await endRun(supervisor);
-      await t.waitFor(() => assert.ok(!alive(command) && !alive(supervisor), `the command (pid ${command}) or the supervisor (pid ${supervisor}) outlived endRun`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(command) && !alive(supervisor), `the command (pid ${command}) or the supervisor (pid ${supervisor}) outlived endRun`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(command, supervisor);
     }

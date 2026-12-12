@@ -18,9 +18,9 @@ const PKG = { name: 'widget', version: '1.2.3', private: false, files: ['dist'] 
 // The release commit's subject, as the commit-msg hook hands it over.
 const RELEASE = 'chore(release): 1.2.3';
 
-// The line every bounce ends on names HOOK_DISABLE=1 as the override, and the
+// The line every bounce ends on names WORKKIT_HOOKS_OFF=1 as the override, and the
 // retired loader nowhere.
-const isOverride = (line) => typeof line === 'string' && line.includes('HOOK_DISABLE=1') && !/loader/i.test(line);
+const isOverride = (line) => typeof line === 'string' && line.includes('WORKKIT_HOOKS_OFF=1') && !/loader/i.test(line);
 // A bounce's lines above its override line, byte for byte the HEAD hook's.
 const TAKEN = (what, ...hits) => hits.map((hit) => `release-taken: BLOCKED ${what}: ${hit}`).join('\n');
 

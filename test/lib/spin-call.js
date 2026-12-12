@@ -10,7 +10,7 @@ const path = require('path');
 const { stripVTControlCharacters } = require('util');
 const assert = require('node:assert/strict');
 const {
-  start, mkTmp, SPAWN_DEADLINE,
+  start, mkTmp, SPAWN_TIMEOUT,
 } = require('./harness');
 const { jsPath, RUN_JS } = require('./platform');
 const { escapeRegex } = require('../../workflow/lib/regex');
@@ -98,7 +98,7 @@ const readOr = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 
 const spinArgs = (mode, dir) => {
   const release = path.join(dir, 'release');
   const answers = path.join(dir, 'answers.json');
-  return { args: ['-e', DRIVER, mode, HOLD, release, String(SPAWN_DEADLINE), answers], release, answers };
+  return { args: ['-e', DRIVER, mode, HOLD, release, String(SPAWN_TIMEOUT), answers], release, answers };
 };
 
 /**
@@ -107,7 +107,7 @@ const spinArgs = (mode, dir) => {
  * promise settles once the held call ends; `value: <value>` or `caught: <message>` on stderr), `throws` (the run throws; `caught: <message>` on stderr) or `answer` (what spin
  * handed back, written to a file). With <frames>, the call holds until that many frames reached the stream
  * they are watched on, then is released; with none it is released before the start. <terminal> is a file
- * the logger's terminal device stands in for: WK_COMMAND_TERMINAL names it, and the frames are watched there.
+ * the logger's terminal device stands in for: WORKKIT_COMMAND_TERMINAL names it, and the frames are watched there.
  * @param {object} t the case's context, whose waitFor waits
  * @param {string} mode
  * @param {{env: object, frames?: number, terminal?: string}} opts
@@ -117,11 +117,11 @@ const driveSpin = async (t, mode, { env, frames = 0, terminal = null }) => {
   const dir = mkTmp('spin-call-');
   const { args, release, answers } = spinArgs(mode, dir);
   if (!frames) fs.writeFileSync(release, '');
-  const call = start(process.execPath, args, { env: terminal ? { ...env, WK_COMMAND_TERMINAL: terminal } : env });
+  const call = start(process.execPath, args, { env: terminal ? { ...env, WORKKIT_COMMAND_TERMINAL: terminal } : env });
   const watched = () => (terminal ? readOr(terminal) : call.stderr());
   if (frames) {
     try {
-      await t.waitFor(() => assert.ok(framesIn(watched()).length >= frames, `${frames} frames drawn, got: ${JSON.stringify(watched())}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(framesIn(watched()).length >= frames, `${frames} frames drawn, got: ${JSON.stringify(watched())}`), { timeout: SPAWN_TIMEOUT });
     } finally {
       fs.writeFileSync(release, '');
     }
@@ -137,9 +137,9 @@ const driveSpin = async (t, mode, { env, frames = 0, terminal = null }) => {
   };
 };
 
-// The poll's message, and the seconds between its checks: longer than any case waits, so only a key moves it.
+// The poll's message, and the ms between its checks: longer than any case waits, so only a key moves it.
 const POLL_MESSAGE = 'Waiting for the categories';
-const POLL_SECONDS = 30;
+const POLL_INTERVAL = 30000;
 
 // A caller of the poll on the process's own streams: its check fails once, then passes; its answer goes on stderr.
 const POLLER = [
@@ -149,35 +149,52 @@ const POLLER = [
   '  .then((answer) => { process.stderr.write(`answer: ${answer}\\n`); });',
 ].join('\n');
 
+/**
+ * A wall clock that stands still, one second further on once <tick> exists, as the `env` a node preloads it by. The
+ * thread that draws the frames loads it too, so a frame hangs on the case alone, never on how late the thread started.
+ */
+const steppedClock = (dir) => {
+  const tick = path.join(dir, 'tick');
+  const preload = path.join(dir, 'clock.js');
+  fs.writeFileSync(preload, `Date.now = () => (require('fs').existsSync(${jsPath(tick)}) ? 1001000 : 1000000);\n`);
+  return { tick, env: { NODE_OPTIONS: `--require ${jsPath(preload)}` } };
+};
+
 /** The seconds a countdown frame shows. */
 const secondsOf = (frame) => Number(stripVTControlCharacters(frame).match(/\((\d+)s\)$/)[1]);
 
 /**
- * The poll in a node of its own under <env>, its stdin a pipe kept open: once its countdown drew <frames> frames
- * showing at least <counts> different seconds, <key> is typed; once it answered, the stdin is closed. <terminal>
- * is a file standing in for the logger's terminal device, as driveSpin's: WK_COMMAND_TERMINAL names it, and the
- * frames are watched there.
+ * The poll in a node of its own under <env>, <interval> ms between its checks, its stdin a pipe kept open: once its
+ * countdown drew <frames> frames showing at least <counts> different seconds, <key> is typed; once it answered, the
+ * stdin is closed. <terminal> is a file standing in for the logger's terminal device, as driveSpin's:
+ * WORKKIT_COMMAND_TERMINAL names it, and the frames are watched there. <stepped> runs it on steppedClock's clock,
+ * which steps its one second once the first frame drew.
  * @param {object} t the case's context, whose waitFor waits
  * @param {string} key
- * @param {{env: object, frames?: number, counts?: number, terminal?: string}} opts
+ * @param {{env: object, frames?: number, counts?: number, terminal?: string, interval?: number, stepped?: boolean}} opts
  * @returns {Promise<{status: ?number, timedOut: boolean, stderr: string, frames: string[], drawn: string}>}
  *   `frames` the countdown's, `drawn` what reached the <terminal> file
  */
 const drivePoll = async (t, key, {
-  env, frames = 1, counts = 1, terminal = null,
+  env, frames = 1, counts = 1, terminal = null, interval = POLL_INTERVAL, stepped = false,
 }) => {
-  const call = start(process.execPath, ['-e', POLLER, String(POLL_SECONDS)], {
-    env: terminal ? { ...env, WK_COMMAND_TERMINAL: terminal } : env, stdin: 'open',
+  const clock = stepped ? steppedClock(mkTmp('poll-clock-')) : null;
+  const call = start(process.execPath, ['-e', POLLER, String(interval)], {
+    env: { ...env, ...(terminal ? { WORKKIT_COMMAND_TERMINAL: terminal } : {}), ...clock?.env }, stdin: 'open',
   });
   const watched = () => (terminal ? readOr(terminal) : call.stderr());
   const drawn = () => framesIn(watched(), `${POLL_MESSAGE}...`);
   try {
+    if (clock) {
+      await t.waitFor(() => assert.ok(drawn().length > 0, `a first frame drawn, got: ${JSON.stringify(watched())}`), { timeout: SPAWN_TIMEOUT });
+      fs.writeFileSync(clock.tick, '');
+    }
     await t.waitFor(() => assert.ok(
       drawn().length >= frames && new Set(drawn().map(secondsOf)).size >= counts,
       `${frames} frames over ${counts} seconds drawn, got: ${JSON.stringify(watched())}`,
-    ), { timeout: SPAWN_DEADLINE });
+    ), { timeout: SPAWN_TIMEOUT });
     call.child.stdin.write(key);
-    await t.waitFor(() => assert.ok(call.stderr().includes('answer: '), `the poll answered, got: ${JSON.stringify(call.stderr())}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(call.stderr().includes('answer: '), `the poll answered, got: ${JSON.stringify(call.stderr())}`), { timeout: SPAWN_TIMEOUT });
   } finally {
     call.child.stdin.end();
   }
@@ -188,5 +205,5 @@ const drivePoll = async (t, key, {
 };
 
 module.exports = {
-  driveSpin, spinArgs, framesIn, drivePoll, secondsOf, MESSAGE, FRAMES, CLEAR, ANSWER, POLL_MESSAGE, POLL_SECONDS,
+  driveSpin, spinArgs, framesIn, drivePoll, secondsOf, MESSAGE, FRAMES, CLEAR, ANSWER, POLL_MESSAGE, POLL_INTERVAL,
 };

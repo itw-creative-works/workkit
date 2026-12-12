@@ -24,7 +24,7 @@ const { snapshotHome } = require('../../hooks/mods/snapshot.js');
 // The tries of a worktree add, a second apart: another add or prune racing on
 // the repo's worktree list fails one.
 const ADD_TRIES = 3;
-const ADD_WAIT_S = 1;
+const ADD_WAIT_MS = 1000;
 
 /** git in `root`; its status and its output as text. */
 const git = (root, args) => gitIn(root, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -280,7 +280,7 @@ const worktreeAdd = (root, dest) => {
   for (let tried = 1; tried <= ADD_TRIES; tried += 1) {
     res = git(root, ['worktree', 'add', '-q', '--no-checkout', '--detach', dest, 'HEAD']);
     if (res.status === 0) return;
-    if (tried < ADD_TRIES) pause(ADD_WAIT_S);
+    if (tried < ADD_TRIES) pause(ADD_WAIT_MS);
   }
   throw new Error(`${res.stdout}${res.stderr}`.trim());
 };

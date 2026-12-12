@@ -7,7 +7,7 @@ const fs = require('fs');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE, start,
+  describe, test, mkTmp, SPAWN_TIMEOUT, start,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, gitPath, joinPath, execFileSync,
@@ -22,8 +22,8 @@ const { mkOriginRepo } = require('../../lib/git-repo');
 const healEnv = (claude) => ({
   ...process.env,
   PATH: joinPath(SYSTEM_PATH, NODE_DIR),
-  WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'wh'),
-  WORKFLOW_CLAUDE_HOME: claude,
+  WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'wh'),
+  WORKKIT_CLAUDE_HOME: claude,
 });
 
 describe("standards.js: the engine's address", () => {
@@ -109,12 +109,12 @@ describe("standards.js: the engine's address", () => {
     const { claude } = claudeHomeWith();
     const icacls = path.join(process.env.SystemRoot, 'System32', 'icacls.exe');
     const everyone = '*S-1-1-0';
-    execFileSync(icacls, [claude, '/deny', `${everyone}:(WD,AD)`], { timeout: SPAWN_DEADLINE });
+    execFileSync(icacls, [claude, '/deny', `${everyone}:(WD,AD)`], { timeout: SPAWN_TIMEOUT });
     let res;
     try {
       res = runScript(repo, { claudeHome: claude });
     } finally {
-      execFileSync(icacls, [claude, '/remove:d', everyone], { timeout: SPAWN_DEADLINE });
+      execFileSync(icacls, [claude, '/remove:d', everyone], { timeout: SPAWN_TIMEOUT });
     }
     assert.strictEqual(res.code, 0, `the heal carries on: ${res.output}`);
     assert.strictEqual(fs.lstatSync(path.join(claude, 'workkit'), { throwIfNoEntry: false }), undefined, 'no link and no copy at the address');
@@ -300,8 +300,8 @@ describe("standards.js: the engine's address", () => {
   // The session-start hook asks the engine itself, with no repo: yes or no on stdout.
   const inCacheFrom = (workflowDir, claude) => heal(['--in-cache'], {
     ...process.env,
-    WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'wh'),
-    WORKFLOW_CLAUDE_HOME: claude,
+    WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'wh'),
+    WORKKIT_CLAUDE_HOME: claude,
   }, { engine: path.join(workflowDir, 'standards.js'), cwd: mkTmp('wf-std-') });
 
   test('--in-cache: a copy in the plugin cache answers yes, this checkout no', () => {
@@ -322,8 +322,8 @@ describe("standards.js: the engine's address", () => {
     const scratch = mkTmp('wf-std-');
     const res = heal(['--git-hooks', repo], {
       ...process.env,
-      WORKFLOW_HOME: path.join(scratch, 'wh'),
-      WORKFLOW_CLAUDE_HOME: path.join(scratch, 'claude'),
+      WORKKIT_USER_DIR: path.join(scratch, 'wh'),
+      WORKKIT_CLAUDE_HOME: path.join(scratch, 'claude'),
     }, { engine: path.join(copy, 'standards.js') });
     assert.strictEqual(res.status, 0, `the step runs: ${res.stderr}`);
     const hooksPath = spawnSync('git', ['config', '--local', '--get', 'core.hooksPath'], { cwd: repo, encoding: 'utf8' }).stdout.trim();

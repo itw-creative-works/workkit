@@ -4,15 +4,13 @@
 
 const path = require('path');
 const assert = require('node:assert/strict');
-const {
-  describe, test, SPAWN_DEADLINE, waitTimedOut,
-} = require('../../lib/harness');
+const { describe, test } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const {
   basePathWithout, joinPath, NODE_DIR, removeStubTool,
 } = require('../../lib/platform');
 const {
-  cleanup, mkWorld, runHomeSteps, runHomeStepsHeld, startHomeStepsHeld,
+  cleanup, mkWorld, runHomeSteps, runHomeStepsStopped, runHomeStepsHeld,
 } = require('./helpers');
 const { ENABLE_REFUSED } = require('./home-answers');
 
@@ -69,7 +67,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     world.installOpener({ makes: ['General', 'Daily', 'Weekly', 'Monthly', 'Brief'], afterReads: 1 });
     // An interval no run outlasts, and the pipe closes right after the Enter:
     // the only second check this run can make is the one the Enter asked for.
-    world.env.WORKKIT_HOME_POLL_INTERVAL = '600';
+    world.env.WORKKIT_HOME_POLL_INTERVAL = '600000';
     const { code, out } = atTerminal(world, '\n\n');
     assert.strictEqual(code, 0, 'exit 0');
     assert.strictEqual(categoriesCalls(world), 4, `enable, the step's own read, the poll's first check, then the one Enter asked for: ${categoriesCalls(world)} reads`);
@@ -83,7 +81,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     world.installOpener({ makes: ['General', 'Daily', 'Weekly', 'Monthly', 'Brief'], afterReads: 1 });
     // The stdin stays open past the poll, so the check that passes is the
     // interval's: no key and no close ever comes.
-    world.env.WORKKIT_HOME_POLL_INTERVAL = '1';
+    world.env.WORKKIT_HOME_POLL_INTERVAL = '1000';
     const { code, out } = await runHomeStepsHeld(world, DISCUSSIONS, { input: '\n' });
     assert.strictEqual(code, 0, 'exit 0');
     assert.match(out, /✓.*categories are there/, `the interval's own check passed, got: ${out}`);
@@ -91,17 +89,16 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     cleanup(world.root);
   });
 
-  test('an interval that is no number above 0 is the default five seconds: no second check comes at once', async (t) => {
+  test('WORKKIT_HOME_POLL_INTERVAL=abc: the poll never starts, and the refusal line names the variable', () => {
     const world = mkWorld({ login: 'owner', discussionsOn: true, categories: ['General'] });
     world.installOpener({ makes: ['General', 'Daily', 'Weekly', 'Monthly', 'Brief'], afterReads: 1 });
     world.env.WORKKIT_HOME_POLL_INTERVAL = 'abc';
-    const { call } = startHomeStepsHeld(world, DISCUSSIONS, { input: '\n' });
-    t.after(async () => {
-      await call.end('SIGKILL');
-      cleanup(world.root);
-    });
-    await t.waitFor(() => assert.ok(categoriesCalls(world) >= 3, `the poll's first check came: ${call.output()}`), { timeout: SPAWN_DEADLINE });
-    await assert.rejects(t.waitFor(() => assert.ok(categoriesCalls(world) >= 4), { interval: 1, timeout: 500 }), waitTimedOut, `the next check waits out the default: ${categoriesCalls(world)} reads`);
+    const { status, out } = runHomeStepsStopped(world, DISCUSSIONS, { input: '\n', terminal: true });
+    assert.strictEqual(status, 1, `the steps stop, exit 1, got: ${out}`);
+    assert.ok(out.includes('WORKKIT_HOME_POLL_INTERVAL must be a positive whole number of milliseconds, got abc'), `the refusal line, got: ${out}`);
+    assert.doesNotMatch(out, /Waiting for the categories/, `no wait began, got: ${out}`);
+    assert.ok(categoriesCalls(world) < 3, `the poll never checked: ${categoriesCalls(world)} reads`);
+    cleanup(world.root);
   });
 
   test('s skips the poll and keeps the pointer; the pipe closing counts as a skip too (#244)', () => {

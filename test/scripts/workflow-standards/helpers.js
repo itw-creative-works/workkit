@@ -150,12 +150,12 @@ const within = (folder, own) => {
 const seededEnv = (env) => {
   const scratch = mkTmp('wf-std-');
   const seeded = {
-    WORKFLOW_HOME: path.join(scratch, 'workflow-home'),
-    WORKFLOW_CLAUDE_HOME: path.join(scratch, 'claude-home'),
+    WORKKIT_USER_DIR: path.join(scratch, 'workflow-home'),
+    WORKKIT_CLAUDE_HOME: path.join(scratch, 'claude-home'),
     ...env,
   };
   const home = (IS_WINDOWS ? seeded.USERPROFILE : seeded.HOME) || os.homedir();
-  for (const folder of [seeded.WORKFLOW_HOME || path.join(home, '.workkit'), seeded.WORKFLOW_CLAUDE_HOME || path.join(home, '.claude')]) {
+  for (const folder of [seeded.WORKKIT_USER_DIR || path.join(home, '.workkit'), seeded.WORKKIT_CLAUDE_HOME || path.join(home, '.claude')]) {
     const own = MACHINE_FOLDERS.find((machine) => within(folder, machine));
     if (own) throw new Error(`a kit program this case starts would reach this machine's own ${own} (as ${folder}); give the case a folder of its own`);
   }
@@ -172,7 +172,7 @@ const seededEnv = (env) => {
 const heal = (args, env, { engine = SCRIPT, cwd, preload } = {}) => run(process.execPath,
   [...(preload ? ['-r', preload] : []), engine, ...args], { env: seededEnv(env), cwd });
 
-// `pathPrefix: null` runs with no gh on PATH (the offline machine). WORKFLOW_HOME
+// `pathPrefix: null` runs with no gh on PATH (the offline machine). WORKKIT_USER_DIR
 // and the claude home are always throwaway directories.
 const runScript = (repoDir, {
   pathPrefix, args = [], workflowHome, claudeHome, hooksDir, env = {},
@@ -186,11 +186,11 @@ const runScript = (repoDir, {
     PATH: pathPrefix ? joinPath(pathPrefix, basePath) : basePath,
     // Unset means the real hook layer beside the engine, which is what most
     // of this suite runs against; the self-check tests point at a fixture.
-    ...(hooksDir ? { WORKFLOW_HOOKS_DIR: hooksDir } : {}),
-    WORKFLOW_HOME: workflowHome || path.join(mkTmp('wf-std-'), 'workflow-home'),
-    // Same rule as WORKFLOW_HOME for the engine's address symlink: the step
+    ...(hooksDir ? { WORKKIT_HOOKS_DIR: hooksDir } : {}),
+    WORKKIT_USER_DIR: workflowHome || path.join(mkTmp('wf-std-'), 'workflow-home'),
+    // Same rule as WORKKIT_USER_DIR for the engine's address symlink: the step
     // that maintains ~/.claude/workkit must never reach the real ~/.claude.
-    WORKFLOW_CLAUDE_HOME: claudeHome || path.join(mkTmp('wf-std-'), 'claude-home'),
+    WORKKIT_CLAUDE_HOME: claudeHome || path.join(mkTmp('wf-std-'), 'claude-home'),
     // Last, so a case's own keys win over the environment this suite inherited.
     ...env,
   });

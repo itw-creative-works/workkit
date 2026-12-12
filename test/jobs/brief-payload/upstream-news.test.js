@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { savedEnv } = require('../../lib/under-env');
 const {
   SCRIPT, writeBriefMarks, INSTRUCTION, parseStatsMark, CC_CHANGELOG, cleanup, mkNewsWorld,
@@ -17,7 +17,7 @@ describe('jobs/brief-payload: the upstream news', () => {
     // The cursor is a line in the latest published brief, so the
     // world here is an empty board and a scratch mark file, never the network.
     const world = mkNewsWorld();
-    const first = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env });
+    const first = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env: world.env });
     assert.strictEqual(first.status, 0, `exit 0, stderr: ${first.stderr}`);
     // Past the instruction, which names the block it is explaining.
     assert.doesNotMatch(first.stdout.slice(INSTRUCTION.length), /--- CC NEWS ---/, 'the first morning does not dump the history');
@@ -27,7 +27,7 @@ describe('jobs/brief-payload: the upstream news', () => {
     // above it upstream.
     world.publish('2.1.219');
     fs.writeFileSync(world.ccFile, `# Changelog\n\n## 2.1.220\n\n- Added a \`DirectoryAdded\` hook\n- Bug fixes\n${CC_CHANGELOG}`);
-    const second = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env });
+    const second = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env: world.env });
     assert.strictEqual(second.status, 0, `exit 0, stderr: ${second.stderr}`);
     assert.match(second.stdout.slice(INSTRUCTION.length), /--- CC NEWS ---/, 'the new release is flagged');
     assert.match(second.stdout, /\[hooks\]\n2\.1\.220: Added a `DirectoryAdded` hook/, 'with the entry under its topic');
@@ -40,7 +40,7 @@ describe('jobs/brief-payload: the upstream news', () => {
     // The runner appends this file verbatim under the digest, so
     // both lines the published brief is meant to carry leave together.
     const world = mkNewsWorld();
-    const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env });
+    const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env: world.env });
     assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const lines = world.mark().trim().split('\n');
     assert.strictEqual(lines.length, 2, `two lines, got: ${world.mark()}`);
@@ -55,7 +55,7 @@ describe('jobs/brief-payload: the upstream news', () => {
     // cursor, and the day's numbers are not the news's to take with it.
     const world = mkNewsWorld();
     const env = { ...world.env, WORKKIT_CC_CHANGELOG: 'file:///nowhere/at/all.md' };
-    const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
+    const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env });
     assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const lines = world.mark().trim().split('\n');
     assert.strictEqual(lines.length, 1, `one line, got: ${world.mark()}`);
@@ -88,7 +88,7 @@ describe('jobs/brief-payload: the upstream news', () => {
     const world = mkNewsWorld();
     const env = { ...world.env };
     delete env.WORKKIT_BRIEF_MARK_FILE;
-    const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
+    const res = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env });
     assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     assert.ok(res.stdout.startsWith(INSTRUCTION), 'the payload printed');
     cleanup(world.home);

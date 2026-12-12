@@ -1,6 +1,6 @@
 // Tests for .github/scripts/release-push.js, the CI scope step's answer, started with
 // Node at the root of a scratch repo with no jq on PATH, the event and its before
-// handed in GITHUB_EVENT_NAME and BEFORE. It appends to the file GITHUB_OUTPUT names:
+// handed in GITHUB_EVENT_NAME and WORKKIT_BEFORE_SHA. It appends to the file GITHUB_OUTPUT names:
 // a push that only stamps a release `run=false`; any other event, any other push, or a
 // before it cannot read, `run=true`. A before the shallow CI clone lacks is fetched from origin first.
 
@@ -9,7 +9,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { spawnSync, basePathWithout } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
@@ -91,10 +91,10 @@ const run = (w, { event = 'push', before, cwd = w.repo } = {}) => {
   const res = spawnSync(process.execPath, [SCRIPT], {
     cwd,
     env: {
-      ...w.env, PATH: noJqPath(), GITHUB_EVENT_NAME: event, BEFORE: before, GITHUB_OUTPUT: file,
+      ...w.env, PATH: noJqPath(), GITHUB_EVENT_NAME: event, WORKKIT_BEFORE_SHA: before, GITHUB_OUTPUT: file,
     },
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   return { code: res.status, stderr: res.stderr || '', output: fs.readFileSync(file, 'utf8') };
 };
@@ -284,7 +284,7 @@ describe('release-push.js: no output file', () => {
     const { w, before } = mkWorld();
     push(w, STAMP);
     const res = spawnSync(process.execPath, [SCRIPT], {
-      cwd: w.repo, env: { ...w.env, PATH: noJqPath(), GITHUB_EVENT_NAME: 'push', BEFORE: before }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      cwd: w.repo, env: { ...w.env, PATH: noJqPath(), GITHUB_EVENT_NAME: 'push', WORKKIT_BEFORE_SHA: before }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     const all = `${res.stdout || ''}${res.stderr || ''}`;
     assert.strictEqual(res.status, 1, `exit code, got: ${all}`);

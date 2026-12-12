@@ -1,8 +1,8 @@
 // Tests for packages/core/test/lib/spawn.js through the one entry: run() keeps both streams and the exit, start()
 // streams while its child runs and end() ends its group, climbing INT, TERM, KILL only while the child lives, its
 // stdin carries the input given, else is empty, or with stdin 'open' stays open until the case ends it (any other
-// stdin value throws), a deadline ends a child that never exits, and endTree() ends a group, refuses a pid that is
-// not a positive integer and throws on a signal the system refuses; on its Windows arm, reached through its seams,
+// stdin value throws), a timeout ends a child that never exits, an option neither takes throws before any child
+// starts, and endTree() ends a group, refuses a pid that is not a positive integer and throws on a signal the system refuses; on its Windows arm, reached through its seams,
 // it runs taskkill from System32 and throws when that cannot start or SystemRoot is unset. alive() is false for any
 // pid but a positive integer and for one that ended uncollected, groupLives() for a group whose every member did, or whose last member is collected while it is read.
 // And the error for a target that survives SIGKILL names each group member groupMembers saw (survivedText).
@@ -13,7 +13,7 @@ const { spawn } = require('child_process');
 const assert = require('node:assert/strict');
 const {
   describe, test,
-  run, start, endTree, alive, groupLives, readPid, mkTmp, SPAWN_DEADLINE, waitTimedOut,
+  run, start, endTree, alive, groupLives, readPid, mkTmp, SPAWN_TIMEOUT, waitTimedOut,
 } = require('./lib/harness');
 const { IS_WINDOWS, BASH, NO_RC, RUN_JS, recordingRun, withKill, signalsRefused, samePath } = require('./lib/platform');
 const { savedEnv } = require('./lib/under-env');
@@ -76,6 +76,9 @@ const UNTIL_ZOMBIE = `
 // Exits 0 at once, on its own.
 const EXITS_0 = 'process.exit(0);';
 
+// Leaves a mark at `file` the moment it starts, then exits 0.
+const MARKS = (file) => `require("fs").writeFileSync(${JSON.stringify(file)}, "");`;
+
 // Exits 4 at once, on its own.
 const EXITS = 'process.exit(4);';
 
@@ -94,17 +97,17 @@ const WAITS_ON_STDIN = 'process.stdout.write("ready\\n"); process.stdin.resume()
 // More than a pipe buffer holds, so a child that never reads leaves a write pending.
 const BIG_INPUT = 'x'.repeat(1 << 20);
 
-// A bound short enough that only a deadline can end the child first.
+// A bound short enough that only a timeout can end the child first.
 const SHORT = 300;
 
 // How late the late KILL lands: past one rung's grace, well inside the wait after KILL.
 const LATE = 2500;
 
-// What `promise` resolved to within the shared deadline, waited on through the case's context `t`.
+// What `promise` resolved to within the shared timeout, waited on through the case's context `t`.
 const settle = async (t, promise) => {
   let value;
   promise.then((v) => { value = v; });
-  await t.waitFor(() => assert.notStrictEqual(value, undefined, 'the promise resolved'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.notStrictEqual(value, undefined, 'the promise resolved'), { timeout: SPAWN_TIMEOUT });
   return value;
 };
 
@@ -126,16 +129,22 @@ const endAll = (...pids) => {
 };
 
 describe('spawn: run()', () => {
-  test('run keeps both streams, stdout then stderr, and the status; a child past its deadline comes back timedOut with a signal', () => {
+  test('run keeps both streams, stdout then stderr, and the status; a child past its timeout comes back timedOut with a signal', () => {
     const done = run(process.execPath, ['-e', BOTH]);
     assert.strictEqual(done.stdout, 'to stdout\n', 'stdout alone');
     assert.strictEqual(done.stderr, 'to stderr\n', 'stderr alone');
     assert.strictEqual(done.output, 'to stdout\nto stderr\n', 'output is stdout, then stderr');
     assert.strictEqual(done.status, 3, 'the exit status');
     assert.strictEqual(done.timedOut, false, 'an exit is no timeout');
-    const late = run(process.execPath, ['-e', FOREVER], { deadline: SHORT });
-    assert.strictEqual(late.timedOut, true, `the deadline ended it, got: ${JSON.stringify(late)}`);
+    const late = run(process.execPath, ['-e', FOREVER], { timeout: SHORT });
+    assert.strictEqual(late.timedOut, true, `the timeout ended it, got: ${JSON.stringify(late)}`);
     assert.ok(late.signal, `a signal is set, got: ${JSON.stringify(late)}`);
+  });
+
+  test('run with a deadline option throws, naming the options it takes, and starts no child', () => {
+    const mark = path.join(mkTmp('spawn-'), 'started');
+    assert.throws(() => run(process.execPath, ['-e', MARKS(mark)], { deadline: SHORT }), { message: 'run() takes cwd, env, input and timeout, not deadline' }, 'the throw names what run takes');
+    assert.strictEqual(fs.existsSync(mark), false, 'no child started');
   });
 
   test('run hands the test bash an argument holding single quotes and no space whole', () => {
@@ -156,7 +165,7 @@ describe('spawn: start()', () => {
     const dir = mkTmp('spawn-');
     const go = path.join(dir, 'go');
     const stepped = start(process.execPath, ['-e', STEPPED(go)]);
-    await t.waitFor(() => assert.ok(stepped.output().includes('first'), `the first line arrives while the child runs, got: ${stepped.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(stepped.output().includes('first'), `the first line arrives while the child runs, got: ${stepped.output()}`), { timeout: SPAWN_TIMEOUT });
     assert.ok(!stepped.output().includes('second') && alive(stepped.pid), 'the child is still running, the second line not yet written');
     fs.writeFileSync(go, '');
     const exit = await settle(t, stepped.done);
@@ -168,12 +177,12 @@ describe('spawn: start()', () => {
     const tree = start(process.execPath, ['-e', PARENT(pidFile)], { detached: true });
     let grand;
     try {
-      await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_TIMEOUT });
       grand = readPid(pidFile);
       assert.ok(alive(tree.pid) && alive(grand), 'child and grandchild both alive before end()');
       await tree.end();
       assert.ok(!alive(tree.pid), 'the child is gone once end() resolves');
-      await t.waitFor(() => assert.ok(!alive(grand), 'the grandchild is gone too'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(grand), 'the grandchild is gone too'), { timeout: SPAWN_TIMEOUT });
     } finally {
       endAll(tree.pid, grand);
     }
@@ -187,7 +196,7 @@ describe('spawn: start()', () => {
       const trapped = start(process.execPath, ['-e', TRAPS(record)]);
       const plain = start(process.execPath, ['-e', FOREVER]);
       try {
-        await t.waitFor(() => assert.ok(trapped.output().includes('ready'), `the trapping child set its traps, got: ${trapped.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(trapped.output().includes('ready'), `the trapping child set its traps, got: ${trapped.output()}`), { timeout: SPAWN_TIMEOUT });
         await trapped.end();
         assert.ok(!alive(trapped.pid), 'the trapping child is gone once end() resolves');
         const trappedExit = await settle(t, trapped.done);
@@ -274,8 +283,8 @@ describe('spawn: start()', () => {
     },
   );
 
-  test('the watchdog: a child that never exits is ended at its deadline and done reports timedOut', async (t) => {
-    const forever = start(process.execPath, ['-e', FOREVER], { deadline: SHORT });
+  test('the watchdog: a child that never exits is ended at its timeout and done reports timedOut', async (t) => {
+    const forever = start(process.execPath, ['-e', FOREVER], { timeout: SHORT });
     const exit = await settle(t, forever.done);
     assert.ok(exit, 'done resolved');
     assert.strictEqual(exit.timedOut, true, `done reports timedOut, got: ${JSON.stringify(exit)}`);
@@ -287,14 +296,14 @@ describe('spawn: start()', () => {
     const child = start(process.execPath, ['-e', LEAVES_STDOUT(pidFile)]);
     let grand;
     try {
-      await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_TIMEOUT });
       grand = readPid(pidFile);
       const exit = await settle(t, child.done);
       assert.ok(exit, 'done resolved');
       assert.strictEqual(exit.status, 0, 'the child\'s own exit status');
-      assert.strictEqual(exit.timedOut, false, `an exit before the deadline is no timeout, got: ${JSON.stringify(exit)}`);
+      assert.strictEqual(exit.timedOut, false, `an exit before the timeout is no timeout, got: ${JSON.stringify(exit)}`);
       assert.ok(alive(grand), 'the grandchild still holds the stdout pipe');
-      await t.waitFor(() => assert.strictEqual(child.output(), 'from the child\n', `output() holds what the child printed, got: ${JSON.stringify(child.output())}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.strictEqual(child.output(), 'from the child\n', `output() holds what the child printed, got: ${JSON.stringify(child.output())}`), { timeout: SPAWN_TIMEOUT });
     } finally {
       endAll(grand);
     }
@@ -311,7 +320,7 @@ describe('spawn: start()', () => {
     const child = start(process.execPath, ['-e', ECHOES]);
     const exit = await settle(t, child.done);
     assert.strictEqual(exit?.status, 0, `the child exited on its own, got: ${JSON.stringify(exit)}`);
-    assert.strictEqual(exit.timedOut, false, 'no deadline ended it');
+    assert.strictEqual(exit.timedOut, false, 'no timeout ended it');
     assert.strictEqual(child.stdout(), '', 'its stdin was empty');
   });
 
@@ -339,6 +348,12 @@ describe('spawn: start()', () => {
     },
   );
 
+  test('start with a deadline option throws, naming the options it takes, and starts no child', async (t) => {
+    const mark = path.join(mkTmp('spawn-'), 'started');
+    assert.throws(() => start(process.execPath, ['-e', MARKS(mark)], { deadline: SHORT }), { message: 'start() takes cwd, env, input, stdin, timeout and detached, not deadline' }, 'the throw names what start takes');
+    await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(mark)), { interval: 1, timeout: SHORT }), waitTimedOut, 'no child started');
+  });
+
   test('end() rejects a signal off the ladder before it sends anything', async () => {
     const child = start(process.execPath, ['-e', FOREVER]);
     try {
@@ -354,9 +369,9 @@ describe('spawn: start() with stdin open', () => {
   test('stdin open: a line written, a later one written, then stdin ended; both echo in order and done reports 0', async (t) => {
     const child = start(process.execPath, ['-e', ECHO_LINES], { stdin: 'open' });
     t.after(() => child.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_TIMEOUT });
     child.child.stdin.write('a\n');
-    await t.waitFor(() => assert.ok(child.stdout().includes('echo a'), `the first line came back, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(child.stdout().includes('echo a'), `the first line came back, got: ${child.output()}`), { timeout: SPAWN_TIMEOUT });
     child.child.stdin.write('b\n');
     child.child.stdin.end();
     const exit = await settle(t, child.done);
@@ -369,20 +384,20 @@ describe('spawn: start() with stdin open', () => {
     t.after(() => child.end('SIGKILL'));
     let exit;
     child.done.then((value) => { exit = value; });
-    await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(child.stdout().includes('ready'), `the child is ready, got: ${child.output()}`), { timeout: SPAWN_TIMEOUT });
     await assert.rejects(t.waitFor(() => assert.notStrictEqual(exit, undefined), { interval: 1, timeout: SHORT }), waitTimedOut, `done stayed pending while stdin is open, got: ${JSON.stringify(exit)}`);
     assert.strictEqual(alive(child.pid), true, 'the child is still running');
     child.child.stdin.end();
-    await t.waitFor(() => assert.notStrictEqual(exit, undefined, 'done resolved once stdin ended'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.notStrictEqual(exit, undefined, 'done resolved once stdin ended'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(exit.status, 0, `the child's own exit, got: ${JSON.stringify(exit)}`);
   });
 
   test('input with stdin open: the child reads the input, and a line written after it reaches the child too', async (t) => {
     const child = start(process.execPath, ['-e', ECHO_LINES], { input: 'x\n', stdin: 'open' });
     t.after(() => child.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(child.stdout().includes('echo x'), `the child read the input, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(child.stdout().includes('echo x'), `the child read the input, got: ${child.output()}`), { timeout: SPAWN_TIMEOUT });
     child.child.stdin.write('y\n');
-    await t.waitFor(() => assert.ok(child.stdout().includes('echo y'), `the later line reached the child, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(child.stdout().includes('echo y'), `the later line reached the child, got: ${child.output()}`), { timeout: SPAWN_TIMEOUT });
     child.child.stdin.end();
     const exit = await settle(t, child.done);
     assert.strictEqual(exit?.status, 0, `the child exited 0 once its stdin ended, got: ${JSON.stringify(exit)}`);
@@ -398,12 +413,12 @@ describe('spawn: start() with stdin open', () => {
     assert.strictEqual(exit?.status, 4, `the child's own exit status, got: ${JSON.stringify(exit)}`);
   });
 
-  test('stdin open, a child waiting on its stdin, and a short deadline: done reports timedOut and no exit 0 of the child\'s own, and the child is gone', async (t) => {
-    const child = start(process.execPath, ['-e', WAITS_ON_STDIN], { stdin: 'open', deadline: SHORT });
+  test('stdin open, a child waiting on its stdin, and a short timeout: done reports timedOut and no exit 0 of the child\'s own, and the child is gone', async (t) => {
+    const child = start(process.execPath, ['-e', WAITS_ON_STDIN], { stdin: 'open', timeout: SHORT });
     t.after(() => endAll(child.pid));
     const exit = await settle(t, child.done);
-    assert.strictEqual(exit?.timedOut, true, `the deadline ended it, got: ${JSON.stringify(exit)}`);
-    // A deadline that ended stdin instead would leave the child to exit 0.
+    assert.strictEqual(exit?.timedOut, true, `the timeout ended it, got: ${JSON.stringify(exit)}`);
+    // A timeout that ended stdin instead would leave the child to exit 0.
     // A signal leaves no status; the Windows tree end leaves status 1.
     assert.notStrictEqual(exit.status, 0, `the child did not exit 0 on its own, got: ${JSON.stringify(exit)}`);
     assert.strictEqual(alive(child.pid), false, 'the child is gone');
@@ -425,11 +440,11 @@ describe('spawn: endTree()', () => {
       const child = spawn(process.execPath, ['-e', PARENT(pidFile)], { detached: true, stdio: 'ignore' });
       let grand;
       try {
-        await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(fs.existsSync(pidFile), 'the child wrote its grandchild\'s pid'), { timeout: SPAWN_TIMEOUT });
         grand = readPid(pidFile);
         assert.ok(alive(child.pid) && alive(grand), 'child and grandchild both alive before endTree()');
         endTree(child.pid);
-        await t.waitFor(() => assert.ok(!alive(child.pid) && !alive(grand), 'endTree() ended the child and its grandchild'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!alive(child.pid) && !alive(grand), 'endTree() ended the child and its grandchild'), { timeout: SPAWN_TIMEOUT });
       } finally {
         endAll(child.pid, grand);
       }
@@ -509,7 +524,7 @@ describe('spawn: alive()', () => {
       const parent = startNeverCollects();
       try {
         const child = await childOf(t, parent);
-        await t.waitFor(() => assert.ok(!alive(child), `alive(${child}) turned false once the child ended`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!alive(child), `alive(${child}) turned false once the child ended`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
       } finally {
         await parent.end('SIGKILL');
@@ -526,7 +541,7 @@ describe('spawn: groupLives()', () => {
       const parent = startNeverCollects('set -m; ');
       try {
         const leader = await childOf(t, parent);
-        await t.waitFor(() => assert.ok(!groupLives(leader), `groupLives(${leader}) turned false once its member ended`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!groupLives(leader), `groupLives(${leader}) turned false once its member ended`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
       } finally {
         await parent.end('SIGKILL');

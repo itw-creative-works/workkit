@@ -5,7 +5,7 @@
 //
 
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const {
   cleanup, start, HOLD, QUIET_PORTS, NOISY_APP, FAILURE_SHAPES, FAILING_APP,
   REFUSING_APP, REFUSING_API, ANNOUNCED_APP, ANNOUNCING_APP, BENIGN_APP, STARTING, WEB_APP,
@@ -18,8 +18,8 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, NOISY_APP, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the error line came through'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the error line came through'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /✓ dashboard at https:\/\/localhost:14300/, 'at the URL the app itself named');
       assert.strictEqual(text.match(/✓ dashboard at/g).length, 1, 'once, not once per URL the app printed');
@@ -40,7 +40,7 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, FAILING_APP, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /ELIFECYCLE/, 'the app half was read to its last line'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /ELIFECYCLE/, 'the app half was read to its last line'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       FAILURE_SHAPES.forEach((line) => {
         assert.ok(text.includes(line), `"${line}" came through`);
@@ -58,7 +58,7 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, REFUSING_APP, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /ended before the dashboard/, 'the run said a half ended before the dashboard came up'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /ended before the dashboard/, 'the run said a half ended before the dashboard came up'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /omega: the monorepo src-to-dist watch is not running/, "the framework naming a problem came through");
       assert.match(text, /omega: dist is not built/, 'and the remedy it printed with it');
@@ -75,7 +75,7 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, REFUSING_API, HOLD, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /ended before the dashboard/, 'the run explained itself'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /ended before the dashboard/, 'the run explained itself'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /the API half ended before the dashboard/, 'and named the half that actually ended');
       assert.match(text, /omega: linked packages are read-only/, 'with its refusal above it');
@@ -90,7 +90,7 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, ANNOUNCED_APP, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'the run ended when its app half did'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'the run ended when its app half did'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /✓ dashboard at https:\/\/localhost:14300/, 'the dashboard had been announced');
       assert.doesNotMatch(text, /ended before the dashboard/, 'so its ending is ordinary shutdown, not a refusal to explain');
@@ -109,7 +109,7 @@ describe('tower/start: the log filter', () => {
     const out = tower.output;
     const closed = new Promise((resolve) => { tower.child.on('close', resolve); });
     try {
-      await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_TIMEOUT });
       tower.child.kill('SIGTERM');
       await closed;
       const text = out();
@@ -129,7 +129,7 @@ describe('tower/start: the log filter', () => {
       // The error is the app half's last line, so seeing it means every line
       // above it has been through the filter - and it is the keep net's own
       // regression here, the way the quiet case above pins it.
-      await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the error line still came through'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the error line still came through'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.doesNotMatch(text, /GNotificationCenterDelegate/, 'the duplicate-library warning did not');
       assert.doesNotMatch(text, /objc\[/, 'nor any of it');
@@ -151,9 +151,9 @@ describe('tower/start: the log filter', () => {
     const loud = start(dir, HOLD, NOISY_APP, QUIET_PORTS, { args: ['--verbose'] });
     const loudOut = loud.output;
     try {
-      await t.waitFor(() => assert.ok(out().includes('\n'), 'the quiet run printed'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(out().includes('\n'), 'the quiet run printed'), { timeout: SPAWN_TIMEOUT });
       assert.match(out().split('\n')[0], STARTING, `and its very first line says so, got: ${out().split('\n')[0]}`);
-      await t.waitFor(() => assert.ok(loudOut().includes('\n'), 'the verbose run printed'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(loudOut().includes('\n'), 'the verbose run printed'), { timeout: SPAWN_TIMEOUT });
       assert.match(loudOut().split('\n')[0], STARTING, `the same first line - one story, both modes, got: ${loudOut().split('\n')[0]}`);
     } finally {
       await tower.end('SIGKILL');
@@ -169,7 +169,7 @@ describe('tower/start: the log filter', () => {
     try {
       // The last line of the run, carrying no keep-net word at all, so seeing
       // it is itself proof the switch happened.
-      await t.waitFor(() => assert.match(out(), /watching for changes/, 'the app half was read to its last line'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /watching for changes/, 'the app half was read to its last line'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.doesNotMatch(text, /\[11ty\]/, "the manage cycle's own bracketed line stayed hidden");
       assert.doesNotMatch(text, /some manage step/, 'and did not open the phase for the line after it');
@@ -191,7 +191,7 @@ describe('tower/start: the log filter', () => {
     try {
       // The last line of the run, and one that carries no keep-net word at all,
       // so seeing it is itself proof the switch happened.
-      await t.waitFor(() => assert.match(out(), /app\.css/, 'the app half was read to its last line'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /app\.css/, 'the app half was read to its last line'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.doesNotMatch(text, /copying 12 assets/, 'the pre-announce chatter stayed hidden');
       assert.match(text, /omega: some build step/, 'the line beside it did not - what omega says as itself is kept in either phase (#170)');
@@ -216,7 +216,7 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, CHATTY_API, HOLD, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /sweep token is missing/, 'its problem line came through'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /sweep token is missing/, 'its problem line came through'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.doesNotMatch(text, /board sweep done/, 'its ordinary chatter did not');
       assert.doesNotMatch(text, /✓ dashboard at/, 'and a URL in ITS output announces nothing - it owns no dashboard');
@@ -233,7 +233,7 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, BUMPED_APP, QUIET_PORTS);
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /✓ dashboard at https:\/\/localhost:14301/, 'at the port it actually took, not the one it was asked for');
       assert.strictEqual(text.match(/✓ dashboard at/g).length, 1, 'once');
@@ -252,7 +252,7 @@ describe('tower/start: the log filter', () => {
       // The app half's last line, the way the quiet case above polls for it: a
       // snapshot taken at an earlier line can be read before the lines after it
       // have arrived, and the assertions below are about those later lines.
-      await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the app half was read to its last line'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the app half was read to its last line'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /compiled 42 files/, 'the build timings are back');
       assert.match(text, /cloudflare/, 'and the framework chatter with them');
@@ -270,7 +270,7 @@ describe('tower/start: the log filter', () => {
       { env: { WORKKIT_TOWER_VERBOSE: '1' } });
     const out = tower.output;
     try {
-      await t.waitFor(() => assert.match(out(), /compiled 42 files/, 'the env var opens the wall too'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /compiled 42 files/, 'the env var opens the wall too'), { timeout: SPAWN_TIMEOUT });
     } finally {
       await tower.end('SIGKILL');
       cleanup(dir);

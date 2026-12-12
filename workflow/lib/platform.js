@@ -1,10 +1,10 @@
 /**
  * workflow/lib/platform.js: the platform reads the kit's Node scripts share:
- * a path's native spelling and a command's stop when it cannot be read, a path
- * from a root with `/`, a program's stop on any error its top caught, the claude
- * home, a folder's or a file's physical path, and whether the kit runs from
- * Claude's plugin cache, where a workkit clone outranks it.
- * Usage: const { nativePath, relSlashed, UNREAD_PATH, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks } = require('../lib/platform');
+ * a path's native spelling and a command's stop when it, or a time variable,
+ * cannot be read, a path from a root with `/`, a program's stop on any error its
+ * top caught, the claude home, a folder's or a file's physical path, and whether the
+ * kit runs from Claude's plugin cache, where a workkit clone outranks it.
+ * Usage: const { nativePath, relSlashed, UNREAD_PATH, REFUSED_MS, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks } = require('../lib/platform');
  */
 
 const os = require('os');
@@ -24,6 +24,9 @@ const WINDOWS_SPELLED = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/;
 
 // The code nativePath's error carries, so a command tells it from any other error.
 const UNREAD_PATH = 'WK_UNREAD_PATH';
+
+// The code of msOf's refusal (lib/bounded.js), here since bounded.js loads this file.
+const REFUSED_MS = 'WORKKIT_REFUSED_MS';
 
 // A trailing slash trimmed, a drive root (`C:/`) kept whole: the twin of shellDirOf's
 // trim (hooks/mods/markers.js), held to it by test/hooks/twins.test.js.
@@ -65,13 +68,18 @@ const nativePath = (p, { platform = PLATFORM, variable } = {}) => {
 const relSlashed = (root, file, paths = path) => paths.relative(root, file).split(paths.sep).join('/');
 
 /**
- * A command's stop on a path nativePath could not read: one line on stderr
- * naming it and the fix, then 1. It guesses no folder in its place.
+ * A command's stop on a variable it could not read: one line on stderr, then 1.
+ * A path nativePath could not read is named with the fix, no folder guessed in its
+ * place; a time value msOf refused is msOf's own line.
  * @param {*} err what the command's run threw
  * @returns {number} 1
- * @throws {*} err itself, whole, when it is not nativePath's
+ * @throws {*} err itself, whole, when it is neither
  */
 const unreadPathStop = (err) => {
+  if (err?.code === REFUSED_MS) {
+    writeErr(`${err.message}\n`);
+    return 1;
+  }
   if (!err || err.code !== UNREAD_PATH) throw err;
   const what = err.variable ? `${err.variable} (${err.path})` : err.path;
   const fix = err.variable ? `, or set ${err.variable} to a drive path (C:/Users/name)` : '';
@@ -81,30 +89,30 @@ const unreadPathStop = (err) => {
 
 /**
  * A program's stop on the error its top caught: a path nativePath could not
- * read is unreadPathStop's line, any other error is one plain line on stderr,
- * and either is 1.
+ * read, or a time value msOf refused, is unreadPathStop's line, any other error
+ * is one plain line on stderr, and each is 1.
  * @param {*} err what the program's run threw
  * @param {(err: *) => string} [lineOf] the plain line, without its newline; the message by default
  * @returns {number} 1
  */
 const errorStop = (err, lineOf = (e) => e.message) => {
-  if (err && err.code === UNREAD_PATH) return unreadPathStop(err);
+  if ([UNREAD_PATH, REFUSED_MS].includes(err?.code)) return unreadPathStop(err);
   writeErr(`${lineOf(err)}\n`);
   return 1;
 };
 
 /**
- * The claude home the workflow/ programs share, read at the call: WORKFLOW_CLAUDE_HOME
+ * The claude home the workflow/ programs share, read at the call: WORKKIT_CLAUDE_HOME
  * (the tests' seam), else `<home>/.claude`. A `home` given is taken as is; else HOME,
  * else `os.homedir()`. Each variable or homedir read is in its native spelling (nativePath).
- * The home is read only when WORKFLOW_CLAUDE_HOME is unset. It reads no hooks/ module:
+ * The home is read only when WORKKIT_CLAUDE_HOME is unset. It reads no hooks/ module:
  * standards.js runs from workflow/ alone, and hooks/mods/standards.js asks it (`--in-cache`).
  * @param {{ env?: object, home?: string, platform?: string }} [context] - the
  *   variables read, the home already read, and the platform the spelling is for, nativePath's seam
  * @returns {string}
  */
-const claudeHome = ({ env = process.env, home, platform } = {}) => (env.WORKFLOW_CLAUDE_HOME
-  ? nativePath(env.WORKFLOW_CLAUDE_HOME, { platform, variable: 'WORKFLOW_CLAUDE_HOME' })
+const claudeHome = ({ env = process.env, home, platform } = {}) => (env.WORKKIT_CLAUDE_HOME
+  ? nativePath(env.WORKKIT_CLAUDE_HOME, { platform, variable: 'WORKKIT_CLAUDE_HOME' })
   : `${home || nativePath(env.HOME || os.homedir(), { platform, variable: 'HOME' })}/.claude`);
 
 /** The physical path of a folder, or null when it is not one. */
@@ -148,5 +156,5 @@ const inPluginCache = (kitDir) => {
 const cloneOutranks = (kitDir, linkedDir) => inPluginCache(kitDir) && isKitCheckout(linkedDir || '');
 
 module.exports = {
-  nativePath, relSlashed, UNREAD_PATH, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks,
+  nativePath, relSlashed, UNREAD_PATH, REFUSED_MS, unreadPathStop, errorStop, claudeHome, physicalDir, physicalPath, inPluginCache, cloneOutranks,
 };

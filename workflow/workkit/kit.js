@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('../lib/run');
 const { exitOf } = require('../lib/detach');
-const { secondsOf, nonNegativeOf } = require('../lib/bounded');
+const { msOf, ghTimeout } = require('../lib/bounded');
 const { childEnd } = require('../lib/child-end');
 const { interactive } = require('../lib/flows');
 const { indent, quiet } = require('../lib/voice');
@@ -24,6 +24,9 @@ const { isPlain } = require('../../hooks/mods/settings.js');
 // The real engine, links resolved, so a start through a linked folder finds the real kit.
 const ENGINE = fs.realpathSync(path.join(__dirname, '..'));
 const ROOT = path.dirname(ENGINE);
+
+// The ms the token's hand-over waits for Pages to serve the publish, unless WORKKIT_PAGES_TIMEOUT sets it.
+const PAGES_TIMEOUT = 180000;
 
 /** <over> merged into <base> key by key where both hold an object; any other value replaces. */
 const merged = (base, over) => {
@@ -63,7 +66,8 @@ const filesOf = (engine, root) => ({
  * @param {object} [overrides] fields deep-merged over the defaults (a test's seam)
  * @returns {object} env, platform, home, engine, root, files, the names and
  *   addresses (the machine folder `userDir` and its `shellExe` and `hooksLog`
- *   among them), interactive, secrets, pagesWait and run
+ *   among them), interactive, secrets, pagesTimeout and run
+ * @throws {Error} msOf's line for a WORKKIT_GH_TIMEOUT or WORKKIT_PAGES_TIMEOUT outside the rule
  */
 const kitOf = (overrides = {}) => {
   const env = overrides.env ? { ...process.env, ...overrides.env } : process.env;
@@ -71,8 +75,8 @@ const kitOf = (overrides = {}) => {
   const binDir = `${home}/.local/bin`;
   const claude = claudeHome({ env, home });
   // The machine folder under that home; its files keep their one spelling in hooks/mods/log.js.
-  const machineDir = nativePath(userDir(env.WORKFLOW_HOME, home), { variable: 'WORKFLOW_HOME' });
-  const inMachineDir = { WORKFLOW_HOME: machineDir };
+  const machineDir = nativePath(userDir(env.WORKKIT_USER_DIR, home), { variable: 'WORKKIT_USER_DIR' });
+  const inMachineDir = { WORKKIT_USER_DIR: machineDir };
   const base = {
     env,
     platform: process.platform,
@@ -94,10 +98,9 @@ const kitOf = (overrides = {}) => {
     interactive: interactive(),
     // The OAuth token lives about a year, so ~11 months is when a refresh is worth offering.
     secrets: {
-      claude: 'CLAUDE_CODE_OAUTH_TOKEN', home: 'WORKKIT_GITHUB_TOKEN', maxAgeDays: 330, timeout: secondsOf(env.WORKKIT_GH_TIMEOUT, 10),
+      claude: 'CLAUDE_CODE_OAUTH_TOKEN', home: 'WORKKIT_GITHUB_TOKEN', maxAgeDays: 330, timeout: ghTimeout(env),
     },
-    // A wait of 0 skips at once; junk, a negative or a blank value is the default.
-    pagesWait: nonNegativeOf(env.WORKKIT_PAGES_WAIT, 180),
+    pagesTimeout: msOf(env, 'WORKKIT_PAGES_TIMEOUT', PAGES_TIMEOUT),
     run: {
       sitePublish: '', secretsSlug: '', secretsJson: '', identity: null, atEnd: [],
     },
@@ -144,7 +147,7 @@ const nodeRead = (kit, file, args = [], options = {}) => {
  * @returns {object}
  */
 const homeEnv = (kit) => ({
-  ...kit.env, WK_LOG_STDERR: kit.env.WK_LOG_STDERR || '0', WK_LOG_INDENT: indent(), QUIET: quiet() ? '1' : '0',
+  ...kit.env, WORKKIT_LOG_STDERR: kit.env.WORKKIT_LOG_STDERR || '0', WORKKIT_LOG_INDENT: indent(), WORKKIT_QUIET: quiet() ? '1' : '0',
 });
 
 /**

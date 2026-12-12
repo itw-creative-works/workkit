@@ -65,7 +65,7 @@ describe('workflow/home: shape', () => {
 
   test('the addresses are the new layout: a plain folder with one repo in it', async () => {
     const world = mkWorld();
-    const [userDir, homeDir, settings] = await underEnv({ WORKFLOW_HOME: world.workflowHome }, () => [userDirOf(), towerDir(), settingsFile()]);
+    const [userDir, homeDir, settings] = await underEnv({ WORKKIT_USER_DIR: world.workflowHome }, () => [userDirOf(), towerDir(), settingsFile()]);
     assert.strictEqual(userDir, world.workflowHome.replace(/\\/g, '/'), 'the user folder is ~/.workkit, in / separators');
     assert.strictEqual(homeDir, path.join(world.workflowHome, 'tower'), 'and the clone is the tower under it');
     assert.strictEqual(settings, path.join(world.workflowHome, 'settings.json'), 'the site options live beside the roster, outside the clone the user never edits');
@@ -136,13 +136,13 @@ describe('workflow/home: the paths a line prints on Windows', {
 
   // `slug` reads the machine folder's settings before any git or gh. PATH is
   // node's folder alone: Git's usr/bin, where cygpath lives, is left off.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack', () => {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack', () => {
     const world = mkWorld();
     const folder = shellPath(world.workflowHome);
-    const { code, out, err } = inHome({ ...world, env: { ...world.env, WORKFLOW_HOME: folder, PATH: NODE_DIR } }, ['slug']);
+    const { code, out, err } = inHome({ ...world, env: { ...world.env, WORKKIT_USER_DIR: folder, PATH: NODE_DIR } }, ['slug']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}`);
     assert.strictEqual(out, err, 'nothing on stdout');
-    assert.strictEqual(err, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(err, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     cleanup(world.root);
   });

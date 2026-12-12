@@ -266,27 +266,27 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
     assert.strictEqual(markers().tempDirOf({ TMPDIR: 'E:/scratch', ...WIN }, 'win32'), 'E:/scratch', 'forward slashes');
   });
 
-  test('shellEnvOf: TMPDIR, WORKFLOW_HOME, WORKFLOW_CLAUDE_HOME and HOME are the folders they name; an unset one stays unset', () => {
+  test('shellEnvOf: TMPDIR, WORKKIT_USER_DIR, WORKKIT_CLAUDE_HOME and HOME are the folders they name; an unset one stays unset', () => {
     const got = markers().shellEnvOf({
-      TMPDIR: '/tmp/cg-x', WORKFLOW_HOME: '/c/Users/x/wk', WORKFLOW_CLAUDE_HOME: '/tmp/ch', HOME: '/c/Users/x', X: '1', ...WIN,
+      TMPDIR: '/tmp/cg-x', WORKKIT_USER_DIR: '/c/Users/x/wk', WORKKIT_CLAUDE_HOME: '/tmp/ch', HOME: '/c/Users/x', X: '1', ...WIN,
     }, 'win32');
     assert.strictEqual(got.TMPDIR, 'D:/a/_temp/cg-x', 'TMPDIR');
-    assert.strictEqual(got.WORKFLOW_HOME, 'C:/Users/x/wk', 'WORKFLOW_HOME');
-    assert.strictEqual(got.WORKFLOW_CLAUDE_HOME, 'D:/a/_temp/ch', 'WORKFLOW_CLAUDE_HOME');
+    assert.strictEqual(got.WORKKIT_USER_DIR, 'C:/Users/x/wk', 'WORKKIT_USER_DIR');
+    assert.strictEqual(got.WORKKIT_CLAUDE_HOME, 'D:/a/_temp/ch', 'WORKKIT_CLAUDE_HOME');
     assert.strictEqual(got.HOME, 'C:/Users/x', 'HOME');
     assert.strictEqual(got.X, '1', 'the rest rides along');
     const unset = markers().shellEnvOf({ ...WIN }, 'win32');
     assert.strictEqual(unset.TMPDIR, 'D:/a/_temp', 'TMPDIR unset reads /tmp');
-    assert.ok(!('WORKFLOW_HOME' in unset) && !('HOME' in unset), 'an unset folder is not added');
+    assert.ok(!('WORKKIT_USER_DIR' in unset) && !('HOME' in unset), 'an unset folder is not added');
     assert.strictEqual(markers().shellEnvOf({ TMPDIR: '/var/t', HOME: '/Users/x' }, 'darwin').HOME, '/Users/x', 'off Windows as given');
   });
 
   test('shellOnlyHomes: on Windows the home variables set to a folder only Git Bash can read, each spelled as given; none off Windows', () => {
     const { shellOnlyHomes } = markers();
-    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: '/home/x/.workkit', HOME: '/c/Users/x', ...WIN }, 'win32'), [{ name: 'WORKFLOW_HOME', spelled: '/home/x/.workkit' }], 'a /home path, beside a drive mount');
+    assert.deepStrictEqual(shellOnlyHomes({ WORKKIT_USER_DIR: '/home/x/.workkit', HOME: '/c/Users/x', ...WIN }, 'win32'), [{ name: 'WORKKIT_USER_DIR', spelled: '/home/x/.workkit' }], 'a /home path, beside a drive mount');
     assert.deepStrictEqual(shellOnlyHomes({ HOME: '/cygdrive/c/x', ...WIN }, 'win32'), [{ name: 'HOME', spelled: '/cygdrive/c/x' }], 'a /cygdrive path');
     for (const folder of ['/c/x', '/tmp/wk', 'C:/x', 'C:\\x', '//server/x']) {
-      const all = { WORKFLOW_HOME: folder, WORKFLOW_CLAUDE_HOME: folder, HOME: folder, ...WIN };
+      const all = { WORKKIT_USER_DIR: folder, WORKKIT_CLAUDE_HOME: folder, HOME: folder, ...WIN };
       assert.deepStrictEqual(shellOnlyHomes(all, 'win32'), [], `${folder} in each of the three, with a native TEMP`);
     }
     assert.deepStrictEqual(shellOnlyHomes({ ...WIN }, 'win32'), [], 'none set');
@@ -300,24 +300,24 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
 
   test('shellOnlyHomes: on Windows a home variable inside the Git Bash root is named, however its spelling, and spelled as Git Bash spells it', () => {
     const { shellOnlyHomes } = markers();
-    const named = (value, root, label) => assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: value, ...WIN }, 'win32', root), [{ name: 'WORKFLOW_HOME', spelled: '/home/x' }], label);
+    const named = (value, root, label) => assert.deepStrictEqual(shellOnlyHomes({ WORKKIT_USER_DIR: value, ...WIN }, 'win32', root), [{ name: 'WORKKIT_USER_DIR', spelled: '/home/x' }], label);
     named('C:/Program Files/Git/home/x', SHELL_ROOT, 'a /home path as Git Bash hands it on');
     named('C:\\Program Files\\Git\\home\\x', SHELL_ROOT, 'the same folder in backslashes');
     named('c:/Program Files/Git/home/x', SHELL_ROOT, 'the same folder with a lower-case drive letter');
     named('C:/Program Files/Git/home/x', `${SHELL_ROOT}/`, 'the root given with a closing slash');
-    assert.deepStrictEqual(shellOnlyHomes({ HOME: 'C:/Program Files/Git', WORKFLOW_HOME: 'C:/Program Files/Git/home/x/.workkit', ...WIN }, 'win32', SHELL_ROOT), [{ name: 'WORKFLOW_HOME', spelled: '/home/x/.workkit' }, { name: 'HOME', spelled: '/' }], 'the root itself is /, in HOME_VARS order');
+    assert.deepStrictEqual(shellOnlyHomes({ HOME: 'C:/Program Files/Git', WORKKIT_USER_DIR: 'C:/Program Files/Git/home/x/.workkit', ...WIN }, 'win32', SHELL_ROOT), [{ name: 'WORKKIT_USER_DIR', spelled: '/home/x/.workkit' }, { name: 'HOME', spelled: '/' }], 'the root itself is /, in HOME_VARS order');
   });
 
   test('shellOnlyHomes: on Windows a folder outside the Git Bash root is not named, nor one inside it with no root given', () => {
     const { shellOnlyHomes } = markers();
-    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Users/x', ...WIN }, 'win32', SHELL_ROOT), [], 'a drive path elsewhere');
-    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Program Files/Gitea/x', ...WIN }, 'win32', SHELL_ROOT), [], 'a folder sharing only the root\'s first letters');
-    assert.deepStrictEqual(shellOnlyHomes({ WORKFLOW_HOME: 'C:/Program Files/Git/home/x', ...WIN }, 'win32'), [], 'no root given');
+    assert.deepStrictEqual(shellOnlyHomes({ WORKKIT_USER_DIR: 'C:/Users/x', ...WIN }, 'win32', SHELL_ROOT), [], 'a drive path elsewhere');
+    assert.deepStrictEqual(shellOnlyHomes({ WORKKIT_USER_DIR: 'C:/Program Files/Gitea/x', ...WIN }, 'win32', SHELL_ROOT), [], 'a folder sharing only the root\'s first letters');
+    assert.deepStrictEqual(shellOnlyHomes({ WORKKIT_USER_DIR: 'C:/Program Files/Git/home/x', ...WIN }, 'win32'), [], 'no root given');
   });
 
   test('shellOnlyHomes: off Windows a root names nothing either', () => {
     const { shellOnlyHomes } = markers();
-    const homes = { WORKFLOW_HOME: 'C:/Program Files/Git/home/x', HOME: '/home/x' };
+    const homes = { WORKKIT_USER_DIR: 'C:/Program Files/Git/home/x', HOME: '/home/x' };
     for (const platform of ['darwin', 'linux']) {
       assert.deepStrictEqual(shellOnlyHomes(homes, platform, SHELL_ROOT), [], `${platform}: with the root`);
       assert.deepStrictEqual(shellOnlyHomes(homes, platform), [], `${platform}: with no root`);
@@ -332,7 +332,7 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
     const { bashFacts } = mods('facts');
     assert.strictEqual(bashFacts(io, { TMPDIR: '/tmp/cg-x', ...WIN }, call).env.TMPDIR, 'D:/a/_temp/cg-x', 'a drive-letter kit translates');
     assert.strictEqual(bashFacts({ ...io, pluginRoot: '/kit' }, { TMPDIR: '/tmp/cg-x', ...WIN }, call).env.TMPDIR, '/tmp/cg-x', 'a POSIX kit reads it as given');
-    assert.strictEqual(bashFacts(io, { WORKFLOW_HOME: '/c/Users/x/wk', ...WIN }, call).env.WORKFLOW_HOME, 'C:/Users/x/wk', 'the machine folder too');
+    assert.strictEqual(bashFacts(io, { WORKKIT_USER_DIR: '/c/Users/x/wk', ...WIN }, call).env.WORKKIT_USER_DIR, 'C:/Users/x/wk', 'the machine folder too');
     const chain = await mods('guards').runChain(io, { TMPDIR: '/tmp/cg-x', ...WIN }, [{ hook: 'safety:vendor-guard', run: async (facts) => ({ context: facts.env.TMPDIR }) }], { tool: 'Write', gateDir: '/r' });
     assert.strictEqual(chain.notice, 'D:/a/_temp/cg-x', 'the file chain\'s facts translate the same');
   });
@@ -388,7 +388,7 @@ describe('markers: editPass, the one writer of a session\'s pass', () => {
 });
 
 describe('markers: promptEdits, an owner prompt\'s edits', () => {
-  test('a no to every pass\'s words over passes that held lines: the findings and repos passes answer null, no file; the ship pass \'\'', () => {
+  test('a no to every pass\'s words over passes that held lines: the findings pass answers null, no file; the ship pass \'\'; the repos pass keeps its unused grant', () => {
     const noes = said({}, ['file', 'ship', 'commit', 'push']);
     const edits = markers().promptEdits('sess-1', PASS_HOME, { ...noes, guessed: [] });
     const held = { 'claude-findings-pass': 'file', 'claude-ship-pass': 'commit', 'claude-repos-pass': 'o/n' };
@@ -396,7 +396,7 @@ describe('markers: promptEdits, an owner prompt\'s edits', () => {
       const kind = at.split('/').at(-2);
       return [kind, edit(held[kind])];
     }));
-    assert.deepStrictEqual(answers, { 'claude-findings-pass': null, 'claude-ship-pass': '', 'claude-repos-pass': null }, 'each pass\'s answer');
+    assert.deepStrictEqual(answers, { 'claude-findings-pass': null, 'claude-ship-pass': '', 'claude-repos-pass': 'o/n' }, 'each pass\'s answer');
   });
 });
 
@@ -450,9 +450,9 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     ],
     batchHome: [
       ['batchHomePath', { sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-batch-home/sess_wire'],
-      ['batchHomePath', { sessionId: 'sess-wire', env: { ...TESTER, WORKFLOW_HOME: '/kit/state' }, platform: 'linux' }, '/kit/state/markers/claude-batch-home/sess_wire'],
+      ['batchHomePath', { sessionId: 'sess-wire', env: { ...TESTER, WORKKIT_USER_DIR: '/kit/state' }, platform: 'linux' }, '/kit/state/markers/claude-batch-home/sess_wire'],
       ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester' }, platform: 'win32' }, 'C:/Users/tester/.workkit/markers/claude-batch-home/sess_wire'],
-      ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester', WORKFLOW_HOME: '/c/kit/state' }, platform: 'win32' }, 'C:/kit/state/markers/claude-batch-home/sess_wire'],
+      ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester', WORKKIT_USER_DIR: '/c/kit/state' }, platform: 'win32' }, 'C:/kit/state/markers/claude-batch-home/sess_wire'],
     ],
     pass: [
       ['passPath', { pass: 'ship', sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-ship-pass/sess_wire'],
@@ -511,7 +511,7 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('sessionKey spells the session id as a file name', () => answers(ROWS.sessionKey));
 
-  test('batchHomePath is under the machine folder: HOME/.workkit, else WORKFLOW_HOME, each in its drive form on win32', () => answers(ROWS.batchHome));
+  test('batchHomePath is under the machine folder: HOME/.workkit, else WORKKIT_USER_DIR, each in its drive form on win32', () => answers(ROWS.batchHome));
 
   test('passPath for the ship pass is its kind\'s folder under the machine folder plus the session key', () => answers(ROWS.pass));
 

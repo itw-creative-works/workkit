@@ -289,7 +289,7 @@ const main = (args, { platform = PLATFORM } = {}) => {
   }
   // The engine's voice with no indent: `workkit update` relays these lines
   // under its own glyph, stripping this one, so a line never wears two.
-  process.env.WK_LOG_INDENT = '';
+  process.env.WORKKIT_LOG_INDENT = '';
   if (platform !== 'darwin' && platform !== 'win32') {
     error(`install: the 9am job runs on macOS and Windows; ${platform} has no scheduler it knows`);
     return 1;

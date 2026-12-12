@@ -13,7 +13,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { stubToolJs, joinPath } = require('../../lib/platform');
 const { mods, textOf, runResult } = require('../../lib/mods-inputs');
 const { mkRepo: mkGitRepo, FIXTURE_ORIGIN, OPT_IN_SHAPES } = require('../../lib/git-repo');
@@ -232,7 +232,7 @@ const rewriteRoot = (branch) => {
 const realRewrite = (template, branch = 'main') => {
   const { root, PATH } = rewriteRoot(branch);
   const res = spawnSync(process.execPath, [JOB, 'rewrite', ...(template ? [template] : [])],
-    { cwd: root, env: { ...process.env, PATH }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+    { cwd: root, env: { ...process.env, PATH }, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return runResult({ exitCode: res.status, stdout: res.stdout || '', stderr: res.stderr || '' });
 };
 
@@ -251,7 +251,7 @@ const readWork = (r, p) => {
 // The changelog job run for real by this node, from a real folder.
 const realRun = (argv, init) => {
   const cwd = init.cwd && fs.existsSync(init.cwd) ? init.cwd : mkTmp('cg-job-');
-  const res = spawnSync(process.execPath, argv.slice(1), { cwd, input: init.stdin, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnSync(process.execPath, argv.slice(1), { cwd, input: init.stdin, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return runResult({ exitCode: res.status ?? 1, stdout: res.stdout || '', stderr: res.stderr || '' });
 };
 
@@ -359,7 +359,7 @@ const factsOf = (r) => {
       r.calls.lint.push([p, ...rest]);
       scratch ??= materialize(r);
       const res = spawnSync(process.execPath, [LINTER, path.join(scratch, relOf(p)), '--added-only', '--staged'],
-        { cwd: scratch, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+        { cwd: scratch, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
       return runResult({ exitCode: res.status, stdout: res.stdout || '', stderr: res.stderr || '' });
     },
     // The gate's own rewrite fact, started through the stub run so its argv is recorded.

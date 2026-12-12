@@ -26,7 +26,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     const stub = makeGhStub();
     const res = heal([repo], {
       ...process.env, PATH: joinPath(stub.binDir, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'wh'), WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
+      WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'wh'), WORKKIT_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
     }, { engine: path.join(engine, 'standards.js') });
     const out = (res.stdout || '') + (res.stderr || '');
     assert.ok(out.includes('template missing'), `names the missing template, got: ${out}`);
@@ -47,7 +47,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     const repo = makeRepo();
     const env = {
       ...process.env, PATH: joinPath(SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'wh'), WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
+      WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'wh'), WORKKIT_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
     };
     const copy = { engine: path.join(engine, 'standards.js') };
     const state = heal(['--state', repo], env, copy);
@@ -152,7 +152,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     }
     for (const [settings, want] of [['{ "enabled": false }\n', 'disabled'], ['{}\n', 'undecided']]) {
       const repo = makeRepo({ settings });
-      const res = heal(['--state', repo], { PATH: joinPath(binDir, NODE_DIR), WORKFLOW_HOME: path.join(binDir, 'wh') });
+      const res = heal(['--state', repo], { PATH: joinPath(binDir, NODE_DIR), WORKKIT_USER_DIR: path.join(binDir, 'wh') });
       assert.strictEqual((res.stdout || '').trim(), want, `${settings.trim()} on a jq-less machine, stderr: ${res.stderr}`);
       cleanup(repo);
     }

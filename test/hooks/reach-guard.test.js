@@ -12,8 +12,10 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mods, chainFacts } = require('../lib/mods-inputs');
+const { mkOriginRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
+const { underEnv } = require('../lib/under-env');
 
-const { classify } = require(path.join(__dirname, '..', '..', 'workflow', 'identity', 'gate.js'));
+const { classify, sessionGates } = require(path.join(__dirname, '..', '..', 'workflow', 'identity', 'gate.js'));
 
 // The session's own repo, the folder the call runs from, and its root.
 const OWN = 'me/here';
@@ -181,14 +183,48 @@ describe('reach-guard: one grant opens one creation', () => {
     assert.deepStrictEqual(await verdict(post, OWN, { repos: 'o/n' }), { spends: ['o/n'] }, 'the granted POST');
   });
 
-  test('a create the session\'s own repo, triage, checkpoint or a ship covers spends nothing, a slug line beside the word included', async () => {
+  /** The repos a create on `repo` passes spending, none when it spends nothing. */
+  const spendsOf = async (repo, given) => {
+    const got = await verdict(CREATE, repo, given);
+    assert.strictEqual(denyOf(got), null, `the create on ${repo} passes`);
+    return got?.spends ?? [];
+  };
+
+  test('a create on the session\'s own repo or its public pair spends nothing, a slug line of it held; nor does one a step word covers with no slug line held', async () => {
     const free = [
-      [CREATE, OWN, { repos: 'me/there' }, 'the session\'s own repo'],
-      [CREATE, 'me/there', { repos: 'triage\nme/there', reach: ['me/there'] }, 'triage beside the slug'],
-      [CREATE, 'me/there', { repos: 'checkpoint', reach: ['me/there'] }, 'checkpoint'],
-      [CREATE, 'me/shipped', { here: 'me/shipped', ship: 'ship' }, 'the ship of the cwd\'s repo'],
+      [OWN, { repos: OWN }, 'the session\'s own repo'],
+      ['me/public', { pair: 'me/public', repos: 'me/public' }, 'the public pair'],
+      ['me/there', { repos: 'checkpoint\nme/web', reach: ['me/there'] }, 'checkpoint beside another repo\'s slug'],
+      ['me/shipped', { here: 'me/shipped', ship: 'ship' }, 'the ship of the cwd\'s repo'],
     ];
-    for (const [argv, repo, given, what] of free) assert.strictEqual(await verdict(argv, repo, given), null, what);
+    for (const [repo, given, what] of free) assert.deepStrictEqual(await spendsOf(repo, given), [], what);
+  });
+
+  test('a create that triage, checkpoint or a ship covers spends the slug line held for its repo too', async () => {
+    const covered = [
+      ['me/there', { repos: 'triage\nme/there', reach: ['me/there'] }, 'triage'],
+      ['me/there', { repos: 'checkpoint\nme/there', reach: ['me/there'] }, 'checkpoint'],
+      ['me/shipped', { here: 'me/shipped', repos: 'ship\nme/shipped' }, 'the repos pass\'s ship'],
+      ['me/shipped', { here: 'me/shipped', ship: 'ship', repos: 'me/shipped' }, 'the ship pass'],
+    ];
+    for (const [repo, given, what] of covered) assert.deepStrictEqual(await spendsOf(repo, given), [repo], what);
+  });
+
+  test('a create triage covers passes when another call used the slug line between the read and the locked edit', async () => {
+    const { facts, root } = chainFacts('repos', 'triage\nme/there');
+    mkOriginRepo(root, `https://github.com/${OWN}.git`);
+    const there = path.join(root, 'there');
+    fs.mkdirSync(path.join(there, '.workkit'), { recursive: true });
+    mkOriginRepo(there, 'https://github.com/me/there.git');
+    fs.writeFileSync(path.join(there, '.workkit', 'settings.json'), OPT_IN_SHAPES.current);
+    fs.writeFileSync(path.join(root, '.workkit', '.repos.json'), JSON.stringify({ repos: { [there]: 'enabled' } }));
+    // The locked edit finds the pass as the other call left it, the slug line gone.
+    let edits = 0;
+    const used = { ...facts, editMarker: async (p, edit) => { edits += 1; return (await edit('triage')) !== 'triage'; } };
+    const call = classify([...CREATE, '--repo', 'me/there'], 'me/there');
+    const verdicts = await underEnv({ WORKKIT_USER_DIR: path.join(root, '.workkit'), HOME: root, USERPROFILE: root }, () => sessionGates(call, used, null));
+    assert.strictEqual(edits, 1, 'the create went to use the line');
+    assert.deepStrictEqual(verdicts.map(denyOf).filter(Boolean), [], 'and the word still covers it');
   });
 
   test('a creation whose call then failed gets its grants back: the pass its spend emptied holds each slug again; a pass it cannot write says they are lost', async () => {
@@ -204,17 +240,18 @@ describe('reach-guard: one grant opens one creation', () => {
 });
 
 describe('reach-guard: the refusal', () => {
-  test('the refusal names the creation, the repo and the session\'s own, and the ask verb to record before asking in chat', async () => {
-    const [first, ...rest] = denyOf(await verdict(CREATE, 'me/there', {})).split('\n');
-    assert.strictEqual(first, 'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and the owner has not asked for one there in his current message.', 'the first line');
-    assert.ok(rest.join('\n').includes('`workkit issue ask me/there '), `the ask verb on the repo, got: ${rest.join('\n')}`);
-    assert.ok(rest.join('\n').includes('One ask opens one new issue or pull request'), `one ask opens one, got: ${rest.join('\n')}`);
+  test('the refusal names the creation, the repo and the session\'s own, then the ask to record and to put to the owner', async () => {
+    const lines = denyOf(await verdict(CREATE, 'me/there', {})).split('\n');
+    assert.deepStrictEqual(lines, [
+      'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and no unused word of the owner\'s opens one there.',
+      'Ask the owner for his permission: record the ask with `workkit issue ask me/there <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.',
+    ]);
   });
 });
 
 // The home repo (`site.repo`), its refusal's first line for a gh issue create, and the line saying what it is for.
 const HOME_REPO = 'me/home';
-const HOME_FIRST = `reach-guard: BLOCKED this gh issue create on ${HOME_REPO}: it makes a new issue or pull request on the home repo, which only the owner's yes to an ask opens, and he has not said yes to one in his current message.`;
+const HOME_FIRST = `reach-guard: BLOCKED this gh issue create on ${HOME_REPO}: it makes a new issue or pull request on the home repo, which only the owner's yes to an ask opens, and no unused yes of his opens one.`;
 const HOME_PURPOSE = 'The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo\'s work is filed on that repo.';
 
 /** The create is refused with the home repo's refusal. */
@@ -258,7 +295,7 @@ describe('reach-guard: the home repo opens only on the owner\'s yes to an ask', 
     assert.ok(lines[1].startsWith('Ask the owner for his permission') && lines[1].includes(`\`workkit issue ask ${HOME_REPO} `), `the ask line on the home repo, got: ${lines[1]}`);
     assert.strictEqual(lines[2], HOME_PURPOSE, 'what the home repo is for');
     const other = denyOf(await verdict(CREATE, 'me/there', { home: HOME_REPO })).split('\n');
-    assert.strictEqual(other[0], 'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and the owner has not asked for one there in his current message.', 'another repo\'s first line');
+    assert.strictEqual(other[0], 'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and no unused word of the owner\'s opens one there.', 'another repo\'s first line');
     assert.ok(!other.includes(HOME_PURPOSE), `another repo's refusal says nothing of the home repo, got: ${other.join('\n')}`);
   });
 });

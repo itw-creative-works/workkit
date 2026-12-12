@@ -16,16 +16,16 @@ const { writeWhole } = require('./write');
 const { removeHeld } = require('./held');
 const { endTreeOf } = require('./tree');
 const { pidAlive } = require('./proc-state');
-const { nonNegativeOf } = require('./bounded');
+const { msOf } = require('./bounded');
 const {
   claimDir, lockMark, retireJudged, lockTag, markPid, isFile, isDir, DAY_MS,
 } = require('./lock');
 const { chomp } = require('../../hooks/mods/text.js');
 
-// The seconds a take waits for the pid of a lock whose taker still lives
-// (WK_LAUNCH_WAIT), and an end request for its answer (WK_END_WAIT).
-const LAUNCH_WAIT_S = 60;
-const END_WAIT_S = 30;
+// The ms a take waits for the pid of a lock whose taker still lives
+// (WORKKIT_RUN_LAUNCH_TIMEOUT), and an end request for its answer (WORKKIT_RUN_END_TIMEOUT).
+const RUN_LAUNCH_TIMEOUT = 60000;
+const RUN_END_TIMEOUT = 30000;
 
 // A lock with no taker to read gets this long for its pid; one with a done
 // file this long to go, since its own foreground is collecting it.
@@ -152,7 +152,7 @@ const dropRunLock = async (lock, pid) => {
 /**
  * The take's judge. True when <lock>'s run is over: its done file written (the
  * folder given 2s first to go), its pid gone, or no pid once its taker is gone
- * or WK_LAUNCH_WAIT runs out (no taker read: no pid 5s on). A live holder's pid
+ * or WORKKIT_RUN_LAUNCH_TIMEOUT runs out (no taker read: no pid 5s on). A live holder's pid
  * while a live run holds it; false when the folder went meanwhile.
  */
 const runOver = async (lock) => {
@@ -161,7 +161,7 @@ const runOver = async (lock) => {
   const taker = mark?.startsWith('id.') ? markPid(mark) : null;
   const starting = () => fs.existsSync(lock) && !isFile(pidFile);
   if (taker !== null) {
-    await waitWhile(() => starting() && pidAlive(taker, spawnSync), nonNegativeOf(process.env.WK_LAUNCH_WAIT, LAUNCH_WAIT_S) * 1000);
+    await waitWhile(() => starting() && pidAlive(taker, spawnSync), msOf(process.env, 'WORKKIT_RUN_LAUNCH_TIMEOUT', RUN_LAUNCH_TIMEOUT));
   } else {
     await waitWhile(starting, NO_TAKER_MS);
   }
@@ -221,8 +221,16 @@ const takeRunLock = async (lock) => {
 const goneAnswer = (lock, pid) => (hasDone(lock) || lockPid(lock) !== String(pid) ? 0 : 2);
 
 /**
+ * The ms an end request waits for its answer. A run's start reads it too
+ * (lib/runs.js), so a bad value never meets the Ctrl-C that has to end the run.
+ * @returns {number}
+ * @throws {Error} msOf's line for a WORKKIT_RUN_END_TIMEOUT outside the rule
+ */
+const runEndTimeout = () => msOf(process.env, 'WORKKIT_RUN_END_TIMEOUT', RUN_END_TIMEOUT);
+
+/**
  * While <lock> holds <pid>, write the end request, then wait up to
- * WK_END_WAIT seconds, with no end of the wait while <lock>/ending says <pid>
+ * WORKKIT_RUN_END_TIMEOUT ms, with no end of the wait while <lock>/ending says <pid>
  * is ending the run. A supervisor gone already gets no request.
  * @param {string} lock
  * @param {number|string} pid
@@ -231,7 +239,7 @@ const goneAnswer = (lock, pid) => (hasDone(lock) || lockPid(lock) !== String(pid
  *   and no done file is there
  */
 const askEnd = async (lock, pid) => {
-  const deadline = Date.now() + nonNegativeOf(process.env.WK_END_WAIT, END_WAIT_S) * 1000;
+  const deadline = Date.now() + runEndTimeout();
   if (lockPid(lock) !== String(pid)) return 0;
   if (!pidAlive(pid, spawnSync)) return goneAnswer(lock, pid);
   try {
@@ -330,6 +338,6 @@ const sweepSlots = async (base) => {
 };
 
 module.exports = {
-  takeRunLock, runLive, runHeld, writePid, leaveRecord, recordedCode, dropRunLock, askEnd, slotsAt, sweepSlots,
+  takeRunLock, runLive, runHeld, writePid, leaveRecord, recordedCode, dropRunLock, runEndTimeout, askEnd, slotsAt, sweepSlots,
   endRun, doneCode,
 };

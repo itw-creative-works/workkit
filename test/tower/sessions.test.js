@@ -65,7 +65,7 @@ describe('tower/sessions: a row from a record', () => {
   test('a record whose transcript moved inside the idle window: one row, working, with the record\'s session, model and effort, the chat name and the transcript as recorded', () => {
     const w = mkWorld();
     const transcript = mkSession(w, 'abc-1', ['{"customTitle":"Named it"}'], { model: 'claude-opus-5', effort: 'high' });
-    const rows = list(w, { idleMinutes: 45 });
+    const rows = list(w, { idleTimeout: 2700000 });
     assert.strictEqual(rows.length, 1, 'one row');
     const [s] = rows;
     assert.deepStrictEqual(Object.keys(s).sort(), ROW_KEYS, 'the row\'s fields');
@@ -81,26 +81,18 @@ describe('tower/sessions: a row from a record', () => {
     const w = mkWorld();
     mkSession(w, 'quiet', ['{"customTitle":"Still named"}'], { ageMinutes: 90 });
     mkSession(w, 'gone', ['{"customTitle":"Never read"}'], { ageMinutes: STALE_MS / MINUTE + 60 });
-    const bySession = Object.fromEntries(list(w, { idleMinutes: 45 }).map((s) => [s.session, s]));
+    const bySession = Object.fromEntries(list(w, { idleTimeout: 2700000 }).map((s) => [s.session, s]));
     assert.deepStrictEqual([bySession.quiet.state, bySession.quiet.chatName], ['idle', 'Still named'], 'ninety minutes quiet');
     assert.deepStrictEqual([bySession.gone.state, bySession.gone.chatName], ['stale', null], 'an hour past the stale mark');
     cleanup(w.root);
   });
 
-  test('the same transcript flips with idleMinutes; TOWER_IDLE_MINUTES=10 sets the default, and soon falls back to 45', () => {
+  // The variable is read once, where the API starts: ./server/process.test.js.
+  test('the same transcript, 20 minutes quiet, flips with idleTimeout in ms: working at 2700000, idle at 600000', () => {
     const w = mkWorld();
     mkSession(w, 'q', ['{}'], { ageMinutes: 20 });
-    assert.strictEqual(list(w, { idleMinutes: 45 })[0].state, 'working', 'inside 45');
-    assert.strictEqual(list(w, { idleMinutes: 10 })[0].state, 'idle', 'outside 10');
-    const restore = savedEnv(['TOWER_IDLE_MINUTES']);
-    try {
-      process.env.TOWER_IDLE_MINUTES = '10';
-      assert.strictEqual(list(w)[0].state, 'idle', 'the variable\'s window');
-      process.env.TOWER_IDLE_MINUTES = 'soon';
-      assert.strictEqual(list(w)[0].state, 'working', 'a word is no window: 45');
-    } finally {
-      restore();
-    }
+    assert.strictEqual(list(w, { idleTimeout: 2700000 })[0].state, 'working', 'inside 45 minutes');
+    assert.strictEqual(list(w, { idleTimeout: 600000 })[0].state, 'idle', 'outside 10 minutes');
     cleanup(w.root);
   });
 
@@ -146,16 +138,16 @@ describe('tower/sessions: which records are listed', () => {
     cleanup(w.root);
   });
 
-  test('given only home, the records under <home>/.workkit are listed; given WORKFLOW_HOME, the records under it', () => {
+  test('given only home, the records under <home>/.workkit are listed; given WORKKIT_USER_DIR, the records under it', () => {
     const w = mkWorld();
     mkSession(w, 'at-home', ['{}'], { workflowHome: path.join(w.home, '.workkit') });
     const moved = path.join(w.root, 'moved-home');
     mkSession(w, 'moved', ['{}'], { workflowHome: moved });
-    const restore = savedEnv(['WORKFLOW_HOME']);
+    const restore = savedEnv(['WORKKIT_USER_DIR']);
     try {
-      delete process.env.WORKFLOW_HOME;
+      delete process.env.WORKKIT_USER_DIR;
       assert.deepStrictEqual(listSessions({ home: w.home }).map((s) => s.session), ['at-home'], 'the home\'s machine folder');
-      process.env.WORKFLOW_HOME = moved;
+      process.env.WORKKIT_USER_DIR = moved;
       assert.deepStrictEqual(listSessions({ home: w.home }).map((s) => s.session), ['moved'], 'the variable\'s folder');
     } finally {
       restore();

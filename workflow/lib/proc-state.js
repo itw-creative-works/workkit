@@ -13,7 +13,7 @@ const IS_WINDOWS = process.platform === 'win32';
 const HAS_PROC = !IS_WINDOWS && fs.existsSync('/proc/self/stat');
 
 // The longest the `ps` read of one process's state may take.
-const PS_DEADLINE_MS = 60000;
+const PS_TIMEOUT_MS = 60000;
 
 /**
  * The fields of /proc/<pid>/stat after the command name, which may hold spaces
@@ -46,7 +46,7 @@ const ended = (pid, spawnSync) => {
     return fields === null || (fields !== undefined && fields[0].startsWith('Z'));
   }
   const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
-    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: PS_DEADLINE_MS,
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: PS_TIMEOUT_MS,
   });
   return !ps.error && (ps.stdout ?? '').trim().startsWith('Z');
 };

@@ -36,6 +36,7 @@ const {
   repoRoot, headSha, currentBranch, gitIn, gitLine, ignored,
 } = require('../lib/git');
 const { participatingRoot } = require('../lib/settings');
+const { unreadPathStop } = require('../lib/platform');
 const { sayAs, endOf } = require('../lib/say');
 const { stdinText } = require('../lib/stdin');
 const { isCloud } = require('../lib/cloud');
@@ -448,13 +449,17 @@ const main = async (argv) => {
   const inputsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workkit-ship-'));
   fs.writeFileSync(path.join(inputsDir, 'inputs.json'), JSON.stringify(inputs));
   const bodyArgv = [process.execPath, __filename, BODY, path.join(inputsDir, 'inputs.json')];
-  const done = process.stdout.isTTY || process.stderr.isTTY
-    ? await runForeground(log, lock, bodyArgv, { terminal: 'ship' })
-    : await run({
-      log, lock, root: null, argv: bodyArgv,
-    });
-  // The body removes the folder once read; one that never started, or died first, leaves it here.
-  fs.rmSync(inputsDir, { recursive: true, force: true });
+  let done;
+  try {
+    done = process.stdout.isTTY || process.stderr.isTTY
+      ? await runForeground(log, lock, bodyArgv, { terminal: 'ship' })
+      : await run({
+        log, lock, root: null, argv: bodyArgv,
+      });
+  } finally {
+    // The body removes the folder once read; one that never started, or died first, leaves it here.
+    fs.rmSync(inputsDir, { recursive: true, force: true });
+  }
   if (done.held !== null && done.held !== undefined) {
     say(`a ship is already running here (pid ${done.held}); its output is in ${log}`);
     return 5;
@@ -468,12 +473,13 @@ const main = async (argv) => {
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
+  const stopped = (err) => { process.exitCode = unreadPathStop(err); };
   if (argv[0] === BODY) {
     bodyEnd('ship');
     const inputs = JSON.parse(fs.readFileSync(argv[1], 'utf8'));
     fs.rmSync(path.dirname(argv[1]), { recursive: true, force: true });
-    body(inputs).then((code) => { process.exitCode = code; });
+    body(inputs).then((code) => { process.exitCode = code; }, stopped);
   } else {
-    main(argv).then((code) => { process.exitCode = code; });
+    main(argv).then((code) => { process.exitCode = code; }, stopped);
   }
 }

@@ -44,7 +44,7 @@ jobs:
       - name: Scope
         id: scope
         env:
-          BEFORE: ${{ github.event.before }}
+          WORKKIT_BEFORE_SHA: ${{ github.event.before }}
         run: |
           "$WORKKIT_NODE" "$RUNNER_TEMP/workkit-kit/.github/scripts/release-push.js"
       # The suite's runners, from the repo's ci.windows; a bad value fails here, so `checks / test` fails.
@@ -150,5 +150,5 @@ jobs:
           node-version: lts/*
       - name: CHANGELOG entry format
         env:
-          BASE_REF: ${{ github.base_ref }}
+          WORKKIT_BASE_REF: ${{ github.base_ref }}
         run: node "$RUNNER_TEMP/workkit-kit/.github/scripts/ci-changelog.js"

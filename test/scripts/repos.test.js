@@ -24,7 +24,7 @@ const mkWorld = () => {
   const dir = fs.realpathSync.native(mkTmp('repos-'));
   const machine = path.join(dir, 'home', '.workkit');
   fs.mkdirSync(machine, { recursive: true });
-  const env = nodeHomeEnv(path.join(dir, 'home'), { PATH: joinPath(NODE_DIR, SYSTEM_PATH), WORKFLOW_HOME: machine });
+  const env = nodeHomeEnv(path.join(dir, 'home'), { PATH: joinPath(NODE_DIR, SYSTEM_PATH), WORKKIT_USER_DIR: machine });
   return { dir, env, roster: path.join(machine, '.repos.json') };
 };
 

@@ -49,7 +49,7 @@ const TEST_SHELL = {
   'test/scripts/script-shell.test.js': 'npm\'s script shell is the subject',
   'test/scripts/supervise.test.js': 'npm\'s script shell, reached from a person\'s shell',
   'test/scripts/watch.test.js': 'npm\'s script shell, reached from a person\'s shell',
-  'test/scripts/workkit-cli/sections.test.js': 'a start from Git Bash, which rewrites WORKFLOW_CLAUDE_HOME before node reads it',
+  'test/scripts/workkit-cli/sections.test.js': 'a start from Git Bash, which rewrites WORKKIT_CLAUDE_HOME before node reads it',
   'test/spawn.test.js': 'Git Bash\'s own reading of an argument the harness\'s run hands it, and the name bash start is refused without Git Bash',
 };
 

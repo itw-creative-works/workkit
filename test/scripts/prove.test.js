@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, pidIn, mkTmp, SPAWN_DEADLINE,
+  describe, test, run, pidIn, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, SYSTEM_PATH, joinPath, which, stubToolJs, handOverJs, basePathWithout, skipWithoutCaughtSignal, skipWithoutModes,
@@ -80,13 +80,13 @@ const folderRun = (w) => run(process.execPath, ['run.js'], { cwd: w.repo }).stat
 
 const prove = (w, env = {}) => runCli(w, ['prove'], { cwd: w.repo, env: { ...wiredNpmEnv(w), ...env } });
 
-// A fixture test that writes, to the file PROVE_SEEN names, the root of the
-// tree it runs in and the entries of the folder PROVE_TMP names.
+// A fixture test that writes, to the file WORKKIT_CASE_PROVE_SEEN names, the root of the
+// tree it runs in and the entries of the folder WORKKIT_CASE_PROVE_TMP names.
 const WHERE = [
   "const fs = require('fs'), path = require('path');",
-  'fs.writeFileSync(process.env.PROVE_SEEN, JSON.stringify({',
+  'fs.writeFileSync(process.env.WORKKIT_CASE_PROVE_SEEN, JSON.stringify({',
   "  root: fs.realpathSync(path.join(__dirname, '..')),",
-  '  tmp: fs.readdirSync(process.env.PROVE_TMP),',
+  '  tmp: fs.readdirSync(process.env.WORKKIT_CASE_PROVE_TMP),',
   '}));',
   '',
 ].join('\n');
@@ -95,7 +95,7 @@ const WHERE = [
 const seeingWorld = () => {
   const w = mkWorld({ 'test/where.test.js': WHERE });
   const seen = path.join(w.dir, 'seen.json');
-  return { w, seen, env: { PROVE_SEEN: seen, PROVE_TMP: w.tmp } };
+  return { w, seen, env: { WORKKIT_CASE_PROVE_SEEN: seen, WORKKIT_CASE_PROVE_TMP: w.tmp } };
 };
 
 /** The record a green run left for the world's repo, or undefined. */
@@ -140,11 +140,11 @@ const threw = (fn) => {
   }
 };
 
-// A fixture test that marks it started at PROVE_STARTED, then holds the run until PROVE_GO exists.
+// A fixture test that marks it started at WORKKIT_CASE_PROVE_STARTED, then holds the run until WORKKIT_CASE_PROVE_GO exists.
 const WAITS = [
   "const fs = require('fs');",
-  "fs.writeFileSync(process.env.PROVE_STARTED, '');",
-  'const t = setInterval(() => { if (fs.existsSync(process.env.PROVE_GO)) clearInterval(t); }, 50);',
+  "fs.writeFileSync(process.env.WORKKIT_CASE_PROVE_STARTED, '');",
+  'const t = setInterval(() => { if (fs.existsSync(process.env.WORKKIT_CASE_PROVE_GO)) clearInterval(t); }, 50);',
   '',
 ].join('\n');
 
@@ -309,22 +309,22 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       cleanup(w.dir);
     });
 
-    // A fixture test writing, to the file PROVE_SEEN names, the Claude home it was handed: as given, real, and its entries.
+    // A fixture test writing, to the file WORKKIT_CASE_PROVE_SEEN names, the Claude home it was handed: as given, real, and its entries.
     const CLAUDE_HOME_SEEN = [
       "const fs = require('fs');",
-      "const home = process.env.WORKFLOW_CLAUDE_HOME || '';",
+      "const home = process.env.WORKKIT_CLAUDE_HOME || '';",
       "const dir = home !== '' && fs.existsSync(home) && fs.statSync(home).isDirectory();",
-      'fs.writeFileSync(process.env.PROVE_SEEN, JSON.stringify({ home, real: dir ? fs.realpathSync(home) : null, entries: dir ? fs.readdirSync(home) : null }));',
+      'fs.writeFileSync(process.env.WORKKIT_CASE_PROVE_SEEN, JSON.stringify({ home, real: dir ? fs.realpathSync(home) : null, entries: dir ? fs.readdirSync(home) : null }));',
       '',
     ].join('\n');
 
-    test('the suite runs with an empty WORKFLOW_CLAUDE_HOME of its own in the run folder, never the caller\'s, gone after', () => {
+    test('the suite runs with an empty WORKKIT_CLAUDE_HOME of its own in the run folder, never the caller\'s, gone after', () => {
       const w = mkWorld({ 'test/claude-home.test.js': CLAUDE_HOME_SEEN });
       const seen = path.join(w.dir, 'seen.json');
       const caller = path.join(w.dir, 'caller-claude');
       fs.mkdirSync(caller);
       stagePassing(w);
-      const res = prove(w, { PROVE_SEEN: seen, WORKFLOW_CLAUDE_HOME: caller });
+      const res = prove(w, { WORKKIT_CASE_PROVE_SEEN: seen, WORKKIT_CLAUDE_HOME: caller });
       assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
       const report = JSON.parse(fs.readFileSync(seen, 'utf8'));
       assert.deepStrictEqual(report.entries, [], `an existing empty folder, got: ${JSON.stringify(report)}`);
@@ -457,11 +457,11 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       stagePassing(w);
       const started = path.join(w.dir, 'started');
       const go = path.join(w.dir, 'go');
-      const env = { ...wiredNpmEnv(w), PROVE_STARTED: started, PROVE_GO: go };
+      const env = { ...wiredNpmEnv(w), WORKKIT_CASE_PROVE_STARTED: started, WORKKIT_CASE_PROVE_GO: go };
       const first = workkitStart(['prove'], { cwd: w.repo, env });
       try {
-        await t.waitFor(() => assert.ok(fs.existsSync(started), `the first suite never started: ${first.output()}`), { timeout: SPAWN_DEADLINE });
-        const second = prove(w, { PROVE_STARTED: started, PROVE_GO: go });
+        await t.waitFor(() => assert.ok(fs.existsSync(started), `the first suite never started: ${first.output()}`), { timeout: SPAWN_TIMEOUT });
+        const second = prove(w, { WORKKIT_CASE_PROVE_STARTED: started, WORKKIT_CASE_PROVE_GO: go });
         assert.strictEqual(second.code, 1, `exit 1, got: ${second.said}`);
         const said = second.err.match(/^prove: a root suite run is already running \(pid (\d+)\); its output is in (.+)$/m);
         assert.strictEqual(Boolean(said) && Number(said[1]) > 0, true, `the line with a pid, got: ${second.err}`);
@@ -519,12 +519,12 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
     test('a body ended by TERM: exit 143, prove: exit 143 last, the worktree and the run folder gone, no record', {
       skip: skipWithoutCaughtSignal(),
     }, async (t) => {
-      const hang = "require('fs').writeFileSync(process.env.PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
+      const hang = "require('fs').writeFileSync(process.env.WORKKIT_CASE_PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
       const w = mkWorld({ 'test/hang.test.js': hang });
       const pidFile = path.join(w.dir, 'hang.pid');
-      const call = workkitStart(['prove'], { cwd: w.repo, env: { ...wiredNpmEnv(w), PROVE_PID: pidFile } });
+      const call = workkitStart(['prove'], { cwd: w.repo, env: { ...wiredNpmEnv(w), WORKKIT_CASE_PROVE_PID: pidFile } });
       try {
-        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the suite never started: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the suite never started: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
         // The body and every process between it and the suite, as an end of the run's tree reaches them.
         const chain = chainUpTo(pidIn(pidFile), (command) => command.includes('prove.js') && command.includes('--body'));
         assert.strictEqual(chain.length > 1, true, `the body is among the suite's ancestors: ${call.output()}`);
@@ -596,12 +596,12 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
 
   describe('workkit prove: the supervisor\'s checks', () => {
     test('a suite that freezes: exit 124, no record, the run folder gone', { skip: skipOnWindows() }, () => {
-      // A test that writes its pid to the file PROVE_PID names and then waits in silence.
-      const hang = "require('fs').writeFileSync(process.env.PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
+      // A test that writes its pid to the file WORKKIT_CASE_PROVE_PID names and then waits in silence.
+      const hang = "require('fs').writeFileSync(process.env.WORKKIT_CASE_PROVE_PID, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n";
       const w = mkWorld({ '.workkit/settings.json': checkSettings(CHECK_MINUTES, true), 'test/hang.test.js': hang });
       const pidFile = path.join(w.dir, 'hang.pid');
       try {
-        const res = prove(w, { PROVE_PID: pidFile });
+        const res = prove(w, { WORKKIT_CASE_PROVE_PID: pidFile });
         assert.strictEqual(res.code, 124, `the frozen run's code, got: ${res.said}`);
         assert.strictEqual(recorded(w), undefined, 'a frozen run records nothing');
         assert.deepStrictEqual(runFolders(homeOf(w)), [], 'the run folder is gone');

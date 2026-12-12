@@ -6,14 +6,38 @@ import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, REPO, SID } from '../lib/mod-world.ts'
 
 // A plugin beside the kit: its session start answers what $.workkit.batchHomePath answered, without
-// passing on, so the kit's own session start never runs. Each consumer spells its call in full, since
-// the engine refuses $.workkit used as a value.
+// passing on, so the kit's own session start never runs. Each consumer spells its call in full, its
+// env included, since the engine runs a plugin from its own text and refuses $.workkit used as a value.
 const CONSUMER = {
   name: 'consumer',
   tier: 'prepend' as const,
   register(on: any) {
     on('classic.SessionStart', async ($: any) => {
       const place = { sessionId: 'sess-wire', env: { HOME: '/home/tester' }, platform: 'linux' }
+      return { additionalContext: [await $.workkit.batchHomePath(place)] }
+    })
+  },
+}
+
+// The same plugin handing over a moved machine folder.
+const MOVED_CONSUMER = {
+  name: 'consumer',
+  tier: 'prepend' as const,
+  register(on: any) {
+    on('classic.SessionStart', async ($: any) => {
+      const place = { sessionId: 'sess-wire', env: { HOME: '/home/tester', WORKKIT_USER_DIR: '/w/moved' }, platform: 'linux' }
+      return { additionalContext: [await $.workkit.batchHomePath(place)] }
+    })
+  },
+}
+
+// The same plugin handing over the retired name for it.
+const RETIRED_CONSUMER = {
+  name: 'consumer',
+  tier: 'prepend' as const,
+  register(on: any) {
+    on('classic.SessionStart', async ($: any) => {
+      const place = { sessionId: 'sess-wire', env: { HOME: '/home/tester', WORKFLOW_HOME: '/w/moved' }, platform: 'linux' }
       return { additionalContext: [await $.workkit.batchHomePath(place)] }
     })
   },
@@ -44,8 +68,18 @@ describe('engine.create: the $.workkit noun', () => {
     await answers($, BATCH_HOME)
   })
 
-  test('given HOOK_DISABLE=1, $.workkit is still on $', { plugins: [CONSUMER] }, async ($, on) => {
-    mkWorld(on, { env: { HOOK_DISABLE: '1' } })
+  test('given WORKKIT_HOOKS_OFF=1, $.workkit is still on $', { plugins: [CONSUMER] }, async ($, on) => {
+    mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' } })
+    await answers($, BATCH_HOME)
+  })
+
+  test('given WORKKIT_USER_DIR in the env handed over, the marker path is under it', { plugins: [MOVED_CONSUMER] }, async ($, on) => {
+    mkWorld(on)
+    await answers($, '/w/moved/markers/claude-batch-home/sess_wire')
+  })
+
+  test('given the retired WORKFLOW_HOME in the env handed over, the marker path stays under HOME', { plugins: [RETIRED_CONSUMER] }, async ($, on) => {
+    mkWorld(on)
     await answers($, BATCH_HOME)
   })
 

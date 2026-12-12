@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, WORKKIT_DIR: W, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, WORKKIT_DIR: W, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../../lib/harness');
 const {
   INSTALL_FIX, PRESELECTED, UNREADABLE, hostsOf, deviceFlowRoutes, repoRoute, writeLogin, readWrittenLogin, useTokenService, startServer,
@@ -43,11 +43,11 @@ const withSetupScene = async (t, routes, fn, worldOpts = {}) => {
 /**
  * Asserts login.js opened the device page once with the world's opener. It
  * runs the opener detached, so a first call is awaited through the case's
- * context `t` for the shared deadline, the budget the login suite gives the
+ * context `t` for the shared timeout, the budget the login suite gives the
  * same opener, then a moment more for a second, which never comes.
  */
 const assertDevicePageOpened = async (t, world, label) => {
-  await t.waitFor(() => assert.ok(world.openerCalls().length > 0, `${label}: the opener ran`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(world.openerCalls().length > 0, `${label}: the opener ran`), { timeout: SPAWN_TIMEOUT });
   await assert.rejects(t.waitFor(() => assert.ok(world.openerCalls().length > 1), { interval: 1, timeout: 300 }), waitTimedOut, `${label}: the opener ran once`);
   assert.deepStrictEqual(world.openerCalls(), [['https://github.com/login/device']], `${label}: the opener ran once, on the device page`);
 };
@@ -254,13 +254,13 @@ describe('workkit setup --login', () => {
 describe('workkit setup: the sign-in as a secret step under a logged command', () => {
   const SKIPPED = 'the GitHub sign-in (identity/login.js): skipped; this command\'s output is not on a terminal';
 
-  // identityStep(kit, force) with WK_COMMAND_LOGGED set and no WK_COMMAND_MARKS: forced,
+  // identityStep(kit, force) with WORKKIT_COMMAND_LOG set and no WORKKIT_COMMAND_MARKS: forced,
   // as `setup --login` calls it, and offered at a keyboard and answered yes.
   for (const [label, args, kit, input, code] of [
     ['forced, setup --login\'s road', ['force'], {}, '', 1],
     ['offered and answered yes', [], { interactive: true }, 'y\n', 0],
   ]) {
-    test(`${label}: with WK_COMMAND_LOGGED set and no WK_COMMAND_MARKS, so nothing reads the marks, the sign-in says its one skip line and nothing more, starts no device flow, and answers ${code}`, async (t) => {
+    test(`${label}: with WORKKIT_COMMAND_LOG set and no WORKKIT_COMMAND_MARKS, so nothing reads the marks, the sign-in says its one skip line and nothing more, starts no device flow, and answers ${code}`, async (t) => {
       const world = mkWorld();
       const server = await startServer(t, SIGN_IN_ROUTES, world.root);
       const raw = path.join(world.root, 'raw.log');
@@ -272,7 +272,7 @@ describe('workkit setup: the sign-in as a secret step under a logged command', (
           args,
           kit,
           input,
-          env: { ...signInEnv(world, { extra: hostsOf(server) }), WK_COMMAND_LOGGED: raw },
+          env: { ...signInEnv(world, { extra: hostsOf(server) }), WORKKIT_COMMAND_LOG: raw },
         });
         assert.strictEqual(res.code, code, `exit ${code}, got: ${res.said}`);
         const outLines = res.out.split('\n').filter((l) => l.trim());

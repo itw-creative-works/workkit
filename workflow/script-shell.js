@@ -50,8 +50,8 @@ const hooksBack = () => {
   const { settingsOptedIn } = require('../hooks/mods/gate.js');
   const { repoSettingsFile } = require('../hooks/mods/settings.js');
   if (!settingsOptedIn(readOrNull(repoSettingsFile(root)))) return 0;
-  process.env.WK_LOG_STDERR = '1';
-  process.env.WK_LOG_INDENT = '';
+  process.env.WORKKIT_LOG_STDERR = '1';
+  process.env.WORKKIT_LOG_INDENT = '';
   const { newRun } = require('./standards');
   const { ensureGitHooks } = require('./standards/githooks');
   const heal = { ...newRun(), root };
@@ -341,7 +341,7 @@ const packageRun = async (root, rel, args) => {
   if (paths === null) return 1;
   await sweep(root);
   // The name attachRun's look line gives `workkit watch`.
-  process.env.WK_WATCH_NAME = String(process.pid);
+  process.env.WORKKIT_WATCH_NAME = String(process.pid);
   // Read once the call has its end: a look, or a Ctrl-C whose end failed, keeps the slot.
   const ended = (end) => (end.int ? !fs.existsSync(paths.lock) : !end.look);
   const done = await launchSaved(root, paths, (start) => run({

@@ -14,6 +14,7 @@ const PR_STATES = ['open', 'closed', 'merged', 'all'];
 const MERGE_METHODS = ['merge', 'squash', 'rebase'];
 // gh's `pr checks` exit when any check is still pending.
 const PENDING_EXIT = 8;
+// `--interval`'s default, in seconds, gh's unit for the flag.
 const DEFAULT_INTERVAL = 10;
 
 // A check's bucket by its REST conclusion or state, gh's own table; anything else is pending.
@@ -202,7 +203,7 @@ const prChecks = (ctx, argv) => {
   const p = prOf(ctx, args, 'checks');
   let rows = checksOn(ctx, p.head.sha);
   while (flags.watch && rows.some((r) => r.bucket === 'pending')) {
-    pause(interval);
+    pause(interval * 1000);
     rows = checksOn(ctx, p.head.sha);
   }
   if (!rows.length) throw new UsageError(`no checks reported on the '${p.head.ref}' branch`);

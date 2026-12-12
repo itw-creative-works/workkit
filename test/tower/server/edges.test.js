@@ -5,7 +5,7 @@
 
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, SPAWN_TIMEOUT } = require('../../lib/harness');
 const {
   DEFAULT_BIND, DEFAULT_PORT, cleanup, issueNode, mkWorld, start, getJson, sweptBoard, tiles,
 } = require('./helpers');
@@ -120,7 +120,7 @@ describe('tower/api/server: the edges', () => {
     assert.strictEqual(first.status, 200, 'the read that started the sweep is answered with its first page');
     // The drop happens a turn of the loop later. Bounded, so a regression that
     // takes the process down fails here rather than hanging the suite.
-    await t.waitFor(() => assert.ok(said.length > 0, 'the machine was told the sweep was dropped'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(said.length > 0, 'the machine was told the sweep was dropped'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(said.length, 1, 'the machine is told once, the way every other catch here tells it');
     // The kit's one line shape: the glyph, then the message.
     assert.match(said[0], /^✖ the board sweep was dropped: /, `and in those words, got: ${said[0]}`);

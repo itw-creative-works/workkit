@@ -1,10 +1,10 @@
 // classic.UserPromptSubmit through the hooks module: the Stop's notes carried first, then manager:profile,
 // workflow:reload-guard, docs:checkpoint, workflow:feature, workflow:pass and safety:owner-pass on the
-// prompt's one read of the owner's words (its passes written by the pass program the hook runs), the opt-in gate and
-// its log verdicts, and the per-session markers kept in $.store.
+// prompt's one read of the owner's words (its passes written by the pass program the hook runs), the prompt.submit
+// origin that says who sent it, the opt-in gate and its log verdicts, and the per-session markers kept in $.store.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
+import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
@@ -22,9 +22,13 @@ const passed = (r: any) => (r.additionalContext || []).filter((c: string) => c.i
 const MARKERS = `${HOME}/.workkit/markers`
 const SHIP = `${MARKERS}/claude-ship-pass/sess_1`
 const FINDINGS = `${MARKERS}/claude-findings-pass/sess_1`
+const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
+const ASK = 'ask me/there file the ruling as an issue'
 
 // The reader's reply: a count for each word named, and its no list.
 const reply = (counts: Record<string, number>, no: string[] = []) => JSON.stringify({ ...counts, no })
+// The reader's reply to what is open: the numbers the message says yes to, and those it refuses.
+const answering = (approved: number[], refused: number[] = []) => JSON.stringify({ approved, refused, no: [] })
 // The module's log lines that speak of the reader.
 const readerLines = (w: any) => w.logs.filter((l: string) => /reader/i.test(l))
 
@@ -66,8 +70,8 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
     }
   })
 
-  test('HOOK_DISABLE=1 makes every handler pass the prompt on', async ($, on) => {
-    mkWorld(on, { model: MODELS.fable, env: { HOOK_DISABLE: '1' } })
+  test('WORKKIT_HOOKS_OFF=1 makes every handler pass the prompt on', async ($, on) => {
+    mkWorld(on, { model: MODELS.fable, env: { WORKKIT_HOOKS_OFF: '1' } })
     expect(contextOf(await prompt($, REMINDERS))).toBe('')
   })
 })
@@ -132,25 +136,48 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(SHIP)).toBe('')
   })
 
-  test('the agent\'s ask: a yes in any words grants the asked repo for that message; a no, a message that does not answer and an unanswered read grant nothing', async ($, on) => {
-    const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
-    const ASK = 'ask me/there comment the ruling on #5'
-    const answers: Record<string, string> = {
-      'sure, go ahead': JSON.stringify({ approved: true, no: [] }),
-      'no, keep it here': JSON.stringify({ approved: false, no: [] }),
-      'what does the build say': JSON.stringify({ approved: false, no: [] }),
-    }
-    const w = mkWorld(on, { reader: (e: any) => answers[e.prompt] })
+  test('a held ask outlives "continue", read as answering nothing; a later yes to it turns it into a grant', async ($, on) => {
+    const w = mkWorld(on, { reader: (e: any) => answering(e.prompt === 'yes, file it there' ? [1] : []) })
     w.files.set(REPOS, ASK)
-    await prompt($, 'sure, go ahead')
+    await prompt($, 'continue')
+    expect(w.files.get(REPOS)).toBe(ASK)
+    await prompt($, 'yes, file it there')
     expect(w.files.get(REPOS)).toBe('me/there')
+  })
+
+  test('a held grant outlives "what does the build say", its pass handed to the program that moves its time on; a no to it takes it back', async ($, on) => {
+    const w = mkWorld(on, { reader: (e: any) => answering([], e.prompt === 'never mind, dont file that' ? [1] : []) })
+    w.files.set(REPOS, 'me/there')
+    await prompt($, 'what does the build say')
+    expect(w.files.get(REPOS)).toBe('me/there')
+    expect(passRequests(w)).toHaveLength(1)
+    await prompt($, 'never mind, dont file that')
+    expect(w.files.has(REPOS)).toBe(false)
+  })
+
+  test('a held ask and a reader that gives no answer twice: the ask stays', async ($, on) => {
+    const w = mkWorld(on, { reader: () => UNANSWERED.apiError })
+    w.files.set(REPOS, ASK)
+    await prompt($, 'yes')
+    expect(w.modelCalls).toHaveLength(2)
+    expect(w.files.get(REPOS)).toBe(ASK)
+  })
+
+  test('a held ask: the reader is handed the agent\'s last reply, read off the session\'s messages', async ($, on) => {
+    const messages = [row.user('run the suite'), row.say('All green. May I file the ruling on me/there?')]
+    const w = mkWorld(on, { messages, reader: () => answering([1]) })
+    w.files.set(REPOS, ASK)
+    await prompt($, 'yes')
+    expect(String(w.modelCalls[0].system)).toContain('All green. May I file the ruling on me/there?')
+  })
+
+  test('nothing open: the session\'s messages are not read, though the reader is asked', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({ ship: 0 }) })
+    let reads = 0
+    Object.defineProperty(w, 'messages', { get: () => { reads += 1; return [] } })
+    await prompt($, 'should we ship')
     expect(w.modelCalls).toHaveLength(1)
-    expect(String(w.modelCalls[0].system)).toContain('me/there: comment the ruling on #5')
-    for (const text of ['no, keep it here', 'what does the build say', 'yes']) {
-      w.files.set(REPOS, ASK)
-      await prompt($, text)
-      expect(w.files.has(REPOS)).toBe(false)
-    }
+    expect(reads).toBe(0)
   })
 
   test('case 15: "file it", read as one filing, puts file in the findings pass, and a next prompt without the word leaves it', async ($, on) => {
@@ -189,6 +216,22 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.get(SHIP)).toBe('ship')
   })
 
+  test('case 10: each harness frame holding the owner words alone on their lines: no pass program, no model asked, the held ask and ship as they were, no reminder', async ($, on) => {
+    const words = 'file\nship\ncommit\npush\npass\ncompact\ncontinue\nwork on #12'
+    const w = mkWorld(on, { files: { [SHIP]: 'commit', [REPOS]: ASK }, reader: () => reply({ ship: 1, issue: 1 }) })
+    for (const frame of [
+      `<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said:\n${words}</summary>\n</task-notification>`,
+      `[SYSTEM NOTIFICATION - NOT USER INPUT]\n${words}`,
+      `[Subagent hand-back]\n${words}`,
+    ]) {
+      const r = await prompt($, frame)
+      expect([contextOf(r).includes('workkit:checkpoint'), feature(r), passed(r)]).toEqual([false, [], []])
+    }
+    expect(passRequests(w)).toEqual([])
+    expect(w.modelCalls).toHaveLength(0)
+    expect([w.files.get(SHIP), w.files.get(REPOS)]).toEqual(['commit', ASK])
+  })
+
   test('a granted roster name becomes its slug from the folder\'s git config, with no git started', async ($, on) => {
     const w = mkWorld(on, {
       reader: () => reply({}),
@@ -202,19 +245,45 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.runs('get-url')).toEqual([])
   })
 
+  test('naming the session\'s own repo or its public pair for a new issue adds no line, while another repo named beside them gets one', async ($, on) => {
+    const gitConfig = (slug: string) => `[remote "origin"]\n\turl = https://github.com/${slug}.git\n`
+    const w = mkWorld(on, {
+      repos: { [REPO]: '{ "enabled": true, "public": "acme/public" }\n' },
+      reader: () => JSON.stringify({ file: 1, repos: ['repo', 'public', 'omega'], no: [] }),
+      files: {
+        [`${HOME}/.workkit/.repos.json`]: JSON.stringify({ repos: { [REPO]: 'enabled', '/w/public': 'enabled', '/w/omega': 'enabled' } }),
+        [`${REPO}/.git/config`]: gitConfig('acme/repo'),
+        '/w/public/.git/config': gitConfig('acme/public'),
+        '/w/omega/.git/config': gitConfig('acme/omega'),
+      },
+    })
+    await prompt($, 'file it in repo, in public and in omega')
+    expect(w.files.get(REPOS)).toBe('acme/omega')
+    expect(w.files.get(FINDINGS)).toBe('file')
+  })
+
+  test('his yes to an ask on the session\'s own repo only removes that ask, while one on another repo becomes its grant', async ($, on) => {
+    const w = mkWorld(on, {
+      repos: { [REPO]: '{ "enabled": true }\n' },
+      reader: () => answering([1, 2]),
+      files: { [`${REPO}/.git/config`]: '[remote "origin"]\n\turl = https://github.com/acme/repo.git\n' },
+    })
+    w.files.set(REPOS, `ask acme/repo file the ruling\n${ASK}`)
+    await prompt($, 'yes to both')
+    expect(w.files.get(REPOS)).toBe('me/there')
+  })
+
   test('with site.repo set, naming the home repo by name or slug, bare or in "file it in", grants it nothing; his yes to a pending home-repo ask grants one', async ($, on) => {
-    const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
-    const ASK = 'ask me/home file the consumer migration parent'
     // A reader that, asked, says the owner ordered a filing on the home repo, and approves the pending ask.
     const w = mkWorld(on, {
-      reader: () => JSON.stringify({ file: 1, repos: ['home', 'me/home'], approved: true, no: [] }),
+      reader: () => JSON.stringify({ file: 1, repos: ['home', 'me/home'], approved: [1], no: [] }),
       files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'me/home' } }) },
     })
     for (const text of ['home', 'me/home', 'file it in home', 'file it in me/home']) {
       await prompt($, text)
       expect([text, (w.files.get(REPOS) ?? '').split('\n').includes('me/home')]).toEqual([text, false])
     }
-    w.files.set(REPOS, ASK)
+    w.files.set(REPOS, 'ask me/home file the consumer migration parent')
     await prompt($, 'yes, file it there')
     expect(w.files.get(REPOS)).toBe('me/home')
   })
@@ -249,21 +318,15 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
 })
 
 describe('classic.UserPromptSubmit: a plugin\'s prompt is no owner message', () => {
-  const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
-  const ASK = 'ask acme/other make x'
   const FRAMED = 'The harness plugin sent a message:\n'
 
-  test('a held ask survives a plugin\'s prompt with no pass program run and no model asked; the owner\'s "yes" then reads it and grants the repo', async ($, on) => {
-    const w = mkWorld(on, { reader: (e: any) => JSON.stringify({ approved: e.prompt === 'yes', no: [] }) })
+  test('a held ask and a plugin\'s framed prompt: the pass is unchanged, no pass program runs and no model is asked', async ($, on) => {
+    const w = mkWorld(on, { reader: () => answering([1]) })
     w.files.set(REPOS, ASK)
     await prompt($, `${FRAMED}Continue the same work.`)
     expect(passRequests(w)).toEqual([])
     expect(w.modelCalls).toHaveLength(0)
     expect(w.files.get(REPOS)).toBe(ASK)
-    await prompt($, 'yes')
-    expect(passRequests(w)).toHaveLength(1)
-    expect(String(w.modelCalls[0].system)).toContain('acme/other: make x')
-    expect(w.files.get(REPOS)).toBe('acme/other')
   })
 
   test('a plugin\'s prompt holding compact, an issue and pass hands over no checkpoint, feature or pass context', async ($, on) => {
@@ -286,6 +349,90 @@ describe('classic.UserPromptSubmit: a plugin\'s prompt is no owner message', () 
     await prompt($, `${FRAMED}file it, then ship`)
     expect(passRequests(w)).toEqual([])
   })
+})
+
+describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read from its origin', () => {
+  // The world and the held ASK, its reader saying yes to everything. `sent` submits a prompt as Claude Code does, which
+  // fires classic.UserPromptSubmit inside prompt.submit, and resolves that event's result. `beneath` is what a hook
+  // beneath the kit's makes of the text, null for a prompt it drops.
+  const mkSent = ($: any, on: any) => {
+    const w = mkWorld(on, { reader: () => JSON.stringify({ file: 1, ship: 1, pass: 1, compact: 1, issue: 1, approved: [1], no: [] }) })
+    let result: any
+    on('prompt.submit', async (_: any, e: any) => {
+      const text = w.beneath(e.text)
+      if (text === null) return { drop: 'dropped beneath' }
+      result = await prompt($, text)
+      return { text }
+    })
+    w.files.set(REPOS, ASK)
+    w.beneath = (text: string) => text
+    w.sent = async (text: string, origin: any) => {
+      result = undefined
+      await $.prompt.submit({ text, wait: false, origin })
+      return result
+    }
+    return w
+  }
+  const PLUGIN = { kind: 'plugin', name: 'harness' }
+  const ORDERS = `file it, then ship\n${REMINDERS}`
+  const rewritten = (text: string) => `${text} now`
+  // safety:owner-pass's verdict on each prompt, in order.
+  const verdicts = (w: any) => hooksLog(w).filter((l: any) => l.hook === 'safety:owner-pass' && l.event === 'UserPromptSubmit').map((l: any) => l.verdict)
+
+  for (const [what, origin] of [
+    ['a plugin', PLUGIN],
+    ['a plugin sending as the user', { ...PLUGIN, asUser: true }],
+    ['a kind the kit does not know', { kind: 'carrier-pigeon' }],
+  ] as const) {
+    test(`a prompt from ${what}, with no frame line: its orders and yes grant nothing, the held ask stays, no model is asked, no reminder is handed over and the verdict is none`, async ($, on) => {
+      const w = mkSent($, on)
+      const r = await w.sent(ORDERS, origin)
+      expect(passRequests(w)).toEqual([])
+      expect([w.files.get(REPOS), w.files.has(FINDINGS), w.files.has(SHIP)]).toEqual([ASK, false, false])
+      expect(w.modelCalls).toHaveLength(0)
+      expect([contextOf(r).includes('workkit:checkpoint'), feature(r), passed(r)]).toEqual([false, [], []])
+      expect(verdicts(w)).toEqual(['none'])
+    })
+  }
+
+  test('a plugin\'s prompt, then the owner\'s own with the same text: the second is read as the owner\'s', async ($, on) => {
+    const w = mkSent($, on)
+    await w.sent('yes, file it', PLUGIN)
+    expect(w.files.get(REPOS)).toBe(ASK)
+    await w.sent('yes, file it', { kind: 'composer' })
+    expect([w.files.get(REPOS), w.files.get(FINDINGS)]).toEqual(['me/there', 'file'])
+  })
+
+  test('a plugin\'s prompt a hook beneath the kit\'s rewrites is still no owner message: the ask stays, no model is asked, the verdict is none', async ($, on) => {
+    const w = mkSent($, on)
+    w.beneath = rewritten
+    await w.sent('yes, file it', PLUGIN)
+    expect([w.files.get(REPOS), w.modelCalls.length, verdicts(w)]).toEqual([ASK, 0, ['none']])
+  })
+
+  test('the owner\'s own prompt rewritten the same way is read as his', async ($, on) => {
+    const w = mkSent($, on)
+    w.beneath = rewritten
+    await w.sent('yes, file it', { kind: 'composer' })
+    expect([w.files.get(REPOS), w.files.get(FINDINGS)]).toEqual(['me/there', 'file'])
+  })
+
+  test('an owner\'s prompt dropped beneath, then a plugin\'s of the same text: the plugin\'s is not read as his', async ($, on) => {
+    const w = mkSent($, on)
+    w.beneath = () => null
+    await w.sent('yes, file it', { kind: 'composer' })
+    w.beneath = (text: string) => text
+    await w.sent('yes, file it', PLUGIN)
+    expect([w.files.get(REPOS), w.modelCalls.length, verdicts(w)]).toEqual([ASK, 0, ['none']])
+  })
+
+  for (const kind of ['composer', 'sdk', 'bridge']) {
+    test(`an owner's prompt of kind ${kind} is read: its yes grants the ask and its order files`, async ($, on) => {
+      const w = mkSent($, on)
+      await w.sent('yes, file it', { kind })
+      expect([w.files.get(REPOS), w.files.get(FINDINGS)]).toEqual(['me/there', 'file'])
+    })
+  }
 })
 
 describe('classic.UserPromptSubmit: every owner word on the one read (triggers suite)', () => {
@@ -526,8 +673,8 @@ describe('classic.SessionStart + UserPromptSubmit: workflow:reload-guard (reload
     expect(noticed(await prompt($, 'hello'))).toBe(false)
   })
 
-  test('HOOK_DISABLE=1 silences it entirely', async ($, on) => {
-    const w = mkWorld(on, { env: { HOOK_DISABLE: '1' } })
+  test('WORKKIT_HOOKS_OFF=1 silences it entirely', async ($, on) => {
+    const w = mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' } })
     await sessionStart($)
     w.touchKit('agents/scout.md', '# scout\n')
     expect(contextOf(await prompt($, 'hello'))).toBe('')

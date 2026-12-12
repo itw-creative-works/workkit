@@ -21,8 +21,8 @@ describe('standards.js under a Node below the floor', () => {
     const res = heal([repo], {
       ...process.env,
       PATH: joinPath(stub.binDir, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: home,
-      WORKFLOW_CLAUDE_HOME: claude,
+      WORKKIT_USER_DIR: home,
+      WORKKIT_CLAUDE_HOME: claude,
     }, { preload: olderNode('20.15.1') });
     assert.strictEqual(res.status, 1, `exit 1, got: ${res.output}`);
     assert.strictEqual(res.stderr, 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n', 'the floor line, nothing else');

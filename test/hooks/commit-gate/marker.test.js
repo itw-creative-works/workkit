@@ -72,9 +72,9 @@ describe('commit-gate: review marker', () => {
   test('the review skill\'s own line writes the marker this gate checks: at the path markers.js names', async () => {
     const world = mkGitRepo('cg-skill-', { 'app.js': 'const x = 1;\n' });
     // As the live sides build it: the root in git's spelling, under the folder
-    // the module reads for the WORKFLOW_HOME the script is handed.
+    // the module reads for the WORKKIT_USER_DIR the script is handed.
     const { TMP, TEMP, LOCALAPPDATA } = process.env;
-    const home = mods('markers').shellDirOf(world.env.WORKFLOW_HOME, { TMP, TEMP, LOCALAPPDATA }, process.platform);
+    const home = mods('markers').shellDirOf(world.env.WORKKIT_USER_DIR, { TMP, TEMP, LOCALAPPDATA }, process.platform);
     const marker = await mods('markers').reviewMarkerPath(gitPath(world.repo), home);
     const r = mkRepo();
     stage(r, 'app.js', 'const x = 2;\n');
@@ -133,7 +133,7 @@ describe('commit-gate: the review marker under the workflow home', () => {
     world.write('app.js', 'const x = 2;\n', daysAgo(2));
     world.git('add', 'app.js');
     const { TMP, TEMP, LOCALAPPDATA } = process.env;
-    const home = mods('markers').shellDirOf(world.env.WORKFLOW_HOME, { TMP, TEMP, LOCALAPPDATA }, process.platform);
+    const home = mods('markers').shellDirOf(world.env.WORKKIT_USER_DIR, { TMP, TEMP, LOCALAPPDATA }, process.platform);
     const marker = await mods('markers').reviewMarkerPath(gitPath(world.repo), home);
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(marker, String(daysAgo(3).getTime()));

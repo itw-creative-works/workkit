@@ -196,7 +196,7 @@ const requestToken = async (repo, {
       signal,
     });
   } catch (err) {
-    const why = signal.aborted ? `did not answer within ${FETCH_TIMEOUT_MS / 1000}s` : `could not be reached: ${err.message}`;
+    const why = signal.aborted ? `did not answer within ${FETCH_TIMEOUT_MS}ms` : `could not be reached: ${err.message}`;
     throw new IdentityError('service_refused', `the token service at ${url} ${why}`);
   }
   const text = await res.text();

@@ -1,7 +1,7 @@
 // Tests for manager:profile's logic, profileContext(config, model) in hooks/mods/profile.js over
 // managerConfig(ladder, settings) in hooks/mods/manager.js: the manager standing instruction,
 // injected only in manager-capable sessions (frontier or workhorse tier, or unknown). The session model's source
-// ($.session.model()), the gate and HOOK_DISABLE are test/mods/user-prompt-submit.test.ts.
+// ($.session.model()), the gate and WORKKIT_HOOKS_OFF are test/mods/user-prompt-submit.test.ts.
 
 const path = require('path');
 const fs = require('fs');

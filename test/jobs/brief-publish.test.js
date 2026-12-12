@@ -1,6 +1,6 @@
 // Tests for jobs/morning/brief-publish.js, the cloud brief's post: publishBrief()
 // in this process against a recording Node `gh` first on PATH, in a scratch HOME
-// and WORKFLOW_HOME. What the dashboard makes of a post is tower/api/lib/history.js's
+// and WORKKIT_USER_DIR. What the dashboard makes of a post is tower/api/lib/history.js's
 // own reading, handed what the stand-in received.
 
 const fs = require('fs');
@@ -76,7 +76,7 @@ const mkWorld = ({
     ghCalls: () => readArgv(ghLog),
     postedBody: () => (fs.existsSync(bodyLog) ? fs.readFileSync(bodyLog, 'utf8') : ''),
     over: homeEnv(path.join(root, 'home'), {
-      WORKFLOW_HOME: workflowHome,
+      WORKKIT_USER_DIR: workflowHome,
       PATH: gh ? systemPathWith(bin) : joinPath(bin, basePathWithout(root, 'gh')),
     }),
   };

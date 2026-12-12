@@ -2,7 +2,7 @@
 // call's real folder opted in, and rosterOf, enabledRoots, repoNames, rosterPath and originless in hooks/mods/optin.js, the one roster
 // read, its enabled folders, the names they are granted by, its lookup, and a work tree outside the pipeline. The folder is the call's
 // own ($.session.cwd() before a Bash call, the event's cwd after it), never one read off the command's text: the
-// wiring cases, the hooks-log and HOOK_DISABLE ones included, are test/mods/guards-tree-guard.test.ts.
+// wiring cases, the hooks-log and WORKKIT_HOOKS_OFF ones included, are test/mods/guards-tree-guard.test.ts.
 
 const fs = require('fs');
 const path = require('path');
@@ -53,13 +53,13 @@ describe('optin: the repo holding the folder', () => {
 });
 
 describe('optin.js: rosterOf, the one roster read', () => {
-  test('rosterOf parses the machine folder\'s .repos.json, WORKFLOW_HOME moving it, null when absent or broken', async () => {
+  test('rosterOf parses the machine folder\'s .repos.json, WORKKIT_USER_DIR moving it, null when absent or broken', async () => {
     const { rosterOf } = mods('optin');
     const roster = { repos: { '/w/o/repo': 'enabled' } };
     const files = { '/w/home/.workkit/.repos.json': JSON.stringify(roster), '/w/moved/.repos.json': '{ "repos": ' };
     const read = async (p) => files[p] ?? null;
     assert.deepStrictEqual(await rosterOf({ HOME: '/w/home' }, read), roster, 'the roster under HOME');
-    assert.strictEqual(await rosterOf({ HOME: '/w/home', WORKFLOW_HOME: '/w/moved' }, read), null, 'WORKFLOW_HOME moves it, and a broken file is null');
+    assert.strictEqual(await rosterOf({ HOME: '/w/home', WORKKIT_USER_DIR: '/w/moved' }, read), null, 'WORKKIT_USER_DIR moves it, and a broken file is null');
     assert.strictEqual(await rosterOf({ HOME: '/w/empty' }, read), null, 'no roster is null');
   });
 });

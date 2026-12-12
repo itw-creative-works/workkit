@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   handLock, claimNaming, tagOf, deadPid, holding,
@@ -45,10 +45,10 @@ const followed = (call) => {
   return seen;
 };
 
-/** <call> followed until it answers, by the shared deadline, through the case's context <t>; its answer in `answer`. */
+/** <call> followed until it answers, by the shared timeout, through the case's context <t>; its answer in `answer`. */
 const answered = async (t, call) => {
   const seen = followed(call);
-  await t.waitFor(() => assert.notStrictEqual(seen.answer, undefined, 'the call answered'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.notStrictEqual(seen.answer, undefined, 'the call answered'), { timeout: SPAWN_TIMEOUT });
   return seen;
 };
 
@@ -227,7 +227,7 @@ describe('lock.js: takeLock and dropLock', () => {
     const lock = lockOf({ claim: '' });
     const take = followed(takeLock(lock));
     await assert.rejects(t.waitFor(() => assert.notStrictEqual(take.answer, undefined), { interval: 1, timeout: WELL_INSIDE }), waitTimedOut, 'the take still waits well inside the wait');
-    await t.waitFor(() => assert.notStrictEqual(take.answer, undefined, 'the take answered once the wait was over'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.notStrictEqual(take.answer, undefined, 'the take answered once the wait was over'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(take.answer, true, 'the take holds the lock');
     dropLock(lock);
     const waiting = await controlTake();

@@ -23,27 +23,27 @@ export const quiet = (promise) => promise.catch(() => undefined);
 // spelled translated to the one it names; an unreadable one is unset.
 export async function envOf($) {
   const [
-    HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
-    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT, CLAUDE_CODE_PLUGIN_DIRS,
-    MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
-    GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
+    WORKKIT_HOOKS_OFF, WORKKIT_USER_DIR, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKKIT_ENGINE_DIR,
+    WORKKIT_CLAUDE_HOME, WORKKIT_STATE_CHECK_CACHE, WORKKIT_STANDARDS_CACHE, WORKKIT_RELOAD_GUARD_ROOT,
+    CLAUDE_CODE_PLUGIN_DIRS, WORKKIT_MANAGER_LADDER, WORKKIT_MANAGER_USER_SETTINGS, WORKKIT_MANAGER_DEBUG,
+    WORKKIT_MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE, GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
   ] = await Promise.all([
-    quiet($.env.get('HOOK_DISABLE')), quiet($.env.get('WORKFLOW_HOME')), quiet($.env.get('HOME')),
+    quiet($.env.get('WORKKIT_HOOKS_OFF')), quiet($.env.get('WORKKIT_USER_DIR')), quiet($.env.get('HOME')),
     quiet($.env.get('USERPROFILE')), quiet($.env.get('TMPDIR')), quiet($.env.get('TMP')),
-    quiet($.env.get('TEMP')), quiet($.env.get('LOCALAPPDATA')), quiet($.env.get('WORKFLOW_DIR')),
-    quiet($.env.get('WORKFLOW_CLAUDE_HOME')), quiet($.env.get('STATE_CHECK_CACHE')),
-    quiet($.env.get('WORKFLOW_STANDARDS_CACHE')), quiet($.env.get('RELOAD_GUARD_ROOT')),
-    quiet($.env.get('CLAUDE_CODE_PLUGIN_DIRS')), quiet($.env.get('MANAGER_LADDER')), quiet($.env.get('MANAGER_USER_SETTINGS')),
-    quiet($.env.get('MANAGER_DEBUG')), quiet($.env.get('MANAGER_CLOSE_EDITS')),
-    quiet($.env.get('CLAUDE_CODE_REMOTE')),
+    quiet($.env.get('TEMP')), quiet($.env.get('LOCALAPPDATA')), quiet($.env.get('WORKKIT_ENGINE_DIR')),
+    quiet($.env.get('WORKKIT_CLAUDE_HOME')), quiet($.env.get('WORKKIT_STATE_CHECK_CACHE')),
+    quiet($.env.get('WORKKIT_STANDARDS_CACHE')), quiet($.env.get('WORKKIT_RELOAD_GUARD_ROOT')),
+    quiet($.env.get('CLAUDE_CODE_PLUGIN_DIRS')), quiet($.env.get('WORKKIT_MANAGER_LADDER')),
+    quiet($.env.get('WORKKIT_MANAGER_USER_SETTINGS')), quiet($.env.get('WORKKIT_MANAGER_DEBUG')),
+    quiet($.env.get('WORKKIT_MANAGER_CLOSE_EDITS')), quiet($.env.get('CLAUDE_CODE_REMOTE')),
     quiet($.env.get('GH_HOST')), quiet($.env.get('GH_CONFIG_DIR')), quiet($.env.get('XDG_CONFIG_HOME')),
     quiet($.env.get('APPDATA')),
   ]);
   return shellEnvOf({
-    HOOK_DISABLE, WORKFLOW_HOME, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKFLOW_DIR, WORKFLOW_CLAUDE_HOME,
-    STATE_CHECK_CACHE, WORKFLOW_STANDARDS_CACHE, RELOAD_GUARD_ROOT, CLAUDE_CODE_PLUGIN_DIRS,
-    MANAGER_LADDER, MANAGER_USER_SETTINGS, MANAGER_DEBUG, MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE,
-    GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
+    WORKKIT_HOOKS_OFF, WORKKIT_USER_DIR, HOME, USERPROFILE, TMPDIR, TMP, TEMP, LOCALAPPDATA, WORKKIT_ENGINE_DIR,
+    WORKKIT_CLAUDE_HOME, WORKKIT_STATE_CHECK_CACHE, WORKKIT_STANDARDS_CACHE, WORKKIT_RELOAD_GUARD_ROOT,
+    CLAUDE_CODE_PLUGIN_DIRS, WORKKIT_MANAGER_LADDER, WORKKIT_MANAGER_USER_SETTINGS, WORKKIT_MANAGER_DEBUG,
+    WORKKIT_MANAGER_CLOSE_EDITS, CLAUDE_CODE_REMOTE, GH_HOST, GH_CONFIG_DIR, XDG_CONFIG_HOME, APPDATA,
   }, windowsKit($.plugin.root) ? 'win32' : 'posix');
 }
 
@@ -250,8 +250,8 @@ export async function logFires($, env, event, e, fires) {
 }
 
 export async function configOf($, env, cwd) {
-  const ladder = env.MANAGER_LADDER || `${$.plugin.root}/hooks/manager/resources/ladder.json`;
-  const user = env.MANAGER_USER_SETTINGS || `${userDirOf(env)}/settings.json`;
+  const ladder = env.WORKKIT_MANAGER_LADDER || `${$.plugin.root}/hooks/manager/resources/ladder.json`;
+  const user = env.WORKKIT_MANAGER_USER_SETTINGS || `${userDirOf(env)}/settings.json`;
   const root = await gitTop($, cwd);
   const [ladderText, settings] = await Promise.all([
     readText($, ladder), loadSettings((path) => readText($, path), { kit: $.plugin.root, root, user }),

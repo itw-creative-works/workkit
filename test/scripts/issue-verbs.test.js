@@ -99,8 +99,8 @@ const mkWorld = ({
   ].join('\n'));
   const env = nodeHomeEnv(path.join(dir, 'home'), {
     PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH),
-    WORKFLOW_HOME: machine,
-    WORKFLOW_CLAUDE_HOME: path.join(dir, 'home', '.claude'),
+    WORKKIT_USER_DIR: machine,
+    WORKKIT_CLAUDE_HOME: path.join(dir, 'home', '.claude'),
   });
   const verb = (args, { cwd = 'here', input = '', more = {} } = {}) => {
     const res = run(process.execPath, [CLI, 'issue', ...args], { cwd: roots[cwd], env: { ...env, ...more }, input });
@@ -372,7 +372,7 @@ describe('workkit issue ask: the agent\'s ask for the owner\'s permission', () =
     const res = world.verb(['ask', 'acme/app', 'file', 'the', 'ruling', 'as', 'an', 'issue'], { more: SESSION });
     assert.strictEqual(res.code, 0, said(res));
     assert.strictEqual(reposPass(world), 'ask acme/app file the ruling as an issue', 'the ask line');
-    assert.strictEqual(lastLine(res.err), 'issue-ask: asked to make a new issue or pull request on acme/app: file the ruling as an issue. Now ask the owner in chat; one ask opens one new issue or pull request, so his yes in his next message opens one there for this ask', 'the last line');
+    assert.strictEqual(lastLine(res.err), 'issue-ask: asked to make a new issue or pull request on acme/app: file the ruling as an issue. Now ask the owner in chat; one ask opens one new issue or pull request, and this one waits until he answers it', 'the last line');
     noCall(world, 'the ask');
   });
 
@@ -383,6 +383,12 @@ describe('workkit issue ask: the agent\'s ask for the owner\'s permission', () =
     world.verb(['ask', 'ACME/App', 'file', 'the', 'second'], { more: SESSION });
     assert.strictEqual(reposPass(world), 'ask acme/app file the first\nask acme/web move #7\nask ACME/App file the second', 'the three asks');
     noCall(world, 'the asks');
+  });
+
+  test('the same ask again: the pass holds it once', () => {
+    const world = mkWorld();
+    for (let i = 0; i < 2; i += 1) assert.strictEqual(world.verb(['ask', 'acme/app', 'file', 'the', 'first'], { more: SESSION }).code, 0, `ask ${i + 1}`);
+    assert.strictEqual(reposPass(world), 'ask acme/app file the first', 'the one ask');
   });
 
   test('ask with no session id records nothing and says so, exit 1', () => {

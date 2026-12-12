@@ -16,16 +16,13 @@ const { homeSlug } = require('../../workflow/lib/settings');
 const { spin } = require('../../workflow/lib/spin');
 const { writeWhole } = require('../../workflow/lib/write');
 const { userDir } = require('../../workflow/user-dir');
-const { secondsOf } = require('../../workflow/lib/bounded');
+const { ghTimeout } = require('../../workflow/lib/bounded');
 const { bounded } = require('../lib/machine');
 const { boundedGh, readWhy } = require('../../hooks/mods/gh.js');
 
 // The board is shared (the daily summaries publish beside the briefs), and the
 // gap this exists to notice is measured in days.
 const WINDOW = 50;
-
-// The read's bound when WORKKIT_GH_TIMEOUT names none, in seconds.
-const GH_TIMEOUT_S = 10;
 
 const QUERY = `query($owner:String!,$name:String!){
       repository(owner:$owner,name:$name){
@@ -34,9 +31,6 @@ const QUERY = `query($owner:String!,$name:String!){
         }
       }
     }`;
-
-/** The read's bound in ms: a captive portal answers the handshake and never the request. */
-const readBound = () => secondsOf(process.env.WORKKIT_GH_TIMEOUT, GH_TIMEOUT_S) * 1000;
 
 /**
  * The newest posts' titles on `slug`; null when the read did not answer, `why` then its cause.
@@ -48,7 +42,8 @@ const titlesOn = async (slug) => {
   const name = slug.split('/').pop();
   const args = ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${QUERY}`];
   // The answer is stdout alone: a notice gh prints on stderr beside a good one is no part of it.
-  const bound = readBound();
+  // A captive portal answers the handshake and never the request.
+  const bound = ghTimeout(process.env);
   const read = boundedGh(await spin('reading the newest brief', () => bounded('gh', args, { bound }), { line: false }), bound);
   if (!read.ok || !read.stdout) return { titles: null, why: readWhy({ ...read, text: read.stdout }) };
   try {

@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
+  describe, test, mkTmp, WORKKIT_DIR, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   NODE_DIR, RUN_JS, EMPTY_PATH, shellPath, stubToolJs, joinPath, homeEnv, basePathWithout, spawnSync,
@@ -60,7 +60,7 @@ const run = (w, name, {
     cwd,
     env: homeEnv(w.home, { ...env, PATH, NPM_CONFIG_UPDATE_NOTIFIER: 'false' }),
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `${name} finished (no timeout): ${res.error || ''}`);
   const out = res.stdout || '';
@@ -85,7 +85,7 @@ const hooks = (w, event, { PATH = basePath(), env = {} } = {}) => {
       cwd: w.away,
       env: homeEnv(w.home, { ...RUNNER, ...env, PATH }),
       stdio: ['ignore', fd, fd],
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
     });
   } finally {
     fs.closeSync(fd);

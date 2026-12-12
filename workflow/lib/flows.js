@@ -184,16 +184,16 @@ const enterToOpen = async (url, label, what, io = IO) => {
 };
 
 /**
- * One wait of a poll: up to <seconds> for a key, on a terminal in raw mode so
+ * One wait of a poll: up to <ms> for a key, on a terminal in raw mode so
  * a key needs no Enter and is not echoed.
  * @returns {Promise<'enter'|'s'|'int'|'timeout'>}
  */
-const keyWithin = async (stdin, seconds) => {
+const keyWithin = async (stdin, ms) => {
   const raw = Boolean(stdin.isTTY) && typeof stdin.setRawMode === 'function';
   const was = raw && stdin.isRaw;
   if (raw) stdin.setRawMode(true);
   try {
-    const read = await take(stdin, key, seconds * 1000);
+    const read = await take(stdin, key, ms);
     if (read.end) return 's';
     return read.timeout ? 'timeout' : read.answer;
   } finally {
@@ -203,16 +203,16 @@ const keyWithin = async (stdin, seconds) => {
 
 /**
  * The key hint on stderr, then <check> until it answers true. Each miss
- * waits <seconds> under a countdown drawn with spin's frames (or the
+ * waits <ms> under a countdown of whole seconds drawn with spin's frames (or the
  * `⏳` line where spin draws no frames); Enter checks now, `s` or a closed
  * stdin skips. An interrupt clears the countdown, then goes on as one.
  * @param {string} message
- * @param {number} seconds the wait between two checks
+ * @param {number} ms the wait between two checks
  * @param {() => (boolean|Promise<boolean>)} check
  * @param {{stdin: object, stderr: object}} [io]
  * @returns {Promise<boolean>} true once <check> did, false for a skip
  */
-const poll = async (message, seconds, check, io = IO) => {
+const poll = async (message, ms, check, io = IO) => {
   say(io, `\n${indent()}${painted('(enter)=check now, (s)=skip', 'DIM')}\n\n`);
   let stop = null;
   // A real SIGINT is raised again on this process, as the trap does; a raw
@@ -226,9 +226,9 @@ const poll = async (message, seconds, check, io = IO) => {
   try {
     for (;;) {
       if (await check()) return true;
-      stop = startSpinner(message, Math.floor(Date.now() / 1000) + Number(seconds));
+      stop = startSpinner(message, Math.floor(Date.now() / 1000) + Math.ceil(ms / 1000));
       if (stop === null) say(io, `${indent()}⏳ ${message}...\n`);
-      const pressed = await keyWithin(io.stdin, Number(seconds));
+      const pressed = await keyWithin(io.stdin, ms);
       stop?.();
       stop = null;
       if (pressed === 'int') {

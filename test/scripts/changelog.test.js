@@ -7,7 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawnSync, execFileSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 
 const MODULE = path.join(__dirname, '..', '..', 'workflow', 'changelog', 'lint.js');
 const {
@@ -51,7 +51,7 @@ const mkRepo = (initialContent) => {
 };
 
 const runCli = (file, args, cwd) => {
-  const res = spawnSync('node', [MODULE, file, ...args], { cwd, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnSync('node', [MODULE, file, ...args], { cwd, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return { code: res.status, out: (res.stdout || '') + (res.stderr || '') };
 };
 

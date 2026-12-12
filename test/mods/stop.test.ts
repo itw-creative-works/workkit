@@ -40,8 +40,8 @@ describe('classic.Stop: the Contract cases', () => {
     expect(hooksLog(w).some((l: any) => l.hook === 'manager:close-guard' && l.verdict === 'run')).toBe(true)
   })
 
-  test('MANAGER_CLOSE_EDITS=2 and two edits: the line', async ($, on) => {
-    const w = mkWorld(on, { model: MODELS.fable, env: { MANAGER_CLOSE_EDITS: '2' }, messages: [row.user(), ...edits(2)] })
+  test('WORKKIT_MANAGER_CLOSE_EDITS=2 and two edits: the line', async ($, on) => {
+    const w = mkWorld(on, { model: MODELS.fable, env: { WORKKIT_MANAGER_CLOSE_EDITS: '2' }, messages: [row.user(), ...edits(2)] })
     await stop($)
     expect(guardLogs(w)).toEqual([RULE3(2)])
   })
@@ -80,8 +80,8 @@ describe('classic.Stop: the answer and the gate', () => {
     }
   })
 
-  test('HOOK_DISABLE=1 is a silent no-op: no line logged, no stop-notes key, no hooks-log line, the event passed on', async ($, on) => {
-    const w = mkWorld(on, { model: MODELS.fable, env: { HOOK_DISABLE: '1' }, files: WORKING, messages: [row.user(), ...edits(6)] })
+  test('WORKKIT_HOOKS_OFF=1 is a silent no-op: no line logged, no stop-notes key, no hooks-log line, the event passed on', async ($, on) => {
+    const w = mkWorld(on, { model: MODELS.fable, env: { WORKKIT_HOOKS_OFF: '1' }, files: WORKING, messages: [row.user(), ...edits(6)] })
     await stop($, { last_assistant_message: REPLY })
     expect(w.logs).toEqual([])
     expect(notesOf(w)).toBeNull()

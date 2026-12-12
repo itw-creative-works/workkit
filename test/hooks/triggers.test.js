@@ -1,7 +1,7 @@
-// Tests for hooks/mods/triggers.js, the one table of owner words, and wordsIn(prompt, read, skip, names): a word's alone
-// line counts it with no read, any other mention asks the reader once, the fake `read` here recording each call and
-// answering as the case says; a repo name grants the same way, its bare line with no read. A frame or an empty prompt
-// matches nothing. The reader itself: test/hooks/owner-reader.test.js.
+// Tests for hooks/mods/triggers.js, the one table of owner words, and wordsIn(prompt, read, skip, names, open): a word's
+// alone line counts it with no read, any other mention or an open line asks the reader once, the fake `read` here
+// recording each call and answering as the case says; a repo name grants the same way, its bare line with no read. The
+// reader itself: test/hooks/owner-reader.test.js; a prompt that is not the owner's: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -298,20 +298,9 @@ describe('triggers: wordsIn', () => {
 });
 
 describe('triggers: what no entry hears', () => {
-  // Each word alone on its line, and an issue mention.
-  const SAID = ['file', 'ship', 'commit', 'push', 'pass', 'compact', 'continue', 'work on #12'];
-  const frames = (word) => [
-    `<task-notification>\n<task-id>b1</task-id>\n<summary>the worker said:\n${word}</summary>\n</task-notification>`,
-    `[SYSTEM NOTIFICATION - NOT USER INPUT]\n${word}`,
-    `[Subagent hand-back]\n${word}`,
-  ];
-
-  test('case 10: a harness frame that holds a word, or an empty prompt, counts nothing, its outcome none, and asks no reader', async () => {
-    for (const prompt of [...SAID.flatMap(frames), '']) {
-      const { got, calls } = await wordsOf(prompt, answered({ ship: 1, file: 1, compact: 1, issue: 1 }));
-      assert.deepStrictEqual([got.counts, got.noes, got.outcome], [counts(), [], 'none'], `${JSON.stringify(prompt)} counts nothing`);
-      assert.deepStrictEqual(calls, [], `${JSON.stringify(prompt)}: no read`);
-    }
+  test('case 10: an empty prompt counts nothing, its outcome none, and asks no reader', async () => {
+    const { got, calls } = await wordsOf('', answered({ ship: 1, file: 1, compact: 1, issue: 1 }));
+    assert.deepStrictEqual([got.counts, got.noes, got.outcome, calls], [counts(), [], 'none', []]);
   });
 
   test('case 10: the owner\'s paste is no frame: a word alone on a line after it still counts', async () => {
@@ -462,51 +451,45 @@ describe('triggers: the repo names', () => {
   });
 });
 
-describe('triggers: the owner\'s answer to the agent\'s ask', () => {
-  const ASKS = [{ slug: 'me/there', what: 'comment the ruling on #5' }];
+describe('triggers: the owner\'s answer to what is open', () => {
+  const [ASK, GRANT] = ['ask me/there comment the ruling on #5', 'me/web'];
+  const OPEN = [{ line: ASK, slug: 'me/there', what: 'comment the ruling on #5' }, { line: GRANT, slug: 'me/web', what: null }];
 
-  /** What wordsIn resolves for the message with `asks` pending, and each read's four arguments. */
-  const answerTo = async (prompt, answer, asks = ASKS) => {
+  /** What wordsIn resolves for the message with `open` lines, and each read's arguments. */
+  const answerTo = async (prompt, answer, open = OPEN) => {
     const calls = [];
     const read = async (...args) => {
       calls.push(args);
       return answer;
     };
-    return { got: await mods('triggers').wordsIn(prompt, read, undefined, [], asks), calls };
+    return { got: await mods('triggers').wordsIn(prompt, read, undefined, [], open), calls };
   };
 
-  test('with an ask pending, a yes in any words, which mentions no word, goes to the reader with the asks, and its approval is the message\'s', async () => {
-    const { got, calls } = await answerTo('sure, do it', answered({}, [], [], true));
-    assert.strictEqual(calls.length, 1, 'the reader asked once');
-    assert.deepStrictEqual(calls[0], ['sure, do it', [], [], ASKS], 'the whole message, no word, no name, the asks');
-    assert.strictEqual(got.approved, true, 'approved');
-    assert.strictEqual(got.outcome, 'read', 'read');
+  test('with something open, a message that mentions no word goes to the reader once with the open lines, and the lines it approves and refuses are the message\'s', async () => {
+    const { got, calls } = await answerTo('sure, do it, and never mind web', answered({}, [], [], [ASK], [GRANT]));
+    assert.deepStrictEqual(calls, [['sure, do it, and never mind web', [], [], OPEN]], 'one read: the whole message, no word, no name, the open lines');
+    assert.deepStrictEqual([got.approved, got.refused, got.outcome], [[ASK], [GRANT], 'read'], 'the answer');
   });
 
-  test('with an ask pending, a yes holding go also asks the reader about issue, in the same one read', async () => {
-    const { calls } = await answerTo('sure, go ahead', answered({ issue: 0 }, [], [], true));
+  test('with something open, a yes holding go also asks the reader about issue, in the same one read', async () => {
+    const { calls } = await answerTo('sure, go ahead', answered({ issue: 0 }, [], [], [ASK]));
     assert.deepStrictEqual([calls.length, calls[0][1]], [1, ['issue']], 'one read, asked about issue');
   });
 
-  test('a no, or a message the reader says does not answer the ask, approves nothing', async () => {
-    for (const prompt of ['no, keep it here', 'why does it need that repo?']) {
-      const { got } = await answerTo(prompt, answered({}, [], [], false));
-      assert.strictEqual(got.approved, false, `${JSON.stringify(prompt)}: not approved`);
-    }
+  test('with an ask open, a message that is nothing but a paste asks no reader, and the ask stays', async () => {
+    const { got, calls } = await answerTo('<pasted_content lines="2">\nyes\nfile it\n</pasted_content>', answered({}, [], [], [ASK]));
+    assert.deepStrictEqual(calls, [], 'no read');
+    assert.strictEqual(mods('owner-pass').passText('repos', ASK, got), ASK, 'the pass after it');
   });
 
-  test('an unanswered read approves nothing; a bare yes line is no approval without the reader', async () => {
-    for (const prompt of ['yes', 'go ahead and do it']) {
-      const { got, calls } = await answerTo(prompt, NO_ANSWER);
-      assert.strictEqual(calls.length, 1, `${JSON.stringify(prompt)}: the reader was asked`);
-      assert.deepStrictEqual([got.approved, got.outcome], [false, 'unanswered'], `${JSON.stringify(prompt)}: no approval`);
-    }
+  test('an unanswered read approves and refuses nothing; a bare yes line is no approval without the reader', async () => {
+    const { got, calls } = await answerTo('yes', NO_ANSWER);
+    assert.strictEqual(calls.length, 1, 'the reader was asked');
+    assert.deepStrictEqual([got.approved, got.refused, got.outcome], [[], [], 'unanswered'], 'no answer');
   });
 
-  test('with no ask pending a message mentioning nothing asks no reader, and a reader\'s stray approval is ignored', async () => {
-    const quiet = await answerTo('sure, do it', answered({}, [], [], true), []);
-    assert.deepStrictEqual([quiet.calls.length, quiet.got.approved, quiet.got.outcome], [0, false, 'none'], 'no read, no approval');
-    const mentioned = await answerTo('ship it', answered({ ship: 1 }, [], [], true), []);
-    assert.strictEqual(mentioned.got.approved, false, 'a reader answering approved with no ask pending approves nothing');
+  test('with nothing open, a message mentioning nothing asks no reader, and approves and refuses nothing', async () => {
+    const { got, calls } = await answerTo('sure, do it', answered({}, [], [], [ASK], [GRANT]), []);
+    assert.deepStrictEqual([calls.length, got.approved, got.refused, got.outcome], [0, [], [], 'none'], 'no read, no answer');
   });
 });

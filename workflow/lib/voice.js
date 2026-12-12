@@ -89,17 +89,17 @@ let indentSet = null;
 
 /**
  * The indent a line opens with: the one title or section set in this process,
- * else WK_LOG_INDENT, else none.
+ * else WORKKIT_LOG_INDENT, else none.
  * @returns {string}
  */
-const indent = () => indentSet ?? process.env.WK_LOG_INDENT ?? '';
+const indent = () => indentSet ?? process.env.WORKKIT_LOG_INDENT ?? '';
 
 /** A level's line for the engine: the indent first, the palette judged on stdout. */
 const lineOf = (level, message) => `${indent()}${said(level, message, colorOn(process.stdout))}\n`;
 
-/** A reporting line on stdout, or on stderr when WK_LOG_STDERR=1. */
+/** A reporting line on stdout, or on stderr when WORKKIT_LOG_STDERR=1. */
 const out = (line) => {
-  if (process.env.WK_LOG_STDERR === '1') writeErr(line);
+  if (process.env.WORKKIT_LOG_STDERR === '1') writeErr(line);
   else writeOut(line);
 };
 
@@ -107,21 +107,21 @@ const out = (line) => {
 let quietSet = false;
 
 /**
- * Silence skip, info and the wait line for this process alone; QUIET=1 in
+ * Silence skip, info and the wait line for this process alone; WORKKIT_QUIET=1 in
  * the environment still counts.
  * @param {boolean} on
  */
 const setQuiet = (on) => { quietSet = Boolean(on); };
 
-const quiet = () => quietSet || process.env.QUIET === '1';
+const quiet = () => quietSet || process.env.WORKKIT_QUIET === '1';
 
 /** Something was done. */
 const ok = (message) => { out(lineOf('ok', message)); };
 
-/** Nothing to do; silent under QUIET=1. */
+/** Nothing to do; silent under WORKKIT_QUIET=1. */
 const skip = (message) => { if (!quiet()) out(lineOf('skip', message)); };
 
-/** Worth knowing; silent under QUIET=1. */
+/** Worth knowing; silent under WORKKIT_QUIET=1. */
 const info = (message) => { if (!quiet()) out(lineOf('info', message)); };
 
 /** Needs judgment, always on stderr. */
@@ -156,7 +156,7 @@ const warnLines = (topic, text) => {
 
 /**
  * A wait's one line, the spinner's line off a terminal: `⏳ <message>...`
- * once on stderr, none under QUIET=1. The caller then runs its command.
+ * once on stderr, none under WORKKIT_QUIET=1. The caller then runs its command.
  * @param {string} message
  */
 const wait = (message) => {
@@ -165,7 +165,7 @@ const wait = (message) => {
 
 /**
  * A command's heading in bold. The lines after it are indented
- * two spaces, whatever QUIET says: the indent is the run's shape, not output.
+ * two spaces, whatever WORKKIT_QUIET says: the indent is the run's shape, not output.
  * @param {string} message
  */
 const title = (message) => {
@@ -185,7 +185,7 @@ const section = (message) => {
 
 /**
  * The closing line when nothing is left to do, `✨ <message>` in
- * bold green; silent under QUIET=1.
+ * bold green; silent under WORKKIT_QUIET=1.
  * @param {string} message
  */
 const done = (message) => {

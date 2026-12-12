@@ -22,6 +22,7 @@ const {
 } = require('./lib/tree-copy');
 const { writeSuiteRecord } = require('./lib/records');
 const { suiteHold } = require('./lib/hold');
+const { unreadPathStop } = require('./lib/platform');
 const { sayAs, writeOut } = require('./lib/say');
 const { readJsonOrNull } = require('./lib/read');
 const { hasTestScript } = require('../hooks/mods/suite.js');
@@ -117,7 +118,7 @@ const body = async (root) => {
   if (claudeHome === null) fail(`could not make a Claude home in ${state.tmp}`);
   halted();
   const started = Date.now();
-  const rc = await npmTest(copy, sh, { ...process.env, WORKFLOW_CLAUDE_HOME: claudeHome });
+  const rc = await npmTest(copy, sh, { ...process.env, WORKKIT_CLAUDE_HOME: claudeHome });
   const ms = Date.now() - started;
   // One turn of the loop, so a signal that came before the suite's end is seen
   // before its code is read, as bash runs a trap once its command ends.
@@ -184,7 +185,7 @@ const main = async (argv) => {
 if (require.main === module) {
   main(process.argv.slice(2))
     .catch((err) => {
-      if (!(err instanceof Done)) throw err;
+      if (!(err instanceof Done)) return unreadPathStop(err);
       return err.code;
     })
     // Set the code, never process.exit(): the body's last line follows its output.

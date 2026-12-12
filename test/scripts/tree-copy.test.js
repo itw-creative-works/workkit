@@ -27,7 +27,7 @@ const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
 // A scratch home and machine folder for this process, set before tree-copy.js loads, so
 // the kit's own paths and git's ignore rules are this suite's own, never the machine's.
 const HOME = mkTmp('tree-copy-home-');
-Object.assign(process.env, homeEnv(HOME, { WORKFLOW_HOME: path.join(HOME, '.workkit') }));
+Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: path.join(HOME, '.workkit') }));
 delete process.env.XDG_CONFIG_HOME;
 
 const {

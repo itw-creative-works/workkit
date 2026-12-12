@@ -42,16 +42,16 @@ const dropPathWithoutGh = () => {
   noGhPath = null;
 };
 
-/** The engine's heal of `repo` under QUIET=1, as the process.run result the module receives. */
+/** The engine's heal of `repo` under WORKKIT_QUIET=1, as the process.run result the module receives. */
 const heal = (repo) => {
   const home = mkTmp('wf-hook-');
   const res = run(process.execPath, [path.join(WORKFLOW_DIR, 'standards.js'), repo], {
     cwd: repo,
     env: nodeHomeEnv(home, {
       PATH: joinPath(pathWithoutGh(), NODE_DIR),
-      QUIET: '1',
-      WORKFLOW_HOME: path.join(home, '.workkit'),
-      WORKFLOW_CLAUDE_HOME: path.join(home, 'claude-home'),
+      WORKKIT_QUIET: '1',
+      WORKKIT_USER_DIR: path.join(home, '.workkit'),
+      WORKKIT_CLAUDE_HOME: path.join(home, 'claude-home'),
     }),
   });
   cleanup(home);

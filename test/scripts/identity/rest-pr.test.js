@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { BASH } = require('../../lib/platform');
 const { makeGhStub, ghRequests } = require('../../lib/gh-stub');
@@ -304,7 +304,7 @@ describe('identity/gh in a cloud session: pr checks', () => {
     const child = start(BASH, shimArgv(world.shim, ['pr', 'checks', '12', '--watch', '--interval', '1']),
       { cwd: world.repo, env: cloudEnv(world, stub) });
     try {
-      await t.waitFor(() => assert.ok(runReads() >= 1, `the first read happens, stderr: ${child.stderr()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(runReads() >= 1, `the first read happens, stderr: ${child.stderr()}`), { timeout: SPAWN_TIMEOUT });
       // The stub reads its fixture file on every call; swap it whole, so no read sees half of it.
       const fixture = path.join(stub.dir, 'api.json');
       fs.writeFileSync(`${fixture}.next`, JSON.stringify(checksApi([runsPage([checkRun('build', 'completed', 'success')])])));

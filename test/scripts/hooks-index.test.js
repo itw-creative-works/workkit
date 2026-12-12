@@ -1,7 +1,7 @@
 // Hooks index parity: every hook the kit runs is the hooks module's, read from
 // the module itself (the names hooks/register.js and hooks/mods/ log under).
 // hooks/hooks.json names the module and nothing else, and the module registers
-// on the twelve events.
+// on the thirteen events.
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
@@ -78,13 +78,13 @@ describe('hooks: hooks.json and the hooks folder', () => {
     assert.ok(fs.existsSync(path.join(HOOKS_DIR, 'register.js')), 'hooks/register.js exists');
   });
 
-  test('the module registers on the twelve events and nothing else', () => {
-    const twelve = [
+  test('the module registers on the thirteen events and nothing else', () => {
+    const thirteen = [
       'agent.spawn', 'classic.PostToolUse', 'classic.PostToolUseFailure', 'classic.PreToolUse', 'classic.SessionStart',
-      'classic.Stop', 'classic.SubagentStart', 'classic.SubagentStop', 'classic.UserPromptSubmit', 'engine.create', 'session.end',
-      'tool.call',
+      'classic.Stop', 'classic.SubagentStart', 'classic.SubagentStop', 'classic.UserPromptSubmit', 'engine.create', 'prompt.submit',
+      'session.end', 'tool.call',
     ];
-    assert.deepStrictEqual(moduleEvents(), twelve, 'the events hooks/register.js hooks');
+    assert.deepStrictEqual(moduleEvents(), thirteen, 'the events hooks/register.js hooks');
   });
 
   test('case 65: docs/hooks.md\'s counts match the code: its in-process count is the hooks the module names, and the whole is that plus the guards outside', () => {

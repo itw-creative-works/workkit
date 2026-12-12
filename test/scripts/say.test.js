@@ -8,7 +8,7 @@ const path = require('path');
 const { Writable } = require('stream');
 const assert = require('node:assert/strict');
 const {
-  describe, test, start, mkTmp, needs, SPAWN_DEADLINE,
+  describe, test, start, mkTmp, needs, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { IS_WINDOWS, BASH, NO_RC, spawnSync } = require('../lib/platform');
 
@@ -68,10 +68,10 @@ describe('say.js: sayAs on a full stderr pipe', {
     const child = start(BASH, [...NO_RC, '-c', 'exec "$0" -e "$1" 2>"$2"', process.execPath, CHILD, fifo]);
     t.after(() => child.end('SIGKILL'));
 
-    await t.waitFor(() => assert.match(child.stdout(), /^\d+\n/, `the child filled its stderr and said how much, got: ${child.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.match(child.stdout(), /^\d+\n/, `the child filled its stderr and said how much, got: ${child.output()}`), { timeout: SPAWN_TIMEOUT });
     const burst = Number(child.stdout().split('\n')[0]);
     const chunks = [];
-    await t.waitFor(() => assert.ok(drain(fd, chunks), 'the reader drained the pipe to its close'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(drain(fd, chunks), 'the reader drained the pipe to its close'), { timeout: SPAWN_TIMEOUT });
     const { status } = await child.done;
 
     const tail = Buffer.concat(chunks).subarray(burst).toString();
@@ -107,7 +107,7 @@ describe('say.js: drained', () => {
     assert.strictEqual(settled, false, 'pending while the chunk is held');
     assert.strictEqual(typeof release, 'function', 'the stream holds the chunk');
     release();
-    await t.waitFor(() => assert.ok(settled, 'settled once the stream has taken the chunk'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(settled, 'settled once the stream has taken the chunk'), { timeout: SPAWN_TIMEOUT });
     await flushed;
   });
 });

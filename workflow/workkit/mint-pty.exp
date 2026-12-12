@@ -3,8 +3,8 @@
 # the child and answers 130, and every other keystroke reaches the paste prompt.
 # The child's screen is appended to the caller's capture file; the command and
 # the capture arrive through the environment (workkit/pty.js sets both).
-log_file -a $env(WK_PTY_CAPTURE)
-spawn {*}[split $env(WK_PTY_CMD) " "]
+log_file -a $env(WORKKIT_PTY_CAPTURE)
+spawn {*}[split $env(WORKKIT_PTY_CMD) " "]
 interact {
   "\003" { catch { exec kill [exp_pid] }; exit 130 }
   eof return

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, before, after, mkTmp, start, SPAWN_DEADLINE,
+  describe, test, before, after, mkTmp, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NO_RC, nodeHomeEnv, jsPath, gitPath, spawnBash, joinPath, basePathWithout, stubToolJs, RUN_JS,
@@ -177,11 +177,11 @@ describe('workkit: a wait line or a question under a title carries its indent', 
       '  "const held = setInterval(() => { if (fs.existsSync(process.argv[1])) { clearInterval(held); clearTimeout(giveUp); } }, 20);",',
       "].join('\\n');",
       "title('🧪 a titled run');",
-      `spin(${JSON.stringify(message)}, () => spawnSync(process.execPath, ['-e', hold, ${jsPath(release)}, '${SPAWN_DEADLINE}'], { stdio: 'ignore' }));`,
+      `spin(${JSON.stringify(message)}, () => spawnSync(process.execPath, ['-e', hold, ${jsPath(release)}, '${SPAWN_TIMEOUT}'], { stdio: 'ignore' }));`,
     ].join('\n'));
     const call = start(process.execPath, [caller], { env: nodeHomeEnv(dir, { PATH: SYSTEM_PATH, WORKKIT_SPIN: '1' }) });
     try {
-      await t.waitFor(() => assert.ok(framesIn(call.stderr(), message).length > 0, `a frame was drawn, got: ${JSON.stringify(call.stderr())}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(framesIn(call.stderr(), message).length > 0, `a frame was drawn, got: ${JSON.stringify(call.stderr())}`), { timeout: SPAWN_TIMEOUT });
     } finally {
       fs.writeFileSync(release, '');
       await call.done;
@@ -193,10 +193,10 @@ describe('workkit: a wait line or a question under a title carries its indent', 
 
 // Git Bash reads /home under its own install folder; it rides no temp mount, which this world moved.
 const SHELL_ONLY = '/home/wk-doctor/.claude';
-// Whether a doctor run logged to stderr says WORKFLOW_CLAUDE_HOME's env: line for `value` under This machine.
+// Whether a doctor run logged to stderr says WORKKIT_CLAUDE_HOME's env: line for `value` under This machine.
 const envLineUnderMachine = (res, value) => {
   const said = lines(res.err);
-  const line = said.indexOf(`⚠ env: WORKFLOW_CLAUDE_HOME (${value}) is a path only Git Bash can read, so the hooks and the commands read different folders; set it as a drive path (C:/...)`);
+  const line = said.indexOf(`⚠ env: WORKKIT_CLAUDE_HOME (${value}) is a path only Git Bash can read, so the hooks and the commands read different folders; set it as a drive path (C:/...)`);
   const machine = said.indexOf('💻 This machine');
   return machine >= 0 && line > machine && line < said.indexOf('🏠 Home repo');
 };
@@ -205,12 +205,12 @@ const saysEnvLine = (res) => doctorWarnings(res).some((l) => l.trim().startsWith
 describe('workkit doctor: a home variable only Git Bash can read is said under This machine', {
   skip: !IS_WINDOWS && 'off Windows every program reads a home by its spelling',
 }, () => {
-  test('WORKFLOW_CLAUDE_HOME in a spelling only Git Bash reads is one env: line under This machine, counted; a drive path is none', () => {
+  test('WORKKIT_CLAUDE_HOME in a spelling only Git Bash reads is one env: line under This machine, counted; a drive path is none', () => {
     const world = mkWorld();
     // A drive path outside Git Bash's install folder: the world's own Claude home.
     const drive = world.claudeHome;
     // Every line on stderr, so a warning reads in its order among the section titles.
-    const doctorWith = (folder) => runCli(world, ['doctor'], { env: { WORKFLOW_CLAUDE_HOME: folder, WK_LOG_STDERR: '1' } });
+    const doctorWith = (folder) => runCli(world, ['doctor'], { env: { WORKKIT_CLAUDE_HOME: folder, WORKKIT_LOG_STDERR: '1' } });
     const shell = doctorWith(SHELL_ONLY);
     const native = doctorWith(drive);
     cleanup(world.root);
@@ -226,8 +226,8 @@ describe('workkit doctor: a home variable only Git Bash can read is said under T
     let drive;
     // bash holds the folder in its own environment and starts node, so the value node reads is Git Bash's rewrite.
     const doctorFromBash = (folder) => {
-      const res = spawnBash([...NO_RC, '-c', `WORKFLOW_CLAUDE_HOME='${folder}' "$0" "$1" doctor`, gitPath(process.execPath), gitPath(CLI)], {
-        cwd: world.root, env: { ...world.env, WK_LOG_STDERR: '1' }, input: '', encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      const res = spawnBash([...NO_RC, '-c', `WORKKIT_CLAUDE_HOME='${folder}' "$0" "$1" doctor`, gitPath(process.execPath), gitPath(CLI)], {
+        cwd: world.root, env: { ...world.env, WORKKIT_LOG_STDERR: '1' }, input: '', encoding: 'utf8', timeout: SPAWN_TIMEOUT,
       });
       assert.notStrictEqual(res.status, null, `the doctor finished (no timeout, no signal): ${res.error || ''}`);
       return { err: res.stderr || '', said: `${res.stdout || ''}${res.stderr || ''}` };
@@ -241,12 +241,12 @@ describe('workkit doctor: a home variable only Git Bash can read is said under T
     });
     after(() => cleanup(world.root));
 
-    test('WORKFLOW_CLAUDE_HOME set to a /home path in bash is one env: line under This machine, counted', () => {
+    test('WORKKIT_CLAUDE_HOME set to a /home path in bash is one env: line under This machine, counted', () => {
       assert.strictEqual(envLineUnderMachine(shell, SHELL_ONLY), true, `the env: line under This machine, got: ${shell.said}`);
       assert.strictEqual(attentionCount(shell.said), attentionCount(drive.said) + 1, `the closing count holds it, got: ${shell.said}`);
     });
 
-    test('WORKFLOW_CLAUDE_HOME set to a drive path in bash is no env: line', () => {
+    test('WORKKIT_CLAUDE_HOME set to a drive path in bash is no env: line', () => {
       assert.strictEqual(saysEnvLine(drive), false, `no env: line, got: ${drive.said}`);
     });
   });
@@ -261,7 +261,7 @@ describe('workkit doctor on a Windows platform: the Git Bash root as cygpath ans
   let unset;
   const doctorOnWindows = (pathDir, env = {}) => inNode(world, {
     file: 'workkit/doctor.js', fn: 'doctor', kit: { platform: 'win32' },
-    env: { ...npmrcEnv(world), PATH: joinPath(world.bin, pathDir), WK_LOG_STDERR: '1', ...env },
+    env: { ...npmrcEnv(world), PATH: joinPath(world.bin, pathDir), WORKKIT_LOG_STDERR: '1', ...env },
   });
 
   before(() => {
@@ -276,15 +276,15 @@ describe('workkit doctor on a Windows platform: the Git Bash root as cygpath ans
       "else { process.stderr.write(`cygpath fake: no answer for ${args.join(' ')}\\n`); process.exitCode = 1; }",
     ].join('\n'));
     unset = doctorOnWindows(bare);
-    noRoot = doctorOnWindows(bare, { WORKFLOW_CLAUDE_HOME: REWRITTEN });
-    rooted = doctorOnWindows(joinPath(fake, bare), { WORKFLOW_CLAUDE_HOME: REWRITTEN });
+    noRoot = doctorOnWindows(bare, { WORKKIT_CLAUDE_HOME: REWRITTEN });
+    rooted = doctorOnWindows(joinPath(fake, bare), { WORKKIT_CLAUDE_HOME: REWRITTEN });
   });
   after(() => cleanup(world.root));
 
   test('no cygpath on PATH: no root, so no env: line, and the doctor ends as it does with the world\'s own Claude home', () => {
-    // Only this variable's line: on a Mac the world's own HOME and WORKFLOW_HOME are POSIX, named in every run here.
-    const named = doctorWarnings(noRoot).some((l) => l.trim().startsWith('⚠ env: WORKFLOW_CLAUDE_HOME'));
-    assert.strictEqual(named, false, `no env: line for WORKFLOW_CLAUDE_HOME, got: ${noRoot.said}`);
+    // Only this variable's line: on a Mac the world's own HOME and WORKKIT_USER_DIR are POSIX, named in every run here.
+    const named = doctorWarnings(noRoot).some((l) => l.trim().startsWith('⚠ env: WORKKIT_CLAUDE_HOME'));
+    assert.strictEqual(named, false, `no env: line for WORKKIT_CLAUDE_HOME, got: ${noRoot.said}`);
     // Another Claude home is other folders to check, so the count may differ; the end may not.
     assert.strictEqual(noRoot.code, unset.code, `the exit code it has with the world's home, got: ${noRoot.said}`);
     assert.strictEqual(attentionCount(noRoot.said) > 0, true, `the doctor reached its closing count, got: ${noRoot.said}`);

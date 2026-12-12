@@ -89,8 +89,8 @@ describe('agent.spawn: pass-through (manager-resolver suite)', () => {
     expect(w.spawned[0].model).toBeUndefined()
   })
 
-  test('HOOK_DISABLE=1 is a silent no-op', async ($, on) => {
-    const w = mkWorld(on, { env: { HOOK_DISABLE: '1' } })
+  test('WORKKIT_HOOKS_OFF=1 is a silent no-op', async ($, on) => {
+    const w = mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' } })
     await spawn($, 'workkit:worker')
     expect(w.spawned[0].model).toBeUndefined()
   })
@@ -154,9 +154,9 @@ describe('agent.spawn: the layers read off disk (manager-resolver suite)', () =>
     expect(w.spawned[0].model).toBe('haiku')
   })
 
-  test('with no MANAGER_USER_SETTINGS the user layer is the machine folder, WORKFLOW_HOME first', async ($, on) => {
+  test('with no WORKKIT_MANAGER_USER_SETTINGS the user layer is the machine folder, WORKKIT_USER_DIR first', async ($, on) => {
     const w = mkWorld(on, {
-      env: { WORKFLOW_HOME: '/w/wh' },
+      env: { WORKKIT_USER_DIR: '/w/wh' },
       files: {
         '/w/wh/settings.json': settings({ tiers: { workhorse: 'haiku' } }),
         [`${HOME}/.workkit/settings.json`]: settings({ tiers: { workhorse: 'sonnet' } }),

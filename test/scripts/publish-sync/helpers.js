@@ -59,7 +59,7 @@ const mkTowerApp = (root) => {
     scripts: { build: 'omega build' },
   });
   write(path.join(app, '.gitignore'), 'node_modules/\npackage-lock.json\ndist/\n.omega/\n');
-  write(path.join(app, '.env.example'), 'TOWER_ALLOW_HOST=\n');
+  write(path.join(app, '.env.example'), 'WORKKIT_TOWER_API_ALLOW_HOST=\n');
   write(path.join(app, 'README.md'), '# the tower\n');
   write(path.join(app, 'config', 'omega.json5'), '{ brand: { id: "workkit" } }\n');
   write(path.join(app, 'assets', 'logo', 'brandmark.svg'), '<svg/>\n');
@@ -107,7 +107,7 @@ const mkSyncWorld = () => {
     // Native: only a node this suite starts itself reads it, and no Git Bash converts it.
     env: homeEnv(homeDir, {
       PATH: joinPath(SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: workflowHome,
+      WORKKIT_USER_DIR: workflowHome,
       WORKKIT_TOWER_APP: tower.app,
       WORKKIT_HOME_REMOTE: bare,
     }),
@@ -316,7 +316,7 @@ const mkPublishWorld = ({
     // Native, as the publish's node reads it.
     env: nodeHomeEnv(homeDir, {
       PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: workflowHome,
+      WORKKIT_USER_DIR: workflowHome,
       WORKKIT_HOME_REMOTE: bare,
     }),
   };

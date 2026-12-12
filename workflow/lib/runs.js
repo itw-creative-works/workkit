@@ -17,7 +17,7 @@ const { markStart, saveLeft } = require('./saved-runs');
 const { sayAs } = require('./say');
 
 const {
-  takeRunLock, writePid, leaveRecord, dropRunLock, askEnd, doneCode,
+  takeRunLock, writePid, leaveRecord, dropRunLock, runEndTimeout, askEnd, doneCode,
 } = runLock;
 
 const DETACH = path.join(__dirname, 'detach.js');
@@ -88,6 +88,8 @@ const answered = (rc, answers = {}) => ({
 const run = async ({
   log, lock, root, argv, start,
 }, { launch = launchApart, endRun = runLock.endRun } = {}) => {
+  // Refused here, before anything starts, so a Ctrl-C always ends a started run.
+  runEndTimeout();
   const leftSaved = () => (start ? saveLeft(root, { log, lock }, say) : null);
   if (isSupervised(process.env)) {
     const done = await runForeground(log, lock, argv, {
@@ -128,7 +130,7 @@ const run = async ({
       fs.mkdirSync(path.dirname(log), { recursive: true });
       // The run's own lock, so a call inside it under the same lock runs in its stead.
       started = await launch([log, path.join(lock, 'done'), ...(root === null ? [] : ['--root', root]), '--', ...argv],
-        { ...process.env, WK_RUN_LOCK: lock });
+        { ...process.env, WORKKIT_RUN_LOCK: lock });
     } catch (err) {
       console.error(`detach: ${err.message}`);
     }

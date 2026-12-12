@@ -25,8 +25,8 @@ const OTHER_TREE = '2'.repeat(40);
 
 const NARROW = "Run the narrowest test that proves the change (`npm test -- <file>` from the package's folder)";
 const PROVED_HEAD = 'suite-hold: this tree is already proved: the full suite ran green on it and ';
-const PROVED_TAIL = ` records it. ${NARROW}; the commit gate reads the same record for a commit whose staged tree matches it. Never set HOOK_DISABLE or clear CLAUDECODE to get past this hold.`;
-const BUILDING_LINE = 'suite-hold: the full suite runs once, at the commit, once no item in the tree is still building; still building: #7 (status:building), #9 (status:building). That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set HOOK_DISABLE or clear CLAUDECODE to get past this hold. Run the narrowest test that proves the change (`npm test -- <file>` from the package\'s folder).';
+const PROVED_TAIL = ` records it. ${NARROW}; the commit gate reads the same record for a commit whose staged tree matches it. Never set WORKKIT_HOOKS_OFF or clear CLAUDECODE to get past this hold.`;
+const BUILDING_LINE = 'suite-hold: the full suite runs once, at the commit, once no item in the tree is still building; still building: #7 (status:building), #9 (status:building). That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set WORKKIT_HOOKS_OFF or clear CLAUDECODE to get past this hold. Run the narrowest test that proves the change (`npm test -- <file>` from the package\'s folder).';
 const UNREAD_LINE = `suite-hold: could not read the open issues at status:building (${OFFLINE}), so the building hold did not run on this command.`;
 const UNHASHED_LINE = 'suite-hold: the tree could not be hashed, so the proved-tree check did not run; the building hold still judges';
 
@@ -81,7 +81,7 @@ const ask = (w, tree, gh, env = {}) => {
   const res = run(process.execPath, ['-e', CALLER, w.root, tree], {
     cwd: w.repo,
     env: homeEnv(w.home, {
-      PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WORKFLOW_HOME: shellPath(w.workflowHome), CLAUDECODE: '1', ...env,
+      PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WORKKIT_USER_DIR: shellPath(w.workflowHome), CLAUDECODE: '1', ...env,
     }),
   });
   assert.strictEqual(res.status, 0, `the caller ran to its end, output: ${res.output}`);
@@ -89,10 +89,10 @@ const ask = (w, tree, gh, env = {}) => {
 };
 
 describe('suiteHold', () => {
-  test('unjudged: outside a Claude session, under HOOK_DISABLE=1 or in a repo not opted in, it allows and says nothing, the tree never read and gh never asked', () => {
+  test('unjudged: outside a Claude session, under WORKKIT_HOOKS_OFF=1 or in a repo not opted in, it allows and says nothing, the tree never read and gh never asked', () => {
     const shapes = [
       ['no CLAUDECODE', { CLAUDECODE: undefined }, null],
-      ['HOOK_DISABLE=1', { HOOK_DISABLE: '1' }, null],
+      ['WORKKIT_HOOKS_OFF=1', { WORKKIT_HOOKS_OFF: '1' }, null],
       ['a declined repo', {}, '{ "enabled": false }\n'],
     ];
     for (const [label, env, settings] of shapes) {

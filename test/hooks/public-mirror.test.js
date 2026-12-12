@@ -6,7 +6,7 @@
 
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { ioIn } = require('../../workflow/lib/io');
@@ -47,7 +47,7 @@ describe('workflow:public-mirror', () => {
   test('case 2: a journal line adding status:qa to #12 in a paired repo runs the mirror for #12', async (t) => {
     const world = linkedWorld();
     await posted(world, [edit(world, ['status:qa'])]);
-    await t.waitFor(() => assert.deepStrictEqual(publicLabels(world), ['status:qa'], 'the public issue took status:qa'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.deepStrictEqual(publicLabels(world), ['status:qa'], 'the public issue took status:qa'), { timeout: SPAWN_TIMEOUT });
   });
 
   test('case 2: a journal line adding no status: label runs nothing', async (t) => {

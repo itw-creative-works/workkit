@@ -103,11 +103,11 @@ describe('standards.js: the git hooks', () => {
 });
 
 describe('standards.js --git-hooks <repo>: the git hooks step alone', () => {
-  // The mode over `repo` in a caller's voice (no WK_LOG_STDERR) with a recording gh
+  // The mode over `repo` in a caller's voice (no WORKKIT_LOG_STDERR) with a recording gh
   // on PATH: its code, its streams, and what gh was asked.
   const gitHooks = (repo) => {
     const stub = makeGhStub();
-    const res = runScript(repo, { args: ['--git-hooks'], pathPrefix: stub.binDir, env: { WK_LOG_STDERR: '' } });
+    const res = runScript(repo, { args: ['--git-hooks'], pathPrefix: stub.binDir, env: { WORKKIT_LOG_STDERR: '' } });
     return { ...res, calls: ghCalls(stub) };
   };
 

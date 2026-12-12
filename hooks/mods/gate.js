@@ -49,14 +49,14 @@ export function settingsOptedIn(text) {
 
 /**
  * Whether a Claude session's checks rule in a repo: CLAUDECODE is `1`,
- * HOOK_DISABLE is not `1`, and the repo's settings text opts it in
+ * WORKKIT_HOOKS_OFF is not `1`, and the repo's settings text opts it in
  * (settingsOptedIn). The one session rule, for the shims and git's hooks too.
  * @param {object} env the variables the caller read
  * @param {string|null|undefined} settingsText the repo's settings file's text, null when absent
  * @returns {boolean}
  */
 export function sessionJudges(env, settingsText) {
-  return env.CLAUDECODE === '1' && env.HOOK_DISABLE !== '1' && settingsOptedIn(settingsText);
+  return env.CLAUDECODE === '1' && env.WORKKIT_HOOKS_OFF !== '1' && settingsOptedIn(settingsText);
 }
 
 /**

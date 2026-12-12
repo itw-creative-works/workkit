@@ -16,7 +16,7 @@ class ScriptShell {
       return 127;
     }
     // The engine's order (claudeHome in workflow/lib/platform.js), then USERPROFILE for a start without HOME.
-    string claudeHome = Environment.GetEnvironmentVariable("WORKFLOW_CLAUDE_HOME");
+    string claudeHome = Environment.GetEnvironmentVariable("WORKKIT_CLAUDE_HOME");
     if (string.IsNullOrEmpty(claudeHome)) {
       string home = Environment.GetEnvironmentVariable("HOME");
       if (string.IsNullOrEmpty(home)) home = Environment.GetEnvironmentVariable("USERPROFILE") ?? "";

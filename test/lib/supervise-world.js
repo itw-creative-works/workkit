@@ -65,7 +65,7 @@ const mkWorld = ({ check = LONG_CHECK, files = {} } = {}) => {
     // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
     env: homeEnv(home, {
       TMPDIR: tmp,
-      WORKFLOW_HOME: workflowHome,
+      WORKKIT_USER_DIR: workflowHome,
       PATH: joinPath(NODE_DIR, SYSTEM_PATH),
     }),
   };

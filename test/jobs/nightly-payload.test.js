@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, gitPath, homeEnv, shellPath,
 } = require('../lib/platform');
@@ -238,7 +238,7 @@ describe('jobs/nightly-payload: what is printed', () => {
     const home = mkTmp('nightly-payload-');
     const res = spawnSync(process.execPath, [SCRIPT], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
       env: homeEnv(home, { ...process.env, WORKKIT_CLAUDE_PROJECTS: path.join(home, 'projects') }),
     });
     cleanup(home);
@@ -258,7 +258,7 @@ describe('jobs/nightly-payload: what is printed', () => {
     const home = shellPath(dir);
     const res = spawnSync(process.execPath, [SCRIPT], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
       env: homeEnv(dir, { ...process.env, PATH: NODE_DIR, WORKKIT_CLAUDE_PROJECTS: path.join(dir, 'projects') }),
     });
     cleanup(dir);
@@ -297,7 +297,7 @@ describe('jobs/nightly-payload: the rollups', () => {
     const home = mkTmp('nightly-payload-');
     const res = spawnSync(process.execPath, [SCRIPT, '--cadence', 'weekly'], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
       input: JSON.stringify([{ title: 'daily: 2026-07-27', createdAt: '2026-07-27T09:00:00Z', body: 'a day' }]),
       env: homeEnv(home, { ...process.env }),
     });
@@ -309,7 +309,7 @@ describe('jobs/nightly-payload: the rollups', () => {
   });
 
   test('an unknown cadence is refused rather than guessed', () => {
-    const res = spawnSync(process.execPath, [SCRIPT, '--cadence', 'hourly'], { encoding: 'utf8', input: '[]', timeout: SPAWN_DEADLINE });
+    const res = spawnSync(process.execPath, [SCRIPT, '--cadence', 'hourly'], { encoding: 'utf8', input: '[]', timeout: SPAWN_TIMEOUT });
     assert.strictEqual(res.status, 1, 'exit 1');
     assert.match(res.stderr, /unknown cadence hourly/, `it names what it did not understand, got: ${res.stderr}`);
   });

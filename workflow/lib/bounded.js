@@ -3,40 +3,54 @@
  * closed, both streams read: past the bound its whole tree is ended and it
  * answers 124, as `timeout` exits. The jobs' children and the command's
  * reads that must answer in time (a captive portal never does) share it, and
- * the rules a bound's or a wait's variable is read by.
- * Usage: const { bounded, secondsOf, nonNegativeOf } = require('../lib/bounded');
+ * the one rule every millisecond variable is read by.
+ * Usage: const { bounded, msOf, ghTimeout } = require('../lib/bounded');
  */
 
+const { inspect } = require('node:util');
 const { spawn } = require('./run');
 const { exitOf, startFailed } = require('./detach');
 const { endTreeOf } = require('./tree');
+const { REFUSED_MS } = require('./platform');
 
 // The code a run past its bound answers, as `timeout` exits.
 const TIMED_OUT = 124;
 
+// The most ms a timeout may hold: node's timers hold 2^31 - 1 at most.
+const MAX_TIMEOUT = 2147483647;
+
+// Decimal digits with a `_` between two groups and no leading zero, so `010` and `0_10` are refused.
+// workkit-core's suite-timeout.js holds the same rule: that package cannot require this file.
+const WHOLE_TEXT = /^[1-9]\d*(?:_\d+)*$/;
+
+// WORKKIT_GH_TIMEOUT's default: the most a gh read the kit bounds may take.
+const GH_TIMEOUT = 10000;
+
 /**
- * A positive number of seconds from the environment, else the default: a
- * bound a person set wrongly (0, negative, junk, empty) is the default's.
- * @param {string|undefined} value the variable's value
- * @param {number} fallback the seconds when it is unset or not a positive number
+ * A millisecond variable's value: <fallback> when <name> is unset, else its
+ * digits, `_` allowed between two groups, more than 0 and at most MAX_TIMEOUT.
+ * @param {object} env the variables
+ * @param {string} name the variable's name
+ * @param {number} fallback the ms when it is unset
  * @returns {number}
+ * @throws {Error} `<name> must be a positive whole number of milliseconds, got <value>`, an empty value as '',
+ *   its code REFUSED_MS
  */
-const secondsOf = (value, fallback) => {
-  const seconds = Number(value);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : fallback;
+const msOf = (env, name, fallback) => {
+  const value = env[name];
+  if (value === undefined) return fallback;
+  const ms = WHOLE_TEXT.test(value) ? Number(value.replaceAll('_', '')) : 0;
+  if (ms > 0 && ms <= MAX_TIMEOUT) return ms;
+  throw Object.assign(new Error(`${name} must be a positive whole number of milliseconds, got ${value === '' ? inspect(value) : value}`), { code: REFUSED_MS });
 };
 
 /**
- * A finite number of 0 or more from the environment, else the default: unset,
- * blank or junk is the default's, and 0 stays 0.
- * @param {string|undefined} value the variable's value
- * @param {number} fallback the number when it is unset or not one of 0 or more
- * @returns {number}
+ * The bound of a gh read the kit's commands and the morning's marker share.
+ * @param {object} env the variables
+ * @returns {number} WORKKIT_GH_TIMEOUT's ms, else GH_TIMEOUT
+ * @throws {Error} msOf's line for a value outside the rule
  */
-const nonNegativeOf = (value, fallback) => {
-  const number = value?.trim() ? Number(value) : NaN;
-  return Number.isFinite(number) && number >= 0 ? number : fallback;
-};
+const ghTimeout = (env) => msOf(env, 'WORKKIT_GH_TIMEOUT', GH_TIMEOUT);
 
 /** bounded's run, once its bound is checked: spawn's options, stdio among them. */
 const runBound = (command, args, bound, { stdio, ...options }) => new Promise((resolve) => {
@@ -105,4 +119,4 @@ const bounded = (command, args, { bound, stdio = ['ignore', 'pipe', 'pipe'], ...
   return runBound(command, args, bound, { ...options, stdio });
 };
 
-module.exports = { bounded, secondsOf, nonNegativeOf };
+module.exports = { bounded, msOf, ghTimeout };

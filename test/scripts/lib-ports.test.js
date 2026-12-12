@@ -5,7 +5,7 @@
 const net = require('net');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, needs, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, start, needs, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const { IS_WINDOWS, joinPath, stubToolJs } = require('../lib/platform');
 const { kitUnder } = require('../lib/kit-under');
@@ -87,7 +87,7 @@ describe('ports.js: endPid', () => {
           await assert.rejects(t.waitFor(() => assert.ok(gone(child)), { interval: 1, timeout: 2000 }), waitTimedOut, 'the polite signal left the stubborn listener alive');
         }
         await endPid(child.pid, signal);
-        await t.waitFor(() => assert.ok(gone(child), `${signal} ended it`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(gone(child), `${signal} ended it`), { timeout: SPAWN_TIMEOUT });
         assert.doesNotThrow(() => endPid(child.pid, signal), 'a second end of the gone pid');
       } finally {
         await end('SIGKILL');

@@ -19,13 +19,13 @@ const { treeOf } = require('../lib/red-snapshot');
 // A scratch HOME, and a machine folder outside it, for this process, set before
 // proof-dir.js loads, so no run folder lands in the machine's own cache.
 const HOME = mkTmp('proof-dir-home-');
-const WORKFLOW_HOME = mkTmp('proof-dir-kit-');
-Object.assign(process.env, homeEnv(HOME, { WORKFLOW_HOME }));
+const USER_DIR = mkTmp('proof-dir-kit-');
+Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: USER_DIR }));
 
 const kit = require('../../workflow/lib/proof-dir');
 
 describe('proofDir', () => {
-  test('two calls each make their own new folder under <HOME>/.cache/workkit/proof, which proofBase names; none under WORKFLOW_HOME', async () => {
+  test('two calls each make their own new folder under <HOME>/.cache/workkit/proof, which proofBase names; none under WORKKIT_USER_DIR', async () => {
     const base = proofBase(HOME);
     assert.strictEqual(samePath(await kit.proofBase(), base, process.platform), true, `proofBase names ${base}`);
     const [a, b] = [await kit.proofDir(), await kit.proofDir()];
@@ -34,7 +34,7 @@ describe('proofDir', () => {
       assert.strictEqual(fs.statSync(made).isDirectory(), true, `${made} was made`);
     }
     assert.strictEqual(samePath(a, b, process.platform), false, `two folders: ${a} and ${b}`);
-    assert.deepStrictEqual(fs.readdirSync(WORKFLOW_HOME), [], 'nothing made in the WORKFLOW_HOME folder');
+    assert.deepStrictEqual(fs.readdirSync(USER_DIR), [], 'nothing made in the WORKKIT_USER_DIR folder');
   });
 
   test('a run folder changed over a day ago is removed first; one changed within the day and an old one holding live/ stay', async () => {

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE,
+  describe, test, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   NODE_DIR, joinPath, spawnSync,
@@ -92,7 +92,7 @@ describe('workflow/home: the cloud brief runner', () => {
     seeded(world);
     const entry = path.join(world.tower, 'brief', 'jobs', 'morning', 'brief', 'brief-payload.js');
     const res = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(entry)})`], {
-      encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     assert.strictEqual(res.status, 0, `the seeded composer loads from the clone alone: ${res.stderr}`);
     cleanup(world.root);
@@ -105,7 +105,7 @@ describe('workflow/home: the cloud brief runner', () => {
     seeded(world);
     const board = path.join(world.tower, 'brief', 'tower', 'api', 'lib', 'board.js');
     const res = spawnSync(process.execPath, ['-e', `process.stdout.write(JSON.stringify([...require(${JSON.stringify(board)}).labelGroups()]))`], {
-      encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     assert.strictEqual(res.status, 0, `the seeded board loads from the clone alone: ${res.stderr}`);
     assert.ok(JSON.parse(res.stdout).includes('status'), `the copy's board reads the status group: ${res.stdout}`);
@@ -125,7 +125,7 @@ describe('workflow/home: the cloud brief runner', () => {
     assert.match(command, /^\S+( \S+)*$/, `the step is one program start, its words plain, got: ${command}`);
     const [program, ...args] = command.split(' ');
     const res = spawnSync(program, args, {
-      cwd: world.tower, encoding: 'utf8', timeout: SPAWN_DEADLINE, env,
+      cwd: world.tower, encoding: 'utf8', timeout: SPAWN_TIMEOUT, env,
     });
     assert.strictEqual(res.status, 0, `the seeded morning ran: ${res.stdout}${res.stderr}`);
     assert.strictEqual(cloud.calls().length, 1, 'the brief was composed and sent');

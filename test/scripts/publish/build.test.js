@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, shellPath, homeEnv, joinPath, samePath, skipWithoutCaughtSignal, stubToolJs,
@@ -110,7 +110,7 @@ const mkProject = ({
     // Native: build.js is started here, not by Git Bash, which alone converts a shell spelling.
     env: homeEnv(home, {
       PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: userDir,
+      WORKKIT_USER_DIR: userDir,
       ...(app === null ? {} : { WORKKIT_TOWER_APP: appDir }),
     }),
   };
@@ -244,15 +244,15 @@ describe('workflow/publish/build.js: build', () => {
 describe('workflow/publish/build.js: site.sidebar', () => {
   // The build reads site.sidebar from the machine folder before the sidebar or npm.
   // PATH is node's folder alone: Git's usr/bin, where cygpath lives, is left off.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack, no build', {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack, no build', {
     skip: !IS_WINDOWS && 'off Windows a machine folder is never handed to cygpath',
   }, () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] } });
-    const folder = shellPath(world.env.WORKFLOW_HOME);
-    const { code, out, err } = build({ ...world, env: { ...world.env, WORKFLOW_HOME: folder, PATH: NODE_DIR } }, ['build', world.project, '/x/']);
+    const folder = shellPath(world.env.WORKKIT_USER_DIR);
+    const { code, out, err } = build({ ...world, env: { ...world.env, WORKKIT_USER_DIR: folder, PATH: NODE_DIR } }, ['build', world.project, '/x/']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(out, '', 'nothing on stdout');
-    assert.strictEqual(err, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(err, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     assert.deepStrictEqual(world.npms(), [], 'and no build ran');
     assertAppSidebar(world, 'and the clone\'s sidebar is the app\'s, untouched');
@@ -382,7 +382,7 @@ describe('workflow/publish/build.js: the sidebar merge', () => {
     const world = mkProject({ site: { repo: 'owner/workkit', sidebar: [ADS] }, app: SCRATCH_APP, build: 'hold' });
     t.after(() => { if (fs.existsSync(world.root)) fs.writeFileSync(world.go, ''); });
     const call = start(process.execPath, [SCRIPT, 'build', world.project, '/x/'], { cwd: world.root, env: world.env });
-    await t.waitFor(() => assert.ok(fs.existsSync(world.held), `the build was reached: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(world.held), `the build was reached: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(fs.readFileSync(world.sidebar, 'utf8'), SCRATCH_MERGED, 'the clone holds the merged file while the build runs');
 
     // The step in hand ends once the held build is let go; the run must stop

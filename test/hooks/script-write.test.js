@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, seeded, SPAWN_DEADLINE,
+  describe, test, mkTmp, seeded, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { NO_RC, homeEnv, spawnBash, spawnSync } = require('../lib/platform');
 const { mods, textOf } = require('../lib/mods-inputs');
@@ -64,7 +64,7 @@ const mkWorld = () => {
  */
 const callThen = async (world, line, { from = world.repo, cwd = from, roots = [from] } = {}) => {
   const since = Date.now() - 1000;
-  const res = spawnBash([...NO_RC, '-c', line], { cwd: from, env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnBash([...NO_RC, '-c', line], { cwd: from, env: world.env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   assert.strictEqual(res.status, 0, `the call ran: ${line}, stderr: ${res.stderr}`);
   const entry = mods('guards').POST_BASH_GUARDS.filter((g) => g.hook === HOOK);
   assert.strictEqual(entry.length, 1, `${HOOK} is on the after-call chain once`);
@@ -151,8 +151,8 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     const next = seededText.replace('## Active\n', '## Active\n- #4: the session file stays where the heal put it\n');
     assert.notStrictEqual(next, seededText, 'the bullet lands under ## Active');
     // A rename inside state/ moves the folder's modified time, which an in-place write never does.
-    const r = await callThen({ ...world, env: { ...world.env, NEXT: next } },
-      `printf '%s' "$NEXT" > ${sessionFile}.next && mv ${sessionFile}.next ${sessionFile}`);
+    const r = await callThen({ ...world, env: { ...world.env, WORKKIT_CASE_NEXT: next } },
+      `printf '%s' "$WORKKIT_CASE_NEXT" > ${sessionFile}.next && mv ${sessionFile}.next ${sessionFile}`);
     assert.strictEqual(fs.readFileSync(session, 'utf8'), next, 'the call rewrote the session file');
     assert.ok(fs.statSync(state).mtimeMs > before.getTime(), 'and the rename moved state/\'s modified time');
     assert.ok(!r.notice.includes('.workkit/state/held/<number>/'), `state/ is no new entry, got: ${r.notice}`);

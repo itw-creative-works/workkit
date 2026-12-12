@@ -1,8 +1,8 @@
 // The shared prologue of the workflow/workkit.js suites beside this one, which
 // test the one command. Every world is a scratch HOME with `launchctl`,
 // `schtasks`, `claude` and `gh` recorders on PATH, so the suite reads what would
-// be installed and which commands would have run; WORKFLOW_HOME and
-// WORKFLOW_CLAUDE_HOME point at the same scratch tree. The command is started as
+// be installed and which commands would have run; WORKKIT_USER_DIR and
+// WORKKIT_CLAUDE_HOME point at the same scratch tree. The command is started as
 // workflow/workkit.js by the running node, and one step of it is called in a node
 // of its own (`inNode`).
 
@@ -12,7 +12,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  start, WORKKIT_DIR: W, mkTmp, SPAWN_DEADLINE, seeded,
+  start, WORKKIT_DIR: W, mkTmp, SPAWN_TIMEOUT, seeded,
 } = require('../../lib/harness');
 const {
   SYSTEM_PATH, NODE_DIR, which, nodeHomeEnv, nodeTempEnv, stubToolJs, linkTool, joinPath, gitPath, spawnSync: runSync,
@@ -298,8 +298,8 @@ const mkWorld = ({
       // The gh shim setup links into ~/.local/bin is a node program, so that PATH
       // holds this suite's node too, in a folder of its own: npm stays absent.
       PATH: joinPath(...(binOnPath ? [localBin] : []), bin, SYSTEM_PATH, ...(binOnPath ? [nodeOnly(root)] : [])),
-      WORKFLOW_HOME: path.join(root, 'workflow-home'),
-      WORKFLOW_CLAUDE_HOME: path.join(home, '.claude'),
+      WORKKIT_USER_DIR: path.join(root, 'workflow-home'),
+      WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
       // jobs/install.js refuses a scratch HOME, since a scheduler is machine-global;
       // launchctl and schtasks here are recorders, so this world is the rehearsal
       // the override exists for. The guard itself is pinned in test/jobs.
@@ -348,7 +348,7 @@ const runCli = (world, args, {
     env: { ...world.env, ...(env || {}) },
     input,
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `workkit ${args.join(' ')} finished (no timeout, no signal): ${res.error || ''}`);
   return viewsOf(res);
@@ -402,7 +402,7 @@ const inNode = (world, {
     env: { ...world.env, ...env },
     stdio: [fd, 'pipe', 'pipe'],
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   fs.closeSync(fd);
   assert.ok(!res.error, `the step's node finished (no timeout): ${res.error || ''}`);
@@ -501,14 +501,14 @@ const rosterRepo = (world, repo, slug, { script, env } = {}) => {
  * and `extra` on top.
  */
 const signInEnv = (world, { node = true, extra = {} } = {}) => ({
-  WORKFLOW_HOME: path.join(world.home, '.workkit'),
+  WORKKIT_USER_DIR: path.join(world.home, '.workkit'),
   GITHUB_SERVER_URL: 'http://127.0.0.1:9',
   GITHUB_API_URL: 'http://127.0.0.1:9',
   ...(node ? { PATH: joinPath(world.env.PATH, NODE_DIR) } : {}),
   ...extra,
 });
 
-const installSchedule = (world) => runSync(process.execPath, [JOBS_INSTALL], { env: world.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+const installSchedule = (world) => runSync(process.execPath, [JOBS_INSTALL], { env: world.env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
 
 // The machine's hand-edited settings file, written the way a heal seeds it.
 // `site` is whatever the test wants the site options to be: a `publish` of
@@ -523,7 +523,7 @@ const seedSettings = (world, site) => {
 
 /**
  * The world's machine signed in, as `workkit setup --login` leaves it: the login
- * file in its user dir, the world's WORKFLOW_HOME. The doctor then says signed
+ * file in its user dir, the world's WORKKIT_USER_DIR. The doctor then says signed
  * in and counts nothing for the sign-in.
  */
 const signIn = (world) => writeLogin(world.home, { token: 'ghu_doctoruser', login: 'octocat' }, world.workflowHome);

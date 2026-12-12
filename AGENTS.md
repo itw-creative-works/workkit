@@ -235,6 +235,7 @@
   - A path a line prints for a person, and every roster key, goes through `nativePath` in `workflow/lib/platform.js`, so Windows output never mixes `/d/a` and `D:/a`.
   - No shipped text (skills, agents, briefs, docs, the hook, workflow, jobs and tower READMEs) may carry a machine-specific absolute path or name the owner's own repo.
 - **Generic by construction.** No owner names and no personal paths anywhere in the kit; `~/.workkit` and `.workkit/` are the only filesystem anchors.
+- **Every variable is the kit's by name.** Every environment variable the kit reads or sets is `WORKKIT_<stem>`, and every time value one holds counts milliseconds; `test/scripts/env-names.test.js` fails on any other name not on its `FOREIGN` list of names other programs own.
 - **One mechanism, branching by environment.** Never two parallel copies of the same job: one entry point, each step gated on what its environment can do.
 - **Idempotent.** Every heal checks before acting; running twice equals running once.
 - **Setup is the agent's to run.** Whenever a hook or a message says setup is needed, the agent runs `workkit setup` itself; in a cloud session, `workkit setup --cloud`.
@@ -243,8 +244,7 @@
   - A step only a human can finish prints the one human action for the agent to relay (approving the sign-in code in the browser, clicking the App's install on GitHub, running `claude setup-token`).
   - The sign-in waits in the foreground until the code is approved, so the agent runs `workkit setup --login` in the background and reads its output for the page and the code while it waits.
 - **Comments are reminders and directions.** One to four lines saying the one thing the code cannot; a file header is one short paragraph.
-  - No issue numbers, dates or history in a comment: the why lives on the issue and in the commit.
-  - The owner's `code/lint` hook bounces a longer written run or history.
+  - No issue numbers, dates or history in a comment: the why lives on the issue and in the commit. The owner's `code/lint` hook bounces a longer written run or history.
 - **No em dashes, no exceptions.** Prose, comments, printed strings, tests and `CHANGELOG.md` use a colon, a comma, parentheses, a spaced hyphen or a new sentence. The CHANGELOG entry separator is a spaced hyphen.
 - **The spec is the SSOT.** Rules live in `docs/project-state.md`; skills and hooks execute them and point at it rather than restating them.
 - **One home per fact.** Every detail lands in its topic home (`docs/<topic>.md`, a folder's README, a `SKILL.md`) and is never restated where it is pointed at from.

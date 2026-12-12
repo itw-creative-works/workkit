@@ -6,7 +6,7 @@
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, pidIn, alive, endTree, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, pidIn, alive, endTree, SPAWN_TIMEOUT, waitTimedOut,
 } = require('./lib/harness');
 const { IS_WINDOWS, RUN_JS } = require('./lib/platform');
 const { TOTALS_LINE, linesOf, totalsOf } = require('./lib/run-lists');
@@ -50,14 +50,14 @@ const markingPackage = (name) => pkg(name, {
 
 // Package a's first step, before its runner: it prints `a-ready`, marks packages/a/printed,
 // then waits for packages/a/go, so a case sees whether the root shows a's output as it comes.
-// The step is a plain program, no case, so it looks for the file itself, failing at the shared deadline.
+// The step is a plain program, no case, so it looks for the file itself, failing at the shared timeout.
 const READY_A = {
   ...pkg('a', { script: 'node steps/ready.js && workkit test' }),
   'packages/a/steps/ready.js': `${MEET}
 console.log('a-ready');
 mark('printed');
 const look = async () => {
-  const end = Date.now() + ${SPAWN_DEADLINE};
+  const end = Date.now() + ${SPAWN_TIMEOUT};
   while (!seen('go')) {
     if (Date.now() > end) { process.exitCode = 1; return; }
     await sleep(50);
@@ -384,7 +384,7 @@ test('alpha starts a run of its own', () => {
     // b's script marks order.txt once its runner has ended, so a prints only after b's whole run.
     test('--pool=2, a printing its line only once b has ended and b printing at once: a\'s heading and line, then b\'s, no line of b\'s inside a\'s block', () => {
       const waits = `test('a waits for b, then prints', async (t) => {
-  await t.waitFor(() => assert.ok(seen('../../order.txt'), 'b never ended'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('../../order.txt'), 'b never ended'), { timeout: SPAWN_TIMEOUT });
   console.log('a line');
 });`;
       const { code, output } = runWith({
@@ -404,7 +404,7 @@ test('alpha starts a run of its own', () => {
       w.write({ ...ROOT(['packages/*']), ...READY_A });
       const runner = w.start(['--pool=2'], { bins: [coreBin()] });
       try {
-        await t.waitFor(() => assert.notStrictEqual(w.read('packages/a/printed'), null, `a printed a-ready, got: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.notStrictEqual(w.read('packages/a/printed'), null, `a printed a-ready, got: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
         await assert.rejects(t.waitFor(() => assert.ok(runner.output().includes('a-ready')), { interval: 1, timeout: 2000 }), waitTimedOut, `a-ready showed while a ran, got: ${runner.output()}`);
         w.write({ 'packages/a/go': '' });
         const { status } = await runner.done;
@@ -470,7 +470,7 @@ child.unref();
       const runner = w.start(['--pool=2'], { bins: [coreBin()] });
       try {
         const reported = () => has(runner.output(), '✓ a') && TOTALS_LINE.test(totalsOf(runner.output()));
-        await t.waitFor(() => assert.ok(reported(), `the row and the totals, got: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(reported(), `the row and the totals, got: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(alive(pidIn(holderPid)), true, `the holder still lived once the run reported, got: ${runner.output()}`);
       } finally {
         const pid = pidIn(holderPid);
@@ -546,12 +546,12 @@ child.unref();
     w.write({ ...ROOT(['packages/*']), ...ROOT_SUITE, ...holding('a', pidFile) });
     const runner = w.start([], { bins: [coreBin()] });
     try {
-      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the package\'s case wrote its pid'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the package\'s case wrote its pid'), { timeout: SPAWN_TIMEOUT });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       const output = runner.output();
       const pid = pidIn(pidFile);
-      await t.waitFor(() => assert.ok(!alive(pid), `the package's case process ${pid} outlived the root`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(pid), `the package's case process ${pid} outlived the root`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(status, 143, `the root's exit, got: ${output}`);
       assert.strictEqual(trimmed(output).some((line) => line === '✓ a' || line.startsWith('✗ a')), false, `no row for a, got: ${output}`);
       assert.strictEqual(trimmed(output).some((line) => TOTALS_LINE.test(line)), false, `no totals line, got: ${output}`);
@@ -569,13 +569,13 @@ child.unref();
     w.write({ ...ROOT(['packages/*']), ...holding('a', pidFiles[0]), ...holding('b', pidFiles[1]) });
     const runner = w.start(['--pool=2'], { bins: [coreBin()] });
     try {
-      await t.waitFor(() => assert.ok(pidFiles.every((file) => pidIn(file) > 0), `both packages' cases wrote their pids, got: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidFiles.every((file) => pidIn(file) > 0), `both packages' cases wrote their pids, got: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       const output = runner.output();
       for (const file of pidFiles) {
         const pid = pidIn(file);
-        await t.waitFor(() => assert.ok(!alive(pid), `the package's case process ${pid} outlived the root`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!alive(pid), `the package's case process ${pid} outlived the root`), { timeout: SPAWN_TIMEOUT });
       }
       assert.strictEqual(status, 143, `the root's exit, got: ${output}`);
       assert.deepStrictEqual(trimmed(output).filter((line) => ['a', 'b'].some((name) => line === `✓ ${name}` || line.startsWith(`✗ ${name} `))), [], `no package row, got: ${output}`);

@@ -8,9 +8,13 @@
 // The door's own `test`, so a session with no `options.timeout` gets its default.
 import { test } from './cases.js';
 import { parseEventLine } from './events.js';
+import { checkOptions } from './options.js';
 
 // The case the session adds after the listed ones.
 const SESSION_CASE = 'app session';
+
+// The options `appCases` takes; any other key throws (lib/options.js).
+const APP_OPTIONS = ['timeout'];
 
 // A host's own mistake, thrown where it calls appCases: a case list whose ids
 // repeat would settle two cases by one line.
@@ -39,11 +43,12 @@ const appError = ({ message, stack }) => {
  * `app session` fails naming each fault, a rejected `drive`'s among them.
  * @param {Array<{id: string, name: string, check?: (value: unknown) => unknown}>} cases
  * @param {(onLine: (line: string) => void) => Promise<void>} drive
- * @param {{timeout?: number}} [options] - each case's limit in ms, CASE_DEADLINE when unset
+ * @param {{timeout?: number}} [options] - each case's timeout in ms, CASE_TIMEOUT when unset; any other key throws
  * @returns {void}
  */
 export const appCases = (cases, drive, options = {}) => {
   checkCases(cases);
+  checkOptions('appCases', options, APP_OPTIONS);
   const { timeout } = options;
   const waiters = new Map(cases.map(({ id }) => [id, Promise.withResolvers()]));
   const reported = new Set();

@@ -16,8 +16,8 @@ const { repoMarkerPath } = require('../lib/suite-record');
 // A scratch home and machine folder for this process, set before run-paths.js loads, so
 // the markers and git's ignore rules are this suite's own, never the machine's.
 const HOME = mkTmp('run-paths-home-');
-const WORKFLOW_HOME = path.join(HOME, '.workkit');
-Object.assign(process.env, homeEnv(HOME, { WORKFLOW_HOME }));
+const USER_DIR = path.join(HOME, '.workkit');
+Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: USER_DIR }));
 delete process.env.XDG_CONFIG_HOME;
 
 const { runPaths, testSlots } = require('../../workflow/lib/run-paths');
@@ -30,7 +30,7 @@ const repoOf = (ignored) => {
 };
 
 /** <repo>'s marker <name> under the scratch machine folder, <suffix> after its key. */
-const marker = (repo, name, suffix = '') => `${repoMarkerPath(WORKFLOW_HOME, name, repo)}${suffix}`;
+const marker = (repo, name, suffix = '') => `${repoMarkerPath(USER_DIR, name, repo)}${suffix}`;
 
 /** Asserts runPaths' answer, awaited, against <wanted> `{ log, lock }`, a path in either spelling. */
 const answers = async (asked, wanted, what) => {

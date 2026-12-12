@@ -11,7 +11,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, WORKKIT_DIR, SPAWN_DEADLINE,
+  describe, test, mkTmp, WORKKIT_DIR, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, homeEnv, spawnSync,
@@ -120,7 +120,7 @@ const spawnDriver = (w, source, args, stdio, PATH, env) => spawnSync(process.exe
   env: homeEnv(w.home, { ...env, PATH }),
   stdio,
   encoding: 'utf8',
-  timeout: SPAWN_DEADLINE,
+  timeout: SPAWN_TIMEOUT,
 });
 
 /** A driver run with stdout and stderr in one file: `all` is that file, in write order. */

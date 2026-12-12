@@ -68,7 +68,7 @@ const mkWorld = async ({ markerAgeS = null, drive = false } = {}) => {
   seed(dir);
   const repo = path.join(dir, 'repo');
   const workflowHome = path.join(dir, 'home', '.workkit');
-  const env = homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH, WORKFLOW_HOME: shellPath(workflowHome) });
+  const env = homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH, WORKKIT_USER_DIR: shellPath(workflowHome) });
   const io = drive ? await driveIo(repo, env) : ioIn(env);
   const cwd = drive ? DRIVE_CWD : repo;
   if (markerAgeS !== null) {

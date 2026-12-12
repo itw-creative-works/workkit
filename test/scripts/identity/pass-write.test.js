@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, SPAWN_DEADLINE,
+  describe, test, run, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { said: saidOf, chainFacts } = require('../../lib/mods-inputs');
 const { nodeHomeEnv } = require('../../lib/platform');
@@ -47,7 +47,7 @@ describe('pass-write: an owner prompt\'s passes', () => {
     assert.deepStrictEqual(
       Object.fromEntries(Object.entries(w.files).map(([name, file]) => [name, textAt(file)])),
       {
-        stamp: '2', findings: 'file', ship: 'commit\nship', repos: 'o/n\nship',
+        stamp: '2', findings: 'file', ship: 'commit\nship', repos: 'ask me/there comment the ruling\no/n\nship',
       },
       'each file after the prompt',
     );
@@ -60,7 +60,7 @@ describe('pass-write: an owner prompt\'s passes', () => {
     const lock = `${w.files.findings}.lock`;
     assert.strictEqual(await takeLock(lock), true, 'the test holds the findings pass\'s lock');
     const writing = writePasses({ session: 's-1', home: w.home, said: said({ file: 1 }) });
-    await t.waitFor(() => assert.strictEqual(textAt(w.files.stamp), '2', 'the stamp written first'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(textAt(w.files.stamp), '2', 'the stamp written first'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(textAt(w.files.findings), 'file\nfile', 'the findings pass waits on its lock');
     // The spend of one `file`, made by the lock's holder as its locked edit would.
     fs.writeFileSync(w.files.findings, 'file');
@@ -88,18 +88,26 @@ describe('pass-write: an owner prompt\'s passes', () => {
     assert.strictEqual(textAt(w.files.findings), null, 'no findings pass file');
   });
 
-  test('a pass the prompt leaves as it was has its time moved on; an empty findings pass, which holds nothing, is removed, and an absent one stays absent', async () => {
-    const w = world({ stamp: '1', ship: 'commit', findings: '' });
+  test('a ship pass and a repos pass the prompt leaves as they were have their time moved on; an empty findings pass, which holds nothing, is removed', async () => {
+    const held = { ship: 'commit', repos: 'me/there\nask me/web move #7' };
+    const w = world({ stamp: '1', findings: '', ...held });
     // An hour back: inside the marker sweep's keep days, which the stamp's write runs first.
     const past = new Date(Date.now() - 3600 * 1000);
     const timeOf = (file) => fs.statSync(file).mtimeMs;
-    fs.utimesSync(w.files.ship, past, past);
+    for (const pass of Object.keys(held)) fs.utimesSync(w.files[pass], past, past);
     const before = timeOf(w.files.ship);
     await writePasses({ session: 's-1', home: w.home, said: said() });
-    assert.strictEqual(textAt(w.files.ship), 'commit', 'the ship pass as it was');
-    assert.ok(timeOf(w.files.ship) > before, 'the ship pass\'s time moved on');
+    for (const [pass, text] of Object.entries(held)) {
+      assert.strictEqual(textAt(w.files[pass]), text, `the ${pass} pass as it was`);
+      assert.ok(timeOf(w.files[pass]) > before, `the ${pass} pass's time moved on`);
+    }
     assert.strictEqual(textAt(w.files.findings), null, 'no findings pass file');
-    assert.strictEqual(textAt(w.files.repos), null, 'no repos pass made');
+  });
+
+  test('a prompt that grants nothing over no repos pass makes none', async () => {
+    const w = world({ stamp: '1' });
+    await writePasses({ session: 's-1', home: w.home, said: said() });
+    assert.strictEqual(textAt(w.files.repos), null);
   });
 
   test('the program\'s budget: its deadline after its start and inside the hook\'s limit by at least the room', () => {

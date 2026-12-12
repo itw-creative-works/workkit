@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
   recordArgvJs, readArgv, isCall, fmtCalls,
 } = require('../lib/argv-log');
@@ -175,8 +175,8 @@ const mkWorld = ({
     '}',
   ].join('\n'));
 
-  // The Claude home named, so a caller's WORKFLOW_CLAUDE_HOME (a proof run's) never stands in for it.
-  const env = homeEnv(home, { ...process.env, PATH: pathWith(bin), WORKFLOW_CLAUDE_HOME: path.join(home, '.claude') });
+  // The Claude home named, so a caller's WORKKIT_CLAUDE_HOME (a proof run's) never stands in for it.
+  const env = homeEnv(home, { ...process.env, PATH: pathWith(bin), WORKKIT_CLAUDE_HOME: path.join(home, '.claude') });
   if (scheduleOk) env.WORKKIT_SCHEDULE_OK = '1';
   else delete env.WORKKIT_SCHEDULE_OK;
 
@@ -196,7 +196,7 @@ const mkWorld = ({
 // The calls that unload and load an agent, in the order they were made.
 const bootCalls = (calls) => calls.filter((c) => isCall(c, 'bootout') || isCall(c, 'bootstrap'));
 
-const runInstaller = (script, args, env) => spawnThroughRun(process.execPath, [script, ...args], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
+const runInstaller = (script, args, env) => spawnThroughRun(process.execPath, [script, ...args], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env });
 const install = (world) => runInstaller(SCRIPT, [], world.env);
 const check = (world) => runInstaller(SCRIPT, ['--check'], world.env);
 
@@ -545,7 +545,7 @@ const mkTaskWorld = ({ scheduleOk = true, engineLink = true, platform = 'win32' 
   }
   fs.writeFileSync(entry, `process.exitCode = require(${JSON.stringify(SCRIPT)}).main(process.argv.slice(2), { platform: ${JSON.stringify(platform)} });\n`);
   const env = nodeHomeEnv(home, {
-    ...process.env, PATH: pathWith(bin), WORKFLOW_HOME: machine, WORKFLOW_CLAUDE_HOME: path.join(home, '.claude'),
+    ...process.env, PATH: pathWith(bin), WORKKIT_USER_DIR: machine, WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
   });
   if (scheduleOk) env.WORKKIT_SCHEDULE_OK = '1';
   else delete env.WORKKIT_SCHEDULE_OK;

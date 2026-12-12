@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, start, SPAWN_DEADLINE,
+  describe, test, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   gitPath, skipWithoutCaughtSignal, skipWithoutModes, stubToolJs,
@@ -120,7 +120,7 @@ describe('workflow/publish: the published branch', () => {
     const worktrees = () => spawnSync('git', ['-C', world.tower, 'worktree', 'list'], { encoding: 'utf8' }).stdout.trim().split('\n');
 
     const call = start(process.execPath, publishArgv(world), { env: world.env });
-    await t.waitFor(() => assert.ok(fs.existsSync(held), `the push was reached: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(held), `the push was reached: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(worktrees().length, 2, `the temp worktree is registered while the push runs: ${worktrees().join(' | ')}`);
 
     // The step in hand ends once the held push is let go (refused); the run
@@ -131,21 +131,21 @@ describe('workflow/publish: the published branch', () => {
     assert.strictEqual(signal, 'SIGTERM', `publish ended by the signal it was sent: ${call.output()}`);
     assert.strictEqual(worktrees().length, 1, `and no temp worktree is left registered: ${worktrees().join(' | ')}`);
 
-    await t.waitFor(() => assert.ok(fs.existsSync(released), 'the held push was let go'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(released), 'the held push was let go'), { timeout: SPAWN_TIMEOUT });
     const { code, out } = publish(world);
     assert.strictEqual(code, 0, `the next publish succeeds: ${out}`);
     assert.strictEqual(fs.readFileSync(path.join(fromPages(world), 'index.html'), 'utf8'), '<html>the board</html>\n', 'and publishes the build');
     cleanup(world.root);
   });
 
-  test('--quiet stays the run\'s own: no program it starts sees QUIET', () => {
+  test('--quiet stays the run\'s own: no program it starts sees WORKKIT_QUIET', () => {
     const world = mkWorld();
     const { code, out } = publish(world, ['--quiet']);
     assert.strictEqual(code, 0, `exit 0: ${out}`);
     assert.ok(fs.existsSync(path.join(fromPages(world), 'index.html')), 'the quiet run published');
     const seen = world.quietSeen();
     assert.ok(seen.length > 0, 'the heal\'s gh and the build\'s npm were started');
-    assert.deepStrictEqual([...new Set(seen)], ['unset'], 'and each of them started with no QUIET in its environment');
+    assert.deepStrictEqual([...new Set(seen)], ['unset'], 'and each of them started with no WORKKIT_QUIET in its environment');
     cleanup(world.root);
   });
 

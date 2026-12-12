@@ -39,7 +39,7 @@ const STDERR = 2;
 /**
  * A descriptor opened for append on the terminal device a logged command
  * names; a device that does not open counts as none named.
- * @param {string|undefined} device the device's name, WK_COMMAND_TERMINAL's value
+ * @param {string|undefined} device the device's name, WORKKIT_COMMAND_TERMINAL's value
  * @returns {number|null} null for none
  */
 const openDevice = (device) => {
@@ -52,11 +52,11 @@ const openDevice = (device) => {
 };
 
 /**
- * The descriptor the frames draw on: openDevice's on WK_COMMAND_TERMINAL,
+ * The descriptor the frames draw on: openDevice's on WORKKIT_COMMAND_TERMINAL,
  * else 2. Its caller closes an opened one, as startSpinner does.
  * @returns {number}
  */
-const spinFd = () => openDevice(process.env.WK_COMMAND_TERMINAL) ?? STDERR;
+const spinFd = () => openDevice(process.env.WORKKIT_COMMAND_TERMINAL) ?? STDERR;
 
 /** <fd> closed when spinFd opened it; stderr is left open. */
 const releaseFd = (fd) => {

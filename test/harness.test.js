@@ -1,7 +1,8 @@
 // Tests for the door, packages/core/test/index.js: Node's own test functions handed out
-// untouched but `before` and `after`, `test` and `it` behind the case deadline with Node's
+// untouched but `before` and `after`, `test` and `it` behind the case timeout with Node's
 // skip, todo and only forms, `needs` and `noDisplay` as skip values, `waitTimedOut` reading a wait's rejection,
-// every concern's export behind the one require, and a suite on that require run by file and under the runner.
+// every concern's export behind the one require, a suite on that require run by file and under the runner,
+// and a bad `suiteTimeout` call failing a suite run by file.
 
 const fs = require('fs');
 const path = require('path');
@@ -26,18 +27,18 @@ const CONCERNS = ['process', 'scratch', 'seed', 'suites', 'log', 'spawn'];
 const NODE_WORDS = ['describe', 'beforeEach', 'afterEach', 'mock'];
 const DOOR_HOOKS = ['before', 'after'];
 
-// A suite on the one require alone, reaching a scratch folder, the wait's deadline
+// A suite on the one require alone, reaching a scratch folder, the wait's timeout
 // and a child run through it, its checks Node's own: three cases that pass.
 const ONE_REQUIRE = `
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, run, SPAWN_DEADLINE } = require('./lib/harness');
+const { describe, test, mkTmp, run, SPAWN_TIMEOUT } = require('./lib/harness');
 describe('the one require', () => {
   test('a scratch folder and a wait', async (t) => {
     const file = path.join(mkTmp('one-'), 'mark');
     fs.writeFileSync(file, 'x');
-    await t.waitFor(() => assert.ok(fs.existsSync(file), 'the mark is seen'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(file), 'the mark is seen'), { timeout: SPAWN_TIMEOUT });
   });
   test('a child run', () => {
     assert.strictEqual(run(process.execPath, ['-e', 'process.stdout.write("hi")']).stdout, 'hi', 'the child spoke');
@@ -50,11 +51,18 @@ describe('the one require', () => {
 // seam; the after hook clears what holds them open, so the file exits once both fail.
 const NEVER_ENDS = `
 const { test, it, after } = require('node:test');
-const { withDeadline } = require(${JSON.stringify(CASES)});
+const { withCaseTimeout } = require(${JSON.stringify(CASES)});
 const handles = [];
 after(() => { for (const handle of handles) clearInterval(handle); });
-withDeadline(test, 200)('never ends through test', () => new Promise(() => { handles.push(setInterval(() => {}, 1000)); }));
-withDeadline(it, 200)('never ends through it', () => new Promise(() => { handles.push(setInterval(() => {}, 1000)); }));
+withCaseTimeout(test, 200)('never ends through test', () => new Promise(() => { handles.push(setInterval(() => {}, 1000)); }));
+withCaseTimeout(it, 200)('never ends through it', () => new Promise(() => { handles.push(setInterval(() => {}, 1000)); }));
+`;
+
+// A suite whose top level makes `calls` on the door's suiteTimeout, then one case.
+const TIMED = (...calls) => `
+const { test, suiteTimeout } = require('./lib/harness');
+${calls.join('\n')}
+test('a timed case', () => {});
 `;
 
 // A case through the door that states its own 500 ms limit and runs for a second.
@@ -205,7 +213,7 @@ describe('harness: Node\'s own words', () => {
     assert.ok(!output.includes('ran without only'), 'the case not marked only never ran');
   });
 
-  test('a case through the door\'s test and it that states no timeout hands Node 120000 ms', () => {
+  test('a case through the door\'s test and it that states no timeout hands Node 120000 ms, the door\'s CASE_TIMEOUT', () => {
     const dir = mkTmp('door-spied-');
     fs.writeFileSync(path.join(dir, 'spied.js'), SPIED);
     const { code, output } = node(dir, ['spied.js']);
@@ -214,6 +222,7 @@ describe('harness: Node\'s own words', () => {
       { word: 'test', options: { timeout: 120000 } },
       { word: 'it', options: { timeout: 120000 } },
     ]);
+    assert.strictEqual(door.CASE_TIMEOUT, 120000, 'the default is the door\'s CASE_TIMEOUT');
   });
 
   // A getter of Node's may build a new object per read, so the descriptors are compared, not the reads.
@@ -253,6 +262,22 @@ describe('harness: the one entry', () => {
     assert.strictEqual(pooled.code, 0, `under the runner exits 0, got:\n${pooled.output}`);
     assert.deepStrictEqual(marksOf(pooled.output).map((mark) => mark[0]), ['✓', '✓', '✓'], `under the runner, the same three, got:\n${pooled.output}`);
     assert.ok(pooled.output.includes('3 passed, 0 failed'), 'the runner\'s totals agree');
+  });
+});
+
+describe('harness: suiteTimeout by file', () => {
+  test('a suite calling suiteTimeout(0) run by file exits 1 with the value\'s line', () => {
+    const root = mkRepo({ 'zero.test.js': TIMED('suiteTimeout(0);') });
+    const { code, output } = byFile(root, 'zero.test.js');
+    assert.strictEqual(code, 1, `exit 1, got:\n${output}`);
+    assert.ok(output.includes('suiteTimeout must be a positive whole number of milliseconds, got 0'), `the value's line, got:\n${output}`);
+  });
+
+  test('a suite calling suiteTimeout(30_000) twice run by file exits 1 with the once line', () => {
+    const root = mkRepo({ 'twice.test.js': TIMED('suiteTimeout(30_000);', 'suiteTimeout(30_000);') });
+    const { code, output } = byFile(root, 'twice.test.js');
+    assert.strictEqual(code, 1, `exit 1, got:\n${output}`);
+    assert.ok(output.includes('suiteTimeout() is called once'), `the once line, got:\n${output}`);
   });
 });
 

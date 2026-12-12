@@ -8,7 +8,7 @@
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, endTree, SPAWN_DEADLINE,
+  describe, test, mkTmp, endTree, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { RUN_JS, stubToolJs, pathWith } = require('../../lib/platform');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
@@ -51,7 +51,7 @@ describe('tower/start: the two seams', () => {
     const recorder = (file) => nodeCmd(`${recordArgvJs('process.argv[1]')} setTimeout(() => {}, 30000);`, file, ...words);
     const tower = start(dir, recorder(said.API), recorder(said.app), '', { env: { PATH: pathWith(bin) } });
     try {
-      await t.waitFor(() => assert.ok(argvIn(said.API) && argvIn(said.app), `both halves started: ${tower.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(argvIn(said.API) && argvIn(said.app), `both halves started: ${tower.output()}`), { timeout: SPAWN_TIMEOUT });
       for (const [which, file] of Object.entries(said)) {
         assert.deepStrictEqual(readArgv(file), [words], `the ${which} half was started once, with its arguments as listed`);
       }
@@ -87,12 +87,12 @@ describe('tower/start: one command, both processes', () => {
     const appPid = path.join(dir, 'app.pid');
     const tower = start(dir, nodeHalf(apiPid), nodeHalf(appPid));
     try {
-      await t.waitFor(() => assert.ok(pidIn(apiPid) > 0 && pidIn(appPid) > 0, 'both commands were started'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(apiPid) > 0 && pidIn(appPid) > 0, 'both commands were started'), { timeout: SPAWN_TIMEOUT });
       const pids = [pidIn(apiPid), pidIn(appPid)];
       assert.ok(pids.every(alive), 'and both are running');
 
       tower.child.kill('SIGTERM');
-      await t.waitFor(() => assert.ok(pids.every((pid) => !alive(pid)), 'one interrupt took both down'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pids.every((pid) => !alive(pid)), 'one interrupt took both down'), { timeout: SPAWN_TIMEOUT });
     } finally {
       await tower.end('SIGKILL');
       cleanup(dir);
@@ -104,10 +104,10 @@ describe('tower/start: one command, both processes', () => {
     const appPid = path.join(dir, 'app.pid');
     const tower = start(dir, half([], { hold: 300 }), nodeHalf(appPid));
     try {
-      await t.waitFor(() => assert.ok(pidIn(appPid) > 0, 'the surviving half started'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(appPid) > 0, 'the surviving half started'), { timeout: SPAWN_TIMEOUT });
       const pid = pidIn(appPid);
-      await t.waitFor(() => assert.ok(!alive(pid), 'and ended when its sibling did'), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'the wrapper itself ended too'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(pid), 'and ended when its sibling did'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'the wrapper itself ended too'), { timeout: SPAWN_TIMEOUT });
     } finally {
       await tower.end('SIGKILL');
       cleanup(dir);
@@ -123,11 +123,11 @@ describe('tower/start: one command, both processes', () => {
     const leftPid = path.join(dir, 'left.pid');
     const tower = start(dir, leaver(leftPid, 120000), nodeHalf(appPid, 120000));
     try {
-      await t.waitFor(() => assert.ok(pidIn(appPid) > 0, 'the surviving half started'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(appPid) > 0, 'the surviving half started'), { timeout: SPAWN_TIMEOUT });
       const pid = pidIn(appPid);
-      await t.waitFor(() => assert.ok(!alive(pid), 'and ended when its sibling exited'), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'the wrapper itself ended too'), { timeout: SPAWN_DEADLINE });
-      assert.strictEqual((await tower.done).timedOut, false, 'on its own, never by the run\'s deadline');
+      await t.waitFor(() => assert.ok(!alive(pid), 'and ended when its sibling exited'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'the wrapper itself ended too'), { timeout: SPAWN_TIMEOUT });
+      assert.strictEqual((await tower.done).timedOut, false, 'on its own, never by the run\'s timeout');
     } finally {
       await tower.end('SIGKILL');
       recorded([leftPid]).forEach((left) => endTree(left, 'SIGKILL'));
@@ -155,10 +155,10 @@ describe('tower/start: one command, both processes', () => {
     const kidPid = path.join(dir, 'kid.pid');
     const tower = start(dir, HOLD, grandchild(kidPid));
     try {
-      await t.waitFor(() => assert.ok(pidIn(kidPid) > 0, 'the grandchild started'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(kidPid) > 0, 'the grandchild started'), { timeout: SPAWN_TIMEOUT });
       const pid = pidIn(kidPid);
       tower.child.kill('SIGTERM');
-      await t.waitFor(() => assert.ok(!alive(pid), 'and died with the tree, not orphaned'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(pid), 'and died with the tree, not orphaned'), { timeout: SPAWN_TIMEOUT });
     } finally {
       await tower.end('SIGKILL');
       cleanup(dir);
@@ -178,7 +178,7 @@ describe('tower/start: one command, both processes', () => {
         const pid = await pidOnSight(t, kids[1]);
         tower.child.kill('SIGTERM');
         assert.ok(pid > 0, `round ${round}: the app's grandchild started`);
-        await t.waitFor(() => assert.ok(tower.child.exitCode !== null || tower.child.signalCode !== null, `round ${round}: the wrapper never exited`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(tower.child.exitCode !== null || tower.child.signalCode !== null, `round ${round}: the wrapper never exited`), { timeout: SPAWN_TIMEOUT });
         assert.ok(recorded(kids).every((kid) => !alive(kid)), `round ${round}: every grandchild was gone when the wrapper exited, none orphaned`);
       } finally {
         await tower.end('SIGKILL');
@@ -194,14 +194,14 @@ describe('tower/start: one command, both processes', () => {
     const listener = standIn(
       "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port));");
     t.after(() => listener.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(listener.stdout().trim().length > 0, 'the stand-in took a port'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(listener.stdout().trim().length > 0, 'the stand-in took a port'), { timeout: SPAWN_TIMEOUT });
     const port = listener.stdout();
 
     const dir = mkTmp('tower-start-');
     const tower = start(dir, half([], { hold: 500 }), half([], { hold: 500 }), port.trim());
     try {
-      await t.waitFor(() => assert.ok(listener.child.exitCode !== null || listener.child.signalCode !== null, 'the wrapper ended it before starting its own'), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'and the run itself completed'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(listener.child.exitCode !== null || listener.child.signalCode !== null, 'the wrapper ended it before starting its own'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'and the run itself completed'), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(tower.child.exitCode, 0, 'cleanly');
     } finally {
       await tower.end('SIGKILL');
@@ -215,14 +215,14 @@ describe('tower/start: one command, both processes', () => {
     const listener = standIn(
       "process.on('SIGTERM',()=>{});const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port));");
     t.after(() => listener.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(listener.stdout().trim().length > 0, 'the stubborn stand-in took a port'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(listener.stdout().trim().length > 0, 'the stubborn stand-in took a port'), { timeout: SPAWN_TIMEOUT });
     const port = listener.stdout();
 
     const dir = mkTmp('tower-start-');
     const tower = start(dir, half([], { hold: 500 }), half([], { hold: 500 }), port.trim());
     try {
-      await t.waitFor(() => assert.ok(listener.child.exitCode !== null || listener.child.signalCode !== null, 'the wrapper ended it anyway - the escalation exists'), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'and the run completed'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(listener.child.exitCode !== null || listener.child.signalCode !== null, 'the wrapper ended it anyway - the escalation exists'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.notStrictEqual(tower.child.exitCode, null, 'and the run completed'), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(tower.child.exitCode, 0, 'cleanly, on the freed port');
     } finally {
       await tower.end('SIGKILL');
@@ -246,9 +246,9 @@ describe('tower/start: one command, both processes', () => {
       let closed = false;
       tower.child.on('close', () => { closed = true; });
       try {
-        await t.waitFor(() => assert.ok(signalled, 'the tower said it was starting'), { timeout: SPAWN_DEADLINE });
-        await t.waitFor(() => assert.ok(tower.child.exitCode !== null || tower.child.signalCode !== null, 'the wrapper ended on the signal'), { timeout: SPAWN_DEADLINE });
-        await t.waitFor(() => assert.ok(closed, 'the wrapper\'s output closed'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(signalled, 'the tower said it was starting'), { timeout: SPAWN_TIMEOUT });
+        await t.waitFor(() => assert.ok(tower.child.exitCode !== null || tower.child.signalCode !== null, 'the wrapper ended on the signal'), { timeout: SPAWN_TIMEOUT });
+        await t.waitFor(() => assert.ok(closed, 'the wrapper\'s output closed'), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(`${tower.child.exitCode}/${tower.child.signalCode}`, '0/null', 'with status 0, its own exit rather than the signal\'s');
         const errors = out().split('\n').filter((line) => line.trim() && !STARTING.test(line));
         assert.deepStrictEqual(errors, [], 'and it printed no error line, only that it was starting');

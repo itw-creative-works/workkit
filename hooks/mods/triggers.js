@@ -6,7 +6,6 @@
  * (owner-reader.js) through the seam the caller hands in.
  */
 
-import { isSystemPrompt } from './frame.js';
 import { lowered } from './text.js';
 import { escaped } from './test-reminder.js';
 
@@ -120,16 +119,16 @@ export function zeroCounts() {
 const WRAPPED = /<([A-Za-z][A-Za-z0-9_.:-]*)(?:\s[^>]*)?>(?:(?!<\1[\s>])[\s\S])*?<\/\1\s*>/gi;
 
 // The owner's own text, every wrapped block taken out, the innermost first
-// until nothing changes; null for an empty prompt or a harness frame.
+// until nothing changes; null where that leaves nothing (an empty prompt, a paste alone).
 function ownText(prompt) {
-  if (!prompt || isSystemPrompt(prompt)) return null;
+  if (!prompt) return null;
   let own;
   let left = String(prompt);
   do {
     own = left;
     left = own.replace(WRAPPED, '');
   } while (left !== own);
-  return own;
+  return own.trim() === '' ? null : own;
 }
 
 // The owner's text as every pattern reads it: ASCII letters lowered and a
@@ -166,16 +165,17 @@ function repoMatcher(names) {
  * grants its names with no model; any other mention goes to `read` once, the whole text. An answer joins the bare
  * counts (the higher), a no zeroing its word, its repos the bare names; no answer gives each asked word its
  * `unanswered` count at least (`guessed`, the words counted for that alone), the bare names alone. A `skip` word
- * is 0. Pending `asks` send every message to the reader, whose `approved` (readerAnswer's) alone grants them.
- * @param {string} prompt the owner's prompt
- * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, asks)`; `skip` the words left out
- * @param {Array<{name: string, dir: string}>} [names] the repo names (repoNames in optin.js), `asks` pendingAsks' (owner-pass.js)
- * @returns {Promise<{counts: Record<string, number>, noes: string[], repos: string[], approved: boolean|string[], guessed: string[], outcome: string, why?: string}>}
+ * is 0. Any `open` line sends every message with text of his own to the reader, whose `approved` and `refused` alone answer them.
+ * @param {string} prompt the owner's prompt, '' for one that is not his (promptWords in register.js judges whose it is)
+ * @param {function} read the reader's seam (ownerReader), `(prompt, words, repoNames, open)`; `skip` the words left out
+ * @param {Array<{name: string, dir: string}>} [names] the repo names (repoNames in optin.js), `open` openLines' (owner-pass.js)
+ * @returns {Promise<{counts: Record<string, number>, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[], outcome: string, why?: string}>}
  */
-export async function wordsIn(prompt, read, skip = [], names = [], asks = []) {
+export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
   const counts = zeroCounts();
+  const nothing = { noes: [], repos: [], approved: [], refused: [], guessed: [] };
   const own = ownText(prompt);
-  if (own === null) return { counts, noes: [], repos: [], approved: false, guessed: [], outcome: 'none' };
+  if (own === null) return { ...nothing, counts, outcome: 'none' };
   const live = Object.keys(TRIGGERS).filter((word) => !skip.includes(word));
   const repo = repoMatcher(names);
   const mentioned = new Set();
@@ -194,30 +194,31 @@ export async function wordsIn(prompt, read, skip = [], names = [], asks = []) {
     bare ||= Boolean(alone || only);
   }
   const asked = [...named].filter((name) => !granted.has(name));
-  if (mentioned.size === 0 && asked.length === 0 && asks.length === 0) {
-    return { counts, noes: [], repos: [...granted], approved: false, guessed: [], outcome: bare ? 'bare' : 'none' };
+  if (mentioned.size === 0 && asked.length === 0 && open.length === 0) {
+    return { ...nothing, counts, repos: [...granted], outcome: bare ? 'bare' : 'none' };
   }
   const words = live.filter((word) => mentioned.has(word));
-  const answer = await read(own, words, asked, asks);
+  const answer = await read(own, words, asked, open);
   if ('why' in answer) {
     const guessed = words.filter((word) => counts[word] < TRIGGERS[word].unanswered);
     for (const word of guessed) counts[word] = TRIGGERS[word].unanswered;
-    return { counts, noes: [], repos: [...granted], approved: false, guessed, outcome: 'unanswered', why: answer.why };
+    return { ...nothing, counts, repos: [...granted], guessed, outcome: 'unanswered', why: answer.why };
   }
   for (const word of words) counts[word] = Math.max(counts[word], answer.counts[word]);
   // A no wins over a bare line and over a count alike.
   for (const word of answer.noes) counts[word] = 0;
   for (const name of answer.repos) if (asked.includes(name)) granted.add(name);
-  return { counts, noes: answer.noes, repos: [...granted], approved: asks.length > 0 && answer.approved, guessed: [], outcome: 'read' };
+  const { noes, approved, refused } = answer;
+  return { ...nothing, counts, noes, repos: [...granted], approved, refused, outcome: 'read' };
 }
 
 /**
  * A read's verdict for the prompt's safety:owner-pass line in the hooks log:
  * `none`; `bare: <words>` (each word counted, then each repo granted);
  * `read: <word>=<n> ...` (each word asked about, its final count, then
- * `repos=<names>` when any was granted, `approved` when the asks were); `unanswered (<why>): <words>`
- * (each word asked about). Every list is in the table's order; `why` is kept on one line.
- * @param {{counts: Record<string, number>, outcome: string, repos: string[], approved: boolean|string[], why?: string}} said wordsIn's result
+ * `repos=<names>` when any was granted, `approved` when any ask was, `refused` when any open line was);
+ * `unanswered (<why>): <words>` (each word asked about). Every list is in the table's order; `why` is kept on one line.
+ * @param {{counts: Record<string, number>, outcome: string, repos: string[], approved: string[], refused: string[], why?: string}} said wordsIn's result
  * @param {string[]} asked the words the reader was asked about
  * @returns {string}
  */
@@ -226,7 +227,8 @@ export function wordsVerdict(said, asked) {
   if (said.outcome === 'none') return 'none';
   if (said.outcome === 'bare') return `bare: ${[...Object.keys(TRIGGERS).filter((word) => said.counts[word] > 0), ...repos].join(', ')}`;
   if (said.outcome === 'read') {
-    return `read: ${[...asked.map((word) => `${word}=${said.counts[word]}`), ...(repos.length ? [`repos=${repos.join(',')}`] : []), ...(said.approved ? ['approved'] : [])].join(' ')}`;
+    const answered = ['approved', 'refused'].filter((list) => said[list].length > 0);
+    return `read: ${[...asked.map((word) => `${word}=${said.counts[word]}`), ...(repos.length ? [`repos=${repos.join(',')}`] : []), ...answered].join(' ')}`;
   }
   return `unanswered (${String(said.why).replace(/\s+/g, ' ').trim()}): ${asked.join(', ')}`;
 }

@@ -10,11 +10,12 @@ const { savedEnv } = require('../lib/under-env');
 
 const { userDir, homeUserDir } = require(path.join(__dirname, '..', '..', 'workflow', 'user-dir.js'));
 
-/** Run <fn> with WORKFLOW_HOME set to <value> (undefined unsets it), then put it back. */
-const withWorkflowHome = (value, fn) => {
-  const restore = savedEnv(['WORKFLOW_HOME']);
-  if (value === undefined) delete process.env.WORKFLOW_HOME;
-  else process.env.WORKFLOW_HOME = value;
+/** Run <fn> with <name> set to <value> (undefined unsets it) and WORKKIT_USER_DIR unset unless it is <name>, then put both back. */
+const withVar = (name, value, fn) => {
+  const restore = savedEnv(['WORKKIT_USER_DIR', name]);
+  delete process.env.WORKKIT_USER_DIR;
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
   try {
     return fn();
   } finally {
@@ -22,29 +23,36 @@ const withWorkflowHome = (value, fn) => {
   }
 };
 
+/** Run <fn> with WORKKIT_USER_DIR set to <value> (undefined unsets it), then put it back. */
+const withUserDir = (value, fn) => withVar('WORKKIT_USER_DIR', value, fn);
+
 describe('user-dir: the machine folder', () => {
   // Drive-spelled, which nativePath keeps on every system.
-  test('userDir: a WORKFLOW_HOME in the drive spelling wins, as given', () => {
-    assert.strictEqual(withWorkflowHome('C:/w/kit', () => userDir('/h')), 'C:/w/kit', 'the override');
+  test('userDir: a WORKKIT_USER_DIR in the drive spelling wins, as given', () => {
+    assert.strictEqual(withUserDir('C:/w/kit', () => userDir('/h')), 'C:/w/kit', 'the override');
+  });
+
+  test('userDir: a WORKFLOW_HOME moves no folder: .workkit under the home', () => {
+    assert.strictEqual(withVar('WORKFLOW_HOME', 'C:/w/kit', () => userDir('/h')), path.join('/h', '.workkit'), 'the old name read nowhere');
   });
 
   // The scratch folder is under TEMP, so its shell spelling is `/tmp/...`, which
   // Node would read from the drive root; it is read in the native spelling instead.
-  test('userDir: a WORKFLOW_HOME in the Git Bash spelling is the same folder, in its drive spelling', {
+  test('userDir: a WORKKIT_USER_DIR in the Git Bash spelling is the same folder, in its drive spelling', {
     skip: !IS_WINDOWS && 'off Windows the shell spells a folder as Node reads it',
   }, () => {
     const machine = mkTmp('wk-user-dir-');
-    assert.strictEqual(withWorkflowHome(shellPath(machine), () => userDir('/h')), machine.replace(/\\/g, '/'), 'the native folder in / separators');
+    assert.strictEqual(withUserDir(shellPath(machine), () => userDir('/h')), machine.replace(/\\/g, '/'), 'the native folder in / separators');
   });
 
-  test('userDir: with no WORKFLOW_HOME, .workkit under the home, else under os.homedir()', () => {
-    assert.strictEqual(withWorkflowHome(undefined, () => userDir('/h')), path.join('/h', '.workkit'), 'the home given');
-    assert.strictEqual(withWorkflowHome(undefined, () => userDir()), path.join(os.homedir(), '.workkit'), 'the real home');
-    assert.strictEqual(withWorkflowHome('', () => userDir('/h')), path.join('/h', '.workkit'), 'an empty override is none');
+  test('userDir: with no WORKKIT_USER_DIR, .workkit under the home, else under os.homedir()', () => {
+    assert.strictEqual(withUserDir(undefined, () => userDir('/h')), path.join('/h', '.workkit'), 'the home given');
+    assert.strictEqual(withUserDir(undefined, () => userDir()), path.join(os.homedir(), '.workkit'), 'the real home');
+    assert.strictEqual(withUserDir('', () => userDir('/h')), path.join('/h', '.workkit'), 'an empty override is none');
   });
 
-  test('homeUserDir: .workkit under the home, and WORKFLOW_HOME never read', () => {
-    assert.strictEqual(withWorkflowHome('/w/kit', () => homeUserDir('/h')), path.join('/h', '.workkit'), 'the override ignored');
-    assert.strictEqual(withWorkflowHome('/w/kit', () => homeUserDir()), path.join(os.homedir(), '.workkit'), 'the real home');
+  test('homeUserDir: .workkit under the home, and WORKKIT_USER_DIR never read', () => {
+    assert.strictEqual(withUserDir('/w/kit', () => homeUserDir('/h')), path.join('/h', '.workkit'), 'the override ignored');
+    assert.strictEqual(withUserDir('/w/kit', () => homeUserDir()), path.join(os.homedir(), '.workkit'), 'the real home');
   });
 });

@@ -16,7 +16,7 @@ const ptyLaunch = (kit, command, capture) => {
   const joined = command.join(' ');
   // stdin itself, never kit.interactive: expect needs the real terminal under it.
   if (onPath('expect', { env: kit.env }) && process.stdin.isTTY && fs.existsSync(kit.files.ptyScript)) {
-    return { program: 'expect', args: [kit.files.ptyScript], env: { ...kit.env, WK_PTY_CAPTURE: capture, WK_PTY_CMD: joined } };
+    return { program: 'expect', args: [kit.files.ptyScript], env: { ...kit.env, WORKKIT_PTY_CAPTURE: capture, WORKKIT_PTY_CMD: joined } };
   }
   // A `script` that answers --version is GNU's, which takes the command as one string.
   if (spawnSync('script', ['--version'], { stdio: 'ignore', env: kit.env, windowsHide: true }).status === 0) {

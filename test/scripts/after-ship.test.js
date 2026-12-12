@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, joinPath, spawnSync, stubToolJs,
@@ -54,7 +54,7 @@ const afterShip = (g, vars) => {
       ...g.env, PATH: joinPath(g.bin, NODE_DIR, SYSTEM_PATH), WORKKIT_EVENT: 'afterShip', WORKKIT_REPO: g.repo, ...vars,
     },
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `the script finished: ${res.error || ''}`);
   return { code: res.status, all: `${res.stdout || ''}${res.stderr || ''}` };

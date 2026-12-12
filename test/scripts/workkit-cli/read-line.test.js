@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { SYSTEM_PATH, nodeHomeEnv, jsPath, spawnSync } = require('../../lib/platform');
 const { WORKFLOW_DIR } = require('./helpers');
@@ -28,7 +28,7 @@ const asked = (input) => {
   fs.writeFileSync(stdin, input);
   const fd = fs.openSync(stdin, 'r');
   const res = spawnSync(process.execPath, ['-e', CALLER], {
-    env: nodeHomeEnv(dir, { PATH: SYSTEM_PATH }), stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    env: nodeHomeEnv(dir, { PATH: SYSTEM_PATH }), stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   fs.closeSync(fd);
   assert.strictEqual(res.status, 0, `the caller ends clean, got: ${res.stdout}${res.stderr}`);

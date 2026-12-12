@@ -18,7 +18,7 @@ const PROOF_KEEP_DAYS = 1;
 
 /**
  * The folder every proof run folder lives under, `~/.cache/workkit/proof`:
- * HOME moves it, TMPDIR and WORKFLOW_HOME do not.
+ * HOME moves it, TMPDIR and WORKKIT_USER_DIR do not.
  * @returns {string}
  */
 const proofBase = () => `${cacheDirOf(shellEnvOf(process.env, process.platform))}/proof`;
@@ -56,7 +56,7 @@ const proofDir = () => {
 
 /**
  * An empty Claude home made in the run folder `dir`, `<dir>/claude-home`: the
- * WORKFLOW_CLAUDE_HOME of what a proof run starts in its copy, gone with the folder.
+ * WORKKIT_CLAUDE_HOME of what a proof run starts in its copy, gone with the folder.
  * The copy is a worktree of a kit checkout, so a start there that inherited the
  * caller's Claude home could point the machine's engine address at a folder the
  * run removes.

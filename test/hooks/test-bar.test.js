@@ -31,7 +31,7 @@ const ruleLines = (out, rule) => {
 // Every finding line of the context, whatever its rule, as one text.
 const findings = (out) => out.split('\n').filter((l) => /^test-bar: \S+:\d+ /.test(l)).join('\n');
 
-// The scratch writer's and the deadline's homes as a repo keeps them: each holds
+// The scratch writer's and the timeout's homes as a repo keeps them: each holds
 // the one thing its rule names everywhere else.
 const SCRATCH_HOME = [
   "const fs = require('fs');",
@@ -41,14 +41,14 @@ const SCRATCH_HOME = [
   'module.exports = { mkTmp };',
 ];
 const PROCESS_HOME = [
-  'const SPAWN_DEADLINE = 60000;',
+  'const SPAWN_TIMEOUT = 60000;',
   'const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });',
-  'const until = async (predicate, ms = SPAWN_DEADLINE) => {',
+  'const until = async (predicate, ms = SPAWN_TIMEOUT) => {',
   '  const end = Date.now() + ms;',
   '  while (Date.now() < end) { if (predicate()) return true; await sleep(100); }',
   '  return predicate();',
   '};',
-  'module.exports = { SPAWN_DEADLINE, until };',
+  'module.exports = { SPAWN_TIMEOUT, until };',
 ];
 // The tree end's TERM-to-KILL grace, the one other wait bound a home writes.
 const SPAWN_HOME = [
@@ -71,7 +71,7 @@ const TEMPLATE_CASE = [
 // A suite whose one case holds `waits`, the first at line 5.
 const waitCase = (...waits) => [
   "const assert = require('node:assert/strict');",
-  "const { test, waitTimedOut, SPAWN_DEADLINE } = require('workkit-core/test');",
+  "const { test, waitTimedOut, SPAWN_TIMEOUT } = require('workkit-core/test');",
   'let seen = false;',
   "test('never shows', async (t) => {",
   ...waits.map((wait) => `  ${wait}`),
@@ -150,7 +150,7 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
     names(out, rel, 4, 'serial');
   });
 
-  test('a .serial suite with a literal port and a fixed delay: the deadline rule still on its line', () => {
+  test('a .serial suite with a literal port and a fixed delay: the timeout rule still on its line', () => {
     const rel = 'tests/server.serial.test.js';
     const out = write(rel, [
       "const { test } = require('workkit-core/test');",
@@ -160,7 +160,7 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  expect((await get('http://localhost:8080/health')).status, 'ok').toBe(200);",
       '});',
     ]);
-    names(out, rel, 4, 'deadline');
+    names(out, rel, 4, 'timeout');
   });
 
   test('a case whose only assertion is existsSync: the worth rule', () => {
@@ -341,7 +341,7 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
     assert.ok(hit, `names the readFileSync or the toMatch line and the source-regex rule, got: ${out}`);
   });
 
-  test('await sleep(300): one deadline finding, at that line', () => {
+  test('await sleep(300): one timeout finding, at that line', () => {
     const rel = 'tests/timing.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
@@ -351,11 +351,11 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  assert(true, 'settled');",
       '});',
     ]);
-    names(out, rel, 4, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 4, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a setTimeout at 500 ms, under the old 1000 ms bar: the deadline rule', () => {
+  test('a setTimeout at 500 ms, under the old 1000 ms bar: the timeout rule', () => {
     const rel = 'tests/timing.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
@@ -364,23 +364,23 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  assert(true, 'settled');",
       '});',
     ]);
-    names(out, rel, 3, 'deadline');
+    names(out, rel, 3, 'timeout');
   });
 
-  test('a spawn timeout: 15000 is a deadline finding, timeout: SPAWN_DEADLINE is not', () => {
+  test('a spawn timeout: 15000 is a timeout finding, timeout: SPAWN_TIMEOUT is not', () => {
     const rel = 'tests/spawn.test.js';
     const out = write(rel, [
       "const { spawnSync } = require('child_process');",
       "const { test } = require('workkit-core/test');",
-      "const { SPAWN_DEADLINE } = require('./lib/process');",
+      "const { SPAWN_TIMEOUT } = require('./lib/process');",
       "test('exits clean', () => expect(spawnSync('node', ['a.js'], { encoding: 'utf8', timeout: 15000 }).status, 'ok').toBe(0));",
-      "test('exits clean too', () => expect(spawnSync('node', ['b.js'], { encoding: 'utf8', timeout: SPAWN_DEADLINE }).status, 'ok').toBe(0));",
+      "test('exits clean too', () => expect(spawnSync('node', ['b.js'], { encoding: 'utf8', timeout: SPAWN_TIMEOUT }).status, 'ok').toBe(0));",
     ]);
-    names(out, rel, 4, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `the shared deadline is not named, got: ${out}`);
+    names(out, rel, 4, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `the shared timeout is not named, got: ${out}`);
   });
 
-  test('an Atomics.wait of 1100 ms: the deadline rule', () => {
+  test('an Atomics.wait of 1100 ms: the timeout rule', () => {
     const rel = 'tests/block.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
@@ -390,10 +390,10 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  assert(true, 'woke');",
       '});',
     ]);
-    names(out, rel, 4, 'deadline');
+    names(out, rel, 4, 'timeout');
   });
 
-  test('the promise timers of node:timers/promises, the delay first: a deadline finding on each line', () => {
+  test('the promise timers of node:timers/promises, the delay first: a timeout finding on each line', () => {
     const rel = 'tests/timers.test.js';
     const out = write(rel, [
       "const { setTimeout, setInterval } = require('node:timers/promises');",
@@ -404,29 +404,29 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  assert(true, 'ticked');",
       '});',
     ]);
-    names(out, rel, 3, 'deadline');
-    names(out, rel, 4, 'deadline');
-    names(out, rel, 5, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 3, `three deadline findings, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    names(out, rel, 4, 'timeout');
+    names(out, rel, 5, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 3, `three timeout findings, got: ${out}`);
   });
 
-  test('a number in a timer callback, an extra timer argument or a wait value, the delay a name: no deadline finding', () => {
+  test('a number in a timer callback, an extra timer argument or a wait value, the delay a name: no timeout finding', () => {
     const rel = 'tests/timers.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
-      "const { SPAWN_DEADLINE } = require('./lib/process');",
+      "const { SPAWN_TIMEOUT } = require('./lib/process');",
       'const arr = new Int32Array(new SharedArrayBuffer(4));',
       "test('it settles', async () => {",
-      '  await new Promise((resolve) => { setTimeout(() => resolve(1, 5), SPAWN_DEADLINE); });',
-      '  await new Promise((resolve) => { setTimeout(resolve, SPAWN_DEADLINE, 5); });',
+      '  await new Promise((resolve) => { setTimeout(() => resolve(1, 5), SPAWN_TIMEOUT); });',
+      '  await new Promise((resolve) => { setTimeout(resolve, SPAWN_TIMEOUT, 5); });',
       '  Atomics.wait(arr, 0, 5);',
       "  assert(true, 'settled');",
       '});',
     ]);
-    assert.strictEqual(ruleLines(out, 'deadline').length, 0, `no deadline finding, got: ${out}`);
+    assert.strictEqual(ruleLines(out, 'timeout').length, 0, `no timeout finding, got: ${out}`);
   });
 
-  test('await sleep(300) on a line after a fixture template closed: one deadline finding, at that line', () => {
+  test('await sleep(300) on a line after a fixture template closed: one timeout finding, at that line', () => {
     const rel = 'tests/runner.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
@@ -440,21 +440,21 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  assert(program.length > 0, 'settled');",
       '});',
     ]);
-    names(out, rel, 8, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `only the wait after the template, got: ${out}`);
+    names(out, rel, 8, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `only the wait after the template, got: ${out}`);
   });
 
-  test('a setTimeout at 500 ms on a line holding quoted words on both sides: still the deadline rule', () => {
+  test('a setTimeout at 500 ms on a line holding quoted words on both sides: still the timeout rule', () => {
     const rel = 'tests/timing.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
       "test('waits', async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); assert(true, 'quoted'); });",
     ]);
-    names(out, rel, 2, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 2, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a setTimeout at 500 ms after a comment holding one unclosed backtick: one deadline finding, at that line', () => {
+  test('a setTimeout at 500 ms after a comment holding one unclosed backtick: one timeout finding, at that line', () => {
     const rel = 'tests/fixture.test.js';
     const out = write(rel, [
       "const { test, assert } = require('./lib/harness');",
@@ -465,11 +465,11 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  assert(true, 'waited');",
       '});',
     ]);
-    names(out, rel, 5, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 5, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('await sleep(300) after a regex literal holding one backtick: one deadline finding, at that line', () => {
+  test('await sleep(300) after a regex literal holding one backtick: one timeout finding, at that line', () => {
     const rel = 'tests/rule.test.js';
     const out = write(rel, [
       "test('states the rule', async () => {",
@@ -477,11 +477,11 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       '  await sleep(300);',
       '});',
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('await sleep(300) after an arrow returning a regex literal holding one backtick: one deadline finding, at that line', () => {
+  test('await sleep(300) after an arrow returning a regex literal holding one backtick: one timeout finding, at that line', () => {
     const rel = 'tests/rule.test.js';
     const out = write(rel, [
       "test('states the rule', async () => {",
@@ -489,11 +489,11 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       '  await sleep(300);',
       '});',
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a setTimeout at 500 ms after a trailing comment holding one backtick: one deadline finding, at that line', () => {
+  test('a setTimeout at 500 ms after a trailing comment holding one backtick: one timeout finding, at that line', () => {
     const rel = 'tests/fixture.test.js';
     const out = write(rel, [
       "test('waits', async () => {",
@@ -501,8 +501,8 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       '  await new Promise((resolve) => { setTimeout(resolve, 500); });',
       '});',
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
   test('a negative wait whose options hold no interval: the interval rule at that line', () => {
@@ -534,25 +534,25 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       'await assert.rejects(t.waitFor(() => assert.ok(seen), {',
-      '  timeout: SPAWN_DEADLINE,',
+      '  timeout: SPAWN_TIMEOUT,',
       "}), waitTimedOut, 'nothing came');",
     ));
     names(out, rel, 5, 'interval');
     assert.strictEqual(ruleLines(out, 'interval').length, 1, `one interval finding, got: ${out}`);
   });
 
-  test('a waitFor( whose options close on a line led by a * operator, then setTimeout(fn, 300): the deadline rule at the setTimeout( line', () => {
+  test('a waitFor( whose options close on a line led by a * operator, then setTimeout(fn, 300): the timeout rule at the setTimeout( line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       'await t.waitFor(fn, { timeout: BASE',
       '  * 2 });',
       'setTimeout(fn, 300);',
     ));
-    names(out, rel, 7, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 7, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a block comment over two lines holding an unbalanced ( inside a waitFor( options object over several lines, then setTimeout(fn, 300): the deadline rule at the setTimeout( line', () => {
+  test('a block comment over two lines holding an unbalanced ( inside a waitFor( options object over several lines, then setTimeout(fn, 300): the timeout rule at the setTimeout( line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       'await t.waitFor(fn, {',
@@ -562,18 +562,18 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       '});',
       'setTimeout(fn, 300);',
     ));
-    names(out, rel, 10, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 10, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a line closing a block comment opened on an earlier line, then await sleep(5000): the deadline rule at that line', () => {
+  test('a line closing a block comment opened on an earlier line, then await sleep(5000): the timeout rule at that line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       '/* the wait below',
       'end */ await sleep(5000);',
     ));
-    names(out, rel, 6, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 6, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
   test('a negative wait whose options quote a timeout key and hold a quoted interval key only inside a nested call: the interval rule at that line', () => {
@@ -600,7 +600,7 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
     ));
     names(out, rel, 5, 'interval');
     assert.strictEqual(ruleLines(out, 'interval').length, 1, `one interval finding, got: ${out}`);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the timeout is the wait\'s own');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the timeout is the wait\'s own');
   });
 
   test('a negative wait whose options over several lines hold an interval key only inside a nested call: the interval rule at the rejects( line', () => {
@@ -608,47 +608,47 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
     const out = write(rel, waitCase(
       'await assert.rejects(t.waitFor(() => assert.ok(seen), {',
       '  signal: quiet({ interval: 1 }),',
-      '  timeout: SPAWN_DEADLINE,',
+      '  timeout: SPAWN_TIMEOUT,',
       "}), waitTimedOut, 'nothing came');",
     ));
     names(out, rel, 5, 'interval');
     assert.strictEqual(ruleLines(out, 'interval').length, 1, `one interval finding, got: ${out}`);
   });
 
-  test('a case timeout of 5 * 1000, literals alone: the deadline rule at that line', () => {
+  test('a case timeout of 5 * 1000, literals alone: the timeout rule at that line', () => {
     const rel = 'tests/limit.test.js';
     const out = write(rel, [
       "const { test } = require('workkit-core/test');",
       'const fn = () => {};',
       "test('x', { timeout: 5 * 1000 }, fn);",
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a case timeout of 120000 given to test(: the deadline rule at that line', () => {
+  test('a case timeout of 120000 given to test(: the timeout rule at that line', () => {
     const rel = 'tests/limit.test.js';
     const out = write(rel, [
       "const { test } = require('workkit-core/test');",
       'const fn = () => {};',
       "test('x', { timeout: 120000 }, fn);",
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a timeout: 300 inside an arrow function passed to assert.throws(: the deadline rule at that line', () => {
+  test('a timeout: 300 inside an arrow function passed to assert.throws(: the timeout rule at that line', () => {
     const rel = 'tests/run.test.js';
     const out = write(rel, [
       "const assert = require('node:assert/strict');",
       "const { run } = require('../scripts/run');",
       'assert.throws(() => { const o = { timeout: 300 }; run(o); });',
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a timeout: 300 inside an async arrow function passed to assert.rejects( over four lines: the deadline rule at the timeout: line', () => {
+  test('a timeout: 300 inside an async arrow function passed to assert.rejects( over four lines: the timeout rule at the timeout: line', () => {
     const rel = 'tests/spawn.test.js';
     const out = write(rel, [
       "const assert = require('node:assert/strict');",
@@ -659,11 +659,11 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       '  await spawnIt(cmd, opts);',
       '}, /x/);',
     ]);
-    names(out, rel, 5, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 5, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a matcher timeout: 5000 given to expect(...).toBeVisible(: the deadline rule at that line, a matcher\'s wait is a real one', () => {
+  test('a matcher timeout: 5000 given to expect(...).toBeVisible(: the timeout rule at that line, a matcher\'s wait is a real one', () => {
     const rel = 'tests/page.test.js';
     const out = write(rel, [
       "const { test, expect } = require('@playwright/test');",
@@ -671,11 +671,11 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       "  await expect(page.locator('x')).toBeVisible({ timeout: 5000 });",
       '});',
     ]);
-    names(out, rel, 3, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 3, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a run({ timeout: 300 }) nested in the arguments of expect(opts).toEqual(: the deadline rule at that line, the nested call keeps its own', () => {
+  test('a run({ timeout: 300 }) nested in the arguments of expect(opts).toEqual(: the timeout rule at that line, the nested call keeps its own', () => {
     const rel = 'tests/options.test.js';
     const out = write(rel, [
       "const { test } = require('workkit-core/test');",
@@ -684,8 +684,8 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
       '  expect(opts).toEqual(run({ timeout: 300 }));',
       '});',
     ]);
-    names(out, rel, 4, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 4, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
   test('a case whose one assertion is assert.ok( over three lines holding fs.existsSync(made): the worth rule at the assert.ok( line', () => {
@@ -868,7 +868,7 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
     assert.strictEqual(findings(out), '', 'a hook is no case, and the case under it is real');
   });
 
-  test('a short timeout passed to t.waitFor, the sanctioned negative form: no deadline finding', () => {
+  test('a short timeout passed to t.waitFor, the sanctioned negative form: no timeout finding', () => {
     const out = write('tests/quiet.test.js', [
       "const assert = require('node:assert/strict');",
       "const { test } = require('workkit-core/test');",
@@ -877,13 +877,13 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       "  await assert.rejects(t.waitFor(() => assert.ok(seen), { interval: 1, timeout: 300 }), (err) => err.cause instanceof assert.AssertionError, 'nothing came');",
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the bound is the case');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the bound is the case');
   });
 
-  test('a negative wait passing interval: 1 beside its short bound: no interval finding, no deadline finding', () => {
+  test('a negative wait passing interval: 1 beside its short bound: no interval finding, no timeout finding', () => {
     const out = write('tests/quiet.test.js', waitCase("await assert.rejects(t.waitFor(() => assert.ok(seen), { interval: 1, timeout: 300 }), waitTimedOut, 'nothing came');"));
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'the wait names its interval');
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the bound is the case');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the bound is the case');
   });
 
   test('a negative wait whose body runs over three lines, interval: 1 on its closing line: no interval finding', () => {
@@ -898,7 +898,7 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
   test('a negative wait whose options object runs over three lines holding interval: 1: no interval finding', () => {
     const out = write('tests/quiet.test.js', waitCase(
       'await assert.rejects(t.waitFor(() => assert.ok(seen), {',
-      '  interval: 1, timeout: SPAWN_DEADLINE,',
+      '  interval: 1, timeout: SPAWN_TIMEOUT,',
       "}), waitTimedOut, 'nothing came');",
     ));
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'the options over several lines name their interval');
@@ -907,10 +907,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
   test('a positive wait and an either-end wait, each over three lines with no interval: no interval finding', () => {
     const out = write('tests/quiet.test.js', waitCase(
       'await t.waitFor(() => assert.ok(seen), {',
-      '  timeout: SPAWN_DEADLINE,',
+      '  timeout: SPAWN_TIMEOUT,',
       '});',
       'await t.waitFor(() => assert.ok(seen), {',
-      '  timeout: SPAWN_DEADLINE,',
+      '  timeout: SPAWN_TIMEOUT,',
       '}).catch((err) => { if (!waitTimedOut(err)) throw err; });',
     ));
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'neither is the first argument of a rejects(');
@@ -937,7 +937,7 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
   test('a rejects( handed a function that calls t.waitFor( on its next line: no interval finding', () => {
     const out = write('tests/quiet.test.js', waitCase(
       'await assert.rejects(async () => {',
-      '  await t.waitFor(() => assert.ok(seen), { timeout: SPAWN_DEADLINE });',
+      '  await t.waitFor(() => assert.ok(seen), { timeout: SPAWN_TIMEOUT });',
       "}, waitTimedOut, 'nothing came');",
     ));
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'the waitFor( is no first argument of the rejects(');
@@ -948,7 +948,7 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'a fixture\'s text, not this test\'s wait');
   });
 
-  test('a line calling waitFor( that also holds setTimeout(fn, 300): the deadline rule on that line', () => {
+  test('a line calling waitFor( that also holds setTimeout(fn, 300): the timeout rule on that line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, [
       "const assert = require('node:assert/strict');",
@@ -958,44 +958,44 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  const fn = () => { seen = true; }; setTimeout(fn, 300); await t.waitFor(() => assert.ok(seen), { timeout: 2000 });',
       '});',
     ]);
-    names(out, rel, 5, 'deadline');
+    names(out, rel, 5, 'timeout');
   });
 
-  test('a run timeout: 300 on a line that then calls waitFor(: the deadline rule on that line, the waitFor\'s own options exempt alone', () => {
+  test('a run timeout: 300 on a line that then calls waitFor(: the timeout rule on that line, the waitFor\'s own options exempt alone', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, [
       "const assert = require('node:assert/strict');",
-      "const { test, run, SPAWN_DEADLINE } = require('workkit-core/test');",
+      "const { test, run, SPAWN_TIMEOUT } = require('workkit-core/test');",
       "const cmd = 'true';",
       "test('runs, then shows', async (t) => {",
-      '  const res = run(cmd, { timeout: 300 }); await t.waitFor(() => assert.strictEqual(res.status, 0), { timeout: SPAWN_DEADLINE });',
+      '  const res = run(cmd, { timeout: 300 }); await t.waitFor(() => assert.strictEqual(res.status, 0), { timeout: SPAWN_TIMEOUT });',
       '});',
     ]);
-    names(out, rel, 5, 'deadline');
+    names(out, rel, 5, 'timeout');
   });
 
-  test('a negative wait whose options object runs over four lines holding interval: 1 and timeout: 300: no deadline finding, no interval finding', () => {
+  test('a negative wait whose options object runs over four lines holding interval: 1 and timeout: 300: no timeout finding, no interval finding', () => {
     const out = write('tests/quiet.test.js', waitCase(
       'await assert.rejects(t.waitFor(() => assert.ok(seen), {',
       '  interval: 1,',
       '  timeout: 300,',
       '}), waitTimedOut);',
     ));
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the bound is the wait\'s own, on a later line');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the bound is the wait\'s own, on a later line');
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'the options over several lines name their interval');
   });
 
-  test('a comment line naming waitFor(fn, above a code line { timeout: 300 }: the deadline rule at the code line', () => {
+  test('a comment line naming waitFor(fn, above a code line { timeout: 300 }: the timeout rule at the code line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       '// waitFor(fn,',
       '{ timeout: 300 }',
     ));
-    names(out, rel, 6, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 6, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a comment line holding an unbalanced } inside a negative wait\'s options over several lines, interval: 1 after it: no interval finding, no deadline finding', () => {
+  test('a comment line holding an unbalanced } inside a negative wait\'s options over several lines, interval: 1 after it: no interval finding, no timeout finding', () => {
     const out = write('tests/quiet.test.js', waitCase(
       'await assert.rejects(t.waitFor(() => assert.ok(seen), {',
       '  // a } and a ) here close nothing',
@@ -1004,20 +1004,20 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '}), waitTimedOut);',
     ));
     assert.deepStrictEqual(ruleLines(out, 'interval'), [], 'the comment closes no call, so the interval key is read');
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the comment closes no call, so the timeout is the wait\'s own');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the comment closes no call, so the timeout is the wait\'s own');
   });
 
-  test('await sleep( with its 300 on the next line: the deadline rule at the sleep( line', () => {
+  test('await sleep( with its 300 on the next line: the timeout rule at the sleep( line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       'await sleep(',
       '  300);',
     ));
-    names(out, rel, 5, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 5, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a run whose options run over three lines, and a waitFor( whose condition over three lines holds a setTimeout(fn, 300): the deadline rule at each bound\'s line', () => {
+  test('a run whose options run over three lines, and a waitFor( whose condition over three lines holds a setTimeout(fn, 300): the timeout rule at each bound\'s line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       'const res = run(cmd, {',
@@ -1026,34 +1026,34 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       'await t.waitFor(() => {',
       '  setTimeout(poke, 300);',
       '  assert.ok(seen);',
-      '}, { interval: 1, timeout: SPAWN_DEADLINE });',
+      '}, { interval: 1, timeout: SPAWN_TIMEOUT });',
     ));
-    names(out, rel, 6, 'deadline');
-    names(out, rel, 9, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 2, `two deadline findings, got: ${out}`);
+    names(out, rel, 6, 'timeout');
+    names(out, rel, 9, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 2, `two timeout findings, got: ${out}`);
   });
 
-  test('a callback setTimeout over three lines whose delay, 300, sits on its closing line: the deadline rule at the setTimeout( line', () => {
+  test('a callback setTimeout over three lines whose delay, 300, sits on its closing line: the timeout rule at the setTimeout( line', () => {
     const rel = 'tests/quiet.test.js';
     const out = write(rel, waitCase(
       'setTimeout(() => {',
       '  done();',
       '}, 300);',
     ));
-    names(out, rel, 5, 'deadline');
-    assert.strictEqual(ruleLines(out, 'deadline').length, 1, `one deadline finding, got: ${out}`);
+    names(out, rel, 5, 'timeout');
+    assert.strictEqual(ruleLines(out, 'timeout').length, 1, `one timeout finding, got: ${out}`);
   });
 
-  test('a callback setTimeout over three lines whose delay is a named constant: no deadline finding', () => {
+  test('a callback setTimeout over three lines whose delay is a named constant: no timeout finding', () => {
     const out = write('tests/quiet.test.js', waitCase(
       'setTimeout(() => {',
       '  done();',
-      '}, SPAWN_DEADLINE);',
+      '}, SPAWN_TIMEOUT);',
     ));
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a name is no literal bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a name is no literal bound');
   });
 
-  test('a zero setTimeout, a number on a comment line, a shell sleep in a string: no deadline finding', () => {
+  test('a zero setTimeout, a number on a comment line, a shell sleep in a string: no timeout finding', () => {
     const out = write('tests/stub.test.js', [
       "const { test, assert } = require('./lib/harness');",
       "const STUB = 'exec sleep 30';",
@@ -1064,10 +1064,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       "  assert(STUB.length > 0, 'a stub');",
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'none of the three is a wait bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'none of the three is a wait bound');
   });
 
-  test('a child program\'s setTimeout inside a string: no deadline finding', () => {
+  test('a child program\'s setTimeout inside a string: no timeout finding', () => {
     const out = write('tests/child.test.js', [
       "const { execFileSync } = require('child_process');",
       "const { test } = require('workkit-core/test');",
@@ -1075,10 +1075,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  expect(execFileSync(process.execPath, [\'-e\', "setTimeout(() => {}, 2000)"]).length, \'no output\').toBe(0);',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the child\'s wait, not this test\'s');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the child\'s wait, not this test\'s');
   });
 
-  test('a wait inside a template literal spanning lines: no deadline finding', () => {
+  test('a wait inside a template literal spanning lines: no timeout finding', () => {
     const out = write('tests/runner.test.js', [
       "const { test, assert } = require('./lib/harness');",
       'const SUITE = (body) => body;',
@@ -1088,10 +1088,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '`);',
       "test('the program is text', () => assert(program.length > 0, 'a program'));",
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'the fixture program\'s wait, not this test\'s');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'the fixture program\'s wait, not this test\'s');
   });
 
-  test('a wait inside a string in an array literal: no deadline finding', () => {
+  test('a wait inside a string in an array literal: no timeout finding', () => {
     const out = write('tests/fixture.test.js', [
       "const { test } = require('workkit-core/test');",
       'const program = [',
@@ -1099,22 +1099,22 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '];',
       "test('the program is text', () => expect(program.length, 'one line').toBe(1));",
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a fixture line, not this test\'s wait');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a fixture line, not this test\'s wait');
   });
 
-  test('the deadline\'s own home, in the kit or a consumer repo: no deadline finding', () => {
-    assert.deepStrictEqual(ruleLines(write('packages/core/test/lib/process.js', PROCESS_HOME), 'deadline'), [], 'the kit\'s process.js is exempt');
-    assert.deepStrictEqual(ruleLines(write('tests/lib/process.js', PROCESS_HOME), 'deadline'), [], 'and a consumer repo\'s');
+  test('the timeout\'s own home, in the kit or a consumer repo: no timeout finding', () => {
+    assert.deepStrictEqual(ruleLines(write('packages/core/test/lib/process.js', PROCESS_HOME), 'timeout'), [], 'the kit\'s process.js is exempt');
+    assert.deepStrictEqual(ruleLines(write('tests/lib/process.js', PROCESS_HOME), 'timeout'), [], 'and a consumer repo\'s');
   });
 
-  test('the grace in the kit\'s spawn.js: no deadline finding; the same line at test/lib/spawn.js still named', () => {
-    assert.deepStrictEqual(ruleLines(write('packages/core/test/lib/spawn.js', SPAWN_HOME), 'deadline'), [], 'the kit\'s spawn.js is a deadline home');
-    names(write('test/lib/spawn.js', SPAWN_HOME), 'test/lib/spawn.js', 2, 'deadline');
+  test('the grace in the kit\'s spawn.js: no timeout finding; the same line at test/lib/spawn.js still named', () => {
+    assert.deepStrictEqual(ruleLines(write('packages/core/test/lib/spawn.js', SPAWN_HOME), 'timeout'), [], 'the kit\'s spawn.js is a timeout home');
+    names(write('test/lib/spawn.js', SPAWN_HOME), 'test/lib/spawn.js', 2, 'timeout');
   });
 
   test('the helpers\' homes under test/lib/: scratch.js and process.js exempt, a test file there named', () => {
     assert.deepStrictEqual(ruleLines(write('test/lib/scratch.js', SCRATCH_HOME), 'mkTmp'), [], 'test/lib/scratch.js is the scratch writer\'s home');
-    assert.deepStrictEqual(ruleLines(write('test/lib/process.js', PROCESS_HOME), 'deadline'), [], 'test/lib/process.js is the deadline\'s home');
+    assert.deepStrictEqual(ruleLines(write('test/lib/process.js', PROCESS_HOME), 'timeout'), [], 'test/lib/process.js is the timeout\'s home');
     const rel = 'test/lib/x.test.js';
     names(write(rel, [
       "const { test } = require('workkit-core/test');",
@@ -1163,22 +1163,22 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
     assert.deepStrictEqual(ruleLines(out, 'source-regex'), [], 'a regex check under the held name inside a string is no check');
   });
 
-  test('a case timeout of 7 * SPAWN_DEADLINE, a name scaling the shared limit: no deadline finding', () => {
+  test('a case timeout of 7 * SPAWN_TIMEOUT, a name scaling the shared limit: no timeout finding', () => {
     const out = write('tests/limit.test.js', [
-      "const { test, SPAWN_DEADLINE } = require('workkit-core/test');",
+      "const { test, SPAWN_TIMEOUT } = require('workkit-core/test');",
       'const fn = () => {};',
-      "test('x', { timeout: 7 * SPAWN_DEADLINE }, fn);",
+      "test('x', { timeout: 7 * SPAWN_TIMEOUT }, fn);",
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a value holding a name is no literal bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a value holding a name is no literal bound');
   });
 
-  test('a timeout: -1, a negative value: no deadline finding', () => {
+  test('a timeout: -1, a negative value: no timeout finding', () => {
     const out = write('tests/limit.test.js', [
       "const { test } = require('workkit-core/test');",
       "const { run } = require('../scripts/run');",
       "test('runs unbounded', () => expect(run({ timeout: -1 }).status, 'ok').toBe(0));",
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a negative value bounds no wait');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a negative value bounds no wait');
   });
 
   test('a # comment line naming sleep(300) and tmpdir() in a Python test file: no finding', () => {
@@ -1192,7 +1192,7 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
     assert.strictEqual(findings(out), '', 'a # line is a comment outside JavaScript');
   });
 
-  test('a timeout: 120000 inside an assert.deepStrictEqual( over three lines: no deadline finding', () => {
+  test('a timeout: 120000 inside an assert.deepStrictEqual( over three lines: no timeout finding', () => {
     const out = write('tests/options.test.js', [
       "const assert = require('node:assert/strict');",
       "const { test } = require('workkit-core/test');",
@@ -1204,10 +1204,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  ]);',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a value the case compares, never a wait bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a value the case compares, never a wait bound');
   });
 
-  test('a timeout: 120000 inside expect(opts).toEqual( on one line: no deadline finding', () => {
+  test('a timeout: 120000 inside expect(opts).toEqual( on one line: no timeout finding', () => {
     const out = write('tests/options.test.js', [
       "const { test } = require('workkit-core/test');",
       "const { parse } = require('../scripts/parse');",
@@ -1216,10 +1216,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  expect(opts).toEqual({ timeout: 120000 });',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a value a compare matcher compares, never a wait bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a value a compare matcher compares, never a wait bound');
   });
 
-  test('a timeout: 120000 inside expect(opts).toStrictEqual( over three lines: no deadline finding', () => {
+  test('a timeout: 120000 inside expect(opts).toStrictEqual( over three lines: no timeout finding', () => {
     const out = write('tests/options.test.js', [
       "const { test } = require('workkit-core/test');",
       "const { parse } = require('../scripts/parse');",
@@ -1230,10 +1230,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  });',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a value a compare matcher compares, read across lines');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a value a compare matcher compares, read across lines');
   });
 
-  test('a timeout: 120000 inside a .toEqual( chained on the line after expect(opts) closes: no deadline finding', () => {
+  test('a timeout: 120000 inside a .toEqual( chained on the line after expect(opts) closes: no timeout finding', () => {
     const out = write('tests/options.test.js', [
       "const { test } = require('workkit-core/test');",
       "const { parse } = require('../scripts/parse');",
@@ -1243,10 +1243,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '    .toEqual({ timeout: 120000 });',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a matcher chained on the next line compares the same');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a matcher chained on the next line compares the same');
   });
 
-  test('a timeout: 300 inside expect.objectContaining( nested in expect(a).toEqual(: no deadline finding', () => {
+  test('a timeout: 300 inside expect.objectContaining( nested in expect(a).toEqual(: no timeout finding', () => {
     const out = write('tests/options.test.js', [
       "const { test } = require('workkit-core/test');",
       "const { parse } = require('../scripts/parse');",
@@ -1255,10 +1255,10 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  expect(a).toEqual(expect.objectContaining({ timeout: 300 }));',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'an asymmetric matcher is compared, never a call keeping its own bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'an asymmetric matcher is compared, never a call keeping its own bound');
   });
 
-  test('a timeout: 300 inside expect(spy).toHaveBeenCalledWith(: no deadline finding', () => {
+  test('a timeout: 300 inside expect(spy).toHaveBeenCalledWith(: no timeout finding', () => {
     const out = write('tests/options.test.js', [
       "const { test } = require('workkit-core/test');",
       "const { spyOn } = require('../scripts/spy');",
@@ -1267,7 +1267,7 @@ describe('test-bar: silent where the bar holds or the file is not a test', () =>
       '  expect(spy).toHaveBeenCalledWith({ timeout: 300 });',
       '});',
     ]);
-    assert.deepStrictEqual(ruleLines(out, 'deadline'), [], 'a call matcher compares its arguments, never a wait bound');
+    assert.deepStrictEqual(ruleLines(out, 'timeout'), [], 'a call matcher compares its arguments, never a wait bound');
   });
 
   test('a case whose one assertion is expect(mode) with .toBe(0o755) chained on its next line: the worth rule at the expect( line', () => {

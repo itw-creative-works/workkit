@@ -124,10 +124,10 @@ export async function standardsGather(io, env, e) {
     state.offer = (await io.run(['node', standards, '--announce', root])).stdout.trimEnd();
   }
   if (participation !== 'enabled') return standardsContext(state, null, null);
-  const marker = `${env.WORKFLOW_STANDARDS_CACHE || `${homeOf(env)}/.claude/logs/workflow-standards`}/${await io.sha1(root)}`;
+  const marker = `${env.WORKKIT_STANDARDS_CACHE || `${homeOf(env)}/.claude/logs/workflow-standards`}/${await io.sha1(root)}`;
   const today = localDay(await io.now());
   if ((await io.read(marker)) === today) return standardsContext(state, null, null);
-  const heal = await io.run(['node', standards, root], { env: { QUIET: '1' }, timeoutMs: LONG_RUN_MS });
+  const heal = await io.run(['node', standards, root], { env: { WORKKIT_QUIET: '1' }, timeoutMs: LONG_RUN_MS });
   const cli = `${engine}/workkit.js`;
   const update = (await io.exists(cli)) ? await io.run(['node', cli, 'update', '--auto'], { timeoutMs: LONG_RUN_MS }) : null;
   // Only a clean heal caches the day, so a partial one retries next session; in the

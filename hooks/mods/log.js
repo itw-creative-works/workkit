@@ -38,30 +38,30 @@ export function homeOf(env) {
 }
 
 /**
- * The machine folder: WORKFLOW_HOME as given, else <home>/.workkit. Nothing is
+ * The machine folder: WORKKIT_USER_DIR as given, else <home>/.workkit. Nothing is
  * respelled here, so a shell-spelled variable comes in through shellEnvOf (markers.js).
- * @param {string|undefined} workflowHome WORKFLOW_HOME
+ * @param {string|undefined} userDirVar WORKKIT_USER_DIR
  * @param {string|undefined} home the home folder
  * @returns {string}
  */
-export function userDir(workflowHome, home) {
-  return workflowHome || `${home ?? ''}/.workkit`;
+export function userDir(userDirVar, home) {
+  return userDirVar || `${home ?? ''}/.workkit`;
 }
 
 /**
  * The machine folder for the variables the module read: userDir over
- * WORKFLOW_HOME and homeOf.
+ * WORKKIT_USER_DIR and homeOf.
  * @param {object} env the variables the module read
  * @returns {string}
  */
 export function userDirOf(env) {
-  return userDir(env.WORKFLOW_HOME, homeOf(env));
+  return userDir(env.WORKKIT_USER_DIR, homeOf(env));
 }
 
 /**
  * The kit's cache folder, its one home: <home>/.cache/workkit, short and with no
  * crowded parent, holding the proof run folders and the red-proof snapshots. HOME
- * moves it; WORKFLOW_HOME does not, since ~/.workkit can be a link into a repo.
+ * moves it; WORKKIT_USER_DIR does not, since ~/.workkit can be a link into a repo.
  * @param {object} env the variables the module read
  * @returns {string}
  */
@@ -70,14 +70,14 @@ export function cacheDirOf(env) {
 }
 
 /**
- * The kit's engine folder, its one spelling: WORKFLOW_DIR when set and not empty,
+ * The kit's engine folder, its one spelling: WORKKIT_ENGINE_DIR when set and not empty,
  * else `<pluginRoot>/workflow`.
  * @param {object} env the variables the module read
  * @param {string} pluginRoot the plugin's root
  * @returns {string}
  */
 export function engineDirOf(env, pluginRoot) {
-  return env.WORKFLOW_DIR || `${pluginRoot}/workflow`;
+  return env.WORKKIT_ENGINE_DIR || `${pluginRoot}/workflow`;
 }
 
 /**

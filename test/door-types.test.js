@@ -68,7 +68,7 @@ describe('the door\'s types', () => {
         "test('a case', () => {});",
         "const tool = start('node', ['-e', '']);",
         'void tool.done;',
-        "toolCase('t', 'node', ['tool.js'], { cwd: '.', env: { A: 'b' }, skip: false });",
+        "toolCase('t', 'node', ['tool.js'], { cwd: '.', env: { FOO: 'b' }, skip: false });",
         "toolCase('u', 'node', [], { skip: noDisplay({ platform: 'linux', env: { DISPLAY: undefined } }) });",
         "modCase('.');",
         '',

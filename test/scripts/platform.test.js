@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, stubToolJs, handOverJs, pathWith, linkTool, which, joinPath, samePath, spawnSync,
 } = require('../lib/platform');
@@ -25,7 +25,7 @@ describe('test/lib/platform.js: a hand-over stand-in', () => {
     fs.mkdirSync(bin);
     stubToolJs(bin, 'gh', handOverJs(process.execPath, [real]));
     const res = spawnSync('gh', ['a "b" c', 'd e'],
-      { env: { ...process.env, PATH: pathWith(bin) }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+      { env: { ...process.env, PATH: pathWith(bin) }, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     assert.strictEqual(res.status, 3, `the real program's exit code, error: ${res.error || ''} stderr: ${res.stderr}`);
     assert.strictEqual(res.stdout, 'a "b" c|d e\n', 'each argument whole, quotes and spaces kept');
     assert.strictEqual(res.stderr, 'to-stderr\n', 'its stderr');
@@ -39,7 +39,7 @@ describe('test/lib/platform.js: a hand-over stand-in', () => {
     linkTool(dir, which('git'));
     assert.ok(fs.existsSync(path.join(dir, 'git')), 'the mirror holds the stand-in by its stem, ahead of the real git on PATH');
     const res = spawnSync('git', ['--version'],
-      { env: { ...process.env, PATH: joinPath(dir, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+      { env: { ...process.env, PATH: joinPath(dir, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     assert.strictEqual(res.status, 0, `git answered, error: ${res.error || ''} stderr: ${res.stderr}`);
     assert.ok(res.stdout.startsWith('git version'), `git's own answer, got: ${JSON.stringify(res.stdout)}`);
     cleanup(dir);

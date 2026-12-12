@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, start, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   NODE_DIR, shellPath, stubToolJs, joinPath, systemPathWith, homeEnv, spawnBash, spawnSync,
@@ -119,7 +119,7 @@ const viaShim = (w, args, { fails = false } = {}) => {
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
   const res = spawnBash(shimArgv(path.join(shimDir(), 'gh'), args), {
-    cwd: w.here, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd: w.here, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.strictEqual(res.status, fails ? 1 : 0, `the shim's exit is the real gh's (stderr: ${res.stderr})`);
   return mods('markers').journalLines(journalFileText(path.join(w.home, '.workkit'), w.here));
@@ -151,7 +151,7 @@ const rootOf = (w) => w.git('rev-parse', '--show-toplevel').trim();
  */
 const mode = (w, name, args = [], envPath = null, extra = {}) => {
   const res = spawnSync(process.execPath, [SNAPSHOT, name, rootOf(w), ...args], {
-    env: { ...w.env, ...(envPath ? { PATH: envPath } : {}), ...extra }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    env: { ...w.env, ...(envPath ? { PATH: envPath } : {}), ...extra }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
 };
@@ -299,15 +299,15 @@ describe('workflow:snapshot: the claim', () => {
     assert.strictEqual(tree[path.join('dotfiles', '.workkit', 'hooks.log')], 'file a hook line\n', 'a file git does not ignore is copied');
   });
 
-  test('WORKFLOW_HOME elsewhere does not move the snapshot; another HOME does', () => {
+  test('WORKKIT_USER_DIR elsewhere does not move the snapshot; another HOME does', () => {
     const w = mkWorld();
     const elsewhere = mkTmp('snapshot-workflow-home-');
-    ok(mode(w, 'take', ['5'], null, { WORKFLOW_HOME: shellPath(elsewhere) }), 'take 5 with WORKFLOW_HOME elsewhere');
+    ok(mode(w, 'take', ['5'], null, { WORKKIT_USER_DIR: shellPath(elsewhere) }), 'take 5 with WORKKIT_USER_DIR elsewhere');
     const snap = snapshotDir(homeOf(w), w.repo);
     assert.ok(fs.existsSync(path.join(snap, 'tree')), `the snapshot is under HOME's cache: ${snapshots(w)}`);
-    assert.deepStrictEqual(keyedUnder(elsewhere, w), [], 'nothing of it under WORKFLOW_HOME');
+    assert.deepStrictEqual(keyedUnder(elsewhere, w), [], 'nothing of it under WORKKIT_USER_DIR');
     const other = mkTmp('snapshot-other-home-');
-    ok(mode(w, 'take', ['6'], null, { HOME: shellPath(other), USERPROFILE: other, WORKFLOW_HOME: shellPath(elsewhere) }), 'take 6 with another HOME');
+    ok(mode(w, 'take', ['6'], null, { HOME: shellPath(other), USERPROFILE: other, WORKKIT_USER_DIR: shellPath(elsewhere) }), 'take 6 with another HOME');
     assert.deepStrictEqual(issuesOf(snapshotDir(other, w.repo)), ['6'], 'the take under the other HOME records #6');
     assert.deepStrictEqual(issuesOf(snap), ['5'], 'the first HOME\'s snapshot is as it was');
   });
@@ -335,7 +335,7 @@ describe('workflow:snapshot: the claim', () => {
     process.on('SIGTERM', callerTerm);
     const before = signals.map((s) => process.listeners(s));
     // In process the take reads this process's env, so it gets the world's home.
-    const home = { HOME: homeOf(w), USERPROFILE: homeOf(w), WORKFLOW_HOME: w.workflowHome };
+    const home = { HOME: homeOf(w), USERPROFILE: homeOf(w), WORKKIT_USER_DIR: w.workflowHome };
     await underEnv(home, () => take(rootOf(w)));
     const after = signals.map((s) => process.listeners(s));
     process.off('SIGHUP', callerHup);
@@ -497,7 +497,7 @@ describe('workflow:snapshot: removal', () => {
   test('the command with no root or an unknown mode: one snapshot: line, exit 64, no snapshot', () => {
     const w = mkWorld();
     for (const argv of [['take'], ['dance', rootOf(w)]]) {
-      const res = spawnSync(process.execPath, [SNAPSHOT, ...argv], { env: w.env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+      const res = spawnSync(process.execPath, [SNAPSHOT, ...argv], { env: w.env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
       assert.strictEqual(res.status, 64, `exit 64 for ${argv.join(' ')}: ${res.stderr}`);
       const said = (res.stderr || '').split('\n').filter(Boolean);
       assert.ok(said.length === 1 && said[0].startsWith('snapshot: '), `one snapshot: line for ${argv.join(' ')}: ${res.stderr}`);
@@ -651,7 +651,7 @@ describe('workflow:snapshot: a failed take', () => {
         env: { ...w.env, NODE_OPTIONS: copy.nodeOptions }, detached: true,
       });
       t.after(() => run.end('SIGKILL'));
-      await t.waitFor(() => assert.ok(fs.existsSync(copy.started) && snapshots(w).length === 1, `the take never reached the copy with its temporary sibling made: ${snapshots(w)} ${run.stderr()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(copy.started) && snapshots(w).length === 1, `the take never reached the copy with its temporary sibling made: ${snapshots(w)} ${run.stderr()}`), { timeout: SPAWN_TIMEOUT });
       process.kill(-run.pid, signal);
       const exit = await run.done;
       assert.strictEqual(exit.status, code, `the take's exit: ${JSON.stringify(exit)}`);

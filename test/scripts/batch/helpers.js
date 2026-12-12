@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start, SPAWN_DEADLINE,
+  WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, gitPath, homeEnv, joinPath,
@@ -42,7 +42,7 @@ const holdPlanLock = async (t, env, cwd) => {
   const holder = start(process.execPath, ['-e', HOLDER], { cwd, env, stdin: 'open' });
   let ended = false;
   holder.done.then(() => { ended = true; });
-  await t.waitFor(() => assert.ok(ended || /held|not taken/.test(holder.stdout()), `the holder answered, got: ${holder.output()}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(ended || /held|not taken/.test(holder.stdout()), `the holder answered, got: ${holder.output()}`), { timeout: SPAWN_TIMEOUT });
   if (!holder.stdout().includes('held')) throw new Error(`the holder did not take the plan lock: ${holder.output()}`);
   return { release: () => { holder.child.stdin.end(); return holder.done; } };
 };
@@ -115,8 +115,8 @@ const mkBatchWorld = ({
   const env = homeEnv(home, {
     PATH: joinPath(gh.binDir, SYSTEM_PATH, NODE_DIR),
     TMPDIR: path.join(dir, 'tmp'),
-    WORKFLOW_HOME: workflowHome,
-    WORKFLOW_CLAUDE_HOME: path.join(home, '.claude'),
+    WORKKIT_USER_DIR: workflowHome,
+    WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
   });
   const verbOpts = (cwd, session, extra = {}) => ({
     cwd: roots[cwd], env: { ...env, ...(session ? { CLAUDE_CODE_SESSION_ID: session } : {}), ...extra }, input: '',

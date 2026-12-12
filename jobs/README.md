@@ -63,7 +63,7 @@ node jobs/install.js
     - So a moved clone or a plugin update needs no re-run.
     - A Node update that moves that Node makes `--check` read the task as out of date, and `workkit update` registers it again.
   - Node is a console program, so a window can show for a moment at 9:00 while the starter runs. The morning and every program it starts run hidden.
-  - It keeps a copy of the task file it registered at `<machine folder>/scheduled/com.workkit.claude-daily.xml` (`~/.workkit`, or `WORKFLOW_HOME`).
+  - It keeps a copy of the task file it registered at `<machine folder>/scheduled/com.workkit.claude-daily.xml` (`~/.workkit`, or `WORKKIT_USER_DIR`).
     - The copy is the "installed" mark and what `--check` compares, as the plist is on a Mac.
     - It is written only after a `schtasks /create` that answered 0, so a failed one is tried again on the next run; that run ends with `schtasks`' own code.
     - `schtasks` reads a task file as UTF-16LE with a byte order mark, so the installer hands it a scratch file in that form. The copy is kept as UTF-8.
@@ -120,7 +120,7 @@ node jobs/install.js
   - `jobPath(home, nodeDir)` is the PATH the launchd file holds: `nodeDir`, then the Mac's front folders below, then `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`; `enterMachine` builds its front from the same list.
   - on a Mac, `~/.local/bin`, `~/.nvm/default-bin`, `/opt/homebrew/bin` and `/usr/local/bin`;
   - on Windows, `~/.local/bin`, `~/.nvm/default-bin` and the running Node's own folder, under the PATH key the environment already spells (`Path`), else `PATH`.
-  - Its `bounded` is `bounded` of `workflow/lib/bounded.js` with the jobs' default bound, `jobTimeout()` (`WORKKIT_JOB_TIMEOUT`), where the caller gives none.
+  - Its `bounded` is `bounded` of `workflow/lib/bounded.js` with the jobs' default bound, `jobTimeout()` (`WORKKIT_JOB_TIMEOUT`, ms, 900000 by default), where the caller gives none.
 
 ## Where the output goes
 
@@ -211,7 +211,10 @@ node jobs/install.js
   - The reason: making sure nine o'clock says something is what the job is for.
 - A hang is that failure without an exit status.
   - So the step is bounded at 15 minutes by Node's own timer, on every machine, and past it the step's whole process tree is ended.
-  - `WORKKIT_JOB_TIMEOUT` (seconds) moves that bound, for this step, the site publish and each `morning.d` script alike; the marker's read keeps its own, `WORKKIT_GH_TIMEOUT` (10 seconds).
+  - `WORKKIT_JOB_TIMEOUT` (ms, 900000 by default) moves that bound, for this step, the site publish and each `morning.d` script alike; the marker's read keeps its own, `WORKKIT_GH_TIMEOUT` (ms, 10000), read through `ghTimeout` of `workflow/lib/bounded.js` as the `workkit` command reads it.
+  - Each is read by `msOf`'s rule (`workflow/README.md`, the `bounded.js` entry): a value outside it stops the morning at the step that reads it, with `<NAME> must be a positive whole number of milliseconds, got <value>`.
+    - That line goes in the log and on stderr, once on a runner, whose log is its stderr, and the morning exits 1 with no stack (`refusedStop` in `morning.js`, by the error's code, `REFUSED_MS`).
+    - Any other error a step throws is a bug: it reaches the top and ends the morning with its stack on stderr; a path that cannot be read keeps its own line naming the fix.
   - Its 124 reads as any other failure.
 - A machine with no `~/.claude/projects` has no day to read, and that is the step's gate.
   - It prints one named line and goes on to the next step.
@@ -284,11 +287,11 @@ node jobs/install.js
   - A name prefix such as `10-` or `20-` sets the order, since the folder runs in name order.
 - Each script gets its own block in `~/Library/Logs/claude-daily.log`, headed `--- <stamp> morning.d/<name> ---`.
   - Everything it prints on either stream goes under that header.
-  - Both its streams are the log file itself, never a pipe: its lines land in the order they happened, a line it writes to `LOG_FILE` itself included.
+  - Both its streams are the log file itself, never a pipe: its lines land in the order they happened, a line it writes to `WORKKIT_MORNING_LOG` itself included.
   - So a child it leaves running in the background holds nothing open on the morning.
   - On Windows a script's own output does not reach the log, since Git Bash cannot write to the log Node opened to append.
 - It runs under the same 15-minute bound as the other steps.
-  - Its environment holds `LOG_FILE`, `MANUAL` (1 on a `--now` rehearsal) and `WORK_DIR`.
+  - Its environment holds `WORKKIT_MORNING_LOG` (the log's path), `WORKKIT_MORNING_MANUAL` (1 on a `--now` rehearsal) and `WORKKIT_MORNING_WORK_DIR` (the job's work folder).
 - A script that exits non-zero or runs past the bound gets a warning naming it.
   - The next one still runs, and the morning's own exit code never changes.
 - A file that is not executable is skipped without a line, and a machine with no folder hears nothing.
@@ -321,7 +324,7 @@ node jobs/install.js
   - It PUBLISHES NOTHING.
     - A run at noon that posted `brief: <today>` would make the nine o'clock brief find its own post already there and skip.
     - It would also advance the cursor on news that brief has yet to report.
-- `NOTIFLY` overrides the notifier's path: a seam for the suite, so running the tests never puts a notification on screen.
+- `WORKKIT_NOTIFLY_PATH` overrides the notifier's path: a seam for the suite, so running the tests never puts a notification on screen.
 
 ## The brief is published
 
@@ -500,7 +503,7 @@ node jobs/install.js
   - a Claude that answered with nothing;
   - an API that refused, its line ending on gh's own reason (the `why` of `workflow/lib/discussions.js`).
 - A summary that cannot be posted is never written to disk instead.
-- `WORKFLOW_HOME` overrides where it reads the settings file: the seam the suite uses.
+- `WORKKIT_USER_DIR` overrides where it reads the settings file: the seam the suite uses.
   - `main(args, { now })` takes its clock as epoch ms, so the suite reaches a Sunday's rollup on any day.
 - `nightly-payload.js` is the composer. It holds:
   - the reflection instruction;
@@ -527,7 +530,7 @@ node jobs/install.js
   - a scratch `~/.workkit` carrying a fixture roster for the payloads;
   - a fixture CHANGELOG, served by a local server in the case or read as a `file:` address, and a fixture board of published briefs for the news;
   - a fixture projects tree with fixture mtimes for the transcript index;
-  - a fake `claude` and notifier plus a scratch `HOME` and `WORKFLOW_HOME` for the entry point;
+  - a fake `claude` and notifier plus a scratch `HOME` and `WORKKIT_USER_DIR` for the entry point;
   - a `gh` answering the Discussions API with canned JSON, and for the cloud the contents API with a base64 slug list;
   - a recording `launchctl` for the installer's Mac half, and a Node stand-in for `schtasks` (`test/lib/schtasks-stub.js`) for its Windows half.
 - `test/jobs/task-scheduler.test.js` calls the Windows half in process on every system; the whole installer's Windows cases, and its refusal on any other system, run on every system too, through `main`'s system argument.

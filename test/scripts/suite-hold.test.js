@@ -27,7 +27,7 @@ const { runCli } = require('./workkit-cli/helpers');
 const issue = (number) => ({ number, labels: [{ name: 'status:building' }, { name: 'type:feature' }] });
 const OPT_IN = OPT_IN_SHAPES.current;
 const DECLINED = '{ "enabled": false }\n';
-const RAN = 'echo ran > "$WK_RAN"';
+const RAN = 'echo ran > "$WORKKIT_CASE_RAN"';
 const HELD = (n) => `still building: #${n}`;
 const PROVED = 'this tree is already proved';
 
@@ -38,7 +38,7 @@ const repoWith = (settings = OPT_IN, extra = {}) => mkRepo({ scripts: { test: RA
 
 // One run's env: the gh stub first on PATH, CLAUDECODE '1' or absent, the ran file.
 const sessionEnv = (ranFile, gh, claude, extra = {}) => ({
-  PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WK_RAN: shellPath(ranFile), CLAUDECODE: claude ? '1' : undefined, ...extra,
+  PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WORKKIT_CASE_RAN: shellPath(ranFile), CLAUDECODE: claude ? '1' : undefined, ...extra,
 });
 
 // The ran file cleared, then <run>; the result with `said` (both streams) and `ran`.
@@ -88,12 +88,12 @@ describe('suite hold', { skip: skipWithoutWrapper() }, () => {
       cleanup(world.root); cleanup(repo);
     });
 
-    test('case 3: CLAUDECODE unset, or HOOK_DISABLE=1, with an issue building: the run goes on', () => {
+    test('case 3: CLAUDECODE unset, or WORKKIT_HOOKS_OFF=1, with an issue building: the run goes on', () => {
       const world = mkWorld();
       const repo = repoWith();
       const gh = makeGhStub({ lists: { repo: [issue(7)] } });
       assertRuns(npmRun(world, repo, ['test'], gh, { claude: false }), 'the owner\'s terminal');
-      assertRuns(npmRun(world, repo, ['test'], gh, { env: { HOOK_DISABLE: '1' } }), 'HOOK_DISABLE=1 in a session');
+      assertRuns(npmRun(world, repo, ['test'], gh, { env: { WORKKIT_HOOKS_OFF: '1' } }), 'WORKKIT_HOOKS_OFF=1 in a session');
       cleanup(world.root); cleanup(repo);
     });
 

@@ -9,7 +9,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, start, pidIn, alive,
-  endTree, SPAWN_DEADLINE,
+  endTree, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   pathWith, windowsTables, PS_HEADER, samePath, spawn, spawnSync, IS_WINDOWS,
@@ -92,7 +92,7 @@ const startTree = async (t, dir, kids, names) => {
   fs.writeFileSync(program, NODE);
   const handle = start(process.execPath, [program, dir, 'root', JSON.stringify(kids)]);
   const pidOf = (name) => pidIn(path.join(dir, name));
-  await t.waitFor(() => assert.ok(names.every(pidOf), `every process wrote its pid: ${names.filter((n) => !pidOf(n)).join(', ')} did not`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(names.every(pidOf), `every process wrote its pid: ${names.filter((n) => !pidOf(n)).join(', ')} did not`), { timeout: SPAWN_TIMEOUT });
   return { handle, pids: Object.fromEntries(names.map((name) => [name, pidOf(name)])) };
 };
 
@@ -127,7 +127,7 @@ describe('tree: treeOf', () => {
       const cpuOf = () => (treeOf(pids.root).find((e) => e.pid === pids.busy) || {}).cpu;
       const first = cpuOf();
       assert.strictEqual(typeof first, 'number', `the busy process is listed with a cpu, got: ${JSON.stringify(treeOf(pids.root))}`);
-      await t.waitFor(() => assert.ok(cpuOf() > first, `its cpu never grew past ${first}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(cpuOf() > first, `its cpu never grew past ${first}`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(...Object.values(pids));
       await handle.end('SIGKILL');
@@ -274,7 +274,7 @@ describe('tree: endTreeOf on the Windows arm', () => {
     const parent = startNeverCollects();
     try {
       const zombie = await childOf(t, parent);
-      await t.waitFor(() => assert.ok(ended(zombie, spawnSync), `${zombie} ended uncollected`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(zombie, spawnSync), `${zombie} ended uncollected`), { timeout: SPAWN_TIMEOUT });
       // The world answers its zero signal forever, as the real one does; only its state reads it gone.
       const world = windowsTables([
         { pid: 100, ppid: 4, created: at('03:00:00.0000000') },
@@ -360,12 +360,12 @@ describe('tree: endTreeOf on the Windows arm', () => {
 
 describe('tree: endTreeOf on this machine', () => {
   test('endTreeOf of a live process: it is gone and the end resolves', async (t) => {
-    // No start() watchdog: it would end the child at the `SPAWN_DEADLINE` the `t.waitFor` below waits on.
+    // No start() watchdog: it would end the child at the `SPAWN_TIMEOUT` the `t.waitFor` below waits on.
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);'], { detached: true, stdio: 'ignore' });
     try {
       assert.ok(alive(child.pid), 'the process is alive before the end');
       await endTreeOf(child.pid);
-      await t.waitFor(() => assert.ok(!alive(child.pid), `the process ${child.pid} is gone`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(child.pid), `the process ${child.pid} is gone`), { timeout: SPAWN_TIMEOUT });
     } finally {
       endTree(child.pid, 'SIGKILL');
     }

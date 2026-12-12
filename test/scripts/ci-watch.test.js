@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, alive, pidIn, start, endTree, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, alive, pidIn, start, endTree, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NODE_DIR, NO_RC, shellPath, gitPath, homeEnv, stubToolJs, systemPathWith, spawnSync,
@@ -40,7 +40,7 @@ const runRow = (id, name) => ({
  * text instead of a list. `watches` gives a run id one exit code per watch, the last repeated, a failing one
  * with GitHub's 502 on stderr; `viewFails` the run ids whose `--json` view fails with it. `prs` is what
  * `gh pr list` answers, `prFails` one that fails, `prRaw` one that answers that text instead. `watchSleep`
- * seconds hang every `gh run watch` before it answers, and each watch writes its pid to `watch-<id>.pid`
+ * ms hang every `gh run watch` before it answers, and each watch writes its pid to `watch-<id>.pid`
  * first. The repo gitignores `.workkit/*`, so the watch log is `.workkit/logs/ci.log`.
  */
 const makeWorld = ({
@@ -147,7 +147,7 @@ const watchEnv = (w, env = {}) => homeEnv(w.home, {
   PATH: systemPathWith(w.bin, NODE_DIR),
   TMPDIR: shellPath(w.tmp),
   WORKKIT_CI_WATCH_TRIES: '2',
-  WORKKIT_CI_WATCH_WAIT: '0',
+  WORKKIT_CI_WATCH_INTERVAL: '1',
   ...env,
 });
 
@@ -162,7 +162,7 @@ const runWatch = (w, sha, { cwd = w.repo, env = {} } = {}) => {
 
 // The same call, started without waiting as the harness `start()` handle: a case
 // that signals it or races it. `result()` resolves once it exits (null when the
-// spawn deadline ended it), with what it printed.
+// spawn timeout ended it), with what it printed.
 const startWatch = (w, sha = SHA, { env = {} } = {}) => {
   const handle = startShipCall(watchEnv(w, env), w.repo, 'watch.js', watching(sha));
   const result = () => handle.done.then(({ status, signal, timedOut }) => (timedOut
@@ -224,7 +224,7 @@ const endBody = async (t, w, call) => {
   await call.end('SIGKILL');
   const supervisor = pidIn(pidFile);
   if (supervisor > 0) endTree(supervisor, 'SIGKILL');
-  await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(!alive(supervisor), `the watch's body (pid ${supervisor}) outlived the case`), { timeout: SPAWN_TIMEOUT });
   cleanup(w.dir);
 };
 
@@ -363,13 +363,13 @@ describe('ship watch: a watch that fails', () => {
     cleanup(w.dir);
   });
 
-  test('a run still going is watched again only after the wait: no second watch comes at once', async (t) => {
+  test('a run still going, under WORKKIT_CI_WATCH_INTERVAL=10000, is watched again only after the wait: no second watch comes at once', async (t) => {
     const w = makeWorld({ runs: [runRow(39, 'Checks')], watches: { 39: [1, 0] }, views: { 39: { conclusion: '', jobs: [] } } });
-    const watch = startWatch(w, SHA, { env: { WORKKIT_CI_WATCH_WAIT: '10' } });
+    const watch = startWatch(w, SHA, { env: { WORKKIT_CI_WATCH_INTERVAL: '10000' } });
     const pidFile = path.join(ciLockPath(path.join(w.home, '.workkit'), w.repo), 'pid');
     t.after(() => endBody(t, w, watch));
     const again = 'ci-watch: gh run watch 39 failed: HTTP 502: Bad Gateway; watching again (2 of 2)\n';
-    await t.waitFor(() => assert.ok((readLog(w) || '').includes(again) && pidIn(pidFile) > 0, `the watch again line reached the log: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok((readLog(w) || '').includes(again) && pidIn(pidFile) > 0, `the watch again line reached the log: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_TIMEOUT });
     await assert.rejects(t.waitFor(() => assert.ok(watchCalls(w).length >= 2), { interval: 1, timeout: 500 }), waitTimedOut, `the second watch waits out the wait: ${fmtCalls(watchCalls(w))}`);
   });
 });
@@ -403,13 +403,14 @@ describe('ship watch: finding the run', () => {
     }
   });
 
-  test('a wait that is no number of 0 or more is the default ten seconds: no second ask comes at once', async (t) => {
+  test('WORKKIT_CI_WATCH_INTERVAL=abc: the watch stops before its first ask with the refusal line, exit 1', async () => {
     const w = makeWorld({ empty: 99 });
-    const watch = startWatch(w, SHA, { env: { WORKKIT_CI_WATCH_WAIT: 'abc' } });
-    const pidFile = path.join(ciLockPath(path.join(w.home, '.workkit'), w.repo), 'pid');
-    t.after(() => endBody(t, w, watch));
-    await t.waitFor(() => assert.ok(listCalls(w).length >= 1 && pidIn(pidFile) > 0, `the first ask reached the stub, the body's pid in the lock: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
-    await assert.rejects(t.waitFor(() => assert.ok(listCalls(w).length >= 2), { interval: 1, timeout: 500 }), waitTimedOut, `the second ask waits out the default: ${fmtCalls(listCalls(w))}`);
+    const res = await startWatch(w, SHA, { env: { WORKKIT_CI_WATCH_INTERVAL: 'abc' } }).result();
+    assert.notStrictEqual(res, null, 'the call ended on its own');
+    assert.strictEqual(res.code, 1, `exit 1 (stdout: ${res.out}, stderr: ${res.err})`);
+    assert.ok(`${res.out}${res.err}`.includes('WORKKIT_CI_WATCH_INTERVAL must be a positive whole number of milliseconds, got abc'), `the refusal line, got: ${res.out}${res.err}`);
+    assert.strictEqual(listCalls(w).length, 0, `no ask reached gh: ${fmtCalls(listCalls(w))}`);
+    cleanup(w.dir);
   });
 });
 
@@ -654,7 +655,7 @@ describe('ship watch: the detached watch', () => {
   test('a TERM to the invoking shell\'s group leaves the watch to write its exit line to the log', {
     skip: IS_WINDOWS && 'Node cannot deliver TERM or INT to a Git Bash process on Windows',
   }, async (t) => {
-    const w = makeWorld({ runs: [runRow(82, 'Checks')], watchSleep: 2 });
+    const w = makeWorld({ runs: [runRow(82, 'Checks')], watchSleep: 2000 });
     // The invoking shell leads its own group and the TERM goes to the whole
     // group, the call's node included, the way a tool's cut ends a call.
     const [flag, source] = shipCallArgv('watch.js', watching(SHA), 'exit');
@@ -662,20 +663,20 @@ describe('ship watch: the detached watch', () => {
       cwd: w.repo, env: watchEnv(w), detached: true,
     });
     t.after(() => shell.end('SIGKILL'));
-    await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the watch never reached gh'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the watch never reached gh'), { timeout: SPAWN_TIMEOUT });
     process.kill(-shell.child.pid, 'SIGTERM');
-    await t.waitFor(() => assert.ok(shell.child.signalCode !== null || shell.child.exitCode !== null, 'the invoking shell never ended'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(shell.child.signalCode !== null || shell.child.exitCode !== null, 'the invoking shell never ended'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(shell.child.signalCode, 'SIGTERM', 'the invoking shell died of the TERM, not of the watch ending');
-    await t.waitFor(() => assert.ok((readLog(w) || '').endsWith('ci-watch: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok((readLog(w) || '').endsWith('ci-watch: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_TIMEOUT });
     await shell.done;
     cleanup(w.dir);
   });
 
   test('a second watch while one is in flight refuses, exit 5, naming the watched sha and the log', async (t) => {
-    const w = makeWorld({ runs: [runRow(83, 'Checks')], watchSleep: 2 });
+    const w = makeWorld({ runs: [runRow(83, 'Checks')], watchSleep: 2000 });
     const first = startWatch(w);
     t.after(() => first.end('SIGKILL'));
-    await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the first watch never reached gh'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(watchCalls(w).length, 1, 'the first watch never reached gh'), { timeout: SPAWN_TIMEOUT });
     // The same sha, then another: both refusals name the sha being watched.
     for (const sha of [SHA, OTHER_SHA]) {
       const second = runWatch(w, sha);
@@ -696,20 +697,20 @@ describe('ship watch: the detached watch', () => {
     skip: IS_WINDOWS && 'Node cannot deliver TERM or INT to a Git Bash process on Windows',
   }, async (t) => {
     // The watch outsleeps the poll's bound, so only the INT can end it in time.
-    const w = makeWorld({ runs: [runRow(84, 'Checks')], watchSleep: 120 });
+    const w = makeWorld({ runs: [runRow(84, 'Checks')], watchSleep: 120000 });
     const fg = startWatch(w);
     const pidFile = path.join(w.fx, 'watch-84.pid');
     let stub = null;
     try {
-      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the watch never reached gh'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the watch never reached gh'), { timeout: SPAWN_TIMEOUT });
       stub = pidIn(pidFile);
       fg.child.kill('SIGINT');
-      await t.waitFor(() => assert.ok(!alive(stub), `the stub's run watch (pid ${stub}) outlived the INT`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(stub), `the stub's run watch (pid ${stub}) outlived the INT`), { timeout: SPAWN_TIMEOUT });
       const r = await fg.result();
       assert.notStrictEqual(r, null, 'the foreground never exited after the INT');
       assert.strictEqual(r.code, 130, `exit 130 (signal: ${r.signal}, stderr: ${r.err})`);
       const ending = 'ci-watch: exit 143\ndetach: the run was ended on request (exit 143)\n';
-      await t.waitFor(() => assert.ok((readLog(w) || '').endsWith(ending), `the log never ended with the exit line and then the request line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok((readLog(w) || '').endsWith(ending), `the log never ended with the exit line and then the request line, got: ${JSON.stringify(readLog(w))}`), { timeout: SPAWN_TIMEOUT });
     } finally {
       if (stub) endTree(stub, 'SIGKILL');
       await fg.end('SIGKILL');

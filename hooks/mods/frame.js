@@ -1,8 +1,20 @@
 /**
  * hooks/mods/frame.js: whose words a prompt is, the owner's or one Claude Code
- * delivered (its own, or a plugin's). The dotfiles harness's frame.js is pinned
- * to these shapes by test.
+ * delivered (its own, or a plugin's): by the origin its `prompt.submit` names
+ * (isOwnerOrigin) and by its text's frame (isSystemPrompt). The dotfiles
+ * harness's frame.js is pinned to these frame shapes by test.
  */
+
+// The kinds of `prompt.submit` origin that are the owner's; any other, one not known here included, is not.
+const OWNER_KINDS = ['composer', 'bridge', 'sdk', 'slack-ping', 'auto-continuation', 'scheduled-trigger', 'unclassified'];
+
+/**
+ * Whether a prompt's origin can be the owner's: one of OWNER_KINDS, or none seen,
+ * which leaves the frame test (isSystemPrompt) alone to judge the prompt.
+ * @param {{kind: string}|undefined} origin the prompt's `prompt.submit` origin
+ * @returns {boolean}
+ */
+export const isOwnerOrigin = (origin) => origin === undefined || OWNER_KINDS.includes(origin?.kind);
 
 // An opening tag other than the owner's paste, or a frame line anywhere; a
 // plugin's frame only as a whole line, so owner prose quoting it stays his.

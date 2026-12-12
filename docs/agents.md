@@ -171,7 +171,7 @@ flowchart TB
   - The signs: node's `Cannot find module` or `Cannot find package`, code `MODULE_NOT_FOUND` or `ERR_MODULE_NOT_FOUND`.
   - Its requiring file or module path is in the copy.
   - The line: `red-proof: not runnable: a module failed to load: <module>`.
-  - A missing module that resolves to a source path is absent by design and stays red.
+  - A missing module that resolves to a source path is absent by design and stays red, unless the run left no summary and a workkit-core file raised it (the summary file's known limits, below).
     - A source path here is the path, the path less its extension, or a file in a source folder.
     - The module resolves in each of four spellings node reports it in:
       - its own path, relative to the requiring file or absolute;
@@ -193,6 +193,8 @@ flowchart TB
   - A line that is not that JSON exits 2 with `red-proof: not runnable: the test summary cannot be read`.
   - Its known limits:
     - A command that stops before the runner starts writes no line, so it is judged as a command with no summary.
+      - With no summary line, a load failure raised from a workkit-core file (the runner or its harness, its nearest `package.json` naming `workkit-core`) exits 2 with `red-proof: not runnable: a module failed to load: <module>`, wherever the file sits and even when the module is a source path.
+      - So a plain `node <suite>` whose harness misses a named file reads `not runnable` too; run the proof through the kit's runner, whose summary line makes that run red.
     - A forced end of the runner (`SIGKILL`, an out-of-memory end, any end by signal on Windows) writes no line, so the exit code decides as before.
     - A command that runs another runner beside the kit's is judged by the kit's lines alone.
       - When only the other runner fails, the proof stops with `no test failed; the command stopped another way`, so a proof names one runner's files.
@@ -403,7 +405,7 @@ flowchart TB
 - **Where it lives**: two layers, each one file per agent, named by the agent's bare name.
   - The repo's `.workkit/agents/<name>.md`, at the repo root, COMMITTED beside `.workkit/settings.json`, so a clone, a worktree and a cloud session get it from git.
     - Like any committed file it is public: no secret, token or private detail in it.
-  - The machine's `~/.workkit/agents/<name>.md` (the workkit GLOBAL layer; `WORKFLOW_HOME` moves it).
+  - The machine's `~/.workkit/agents/<name>.md` (the workkit GLOBAL layer; `WORKKIT_USER_DIR` moves it).
   - `scout.md` stacks onto `workkit:scout`, `reviewer.md` onto `workkit:reviewer`.
 - **The order**: the hook tries the repo's file, then the machine's, and stacks the first that holds text.
   - The repo is the root of the spawn's folder, so a spawn from a subfolder reads the root's file.

@@ -68,7 +68,7 @@ wk_githook_push() {
 }
 
 # wk_githook_run <hook> [args]: for pre-commit, commit-msg and pre-push, in a Claude
-# session with HOOK_DISABLE not 1, in a repo holding .workkit/settings.json, the judge
+# session with WORKKIT_HOOKS_OFF not 1, in a repo holding .workkit/settings.json, the judge
 # under the first node on PATH (a judged pre-push through wk_githook_push), then for
 # every hook the chain, its stdin untouched. A non-zero judge ends the git call.
 wk_githook_run() {
@@ -76,7 +76,7 @@ wk_githook_run() {
   shift
   case "$hook" in
     pre-commit|commit-msg|pre-push)
-      if [ "${CLAUDECODE:-}" = 1 ] && [ "${HOOK_DISABLE:-}" != 1 ]; then root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""; fi
+      if [ "${CLAUDECODE:-}" = 1 ] && [ "${WORKKIT_HOOKS_OFF:-}" != 1 ]; then root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""; fi
       ;;
   esac
   if [ -n "$root" ] && [ -e "$root/.workkit/settings.json" ]; then

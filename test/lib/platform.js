@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 const run = require('../../workflow/lib/run');
 // That file by absolute path, for a snippet a child runs to start its own children.
 const RUN_JS = require.resolve('../../workflow/lib/run');
-const { SPAWN_DEADLINE, mkTmp } = require('./harness');
+const { SPAWN_TIMEOUT, mkTmp } = require('./harness');
 
 const IS_WINDOWS = process.platform === 'win32';
 // Any checkout's shim folder, whatever spelling of its path a session put on PATH.
@@ -98,7 +98,7 @@ let tmpMount;
 const tmpMountRoot = () => {
   if (tmpMount !== undefined) return tmpMount;
   const res = spawnSync(IS_WINDOWS ? path.join(SYSTEM_DIR, 'cygpath.exe') : 'cygpath', ['-w', '/tmp'],
-    { encoding: 'utf8', timeout: SPAWN_DEADLINE });
+    { encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   if (res.status !== 0 && IS_WINDOWS) {
     throw new Error(`test/lib/platform: cygpath -w /tmp failed: ${res.error || res.stderr}`);
   }

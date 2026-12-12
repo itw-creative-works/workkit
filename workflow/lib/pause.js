@@ -4,11 +4,11 @@
 // Usage: const { pause } = require('../lib/pause');
 
 /**
- * Block the process for `seconds`.
- * @param {number} seconds - a fraction allowed
+ * Block the process for `ms` milliseconds.
+ * @param {number} ms
  */
-const pause = (seconds) => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+const pause = (ms) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
 module.exports = { pause };

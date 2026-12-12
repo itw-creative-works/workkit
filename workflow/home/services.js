@@ -11,13 +11,16 @@ const {
 } = require('../lib/discussions');
 const { interactive, enterToOpen, poll } = require('../lib/flows');
 const { spawnSync, onPath } = require('../lib/run');
-const { secondsOf } = require('../lib/bounded');
+const { msOf } = require('../lib/bounded');
 const {
   ok, skip, info, warn,
 } = require('../lib/voice');
 const { spin } = require('../lib/spin');
 const { PAGES_BRANCH } = require('./options');
 const { ghSaid } = require('../../hooks/mods/gh.js');
+
+// The ms between two reads of the categories, unless WORKKIT_HOME_POLL_INTERVAL sets it.
+const HOME_POLL_INTERVAL = 5000;
 
 /**
  * The CATEGORIES one meta answer lacks; none means all four are there.
@@ -67,6 +70,9 @@ const discussions = async (slug, io) => {
   }
   // The posts match on the name, so any format will do.
   if (interactive(io)) {
+    // WORKKIT_HOME_POLL_INTERVAL is the suite's seam: a case waits one interval it chose,
+    // never the five seconds an owner gets. Read first, so a bad value opens no page.
+    const interval = msOf(process.env, 'WORKKIT_HOME_POLL_INTERVAL', HOME_POLL_INTERVAL);
     await enterToOpen(page, 'the categories page', `Make the ${missing.join(', ')} categories on this page, each with that exact name (any format).`, io);
     let last = null;
     const check = async () => {
@@ -74,9 +80,7 @@ const discussions = async (slug, io) => {
       if (found !== null) last = found;
       return found !== null && found.length === 0;
     };
-    // WORKKIT_HOME_POLL_INTERVAL is the suite's seam: a case waits one interval
-    // it chose, never the five seconds an owner gets. Above 0, so no check runs back to back.
-    if (await poll('Waiting for the categories', secondsOf(process.env.WORKKIT_HOME_POLL_INTERVAL, 5), check, io)) {
+    if (await poll('Waiting for the categories', interval, check, io)) {
       ok('home: the Daily, Weekly, Monthly and Brief categories are there');
       return 0;
     }

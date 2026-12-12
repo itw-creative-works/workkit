@@ -31,8 +31,8 @@ describe('classic.SessionStart: the session PATH', () => {
     expect(w.env.PATH).toBe(current)
   })
 
-  test('given HOOK_DISABLE=1, a session start leaves PATH unchanged', async ($, on) => {
-    const w = mkWorld(on, { env: { PATH: BASE, HOOK_DISABLE: '1' } })
+  test('given WORKKIT_HOOKS_OFF=1, a session start leaves PATH unchanged', async ($, on) => {
+    const w = mkWorld(on, { env: { PATH: BASE, WORKKIT_HOOKS_OFF: '1' } })
     await start($)
     expect(pathSets(w)).toEqual([])
     expect(w.env.PATH).toBe(BASE)

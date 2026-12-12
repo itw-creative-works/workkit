@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, skipWithoutCaughtSignal, RUN_JS,
@@ -55,10 +55,10 @@ const playProgram = (code, { held = false } = {}) => {
   fs.writeFileSync(file, [
     "const fs = require('fs');",
     recordArgvJs(jsPath(ran)),
-    'const logged = process.env.WK_COMMAND_LOGGED;',
+    'const logged = process.env.WORKKIT_COMMAND_LOG;',
     `fs.writeFileSync(${jsPath(seen)}, JSON.stringify({`,
     '  logged: logged ?? null, there: Boolean(logged) && fs.existsSync(logged),',
-    '  terminal: process.env.WK_COMMAND_TERMINAL ?? null, color: process.env.WORKKIT_COLOR ?? null,',
+    '  terminal: process.env.WORKKIT_COMMAND_TERMINAL ?? null, color: process.env.WORKKIT_COLOR ?? null,',
     '}));',
     "process.stdout.write('out 1\\n');",
     "process.stderr.write('err 1\\n');",
@@ -142,7 +142,7 @@ describe('command-log.js: runLogged around a program', () => {
     const program = playProgram(3, { held: true });
     const call = startInNode(world, logged(program, 'doctor', ['doctor', '--x']));
     try {
-      await t.waitFor(() => assert.deepStrictEqual({ stdout: call.stdout(), stderr: call.stderr() }, { stdout: 'out 1\n', stderr: 'err 1\n' }, `the first lines arrived while the program held, got: ${JSON.stringify(call.output())}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.deepStrictEqual({ stdout: call.stdout(), stderr: call.stderr() }, { stdout: 'out 1\n', stderr: 'err 1\n' }, `the first lines arrived while the program held, got: ${JSON.stringify(call.output())}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(program.go, '');
       const end = await call.done;
       assert.strictEqual(end.status, 3, `the program's code, got: ${call.output()}`);
@@ -156,7 +156,7 @@ describe('command-log.js: runLogged around a program', () => {
     assert.deepStrictEqual(logParts(readOr(machineLog(world, 'doctor.log')) || ''), { body: PLAY_LOGGED, closing: 'workkit doctor: exit 3' });
   });
 
-  test('the program sees WK_COMMAND_LOGGED naming the raw log, there while it runs and gone after; a pipe hands it no terminal and no color', () => {
+  test('the program sees WORKKIT_COMMAND_LOG naming the raw log, there while it runs and gone after; a pipe hands it no terminal and no color', () => {
     const world = mkWorld();
     const program = playProgram(0);
     const res = inNode(world, logged(program, 'doctor', ['doctor']));
@@ -164,16 +164,16 @@ describe('command-log.js: runLogged around a program', () => {
     const seen = program.seen();
     assert.strictEqual(typeof seen.logged === 'string' && seen.there, true, `a raw log path that is there, got: ${JSON.stringify(seen)}`);
     assert.strictEqual(fs.existsSync(seen.logged), false, 'the raw log is removed once the log is written');
-    assert.strictEqual(seen.terminal, null, 'no WK_COMMAND_TERMINAL off a terminal');
+    assert.strictEqual(seen.terminal, null, 'no WORKKIT_COMMAND_TERMINAL off a terminal');
     assert.strictEqual(seen.color, null, 'no WORKKIT_COLOR off a terminal');
   });
 
-  test('a stale WK_COMMAND_TERMINAL in the caller\'s env does not reach the program: the logger\'s stderr is no terminal', () => {
+  test('a stale WORKKIT_COMMAND_TERMINAL in the caller\'s env does not reach the program: the logger\'s stderr is no terminal', () => {
     const world = mkWorld();
     const stale = path.join(mkTmp('wk-log-stale-'), 'tty');
     fs.writeFileSync(stale, '');
     const program = playProgram(0);
-    const res = inNode(world, { ...logged(program, 'doctor', ['doctor']), env: { WK_COMMAND_TERMINAL: stale } });
+    const res = inNode(world, { ...logged(program, 'doctor', ['doctor']), env: { WORKKIT_COMMAND_TERMINAL: stale } });
     assert.strictEqual(res.code, 0, `exit 0, got: ${res.said}`);
     assert.strictEqual(program.seen().terminal, null, 'the program sees no terminal device');
     assert.strictEqual(fs.readFileSync(stale, 'utf8'), '', 'and nothing was drawn on the stale one');
@@ -218,7 +218,7 @@ describe('command-log.js: a signal to the logger', { skip: skipWithoutCaughtSign
       const call = startInNode(world, logged(program, 'doctor', ['doctor']));
       let end;
       try {
-        await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
         process.kill(call.pid, signal);
         end = await call.done;
       } finally {
@@ -238,7 +238,7 @@ describe('command-log.js: a signal to the logger', { skip: skipWithoutCaughtSign
     const call = startInNode(world, { ...logged(program, 'doctor', ['doctor']), detached: true });
     let end;
     try {
-      await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
       process.kill(-call.pid, 'SIGINT');
       end = await call.done;
     } finally {
@@ -260,7 +260,7 @@ describe('workkit: the entry\'s hand-off to the log', () => {
     assert.strictEqual(first.code, 2, `the script's code, got: ${first.said}`);
     assert.strictEqual(readOr(log), `${ITEMS_REFUSAL}\nworkkit ship items: exit 2\n`, 'a plain run is logged');
     fs.rmSync(log);
-    const inner = runCli(world, ['ship', 'items', '--nope'], { cwd: repo, env: { WK_COMMAND_LOGGED: path.join(world.root, 'outer-raw.log') } });
+    const inner = runCli(world, ['ship', 'items', '--nope'], { cwd: repo, env: { WORKKIT_COMMAND_LOG: path.join(world.root, 'outer-raw.log') } });
     assert.strictEqual(inner.code, 2, `the script's code, got: ${inner.said}`);
     assert.strictEqual(inner.err, `${ITEMS_REFUSAL}\n`, 'the script\'s line alone');
     assert.strictEqual(fs.existsSync(log), false, 'and no second log');
@@ -335,7 +335,7 @@ describe('command-log.js: secretStep', () => {
     const raw = rawLog();
     const device = path.join(mkTmp('wk-log-tty-'), 'tty');
     fs.writeFileSync(device, '');
-    const { res, calls } = secretRun({ WK_COMMAND_LOGGED: raw, WK_COMMAND_TERMINAL: device });
+    const { res, calls } = secretRun({ WORKKIT_COMMAND_LOG: raw, WORKKIT_COMMAND_TERMINAL: device });
     assert.strictEqual(res.status, 0, `the driver ends clean, got: ${res.output}`);
     assert.strictEqual(res.stdout, 'answer: 4\n', 'secretStep answers the program\'s code, and nothing of it reached stdout');
     assert.strictEqual(res.stderr, '', 'nor stderr');
@@ -346,13 +346,13 @@ describe('command-log.js: secretStep', () => {
     assert.deepStrictEqual({ stdout: typeof stdio.stdout, stderr: typeof stdio.stderr }, { stdout: 'number', stderr: 'number' }, `start got two descriptors, got: ${JSON.stringify(calls())}`);
   });
 
-  // secretRun's env is nodeHomeEnv's alone, so WK_COMMAND_MARKS is unset here: nothing reads the marks.
-  test('under a logged command with no WK_COMMAND_MARKS and no device, or one that does not open: the skip line, start never called, the log untouched', () => {
+  // secretRun's env is nodeHomeEnv's alone, so WORKKIT_COMMAND_MARKS is unset here: nothing reads the marks.
+  test('under a logged command with no WORKKIT_COMMAND_MARKS and no device, or one that does not open: the skip line, start never called, the log untouched', () => {
     const raw = rawLog();
     const closed = path.join(mkTmp('wk-log-tty-'), 'no-such-folder', 'tty');
-    for (const vars of [{ WK_COMMAND_LOGGED: raw }, { WK_COMMAND_LOGGED: raw, WK_COMMAND_TERMINAL: closed }]) {
+    for (const vars of [{ WORKKIT_COMMAND_LOG: raw }, { WORKKIT_COMMAND_LOG: raw, WORKKIT_COMMAND_TERMINAL: closed }]) {
       const { res, calls } = secretRun(vars);
-      const what = vars.WK_COMMAND_TERMINAL ? 'a device that does not open' : 'no device';
+      const what = vars.WORKKIT_COMMAND_TERMINAL ? 'a device that does not open' : 'no device';
       assert.strictEqual(res.status, 0, `${what}: the driver ends clean, got: ${res.output}`);
       assert.strictEqual(res.stdout, `${SKIPPED}answer: null\n`, `${what}: the skip line, and secretStep answers null`);
       assert.deepStrictEqual(calls(), [], `${what}: start never called`);
@@ -404,7 +404,7 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
       `const { secretStep } = require(${jsPath(COMMAND_LOG)});`,
       `const { kitOf } = require(${jsPath(path.join(WORKFLOW_DIR, 'workkit', 'kit.js'))});`,
       `const { spawn } = require(${jsPath(RUN_JS)});`,
-      `fs.writeFileSync(${jsPath(seen)}, String(process.env.WK_COMMAND_MARKS));`,
+      `fs.writeFileSync(${jsPath(seen)}, String(process.env.WORKKIT_COMMAND_MARKS));`,
       "fs.writeSync(1, 'before out\\n');",
       "fs.writeSync(2, 'before err\\n');",
       'const start = (stdio) => new Promise((resolve) => {',
@@ -417,7 +417,7 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
     ]);
     const call = startInNode(world, logged(program, 'doctor', ['doctor']));
     try {
-      await t.waitFor(() => assert.ok(call.stdout().includes('SECRET-out\n') && call.stderr().includes('SECRET-err\n'), `the step's lines arrived while it held, got: ${JSON.stringify(call.output())}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(call.stdout().includes('SECRET-out\n') && call.stderr().includes('SECRET-err\n'), `the step's lines arrived while it held, got: ${JSON.stringify(call.output())}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(go, '');
       const end = await call.done;
       assert.strictEqual(end.status, 0, `the program's code, got: ${call.output()}`);
@@ -425,7 +425,7 @@ describe('command-log.js: a secret step\'s marks, with no device', () => {
       fs.writeFileSync(go, '');
       await call.end('SIGKILL');
     }
-    assert.strictEqual(readOr(seen), '1', 'the logger handed the program WK_COMMAND_MARKS=1');
+    assert.strictEqual(readOr(seen), '1', 'the logger handed the program WORKKIT_COMMAND_MARKS=1');
     assert.strictEqual(call.stdout(), 'before out\nSECRET-out\nSECRET-late\nafter out 4\n', 'stdout: the lines around the step and the step\'s own, no mark');
     assert.strictEqual(call.stderr(), 'before err\nSECRET-err\nafter err\n', 'stderr: the same, no mark');
     const { body, closing } = logParts(readOr(machineLog(world, 'doctor.log')) || '');

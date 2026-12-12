@@ -122,14 +122,14 @@ const createFeeds = ({ opts, exec, seam, log }) => {
   const sessions = cached(LIVE_TTL, () => listSessions({
     workflowHome: opts.workflowHome,
     home: opts.home,
-    idleMinutes: opts.idleMinutes,
+    idleTimeout: opts.idleTimeout,
   }));
   // The drill-down reads this same slot rather than sweeping again: one session
   // is a row of the whole answer, and the whole answer was just computed.
   const telemetry = cached(LIVE_TTL, () => collectTelemetry({
     workflowHome: opts.workflowHome,
     home: opts.home,
-    idleMinutes: opts.idleMinutes,
+    idleTimeout: opts.idleTimeout,
   }));
   // The repos read side by side, at most READS_AT_ONCE at once (settledAtMost), through
   // health's own async git unless a seam was given: the server's default exec is synchronous.

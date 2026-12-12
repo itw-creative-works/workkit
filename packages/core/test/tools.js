@@ -5,47 +5,10 @@
 
 import fs from 'node:fs';
 import { findSuites, suiteName } from './lib/suites.js';
-import { maskSpans } from './lib/lexer.js';
+import { literalCalls } from './lib/door-calls.js';
 
-// A `needs(` call, not a method of the same name or a longer identifier.
-const NEEDS_CALL = /(?<![\w$.])needs\s*\(/g;
-
-// One argument, a quoted string with no escape, then the comma or the close.
-const LITERAL_ARG = /^\s*(['"])([^'"\\\n]+)\1\s*(,|\))/;
-
-// `text` with every comment blanked to spaces, and every string, template and
-// regex too unless `strings` is false; an index in it is the same index in `text`.
-const codeOnly = (text, strings = true) => maskSpans(text, { comment: ' ', literal: strings ? ' ' : null }).code;
-
-// Whether the `needs(` at `at` in the code-only text, its `(` ending at
-// `from`, defines a function rather than calling one: `function needs(` or a
-// method, `needs(...) {`.
-const isDefinition = (code, at, from) => {
-  if (/\bfunction\s*\*?\s*$/.test(code.slice(Math.max(0, at - 16), at))) return true;
-  let depth = 1;
-  let i = from;
-  for (; i < code.length && depth > 0; i++) {
-    if (code[i] === '(') depth++;
-    else if (code[i] === ')') depth--;
-  }
-  return depth === 0 && /^\s*\{/.test(code.slice(i));
-};
-
-// The arguments of the call whose `(` ends at `from`, or null when one is not
-// a string literal.
-const literalArgs = (text, from) => {
-  const args = [];
-  let rest = text.slice(from);
-  if (/^\s*\)/.test(rest)) return args;
-  for (;;) {
-    const m = rest.match(LITERAL_ARG);
-    if (!m) return null;
-    args.push(m[2]);
-    rest = rest.slice(m[0].length);
-    if (m[3] === ')') return args;
-    if (/^\s*\)/.test(rest)) return args;
-  }
-};
+// One argument, a quoted string with no escape.
+const STRING_LITERAL = /'[^'"\\\n]+'|"[^'"\\\n]+"/;
 
 /**
  * The tools every suite under `root` needs, sorted and unique.
@@ -56,18 +19,9 @@ const literalArgs = (text, from) => {
 export const suiteTools = (root) => {
   const tools = new Set();
   for (const suite of findSuites(root)) {
-    const text = fs.readFileSync(suite, 'utf8');
-    const code = codeOnly(text);
-    const uncommented = codeOnly(text, false);
-    for (const call of code.matchAll(NEEDS_CALL)) {
-      const from = call.index + call[0].length;
-      if (isDefinition(code, call.index, from)) continue;
-      const args = literalArgs(uncommented, from);
-      if (args === null) {
-        const line = text.slice(0, call.index).split('\n').length;
-        return { error: `${suiteName(root, suite)}:${line}: needs() takes string literals only` };
-      }
-      for (const arg of args) tools.add(arg);
+    for (const { line, args } of literalCalls(fs.readFileSync(suite, 'utf8'), 'needs', STRING_LITERAL)) {
+      if (args === null) return { error: `${suiteName(root, suite)}:${line}: needs() takes string literals only` };
+      for (const arg of args) tools.add(arg.slice(1, -1));
     }
   }
   return { tools: [...tools].sort() };

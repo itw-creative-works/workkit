@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, keyOf } = require('../../workflow/lib/run');
-const { bounded: runBounded, secondsOf } = require('../../workflow/lib/bounded');
+const { bounded: runBounded, msOf } = require('../../workflow/lib/bounded');
 const { nativePath } = require('../../workflow/lib/platform');
 // A job's home is the command's reading of it, handed on to the jobs.
 const { machineHome } = require('../../workflow/lib/machine-home');
@@ -17,8 +17,8 @@ const { machineHome } = require('../../workflow/lib/machine-home');
 // Read once at load, as lib/run.js reads it: enterMachine's `platform` is the seam.
 const PLATFORM = process.platform;
 
-// The bound on a child when WORKKIT_JOB_TIMEOUT names none: 15 minutes.
-const DEFAULT_TIMEOUT_S = 900;
+// The bound on a child when WORKKIT_JOB_TIMEOUT names none: 15 minutes, in ms.
+const JOB_TIMEOUT = 900000;
 
 // The longest a notification's message runs, in characters.
 const NOTE_CHARS = 180;
@@ -64,12 +64,13 @@ const enterMachine = (env = process.env, { platform = PLATFORM, node = process.e
 };
 
 /**
- * The bound on a job's child, in milliseconds: WORKKIT_JOB_TIMEOUT seconds,
- * 900 when it is unset or not a positive number.
+ * The bound on a job's child, in milliseconds: WORKKIT_JOB_TIMEOUT, 900000
+ * when it is unset.
  * @param {object} [env]
  * @returns {number}
+ * @throws {Error} a WORKKIT_JOB_TIMEOUT outside msOf's rule, naming it and its value
  */
-const jobTimeout = (env = process.env) => secondsOf(env.WORKKIT_JOB_TIMEOUT, DEFAULT_TIMEOUT_S) * 1000;
+const jobTimeout = (env = process.env) => msOf(env, 'WORKKIT_JOB_TIMEOUT', JOB_TIMEOUT);
 
 /**
  * A job's child run to its end under `bounded` of workflow/lib/bounded.js,
@@ -81,9 +82,9 @@ const jobTimeout = (env = process.env) => secondsOf(env.WORKKIT_JOB_TIMEOUT, DEF
  */
 const bounded = (command, args, { bound, ...options } = {}) => runBounded(command, args, { bound: bound ?? jobTimeout(options.env), ...options });
 
-/** Notifly's binary: NOTIFLY first, then a per-user install, then a machine-wide one; null when none. */
+/** Notifly's binary: WORKKIT_NOTIFLY_PATH first, then a per-user install, then a machine-wide one; null when none. */
 const notifierPath = (home) => {
-  if (process.env.NOTIFLY) return process.env.NOTIFLY;
+  if (process.env.WORKKIT_NOTIFLY_PATH) return process.env.WORKKIT_NOTIFLY_PATH;
   for (const dir of [path.join(home, 'Applications'), '/Applications']) {
     const app = path.join(dir, 'Notifly.app', 'Contents', 'MacOS', 'Notifly');
     try {

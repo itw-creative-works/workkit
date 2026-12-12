@@ -42,7 +42,7 @@ const mkRepo = (prefix, files, when, { optIn = true, forNode = false } = {}) => 
   const tmp = path.join(dir, 'tmp');
   for (const d of [repo, home, tmp]) fs.mkdirSync(d, { recursive: true });
   const workflowHome = path.join(home, '.workkit');
-  const vars = { PATH: process.env.PATH, TMPDIR: tmp, WORKFLOW_HOME: workflowHome };
+  const vars = { PATH: process.env.PATH, TMPDIR: tmp, WORKKIT_USER_DIR: workflowHome };
   const env = homeEnv(home, vars);
   const git = (...args) => {
     const res = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' });

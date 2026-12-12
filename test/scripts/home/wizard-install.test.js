@@ -18,7 +18,7 @@ describe('workflow/home: the wizard, the install', () => {
     const world = mkWorld({ login: 'owner' });
     const link = path.join(world.root, 'linked-workkit');
     fs.symlinkSync(world.workflowHome, link);
-    world.env.WORKFLOW_HOME = link;
+    world.env.WORKKIT_USER_DIR = link;
 
     const { code, out } = setup(world);
     assert.strictEqual(code, 0, `exit 0: ${out}`);

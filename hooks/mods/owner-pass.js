@@ -19,8 +19,8 @@ import { ghRepoIsHere } from './optin.js';
 export const PASSES = {
   findings: { triggers: ['file'], keepsEmpty: false },
   ship: { triggers: ['ship', 'commit', 'push'], keepsEmpty: true },
-  // Held for one owner message: a line for each ask he said yes to and each repo he named, each good for one
-  // creation (spendRepo), and the words that run a cross-repo step (passText).
+  // The agent's asks, each held until he answers it; a slug line for each yes of his and each repo he named, held
+  // until a creation uses it (spendRepo) or he takes it back; and one message's cross-repo step words (reposLines).
   repos: { triggers: [], keepsEmpty: false },
 };
 
@@ -61,15 +61,20 @@ export const holds = (held, word) => linesOf(held).includes(word);
 /** What a repos pass's line for an ask awaiting the owner's answer starts with, the slug and the ask after it. */
 export const ASK = 'ask ';
 
+/** The repos pass's step words, each held for one owner message, in their order. */
+export const STEPS = ['triage', 'checkpoint', 'ship'];
+
 /**
- * The asks a repos pass holds, awaiting the owner's next message (askText), in their order.
+ * The lines of a repos pass that wait on the owner or on a creation, in their order: each ask he has not
+ * answered (askText) and each grant nothing used yet, a slug line. A step word is none.
  * @param {string|null} held the repos pass's text
- * @returns {Array<{slug: string, what: string}>}
+ * @returns {Array<{line: string, slug: string, what: string|null}>} the whole line, its repo, and an ask's text, null for a grant
  */
-export function pendingAsks(held) {
-  return linesOf(held).filter((line) => line.startsWith(ASK)).map((line) => {
+export function openLines(held) {
+  return linesOf(held).filter((line) => !STEPS.includes(line)).map((line) => {
+    if (!line.startsWith(ASK)) return { line, slug: line, what: null };
     const [slug, ...what] = line.slice(ASK.length).trim().split(/\s+/);
-    return { slug, what: what.join(' ') };
+    return { line, slug, what: what.join(' ') };
   });
 }
 
@@ -85,31 +90,24 @@ export function pendingAsks(held) {
 export function askText(held, slug, what) {
   const asked = what.replace(/\s+/g, ' ').trim();
   const lines = linesOf(held);
-  if (pendingAsks(held).some((ask) => ghRepoIsHere(ask.slug, slug) && ask.what === asked)) return textOf(lines);
+  if (openLines(held).some((ask) => ghRepoIsHere(ask.slug, slug) && ask.what === asked)) return textOf(lines);
   return textOf([...lines, `${ASK}${slug} ${asked}`]);
 }
 
-// The held asks' slugs the prompt said yes to, one for each ask: every one for `true`, the listed repos' for a list (readerAnswer's).
-function approvedSlugs(held, approved) {
-  const asked = pendingAsks(held).map((ask) => ask.slug);
-  if (approved === true) return asked;
-  return Array.isArray(approved) ? asked.filter((slug) => approved.some((yes) => ghRepoIsHere(yes, slug))) : [];
-}
-
-// The repos pass keeps no held line: the prompt's own alone, one slug line for each held ask the prompt
-// said yes to, one for each granted repo no approved ask gave a line, then `triage`, `checkpoint` for a
-// `compact` count and `ship` for any ship pass order, each from a bare line or an answered read, never a
-// reader outage's count (`guessed`). Each slug line opens one creation (spendRepo).
+// The held open lines (openLines) the prompt neither refused nor approved, then a slug line for each approved
+// ask, then one for each named repo no approved ask gave one, then the prompt's step words, each from a bare
+// line or an answered read, never a reader outage's count (`guessed`). An answer is matched on its whole
+// line, one for one, so one naming a line the pass does not hold changes nothing.
 function reposLines(held, said) {
-  const lines = approvedSlugs(held, said.approved);
+  const open = openLines(held);
+  const kept = [...said.refused, ...said.approved].reduce((lines, line) => without(lines, line), open.map(({ line }) => line));
+  const granted = open.filter(({ line }) => said.approved.includes(line)).map(({ slug }) => slug);
   for (const slug of said.repos) {
-    if (!lines.some((line) => ghRepoIsHere(slug, line))) lines.push(slug);
+    if (!granted.some((line) => ghRepoIsHere(slug, line))) granted.push(slug);
   }
   const heard = (word) => said.counts[word] > 0 && !said.guessed.includes(word);
-  if (heard('triage')) lines.push('triage');
-  if (heard('compact')) lines.push('checkpoint');
-  if (PASSES.ship.triggers.some(heard)) lines.push('ship');
-  return lines;
+  const steps = { triage: heard('triage'), checkpoint: heard('compact'), ship: PASSES.ship.triggers.some(heard) };
+  return [...kept, ...granted, ...STEPS.filter((step) => steps[step])];
 }
 
 /**
@@ -121,7 +119,7 @@ function reposLines(held, said) {
  * `keepsEmpty`) holding no line before or after the prompt gives null.
  * @param {'findings'|'ship'|'repos'} pass the pass (PASSES)
  * @param {string|null} held the file's text now, null where there is no file
- * @param {{counts: object, noes: string[], repos: string[], approved: boolean|string[], guessed: string[]}} said wordsIn's (triggers.js), `repos` the granted slugs
+ * @param {{counts: object, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[]}} said wordsIn's (triggers.js), `repos` the granted slugs
  * @returns {string|null} the text, or null where the prompt writes no file
  */
 export function passText(pass, held, said) {

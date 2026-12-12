@@ -32,7 +32,9 @@ user-invocable: true
   - `gh issue edit <N> --remove-label status:specced --add-label status:building,agent:claimed`
   - `gh issue comment <N> --body "Claimed by workkit-agent[bot] for @<login>'s session."` (the login the sign-in status reports, spec § The pass)
   - On an issue whose repo is not the session's own, the two are `workkit issue edit <owner/name> <N> --remove-label status:specced --add-label status:building,agent:claimed`, then `workkit issue comment <owner/name> <N>`, the comment on stdin as a quoted here-doc (spec § Labels).
-  - The claim's edit and comment there need no word from the owner. A new issue or pull request on another repo does, in his current message; without it, `safety:reach-guard` refuses it, and the manager records the ask (`workkit issue ask <owner/name> <what>`) and asks him in chat once; his yes, in any words, opens that one creation, so each new issue or pull request takes its own ask.
+  - The claim's edit and comment there need no word from the owner. A new issue or pull request on another repo does; with no unused word of his, `safety:reach-guard` refuses it.
+    - The manager then records the ask once (`workkit issue ask <owner/name> <what>`) and asks him in chat, putting it to him again whenever it asks him something else, since the ask waits until he answers it.
+    - His yes, in any words, opens that one creation, so each new issue or pull request takes its own ask.
 - That flip makes the `workflow:snapshot` hook take the snapshot the red proofs run against (`docs/hooks.md`).
 - `agent:claimed` IS the claim. The assignee is a person's mark and never the claim: the bot that posts the agent's bookkeeping can never be an assignee, so the claim comment names it and the session's owner.
 - Skip an issue already carrying `agent:claimed`. Re-read the labels when you start, not when you listed the queue.

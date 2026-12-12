@@ -19,11 +19,17 @@ const { endShip } = require('../../hooks/mods/owner-pass.js');
 const { ioIn } = require('../lib/io');
 const { sayAs, errLine } = require('../lib/say');
 const { pause } = require('../lib/pause');
-const { nonNegativeOf } = require('../lib/bounded');
+const { msOf } = require('../lib/bounded');
+const { REFUSED_MS } = require('../lib/platform');
 const { readOrNull } = require('../lib/read');
 const { CALLER, hasReleaseJob, callerAtHead } = require('./caller');
 
 const say = sayAs('ship');
+
+// The release wait's defaults: its whole budget (WORKKIT_RELEASE_TIMEOUT) and
+// the gap between two asks (WORKKIT_RELEASE_POLL_INTERVAL), in ms.
+const RELEASE_TIMEOUT = 600000;
+const RELEASE_POLL_INTERVAL = 10000;
 
 /**
  * The body of the CHANGELOG's `[version]` section: every line from its heading
@@ -78,23 +84,25 @@ const missingBefore = (root, commits, version) => {
 };
 
 /**
- * One wait every version of a ship shares: `gh release view` asked every WORKKIT_RELEASE_POLL
- * seconds until WORKKIT_RELEASE_TIMEOUT seconds in all have passed, about ten minutes by default.
- * @returns {{seconds: number, until: (root: string, tag: string) => boolean}}
+ * One wait every version of a ship shares: `gh release view` asked every
+ * WORKKIT_RELEASE_POLL_INTERVAL ms until WORKKIT_RELEASE_TIMEOUT ms in all have
+ * passed, about ten minutes by default.
+ * @returns {{timeout: number, until: (root: string, tag: string) => boolean}}
+ * @throws {Error} msOf's line for either variable outside the rule
  */
 const releaseWait = () => {
-  const seconds = nonNegativeOf(process.env.WORKKIT_RELEASE_TIMEOUT, 600);
-  const poll = nonNegativeOf(process.env.WORKKIT_RELEASE_POLL, 10);
-  const deadline = Date.now() + seconds * 1000;
+  const timeout = msOf(process.env, 'WORKKIT_RELEASE_TIMEOUT', RELEASE_TIMEOUT);
+  const interval = msOf(process.env, 'WORKKIT_RELEASE_POLL_INTERVAL', RELEASE_POLL_INTERVAL);
+  const deadline = Date.now() + timeout;
   const until = (root, tag) => {
     while (!isReleased(root, tag)) {
       const left = deadline - Date.now();
       if (left <= 0) return false;
-      pause(Math.min(poll, left / 1000));
+      pause(Math.min(interval, left));
     }
     return true;
   };
-  return { seconds, until };
+  return { timeout, until };
 };
 
 /** The checks run for HEAD when gh finds one, else the repo's Actions page. */
@@ -124,7 +132,7 @@ const notesAt = (root, version) => {
 const releaseOne = (root, wait, version, afterRelease) => {
   const tag = `v${version}`;
   if (!wait.until(root, tag)) {
-    say(`no release ${tag} after ${wait.seconds}s; check the release job: ${runUrl(root)}`);
+    say(`no release ${tag} after ${wait.timeout}ms; check the release job: ${runUrl(root)}`);
     return 1;
   }
   // CI made the tag on origin, so the hooks' WORKKIT_TAG and WORKKIT_PREVIOUS_TAG name no revision here until fetched.
@@ -153,6 +161,8 @@ const releaseAll = (root, version, afterRelease) => {
       say(`the chore(release): ${version} commit carries Release: none, so there is no ${tag} to wait for and no hook ran`);
       return 0;
     }
+    // A wait variable outside the rule stops the stage before gh is asked anything.
+    const wait = releaseWait();
     // A version released before it had a release commit still runs its hooks.
     if (!own && !isReleased(root, tag)) {
       say(`${tag} has no release commit; nothing for CI to release`);
@@ -162,7 +172,6 @@ const releaseAll = (root, version, afterRelease) => {
       say(noSection(version));
       return 1;
     }
-    const wait = releaseWait();
     for (const { sha, version: earlier } of missingBefore(root, commits, version)) {
       if (notesAt(root, earlier) === null) {
         say(noSection(earlier));
@@ -174,7 +183,7 @@ const releaseAll = (root, version, afterRelease) => {
     }
     return releaseOne(root, wait, version, afterRelease);
   } catch (err) {
-    if (!(err instanceof ReleaseViewError)) throw err;
+    if (!(err instanceof ReleaseViewError) && err.code !== REFUSED_MS) throw err;
     say(err.message);
     return 1;
   }

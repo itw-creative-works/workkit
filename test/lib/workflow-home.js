@@ -13,13 +13,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * A scratch HOME whose `.workkit` is the workflow home.
  * @param {string} prefix - the scratch folder's name prefix
- * @returns {{workflowHome: string, env: {HOME: string, WORKFLOW_HOME: string}}}
+ * @returns {{workflowHome: string, env: {HOME: string, WORKKIT_USER_DIR: string}}}
  *   the workflow home, native; the env naming both in the shell's spelling
  */
 const scratchWorkflowHome = (prefix) => {
   const home = mkTmp(prefix);
   const workflowHome = path.join(home, '.workkit');
-  return { workflowHome, env: { HOME: shellPath(home), WORKFLOW_HOME: shellPath(workflowHome) } };
+  return { workflowHome, env: { HOME: shellPath(home), WORKKIT_USER_DIR: shellPath(workflowHome) } };
 };
 
 /**

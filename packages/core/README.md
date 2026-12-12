@@ -73,18 +73,39 @@ npm i -D workkit-core
     - A package whose runs counted a pass or a failure is never that row, the line written or not: its counts and its exit code decide.
       - So a script chaining a passing run and one matching nothing (`workkit test a && workkit test b`) exits 1, the row `✗ <name> (exit 1)`.
   - The run ends with a row per package, `✓ <name>`, `⊘ <name>: no case matches` or `✗ <name> (exit <code>)`, in folder order, and its totals add the packages' counts and name them: `(Ns, K suites, P packages)`.
-  - A signal that ends the run while packages run ends each of them, starts no more, and prints no block, no row and no totals line; the exit is 128 plus the signal's number. A package's run has no deadline of its own.
+  - A signal that ends the run while packages run ends each of them, starts no more, and prints no block, no row and no totals line; the exit is 128 plus the signal's number. A package's run has no timeout of its own.
 - The run ends with `N passed, M failed (Ns, K suites)` and a `slowest:` line, then names every skipped case, then every failure; any failure exits 1.
   - Off Windows a `SIGINT`, `SIGTERM` or `SIGHUP` that ends the run prints nothing more: no block for a suite that ends meanwhile and no totals line; the exit is 128 plus the signal's number.
 - Its lines are plain text, with no time stamp, painted as they print by Node's own rule for stdout (`util.styleText`): color at a terminal or under `FORCE_COLOR`, none on a pipe, in a file or under `NO_COLOR`, which wins over `FORCE_COLOR`.
   - A `✓` mark is green, a `✗` line red, a `⊘` line and `slowest:` gray, a `▶` line, a `[outer › inner]` heading, the totals line and `Failures:` bold; any other line is left as it is.
   - `node node_modules/workkit-core/test/lib/paint.js` is the same painter as a filter: it reads standard input and writes each whole line painted, so a plain log shows in color.
-- Each suite file has a deadline of 600 seconds (`SUITE_DEADLINE`); `TEST_DEADLINE=<seconds>` sets it for one run.
-  - A worker still running with no result when it passes has its process group ended, and its file is one failure, `run <suite>`: `timed out after <n>s without a result; last output: ...`.
+- Each suite file has a timeout, in milliseconds: the file's own `suiteTimeout(<ms>)`, else `WORKKIT_SUITE_TIMEOUT=<ms>` in the run's environment, else `SUITE_TIMEOUT`, 600000 ms.
+  - A file states its own with one `suiteTimeout(<ms>)` from the door, called by that name, its argument one whole-number literal, best as a statement at the file's top level before any case; every other file keeps the run's:
+
+```js
+const { test, toolCase, suiteTimeout } = require('workkit-core/test');
+
+suiteTimeout(1_800_000);
+toolCase('the end-to-end run', process.execPath, ['e2e/run.js']);
+```
+
+  - So `WORKKIT_SUITE_TIMEOUT=60000` shortens every file that states none, and a file that states its own keeps it.
+  - One rule reads a value, in the file and in the environment alike: decimal digits with no leading zero, a `_` allowed between two digits, a positive whole number at most 2147483647 (the most node's timer holds). So `1_200_000` is 1200000 ms; `010`, `0_10`, `1.5`, `1e6`, a sign or any other text is refused.
+  - A `WORKKIT_SUITE_TIMEOUT` off the rule fails the run before any suite starts, whether or not a file states its own: `WORKKIT_SUITE_TIMEOUT must be a positive whole number of milliseconds, got <value>` (an empty value shows as `''`).
+  - The runner reads each picked file's `suiteTimeout(` call from its text before it starts any worker; a call in a comment, a string, a template or a regex is none, and so is a definition or a method of that name. A bad call fails the run before any suite starts, with one line, `<suite>:<line>: <message>`:
+    - a literal that is 0, has a leading zero, or is above 2147483647: `suiteTimeout must be a positive whole number of milliseconds, got <literal as written>`;
+    - an argument that is no whole-number literal (a name, a string, a sum, `1.5`, `1e6`), none, or more than one: `suiteTimeout() takes one whole-number literal`;
+    - a second call in one file: `suiteTimeout() is called once`, at the second call's line.
+  - At run time the call records the value in the suite's own process, so its `toolCase` and `modCase` take it too, under the runner and under `node <file>` alone. It throws the same lines for a bad value and a second call, each failing the file as `load <suite>`.
+    - Under `node <file>` alone, a call after a `toolCase` or `modCase` throws `suiteTimeout() comes before the first toolCase or modCase`.
+    - Under the runner a call through another name (an alias, `h.suiteTimeout`), which the read cannot see, throws `suiteTimeout() must be called by its own name at the top level, where the runner reads it`, since the runner's watchdog never took its value.
+    - Under the runner a `toolCase` or `modCase` called before the call the read found has run throws at its call, so the tool never starts: `suiteTimeout(<n>) was read by the runner but never ran before the first toolCase or modCase`.
+      - That covers a call placed after the case and one that never runs (inside a function never called, say).
+    - The runner's worker hands the suite the value it read in `WORKKIT_SUITE_FILE_TIMEOUT`, an internal variable the door deletes as it loads, so no program the suite starts reads it.
+  - A worker still running with no result when its timeout passes has its process group ended, and its file is one failure, `run <suite>`: `timed out after <n>ms without a result; last output: ...`.
     - A child the suite starts detached leads its own group, so it is the suite's own to end.
-  - A `TEST_DEADLINE` that is no positive number, or above 2147483 (more than node's timer holds), fails the run before any suite starts.
   - Once the suite's own process exits, the worker waits one grace for its output to close, then reports; a child the suite left running is left alive.
-  - A suite whose own process stays alive (an open server) waits for the deadline. So a case closes what it opens in `t.after` or an `after` hook.
+  - A suite whose own process stays alive (an open server) waits for the timeout. So a case closes what it opens in `t.after` or an `after` hook.
 - `WORKKIT_TEST_SUMMARY=<file>`, which `workkit proof red` sets for its command and a root run sets for each workspace package it starts, has the run add one line to that file on every exit it makes itself: `{"passed":<n>,"failed":<n>}`, the totals line's counts, the packages' included.
   - A forced end (`SIGKILL`, any signal on Windows) writes none.
   - A run that stops before any suite ran writes both as 0. Unset, no file is written.
@@ -92,7 +113,7 @@ npm i -D workkit-core
 - `WORKKIT_TEST_NO_MATCH=<file>`, which a root run sets for each workspace package it starts under a filter, has a run that ends with no matching case add one line to that file: the filter text, as a JSON string.
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
 - `WORKKIT_ROOT_PACKAGE=1`, which a root run sets for each workspace package it starts, tells the kit's script shell to save no log of that package's run: the root run's saved log already holds the package's block.
-- Every suite runs on Node's own runner, through its `run()`; no file's text is read to pick a shape.
+- Every suite runs on Node's own runner, through its `run()`; no file's text is read to pick a shape, and the runner reads a file's text for its `suiteTimeout` call alone.
   - Its block heads a case with its `describe` path, `[outer › inner]`, and prints one line per case: `✓ name`, `✗ name`, or `⊘ name: reason` for a skip or a todo.
   - Under a failed case: each distinct message down its error's `cause` chain, one per line, then the first stack frame in the suite file found along that chain, so a timed-out `t.waitFor` prints `waitFor() timed out`, its last look's assertion and that assertion's line. A failed hook prints its thrown message.
   - A case's `t.diagnostic()` lines and its own prints sit under it at the case indent; Node's own totals lines never print.
@@ -101,7 +122,7 @@ npm i -D workkit-core
   - The failure and skip lists name a case `<suite> › <describe path> › <case>`; a failure's messages down its `cause` chain are joined there by `: `.
 - A suite that fails whole is one failure:
   - `load <suite>`: it died of an uncaught error, or would not parse, before any case ran (Node's own report, never a line the suite printed);
-  - `run <suite>`: a late failure after its cases, an exit or a signal, an exit before its cases are reported (`exited with code 0 without a result`, the cases counted kept), its output held open by a process it started, or the deadline, each with its message;
+  - `run <suite>`: a late failure after its cases, an exit or a signal, an exit before its cases are reported (`exited with code 0 without a result`, the cases counted kept), its output held open by a process it started, or the timeout, each with its message;
   - `empty <suite>`, `registered no test`: it registered no case, or its process exited before Node reported any (a first case calling `process.exit(0)`).
   - A suite in the old shape fails as `load` or `empty` and counts no pass.
 - A run a case starts (`workkit test` in a scratch folder) is a run of its own: the runner drops `NODE_TEST_CONTEXT`, under which Node's runner runs nothing.
@@ -119,7 +140,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-  describe, test, before, mkTmp, needs, SPAWN_DEADLINE,
+  describe, test, before, mkTmp, needs, SPAWN_TIMEOUT,
 } = require('workkit-core/test');
 
 describe('notes', () => {
@@ -135,7 +156,7 @@ describe('notes', () => {
   test('a late note arrives', async (t) => {
     setImmediate(() => fs.writeFileSync(path.join(dir, 'b.txt'), 'late'));
     const read = () => fs.readFileSync(path.join(dir, 'b.txt'), 'utf8');
-    await t.waitFor(() => assert.strictEqual(read(), 'late', 'the late note'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(read(), 'late', 'the late note'), { timeout: SPAWN_TIMEOUT });
   });
 });
 
@@ -150,7 +171,7 @@ describe('render', { skip: needs('ffmpeg') }, () => {
 - The cases: Node's own `describe`, `beforeEach`, `afterEach` and `mock`; `before` and `after`, Node's in hook order; and `test` and `it`, Node's behind one thin wrap.
   - A `before` starts when Node calls it, as Node's does; an `after` first waits until every `before` that started has settled, passed or failed.
     - A `before` Node ends on its `timeout` or `signal` stops holding the `after` then; one with neither that never settles holds it for good.
-  - A case that states no `timeout` gets `CASE_DEADLINE`, 120000 ms; one that states its own keeps it.
+  - A case that states no `timeout` gets `CASE_TIMEOUT`, 120000 ms; one that states its own keeps it.
   - `test.before` and `test.after` (and `it`'s) are the library's `before` and `after`; `test.skip`, `test.todo`, `test.only` and every other property of Node's word are Node's own.
   - The wrap's limits: a case marked `.only` or `.todo`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
   - Under `node <file>`, Node's reporter names the library's wrap file as the location of a case or a top-level `before` or `after`; the kit runner names the suite: a case's failure frame its line, a top-level hook's failure `run <suite>`.
@@ -163,10 +184,11 @@ describe('render', { skip: needs('ffmpeg') }, () => {
   - `noDisplay(seams)`: `false` where a window can open (any platform but Linux, or Linux while `DISPLAY` or `WAYLAND_DISPLAY` holds a value), else the reason, for a case that opens one: `toolCase('the editor host', process.execPath, [file], { skip: noDisplay() })`. Its seams are the platform and the env.
 - Printing: `indentRest` and `indentWriter`, a quoted text or a child's output kept off column zero, at `CASE_INDENT`. A case's own note is Node's `t.diagnostic()`.
 - Scratch and worlds: `mkTmp(prefix)`, a temp folder removed at exit; `seeded(build)`, a folder built once per process and copied per case. A seed holds no Windows junction (npm's link to a workspace package is one): the copy turns it into a real folder, so make such a link in each copy.
-- The runner's per-file deadline: `SUITE_DEADLINE`; the grace it waits for a suite's output after its exit, and for a workspace package's after its `npm` exits: `PIPE_GRACE_MS`.
-- Processes on one deadline (`SPAWN_DEADLINE`): `run`, `start` (with `end()` climbing SIGINT, SIGTERM, SIGKILL), `endTree`, `endGroup` (the same ladder over a detached leader's group), `groupLives` (whether that group still has a member), `alive`, `readPid`, `pidIn` (the pid a file holds, or 0 while it is absent, empty or not yet a whole number).
+- The runner's per-file timeout: `SUITE_TIMEOUT`, and a file's own `suiteTimeout(<ms>)` (above); the grace it waits for a suite's output after its exit, and for a workspace package's after its `npm` exits: `PIPE_GRACE_MS`.
+- Processes on one timeout (`SPAWN_TIMEOUT`, 60000 ms, the default `timeout` of `run` and `start`): `run`, `start` (with `end()` climbing SIGINT, SIGTERM, SIGKILL), `endTree`, `endGroup` (the same ladder over a detached leader's group), `groupLives` (whether that group still has a member), `alive`, `readPid`, `pidIn` (the pid a file holds, or 0 while it is absent, empty or not yet a whole number).
+  - `run(cmd, args, { cwd, env, input, timeout })` and `start(cmd, args, { cwd, env, input, stdin, timeout, detached })` take those options alone: any other key throws at the call, before any child starts, `run() takes cwd, env, input and timeout, not <name>` or `start() takes cwd, env, input, stdin, timeout and detached, not <name>`.
   - `run` and `start` launch through `workkit-core/run`: on Windows every argument goes quoted and verbatim, and a given `env` keeps what Windows needs to start a child (`ComSpec`, `SystemRoot`, `PATHEXT`, `TEMP`, `TMP`).
-  - `start`'s child has its stdin ignored. With `input` the text is written to it, then it is closed. With `stdin: 'open'` it stays open, after any `input`, for the caller to write and end through `child.stdin`, and Node closes it once the child is gone; `end()` and the deadline end the process, and close no stream first. Any other `stdin` throws at the call.
+  - `start`'s child has its stdin ignored. With `input` the text is written to it, then it is closed. With `stdin: 'open'` it stays open, after any `input`, for the caller to write and end through `child.stdin`, and Node closes it once the child is gone; `end()` and the timeout end the process, and close no stream first. Any other `stdin` throws at the call.
   - `endTree(pid, signal, seams)` on Windows runs `taskkill.exe` from `System32` under `SystemRoot`, never through PATH, and throws when it cannot start. Its seams are the platform, the program runner and `SystemRoot`.
   - A target `endGroup` or `end()` still counts alive after SIGKILL throws `<who>: pid <N> survived SIGKILL`.
     - For a group where `/proc` exists, each member it still shows follows, with its stat state: `; still in its group: <pid> (<state>), <pid> (<state>)`.
@@ -175,19 +197,19 @@ describe('render', { skip: needs('ffmpeg') }, () => {
 - Suite discovery: `findSuites(root, named)` (every suite under the start folder, absolute paths, sorted; `named`, absolute paths inside it, adds the suites under each one git ignores, as the run's paths do), `suiteName(root, file)` (its printed name), `POOL` (the width a run takes with no `--pool`, the machine's cores less one).
 - Another tool's run as one case: `toolCase(name, command, args, { cwd, env, skip })` registers one case, `name`, that starts the tool through `start`, detached, so ending it ends its whole process tree.
   - What is left of that tree once the tool ends is ended before the case reports. On Windows that end reaches no grandchild once the tool has exited, `start`'s `end()` limit ([docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § The kit's runner).
-  - It passes when the tool exits 0, and fails on any other end with one line saying how it ended (its exit code, its signal, or the seconds it was given), then its whole output; a tool that does not start fails it, `<command> did not start: <why>`.
-  - Its deadline is the run's suite deadline, the tool ended 20 seconds before it (at half of it when that is less); a bad `TEST_DEADLINE` throws at the call. `skip`, a reason or `false`, goes to the case.
+  - It passes when the tool exits 0, and fails on any other end with one line saying how it ended (its exit code, its signal, or `timed out after <n>ms`, the milliseconds it was given), then its whole output; a tool that does not start fails it, `<command> did not start: <why>`.
+  - Its timeout is the file's `suiteTimeout`, else `WORKKIT_SUITE_TIMEOUT`, else `SUITE_TIMEOUT`, the tool ended 20000 ms before it (at half of it when that is less); a bad `WORKKIT_SUITE_TIMEOUT` throws at the call. `skip`, a reason or `false`, goes to the case; any other option key throws at the call, `toolCase() takes cwd, env and skip, not <name>`.
 - A plugin's own tests: `modCase(folder)` registers one case, `claude plugin test (<the folder's own name>)`, that runs `claude plugin test <folder>` there through the kit's program starter (a `claude.cmd` on Windows too).
   - It passes when the tool exits 0, and fails on any other end, its message holding how it ended, each `(fail) <name>` test and the tool's output.
   - With no `claude` on the PATH it is skipped, `no claude binary on PATH`; a `claude` that is found (any file or link on the PATH named `claude`, or on Windows also `claude` with a `PATHEXT` ending, runnable or not, a link to nothing included) but does not start fails it, `claude did not start: <message>`; `--filter` and paths treat it as any case.
-  - Its deadline is the run's suite deadline (`TEST_DEADLINE`, else `SUITE_DEADLINE`), since it holds the whole tool run; the tool is ended 20 seconds before it (at half of it when that is less), failing the case with its output.
+  - Its timeout is the file's `suiteTimeout`, else `WORKKIT_SUITE_TIMEOUT`, else `SUITE_TIMEOUT`, since it holds the whole tool run; the tool is ended 20000 ms before it (at half of it when that is less), failing the case with `timed out after <n>ms` and its output.
   - A folder that does not exist throws `modCase: no folder <folder>` at the call, failing the suite.
-- Checks and waits: none of the library's own. A suite takes `assert` from `node:assert/strict` and waits with `t.waitFor` on its case's or hook's context, a positive wait passing `timeout: SPAWN_DEADLINE`; a check's message names what is checked, and Node prints its diff under it.
+- Checks and waits: none of the library's own. A suite takes `assert` from `node:assert/strict` and waits with `t.waitFor` on its case's or hook's context, a positive wait passing `timeout: SPAWN_TIMEOUT`; a check's message names what is checked, and Node prints its diff under it.
   - `waitTimedOut(err)`: true when a `t.waitFor` rejection timed out on an assertion (its `cause` is Node's `AssertionError`). A negative wait passes it as the validation, `await assert.rejects(t.waitFor(() => assert.ok(seen()), { interval: 1, timeout: 300 }), waitTimedOut, 'nothing came')`, so a condition that threw anything else fails the case.
 - Cases that run inside an app (a page, a service worker, an Electron process), each reporting one event line, `EVENT_PREFIX` (`__WORKKIT_TEST__`) then a JSON `{ id, name, status, durationMs, reason?, error?, value? }`:
   - `eventLine(event)`: the line, never broken across two. It reads nothing outside its own body, so `eventLine.toString()` runs in any realm: the whole app side the kit ships, with no check for the app.
   - `parseEventLine(line)`: the event, `null` for an ordinary line, a throw `not a valid event line: <line>` for a prefixed line that is no event.
-  - `appCases(cases, drive, { timeout })`: one case per `{ id, name, check? }`, settled by its line, plus a last case, `app session`, failing on an unknown id, a second report, a bad line or a rejected `drive`.
+  - `appCases(cases, drive, { timeout })`: one case per `{ id, name, check? }`, settled by its line, plus a last case, `app session`, failing on an unknown id, a second report, a bad line or a rejected `drive`. Any option but `timeout` throws at the call, `appCases() takes timeout, not <name>`.
     - `check(value)` runs in Node on the JSON `value` the case's `passed` line carries, awaited, so Node's `assert` and its diff are the failure; a `check` with no `value`, or a `value` with no `check`, fails the case.
     - `drive(onLine)`, called once when the first of its cases a run selects starts, starts the program and hands over each line it prints (Node's `readline` reads a child's); a case with no line fails when it settles.
   - The launch of a browser or Electron stays in the framework that needs it: [docs/tests.md](https://github.com/itw-creative-works/workkit/blob/main/docs/tests.md), § Cases that run inside an app.

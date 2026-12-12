@@ -131,11 +131,11 @@ describe('workkit: a kit under a folder whose name holds an apostrophe', () => {
 describe('workkit: the caller\'s environment and its reader', () => {
   const NO_LOG = /^· log: no hooks log at (.+) yet; the first hook fire writes it\n$/;
 
-  test('QUIET=1 in the caller\'s environment does not quiet the command: its skip line still prints', () => {
+  test('WORKKIT_QUIET=1 in the caller\'s environment does not quiet the command: its skip line still prints', () => {
     const world = mkWorld();
     const plain = runCli(world, ['log']);
-    const quieted = runCli(world, ['log'], { env: { QUIET: '1' } });
-    for (const [what, res] of [['plain', plain], ['QUIET=1', quieted]]) {
+    const quieted = runCli(world, ['log'], { env: { WORKKIT_QUIET: '1' } });
+    for (const [what, res] of [['plain', plain], ['WORKKIT_QUIET=1', quieted]]) {
       assert.strictEqual(res.code, 0, `${what}: exit 0, got: ${res.said}`);
       const named = res.out.match(NO_LOG);
       assert.notStrictEqual(named, null, `${what}: the skip line, got: ${JSON.stringify(res.out)}`);

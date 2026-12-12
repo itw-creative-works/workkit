@@ -42,9 +42,9 @@ interface AppEvent {
 }
 
 export declare const WORKKIT_DIR: string;
-export declare const SPAWN_DEADLINE: number;
-export declare const CASE_DEADLINE: number;
-export declare const SUITE_DEADLINE: number;
+export declare const SPAWN_TIMEOUT: number;
+export declare const CASE_TIMEOUT: number;
+export declare const SUITE_TIMEOUT: number;
 export declare const PIPE_GRACE_MS: number;
 export declare const POOL: number;
 export declare const CASE_INDENT: string;
@@ -70,12 +70,12 @@ export declare function indentWriter<R>(write: (text: string, ...rest: any[]) =>
 export declare function run(
   cmd: string,
   args: string[],
-  opts?: { cwd?: string; env?: Env; input?: string; deadline?: number },
+  opts?: { cwd?: string; env?: Env; input?: string; timeout?: number },
 ): RunResult;
 export declare function start(
   cmd: string,
   args: string[],
-  opts?: { cwd?: string; env?: Env; input?: string; stdin?: 'open'; deadline?: number; detached?: boolean },
+  opts?: { cwd?: string; env?: Env; input?: string; stdin?: 'open'; timeout?: number; detached?: boolean },
 ): Started;
 export declare function endTree(
   pid: number,
@@ -100,3 +100,4 @@ export declare function toolCase(
   args?: string[],
   options?: { cwd?: string; env?: Env; skip?: string | false },
 ): void;
+export declare function suiteTimeout(ms: number): void;

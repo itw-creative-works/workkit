@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { mkTmp, start, SPAWN_DEADLINE } = require('./harness');
+const { mkTmp, start, SPAWN_TIMEOUT } = require('./harness');
 const {
   spawnSync, homeEnv, stubToolJs, joinPath,
 } = require('./platform');
@@ -21,11 +21,11 @@ const RUNNER = path.join(CORE_TEST, 'run.js');
 const HARNESS = path.join(CORE_TEST, 'lib', 'harness.js');
 
 /** A suite on the door, its checks Node's own, its top level `inner`. */
-const SUITE = (inner) => `const assert = require('node:assert/strict');\nconst { describe, test, SPAWN_DEADLINE } = require(${JSON.stringify(HARNESS)});\n${inner}\n`;
+const SUITE = (inner) => `const assert = require('node:assert/strict');\nconst { describe, test, SPAWN_TIMEOUT } = require(${JSON.stringify(HARNESS)});\n${inner}\n`;
 
 // Fixture-side helpers for suites that meet across processes: the fixture
 // root, Node's promise sleep, a marker file, and whether another suite's marker
-// is there, for a case to wait on with its own `t.waitFor` up to the shared deadline.
+// is there, for a case to wait on with its own `t.waitFor` up to the shared timeout.
 const MEET = `
 const fs = require('fs');
 const path = require('path');
@@ -46,7 +46,7 @@ const seen = (name) => fs.existsSync(path.join(root, name));
  */
 const meetCase = (me, other, prefix = '') => `test('${me} meets ${other}', async (t) => {
   mark('${prefix}${me}-ready');
-  await t.waitFor(() => assert.ok(seen('${prefix}${other}-ready'), '${other} never ran alongside ${me}'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('${prefix}${other}-ready'), '${other} never ran alongside ${me}'), { timeout: SPAWN_TIMEOUT });
 });`;
 
 // How long a stamped suite watches inside its span, the short bound of its negative wait.
@@ -98,7 +98,7 @@ const runEnv = (home, extra) => {
  * `write(files)` writes each path from the root (a string as text, anything else as JSON);
  * `read(rel)` is a file's text or null; `run(args, { cwd, env, bins })` runs the
  * runner in the root (or `cwd` under it), each of `bins` first on PATH, to its end;
- * `start` with the same arguments, and a `deadline` for the door's `start`, leaves it running.
+ * `start` with the same arguments, and a `timeout` for the door's `start`, leaves it running.
  */
 const mkWorld = ({ git = true } = {}) => {
   const root = mkTmp('runner-world-');
@@ -120,11 +120,11 @@ const mkWorld = ({ git = true } = {}) => {
     env: runEnv(home, { PATH: joinPath(...bins, process.env.PATH), ...env }),
   });
   const run = (args = [], opts = {}) => {
-    const res = spawnSync(process.execPath, [RUNNER, ...args], { ...optsOf(opts), encoding: 'utf8', timeout: SPAWN_DEADLINE });
+    const res = spawnSync(process.execPath, [RUNNER, ...args], { ...optsOf(opts), encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     return { code: res.status, output: `${res.stdout || ''}${res.stderr || ''}`, stderr: res.stderr || '' };
   };
   // The runner left running, as the door's `start` hands it back.
-  const startRun = (args = [], opts = {}) => start(process.execPath, [RUNNER, ...args], { ...optsOf(opts), deadline: opts.deadline });
+  const startRun = (args = [], opts = {}) => start(process.execPath, [RUNNER, ...args], { ...optsOf(opts), timeout: opts.timeout });
   return {
     root, home, write, read, run, start: startRun,
   };

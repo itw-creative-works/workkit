@@ -166,7 +166,7 @@ describe('workkit doctor on each system: workkit.cmd and the PATH line', () => {
     const world = mkWorld();
     const env = { ...signInEnv(world, { node: false }), ...npmrcEnv(world) };
     machineLinks(world, { kit: { platform: 'darwin' }, env });
-    const res = doctorOn(world, platform, { env: { ...env, WK_LOG_STDERR: '1' } });
+    const res = doctorOn(world, platform, { env: { ...env, WORKKIT_LOG_STDERR: '1' } });
     cleanup(world.root);
     return { world, res, lines: lines(res.err) };
   };

@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, onPath } = require('../lib/run');
 const { repoRoot, gitIn } = require('../lib/git');
+const { isCoreFile } = require('../lib/repo');
 const {
   signalCode, exitOf, startFailed, notRunnable, END_SIGNALS,
 } = require('../lib/detach');
@@ -287,7 +288,7 @@ const judge = async (job, place, { cmd, paths }) => {
     // The copy's command gets its own empty Claude home (why: proofClaudeHome).
     const claudeHome = proofClaudeHome(job.tmp);
     if (claudeHome === null) fail(`could not make a Claude home in ${spelled(job.tmp)}`);
-    env.WORKFLOW_CLAUDE_HOME = claudeHome;
+    env.WORKKIT_CLAUDE_HOME = claudeHome;
     // An npm in the copy runs its script with plain sh, as in `workkit prove`, so it
     // needs no wrapper behind that Claude home and writes no record of its own. No sh
     // on PATH leaves the caller's value: the command may not be npm at all.
@@ -314,7 +315,10 @@ const judge = async (job, place, { cmd, paths }) => {
   // live mode the repo root.
   const top = job.live ? job.root : `${job.tmp}/copy`;
   const marker = job.live ? `${forward(job.root)}/` : `/${path.basename(path.dirname(job.tmp))}/${path.basename(job.tmp)}/copy/`;
-  const stopped = loadFailures(ran).find((failure) => loadStops(marker, job.tmp, top, job.named, failure));
+  // With no summary, a module workkit-core's own file could not load means the
+  // runner never started, so no test ran, even when that module is a named path.
+  const stopped = loadFailures(ran).find((failure) => (summary === null && isCoreFile(failure.from))
+    || loadStops(marker, job.tmp, top, job.named, failure));
   if (stopped) fail(`not runnable: a module failed to load: ${stopped.spec}`);
   if (summary?.failed === 0) fail('not runnable: no test failed; the command stopped another way');
   verdict('red');

@@ -12,7 +12,7 @@ const start = ($: any, agentType: string, cwd = REPO) => $.classic.SubagentStart
 describe('classic.SubagentStart: manager:addon', () => {
   test('workkit:verifier with an add-on gets the header and the text', async ($, on) => {
     const file = '/w/wh/agents/verifier.md'
-    mkWorld(on, { env: { WORKFLOW_HOME: '/w/wh' }, files: { [file]: 'Always check the Windows lane.\nSecond line.\n' } })
+    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { [file]: 'Always check the Windows lane.\nSecond line.\n' } })
     const r = await start($, 'workkit:verifier')
     const [header, ...body] = contextOf(r).split('\n')
     expect(header).toBe(`Personal add-on for workkit:verifier (from ${file}):`)
@@ -20,32 +20,32 @@ describe('classic.SubagentStart: manager:addon', () => {
   })
 
   test("each agent reads its own file, not a sibling's", async ($, on) => {
-    mkWorld(on, { env: { WORKFLOW_HOME: '/w/wh' }, files: { '/w/wh/agents/verifier.md': 'verifier only', '/w/wh/agents/scout.md': 'scout only' } })
+    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { '/w/wh/agents/verifier.md': 'verifier only', '/w/wh/agents/scout.md': 'scout only' } })
     const ctx = contextOf(await start($, 'workkit:scout'))
     expect(ctx).toContain('scout only')
     expect(ctx).not.toContain('verifier only')
   })
 
-  test('with no WORKFLOW_HOME the add-on is read from ~/.workkit', async ($, on) => {
+  test('with no WORKKIT_USER_DIR the add-on is read from ~/.workkit', async ($, on) => {
     mkWorld(on, { files: { [`${HOME}/.workkit/agents/worker.md`]: 'from the default home' } })
     expect(contextOf(await start($, 'workkit:worker'))).toContain('from the default home')
   })
 
   test('no add-on file: exit 0, no output', async ($, on) => {
-    mkWorld(on, { env: { WORKFLOW_HOME: '/w/wh' }, files: { '/w/wh/agents/other.md': 'x' } })
+    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { '/w/wh/agents/other.md': 'x' } })
     expect(contextOf(await start($, 'workkit:verifier'))).toBe('')
   })
 
   for (const type of ['Explore', 'verifier', 'other-plugin:verifier']) {
     test(`agent_type ${type} gets nothing, even with a matching file`, async ($, on) => {
-      mkWorld(on, { env: { WORKFLOW_HOME: '/w/wh' }, files: { '/w/wh/agents/verifier.md': 'must not leak' } })
+      mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { '/w/wh/agents/verifier.md': 'must not leak' } })
       expect(contextOf(await start($, type))).toBe('')
     })
   }
 
   test('an unreadable add-on exits non-zero naming the file: the agent runs as shipped', async ($, on) => {
     const file = '/w/wh/agents/verifier.md'
-    mkWorld(on, { env: { WORKFLOW_HOME: '/w/wh' }, files: { [file]: 'locked away' }, unreadable: [file] })
+    mkWorld(on, { env: { WORKKIT_USER_DIR: '/w/wh' }, files: { [file]: 'locked away' }, unreadable: [file] })
     const r = await start($, 'workkit:verifier')
     expect(contextOf(r)).not.toContain('locked away')
     expect(r.block).toBeUndefined()
@@ -64,7 +64,7 @@ describe('classic.SubagentStart: manager:addon', () => {
 // The repo's committed .workkit/agents/<name>.md, tried before the machine's agents/<name>.md.
 const REPO_ADDON = `${REPO}/.workkit/agents/verifier.md`
 const MACHINE_ADDON = '/w/wh/agents/verifier.md'
-const WH = { WORKFLOW_HOME: '/w/wh' }
+const WH = { WORKKIT_USER_DIR: '/w/wh' }
 
 describe('classic.SubagentStart: manager:addon, the repo layer', () => {
   test("a repo add-on and a machine add-on: the repo file's text under its header, none of the machine's", async ($, on) => {
@@ -116,7 +116,7 @@ describe('classic.SubagentStart: manager:addon, the repo layer', () => {
   test('a repo that is not a yes: no add-on from either layer, and the fire logs stood-down', async ($, on) => {
     const w = mkWorld(on, { env: WH, repos: { [REPO]: OPTED_OUT }, files: { [REPO_ADDON]: 'repo text\n', [MACHINE_ADDON]: 'machine text\n' } })
     expect(contextOf(await start($, 'workkit:verifier'))).toBe('')
-    expect(hooksLog(w, WH.WORKFLOW_HOME).filter((l: any) => l.hook === 'manager:addon').map((l: any) => l.verdict)).toEqual(['stood-down'])
+    expect(hooksLog(w, WH.WORKKIT_USER_DIR).filter((l: any) => l.hook === 'manager:addon').map((l: any) => l.verdict)).toEqual(['stood-down'])
   })
 })
 

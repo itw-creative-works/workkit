@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { mkRepo } = require('../lib/git-repo');
 const { treeHash } = require('../lib/suite-record');
@@ -74,7 +74,7 @@ describe('tree-hash.js: the working tree', () => {
     const added = Math.floor(Date.now() / 1000);
     w.write('a.js', 'two\n');
     // Past the index's second, so a copy stamped now would trust the stale stat.
-    await t.waitFor(() => assert.ok(Math.floor(Date.now() / 1000) > added, 'the clock passed the index\'s second'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(Math.floor(Date.now() / 1000) > added, 'the clock passed the index\'s second'), { timeout: SPAWN_TIMEOUT });
     const now = idOf(w, [w.repo]);
     assert.strictEqual(now, treeHash(w.repo), 'the edited content, the tests\' treeHash of the edit');
     assert.notStrictEqual(now, gitIn(w, ['write-tree']), 'never the tree the index\'s stale stat holds');

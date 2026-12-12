@@ -31,10 +31,10 @@
 - A world is built once per process through `seeded()` and copied per case.
 - A scratch folder comes from `mkTmp()`.
 - No fixed path, port or sleep, so the suite never needs the serial tail.
-- A wait bound is the runner's shared deadline, or a short bound for a negative case.
-  - The shared deadline is `SPAWN_DEADLINE`: the `timeout` a positive `t.waitFor` passes, and the default `deadline` of `run` and `start`.
-  - A short bound is the `timeout` a negative `t.waitFor` passes beside `interval: 1` (a costly check, a larger one), or a `deadline` given to `run` or `start` (the two forms: § Node's own tools first).
-  - A case's own limit is `CASE_DEADLINE`, the door's default; a `timeout: <n>` it states is a literal bound like any other.
+- A wait bound is the runner's shared timeout, or a short bound for a negative case.
+  - The shared timeout is `SPAWN_TIMEOUT`: the `timeout` a positive `t.waitFor` passes, and the default `timeout` of `run` and `start`.
+  - A short bound is the `timeout` a negative `t.waitFor` passes beside `interval: 1` (a costly check, a larger one), or a `timeout` given to `run` or `start` (the two forms: § Node's own tools first).
+  - A case's own limit is `CASE_TIMEOUT`, the door's default; a `timeout: <n>` it states is a literal bound like any other.
   - `safety:test-bar` names a literal bound on write, and a negative wait with no `interval`.
     - A literal inside quoted text (a fixture's or a child program's) is excepted.
 - A timing case asserts order, never a measured duration.
@@ -53,7 +53,7 @@
   - So a constant written between two cases is evaluated before the first case.
   - Setup that must run between cases lives in a hook or in the case that needs it.
 - A resource a case opens (a server, a watcher, a child that stays) is closed in `t.after` or an `after` hook, never after the assertions.
-  - A failed assertion throws, so a close below it never runs, and a suite whose own process stays alive waits out its deadline.
+  - A failed assertion throws, so a close below it never runs, and a suite whose own process stays alive waits out its timeout.
 - Each suite file runs in its own process, as many at once as the run's pool width: `--pool=<n>` (§ The kit's runner), else the machine's cores less one.
   - Its output prints whole, in sorted order, so two suites never interleave.
   - A package whose suite files share one service (an emulator, a seeded store) sets the width in its own `test` script, `"test": "workkit test --pool=1"`, and renames no file.
@@ -72,7 +72,7 @@
   - The home suites start `workflow/home.js` with the running Node too: `inHome(world, [verb, ...args])` in `test/scripts/home/helpers.js` runs one verb from the world's root, the caller's voice at its defaults, and answers `{ code, out, err }`; its `seeded(world)` clones the home and seeds the runner, its code the seed's.
   - The tower start suites start `tower/start.js` through `test/tower/start/helpers.js`, which guards each start (`guarded(env)`), so a starter that ignored its seams reaches neither the real app nor the live tower's API port and home:
     - a guard folder first on its `PATH`, of `npm` and `omega` stand-ins (`stubToolJs`) that say `the suite reached the real <name>` on stderr and exit 1;
-    - a scratch home (`HOME`, `USERPROFILE`, `WORKFLOW_HOME`) and a `TOWER_PORT` free a moment before.
+    - a scratch home (`HOME`, `USERPROFILE`, `WORKKIT_USER_DIR`) and a `WORKKIT_TOWER_API_PORT` free a moment before.
   - A run: line meant for Linux runs under `MSYS2_ARG_CONV_EXCL=*`, so Git Bash rewrites no argument that looks like a path (`/workkit/`).
 - A stand-in a case puts on a PATH is a Node program, built by `stubToolJs`, the one builder (`AGENTS.md` § Tests), so it needs no compiler on Windows, where a `<name>.cmd` beside it lets cmd.exe (npm's script shell there) start it too.
   - A case that takes one away calls `removeStubTool(dir, name)`, which removes every file the builder wrote for it.
@@ -96,8 +96,12 @@
   - whether a pid still runs: no kit code file outside `test/` but `workflow/lib/proc-state.js` asks one pid a zero signal, through `process.kill` or a bare `kill`, a call around the pid, a trailing comma or a comment included, so every caller, workkit-core's `alive` included, reads through `pidAlive` (a group's zero signal, `-pid`, is another question);
   - a path from a root with `/`: no code file, the suites included, but `workflow/lib/platform.js` (`relSlashed`) and workkit-core's twin `suiteName` joins a path's parts with `/` by hand, split on the separator (`path.sep`, `SEP`, `'\\'`) and joined with `/` or `path.posix.sep`, or the separator replaced (`replaceAll`); a `\` replaced in a typed path is another job;
   - a last case runs each check over the spellings it must catch and the ones it must pass, so a check's own reach is tested.
+- `test/scripts/env-names.test.js` reads the same text for environment names: each name a tracked file reads or sets (but in `CHANGELOG.md`, `_attic/` and `node_modules/`) is `WORKKIT_<stem>` or on its `FOREIGN` list, else it fails with `<file>:<line>: <name> is not WORKKIT_-prefixed and not a foreign name`.
+  - `envNamesIn(text, file)` in `test/lib/env-names.js` answers one file's names as `{ line, name }`, so a case feeds it a fixture.
+  - An old name on its `RETIRED` list passes only in a file under `test/`, where a case sets it to prove it is read nowhere.
+- `test/lib/ms-values.js` is the one table of millisecond values accepted and refused: the `msOf` cases and workkit-core's `WORKKIT_SUITE_TIMEOUT` cases both run it, so the two copies of the rule agree.
 - `test/scripts/lib-temp.test.js` runs `leftTemps` on a scratch folder: a live pid's temp kept, a finished child's (`finishedPid()`) listed, pid 0 and one past the largest pid listed, any other name ignored, the list in name order.
-- The shell-list and one-home suites and `test/scripts/run-home.test.js` read the tree through one listing: `treeFiles()` in `test/lib/tree-files.js`, every file git tracks or would add, by its path from the kit root with `/`.
+- The shell-list, one-home and env-names suites and `test/scripts/run-home.test.js` read the tree through one listing: `treeFiles()` in `test/lib/tree-files.js`, every file git tracks or would add, by its path from the kit root with `/`.
   - It also holds the answer-module rule above: it follows each `*-answers.js` file's requires, and those of the files they reach, failing with the chain one that reaches a file it must not load or a require it cannot follow; and it fails a stand-in whose `answer.module` is named any other way.
 - Every scratch folder comes through one seam (`mkTmp()`), which removes them all when the process exits.
 - A suite or a case that cannot run here states a `skip` value, its reason, and the run lists every skip after the totals.
@@ -117,8 +121,8 @@
       - `runJob(dir, script, { lock, root })` is the job the script shell hands `run`: `node -e <script>`, its log in `<dir>`, its lock there unless `lock` names one, `root` null unless given.
       - `runUnder(job, { env, before, launch })` runs it to its end in a node of its own and answers `{ res, answers }`: the harness run's result (its status the `rc`, its output the run's) and what `run` resolved, null when the call ended first. `before` is source run once `runs.js` is loaded, `launch` a launch seam's source.
       - `startRun(job, { env, before, launch, detached })` is `runUnder` started without waiting: the harness start handle, its pid the call's, plus `answers()`, null until `run` resolved.
-    - A spin of `workflow/lib/spin.js` driven in a node of its own: `driveSpin(t, mode, { env, frames, terminal })` in `test/lib/spin-call.js` spins around a real child that holds until the case releases it, so a case sees the frames while the call runs; `terminal` is a file a logged command's terminal device stands in for (`WK_COMMAND_TERMINAL` names it), the frames watched there.
-      - `drivePoll(t, key, { env, frames, counts })` drives the poll of `workflow/lib/flows.js` the same way, the key typed once its countdown drew; `framesIn`, `secondsOf` and `spinArgs` read and start them.
+    - A spin of `workflow/lib/spin.js` driven in a node of its own: `driveSpin(t, mode, { env, frames, terminal })` in `test/lib/spin-call.js` spins around a real child that holds until the case releases it, so a case sees the frames while the call runs; `terminal` is a file a logged command's terminal device stands in for (`WORKKIT_COMMAND_TERMINAL` names it), the frames watched there.
+      - `drivePoll(t, key, { env, frames, counts, terminal, interval })` drives the poll of `workflow/lib/flows.js` the same way, `interval` the ms between its checks, the key typed once its countdown drew; `framesIn`, `secondsOf` and `spinArgs` read and start them.
     - A line of `workflow/lib/voice.js` spoken in a node of its own: `speak(lines, vars)` in `test/lib/speak.js` runs the lines after `const v = require(voice.js)` under a scratch home, color off unless `vars` say otherwise, and asserts the node ended clean; `voice-titles`, `lib-log`, `twins` and the heal's `healing` suite share it.
     - The streams a terminal question of `workflow/lib/flows.js` is handed in place of the process's own: `ioOf(input, { tty, open })` in `test/lib/io-streams.js`, a stdin holding the input and a stderr that keeps what it was told (`said()`).
     - A stdin that reaches a started program slowly: `feedSlowly(t, started, { head, tail, what })` in `test/lib/slow-pipe.js` writes the head, sees the program still waiting under a short negative `t.waitFor`, writes the tail, and asserts the program ended with exit 0 and no stack; the `issue-verbs` and `ship-commit` suites share it.
@@ -144,7 +148,7 @@
     - A suite process that exits or is killed, with the code or signal and its last output.
     - A suite process that exits before its cases are reported (a `process.exit(0)` partway through): `exited with code 0 without a result; last output: ...`, the cases already counted kept.
     - A suite that exits with its output held open by a process it started, and no result of its own.
-    - The suite deadline: `timed out after <n>s without a result; last output: ...`.
+    - The suite timeout: `timed out after <n>ms without a result; last output: ...`.
   - `empty <suite>`, `registered no test`: a file that registered no case, so it proves nothing.
     - So is a suite whose process exits before Node reports any case (a first case calling `process.exit(0)`): it sends the events of a file with none, and still fails the run.
   - A suite in the old shape (a runner function it exports) fails as `load` or `empty` and counts no pass.
@@ -167,7 +171,7 @@
   - A `before` or `after` inside a `describe` gets a suite context, which has no `waitFor`, so its wait moves to a `beforeEach`, an `afterEach`, the case, or a top-level hook.
   - It looks again until the condition returns without throwing, so the condition asserts: one that only answers true or false resolves at its first look.
   - Past its `timeout` it rejects with `waitFor() timed out`, the last look's error its `cause`.
-  - Positive: `await t.waitFor(() => assert.ok(<check>, <why>), { timeout: SPAWN_DEADLINE })`, since Node's default `timeout`, 1000 ms, is too short for a loaded pool.
+  - Positive: `await t.waitFor(() => assert.ok(<check>, <why>), { timeout: SPAWN_TIMEOUT })`, since Node's default `timeout`, 1000 ms, is too short for a loaded pool.
   - Negative: `await assert.rejects(t.waitFor(() => assert.ok(<check>), { interval: 1, timeout: <short> }), waitTimedOut, <why>)`; the door's `waitTimedOut(err)` is true when the last look's error, the rejection's `cause`, is Node's `AssertionError`, so a condition that threw for any other reason fails the case and a broken check is never a quiet pass.
     - Why `interval: 1`: Node looks at the start and then once per `interval`, and the bound ends the wait with no last look, so on the default 50 ms a bound of 50 looks once and any bound leaves its last 50 ms unseen; `interval: 1` makes the bound the window the wait watches.
     - A negative wait whose check is costly passes a larger `interval`, to cut the load, and a `timeout` well above it: Node waits `interval` after each check ends, so at `interval: 1` the checks run back to back.
@@ -180,19 +184,20 @@
 | The door keeps | Why Node has no twin |
 |---|---|
 | `describe`, `beforeEach`, `afterEach`, `mock` | Node's own, passed on untouched |
-| `test`, `it` | Node's, wrapped only to give a case that states none `CASE_DEADLINE`: under `node <file>` Node gives none, and `run({ timeout })` and `--test-timeout` bound the whole file, not each case |
+| `test`, `it` | Node's, wrapped only to give a case that states none `CASE_TIMEOUT`: under `node <file>` Node gives none, and `run({ timeout })` and `--test-timeout` bound the whole file, not each case |
 | `before`, `after` | Node's, held in order: under a filter that leaves no case Node runs a top-level `after` before a `before` has settled |
 | `needs`, `noDisplay` | skip values: Node's `skip` option takes them, but Node has no PATH or display lookup |
 | `alive`, `groupLives`, `readPid`, `pidIn` | Node's `process.kill(pid, 0)` reads a process that ended and was never collected as alive; Node reads no pid file and no process group |
 | `waitTimedOut` | `t.waitFor` rejects with a plain `Error`, its kind only in its `cause`; Node has no check that a wait timed out on its assertion |
-| `run`, `start`, `endTree`, `endGroup` | `child_process` bounds a sync call only: no deadline on a started child, no INT, TERM, KILL ladder, no group or tree end, no Windows launch of a bare name or a `.cmd` |
+| `run`, `start`, `endTree`, `endGroup` | `child_process` bounds a sync call only: no timeout on a started child, no INT, TERM, KILL ladder, no group or tree end, no Windows launch of a bare name or a `.cmd` |
 | `mkTmp` | `fs.mkdtempSync` removes nothing at exit; `fs.mkdtempDisposableSync` is Node 24.4 and later, above the floor |
 | `seeded` | no world built once and copied per case |
 | `findSuites`, `suiteName`, `POOL` | the runner's own discovery and width: Node's globs have no git-ignore or nested-package rule |
 | `indentRest`, `indentWriter`, `CASE_INDENT` | the runner's block layout; a case's own note stays Node's `t.diagnostic()` |
 | `eventLine`, `parseEventLine`, `EVENT_PREFIX`, `appCases` | no channel for a case run inside an app |
 | `toolCase`, `modCase` | no other tool's run as one case |
-| `SPAWN_DEADLINE`, `CASE_DEADLINE`, `SUITE_DEADLINE`, `PIPE_GRACE_MS`, `WORKKIT_DIR` | the kit's own values; `SPAWN_DEADLINE` is the `timeout` a positive `t.waitFor` passes |
+| `suiteTimeout` | a file's own timeout, stated in the file: Node's `run({ timeout })` and `--test-timeout` bound a file only from outside it, and a top-level `describe` timeout bounds its cases, never the file's process |
+| `SPAWN_TIMEOUT`, `CASE_TIMEOUT`, `SUITE_TIMEOUT`, `PIPE_GRACE_MS`, `WORKKIT_DIR` | the kit's own values; `SPAWN_TIMEOUT` is the `timeout` a positive `t.waitFor` passes |
 
 ### The kit's runner
 
@@ -202,16 +207,19 @@
   - `test/run.js`;
   - `test/tools.js` (the `tools` verb);
   - its library in `test/lib/`:
-    - `harness.js`, `cases.js`, `hook-order.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`, `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-deadline.js`, `on-path.js`;
+    - `harness.js`, `cases.js`, `hook-order.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`, `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-timeout.js`, `door-calls.js`, `options.js`, `on-path.js`;
     - and `held-output.js` and `stdout-guard.js`, the second loaded for its effect alone, by `harness.js` first and by the runner's preload in each suite process: under Node's runner a child the suite starts gets the suite's stderr where it would get its stdout (below);
     - `hook-order.js` is the door's `before` and `after`, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
     - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too); `suite-path.js` reads a suite path, the narrowing rule below among its reads, and the runner's two flags, `--filter` and `--pool`, through one reader, `readFlag`;
-    - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `suite-deadline.js` reads the suite deadline a run holds, for the runner and that host case; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
+    - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
+    - `suite-timeout.js` is the run's timeout and the door's `suiteTimeout`, for the runner and that host case: the value rule, its line and the order (a file's own, then `WORKKIT_SUITE_TIMEOUT`, then `SUITE_TIMEOUT`);
+    - `door-calls.js` is the shared reader of a door call in a suite's text (`literalCalls`), for `workkit tools`' `needs(` and the runner's `suiteTimeout(`;
+    - `options.js` is the one check of a door call's options object (`checkOptions`), for `run`, `start`, `toolCase` and `appCases`;
     - `held-output.js` holds a suite worker's or a workspace package's two streams in one buffer, in arrival order, and closes them one grace after its exit;
     - `workspace-packages.js` reads a monorepo root's workspace packages and runs one package's `npm test`;
     - `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` is `alive`, the kit's `pidAlive` of `workflow/lib/proc-state.js` handed the starter of `workkit-core/run`, so the kit and the package keep one rule for a live pid, and reads through the same file whether every member of a group ended and waits uncollected, for `groupLives`;
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
-  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `events.js`, `app-cases.js` and `mods.js`, and `toolCase` of `tool-case.js`;
+  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `events.js`, `app-cases.js` and `mods.js`, `toolCase` of `tool-case.js`, and `suiteTimeout` of `suite-timeout.js`;
     - each export, with why Node has no twin, is listed in § Node's own tools first;
     - its types, `test/index.d.ts`, which `exports["./test"]` names and the package ships: every value the door exports, and no other, and no type. The case functions keep Node's own types (`node:test`, so a type-check needs `@types/node`, 22 or later, the package's Node floor), and each kit helper is typed from its JSDoc;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
@@ -221,7 +229,7 @@
 - It is ES, and a CommonJS suite `require()`s it alike.
 - Its README (`packages/core/README.md`) lists the exports.
 - The door, `workkit-core/test`, hands out Node's own `describe`, `beforeEach`, `afterEach` and `mock`, untouched, and `before` and `after` in hook order (`hook-order.js`, the hook rule under `--filter` below).
-  - Its `test` and `it` are Node's behind one thin wrap: a case that states no `timeout` gets `CASE_DEADLINE`, 120000 ms.
+  - Its `test` and `it` are Node's behind one thin wrap: a case that states no `timeout` gets `CASE_TIMEOUT`, 120000 ms.
   - The wrap carries every property Node's word carries (`skip`, `todo`, `only`, `mock` and the rest), each Node's own but `before` and `after`, the door's.
   - Its limits: a case marked `.only` or `.todo`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
   - Under `node <file>`, Node's own reporter names the wrap's file as a case's location; the kit runner's failure frame names the suite's line.
@@ -258,7 +266,7 @@
 - `start()`'s child has its stdin ignored; with `input` the text is written to it, then it is closed.
   - With `stdin: 'open'` it is a pipe `start` never ends: `input`, if given, is written first, and the caller writes and ends it through `child.stdin`.
   - A closed pipe (EPIPE, EOF) is ignored, as it is for `input`; any other stream error fails `done`.
-  - Node closes it once the child is gone, so `start` adds no close of its own. `end()` and the deadline end the process, and close no stream first.
+  - Node closes it once the child is gone, so `start` adds no close of its own. `end()` and the timeout end the process, and close no stream first.
   - Any other `stdin` value throws at the call, naming `stdin`, so a misspelt one never starts a child with no stdin.
 - `start()`'s `end(signal)` climbs the kit's ladder (`endRun` in `workflow/lib/run-lock.js`): `SIGINT` then `SIGTERM` then `SIGKILL`.
   - It starts from the rung named, and the rungs are 1.5 s apart.
@@ -338,21 +346,20 @@
   - Any other value (`0`, `-1`, `1.5`, `two`, `+2`) exits 1 with `--pool must be a whole number, 1 or more, got <value>`, before any suite and any package starts.
   - A package sets its width in its own `test` script, `"test": "workkit test --pool=1"`, one line that works the same on a Mac and on Windows. No environment variable, settings key or `package.json` key sets it.
     - A typed width never overrides the script's: npm appends a typed `--pool=4` to a script carrying `--pool=1`, so `npm test -- --pool=4` there, and the `workkit test --pool=4` that reaches it, exit 1 with `--pool is given once` before any suite runs. To try another width, edit the script.
-  - The serial tail runs one at a time after the wave, whatever the width, and each file still runs in its own worker, with its deadline, its block printed whole in sorted order.
+  - The serial tail runs one at a time after the wave, whatever the width, and each file still runs in its own worker, with its timeout, its block printed whole in sorted order.
   - From a monorepo root it sets the width of the root's own wave and of its package pool (below). A root never hands it to a package: each package's width is the one its own `test` script sets.
     - So a root pooling 4 packages, each on the default width, can run up to 4 times `POOL` suite workers at once; a package that needs fewer sets its own `--pool`.
   - A `--pool` run leaves no case out, so a green one records as any other run does. Typed after `--` at the repo root it is no bare root run: it writes the package record, as every argument npm appends does (`docs/project-state.md` § The proof).
-- Each suite file has a deadline, `SUITE_DEADLINE` (600 seconds).
-  - `TEST_DEADLINE=<seconds>` in the environment sets it for one run.
-    - A value that is no positive number, or above 2147483 (more than node's timer holds), exits 1 before any suite runs: `TEST_DEADLINE must be a positive number of seconds, got <value>`.
-  - A worker not closed when it passes, and with no result sent, has its process group ended.
+- Each suite file has a timeout, in milliseconds, most specific first: the file's own `suiteTimeout(<ms>)`, else `WORKKIT_SUITE_TIMEOUT=<ms>` in the run's environment, else `SUITE_TIMEOUT`, 600000 ms.
+  - The `suiteTimeout(<ms>)` form, the value rule, the runner's read of the call before any worker starts, and every line a bad call or value stops with: `packages/core/README.md` § The run, its timeout bullet.
+  - A worker not closed when its timeout passes, and with no result sent, has its process group ended.
     - `endGroup` climbs `end()`'s ladder over the worker's process group, so a worker on `SIGINT` or `SIGTERM` runs its exit handlers and removes its scratch folders.
     - A child the suite starts detached leads its own group, so it is the suite's own to end.
-    - Its file is one failure, `run <suite>`: `timed out after <n>s without a result; last output: ...`.
+    - Its file is one failure, `run <suite>`: `timed out after <n>ms without a result; last output: ...`, the file's own milliseconds.
     - The run goes on to the next file and exits 1.
   - Once the suite's own process exits, the worker waits one grace (`PIPE_GRACE_MS`, one second) for its output to close, then reports what it counted.
     - So a child the suite left running, still holding that output, never holds the run, and is left alive.
-  - A suite whose own process stays alive (an open server, a live timer) waits for the deadline and fails as timed out.
+  - A suite whose own process stays alive (an open server, a live timer) waits for the timeout and fails as timed out.
   - Off Windows a signal to the runner's group reaches no worker, so on `SIGINT`, `SIGTERM` or `SIGHUP` the runner ends every live worker's group the same way, then exits 128 plus the signal's number.
     - Meanwhile it prints nothing more: no block for a suite that ends while it waits, and no package or totals line.
     - A second of the three while it is ending sends `SIGKILL` at once, before anything else runs, to every group the first began to end that still lives, its worker exited or not, then exits 128 plus that second signal's number.
@@ -383,7 +390,7 @@
     - The totals add each package's counts, an exit other than 0 with no failed case counting one, and name the packages: `(12.3s, 4 suites, 3 packages)`.
     - The exit is 1 when any suite or any package failed.
   - A signal that ends the run while packages run ends every running package's process group, starts no more packages, prints no block, no row and no totals line, and exits 128 plus the signal's number.
-  - Its limit: a package's run has no deadline of its own; its suites keep theirs.
+  - Its limit: a package's run has no timeout of its own; its suites keep theirs.
 - `WORKKIT_TEST_SUMMARY=<file>` in the environment, set by `workkit proof red` for its command and by a root run for each workspace package it starts, has the run add one line to that file on every exit it makes itself; a forced end (`SIGKILL`, any signal on Windows) writes none.
   - The line is `{"passed":<n>,"failed":<n>}`, the counts the totals line prints, the packages' included; a run that stops before any suite ran writes both as 0.
     - A package whose run stops before its runner (a step of its script fails, or its script runs another runner) counts as one failed test in its root's line.
@@ -393,7 +400,7 @@
   - The runner takes it out of its environment at its start, as it does the summary file's, so a run a suite starts writes none.
 - `WORKKIT_ROOT_PACKAGE=1`, set by a root run on each workspace package's `npm test` it starts (`ROOT_PACKAGE` in `workflow/lib/expand-workspaces.js`), has the kit's script shell save no run of the package's own, since the root's saved run holds its block (`docs/project-state.md` § The model, its logs bullet).
   - The script shell takes it out of its environment at its start, so no run the package starts reads it.
-- Every suite runs on Node's own runner, its `run()` in the suite's worker. No file's text is read to pick a shape.
+- Every suite runs on Node's own runner, its `run()` in the suite's worker. No file's text is read to pick a shape; the runner reads a file's text for its `suiteTimeout` call alone.
   - Its pass, fail, skip and todo events are counted into the totals and the lists.
     - Node's own pass for the file is not a case, so a file that registered none is `empty <suite>`.
   - A test holding a failing subtest counts one failure, the subtest's; a passing one counts beside its subtests, as Node counts it.
@@ -447,12 +454,13 @@
     - Once the tool ends, passed or failed, what is left of its process group (a helper it started) is ended before the case reports.
     - On Windows that end reaches no grandchild once the tool itself has exited: `start()`'s `end()` limit (§ The kit's runner).
   - It passes when the tool exits 0.
-  - It fails on any other end, with one line saying how the tool ended (`<command> exited with code 3`, `killed by <signal>`, or `timed out after <seconds>s`), then the tool's whole output.
+  - It fails on any other end, with one line saying how the tool ended (`<command> exited with code 3`, `killed by <signal>`, or `timed out after <n>ms`), then the tool's whole output.
   - A tool that does not start fails it: `<command> did not start: <why>`. Only `modCase` skips on a missing program.
-  - Its deadline is the suite deadline the run holds (`TEST_DEADLINE`, else `SUITE_DEADLINE`), since one case holds the whole tool run.
-    - The tool is ended 20 seconds before it, or at half of it when that is less, so the case reports before the runner ends the suite.
-    - A `TEST_DEADLINE` that is no deadline throws its line at the call, failing the suite, as `modCase` does.
+  - Its timeout is the file's `suiteTimeout`, else `WORKKIT_SUITE_TIMEOUT`, else `SUITE_TIMEOUT`, since one case holds the whole tool run.
+    - The tool is ended 20000 ms before it, or at half of it when that is less, so the case reports before the runner ends the suite.
+    - A `WORKKIT_SUITE_TIMEOUT` off the rule throws its line at the call, failing the suite, as `modCase` does.
   - `options.cwd` and `options.env` go to `start`; `options.skip`, a reason or `false`, goes to the case, so a skipped case never starts the tool.
+    - Any other key throws at the call, `toolCase() takes cwd, env and skip, not <name>`, as `run` and `start` refuse theirs.
     - `noDisplay(seams)`, from the door, is that skip for a tool that opens a window: `false` on any platform but Linux, and on Linux while `DISPLAY` or `WAYLAND_DISPLAY` holds a value; else the reason, `no display to open a window in: DISPLAY and WAYLAND_DISPLAY are unset`. Its seams are the platform and the env.
       - A suite writes `toolCase('the editor host', process.execPath, [file], { skip: noDisplay() })`.
   - It is a case like any other: `--filter` and suite paths treat it as they treat every case.
@@ -467,15 +475,15 @@ toolCase('the editor host', process.execPath, [path.join(__dirname, 'run-host.js
 ### A plugin's own tests
 
 - A Claude Code plugin's tests run through `claude plugin test <folder>`, and a Node suite holds them as one case.
-- It stands on the same host case as `toolCase`: the deadline, the gap and the end's first line are one code; its case name, its skip and its `(fail)` line are its own, and its tool is not detached.
+- It stands on the same host case as `toolCase`: the timeout, the gap and the end's first line are one code; its case name, its skip and its `(fail)` line are its own, and its tool is not detached.
 - `modCase(folder)`, from the door, registers that case: `claude plugin test (<the folder's own name>)`.
   - It starts `claude plugin test <folder>` in the folder through the kit's program starter, so on Windows a `claude.cmd` starts too.
   - It passes when the tool exits 0.
   - It fails on any other end. Its message holds how the tool ended (`exited with code 3`), each test the tool named in a `(fail) <name>` line, and the tool's output.
   - With no `claude` on the PATH it is skipped: `no claude binary on PATH`. A `claude` that is found and does not start fails it, with the reason.
     - Found is any file or link on the PATH named `claude`, or on Windows also `claude` with a `PATHEXT` ending, runnable or not, a link to nothing included, so a missing `#!` program or a broken link fails it rather than skipping.
-  - Its deadline is the suite deadline the run holds (`TEST_DEADLINE`, else `SUITE_DEADLINE`), since one case holds the whole tool run.
-    - The tool is ended 20 seconds before it, or at half of it when that is less, so a tool that never ends fails the case with `timed out after <seconds>s` and its output.
+  - Its timeout is the file's `suiteTimeout`, else `WORKKIT_SUITE_TIMEOUT`, else `SUITE_TIMEOUT`, since one case holds the whole tool run.
+    - The tool is ended 20000 ms before it, or at half of it when that is less, so a tool that never ends fails the case with `timed out after <n>ms` and its output.
   - A folder that does not exist throws `modCase: no folder <folder>` at the call, failing the suite.
   - It is a case like any other: `--filter` and suite paths treat it as they treat every case.
 - A repo calls it from a host suite of its own; the kit's is `test/mods.test.js`, over the kit's root and its `test/mods/` suites:
@@ -488,7 +496,7 @@ modCase(path.join(__dirname, '..'));
 ```
 
 - The kit's `test/mods/` suites take `test`, `expect`, `describe` and `mock` from `test/lib/mod-testing.ts`, the one file importing `claude-code/testing`, whose `test(name, [options], body)` runs each case under `TEST_WAIT` (`test/lib/mod-fixtures.mjs`), never the testing kit's own 5 seconds.
-  - `test/scripts/mod-testing.test.js` fails any other file that imports `claude-code/testing`, naming each, and a `TEST_WAIT` off `SPAWN_DEADLINE`.
+  - `test/scripts/mod-testing.test.js` fails any other file that imports `claude-code/testing`, naming each, and a `TEST_WAIT` off `SPAWN_TIMEOUT`.
 
 ### Cases that run inside an app
 
@@ -515,15 +523,15 @@ modCase(path.join(__dirname, '..'));
     - A run whose `--filter` leaves out every one of them never calls it.
     - It starts the program, calls `onLine(line)` for each line the program prints, and resolves when the program is done.
     - A host reads a child's lines with Node's own `readline`.
-    - `drive` bounds its own program: the session ends nothing a `drive` started, so a `drive` that never settles holds the run until the suite's deadline.
-    - A program `drive` starts through `start` ends at `start`'s `deadline`, so that deadline bounds the whole session; its default, `SPAWN_DEADLINE`, is shorter than a case's `CASE_DEADLINE`.
+    - `drive` bounds its own program: the session ends nothing a `drive` started, so a `drive` that never settles holds the run until the suite's timeout.
+    - A program `drive` starts through `start` ends at `start`'s `timeout`, so that timeout bounds the whole session; its default, `SPAWN_TIMEOUT`, is shorter than a case's `CASE_TIMEOUT`.
   - A `passed` event passes its case, a `failed` one fails it with the event's message and stack, a `skipped` one skips it with the reason.
   - A case settles when its event arrives, so a long session reports as it goes.
   - A case with no event fails when `drive` settles: `no event reported for <id>` when it resolved, the error it rejected with when it rejected.
   - The session adds one last case, `app session`, which fails naming each fault: `event for an unknown id <id>`, `<id> reported twice`, `not a valid event line: <line>`, and the message of the error a rejected `drive` gave.
     - So a rejection after every case reported shows in `app session`.
     - Its faults, a late rejection among them, show only when `app session` runs: a `--filter` that leaves it out shows none.
-  - `options.timeout` is each case's `timeout` in milliseconds, under the door's wrap and its limits (§ The kit's runner).
+  - `options.timeout` is each case's `timeout` in milliseconds, under the door's wrap and its limits (§ The kit's runner); any other key throws at the call, `appCases() takes timeout, not <name>`.
   - A case list with an id twice throws where `appCases` is called, and so does an entry with no string `id` and `name`, or a `check` that is no function: `appCases() takes a list of { id, name, check? }: id and name each a string, check a function`.
 
 ```js
@@ -582,7 +590,7 @@ describe('the popup', () => {
 - After a look, the next one is asked after six more checks with no output.
 - An `end` file in the run's lock folder is read within a second and ends the run: its log ends `detach: the run was ended on request (exit 143)`, and the run exits 143.
   - Ctrl-C on the call that started the run writes that file, so the whole run ends and the call exits 130 (`workflow/README.md` § `lib/runs.js`).
-  - The supervisor answers by an `ending` file in the lock folder while it ends the run. The call that asked (Ctrl-C, `workkit watch --end`) waits 30 seconds for that answer, then for as long as the supervisor lives, so a slow end is never reported as a failed one. A failed end removes `ending` with `end`.
+  - The supervisor answers by an `ending` file in the lock folder while it ends the run. The call that asked (Ctrl-C, `workkit watch --end`) waits 30000 ms (`WORKKIT_RUN_END_TIMEOUT`) for that answer, then for as long as the supervisor lives, so a slow end is never reported as a failed one. A failed end removes `ending` with `end`.
 - Ending a run: each of its processes gets a terminate signal, and what still lives 10 seconds later a forced end.
   - A signal the system refuses is passed over, so every other process still gets its own.
   - An ended run exits with its own code once its whole tree is gone, never the code the command's exit would give.

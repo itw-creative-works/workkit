@@ -49,7 +49,7 @@ describe('workflow:standards: healing a repo', () => {
   // A real logger line through the relay, so the shape it filters on can never
   // drift from the shape the engine prints.
   test('the relay\'s pattern matches a line the engine really prints', () => {
-    const said = speak(["v.ok('engine: linked a to b');"], { PATH: BASE_PATH, WK_LOG_INDENT: '  ', WK_LOG_STDERR: '1' });
+    const said = speak(["v.ok('engine: linked a to b');"], { PATH: BASE_PATH, WORKKIT_LOG_INDENT: '  ', WORKKIT_LOG_STDERR: '1' });
     const ctx = say({ participation: 'enabled' }, runResult({ stdout: said.stdout, stderr: said.stderr }));
     assert.ok(ctx.split('\n').includes('engine: linked a to b'), `relayed whole, indent and glyph off, got: ${JSON.stringify(ctx)}`);
   });

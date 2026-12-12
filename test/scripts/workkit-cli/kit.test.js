@@ -8,13 +8,13 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, run, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, nodeHomeEnv, jsPath, samePath, shellPath, skipWithoutCaughtSignal,
 } = require('../../lib/platform');
 const { kitUnder } = require('../../lib/kit-under');
-const { WORKFLOW_DIR } = require('./helpers');
+const { WORKFLOW_DIR, mkWorld, runCli } = require('./helpers');
 
 // The stalling caller's module, named apart from the import shape so run-home's check never reads it as this file's own.
 const CP = 'child_process';
@@ -30,7 +30,7 @@ const same = (actual, wanted, what) => {
 };
 
 describe('kitOf: the fields of a fixed env', () => {
-  test('the home and the addresses under it; with no WORKFLOW_CLAUDE_HOME the Claude home is <home>/.claude', () => {
+  test('the home and the addresses under it; with no WORKKIT_CLAUDE_HOME the Claude home is <home>/.claude', () => {
     const home = mkTmp('wk-kit-home-');
     const [kit] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH }, { platform: 'linux' });
     assert.strictEqual(kit.platform, 'linux', 'the platform given');
@@ -47,19 +47,19 @@ describe('kitOf: the fields of a fixed env', () => {
     assert.strictEqual(kit.interactive, false, 'stdin is no terminal here');
   });
 
-  test('WORKFLOW_HOME is the machine folder, and the files in it follow', () => {
+  test('WORKKIT_USER_DIR is the machine folder, and the files in it follow', () => {
     const home = mkTmp('wk-kit-home-');
     const machine = mkTmp('wk-kit-machine-');
-    const [kit] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH, WORKFLOW_HOME: machine }, {});
+    const [kit] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH, WORKKIT_USER_DIR: machine }, {});
     same(kit.userDir, machine, 'userDir');
     same(kit.shellExe, `${machine}/script-shell.exe`, 'shellExe');
     same(kit.hooksLog, `${machine}/hooks.log`, 'hooksLog');
   });
 
-  test('WORKFLOW_CLAUDE_HOME is the Claude home, and the engine link sits in it', () => {
+  test('WORKKIT_CLAUDE_HOME is the Claude home, and the engine link sits in it', () => {
     const home = mkTmp('wk-kit-home-');
     const claude = mkTmp('wk-kit-claude-');
-    const [kit] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH, WORKFLOW_CLAUDE_HOME: claude }, {});
+    const [kit] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH, WORKKIT_CLAUDE_HOME: claude }, {});
     same(kit.claudeHome, claude, 'claudeHome');
     same(kit.engineLink, `${claude}/workkit`, 'engineLink');
     same(kit.binLink, `${home}/.local/bin/workkit`, 'binLink, still under the home');
@@ -68,33 +68,44 @@ describe('kitOf: the fields of a fixed env', () => {
   test('the Claude home of an overridden env is claudeHome\'s for that env and home, the node\'s own never read', () => {
     const home = mkTmp('wk-kit-home-');
     const claude = mkTmp('wk-kit-claude-');
-    const env = { HOME: home, PATH: SYSTEM_PATH, WORKFLOW_CLAUDE_HOME: mkTmp('wk-kit-node-claude-') };
-    const [moved, unmoved] = kitsUnder(env, { env: { WORKFLOW_CLAUDE_HOME: claude } }, { env: { WORKFLOW_CLAUDE_HOME: '' } });
+    const env = { HOME: home, PATH: SYSTEM_PATH, WORKKIT_CLAUDE_HOME: mkTmp('wk-kit-node-claude-') };
+    const [moved, unmoved] = kitsUnder(env, { env: { WORKKIT_CLAUDE_HOME: claude } }, { env: { WORKKIT_CLAUDE_HOME: '' } });
     const [fnMoved, fnUnmoved] = kitUnder(env, 'platform.js', 'claudeHome', [
-      [{ env: { WORKFLOW_CLAUDE_HOME: claude }, home }], [{ env: { WORKFLOW_CLAUDE_HOME: '' }, home }],
+      [{ env: { WORKKIT_CLAUDE_HOME: claude }, home }], [{ env: { WORKKIT_CLAUDE_HOME: '' }, home }],
     ]);
-    same(moved.claudeHome, claude, 'kitOf, WORKFLOW_CLAUDE_HOME given');
-    same(fnMoved, claude, 'claudeHome, WORKFLOW_CLAUDE_HOME given');
-    same(unmoved.claudeHome, `${home}/.claude`, 'kitOf, WORKFLOW_CLAUDE_HOME empty');
-    same(fnUnmoved, `${home}/.claude`, 'claudeHome, WORKFLOW_CLAUDE_HOME empty');
+    same(moved.claudeHome, claude, 'kitOf, WORKKIT_CLAUDE_HOME given');
+    same(fnMoved, claude, 'claudeHome, WORKKIT_CLAUDE_HOME given');
+    same(unmoved.claudeHome, `${home}/.claude`, 'kitOf, WORKKIT_CLAUDE_HOME empty');
+    same(fnUnmoved, `${home}/.claude`, 'claudeHome, WORKKIT_CLAUDE_HOME empty');
   });
 
-  test('the two waits: 10 and 180 seconds by default, WORKKIT_GH_TIMEOUT and WORKKIT_PAGES_WAIT when set', () => {
+  test('the two timeouts in ms: 10000 and 180000 by default, WORKKIT_GH_TIMEOUT=3000 and WORKKIT_PAGES_TIMEOUT=7000 when set', () => {
     const home = mkTmp('wk-kit-home-');
     const [plain] = kitsUnder({ HOME: home, PATH: SYSTEM_PATH }, {});
-    assert.strictEqual(plain.secrets.timeout, 10, 'the gh timeout by default');
-    assert.strictEqual(plain.pagesWait, 180, 'the Pages wait by default');
+    assert.strictEqual(plain.secrets.timeout, 10000, 'the gh timeout by default');
+    assert.strictEqual(plain.pagesTimeout, 180000, 'the Pages timeout by default');
     const [set] = kitsUnder({
-      HOME: home, PATH: SYSTEM_PATH, WORKKIT_GH_TIMEOUT: '3', WORKKIT_PAGES_WAIT: '7',
+      HOME: home, PATH: SYSTEM_PATH, WORKKIT_GH_TIMEOUT: '3000', WORKKIT_PAGES_TIMEOUT: '7000',
     }, {});
-    assert.strictEqual(set.secrets.timeout, 3, 'WORKKIT_GH_TIMEOUT');
-    assert.strictEqual(set.pagesWait, 7, 'WORKKIT_PAGES_WAIT');
+    assert.strictEqual(set.secrets.timeout, 3000, 'WORKKIT_GH_TIMEOUT');
+    assert.strictEqual(set.pagesTimeout, 7000, 'WORKKIT_PAGES_TIMEOUT');
   });
 
-  test('the Pages wait: 0 is kept, a junk, negative or blank WORKKIT_PAGES_WAIT is 180', () => {
-    const home = mkTmp('wk-kit-home-');
-    const waits = ['0', 'soon', '-5', ' '].map((wait) => kitsUnder({ HOME: home, PATH: SYSTEM_PATH, WORKKIT_PAGES_WAIT: wait }, {})[0].pagesWait);
-    assert.deepStrictEqual(waits, [0, 180, 180, 180], '0 skips at once; junk, a negative and a blank wait the default');
+  test('a WORKKIT_PAGES_TIMEOUT of 0, soon, -5 or blank: a workkit command stops at its start with the refusal line, exit 1', () => {
+    const world = mkWorld();
+    for (const value of ['0', 'soon', '-5', ' ']) {
+      const res = runCli(world, ['log'], { env: { WORKKIT_PAGES_TIMEOUT: value } });
+      assert.strictEqual(res.code, 1, `${JSON.stringify(value)}: exit 1, got: ${res.said}`);
+      assert.ok(res.said.includes(`WORKKIT_PAGES_TIMEOUT must be a positive whole number of milliseconds, got ${value}`), `${JSON.stringify(value)}: the refusal line, got: ${res.said}`);
+      assert.doesNotMatch(res.said, /hooks log/, `${JSON.stringify(value)}: the command never ran, got: ${res.said}`);
+    }
+  });
+
+  test('workkit doctor under WORKKIT_GH_TIMEOUT=abc: the refusal line alone on stderr, no stack, exit 1', () => {
+    const { code, out, err } = runCli(mkWorld(), ['doctor'], { env: { WORKKIT_GH_TIMEOUT: 'abc' } });
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.match(err, /^.*WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
   });
 
   test('the names the steps share: the plugin, the daily job and the two secrets', () => {
@@ -117,7 +128,7 @@ describe('kitOf: the fields of a fixed env', () => {
     assert.deepStrictEqual({ claude, home: secret, maxAgeDays }, {
       claude: 'CLAUDE_CODE_OAUTH_TOKEN', home: 'GITHUB_TOKEN', maxAgeDays: 330,
     }, 'the secret name given, its siblings kept');
-    assert.strictEqual(kit.secrets.timeout, 10, 'the gh wait kept');
+    assert.strictEqual(kit.secrets.timeout, 10000, 'the gh wait kept');
     assert.strictEqual(kit.files.entry, '/x/program.js', 'the entry given');
     same(kit.files.installer, path.join(REAL_ROOT, 'jobs', 'install.js'), 'the installer kept');
     assert.strictEqual(kit.interactive, true, 'the terminal answer given');
@@ -138,13 +149,13 @@ describe('kitOf: the fields of a fixed env', () => {
   });
 
   // The same `/tmp/...` spelling, handed as the Claude home this time.
-  test('a WORKFLOW_CLAUDE_HOME in the shell\'s spelling is the same folder: the Claude home and the engine link are its native ones', {
+  test('a WORKKIT_CLAUDE_HOME in the shell\'s spelling is the same folder: the Claude home and the engine link are its native ones', {
     skip: !IS_WINDOWS && 'off Windows the shell spells a folder as Node reads it',
   }, () => {
     const home = mkTmp('wk-kit-home-');
     const claude = mkTmp('wk-kit-claude-');
     const native = claude.replace(/\\/g, '/');
-    const [kit] = kitsUnder({ HOME: home, WORKFLOW_CLAUDE_HOME: shellPath(claude), PATH: SYSTEM_PATH }, {});
+    const [kit] = kitsUnder({ HOME: home, WORKKIT_CLAUDE_HOME: shellPath(claude), PATH: SYSTEM_PATH }, {});
     assert.strictEqual(kit.claudeHome, native, 'claudeHome, the native folder in / separators');
     assert.strictEqual(kit.engineLink, `${native}/workkit`, 'engineLink');
   });
@@ -176,7 +187,7 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
         'const realSpawn = childProcess.spawn;',
         'childProcess.spawn = (...args) => {',
         '  const child = realSpawn(...args);',
-        '  pause(0.5);',
+        '  pause(500);',
         '  return child;',
         '};',
       ] : []),
@@ -189,7 +200,7 @@ describe('nodeRun: Ctrl-C during a program', { skip: skipWithoutCaughtSignal() }
   /** SIGINT to <call>'s whole group once its program said ready, waited on through <t>; what the call ended with. */
   const interrupt = async (t, call) => {
     try {
-      await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(call.stdout().includes('ready\n'), `the program started, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
       process.kill(-call.pid, 'SIGINT');
       return await call.done;
     } finally {

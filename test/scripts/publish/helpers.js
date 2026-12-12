@@ -145,9 +145,9 @@ const mkWorld = ({
   // beside src/, as `omega build` does. It records the path prefix its env
   // carried, so a test can prove what the build was told the site serves at.
   const prefixLog = path.join(root, 'prefix.log');
-  // Both stand-ins record the QUIET their environment carried, `unset` for none.
+  // Both stand-ins record the WORKKIT_QUIET their environment carried, `unset` for none.
   const quietLog = path.join(root, 'quiet.log');
-  const recordQuiet = `require('fs').appendFileSync(${JSON.stringify(quietLog)}, (process.env.QUIET ?? 'unset') + '\\n');`;
+  const recordQuiet = `require('fs').appendFileSync(${JSON.stringify(quietLog)}, (process.env.WORKKIT_QUIET ?? 'unset') + '\\n');`;
   fs.mkdirSync(bin, { recursive: true });
   stubToolJs(bin, 'npm', [
     "const fs = require('fs');",
@@ -203,7 +203,7 @@ const mkWorld = ({
   // Native, as the publish's node reads it.
   const env = nodeHomeEnv(homeDir, {
     PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
-    WORKFLOW_HOME: workflowHome,
+    WORKKIT_USER_DIR: workflowHome,
     WORKKIT_HOME_REMOTE: bare,
   });
 

@@ -67,7 +67,8 @@ workkit triage mark
   - Never for a new issue on the home repo: that waits for his yes to an ask, one for each issue.
 - **A destination that cannot be reached** keeps the entry local, the skip named in the Filed trail. Never drop it or invent a destination.
   - The verb's out-of-reach refusal (`<owner/name> is not in reach: ...`) is such a destination: the entry kept local and the skip named, never a bare `gh` call instead.
-  - So is `safety:reach-guard`'s refusal of a new issue on a repo the owner did not grant (a triage the reader did not take as his order): record one ask for each such entry (`workkit issue ask <owner/name> <what>`), since one yes opens one new issue, and ask him in chat once, the entries kept local until his yes.
+  - So is `safety:reach-guard`'s refusal of a new issue on a repo the owner did not grant (a triage the reader did not take as his order): record one ask for each such entry (`workkit issue ask <owner/name> <what>`), since one ask opens one new issue, and ask him in chat, the entries kept local until his yes.
+    - An ask waits until he answers it: put it to him again whenever you ask him something else.
   - The home repo is optional. With no `site.repo`, or a failed `gh` call against it, an entry routed there stays in `.workkit/capture.md`.
   - The HQ pass names its skip the same way; its entries already live on HQ, so nothing is held locally.
   - Unresolvable kit repo, or a different project with no roster match: never fall back to the home repo.

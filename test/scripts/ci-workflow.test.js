@@ -9,7 +9,7 @@ const fs = require('fs');
 const { spawnSync } = require('../lib/platform');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, SPAWN_DEADLINE,
+  describe, test, run, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   indentOf, isContent, block, inlineValue, listValue, listItems, unquote, plainColonLines, runLines,
@@ -30,7 +30,7 @@ const workflowFiles = () => [...WORKFLOW_DIRS, ...fs.readdirSync(KIT_ACTIONS).ma
     .map((f) => ({ rel: relSlashed(ROOT, path.join(dir, f)), file: path.join(dir, f) })));
 
 // Ruby's YAML is the real parser the kit reads with, so no dependency ships for it.
-const HAS_RUBY = spawnSync('ruby', ['-ryaml', '-e', ''], { timeout: SPAWN_DEADLINE }).status === 0;
+const HAS_RUBY = spawnSync('ruby', ['-ryaml', '-e', ''], { timeout: SPAWN_TIMEOUT }).status === 0;
 // Parses each file named for syntax alone, so an anchor or a date value passes,
 // printing `<file>: <message>` for one YAML refuses.
 const RUBY_PARSE = 'ARGV.each { |f| begin; YAML.parse_file(f); rescue => e; puts "#{f}: #{e.message.delete_prefix("(#{f}): ")}"; end }';
@@ -308,7 +308,7 @@ describe('ci.yml: the scope, suite, test and changelog jobs', () => {
     assert.strictEqual(checkout && checkout.fetchDepth, '2', `the checkout's fetch-depth, got: ${JSON.stringify(steps)}`);
     const lint = steps.find((s) => kitCalls(s).some((c) => c.script === 'ci-changelog.js'));
     assert.ok(lint, `a step starting ci-changelog.js, got: ${JSON.stringify(steps)}`);
-    assert.strictEqual(exprOf(lint.env.BASE_REF || ''), 'github.base_ref', 'its BASE_REF');
+    assert.strictEqual(exprOf(lint.env.WORKKIT_BASE_REF || ''), 'github.base_ref', 'its WORKKIT_BASE_REF');
   });
 
   test('the suite job: Configure git sets core.autocrlf false before the checkout, Long-form temp dir runs on Windows alone before the install, then Before install, Install, After install and Test, none gated on the scope answer', () => {
@@ -338,7 +338,7 @@ describe('ci.yml: the scope, suite, test and changelog jobs', () => {
     assert.ok(value.includes('matrix.os'), `jobs.suite.concurrency's group, got: ${concurrency.join('\n')}`);
   });
 
-  test('the scope job: Scope runs release-push.js and Runners ci-os.js, both on "$WORKKIT_NODE" after the lts/* setup, and the job answers run and os', () => {
+  test('the scope job: Scope runs release-push.js handed the push\'s before as WORKKIT_BEFORE_SHA, and Runners ci-os.js, both on "$WORKKIT_NODE" after the lts/* setup, and the job answers run and os', () => {
     const steps = ciSteps('scope');
     const kitNode = steps.findIndex(isKitNode);
     for (const [name, id, script] of [['Scope', 'scope', 'release-push.js'], ['Runners', 'os', 'ci-os.js']]) {
@@ -348,6 +348,8 @@ describe('ci.yml: the scope, suite, test and changelog jobs', () => {
       assert.ok(kitCalls(steps[at]).some((c) => c.script === script && onKitNode(c)), `${name} starts ${script} on "$WORKKIT_NODE", got: ${steps[at].run}`);
       assert.ok(kitNode >= 0 && kitNode < at, `the lts/* setup (step ${kitNode}) before ${name} (step ${at})`);
     }
+    const scope = steps.find((s) => s.name === 'Scope');
+    assert.strictEqual(exprOf(scope.env.WORKKIT_BEFORE_SHA || ''), 'github.event.before', 'Scope\'s WORKKIT_BEFORE_SHA');
     const outputs = jobKey(CI)('scope', 'outputs');
     const at = childIndent(outputs);
     const keys = outputs.slice(1).filter((l) => isContent(l) && indentOf(l) === at).map((l) => l.trim().replace(/:.*$/, ''));

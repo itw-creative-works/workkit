@@ -2,7 +2,7 @@
 // judges git's real arguments in the git shim (test/scripts/gitshim.test.js, its verdict test/hooks/tree-guard.test.js),
 // so the chain holds safety:capture-guard and safety:background-guard. Here: each fire logged, the guards-failed deny, the opt-in gate read
 // off the call's real folders (the session folder's repo before the call; after it, the repo it started in or the one
-// its event's cwd is in, never a `cd` in the text), HOOK_DISABLE, and a gh write passed on for the gh shim to judge.
+// its event's cwd is in, never a `cd` in the text), WORKKIT_HOOKS_OFF, and a gh write passed on for the gh shim to judge.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, kitLogs, TOOL_SPY, REPO, PLAIN, HOME, SID, bash, answered, denyOf } from '../lib/mod-world.ts'
@@ -52,13 +52,21 @@ describe('tool.call Bash: the chain around its guards', () => {
     for (const hook of GUARDS) expect(verdictsOf(w, hook)).toEqual(['stood-down'])
   })
 
-  test('HOOK_DISABLE=1 no-ops a hook that would block: next(e) unchanged and no hooks-log line', { plugins: [TOOL_SPY] }, async ($, on) => {
-    const w = mkWorld(on, { env: { HOOK_DISABLE: '1' }, files: capture })
+  test('WORKKIT_HOOKS_OFF=1 no-ops a hook that would block: next(e) unchanged and no hooks-log line', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' }, files: capture })
     await bash($, READ_CAPTURE)
     expect(answered(w)?.deny).toBeUndefined()
     expect(w.toolRan?.tool).toBe('Bash')
     expect(w.toolRan?.command).toBe(READ_CAPTURE)
     expect(hooksLog(w)).toHaveLength(0)
+  })
+
+  test('the retired HOOK_DISABLE=1 stands nothing aside: the same call is judged, denied and never runs', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { env: { HOOK_DISABLE: '1' }, files: capture })
+    await bash($, READ_CAPTURE)
+    expect(verdictsOf(w, 'safety:capture-guard')).toEqual(['run'])
+    expect(denyOf(w)?.startsWith('capture-guard: BLOCKED')).toBe(true)
+    expect(w.toolRan).toBeUndefined()
   })
 
   test('case 5: gh issue edit 12 --add-label status:qa with no Proof: comment passes the chain, the gh shim judging it', { plugins: [TOOL_SPY] }, async ($, on) => {

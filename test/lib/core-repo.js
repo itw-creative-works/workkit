@@ -3,14 +3,14 @@
 // kit's packages/core, a test/lib/harness.js re-exporting `workkit-core/test`,
 // and two suites, a and b. Consumers: test/scripts/workkit-core.test.js,
 // test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
-// test/scripts/red-proof.test.js (the npm precondition and env alone), test/workspace-packages.test.js
+// test/scripts/red-proof.test.js (CORE and the npm precondition), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
 // (CORE, the npm precondition and the npm call) and test/runner-pool.test.js (the precondition and the call).
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { mkTmp, seeded, SPAWN_DEADLINE } = require('./harness');
+const { mkTmp, seeded, SPAWN_TIMEOUT } = require('./harness');
 const {
   NO_RC, NODE_DIR, SYSTEM_PATH, which, joinPath, homeEnv, spawnSync, spawnBash,
 } = require('./platform');
@@ -56,7 +56,7 @@ const npmIn = (cwd, args, { bins = [] } = {}) => {
     cwd,
     env: npmEnv(mkTmp('core-npm-home-'), { PATH: joinPath(...bins, NODE_DIR, SYSTEM_PATH) }),
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `npm ${args.join(' ')} finished: ${res.error || ''}`);
   return { code: res.status, output: `${res.stdout || ''}${res.stderr || ''}` };

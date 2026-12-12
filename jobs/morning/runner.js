@@ -27,7 +27,7 @@ const WARNED = /^ *(⚠|✖) /m;
  */
 const reconcilerOf = (record) => {
   const env = {
-    ...process.env, WK_LOG_STDERR: process.env.WK_LOG_STDERR || '0', WK_LOG_INDENT: '', QUIET: process.env.QUIET || '0',
+    ...process.env, WORKKIT_LOG_STDERR: process.env.WORKKIT_LOG_STDERR || '0', WORKKIT_LOG_INDENT: '', WORKKIT_QUIET: process.env.WORKKIT_QUIET || '0',
   };
   return {
     verb: (args, { answer = false } = {}) => {

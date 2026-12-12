@@ -29,8 +29,8 @@ const {
 // The handover page's name before its random tail; the sweep takes every one.
 const PAGE_PREFIX = 'workkit-handover.';
 
-// How often the Pages build is read again, and how many empty reads running end the wait.
-const PAGES_EVERY_S = 5;
+// How often the Pages build is read again, in ms, and how many empty reads running end the wait.
+const PAGES_EVERY = 5000;
 const BLANKS_LIMIT = 3;
 
 // How long the page outlives a normal end, since the browser reads it asynchronously.
@@ -68,15 +68,15 @@ const settingsUrl = (kit, slug) => {
  * @returns {Promise<{ok: boolean, text: string, stderr: string}>}
  */
 const ghRead = async (kit, message, route, filter) => {
-  const bound = kit.secrets.timeout * 1000;
+  const bound = kit.secrets.timeout;
   const read = boundedGh(await spin(message, () => bounded('gh', ['api', route, '--jq', filter], { bound, env: kit.env }), { line: false }), bound);
   return { ok: read.ok, text: chomp(read.stdout), stderr: read.stderr };
 };
 
 /**
- * Wait until Pages has built <sha>: a read every five seconds up to
- * kit.pagesWait; three empty reads running, an errored build or the wait
- * running out is the line that ends it.
+ * Wait until Pages has built <sha>: a read every PAGES_EVERY ms while the next
+ * one still falls within kit.pagesTimeout; three empty reads running, an errored
+ * build or the wait running out is the line that ends it.
  * @returns {Promise<boolean>} whether the publish is served
  */
 const pagesServed = async (kit, slug, sha, url) => {
@@ -102,12 +102,12 @@ const pagesServed = async (kit, slug, sha, url) => {
       return false;
     }
     if (status === 'built' && commit === sha) return true;
-    if (waited >= kit.pagesWait) {
-      skip(`site: GitHub Pages has not served the publish after ${kit.pagesWait}s, so the token was not handed over; open ${url} and paste \`gh auth token\` on its Settings page`);
+    if (waited + PAGES_EVERY > kit.pagesTimeout) {
+      skip(`site: GitHub Pages has not served the publish after ${kit.pagesTimeout}ms, so the token was not handed over; open ${url} and paste \`gh auth token\` on its Settings page`);
       return false;
     }
-    await sleep(PAGES_EVERY_S * 1000);
-    waited += PAGES_EVERY_S;
+    await sleep(PAGES_EVERY);
+    waited += PAGES_EVERY;
   }
 };
 
@@ -137,7 +137,7 @@ const guardPage = (kit, page) => {
   // An end by process.exit that no timer reached waits blocked, for what is left of the wait.
   function atExit() {
     const left = until === null ? PAGE_LINGER_MS : Math.max(0, until - Date.now());
-    pause(left / 1000);
+    pause(left);
     remove();
   }
   const ending = (code) => () => {

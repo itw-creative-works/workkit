@@ -7,7 +7,7 @@ const path = require('path');
 const { Writable } = require('stream');
 const assert = require('node:assert/strict');
 const {
-  describe, test, before, after, start, SPAWN_DEADLINE,
+  describe, test, before, after, start, SPAWN_TIMEOUT,
 } = require('./lib/harness');
 const { aloneEnv } = require('./lib/alone-env');
 const { savedEnv } = require('./lib/under-env');
@@ -84,11 +84,11 @@ describe('paint.js run as the filter', () => {
     const first = Buffer.from('  ✓ adds\n');
     filter.child.stdin.write(first.subarray(0, 4));
     filter.child.stdin.write(Buffer.concat([first.subarray(4), Buffer.from('  ✗ br')]));
-    await t.waitFor(() => assert.ok(filter.stdout().includes('adds\n'), `the first line never came out; stdout: ${JSON.stringify(filter.stdout())}, stderr: ${filter.stderr()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(filter.stdout().includes('adds\n'), `the first line never came out; stdout: ${JSON.stringify(filter.stdout())}, stderr: ${filter.stderr()}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(filter.stdout(), `  ${GREEN}✓${COLOR_OFF} adds\n`, 'the first line alone, painted, nothing of the second yet');
 
     filter.child.stdin.end('oke\nsupervise: exit 0');
-    await t.waitFor(() => assert.notStrictEqual(exit, null, `the filter never ended at the end of its input; stderr: ${filter.stderr()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.notStrictEqual(exit, null, `the filter never ended at the end of its input; stderr: ${filter.stderr()}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(exit.status, 0, `the filter's exit, stderr: ${filter.stderr()}`);
     assert.strictEqual(filter.stdout(), `  ${GREEN}✓${COLOR_OFF} adds\n  ${RED}✗ broke${COLOR_OFF}\nsupervise: exit 0`, 'each line once, whole; the last one at the end of input');
   });

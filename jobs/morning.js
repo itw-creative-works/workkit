@@ -26,7 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { holdSignals, Interrupted } = require('../workflow/lib/interrupt');
-const { unreadPathStop } = require('../workflow/lib/platform');
+const { unreadPathStop, REFUSED_MS } = require('../workflow/lib/platform');
 const { inActions } = require('../workflow/lib/cloud');
 const { withScratch } = require('../workflow/lib/scratch');
 const { homeUserDir } = require('../workflow/user-dir');
@@ -71,8 +71,8 @@ const newRun = (args, now, scratch) => {
   if (run.cloud) {
     run.wkDir = homeUserDir(home);
     // The composers resolve ~/.workkit through os.homedir() and honor no
-    // override: pinning WORKFLOW_HOME there keeps the run reading one home.
-    process.env.WORKFLOW_HOME = run.wkDir;
+    // override: pinning WORKKIT_USER_DIR there keeps the run reading one home.
+    process.env.WORKKIT_USER_DIR = run.wkDir;
     return { ...run, notes: plainNotes() };
   }
   enterMachine();
@@ -115,22 +115,40 @@ const morning = async (run) => {
 };
 
 /**
+ * The morning's stop on a time variable msOf refused: its line in the log and on
+ * stderr, and 1. Any other error is thrown on, so a bug keeps its stack.
+ * @param {object} run
+ * @param {*} err what a step threw
+ * @returns {number} 1
+ * @throws {*} err, when it is no refusal of msOf's
+ */
+const refusedStop = (run, err) => {
+  if (err?.code !== REFUSED_MS) throw err;
+  // A runner's log is its stderr, so a note there would say the line twice.
+  if (!run.cloud) run.notes.noteWarn(err.message);
+  return unreadPathStop(err);
+};
+
+/**
  * The morning in its scratch folder, removed however the run ends. An end
  * signal stops the morning at the next turn of the event loop (a sync child
  * runs to its end first); the folder still goes, then the signal ends the process.
  * @param {string[]} args
  * @returns {Promise<number>} 0; on a runner the stopping step's code; where the
- *   brief was sent here, the composer's code on a crash, else the send's
+ *   brief was sent here, the composer's code on a crash, else the send's; 1 on a refused time variable
  */
 const main = async (args) => {
   const now = new Date();
   const hold = holdSignals();
   let code = 0;
   try {
-    code = await withScratch((scratch) => Promise.race([
-      morning(newRun(args, now, scratch)),
-      hold.signalled().then((signal) => { throw new Interrupted(signal); }),
-    ]), 'morning-');
+    code = await withScratch((scratch) => {
+      const run = newRun(args, now, scratch);
+      return Promise.race([
+        morning(run).catch((err) => refusedStop(run, err)),
+        hold.signalled().then((signal) => { throw new Interrupted(signal); }),
+      ]);
+    }, 'morning-');
     if (code === null) throw new Error(`morning: no scratch folder could be made in ${os.tmpdir()}`);
   } catch (err) {
     if (!(err instanceof Interrupted)) throw err;

@@ -1,6 +1,6 @@
 // Tests for `modCase(folder)` from the door: a host suite's one case that runs
 // `claude plugin test <folder>`, passing on exit 0, failing with the failed tests'
-// names and the exit code, its output past its deadline, or a claude found that does
+// names and the exit code, its output past its timeout, or a claude found that does
 // not start; skipped with no claude on PATH; a missing folder fails the suite.
 
 const fs = require('fs');
@@ -67,16 +67,16 @@ describe('modCase: the tool\'s exit decides the case', () => {
     assert.ok(messageOf(output, w.name).includes('exited with code 3'), `the message holds the exit code, got: ${output}`);
   });
 
-  // The tool is ended before the suite's own deadline, so its output reaches the case's message.
-  test('a claude that prints a line and never ends, under a short TEST_DEADLINE: the case fails, its message holding timed out and that line', (t) => {
+  // The tool is ended before the suite's own timeout, at half of 12000 ms, so its output reaches the case's message.
+  test('a claude that prints a line and never ends, under WORKKIT_SUITE_TIMEOUT=12000: the case fails, its message holding timed out after 6000ms and that line', (t) => {
     const w = pluginWorld();
     const claude = claudeStub({ lines: ['still testing alpha'], hang: true });
     t.after(claude.release);
-    const { code, output } = w.run([], { bins: [claude.bin], env: { TEST_DEADLINE: '12' } });
+    const { code, output } = w.run([], { bins: [claude.bin], env: { WORKKIT_SUITE_TIMEOUT: '12000' } });
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     assert.deepStrictEqual(marksOf(output), [`✗ ${w.name}`], `the one case failed, got: ${output}`);
     const message = messageOf(output, w.name);
-    assert.ok(message.includes('timed out'), `the message says it timed out, got: ${output}`);
+    assert.ok(message.includes('timed out after 6000ms'), `the message says it timed out after 6000ms, got: ${output}`);
     assert.ok(message.includes('still testing alpha'), `the message holds the tool's line, got: ${output}`);
   });
 });

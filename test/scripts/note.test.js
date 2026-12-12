@@ -6,7 +6,7 @@
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
-const { describe, test, WORKKIT_DIR: W, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, WORKKIT_DIR: W, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, shellPath, gitPath, homeEnv, stubToolJs, basePathWithout,
   systemPathWith, joinPath, spawnSync,
@@ -87,12 +87,12 @@ const makeTree = ({ settings = OPT_IN_SHAPES.current, tower = true, gh = true } 
 const spawnOpts = (cwd, { home, bin }, extraEnv = {}) => ({
   cwd,
   env: homeEnv(home, {
-    WORKFLOW_HOME: '',
+    WORKKIT_USER_DIR: '',
     PATH: systemPathWith(bin),
     ...extraEnv,
   }),
   encoding: 'utf8',
-  timeout: SPAWN_DEADLINE,
+  timeout: SPAWN_TIMEOUT,
 });
 
 // `node workflow/note.js <args>`, started by the node running this suite.
@@ -111,6 +111,16 @@ describe('note.js: which capture file a note lands in', () => {
     assert.ok(out.includes(gitPath(t.repoCapture)), `names where it filed, got: ${out}`);
     assert.ok(read(t.repoCapture).endsWith('- a repo thought\n'), 'the bullet is there');
     assert.strictEqual(t.ghCalls().length, 0, 'and nothing was filed on the home repo');
+    cleanup(t.dir);
+  });
+
+  test('under WORKKIT_GH_TIMEOUT=abc: the refusal line alone on stderr, no stack, exit 1, nothing noted', async () => {
+    const t = makeTree();
+    const { code, out, err } = runScript(t.repo, ['a lost thought'], t, { WORKKIT_GH_TIMEOUT: 'abc' });
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.match(err, /^.*WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
+    assert.strictEqual(fs.existsSync(t.repoCapture) && read(t.repoCapture).includes('a lost thought'), false, 'nothing noted');
     cleanup(t.dir);
   });
 

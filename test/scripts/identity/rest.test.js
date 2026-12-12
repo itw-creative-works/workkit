@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { spawnSync, stubToolJs } = require('../../lib/platform');
 const { eqArgv, fmtCalls } = require('../../lib/argv-log');
@@ -532,7 +532,7 @@ describe('identity/gh in a cloud session: the issues read', () => {
       `const { pause } = require(${JSON.stringify(require.resolve('../../../workflow/lib/pause'))});`,
       `const mine = path.join(${JSON.stringify(running)}, String(process.pid));`,
       "fs.writeFileSync(mine, '');",
-      'pause(0.2);',
+      'pause(200);',
       `fs.appendFileSync(${JSON.stringify(seen)}, \`\${fs.readdirSync(${JSON.stringify(running)}).length}\\n\`);`,
       'fs.rmSync(mine);',
       "const n = Number(process.argv[3].split('/').pop());",
@@ -540,7 +540,7 @@ describe('identity/gh in a cloud session: the issues read', () => {
     ].join('\n'));
     const numbers = Array.from({ length: 40 }, (_, i) => i + 1);
     const res = spawnSync(process.execPath, [REST, ...issuesReadArgv(numbers, 'state', 'acme/rostered').slice(1)], {
-      encoding: 'utf8', env: { ...process.env, WORKKIT_REAL_GH: gh, GH_REPO: 'acme/rostered' }, timeout: SPAWN_DEADLINE,
+      encoding: 'utf8', env: { ...process.env, WORKKIT_REAL_GH: gh, GH_REPO: 'acme/rostered' }, timeout: SPAWN_TIMEOUT,
     });
     assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
     const counts = fs.readFileSync(seen, 'utf8').trim().split('\n').map(Number);

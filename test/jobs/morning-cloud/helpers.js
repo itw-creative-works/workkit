@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { recordArgvJs, readArgv } = require('../../lib/argv-log');
 const {
   homeEnv, stubToolJs, pathWith, spawnSync,
@@ -136,7 +136,7 @@ const mkWorld = ({
     ...homeEnv(home, {
       ...process.env,
       PATH: pathWith(bin),
-      NOTIFLY: notifly,
+      WORKKIT_NOTIFLY_PATH: notifly,
       WORKKIT_CC_CHANGELOG: ccSource,
       // The variable Actions always sets, and the one the script asks which
       // environment it woke up in. The world that is not a runner deletes it.
@@ -149,7 +149,7 @@ const mkWorld = ({
     GH_TOKEN: sweepToken,
     WORKKIT_POST_TOKEN: postToken,
   };
-  delete env.WORKFLOW_HOME;
+  delete env.WORKKIT_USER_DIR;
   if (githubRepo === null) delete env.GITHUB_REPOSITORY;
   else env.GITHUB_REPOSITORY = githubRepo;
   if (postToken === null) delete env.WORKKIT_POST_TOKEN;
@@ -184,7 +184,7 @@ const mkWorld = ({
 // The run as the workflow starts it, the kit's own morning under this suite's node.
 const runJob = (world, args = []) => spawnSync(process.execPath, [SCRIPT, ...args], {
   encoding: 'utf8',
-  timeout: SPAWN_DEADLINE,
+  timeout: SPAWN_TIMEOUT,
   env: world.env,
 });
 

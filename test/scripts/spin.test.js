@@ -65,9 +65,9 @@ describe('spin: the frames forced', () => {
 
 describe('spin: under a logged command, the terminal by name', () => {
   /** A logged command's variables: the raw log's path, and the terminal device <terminal> names when given. */
-  const loggedEnv = (vars = {}) => worldEnv({ WK_COMMAND_LOGGED: path.join(mkTmp('spin-log-'), 'setup.log.raw'), ...vars });
+  const loggedEnv = (vars = {}) => worldEnv({ WORKKIT_COMMAND_LOG: path.join(mkTmp('spin-log-'), 'setup.log.raw'), ...vars });
 
-  test('WK_COMMAND_TERMINAL naming a file: the frames and the clear land in that file, and none reach stderr', async (t) => {
+  test('WORKKIT_COMMAND_TERMINAL naming a file: the frames and the clear land in that file, and none reach stderr', async (t) => {
     const terminal = path.join(mkTmp('spin-device-'), 'tty');
     const res = await driveSpin(t, 'call', { env: loggedEnv({ WORKKIT_SPIN: '1' }), frames: 2, terminal });
     assert.strictEqual(res.drawn.endsWith(CLEAR), true, `the device ends on the clear, got: ${JSON.stringify(res.drawn)}`);
@@ -76,20 +76,20 @@ describe('spin: under a logged command, the terminal by name', () => {
     assert.strictEqual(res.stdout, ANSWER, 'stdout is the call\'s');
   });
 
-  test('WK_COMMAND_TERMINAL unset: the frames forced by WORKKIT_SPIN=1 and the clear go to stderr', async (t) => {
+  test('WORKKIT_COMMAND_TERMINAL unset: the frames forced by WORKKIT_SPIN=1 and the clear go to stderr', async (t) => {
     const res = await driveSpin(t, 'call', { env: loggedEnv({ WORKKIT_SPIN: '1' }), frames: 2 });
     const tail = `${CLEAR}after\n`;
     assert.strictEqual(res.stderr.endsWith(tail), true, `the clear, then the caller's line, got: ${JSON.stringify(res.stderr)}`);
     onlyFrames(res.stderr.slice(0, -tail.length), 2, 'stderr');
   });
 
-  test('a WK_COMMAND_TERMINAL that does not open draws as if unset: forced frames on stderr, else the one line there', async (t) => {
+  test('a WORKKIT_COMMAND_TERMINAL that does not open draws as if unset: forced frames on stderr, else the one line there', async (t) => {
     const terminal = path.join(mkTmp('spin-device-'), 'no-such-folder', 'tty');
-    const forced = await driveSpin(t, 'call', { env: loggedEnv({ WORKKIT_SPIN: '1', WK_COMMAND_TERMINAL: terminal }), frames: 2 });
+    const forced = await driveSpin(t, 'call', { env: loggedEnv({ WORKKIT_SPIN: '1', WORKKIT_COMMAND_TERMINAL: terminal }), frames: 2 });
     const tail = `${CLEAR}after\n`;
     assert.strictEqual(forced.stderr.endsWith(tail), true, `forced: the clear, then the caller's line, got: ${JSON.stringify(forced.stderr)}`);
     onlyFrames(forced.stderr.slice(0, -tail.length), 2, 'forced');
-    const plain = await driveSpin(t, 'call', { env: loggedEnv({ WK_COMMAND_TERMINAL: terminal }) });
+    const plain = await driveSpin(t, 'call', { env: loggedEnv({ WORKKIT_COMMAND_TERMINAL: terminal }) });
     assert.strictEqual(plain.stderr, `⏳ ${MESSAGE}...\nafter\n`, 'unforced and no terminal: the one line, then the caller\'s');
   });
 });
@@ -126,8 +126,8 @@ describe('spin: the one line', () => {
     onlyFrames(forced.stderr.slice(0, -tail.length), 2, 'forced');
   });
 
-  test('under QUIET=1 nothing is printed, and the call still answers', async (t) => {
-    const res = await driveSpin(t, 'call', { env: worldEnv({ QUIET: '1' }) });
+  test('under WORKKIT_QUIET=1 nothing is printed, and the call still answers', async (t) => {
+    const res = await driveSpin(t, 'call', { env: worldEnv({ WORKKIT_QUIET: '1' }) });
     assert.strictEqual(res.stderr, 'after\n', 'the caller\'s line alone');
     assert.strictEqual(res.stdout, ANSWER, 'stdout is the call\'s');
   });

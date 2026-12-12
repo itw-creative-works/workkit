@@ -21,7 +21,7 @@ import { firstErrLine } from './text.js';
 export const RELEASE_SUBJECT = new RegExp(`^chore\\(release\\): (${VERSION_RE})$`);
 const LOOKUP_TIMEOUT_MS = 15000;
 
-const BUMP = 'Bump to a version no provider has yet, then release again. The override is HOOK_DISABLE=1 in the Claude Code environment, which stands every workkit hook aside; the owner alone reaches for it.';
+const BUMP = 'Bump to a version no provider has yet, then release again. The override is WORKKIT_HOOKS_OFF=1 in the Claude Code environment, which stands every workkit hook aside; the owner alone reaches for it.';
 
 const text = (value) => (typeof value === 'string' ? value : '');
 const firstLine = (run, tool) => firstErrLine(run.stderr, `${tool} exited ${run.exitCode}`);

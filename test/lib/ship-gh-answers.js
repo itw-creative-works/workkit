@@ -70,7 +70,7 @@ const mergeOnOrigin = (origin, { base, head, subject, body }) => {
 
 /**
  * The ship world's answer to one call, its options as `config`: `state` the file the
- * calls share (issues closed, pull requests, counts), `origin` the bare origin, `order`
+ * calls share (issues closed, pull requests, counts, when each release view came), `origin` the bare origin, `order`
  * the world's order file each action notes to (`ci`, `close #N`, `pr-create`, `merge`).
  * `issues` are issues in `gh issue view --json`'s shape; `refuseClose[N]` refuses that
  * close. `tags` are released from the start; `late[tag]` misses that many views first;
@@ -114,7 +114,9 @@ const answerShipGh = (config, argv) => {
       if (config.viewFails) { complain('gh: To get started with GitHub CLI, please run: gh auth login\n'); return 1; }
       const released = config.tags.includes(arg)
         || (!config.never.includes(arg) && releasedOnOrigin(config.origin).includes(arg) && !(state.late[arg] > 0));
-      if (!released && state.late[arg] > 0) { state.late[arg] -= 1; save(); }
+      if (!released && state.late[arg] > 0) state.late[arg] -= 1;
+      state.viewedAt = [...(state.viewedAt || []), Date.now()];
+      save();
       if (!released) { complain('release not found\n'); return 1; }
       say(argv.includes('--json') ? printed(argv, { tagName: arg, name: arg, isDraft: false, url: `https://github.com/owner/repo/releases/tag/${arg}` }) : `${arg}\n`);
       return 0;

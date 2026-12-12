@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawnSync, execFileSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const { mods, textOf, runResult } = require('../lib/mods-inputs');
 
 const LINTER = path.join(__dirname, '..', '..', 'workflow', 'changelog', 'lint.js');
@@ -23,7 +23,7 @@ const doc = (...bullets) => ['# Changelog', '', '## [Unreleased]', '', '### Adde
 
 /** The linter's run on `file`, as the process.run result the module receives. */
 const lint = (file) => {
-  const res = spawnSync(process.execPath, [LINTER, file, '--added-only'], { cwd: path.dirname(file), encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnSync(process.execPath, [LINTER, file, '--added-only'], { cwd: path.dirname(file), encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return runResult({ exitCode: res.status, stdout: res.stdout || '', stderr: res.stderr || '' });
 };
 const verdict = (file, result = lint(file)) => textOf(mods('changelog-guard').changelogGuardVerdict(file, result));
@@ -97,9 +97,9 @@ describe('changelog-guard: judging', () => {
 });
 
 describe('changelog-guard.js: linterPath', () => {
-  test('linterPath is the plugin\'s workflow/changelog/lint.js, and WORKFLOW_DIR wins over <pluginRoot>/workflow', () => {
+  test('linterPath is the plugin\'s workflow/changelog/lint.js, and WORKKIT_ENGINE_DIR wins over <pluginRoot>/workflow', () => {
     const { linterPath } = mods('changelog-guard');
     assert.strictEqual(linterPath({}, '/k'), '/k/workflow/changelog/lint.js', 'the plugin root\'s engine');
-    assert.strictEqual(linterPath({ WORKFLOW_DIR: '/e' }, '/k'), '/e/changelog/lint.js', 'WORKFLOW_DIR names another engine');
+    assert.strictEqual(linterPath({ WORKKIT_ENGINE_DIR: '/e' }, '/k'), '/e/changelog/lint.js', 'WORKKIT_ENGINE_DIR names another engine');
   });
 });

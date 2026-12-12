@@ -11,7 +11,7 @@ const path = require('path');
 const { isDeepStrictEqual, stripVTControlCharacters } = require('util');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, seeded, run, start, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, seeded, run, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../../lib/harness');
 const {
   NODE_DIR, jsPath, joinPath, homeEnv, stubToolJs,
@@ -28,7 +28,7 @@ const {
 const mkMachine = (opts) => {
   const world = mkWorld(opts);
   const workflowHome = path.join(world.home, '.workkit');
-  return { ...world, workflowHome, env: { ...world.env, WORKFLOW_HOME: workflowHome } };
+  return { ...world, workflowHome, env: { ...world.env, WORKKIT_USER_DIR: workflowHome } };
 };
 
 const machineLog = (world, name) => path.join(world.home, '.workkit', 'logs', name);
@@ -163,14 +163,14 @@ describe('workkit-cli: the repo commands log to the repo\'s log folder', () => {
       "if (path.basename(process.argv[1] || '') === 'plan.js') {",
       `  fs.writeFileSync(path.join(${jsPath(held)}, \`plan.\${process.pid}\`), '');`,
       `  const { pause } = require(${jsPath(path.join(WORKFLOW_DIR, 'lib', 'pause.js'))});`,
-      `  while (!fs.existsSync(path.join(${jsPath(held)}, 'go'))) pause(0.05);`,
+      `  while (!fs.existsSync(path.join(${jsPath(held)}, 'go'))) pause(50);`,
       '}',
     ].join('\n'));
     const env = { ...w.env, ...w.repoEnv, NODE_OPTIONS: `--require ${JSON.stringify(hold.replace(/\\/g, '/'))}` };
     const calls = [[], ['--dir', 'sub']].map((args) => start(process.execPath, [CLI, 'ship', 'plan', ...args], { cwd: w.repo, env, input: '' }));
     const holding = () => fs.readdirSync(held).filter((n) => n.startsWith('plan.')).length;
     try {
-      await t.waitFor(() => assert.ok(holding() >= 1, `no plan started; said: ${calls.map((c) => c.output()).join(' | ')}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(holding() >= 1, `no plan started; said: ${calls.map((c) => c.output()).join(' | ')}`), { timeout: SPAWN_TIMEOUT });
       // A logger that runs them one at a time is still within the case: the second may not start yet,
       // so a wait that times out stands.
       await t.waitFor(() => assert.strictEqual(holding(), 2), { timeout: 5000 }).catch((err) => { if (!waitTimedOut(err)) throw err; });

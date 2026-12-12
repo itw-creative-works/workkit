@@ -67,7 +67,7 @@ const homeValue = (kit, verb) => chomp(nodeRead(kit, kit.files.home, [verb], { s
  */
 const secretsJson = async (kit, slug) => {
   const list = ['secret', 'list', '--repo', slug, '--json', 'name,updatedAt'];
-  const bound = kit.secrets.timeout * 1000;
+  const bound = kit.secrets.timeout;
   const read = boundedGh(await spin(`reading the secrets on ${slug}`, () => bounded('gh', list, { bound, env: kit.env }), { line: false }), bound);
   return { ok: read.ok, text: chomp(read.stdout), stderr: read.stderr };
 };

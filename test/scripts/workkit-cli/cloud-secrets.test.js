@@ -85,6 +85,16 @@ describe('workkit setup: the cloud secrets', () => {
     cleanup(world.root);
   });
 
+  test('WORKKIT_GH_TIMEOUT=5000 and a gh secret list that never answers: the listing is cut off, the skip ending on no answer within 5000 ms', () => {
+    const world = mkHomeWorld();
+    stubToolJs(world.bin, 'gh', "if (process.argv[2] === 'secret' && process.argv[3] === 'list') setInterval(() => {}, 1000);");
+    const { said } = inNode(world, {
+      file: 'workkit/secrets.js', fn: 'secretsReport', args: ['doctor'], env: { WORKKIT_GH_TIMEOUT: '5000' },
+    });
+    assert.ok(said.includes(`secrets: ${HOME}'s secrets could not be read: no answer within 5000 ms`), `the bound in ms, got: ${said}`);
+    cleanup(world.root);
+  });
+
   test('without a terminal, an absent Claude token gets the two commands, never a mint', () => {
     const world = mkHomeWorld({ secrets: [] });
     const { kit, script } = mkKit(SLUG);
@@ -404,7 +414,7 @@ describe('workkit: the mint as a secret step under a logged command', () => {
     const raw = rawLog(world);
     const device = path.join(world.root, 'tty');
     fs.writeFileSync(device, '');
-    const { out, err } = offer(world, { input: 'y\n', env: { WK_COMMAND_LOGGED: raw, WK_COMMAND_TERMINAL: device } });
+    const { out, err } = offer(world, { input: 'y\n', env: { WORKKIT_COMMAND_LOG: raw, WORKKIT_COMMAND_TERMINAL: device } });
     const shown = fs.readFileSync(device, 'utf8');
     assert.ok(shown.includes('Paste the authorization code here:'), `the mint's screen is on the device, got: ${JSON.stringify(shown)}`);
     assert.ok(!`${out}${err}`.includes('Paste the authorization code here:'), `and not on the call's own streams, got: ${out}${err}`);
@@ -414,10 +424,10 @@ describe('workkit: the mint as a secret step under a logged command', () => {
     cleanup(world.root);
   });
 
-  test('with WK_COMMAND_LOGGED set and no WK_COMMAND_MARKS, so nothing reads the marks, the mint is skipped with its line, and claude is never started', { skip: skipWithoutPty() }, () => {
+  test('with WORKKIT_COMMAND_LOG set and no WORKKIT_COMMAND_MARKS, so nothing reads the marks, the mint is skipped with its line, and claude is never started', { skip: skipWithoutPty() }, () => {
     const world = mkWorld({ claudeToken: MINTED });
     const raw = rawLog(world);
-    const { code, out, err } = offer(world, { input: 'y\n', env: { WK_COMMAND_LOGGED: raw } });
+    const { code, out, err } = offer(world, { input: 'y\n', env: { WORKKIT_COMMAND_LOG: raw } });
     assert.strictEqual(code, 0, `a skipped mint is not a failed run, got: ${out}${err}`);
     const outLines = out.split('\n').filter((l) => l.trim());
     assert.ok((outLines[outLines.length - 1] || '').endsWith(SKIPPED), `the skip line is the last thing said on stdout, got: ${out}`);
@@ -519,7 +529,7 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     ].join('\n'));
     // Five seconds: under a full parallel wave the stand-in's node can take past
     // two to start, and a bound that lands before the pid is written proves nothing.
-    world.env.WORKKIT_GH_TIMEOUT = '5';
+    world.env.WORKKIT_GH_TIMEOUT = '5000';
     const { kit, script } = mkKit(SLUG);
     const { code, out } = runCli(world, ['update', '--auto'], { script });
     assert.strictEqual(code, 0, 'exit 0');
@@ -532,20 +542,29 @@ describe('workkit: the cloud secrets in the automatic and the report paths', () 
     cleanup(world.root); cleanup(kit);
   });
 
-  test('a WORKKIT_GH_TIMEOUT that is no number above 0 is the default bound: the listing reads as with none set', () => {
+  test('WORKKIT_GH_TIMEOUT unset is the default bound: the listing reads and says its two lines', () => {
     const SAID = [
       `  ⚠ secrets: CLAUDE_CODE_OAUTH_TOKEN is not set on ${HOME}; run \`workkit setup\``,
       `  ⚠ secrets: WORKKIT_GITHUB_TOKEN is not set on ${HOME}; run \`workkit setup\``,
     ];
-    for (const value of [undefined, '0', '-1', 'abc']) {
+    const world = mkHomeWorld({ secrets: [], authToken: LOGIN_TOKEN, claudeToken: MINTED, binOnPath: true });
+    delete world.env.WORKKIT_GH_TIMEOUT;
+    const { kit, script } = mkKit(SLUG);
+    const { code, said } = runCli(world, ['update', '--auto'], { script });
+    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
+    assert.deepStrictEqual(said.split('\n').filter((l) => l.includes('secrets:')), SAID, `the two lines, got: ${said}`);
+    cleanup(world.root); cleanup(kit);
+  });
+
+  test('a WORKKIT_GH_TIMEOUT of 0 or abc: the command stops at its start with the refusal line alone, no stack, exit 1, gh never asked for the secrets', () => {
+    for (const value of ['0', 'abc']) {
       const world = mkHomeWorld({ secrets: [], authToken: LOGIN_TOKEN, claudeToken: MINTED, binOnPath: true });
-      if (value === undefined) delete world.env.WORKKIT_GH_TIMEOUT;
-      else world.env.WORKKIT_GH_TIMEOUT = value;
+      world.env.WORKKIT_GH_TIMEOUT = value;
       const { kit, script } = mkKit(SLUG);
       const { code, said } = runCli(world, ['update', '--auto'], { script });
-      assert.strictEqual(code, 0, `${value}: exit 0, got: ${said}`);
-      assert.deepStrictEqual(said.split('\n').filter((l) => l.includes('secrets:')), SAID, `${value}: the two lines of an unset bound, got: ${said}`);
-      assert.doesNotMatch(said, /TypeError|^\s+at /m, `${value}: no TypeError and no stack, got: ${said}`);
+      assert.strictEqual(code, 1, `${value}: exit 1, got: ${said}`);
+      assert.match(said, new RegExp(`^.*WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got ${value}\\n$`), `${value}: the one line and no stack, got: ${said}`);
+      assert.ok(!world.ghCalls().some((c) => isCall(c, 'secret', 'list')), `${value}: no secret listing: ${fmtCalls(world.ghCalls())}`);
       cleanup(world.root); cleanup(kit);
     }
   });

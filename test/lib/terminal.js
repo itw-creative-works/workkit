@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { mkTmp, SPAWN_DEADLINE } = require('./harness');
+const { mkTmp, SPAWN_TIMEOUT } = require('./harness');
 const { SYSTEM_PATH, which, spawnSync } = require('./platform');
 
 const EXPECT = which('expect', SYSTEM_PATH);
@@ -24,7 +24,7 @@ const NO_TERMINAL = !EXPECT && 'expect is not installed, so no command can be gi
 const atTerminal = (script, args, { cwd, env, answers = [] }) => {
   const driver = path.join(mkTmp('terminal-exp-'), 'drive.exp');
   fs.writeFileSync(driver, [
-    `set timeout ${SPAWN_DEADLINE / 1000}`,
+    `set timeout ${SPAWN_TIMEOUT / 1000}`,
     `spawn {${process.execPath}} {${script}} ${args.join(' ')}`,
     'expect {',
     ...answers.map(([pattern, reply]) => `  -re {${pattern}} { send "${reply}\\r"; exp_continue }`),
@@ -35,7 +35,7 @@ const atTerminal = (script, args, { cwd, env, answers = [] }) => {
     'exit [lindex $result 3]',
   ].join('\n'));
   return spawnSync(EXPECT, [driver], {
-    cwd, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
 };
 

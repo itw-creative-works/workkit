@@ -92,26 +92,26 @@ const plainLog = (raw) => {
 
 /**
  * The terminal device's name, which a logged command's child draws and shows
- * secrets on (WK_COMMAND_TERMINAL).
+ * secrets on (WORKKIT_COMMAND_TERMINAL).
  * @param {string} platform
  * @returns {string}
  */
 const terminalDevice = (platform) => (platform === 'win32' ? 'CONOUT$' : '/dev/tty');
 
 /**
- * The child's variables: the raw log, WK_COMMAND_MARKS (the relay reads the
+ * The child's variables: the raw log, WORKKIT_COMMAND_MARKS (the relay reads the
  * marks), and the terminal device when this stderr is one, never taken from
  * the caller's own variables.
  */
 const childEnv = (kit, raw) => {
   const env = {
     ...kit.env,
-    WK_COMMAND_LOGGED: raw,
-    WK_COMMAND_MARKS: '1',
+    WORKKIT_COMMAND_LOG: raw,
+    WORKKIT_COMMAND_MARKS: '1',
     ...(process.stdout.isTTY ? { WORKKIT_COLOR: kit.env.WORKKIT_COLOR || '1' } : {}),
   };
-  delete env.WK_COMMAND_TERMINAL;
-  if (process.stderr.isTTY) env.WK_COMMAND_TERMINAL = terminalDevice(kit.platform);
+  delete env.WORKKIT_COMMAND_TERMINAL;
+  if (process.stderr.isTTY) env.WORKKIT_COMMAND_TERMINAL = terminalDevice(kit.platform);
   return env;
 };
 
@@ -270,7 +270,7 @@ const markBoth = async (mark) => {
  * A step that shows a secret (a token, a sign-in code), kept out of the log.
  * Unlogged it runs on this process's own streams. Logged, its program runs on
  * the terminal device; with none, on this process's streams between the
- * marks the logger reads (WK_COMMAND_MARKS), or with no logger that reads
+ * marks the logger reads (WORKKIT_COMMAND_MARKS), or with no logger that reads
  * them it is skipped with one line. Logged, the log holds one line in its place.
  * @param {object} kit
  * @param {string} what the step, as its lines name it
@@ -279,9 +279,9 @@ const markBoth = async (mark) => {
  * @returns {Promise<number|null>} the program's code, or null when skipped
  */
 const secretStep = async (kit, what, start) => {
-  const raw = kit.env.WK_COMMAND_LOGGED;
+  const raw = kit.env.WORKKIT_COMMAND_LOG;
   if (!raw) return start({ stdout: 'inherit', stderr: 'inherit' });
-  const fd = openDevice(kit.env.WK_COMMAND_TERMINAL);
+  const fd = openDevice(kit.env.WORKKIT_COMMAND_TERMINAL);
   const note = offLogLine(`workkit: ${what}`);
   if (fd !== null) {
     try {
@@ -291,7 +291,7 @@ const secretStep = async (kit, what, start) => {
       fs.closeSync(fd);
     }
   }
-  if (kit.env.WK_COMMAND_MARKS !== '1') {
+  if (kit.env.WORKKIT_COMMAND_MARKS !== '1') {
     skip(`${what}: skipped; this command's output is not on a terminal`);
     return null;
   }

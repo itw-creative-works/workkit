@@ -9,7 +9,7 @@ const fs = require('fs');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   gitPath, pathWith, stubToolJs, skipWithoutModes,
@@ -32,7 +32,7 @@ const { plan } = require(PLAN);
 const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
 
 const runPlan = (dir, ...extra) => {
-  const res = spawnSync('node', [PLAN, '--dir', dir, ...extra], { encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnSync('node', [PLAN, '--dir', dir, ...extra], { encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
 };
 

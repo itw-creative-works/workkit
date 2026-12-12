@@ -1,8 +1,8 @@
 /**
  * Watching a process a suite started without waiting for it: whether a pid is
  * alive, a pid read from the file a script left (at once, or as none until it
- * is whole), the deadlines: the spawn deadline, the case deadline, the
- * suite deadline and the pipe grace, and whether a wait on one timed out.
+ * is whole), the timeouts: the spawn timeout, the case timeout, the
+ * suite timeout and the pipe grace, and whether a wait on one timed out.
  */
 
 import fs from 'node:fs';
@@ -13,14 +13,15 @@ import { AssertionError } from 'node:assert';
  * `timeout` a positive `t.waitFor` passes): wide enough for a loaded pool,
  * since a case asserts order and never a duration.
  */
-export const SPAWN_DEADLINE = 60000;
+export const SPAWN_TIMEOUT = 60000;
 
 // The `timeout` the door's `test` and `it` give a case that states none.
-export const CASE_DEADLINE = 120000;
+export const CASE_TIMEOUT = 120000;
 
 // How long the runner waits for one suite file's worker to close before it
-// ends the worker's process group; `TEST_DEADLINE=<seconds>` sets it for a run.
-export const SUITE_DEADLINE = 600000;
+// ends the worker's process group; a file's own `suiteTimeout(<ms>)`, else
+// `WORKKIT_SUITE_TIMEOUT=<ms>`, sets it (lib/suite-timeout.js).
+export const SUITE_TIMEOUT = 600000;
 
 // How long a child's pipes stay open past its exit, for a grandchild still
 // holding them; the child's own output is already in the pipe by then.

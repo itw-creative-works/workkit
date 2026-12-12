@@ -26,7 +26,7 @@ const { nodeRead, nodeRun } = require('./kit');
 
 // One installation lookup's bound, past the client's worst case (a 5s repo
 // read, the 15s ask, a 5s id read), so the client's own refusal lands inside it.
-const LOOKUP_TIMEOUT_S = 45;
+const LOOKUP_TIMEOUT_MS = 45_000;
 
 // The marker the client's refusal names the owner and its install page after.
 const INSTALL_ON = 'install workkit-agent[bot] on ';
@@ -34,15 +34,15 @@ const INSTALL_ON = 'install workkit-agent[bot] on ';
 /** The first line of <text>. */
 const firstLine = (text) => text.split('\n')[0];
 
-/** A skip line on stderr: WK_LOG_STDERR for this one line. */
+/** A skip line on stderr: WORKKIT_LOG_STDERR for this one line. */
 const skipOnStderr = (message) => {
-  const was = process.env.WK_LOG_STDERR;
-  process.env.WK_LOG_STDERR = '1';
+  const was = process.env.WORKKIT_LOG_STDERR;
+  process.env.WORKKIT_LOG_STDERR = '1';
   try {
     skip(message);
   } finally {
-    if (was === undefined) delete process.env.WK_LOG_STDERR;
-    else process.env.WK_LOG_STDERR = was;
+    if (was === undefined) delete process.env.WORKKIT_LOG_STDERR;
+    else process.env.WORKKIT_LOG_STDERR = was;
   }
 };
 
@@ -93,7 +93,7 @@ const identityReadStatus = (kit, loud = true) => {
  * @returns {Promise<{code: number, answer: string}>}
  */
 const identityInstallation = async (kit, slug, flag = '--installation') => {
-  const read = await bounded(process.execPath, [kit.files.identityClient, flag, slug], { bound: LOOKUP_TIMEOUT_S * 1000, env: kit.env });
+  const read = await bounded(process.execPath, [kit.files.identityClient, flag, slug], { bound: LOOKUP_TIMEOUT_MS, env: kit.env });
   // stdout first, as the client writes it first: the verdict is always the first line.
   return { code: read.status, answer: chomp(`${read.stdout}${read.stderr}`) };
 };
@@ -119,7 +119,7 @@ const identityInstallSay = (kit, slug, code, answer) => {
   }
   let said;
   if (code === 0 && verdict === 'not installed') said = `identity: workkit-agent[bot] is not installed on ${slug}${message ? `: ${message}` : ''}`;
-  else if (!answer) said = `identity: the installation check on ${slug} did not answer within ${LOOKUP_TIMEOUT_S}s`;
+  else if (!answer) said = `identity: the installation check on ${slug} did not answer within ${LOOKUP_TIMEOUT_MS}ms`;
   else said = `identity: the installation check on ${slug} failed: ${answer}`;
   warnLines('identity', said);
   return 1;
@@ -187,7 +187,7 @@ const identityStep = async (kit, force) => {
 };
 
 /** Whether <slug> is an enabled entry of this machine's roster, matched by each folder's origin. */
-const onRoster = async (kit, slug) => (await rosterPath(slug, await rosterOf({ WORKFLOW_HOME: kit.userDir }, readOrNull), readOrNull, repoSlug)) !== null;
+const onRoster = async (kit, slug) => (await rosterPath(slug, await rosterOf({ WORKKIT_USER_DIR: kit.userDir }, readOrNull), readOrNull, repoSlug)) !== null;
 
 /**
  * The doctor lines. `machine` says whether this machine is
@@ -267,7 +267,7 @@ const identityInstallStep = async (kit, force) => {
   if (kit.interactive && await askYes(`Install workkit-agent[bot] on ${owner} now?`, 'y')) {
     info(`identity: install workkit-agent[bot] on ${owner} at ${page}`);
     openUrl(page);
-    await poll(`waiting for workkit-agent[bot] to be installed on ${owner}`, 15, async () => {
+    await poll(`waiting for workkit-agent[bot] to be installed on ${owner}`, 15000, async () => {
       last = await identityInstallation(kit, slug, '--probe');
       return last.code === 0 && firstLine(last.answer) === 'installed';
     });

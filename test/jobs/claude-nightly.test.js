@@ -1,13 +1,13 @@
 // Tests for jobs/claude-nightly.js: the summaries step the 9am job runs first,
 // which writes the day up and publishes it as a Discussion on the home repo.
 // It runs for real against `claude` and `gh` shims in a scratch HOME and
-// WORKFLOW_HOME, so it never reaches GitHub, writes a summary file, or notifies.
+// WORKKIT_USER_DIR, so it never reaches GitHub, writes a summary file, or notifies.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, start, alive, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, run, start, alive, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   recordArgvJs, readArgv, fmtCalls,
@@ -160,11 +160,11 @@ const mkWorld = ({
     env: {
       ...homeEnv(homeDir, {
         ...process.env,
-        NOTIFLY: notifly,
+        WORKKIT_NOTIFLY_PATH: notifly,
         // The system tools plus the shims, and nothing else: `gh` is present only
         // when this world put it there.
         PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
-        WORKFLOW_HOME: workflowHome,
+        WORKKIT_USER_DIR: workflowHome,
         // The transcripts root the payload indexes and the send is granted: the
         // same root, which is the whole point of the grant.
         WORKKIT_CLAUDE_PROJECTS: projects,
@@ -355,7 +355,7 @@ describe('jobs/claude-nightly', () => {
 
       const job = start(process.execPath, [SCRIPT], { env: world.env });
       t.after(() => job.end('SIGKILL'));
-      await t.waitFor(() => assert.notStrictEqual(send(), null, `the send started: ${job.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(send(), null, `the send started: ${job.output()}`), { timeout: SPAWN_TIMEOUT });
       const scratches = () => fs.readdirSync(temp).filter((name) => name.startsWith('claude-nightly.'));
       assert.strictEqual(scratches().length, 1, `the run's scratch folder is there while it sends: ${fs.readdirSync(temp).join(', ')}`);
       await job.end('SIGTERM');

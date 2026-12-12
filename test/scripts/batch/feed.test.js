@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE, WORKKIT_DIR: W,
+  describe, test, SPAWN_TIMEOUT, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
   mkBatchWorld, lockNamed, ghIssue, issue, batchOf, idsOn, naming, said, endedRun, UUID_V4, UNREAD_WORDS, UNREAD_LIST, APP, LIB, PLAIN, SESSION,
@@ -183,7 +183,7 @@ describe('batch feed: events, a park of a listed issue', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
     });
     const parked = endedRun(world.startFeed(eventsOf(world, [event(13, 'park')])));
-    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the park asked GitHub'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the park asked GitHub'), { timeout: SPAWN_TIMEOUT });
     const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
     assert.strictEqual(fed.code, 0, `the claim's run exits 0 (${said(fed)})`);
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the claim\'s run ended');
@@ -202,7 +202,7 @@ describe('batch feed: events, a claim of an issue a plan lists', () => {
     });
     let ended = false;
     const claimed = endedRun(world.startFeed(eventsOf(world, [event(12, 'claim')]))).then((res) => { ended = true; return res; });
-    await t.waitFor(() => assert.ok(world.gh.asked() > 0 || ended, 'GitHub asked, or the claim\'s run ended'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0 || ended, 'GitHub asked, or the claim\'s run ended'), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(world.gh.asked() > 0, true, 'GitHub asked');
     const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
     assert.strictEqual(fed.code, 0, `the run started meanwhile exits 0 (${said(fed)})`);
@@ -446,7 +446,7 @@ describe('batch feed: no GitHub read inside the lock', () => {
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
     });
     const catchUp = endedRun(world.startFeed({ op: 'start', home: world.homeOf('app'), session: SESSION }));
-    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the catch-up asked GitHub'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the catch-up asked GitHub'), { timeout: SPAWN_TIMEOUT });
     const fed = await endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')])));
     assert.strictEqual(fed.code, 0, `the events run exits 0 (${said(fed)})`);
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow read had answered when the events run ended');

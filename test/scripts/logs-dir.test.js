@@ -28,8 +28,8 @@ const PKG = `${JSON.stringify({ name: 'fixture', private: true, scripts: { test:
 const PROBE = [
   "const fs = require('fs');",
   'const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).map(String) : []);',
-  'const seen = { logs: list(\'logs\'), workkit: list(\'.workkit\'), markers: list(process.env.WK_MARKERS) };',
-  "fs.writeFileSync(require('path').join(process.env.WK_OUT, 'seen.json'), JSON.stringify(seen));",
+  'const seen = { logs: list(\'logs\'), workkit: list(\'.workkit\'), markers: list(process.env.WORKKIT_CASE_MARKERS) };',
+  "fs.writeFileSync(require('path').join(process.env.WORKKIT_CASE_OUT, 'seen.json'), JSON.stringify(seen));",
   "console.log('probe-ran');",
 ].join('\n');
 
@@ -43,7 +43,7 @@ const mkLogWorld = ({ dir, ignore }) => {
       '.gitignore': ignore, '.workkit/settings.json': settings(dir), 'package.json': PKG, 'probe.js': PROBE,
     },
   });
-  const env = { ...wiredNpmEnv(w), WK_OUT: w.out, WK_MARKERS: path.join(w.workflowHome, 'markers') };
+  const env = { ...wiredNpmEnv(w), WORKKIT_CASE_OUT: w.out, WORKKIT_CASE_MARKERS: path.join(w.workflowHome, 'markers') };
   return { ...w, env };
 };
 

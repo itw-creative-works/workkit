@@ -41,7 +41,7 @@
 | `lib/detach.js` | The detached runner's launcher (`node detach.js`, which `lib/runs.js` runs as a process of its own) and its supervisor: its checks and its ends, requiring `lib/run.js`, `lib/pulse.js`, `lib/tree.js`, `lib/write.js` and `lib/held.js`, and `lib/settings.js` only with `--root` |
 | `lib/command-log.js` | The command log: a `workkit` command that does work runs again as a child whose two streams reach the call's own as they come, and its run kept plain in its log file, CJS |
 | `lib/child-end.js` | The wait on a child as a shell waits on its foreground command: INT held off, HUP and TERM passed on, the end read as a shell's code, CJS, requiring only `lib/detach.js` |
-| `lib/bounded.js` | One program run to its end under a bound, both streams read; past the bound its whole tree is ended and it answers 124; and the rules a bound's and a wait's variable are read by, CJS, requiring `lib/run.js`, `lib/detach.js` and `lib/tree.js` |
+| `lib/bounded.js` | One program run to its end under a bound, both streams read; past the bound its whole tree is ended and it answers 124; and the one rule every millisecond variable is read by (`msOf`) and the gh bound (`ghTimeout`), CJS, requiring `lib/run.js`, `lib/detach.js`, `lib/tree.js` and `lib/platform.js` |
 | `lib/pulse.js` | The supervisor's verdict on a run from one reading per check, CJS, requiring nothing: `judge`, and the counts, the work floor and the two codes |
 | `lib/tree.js` | The processes under a pid by parent with their processor time (`treeOf`), and the end of that tree (`endTreeOf`, on Windows from both the Windows and the Git Bash process tables, each member asked through `pidAlive`), CJS, requiring only `lib/run.js` and `lib/proc-state.js` |
 | `lib/discussions.js` | The home repo's Discussions API (GraphQL through `gh`): enabling, resolving and caching the repo and category ids, posting a summary or a brief, reading prior posts back, and the category names, CJS |
@@ -50,7 +50,7 @@
 | `lib/scratch.js` | The scratch folder's one frame, `withScratch(run, prefix, unmade)`: a folder under the temp folder made for one piece of work and removed whatever the work did, CJS, requiring nothing beyond Node |
 | `lib/node-merged.js` | A Node program run whole by the running Node, `runMerged(args, cwd)`: its stdout and stderr in the one order they came, answered as `{ rc, out }`; its users the home repo's heal (`home/install.js`) and the kit's own `scripts/after-release.js`, CJS, requiring `lib/run.js`, `lib/scratch.js` and `hooks/mods/text.js` |
 | `lib/git.js` | The git reads the kit's Node scripts share, CJS, requiring only `lib/run.js` |
-| `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(seconds)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/releases.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
+| `lib/pause.js` | The one blocking wait the kit's Node shares, a poll loop's or a retry's, CJS: `pause(ms)` blocks through `Atomics.wait`, with no child process; from async code (`whileHeld` under `attachRun`, `takeRunLock`, `saveLeft`) it holds the event loop; its users: `identity/rest-pr.js`, `ship/releases.js`, `lib/tree-copy.js`, `lib/say.js`, `lib/held.js`, `workkit/token.js` |
 | `lib/held.js` | A file step on a run's files tried again while Windows holds the file for another process (`whileHeld`), and a file removed that way (`removeHeld`), CJS, requiring only `lib/pause.js` |
 | `lib/day.js` | A day in the local calendar, `today(now)`, the one spelling of a dated line the kit's Node commands share, CJS, requiring `hooks/mods/log.js` for its `pad` |
 | `lib/interrupt.js` | An end signal held off for a run that must clean up first, as a shell's EXIT trap lets a script: the run stops, cleans up, then ends by that same signal (on Windows, by its code), CJS, requiring `lib/run.js` and `lib/detach.js` |
@@ -73,7 +73,7 @@
 | `lib/machine-home.js` | The home the command's kit and the jobs read (`machineHome`): `HOME`, else `USERPROFILE`, else `os.homedir()`, in its native spelling, CJS, requiring `lib/platform.js` and `hooks/mods/log.js` |
 | `lib/link.js` | A machine address made a link, renamed onto it, the link reads, and the folder a call runs in as its shell spells it, CJS, requiring only `lib/temp.js` |
 | `lib/participation.js` | What the kit means by its own git hooks folder, the Node half of the `wk_githooks_*` rules in `githooks/hook.sh`, whether `core.hooksPath` names one, and whether a file is executable, CJS |
-| `lib/repo.js` | What a repo is: its origin slug, the repo gh acts on from it, whether it is a git checkout of the kit (its top holds `KIT_FILE`, `workflow/workkit.js`), whether its `package.json` takes the kit's test runner, CJS |
+| `lib/repo.js` | What a repo is: its origin slug, the repo gh acts on from it, whether it is a git checkout of the kit (its top holds `KIT_FILE`, `workflow/workkit.js`), whether its `package.json` takes the kit's test runner, whether a file is that runner's own, CJS |
 | `lib/settings.js` | The settings loader bound to the disk for the kit's Node scripts, CJS, `repoOwnSettings(root)` (CI's read of a repo's own file), and `optedIn(root)`, whether a repo opted in, with `notParticipating` and `participatingRoot`, a verb's refusal where it has not; `rosterRoots` (the roster walk) and `ROSTER_UNPARSED` |
 | `lib/cloud.js` | A cloud session or a GitHub Actions run, CJS, requiring nothing: `isCloud(env)`, `CLAUDE_CODE_REMOTE` is `true`, read by `lib/hooks.js`, `ship/ship.js`, `identity/gate.js`, `identity/call.js` and `workkit/`'s `allow`, `doctor`, `doctor-machine`, `identity`, `install`, `update`; `inActions(env)`, `GITHUB_ACTIONS` is `true`, read by `lib/hooks.js` and `jobs/morning.js` |
 | `public/` | The public pairing's three verbs, each a Node script run from the private repo |
@@ -83,7 +83,7 @@
 | `issue/edit.js` | `workkit issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]`, from inside an opted-in repo: one `gh issue edit` on a repo in reach, at least one of the three; `--body` reads the body from stdin |
 | `issue/close.js` | `workkit issue close <owner/name> <N> [--reason "not planned"\|duplicate] [--duplicate-of <M>]`, from inside an opted-in repo: the closing comment read from stdin and handed to `gh issue close --comment` as one argument, on a repo in reach; `<M>` is `N`, `#N` (passed as `N`) or a GitHub issue URL, never with `not planned` |
 | `issue/transfer.js` | `workkit issue transfer <owner/name> <N> <owner/name>`, from inside an opted-in repo: `gh issue transfer <N> <destination> --repo <owner/name>`, both repos in reach, no stdin read, gh's URL of the moved issue on stdout |
-| `issue/ask.js` | `workkit issue ask <owner/name> <what>`, from inside an opted-in repo, a repo in reach: the agent's ask for the owner's permission, an `ask <owner/name> <what>` line in the session's repos pass (`askText`, locked `editPass`): his next message's yes grants one creation for each ask; no `gh` call, no session id refused (`docs/hooks.md` § `safety:reach-guard`) |
+| `issue/ask.js` | `workkit issue ask <owner/name> <what>`, from inside an opted-in repo, a repo in reach: the agent's ask for the owner's permission, an `ask <owner/name> <what>` line in the session's repos pass (`askText`, locked `editPass`): it waits until he answers it, and his yes grants one creation; no `gh` call, no session id refused (`docs/hooks.md` § `safety:reach-guard`) |
 | `slug.js` | What a repo is CALLED, the kit's one slug rule, required rather than re-spelled |
 | `user-dir.js` | The machine's own workkit folder, the workflow layer's reader of it |
 | `identity/app.js` | The workkit-agent App's two constants, their one home |
@@ -164,7 +164,7 @@
 - The heal (`standards.js`):
   - It creates the labels from `labels.json`, and corrects description/color drift.
     - A create or edit gh refuses is a warning, `labels: could not create <label>: <why>` or `could not update`, `<why>` gh's first stderr line (`ghSaid`), and it flags the run.
-    - A gh that cannot sync them (not installed or not signed in) is a warning that never flags the run, `labels: <why>; skipped`, so the session-start heal under `QUIET=1` says it too.
+    - A gh that cannot sync them (not installed or not signed in) is a warning that never flags the run, `labels: <why>; skipped`, so the session-start heal under `WORKKIT_QUIET=1` says it too.
       - A repo with no origin remote is a quiet skip, `labels: no origin remote; skipped`: a local-only repo is one by design (`ghReadiness` returns its reason and whether it is that).
       - A GitHub it cannot reach is a quiet skip, `labels: could not reach GitHub: <why>; skipped`, `<why>` gh's first stderr line (`ghSaid`): being offline passes, and the next day's heal retries.
     - In a Claude session the `gh` shim runs these label writes as the workkit App, so on an owner without the App the why is the shim's install page; installing the App there, or `workkit setup --bot`, is the fix.
@@ -196,13 +196,13 @@
   - Its modes: `--state`, `--announce`, `--enable`, `--decline`, `--engine-link`, `--command-link`, `--in-cache`, `--home`, `--git-hooks <repo>`, and no mode for the heal (§ Participation: the tri-state).
   - `--command-link` makes `~/.local/bin/workkit` alone, through `linkCommand` of `workkit/links.js`, the link `workkit setup` makes.
   - `--in-cache` prints `yes` or `no` on stdout, whether this kit is the plugin cache's copy (`inPluginCache` of `lib/platform.js`), and exits 0; the session-start hook asks it, so the rule has one home.
-    - A `WORKFLOW_CLAUDE_HOME` or `HOME` it cannot read on Windows ends in `unreadPathStop`'s line on stderr and 1, nothing on stdout.
+    - A `WORKKIT_CLAUDE_HOME` or `HOME` it cannot read on Windows ends in `unreadPathStop`'s line on stderr and 1, nothing on stdout.
   - `--git-hooks <repo>` runs the git hooks step alone, with no participation check, exit 1 when the step flagged the repo, else 0.
-    - It prints in its caller's voice: it sets neither `WK_LOG_STDERR` nor `WK_LOG_INDENT`, so a bare call prints on stdout, flush left.
+    - It prints in its caller's voice: it sets neither `WORKKIT_LOG_STDERR` nor `WORKKIT_LOG_INDENT`, so a bare call prints on stdout, flush left.
     - Every other mode sets both (stderr, two spaces), keeping stdout for the answer of `--state`, `--announce` and `--in-cache`.
   - It builds one run object and hands it to every step, each step a function named for what it heals, awaited in turn:
     - `root` (git's top level, the process's folder), `rosterKey` (`nativePath(root)`), `kit` (the kit root, physical), `userDir`;
-    - `claudeHome` (`claudeHome()` of `lib/platform.js`), `hooksDir` (`WORKFLOW_HOOKS_DIR`, else the kit's `hooks/`), `state` (the participation answer);
+    - `claudeHome` (`claudeHome()` of `lib/platform.js`), `hooksDir` (`WORKKIT_HOOKS_DIR`, else the kit's `hooks/`), `state` (the participation answer);
     - and `needsAttention`, which a step sets to flag the run. A step never ends the process.
     - The answers more than one step reads are asked of GitHub once a heal, by the first step that needs them, and kept on it: `ghReady` (`ghReadiness`, one `gh auth status`), `repo` (`repoRead`, one `gh api repos/{owner}/{repo}` for the full name and the default branch) and `claimed` (the open `agent:claimed` issues, one `gh issue list`).
       - Each is kept under its key by the one helper `memo(run, key, fn)` (`standards/labels.js`).
@@ -211,7 +211,7 @@
   - Each file CJS, required by `standards.js`, each step taking the run object.
   - `flag.js`: `flag(run, line)`, the heal's one "warn and flag the run": the line through `warn` (`lib/voice.js`), then `run.needsAttention` set.
     - Every step's warning that flags the run calls it; a flag with no line of its own, or one another writer printed, sets the property itself.
-    - A file or setting a step leaves in place where it would otherwise change or remove it is named by a plain `warn`, never `info` or `skip`, so the session-start heal under `QUIET=1` names it as a manual heal does, and the day's heal still finishes clean.
+    - A file or setting a step leaves in place where it would otherwise change or remove it is named by a plain `warn`, never `info` or `skip`, so the session-start heal under `WORKKIT_QUIET=1` names it as a manual heal does, and the day's heal still finishes clean.
     - So is a step a machine setup keeps from running (the label sync without a signed-in gh); a step kept from running by the weather (GitHub out of reach) stays a `skip`.
   - `temps.js`: `removeLeftTemps(run, task, file, spell)`, the heal's sweep of the temp files killed writes of a file it owns left (`leftTemps`, `lib/temp.js`), a write still in flight never among them.
     - Each removal is one line, `<task>: removed <path>, a temp file an interrupted write left`, the path as `spell` spells it; a folder it cannot read, or a temp it cannot remove, is a warning that flags the run.
@@ -307,16 +307,16 @@
       - It starts `npm` by name, so PATH's npm runs it, the repo's, and passes npm's exit code on.
     - A newer run on the same pull request cancels the older's legs: the `suite` job's concurrency group holds `matrix.os`, so the legs of one run never cancel each other.
   - A release push runs no setup, install or suite.
-    - A `Scope` step right after the kit's Node runs `release-push.js`, which takes no argument and reads `GITHUB_EVENT_NAME` and `BEFORE` from its environment.
+    - A `Scope` step right after the kit's Node runs `release-push.js`, which takes no argument and reads `GITHUB_EVENT_NAME` and `WORKKIT_BEFORE_SHA` from its environment.
     - Any event but a push answers `run=true`.
-    - For a push it reads the push's `before` from `BEFORE`, which it fetches when the shallow checkout lacks it.
+    - For a push it reads the push's `before` from `WORKKIT_BEFORE_SHA` (the step's `env:` sets it to `${{ github.event.before }}`), and fetches that commit when the shallow checkout lacks it.
       - It reads each changed file at both commits through git, so it moves no ref, and needs no `jq`.
       - A version stamp is the commit gate's version-only rule (`isManifest` and `versionOnly` in `hooks/mods/commit-gate/checks.js`), so a release that also moves the dependency pins equal to the version, as a workspace releasing in lockstep does, skips too.
     - The `suite` job runs only on `run=true`, its job `if:` holding the rule for every step.
     - On `run=false` one last step of the `scope` job prints one line saying every change is the CHANGELOG or a version stamp.
   - Its `changelog` job is the CHANGELOG entry format check, its comment saying what a push and a pull request judge.
     - Its one script is `.github/scripts/ci-changelog.js`, on `lts/*`, after a checkout at depth 2 that keeps a pull request's merge commit with its first parent: no `CHANGELOG.md` prints `no CHANGELOG.md, nothing to check` and passes.
-    - With `BASE_REF` set (a pull request) it runs the linter with `--added-only --base=HEAD^1`, else with `--unreleased-only`, and passes the linter's exit code on.
+    - With `WORKKIT_BASE_REF` set (a pull request, the step's `env:` setting it to `${{ github.base_ref }}`) it runs the linter with `--added-only --base=HEAD^1`, else with `--unreleased-only`, and passes the linter's exit code on.
   - `ci.yml`'s `test` job (`needs: [scope, suite]`, `if: always()`) fans the matrix legs in: every caller reports it as `checks / test`, the one check branch protection requires by name.
     - Its one step's `if:` holds the rule, `needs.suite.result != 'success' && (needs.scope.result != 'success' || needs.scope.outputs.run != 'false')`, and its line is `exit 1`.
     - So it passes for a green suite, and for a skipped suite after a scope job that passed and answered `false`.
@@ -380,14 +380,15 @@
     - A path it cannot read on Windows ends with `unreadPathStop`'s one line (the `lib/platform.js` row) and 1.
     - The programs of each `<verb> <sub>` and of `enable`, `decline`, `heal`, `state`, `prove`, `supervise`, `watch` and `note` are guarded in the routing table: `<verb>: <file>.js is missing at <path>; the kit is incomplete` (`<verb> <sub>:` for a subcommand) as an error, and 1.
   - A reader that closes early (`workkit log | head`) ends the command quietly with 141.
-  - The command starts loud whatever its caller set (`QUIET=0`); `update --auto` quiets itself.
+  - The command starts loud whatever its caller set (`WORKKIT_QUIET=0`); `update --auto` quiets itself.
 - `workkit/`:
   - CJS, each file one concern, each step `fn(kit, ...args)` answering a number: the step's code, or a count of lines that need attention. Only `workkit.js` and `main.js` end the process.
   - `main.js`: `main(argv)`, the help asked first, then the guard, the command log and the route; `helpAsked(argv)`, the help a call asks for (`''` the whole map, `<command>` or `<command> <verb>` its entries, null none).
     - `dispatch(kit, argv)` is the route alone between a write command's hooks (`withHooks`, above), which the command log runs in its own process for a call it writes no log for (a repo command outside a repo, a log that cannot be made).
-  - `kit.js`: `kitOf(overrides)`, the one context every step takes: the variables, the system (`platform`), the home, the engine and the kit's root, the kit's own files, the machine addresses, `interactive`, the secrets' names and bounds, and `run`, the answers one run carries between steps.
+  - `kit.js`: `kitOf(overrides)`, the one context every step takes: the variables, the system (`platform`), the home, the engine and the kit's root, the kit's own files, the machine addresses, `interactive`, the secrets' names and bounds, `pagesTimeout`, and `run`, the answers one run carries between steps.
+    - Its two millisecond values are read at the start of every command, so a value outside `msOf`'s rule stops any command with its line and 1: `secrets.timeout` (`ghTimeout`, `WORKKIT_GH_TIMEOUT`, 10000) and `pagesTimeout` (`WORKKIT_PAGES_TIMEOUT`, 180000).
     - The home is `machineHome(env)` of `lib/machine-home.js`, the jobs' reading too.
-    - The machine folder is `userDir`: `WORKFLOW_HOME`, else `<home>/.workkit` (`userDir` of `hooks/mods/log.js`), native. Its `shellExe` (`script-shell.exe`) and `hooksLog` (`hooks.log`) keep that module's spellings, and the roster, the site settings, the state lock, the command logs and `workkit note` read the folder there.
+    - The machine folder is `userDir`: `WORKKIT_USER_DIR`, else `<home>/.workkit` (`userDir` of `hooks/mods/log.js`), native. Its `shellExe` (`script-shell.exe`) and `hooksLog` (`hooks.log`) keep that module's spellings, and the roster, the site settings, the state lock, the command logs and `workkit note` read the folder there.
     - `nodeRun(kit, file, args, options)` starts a Node program of the kit with the running Node on this terminal and answers its code; `nodeRead` does the same with its two streams read.
     - `homeEnv(kit)` and `homeRun(kit, args, options)` start a verb of `home.js` in the caller's voice: its stream, its indent and its quiet.
     - `missingLine(step, file)` is the line a step prints for a program of the kit that is not there: `<step>: <file name> is missing at <path>; the kit is incomplete`. `homeMissing(kit, step)` is that line for `home.js`.
@@ -534,7 +535,7 @@
   - `script-shell.js` is the package record's one writer; `safety:proof-guard` is its one reader, at the flip to `status:qa`, through `pkgProved` in `hooks/mods/suite.js`.
 - `lib/proof-dir.js`:
   - `proofBase()` is `proof/` in the kit's cache folder (`cacheDirOf` in `hooks/mods/log.js`), `~/.cache/workkit/proof`, where every proof run folder lives.
-    - `HOME` moves the cache folder; `WORKFLOW_HOME` does not, since on a machine where `~/.workkit` is a link into a repo a copy under it would sit inside that repo.
+    - `HOME` moves the cache folder; `WORKKIT_USER_DIR` does not, since on a machine where `~/.workkit` is a link into a repo a copy under it would sit inside that repo.
   - `proofDir()` makes a new run folder, `<proofBase>/<id>` with `<id>` six random characters, and answers it; null when none can be made.
     - `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) each make theirs through it, so `HOME` moves the copy and `TMPDIR` does not.
     - The copy's path stays short (43 bytes under a default macOS home) and has no crowded parent.
@@ -542,7 +543,7 @@
     - So a run folder a run kept for a link that would not unlink is retried a day on; the prune of any later `worktreeRemove` in that repo drops its worktree entry once it is gone.
     - One holding `live` is left: a `--live` run that could not restore keeps the live files there. A run that put every live file back removes its `live/`, so a folder it kept for a stuck link is retried too.
     - One it cannot remove is left, and never fails the run; a removed copy's worktree entry is left for that prune.
-  - `proofClaudeHome(dir)` makes the empty `<dir>/claude-home` that `workkit prove` hands its suite and `workkit proof red` its copy's command as `WORKFLOW_CLAUDE_HOME`, so nothing run in a copy reaches the machine's Claude home; null when it cannot be made.
+  - `proofClaudeHome(dir)` makes the empty `<dir>/claude-home` that `workkit prove` hands its suite and `workkit proof red` its copy's command as `WORKKIT_CLAUDE_HOME`, so nothing run in a copy reaches the machine's Claude home; null when it cannot be made.
 - `lib/tree-copy.js`:
   - The Node home of a tree copy, CJS, which `lib/snapshot.js`, `prove.js`, `proof/place.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share; its removal is `lib/remove-copy.js`'s.
   - `copyTree(src, root, dest, only)` copies every entry of `src` but `.git`, or only the paths in `only` whose parent `dest` holds.
@@ -618,11 +619,11 @@
     - `suite-hold: the tree could not be hashed, so the proved-tree check did not run; the building hold still judges`.
   - It judges only where `sessionJudges(env, settingsText)` (`hooks/mods/gate.js`, the session rule the shims and git's hooks share) says a Claude session's checks rule:
     - `CLAUDECODE=1` (a Claude session; the owner's terminal is never judged);
-    - `HOOK_DISABLE` is not `1`;
+    - `WORKKIT_HOOKS_OFF` is not `1`;
     - and `<root>/.workkit/settings.json` opts the repo in (`settingsOptedIn`).
     - Every other run goes on, with no `gh` call.
   - Both gates are read from the run's own environment, which whoever runs npm sets per command.
-    - So `HOOK_DISABLE=1` there is a per-run escape the owner uses, never an agent.
+    - So `WORKKIT_HOOKS_OFF=1` there is a per-run escape the owner uses, never an agent.
   - Then, in order:
     - A tree the suite record already holds (`suiteHolds` in `lib/records.js`) refuses with `suite-hold: this tree is already proved:`.
       - It names the record's path (`suiteRecordPath`) and asks for the narrowest test.
@@ -631,7 +632,7 @@
       - The line is `suite-hold: the full suite runs once, at the commit, once no item in the tree is still building;`.
       - It names each issue as `#N (status:building)`.
       - It says that work has to finish (tests green, its `Proof:` comment, its own park), or move to `status:blocked` when it stops to wait on the owner.
-      - It rules out a label that is not true, `HOOK_DISABLE` and a cleared `CLAUDECODE`.
+      - It rules out a label that is not true, `WORKKIT_HOOKS_OFF` and a cleared `CLAUDECODE`.
       - It asks for the narrowest test.
     - A `gh` that is missing or cannot answer lets the run go, with one `suite-hold:` note on stderr naming why: gh's first stderr line, `gh returned nothing`, or `gh's answer did not parse`.
   - The stage label alone holds a run, never `agent:claimed`, since an `agent:ok` item keeps that claim through the park.
@@ -654,7 +655,7 @@
   - `run` takes `<lock>` (`takeRunLock`), with the supervisor's pid written inside as `pid` (`writePid`).
     - The tag's pid is this Node process's own and the pid file's the supervisor's, each as Node reads it, so on Windows a Windows pid with no Git Bash translation.
     - Until the supervisor's pid is written, a HUP, INT or TERM retires the lock by its mark (`retireLock`), no pid in it yet, and ends the process 129, 130 or 143, so the next call takes it at once. An INT ends it only once `run` has handed its caller `int`.
-    - It launches through `node detach.js` in a process of its own, passing `--root` on, so the run is checked, with `WK_RUN_LOCK` set to `<lock>` so the run's own command inherits it.
+    - It launches through `node detach.js` in a process of its own, passing `--root` on, so the run is checked, with `WORKKIT_RUN_LOCK` set to `<lock>` so the run's own command inherits it.
     - That launcher is gone once it printed the supervisor's pid, so the supervisor has no live parent: no end of a process tree by parent links (a tool cutting off the call, `taskkill /T`) reaches the run through this call.
     - A launch that fails (a bad `tests.check` is 2) retires the lock by its mark, prints `detach: could not start <cmd> (log <log>)` and answers the launcher's code.
     - Then it attaches (`attachRun`) from the log's first byte, whose answer is its own.
@@ -705,7 +706,7 @@
 - `lib/held.js`:
   - `whileHeld(act)` answers `act()`, a sync file step; on Windows a file another process holds answers one of `HELD_CODES` for an instant, so such an answer there is tried again.
     - The codes: EPERM, from a Node process copying, renaming or removing the file; EBUSY, from a program outside Node (an antivirus scan).
-    - The budget is about two seconds: `HELD_TRIES` 100, `HELD_WAIT_S` 0.02 apart, so a loaded runner's hold is ridden out.
+    - The budget is about two seconds: `HELD_TRIES` 100, `HELD_WAIT_MS` 20 apart, so a loaded runner's hold is ridden out.
     - Any other error throws at once, so does every error off Windows, and the last try's error throws.
     - It blocks while it waits (`pause`), so inside async code the event loop waits with it; off Windows no step is tried twice, so it costs nothing there.
   - `removeHeld(file, { when })` is `fs.rmSync(file, { force: true })` through it; with `when`, only on a try that finds it true, so the guard is read again on each try and a hold that outlasts it never removes a file the guard now turns down.
@@ -729,7 +730,7 @@
     - That code is read once, from the done file, in the poll that first finds it.
     - A `look` file beside the done file, with no done file yet, is the supervisor asking for a look.
       - It prints the look's evidence, then `detach: the run goes on; read <log>, then run workkit watch to keep waiting or workkit watch --end to end it (exit 125)`.
-      - With `WK_WATCH_NAME` set by the caller (a narrowed run's pid), both calls in that line carry it: `workkit watch <pid>`, `workkit watch --end <pid>`.
+      - With `WORKKIT_WATCH_NAME` set by the caller (a narrowed run's pid), both calls in that line carry it: `workkit watch <pid>`, `workkit watch --end <pid>`.
       - It removes the look file, keeps the lock, answers `look=1` and 125, with the run still going.
     - Before it drops the lock it leaves `<supervisor pid> <code>` in `<lock>.done` (`leaveRecord`), a file beside the lock folder, written whole and renamed.
       - Every call attached to one run writes the same line, and its rename rides out another call's hold (`whileHeld`, the `lib/held.js` entry).
@@ -745,7 +746,7 @@
     - `terminal`, a prefix, keeps `<cmd>` on this process's own streams, untee'd, and the log then holds `<terminal>: ran on the terminal and is not in this log` and `<terminal>: exit <code>`: the ship's run at a terminal (`ship/ship.js`).
     - `<cmd>` starts through `runHere`: a file with no `#!` line is started again by `sh -c`, which finds it as a shell does (on PATH for a bare name) and runs it as a script, as bash does, and a start that fails, thrown or as an `error`, is one `detach: <cmd>:` line in both places and 127 (not found) or 126 (found, cannot run), never a crash.
       - A caller of `runHere` may hand its own line and code for that failure: the script shell's supervised package run says `script-shell: could not start sh: <error>`, as its other runs do.
-    - It holds `<lock>` for the command's length, unless `<lock>` is the enclosing run's own (`WK_RUN_LOCK`, the two paths compared resolved, and on Windows without regard to case). A lock another live run holds is 3, as ever.
+    - It holds `<lock>` for the command's length, unless `<lock>` is the enclosing run's own (`WORKKIT_RUN_LOCK`, the two paths compared resolved, and on Windows without regard to case). A lock another live run holds is 3, as ever.
     - A HUP, INT or TERM is the command's to answer: this process never ends before its command, and always writes the done file and the record and drops the lock.
     - Its lock holds a `foreground` file, the enclosing run's lock path, before the pid: no supervisor reads its end file. The pid is this Node process's.
     - Under the enclosing run's own lock it runs bare, on this process's own stdio: that run's log is already its stdout, so a doubly supervised run writes its log once.
@@ -762,7 +763,7 @@
     - Since a command may return 3 itself, `held=` is answered, the holder's pid, only then.
   - A lock whose run is over is taken over: its done file written, its pid gone, or no pid once its taker is gone or its wait has run out.
     - A lock with no pid file is judged by its taker, the process that took it: the pid that is the first field of the tag its claim names (`markPid`).
-      - A taker that lives is waited for, up to `WK_LAUNCH_WAIT` seconds (60; a value that is not a finite number of 0 or more counts as unset, `nonNegativeOf` in `lib/bounded.js`), while the lock has no pid file. Once the pid file is there, the lock is judged by it, so a launch slower than five seconds keeps its lock and the second call answers 3.
+      - A taker that lives is waited for, up to `WORKKIT_RUN_LAUNCH_TIMEOUT` ms (`RUN_LAUNCH_TIMEOUT`, 60000; read by `msOf` in `lib/bounded.js`, so a value outside its rule throws its line), while the lock has no pid file. Once the pid file is there, the lock is judged by it, so a launch slower than five seconds keeps its lock and the second call answers 3.
       - Still no pid file when that wait runs out: the run is over, and the take takes the lock, as for a lock with no taker. A live taker only makes the take wait longer, never fail, so a launcher ended before its pid write whose pid another process now holds blocks nothing.
       - A taker that is gone: the run is over, and the lock is taken at once.
       - No taker to read (no claim, an empty claim, a `gone` or `id.orphan` mark): no pid five seconds after the take is over.
@@ -784,9 +785,11 @@
   - `endRun(pid)`: a detached run's supervisor ended with what it started.
     - Elsewhere than Windows the supervisor leads its own group: INT so the body logs its own code, then TERM and KILL, each 1.5 seconds after the last while the group lives.
     - On Windows its process tree, through `endTreeOf` in `lib/tree.js`. A table reader (PowerShell or Git Bash's `ps`) that cannot start, runs past 60 seconds, exits nonzero or prints a table it cannot read, an unset `SystemRoot`, a refused signal (`could not signal <pids> (<message>)`), or a process left after the forced end is its one stderr line and a failed end.
-  - `askEnd(lock, pid)` writes `<lock>/end`, the supervisor's end request, while `<lock>/pid` holds `<pid>` and `<pid>` is alive, then waits up to `WK_END_WAIT` seconds (30; a value that is not a finite number of 0 or more counts as unset, `nonNegativeOf` in `lib/bounded.js`).
+  - `askEnd(lock, pid)` writes `<lock>/end`, the supervisor's end request, while `<lock>/pid` holds `<pid>` and `<pid>` is alive, then waits up to `WORKKIT_RUN_END_TIMEOUT` ms (`RUN_END_TIMEOUT`, 30000; `runEndTimeout()`, through `msOf`).
+    - `run` reads the same value before it takes the lock, so a value outside the rule stops the call that starts the run, with its line and 1, nothing launched: Ctrl-C always ends a started run.
+    - `workkit watch --end` reads it from its own environment, so a bad value there is its line and 1, no request written.
     - While `<lock>/ending` stands, the supervisor's answer that it is ending the run (`lib/detach.js`), the wait has no end of its own: it goes on while `<pid>` lives, and answers as below.
-      - An `ending` file that goes again (the end failed) puts the wait back on its `WK_END_WAIT` clock, counted from the request.
+      - An `ending` file that goes again (the end failed) puts the wait back on its `WORKKIT_RUN_END_TIMEOUT` clock, counted from the request.
       - So 1 is a supervisor that never answered, or whose end failed: one that is ending its run is waited for, however long its end takes.
     - With another pid or none there it is 0 at once, nothing written; the lock is read before `<pid>`'s life is looked at.
     - With `<pid>` gone already it writes nothing and answers as for a supervisor gone during the wait (below), so the lock stays as it was.
@@ -879,7 +882,7 @@
   - An end that rejects with the command alive writes no `<done>`, removes the `end` and `ending` files, and leaves the end poll and the checks running.
   - On Windows `treeOf` is null, so nothing is checked; `endTreeOf` reads two process tables and ends each process of the tree it finds once, forced (`process.kill(<pid>, 'SIGKILL')`).
     - A read of both tables takes seconds there, so between reads it asks each signalled pid through `process.kill(<pid>, 0)` every `POLL_MS`, until all are gone or `GRACE_MS` has passed since the last signal, then reads again. It resolves when a read finds no member: a tree that goes at its signal costs two reads.
-    - What bounds the whole end: two reads for a run that goes at its signal, `GRACE_MS` after the last signal for one that does not, each read given 60 seconds. `workkit watch --end` and Ctrl-C wait 30 seconds (`WK_END_WAIT`) for the supervisor's `ending` answer, then for as long as it lives, so this bound is theirs too.
+    - What bounds the whole end: two reads for a run that goes at its signal, `GRACE_MS` after the last signal for one that does not, each read given 60 seconds. `workkit watch --end` and Ctrl-C wait 30000 ms (`WORKKIT_RUN_END_TIMEOUT`) for the supervisor's `ending` answer, then for as long as it lives, so this bound is theirs too.
     - The Windows table is one PowerShell call, run from `System32\WindowsPowerShell\v1.0` under `SystemRoot`, never through PATH, its script through `-EncodedCommand`.
       - The script is a WMI query (`[wmisearcher]`) on `Win32_Process` for `ProcessId`, `ParentProcessId` and `CreationDate` alone, its JSON array written by hand.
       - It uses no cmdlet: a cmdlet makes PowerShell load a module, which is slow under a home folder PowerShell has not seen.
@@ -1046,30 +1049,31 @@
   - `colorOn(stream)` is the one color gate: `WORKKIT_COLOR=0`, `NO_COLOR` or a dumb `TERM` is no, `WORKKIT_COLOR=1` stands in for a terminal, else the stream's `isTTY`.
     - `lib/attach.js` and `tower/api/lib/log.js` require it.
   - `ok`, `skip`, `info`, `warn` and `error(message)` print one line each, in the glyph, colors, `task:` split and indent of its level.
-    - A reporting line goes to stdout, or to stderr under `WK_LOG_STDERR=1`; a warning and an error always to stderr. `skip` and `info` are silent under quiet.
+    - A reporting line goes to stdout, or to stderr under `WORKKIT_LOG_STDERR=1`; a warning and an error always to stderr. `skip` and `info` are silent under quiet.
   - `title(message)` and `section(message)` print a command's heading and a section's (an empty line first), in bold and bold cyan, and set the two-space indent for this process alone; `done(message)` is the closing line, `✨ <message>` in bold green. All three are silent under quiet.
-    - `indent()` is the indent a line opens with: the one `title` or `section` set in this process, else `WK_LOG_INDENT`, else none. No program the process starts inherits the set one.
+    - `indent()` is the indent a line opens with: the one `title` or `section` set in this process, else `WORKKIT_LOG_INDENT`, else none. No program the process starts inherits the set one.
   - `plain(text)` is each line with its colors, its indent and its glyph taken off, so a relay re-says it under its own (the morning's runner step, the command's engine lines).
   - `ESCAPE` is the one pattern of a color escape, which `plain` takes off and `tower/start.js` strips before it judges a line. It is global, so it goes to `.replace`, never `.test`.
   - `warnLines(topic, text)`: each non-blank line warned, prefixed `<topic>: ` unless it opens with that already.
   - `wait(message)` prints `<indent>⏳ <message>...` once on stderr, nothing under quiet; the caller then runs its command. No frame, no cursor code.
-  - `setQuiet(on)` is quiet for this process alone, read beside `QUIET=1` in the environment, and never in the environment of a program the process starts; `quiet()` is whether either holds.
+  - `setQuiet(on)` is quiet for this process alone, read beside `WORKKIT_QUIET=1` in the environment, and never in the environment of a program the process starts; `quiet()` is whether either holds.
     - Its callers: the publish's `--quiet` (`publish.js`), so the heal it starts prints what it prints for any caller, and `update --auto`.
   - `PALETTE`, `paint` and `said` are the escapes and a level's line before its indent, which the tower's logger prints through `console`.
   - Every variable is read at the call, never at load.
 - `lib/spin.js`:
   - `spin(message, run, { line })` is the moving wait line ([Output](#output)): it calls `run()` and answers what it answers, a promise as a promise of the same value, and what it throws goes on.
-  - `openDevice(device)` opens the terminal device a logged command names (`WK_COMMAND_TERMINAL`) for append, null for none or for a device that does not open.
-  - `spinFd()` is the descriptor the frames draw on: `openDevice`'s on `WK_COMMAND_TERMINAL`, else 2. No other descriptor is read.
+  - `openDevice(device)` opens the terminal device a logged command names (`WORKKIT_COMMAND_TERMINAL`) for append, null for none or for a device that does not open.
+  - `spinFd()` is the descriptor the frames draw on: `openDevice`'s on `WORKKIT_COMMAND_TERMINAL`, else 2. No other descriptor is read.
   - `framesOn(fd)` is the rule for frames: `WORKKIT_SPIN=1` always, `WORKKIT_SPIN=0` never, otherwise on a device `spinFd` opened, and on stderr only when it is a terminal.
   - `startFrames(fd, message, deadline)` is the drawer; `startSpinner(message, deadline)` opens, checks and starts it, and answers a stop that also closes an opened device, or null where no frames draw; a device it opened is closed too when the frames do not draw or cannot start. `poll` in `lib/flows.js` counts down through it.
 - `lib/flows.js`:
-  - `interactive(io)`, `askYes(prompt, fallback, io)`, `readLine(io)`, `enterToOpen(url, label, what, io)`, `opener({ platform, env })`, `openUrl(url, io)` and `poll(message, seconds, check, io)`: the questions a step asks at a terminal.
+  - `interactive(io)`, `askYes(prompt, fallback, io)`, `readLine(io)`, `enterToOpen(url, label, what, io)`, `opener({ platform, env })`, `openUrl(url, io)` and `poll(message, ms, check, io)`: the questions a step asks at a terminal.
     - `interactive` is whether stdin is a terminal; `askYes` answers `true` or `false`, each question awaited.
     - `readLine` is one line read after whatever an earlier question left unread on the same stdin, trimmed; a last line with no newline is still the answer, and a closed stdin with nothing left is `''`.
     - `opener` is this machine's browser opener, `open` on macOS and `xdg-open` elsewhere, when it is on PATH, else null; `openUrl` and the token handover open through it.
   - `io` is `{ stdin, stderr }`, the process's own by default, so a case hands in a terminal of its own (`test/lib/io-streams.js`).
-  - `poll`'s `check` may be async; its countdown draws through `startSpinner` (`lib/spin.js`), under the rule the frames follow.
+  - `poll`'s `check` may be async; its wait between two checks is `ms`, and its countdown draws whole seconds (`ms` rounded up) through `startSpinner` (`lib/spin.js`), under the rule the frames follow.
+    - Its callers: the categories poll (`home/services.js`, `WORKKIT_HOME_POLL_INTERVAL`, 5000) and the App's install wait (`workkit/identity.js`, 15000).
   - Its callers: home's setup question (`home/wizard.js`), the categories' walkthrough (`home/services.js`), and the command's steps (`workkit/kit.js`, `install.js`, `site.js`, `secrets.js`, `token.js` and `identity.js`).
 - `lib/platform.js`:
   - `nativePath(path, { platform, variable })`, `inPluginCache(kitDir)` and `cloneOutranks(kitDir, linkedDir)`: the native spelling of a path, the one a machine-roster key is written and looked up under, and the plugin cache rule and the rule that a clone outranks it.
@@ -1081,16 +1085,18 @@
       - The error carries the code `WK_UNREAD_PATH`, exported as `UNREAD_PATH` for a caller that tells it from any other error (the doctor's `reportHomes`).
       - `unreadPathStop(err)` is the stop each program started alone that reads one of these folders makes of it: one line on stderr naming the variable, its value and the fix (start from Git Bash, or set the variable to a drive path), then 1; any other error is thrown on.
         - A path read from no variable prints the path alone and only the Git Bash fix.
+        - It takes a time value `msOf` refused too (the code `REFUSED_MS`, exported beside `UNREAD_PATH`): `msOf`'s own line, then 1.
         - Its callers: the command (`workkit/main.js`), `standards.js`, `note.js`, `home.js`, `publish.js`, `publish/build.js`, `morning-task.js`, `script-shell.js` and the three `public/` verbs (through `main` of `public/lib.js`).
+        - And the programs that start, follow or end a run, for its time values: `supervise.js`, `prove.js`, `watch.js` and `ship/ship.js`, its body included.
         - And the jobs': `install.js`, `morning.js`, `claude-nightly.js` and its `nightly-payload.js`, `brief-dispatch.js`, and `morning/brief/brief-payload.js`.
         - A program only `workkit <verb>` starts leaves the stop to the command, whose kit reads the same folders first; `lib/detach.js` leaves it to the program that calls `lib/runs.js`.
-      - `errorStop(err, lineOf)` is the stop a program makes of any error its top caught: nativePath's is `unreadPathStop`'s line, any other is `lineOf(err)` (the message by default) as one line on stderr, and 1 either way.
+      - `errorStop(err, lineOf)` is the stop a program makes of any error its top caught: nativePath's and `msOf`'s are `unreadPathStop`'s line, any other is `lineOf(err)` (the message by default) as one line on stderr, and 1 either way.
         - Its callers: `identity/login.js`, `identity/token.js` and `identity/call.js` (the bare message), `publish/site-repos.js` (`site-repos: <message>; nothing was written`) and the `gh` shim's `failed` in `identity/shim.js` (`gh: the workkit shim failed: <message>`).
     - Either Windows answer has each `\` made `/` and a trailing slash trimmed, a drive root (`C:/`) kept whole, so a folder the hooks read by its spelling is the same string here.
       - The trim is a twin of `shellDirOf`'s in `hooks/mods/markers.js`, since `lib/platform.js` reads no `hooks/` module (`standards.js` runs from a copy of `workflow/` alone); `test/hooks/twins.test.js` holds the two together.
-  - `claudeHome({ env, home, platform })` is the claude home's one reader the `workflow/` programs share, read at the call from `env` (`process.env` by default): `WORKFLOW_CLAUDE_HOME`, else `<home>/.claude`.
+  - `claudeHome({ env, home, platform })` is the claude home's one reader the `workflow/` programs share, read at the call from `env` (`process.env` by default): `WORKKIT_CLAUDE_HOME`, else `<home>/.claude`.
     - The `home` given is taken as is; without one it is `HOME`, else `os.homedir()`.
-    - Each variable or home folder it reads itself is in its native spelling (`nativePath`), and the home is read only when `WORKFLOW_CLAUDE_HOME` is unset.
+    - Each variable or home folder it reads itself is in its native spelling (`nativePath`), and the home is read only when `WORKKIT_CLAUDE_HOME` is unset.
     - It reads no `hooks/` module, since `standards.js` runs from a copy of `workflow/` alone.
     - `inPluginCache`, the heal's run object (`standards.js`) and the command's kit (`workkit/kit.js`, with its `env` and home) call it.
   - `physicalDir(dir)` is a folder's physical path, or null when it is not one: the read `inPluginCache` makes of both folders, and the installer's of the home and the engine link (`jobs/install.js`).
@@ -1114,7 +1120,7 @@
     - The script shell's re-point asks it first, so hooks already set start no heal; `workkit setup` and `doctor` ask it for their This repo line (`gitHooksLine` in `workkit/setup.js`).
   - `executable(file)` is whether a file is there and executable; the publish's switch step asks it of the clone's omega binary (`publish.js`).
 - `lib/repo.js`:
-  - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `ghRepoSlug(dir, env)`, `ghCountedHosts(text, env)`, `isKitCheckout(dir)` and `hasCorePackage(dir)`.
+  - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `ghRepoSlug(dir, env)`, `ghCountedHosts(text, env)`, `isKitCheckout(dir)`, `hasCorePackage(dir)` and `isCoreFile(file)`.
   - `ghRepoSlug` is the `owner/name` gh acts on from `dir` for a call naming no repo, or `''`: `ghDefaultRepo` over its remotes, each on a host `ghCountedHosts` counts, its hosts file read at `ghHostsPath` of `hooks/mods/optin.js` (never in a cloud session).
   - `ghCountedHosts` is `ghHostsOf` over the hosts text and `GH_HOST`, or null in a cloud session, every host counted; the hooks module's twin is `ghCountedHosts` in `hooks/mods/optin.js` (`docs/hooks.md` § Platforms).
     - The `gh` shim's call repo, `workkit batch`'s bare issue numbers (after `GH_REPO`, as `gh issue view <n>` reads one, read once per call), and the full-suite hold (`lib/hold.js`) read it; the hooks module's twin is `ghRepoSlug` in `hooks/mods/optin.js`.
@@ -1122,6 +1128,9 @@
     - The engine's address, `cloneOutranks` and the caller's by-path form (`checksRewrite`) read it, and the kit's CI copy (`.github/scripts/ci-kit.js`) checks the kit it copies by it.
   - `hasCorePackage` is whether `<dir>/package.json` names `workkit-core` in its devDependencies, which the heal's test runner check asks.
     - It requires `isPlain` from `hooks/mods/settings.js` at the call, so the file loads with no `hooks/` beside it.
+  - `isCoreFile` is whether a file is workkit-core's own (the runner or its harness): the nearest `package.json` at or above its folder names `workkit-core`; `''` is none.
+    - `workkit proof red` (`proof/red.js`) asks it of a load failure's requiring file when the run left no test summary.
+  - Both read the package name from the file's one constant, `CORE_PACKAGE` (not exported).
 - `lib/discussions.js`:
   - `ready()`, `meta(slug, { refresh })`, `enable(slug)`, `CATEGORIES` and `BRIEF_CATEGORY` (`Brief`, one of the four).
     - `ready()` is `gh` on PATH. `meta` answers the cached or fetched meta as an object, or null with no `gh` or when the API could not answer; `enable` answers `{ code, why }`, code 0 turned on, 2 already on, 1 could not, `why` then its cause (`ghSaid`, `readWhy`), which the wizard's warning ends on.
@@ -1170,9 +1179,9 @@
     - A repo command's is `logPathOf` (`lib/run-paths.js`) of the repo holding the folder the call was made in, its space a dash (`ship-plan.log`, `proof-red.log`); outside a repo it is null, and the command runs unlogged.
   - `runLogged(kit, name, argv, dispatch)` runs the command again as a child of the running Node, `workkit.js` with the same arguments, its stdin the call's own, and answers its code. `dispatch` is `main.js`'s own route, the unlogged run in the same process.
     - Its stdout and its stderr are pipes. Each chunk reaches the call's own stdout and stderr as it comes, byte for byte, and is appended to a raw file in a scratch folder (`withScratch`). A reader of the call's own that went away stops the passing on, never the log.
-    - The child's variables: `WK_COMMAND_LOGGED` is the raw file's path; `WORKKIT_COLOR=1` where the call's stdout is a terminal, unless it is set already, so the color shows as it does without the log.
-    - `WK_COMMAND_TERMINAL` is the terminal device's name where the call's stderr is a terminal: `/dev/tty` on a Mac and on Linux, `CONOUT$` on Windows (`terminalDevice(platform)`).
-    - `WK_COMMAND_MARKS=1` says the logger reads a secret step's marks (below). The logger sets the first and sets or removes the second itself, so neither is ever taken from the caller's own variables.
+    - The child's variables: `WORKKIT_COMMAND_LOG` is the raw file's path; `WORKKIT_COLOR=1` where the call's stdout is a terminal, unless it is set already, so the color shows as it does without the log.
+    - `WORKKIT_COMMAND_TERMINAL` is the terminal device's name where the call's stderr is a terminal: `/dev/tty` on a Mac and on Linux, `CONOUT$` on Windows (`terminalDevice(platform)`).
+    - `WORKKIT_COMMAND_MARKS=1` says the logger reads a secret step's marks (below). The logger sets the first and sets or removes the second itself, so neither is ever taken from the caller's own variables.
     - It sets no `FORCE_COLOR`, so a Node or Go tool the command runs (`npm`, `gh`) sees a pipe and prints without its own color.
     - From before the child's start to its end, INT is held off: a Ctrl-C at the terminal ends the child, and the log is written; the code is then 130. HUP and TERM are passed on to the child, the log is written when it ends, and the logger exits 129 or 143 (`childEnd`, `lib/child-end.js`).
     - At the end `plainLog(raw)` is the raw file as a terminal leaves it: each line's text after its last carriage return, its color and title codes removed, a line of blanks empty, every line closed by a newline.
@@ -1180,7 +1189,7 @@
     - A log folder that cannot be made, or a raw file that cannot be written, is the one line `workkit: could not write <file>, so <name> runs without its log`, and the command runs unlogged in the same process, with its own code.
     - A log that cannot be moved into place is `workkit: could not write <file>`; the code is still the child's.
     - A bad `logs.dir` exits 1 on its line, the command not run.
-  - A call made with `WK_COMMAND_LOGGED` set is never logged again (`main.js`), so a step of a logged run writes no file of its own, and a `workkit` call under a logged command is in the outer log.
+  - A call made with `WORKKIT_COMMAND_LOG` set is never logged again (`main.js`), so a step of a logged run writes no file of its own, and a `workkit` call under a logged command is in the outer log.
   - Every logged command runs on pipes, logged whole; the one program that needs the terminal, the ship, is not logged here.
   - `secretStep(kit, what, start)` is a step that shows a secret, kept out of the log wherever a log holds the call's streams, at a terminal or not, so no token or sign-in code reaches a file:
     - the token mint, `claude setup-token` under its pty (`workkit/secrets.js`);
@@ -1188,10 +1197,10 @@
     - Unlogged it runs as any step. Under a logged command its program runs on the terminal device as its stdout and stderr, and the log gets the one line `workkit: <what> ran on the terminal and is not in this log` in its place.
     - With no device (an agent's call, a cloud session) it runs on the call's own stdout and stderr. The command marks where the step begins and ends in each of its two streams; the logger passes those bytes on, keeps them out of the log, and removes the marks, a mark split across two chunks included. The log gets the same one line.
     - So `workkit setup --login` on a pipe still shows its one-time code, and `setup.log` holds no part of it.
-    - Only with `WK_COMMAND_LOGGED` set and nothing reading the marks (`WK_COMMAND_MARKS` unset) is it skipped: `<what>: skipped; this command's output is not on a terminal`, its program not started.
+    - Only with `WORKKIT_COMMAND_LOG` set and nothing reading the marks (`WORKKIT_COMMAND_MARKS` unset) is it skipped: `<what>: skipped; this command's output is not on a terminal`, its program not started.
     - The kit starts no `gh auth login`; it only names it.
     - The bot token client, `identity/token.js` in the `gh` shim, keeps the shim's streams: under a logged command its stderr is the log's pipe, so it offers no sign-in, and its line names `workkit setup --login`.
-  - A spinner and the poll's countdown under a logged command draw on the terminal device `WK_COMMAND_TERMINAL` names (`spinFd` in `lib/spin.js`), so a spinner shows at the terminal and no frame enters the log.
+  - A spinner and the poll's countdown under a logged command draw on the terminal device `WORKKIT_COMMAND_TERMINAL` names (`spinFd` in `lib/spin.js`), so a spinner shows at the terminal and no frame enters the log.
     - With the variable unset, or a device that does not open, they draw on stderr, and only when stderr is a terminal, as an unlogged command does.
     - In Git Bash's own window a native Node sees no terminal at all, so no frames draw there; in cmd, PowerShell and Windows Terminal the device is `CONOUT$`.
 - `lib/child-end.js`:
@@ -1206,10 +1215,15 @@
     - Past `bound` milliseconds its whole tree is ended (`endTreeOf`, `lib/tree.js`) and it answers 124, as `timeout` exits; a hang is a failure with no code of its own.
     - A failed start answers 127 (`startFailed`) with `<command>: <message>` in `output` and `stderr`.
     - A `bound` that is not a finite number above 0 throws a `TypeError` before anything starts.
-  - `secondsOf(value, fallback)` is the rule a bound's variable is read by: a positive number of seconds, else the default, so a bound set wrongly (0, negative, junk, empty) is the default's.
-    - Its readers: `WORKKIT_GH_TIMEOUT` (`kitOf` in `workkit/kit.js`, and the morning's marker read in `jobs/morning/marker.js`), `WORKKIT_JOB_TIMEOUT` (`jobTimeout` in `jobs/lib/machine.js`) and `WORKKIT_HOME_POLL_INTERVAL` (the categories poll in `home/services.js`, where 0 would check back to back).
-  - `nonNegativeOf(value, fallback)` is the rule a wait's variable is read by: a finite number of 0 or more, else the default, so unset, blank or junk is the default's and 0 stays 0.
-    - Its readers: `WORKKIT_PAGES_WAIT` (`kitOf` in `workkit/kit.js`), `WK_LAUNCH_WAIT` and `WK_END_WAIT` (`lib/run-lock.js`), `WORKKIT_RELEASE_TIMEOUT` and `WORKKIT_RELEASE_POLL` (`releaseWait` in `ship/releases.js`), and `WORKKIT_CI_WATCH_WAIT` (`ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a whole number of 1 or more, else 6).
+  - `msOf(env, name, fallback)` is the one rule every millisecond variable is read by: `fallback` when `name` is unset, else decimal digits with `_` allowed between two groups (`1_800_000`), no leading zero, a whole number more than 0 and at most 2147483647 (the most a Node timer holds).
+    - Any other value, an empty one included, throws `<NAME> must be a positive whole number of milliseconds, got <value>`, an empty value shown as `''`; none reads as the default.
+    - The error carries the code `REFUSED_MS` (`lib/platform.js`), so a program's top prints it as one line and 1 (`unreadPathStop`).
+    - A caller that says the line in its own voice (the release wait, the CI watch, the tower's API, the morning's `refusedStop`) lets every other error through.
+    - workkit-core keeps the same rule and line in its own `test/lib/suite-timeout.js`, for `WORKKIT_SUITE_TIMEOUT`, since that package cannot require this file.
+    - Its readers, each where it reads, so the throw ends that command: `WORKKIT_GH_TIMEOUT` (`ghTimeout`), `WORKKIT_PAGES_TIMEOUT` (180000, `kitOf` in `workkit/kit.js`), `WORKKIT_JOB_TIMEOUT` (900000, `jobTimeout` in `jobs/lib/machine.js`), `WORKKIT_HOME_POLL_INTERVAL` (5000, the categories poll in `home/services.js`).
+    - And `WORKKIT_RUN_LAUNCH_TIMEOUT` (60000) and `WORKKIT_RUN_END_TIMEOUT` (30000) in `lib/run-lock.js`, `WORKKIT_RELEASE_TIMEOUT` (600000) and `WORKKIT_RELEASE_POLL_INTERVAL` (10000) in `releaseWait` (`ship/releases.js`).
+    - And `WORKKIT_CI_WATCH_INTERVAL` (10000, `ship/watch.js`, whose `WORKKIT_CI_WATCH_TRIES` is a count, a whole number of 1 or more, else 6), and `WORKKIT_TOWER_IDLE_TIMEOUT` (2700000, the tower API's start).
+  - `ghTimeout(env)` is the bound of a gh read the command's `kitOf` and the morning's marker read (`jobs/morning/marker.js`) share: `msOf(env, 'WORKKIT_GH_TIMEOUT', GH_TIMEOUT)`, `GH_TIMEOUT` 10000.
   - Its callers:
     - the cloud brief's secrets listing (`workkit/secrets.js`);
     - the bot identity's install lookup (`workkit/identity.js`);
@@ -1272,16 +1286,16 @@
   - Beside it, `splitRepo(repo)` splits `owner/name` into its two parts and throws on any other shape, for `identity/token.js`.
   - It requires nothing, so this folder stays self-contained.
 - `user-dir.js`:
-  - `userDir(home)` is the machine folder, `WORKFLOW_HOME` first.
+  - `userDir(home)` is the machine folder, `WORKKIT_USER_DIR` first.
     - The morning's summaries and upstream news read it so.
     - So do `identity/login.js` for the sign-in, and `identity/token.js` for the settings and the token cache.
-  - `homeUserDir(home)` is `.workkit` under the home, with `WORKFLOW_HOME` never read.
+  - `homeUserDir(home)` is `.workkit` under the home, with `WORKKIT_USER_DIR` never read.
     - The tower's roster and the site's slug list read it so.
-    - That is why the cloud morning pins `WORKFLOW_HOME` to that folder.
+    - That is why the cloud morning pins `WORKKIT_USER_DIR` to that folder.
   - `towerDir(dir)` is the tower clone, `tower/` in the machine folder (`userDir()` by default), its one spelling; the heal's state step, the tower's repo list and the capture command read it.
   - `WORKKIT_DIR` is the folder's name, `.workkit`, in a home and in every repo alike.
   - `USER_SETTINGS_SEED` and `USER_REPOS_SEED` are the first text of the folder's settings file and roster: the heal's state step seeds them, `home/options.js` seeds the settings file before it records the home repo, and the cloud brief's machine (`jobs/morning/cloud-machine.js`) builds its two files on them.
-  - Beyond Node it requires `lib/platform.js` alone, whose `nativePath` reads a set `WORKFLOW_HOME` in its native spelling.
+  - Beyond Node it requires `lib/platform.js` alone, whose `nativePath` reads a set `WORKKIT_USER_DIR` in its native spelling.
 - `identity/app.js`:
   - `CLIENT_ID`: the App's Client ID, a public value, the device flow's `client_id`.
   - `INSTALL_URL`: `https://github.com/apps/workkit-agent`, the App's page, the base `identity/install-page.js` builds the install page on.
@@ -1424,7 +1438,7 @@
     - a flip adding `status:specced` through `specVerdict` (`spec-guard.js`);
     - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`), called once, its route read from the target repo's settings (`findingsRouteOf(facts, repo)`); a `file` line in the session's findings pass (`findingsPassOf`, `passPath` for `CLAUDE_CODE_SESSION_ID`) drops its block;
     - then `spendFindingsPass` uses a `file` grant up as `docs/hooks.md` § `safety:owner-pass` rules, a failed write refusing the create, and so a grant another call used first when the grant dropped the block (`needed`);
-    - last, after every other gate passed, a creation the repos pass let through uses its slug line up (`spendReachPass`, through `reachSpent`); a refused repos spend gives back the `file` grant the findings spend took (`giveBackFindingsPass`), so a refused call uses no grant;
+    - last, after every other gate passed, a creation on a repo the repos pass holds a slug line of uses that line up, one a step's word covers too (`spendReachPass`, through `reachSpent`); a refused repos spend gives back the `file` grant the findings spend took (`giveBackFindingsPass`), so a refused call uses no grant;
     - each with its facts from `lib/io.js`, whose run starts a child named `node` under the gate's own Node (`process.execPath`), so the tree id needs no node on PATH.
   - Without it, a creation still meets `reachVerdict` alone where the session rule holds for the session's own project root, its crew record's `cwd` (`reachJudges` in `reach-guard.js`), whatever the cwd; the proof, spec and findings gates do not run there.
   - A graphql creation's repos come from one `gh api graphql` read of its node ids (`nodeRead` in `hooks/mods/gh.js`); a read that fails blocks it (`docs/hooks.md` § `safety:reach-guard`).
@@ -1513,7 +1527,7 @@
   - `node publish.js [--quiet]`: 0, or 1 for a failed source push, install, mint or build.
   - The `workkit` command and the morning job start it under their own Node; the command's failure line names it, `node <engine>/publish.js`, for a by-hand run.
   - Its first code is the floor check (`lib/floor.js`): below the floor, the floor line on stderr and 1, with nothing else done.
-  - `--quiet` is `setQuiet` of `lib/voice.js`, for this process alone; a `QUIET=1` already in the environment keeps the run quiet too.
+  - `--quiet` is `setQuiet` of `lib/voice.js`, for this process alone; a `WORKKIT_QUIET=1` already in the environment keeps the run quiet too.
   - It calls home's functions in its own process: the catch-up, the heal, the sync, the commit and push.
   - It heals the home repo (its labels and issue forms), and refreshes the roster on its default branch. Both run above the switch.
   - Then it builds the tower project in `~/.workkit/tower`, and pushes the output to the home repo's `gh-pages` branch.
@@ -1582,7 +1596,7 @@
     - It is dispatched right after the floor check, ahead of the test run's requires, and ends there.
     - It asks `gitHooksInstalled` (`lib/participation.js`) first, so hooks already a kit's are left, with no line, before anything heavy loads.
     - A path it cannot read on Windows ends in `unreadPathStop`'s line.
-    - It runs the step with `WK_LOG_STDERR=1` and no indent, so its one line, on stderr and flush left, is its only output; 1 when the step flagged the repo, else 0.
+    - It runs the step with `WORKKIT_LOG_STDERR=1` and no indent, so its one line, on stderr and flush left, is its only output; 1 when the step flagged the repo, else 0.
   - A run outside a git repo, with no `npm_package_json`, or of a package outside the root runs the script plain with `sh`, its code back and no record.
     - A HUP, INT or TERM to the call is passed on to that script.
   - A `test` event runs as the root suite only when two things hold:
@@ -1599,7 +1613,7 @@
     - Its stdout and stderr both reach the call on stdout, tailed from the log, and its stdin is closed. The last line is `script-shell: exit <code>`, and the call exits with the script's own code.
     - The slot's log and lock go once the call reads the end, and when Ctrl-C ends the run (exit 130), unless that end failed: then the lock stays, and the log with it.
       - The log is saved first (`launchSaved`, the `lib/saved-runs.js` entry): its copy is the run's saved log, named by the call's start and pid.
-    - A look (exit 125) leaves them, and its line names the call's pid (`WK_WATCH_NAME`): `workkit watch <pid>` follows it again.
+    - A look (exit 125) leaves them, and its line names the call's pid (`WORKKIT_WATCH_NAME`): `workkit watch <pid>` follows it again.
       - The run is saved whole once `workkit watch` reads its end, or a later narrowed run's sweep clears its slot, under the start recorded beside its lock.
     - Under a supervisor already (`WORKKIT_SUPERVISED=1`), the package run runs here in the foreground instead, never detached again.
       - Its script's output also goes to its slot's log (`runHere`, `lib/attach.js`), saved through `launchSaved` once the run ends, then removed.
@@ -1662,7 +1676,7 @@
   - It takes the first `bash.exe` on `PATH` (quotes trimmed) outside the Windows folder and `%LOCALAPPDATA%\Microsoft\WindowsApps`, where WSL's live.
     - Else it takes the one beside `git.exe`'s own folder (`..\bin\bash.exe`).
   - It names the wrapper as `script-shell.sh` under the engine address.
-    - The address is `WORKFLOW_CLAUDE_HOME`, else `HOME` plus `.claude`, the engine's order, then `workkit`.
+    - The address is `WORKKIT_CLAUDE_HOME`, else `HOME` plus `.claude`, the engine's order, then `workkit`.
     - `USERPROFILE` stands in for a start without `HOME`.
   - It runs bash with the wrapper and npm's own arguments, and returns its exit code.
   - It decides nothing about recording: that is `script-shell.js`'s, which the wrapper starts.
@@ -1685,7 +1699,7 @@
   - A copy whose tree is not the index's runs nothing.
   - The suite runs there as `npm test --script-shell=<sh>`, the `sh` `onPath` finds.
     - So the copy writes no record of its own.
-    - Its `WORKFLOW_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), beside the copy, so a start in the copy never points the machine's engine address at it; the rest of the env is the caller's.
+    - Its `WORKKIT_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), beside the copy, so a start in the copy never points the machine's engine address at it; the rest of the env is the caller's.
   - On green, with the copy's tree unchanged, the index's tree is recorded for the real repo (`writeSuiteRecord` in `lib/records.js`).
   - The working folder and the index are never changed.
   - The copy is removed on every exit, and its run folder with it (`removeRun`, the shared removal beside the add), but one.
@@ -1741,7 +1755,7 @@
     - With none still running, it takes a run that finished with its answer uncollected.
     - Each refusal prints `watch: <count> runs are live; name one:` and the call for each, `workkit watch [--end] <name>` joined by `, or `, exit 2.
   - A run inside another run's supervisor holds its slot in the foreground, with no supervisor of its own: a root `npm test` inside `workkit supervise` holds the suite's, a `workkit supervise` inside a root `npm test` or `workkit prove` the supervised one's.
-    - `runForeground` (`lib/attach.js`) marks its lock so: a `foreground` file holding the enclosing run's lock path (`WK_RUN_LOCK`).
+    - `runForeground` (`lib/attach.js`) marks its lock so: a `foreground` file holding the enclosing run's lock path (`WORKKIT_RUN_LOCK`).
     - `--end <name>` on a lock so marked writes no `end` file and waits on nothing: it prints `watch: workkit watch --end <name> cannot end a run held in the foreground inside another run; <how>`, exit 1.
     - `<how>` is `workkit watch --end run ends it` when the marker names the supervised run's lock, `workkit watch --end suite ends it` when it names the suite's, and otherwise `end the run that started it`.
     - The marker's path is folded from a Git Bash spelling (`shellDirOf` in `hooks/mods/markers.js`), then compared with each lock by `samePath` (`lib/attach.js`): resolved, and on Windows without regard to case.
@@ -1757,7 +1771,7 @@
     - Once the done file is written, it prints the log's last line (the supervisor's closing line) and exits 0.
     - When it finds the done file it collects the answer through `attachRun` too, so the lock drops, and a call still attached reads the code from its record.
     - A run that ended already prints `watch: the run ended already (exit <code>)`, drops the lock and exits 0.
-    - Once 30 seconds have passed since the request, a supervisor that never answered (no `ending` file) or whose end failed (its `ending` file gone again) prints `watch: the run did not end; its supervisor is pid <N>`, exit 1. One that is ending its run is waited for while it lives.
+    - Once `WORKKIT_RUN_END_TIMEOUT` (30000 ms) has passed since the request, a supervisor that never answered (no `ending` file) or whose end failed (its `ending` file gone again) prints `watch: the run did not end; its supervisor is pid <N>`, exit 1. One that is ending its run is waited for while it lives.
     - A supervisor gone that left no answer (`askEnd`'s 2) prints `watch: the run's supervisor (pid <N>) is gone and left no answer`, exit 1.
     - On a narrowed run it clears the slot only when the call that started it, the slot's `script-shell.js` Node process, is gone; a call still attached to the run clears its own slot and exits 143.
   - The kit's allow rule `Bash(workkit watch:*)` (its `allow` entry in `COMMANDS`, made a rule in `ALLOW_RULES`, `workkit/allow.js`) covers the verb, so it runs as its own Bash call: the rule matches the bare call alone.
@@ -1778,7 +1792,7 @@
   - `hook.sh` is functions only and sources no file; the one program it starts is the judge, and no hook file loads anything under `lib/`.
   - Only `pre-commit`, `commit-msg` and `pre-push` judge. They see the real staged tree, the real message and the session's ship pass, never a command's text.
     - `pre-push` is judged by `safety:ship-guard` alone. `hook.sh` reads git's lines from stdin once (`wk_githook_push`): none means the push sends nothing and no ruling runs, and the repo's own `pre-push` gets the same lines back.
-    - The shell decides nothing about the session but a cheap first filter: `CLAUDECODE=1`, no `HOOK_DISABLE=1`, and a `.workkit/settings.json` at the repo root (`git rev-parse --show-toplevel`).
+    - The shell decides nothing about the session but a cheap first filter: `CLAUDECODE=1`, no `WORKKIT_HOOKS_OFF=1`, and a `.workkit/settings.json` at the repo root (`git rev-parse --show-toplevel`).
     - Past it the hook runs `node <kit>/workflow/githooks/judge.js <hook> [<message file>|<remote> <url>]` under the first `node` on PATH, once; the judge reads the root itself and applies the session rule (`sessionJudges` of `hooks/mods/gate.js`).
     - The judge's non-zero exit ends the commit or the push with that code, its bounce on stderr.
     - With no `node` on PATH the hook says `<hook>: the workkit check cannot run: no node on PATH` on stderr and exits 1. A Node below the floor gets the judge's floor line and 1 (`lib/floor.js`).
@@ -1830,7 +1844,7 @@
     - A chain that reaches a judged verb is judged as that verb. A `!` alias, a git verb or no alias ends it, and git runs.
     - A chain deeper than five hops is handed to the judge as `--too-deep <alias>`, and the judge refuses it where the session is judged: `tree-guard: BLOCKED this command: the git alias <name> is a chain deeper than five hops ...`, exit 1, git not run.
     - The limits: `../docs/hooks.md` § `safety:tree-guard`.
-  - For a judged verb the shell decides nothing about the session but a cheap first filter: `CLAUDECODE=1`, no `HOOK_DISABLE=1`, and a `.workkit/settings.json` at the root the real git names, git's global options kept. Anything else runs git.
+  - For a judged verb the shell decides nothing about the session but a cheap first filter: `CLAUDECODE=1`, no `WORKKIT_HOOKS_OFF=1`, and a `.workkit/settings.json` at the root the real git names, git's global options kept. Anything else runs git.
   - Past it the shim runs `node <kit>/workflow/githooks/judge.js tree-guard [--too-deep <alias>] -- <argv...>` under the first `node` on PATH, once; the judge applies the session rule (`sessionJudges`).
     - Exit 0 runs git, a stand-aside line already on stderr; any other code is the refusal, its text on stderr, and git does not run.
     - With no `node` on PATH it says `git: the workkit check cannot run: no node on PATH` on stderr and exits 1. A Node below the floor gets the judge's floor line and 1.
@@ -2003,8 +2017,9 @@
     - It first waits for every earlier version with a release commit but no release (`missingBefore`), oldest first, each followed by its own afterRelease hooks with its own version.
       - It walks down from the newest earlier one to the first released, passing over one whose release commit carries `Release: none`. None released waits for nothing.
       - Each wait comes after `ship: v<x.y.z> has a release commit but no release; waiting for CI to release it at <sha7>`.
-    - The wait asks every `WORKKIT_RELEASE_POLL` seconds (10), for `WORKKIT_RELEASE_TIMEOUT` seconds in all (600, the `<n>` of its failure line), every version of the ship sharing that one budget (`releaseWait`); a value that is not a finite number of 0 or more counts as unset (`nonNegativeOf` in `lib/bounded.js`).
-    - No release within the wait is `ship: no release v<x.y.z> after <n>s; check the release job: <url>`, no hook run; the url is HEAD's caller run (`gh run list --commit <sha> --workflow workkit-checks.yml`), else the repo's Actions page.
+    - The wait asks every `WORKKIT_RELEASE_POLL_INTERVAL` ms (`RELEASE_POLL_INTERVAL`, 10000), for `WORKKIT_RELEASE_TIMEOUT` ms in all (`RELEASE_TIMEOUT`, 600000, the `<n>` of its failure line), every version of the ship sharing that one budget (`releaseWait()`, answering `{ timeout, until }`).
+      - Both are read by `msOf` in `lib/bounded.js` before gh is asked anything: a value outside its rule stops the stage with its line, `ship: <NAME> must be a positive whole number of milliseconds, got <value>`, and 1.
+    - No release within the wait is `ship: no release v<x.y.z> after <n>ms; check the release job: <url>`, no hook run; the url is HEAD's caller run (`gh run list --commit <sha> --workflow workkit-checks.yml`), else the repo's Actions page.
     - A hook failing is `ship: v<x.y.z> was released; an afterRelease hook failed`, the release standing.
     - The ship skips a version whose afterRelease hooks its progress file records done, so a rerun runs only what never passed.
   - `endShipGrant(root)` ends the ship's grant for its repo (`docs/hooks.md` § `safety:owner-pass`): `endShip` through `editPass` on the ship pass of the session in `CLAUDE_CODE_SESSION_ID`. The ship's body calls it once a run reaching `release` or later ends with exit 0.
@@ -2029,8 +2044,9 @@
 - `ship/watch.js`:
   - A library of the ship program: `watchCi(sha)`, CI's answer on one pushed commit by its full sha, since `gh run list --commit` matches only that; the ship waits on it before every stage after `push`.
   - It finds the sha's runs (`gh run list --commit`), each `gh` call started through `lib/run.js` and its JSON read in process.
-    - An empty list is asked again six times, ten seconds apart.
-    - `WORKKIT_CI_WATCH_TRIES` and `WORKKIT_CI_WATCH_WAIT` override both, and bound a run's watches the same way (below).
+    - An empty list is asked again six times, 10000 ms apart (`CI_WATCH_INTERVAL`).
+    - `WORKKIT_CI_WATCH_TRIES` (a count) and `WORKKIT_CI_WATCH_INTERVAL` (ms) override both, and bound a run's watches the same way (below).
+      - `WORKKIT_CI_WATCH_INTERVAL` is read by `msOf` in `lib/bounded.js` before the first ask: a value outside its rule ends the watch with `ci-watch: <its line>` and 1.
   - With none, it may look for a PR, when some workflow's top-level `on:` names `pull_request`.
     - A sha that is the tip of the checked-out branch asks `gh pr list --head <branch> --state open`.
     - CI that never runs on that branch's push may run on its PR.
@@ -2101,7 +2117,7 @@
       - The place's restore records that error on the job (`job.stuck`) rather than throwing, so a `--live` restore that put every live path back is never cut short by its worktree's removal.
       - A `--live` restore that put every live path back removes the emptied `live/`, so the sweep retries a folder kept for a stuck link (`lib/proof-dir.js`).
     - Each place answers the folder the command runs in and a `restore()` that leaves the live tree and the worktree list as they were.
-    - In the copy mode the command's `WORKFLOW_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), as `prove.js` hands its suite; a `--live` command keeps the caller's.
+    - In the copy mode the command's `WORKKIT_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), as `prove.js` hands its suite; a `--live` command keeps the caller's.
     - In the copy mode its `npm_config_script_shell` is also the `sh` on PATH (`onPath`), so an npm there runs its script with plain sh, needs no wrapper behind that Claude home and writes no record, as in `workkit prove`; with no `sh` on PATH, and in `--live`, it is the caller's.
   - The command's stdout and stderr stream live, each on its own stream, and are kept for the reading.
   - Red exits 0, green 1, and any other stop 2 with a `red-proof:` line. A `--live` run a HUP, INT or TERM ends exits 129, 130 or 143 once its command has ended, the live tree restored.
@@ -2240,7 +2256,7 @@ node workflow/workkit.js setup
 - `workkit doctor`:
   - It reports on:
     - plugin, gh, the three links (the engine's address, the `workkit` command, the `gh` shim), npm's `script-shell`;
-    - on Windows, each of `WORKFLOW_HOME`, `WORKFLOW_CLAUDE_HOME` and `HOME` set to a path only Git Bash can read (`shellOnlyHomes` in `hooks/mods/markers.js`, through `reportHomes`): ``env: <NAME> (<value>) is a path only Git Bash can read, so the hooks and the commands read different folders; set it as a drive path (C:/...)``;
+    - on Windows, each of `WORKKIT_USER_DIR`, `WORKKIT_CLAUDE_HOME` and `HOME` set to a path only Git Bash can read (`shellOnlyHomes` in `hooks/mods/markers.js`, through `reportHomes`): ``env: <NAME> (<value>) is a path only Git Bash can read, so the hooks and the commands read different folders; set it as a drive path (C:/...)``;
       - from Git Bash too, which rewrites a variable that looks like a path for a Windows program it starts, so `/home/x` reaches the doctor inside Git Bash's own root (`C:/Program Files/Git/home/x`);
         - `reportHomes` asks `nativePath('/')` (`cygpath -m /`) for that root once and hands it to `shellOnlyHomes`, which names a home that is the root or a folder inside it;
         - `shellOnlyHomes` answers `{ name, spelled }` per home, `spelled` as Git Bash spells it (`/home/x`), and `reportHomes` prints that list and decides nothing again, so both starts print one line;
@@ -2316,7 +2332,7 @@ node workflow/workkit.js setup
 | `enterToOpen(url, label, what)` (`lib/flows.js`) | the prompt, then `URL:` and a green `?` Enter gate | URL cyan, the no-browser line dim | stderr | speaks |
 | `openUrl(url)` | nothing when an opener runs; else the no-browser line | dim | stderr | speaks |
 | `askYes(prompt, 'y' \| 'n')` | the prompt, then `[Y/n]` or `[y/N]` by the default | plain | stderr | speaks |
-| `poll(message, seconds, check)` | the dim `(enter)=check now, (s)=skip` hint, then a braille frame counting down, or `⏳` off a terminal | frame cyan, message plain, `(Ns)` dim | stderr, or the logged command's terminal device | speaks |
+| `poll(message, ms, check)` | the dim `(enter)=check now, (s)=skip` hint, then a braille frame counting down, or `⏳` off a terminal | frame cyan, message plain, `(Ns)` dim | stderr, or the logged command's terminal device | speaks |
 
 - The `task:` is the first word of a message that reads `<word>: <rest>` (`engine:`, `command:`, `schedule:`, `gh:`, `site:`).
   - The renderer splits it off and paints it.
@@ -2327,16 +2343,16 @@ node workflow/workkit.js setup
 - A command opens with its title, groups its steps under sections, and closes on the answer to "is there anything for me here?".
   - `done` when there is not, and a `warn` naming the count when there is.
 - `title` and `section` set the two-space indent every level line under them carries, for their own process alone.
-  - A program that prints neither (`standards.js`, `note.js`, the jobs) sets `WK_LOG_INDENT` itself, takes its caller's, or stays flush left.
+  - A program that prints neither (`standards.js`, `note.js`, the jobs) sets `WORKKIT_LOG_INDENT` itself, takes its caller's, or stays flush left.
 - Color is a terminal's affordance and nothing else's. `colorOn` in `lib/voice.js` is the one gate.
   - It says no to a pipe, to `NO_COLOR`, and to a `dumb` TERM.
   - So a log file, a captured hook payload and a piped run get the same glyphs and the same words with no codes, byte for byte.
   - `WORKKIT_COLOR=1`/`0` overrides the tty question either way, which is how the suites read the styled shape back.
 - Two variables bend the rest, and nothing else does.
-  - `QUIET=1` in the caller, or `setQuiet(true)` in the process, silences the lines that only report, which is what `update --auto` and the session-start heal lean on.
+  - `WORKKIT_QUIET=1` in the caller, or `setQuiet(true)` in the process, silences the lines that only report, which is what `update --auto` and the session-start heal lean on.
   - Under quiet an action, a warning and a stop still speak.
   - So a line naming what a heal left in place where it would otherwise change it is a `warn`, never `info` or `skip` (the `standards/flag.js` entry).
-  - `WK_LOG_STDERR=1` puts every level on stderr, for a caller whose stdout is a MACHINE answer (`standards.js --state`).
+  - `WORKKIT_LOG_STDERR=1` puts every level on stderr, for a caller whose stdout is a MACHINE answer (`standards.js --state`).
 - A line relayed from another part of the kit goes through `plain` first, which takes the colors, the indent and the glyph off.
   - So the relay re-says it under its own glyph, rather than letting a line wear two.
 - **A spinner on every awaited call.** `spin(message, run, { line })` in `lib/spin.js` wraps each awaited call and hands back what `run` answers:
@@ -2350,7 +2366,7 @@ node workflow/workkit.js setup
   - Every slow call of home, publish, the build and the command goes through it, and so does the heal's repo read (`repoRead`, `standards/labels.js`). The poll's countdown (`poll` in `lib/flows.js`) draws through the same frames.
   - `wait(message)` alone prints only the static line, once, at a terminal too; its caller then runs the command.
   - The publish's `--quiet` is `setQuiet` of `lib/voice.js`: quiet for the publish's own process, never in the environment of a program it starts.
-  - Under a command log the frames go to the terminal device the logger names (`WK_COMMAND_TERMINAL`), never into the log, and the poll's countdown does the same (the `lib/command-log.js` entry).
+  - Under a command log the frames go to the terminal device the logger names (`WORKKIT_COMMAND_TERMINAL`), never into the log, and the poll's countdown does the same (the `lib/command-log.js` entry).
 - Two things are deliberately not log lines:
   - a PROMPT (it carries no newline, because the answer is typed on it);
   - a program's stdout that is DATA (`standards.js --state`, the slug and the reason `jobs/brief-dispatch.js` hands `workkit brief`, a JSON payload).
@@ -2431,7 +2447,7 @@ workkit note fix the tower poller
   - No repo can install it, and an unfinished run, retried every session, would nag forever.
 - The summary line reads `hooks: the hooks module loads`.
 - An engine installed with no hook layer beside it (no `hooks/hooks.json`) checks nothing and says nothing.
-  - `WORKFLOW_HOOKS_DIR` overrides the location.
+  - `WORKKIT_HOOKS_DIR` overrides the location.
 
 ## The two settings files
 
@@ -2444,7 +2460,7 @@ workkit note fix the tower poller
 | File | Owner | Holds |
 |---|---|---|
 | `<repo>/.workkit/settings.json` | the project (committed) | `{ "enabled": true }`: the repo's yes, the only one |
-| `~/.workkit/settings.json` (`$WORKFLOW_HOME` overrides) | one developer, BY HAND | Seeded `{}`, holding no setting |
+| `~/.workkit/settings.json` (`$WORKKIT_USER_DIR` overrides) | one developer, BY HAND | Seeded `{}`, holding no setting |
 | `~/.workkit/.repos.json` | the engine | `{ "repos": { "<absolute repo root>": "enabled" \| "declined" } }`: the machine's roster and this developer's declines |
 | `~/.workkit/.cache.json` | the engine, disposably | `{ "homeCache": { … } }`: the cached GitHub node ids, and nothing else since the upstream-news cursor moved onto the board. Safe to delete: every reader rebuilds what it does not find |
 
@@ -2628,7 +2644,7 @@ workkit note fix the tower poller
    - The four categories (Daily, Weekly, Monthly for the summaries, Brief for the digest) are CHECKED, never created.
      - GitHub has no `createDiscussionCategory` mutation.
    - At a terminal, setup names the missing ones and opens the page that makes them on Enter.
-     - Then it polls every five seconds until they are there, Enter checking now and `s` or a closed stdin skipping.
+     - Then it polls every `WORKKIT_HOME_POLL_INTERVAL` ms (`HOME_POLL_INTERVAL`, 5000) until they are there, Enter checking now and `s` or a closed stdin skipping.
      - This is omega's walkthrough shape, `enterToOpen` and `poll` in `lib/flows.js`.
    - A piped run, or a skip, prints the pointer at the page.
      - The summaries and the brief publish in the repo's default category until it exists.
@@ -2661,7 +2677,8 @@ workkit note fix the tower poller
 13. **The token handover**: a published copy is LOCKED until a token reaches its Settings page, and GitHub mints none through an API.
     - So setup hands over the one this machine already holds, instead of leaving a paste to do.
     - It waits for Pages to serve the commit the publish pushed.
-      - It polls `pages/builds/latest` every 5 seconds, up to `WORKKIT_PAGES_WAIT` seconds, default 180.
+      - It polls `pages/builds/latest` every 5000 ms (`PAGES_EVERY`) while the next read still falls within `WORKKIT_PAGES_TIMEOUT` ms (`kit.pagesTimeout`, default `PAGES_TIMEOUT`, 180000).
+      - The wait running out is the skip `site: GitHub Pages has not served the publish after <n>ms, so the token was not handed over; open <url> and paste \`gh auth token\` on its Settings page`.
     - It reads `gh auth token`, and opens the site's Settings page with that token in the URL FRAGMENT.
     - The address is composed the way the publish composes its path prefix.
       - That is `site.url` when one is set, the `https://<owner>.github.io/<name>/` default otherwise.
@@ -2784,7 +2801,7 @@ workkit note fix the tower poller
     - It must never be written to either.
   - A secret's age is read in Node off the listing's `updatedAt` (`secretAgeDays`), and a timestamp that does not read is an age it cannot judge, never a stale one.
 - The listing is bounded: `bounded` (`lib/bounded.js`) ends the whole tree of a read past its bound and answers 124.
-  - The bound is `WORKKIT_GH_TIMEOUT` seconds, default 10; a value that is not a positive number reads as the default (`secondsOf`).
+  - The bound is `WORKKIT_GH_TIMEOUT` ms, default 10000 (`ghTimeout` in `lib/bounded.js`); a value outside `msOf`'s rule stops the command at its start with its line and 1.
   - The reason: the daily `update --auto` runs them at session start.
     - A captive portal answers the handshake and never the request.
   - A bound that fires reads as an unreadable listing.
@@ -2888,7 +2905,7 @@ workkit note fix the tower poller
     - So a clone whose remote still spells the old owner gets its token.
     - A failed read sends the slug as sent, so GitHub being down never blocks an installed repo.
   - Exit 1 is anything else, with the service's message.
-    - That is no write access, a service error, or a service that cannot be reached or does not answer within 15 seconds.
+    - That is no write access, a service error, or a service that cannot be reached or does not answer within 15000 ms.
   - At a keyboard (stdin and stderr both terminals) a not-signed-in refusal is not the end.
     - The client runs the device flow once on stderr, so stdout stays the token's, and asks again.
     - The retry's answer or refusal is the result.
@@ -2947,7 +2964,7 @@ workkit note fix the tower poller
     - The answer is `identity: workkit-agent[bot] installed on <repo>`.
     - Or it is `identity: workkit-agent[bot] is not installed on <repo>`, followed by the client's refusal.
       - The refusal is the pre-selected install page, then `or run: workkit setup --bot` as a warning line of its own.
-    - The check is bounded at 45 seconds (`LOOKUP_TIMEOUT_S` in `workkit/identity.js`, through `bounded`).
+    - The check is bounded at 45000 ms (`LOOKUP_TIMEOUT_MS` in `workkit/identity.js`, through `bounded`).
       - That is room for the client's two GitHub reads and its ask.
   - `workkit update` and `update --auto` print the machine line too, the ok line dropped under `--auto`.
     - So a machine set up before the identity shipped hears at session start that it must sign in.
@@ -3154,7 +3171,7 @@ node ~/.claude/workkit/standards.js --git-hooks <repo>  # set git's hooks alone,
 - A symlink there is renamed over, never removed first, since it may be another session's win of the same race.
   - Windows renames nothing onto a folder link, so there a repoint removes the old link and then renames, a moment with no address; a link already naming this engine stays.
 - `--engine-link` is that step on its own, which is what `workkit setup|update` calls.
-- The hook takes a `WORKFLOW_DIR` override, and the address step a `WORKFLOW_CLAUDE_HOME` one; the tests use both.
+- The hook takes a `WORKKIT_ENGINE_DIR` override, and the address step a `WORKKIT_CLAUDE_HOME` one; the tests use both.
 - Run it by hand against any repo:
 
 ```sh

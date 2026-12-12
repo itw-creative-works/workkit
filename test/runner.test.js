@@ -2,7 +2,7 @@
 // Tests for packages/core/test/run.js, the kit's suite runner the workkit bin
 // runs: paths narrow a run, suites run whole in a worker pool with the *.serial.test.js
 // suites after the wave, a crashed, unloadable, empty, late-failing or old-shape suite
-// fails loudly, a suite past TEST_DEADLINE is ended with its process group, a
+// fails loudly, a suite past its timeout is ended with its process group, a
 // suite's block prints one line per case under its describe path, suites are
 // found by name anywhere under the start folder, and a suite runs alone by file.
 
@@ -12,7 +12,7 @@ const { stripVTControlCharacters } = require('util');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, suiteName, POOL, mkTmp, SPAWN_DEADLINE, alive, pidIn, start, endTree,
+  describe, test, suiteName, POOL, mkTmp, SPAWN_TIMEOUT, alive, pidIn, start, endTree,
 } = require('./lib/harness');
 const {
   joinPath, homeEnv, nodeTempEnv, IS_WINDOWS,
@@ -22,6 +22,7 @@ const {
   TOTALS_LINE, linesOf, listsOf, totalsOf, failuresOf,
 } = require('./lib/run-lists');
 const { treeOf } = require('./lib/red-snapshot');
+const { ACCEPTED, REFUSED } = require('./lib/ms-values');
 const {
   MEET, stamped, MOD_FILES, claudeStub,
 } = require('./lib/runner-world');
@@ -79,7 +80,7 @@ const runSuites = (suites, {
   prepare(root, home);
   const ceiling = git ? {} : { GIT_CEILING_DIRECTORIES: path.dirname(root) };
   const res = spawnSync('node', [RUNNER, ...args(root)], {
-    cwd: path.join(root, cwd), encoding: 'utf8', env: homeEnv(home, aloneEnv({ ...ceiling, ...env })), timeout: SPAWN_DEADLINE,
+    cwd: path.join(root, cwd), encoding: 'utf8', env: homeEnv(home, aloneEnv({ ...ceiling, ...env })), timeout: SPAWN_TIMEOUT,
   });
   const files = Object.fromEntries(read.map((name) => {
     const file = path.join(root, name);
@@ -92,7 +93,7 @@ const runSuites = (suites, {
 // A suite on the door at `harness`, its checks Node's own, its top level `inner`.
 const SUITE = (inner, harness = './lib/harness') => `const assert = require('node:assert/strict');
 const {
-  describe, test, before, after, SPAWN_DEADLINE,
+  describe, test, before, after, SPAWN_TIMEOUT, suiteTimeout,
 } = require(${JSON.stringify(harness)});
 ${inner}
 `;
@@ -212,7 +213,7 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
 
   // The sleeper sorts last, so only its time can put it first on the line. It waits for the quick
   // worker (its suite process's parent, the one the runner times) to end, then holds again for as
-  // long as the run had gone by then: RUN_BEGAN, set before the run starts, is before either fork.
+  // long as the run had gone by then: WORKKIT_CASE_RUN_BEGAN, set before the run starts, is before either fork.
   test('the run names its slowest suites, the slowest first', () => {
     const { code, output } = runSuites({
       'a-quick.test.js': SUITE(`${MEET}
@@ -225,13 +226,13 @@ test('sleeper case', async (t) => {
   await t.waitFor(() => {
     const pid = pidIn(path.join(root, 'quick.pid'));
     assert.ok(pid > 0 && !alive(pid), 'the quick suite never ended');
-  }, { timeout: SPAWN_DEADLINE });
-  const began = Number(process.env.RUN_BEGAN);
-  assert.ok(began > 0, 'RUN_BEGAN never reached the suite');
+  }, { timeout: SPAWN_TIMEOUT });
+  const began = Number(process.env.WORKKIT_CASE_RUN_BEGAN);
+  assert.ok(began > 0, 'WORKKIT_CASE_RUN_BEGAN never reached the suite');
   await sleep(Date.now() - began);
 });
 `),
-    }, { env: { RUN_BEGAN: String(Date.now()) } });
+    }, { env: { WORKKIT_CASE_RUN_BEGAN: String(Date.now()) } });
     assert.strictEqual(code, 0, `exit 0, got: ${output}`);
     const line = linesOf(output).find((l) => l.startsWith('slowest: '));
     assert.match(line, /^slowest: test\/z-sleeper\.test\.js \d+\.\ds, test\/a-quick\.test\.js \d+\.\ds$/, `names both suites, the sleeper first, got: ${output}`);
@@ -247,11 +248,11 @@ describe('run.js: suites run in parallel workers', () => {
 test('left meets right', async (t) => {
   console.log('left 1');
   mark('left-ready');
-  await t.waitFor(() => assert.ok(seen('right-ready'), 'right never ran alongside left'), { timeout: SPAWN_DEADLINE });
-  await t.waitFor(() => assert.ok(seen('right-2'), 'right never printed its second line'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('right-ready'), 'right never ran alongside left'), { timeout: SPAWN_TIMEOUT });
+  await t.waitFor(() => assert.ok(seen('right-2'), 'right never printed its second line'), { timeout: SPAWN_TIMEOUT });
   console.log('left 2');
   mark('left-2');
-  await t.waitFor(() => assert.ok(seen('right-3'), 'right never printed its third line'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('right-3'), 'right never printed its third line'), { timeout: SPAWN_TIMEOUT });
   console.log('left 3');
 });
 `),
@@ -259,10 +260,10 @@ test('left meets right', async (t) => {
 test('right meets left', async (t) => {
   console.log('right 1');
   mark('right-ready');
-  await t.waitFor(() => assert.ok(seen('left-ready'), 'left never ran alongside right'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('left-ready'), 'left never ran alongside right'), { timeout: SPAWN_TIMEOUT });
   console.log('right 2');
   mark('right-2');
-  await t.waitFor(() => assert.ok(seen('left-2'), 'left never printed its second line'), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(seen('left-2'), 'left never printed its second line'), { timeout: SPAWN_TIMEOUT });
   console.log('right 3');
   mark('right-3');
 });
@@ -290,7 +291,7 @@ test('slow outlasts fast', async (t) => {
   await t.waitFor(() => {
     const pid = pidIn(path.join(root, 'fast.pid'));
     assert.ok(pid > 0 && !alive(pid), 'fast never ended alongside slow');
-  }, { timeout: SPAWN_DEADLINE });
+  }, { timeout: SPAWN_TIMEOUT });
   console.log('slow finished');
 });
 `),
@@ -364,7 +365,7 @@ after(() => {
   // The async case's turn lets Node report the case before it; the held case waits until the exit.
   test('a suite that calls process.exit(0) mid-run fails the run: as run <suite> once an async case has passed, from a case or from an after hook beside a case still held, and as one whole-suite failure right after a quick pass', () => {
     const turn = "test('waits', async () => { await require('node:timers/promises').setTimeout(0); });";
-    const held = "test('held', (t) => t.waitFor(() => assert.fail('held until the exit'), { timeout: SPAWN_DEADLINE }));";
+    const held = "test('held', (t) => t.waitFor(() => assert.fail('held until the exit'), { timeout: SPAWN_TIMEOUT }));";
     const shapes = {
       'mid.test.js': SUITE(`test('first', () => {});\n${turn}\ntest('exits', () => { process.exit(0); });\ntest('never', () => { throw new Error('must not run'); });`),
       'hook.test.js': SUITE(`${turn}
@@ -472,12 +473,12 @@ for (let n = 1; n <= 10; n++) {
     const pidFile = path.join(root, 'worker.pid');
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the worker wrote its pid'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the worker wrote its pid'), { timeout: SPAWN_TIMEOUT });
       const pid = pidIn(pidFile);
       assert.notStrictEqual(pid, runner.pid, 'the suite ran in a worker, not in the runner itself');
       t.after(() => { if (alive(pid)) endTree(pid); });
       runner.child.kill('SIGKILL');
-      await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_TIMEOUT });
     } finally {
       await runner.end('SIGKILL');
       fs.rmSync(root, { recursive: true, force: true });
@@ -502,14 +503,14 @@ for (;;) {}
     const pidOf = (name) => pidIn(path.join(root, name));
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0, 'the worker wrote its pid'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0, 'the worker wrote its pid'), { timeout: SPAWN_TIMEOUT });
       // A pid of 0 would signal this process group, so only written pids are probed and ended.
       const pids = [pidOf('worker.pid'), pidOf('child.pid')];
       assert.ok(pids[1] > 0, 'the suite wrote its child\'s pid');
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       t.after(() => { for (const pid of pids.filter(alive)) endTree(pid); });
-      await t.waitFor(() => assert.ok(pids.every((pid) => !alive(pid)), `outlived their runner: ${pids.filter(alive).join(', ')}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pids.every((pid) => !alive(pid)), `outlived their runner: ${pids.filter(alive).join(', ')}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(status, 143, 'the runner\'s exit code');
     } finally {
       await runner.end('SIGKILL');
@@ -537,15 +538,15 @@ test('holds its worker', () => new Promise(() => {
     const pidFile = path.join(root, 'worker.pid');
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the worker wrote its pid'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, 'the worker wrote its pid'), { timeout: SPAWN_TIMEOUT });
       // A pid of 0 would signal this process group, so only a written pid is probed and ended.
       const pid = pidIn(pidFile);
       runner.child.kill('SIGINT');
-      await t.waitFor(() => assert.ok(fs.existsSync(path.join(root, 'interrupted')), 'the runner\'s ladder sent the worker SIGINT'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(path.join(root, 'interrupted')), 'the runner\'s ladder sent the worker SIGINT'), { timeout: SPAWN_TIMEOUT });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       t.after(() => { if (alive(pid)) endTree(pid, 'SIGKILL'); });
-      await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(pid), `worker ${pid} outlived its runner`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(status, 143, 'the runner exits by the second signal');
     } finally {
       await runner.end('SIGKILL');
@@ -576,16 +577,16 @@ test('holds its worker', () => new Promise(() => { setInterval(() => {}, 1000); 
     const pidOf = (name) => pidIn(path.join(root, name));
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0 && pidOf('child.pid') > 0, 'the worker and its child wrote their pids'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0 && pidOf('child.pid') > 0, 'the worker and its child wrote their pids'), { timeout: SPAWN_TIMEOUT });
       // A pid of 0 would signal this process group, so only written pids are probed and ended.
       const [worker, child] = [pidOf('worker.pid'), pidOf('child.pid')];
       runner.child.kill('SIGINT');
-      await t.waitFor(() => assert.ok(fs.existsSync(path.join(root, 'interrupted')), 'the runner\'s ladder sent the child SIGINT'), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.ok(!alive(worker), `worker ${worker} ended on SIGINT`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(path.join(root, 'interrupted')), 'the runner\'s ladder sent the child SIGINT'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.ok(!alive(worker), `worker ${worker} ended on SIGINT`), { timeout: SPAWN_TIMEOUT });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       t.after(() => { if (alive(child)) endTree(child, 'SIGKILL'); });
-      await t.waitFor(() => assert.ok(!alive(child), `child ${child} outlived its runner`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(child), `child ${child} outlived its runner`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(status, 143, 'the runner exits by the second signal');
     } finally {
       await runner.end('SIGKILL');
@@ -617,7 +618,7 @@ test('holds its worker', () => new Promise(() => {
     const pidOf = (name) => pidIn(path.join(root, name));
     const runner = start(process.execPath, [RUNNER], { cwd: root, env: aloneEnv() });
     try {
-      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0 && pidOf('child.pid') > 0, 'the worker and its child wrote their pids'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidOf('worker.pid') > 0 && pidOf('child.pid') > 0, 'the worker and its child wrote their pids'), { timeout: SPAWN_TIMEOUT });
       runner.child.kill('SIGTERM');
       const { status } = await runner.done;
       const output = runner.output();
@@ -664,29 +665,108 @@ for (const n of [1, 2, 3, 4]) test(\`gamma case \${n}\`, () => {});
   });
 });
 
-// TEST_DEADLINE, in seconds, bounds each suite file for one run.
-describe('run.js: a per-file deadline', () => {
+// A suite file runs under its own suiteTimeout(<ms>), else WORKKIT_SUITE_TIMEOUT, else SUITE_TIMEOUT.
+describe('run.js: a per-file timeout', () => {
   // A suite that runs `inner`, prints, then holds its worker open for good.
   const HANGS = (inner = '') => SUITE(`${inner}
 console.error('still waiting');
 test('never ends', () => new Promise(() => { setInterval(() => {}, 1000); }));
 `);
 
+  // A case that waits `ms` and passes.
+  const WAITS = (ms) => `test('waits ${ms} ms', async () => { await require('node:timers/promises').setTimeout(${ms}); });`;
+
+  // A suite whose own lines are `lines`, the first of them at line 2, then one case.
+  const CALLING = (lines) => [
+    "const { test, suiteTimeout } = require('./lib/harness');",
+    ...lines,
+    "test('calling case', () => {});",
+    '',
+  ].join('\n');
+
+  // The failure-list line naming `suite` as timed out, or undefined.
+  const timedOutLine = (output, suite) => failuresOf(output).split('\n').find((line) => line.includes(suite) && line.includes('timed out after'));
+
+  // A run whose one suite, test/x.test.js, holds `lines`: it stops before any suite, printing `said`.
+  const refused = (lines, said) => {
+    const { code, output } = runSuites({ 'x.test.js': CALLING(lines) });
+    const plain = stripVTControlCharacters(output);
+    assert.strictEqual(code, 1, `${lines.join(' ')}: exit 1, got: ${output}`);
+    assert.ok(plain.includes(said), `${lines.join(' ')}: the line "${said}", got: ${output}`);
+    assert.ok(!plain.includes('▶') && !plain.includes('calling case'), `${lines.join(' ')}: no suite ran, got: ${output}`);
+  };
+
   // The tail runs one suite at a time, so the later file runs only once the hung one has ended.
-  test('a suite that never exits under TEST_DEADLINE=2 is one timed-out failure and the next file still runs', () => {
+  test('a suite that never exits under WORKKIT_SUITE_TIMEOUT=2_000 is one timed-out failure and the next file still runs', () => {
     const { code, output } = runSuites({
       'a-hang.serial.test.js': HANGS(),
       'b-after.serial.test.js': SUITE("test('after case', () => {});"),
-    }, { env: { TEST_DEADLINE: '2' } });
+    }, { env: { WORKKIT_SUITE_TIMEOUT: '2_000' } });
     const plain = stripVTControlCharacters(output);
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     assert.ok(plain.includes('after case'), `the file after it ran, got: ${output}`);
     assert.match(plain, /^1 passed, 1 failed \(/m, `the hung file is one failure, got: ${output}`);
     const failures = failuresOf(output);
     assert.ok(failures, `a Failures: list, got: ${output}`);
-    const timedOut = failures.split('\n').find((line) => line.includes('timed out after 2s without a result'));
-    assert.ok(timedOut && timedOut.includes('test/a-hang.serial.test.js'), `names test/a-hang.serial.test.js as timed out after 2s, got: ${failures}`);
+    const timedOut = failures.split('\n').find((line) => line.includes('timed out after 2000ms without a result'));
+    assert.ok(timedOut && timedOut.includes('run test/a-hang.serial.test.js'), `names run test/a-hang.serial.test.js as timed out after 2000ms, got: ${failures}`);
     assert.ok(failures.includes('still waiting'), `quotes the last thing it wrote, got: ${failures}`);
+  });
+
+  test('under WORKKIT_SUITE_TIMEOUT=2000 a 4000 ms case passes in a suite calling suiteTimeout(8_000), and a suite with no call is one timed-out failure', () => {
+    const { code, output } = runSuites({
+      'own.test.js': SUITE(`suiteTimeout(8_000);\n${WAITS(4000)}`),
+      'run-wide.test.js': SUITE(WAITS(4000)),
+    }, { env: { WORKKIT_SUITE_TIMEOUT: '2000' } });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(blockOf(output, 'test/own.test.js').map((line) => line.trim()).includes('✓ waits 4000 ms'), `the file's own timeout let its case pass, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^1 passed, 1 failed \(/m, `one pass, one failure, got: ${output}`);
+    const timedOut = timedOutLine(output, 'run test/run-wide.test.js');
+    assert.ok(timedOut && timedOut.includes('timed out after 2000ms without a result'), `run test/run-wide.test.js timed out after 2000ms, got: ${output}`);
+    assert.strictEqual(timedOutLine(output, 'test/own.test.js'), undefined, `test/own.test.js never timed out, got: ${output}`);
+  });
+
+  test('with no WORKKIT_SUITE_TIMEOUT a suite calling suiteTimeout(2000) whose case never ends is one timed-out failure, and the suite beside it passes', () => {
+    const { code, output } = runSuites({
+      'hang.test.js': HANGS('suiteTimeout(2000);'),
+      'beside.test.js': SUITE("test('beside case', () => {});"),
+    });
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(blockOf(output, 'test/beside.test.js').map((line) => line.trim()).includes('✓ beside case'), `the other file's case passed, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^1 passed, 1 failed \(/m, `one pass, one failure, got: ${output}`);
+    const timedOut = timedOutLine(output, 'run test/hang.test.js');
+    assert.ok(timedOut && timedOut.includes('timed out after 2000ms without a result'), `run test/hang.test.js timed out after 2000ms, got: ${output}`);
+  });
+
+  test('a suiteTimeout(2000) only in a comment and a string is no call: a 3000 ms case passes under the default', () => {
+    const { code, output } = runSuites({
+      'quoted.test.js': SUITE(`// suiteTimeout(2000);
+const said = 'suiteTimeout(2000);';
+${WAITS(3000)}`),
+    });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^1 passed, 0 failed \(/m, `the case passed, got: ${output}`);
+  });
+
+  test('suiteTimeout(0), suiteTimeout(2_147_483_648), suiteTimeout(010) and suiteTimeout(0_10): each run stops before any suite, naming the file, the line and the literal', () => {
+    for (const literal of ['0', '2_147_483_648', '010', '0_10']) {
+      refused([`suiteTimeout(${literal});`], `test/x.test.js:2: suiteTimeout must be a positive whole number of milliseconds, got ${literal}`);
+    }
+  });
+
+  test('suiteTimeout of a name, a string, 1.5, 1e6 or nothing: each run stops before any suite, naming the file and the line', () => {
+    const calls = [
+      [['const LIMIT = 30_000;', 'suiteTimeout(LIMIT);'], 3],
+      [["suiteTimeout('30000');"], 2],
+      [['suiteTimeout(1.5);'], 2],
+      [['suiteTimeout(1e6);'], 2],
+      [['suiteTimeout();'], 2],
+    ];
+    for (const [lines, at] of calls) refused(lines, `test/x.test.js:${at}: suiteTimeout() takes one whole-number literal`);
+  });
+
+  test('suiteTimeout(30_000) called twice: the run stops before any suite, naming the second call\'s line', () => {
+    refused(['suiteTimeout(30_000);', 'suiteTimeout(30_000);'], 'test/x.test.js:3: suiteTimeout() is called once');
   });
 
   // The child holds no pipe of the worker's, so only an end of the worker's group ends it.
@@ -699,41 +779,70 @@ const path = require('path');
 const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
 fs.writeFileSync(path.join(__dirname, '..', 'child.pid'), String(child.pid));
 `),
-    }, { env: { TEST_DEADLINE: '2' }, read: ['child.pid'] });
+    }, { env: { WORKKIT_SUITE_TIMEOUT: '2000' }, read: ['child.pid'] });
     const pid = Number(files['child.pid']);
     // A pid of 0 would signal this process group, so only a written pid is probed and killed.
     assert.ok(pid > 0, `the suite wrote its child's pid, got: ${output}`);
     t.after(() => { if (alive(pid)) endTree(pid); });
-    await t.waitFor(() => assert.ok(!alive(pid), `child ${pid} outlived its timed-out suite`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(!alive(pid), `child ${pid} outlived its timed-out suite`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
   });
 
-  // Read as milliseconds, 120 would end the suite mid-pause; a deadline timer
-  // left running would hold the run past the spawn deadline.
-  test('a suite that ends inside its deadline reports its own result', () => {
+  // A timeout timer left running would hold the run past the spawn timeout.
+  test('a suite that ends inside its timeout reports its own result', () => {
     const { code, output } = runSuites({
       'steady.test.js': SUITE(`
 test('passes after a pause', async () => { await require('node:timers/promises').setTimeout(300); });
 test('breaks', () => { throw new Error('steady breaks'); });
 `),
-    }, { env: { TEST_DEADLINE: '120' } });
+    }, { env: { WORKKIT_SUITE_TIMEOUT: '120000' } });
     const plain = stripVTControlCharacters(output);
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
     assert.match(plain, /^1 passed, 1 failed \(/m, `"1 passed, 1 failed", got: ${output}`);
     assert.ok(plain.includes('test/steady.test.js › breaks: steady breaks'), `lists its own failure, got: ${output}`);
   });
 
-  // 2147484 seconds is past the longest delay a node timer holds.
-  test('a TEST_DEADLINE of abc, 0 or past a node timer fails the run at the start naming it, and runs no suite', () => {
-    for (const value of ['abc', '0', '2147484']) {
+  // The table msOf's cases pin too (test/lib/ms-values.js), so the two copies of the rule agree.
+  // The suite's own timeout holds, so a run-wide 1000 that is taken cannot end it first.
+  test('a WORKKIT_SUITE_TIMEOUT of 1000, 1_800_000 or 2147483647 is taken: the run starts and its suite passes', () => {
+    for (const [value] of ACCEPTED) {
+      const { code, output } = runSuites({
+        'alpha.test.js': SUITE("suiteTimeout(30_000);\ntest('alpha case', () => {});"),
+      }, { env: { WORKKIT_SUITE_TIMEOUT: value } });
+      assert.strictEqual(code, 0, `${value}: exit 0, got: ${output}`);
+      assert.match(stripVTControlCharacters(output), /^1 passed, 0 failed \(/m, `${value}: the suite ran, got: ${output}`);
+    }
+  });
+
+  test('a WORKKIT_SUITE_TIMEOUT of 10s, 1.5, 0, 010, 0_10, 1e6, -5, 1__0, _10, 2147483648, abc or empty fails the run at the start naming it, and runs no suite', () => {
+    for (const [value, shown] of REFUSED) {
       const { code, output } = runSuites({
         'alpha.test.js': SUITE("test('alpha case', () => {});"),
-      }, { env: { TEST_DEADLINE: value } });
+      }, { env: { WORKKIT_SUITE_TIMEOUT: value } });
       const plain = stripVTControlCharacters(output);
-      assert.ok(code !== 0 && code !== null, `${value}: a non-zero exit, got ${code}: ${output}`);
-      assert.ok(plain.includes(`TEST_DEADLINE must be a positive number of seconds, got ${value}`), `${value}: the start failure line, got: ${output}`);
+      assert.strictEqual(code, 1, `${value}: exit 1, got: ${output}`);
+      assert.ok(plain.includes(`WORKKIT_SUITE_TIMEOUT must be a positive whole number of milliseconds, got ${shown}`), `${value}: the start failure line, got: ${output}`);
       assert.ok(!plain.includes('▶') && !plain.includes('alpha case'), `${value}: no suite ran, got: ${output}`);
     }
+  });
+
+  test('WORKKIT_SUITE_TIMEOUT=abc stops the run at the start even when every suite calls suiteTimeout(30_000)', () => {
+    const { code, output } = runSuites({
+      'alpha.test.js': SUITE("suiteTimeout(30_000);\ntest('alpha case', () => {});"),
+      'beta.test.js': SUITE("suiteTimeout(30_000);\ntest('beta case', () => {});"),
+    }, { env: { WORKKIT_SUITE_TIMEOUT: 'abc' } });
+    const plain = stripVTControlCharacters(output);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(plain.includes('WORKKIT_SUITE_TIMEOUT must be a positive whole number of milliseconds, got abc'), `the start failure line, got: ${output}`);
+    assert.ok(!plain.includes('▶'), `no suite ran, got: ${output}`);
+  });
+
+  test('TEST_DEADLINE=abc is read nowhere: a passing suite\'s run exits 0', () => {
+    const { code, output } = runSuites({
+      'alpha.test.js': SUITE("test('alpha case', () => {});"),
+    }, { env: { TEST_DEADLINE: 'abc' } });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.match(stripVTControlCharacters(output), /^1 passed, 0 failed \(/m, `the case passed, got: ${output}`);
   });
 });
 
@@ -762,7 +871,7 @@ describe('run.js: the summary file', () => {
     const tmp = mkTmp('runner-tmpdir-');
     const env = homeEnv(home, aloneEnv(nodeTempEnv(tmp)));
     const before = [root, home, tmp].map((dir) => treeOf(dir));
-    const res = spawnSync('node', [RUNNER], { cwd: root, encoding: 'utf8', env, timeout: SPAWN_DEADLINE });
+    const res = spawnSync('node', [RUNNER], { cwd: root, encoding: 'utf8', env, timeout: SPAWN_TIMEOUT });
     const output = (res.stdout || '') + (res.stderr || '');
     assert.strictEqual(res.status, 0, `exit 0, got: ${output}`);
     assert.deepStrictEqual([root, home, tmp].map((dir) => treeOf(dir)), before, 'no file added under the root, the home or TMPDIR');
@@ -804,13 +913,19 @@ test('starts a runner of its own', () => {
     assert.deepStrictEqual(lines, [countsOf(output)], `one line, the outer run's, got: ${output}`);
   });
 
-  test('a run stopped before any suite ran: the file holds one line with both counts 0', () => {
-    const { code, output, lines } = runSummed({
-      'alpha.test.js': SUITE("test('alpha case', () => {});"),
-    }, { env: { TEST_DEADLINE: 'abc' } });
-    assert.ok(code !== 0 && code !== null, `a non-zero exit, got ${code}: ${output}`);
-    assert.ok(!output.includes('alpha case'), `no suite ran, got: ${output}`);
-    assert.deepStrictEqual(lines, ['{"passed":0,"failed":0}'], `one zero line, got: ${output}`);
+  test('a run stopped before any suite ran by a WORKKIT_SUITE_TIMEOUT of abc, 0, 1.5 or 2147483648, or by a suite calling suiteTimeout(0): the file holds one line with both counts 0', () => {
+    const stops = [
+      ...['abc', '0', '1.5', '2147483648'].map((value) => [`WORKKIT_SUITE_TIMEOUT=${value}`, '', { WORKKIT_SUITE_TIMEOUT: value }]),
+      ['suiteTimeout(0)', 'suiteTimeout(0);\n', {}],
+    ];
+    for (const [stop, head, env] of stops) {
+      const { code, output, lines } = runSummed({
+        'alpha.test.js': SUITE(`${head}test('alpha case', () => {});`),
+      }, { env });
+      assert.strictEqual(code, 1, `${stop}: exit 1, got: ${output}`);
+      assert.ok(!output.includes('alpha case'), `${stop}: no suite ran, got: ${output}`);
+      assert.deepStrictEqual(lines, ['{"passed":0,"failed":0}'], `${stop}: one zero line, got: ${output}`);
+    }
   });
 });
 
@@ -1351,7 +1466,7 @@ describe('run.js: a suite runs alone by file', () => {
   const alone = (body) => {
     const { root } = mkFixture({ 'a.test.js': body }, { git: false });
     const res = spawnSync(process.execPath, [path.join('test', 'a.test.js')], {
-      cwd: root, encoding: 'utf8', env: aloneEnv(), timeout: SPAWN_DEADLINE,
+      cwd: root, encoding: 'utf8', env: aloneEnv(), timeout: SPAWN_TIMEOUT,
     });
     fs.rmSync(root, { recursive: true, force: true });
     return { code: res.status, output: stripVTControlCharacters((res.stdout || '') + (res.stderr || '')) };

@@ -40,7 +40,7 @@ const askSaying = (env, name) => {
 let bare = null;
 const noGh = () => {
   bare = bare || basePathWithout(mkTmp('lib-disc-'), 'gh');
-  return homeEnv(mkTmp('lib-disc-home-'), { PATH: bare, WORKFLOW_HOME: mkTmp('lib-disc-wf-') });
+  return homeEnv(mkTmp('lib-disc-home-'), { PATH: bare, WORKKIT_USER_DIR: mkTmp('lib-disc-wf-') });
 };
 
 /** A machine whose one gh runs <source> as JavaScript, jq left off its PATH when <noJq>. */
@@ -48,7 +48,7 @@ const ghOnly = (source, { noJq = false } = {}) => {
   const bin = mkTmp('lib-disc-bin-');
   stubToolJs(bin, 'gh', source);
   const rest = noJq ? basePathWithout(mkTmp('lib-disc-'), 'jq') : SYSTEM_PATH;
-  return homeEnv(mkTmp('lib-disc-home-'), { PATH: joinPath(bin, rest), WORKFLOW_HOME: mkTmp('lib-disc-wf-') });
+  return homeEnv(mkTmp('lib-disc-home-'), { PATH: joinPath(bin, rest), WORKKIT_USER_DIR: mkTmp('lib-disc-wf-') });
 };
 
 // The repo's read as GitHub answers it: Discussions on, one category.

@@ -55,7 +55,8 @@ user-invocable: true
 
 - One `status:` label per issue: remove the old one in the same command, `gh issue edit <N> --remove-label status:qa --add-label status:complete`. A flip to `status:blocked` takes `agent:claimed` off in the same edit: a block releases the claim (spec § Labels).
 - On an issue in a repo other than the session's own, the quote is `workkit issue comment <owner/name> <N>`, its body on stdin as a quoted here-doc, then the flip is `workkit issue edit <owner/name> <N> --remove-label ... --add-label ...` (spec § Labels).
-  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, or grant that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat, the verdict kept in `.workkit/state/session.md` until he answers.
+  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, and no unused word of his opens that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat.
+  - The ask waits until he answers it, and the verdict stays in `.workkit/state/session.md` until then.
 - Never `agent:ok`, and never a flip the owner did not speak. A verdict is applied, never inferred.
 - One case where a spoken pass does NOT move the label: a `status:qa` item whose comments carry no line starting `Proof:`.
   - Quote the owner's words under their `@<login>` on the issue as always, then LEAVE it at `status:qa` and say so in the Filed trail.

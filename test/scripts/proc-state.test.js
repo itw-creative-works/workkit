@@ -6,7 +6,7 @@
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, alive, start, SPAWN_DEADLINE,
+  describe, test, alive, start, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { IS_WINDOWS, spawnSync } = require('../lib/platform');
 const { startNeverCollects, childOf } = require('../lib/never-collects');
@@ -35,7 +35,7 @@ describe('proc-state.js: ended', { skip: IS_WINDOWS && 'Windows has no ended pro
     const parent = startNeverCollects();
     try {
       const child = await childOf(t, parent);
-      await t.waitFor(() => assert.ok(ended(child, spawnSync), `ended(${child}) turned true once the child exited`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(child, spawnSync), `ended(${child}) turned true once the child exited`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(answers(child), true, `the pid ${child} is not yet collected`);
       assert.strictEqual(alive(parent.pid), true, 'the parent that never collects it still lives');
     } finally {
@@ -59,7 +59,7 @@ describe('proc-state.js: pidAlive', () => {
     const parent = startNeverCollects();
     try {
       const child = await childOf(t, parent);
-      await t.waitFor(() => assert.strictEqual(pidAlive(child, spawnSync), false, `pidAlive(${child}) turned false once the child ended`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.strictEqual(pidAlive(child, spawnSync), false, `pidAlive(${child}) turned false once the child ended`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(answers(child), true, `the pid ${child} still answers signal 0`);
     } finally {
       await parent.end('SIGKILL');

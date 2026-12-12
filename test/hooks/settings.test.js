@@ -100,10 +100,10 @@ describe('settings: the machine file, then the repo file', () => {
     assert.deepStrictEqual([userBroken.tests.budget, userBroken.findings.file], [4, false], 'a broken machine file: the repo file and the defaults answer');
   });
 
-  test('WORKFLOW_HOME moves the machine file', async () => {
+  test('WORKKIT_USER_DIR moves the machine file', async () => {
     const w = world({ user: { findings: { file: true } }, machine: '/w/moved/settings.json' });
-    const moved = await mods('settings').rootSettings(ROOT, { HOME, WORKFLOW_HOME: '/w/moved' }, { read: w.read, pluginRoot: KIT });
-    assert.strictEqual(moved.findings.file, true, 'the file under WORKFLOW_HOME answers');
+    const moved = await mods('settings').rootSettings(ROOT, { HOME, WORKKIT_USER_DIR: '/w/moved' }, { read: w.read, pluginRoot: KIT });
+    assert.strictEqual(moved.findings.file, true, 'the file under WORKKIT_USER_DIR answers');
   });
 });
 

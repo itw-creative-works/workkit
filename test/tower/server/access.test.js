@@ -68,13 +68,24 @@ describe('tower/api/server: who may reach the tower', () => {
     const res = await raw(c, { path: '/api/repos', headers: { host: 'tower.tailnet.ts.net' } });
     assert.strictEqual(res.status, 200, 'tailscale serve fronts the tower under its own name');
 
-    await underEnv({ TOWER_ALLOW_HOST: 'mac.tailnet.ts.net, other.example' }, async () => {
+    await underEnv({ WORKKIT_TOWER_API_ALLOW_HOST: 'mac.tailnet.ts.net, other.example' }, async () => {
       const env = await start(w);
       t.after(() => env.stop());
       const viaEnv = await raw(env, { path: '/api/repos', headers: { host: 'mac.tailnet.ts.net' } });
-      assert.strictEqual(viaEnv.status, 200, 'TOWER_ALLOW_HOST is the deployment knob');
+      assert.strictEqual(viaEnv.status, 200, 'WORKKIT_TOWER_API_ALLOW_HOST is the deployment knob');
       const off = await raw(env, { path: '/api/repos', headers: { host: 'nope.example' } });
       assert.strictEqual(off.status, 403, 'and it extends the list rather than opening it');
+    });
+    cleanup(w.root);
+  });
+
+  test('the retired TOWER_ALLOW_HOST alone opens nothing: its host is refused', async (t) => {
+    const w = mkWorld();
+    await underEnv({ TOWER_ALLOW_HOST: 'example.test' }, async () => {
+      const c = await start(w);
+      t.after(() => c.stop());
+      const res = await raw(c, { path: '/api/repos', headers: { host: 'example.test' } });
+      assert.strictEqual(res.status, 403, 'the old name is read nowhere');
     });
     cleanup(w.root);
   });

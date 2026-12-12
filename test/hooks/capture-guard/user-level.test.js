@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   NO_RC, NODE_DIR, shellPath, joinPath, spawnBash, samePath,
@@ -35,10 +35,10 @@ const SCRATCH_WH = path.join(SCRATCH_HOME, '.workkit');
 const BIN = workkitBin();
 // The session's variables, the skill's shell and the guard alike reading them.
 const ENV = {
-  ...process.env, HOME: shellPath(SCRATCH_HOME), WORKFLOW_HOME: shellPath(SCRATCH_WH), TMPDIR: shellPath(TMP), PATH: joinPath(BIN, NODE_DIR, process.env.PATH),
+  ...process.env, HOME: shellPath(SCRATCH_HOME), WORKKIT_USER_DIR: shellPath(SCRATCH_WH), TMPDIR: shellPath(TMP), PATH: joinPath(BIN, NODE_DIR, process.env.PATH),
 };
 const runSkillLine = (cwd) => spawnBash([...NO_RC, '-c', skillLine()], {
-  cwd, env: ENV, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+  cwd, env: ENV, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
 });
 const markerOf = (anchor) => mods('markers').triageMarkerPath(anchor, SCRATCH_WH);
 

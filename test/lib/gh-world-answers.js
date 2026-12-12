@@ -216,7 +216,7 @@ const answerWorld = (stateFile, argv) => {
   const slow = viewWaitMs > 0 && (command === 'issue view' || command === 'api graphql');
   if (slow) {
     record(stateFile, 'asked', JSON.stringify(argv));
-    pause(viewWaitMs / 1000);
+    pause(viewWaitMs);
     record(stateFile, 'answered', String(fs.readdirSync(path.join(path.dirname(stateFile), 'asked')).length));
   }
   // Its own file, so calls at once never lose one another's entry as a shared rewrite would.

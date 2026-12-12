@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, NODE_DIR, jsPath, stubToolJs, systemPathWith, homeEnv,
@@ -43,7 +43,7 @@ const machineEnv = (settings) => {
     fs.mkdirSync(workflowHome, { recursive: true });
     fs.writeFileSync(path.join(workflowHome, 'settings.json'), settings);
   }
-  return homeEnv(path.dirname(workflowHome), { PATH: process.env.PATH, WORKFLOW_HOME: env.WORKFLOW_HOME });
+  return homeEnv(path.dirname(workflowHome), { PATH: process.env.PATH, WORKKIT_USER_DIR: env.WORKKIT_USER_DIR });
 };
 
 /** A machine env whose PATH finds a `ps` that fails, ahead of node and the system tools. */
@@ -117,7 +117,7 @@ describe('detach: the command outlives its launcher', () => {
     const pid = Number(parent.stdout.trim());
     assert.ok(alive(pid), 'the supervisor is alive after its launcher exited');
     assert.ok(!fs.existsSync(done), 'the command was still running when its launcher had exited');
-    await t.waitFor(() => assert.ok(fs.existsSync(done), `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(done), `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(fs.readFileSync(done, 'utf8'), '4\n', "the done file holds the command's exit code");
     const text = fs.readFileSync(logFile, 'utf8');
     assert.ok(text.includes('finished'), `the log holds the command's output, got: ${JSON.stringify(text)}`);
@@ -132,7 +132,7 @@ describe('detach: the command outlives its launcher', () => {
     const done = path.join(dir, 'done');
     const res = detach(logFile, done, '--', BASH, ...NO_RC, '-c', 'echo from-the-shell; echo to-stderr >&2; exit 3');
     assert.strictEqual(res.status, 0, `detach.js exits 0, stderr: ${res.stderr}`);
-    await t.waitFor(() => assert.ok(fs.existsSync(done), `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(done), `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(fs.readFileSync(done, 'utf8'), '3\n', "the done file holds the shell's exit code");
     const text = fs.readFileSync(logFile, 'utf8');
     assert.ok(text.includes('from-the-shell'), `the log holds the shell's stdout, got: ${JSON.stringify(text)}`);
@@ -151,10 +151,10 @@ describe('detach: a run through runs.js and its lock', () => {
     const runner = startRun(runJob(dir, script), { env: RUN_ENV });
     try {
       const pidFile = path.join(lock, 'pid');
-      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the run wrote its pid into the lock, stderr: ${runner.stderr()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the run wrote its pid into the lock, stderr: ${runner.stderr()}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(pidFile, `${process.pid}\n`);
       fs.writeFileSync(go, '');
-      await t.waitFor(() => assert.notStrictEqual(runner.child.exitCode, null, `the run never returned, stdout: ${runner.stdout()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(runner.child.exitCode, null, `the run never returned, stdout: ${runner.stdout()}`), { timeout: SPAWN_TIMEOUT });
       await runner.done;
       assert.strictEqual(runner.child.exitCode, 7, `the command's own code, output: ${runner.output()}`);
       assert.ok(fs.existsSync(lock), 'the lock the newer pid holds is still there');
@@ -198,10 +198,10 @@ describe('detach: a run through runs.js and its lock', () => {
         ].join('\n'),
       });
       try {
-        await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'pid')), `round ${round}: run A took the lock`), { timeout: SPAWN_DEADLINE });
-        await t.waitFor(() => assert.ok(fs.existsSync(spinning), `round ${round}: run B is spinning on the done file`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'pid')), `round ${round}: run A took the lock`), { timeout: SPAWN_TIMEOUT });
+        await t.waitFor(() => assert.ok(fs.existsSync(spinning), `round ${round}: run B is spinning on the done file`), { timeout: SPAWN_TIMEOUT });
         fs.writeFileSync(go, '');
-        await t.waitFor(() => assert.ok(first.child.exitCode !== null && second.child.exitCode !== null, `round ${round}: both runs returned`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(first.child.exitCode !== null && second.child.exitCode !== null, `round ${round}: both runs returned`), { timeout: SPAWN_TIMEOUT });
         await Promise.all([first.done, second.done]);
         assert.strictEqual(first.child.exitCode, 0, `round ${round}: run A's own code, output: ${first.output()}`);
         assert.strictEqual(second.child.exitCode, 5, `round ${round}: run B's own code, output: ${second.output()}`);
@@ -256,9 +256,9 @@ describe('detach: a run through runs.js and its lock', () => {
     try {
       const supervisor = await pidOf(t, lockPid);
       second = start(process.execPath, attachTo(dir, supervisor, marker), { env });
-      await t.waitFor(() => assert.ok(fs.existsSync(marker), `the second call never started, stderr: ${second.stderr()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(marker), `the second call never started, stderr: ${second.stderr()}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(go, '');
-      await t.waitFor(() => assert.ok(first.child.exitCode !== null && second.child.exitCode !== null, 'both calls returned'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(first.child.exitCode !== null && second.child.exitCode !== null, 'both calls returned'), { timeout: SPAWN_TIMEOUT });
       await Promise.all([first.done, second.done]);
       assert.strictEqual(first.child.exitCode, 5, `the starting call's code, output: ${first.output()}`);
       assert.strictEqual(second.child.exitCode, 5, `the attached call's code, output: ${second.output()}`);
@@ -279,11 +279,11 @@ describe('detach: a run with no output and no processor use is ended', () => {
     try {
       supervisor = launch(dir, silent(pidFile), { root: rootWith(CHECK_MINUTES) });
       const cmd = await pidOf(t, pidFile);
-      await t.waitFor(() => assert.match(lastLine(read(logFile)), FROZEN_LINE, `the log never ended with the frozen line, got: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(lastLine(read(logFile)), FROZEN_LINE, `the log never ended with the frozen line, got: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_TIMEOUT });
       assert.match(read(logFile), evidenceOf(cmd), `the log holds an evidence line for ${cmd}, got: ${JSON.stringify(read(logFile))}`);
-      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(read(done), '124\n', 'the done file holds 124');
-      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} is gone`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} is gone`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(pidFile), supervisor);
     }
@@ -298,7 +298,7 @@ describe('detach: a run with no output and no processor use is ended', () => {
       supervisor = launch(dir, parentOf(pidFile, silent(childFile), true), { root: rootWith(CHECK_MINUTES) });
       await pidOf(t, pidFile);
       const child = await pidOf(t, childFile);
-      await t.waitFor(() => assert.ok(!alive(child), `the child ${child} in its own session outlived the run`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(child), `the child ${child} in its own session outlived the run`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(childFile), pidIn(pidFile), supervisor);
     }
@@ -313,7 +313,7 @@ describe('detach: a run with no output and no processor use is ended', () => {
       supervisor = launch(dir, parentOf(pidFile, ignoresTerm(childFile), false), { root: rootWith(CHECK_MINUTES) });
       await pidOf(t, pidFile);
       const child = await pidOf(t, childFile);
-      await t.waitFor(() => assert.ok(!alive(child), `the child ${child} that ignores the terminate signal outlived the run`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(child), `the child ${child} that ignores the terminate signal outlived the run`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(childFile), pidIn(pidFile), supervisor);
     }
@@ -345,7 +345,7 @@ describe('detach: a run with work and no output asks for a look', () => {
     try {
       supervisor = launch(dir, busy(pidFile), { root: rootWith(CHECK_MINUTES) });
       const cmd = await pidOf(t, pidFile);
-      await t.waitFor(() => assert.match(read(look), evidenceOf(cmd), `the look file never held ${cmd}'s evidence, got: ${JSON.stringify(read(look))}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(read(look), evidenceOf(cmd), `the look file never held ${cmd}'s evidence, got: ${JSON.stringify(read(look))}`), { timeout: SPAWN_TIMEOUT });
       assert.ok(alive(cmd), `the command ${cmd} still runs`);
       assert.ok(!fs.existsSync(path.join(dir, 'done')), 'and the run has no done file');
     } finally {
@@ -359,7 +359,7 @@ describe('detach: a run with work and no output asks for a look', () => {
     let supervisor;
     try {
       supervisor = launch(dir, TICKS, { root: rootWith(CHECK_MINUTES) });
-      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(read(done), '3\n', 'the done file holds the command\'s own code');
       assert.ok(!fs.existsSync(path.join(dir, 'look')), 'no look was asked');
     } finally {
@@ -380,8 +380,8 @@ describe('detach: an end request', () => {
       supervisor = launch(dir, silent(pidFile), { root: rootWith(10) });
       const cmd = await pidOf(t, pidFile);
       fs.writeFileSync(path.join(dir, 'end'), '');
-      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the request`), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the request`), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(read(done), '143\n', 'the done file holds 143');
       assert.strictEqual(lastLine(read(logFile)), REQUEST_LINE, 'the log ends with the request line');
     } finally {
@@ -403,8 +403,8 @@ describe('detach: an end request', () => {
       supervisor = launch(dir, silent(pidFile), { root: rootWith(10), env: failingPsEnv(dir) });
       const cmd = await pidOf(t, pidFile);
       fs.writeFileSync(end, '');
-      await t.waitFor(() => assert.match(read(logFile), failed, `the log never held the failed end line, got: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.ok(!fs.existsSync(end), 'the end file was removed'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(read(logFile), failed, `the log never held the failed end line, got: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.ok(!fs.existsSync(end), 'the end file was removed'), { timeout: SPAWN_TIMEOUT });
       await assert.rejects(t.waitFor(() => assert.ok(fs.existsSync(path.join(dir, 'done'))), { interval: 1, timeout: 500 }), waitTimedOut, 'no done file was written');
       assert.ok(alive(cmd), `the command ${cmd} still runs`);
     } finally {
@@ -416,8 +416,8 @@ describe('detach: an end request', () => {
 describe('run-lock.js: askEnd', () => {
   const { askEnd } = require(path.join(LIB, 'run-lock.js'));
   // In process, so a child of the case is collected the moment it ends; a wait far past
-  // the shared deadline unless a case sets its own, so a call that waited it out never returns in time.
-  const ask = (lock, pid, wait = 600) => underEndWait(wait, () => askEnd(lock, pid));
+  // the shared timeout unless a case sets its own, so a call that waited it out never returns in time.
+  const ask = (lock, pid, wait = 600000) => underEndWait(wait, () => askEnd(lock, pid));
   /** A lock a take claimed, its `claim` naming its mark `id.held`, holding <files> besides. */
   const claimedLockOf = (files) => handLock(path.join(mkTmp('detach-ask-'), 'lock'), { claim: claimNaming('held'), 'id.held': '', ...files });
 
@@ -435,7 +435,7 @@ describe('run-lock.js: askEnd', () => {
   });
 
   test('a live pid that never writes a done file and a one second wait: 1', async () => {
-    assert.strictEqual(await ask(claimedLockOf({ pid: `${process.pid}\n` }), process.pid, 1), 1, 'the wait ran out, so 1');
+    assert.strictEqual(await ask(claimedLockOf({ pid: `${process.pid}\n` }), process.pid, 1000), 1, 'the wait ran out, so 1');
   });
 
   test('a lock holding another pid than the one asked about, both alive: 0 at once, no end file written', async () => {
@@ -464,7 +464,7 @@ describe('run-lock.js: askEnd', () => {
     const lock = claimedLockOf({ pid: `${process.pid}\n`, ending: '' });
     const writer = doneLater(lock);
     try {
-      assert.strictEqual(await ask(lock, process.pid, 1), 0, 'a supervisor that answered is waited for, so 0');
+      assert.strictEqual(await ask(lock, process.pid, 1000), 0, 'a supervisor that answered is waited for, so 0');
     } finally {
       await writer.end('SIGKILL');
     }
@@ -474,7 +474,7 @@ describe('run-lock.js: askEnd', () => {
     const lock = claimedLockOf({ pid: `${process.pid}\n` });
     const writer = doneLater(lock);
     try {
-      assert.strictEqual(await ask(lock, process.pid, 1), 1, 'a supervisor that never answered, so 1 when the wait runs out');
+      assert.strictEqual(await ask(lock, process.pid, 1000), 1, 'a supervisor that never answered, so 1 when the wait runs out');
     } finally {
       await writer.end('SIGKILL');
     }
@@ -485,7 +485,7 @@ describe('run-lock.js: askEnd', () => {
     // The end failed: the supervisor takes its ending file back, the run going on.
     const remover = actsAfter(path.join(lock, 'end'), 2000, `fs.rmSync(${jsPath(path.join(lock, 'ending'))});`);
     try {
-      assert.strictEqual(await ask(lock, process.pid, 1), 1, 'a failed end is back on the wait counted from the request, so 1');
+      assert.strictEqual(await ask(lock, process.pid, 1000), 1, 'a failed end is back on the wait counted from the request, so 1');
     } finally {
       await remover.end('SIGKILL');
     }
@@ -510,9 +510,9 @@ describe('run-lock.js: askEnd', () => {
       let lock;
       ({ lock, supervisor } = supervisedLock(pidFile));
       await pidOf(t, pidFile);
-      const asking = ask(lock, supervisor, 3);
+      const asking = ask(lock, supervisor, 3000);
       const ending = () => fs.existsSync(path.join(lock, 'ending')) && !fs.existsSync(path.join(lock, 'done'));
-      await t.waitFor(() => assert.ok(ending(), `no ending file while the run ended, it holds: ${holding(lock)}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ending(), `no ending file while the run ended, it holds: ${holding(lock)}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(await asking, 0, 'the run ended on the request, so 0');
       assert.strictEqual(read(path.join(lock, 'done')), '143\n', 'the done file holds the ended code');
     } finally {
@@ -538,11 +538,11 @@ describe('detach: an INT to the attached call ends the whole run', () => {
       const cmd = await pidOf(t, pidFile);
       const child = await pidOf(t, childFile);
       process.kill(runner.pid, 'SIGINT');
-      await t.waitFor(() => assert.ok(ended(runner.child), `the call never returned after the INT, output: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(runner.child), `the call never returned after the INT, output: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
       await runner.done;
       assert.strictEqual(runner.child.exitCode, 130, `the call exits 130, output: ${runner.output()}`);
-      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the INT`), { timeout: SPAWN_DEADLINE });
-      await t.waitFor(() => assert.ok(!alive(child), `the child ${child} in its own session outlived the INT`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the INT`), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.ok(!alive(child), `the child ${child} in its own session outlived the INT`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(lastLine(read(path.join(dir, 'log'))), REQUEST_LINE, 'the log ends with the request line');
       assert.ok(!fs.existsSync(lock), 'the lock is gone');
     } finally {
@@ -565,7 +565,7 @@ describe('detach: an INT to the attached call ends the whole run', () => {
       supervisor = await pidOf(t, path.join(lock, 'pid'));
       await pidOf(t, pidFile);
       process.kill(first.pid, 'SIGINT');
-      await t.waitFor(() => assert.ok(ended(first.child), `the first call never returned, output: ${first.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(first.child), `the first call never returned, output: ${first.output()}`), { timeout: SPAWN_TIMEOUT });
       await first.done;
       assert.ok(!fs.existsSync(lock), 'the first call dropped the lock');
       const later = run(process.execPath, attachTo(dir, supervisor), { env });
@@ -583,17 +583,17 @@ describe('detach: an INT to the attached call ends the whole run', () => {
     const dir = mkTmp('detach-int-stopped-');
     const pidFile = path.join(dir, 'cmd.pid');
     const runner = startRun(runJob(dir, silent(pidFile), { root: rootWith(10) }),
-      { env: { ...machineEnv(), ...RUN_ENV, WK_END_WAIT: '1' } });
+      { env: { ...machineEnv(), ...RUN_ENV, WORKKIT_RUN_END_TIMEOUT: '1000' } });
     let supervisor;
     try {
       supervisor = await pidOf(t, path.join(dir, 'lock', 'pid'));
       const cmd = await pidOf(t, pidFile);
       process.kill(supervisor, 'SIGSTOP');
       process.kill(runner.pid, 'SIGINT');
-      await t.waitFor(() => assert.ok(ended(runner.child), `the call never returned after the INT, output: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(runner.child), `the call never returned after the INT, output: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
       await runner.done;
       assert.strictEqual(runner.child.exitCode, 130, `the call exits 130, output: ${runner.output()}`);
-      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the INT`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the INT`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(pidFile), supervisor);
       await runner.end('SIGKILL');
@@ -603,20 +603,20 @@ describe('detach: an INT to the attached call ends the whole run', () => {
   test('a supervisor gone with no done file: the call exits 130 with the wait not run out', {
     skip: IS_WINDOWS && 'Windows delivers no INT to one process',
   }, async (t) => {
-    // A wait far past the shared deadline, so only an early end of it returns in time. The
+    // A wait far past the shared timeout, so only an early end of it returns in time. The
     // INT follows the forced end at once, well before the attach loop sees the supervisor gone.
     const dir = mkTmp('detach-int-gone-');
     const pidFile = path.join(dir, 'cmd.pid');
     const runner = startRun(runJob(dir, silent(pidFile), { root: rootWith(10) }),
-      { env: { ...machineEnv(), ...RUN_ENV, WK_END_WAIT: '600' } });
+      { env: { ...machineEnv(), ...RUN_ENV, WORKKIT_RUN_END_TIMEOUT: '600000' } });
     let supervisor;
     try {
       supervisor = await pidOf(t, path.join(dir, 'lock', 'pid'));
       await pidOf(t, pidFile);
       process.kill(supervisor, 'SIGKILL');
-      await t.waitFor(() => assert.ok(!alive(supervisor), `the supervisor ${supervisor} outlived its forced end`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(supervisor), `the supervisor ${supervisor} outlived its forced end`), { timeout: SPAWN_TIMEOUT });
       process.kill(runner.pid, 'SIGINT');
-      await t.waitFor(() => assert.ok(ended(runner.child), `the call never returned after the INT, output: ${runner.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(ended(runner.child), `the call never returned after the INT, output: ${runner.output()}`), { timeout: SPAWN_TIMEOUT });
       await runner.done;
       assert.strictEqual(runner.child.exitCode, 130, `the call exits 130, output: ${runner.output()}`);
     } finally {
@@ -635,7 +635,7 @@ describe('detach: the checks and their setting', () => {
     let supervisor;
     try {
       supervisor = launch(dir, script, { env: machineEnv(short), cwd: rootWith(0.01) });
-      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(read(done), '5\n', 'the done file holds the command\'s own code');
     } finally {
       reap(supervisor);
@@ -652,7 +652,7 @@ describe('detach: the checks and their setting', () => {
     let supervisor;
     try {
       supervisor = launch(dir, 'setTimeout(() => process.exit(6), 4000);', { root: rootWith(CHECK_MINUTES), env });
-      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(read(done), '6\n', 'the done file holds the command\'s own code');
       const said = /^detach: could not read the run's processes \((.+)\), so the checks are off$/m;
       assert.match(read(logFile), said, `the log holds the could-not-read line, got: ${JSON.stringify(read(logFile))}`);
@@ -702,7 +702,7 @@ describe('detach: the awake hold', () => {
       const cmd = await pidOf(t, pidFile);
       const holds = new RegExp(`(?:^|/)caffeinate -i -w ${supervisor}$`);
       const awake = () => run('ps', ['-A', '-o', 'command=']).stdout.split('\n').some((l) => holds.test(l.trim()));
-      await t.waitFor(() => assert.ok(awake(), `no caffeinate -i -w ${supervisor} is running`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(awake(), `no caffeinate -i -w ${supervisor} is running`), { timeout: SPAWN_TIMEOUT });
       assert.ok(alive(cmd), `while the command ${cmd} runs`);
     } finally {
       reap(pidIn(pidFile), supervisor);
@@ -739,7 +739,7 @@ describe('body.js: a detached body\'s end on a signal', () => {
         process.kill(await pidOf(t, pidFile), signal);
         await assert.rejects(t.waitFor(() => assert.notStrictEqual(read(done), ''), { interval: 1, timeout: 500 }), waitTimedOut, `the body ended before its command did, log: ${JSON.stringify(read(path.join(dir, 'log')))}`);
         fs.writeFileSync(go, '');
-        await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.notStrictEqual(read(done), '', `the done file never appeared at ${done}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(fs.existsSync(ended), true, 'the command ended first');
         assert.strictEqual(read(done), `${code}\n`, `the body's code is the ${signal}'s`);
         const lines = read(path.join(dir, 'log')).replace(/\n$/, '').split('\n');

@@ -14,10 +14,10 @@ const { pause } = require('./pause');
 // how far apart: about two seconds, so a loaded runner's hold is ridden out.
 const HELD_CODES = ['EPERM', 'EBUSY'];
 const HELD_TRIES = 100;
-const HELD_WAIT_S = 0.02;
+const HELD_WAIT_MS = 20;
 
 /**
- * `act()`'s answer, tried HELD_TRIES times HELD_WAIT_S apart while Windows
+ * `act()`'s answer, tried HELD_TRIES times HELD_WAIT_MS apart while Windows
  * answers one of HELD_CODES, so two processes on one run's files wait each other
  * out. It blocks while it waits (pause), inside async code too.
  * @param {function(): *} act a sync file step
@@ -32,7 +32,7 @@ const whileHeld = (act, { platform = process.platform } = {}) => {
     } catch (err) {
       if (platform !== 'win32' || !HELD_CODES.includes(err.code)) throw err;
     }
-    pause(HELD_WAIT_S);
+    pause(HELD_WAIT_MS);
   }
   return act();
 };

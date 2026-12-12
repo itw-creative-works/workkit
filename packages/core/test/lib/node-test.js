@@ -16,6 +16,9 @@ const FRAME_LINE = /^\s+at /;
 const CARET_LINE = /^\s*\^\s*$/;
 // Node's last stderr line as a process dies of an uncaught error.
 const TRAILER = /^Node\.js v\d+\.\d+\.\d+$/;
+// The exit codes of that death: 1, or 7 when a top-level throw lands while the
+// test harness still boots after the file's first case, and its handler throws it on.
+const UNCAUGHT_EXIT = [1, 7];
 // Node's hint under a thrown non-error, no part of its message.
 const TRACE_HINT = /^\(Use `node --trace-uncaught/;
 // Node's diagnostic for an error a file raised after its test ended, the error quoted.
@@ -54,14 +57,14 @@ export const endedMessage = (how, output) => {
  */
 export const howEnded = ({ code, signal }) => (signal ? `killed by ${signal}` : `exited with code ${code}`);
 
-// The uncaught error the suite died of: only Node's own report counts, exit
-// code 1 with its `Node.js v...` trailer last on stderr. Its message is what
+// The uncaught error the suite died of: only Node's own report counts, an
+// UNCAUGHT_EXIT code with its `Node.js v...` trailer last on stderr. Its message is what
 // Node printed under its caret (else a blank line) up to the first frame, an
 // `Error: ` head stripped, any class name kept; null for any other end.
 const thrownOf = (stderr, code) => {
   const lines = stderr.split(/\r?\n/).map((line) => line.trimEnd());
   while (lines.length > 0 && lines.at(-1) === '') lines.pop();
-  if (code !== 1 || !TRAILER.test(lines.at(-1) ?? '')) return null;
+  if (!UNCAUGHT_EXIT.includes(code) || !TRAILER.test(lines.at(-1) ?? '')) return null;
   const frame = lines.findLastIndex((line, i) => FRAME_LINE.test(line) && !FRAME_LINE.test(lines[i - 1] ?? ''));
   const end = frame === -1 ? lines.length - 1 : frame;
   const caret = lines.findLastIndex((line, i) => i < end && CARET_LINE.test(line));

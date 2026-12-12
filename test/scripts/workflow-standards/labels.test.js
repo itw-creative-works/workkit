@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   gitPath, joinPath, stubToolJs, handOverJs, SYSTEM_PATH, NODE_DIR,
@@ -46,10 +46,10 @@ describe('standards.js: labels', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('gh not signed in, under QUIET=1 as the session-start heal runs: the labels line still said, as a warning, and the heal exits 0', () => {
+  test('gh not signed in, under WORKKIT_QUIET=1 as the session-start heal runs: the labels line still said, as a warning, and the heal exits 0', () => {
     const repo = makeRepo();
     const stub = makeGhStub({ authed: false });
-    const { code, output } = runScript(repo, { pathPrefix: stub.binDir, env: { QUIET: '1' } });
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir, env: { WORKKIT_QUIET: '1' } });
     assert.ok(output.includes('⚠ labels: gh not authenticated; skipped'), `the warning, got: ${output}`);
     assert.strictEqual(code, 0, `the run not flagged, so the day's heal is done, got: ${output}`);
     cleanup(repo); cleanup(stub.dir);
@@ -88,8 +88,8 @@ describe('standards.js: labels', () => {
     const res = heal([repo], {
       ...process.env,
       PATH: joinPath(stub.binDir, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'workflow-home'),
-      WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
+      WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'workflow-home'),
+      WORKKIT_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
     }, { engine: path.join(engine, 'standards.js') });
     const file = gitPath(path.join(fs.realpathSync(kit), 'workflow', 'labels.json'));
     const want = `  ⚠ labels: labels.json at ${file} cannot be read as JSON; reinstall the workflow core`;
@@ -245,12 +245,12 @@ describe('standards.js: the wait line of a gh call', () => {
   // The heal's own env as runScript builds it, colors off, no quiet or spin setting carried in.
   const healEnv = (stub, extra = {}) => {
     const env = { ...process.env };
-    for (const key of ['QUIET', 'WORKKIT_SPIN', 'WORKKIT_COLOR']) delete env[key];
+    for (const key of ['WORKKIT_QUIET', 'WORKKIT_SPIN', 'WORKKIT_COLOR']) delete env[key];
     return seededEnv({
       ...env,
       PATH: joinPath(stub.binDir, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'workflow-home'),
-      WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
+      WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'workflow-home'),
+      WORKKIT_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
       NO_COLOR: '1',
       ...extra,
     });
@@ -292,7 +292,7 @@ describe('standards.js: the wait line of a gh call', () => {
     const heal = start(process.execPath, [SCRIPT, makeRepo()], {
       env: healEnv({ binDir: joinPath(bin, stub.binDir) }, { WORKKIT_SPIN: '1' }),
     });
-    await t.waitFor(() => assert.ok(framesIn(heal.stderr(), 'reading the default branch').length > 0, `a frame while the read was held, got: ${JSON.stringify(heal.stderr())}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(framesIn(heal.stderr(), 'reading the default branch').length > 0, `a frame while the read was held, got: ${JSON.stringify(heal.stderr())}`), { timeout: SPAWN_TIMEOUT });
     fs.writeFileSync(release, '');
     const { status } = await heal.done;
     const err = heal.stderr();
@@ -302,9 +302,9 @@ describe('standards.js: the wait line of a gh call', () => {
     assert.strictEqual(status, 0, `the heal ran clean, got: ${heal.output()}`);
   });
 
-  test('under QUIET=1: no wait line, and the labels still read', () => {
+  test('under WORKKIT_QUIET=1: no wait line, and the labels still read', () => {
     const stub = makeGhStub({ labels: desiredLabels() });
-    const res = runScript(makeRepo(), { pathPrefix: stub.binDir, env: { QUIET: '1' } });
+    const res = runScript(makeRepo(), { pathPrefix: stub.binDir, env: { WORKKIT_QUIET: '1' } });
     assert.strictEqual(res.code, 0, `the heal runs clean, got: ${res.output}`);
     assert.strictEqual(res.output.includes('⏳'), false, `no wait line, got: ${res.output}`);
     assert.strictEqual(ghCalls(stub).some((c) => c[0] === 'api' && c.some((a) => a.includes('default_branch'))), true, `the default branch was still asked of GitHub, calls: ${fmtCalls(ghCalls(stub))}`);

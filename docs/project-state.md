@@ -11,7 +11,7 @@
 | Work items: capture, queue, findings, per-item decisions | **GitHub Issues** (comments carry the trail) | Cloud (the SSOT) |
 | Per-repo workflow opt-in + config | **`.workkit/settings.json`** in the repo | Yes: the project's answer |
 | Per-repo agent add-ons | **`.workkit/agents/<name>.md`** in the repo | Yes: the project's add-on for that agent |
-| Per-developer decisions about repos (declined, never asked) | **`~/.workkit/.repos.json`** (`$WORKFLOW_HOME` overrides) | Never, in any repo. It is one developer's file on one machine, written by the engine and keyed by the repo root in git's spelling, which differs between machines, so a fresh machine starts empty and is asked once per repo |
+| Per-developer decisions about repos (declined, never asked) | **`~/.workkit/.repos.json`** (`$WORKKIT_USER_DIR` overrides) | Never, in any repo. It is one developer's file on one machine, written by the engine and keyed by the repo root in git's spelling, which differs between machines, so a fresh machine starts empty and is asked once per repo |
 | Per-developer, per-session working state | **`.workkit/`** in the repo, everything but `settings.json` and the add-ons gitignored: `capture.md` is the owner's, `state/` is the agents', `logs/` is the kit's | Never |
 | How the system works (doctrine, durable rules) | `AGENTS.md` + `docs/<topic>.md` | Yes |
 | Shipped record | `CHANGELOG.md` + git + Releases | Yes |
@@ -212,11 +212,14 @@
 - **Exactly one `status:` label per open issue.** Every relabel removes the old one in the same command: `gh issue edit <N> --remove-label status:inbox --add-label status:specced`.
 - **A new issue or pull request on a repo other than the session's own waits for the owner's word; every issue write there runs through `workkit issue`**: a comment, a new issue, a label or body change, a close, a move.
   - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
-  - The word is in his current message, and lasts until his next one: his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit` or `push` for the repo being shipped.
-  - A yes or a named repo opens one new issue or pull request: the creation uses it up. Two new issues there take two asks. A step's word covers every creation its step makes.
+  - The word is his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit` or `push` for the repo being shipped.
+  - A yes or a named repo opens one new issue or pull request and is held until a creation uses it or he takes it back, whatever else he says meanwhile. Two new issues there take two asks.
+  - A step's word covers every creation its step makes, and lasts until his next message. A creation it covers uses up a yes or a named repo held for that repo too.
   - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
   - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
-  - The ask: the agent records it with `workkit issue ask <owner/name> <what>`, one for each new issue or pull request, then asks him in chat for permission. A no, or a message that does not answer it, grants nothing. He never has to type a slug or a line of names.
+  - The ask: the agent records it with `workkit issue ask <owner/name> <what>`, one for each new issue or pull request, then asks him in chat for permission. A no removes it. A message that does not answer it grants nothing and leaves it waiting. He never has to type a slug or a line of names.
+    - A bare yes answers only what the agent just asked him, so the agent puts a pending ask again in chat whenever it asks him something else. It records the ask once.
+    - A yes beside a question counts at once. The creation itself waits until the question is answered.
   - `file` alone grants no repo; `agent:ok` on another repo's issue grants nothing. The agent never hands him the command or writes the content on its own repo instead.
   - The public repo paired with the session's repo counts as its own.
   - `safety:reach-guard` holds it in the `gh` shim, so a bare `gh issue create --repo <other>` meets it as the verb does (`docs/hooks.md` § `safety:reach-guard`).
@@ -330,7 +333,7 @@ flowchart TB
     - It is blocked otherwise, naming `npm test` at the repo root and its log as the fix.
     - A docs-only or version-stamp-only commit needs no record.
   - In a Claude session npm's script shell holds a bare root run before anything else (the full-suite hold, `workflow/lib/hold.js`).
-    - It holds in a repo that opted in and unless `HOOK_DISABLE=1`; the owner's terminal is never held.
+    - It holds in a repo that opted in and unless `WORKKIT_HOOKS_OFF=1`; the owner's terminal is never held.
     - It refuses a tree already recorded green, so the full suite runs once per tree, before the commit.
     - That one run comes once no item in the tree is still building: each is parked and passed, or waits on the owner at `status:blocked`.
     - The hold refuses a root run while any open issue of the repo is at `status:building`.
@@ -928,7 +931,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - Two surfaces, both generic.
   - There is no assumed folder layout anywhere, and no path outside them but one.
   - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
-- **1. `~/.workkit`**: workkit's user-level home on any machine (`$WORKFLOW_HOME` overrides it).
+- **1. `~/.workkit`**: workkit's user-level home on any machine (`$WORKKIT_USER_DIR` overrides it).
   - It is a PLAIN FOLDER and never a git repo.
   - Nothing in it is versioned, so nothing in it has to be kept out of a commit.
 

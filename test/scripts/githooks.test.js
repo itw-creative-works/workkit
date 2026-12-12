@@ -435,14 +435,14 @@ describe('githooks: reached through the engine link', () => {
 });
 
 describe('githooks: who is judged', () => {
-  test('outside a Claude session, and under HOOK_DISABLE=1, case 1\'s bad commit lands', () => {
+  test('outside a Claude session, and under WORKKIT_HOOKS_OFF=1, case 1\'s bad commit lands', () => {
     const terminal = mkWorld({ claude: false });
     stageUntested(terminal);
     landed(commit(terminal, ['-m', BAD_MSG]), 'CLAUDECODE unset');
 
     const disabled = mkWorld();
     stageUntested(disabled);
-    landed(commit(disabled, ['-m', BAD_MSG], { env: { HOOK_DISABLE: '1' } }), 'HOOK_DISABLE=1');
+    landed(commit(disabled, ['-m', BAD_MSG], { env: { WORKKIT_HOOKS_OFF: '1' } }), 'WORKKIT_HOOKS_OFF=1');
   });
 
   test('in an opted-in repo, a commit every check passes stops in a Claude session with no node on PATH, or under a node below 22.22, naming why', () => {
@@ -468,10 +468,10 @@ describe('githooks: who is judged', () => {
       'a node below the floor');
   });
 
-  test('HOOK_DISABLE=1 in a Claude session in an opted-in repo: with no node on PATH, or under a node below 22.22, the commit lands with no line and no node started', () => {
+  test('WORKKIT_HOOKS_OFF=1 in a Claude session in an opted-in repo: with no node on PATH, or under a node below 22.22, the commit lands with no line and no node started', () => {
     const none = mkWorld();
     stageReadme(none);
-    const bare = commit(none, ['-m', 'docs: note'], { env: { HOOK_DISABLE: '1', PATH: noNodePath(none.ghDir) } });
+    const bare = commit(none, ['-m', 'docs: note'], { env: { WORKKIT_HOOKS_OFF: '1', PATH: noNodePath(none.ghDir) } });
     landed(bare, 'no node on PATH');
     assert.ok(!bare.err.includes(NO_NODE('pre-commit')), `no line about node, got: ${bare.err}`);
 
@@ -479,7 +479,7 @@ describe('githooks: who is judged', () => {
     const log = path.join(old.dir, 'node.argv');
     stageReadme(old);
     const below = commit(old, ['-m', 'docs: note'],
-      { env: { HOOK_DISABLE: '1', PATH: joinPath(recordingNode(path.join(old.dir, 'old-node'), { log, older: OLD_VERSION }), old.env.PATH) } });
+      { env: { WORKKIT_HOOKS_OFF: '1', PATH: joinPath(recordingNode(path.join(old.dir, 'old-node'), { log, older: OLD_VERSION }), old.env.PATH) } });
     landed(below, 'a node below the floor');
     assert.ok(!below.err.includes(FLOOR_LINE), `no floor line, got: ${below.err}`);
     assert.strictEqual(readArgv(log).length, 0, `no node started, got: ${JSON.stringify(readArgv(log))}`);
@@ -756,10 +756,10 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     assert.notStrictEqual(line, undefined, `a line beside commit-gate's names #7 as one that could not be read, got: ${res.err}`);
   });
 
-  test('case 24: outside a Claude session, under HOOK_DISABLE=1, in a repo not opted in, or with no pass file, the guard says nothing and the commit and push go on', () => {
+  test('case 24: outside a Claude session, under WORKKIT_HOOKS_OFF=1, in a repo not opted in, or with no pass file, the guard says nothing and the commit and push go on', () => {
     const worlds = [
       ['outside a Claude session', mkWorld({ claude: false }), true, {}],
-      ['HOOK_DISABLE=1', mkWorld(), true, { HOOK_DISABLE: '1' }],
+      ['WORKKIT_HOOKS_OFF=1', mkWorld(), true, { WORKKIT_HOOKS_OFF: '1' }],
       ['a repo not opted in', mkWorld({ optIn: false }), true, {}],
       ['no pass file', mkWorld(), false, {}],
     ];

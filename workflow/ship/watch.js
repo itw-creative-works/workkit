@@ -15,7 +15,8 @@ const { spawn } = require('../lib/run');
 const { repoRoot, headSha, currentBranch } = require('../lib/git');
 const { readOrNull } = require('../lib/read');
 const { exitOf, startFailed } = require('../lib/detach');
-const { nonNegativeOf } = require('../lib/bounded');
+const { msOf } = require('../lib/bounded');
+const { REFUSED_MS } = require('../lib/platform');
 const { lastLines } = require('../lib/attach');
 const { run } = require('../lib/runs');
 const { bodyEnd, unfinished } = require('../lib/body');
@@ -27,6 +28,9 @@ const { ghSaid } = require('../../hooks/mods/gh.js');
 
 const BODY = '--watch-body';
 const WATCHING = 'ci-watch: watching ';
+
+// The ms between two tries, unless WORKKIT_CI_WATCH_INTERVAL sets it.
+const CI_WATCH_INTERVAL = 10000;
 
 // The lines of a red run's failed log a red answer prints.
 const LOG_TAIL = 40;
@@ -90,7 +94,13 @@ const stepsOf = (sha, aborted) => {
   // A count that is no whole number of 1 or more would ask nothing or wait past its last ask.
   const triesSet = Number(process.env.WORKKIT_CI_WATCH_TRIES);
   const tries = Number.isInteger(triesSet) && triesSet >= 1 ? triesSet : 6;
-  const wait = nonNegativeOf(process.env.WORKKIT_CI_WATCH_WAIT, 10);
+  let wait;
+  try {
+    wait = msOf(process.env, 'WORKKIT_CI_WATCH_INTERVAL', CI_WATCH_INTERVAL);
+  } catch (err) {
+    if (err.code !== REFUSED_MS) throw err;
+    stop(1, err.message);
+  }
   const halted = () => {
     if (aborted.aborted) throw new Done(1);
   };
@@ -100,7 +110,7 @@ const stepsOf = (sha, aborted) => {
     return res;
   };
   // The wait between two tries, ended by a signal.
-  const pause = () => sleep(wait * 1000, undefined, { signal: aborted }).catch(halted);
+  const pause = () => sleep(wait, undefined, { signal: aborted }).catch(halted);
 
   // The sha's runs; gh failing, or answering anything but a run list, is exit 4.
   const listRuns = async () => {
@@ -111,7 +121,7 @@ const stepsOf = (sha, aborted) => {
     return list.map((row) => ({ id: textOf(row?.databaseId), name: textOf(row?.name), url: textOf(row?.url) }));
   };
 
-  // The runs, asked `tries` times `wait` seconds apart while the list stays empty.
+  // The runs, asked `tries` times `wait` ms apart while the list stays empty.
   const awaitRuns = async () => {
     let rows = [];
     for (let attempt = 1; attempt <= tries; attempt += 1) {

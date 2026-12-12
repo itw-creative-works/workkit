@@ -103,7 +103,7 @@ const unknownCommand = (word) => {
 
 /** The command log, or the route here; a call made inside a logged command is in that log already. */
 const routed = (kit, argv) => {
-  if (!kit.env.WK_COMMAND_LOGGED) {
+  if (!kit.env.WORKKIT_COMMAND_LOG) {
     const log = own('../lib/command-log.js');
     const name = log.logName(argv);
     if (name !== null) return log.runLogged(kit, name, argv, dispatch);
@@ -147,12 +147,12 @@ const endOnClosedPipe = () => {
  * hold, hand a logged command to the command log, else route it here.
  * @param {string[]} argv the command's arguments
  * @returns {Promise<number>} the code the command ends with; 1 with one line
- *   for a kit missing one of the command's own files or a path nativePath
- *   could not read; 141 when its reader closed early
+ *   for a kit missing one of the command's own files, a path nativePath could
+ *   not read or a time value msOf refused; 141 when its reader closed early
  */
 const main = async (argv) => {
   // The command starts loud whatever its caller set; update --auto quiets itself.
-  process.env.QUIET = '0';
+  process.env.WORKKIT_QUIET = '0';
   endOnClosedPipe();
   try {
     return await run(argv);

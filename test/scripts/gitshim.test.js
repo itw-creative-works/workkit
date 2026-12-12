@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, seeded, SPAWN_DEADLINE,
+  describe, test, mkTmp, seeded, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   NO_RC, NODE_DIR, shellPath, spawnBash, spawnSync, systemPathWith, homeEnv, which,
@@ -81,11 +81,11 @@ const sh = (world, line, { cwd = world.repo, claude = true, env: extra = {}, bef
   const env = homeEnv(world.home, {
     PATH: systemPathWith(...dirs),
     TMPDIR: shellPath(world.tmp),
-    WORKFLOW_HOME: shellPath(path.join(world.home, '.workkit')),
+    WORKKIT_USER_DIR: shellPath(path.join(world.home, '.workkit')),
     ...(claude ? { CLAUDECODE: '1' } : {}),
     ...extra,
   });
-  const res = spawnBash([...NO_RC, '-c', line], { cwd, env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnBash([...NO_RC, '-c', line], { cwd, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return { code: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
 };
 
@@ -142,6 +142,14 @@ describe('gitshim: the hot path', () => {
     assert.strictEqual(readArgv(log).length, 1, `no node started outside, got: ${JSON.stringify(readArgv(log))}`);
     assert.strictEqual(branch(world), 'main', 'both checkouts ran');
   });
+
+  test('HOOK_DISABLE=1 in a Claude session stands nothing aside: git checkout feature still starts node once for tree-guard', async () => {
+    const world = mkWorld();
+    const log = path.join(world.dir, 'node.argv');
+    const stubs = recordingNode(path.join(world.dir, 'stubs'), { log });
+    ran(sh(world, 'git checkout feature', { before: [stubs], node: false, env: { HOOK_DISABLE: '1' } }), 'under HOOK_DISABLE=1');
+    assert.strictEqual(readArgv(log).length, 1, `the checkout was handed to the judge, got: ${JSON.stringify(readArgv(log))}`);
+  });
 });
 
 describe('gitshim: when the check cannot run', () => {
@@ -159,9 +167,9 @@ describe('gitshim: when the check cannot run', () => {
     assert.strictEqual(branch(world), 'feature', 'the checkout ran');
   });
 
-  test('HOOK_DISABLE=1 in an opted-in repo inside a Claude session: with no node on PATH, or under a node below 22.22, a guarded verb runs git with no line and no node started', async () => {
+  test('WORKKIT_HOOKS_OFF=1 in an opted-in repo inside a Claude session: with no node on PATH, or under a node below 22.22, a guarded verb runs git with no line and no node started', async () => {
     const none = mkWorld();
-    const bare = sh(none, 'git checkout feature', { ...noNode(), env: { HOOK_DISABLE: '1' } });
+    const bare = sh(none, 'git checkout feature', { ...noNode(), env: { WORKKIT_HOOKS_OFF: '1' } });
     ran(bare, 'no node on PATH');
     assert.ok(!bare.stderr.includes(NO_NODE), `no line about node, got: ${bare.stderr}`);
     assert.strictEqual(branch(none), 'feature', 'no node: the checkout ran');
@@ -169,7 +177,7 @@ describe('gitshim: when the check cannot run', () => {
     const old = mkWorld();
     const log = path.join(old.dir, 'node.argv');
     const below = sh(old, 'git checkout feature',
-      { before: [recordingNode(path.join(old.dir, 'old-node'), { log, older: OLD_VERSION })], node: false, env: { HOOK_DISABLE: '1' } });
+      { before: [recordingNode(path.join(old.dir, 'old-node'), { log, older: OLD_VERSION })], node: false, env: { WORKKIT_HOOKS_OFF: '1' } });
     ran(below, 'a node below the floor');
     assert.ok(!below.stderr.includes(FLOOR_LINE), `no floor line, got: ${below.stderr}`);
     assert.strictEqual(readArgv(log).length, 0, `no node started, got: ${JSON.stringify(readArgv(log))}`);

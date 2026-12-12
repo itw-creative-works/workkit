@@ -102,7 +102,7 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
 
   // `workkit` on PATH is this command, which the script reaches with no package
   // installed. Without the guard the script shell's lock refuses the nested root
-  // run, and past that the stub refuses a third call, so no chain outlives the deadline.
+  // run, and past that the stub refuses a third call, so no chain outlives the timeout.
   test('a test script of workkit test with no workkit-core installed: non-zero with the missing-package line, no loop', () => {
     const world = mkWorld({ claude: false });
     const repo = mkCoreRepo();
@@ -110,8 +110,8 @@ describe('workkit test: the repo\'s npm test, from its root', { skip: skipWithou
     const bin = path.join(world.root, 'workkit-bin');
     fs.mkdirSync(bin);
     stubToolJs(bin, 'workkit', [
-      'process.env.WK_LOOP_DEPTH = String(Number(process.env.WK_LOOP_DEPTH || 0) + 1);',
-      'if (Number(process.env.WK_LOOP_DEPTH) > 2) process.exit(99);',
+      'process.env.WORKKIT_CASE_LOOP_DEPTH = String(Number(process.env.WORKKIT_CASE_LOOP_DEPTH || 0) + 1);',
+      'if (Number(process.env.WORKKIT_CASE_LOOP_DEPTH) > 2) process.exit(99);',
       handOverJs(process.execPath, [CLI]),
     ].join('\n'));
     const { code, said } = runTest(world, [], { cwd: repo, env: { PATH: joinPath(bin, NODE_DIR, world.env.PATH) } });

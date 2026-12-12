@@ -5,7 +5,7 @@
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const { spawnSync } = require('../../lib/platform');
@@ -19,7 +19,7 @@ describe('jobs/morning (local): a Node below the floor', () => {
     const world = mkWorld({ home: 'owner/private-home', dispatch: true });
     const preload = olderNode('20.15.1', world.root);
     const res = spawnSync(process.execPath, ['-r', preload, SCRIPT, '--now'], {
-      encoding: 'utf8', timeout: SPAWN_DEADLINE, env: world.env,
+      encoding: 'utf8', timeout: SPAWN_TIMEOUT, env: world.env,
     });
     assert.strictEqual(res.status, 1, `the floor's code, stdout: ${res.stdout} stderr: ${res.stderr}`);
     assert.strictEqual(res.stderr, 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer\n', 'the one line');

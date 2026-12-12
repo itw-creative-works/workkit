@@ -6,7 +6,7 @@
 const { spawnSync } = require('child_process');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, SPAWN_TIMEOUT } = require('../lib/harness');
 
 const LOG = path.join(__dirname, '..', '..', 'tower', 'api', 'lib', 'log.js');
 const ESCAPE = '\u001b';
@@ -16,7 +16,7 @@ const inNode = (script, env = {}) => {
   const res = spawnSync(process.execPath, ['-e', `const { createLogger } = require(${JSON.stringify(LOG)});\n${script}`], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `node finished (no timeout): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };

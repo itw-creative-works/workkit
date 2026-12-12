@@ -104,7 +104,7 @@ describe('the records', () => {
   });
 
   describe('the records read and written', () => {
-    // HOME and WORKFLOW_HOME are handed over: a record lives under the workflow
+    // HOME and WORKKIT_USER_DIR are handed over: a record lives under the workflow
     // home's markers folder, never the machine's.
     let HOME;
     before(() => {
@@ -132,9 +132,9 @@ describe('the records', () => {
 
     test('pkgMarkerPath is the package marker dir plus the sha of the root, never the suite record', async () => {
       const markers = mods('markers');
-      const pkg = await markers.pkgMarkerPath('/repos/thing', HOME.env.WORKFLOW_HOME);
-      assert.strictEqual(pkg, `${HOME.env.WORKFLOW_HOME}/markers/claude-package-marker/${sha1('/repos/thing')}`, 'the path');
-      assert.notStrictEqual(pkg, await markers.suiteMarkerPath('/repos/thing', HOME.env.WORKFLOW_HOME), 'a different file from the suite record');
+      const pkg = await markers.pkgMarkerPath('/repos/thing', HOME.env.WORKKIT_USER_DIR);
+      assert.strictEqual(pkg, `${HOME.env.WORKKIT_USER_DIR}/markers/claude-package-marker/${sha1('/repos/thing')}`, 'the path');
+      assert.notStrictEqual(pkg, await markers.suiteMarkerPath('/repos/thing', HOME.env.WORKKIT_USER_DIR), 'a different file from the suite record');
     });
 
     test('writePkgRecord: an empty tree is refused and leaves no record', () => {

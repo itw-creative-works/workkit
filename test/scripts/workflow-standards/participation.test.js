@@ -105,7 +105,7 @@ describe('standards.js: participation', () => {
     cleanup(repo); cleanup(home);
   });
 
-  // The tower clone at <WORKFLOW_HOME>/tower is engine territory:
+  // The tower clone at <WORKKIT_USER_DIR>/tower is engine territory:
   // it is a git repo, but it carries no committed opt-in, is never offered, and
   // the heal writes nothing into it.
   const makeHomeClone = () => {

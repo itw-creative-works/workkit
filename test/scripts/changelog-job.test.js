@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const { SYSTEM_PATH, stubToolJs, joinPath } = require('../lib/platform');
 const { recordArgvJs, readArgv } = require('../lib/argv-log');
 
@@ -15,7 +15,7 @@ const HOME = mkTmp('cl-job-home-');
 
 /** `node job.js <args>`: its exit code, stdout and stderr. */
 const job = (args, { input, cwd, env = { PATH: SYSTEM_PATH, HOME } } = {}) => {
-  const res = spawnSync(process.execPath, [JOB, ...args], { cwd, input, env, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnSync(process.execPath, [JOB, ...args], { cwd, input, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   assert.notStrictEqual(res.status, null, `the job finished (no timeout): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
 };

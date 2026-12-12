@@ -122,9 +122,9 @@ const bytesOf = (log, from, to) => {
   }
 };
 
-/** The look line, naming `workkit watch` with WK_WATCH_NAME when the caller set it. */
+/** The look line, naming `workkit watch` with WORKKIT_WATCH_NAME when the caller set it. */
 const lookLine = (log) => {
-  const name = process.env.WK_WATCH_NAME ? ` ${process.env.WK_WATCH_NAME}` : '';
+  const name = process.env.WORKKIT_WATCH_NAME ? ` ${process.env.WORKKIT_WATCH_NAME}` : '';
   return `detach: the run goes on; read ${log}, then run workkit watch${name} to keep waiting or workkit watch --end${name} to end it (exit 125)\n`;
 };
 
@@ -288,8 +288,8 @@ const samePath = (a, b) => {
 
 /**
  * <argv> under a supervisor already, on stdout and in <log>, <lock> held and
- * marked `foreground` (WK_RUN_LOCK) and ended as a detached run ends; under
- * WK_RUN_LOCK itself it runs bare. A HUP, INT or TERM is the command's: this
+ * marked `foreground` (WORKKIT_RUN_LOCK) and ended as a detached run ends; under
+ * WORKKIT_RUN_LOCK itself it runs bare. A HUP, INT or TERM is the command's: this
  * process never ends before it, and always writes the done file and the record.
  * @param {string} log
  * @param {string} lock
@@ -299,7 +299,7 @@ const samePath = (a, b) => {
  * @returns {Promise<{rc: number, code: (number|null), held?: number}>} the command's code, or 3 with a live holder's pid, or 1 when the lock cannot be made
  */
 const runForeground = async (log, lock, argv, { onTaken = async () => {}, terminal = null } = {}) => {
-  const enclosing = process.env.WK_RUN_LOCK || '';
+  const enclosing = process.env.WORKKIT_RUN_LOCK || '';
   for (const signal of END_SIGNALS) process.on(signal, () => {});
   if (samePath(lock, enclosing)) {
     const rc = await runHere(argv, log, false);

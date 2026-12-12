@@ -10,6 +10,7 @@ const { run } = require('./lib/runs');
 const { runHere } = require('./lib/attach');
 const { bodyEnd } = require('./lib/body');
 const { runPaths, LogsDirError } = require('./lib/run-paths');
+const { unreadPathStop } = require('./lib/platform');
 const { sayAs } = require('./lib/say');
 
 const USAGE = 'usage: workkit supervise -- <command> [args...]';
@@ -58,5 +59,5 @@ const main = async (argv) => {
 
 if (require.main === module) {
   // Set the code, never process.exit(): exiting discards output still buffered for a pipe.
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => { process.exitCode = unreadPathStop(err); });
 }

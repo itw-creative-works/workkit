@@ -88,7 +88,7 @@ claude plugin install workkit@workkit
      - `workkit setup` only adds rules, so a rule of a removed command stays in the global settings until removed by hand.
        - An agent's issue write on another opted-in repo runs through `workkit issue comment|create|edit|close|transfer|ask`, whose one rule is `Bash(workkit issue:*)` ([`project-state.md`](project-state.md) § Labels).
        - Its reach is the caller's own repo, each opted-in repo on this machine's roster and the home repo; any other repo is refused before a `gh` call.
-       - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that his current message did not grant, and the agent asks him with `workkit issue ask` ([`hooks.md`](hooks.md) § `safety:reach-guard`).
+       - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that no unused word of his opens, and the agent asks him with `workkit issue ask` ([`hooks.md`](hooks.md) § `safety:reach-guard`).
          - It refuses a new one on the home repo without his yes to an ask, even when he named it or it is the session's own.
      - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.
      - A `none` command gets no rule, so Claude Code checks it as it checks any command: `test`, `proof red`, `tower`, `prove` and `supervise` each run other code.
@@ -160,7 +160,7 @@ claude plugin install workkit@workkit
   - In the cloud, `workkit doctor` likewise shows the schedule, the home repo, its runner, the secrets and the sign-in as not applicable.
     - It counts none of them.
 - Afterwards, `workkit doctor` reports what is set up and what has drifted.
-  - On Windows it also warns about each of `HOME`, `WORKFLOW_HOME` and `WORKFLOW_CLAUDE_HOME` set to a path only Git Bash can read (`/home/x`), since the hooks and the commands would read different folders: set it as a drive path (`C:/...`).
+  - On Windows it also warns about each of `HOME`, `WORKKIT_USER_DIR` and `WORKKIT_CLAUDE_HOME` set to a path only Git Bash can read (`/home/x`), since the hooks and the commands would read different folders: set it as a drive path (`C:/...`).
 - `workkit help` is the map of every command; `workkit <command> --help` prints that command's entries alone and runs nothing.
 
 ## The bot identity

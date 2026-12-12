@@ -5,7 +5,7 @@
 // Who may reach it: tower/README.md § Who may reach it and § Phone access.
 //
 // Usage:
-//   node tower/api/server.js                // TOWER_PORT, default 8693
+//   node tower/api/server.js                // WORKKIT_TOWER_API_PORT, default 8693
 //   createServer({ root, exec }).listen(0);  // offline, against fixtures
 
 const http = require('http');
@@ -19,6 +19,8 @@ const {
 const { createFeeds } = require('./server/feeds');
 const { createWrites } = require('./server/writes');
 const { createLogger } = require('./lib/log');
+const { idleWindowMs } = require('./lib/sessions');
+const { REFUSED_MS } = require('../../workflow/lib/platform');
 
 // One voice for everything this process prints: the same glyph lines the
 // command prints from workflow/lib/voice.js.
@@ -38,7 +40,7 @@ const CORS_MAX_AGE = 600;
  * @param {object} [opts]
  * @param {string} [opts.workflowHome] the user's ~/.workkit
  * @param {string} [opts.home] overrides ~ for the libs that resolve it
- * @param {number} [opts.idleMinutes] the working/idle threshold
+ * @param {number} [opts.idleTimeout] the working/idle threshold, in ms
  * @param {string[]} [opts.allowHosts] extra hostnames this tower answers to
  * @param {Function} [opts.exec] (cmd, args) => stdout: the git/gh seam
  * @returns {import('http').Server}
@@ -178,9 +180,20 @@ module.exports = {
 };
 
 if (require.main === module) {
-  const port = Number(process.env.TOWER_PORT) || DEFAULT_PORT;
-  const bind = process.env.TOWER_BIND || DEFAULT_BIND;
-  createServer().listen(port, bind, () => {
-    log.ok(`listening on http://${bind}:${port}`);
-  });
+  const port = Number(process.env.WORKKIT_TOWER_API_PORT) || DEFAULT_PORT;
+  const bind = process.env.WORKKIT_TOWER_API_BIND || DEFAULT_BIND;
+  // Read once here, so a bad value stops the start instead of failing each request.
+  let idleTimeout;
+  try {
+    idleTimeout = idleWindowMs({});
+  } catch (err) {
+    if (err.code !== REFUSED_MS) throw err;
+    log.error(err.message);
+    process.exitCode = 1;
+  }
+  if (idleTimeout !== undefined) {
+    createServer({ idleTimeout }).listen(port, bind, () => {
+      log.ok(`listening on http://${bind}:${port}`);
+    });
+  }
 }

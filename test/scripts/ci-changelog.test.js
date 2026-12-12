@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { homeEnv, spawnSync } = require('../lib/platform');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
@@ -45,7 +45,7 @@ const mkWorld = ({ exit = 0, changelog = true } = {}) => {
 /** The script started as the step starts it: from the caller's root, no argument, `env` laid on. */
 const run = (w, env = {}) => {
   const res = spawnSync(process.execPath, [path.join(w.kit, '.github', 'scripts', 'ci-changelog.js')], {
-    cwd: w.repo, env: homeEnv(w.home, { PATH: process.env.PATH, ...env }), encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd: w.repo, env: homeEnv(w.home, { PATH: process.env.PATH, ...env }), encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `ci-changelog.js finished (no timeout): ${res.error || ''}`);
   return { code: res.status, all: `${res.stdout || ''}${res.stderr || ''}` };
@@ -64,7 +64,7 @@ const lintFlags = (w, what) => {
 
 describe('ci-changelog.js: no CHANGELOG.md', () => {
   test('prints its line and ends 0, the lint never started, with or without a base ref', () => {
-    for (const [what, env] of [['a pull request', { BASE_REF: 'main' }], ['a push', { BASE_REF: '' }]]) {
+    for (const [what, env] of [['a pull request', { WORKKIT_BASE_REF: 'main' }], ['a push', { WORKKIT_BASE_REF: '' }]]) {
       const w = mkWorld({ exit: 4, changelog: false });
       const { code, all } = run(w, env);
       assert.strictEqual(code, 0, `${what}: exit 0, got: ${all}`);
@@ -78,7 +78,7 @@ describe('ci-changelog.js: a pull request', () => {
   test('a base ref lints with --added-only --base=HEAD^1, and the lint\'s exit is the script\'s', () => {
     for (const exit of [0, 3]) {
       const w = mkWorld({ exit });
-      const { code, all } = run(w, { BASE_REF: 'main' });
+      const { code, all } = run(w, { WORKKIT_BASE_REF: 'main' });
       assert.strictEqual(code, exit, `lint exit ${exit} passed on, got: ${all}`);
       assert.deepStrictEqual(lintFlags(w, `lint exit ${exit}`), ['--added-only', '--base=HEAD^1'], `lint exit ${exit}: the flags`);
     }
@@ -87,7 +87,7 @@ describe('ci-changelog.js: a pull request', () => {
 
 describe('ci-changelog.js: a push', () => {
   test('no base ref, or the empty one a push hands the step, lints with --unreleased-only, its exit passed on', () => {
-    for (const [what, env] of [['BASE_REF unset', {}], ['BASE_REF empty', { BASE_REF: '' }]]) {
+    for (const [what, env] of [['WORKKIT_BASE_REF unset', {}], ['WORKKIT_BASE_REF empty', { WORKKIT_BASE_REF: '' }]]) {
       for (const exit of [0, 5]) {
         const w = mkWorld({ exit });
         const { code, all } = run(w, env);

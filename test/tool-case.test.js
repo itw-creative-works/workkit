@@ -1,13 +1,13 @@
 // Tests for `toolCase(name, command, args, options)` from the door: one case that
 // runs any tool's own run, each a real `workkit test` in a scratch repo. It passes
 // on the tool's exit 0, fails with how the tool ended and its output, ends the
-// tool's whole tree before the suite deadline, and skips without starting it.
+// tool's whole tree before the suite's timeout, and skips without starting it.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, alive, SPAWN_DEADLINE,
+  describe, test, run, alive, SPAWN_TIMEOUT,
 } = require('./lib/harness');
 const { RUN_JS, which, nodeHomeEnv } = require('./lib/platform');
 const { aloneEnv } = require('./lib/alone-env');
@@ -17,7 +17,7 @@ const {
 const { HARNESS, SUITE, mkWorld } = require('./lib/runner-world');
 
 // A host suite on the door whose last line is `call`.
-const hostSuite = (call) => SUITE(`const { toolCase, modCase } = require(${JSON.stringify(HARNESS)});\n${call}`);
+const hostSuite = (call) => SUITE(`const { toolCase, modCase, suiteTimeout } = require(${JSON.stringify(HARNESS)});\n${call}`);
 
 // A scratch repo holding the tool `tool.js` and the host suite test/tool.test.js:
 // `build(root, script)`, `script` the tool's quoted path, answers `{ tool, call }`.
@@ -56,8 +56,19 @@ describe('toolCase: the tool\'s end decides the case', () => {
     assert.ok(message.includes('boom'), `the tool's output, got: ${output}`);
   });
 
+  // The tool is ended at 6000 ms, half the file's own 12000, never at half the run-wide 4000.
+  test('under WORKKIT_SUITE_TIMEOUT=4000 a host suite calling suiteTimeout(12_000): a tool that exits 0 after 3000 ms passes', () => {
+    const w = toolWorld((root, script) => ({
+      tool: 'setTimeout(() => process.exit(0), 3000);\n',
+      call: `suiteTimeout(12_000);\ntoolCase('slow tool', process.execPath, [${script}]);`,
+    }));
+    const { code, output } = w.run(['test/tool.test.js'], { env: { WORKKIT_SUITE_TIMEOUT: '4000' } });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), ['✓ slow tool'], `the case passed, got: ${output}`);
+  });
+
   // The tool prints both pids, and keeps them in a file too, so t.after ends any survivor.
-  test('under TEST_DEADLINE=4 a tool that starts a child and never exits: the case fails in time, naming the seconds given and the output, and both are gone', async (t) => {
+  test('with no WORKKIT_SUITE_TIMEOUT a host suite calling suiteTimeout(4000) and a tool that starts a child and never exits: the case fails in time with timed out after 2000ms and the output, and both are gone', async (t) => {
     let pids = '';
     const w = toolWorld((root, script) => {
       pids = path.join(root, 'pids');
@@ -69,23 +80,50 @@ describe('toolCase: the tool\'s end decides the case', () => {
           'setInterval(() => {}, 1000);',
           '',
         ].join('\n'),
-        call: `toolCase('hung tool', process.execPath, [${script}]);`,
+        call: `suiteTimeout(4000);\ntoolCase('hung tool', process.execPath, [${script}]);`,
       };
     });
     t.after(() => {
       if (!fs.existsSync(pids)) return;
       for (const pid of fs.readFileSync(pids, 'utf8').split(' ').map(Number)) if (alive(pid)) process.kill(pid, 'SIGKILL');
     });
-    const { code, output } = w.run(['test/tool.test.js'], { env: { TEST_DEADLINE: '4' } });
+    const { code, output } = w.run(['test/tool.test.js']);
     assert.strictEqual(code, 1, `exit 1, got: ${output}`);
-    assert.deepStrictEqual(marksOf(output), ['✗ hung tool'], `the case itself failed, before the suite deadline, got: ${output}`);
+    assert.deepStrictEqual(marksOf(output), ['✗ hung tool'], `the case itself failed, before the suite's timeout, got: ${output}`);
     const message = messageOf(output, 'hung tool');
-    // The tool is ended at half a deadline under 40 seconds: given 2 of the 4.
-    assert.match(message, /\b2 ?s(?:econds)?\b/, `the seconds the tool was given, got: ${output}`);
+    // The tool is ended at half a timeout under 40000 ms: given 2000 of the 4000.
+    assert.ok(message.includes('timed out after 2000ms'), `the milliseconds the tool was given, got: ${output}`);
     const printed = message.match(/pids (\d+) (\d+)/);
     assert.notStrictEqual(printed, null, `the tool's output, its pids, got: ${output}`);
     const [toolPid, childPid] = [Number(printed[1]), Number(printed[2])];
-    await t.waitFor(() => assert.deepStrictEqual([alive(toolPid), alive(childPid)], [false, false], 'neither the tool nor its child is running'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.deepStrictEqual([alive(toolPid), alive(childPid)], [false, false], 'neither the tool nor its child is running'), { timeout: SPAWN_TIMEOUT });
+  });
+
+  // The host suite calling toolCase, then suiteTimeout(30_000), and the tool's start mark.
+  const lateWorld = () => {
+    let mark = '';
+    const w = toolWorld((root, script) => {
+      mark = path.join(root, 'started');
+      return { tool: marking(mark), call: `toolCase('t', process.execPath, [${script}]);\nsuiteTimeout(30_000);` };
+    });
+    return { w, mark };
+  };
+
+  test('a host suite calling toolCase, then suiteTimeout(30_000), under the runner: the file fails as load with the read-but-never-ran line, and the tool never starts', () => {
+    const { w, mark } = lateWorld();
+    const { code, output } = w.run(['test/tool.test.js']);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    const load = linesOf(output).find((line) => line.includes('load test/tool.test.js'));
+    assert.ok(load && load.includes('suiteTimeout(30000) was read by the runner but never ran before the first toolCase or modCase'), `load test/tool.test.js with the read-but-never-ran line, got: ${output}`);
+    assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
+  });
+
+  test('the same host suite run alone with node: it fails with the order\'s line, and the tool never starts', () => {
+    const { w, mark } = lateWorld();
+    const res = run(process.execPath, [path.join(w.root, 'test/tool.test.js')], { cwd: w.root, env: nodeHomeEnv(w.home, aloneEnv()) });
+    assert.notStrictEqual(res.status, 0, `a failed exit, got: ${res.output}`);
+    assert.ok(res.output.includes('suiteTimeout() comes before the first toolCase or modCase'), `the order's line, got: ${res.output}`);
+    assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
   });
 });
 
@@ -103,6 +141,19 @@ describe('toolCase: a tool that does not run', () => {
     assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
   });
 
+  test('a timeout option: toolCase throws naming the options it takes, the file fails as load, and the tool never starts', () => {
+    let mark = '';
+    const w = toolWorld((root, script) => {
+      mark = path.join(root, 'started');
+      return { tool: marking(mark), call: `toolCase('t', process.execPath, [${script}], { timeout: 5000 });` };
+    });
+    const { code, output } = w.run(['test/tool.test.js']);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    const load = linesOf(output).find((line) => line.includes('load test/tool.test.js'));
+    assert.ok(load && load.includes('toolCase() takes cwd, env and skip, not timeout'), `load test/tool.test.js with the options line, got: ${output}`);
+    assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
+  });
+
   test('a command on no PATH: the case fails with <command> did not start', () => {
     const missing = 'workkit-no-such-tool';
     assert.strictEqual(which(missing), null, `the PATH holds no ${missing}`);
@@ -114,9 +165,47 @@ describe('toolCase: a tool that does not run', () => {
   });
 });
 
-describe('toolCase: a bad TEST_DEADLINE', () => {
+describe('suiteTimeout: a call the runner cannot read', () => {
+  const UNREAD = 'the runner reads it';
+
+  // The call through a name the static read never sees, beside a passing case.
+  const unreadWorld = () => toolWorld(() => ({
+    tool: '',
+    call: `const h = require(${JSON.stringify(HARNESS)});\nh.suiteTimeout(5000);\ntest('passing case', () => {});`,
+  }));
+
+  test('h.suiteTimeout(5000) under the runner: the file fails as load, naming how the call must be written', () => {
+    const w = unreadWorld();
+    const { code, output } = w.run(['test/tool.test.js']);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    const load = linesOf(output).find((line) => line.includes('load test/tool.test.js'));
+    assert.ok(load && load.includes(`suiteTimeout() must be called by its own name at the top level, where ${UNREAD}`), `load test/tool.test.js with the line, got: ${output}`);
+  });
+
+  // WORKKIT_CASE_NEVER_SET is unset, so the call the runner read never runs before toolCase takes its timeout.
+  test('if (process.env.WORKKIT_CASE_NEVER_SET) suiteTimeout(5000) before a toolCase: the file fails naming the read call that never ran, and the tool never starts', () => {
+    let mark = '';
+    const w = toolWorld((root, script) => {
+      mark = path.join(root, 'started');
+      return { tool: marking(mark), call: `if (process.env.WORKKIT_CASE_NEVER_SET) suiteTimeout(5000);\ntoolCase('t', process.execPath, [${script}]);` };
+    });
+    const { code, output } = w.run(['test/tool.test.js']);
+    assert.strictEqual(code, 1, `exit 1, got: ${output}`);
+    assert.ok(linesOf(output).join('\n').includes('suiteTimeout(5000) was read by the runner but never ran before the first toolCase or modCase'), `the unrun call's line, got: ${output}`);
+    assert.strictEqual(fs.existsSync(mark), false, 'the tool never started');
+  });
+
+  test('h.suiteTimeout(5000) run alone with node: no throw for that reason, the case passes', () => {
+    const w = unreadWorld();
+    const res = run(process.execPath, [path.join(w.root, 'test/tool.test.js')], { cwd: w.root, env: nodeHomeEnv(w.home, aloneEnv()) });
+    assert.strictEqual(res.status, 0, `exit 0, got: ${res.output}`);
+    assert.ok(!res.output.includes(UNREAD), `no unread-call line, got: ${res.output}`);
+  });
+});
+
+describe('toolCase: a bad WORKKIT_SUITE_TIMEOUT', () => {
   // The runner refuses the value before any suite, so each host suite starts alone under node.
-  test('TEST_DEADLINE=abc: the suite fails at the toolCase call with the line modCase gives, and the tool never starts', () => {
+  test('WORKKIT_SUITE_TIMEOUT=abc: the suite fails at the toolCase call with the line modCase gives, and the tool never starts', () => {
     let mark = '';
     const w = toolWorld((root, script) => {
       mark = path.join(root, 'started');
@@ -124,7 +213,7 @@ describe('toolCase: a bad TEST_DEADLINE', () => {
     });
     w.write({ 'test/mod.test.js': hostSuite(`modCase(${JSON.stringify(w.root)});`) });
     const errorLine = (suite) => {
-      const res = run(process.execPath, [path.join(w.root, suite)], { cwd: w.root, env: nodeHomeEnv(w.home, aloneEnv({ TEST_DEADLINE: 'abc' })) });
+      const res = run(process.execPath, [path.join(w.root, suite)], { cwd: w.root, env: nodeHomeEnv(w.home, aloneEnv({ WORKKIT_SUITE_TIMEOUT: 'abc' })) });
       assert.strictEqual(res.status, 1, `${suite} exits 1, got: ${res.output}`);
       return linesOf(res.stderr).find((line) => /^\w*Error: /.test(line)) || null;
     };

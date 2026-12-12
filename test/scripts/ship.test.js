@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE,
+  describe, test, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, shellPath, skipWithoutModes, stubToolJs,
@@ -173,10 +173,10 @@ describe('ship: the release wait', () => {
   test('no release within the wait: a stop, no afterRelease and no afterShip, and the grant still open', () => {
     const w = mkShipWorld({ never: ['v1.2.0'], hooks: noting('afterRelease', 'afterShip') });
     dirty(w);
-    const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5'], { env: { WORKKIT_RELEASE_TIMEOUT: '1' } });
+    const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5'], { env: { WORKKIT_RELEASE_TIMEOUT: '1000' } });
     assert.strictEqual(code, 1, `exit 1, got: ${all}`);
     assert.ok(ghCallsOf(w, 'release', 'view').some((c) => c[2] === 'v1.2.0'), 'the program asked for v1.2.0\'s release');
-    assert.match(all, /^ship: no release v1\.2\.0 after 1s; check the release job: \S/m, 'the wait line');
+    assert.match(all, /^ship: no release v1\.2\.0 after 1000ms; check the release job: \S/m, 'the wait line');
     assert.deepStrictEqual(orderOf(w, 'afterRelease', 'afterShip'), [], 'no hook after the wait');
     assert.deepStrictEqual(heldLines(w), ['ship'], 'the grant did not end');
   });
@@ -382,7 +382,7 @@ describe('ship: failures and running', () => {
     dirty(w);
     const first = startShip(w, 'commit');
     t.after(() => first.end('SIGKILL'));
-    await t.waitFor(() => assert.strictEqual(orderOf(w, 'held').length, 1, 'the first ship never reached its beforeCommit'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(orderOf(w, 'held').length, 1, 'the first ship never reached its beforeCommit'), { timeout: SPAWN_TIMEOUT });
     const second = ship(w, 'commit', [], { input: 'docs: another\n' });
     assert.strictEqual(second.code, 5, `exit 5, got: ${second.all}`);
     const line = /^ship: a ship is already running here \(pid (\d+)\); its output is in (.+)$/m.exec(second.all);
@@ -396,6 +396,17 @@ describe('ship: failures and running', () => {
     assert.deepStrictEqual(fs.readdirSync(w.tmp).filter((name) => name.startsWith('workkit-ship-')), [], 'no inputs folder is left, the refused call\'s included');
   });
 
+  test('a bad WORKKIT_RUN_END_TIMEOUT, off a terminal: the refusal line alone, exit 1, no commit and no inputs folder left', () => {
+    const w = mkShipWorld();
+    dirty(w);
+    const before = headOf(w);
+    const { code, all } = ship(w, 'commit', [], { env: { WORKKIT_RUN_END_TIMEOUT: 'abc' } });
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /^.*WORKKIT_RUN_END_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
+    assert.strictEqual(headOf(w), before, 'no commit');
+    assert.deepStrictEqual(fs.readdirSync(w.tmp).filter((name) => name.startsWith('workkit-ship-')), [], 'no inputs folder is left');
+  });
+
   test('a cut-off call: the body runs on, and ship.log ends with ship: exit 0', {
     skip: IS_WINDOWS && 'Node cannot deliver TERM to a Git Bash process group on Windows',
   }, async (t) => {
@@ -403,11 +414,11 @@ describe('ship: failures and running', () => {
     dirty(w);
     const call = startShip(w, 'push', [], { detached: true });
     t.after(() => call.end('SIGKILL'));
-    await t.waitFor(() => assert.strictEqual(orderOf(w, 'held').length, 1, 'the ship never reached its beforePush'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(orderOf(w, 'held').length, 1, 'the ship never reached its beforePush'), { timeout: SPAWN_TIMEOUT });
     process.kill(-call.child.pid, 'SIGTERM');
-    await t.waitFor(() => assert.ok(call.child.exitCode !== null || call.child.signalCode !== null, 'the call never ended'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(call.child.exitCode !== null || call.child.signalCode !== null, 'the call never ended'), { timeout: SPAWN_TIMEOUT });
     openGate(w, 'held');
-    await t.waitFor(() => assert.ok((shipLog(w) || '').endsWith('ship: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(shipLog(w))}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok((shipLog(w) || '').endsWith('ship: exit 0\n'), `the log never ended with the exit line, got: ${JSON.stringify(shipLog(w))}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(originHas(w, 'main'), headOf(w), 'the body went on to push');
   });
 

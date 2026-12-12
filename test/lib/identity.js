@@ -10,7 +10,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  mkTmp, seeded, start, SPAWN_DEADLINE,
+  mkTmp, seeded, start, SPAWN_TIMEOUT,
 } = require('./harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, NO_RC, which, homeEnv, shellPath, systemPathWith, spawnBash,
@@ -73,7 +73,7 @@ const userRoute = (login, id) => ({
 
 /**
  * Write `<user dir>/identity/login.json` as `{ token, login }`, the folder made; returns its path.
- * The user dir is `<home>/.workkit` unless a world keeps it elsewhere (its WORKFLOW_HOME).
+ * The user dir is `<home>/.workkit` unless a world keeps it elsewhere (its WORKKIT_USER_DIR).
  */
 const writeLogin = (home, { token, login }, userDir = path.join(home, '.workkit')) => {
   const file = path.join(userDir, 'identity', 'login.json');
@@ -155,7 +155,7 @@ server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port +
 const startServer = async (t, routes, dir) => {
   const logFile = path.join(dir, `server-requests-${process.hrtime.bigint()}.log`);
   const server = start(process.execPath, ['-e', SERVER, JSON.stringify(routes), logFile]);
-  await t.waitFor(() => assert.ok(server.stdout().endsWith('\n') || server.child.exitCode !== null, `the stand-in server printed or ended, stderr: ${server.stderr()}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(server.stdout().endsWith('\n') || server.child.exitCode !== null, `the stand-in server printed or ended, stderr: ${server.stderr()}`), { timeout: SPAWN_TIMEOUT });
   assert.ok(server.stdout().endsWith('\n'), `the stand-in server printed its port, stderr: ${server.stderr()}`);
   return {
     url: `http://127.0.0.1:${server.stdout().trim()}`,
@@ -257,7 +257,7 @@ const cloudWorld = ({ branch = null } = {}) => {
     if (prep) prep(world);
     const stub = makeGhStub({ api });
     const res = spawnBash(shimArgv(world.shim, args),
-      { cwd: world.repo, env: cloudEnv(world, stub, env), encoding: 'utf8', timeout: SPAWN_DEADLINE });
+      { cwd: world.repo, env: cloudEnv(world, stub, env), encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     return {
       code: res.status, stdout: res.stdout || '', stderr: res.stderr || '', calls: ghCalls(stub), requests: ghRequests(stub),
     };
@@ -310,7 +310,7 @@ const journalLines = (home, dir) => journalFileText(home, dir).split('\n').filte
  */
 const scratchEnv = (home, extra = {}) => {
   const env = homeEnv(home, { ...process.env, ...extra });
-  delete env.WORKFLOW_HOME;
+  delete env.WORKKIT_USER_DIR;
   if (!('GITHUB_SERVER_URL' in extra)) delete env.GITHUB_SERVER_URL;
   if (!('GITHUB_API_URL' in extra)) delete env.GITHUB_API_URL;
   return env;
@@ -367,7 +367,7 @@ const atTerminal = (argv, { env, cwd, dir }) => {
   fs.writeFileSync(stdinFile, '');
   const fd = fs.openSync(stdinFile, 'r');
   const res = spawnSync('script', args, {
-    env, cwd, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    env, cwd, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   fs.closeSync(fd);
   return {

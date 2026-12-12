@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const { resetIn, mkLimited } = require('../../lib/gh');
 const { mods } = require('../../lib/mods-inputs');
 const { gitPath } = require('../../lib/platform');
-const { mkTmp, SPAWN_DEADLINE, waitTimedOut } = require('../../lib/harness');
+const { mkTmp, SPAWN_TIMEOUT, waitTimedOut } = require('../../lib/harness');
 
 const {
   createServer, DEFAULT_BIND, DEFAULT_PORT, MAX_REQUEST_BYTES, MOVE_STATUSES,
@@ -155,7 +155,7 @@ const pageTheBoard = (world, { pause: roundMs = 0 } = {}) => {
       const query = args[args.length - 1];
       const at = BOARD_PAGES.findIndex((_, i) => query.includes(`after: "CUR${i}"`));
       const page = at === -1 ? 0 : at;
-      if (page > 0 && roundMs) pause(roundMs / 1000);
+      if (page > 0 && roundMs) pause(roundMs);
       const last = page === BOARD_PAGES.length - 1;
       return JSON.stringify({
         data: {
@@ -225,7 +225,7 @@ const sweptBoard = async (t, client, body) => {
       );
     }
     assert.fail('the board still loading');
-  }, { timeout: SPAWN_DEADLINE }).catch((err) => { if (!waitTimedOut(err)) throw err; });
+  }, { timeout: SPAWN_TIMEOUT }).catch((err) => { if (!waitTimedOut(err)) throw err; });
   await asking;
   if (failed) throw failed;
   return last;

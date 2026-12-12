@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  SPAWN_DEADLINE, alive, pidIn, mkTmp, run, start: startHandle, waitTimedOut,
+  SPAWN_TIMEOUT, alive, pidIn, mkTmp, run, start: startHandle, waitTimedOut,
 } = require('../../lib/harness');
 const { IS_WINDOWS, which, stubToolJs, nodeHomeEnv } = require('../../lib/platform');
 
@@ -29,7 +29,7 @@ const guarded = (env) => {
     fs.mkdirSync(home);
     const port = run(process.execPath, ['-e', "const s = require('net').createServer(); s.listen(0, '127.0.0.1', () => { process.stdout.write(String(s.address().port)); s.close(); });"]).stdout;
     if (!/^\d+$/.test(port)) throw new Error(`tower start helpers: no free port picked, got: ${port}`);
-    guard = { dir, env: { ...nodeHomeEnv(home), WORKFLOW_HOME: path.join(home, '.workkit'), TOWER_PORT: port } };
+    guard = { dir, env: { ...nodeHomeEnv(home), WORKKIT_USER_DIR: path.join(home, '.workkit'), WORKKIT_TOWER_API_PORT: port } };
   }
   return { ...guard.env, ...env, PATH: [guard.dir, env.PATH ?? process.env.PATH].join(path.delimiter) };
 };
@@ -56,7 +56,7 @@ const cleanup = (dir) => { try { fs.rmSync(dir, { recursive: true, force: true }
 // right after the writer spawned; <t> the case's context, whose waitFor waits.
 // No pid by the deadline answers 0, the caller's to read, so a timed-out wait stands.
 const pidOnSight = async (t, file) => {
-  await t.waitFor(() => assert.ok(pidIn(file) > 0), { interval: 1, timeout: SPAWN_DEADLINE }).catch((err) => { if (!waitTimedOut(err)) throw err; });
+  await t.waitFor(() => assert.ok(pidIn(file) > 0), { interval: 1, timeout: SPAWN_TIMEOUT }).catch((err) => { if (!waitTimedOut(err)) throw err; });
   return pidIn(file);
 };
 
@@ -251,7 +251,7 @@ const probeStub = (dir) => {
 const ptyRun = (dir, app, env = {}) => {
   const script = path.join(dir, 'pty.exp');
   fs.writeFileSync(script, [
-    `set timeout ${SPAWN_DEADLINE / 1000}`,
+    `set timeout ${SPAWN_TIMEOUT / 1000}`,
     `spawn {${process.execPath}} {${SCRIPT}}`,
     'expect -re "dashboard at"',
     'send \\003',

@@ -31,7 +31,7 @@
   - a world from `seeded()`, copied per case;
   - scratch from `mkTmp()`;
   - no fixed path, port or sleep;
-  - a wait bound is the shared deadline, the `timeout` a positive `t.waitFor` passes, or a short bound passed as a negative `t.waitFor`'s `timeout` (`docs/tests.md` § Node's own tools first);
+  - a wait bound is the shared timeout, the `timeout` a positive `t.waitFor` passes, or a short bound passed as a negative `t.waitFor`'s `timeout` (`docs/tests.md` § Node's own tools first);
   - a timing case asserts order, never a duration;
   - a live probe behind a named flag that skips with its reason.
 - The full lists: `docs/tests.md` § The bar.

@@ -69,8 +69,8 @@ const mkPublicWorld = ({
   const env = homeEnv(home, {
     PATH: joinPath(gh.binDir, SYSTEM_PATH, NODE_DIR),
     TMPDIR: path.join(dir, 'tmp'),
-    WORKFLOW_HOME: path.join(home, '.workkit'),
-    WORKFLOW_CLAUDE_HOME: path.join(home, '.claude'),
+    WORKKIT_USER_DIR: path.join(home, '.workkit'),
+    WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
   });
   const run = (args) => {
     const res = runProgram(process.execPath, [CLI, 'public', ...args], { cwd: repo, env, input: '' });

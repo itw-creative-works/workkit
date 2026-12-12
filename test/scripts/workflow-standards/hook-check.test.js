@@ -7,7 +7,7 @@ const fs = require('fs');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   WORKFLOW_DIR, cleanup, makeRepo, makeGhStub, runScript,
@@ -61,7 +61,7 @@ describe('standards.js: the hook layer self-check', () => {
       '--input-type=module',
       '-e', 'const { pathToFileURL } = await import("node:url"); await import(pathToFileURL(process.argv[1]).href);',
       registerJs,
-    ], { encoding: 'utf8', timeout: SPAWN_DEADLINE });
+    ], { encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     assert.strictEqual(res.status, 0, `the module imports, stderr: ${res.stderr}`);
     assert.ok(!res.stderr.includes('MODULE_TYPELESS'), `and node knows its type up front, got: ${res.stderr}`);
   });

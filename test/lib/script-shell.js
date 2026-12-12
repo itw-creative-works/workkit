@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { mkTmp, SPAWN_DEADLINE } = require('./harness');
+const { mkTmp, SPAWN_TIMEOUT } = require('./harness');
 const {
   IS_WINDOWS, NODE_DIR, NO_RC, SYSTEM_PATH, WINDOWS_CSC, shellPath, jsPath, gitPath, which, joinPath, homeEnv,
   spawnBash,
@@ -41,7 +41,7 @@ const buildExe = () => {
     'scriptShellExe(kitOf({}));',
   ].join('\n');
   const res = spawnSync(process.execPath, ['-e', build], {
-    env: { ...process.env, WORKFLOW_HOME: EXE_HOME }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    env: { ...process.env, WORKKIT_USER_DIR: EXE_HOME }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   // A compile error must never read as a machine without a compiler.
   if (!fs.existsSync(EXE)) throw new Error(`${WINDOWS_CSC} built no ${EXE}: ${res.stderr || res.error || ''}`);
@@ -131,9 +131,9 @@ const mkWorld = () => {
     wrapper: wireShell(workflowHome),
     env: homeEnv(home, {
       TMPDIR: shellPath(tmp),
-      WORKFLOW_HOME: shellPath(workflowHome),
+      WORKKIT_USER_DIR: shellPath(workflowHome),
       PATH: joinPath(NODE_DIR, SYSTEM_PATH),
-      ...(IS_WINDOWS ? { WORKFLOW_CLAUDE_HOME: EXE_CLAUDE_HOME } : {}),
+      ...(IS_WINDOWS ? { WORKKIT_CLAUDE_HOME: EXE_CLAUDE_HOME } : {}),
     }),
   };
 };
@@ -146,7 +146,7 @@ const mkWorld = () => {
  */
 const npm = (world, cwd, args, shell = world.wrapper, extra = {}) => {
   const res = spawnBash([...NO_RC, '-c', 'exec npm "$@"', 'npm', `--script-shell=${shell}`, ...args], {
-    cwd, env: { ...world.env, ...extra }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd, env: { ...world.env, ...extra }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `npm ${args.join(' ')} finished: ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
@@ -178,7 +178,7 @@ const wiredNpmEnv = (world) => ({
   ...world.env,
   PATH: joinPath(NODE_DIR, world.env.PATH),
   NPM_CONFIG_USERCONFIG: scratchNpmrc(wireShell(world.workflowHome)),
-  ...(IS_WINDOWS ? { WORKFLOW_CLAUDE_HOME: EXE_CLAUDE_HOME } : {}),
+  ...(IS_WINDOWS ? { WORKKIT_CLAUDE_HOME: EXE_CLAUDE_HOME } : {}),
 });
 
 module.exports = {

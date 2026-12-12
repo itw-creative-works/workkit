@@ -107,10 +107,10 @@ workkit tower    # the API on http://127.0.0.1:8693 + the dashboard on https://l
 
 | Knob | Default | Meaning |
 |---|---|---|
-| `TOWER_PORT` | `8693` (TOWER on a phone keypad) | listen port |
-| `TOWER_BIND` | `127.0.0.1` | bind address: keep it loopback; front it with Tailscale for the phone |
-| `TOWER_ALLOW_HOST` | (empty) | comma-separated extra hostnames the Host and Origin gate admits: put the tailnet name here |
-| `TOWER_IDLE_MINUTES` | `45` | when a quiet session counts as idle |
+| `WORKKIT_TOWER_API_PORT` | `8693` (TOWER on a phone keypad) | listen port |
+| `WORKKIT_TOWER_API_BIND` | `127.0.0.1` | bind address: keep it loopback; front it with Tailscale for the phone |
+| `WORKKIT_TOWER_API_ALLOW_HOST` | (empty) | comma-separated extra hostnames the Host and Origin gate admits: put the tailnet name here |
+| `WORKKIT_TOWER_IDLE_TIMEOUT` | `2700000` (45 minutes) | when a quiet session counts as idle, in ms; read once when the API starts, and a value outside `msOf`'s rule (`workflow/README.md`, the `bounded.js` entry) stops the start with its refusal line |
 
 - The dashboard finds the API at `http://127.0.0.1:8693`.
 - Two overrides, neither needing a rebuild:
@@ -299,7 +299,7 @@ workkit tower    # the API on http://127.0.0.1:8693 + the dashboard on https://l
 - Nothing listens beyond loopback. Put Tailscale in front and allow its hostname:
 
 ```sh
-TOWER_ALLOW_HOST=<mac-name>.<tailnet>.ts.net npm run tower
+WORKKIT_TOWER_API_ALLOW_HOST=<mac-name>.<tailnet>.ts.net npm run tower
 tailscale serve --bg http://127.0.0.1:8693
 ```
 
@@ -688,7 +688,7 @@ tailscale serve --bg http://127.0.0.1:8693
   - Each row is one crew record, the file the `workflow:crew` hook keeps per session under the machine folder's `markers/claude-crew-record/` (`docs/hooks.md` § `workflow:crew`).
     - The record names the session, its project root, its transcript, its model and its effort; an empty, unparseable or partial one is not listed.
     - No program is started to list the crew: no process is probed, on any platform.
-  - `state` is judged by how long the transcript has been quiet: `working` inside the idle window (`TOWER_IDLE_MINUTES`), `idle` past it, `stale` past one day.
+  - `state` is judged by how long the transcript has been quiet: `working` inside the idle window (`WORKKIT_TOWER_IDLE_TIMEOUT`, ms, 2700000 by default; the `idleTimeout` option of `listSessions` and `collectTelemetry` sets it in ms), `idle` past it, `stale` past one day.
     - A stale row carries no chat name.
     - A session that ended leaves the list at once; one that died without ending reads `idle`, then `stale`, until the marker sweep takes its record after seven days unwritten.
 - **`GET /api/telemetry`**:

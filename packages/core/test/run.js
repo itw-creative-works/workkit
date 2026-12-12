@@ -17,7 +17,7 @@ import { pickSuites } from './lib/pick.js';
 import { packagesOf, runPackage, packageOutcome, PlanError } from './lib/workspace-packages.js';
 import { runNodeTest, endedMessage, howEnded } from './lib/node-test.js';
 import { heldOutput } from './lib/held-output.js';
-import { suiteDeadline } from './lib/suite-deadline.js';
+import { suiteTimeoutOf, fileTimeout, FILE_TIMEOUT_VAR } from './lib/suite-timeout.js';
 import { endTree, endGroup, groupLives } from './lib/spawn.js';
 import { indentRest } from './lib/log.js';
 import { paint } from './lib/paint.js';
@@ -53,16 +53,27 @@ const parseArgs = (argv) => {
   };
 };
 
-// The per-file deadline in ms (lib/suite-deadline.js); a TEST_DEADLINE it
-// refuses ends the run before any suite.
-const deadlineOf = () => {
-  const { deadline, error } = suiteDeadline();
+// The timeout in ms a suite file runs under, its own <own> else the run's
+// (lib/suite-timeout.js); a WORKKIT_SUITE_TIMEOUT it refuses ends the run before any suite.
+const timeoutOf = (own = null) => {
+  const { timeout, error } = suiteTimeoutOf(own);
   if (error !== null) {
     console.error(error);
     process.exit(1);
   }
-  return deadline;
+  return timeout;
 };
+
+// Each picked suite's own ms read from its text (null for none) and the timeout it
+// runs under, before any worker starts: a bad suiteTimeout() call ends the run, `<suite>:<line>: <message>`.
+const timeoutsOf = (root, suites) => new Map(suites.map((suite) => {
+  const { timeout: own, error } = fileTimeout(fs.readFileSync(suite, 'utf8'));
+  if (error !== null) {
+    console.error(`${suiteName(root, suite)}:${error}`);
+    process.exit(1);
+  }
+  return [suite, { own, timeout: timeoutOf(own) }];
+}));
 
 // The workspace packages of <root>; a pattern the expansion refuses ends the
 // run with the publish plan's own line, a package.json that does not parse by its path.
@@ -133,16 +144,17 @@ const runOne = async (suite, root, filter) => {
   });
 };
 
-// One suite in a worker process, handed the filter text when there is one:
-// everything it wrote, both streams in arrival order, its message (null when it
-// ended without one), its wall time in ms and whether <deadline> passed first,
-// which ends the worker's process group.
-const runWorker = (suite, { root, filter }, deadline) => new Promise((resolve) => {
+// One suite in a worker process, handed the ms read from its text (empty for none)
+// and the filter text when there is one: everything it wrote, both streams in arrival
+// order, its message (null when it ended without one), its wall time in ms and
+// whether <timeout> ms passed first, which ends the worker's process group.
+const runWorker = (suite, { root, filter }, { own, timeout }) => new Promise((resolve) => {
   // A run a signal is ending starts no more workers; its exit ends the wait.
   if (stopping) return;
   const began = Date.now();
+  const argv = ['--worker', suite, root, String(own ?? ''), ...(filter === null ? [] : [filter])];
   // Its own process group off Windows, so endGroup reaches what the suite started in it.
-  const child = fork(import.meta.filename, ['--worker', suite, root, ...(filter === null ? [] : [filter])], {
+  const child = fork(import.meta.filename, argv, {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: process.platform !== 'win32',
   });
   live.add(child.pid);
@@ -159,7 +171,7 @@ const runWorker = (suite, { root, filter }, deadline) => new Promise((resolve) =
       chunks.push(Buffer.from(`${err.message}\n`));
       settle({ code: null, signal: null });
     });
-  }, deadline);
+  }, timeout);
   const settle = (outcome) => {
     if (settled) return;
     settled = true;
@@ -195,10 +207,10 @@ const passSignalsOn = () => {
   }
 };
 
-// Why a worker that sent nothing ended: its deadline, exit code or signal, then
+// Why a worker that sent nothing ended: its timeout, exit code or signal, then
 // the last lines it wrote, so the failure line alone says where it stopped.
-const crashMessage = ({ output, code, signal, error, timedOut }, deadline) => {
-  const how = timedOut ? `timed out after ${deadline / 1000}s`
+const crashMessage = ({ output, code, signal, error, timedOut }, timeout) => {
+  const how = timedOut ? `timed out after ${timeout}ms`
     : error ? `did not run: ${error}` : howEnded({ code, signal });
   return endedMessage(how, output);
 };
@@ -206,7 +218,7 @@ const crashMessage = ({ output, code, signal, error, timedOut }, deadline) => {
 /**
  * One run over a repo: the whole of what `npm test` prints and exits with.
  * @param {string[]} argv `[--] [--filter=<text>] [--pool=<n>] [suite paths...]`, or a
- *   worker's `--worker <suite> <start folder> [<filter text>]`
+ *   worker's `--worker <suite> <start folder> <own ms, or empty> [<filter text>]`
  * @returns {Promise<void>}
  */
 export const main = async (argv) => {
@@ -227,10 +239,12 @@ export const main = async (argv) => {
       if (process.platform !== 'win32') endTree(process.pid, 'SIGINT');
       process.exit(1);
     });
-    // The deadline's ladder ends a worker through its exit handlers, so a
+    // The timeout's ladder ends a worker through its exit handlers, so a
     // suite's scratch folders are removed.
     for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
-    await runOne(argv[1], argv[2], argv[3] ?? null);
+    // The suite process inherits the ms the runner read, so a call it could not read throws there.
+    process.env[FILE_TIMEOUT_VAR] = argv[3];
+    await runOne(argv[1], argv[2], argv[4] ?? null);
     return;
   }
 
@@ -241,12 +255,14 @@ export const main = async (argv) => {
   if (summaryFile) {
     process.on('exit', () => fs.appendFileSync(summaryFile, `${JSON.stringify({ passed, failed })}\n`));
   }
-  const deadline = deadlineOf();
+  // A bad WORKKIT_SUITE_TIMEOUT stops the run at its start, whatever a file states.
+  timeoutOf();
   if (process.platform !== 'win32') passSignalsOn();
   const start = Date.now();
   const args = parseArgs(argv);
   const { root, filter } = args;
   const { suites, serial, packages } = startOf(args);
+  const timeouts = timeoutsOf(root, suites);
 
   const allFailures = [];
   const skippedCases = [];
@@ -266,7 +282,7 @@ export const main = async (argv) => {
     show(`\n▶ ${rel}\n${outcome.output}`);
     if (!res || outcome.timedOut) {
       failed++;
-      allFailures.push({ name: `run ${rel}`, message: crashMessage(outcome, deadline) });
+      allFailures.push({ name: `run ${rel}`, message: crashMessage(outcome, timeouts.get(suite).timeout) });
       return;
     }
     passed += res.passed;
@@ -286,10 +302,10 @@ export const main = async (argv) => {
   // order is the sorted list's. Then the serial tail, one at a time, in the same order.
   const inSerial = new Set(serial);
   const wave = suites.filter((suite) => !inSerial.has(suite));
-  await inOrder(wave, args.pool, (suite) => runWorker(suite, args, deadline), report);
+  await inOrder(wave, args.pool, (suite) => runWorker(suite, args, timeouts.get(suite)), report);
 
   for (const suite of serial) {
-    report(suite, await runWorker(suite, args, deadline));
+    report(suite, await runWorker(suite, args, timeouts.get(suite)));
   }
 
   // A worker that ended while a signal is ending the run lets the wave finish:

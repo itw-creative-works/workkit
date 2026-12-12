@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, SYSTEM_PATH, RUN_JS, joinPath, asWindows,
 } = require('../lib/platform');
@@ -347,7 +347,7 @@ describe('run.js: the three calls on a Windows launch with no Git Bash', () => {
 describe('run.js: real starts on this machine', () => {
   test('the platform is read once at load: faking process.platform later changes no start', (t) => {
     // npm is a #! script beside a .cmd on Windows: the other platform's launch fails it.
-    const options = { env: { PATH: joinPath(NODE_DIR, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_DEADLINE };
+    const options = { env: { PATH: joinPath(NODE_DIR, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_TIMEOUT };
     t.mock.property(process, 'platform', IS_WINDOWS ? 'darwin' : 'win32');
     const res = spawnSync('npm', ['--version'], options);
     assert.doesNotThrow(() => execFileSync('npm', ['--version'], options), 'execFileSync took the load-time launch');
@@ -358,7 +358,7 @@ describe('run.js: real starts on this machine', () => {
     // A file the glob would match, so a shell in the way would show.
     const dir = mkTmp('wk-run-');
     put(dir, 'aXb');
-    const res = spawnSync('node', ['-e', 'console.log(process.argv[1])', 'a*b'], { cwd: dir, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+    const res = spawnSync('node', ['-e', 'console.log(process.argv[1])', 'a*b'], { cwd: dir, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     assert.strictEqual(res.status, 0, `node ran, error: ${res.error || ''} stderr: ${res.stderr}`);
     assert.strictEqual(res.stdout.trim(), 'a*b', 'the argument as given');
   });
@@ -366,7 +366,7 @@ describe('run.js: real starts on this machine', () => {
   test('npm starts from an env holding only PATH', () => {
     // npm's own folder and the system tools: no machine shim that needs more env.
     const res = spawnSync('npm', ['--version'], {
-      env: { PATH: joinPath(NODE_DIR, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      env: { PATH: joinPath(NODE_DIR, SYSTEM_PATH) }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     assert.strictEqual(res.status, 0, `npm answered, error: ${res.error || ''} stderr: ${res.stderr}`);
     assert.match(res.stdout.trim(), /^\d+\.\d+\.\d+/, `a version, got: ${JSON.stringify(res.stdout)}`);
@@ -377,7 +377,7 @@ describe('run.js: real starts on this machine', () => {
       // Node's folder alone: no bash.exe or git.exe, so the starter falls to npm.cmd.
       const dir = mkTmp('wk-run-');
       const pkg = put(dir, 'package.json', `${JSON.stringify({ name: 'scratch', version: '1.0.0' })}\n`);
-      const options = { cwd: dir, env: { PATH: NODE_DIR, NODE_DISABLE_COMPILE_CACHE: '1' }, encoding: 'utf8', timeout: SPAWN_DEADLINE };
+      const options = { cwd: dir, env: { PATH: NODE_DIR, NODE_DISABLE_COMPILE_CACHE: '1' }, encoding: 'utf8', timeout: SPAWN_TIMEOUT };
       const args = ['pkg', 'set', 'k=a"b & c'];
       const launch = launchOf('npm', args, options, { platform: 'win32', parentEnv: process.env });
       assert.match(launch.file, /cmd\.exe$/i, `cmd.exe starts npm.cmd, got: ${launch.file}`);

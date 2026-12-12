@@ -316,4 +316,8 @@ describe('appCases: a case list it cannot run throws at the call', () => {
   test('an entry whose check is not a function throws naming the list\'s shape', () => {
     assert.throws(() => appCases([{ id: 'a', name: 'alpha', check: 'deep-equal' }], async () => {}), LIST_SHAPE);
   });
+
+  test('a deadline option throws naming the one option appCases takes', () => {
+    assert.throws(() => appCases([{ id: 'a', name: 'alpha' }], async () => {}, { deadline: 5000 }), { message: 'appCases() takes timeout, not deadline' });
+  });
 });

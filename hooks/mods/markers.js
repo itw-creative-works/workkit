@@ -97,7 +97,7 @@ export function sessionPath(current, shimDir, platform) {
 }
 
 // The home variables the shell may spell, each read as the folder Git Bash means by it.
-const HOME_VARS = ['WORKFLOW_HOME', 'WORKFLOW_CLAUDE_HOME', 'HOME'];
+const HOME_VARS = ['WORKKIT_USER_DIR', 'WORKKIT_CLAUDE_HOME', 'HOME'];
 
 /**
  * The variables with every folder the shell spelled translated (shellDirOf):

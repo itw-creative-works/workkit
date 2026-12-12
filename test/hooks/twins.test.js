@@ -13,7 +13,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, run, SPAWN_DEADLINE, suiteName,
+  describe, test, mkTmp, run, SPAWN_TIMEOUT, suiteName,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, SYSTEM_PATH, NODE_DIR, NO_RC, EMPTY_PATH, shellPath, gitPath, jsPath, stubToolJs, spawnSystemBash, samePath, homeEnv, joinPath, basePathWithout, pathWith, skipWithoutFileLink,
@@ -41,11 +41,11 @@ const lib = (...parts) => shellPath(path.join(KIT, ...parts));
  */
 const bashAnswers = (files, fn, fixtures, env = {}) => {
   const sources = [].concat(files).map((f) => `. "${f}"\n`).join('');
-  const script = `${sources}while IFS= read -r p; do if ${fn} "$p"; then echo 1; else echo 0; fi; done <<<"$FIXTURES"`;
+  const script = `${sources}while IFS= read -r p; do if ${fn} "$p"; then echo 1; else echo 0; fi; done <<<"$WORKKIT_CASE_FIXTURES"`;
   const res = spawnSystemBash([...NO_RC, '-c', script], {
-    env: { PATH: SYSTEM_PATH, HOME: shellPath(os.homedir()), FIXTURES: fixtures.join('\n'), ...env },
+    env: { PATH: SYSTEM_PATH, HOME: shellPath(os.homedir()), WORKKIT_CASE_FIXTURES: fixtures.join('\n'), ...env },
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   const answers = (res.stdout || '').split('\n').filter(Boolean);
   assert.strictEqual(answers.length, fixtures.length, `one answer per fixture from ${fn}, stderr: ${res.stderr}`);
@@ -62,7 +62,7 @@ const bashPairs = (files, fn, pairs, env = {}) => {
   const res = spawnSystemBash([...NO_RC, '-c', script, 'pairs', ...pairs.flat()], {
     env: { PATH: SYSTEM_PATH, HOME: shellPath(os.homedir()), ...env },
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   const lines = (res.stdout || '').replace(/\r/g, '').split('\n').slice(0, -1);
   assert.strictEqual(lines.length, pairs.length, `one answer per pair from ${fn}, stderr: ${res.stderr}`);
@@ -199,10 +199,11 @@ describe('the voice lines, ok, skip, info, warn and warnLines in workflow/lib/vo
   const ENVS = {
     plain: {},
     colored: { WORKKIT_COLOR: '1', TERM: 'xterm-256color' },
-    quiet: { QUIET: '1' },
-    indented: { WK_LOG_INDENT: '  ' },
-    stderr: { WK_LOG_STDERR: '1', WK_LOG_INDENT: '    ' },
-    all: { QUIET: '1', WORKKIT_COLOR: '1', TERM: 'xterm-256color', WK_LOG_INDENT: '  ', WK_LOG_STDERR: '1' },
+    quiet: { WORKKIT_QUIET: '1' },
+    retired: { QUIET: '1' },
+    indented: { WORKKIT_LOG_INDENT: '  ' },
+    stderr: { WORKKIT_LOG_STDERR: '1', WORKKIT_LOG_INDENT: '    ' },
+    all: { WORKKIT_QUIET: '1', WORKKIT_COLOR: '1', TERM: 'xterm-256color', WORKKIT_LOG_INDENT: '  ', WORKKIT_LOG_STDERR: '1' },
   };
   const VOICE_LINES = [
     `const [topic, text, ...messages] = ${JSON.stringify([TOPIC, TEXT, ...MESSAGES])};`,
@@ -214,17 +215,18 @@ describe('the voice lines, ok, skip, info, warn and warnLines in workflow/lib/vo
     return { out: res.stdout.replace(/\r/g, ''), err: res.stderr.replace(/\r/g, '') };
   };
 
-  test('every line plain, colored, quiet, indented and on stderr, each to its stream', () => {
+  test('every line plain, colored, quiet, indented and on stderr, each to its stream; the retired QUIET silences nothing', () => {
     const said = Object.fromEntries(Object.entries(ENVS).map(([name, vars]) => [name, say(vars)]));
     const each = (glyphs, indent = '') => MESSAGES.flatMap((m) => glyphs.map((g) => `${indent}${g} ${m}\n`)).join('');
     const warned = (indent = '') => `${indent}⚠ hooks: set\n${indent}⚠ hooks: moved by a script\n${indent}⚠ hooks:x\n`;
     assert.strictEqual(said.plain.out, each(['✓', '·', '›']), 'plain: the three reporting lines per message on stdout');
     assert.strictEqual(said.plain.err, each(['⚠']) + warned(), 'plain: the warnings on stderr, each line of the text under its topic');
-    assert.strictEqual(said.quiet.out, each(['✓']), 'quiet: only the acted line');
+    assert.deepStrictEqual(said.quiet, { out: each(['✓']), err: each(['⚠']) + warned() }, 'quiet: only the acted line, and every warning still');
+    assert.deepStrictEqual(said.retired, said.plain, 'QUIET=1, the retired name: every line as plain');
     assert.strictEqual(said.colored.out.split('\n')[0], '\x1b[1m\x1b[0;32m✓\x1b[0m \x1b[1mlabels:\x1b[0m 3 created', 'colored: the glyph and the task painted');
-    assert.deepStrictEqual(said.indented, { out: each(['✓', '·', '›'], '  '), err: each(['⚠'], '  ') + warned('  ') }, 'indented: each line opens with WK_LOG_INDENT');
-    assert.strictEqual(said.stderr.out, '', 'WK_LOG_STDERR: nothing on stdout');
-    assert.strictEqual(said.stderr.err.split('\n')[0], '    ✓ labels: 3 created', 'WK_LOG_STDERR: the indent leads the line');
+    assert.deepStrictEqual(said.indented, { out: each(['✓', '·', '›'], '  '), err: each(['⚠'], '  ') + warned('  ') }, 'indented: each line opens with WORKKIT_LOG_INDENT');
+    assert.strictEqual(said.stderr.out, '', 'WORKKIT_LOG_STDERR: nothing on stdout');
+    assert.strictEqual(said.stderr.err.split('\n')[0], '    ✓ labels: 3 created', 'WORKKIT_LOG_STDERR: the indent leads the line');
     assert.strictEqual(said.all.out, '', 'all of them: nothing on stdout');
     assert.strictEqual(said.all.err.split('\n')[0], '  \x1b[1m\x1b[0;32m✓\x1b[0m \x1b[1mlabels:\x1b[0m 3 created', 'all of them: the acted line on stderr, at the indent, painted');
   });
@@ -295,15 +297,17 @@ describe('the session rule, sessionJudges in hooks/mods/gate.js', () => {
   // [the variables the rule reads, each environment beside nothing else, an absent key unset; its answer per text in TEXTS].
   const ENVS = [
     [{}, [false, false, false, false]], [{ CLAUDECODE: '1' }, [false, true, false, false]],
-    [{ CLAUDECODE: '1', HOOK_DISABLE: '1' }, [false, false, false, false]], [{ CLAUDECODE: '1', HOOK_DISABLE: '0' }, [false, true, false, false]],
-    [{ CLAUDECODE: '1', HOOK_DISABLE: '' }, [false, true, false, false]], [{ CLAUDECODE: '0' }, [false, false, false, false]],
+    [{ CLAUDECODE: '1', WORKKIT_HOOKS_OFF: '1' }, [false, false, false, false]], [{ CLAUDECODE: '1', WORKKIT_HOOKS_OFF: '0' }, [false, true, false, false]],
+    [{ CLAUDECODE: '1', WORKKIT_HOOKS_OFF: '' }, [false, true, false, false]], [{ CLAUDECODE: '0' }, [false, false, false, false]],
     [{ CLAUDECODE: 'true' }, [false, false, false, false]], [{ CLAUDECODE: '' }, [false, false, false, false]],
-    [{ HOOK_DISABLE: '1' }, [false, false, false, false]],
+    [{ WORKKIT_HOOKS_OFF: '1' }, [false, false, false, false]],
+    // The retired name stands nothing aside.
+    [{ CLAUDECODE: '1', HOOK_DISABLE: '1' }, [false, true, false, false]],
   ];
   // The settings texts: none, the opt-in, a decline, a string true.
   const TEXTS = [null, OPT_IN_SHAPES.current, '{ "enabled": false }\n', '{ "enabled": "true" }'];
 
-  test('only CLAUDECODE=1, no HOOK_DISABLE=1 and an opted-in repo judge', () => {
+  test('only CLAUDECODE=1, no WORKKIT_HOOKS_OFF=1 and an opted-in repo judge; HOOK_DISABLE=1 changes nothing', () => {
     const { sessionJudges } = mods('gate');
     const wrong = ENVS.flatMap(([vars, want]) => TEXTS.flatMap((text, t) => (sessionJudges(vars, text) === want[t]
       ? [] : [`${JSON.stringify(vars)} over ${JSON.stringify(text)}: ${!want[t]}`])));
@@ -333,16 +337,16 @@ describe('the repo flag, repoFlag in hooks/mods/gate.js', () => {
 
 describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir.js', () => {
   const { userDir: nodeUserDir } = require(path.join(KIT, 'workflow', 'user-dir.js'));
-  // [WORKFLOW_HOME, HOME]; an unset WORKFLOW_HOME is undefined. The moved folder is
+  // [WORKKIT_USER_DIR, HOME]; an unset WORKKIT_USER_DIR is undefined. The moved folder is
   // drive-spelled, which nativePath keeps on every system; user-dir.test.js has the Git Bash spelling.
   const HOMES = [[undefined, '/w/home'], ['C:/w/moved', '/w/home'], ['', '/w/home'], ['C:/w/moved', '/w/other'], [undefined, '/w/a b']];
   const FOLDERS = ['/w/home/.workkit', 'C:/w/moved', '/w/home/.workkit', 'C:/w/moved', '/w/a b/.workkit'];
 
-  test('log.js userDir and user-dir.js userDir name one folder for every WORKFLOW_HOME and HOME: WORKFLOW_HOME, else .workkit under HOME', () => {
-    const restore = savedEnv(['WORKFLOW_HOME']);
+  test('log.js userDir and user-dir.js userDir name one folder for every WORKKIT_USER_DIR and HOME: WORKKIT_USER_DIR, else .workkit under HOME', () => {
+    const restore = savedEnv(['WORKKIT_USER_DIR']);
     try {
       const said = HOMES.map(([workflowHome, home]) => {
-        if (workflowHome === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = workflowHome;
+        if (workflowHome === undefined) delete process.env.WORKKIT_USER_DIR; else process.env.WORKKIT_USER_DIR = workflowHome;
         return [mods('log').userDir(workflowHome, home), nodeUserDir(home).replace(/\\/g, '/')];
       });
       assert.deepStrictEqual(said, FOLDERS.map((folder) => [folder, folder]), `log.js and user-dir.js by index into ${JSON.stringify(HOMES)}`);
@@ -351,12 +355,12 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
     }
   });
 
-  test('towerDir names the tower folder under the machine folder for every WORKFLOW_HOME and HOME', () => {
+  test('towerDir names the tower folder under the machine folder for every WORKKIT_USER_DIR and HOME', () => {
     const { towerDir } = require(path.join(KIT, 'workflow', 'user-dir.js'));
-    const restore = savedEnv(['WORKFLOW_HOME']);
+    const restore = savedEnv(['WORKKIT_USER_DIR']);
     try {
       const node = HOMES.map(([workflowHome, home]) => {
-        if (workflowHome === undefined) delete process.env.WORKFLOW_HOME; else process.env.WORKFLOW_HOME = workflowHome;
+        if (workflowHome === undefined) delete process.env.WORKKIT_USER_DIR; else process.env.WORKKIT_USER_DIR = workflowHome;
         return towerDir(nodeUserDir(home)).replace(/\\/g, '/');
       });
       assert.deepStrictEqual(node, [
@@ -367,11 +371,12 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
     }
   });
 
-  test('log.js userDirOf reads the machine folder from the env: WORKFLOW_HOME, else HOME, else USERPROFILE', () => {
+  test('log.js userDirOf reads the machine folder from the env: WORKKIT_USER_DIR, else HOME, else USERPROFILE', () => {
     const { userDirOf } = mods('log');
-    assert.strictEqual(userDirOf({ WORKFLOW_HOME: '/w/moved', HOME: '/w/home' }), '/w/moved', 'WORKFLOW_HOME set');
-    assert.strictEqual(userDirOf({ HOME: '/w/home' }), '/w/home/.workkit', 'WORKFLOW_HOME unset');
-    assert.strictEqual(userDirOf({ WORKFLOW_HOME: '', HOME: '/w/home' }), '/w/home/.workkit', 'an empty WORKFLOW_HOME is none');
+    assert.strictEqual(userDirOf({ WORKKIT_USER_DIR: '/w/moved', HOME: '/w/home' }), '/w/moved', 'WORKKIT_USER_DIR set');
+    assert.strictEqual(userDirOf({ HOME: '/w/home' }), '/w/home/.workkit', 'WORKKIT_USER_DIR unset');
+    assert.strictEqual(userDirOf({ WORKKIT_USER_DIR: '', HOME: '/w/home' }), '/w/home/.workkit', 'an empty WORKKIT_USER_DIR is none');
+    assert.strictEqual(userDirOf({ WORKFLOW_HOME: '/w/moved', HOME: '/w/home' }), '/w/home/.workkit', 'the retired WORKFLOW_HOME moves nothing');
     assert.strictEqual(userDirOf({ USERPROFILE: 'C:/Users/w' }), 'C:/Users/w/.workkit', 'no HOME: the Windows home');
   });
 
@@ -384,11 +389,11 @@ describe('the machine folder, userDir in hooks/mods/log.js and workflow/user-dir
 });
 
 describe('the engine folder, engineDirOf in hooks/mods/log.js', () => {
-  test('WORKFLOW_DIR set is the engine folder; unset or empty, the plugin root\'s workflow folder', () => {
+  test('WORKKIT_ENGINE_DIR set is the engine folder; unset or empty, the plugin root\'s workflow folder', () => {
     const { engineDirOf } = mods('log');
-    assert.strictEqual(engineDirOf({ WORKFLOW_DIR: '/w/engine' }, '/opt/kit'), '/w/engine', 'WORKFLOW_DIR set');
-    assert.strictEqual(engineDirOf({}, '/opt/kit'), '/opt/kit/workflow', 'WORKFLOW_DIR unset');
-    assert.strictEqual(engineDirOf({ WORKFLOW_DIR: '' }, '/opt/kit'), '/opt/kit/workflow', 'an empty WORKFLOW_DIR is none');
+    assert.strictEqual(engineDirOf({ WORKKIT_ENGINE_DIR: '/w/engine' }, '/opt/kit'), '/w/engine', 'WORKKIT_ENGINE_DIR set');
+    assert.strictEqual(engineDirOf({}, '/opt/kit'), '/opt/kit/workflow', 'WORKKIT_ENGINE_DIR unset');
+    assert.strictEqual(engineDirOf({ WORKKIT_ENGINE_DIR: '' }, '/opt/kit'), '/opt/kit/workflow', 'an empty WORKKIT_ENGINE_DIR is none');
   });
 });
 
@@ -409,8 +414,8 @@ describe('the hooks log, hooksLogOf and the line hooks/mods/log.js writes', () =
 
   test('the log is hooks.log in the machine folder, and each line reads back as its six fields', () => {
     const { hooksLogOf, logLine, appendLog } = mods('log');
-    assert.strictEqual(hooksLogOf({ HOME: '/w/home' }), '/w/home/.workkit/hooks.log', 'WORKFLOW_HOME unset: under the home\'s .workkit');
-    assert.strictEqual(hooksLogOf({ HOME: '/w/home', WORKFLOW_HOME: '/w/moved' }), '/w/moved/hooks.log', 'WORKFLOW_HOME set: in it');
+    assert.strictEqual(hooksLogOf({ HOME: '/w/home' }), '/w/home/.workkit/hooks.log', 'WORKKIT_USER_DIR unset: under the home\'s .workkit');
+    assert.strictEqual(hooksLogOf({ HOME: '/w/home', WORKKIT_USER_DIR: '/w/moved' }), '/w/moved/hooks.log', 'WORKKIT_USER_DIR set: in it');
     const text = appendLog('', FIRES.map(([hook, event, sid, cwd, verdict]) => logLine('2026-10-21T12:00:00Z', hook, event, sid, cwd, verdict)).join(''));
     const rows = text.split('\n').filter(Boolean).map((l) => l.split('\t'));
     assert.deepStrictEqual(rows.map((r) => r.length), FIRES.map(() => 6), 'six fields a line');
@@ -619,12 +624,12 @@ describe('workflow/lib/platform: nativePath on Windows, asked from any system', 
     assert.strictEqual(said, 'C:/Users/x');
   });
 
-  test('claudeHome reads a Git Bash WORKFLOW_CLAUDE_HOME through the same rule: the native folder, cygpath\'s answer', async () => {
+  test('claudeHome reads a Git Bash WORKKIT_CLAUDE_HOME through the same rule: the native folder, cygpath\'s answer', async () => {
     const { claudeHome } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
     const bin = mkTmp('twins-cygpath-');
     const argvLog = path.join(bin, 'cygpath-argv.log');
     stubToolJs(bin, 'cygpath', `${recordArgvJs(JSON.stringify(argvLog))}\nprocess.stdout.write('C:/Users/x/.claude\\n');`);
-    const said = await underEnv({ PATH: pathWith(bin), WORKFLOW_CLAUDE_HOME: '/c/Users/x/.claude' }, () => claudeHome({ platform: 'win32' }));
+    const said = await underEnv({ PATH: pathWith(bin), WORKKIT_CLAUDE_HOME: '/c/Users/x/.claude' }, () => claudeHome({ platform: 'win32' }));
     assert.deepStrictEqual(readArgv(argvLog), [['-m', '/c/Users/x/.claude']], 'cygpath ran once, on the folder given');
     assert.strictEqual(said, 'C:/Users/x/.claude');
   });
@@ -739,10 +744,10 @@ describe('twins: a path from a root with `/`, relSlashed in workflow/lib/platfor
 
 describe('the claude home, claudeHome in workflow/lib/platform.js, read from the env and home given', () => {
   const { claudeHome } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
-  const PROCESS = { WORKFLOW_CLAUDE_HOME: '/process/claude', HOME: '/process/home' };
+  const PROCESS = { WORKKIT_CLAUDE_HOME: '/process/claude', HOME: '/process/home' };
 
-  test('a WORKFLOW_CLAUDE_HOME in the env given is the claude home, this process\'s never read', async () => {
-    const said = await underEnv(PROCESS, () => claudeHome({ env: { WORKFLOW_CLAUDE_HOME: '/given/claude' }, home: '/given/home', platform: 'linux' }));
+  test('a WORKKIT_CLAUDE_HOME in the env given is the claude home, this process\'s never read', async () => {
+    const said = await underEnv(PROCESS, () => claudeHome({ env: { WORKKIT_CLAUDE_HOME: '/given/claude' }, home: '/given/home', platform: 'linux' }));
     assert.strictEqual(said, '/given/claude');
   });
 
@@ -915,10 +920,10 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
       [other, clone], [clone, clone], [path.join(base, 'gone'), clone],
     ];
     const { cloneOutranks } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
-    const restore = savedEnv(['WORKFLOW_CLAUDE_HOME']);
+    const restore = savedEnv(['WORKKIT_CLAUDE_HOME']);
     try {
       for (const home of [claude, linked]) {
-        process.env.WORKFLOW_CLAUDE_HOME = home;
+        process.env.WORKKIT_CLAUDE_HOME = home;
         assert.deepStrictEqual(PAIRS.map((pair) => cloneOutranks(...pair)), [true, false, false, false, false, false, false], `the pairs by index, the home ${home}`);
       }
     } finally {
@@ -926,13 +931,13 @@ describe('the clone rank, cloneOutranks and inPluginCache in workflow/lib/platfo
     }
   });
 
-  test('with no WORKFLOW_CLAUDE_HOME, inPluginCache reads the Claude home under HOME', () => {
+  test('with no WORKKIT_CLAUDE_HOME, inPluginCache reads the Claude home under HOME', () => {
     const home = mkTmp('twins-cache-home-');
     const cached = manifested(path.join(home, '.claude', 'plugins', 'cache', 'itw', 'workkit', '1.2.3'), 'workkit');
     const { inPluginCache } = require(path.join(KIT, 'workflow', 'lib', 'platform.js'));
-    const restore = savedEnv(['HOME', 'WORKFLOW_CLAUDE_HOME']);
+    const restore = savedEnv(['HOME', 'WORKKIT_CLAUDE_HOME']);
     try {
-      delete process.env.WORKFLOW_CLAUDE_HOME;
+      delete process.env.WORKKIT_CLAUDE_HOME;
       process.env.HOME = home;
       assert.strictEqual(inPluginCache(cached), true, `the kit under ${home}/.claude/plugins/cache is the cached kit`);
     } finally {
@@ -1133,7 +1138,7 @@ describe('twins: git\'s value-taking global options, VALUE_FLAGS in workflow/git
   test('the shim\'s list and the exported set name the same options', () => {
     const pieces = scriptPieces(path.join(KIT, 'workflow', 'gitshim', 'git'), ['VALUE_FLAGS']);
     const res = spawnSystemBash([...NO_RC, '-c', `. "${pieces}"; printf '%s\\n' "\${VALUE_FLAGS[@]}"`],
-      { env: { PATH: SYSTEM_PATH }, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+      { env: { PATH: SYSTEM_PATH }, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
     assert.strictEqual(res.status, 0, `the shell printed its list, stderr: ${res.stderr}`);
     const listed = res.stdout.replace(/\r/g, '').split('\n').filter(Boolean);
     const { GIT_VALUE_FLAGS } = mods('tree-guard');
@@ -1189,7 +1194,7 @@ describe('the real tool, the git and gh shims\' PATH walk', () => {
       return ROWS.map(([names]) => {
         // PATH is set inside bash, so it reads the spellings as written on every platform.
         const res = spawnSystemBash([...NO_RC, '-c', `PATH="$1:$2"; ${line}`, 'walk', front, names.map((n) => entries[n]).join(':'), shellPath(shim), shellPath(process.execPath)], {
-          cwd: root, env: homeEnv(mkTmp('twins-walk-home-'), { PATH: SYSTEM_PATH }), encoding: 'utf8', timeout: SPAWN_DEADLINE,
+          cwd: root, env: homeEnv(mkTmp('twins-walk-home-'), { PATH: SYSTEM_PATH }), encoding: 'utf8', timeout: SPAWN_TIMEOUT,
         });
         const out = (res.stdout || '').replace(/\r/g, '').trim();
         if (out) return out;
@@ -1214,7 +1219,7 @@ describe('the real tool, the git and gh shims\' PATH walk', () => {
       if (tool === 'gh') stubToolJs(after, tool, "process.stdout.write('after\\n');");
       const PATH = [chain, after, ...SYSTEM_PATH.split(path.delimiter), NODE_DIR].map(shellPath).join(':');
       return spawnSystemBash([...NO_RC, '-c', `PATH="$1"; ${line}`, 'chain', PATH], {
-        cwd: w.repo, env: { ...w.env, PATH: SYSTEM_PATH, ...env }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+        cwd: w.repo, env: { ...w.env, PATH: SYSTEM_PATH, ...env }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
       });
     };
     const git = ran('git', path.join(KIT, 'workflow', 'gitshim', 'git'), 'git reset --hard', { CLAUDECODE: '1' });
@@ -1229,7 +1234,7 @@ describe('the real tool, the git and gh shims\' PATH walk', () => {
 
 describe('the terminal questions and the spinner, workflow/lib/flows.js and spin.js', () => {
   const nodeLib = (name) => require(path.join(KIT, 'workflow', 'lib', name));
-  const INDENTED = { WK_LOG_INDENT: '  ' };
+  const INDENTED = { WORKKIT_LOG_INDENT: '  ' };
   const COLORED = { WORKKIT_COLOR: '1', TERM: 'xterm-256color' };
 
   test('askYes asks in its words, takes every answer under either default, and reads a closed stdin as no', async () => {
@@ -1300,9 +1305,9 @@ describe('the terminal questions and the spinner, workflow/lib/flows.js and spin
     }
   });
 
-  test('spin prints one line with the frames off, plain, at the indent and none under QUIET=1', async (t) => {
+  test('spin prints one line with the frames off, plain, at the indent and none under WORKKIT_QUIET=1', async (t) => {
     const LINES = { plain: `⏳ ${MESSAGE}...\nafter\n`, indented: `  ⏳ ${MESSAGE}...\nafter\n`, quiet: 'after\n' };
-    for (const [name, vars] of [['plain', {}], ['indented', INDENTED], ['quiet', { QUIET: '1' }]]) {
+    for (const [name, vars] of [['plain', {}], ['indented', INDENTED], ['quiet', { WORKKIT_QUIET: '1' }]]) {
       const node = await driveSpin(t, 'call', { env: homeEnv(mkTmp('twins-spin-home-'), { PATH: SYSTEM_PATH, WORKKIT_SPIN: '0', ...vars }) });
       assert.strictEqual(node.stderr, LINES[name], `${name}: spin's stderr`);
     }

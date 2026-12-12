@@ -32,7 +32,7 @@ const runScript = async (run, script) => {
   const name = path.basename(script);
   fs.appendFileSync(run.logFile, heading(`${run.stamp} morning.d/${name}`));
   const env = {
-    ...process.env, LOG_FILE: run.logFile, MANUAL: run.manual ? '1' : '0', WORK_DIR: run.workDir,
+    ...process.env, WORKKIT_MORNING_LOG: run.logFile, WORKKIT_MORNING_MANUAL: run.manual ? '1' : '0', WORKKIT_MORNING_WORK_DIR: run.workDir,
   };
   const fd = fs.openSync(run.logFile, 'a');
   let ended;

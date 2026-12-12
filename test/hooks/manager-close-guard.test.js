@@ -51,7 +51,7 @@ describe('manager-close-guard: rule 3, the frontier model implementing itself', 
     assert.strictEqual(warn([row.user(), ...edits(6)], { model: MODELS.sonnet }), '', 'rule 3 is the frontier model\'s');
   });
 
-  test('MANAGER_CLOSE_EDITS lowers the threshold', () => {
+  test('WORKKIT_MANAGER_CLOSE_EDITS lowers the threshold', () => {
     const rows = [row.user(), ...edits(2)];
     assert.strictEqual(warn(rows), '', 'two is under the default');
     assert.ok(warn(rows, { closeEdits: 2 }).includes('2 edits'), 'and at a threshold of two it warns');

@@ -8,7 +8,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test, alive, pidIn } = require('../../lib/harness');
 const { escapeRegex } = require('../../../workflow/lib/regex');
-const { IS_WINDOWS, NO_EXEC_BIT } = require('../../lib/platform');
+const { IS_WINDOWS, NO_EXEC_BIT, skipWithoutModes } = require('../../lib/platform');
 const {
   cleanup, mkWorld, runJob, withoutTools, SHORT_BOUND,
 } = require('./helpers');
@@ -104,6 +104,38 @@ describe('jobs/morning (local): the morning.d folder', () => {
     cleanup(world.root);
   });
 
+  test('WORKKIT_JOB_TIMEOUT=900 is 900 ms now, an old seconds value misread: a script that sleeps two seconds is ended and warned about', () => {
+    const world = mkWorld();
+    world.env.WORKKIT_JOB_TIMEOUT = '900';
+    plant(world.workflowHome, '10-slow.sh', { body: ['echo started', 'exec sleep 2'] });
+    const res = runJob(world);
+    assert.strictEqual(res.status, 0, `a script's overrun is not the morning's failure: ${res.stderr}`);
+    const said = 'morning.d: 10-slow.sh ran past the job\'s bound and was ended; the next script still runs';
+    assert.ok(world.log().includes(said), `the bound ended it: ${world.log()}`);
+    cleanup(world.root);
+  });
+
+  test('a script reads WORKKIT_MORNING_LOG, WORKKIT_MORNING_MANUAL and WORKKIT_MORNING_WORK_DIR, and no LOG_FILE', { skip: NO_APPEND_OUTPUT }, () => {
+    const world = mkWorld();
+    // The retired name taken out of what the run inherits, so `unset` holds on any machine.
+    delete world.env.LOG_FILE;
+    plant(world.workflowHome, '10-env.sh', {
+      body: [
+        'echo "log=$WORKKIT_MORNING_LOG"', 'echo "manual=$WORKKIT_MORNING_MANUAL"',
+        'echo "work=$WORKKIT_MORNING_WORK_DIR"', 'echo "old=${LOG_FILE:-unset}"',
+      ],
+    });
+    const res = runJob(world, ['--now']);
+    assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+    const logText = world.log();
+    const block = logText.slice(headerAt(logText, '10-env.sh')).split('\n').filter((l) => /^(log|manual|work|old)=/.test(l));
+    assert.deepStrictEqual(block, [
+      `log=${path.join(world.home, 'Library', 'Logs', 'claude-daily.log')}`, 'manual=1',
+      `work=${path.join(world.home, 'Library', 'Caches', 'claude-daily')}`, 'old=unset',
+    ], `the script's block: ${logText}`);
+    cleanup(world.root);
+  });
+
   test('a script that writes the log itself and prints lands in the order it happened', { skip: NO_APPEND_OUTPUT }, () => {
     const world = mkWorld();
     const logFile = '"$HOME/Library/Logs/claude-daily.log"';
@@ -147,6 +179,23 @@ describe('jobs/morning (local): the morning.d folder', () => {
     assert.deepStrictEqual(ran(order), ['20-b.sh'], 'only the executable one ran');
     const named = allLines(world, res).filter((l) => l.includes('10-a.sh'));
     assert.strictEqual(named.length, 0, `no line names the skipped file: ${named.join('\n')}`);
+    cleanup(world.root);
+  });
+
+  test('a folder the morning may not read crashes it with its stack on stderr: a throw that is no refused time variable is never tidied away', {
+    skip: skipWithoutModes('an unreadable folder does not stop the read'),
+  }, () => {
+    const world = mkWorld();
+    const folder = path.join(world.workflowHome, 'morning.d');
+    fs.mkdirSync(folder);
+    fs.chmodSync(folder, 0o000);
+    try {
+      const res = runJob(world);
+      assert.notStrictEqual(res.status, 0, `a crash is no clean morning: ${world.log()}`);
+      assert.match(res.stderr, /EACCES[^]*^ +at /m, `the error with its stack, got: ${res.stderr}`);
+    } finally {
+      fs.chmodSync(folder, 0o755);
+    }
     cleanup(world.root);
   });
 

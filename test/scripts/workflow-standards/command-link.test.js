@@ -30,8 +30,8 @@ const mkMachine = ({ localBin = true } = {}) => {
 const machineEnv = (machine) => nodeHomeEnv(machine.home, {
   ...process.env,
   PATH: joinPath(SYSTEM_PATH, NODE_DIR),
-  WORKFLOW_HOME: path.join(machine.root, 'workflow-home'),
-  WORKFLOW_CLAUDE_HOME: machine.claude,
+  WORKKIT_USER_DIR: path.join(machine.root, 'workflow-home'),
+  WORKKIT_CLAUDE_HOME: machine.claude,
 });
 
 // The mode as a cloud bootstrap runs it: from a folder that is no git repo,
@@ -92,6 +92,18 @@ describe('standards.js: --command-link', () => {
   });
 });
 
+describe('standards.js --command-link: a time variable outside the rule', () => {
+  test('WORKKIT_PAGES_TIMEOUT=abc: the refusal line alone on stderr, no stack, exit 1, no link made', () => {
+    const machine = mkMachine();
+    const { code, out, err } = runCommandLink(machine, { WORKKIT_PAGES_TIMEOUT: 'abc' });
+    assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
+    assert.strictEqual(out, '', 'nothing on stdout');
+    assert.match(err, /^.*WORKKIT_PAGES_TIMEOUT must be a positive whole number of milliseconds, got abc\n$/, 'the one line');
+    assert.strictEqual(fs.existsSync(machine.link), false, 'no link made');
+    cleanup(machine.root);
+  });
+});
+
 describe('standards.js --command-link: a HOME no cygpath can read', () => {
   // The mode reads HOME through kitOf before any repo or git. PATH is node's
   // folder alone: Git's usr/bin, where cygpath lives, is left off.
@@ -109,22 +121,22 @@ describe('standards.js --command-link: a HOME no cygpath can read', () => {
   });
 });
 
-describe('standards.js: a WORKFLOW_HOME no cygpath can read', () => {
+describe('standards.js: a WORKKIT_USER_DIR no cygpath can read', () => {
   // --engine-link builds the heal's run, whose machine folder is user-dir.js's
   // read, before any repo. PATH is node's folder alone, so no cygpath starts.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack', {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack', {
     skip: !IS_WINDOWS && 'off Windows a machine folder is never handed to cygpath',
   }, () => {
     const machine = mkMachine();
     const folder = shellPath(path.join(machine.root, 'workflow-home'));
     const cwd = mkTmp('wf-std-');
-    const res = heal(['--engine-link'], { ...machineEnv(machine), WORKFLOW_HOME: folder, PATH: NODE_DIR }, { cwd });
+    const res = heal(['--engine-link'], { ...machineEnv(machine), WORKKIT_USER_DIR: folder, PATH: NODE_DIR }, { cwd });
     cleanup(cwd);
     const out = res.stdout || '';
     const err = res.stderr || '';
     assert.strictEqual(res.status, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(out, '', 'nothing on stdout');
-    assert.strictEqual(err, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(err, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(err, /^ {4}at /m, `no stack line, got: ${err}`);
     cleanup(machine.root);
   });

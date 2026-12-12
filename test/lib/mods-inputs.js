@@ -114,11 +114,12 @@ const ORDER_WORDS = WORDS.slice(0, 5);
 const counts = (given = {}) => Object.fromEntries(WORDS.map((w) => [w, given[w] ?? 0]));
 
 /**
- * The reader's answer, and the counts, noes, repos and approval of what wordsIn resolves: `given` the counts, `noes`
- * the words said no to, `repos` the repo names granted, `approved` whether the agent's pending asks were approved.
+ * The reader's answer, and the counts, noes, repos and answers of what wordsIn resolves: `given` the counts, `noes`
+ * the words said no to, `repos` the repo names granted, `approved` the repos pass's ask lines he said yes to, and
+ * `refused` the ask and grant lines he said no to or took back.
  */
-const said = (given = {}, noes = [], repos = [], approved = false) => ({
-  counts: counts(given), noes, repos, approved,
+const said = (given = {}, noes = [], repos = [], approved = [], refused = []) => ({
+  counts: counts(given), noes, repos, approved, refused,
 });
 
 // The machine folder and session of `passFacts`. Its first folder is longer than one letter:
@@ -155,7 +156,7 @@ const passFacts = ({ sessionId = PASS_SID, text = '', writeFails = false } = {})
       return changed;
     },
   };
-  const env = { HOME: PASS_USER, WORKFLOW_HOME: PASS_HOME, ...(sessionId === null ? {} : { CLAUDE_CODE_SESSION_ID: sessionId }) };
+  const env = { HOME: PASS_USER, WORKKIT_USER_DIR: PASS_HOME, ...(sessionId === null ? {} : { CLAUDE_CODE_SESSION_ID: sessionId }) };
   return { facts: mods('facts').bashFacts(io, env, { cwd: '/w/repo' }), edits };
 };
 
@@ -172,7 +173,7 @@ const chainFacts = (kind, text) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   }
-  const env = nodeHomeEnv(root, { PATH: process.env.PATH, WORKFLOW_HOME: home, CLAUDE_CODE_SESSION_ID: 's-1' });
+  const env = nodeHomeEnv(root, { PATH: process.env.PATH, WORKKIT_USER_DIR: home, CLAUDE_CODE_SESSION_ID: 's-1' });
   return { facts: mods('facts').bashFacts(ioIn(env), env, { cwd: root }), file, root };
 };
 

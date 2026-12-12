@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const { spawnSync } = require('../lib/platform');
 const { KIT, mkShipWorld, dirty } = require('../lib/ship-world');
@@ -19,7 +19,7 @@ const DEPLOY = { deploy: 'node mark.js deploy' };
 /** `node workflow/ship/next.js` from `cwd`, the world's repo root unless given: its exit code, stdout and stderr. */
 const nextOf = (w, cwd = w.repo) => {
   const res = spawnSync(process.execPath, [NEXT], {
-    cwd, env: w.env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd, env: w.env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `next.js finished (no timeout, no signal): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };

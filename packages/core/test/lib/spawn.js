@@ -1,15 +1,16 @@
 /**
  * Process management for a suite: a child run to its end under the spawn
- * deadline, a child started and watched (its streams, its exit, a watchdog at
- * the deadline), and the end of the process group a child leads.
+ * timeout, a child started and watched (its streams, its exit, a watchdog at
+ * the timeout), and the end of the process group a child leads.
  */
 
 import path from 'node:path';
 import { inspect } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SPAWN_DEADLINE, PIPE_GRACE_MS } from './process.js';
+import { SPAWN_TIMEOUT, PIPE_GRACE_MS } from './process.js';
 import { kitModule } from './kit-module.js';
 import { groupEnded, groupMembers, survivedText } from './proc-state.js';
+import { checkOptions } from './options.js';
 
 // The kit's program starter: on Windows every argument goes quoted and verbatim.
 const { spawn, spawnSync } = kitModule('run');
@@ -26,6 +27,10 @@ const KILL_GRACE = 10000;
 
 // How often a rung's wait looks whether the target has ended.
 const RUNG_POLL = 100;
+
+// The options `run` and `start` take; any other key throws (lib/options.js).
+const RUN_OPTIONS = ['cwd', 'env', 'input', 'timeout'];
+const START_OPTIONS = ['cwd', 'env', 'input', 'stdin', 'timeout', 'detached'];
 
 /**
  * Send <signal> to <target> (a pid, or a group as -pid).
@@ -114,7 +119,7 @@ export const endTree = (pid, signal = 'SIGTERM', { platform = process.platform, 
   if (platform === 'win32') {
     if (!systemRoot) throw new Error('endTree: SystemRoot is not set, so taskkill cannot be found');
     const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe');
-    const ended = run(taskkill, ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', timeout: SPAWN_DEADLINE });
+    const ended = run(taskkill, ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', timeout: SPAWN_TIMEOUT });
     if (ended.error) throw new Error(`endTree: taskkill could not run (${ended.error.message})`);
     return;
   }
@@ -138,16 +143,18 @@ export const endGroup = async (pid) => {
 };
 
 /**
- * Run <cmd> to its end under <deadline>, every stream piped; the deadline KILLs,
- * so a child that traps TERM cannot outlast it.
+ * Run <cmd> to its end under <timeout> ms, every stream piped; the timeout KILLs,
+ * so a child that traps TERM cannot outlast it. An option off the list throws.
  * @param {string} cmd
  * @param {string[]} args
- * @param {{cwd?: string, env?: object, input?: string, deadline?: number}} [opts]
+ * @param {{cwd?: string, env?: object, input?: string, timeout?: number}} [opts]
  * @returns {{status: ?number, signal: ?string, stdout: string, stderr: string, output: string, timedOut: boolean}}
  */
-export const run = (cmd, args, { cwd, env, input, deadline = SPAWN_DEADLINE } = {}) => {
+export const run = (cmd, args, opts = {}) => {
+  checkOptions('run', opts, RUN_OPTIONS);
+  const { cwd, env, input, timeout = SPAWN_TIMEOUT } = opts;
   const result = spawnSync(cmd, args, {
-    cwd, env, input, timeout: deadline, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe', windowsHide: true,
+    cwd, env, input, timeout, killSignal: 'SIGKILL', encoding: 'utf8', stdio: 'pipe', windowsHide: true,
   });
   const timedOut = result.error?.code === 'ETIMEDOUT';
   if (result.error && !timedOut) throw result.error;
@@ -164,17 +171,21 @@ export const run = (cmd, args, { cwd, env, input, deadline = SPAWN_DEADLINE } = 
 
 /**
  * Start <cmd> without waiting, stdout and stderr piped. `done` resolves at the child's exit once its streams close, PIPE_GRACE_MS
- * later at most. A watchdog at <deadline> marks `timedOut` and calls `end()`, whose rejection rejects `done`. `end(signal)`
+ * later at most. A watchdog at <timeout> ms marks `timedOut` and calls `end()`, whose rejection rejects `done`. `end(signal)`
  * climbs the ladder from that rung while the target lives: a detached child's group, else the child alone; on Windows one
  * `taskkill` tree end, which misses a grandchild once a detached leader exits. A signal off the ladder rejects, a refused or
  * surviving rung as `endGroup` throws; a child never spawned ends at once, `done` rejecting with the error. Stdin is ignored;
  * `input` is written, then closed; `stdin: 'open'` leaves it open after any `input`, the caller's to end through `child.stdin`.
  * @param {string} cmd
  * @param {string[]} args
- * @param {{cwd?: string, env?: object, input?: string, stdin?: 'open', deadline?: number, detached?: boolean}} [opts]
+ * @param {{cwd?: string, env?: object, input?: string, stdin?: 'open', timeout?: number, detached?: boolean}} [opts]
  * @returns {{child: object, pid: number, output: Function, stdout: Function, stderr: Function, done: Promise, end: Function}}
  */
-export const start = (cmd, args, { cwd, env, input, stdin, deadline = SPAWN_DEADLINE, detached = false } = {}) => {
+export const start = (cmd, args, opts = {}) => {
+  checkOptions('start', opts, START_OPTIONS);
+  const {
+    cwd, env, input, stdin, timeout = SPAWN_TIMEOUT, detached = false,
+  } = opts;
   if (stdin !== undefined && stdin !== 'open') throw new Error(`start: stdin must be 'open', got ${inspect(stdin)}`);
   const open = stdin === 'open';
   const piped = open || input !== undefined;
@@ -246,7 +257,7 @@ export const start = (cmd, args, { cwd, env, input, stdin, deadline = SPAWN_DEAD
     timedOut = true;
     // No caller awaits the watchdog's end, so its rejection fails `done` instead.
     end().catch(failDone);
-  }, deadline);
+  }, timeout);
   watchdog.unref();
 
   return {

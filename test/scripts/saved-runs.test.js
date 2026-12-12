@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, start, pidIn, mkTmp, SPAWN_DEADLINE,
+  describe, test, run, start, pidIn, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   BASH, NO_RC, IS_WINDOWS, joinPath, jsPath,
@@ -26,12 +26,12 @@ const { LONG_CHECK, mkWorld, workkit } = require('../lib/supervise-world');
 
 const PKG = `${JSON.stringify({ name: 'fixture', private: true, scripts: { test: 'node probe.js' } })}\n`;
 
-// Prints probe-ran; PROBE_MODE=busy then works in silence, so the run asks for a look,
-// and PROBE_MODE=wait waits idle, each until PROBE_GO exists, then prints probe-end.
+// Prints probe-ran; WORKKIT_CASE_PROBE_MODE=busy then works in silence, so the run asks for a look,
+// and WORKKIT_CASE_PROBE_MODE=wait waits idle, each until WORKKIT_CASE_PROBE_GO exists, then prints probe-end.
 const PROBE = [
   "const fs = require('fs');",
   "console.log('probe-ran');",
-  'const { PROBE_MODE: mode, PROBE_GO: go, PROBE_PID: pidFile } = process.env;',
+  'const { WORKKIT_CASE_PROBE_MODE: mode, WORKKIT_CASE_PROBE_GO: go, WORKKIT_CASE_PROBE_PID: pidFile } = process.env;',
   'if (pidFile) fs.writeFileSync(pidFile, String(process.pid));',
   "const end = () => { console.log('probe-end'); process.exit(0); };",
   "if (mode === 'busy') { for (;;) if (fs.existsSync(go)) end(); }",
@@ -97,7 +97,7 @@ const mkRunWorld = ({
   const wired = wiredNpmEnv(w);
   const env = core ? { ...wired, PATH: joinPath(coreBin(), wired.PATH) } : wired;
   const probe = (mode) => ({
-    ...env, PROBE_MODE: mode, PROBE_GO: path.join(w.out, 'go'), PROBE_PID: path.join(w.out, 'probe.pid'),
+    ...env, WORKKIT_CASE_PROBE_MODE: mode, WORKKIT_CASE_PROBE_GO: path.join(w.out, 'go'), WORKKIT_CASE_PROBE_PID: path.join(w.out, 'probe.pid'),
   });
   return {
     ...w, env, probe, go: path.join(w.out, 'go'), pidFile: path.join(w.out, 'probe.pid'), logs: path.join(w.repo, '.workkit', 'logs'),
@@ -137,17 +137,17 @@ const looked = (w) => {
 };
 
 /**
- * An npm test started with PROBE_MODE=wait, its call's script shell sent INT once the
+ * An npm test started with WORKKIT_CASE_PROBE_MODE=wait, its call's script shell sent INT once the
  * probe runs: the call's code, and its output; <t> the case's context.
  */
 const interrupted = async (t, w, args) => {
   const call = npmStart(w, args, w.probe('wait'));
   try {
-    await t.waitFor(() => assert.ok(pidIn(w.pidFile) > 0, `the probe never ran; npm said: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(pidIn(w.pidFile) > 0, `the probe never ran; npm said: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
     let wrapper = 0;
-    await t.waitFor(() => assert.ok((wrapper = childPid(call.pid, 'script-shell')) > 0, `npm showed no script-shell child; npm said: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok((wrapper = childPid(call.pid, 'script-shell')) > 0, `npm showed no script-shell child; npm said: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
     process.kill(wrapper, 'SIGINT');
-    await t.waitFor(() => assert.ok(ended(call.child), `npm never ended after the INT; npm said: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(ended(call.child), `npm never ended after the INT; npm said: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
     return { code: call.child.exitCode, output: call.output() };
   } finally {
     reap(pidIn(w.pidFile));
@@ -233,7 +233,7 @@ describe('saved test runs', { skip: skipWithoutWrapper() }, () => {
       fs.writeFileSync(w.go, '');
       const { lock } = slotOf(w, pid);
       const done = path.join(lock, 'done');
-      await t.waitFor(() => assert.ok(fs.existsSync(done), `the run never ended: no done file in ${lock}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(done), `the run never ended: no done file in ${lock}`), { timeout: SPAWN_TIMEOUT });
       const then = new Date(Date.now() - 2 * DAY);
       fs.utimesSync(done, then, then);
       const res = npmTest(w, ['--', 'only/two.test.js']);

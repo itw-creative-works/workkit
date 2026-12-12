@@ -89,7 +89,7 @@ describe('commit-gate: check 3 stands down out loud', () => {
     assert.ok(lines[0].startsWith('commit-gate: check 3 stood down: the CHANGELOG linter did not start (') && lines[0].endsWith(')'), `naming the linter and why, got: ${lines[0]}`);
 
     const absent = entryStaged();
-    const skipped = await gateOn(absent.repo, { ...absent.env, WORKFLOW_DIR: mkTmp('cg-no-engine-') });
+    const skipped = await gateOn(absent.repo, { ...absent.env, WORKKIT_ENGINE_DIR: mkTmp('cg-no-engine-') });
     assert.strictEqual(skipped.deny, null, 'no linter there is no deny');
     assert.strictEqual(stoodDown(skipped).length, 0, `and no stand-down line, got: ${skipped.context}`);
   });

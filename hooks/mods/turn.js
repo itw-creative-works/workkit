@@ -1,8 +1,9 @@
 /**
  * hooks/mods/turn.js: the turn that just ended, read off the session's
  * transcript: every entry after the last owner prompt, which manager:close-guard
- * reads; the one test of whether a stop already continued the turn (the Stop
- * hooks and safety:background-guard's two stops); and the stop's notes, which
+ * reads, and the agent's words in it, which the owner-word reader judges a bare
+ * yes by (agentWords); the one test of whether a stop already continued the turn
+ * (the Stop hooks and safety:background-guard's two stops); and the stop's notes, which
  * the Stop holds under STOP_NOTES and the next prompt carries (stopNotesContext).
  */
 
@@ -47,4 +48,22 @@ const isOwnerPrompt = (message, isSystem) => message.role === 'user'
 export function turnMessages(messages, isSystem = isSystemPrompt) {
   const start = messages.findLastIndex((message) => isOwnerPrompt(message, isSystem));
   return start === -1 ? [] : messages.slice(start + 1);
+}
+
+// The most of the agent's words agentWords answers, in characters.
+const AGENT_WORDS_MAX = 8000;
+
+/**
+ * What the agent said since the owner's previous message: the text of its rows there, joined by
+ * newlines, the last AGENT_WORDS_MAX characters of it. A last row that is the message being read is
+ * left out; any other owner prompt there is his previous message, which the agent has not answered.
+ * @param {object[]} messages the transcript, the session's SessionMessage rows
+ * @param {string} prompt the message being read
+ * @returns {string} '' when it said nothing, or no owner prompt is in view
+ */
+export function agentWords(messages, prompt) {
+  const last = messages.at(-1);
+  const before = last && isOwnerPrompt(last, isSystemPrompt) && last.text === prompt ? messages.slice(0, -1) : messages;
+  const texts = turnMessages(before).filter((message) => message.role === 'assistant' && message.text).map((message) => message.text);
+  return texts.join('\n').slice(-AGENT_WORDS_MAX);
 }

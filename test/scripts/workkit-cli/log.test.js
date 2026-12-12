@@ -1,11 +1,11 @@
 // Tests for workflow/workkit.js: `workkit log`, which prints the tail of the
-// hook log in the workkit home (WORKFLOW_HOME/hooks.log).
+// hook log in the workkit home (WORKKIT_USER_DIR/hooks.log).
 // The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, start, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, start, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { IS_WINDOWS } = require('../../lib/platform');
 const {
   CLI, cleanup, mkWorld, runCli,
@@ -62,10 +62,10 @@ describe('workkit log', () => {
     let ended = false;
     follow.child.on('exit', () => { ended = true; });
     try {
-      await t.waitFor(() => assert.ok(said().includes(lines[2]), `the existing tail printed first, got: ${said()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(said().includes(lines[2]), `the existing tail printed first, got: ${said()}`), { timeout: SPAWN_TIMEOUT });
       const appended = '2026-10-18T00:01:00Z\tdocs:checkpoint\tUserPromptSubmit\ts1\t/repo\tappended';
       fs.appendFileSync(logFile, `${appended}\n`);
-      await t.waitFor(() => assert.ok(said().includes(appended), `the appended line printed, got: ${said()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(said().includes(appended), `the appended line printed, got: ${said()}`), { timeout: SPAWN_TIMEOUT });
       assert.ok(!ended, `and the command was still following when it did: ${said()}`);
     } finally {
       await follow.end('SIGKILL');
@@ -77,11 +77,11 @@ describe('workkit log', () => {
     const { world, lines } = withLog(3);
     const follow = startFollow(world);
     try {
-      await t.waitFor(() => assert.ok(follow.output().includes(lines[2]), `it is following, got: ${follow.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(follow.output().includes(lines[2]), `it is following, got: ${follow.output()}`), { timeout: SPAWN_TIMEOUT });
       // The whole group, as a terminal's Ctrl-C reaches it; never the end ladder, whose TERM would end it too.
       process.kill(-follow.pid, 'SIGINT');
       const res = await follow.done;
-      assert.ok(!res.timedOut, `it ended on the INT, not at the deadline, got: ${follow.output()}`);
+      assert.ok(!res.timedOut, `it ended on the INT, not at the timeout, got: ${follow.output()}`);
       assert.strictEqual(res.status, 130, `the follow catches the INT and ends 130, got status ${res.status}, signal ${res.signal}`);
     } finally {
       await follow.end('SIGKILL');

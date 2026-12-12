@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, run, SPAWN_DEADLINE,
+  describe, test, run, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, NO_RC, shellPath, which, joinPath, stubToolJs, handOverJs, linkTool, spawnBash, NODE_DIR, SYSTEM_PATH,
@@ -63,11 +63,11 @@ const nodeAt = (dir, log, older) => path.join(recordingNode(dir, { log, older })
 /** The starts in <log> that ran workflow/script-shell.js. */
 const shellStarts = (log) => readArgv(log).filter((argv) => argv.some((a) => path.basename(a) === 'script-shell.js'));
 
-// The test script of the replay cases: it writes its env to $WK_DUMP, prints a
-// token npm's echo never holds, and exits $WK_CODE (0 unless set); arguments
+// The test script of the replay cases: it writes its env to $WORKKIT_CASE_DUMP, prints a
+// token npm's echo never holds, and exits $WORKKIT_CASE_CODE (0 unless set); arguments
 // npm appends land on the last node, which ignores them.
-const DUMP_JS = "require('fs').writeFileSync(process.env.WK_DUMP, JSON.stringify(process.env));\n";
-const DUMPING = 'node dump.js && echo ran-$((1+1)) && node -e "process.exit(Number(process.env.WK_CODE || 0))"';
+const DUMP_JS = "require('fs').writeFileSync(process.env.WORKKIT_CASE_DUMP, JSON.stringify(process.env));\n";
+const DUMPING = 'node dump.js && echo ran-$((1+1)) && node -e "process.exit(Number(process.env.WORKKIT_CASE_CODE || 0))"';
 
 /**
  * The env and the command line npm hands its script shell for `npm <args>`
@@ -77,7 +77,7 @@ const DUMPING = 'node dump.js && echo ran-$((1+1)) && node -e "process.exit(Numb
  */
 const npmCall = (world, repo, extra, args = ['test']) => {
   const dump = path.join(world.root, `npm-env-${path.basename(repo)}.json`);
-  const res = npm(world, repo, args, 'sh', { ...extra, WK_DUMP: dump });
+  const res = npm(world, repo, args, 'sh', { ...extra, WORKKIT_CASE_DUMP: dump });
   assert.strictEqual(res.code, 0, `the plain run read npm's env, got: ${res.out} ${res.err}`);
   return JSON.parse(fs.readFileSync(dump, 'utf8'));
 };
@@ -88,7 +88,7 @@ const npmCall = (world, repo, extra, args = ['test']) => {
  */
 const asNpm = (repo, call, over = {}, args = '') => {
   const res = spawnBash([...NO_RC, shellPath(path.join(ROOT, 'workflow', 'script-shell.sh')), '-c', `${call.npm_lifecycle_script}${args}`], {
-    cwd: repo, env: { ...call, ...over }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd: repo, env: { ...call, ...over }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `the wrapper finished: ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
@@ -105,7 +105,7 @@ const WRAPPER_PARTS = ['workflow', 'hooks', 'defaults/settings.json'];
 
 // The wrapper and what it reaches, copied in the kit's layout to <world.root>/kit
 // so a case may rewrite it, its workflow/ linked as <world.root>/claude/workkit.
-// On Windows the exe reaches it through WORKFLOW_CLAUDE_HOME (native, as mkWorld
+// On Windows the exe reaches it through WORKKIT_CLAUDE_HOME (native, as mkWorld
 // passes it); `file` is the copy in node's spelling.
 const mkWrapperCopy = (world) => {
   const claude = path.join(world.root, 'claude');
@@ -117,7 +117,7 @@ const mkWrapperCopy = (world) => {
   fs.symlinkSync(path.join(kit, 'workflow'), path.join(claude, 'workkit'), 'junction');
   const file = path.join(kit, 'workflow', 'script-shell.sh');
   return IS_WINDOWS
-    ? { shell: world.wrapper, env: { WORKFLOW_CLAUDE_HOME: claude }, file }
+    ? { shell: world.wrapper, env: { WORKKIT_CLAUDE_HOME: claude }, file }
     : { shell: shellPath(file), env: {}, file };
 };
 
@@ -181,8 +181,8 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         '  process.exitCode = 1;',
         `} else {\n${handOverJs(which('git'))}\n}`,
       ].join('\n'));
-      const repo = mkRepo({ scripts: { test: ': > "$WK_FLAG"' } });
-      const res = npm(world, repo, ['test'], world.wrapper, { PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH), WK_FLAG: shellPath(flag) });
+      const repo = mkRepo({ scripts: { test: ': > "$WORKKIT_CASE_FLAG"' } });
+      const res = npm(world, repo, ['test'], world.wrapper, { PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH), WORKKIT_CASE_FLAG: shellPath(flag) });
       assert.ok(fs.existsSync(flag), 'the suite ran and left its flag');
       assert.strictEqual(res.code, 1, `a green run with no hash is not green, got: ${res.code} ${res.out} ${res.err}`);
       assert.ok(res.out.includes('script-shell: the suite passed, but the tree of ')
@@ -238,7 +238,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         for (const [shape, args, env] of shapes) {
           const label = `${kind}, ${shape}`;
           for (const code of ['0', '3']) {
-            const res = asNpm(repo, call, { npm_node_execpath: older, WK_CODE: code, ...env }, args);
+            const res = asNpm(repo, call, { npm_node_execpath: older, WORKKIT_CASE_CODE: code, ...env }, args);
             const said = linesOfBoth(res);
             assert.strictEqual(res.code, Number(code), `${label}, exit ${code}: the script's own code, got: ${res.out} ${res.err}`);
             assert.strictEqual(said.filter((line) => line === 'ran-2').length, 1, `${label}, exit ${code}: the script ran once, got: ${res.out} ${res.err}`);
@@ -256,11 +256,11 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const older = nodeAt(path.join(world.root, 'older-node'), path.join(world.root, 'older.log'), '20.15.1');
       const FLOOR = 'workkit: this Node is v20.15.1; the kit needs 22.22 or newer';
-      const prepare = `node dump.js && echo ran-$((1+1)) && ${HUSKY} && node -e "process.exit(Number(process.env.WK_CODE || 0))"`;
+      const prepare = `node dump.js && echo ran-$((1+1)) && ${HUSKY} && node -e "process.exit(Number(process.env.WORKKIT_CASE_CODE || 0))"`;
       const repo = mkRepo({ scripts: { prepare } }, { 'dump.js': DUMP_JS, '.workkit/settings.json': OPT_IN });
       const call = npmCall(world, repo, {}, ['run', 'prepare']);
       git(repo, 'config', '--local', '--unset', 'core.hooksPath');
-      const res = asNpm(repo, call, { npm_node_execpath: older, WK_CODE: '3' });
+      const res = asNpm(repo, call, { npm_node_execpath: older, WORKKIT_CASE_CODE: '3' });
       const said = linesOfBoth(res);
       assert.strictEqual(res.code, 3, `the script's own code, got: ${res.out} ${res.err}`);
       assert.strictEqual(said.filter((line) => line === 'ran-2').length, 1, `the script ran once, got: ${res.out} ${res.err}`);
@@ -275,10 +275,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const kit = mkWrapperCopy(world);
       const repo = mkRepo({ scripts: {
-        test: 'c=$(cat "$WK_COPY"); printf \'# a line added while the suite ran\\n%s\\n\' "$c" > "$WK_COPY"; echo rewrote',
+        test: 'c=$(cat "$WORKKIT_CASE_COPY"); printf \'# a line added while the suite ran\\n%s\\n\' "$c" > "$WORKKIT_CASE_COPY"; echo rewrote',
       } });
       const tree = treeHash(repo);
-      const res = npm(world, repo, ['test'], kit.shell, { ...kit.env, WK_COPY: shellPath(kit.file) });
+      const res = npm(world, repo, ['test'], kit.shell, { ...kit.env, WORKKIT_CASE_COPY: shellPath(kit.file) });
       assert.strictEqual(res.code, 0, `exit 0, got: ${res.code} ${res.err}`);
       assert.ok(res.out.includes('rewrote'), `the suite ran to its end, got: ${res.out}`);
       assert.strictEqual(fs.readFileSync(kit.file, 'utf8').split('\n')[0], '# a line added while the suite ran', 'the wrapper on disk was rewritten while it ran');
@@ -570,7 +570,7 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
         env: {
           ...world.env,
           PATH: bin,
-          WORKFLOW_HOME: world.workflowHome,
+          WORKKIT_USER_DIR: world.workflowHome,
           WORKKIT_SUPERVISED: '1',
           npm_package_json: path.join(pkg, 'package.json'),
           npm_lifecycle_script: 'exit 0',
@@ -639,9 +639,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     test('an opted-in repo whose hooks are already ours: the install prints nothing of ours and the hooks stay ours', () => {
       const world = mkWorld();
       const mark = path.join(world.root, 'prepared');
-      const repo = repoWith({ prepare: 'echo prepared > "$WK_MARK"' });
+      const repo = repoWith({ prepare: 'echo prepared > "$WORKKIT_CASE_MARK"' });
       git(repo, 'config', 'core.hooksPath', KIT_HOOKS);
-      const res = install(world, repo, { WK_MARK: shellPath(mark) });
+      const res = install(world, repo, { WORKKIT_CASE_MARK: shellPath(mark) });
       assert.strictEqual(res.code, 0, `npm install exits 0, got: ${res.out}${res.err}`);
       assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'prepared\n', 'the prepare script ran');
       assert.deepStrictEqual(kitLines(`${res.out}\n${res.err}`), [], `no line of ours, got: ${res.out} ${res.err}`);
@@ -652,10 +652,10 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     test('a repo with no .workkit/settings.json: the install runs its prepare and starts no node', () => {
       const world = mkWorld();
       const mark = path.join(world.root, 'prepared');
-      const repo = repoWith({ prepare: 'echo prepared > "$WK_MARK"' }, null);
+      const repo = repoWith({ prepare: 'echo prepared > "$WORKKIT_CASE_MARK"' }, null);
       const starts = path.join(world.root, 'node-starts.log');
       const PATH = joinPath(npmOnOwnNode(world), recordingNode(path.join(world.root, 'stand-in'), { log: starts }), SYSTEM_PATH);
-      const res = install(world, repo, { PATH, WK_MARK: shellPath(mark) });
+      const res = install(world, repo, { PATH, WORKKIT_CASE_MARK: shellPath(mark) });
       assert.strictEqual(res.code, 0, `npm install exits 0, got: ${res.out}${res.err}`);
       assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'prepared\n', 'the prepare script ran');
       assert.deepStrictEqual(readArgv(starts), [], 'no node was started');
@@ -693,9 +693,9 @@ describe('script-shell', { skip: skipWithoutWrapper() }, () => {
     test('npm run build in an opted-in repo: the script runs, core.hooksPath untouched', () => {
       const world = mkWorld();
       const mark = path.join(world.root, 'built');
-      const repo = repoWith({ build: 'echo built > "$WK_MARK"' });
+      const repo = repoWith({ build: 'echo built > "$WORKKIT_CASE_MARK"' });
       git(repo, 'config', 'core.hooksPath', '.husky/_');
-      const res = npm(world, repo, ['run', 'build'], world.wrapper, { WK_MARK: shellPath(mark) });
+      const res = npm(world, repo, ['run', 'build'], world.wrapper, { WORKKIT_CASE_MARK: shellPath(mark) });
       assert.strictEqual(res.code, 0, `npm run build exits 0, got: ${res.err}`);
       assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'built\n', 'the build script ran');
       assert.strictEqual(hooksPathOf(repo), '.husky/_', 'a script outside install time re-points nothing');

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   jsPath, spawnSync, which, stubToolJs,
@@ -36,7 +36,7 @@ const runMint = (root, { child, send = '' }) => {
   const resultFile = path.join(root, 'result.txt');
   const harness = path.join(root, 'harness.exp');
   fs.writeFileSync(harness, [
-    `set timeout ${SPAWN_DEADLINE / 1000}`,
+    `set timeout ${SPAWN_TIMEOUT / 1000}`,
     `set log [open ${JSON.stringify(resultFile)} w]`,
     `spawn {${process.execPath}} {${driver}}`,
     'expect {',
@@ -52,7 +52,7 @@ const runMint = (root, { child, send = '' }) => {
     'catch {close}',
     'catch {wait}',
   ].join('\n'));
-  const res = spawnSync('expect', [harness], { cwd: root, encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  const res = spawnSync('expect', [harness], { cwd: root, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   return {
     status: res.status,
     result: fs.existsSync(resultFile) ? fs.readFileSync(resultFile, 'utf8').trim() : '',

@@ -36,7 +36,7 @@ const mkWorld = () => {
   seed(dir);
   fs.mkdirSync(path.join(dir, 'home'));
   const repo = path.join(dir, 'repo');
-  const env = homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH, WORKFLOW_HOME: path.join(dir, 'home', '.workkit') });
+  const env = homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH, WORKKIT_USER_DIR: path.join(dir, 'home', '.workkit') });
   const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
   return { dir, repo: slashed(repo), root, env };
 };
@@ -121,7 +121,7 @@ describe('workkit-guard: a Write in a real repo', () => {
 
   test('a repo whose .workkit is the machine folder: a new entry there is passed', async () => {
     const w = mkWorld();
-    const env = { ...w.env, WORKFLOW_HOME: `${w.root}/.workkit` };
+    const env = { ...w.env, WORKKIT_USER_DIR: `${w.root}/.workkit` };
     await passed(`${w.repo}/.workkit/hooks.log`, env);
   });
 });

@@ -45,7 +45,7 @@ describe('workkit.cmd: the Windows command file', () => {
     assert.strictEqual(fs.readFileSync(cmd, 'utf8'), lineFor(world.claudeHome), 'its text as it was');
 
     const other = path.join(world.root, 'other-claude');
-    const moved = machineLinks(world, { kit: { platform: 'win32' }, env: { WORKFLOW_CLAUDE_HOME: other } });
+    const moved = machineLinks(world, { kit: { platform: 'win32' }, env: { WORKKIT_CLAUDE_HOME: other } });
     assert.strictEqual(moved.code, 0, `exit 0, got: ${moved.said}`);
     assert.strictEqual(fs.readFileSync(cmd, 'utf8'), lineFor(other), `another engine address rewrites it, got: ${moved.said}`);
     cleanup(world.root);

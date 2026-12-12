@@ -143,10 +143,10 @@ if [[ -n "$VERB" ]] && ! in_list "$VERB" "${JUDGED[@]}" && ! in_list "$VERB" "${
 fi
 [[ "$NAMES_JUDGED" -eq 1 ]] || exec "$GIT" "$@"
 
-# The cheap filter: outside a Claude session, under HOOK_DISABLE=1, or in a repo
+# The cheap filter: outside a Claude session, under WORKKIT_HOOKS_OFF=1, or in a repo
 # with no settings file, nothing is judged; the judge applies the session rule
 # to the rest.
-[[ "${CLAUDECODE:-}" == 1 && "${HOOK_DISABLE:-}" != 1 ]] || exec "$GIT" "$@"
+[[ "${CLAUDECODE:-}" == 1 && "${WORKKIT_HOOKS_OFF:-}" != 1 ]] || exec "$GIT" "$@"
 ROOT="$("$GIT" ${GLOBALS[@]+"${GLOBALS[@]}"} ${OPTS[@]+"${OPTS[@]}"} rev-parse --show-toplevel 2>/dev/null)" || exec "$GIT" "$@"
 [[ -e "$ROOT/.workkit/settings.json" ]] || exec "$GIT" "$@"
 

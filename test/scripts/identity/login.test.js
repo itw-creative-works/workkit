@@ -7,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, before, after, SPAWN_DEADLINE, mkTmp, waitTimedOut,
+  describe, test, before, after, SPAWN_TIMEOUT, mkTmp, waitTimedOut,
 } = require('../../lib/harness');
 const {
   IS_WINDOWS, stubToolJs, pathWith,
@@ -65,17 +65,17 @@ const fakeFlow = (polls) => {
 
 /** Run `node login.js <args>` with `home` its scratch home, `extra` added to the env. */
 const command = (home, args, extra = {}) => spawnSync(process.execPath, [MODULE, ...args],
-  { env: scratchEnv(home, extra), encoding: 'utf8', timeout: SPAWN_DEADLINE });
+  { env: scratchEnv(home, extra), encoding: 'utf8', timeout: SPAWN_TIMEOUT });
 
 // loginFile() resolves under ~/.workkit; this process's home is a scratch one.
 const home = mkTmp('wk-login-home-');
 const loginPath = path.join(home, '.workkit', 'identity', 'login.json');
 let restoreEnv;
 before(() => {
-  restoreEnv = savedEnv(['HOME', 'USERPROFILE', 'WORKFLOW_HOME', 'GITHUB_SERVER_URL', 'GITHUB_API_URL']);
+  restoreEnv = savedEnv(['HOME', 'USERPROFILE', 'WORKKIT_USER_DIR', 'GITHUB_SERVER_URL', 'GITHUB_API_URL']);
   process.env.HOME = home;
   process.env.USERPROFILE = home;
-  delete process.env.WORKFLOW_HOME;
+  delete process.env.WORKKIT_USER_DIR;
   delete process.env.GITHUB_SERVER_URL;
   delete process.env.GITHUB_API_URL;
 });
@@ -196,7 +196,7 @@ describe('identity/login: the browser opener', () => {
         assert.ok(said.includes('https://github.com/login/device'), `and the verification page, got: ${said}`);
         assert.deepStrictEqual(readWrittenLogin(cmdHome), { token: 'ghu_opened', login: 'hubot' }, 'the flow finished into the login file');
 
-        await t.waitFor(() => assert.ok(readArgv(openerLog).length > 0, 'the opener ran'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(readArgv(openerLog).length > 0, 'the opener ran'), { timeout: SPAWN_TIMEOUT });
         await assert.rejects(t.waitFor(() => assert.ok(readArgv(openerLog).length > 1), { interval: 1, timeout: 500 }), waitTimedOut, 'the opener ran once');
         assert.deepStrictEqual(readArgv(openerLog), [['https://github.com/login/device']], 'one opener call across both runs, handed the verification page alone: none without --open');
       } finally {

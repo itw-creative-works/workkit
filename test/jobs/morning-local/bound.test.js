@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { describe, test, alive, pidIn } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const {
-  cleanup, mkWorld, runJob, plantStaleRunner, withoutTools, hangingGh, SHORT_BOUND,
+  cleanup, mkWorld, runJob, plantStaleRunner, withoutTools, hangingGh, SHORT_BOUND, refusedWith,
 } = require('./helpers');
 
 describe('jobs/morning (local): the bound, with no timeout program', () => {
@@ -53,6 +53,16 @@ describe('jobs/morning (local): the bound, with no timeout program', () => {
     const pid = pidIn(pidFile);
     assert.ok(pid > 0, `the publish reached the call that never answers: ${fmtCalls(world.ghCalls())}\n${logText}`);
     assert.ok(!alive(pid), `the hung call ${pid} was ended with the run that made it`);
+    cleanup(world.root);
+  });
+
+  test('WORKKIT_JOB_TIMEOUT=15m stops the morning at its first bounded step: exit 1, the refusal line in its log and on stderr, no stack', () => {
+    const world = mkWorld({ home: 'owner/private-home', dispatch: true });
+    world.env.WORKKIT_JOB_TIMEOUT = '15m';
+    const res = runJob(world);
+    refusedWith(world, res, 'WORKKIT_JOB_TIMEOUT must be a positive whole number of milliseconds, got 15m');
+    const logText = world.log();
+    assert.strictEqual(logText.includes('dispatched workkit-brief.yml on'), false, `and the day was never handed over: ${logText}`);
     cleanup(world.root);
   });
 });

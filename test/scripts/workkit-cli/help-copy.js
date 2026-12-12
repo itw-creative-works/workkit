@@ -145,8 +145,7 @@ ${HELP_PROVE}  supervise -- <command> [args...]
   issue ask <owner/name> <what>
                        record an ask for the owner's permission to make a new
                        issue or pull request on such a repo, then ask him in
-                       chat; one ask opens one, so his yes in his next message
-                       opens one there for this ask
+                       chat; one ask opens one, and it waits until he answers it
 ${Object.values(HELP_SHIP).join('')}  review covers        whether the full-panel review marker covers the
                        working diff: exit 0 covered, 1 stale
   review mark [full]   record that the review ran on this repo; full records

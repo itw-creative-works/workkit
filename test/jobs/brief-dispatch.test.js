@@ -62,7 +62,7 @@ const mkWorld = ({
   // at all, which gets a mirror of the system PATH with gh left out, since a
   // runner ships the real one in /usr/bin.
   const over = homeEnv(path.join(root, 'home'), {
-    WORKFLOW_HOME: workflowHome,
+    WORKKIT_USER_DIR: workflowHome,
     PATH: gh ? systemPathWith(bin) : joinPath(bin, basePathWithout(root, 'gh')),
   });
   return {
@@ -162,22 +162,22 @@ describe('jobs/brief-dispatch: the program', () => {
 
   // Once gh is found the program reads the machine folder before gh runs. PATH is a node
   // gh's folder and node's alone: Git's usr/bin, where cygpath lives, is left off.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack, no gh', {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack, no gh', {
     skip: !IS_WINDOWS && 'off Windows a machine folder is never handed to cygpath',
   }, () => {
     const world = mkWorld();
-    const folder = shellPath(world.over.WORKFLOW_HOME);
+    const folder = shellPath(world.over.WORKKIT_USER_DIR);
     const bin = path.join(world.root, 'node-bin');
     const ran = path.join(world.root, 'gh-ran');
     fs.mkdirSync(bin);
     // `env node`, so run.js names node its runner whatever node's own path holds, with no bash on PATH.
     fs.writeFileSync(path.join(bin, 'gh'), `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(ran)}, '');\n`, { mode: 0o755 });
     const res = run(process.execPath, [PROGRAM], {
-      env: { ...world.env, WORKFLOW_HOME: folder, PATH: joinPath(bin, NODE_DIR) },
+      env: { ...world.env, WORKKIT_USER_DIR: folder, PATH: joinPath(bin, NODE_DIR) },
     });
     assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
     assert.strictEqual(res.stdout, '', 'nothing on stdout');
-    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
     assert.strictEqual(fs.existsSync(ran), false, 'and gh never ran');
     cleanup(world.root);

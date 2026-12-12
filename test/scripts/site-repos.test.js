@@ -118,9 +118,9 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     cleanup(tmp);
   });
 
-  // With no folder argument the CLI reads WORKFLOW_HOME before the roster or the list.
+  // With no folder argument the CLI reads WORKKIT_USER_DIR before the roster or the list.
   // PATH is node's folder alone: Git's usr/bin, where cygpath lives, is left off.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack', {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack', {
     skip: !IS_WINDOWS && 'off Windows a machine folder is never handed to cygpath',
   }, () => {
     const tmp = mkTmp('workkit-site-repos-');
@@ -128,11 +128,11 @@ describe('workflow/site-repos: an empty machine and a roster that will not read'
     const folder = shellPath(mkWorkflowHome(tmp));
     const script = path.join(__dirname, '..', '..', 'workflow', 'publish', 'site-repos.js');
     const res = spawnSync(process.execPath, [script, outfile], {
-      encoding: 'utf8', env: { ...process.env, PATH: NODE_DIR, WORKFLOW_HOME: folder },
+      encoding: 'utf8', env: { ...process.env, PATH: NODE_DIR, WORKKIT_USER_DIR: folder },
     });
     assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
     assert.strictEqual(res.stdout, '', 'nothing on stdout');
-    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
     assert.strictEqual(fs.existsSync(outfile), false, 'and nothing was written where the list goes');
     cleanup(tmp);

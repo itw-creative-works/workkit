@@ -11,8 +11,8 @@ import { SERIAL_NAME } from '../../packages/core/test/lib/serial-name.js';
 
 // The scratch writer's homes: a consumer repo's (`test/` or `tests/`) and the kit's own.
 const SCRATCH = new Set(['test/lib/scratch.js', 'tests/lib/scratch.js', 'packages/core/test/lib/scratch.js']);
-// The shared deadline's homes, where its own bounds are written.
-const DEADLINE_HOME = new Set(['test/lib/process.js', 'tests/lib/process.js', 'packages/core/test/lib/process.js', 'packages/core/test/lib/spawn.js']);
+// The shared timeout's homes, where its own bounds are written.
+const TIMEOUT_HOME = new Set(['test/lib/process.js', 'tests/lib/process.js', 'packages/core/test/lib/process.js', 'packages/core/test/lib/spawn.js']);
 const HELPER_DIR = /(^|\/)tests?\/lib\//;
 
 // A comment line, for the reads of the raw lines (serial, source-regex);
@@ -51,7 +51,7 @@ const EXPECT = /\bexpect\s*\(/g;
 const COMPARE = /\.(?:toEqual|toStrictEqual|toMatchObject|toBe|toContainEqual|toHaveProperty|toHaveBeen(?:Last|Nth)?CalledWith)$/;
 // An asymmetric matcher's callee, `expect.objectContaining`: its arguments are compared too.
 const ASYMMETRIC = /\bexpect\s*\.\s*\w+\s*$/;
-// The spans where a `timeout:` is no deadline: a call, and the picker of the argument spans it blanks.
+// The spans where a `timeout:` is no wait bound: a call, and the picker of the argument spans it blanks.
 const EXEMPT = [
   [WAIT_FOR, (args, text) => args.slice(1).filter(([start, end]) => text.slice(start, end).trim().startsWith('{'))],
   [ASSERTIONS, compared],
@@ -397,7 +397,7 @@ function callBound(read, i) {
  * The `[line, rule]` findings named at one line: serial, never in a suite the
  * runner runs alone (serial-name.js's `SERIAL_NAME`), reads the raw line for a
  * quoted path or port and a `.listen(` call's port across the quote-free lines;
- * mkTmp, deadline and interval read the quote-free lines (quoted text is a
+ * mkTmp, timeout and interval read the quote-free lines (quoted text is a
  * fixture's), a call or a `timeout:` value read on to its close and named at
  * the line it starts.
  * @param {string[]} lines the file's lines
@@ -415,7 +415,7 @@ function lineFindings(lines, free, rel) {
     if (!SCRATCH.has(rel) && TMP_DIR.test(free[i])) found.push([i + 1, 'mkTmp']);
     const fixed = !COMMENT.test(line) && (FIXED_PATH.test(line) || FIXED_PORT.test(line));
     if (!serial && (fixed || firstArgs(free, i, LISTEN).some((port) => LISTEN_PORT.test(port)))) found.push([i + 1, 'serial']);
-    if (!DEADLINE_HOME.has(rel) && (timeoutBound(blanked, i) || callBound(free, i))) found.push([i + 1, 'deadline']);
+    if (!TIMEOUT_HOME.has(rel) && (timeoutBound(blanked, i) || callBound(free, i))) found.push([i + 1, 'timeout']);
     if (intervalMissing(keyed, i)) found.push([i + 1, 'interval']);
   });
   return found;

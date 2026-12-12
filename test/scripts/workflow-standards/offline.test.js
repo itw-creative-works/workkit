@@ -30,7 +30,7 @@ describe('standards.js: offline and unauthenticated', () => {
     // A scratch home holding its own ~/.claude, so the heal's engine link lands there.
     const { home, claude } = claudeHomeWith();
     const res = heal([repo], nodeHomeEnv(home, {
-      PATH: noGh, WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'workflow-home'), WORKFLOW_CLAUDE_HOME: claude,
+      PATH: noGh, WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'workflow-home'), WORKKIT_CLAUDE_HOME: claude,
     }));
     const code = res.status;
     const stdout = (res.stdout || '') + (res.stderr || '');
@@ -49,8 +49,8 @@ describe('standards.js: offline and unauthenticated', () => {
     const stub = makeGhStub();
     const res = heal([repo], {
       PATH: joinPath(stub.binDir, noJq),
-      WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'workflow-home'),
-      WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
+      WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'workflow-home'),
+      WORKKIT_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'claude-home'),
     });
     const stdout = (res.stdout || '') + (res.stderr || '');
     assert.strictEqual(res.status, 0, `exit 0, got: ${stdout}`);
@@ -83,10 +83,10 @@ describe('standards.js: offline and unauthenticated', () => {
     cleanup(repo); cleanup(stub.dir);
   });
 
-  test('no origin remote under QUIET=1, as the session-start heal runs: a local-only repo is a quiet skip, no warning, exit 0', () => {
+  test('no origin remote under WORKKIT_QUIET=1, as the session-start heal runs: a local-only repo is a quiet skip, no warning, exit 0', () => {
     const repo = makeRepo({ remote: false });
     const stub = makeGhStub();
-    const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir, env: { QUIET: '1' } });
+    const { code, output: stdout } = runScript(repo, { pathPrefix: stub.binDir, env: { WORKKIT_QUIET: '1' } });
     assert.strictEqual(code, 0, `exit 0, got: ${stdout}`);
     assert.deepStrictEqual(warnings(stdout), [], `no warning, got: ${stdout}`);
     cleanup(repo); cleanup(stub.dir);
@@ -100,7 +100,7 @@ describe('standards.js: runs from anywhere', () => {
     const res = heal([], nodeHomeEnv(mkTmp('wf-std-'), {
       ...process.env, PATH: systemPathWith(stub.binDir, NODE_DIR),
       // The two user-level seeds, so nothing reaches a ~/.workkit or ~/.claude/workkit.
-      WORKFLOW_HOME: path.join(mkTmp('wf-std-'), 'wh'), WORKFLOW_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
+      WORKKIT_USER_DIR: path.join(mkTmp('wf-std-'), 'wh'), WORKKIT_CLAUDE_HOME: path.join(mkTmp('wf-std-'), 'ch'),
       // A program that starts node in a folder hands on its own PWD, which names another; the folder is the cwd.
       PWD: mkTmp('wf-std-'),
     }), { cwd: repo });

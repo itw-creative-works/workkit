@@ -41,7 +41,7 @@ const suiteHold = async (root, readTree) => {
   if (!tree) {
     say('the tree could not be hashed, so the proved-tree check did not run; the building hold still judges');
   } else if (await suiteHolds(root, tree)) {
-    say(`this tree is already proved: the full suite ran green on it and ${await suiteRecordPath(root)} records it. ${NARROW}; the commit gate reads the same record for a commit whose staged tree matches it. Never set HOOK_DISABLE or clear CLAUDECODE to get past this hold.`);
+    say(`this tree is already proved: the full suite ran green on it and ${await suiteRecordPath(root)} records it. ${NARROW}; the commit gate reads the same record for a commit whose staged tree matches it. Never set WORKKIT_HOOKS_OFF or clear CLAUDECODE to get past this hold.`);
     return false;
   }
   if (!ghRepoSlug(root, process.env)) return true;
@@ -54,7 +54,7 @@ const suiteHold = async (root, readTree) => {
   }
   if (building.length === 0) return true;
   const numbers = building.map((n) => `#${n} (${STAGE})`).join(', ');
-  say(`the full suite runs once, at the commit, once no item in the tree is still building; still building: ${numbers}. That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set HOOK_DISABLE or clear CLAUDECODE to get past this hold. ${NARROW}.`);
+  say(`the full suite runs once, at the commit, once no item in the tree is still building; still building: ${numbers}. That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set WORKKIT_HOOKS_OFF or clear CLAUDECODE to get past this hold. ${NARROW}.`);
   return false;
 };
 

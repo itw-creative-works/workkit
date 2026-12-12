@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE,
+  describe, test, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, joinPath, spawnSync,
@@ -132,7 +132,7 @@ const scan = (g, gh, before) => {
     stdio: ['pipe', fd, fd],
     input: '',
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   fs.closeSync(fd);
   assert.notStrictEqual(res.status, null, `ci-release finished (no timeout, no signal): ${res.error || ''}`);

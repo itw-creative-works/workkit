@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  mkTmp, seeded, start, SPAWN_DEADLINE,
+  mkTmp, seeded, start, SPAWN_TIMEOUT,
 } = require('./harness');
 const {
   NODE_DIR, SYSTEM_PATH, joinPath, shellPath, spawnSync, stubToolJs, handOverJs, which, homeEnv,
@@ -71,7 +71,7 @@ const CALLER_TEXT = `${[
 // Appends its first argument to the order file, prints that it did, exits its second.
 const MARK = [
   "const fs = require('fs');",
-  'fs.appendFileSync(process.env.SHIP_ORDER, `${process.argv[2]}\\n`);',
+  'fs.appendFileSync(process.env.WORKKIT_CASE_SHIP_ORDER, `${process.argv[2]}\\n`);',
   'console.log(`marked ${process.argv[2]}`);',
   'process.exit(Number(process.argv[3] || 0));',
 ].join('\n');
@@ -153,7 +153,7 @@ const mkShipWorld = ({
   fs.mkdirSync(bin);
   const npmrc = path.join(dir, 'npmrc');
   fs.writeFileSync(npmrc, '');
-  const base = homeEnv(home, { PATH: process.env.PATH, TMPDIR: tmp, WORKFLOW_HOME: workflowHome });
+  const base = homeEnv(home, { PATH: process.env.PATH, TMPDIR: tmp, WORKKIT_USER_DIR: workflowHome });
   const git = (...args) => gitIn(repo, base, ...args);
   const write = (rel, body) => {
     fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
@@ -172,11 +172,12 @@ const mkShipWorld = ({
   git('remote', 'set-head', 'origin', 'main');
 
   const ghLog = path.join(dir, 'gh.log');
+  const ghState = path.join(dir, 'gh-state.json');
   writeGh(bin, {
     log: ghLog,
     answer: { module: require.resolve('./ship-gh-answers'), name: 'answerShipGh' },
     config: {
-      state: path.join(dir, 'gh-state.json'),
+      state: ghState,
       origin,
       order: orderPath,
       issues,
@@ -218,15 +219,17 @@ const mkShipWorld = ({
     PATH: joinPath(bin, NODE_DIR, SYSTEM_PATH),
     NPM_CONFIG_USERCONFIG: npmrc,
     NPM_CONFIG_UPDATE_NOTIFIER: 'false',
-    SHIP_ORDER: orderPath,
+    WORKKIT_CASE_SHIP_ORDER: orderPath,
     CLAUDECODE: '1',
     CLAUDE_CODE_SESSION_ID: SESSION_ID,
     WORKKIT_CI_WATCH_TRIES: '2',
-    WORKKIT_CI_WATCH_WAIT: '0',
-    WORKKIT_RELEASE_TIMEOUT: '30',
-    WORKKIT_RELEASE_POLL: '0',
+    WORKKIT_CI_WATCH_INTERVAL: '1',
+    WORKKIT_RELEASE_TIMEOUT: '30000',
+    WORKKIT_RELEASE_POLL_INTERVAL: '1',
   };
   w.ghCalls = () => readArgv(ghLog);
+  // When each release view came, in ms.
+  w.viewedAt = () => JSON.parse(fs.readFileSync(ghState, 'utf8')).viewedAt;
   w.npmCalls = () => readArgv(npmLog);
   w.npmRuns = () => (fs.existsSync(npmRuns) ? lines(fs.readFileSync(npmRuns, 'utf8')).map((l) => JSON.parse(l)) : []);
   if (pass !== null) plantPass(w, ...pass);
@@ -251,7 +254,7 @@ const runShip = (g, stage, args = [], {
     },
     input,
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `ship ${stage || ''} finished (no timeout, no signal): ${res.error || ''}`);
   const out = res.stdout || '';
@@ -284,7 +287,7 @@ const shipCallArgv = (file, call, to = 'answer') => ['-e', [
  */
 const shipCall = (env, cwd, file, call) => {
   const res = spawnSync(process.execPath, shipCallArgv(file, call), {
-    cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'], timeout: SPAWN_DEADLINE,
+    cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'], timeout: SPAWN_TIMEOUT,
   });
   const out = res.stdout || '';
   const err = res.stderr || '';
@@ -375,12 +378,12 @@ const progressOf = (w) => {
 const GATE = [
   "const fs = require('fs');",
   'const [name, open] = process.argv.slice(2);',
-  'fs.appendFileSync(process.env.SHIP_ORDER, `${name}\\n`);',
-  `const end = Date.now() + ${SPAWN_DEADLINE};`,
-  `while (!fs.existsSync(open) && Date.now() < end) require(${JSON.stringify(PAUSE)}).pause(0.02);`,
+  'fs.appendFileSync(process.env.WORKKIT_CASE_SHIP_ORDER, `${name}\\n`);',
+  `const end = Date.now() + ${SPAWN_TIMEOUT};`,
+  `while (!fs.existsSync(open) && Date.now() < end) require(${JSON.stringify(PAUSE)}).pause(20);`,
 ].join('\n');
 
-/** A hook that notes `name`, then holds until openGate(w, name), bounded by the shared deadline. */
+/** A hook that notes `name`, then holds until openGate(w, name), bounded by the shared timeout. */
 const gateHook = (w, name) => {
   const gate = path.join(w.dir, 'gate.js');
   if (!fs.existsSync(gate)) fs.writeFileSync(gate, `${GATE}\n`);

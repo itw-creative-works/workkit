@@ -533,7 +533,7 @@ const main = async (args) => {
   const run = newRun(args);
   // The voice reads both at every line, home's steps included: no indent,
   // and quiet when asked, for this process alone.
-  process.env.WK_LOG_INDENT = '';
+  process.env.WORKKIT_LOG_INDENT = '';
   setQuiet(run.quiet);
   // An end signal stops the run: inside a wait it reaches the program and the
   // step stops there, else the run stops after the step in hand. The worktree

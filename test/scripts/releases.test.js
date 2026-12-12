@@ -1,6 +1,6 @@
 // Tests for workflow/ship/releases.js, the ship's release wait: the caller check (callerLine),
 // the refusal of a version the CHANGELOG has no section for, the wait's bound and poll gap read
-// from WORKKIT_RELEASE_TIMEOUT and WORKKIT_RELEASE_POLL, and the run it names when CI never
+// in ms from WORKKIT_RELEASE_TIMEOUT and WORKKIT_RELEASE_POLL_INTERVAL, and the run it names when CI never
 // releases. Each case calls the export in a node of its own (shipCall) in a ship world
 // (test/lib/ship-world.js), whose fake gh answers the release views; the run case lists its run
 // through commitGh. The cloud case runs the whole ship program, since the session's kind is read there.
@@ -99,31 +99,62 @@ describe('releases: the wait', () => {
     const w = mkShipWorld({ files: { [CALLER]: kitCallerOn('main'), [KIT_FILE]: '\n' } });
     assert.strictEqual(callerLineOf(w, false), null, 'the kit\'s caller carries the release job');
     const gh = commitGh({ runs: RUNS });
-    const { code, err } = releaseAllOf(w, '1.1.0', { PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WORKKIT_RELEASE_TIMEOUT: '0' });
+    const { code, err } = releaseAllOf(w, '1.1.0', { PATH: joinPath(gh.binDir, NODE_DIR, SYSTEM_PATH), WORKKIT_RELEASE_TIMEOUT: '1' });
     assert.strictEqual(code, 1, `1, got: ${err}`);
-    assert.ok(err.split('\n').includes(`ship: no release v1.1.0 after 0s; check the release job: ${RUN_URL}`), `the wait line naming the run, got: ${err}`);
+    assert.ok(err.split('\n').includes(`ship: no release v1.1.0 after 1ms; check the release job: ${RUN_URL}`), `the wait line naming the run, got: ${err}`);
     const asked = gh.calls().filter((c) => isCall(c, 'run', 'list')).map((c) => c[c.indexOf('--workflow') + 1]);
     assert.deepStrictEqual(asked, ['workkit-checks.yml'], `the run list names the caller's file, got: ${fmtCalls(gh.calls())}`);
   });
 
-  test('a WORKKIT_RELEASE_TIMEOUT that is no number of 0 or more is the default: a release on the second view is waited for, 0', () => {
-    for (const timeout of ['soon', '-1']) {
+  // A wait read in seconds would outlast the run's own bound, so the line coming back at all is the proof.
+  test('WORKKIT_RELEASE_TIMEOUT=1000 and a release that never appears: the wait gives up and names 1000ms, 1', () => {
+    const w = mkShipWorld({ never: ['v1.1.0'] });
+    const { code, err } = releaseAllOf(w, '1.1.0', { WORKKIT_RELEASE_TIMEOUT: '1000' });
+    assert.strictEqual(code, 1, `1, got: ${err}`);
+    assert.match(err, /^ship: no release v1\.1\.0 after 1000ms; check the release job: \S+$/m, `the wait line in ms, got: ${err}`);
+  });
+
+  test('the release stage under WORKKIT_RELEASE_POLL_INTERVAL=1.5, or WORKKIT_RELEASE_TIMEOUT=soon: it stops before asking gh, the refusal line on its stderr, 1, no hook', () => {
+    for (const [name, value] of [['WORKKIT_RELEASE_POLL_INTERVAL', '1.5'], ['WORKKIT_RELEASE_TIMEOUT', 'soon']]) {
       const w = mkShipWorld({ late: { 'v1.1.0': 1 } });
-      const { code, seen, err } = releaseAllOf(w, '1.1.0', { WORKKIT_RELEASE_TIMEOUT: timeout });
-      assert.strictEqual(code, 0, `${timeout}: 0, got: ${err}`);
-      assert.strictEqual(viewsOf(w, 'v1.1.0').length, 2, `${timeout}: one miss, then the release`);
-      assert.deepStrictEqual(seen, ['1.1.0'], `${timeout}: the hooks ran for v1.1.0`);
+      const { code, seen, err } = releaseAllOf(w, '1.1.0', { [name]: value });
+      assert.strictEqual(code, 1, `${name}=${value}: 1, got: ${err}`);
+      assert.strictEqual(err, `ship: ${name} must be a positive whole number of milliseconds, got ${value}\n`, `${name}=${value}: the refusal line alone`);
+      assert.deepStrictEqual(w.ghCalls(), [], `${name}=${value}: gh never asked`);
+      assert.deepStrictEqual(seen, [], `${name}=${value}: no hook`);
     }
   });
 
-  test('a WORKKIT_RELEASE_POLL that is no number of 0 or more is never read as 0: a wait bounded at one second asks twice at most', () => {
-    for (const poll of ['often', '-1']) {
-      const w = mkShipWorld({ never: ['v1.1.0'] });
-      const { code, err } = releaseAllOf(w, '1.1.0', { WORKKIT_RELEASE_TIMEOUT: '1', WORKKIT_RELEASE_POLL: poll });
-      assert.strictEqual(code, 1, `${poll}: 1, got: ${err}`);
-      assert.match(err, /^ship: no release v1\.1\.0 after 1s; /m, `${poll}: the wait line, got: ${err}`);
-      assert.ok(viewsOf(w, 'v1.1.0').length <= 2, `${poll}: a first view and one after the gap, got ${viewsOf(w, 'v1.1.0').length}`);
-    }
+  // The ship's body runs detached, both its streams in the log the call relays on stdout, so the line is read off either.
+  test('a ship reaching its release stage under WORKKIT_RELEASE_POLL_INTERVAL=1.5: the refusal line reaches the caller, exit 1, the release never waited for and no afterRelease hook', () => {
+    const w = mkShipWorld({ late: { 'v1.2.0': 1 }, hooks: noting('afterRelease') });
+    dirty(w);
+    const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5'], { env: { WORKKIT_RELEASE_POLL_INTERVAL: '1.5' } });
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.ok(all.split('\n').includes('ship: WORKKIT_RELEASE_POLL_INTERVAL must be a positive whole number of milliseconds, got 1.5'), `the refusal line, got: ${all}`);
+    assert.deepStrictEqual(viewsOf(w, 'v1.2.0'), [], 'gh never asked for the release');
+    assert.deepStrictEqual(orderOf(w, 'afterRelease'), [], 'no hook');
+  });
+
+  test('a version whose release commit carries Release: none, under a bad wait value: nothing to wait for, so 0, gh never asked', () => {
+    const w = mkShipWorld();
+    w.git('commit', '-q', '--allow-empty', '-m', 'chore(release): 1.1.5', '-m', 'Release: none');
+    const { code, seen, err } = releaseAllOf(w, '1.1.5', { WORKKIT_RELEASE_TIMEOUT: 'soon' });
+    assert.strictEqual(code, 0, `0, got: ${err}`);
+    assert.strictEqual(err.includes('WORKKIT_RELEASE_TIMEOUT'), false, `the value never read, got: ${err}`);
+    assert.deepStrictEqual(w.ghCalls(), [], 'gh never asked');
+    assert.deepStrictEqual(seen, [], 'no hook');
+  });
+
+  // The gap is the subject: a second at least, and short of the ten the default would wait.
+  test('WORKKIT_RELEASE_POLL_INTERVAL=1_000 and a release on the second view: asked again a second later, not ten, waited for, 0', () => {
+    const w = mkShipWorld({ late: { 'v1.1.0': 1 } });
+    const { code, seen, err } = releaseAllOf(w, '1.1.0', { WORKKIT_RELEASE_POLL_INTERVAL: '1_000' });
+    assert.strictEqual(code, 0, `0, got: ${err}`);
+    assert.strictEqual(viewsOf(w, 'v1.1.0').length, 2, 'one miss, then the release');
+    const [first, second] = w.viewedAt();
+    assert.ok(second - first >= 1000 && second - first < 10000, `a second between the two asks, got ${second - first} ms`);
+    assert.deepStrictEqual(seen, ['1.1.0'], 'the hooks ran for v1.1.0');
   });
 
   test('a cloud session\'s ship waits for the release and runs the afterRelease hooks as a machine does, exit 0', () => {

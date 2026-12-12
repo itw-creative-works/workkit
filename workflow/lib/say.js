@@ -7,7 +7,7 @@ const fs = require('fs');
 const { pause } = require('./pause');
 
 // How long a write that found stderr's pipe full waits before it tries again.
-const FULL_PIPE_WAIT_S = 0.01;
+const FULL_PIPE_WAIT_MS = 10;
 
 /**
  * Write text to a descriptor whole, straight to the fd so it lands before a
@@ -24,7 +24,7 @@ const writeFd = (fd, text) => {
       at += fs.writeSync(fd, bytes, at);
     } catch (err) {
       if (err.code !== 'EAGAIN') throw err;
-      pause(FULL_PIPE_WAIT_S);
+      pause(FULL_PIPE_WAIT_MS);
     }
   }
 };

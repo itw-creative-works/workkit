@@ -200,7 +200,7 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     expect(heals(w)).toHaveLength(2)
   })
 
-  test('no WORKFLOW_DIR: resolves the engine beside the hook and heals', async ($, on) => {
+  test('no WORKKIT_ENGINE_DIR: resolves the engine beside the hook and heals', async ($, on) => {
     const w = mkWorld(on, { standards: { heal: HEAL } })
     await start($, REPO)
     const script = heals(w)[0].argv.find((a: string) => a.endsWith('standards.js'))
@@ -418,10 +418,10 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     expect(heals(w)).toHaveLength(1)
   })
 
-  test('no gh on PATH: local heals still reported, no failure: the heal runs under QUIET=1', async ($, on) => {
+  test('no gh on PATH: local heals still reported, no failure: the heal runs under WORKKIT_QUIET=1', async ($, on) => {
     const w = mkWorld(on, { gh: 'absent', standards: { heal: HEAL } })
     expect(contextOf(await start($, REPO))).toContain('issue forms')
-    expect(heals(w)[0].init.env?.QUIET).toBe('1')
+    expect(heals(w)[0].init.env?.WORKKIT_QUIET).toBe('1')
   })
 })
 
@@ -512,8 +512,8 @@ describe('classic.SessionStart: docs:session (session suite)', () => {
     expect(carried(w)).toHaveLength(0)
   })
 
-  test('the marker is read from WORKFLOW_HOME, the folder the 9am job writes it to', async ($, on) => {
-    mkWorld(on, { now: NOW, env: { WORKFLOW_HOME: '/w/moved' }, files: { '/w/moved/brief-status.json': marker(10) } })
+  test('the marker is read from WORKKIT_USER_DIR, the folder the 9am job writes it to', async ($, on) => {
+    mkWorld(on, { now: NOW, env: { WORKKIT_USER_DIR: '/w/moved' }, files: { '/w/moved/brief-status.json': marker(10) } })
     expect(contextOf(await start($, REPO)).startsWith('cloud brief: last posted')).toBe(true)
   })
 

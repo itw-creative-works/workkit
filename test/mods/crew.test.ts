@@ -81,9 +81,9 @@ describe('session.end: workflow:crew', () => {
   })
 })
 
-describe('workflow:crew under HOOK_DISABLE=1', () => {
+describe('workflow:crew under WORKKIT_HOOKS_OFF=1', () => {
   test('start, a prompt, a stop and the end: no record is written and no workflow:crew line is logged', async ($, on) => {
-    const w = mkWorld(on, { env: { HOOK_DISABLE: '1' } })
+    const w = mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' } })
     await start($)
     await prompt($)
     await stop($, { effort: { level: 'high' } })

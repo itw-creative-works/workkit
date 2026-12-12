@@ -6,7 +6,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const {
   IS_WINDOWS, NODE_DIR, homeEnv, shellPath,
 } = require('../../lib/platform');
@@ -44,7 +44,7 @@ describe('jobs/brief-payload: what is printed', () => {
     const home = mkTmp('brief-payload-');
     const res = spawnSync(process.execPath, [SCRIPT], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
       env: homeEnv(home, { ...process.env, WORKKIT_CC_CHANGELOG: pathToFileURL(ccFixture(home)).href }),
     });
     cleanup(home);
@@ -57,22 +57,22 @@ describe('jobs/brief-payload: what is printed', () => {
 
   // The news reads the machine folder before the board, the CHANGELOG or a repo.
   // PATH is node's folder alone: Git's usr/bin, where cygpath lives, is left off.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack', {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack', {
     skip: !IS_WINDOWS && 'off Windows a machine folder is never handed to cygpath',
   }, () => {
     const home = mkTmp('brief-payload-');
     const folder = shellPath(path.join(home, '.workkit'));
     const res = spawnSync(process.execPath, [SCRIPT], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
       env: homeEnv(home, {
-        ...process.env, PATH: NODE_DIR, WORKFLOW_HOME: folder, WORKKIT_CC_CHANGELOG: pathToFileURL(ccFixture(home)).href,
+        ...process.env, PATH: NODE_DIR, WORKKIT_USER_DIR: folder, WORKKIT_CC_CHANGELOG: pathToFileURL(ccFixture(home)).href,
       }),
     });
     cleanup(home);
     assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
     assert.strictEqual(res.stdout, '', 'nothing on stdout');
-    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
   });
 });

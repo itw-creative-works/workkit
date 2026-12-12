@@ -37,7 +37,7 @@ const MODES = new Set(['--state', '--announce', '--enable', '--decline', '--engi
 const kitDir = () => fs.realpathSync(path.join(__dirname, '..'));
 
 /**
- * The run every step is handed. WORKFLOW_CLAUDE_HOME and WORKFLOW_HOOKS_DIR are
+ * The run every step is handed. WORKKIT_CLAUDE_HOME and WORKKIT_HOOKS_DIR are
  * the tests' seams, so no test touches a real ~/.claude.
  * @returns {object}
  */
@@ -49,7 +49,7 @@ const newRun = () => {
     kit,
     userDir: userDir(),
     claudeHome: claudeHome(),
-    hooksDir: process.env.WORKFLOW_HOOKS_DIR || `${kit}/hooks`,
+    hooksDir: process.env.WORKKIT_HOOKS_DIR || `${kit}/hooks`,
     state: null,
     needsAttention: false,
   };
@@ -180,8 +180,8 @@ const main = async (argv) => {
   // --announce and --in-cache. The heal prints no title, so it sets its own
   // indent; --git-hooks prints in its caller's voice, as that caller set it.
   if (mode !== 'git-hooks') {
-    process.env.WK_LOG_STDERR = '1';
-    process.env.WK_LOG_INDENT = '  ';
+    process.env.WORKKIT_LOG_STDERR = '1';
+    process.env.WORKKIT_LOG_INDENT = '  ';
   }
   if (mode === 'heal' && argv[0]?.startsWith('--')) {
     warn(`standards: unknown option ${argv[0]}`);
@@ -193,7 +193,7 @@ const main = async (argv) => {
   if (mode === 'command-link') {
     const { kitOf } = require('./workkit/kit');
     const { linkCommand } = require('./workkit/links');
-    process.env.QUIET = '0';
+    process.env.WORKKIT_QUIET = '0';
     return linkCommand(kitOf());
   }
 

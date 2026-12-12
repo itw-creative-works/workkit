@@ -1,5 +1,5 @@
 // The test library's one entry: Node's own case functions, `test` and `it`
-// behind the case deadline, `before` and `after` in hook order (hook-order.js),
+// behind the case timeout, `before` and `after` in hook order (hook-order.js),
 // the skip values `needs` and `noDisplay`, and every concern file's exports.
 // It loads stdout-guard.js first, for its effect alone. AGENTS.md § Tests.
 
@@ -19,6 +19,7 @@ export * from './events.js';
 export * from './app-cases.js';
 export * from './mods.js';
 export { toolCase } from './tool-case.js';
+export { suiteTimeout } from './suite-timeout.js';
 
 // The workflow state directory's name for the test layer. The engine and the
 // hooks hold their own copy, so change all three together.

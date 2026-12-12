@@ -1,8 +1,8 @@
 // Tests for hooks/mods/owner-pass.js: passText(pass, held, said), the text a session's pass file takes after an owner
 // prompt, `said` being what wordsIn read in it (its `repos` the granted slugs), a pass's text its lines joined by a
 // newline; the ship pass's reader and edits, shipCovers, grantFor, spend, endShip and openShip; the give-back of a
-// one-time grant, giveBack; the agent's asks (askText, pendingAsks); the repos pass's spend, spendRepo; and the
-// stamp of each owner message, nextStamp. The prompt step:
+// one-time grant, giveBack; the repos pass's asks and unused grants (askText, openLines) and its spend, spendRepo;
+// and the stamp of each owner message, nextStamp. The prompt step:
 // test/mods/user-prompt-submit.test.ts.
 
 const fs = require('fs');
@@ -63,62 +63,117 @@ describe('owner-pass: passText', () => {
     for (const [what, wanted] of table) assert.strictEqual(after('ship', held, what), wanted, `${JSON.stringify(what)} over ${JSON.stringify(held)}`);
   });
 
-  test('case 39: the repos pass holds the prompt\'s own lines alone, each granted slug, triage, checkpoint and ship, the held ones dropped; \'\' when it held lines and grants none, null when it held none', () => {
+  test('case 39: the repos pass takes the prompt\'s own grants after the lines that stay: each repo it names, then its triage, checkpoint and ship', () => {
     const granting = (repos, given = {}) => said(given, [], repos);
-    assert.strictEqual(after('repos', 'me/old', granting(['me/new'], { compact: 1, commit: 1 })), text('me/new', 'checkpoint', 'ship'), 'a slug, a compact count and a commit');
-    assert.strictEqual(after('repos', 'me/old', granting([], { triage: 1, push: 1 })), text('triage', 'ship'), 'a triage order and a push');
-    assert.strictEqual(after('repos', 'me/old', granting([])), '', 'a prompt granting nothing over held lines');
-    assert.strictEqual(after('repos', null, granting([])), null, 'nothing held, nothing granted');
-  });
-
-  test('the agent\'s asks: a yes grants one line for each ask it covers, a named repo one line unless an approved ask gave it one; a no or an unanswered message grants none and drops the asks', () => {
-    const held = text('me/old', 'ask me/there file the ruling as an issue', 'ask Me/Web move #7 there');
-    const yes = ['me/there', 'Me/Web'];
-    assert.strictEqual(after('repos', held, said({}, [], [], yes)), text('me/there', 'Me/Web'), 'a yes: each asked slug, the held grant dropped');
-    assert.strictEqual(after('repos', held, said({}, [], ['ME/there', 'me/named'], yes)), text('me/there', 'Me/Web', 'me/named'), 'a yes beside named repos: the asked repo named again adds no line');
-    assert.strictEqual(after('repos', held, said({}, [], [], true)), text('me/there', 'Me/Web'), 'a plain yes: every asked slug');
-    assert.strictEqual(after('repos', held, said({}, [], [], false)), '', 'a no, or a message that does not answer: nothing granted, the asks gone');
-    assert.strictEqual(after('repos', 'ask me/there comment', said({}, [], ['me/named'])), 'me/named', 'a named repo still grants with the ask unanswered');
-  });
-
-  test('two asks on one repo, each answered yes, grant two lines of it: one new issue or pull request each', () => {
-    const held = text('ask me/there file the first finding', 'ask me/there file the second finding');
-    assert.strictEqual(after('repos', held, said({}, [], [], true)), text('me/there', 'me/there'), 'a plain yes');
-    assert.strictEqual(after('repos', held, said({}, [], [], ['Me/There'])), text('me/there', 'me/there'), 'a yes naming the repo');
+    const held = text('me/old', 'ask me/web move #7 there');
+    assert.strictEqual(after('repos', held, granting(['me/new'], { compact: 1, commit: 1 })), text(held, 'me/new', 'checkpoint', 'ship'), 'a slug, a compact count and a commit');
+    assert.strictEqual(after('repos', 'me/old', granting([], { triage: 1, push: 1 })), text('me/old', 'triage', 'ship'), 'a triage order and a push');
   });
 
   test('a reader outage grants nothing in the repos pass: a compact mention it could not read writes no checkpoint line; a bare checkpoint line or an answered read still does', async () => {
     const down = async () => ({ why: 'timeout' });
-    const answered = async (prompt, words) => ({ counts: { ...Object.fromEntries(words.map((w) => [w, 0])), compact: 1 }, noes: [], repos: [] });
+    const answered = async () => saidOf({ compact: 1 });
     const reposAfter = async (held, prompt, read) => after('repos', held, await mods('triggers').wordsIn(prompt, read));
     assert.strictEqual(await reposAfter(null, 'is the context window ok?', down), null, 'an outage over no pass: no file');
-    assert.strictEqual(await reposAfter('me/old', 'is the context window ok?', down), '', 'an outage over held lines: emptied');
+    assert.strictEqual(await reposAfter('me/old', 'is the context window ok?', down), 'me/old', 'an outage over a held grant: it stays');
     assert.strictEqual(await reposAfter(null, 'checkpoint\nis the context window ok?', down), 'checkpoint', 'a bare checkpoint line beside a mention nobody read');
     assert.strictEqual(await reposAfter(null, 'is the context window ok?', answered), 'checkpoint', 'the reader\'s own compact count');
   });
 
-  test('the owner\'s yes to some of the asks grants only those: the reader\'s list of asked repos, any letter case; a plain yes grants every ask', async () => {
-    const held = text('ask me/workkit comment on #12', 'ask me/omega comment on #3');
-    const asks = mods('owner-pass').pendingAsks(held);
-    const replying = (reply) => async (prompt, words, names, given) => mods('owner-reader').readerAnswer(reply, words, names, given);
-    const reposAfter = async (reply) => after('repos', held, await mods('triggers').wordsIn('yes for workkit, not omega', replying(reply), [], [], asks));
-    assert.strictEqual(await reposAfter('{"approved":["Me/Workkit"],"no":[]}'), 'me/workkit', 'the yes names workkit alone');
-    assert.strictEqual(await reposAfter('{"approved":true,"no":[]}'), text('me/workkit', 'me/omega'), 'a plain yes');
-    assert.strictEqual(await reposAfter('{"approved":false,"no":[]}'), '', 'a no');
+  test('the reader\'s numbers reach the pass whole: of three open lines, the ask it approves becomes a grant, the grant it refuses goes, and the ask it names in neither list stays', async () => {
+    const held = text('ask me/workkit file the guard bug', 'me/web', 'ask me/omega file the docs gap');
+    const read = async (prompt, words, names, open) => mods('owner-reader').readerAnswer('{"approved":[1],"refused":[2],"no":[]}', words, names, open);
+    const got = await mods('triggers').wordsIn('yes to the guard bug, never mind web', read, [], [], mods('owner-pass').openLines(held));
+    assert.strictEqual(after('repos', held, got), text('ask me/omega file the docs gap', 'me/workkit'), 'the pass after the answer');
   });
 });
 
-describe('owner-pass: the agent\'s asks', () => {
-  test('askText adds an ask line, a second ask on the same repo beside the first, the same ask again once, the other lines kept; pendingAsks reads them back in order', () => {
-    const { askText, pendingAsks } = mods('owner-pass');
+describe('owner-pass: the repos pass keeps what the owner did not answer', () => {
+  const FIRST = 'ask me/there file the first finding';
+  const SECOND = 'ask me/there file the second finding';
+  /** The repos pass after a message that says yes to the lines `approved` and no to the lines `refused`, naming `repos`. */
+  const answered = (held, { approved = [], refused = [], repos = [], given = {} } = {}) => after('repos', held, said(given, [], repos, approved, refused));
+
+  test('an ask and a message that answers nothing: the ask is unchanged', () => {
+    assert.strictEqual(answered(FIRST), FIRST);
+  });
+
+  test('an ask, a message that answers nothing, then a yes to it: one slug line and no ask', () => {
+    assert.strictEqual(answered(answered(FIRST), { approved: [FIRST] }), 'me/there');
+  });
+
+  test('an ask and a message refusing it: the pass is empty', () => {
+    assert.strictEqual(answered(FIRST, { refused: [FIRST] }), '');
+  });
+
+  test('two asks on one repo and a yes to the second alone: the first stays and one slug line is added', () => {
+    assert.strictEqual(answered(text(FIRST, SECOND), { approved: [SECOND] }), text(FIRST, 'me/there'));
+  });
+
+  test('two asks, the first approved and the second refused: one slug line and no ask', () => {
+    assert.strictEqual(answered(text(FIRST, SECOND), { approved: [FIRST], refused: [SECOND] }), 'me/there');
+  });
+
+  test('a held slug line and a message that answers nothing: the grant is unchanged', () => {
+    assert.strictEqual(answered('me/there'), 'me/there');
+  });
+
+  test('a held slug line and a message taking it back: the pass is empty', () => {
+    assert.strictEqual(answered('me/there', { refused: ['me/there'] }), '');
+  });
+
+  test('two held lines of one slug and one refused entry for it: one line stays', () => {
+    assert.strictEqual(answered(text('me/there', 'me/there'), { refused: ['me/there'] }), 'me/there');
+  });
+
+  test('a held slug line and a yes to an ask on the same repo: two slug lines', () => {
+    assert.strictEqual(answered(text('me/there', FIRST), { approved: [FIRST] }), text('me/there', 'me/there'));
+  });
+
+  test('a held slug line and a message naming that repo for a new issue: two slug lines', () => {
+    assert.strictEqual(answered('me/there', { repos: ['me/there'], given: { file: 1 } }), text('me/there', 'me/there'));
+  });
+
+  test('an approved ask and the same repo named in the same message, in another letter case: one slug line', () => {
+    assert.strictEqual(answered(FIRST, { approved: [FIRST], repos: ['ME/There'] }), 'me/there');
+  });
+
+  test('triage, checkpoint and ship beside a slug line and a message with no step word: the slug line alone', () => {
+    assert.strictEqual(answered(text('triage', 'me/there', 'checkpoint', 'ship')), 'me/there');
+  });
+
+  test('an ask recorded after the read, in neither list, stays beside the one the message approves', () => {
+    const late = 'ask me/web file what the build said';
+    assert.strictEqual(answered(text(FIRST, late), { approved: [FIRST] }), text(late, 'me/there'));
+  });
+
+  test('an approved line the pass no longer holds adds nothing', () => {
+    assert.strictEqual(answered(SECOND, { approved: [FIRST] }), SECOND);
+  });
+
+  test('no pass and a message that grants nothing: null, no file to write', () => {
+    assert.strictEqual(answered(null), null);
+  });
+});
+
+describe('owner-pass: the repos pass\'s open lines', () => {
+  test('openLines reads an ask with its text and a slug line as a grant, in their order; a step word is none, and no file holds none', () => {
+    const { openLines } = mods('owner-pass');
+    const open = [
+      { line: 'ask Me/Web move #7 there', slug: 'Me/Web', what: 'move #7 there' },
+      { line: 'me/there', slug: 'me/there', what: null },
+    ];
+    assert.deepStrictEqual(openLines(text('ask Me/Web move #7 there', 'me/there', 'triage')), open, 'the open lines');
+    assert.deepStrictEqual(openLines(null), [], 'no file');
+  });
+
+  test('askText adds an ask line, a second ask on the same repo beside the first, the same ask again once, the other lines kept', () => {
+    const { askText } = mods('owner-pass');
     assert.strictEqual(askText(null, 'me/there', 'comment the ruling'), 'ask me/there comment the ruling', 'over no file');
     const two = askText(askText('triage', 'me/there', 'comment'), 'me/web', 'move #7\nthere');
     assert.strictEqual(two, text('triage', 'ask me/there comment', 'ask me/web move #7 there'), 'a second repo, its text on one line');
     assert.strictEqual(askText(two, 'ME/There', 'close #5'), text('triage', 'ask me/there comment', 'ask me/web move #7 there', 'ask ME/There close #5'), 'a second ask on the same repo');
     assert.strictEqual(askText(two, 'ME/There', 'comment'), two, 'the same ask again, any letter case');
-    assert.deepStrictEqual(pendingAsks(two), [{ slug: 'me/there', what: 'comment' }, { slug: 'me/web', what: 'move #7 there' }], 'the asks');
-    assert.deepStrictEqual(pendingAsks(text('me/there', 'triage')), [], 'no ask line, no ask');
-    assert.deepStrictEqual(pendingAsks(null), [], 'no file, no ask');
   });
 });
 

@@ -12,6 +12,7 @@ const { repoRoot } = require('./lib/git');
 const { spawnSync } = require('./lib/run');
 const { readOrNull } = require('./lib/read');
 const { pidAlive } = require('./lib/proc-state');
+const { unreadPathStop } = require('./lib/platform');
 const { INT_CODE } = require('./lib/detach');
 const {
   attachRun, viewOf, samePath, sizeOf, bytesOf, lastLines,
@@ -171,7 +172,7 @@ const main = async (argv) => {
   if (pid === null) noRun(root);
   const { log } = await runPaths(root, which, slot);
   // The look line names the slot's call: `workkit watch <pid>`.
-  process.env.WK_WATCH_NAME = slot;
+  process.env.WORKKIT_WATCH_NAME = slot;
 
   if (end && fs.existsSync(path.join(lock, 'done'))) {
     const done = await collect(log, lock, pid);
@@ -206,7 +207,7 @@ if (require.main === module) {
         say(err.message);
         return err.code;
       }
-      if (!(err instanceof LogsDirError)) throw err;
+      if (!(err instanceof LogsDirError)) return unreadPathStop(err);
       console.error(err.message);
       return 1;
     })

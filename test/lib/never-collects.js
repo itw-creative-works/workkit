@@ -3,7 +3,7 @@
 // must read as gone.
 
 const assert = require('node:assert/strict');
-const { start, SPAWN_DEADLINE } = require('./harness');
+const { start, SPAWN_TIMEOUT } = require('./harness');
 const { BASH, NO_RC } = require('./platform');
 
 // Starts a short child, prints its pid and becomes `tail`, a parent that never
@@ -15,7 +15,7 @@ const NEVER_COLLECTS = (prefix) => `${prefix}sleep 0.1 & echo $!; exec tail -f /
  * @param {string} [prefix] - shell run before the child starts
  * @returns {object} start()'s handle on the parent
  */
-const startNeverCollects = (prefix = '') => start(BASH, [...NO_RC, '-c', NEVER_COLLECTS(prefix)], { deadline: 2 * SPAWN_DEADLINE });
+const startNeverCollects = (prefix = '') => start(BASH, [...NO_RC, '-c', NEVER_COLLECTS(prefix)], { timeout: 2 * SPAWN_TIMEOUT });
 
 /**
  * The child's pid the parent printed, once it is whole.
@@ -24,7 +24,7 @@ const startNeverCollects = (prefix = '') => start(BASH, [...NO_RC, '-c', NEVER_C
  * @returns {Promise<number>}
  */
 const childOf = async (t, parent) => {
-  await t.waitFor(() => assert.match(parent.stdout(), /^\d+\n$/, `the parent printed its child's pid, got: ${parent.output()}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.match(parent.stdout(), /^\d+\n$/, `the parent printed its child's pid, got: ${parent.output()}`), { timeout: SPAWN_TIMEOUT });
   return Number(parent.stdout().trim());
 };
 

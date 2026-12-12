@@ -1,5 +1,5 @@
 // Tests for title, section and done of workflow/lib/voice.js, the run's headings
-// and its closing line: their bytes with color off, quiet, the stream WK_LOG_STDERR
+// and its closing line: their bytes with color off, quiet, the stream WORKKIT_LOG_STDERR
 // picks, and the two-space indent a heading sets for this process alone. Each
 // case speaks in a node of its own, so the streams and the env are real.
 
@@ -36,8 +36,8 @@ describe('voice: title, section and done', () => {
     assert.strictEqual(res.stderr, '  ⚠ careful\n');
   });
 
-  test('with WK_LOG_STDERR=1 the three print on stderr', () => {
-    const res = speak(["v.title('Setup');", "v.section('Links');", "v.done('all current');"], { WK_LOG_STDERR: '1' });
+  test('with WORKKIT_LOG_STDERR=1 the three print on stderr', () => {
+    const res = speak(["v.title('Setup');", "v.section('Links');", "v.done('all current');"], { WORKKIT_LOG_STDERR: '1' });
     assert.strictEqual(res.stdout, '');
     assert.strictEqual(res.stderr, 'Setup\n\nLinks\n✨ all current\n');
   });

@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, alive, pidIn, run, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, jsPath, shellPath, cygpathStub, joinPath,
@@ -49,7 +49,7 @@ const lookedThenEnded = async (t, w, pidFile) => {
   const res = await workkit(['supervise', '--', 'node', '-e', busyUntil(pidFile, go, 3)], { cwd: w.repo, env: w.env });
   assert.strictEqual(res.code, 125, `the run asked for a look, got: ${res.output}`);
   fs.writeFileSync(go, '');
-  await t.waitFor(() => assert.notStrictEqual(read(path.join(runLock(w), 'done')), '', `the run never ended; its log: ${JSON.stringify(read(runLog(w)))}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.notStrictEqual(read(path.join(runLock(w), 'done')), '', `the run never ended; its log: ${JSON.stringify(read(runLog(w)))}`), { timeout: SPAWN_TIMEOUT });
 };
 
 /**
@@ -128,7 +128,7 @@ const finishedNarrowed = async (t, world, names) => {
   const pids = await Promise.all(names.map((name) => lookedNarrowed(world, name)));
   for (const name of names) fs.writeFileSync(world.go(name), '');
   const slots = pids.map((pid) => slotOf(world, pid));
-  for (const { lock } of slots) await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'done')), `the run never ended: no done file in ${lock}`), { timeout: SPAWN_DEADLINE });
+  for (const { lock } of slots) await t.waitFor(() => assert.ok(fs.existsSync(path.join(lock, 'done')), `the run never ended: no done file in ${lock}`), { timeout: SPAWN_TIMEOUT });
   return slots;
 };
 
@@ -172,9 +172,9 @@ const startBoth = async (t, { w, env, suitePid, runPid }) => {
   const suite = start(BASH, [...NO_RC, '-c', 'exec npm "$@"', 'npm', 'test'], { cwd: w.repo, env, detached: true });
   let supervised;
   try {
-    await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-marker'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-marker'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_TIMEOUT });
     supervised = superviseStart(w, waitsFor(runPid, path.join(w.out, 'go-run'), { lines: ['run-marker'], code: 7 }), env);
-    await t.waitFor(() => assert.ok(read(runLog(w)).includes('run-marker'), `the supervised run never started; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(read(runLog(w)).includes('run-marker'), `the supervised run never started; it said: ${supervised.output()}`), { timeout: SPAWN_TIMEOUT });
   } finally {
     await endAll(suite, supervised);
   }
@@ -206,12 +206,12 @@ describe('workkit watch: attaching to the live run', () => {
     const supervised = superviseStart(w, waitsFor(pidFile, go, { lines, after: 'after-attach', code: 5 }));
     let watch;
     try {
-      await t.waitFor(() => assert.ok(read(runLog(w)).includes('line-30'), `the run never wrote its lines; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(read(runLog(w)).includes('line-30'), `the run never wrote its lines; it said: ${supervised.output()}`), { timeout: SPAWN_TIMEOUT });
       // Watch attaches again once the call that started the run is gone.
       await supervised.end('SIGKILL');
       assert.ok(alive(await pidOf(t, pidFile)), 'the run outlives the call that started it');
       watch = workkitStart(['watch'], { cwd: w.repo, env: w.env });
-      await t.waitFor(() => assert.ok(watch.output().includes('line-30'), `watch never printed the log; it said: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(watch.output().includes('line-30'), `watch never printed the log; it said: ${watch.output()}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(go, '');
       const { status } = await watch.done;
       const said = linesToLast(watch.output());
@@ -233,10 +233,10 @@ describe('workkit watch: attaching to the live run', () => {
     const supervised = superviseStart(w, waitsFor(pidFile, go, { lines: ['  ✓ backlog'], after: '  ✓ followed', code: 0 }));
     let watch;
     try {
-      await t.waitFor(() => assert.ok(read(runLog(w)).includes('✓ backlog'), `the run never wrote its line; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(read(runLog(w)).includes('✓ backlog'), `the run never wrote its line; it said: ${supervised.output()}`), { timeout: SPAWN_TIMEOUT });
       watch = workkitStart(['watch'], { cwd: w.repo, env: { ...w.env, ...COLOR_ON } });
       const painted = (name) => `  ${ESC}[32m✓${ESC}[39m ${name}`;
-      await t.waitFor(() => assert.ok(watch.output().includes(painted('backlog')), `watch never painted the backlog; it said: ${JSON.stringify(watch.output())}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(watch.output().includes(painted('backlog')), `watch never painted the backlog; it said: ${JSON.stringify(watch.output())}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(go, '');
       const { status } = await watch.done;
       assert.strictEqual(status, 0, `the run's own code, got: ${watch.output()}`);
@@ -254,9 +254,9 @@ describe('workkit watch: attaching to the live run', () => {
     const supervised = superviseStart(w, waitsFor(pidFile, go, { lines: ['run-marker'], code: 5 }));
     let watch;
     try {
-      await t.waitFor(() => assert.ok(read(runLog(w)).includes('run-marker'), `the run never started; it said: ${supervised.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(read(runLog(w)).includes('run-marker'), `the run never started; it said: ${supervised.output()}`), { timeout: SPAWN_TIMEOUT });
       watch = workkitStart(['watch'], { cwd: w.repo, env: w.env });
-      await t.waitFor(() => assert.ok(watch.output().includes('run-marker'), `watch never printed the log; it said: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(watch.output().includes('run-marker'), `watch never printed the log; it said: ${watch.output()}`), { timeout: SPAWN_TIMEOUT });
       fs.writeFileSync(go, '');
       const [first, second] = await Promise.all([supervised.done, watch.done]);
       assert.strictEqual(first.status, 5, `the supervise call exits with the run's code, got: ${supervised.output()}`);
@@ -279,7 +279,7 @@ describe('workkit watch: attaching to the live run', () => {
         calls[name] = workkitStart(name === 'watch' ? ['watch'] : ['watch', name], { cwd: w.repo, env });
       }
       for (const [name, marker] of [['watch', 'suite-marker'], ['suite', 'suite-marker'], ['run', 'run-marker']]) {
-        await t.waitFor(() => assert.ok(calls[name].output().includes(marker), `${name} never showed ${marker}; it said: ${calls[name].output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(calls[name].output().includes(marker), `${name} never showed ${marker}; it said: ${calls[name].output()}`), { timeout: SPAWN_TIMEOUT });
       }
       fs.writeFileSync(path.join(w.out, 'go-suite'), '');
       fs.writeFileSync(path.join(w.out, 'go-run'), '');
@@ -302,7 +302,7 @@ describe('workkit watch: attaching to the live run', () => {
       const pid = await lookedNarrowed(world, 'one');
       assert.ok(alive(await pidOf(t, world.pidFile('one'))), 'the narrowed run outlives the call that started it');
       watch = workkitStart(['watch', pid], { cwd: w.repo, env });
-      await t.waitFor(() => assert.ok(watch.output().includes('narrowed-marker'), `watch never printed the run's log; it said: ${watch.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(watch.output().includes('narrowed-marker'), `watch never printed the run's log; it said: ${watch.output()}`), { timeout: SPAWN_TIMEOUT });
       assert.ok(!ended(watch.child), `watch is still attached while the run goes on; it said: ${watch.output()}`);
       fs.writeFileSync(world.go('one'), '');
       const followed = await watch.done;
@@ -420,7 +420,7 @@ describe('workkit watch --end', () => {
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env: w.env });
       assert.strictEqual(res.code, 0, `exit 0, got: ${res.output}`);
       assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
-      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the request`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(cmd), `the command ${cmd} outlived the request`), { timeout: SPAWN_TIMEOUT });
       const { status } = await supervised.done;
       assert.strictEqual(status, 143, `the still-attached supervise call gets the run's code, got: ${supervised.output()}`);
       const after = await workkit(['watch'], { cwd: w.repo, env: w.env });
@@ -437,7 +437,7 @@ describe('workkit watch --end', () => {
     const { w, env } = world;
     const suite = start(BASH, [...NO_RC, '-c', 'exec npm "$@"', 'npm', 'test'], { cwd: w.repo, env, detached: true });
     try {
-      await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-tick'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-tick'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_TIMEOUT });
       const pid = await lookedNarrowed(world, 'one');
       const runs = [pidIn(world.pidFile('suite')), pidIn(world.pidFile('one'))];
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env });
@@ -458,9 +458,9 @@ describe('workkit watch --end', () => {
     try {
       await pidOf(t, world.pidFile('one'));
       let wrapper = 0;
-      await t.waitFor(() => assert.ok((wrapper = childPid(attached.pid, 'script-shell')) > 0, `npm (pid ${attached.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok((wrapper = childPid(attached.pid, 'script-shell')) > 0, `npm (pid ${attached.pid}) never showed a script-shell child`), { timeout: SPAWN_TIMEOUT });
       const slot = slotOf(world, wrapper);
-      await t.waitFor(() => assert.ok(fs.existsSync(slot.log) && fs.existsSync(slot.lock), `the run's slot is there while it runs: ${slot.log}, ${slot.lock}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(slot.log) && fs.existsSync(slot.lock), `the run's slot is there while it runs: ${slot.log}, ${slot.lock}`), { timeout: SPAWN_TIMEOUT });
       // The attached call is held stopped while watch --end runs, so watch reads the
       // end first: the order that left the attached call no record.
       process.kill(wrapper, 'SIGSTOP');
@@ -484,12 +484,12 @@ describe('workkit watch --end', () => {
     try {
       await finishedNarrowed(t, world, ['one']);
       suite = start(BASH, [...NO_RC, '-c', 'exec npm "$@"', 'npm', 'test'], { cwd: w.repo, env, detached: true });
-      await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-tick'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(read(suiteLog(w)).includes('suite-tick'), `the suite never started; npm said: ${suite.output()}`), { timeout: SPAWN_TIMEOUT });
       const suitePid = await pidOf(t, world.pidFile('suite'));
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env });
       assert.strictEqual(res.code, 0, `the finished run is no live run, so the suite alone is ended, got: ${res.output}`);
       assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
-      await t.waitFor(() => assert.ok(!alive(suitePid), `the suite ${suitePid} outlived the request`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(suitePid), `the suite ${suitePid} outlived the request`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(world.pidFile('suite')), pidIn(world.pidFile('one')));
       await endAll(suite);
@@ -519,7 +519,7 @@ describe('workkit watch --end', () => {
       const res = await workkit(['watch', '--end'], { cwd: w.repo, env });
       assert.strictEqual(res.code, 0, `the foreground suite is no run to choose, so the supervised one is ended, got: ${res.output}`);
       assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
-      await t.waitFor(() => assert.ok(!alive(suite), `the suite ${suite} outlived the end`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(suite), `the suite ${suite} outlived the end`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised);
@@ -553,7 +553,7 @@ describe('workkit watch --end', () => {
       const res = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env });
       assert.strictEqual(res.code, 0, `watch --end run exits 0, got: ${res.output}`);
       assert.ok(linesToLast(res.output).includes(REQUEST_LINE), `the request line, got: ${res.output}`);
-      await t.waitFor(() => assert.ok(!alive(suite), `the suite ${suite} outlived the end`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(suite), `the suite ${suite} outlived the end`), { timeout: SPAWN_TIMEOUT });
     } finally {
       reap(pidIn(pidFile));
       await endAll(supervised);
@@ -628,6 +628,23 @@ describe('workkit watch --end', () => {
     }
   });
 
+  test('watch --end run under WORKKIT_RUN_END_TIMEOUT=abc: the refusal line, no stack, exit 1, no end request written and the run still going', async () => {
+    const w = mkWorld();
+    const lock = lockFolders(w).run;
+    const plain = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    try {
+      handLock(lock, { claim: claimNaming('plain'), 'id.plain': '', pid: `${plain.pid}\n` });
+      const res = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env: { ...w.env, WORKKIT_RUN_END_TIMEOUT: 'abc' } });
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.output}`);
+      const said = linesToLast(res.output).filter((line) => line.trim() !== '');
+      assert.strictEqual(said.length, 1, `one line, no stack, got: ${res.output}`);
+      assert.ok(said[0].endsWith('WORKKIT_RUN_END_TIMEOUT must be a positive whole number of milliseconds, got abc'), `the refusal line, got: ${res.output}`);
+      assert.deepStrictEqual([fs.existsSync(path.join(lock, 'end')), alive(plain.pid)], [false, true], 'no end request, the run as it was');
+    } finally {
+      await plain.end('SIGKILL');
+    }
+  });
+
   test('two live runs: watch --end with no name is refused, exit 2, both live; watch --end run ends the supervised one alone', { skip: skipWithoutWrapper() }, async (t) => {
     const both = bothWorld();
     const { w, env } = both;
@@ -640,7 +657,7 @@ describe('workkit watch --end', () => {
       const ended = await workkit(['watch', '--end', 'run'], { cwd: w.repo, env });
       assert.strictEqual(ended.code, 0, `exit 0, got: ${ended.output}`);
       assert.ok(linesToLast(ended.output).includes(REQUEST_LINE), `the request line, got: ${ended.output}`);
-      await t.waitFor(() => assert.ok(!alive(run), `the supervised command ${run} outlived the request`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(!alive(run), `the supervised command ${run} outlived the request`), { timeout: SPAWN_TIMEOUT });
       assert.ok(alive(suite), `the suite ${suite} still runs`);
     } finally {
       reap(pidIn(both.suitePid), pidIn(both.runPid));

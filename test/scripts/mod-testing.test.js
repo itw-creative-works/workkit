@@ -1,11 +1,11 @@
 // The kit's wiring suites wait one shared limit: test/lib/mod-testing.ts is their one door
 // to claude-code/testing, its `test` running each case under TEST_WAIT, and TEST_WAIT is
-// the kit's SPAWN_DEADLINE, so load alone fails no right case and a hang still fails.
+// the kit's SPAWN_TIMEOUT, so load alone fails no right case and a hang still fails.
 
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
-const { describe, test, SPAWN_DEADLINE } = require('../lib/harness');
+const { describe, test, SPAWN_TIMEOUT } = require('../lib/harness');
 const { relSlashed } = require('../../workflow/lib/platform');
 
 const TEST_DIR = path.join(__dirname, '..');
@@ -28,8 +28,8 @@ describe('the wiring suites\' one limit', () => {
     assert.deepEqual(importers, [WRAPPER], 'test/lib/mod-testing.ts imports claude-code/testing');
   });
 
-  test('TEST_WAIT equals the kit\'s SPAWN_DEADLINE', () => {
+  test('TEST_WAIT equals the kit\'s SPAWN_TIMEOUT', () => {
     const { TEST_WAIT } = require('../lib/mod-fixtures.mjs');
-    assert.equal(TEST_WAIT, SPAWN_DEADLINE);
+    assert.equal(TEST_WAIT, SPAWN_TIMEOUT);
   });
 });

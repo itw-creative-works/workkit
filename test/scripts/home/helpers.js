@@ -213,10 +213,10 @@ const mkWorld = ({
       : []),
     settings: () => JSON.parse(fs.readFileSync(path.join(workflowHome, 'settings.json'), 'utf8')),
     pkg: (rel = 'package.json') => JSON.parse(fs.readFileSync(path.join(workflowHome, 'tower', rel), 'utf8')),
-    // WORKFLOW_HOME native, for the node a case starts itself.
+    // WORKKIT_USER_DIR native, for the node a case starts itself.
     env: homeEnv(home, {
       PATH: joinPath(bin, SYSTEM_PATH, NODE_DIR),
-      WORKFLOW_HOME: workflowHome,
+      WORKKIT_USER_DIR: workflowHome,
       WORKKIT_TOWER_APP: tower.app,
       // The kit the runner is read from is a committed copy, never this
       // checkout: the source reads HEAD, and this checkout's HEAD lags its edits.
@@ -240,7 +240,7 @@ const inHome = (world, args, { input = '' } = {}) => {
   // off the cwd (as npm does) must key it off a scratch directory rather
   // than this checkout.
   const res = run(process.execPath, [path.join(WORKFLOW_DIR, 'home.js'), ...args], {
-    cwd: world.root, env: { ...world.env, WK_LOG_STDERR: '0', WK_LOG_INDENT: '', QUIET: '0' }, input,
+    cwd: world.root, env: { ...world.env, WORKKIT_LOG_STDERR: '0', WORKKIT_LOG_INDENT: '', WORKKIT_QUIET: '0' }, input,
   });
   assert.notStrictEqual(res.status, null, `home.js finished (no timeout): ${res.stderr}`);
   // `out` is both streams in the order a terminal shows them, since what these
@@ -322,21 +322,13 @@ const runHomeSteps = (world, steps, { input = '', terminal = false } = {}) => {
 };
 
 /**
- * runHomeStepsHeld's node, started and not waited on: `call` the harness handle a
- * case may end, `result()` the finished steps once it exits.
- * @returns {{call: object, result: () => Promise<{code: number, answers: Array, out: string, err: string}>}}
+ * runHomeSteps for steps that stop the node with a throw: its exit code and all it printed, no answers read.
+ * @returns {{status: number, out: string}}
  */
-const startHomeStepsHeld = (world, steps, { input = '' } = {}) => {
-  const { answerFile, argv } = stepCall(world, steps, true);
-  const call = start(process.execPath, argv, {
-    cwd: world.root, env: world.env, input, stdin: 'open',
-  });
-  const result = async () => {
-    const { status } = await call.done;
-    call.child.stdin.end();
-    return stepsResult(status, call.stdout(), call.stderr(), answerFile);
-  };
-  return { call, result };
+const runHomeStepsStopped = (world, steps, { input = '', terminal = false } = {}) => {
+  const { argv } = stepCall(world, steps, terminal);
+  const res = run(process.execPath, argv, { cwd: world.root, env: world.env, input });
+  return { status: res.status, out: `${res.stdout}${res.stderr}` };
 };
 
 /**
@@ -344,7 +336,15 @@ const startHomeStepsHeld = (world, steps, { input = '' } = {}) => {
  * done: a key that never comes is a wait, never a close.
  * @returns {Promise<{code: number, answers: Array, out: string, err: string}>}
  */
-const runHomeStepsHeld = (world, steps, options) => startHomeStepsHeld(world, steps, options).result();
+const runHomeStepsHeld = async (world, steps, { input = '' } = {}) => {
+  const { answerFile, argv } = stepCall(world, steps, true);
+  const call = start(process.execPath, argv, {
+    cwd: world.root, env: world.env, input, stdin: 'open',
+  });
+  const { status } = await call.done;
+  call.child.stdin.end();
+  return stepsResult(status, call.stdout(), call.stderr(), answerFile);
+};
 
 /** A full setup at a terminal, answered with `input`, against a world whose remote is an empty bare repo. */
 const setup = (world, { input = 'y\n' } = {}) => {
@@ -453,6 +453,6 @@ const dropRunnerLine = (kit, src) => {
 };
 
 module.exports = {
-  WORKFLOW_DIR, KIT_DIR, cleanup, git, mkRemote, mkWorld, inHome, runHomeSteps, runHomeStepsHeld, startHomeStepsHeld, setup, runnerPairs, seeded,
+  WORKFLOW_DIR, KIT_DIR, cleanup, git, mkRemote, mkWorld, inHome, runHomeSteps, runHomeStepsStopped, runHomeStepsHeld, setup, runnerPairs, seeded,
   mkKitCopy, mkKitRepo, commitKit, kitCommitted, dropRunnerLine, STAMP,
 };

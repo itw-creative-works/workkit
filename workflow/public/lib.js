@@ -231,14 +231,14 @@ const issueNumbers = (args) => args.map((a) => {
 /**
  * A verb's entry: runs it, prints a PublicError's message after `public:`,
  * and exits with the code it answered (1 for a refusal); a path nativePath
- * could not read is unreadPathStop's line and 1.
+ * could not read, or a time value msOf refused, is unreadPathStop's line and 1.
  * @param {function(): number} verb
  */
 const main = (verb) => {
   try {
     process.exitCode = verb();
   } catch (err) {
-    // unreadPathStop throws on any error that is not nativePath's, as this catch did.
+    // unreadPathStop throws on any error that is neither an unread path nor a refused time value.
     if (!(err instanceof PublicError)) {
       process.exitCode = unreadPathStop(err);
       return;

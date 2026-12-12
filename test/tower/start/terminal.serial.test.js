@@ -7,7 +7,7 @@
 const fs = require('fs');
 const { stripVTControlCharacters } = require('util');
 const assert = require('node:assert/strict');
-const { describe, test, mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const {
   cleanup, start, half, HOLD, QUIET_PORTS, RED, CYAN, OFF, COLORED_APP,
   probeStub, ptyRun, skipWithoutExpect,
@@ -25,7 +25,7 @@ describe('tower/start: the terminal', () => {
     try {
       // The last line of the run, carrying no keep-net word, so seeing it is
       // proof the colored tag opened the phase.
-      await t.waitFor(() => assert.match(out(), /index\.html/, 'the untagged line after the tag came through'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.match(out(), /index\.html/, 'the untagged line after the tag came through'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.ok(text.includes(`${RED}omega: the monorepo src-to-dist watch is not running${OFF}`), 'the colored refusal survived the quiet phase, escapes and all');
       assert.ok(text.includes(`${RED}Error: the board failed to load${OFF}`), 'and the colored error line with its own');
@@ -47,7 +47,7 @@ describe('tower/start: the terminal', () => {
     const { app, seen } = probeStub(dir);
     const tower = start(dir, HOLD, app, QUIET_PORTS);
     try {
-      await t.waitFor(() => assert.ok(fs.existsSync(seen), 'the half started and reported what it was given'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(seen), 'the half started and reported what it was given'), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(fs.readFileSync(seen, 'utf8'), 'unset', 'which is nothing at all');
     } finally {
       await tower.end('SIGKILL');
@@ -63,7 +63,7 @@ describe('tower/start: the terminal', () => {
     const { app, seen } = probeStub(dir);
     const pty = ptyRun(dir, app);
     try {
-      await t.waitFor(() => assert.ok(fs.existsSync(seen), 'the half started under the terminal'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(seen), 'the half started under the terminal'), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(fs.readFileSync(seen, 'utf8'), '1', 'and was told to color its log');
       // The run ends on the Ctrl-C the script sends; a kill of expect alone leaves the tower running.
       assert.strictEqual((await pty.done).timedOut, false, 'the run came down on the interrupt');
@@ -78,7 +78,7 @@ describe('tower/start: the terminal', () => {
     const { app, seen } = probeStub(dir);
     const pty = ptyRun(dir, app, { FORCE_COLOR: '0' });
     try {
-      await t.waitFor(() => assert.ok(fs.existsSync(seen), 'the half started under the terminal'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(fs.existsSync(seen), 'the half started under the terminal'), { timeout: SPAWN_TIMEOUT });
       assert.strictEqual(fs.readFileSync(seen, 'utf8'), '0', 'with the answer its caller gave, not the one the tower would have');
       assert.strictEqual((await pty.done).timedOut, false, 'the run came down on the interrupt');
     } finally {
@@ -94,7 +94,7 @@ describe('tower/start: the terminal', () => {
     const dir = mkTmp('tower-start-');
     const pty = ptyRun(dir, half(['Dev server: https://localhost:14300']));
     try {
-      await t.waitFor(() => assert.notStrictEqual(pty.child.exitCode, null, 'the run came down on the interrupt'), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.notStrictEqual(pty.child.exitCode, null, 'the run came down on the interrupt'), { timeout: SPAWN_TIMEOUT });
       // A terminal gets the tower's own lines painted, so they are read under the paint.
       const text = stripVTControlCharacters(pty.output());
       assert.match(text, /✓ dashboard at/, `the terminal saw the one line it should, got: ${JSON.stringify(text)}`);

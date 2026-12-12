@@ -7,7 +7,9 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { skipWithoutModes, stubToolJs } = require('../../lib/platform');
 const { recordArgvJs } = require('../../lib/argv-log');
-const { INSTRUCTION, BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob } = require('./helpers');
+const {
+  INSTRUCTION, BRIEF_TITLE_PREFIX, cleanup, mkWorld, runJob, hangingGh, SHORT_BOUND, refusedWith,
+} = require('./helpers');
 const { OFFLINE, RETURNED_NOTHING } = require('../../lib/gh-stub-answers');
 
 describe('jobs/morning (local)', () => {
@@ -69,6 +71,28 @@ describe('jobs/morning (local)', () => {
       assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
       assert.strictEqual(world.marker(), null, 'nothing is recorded');
       assert.ok(world.log().includes(`marker: the board on owner/private-home could not be read: ${RETURNED_NOTHING}; the brief marker was left as it was`), `the empty answer named as such: ${world.log()}`);
+      cleanup(world.root);
+    });
+
+    test('WORKKIT_GH_TIMEOUT=1000 bounds the board read in ms: a read that never answers is cut off and named, the marker left as it was', () => {
+      const world = mkWorld({ home: 'owner/private-home', dispatch: true });
+      world.env.WORKKIT_GH_TIMEOUT = '1000';
+      // Any other step that meets the hung read ends at the job's short bound.
+      world.env.WORKKIT_JOB_TIMEOUT = SHORT_BOUND;
+      hangingGh(world, '/discussions\\(first/');
+      const res = runJob(world);
+      assert.strictEqual(res.status, 0, `exit 0, stderr: ${res.stderr}`);
+      assert.strictEqual(world.marker(), null, 'nothing is recorded');
+      assert.ok(world.log().includes('marker: the board on owner/private-home could not be read: no answer within 1000 ms; the brief marker was left as it was'), `the bound named in ms: ${world.log()}`);
+      cleanup(world.root);
+    });
+
+    test('WORKKIT_GH_TIMEOUT=abc is refused by the morning\'s marker read: exit 1, the refusal line in its log and on stderr, no stack', () => {
+      const world = mkWorld({ home: 'owner/private-home', dispatch: true });
+      world.env.WORKKIT_GH_TIMEOUT = 'abc';
+      const res = runJob(world);
+      refusedWith(world, res, 'WORKKIT_GH_TIMEOUT must be a positive whole number of milliseconds, got abc');
+      assert.strictEqual(world.marker(), null, 'nothing is recorded');
       cleanup(world.root);
     });
 

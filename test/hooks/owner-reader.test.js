@@ -1,8 +1,7 @@
-// Tests for hooks/mods/owner-reader.js, the reader of the owner's words: readerAnswer(text, words, repoNames), the counts,
-// noes and repos of a reply that is exactly one object (null for anything else); readerRequest(prompt, words,
-// repoNames), the request; and
-// ownerReader(complete, log), the seam that asks once more on no answer. The call through the hooks module:
-// test/mods/user-prompt-submit.test.ts.
+// Tests for hooks/mods/owner-reader.js, the reader of the owner's words: readerAnswer(text, words, repoNames, open), the
+// counts, noes, repos and answered open lines of a reply that is exactly one object (null for anything else);
+// readerRequest(prompt, words, repoNames, open, said), the request; and ownerReader(complete, log, said, now), the seam
+// that asks once more on no answer. The call through the hooks module: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -11,6 +10,13 @@ const { mods, said } = require('../lib/mods-inputs');
 const ASKED = ['ship', 'commit'];
 const answer = (text) => mods('owner-reader').readerAnswer(text, ASKED);
 const OBJECT = '{"ship":1,"commit":0,"no":[]}';
+
+// What is open in the repos pass, as openLines gives it: two asks, then an unused grant.
+const OPEN = [
+  { line: 'ask me/workkit file the guard bug', slug: 'me/workkit', what: 'file the guard bug' },
+  { line: 'ask me/omega file the docs gap', slug: 'me/omega', what: 'file the docs gap' },
+  { line: 'me/web', slug: 'me/web', what: null },
+];
 
 /** A request's text as the model is sent it: a string, or its blocks' texts joined. */
 const textOf = (part) => (typeof part === 'string' ? part : part.map((b) => b.text).join(''));
@@ -39,7 +45,7 @@ const clockedReader = (times) => {
     return unanswered(`try ${requests.length}`);
   };
   const now = () => times.shift();
-  return { read: mods('owner-reader').ownerReader(complete, (line) => logs.push(line), now), requests, logs };
+  return { read: mods('owner-reader').ownerReader(complete, (line) => logs.push(line), '', now), requests, logs };
 };
 
 describe('owner-reader: readerAnswer', () => {
@@ -123,41 +129,90 @@ describe('owner-reader: readerRequest', () => {
     assert.ok(lines.includes('"open a pull request on omega" -> {"repos":["omega"],"no":[]}'), 'a pull request order grants the repo');
   });
 
-  test('a pending ask is listed after the rules with its repo and what the agent wants to do there', () => {
-    const system = textOf(mods('owner-reader').readerRequest('sure', [], [], [{ slug: 'me/there', what: 'comment the ruling on #5' }]).system);
-    const after = system.slice(mods('owner-reader').READER_RULES.length);
-    assert.ok(after.includes('me/there: comment the ruling on #5'), `the ask after the rules, got: ${after}`);
+  /** The system text after the fixed rules, for a message with `open` lines and the agent's words `agent`. */
+  const afterRules = (open, agent) => {
+    const { readerRequest, READER_RULES } = mods('owner-reader');
+    const system = textOf(readerRequest('sure', [], [], open, agent).system);
+    assert.ok(system.startsWith(READER_RULES), 'the rules come first');
+    return system.slice(READER_RULES.length);
+  };
+
+  /** The numbered lines after the rules, in order. */
+  const listed = (open) => afterRules(open, '').split('\n').filter((l) => /^\d+\. /.test(l));
+
+  test('each open line follows the rules under its number, with its repo and an ask\'s text', () => {
+    const lines = listed(OPEN);
+    assert.deepStrictEqual(lines.map((l) => l.split(' ')[0]), ['1.', '2.', '3.'], 'the numbers, in the open lines\' order');
+    for (const [i, parts] of [['me/workkit', 'file the guard bug'], ['me/omega', 'file the docs gap'], ['me/web']].entries()) {
+      for (const part of parts) assert.ok(lines[i].includes(part), `line ${i + 1} holds ${part}, got: ${lines[i]}`);
+    }
+  });
+
+  test('an unused grant reads unlike an ask on the same repo, so the model can tell a permission given from one asked for', () => {
+    const [ask, grant] = listed([{ line: 'ask me/web x', slug: 'me/web', what: 'x' }, { line: 'me/web', slug: 'me/web', what: null }])
+      .map((l) => l.slice(0, l.indexOf('me/web')).replace(/^\d+\. /, ''));
+    assert.notStrictEqual(grant, ask);
+  });
+
+  test('the agent\'s words follow the list; with none, the line says the agent said nothing', () => {
+    const spoken = afterRules(OPEN, 'The docs are done.\nMay I file it on me/workkit?');
+    const words = spoken.indexOf('The docs are done.\nMay I file it on me/workkit?');
+    assert.ok(words > spoken.indexOf('me/web'), `the words after the list's last line, got: ${spoken}`);
+    const silent = afterRules(OPEN, '');
+    assert.ok(silent.includes('The agent said nothing just before this message.'), `the line for no words, got: ${silent}`);
+  });
+
+  test('with nothing open, neither a list nor the agent\'s words are in the system text', () => {
+    const after = afterRules([], 'May I file it on me/workkit?');
+    assert.doesNotMatch(after, /^\d+\. /m, 'no numbered line');
+    assert.doesNotMatch(after, /May I file it|The agent said nothing/, 'nothing of what the agent said');
   });
 });
 
-describe('owner-reader: the answer to the agent\'s ask', () => {
-  const ASKS = [{ slug: 'me/there', what: 'comment' }];
-  const approval = (text, asks = ASKS) => mods('owner-reader').readerAnswer(text, [], [], asks);
+describe('owner-reader: the answer to what is open', () => {
+  const [WORKKIT, OMEGA, GRANT] = OPEN.map(({ line }) => line);
+  const answerTo = (text) => mods('owner-reader').readerAnswer(text, [], [], OPEN);
+  /** The lines a reply approves and refuses. */
+  const linesOf = (text) => {
+    const { approved, refused } = answerTo(text);
+    return { approved, refused };
+  };
 
-  test('approved true with an ask pending is the approval; false or left out is none; with no ask pending a true approves nothing', () => {
-    assert.strictEqual(approval('{"approved":true,"no":[]}').approved, true, 'a yes');
-    assert.strictEqual(approval('{"approved":false,"no":[]}').approved, false, 'a no');
-    assert.strictEqual(approval('{"no":[]}').approved, false, 'left out');
-    assert.strictEqual(approval('{"approved":true,"no":[]}', []).approved, false, 'no ask pending');
+  test('{"approved":[1],"refused":[2]} approves the first ask\'s line and refuses the second\'s', () => {
+    assert.deepStrictEqual(linesOf('{"approved":[1],"refused":[2],"no":[]}'), { approved: [WORKKIT], refused: [OMEGA] });
   });
 
-  test('approved as a list is the yes to those asked repos alone, in the asks\' spelling and order, any letter case; a list naming no ask is none', () => {
-    const two = [{ slug: 'me/workkit', what: 'comment' }, { slug: 'me/omega', what: 'comment' }];
-    assert.deepStrictEqual(approval('{"approved":["ME/Workkit"],"no":[]}', two).approved, ['me/workkit'], 'one of two');
-    assert.deepStrictEqual(approval('{"approved":["me/omega","me/workkit"],"no":[]}', two).approved, ['me/workkit', 'me/omega'], 'both');
-    assert.strictEqual(approval('{"approved":["me/other"],"no":[]}', two).approved, false, 'a repo nobody asked about');
-    assert.strictEqual(approval('{"approved":[],"no":[]}', two).approved, false, 'an empty list');
+  test('neither key: both lists are empty', () => {
+    assert.deepStrictEqual(linesOf('{"no":[]}'), { approved: [], refused: [] });
   });
 
-  test('an approved that is neither a boolean nor a list of strings is no answer', () => {
-    for (const text of ['{"approved":"yes"}', '{"approved":1}', '{"approved":null}', '{"approved":[1]}']) assert.strictEqual(approval(text), null, text);
+  test('a number in both lists is refused alone', () => {
+    assert.deepStrictEqual(linesOf('{"approved":[1,2],"refused":[2],"no":[]}'), { approved: [WORKKIT], refused: [OMEGA] });
   });
 
-  test('ownerReader hands the asks to the request and the answer', async () => {
-    const r = readerOver(replied('{"approved":true,"no":[]}'));
-    const got = await r.read('ok do it', [], [], ASKS);
-    assert.strictEqual(got.approved, true, 'the approval read back');
-    assert.ok(textOf(r.requests[0].system).includes('me/there: comment'), 'the ask in the request');
+  test('a number outside the list, and a grant\'s number in approved, are dropped; a grant\'s number in refused takes it back', () => {
+    assert.deepStrictEqual(linesOf('{"approved":[1,3,9],"refused":[9],"no":[]}'), { approved: [WORKKIT], refused: [] }, 'dropped');
+    assert.deepStrictEqual(linesOf('{"approved":[],"refused":[3],"no":[]}'), { approved: [], refused: [GRANT] }, 'the grant taken back');
+  });
+
+  test('an approved or refused that is no list of whole numbers makes the reply no answer', () => {
+    for (const value of ['true', 'false', '"yes"', 'null', '["me/workkit"]', '[1.5]']) {
+      for (const key of ['approved', 'refused']) assert.strictEqual(answerTo(`{"${key}":${value},"no":[]}`), null, `${key} as ${value}`);
+    }
+  });
+
+  test('ownerReader hands the open lines and the agent\'s words to the request, and the open lines to the answer', async () => {
+    const requests = [];
+    const complete = async (request) => {
+      requests.push(request);
+      return replied('{"approved":[1],"no":[]}');
+    };
+    const got = await mods('owner-reader').ownerReader(complete, () => {}, 'May I file it on me/workkit?')('ok do it', [], [], OPEN);
+    assert.deepStrictEqual(got.approved, [WORKKIT], 'the approval read back');
+    const system = textOf(requests[0].system);
+    const after = system.slice(mods('owner-reader').READER_RULES.length);
+    assert.ok(after.includes('file the guard bug'), `the ask in the request, got: ${after}`);
+    assert.ok(after.includes('May I file it on me/workkit?'), `the agent's words in the request, got: ${after}`);
   });
 });
 

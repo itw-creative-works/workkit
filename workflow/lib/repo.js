@@ -1,8 +1,9 @@
 /**
  * workflow/lib/repo.js: what a repo is, for the kit's Node scripts: its origin
  * slug, the repo gh acts on from it, whether it is a checkout of the kit itself
- * (and the file that tells), and whether its package.json takes the kit's test runner.
- * Usage: const { repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage } = require('../lib/repo');
+ * (and the file that tells), whether its package.json takes the kit's test runner,
+ * and whether a file is that runner's own.
+ * Usage: const { repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage, isCoreFile } = require('../lib/repo');
  */
 
 const path = require('path');
@@ -15,6 +16,9 @@ const { slugFromRemote, ghDefaultRepo, ghHostsOf } = require('../slug');
 // The file only the kit's own tree holds, its command, by its path from the
 // tree's top; the kit's CI copy (.github/scripts/ci-kit.js) checks the same path.
 const KIT_FILE = 'workflow/workkit.js';
+
+// The kit's test runner's package name.
+const CORE_PACKAGE = 'workkit-core';
 
 /**
  * The origin slug of the git working tree at `dir`, `''` when
@@ -87,9 +91,24 @@ const hasCorePackage = (dir = '.') => {
   const pkg = readJsonOrNull(path.join(dir, 'package.json'));
   if (!isPlain(pkg)) return false;
   const dev = pkg.devDependencies ?? {};
-  return isPlain(dev) && Object.hasOwn(dev, 'workkit-core');
+  return isPlain(dev) && Object.hasOwn(dev, CORE_PACKAGE);
+};
+
+/**
+ * Whether `file` is one of workkit-core's own, the kit's test runner and its
+ * harness: the nearest package.json at or above its folder names it.
+ * @param {string} file an absolute path; '' is none
+ * @returns {boolean}
+ */
+const isCoreFile = (file) => {
+  if (!file) return false;
+  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+    const manifest = path.join(dir, 'package.json');
+    if (isFile(manifest)) return readJsonOrNull(manifest)?.name === CORE_PACKAGE;
+    if (path.dirname(dir) === dir) return false;
+  }
 };
 
 module.exports = {
-  repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage,
+  repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage, isCoreFile,
 };

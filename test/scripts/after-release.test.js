@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, seeded, SPAWN_DEADLINE,
+  describe, test, mkTmp, seeded, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
   NODE_DIR, SYSTEM_PATH, joinPath, nodeHomeEnv, gitPath, spawnSync: kitSpawnSync,
@@ -53,8 +53,8 @@ const seed = seeded((dir) => {
   const stub = makeGhStub();
   const env = nodeHomeEnv(path.join(scratch, 'home'), {
     PATH: joinPath(stub.binDir, NODE_DIR, SYSTEM_PATH),
-    WORKFLOW_HOME: path.join(scratch, 'home', '.workkit'),
-    WORKFLOW_CLAUDE_HOME: path.join(scratch, 'home', '.claude'),
+    WORKKIT_USER_DIR: path.join(scratch, 'home', '.workkit'),
+    WORKKIT_CLAUDE_HOME: path.join(scratch, 'home', '.claude'),
   });
   const [ship, tidy, behind, refuses] = ['ship', 'tidy', 'behind', 'refuses'].map((name) => path.join(dir, name));
   initRepo(ship, env);
@@ -86,8 +86,8 @@ const mkWorld = (names, { cut = false } = {}) => {
   const stub = makeGhStub();
   const env = nodeHomeEnv(home, {
     PATH: joinPath(stub.binDir, NODE_DIR, SYSTEM_PATH),
-    WORKFLOW_HOME: path.join(home, '.workkit'),
-    WORKFLOW_CLAUDE_HOME: path.join(home, '.claude'),
+    WORKKIT_USER_DIR: path.join(home, '.workkit'),
+    WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
     WORKKIT_EVENT: 'afterRelease',
     WORKKIT_REPO: repos.ship,
     WORKKIT_VERSION: VERSION,
@@ -106,7 +106,7 @@ const afterRelease = (w) => {
   const file = path.join(mkTmp('after-release-out-'), 'out.txt');
   const fd = fs.openSync(file, 'w');
   const res = kitSpawnSync(process.execPath, [SCRIPT], {
-    cwd: w.repos.ship, env: w.env, stdio: ['ignore', fd, fd], timeout: SPAWN_DEADLINE,
+    cwd: w.repos.ship, env: w.env, stdio: ['ignore', fd, fd], timeout: SPAWN_TIMEOUT,
   });
   fs.closeSync(fd);
   const all = fs.readFileSync(file, 'utf8');

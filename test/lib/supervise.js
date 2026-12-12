@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  endTree, pidIn, alive, start, mkTmp, SPAWN_DEADLINE,
+  endTree, pidIn, alive, start, mkTmp, SPAWN_TIMEOUT,
 } = require('./harness');
 const {
   IS_WINDOWS, jsPath, spawnSync, RUN_JS,
@@ -25,7 +25,7 @@ const { underEnv } = require('./under-env');
 const LIB = path.join(__dirname, '..', '..', 'workflow', 'lib');
 const ATTACH = path.join(LIB, 'attach.js');
 
-// A check of about a second, so two checks pass well inside the spawn deadline.
+// A check of about a second, so two checks pass well inside the spawn timeout.
 const CHECK_MINUTES = 0.02;
 
 const NO_PROCESS_READ = 'the supervisor reads no processor time on Windows, so it gives no frozen or look verdict there';
@@ -56,7 +56,7 @@ const rootWith = (check) => rootHolding(checkSettings(check));
 
 /** The pid <file> holds, once the command has written it; <t> the case's context, whose waitFor waits. */
 const pidOf = async (t, file) => {
-  await t.waitFor(() => assert.ok(pidIn(file) > 0, `no pid was written to ${file}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(pidIn(file) > 0, `no pid was written to ${file}`), { timeout: SPAWN_TIMEOUT });
   return pidIn(file);
 };
 
@@ -137,8 +137,8 @@ const attachArgv = (log, lock, pid, marker = null) => ['-e', [
   `attachRun(${jsPath(log)}, ${jsPath(lock)}, ${Number(pid)}).then((done) => { process.exitCode = done.rc; });`,
 ].join('\n')];
 
-/** What <fn> resolves to, awaited with WK_END_WAIT at <seconds> in this process, the variable put back after. */
-const underEndWait = (seconds, fn) => underEnv({ WK_END_WAIT: String(seconds) }, fn);
+/** What <fn> resolves to, awaited with WORKKIT_RUN_END_TIMEOUT at <ms> in this process, the variable put back after. */
+const underEndWait = (ms, fn) => underEnv({ WORKKIT_RUN_END_TIMEOUT: String(ms) }, fn);
 
 /** The node source of a command that rides out HUP, INT and TERM and, once <go> exists, writes <ended> and exits <code>. */
 const ridesSignals = (go, ended, code = 0) => [

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, mkTmp, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   nodeHomeEnv, jsPath, samePath, spawnSync, stubToolJs,
@@ -53,7 +53,7 @@ describe('workflow/morning-task: the starter', () => {
     assert.strictEqual(fs.existsSync(done), false, 'and the answer came while the job still waited');
 
     release();
-    await t.waitFor(() => assert.ok(fs.existsSync(done), 'the job ended once the case let it'), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(done), 'the job ended once the case let it'), { timeout: SPAWN_TIMEOUT });
     const lines = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
     const at = ['first: on stdout', 'second: on stderr', 'last: after the answer'].map((line) => lines.indexOf(line));
     assert.ok(at.every((i) => i >= 0), `the log holds both streams' lines, the one after the answer too: ${lines.join(' | ')}`);
@@ -102,8 +102,8 @@ describe('workflow/morning-task: the starter', () => {
 
     const res = spawnSync(process.execPath, ['-e', `process.stdout.write(require(${jsPath(path.join(link, 'morning-task.js'))}).jobFile())`], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
-      env: nodeHomeEnv(home, { ...process.env, WORKFLOW_HOME: path.join(home, '.workkit') }),
+      timeout: SPAWN_TIMEOUT,
+      env: nodeHomeEnv(home, { ...process.env, WORKKIT_USER_DIR: path.join(home, '.workkit') }),
     });
     assert.strictEqual(res.status, 0, `the starter loads through the link: ${res.stderr}`);
     const real = fs.realpathSync(path.join(KIT, 'jobs', 'morning.js'));
@@ -125,9 +125,9 @@ describe('workflow/morning-task: the starter', () => {
     const older = olderNode('20.15.1', dir);
     const res = spawnSync(process.execPath, [STARTER], {
       encoding: 'utf8',
-      timeout: SPAWN_DEADLINE,
+      timeout: SPAWN_TIMEOUT,
       env: nodeHomeEnv(home, {
-        ...process.env, WORKFLOW_HOME: path.join(home, '.workkit'), NODE_OPTIONS: `--require ${older} --require ${marker}`,
+        ...process.env, WORKKIT_USER_DIR: path.join(home, '.workkit'), NODE_OPTIONS: `--require ${older} --require ${marker}`,
       }),
     });
     assert.strictEqual(res.status, 1, `the floor's code, stdout: ${res.stdout} stderr: ${res.stderr}`);

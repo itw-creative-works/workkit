@@ -26,7 +26,7 @@ const failedNotes = (output) => {
  * `claude plugin test <folder>` in that folder and passes when it exits 0.
  * Any other end fails it, naming each `(fail)` test, the exit and the output;
  * with no `claude` on the PATH it skips. One case holds the whole tool run, so
- * its deadline is the suite deadline `TEST_DEADLINE` sets, and the tool is
+ * its timeout is the file's suite timeout (lib/suite-timeout.js), and the tool is
  * ended a little before it, its output kept. A missing folder throws at the call.
  * @param {string} folder the plugin's folder, from the cwd when relative
  * @returns {void}

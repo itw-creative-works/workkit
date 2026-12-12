@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // .github/scripts/release-push.js: whether the event needs the suite, one `run=true|false` line
 // appended to the file GITHUB_OUTPUT names. An event other than a push runs (true). A push from
-// BEFORE to HEAD that is a release stamp (false) changed only the root CHANGELOG.md and manifests
-// whose change is the version alone (isManifest, versionOnly), read from both commits through git,
-// so no ref moves. A BEFORE the shallow checkout lacks is fetched first.
+// WORKKIT_BEFORE_SHA to HEAD that is a release stamp (false) changed only the root CHANGELOG.md and
+// manifests whose change is the version alone (isManifest, versionOnly), read from both commits
+// through git, so no ref moves. A before commit the shallow checkout lacks is fetched first.
 
 const { gitIn, hasCommit, textAt } = require('../../workflow/lib/git');
 const { isManifest, versionOnly } = require('../../hooks/mods/commit-gate/checks.js');
@@ -30,7 +30,7 @@ const needsSuite = (root, before) => {
 };
 
 const main = () => {
-  const { GITHUB_EVENT_NAME: event, BEFORE: before = '' } = process.env;
+  const { GITHUB_EVENT_NAME: event, WORKKIT_BEFORE_SHA: before = '' } = process.env;
   const run = event !== 'push' || needsSuite(process.cwd(), before);
   return appendTo('release-push', 'GITHUB_OUTPUT', `run=${run}\n`);
 };

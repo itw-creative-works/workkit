@@ -11,7 +11,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, alive, pidIn, start, SPAWN_DEADLINE, waitTimedOut,
+  describe, test, alive, pidIn, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   IS_WINDOWS, BASH, NO_RC, shellPath, jsPath,
@@ -41,12 +41,12 @@ const lineCount = (file) => (read(file) || '').split('\n').filter(Boolean).lengt
 const mkOut = (world) => {
   const dir = path.join(world.root, 'out');
   fs.mkdirSync(dir, { recursive: true });
-  return { dir, env: { WK_OUT: shellPath(dir) } };
+  return { dir, env: { WORKKIT_CASE_OUT: shellPath(dir) } };
 };
 
 // A suite that announces itself, counts its runs, leaves its pid, and ends
 // two seconds later.
-const IN_FLIGHT = 'echo start; echo x >> "$WK_OUT/counter"; echo $$ > "$WK_OUT/suite.pid"; sleep 2; echo end';
+const IN_FLIGHT = 'echo start; echo x >> "$WORKKIT_CASE_OUT/counter"; echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; sleep 2; echo end';
 
 // npm started without waiting for it, as an agent's tool starts a job: the
 // harness handle, whose caller polls `child.exitCode`, reads both streams
@@ -67,14 +67,14 @@ const childPid = (parent, needle) => {
   return row ? Number(row[0]) : undefined;
 };
 
-// An engine for WORKFLOW_DIR to name whose CHANGELOG linter adds a line per
+// An engine for WORKKIT_ENGINE_DIR to name whose CHANGELOG linter adds a line per
 // start and passes, so a case can tell whether the check started it.
 const lintStandIn = (world) => {
   const engine = path.join(world.root, 'lint-engine');
   const starts = path.join(world.root, 'lint-starts');
   fs.mkdirSync(path.join(engine, 'changelog'), { recursive: true });
   fs.writeFileSync(path.join(engine, 'changelog', 'lint.js'), `require('fs').appendFileSync(${jsPath(starts)}, 'start\\n');\n`);
-  return { env: { WORKFLOW_DIR: shellPath(engine) }, starts: () => lineCount(starts) };
+  return { env: { WORKKIT_ENGINE_DIR: shellPath(engine) }, starts: () => lineCount(starts) };
 };
 
 // A CHANGELOG entry of <words> words after its issue link.
@@ -94,6 +94,18 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       assert.ok(logText.endsWith('red-end\nscript-shell: exit 3\n'), `the log ends on the closing line, got: ${JSON.stringify(logText)}`);
       assert.ok(res.out.includes(logText), `the terminal shows the log's output whole, log: ${JSON.stringify(logText)}, out: ${res.out}`);
       assert.strictEqual(recorded(world, repo), undefined, 'a red run proves nothing');
+      cleanup(world.root); cleanup(repo);
+    });
+
+    test('a root npm test under WORKKIT_RUN_END_TIMEOUT=abc: the refusal line, no stack, exit 1, the suite never started', () => {
+      const world = mkWorld();
+      const out = mkOut(world);
+      const repo = mkRepo({ scripts: { test: 'echo x >> "$WORKKIT_CASE_OUT/counter"' } });
+      const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, WORKKIT_RUN_END_TIMEOUT: 'abc' });
+      assert.strictEqual(res.code, 1, `exit 1, got: ${res.out} ${res.err}`);
+      assert.match(res.err, /^.*WORKKIT_RUN_END_TIMEOUT must be a positive whole number of milliseconds, got abc$/m, `the refusal line, got: ${res.err}`);
+      assert.doesNotMatch(res.err, /^\s+at /m, 'no stack');
+      assert.strictEqual(fs.existsSync(path.join(out.dir, 'counter')), false, 'the suite never started');
       cleanup(world.root); cleanup(repo);
     });
 
@@ -122,11 +134,11 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const logFile = tmpLog(world, repo);
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       try {
-        await t.waitFor(() => assert.ok((read(logFile) || '').includes('start'), `the suite never wrote "start" to ${logFile}; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok((read(logFile) || '').includes('start'), `the suite never wrote "start" to ${logFile}; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         child.kill('SIGTERM');
-        await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_TIMEOUT });
         assert.ok(!read(logFile).split('\n').includes('end'), 'npm ended while the suite still ran');
-        await t.waitFor(() => assert.ok(read(logFile).endsWith('script-shell: exit 0\n'), `the suite never finished; log: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(read(logFile).endsWith('script-shell: exit 0\n'), `the suite never finished; log: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_TIMEOUT });
         assert.ok(read(logFile).endsWith('\nend\nscript-shell: exit 0\n'), `the log holds the suite's last line, then the closing line, got: ${JSON.stringify(read(logFile))}`);
         assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       } finally {
@@ -142,17 +154,17 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const counter = path.join(out.dir, 'counter');
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       try {
-        await t.waitFor(() => assert.ok(fs.existsSync(counter), `the first suite never started; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(fs.existsSync(counter), `the first suite never started; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         const second = npm(world, repo, ['test'], world.wrapper, out.env);
         assert.strictEqual(second.code, 1, `the second run refuses, got: ${second.code} ${second.err}`);
         const pid = read(lockPid(world, repo));
         assert.notStrictEqual(pid, undefined, `the lock holds a pid at ${lockPid(world, repo)}`);
-        // The wrapper's bash spells the log as its WORKFLOW_HOME reached it, so the
+        // The wrapper's bash spells the log as its WORKKIT_USER_DIR reached it, so the
         // path is held to the file node resolves, never to one spelling.
         const said = second.err.match(/^script-shell: a root npm test is already running \(pid (\d+)\); its output is in (.+)$/m);
         assert.ok(said && said[1] === pid.trim(), `the line names the lock's pid ${pid.trim()}, got: ${second.err}`);
         assert.strictEqual(realOf(said[2]), realOf(tmpLog(world, repo)), `the line names the suite log, got: ${second.err}`);
-        await t.waitFor(() => assert.ok(ended(child), `the first run never ended; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), `the first run never ended; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(child.exitCode, 0, `the first run is green; npm said: ${output()}`);
         assert.strictEqual(lineCount(counter), 1, 'the script ran once');
       } finally {
@@ -166,18 +178,18 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
     }, async (t) => {
       const world = mkWorld();
       const out = mkOut(world);
-      const repo = mkRepo({ scripts: { test: 'echo $$ > "$WK_OUT/suite.pid"; sleep 10; echo x >> "$WK_OUT/counter"' } });
+      const repo = mkRepo({ scripts: { test: 'echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; sleep 10; echo x >> "$WORKKIT_CASE_OUT/counter"' } });
       const pidFile = path.join(out.dir, 'suite.pid');
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       let wrapper;
       let suite;
       try {
-        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the suite never wrote its pid; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the suite never wrote its pid; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         suite = pidIn(pidFile);
-        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_TIMEOUT });
         process.kill(wrapper, 'SIGINT');
-        await t.waitFor(() => assert.ok(!alive(suite), `the suite (pid ${suite}) outlived the INT`), { timeout: SPAWN_DEADLINE });
-        await t.waitFor(() => assert.ok(ended(child), `npm never ended after the wrapper's INT; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!alive(suite), `the suite (pid ${suite}) outlived the INT`), { timeout: SPAWN_TIMEOUT });
+        await t.waitFor(() => assert.ok(ended(child), `npm never ended after the wrapper's INT; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(child.exitCode, 130, `the run's code is 130; npm said: ${output()}`);
         assert.strictEqual(recorded(world, repo), undefined, 'an interrupted run proves nothing');
         assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 0, 'the suite never reached its end');
@@ -217,12 +229,12 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       let supervisor;
       try {
-        await t.waitFor(() => assert.ok((read(logFile) || '').includes('start') && pidIn(lockPid(world, repo)) > 0, `the first suite never started under its lock; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok((read(logFile) || '').includes('start') && pidIn(lockPid(world, repo)) > 0, `the first suite never started under its lock; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         supervisor = pidIn(lockPid(world, repo));
         child.kill('SIGTERM');
-        await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_TIMEOUT });
         // The supervisor writes the done file and then exits, so its exit is the done file's arrival.
-        await t.waitFor(() => assert.ok(!alive(supervisor), `the first run's supervisor (pid ${supervisor}) never ended`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!alive(supervisor), `the first run's supervisor (pid ${supervisor}) never ended`), { timeout: SPAWN_TIMEOUT });
         const second = npm(world, repo, ['test'], world.wrapper, out.env);
         assert.strictEqual(second.code, 0, `the second run goes green, got: ${second.code} ${second.out} ${second.err}`);
         assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 2, 'the suite ran twice, once per run');
@@ -258,7 +270,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
     test('a 62-word entry: exit 1, the gate\'s message with the word-cap line, the suite never ran, no record', () => {
       const world = mkWorld();
       const out = mkOut(world);
-      const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
+      const repo = mkRepo({ scripts: { test: 'echo x >> "$WORKKIT_CASE_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
       fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), entryOf(62));
       const res = npm(world, repo, ['test'], world.wrapper, out.env);
       assert.strictEqual(res.code, 1, `the run refuses, got: ${res.code} ${res.err}`);
@@ -273,7 +285,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const out = mkOut(world);
       const lint = lintStandIn(world);
-      const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
+      const repo = mkRepo({ scripts: { test: 'echo x >> "$WORKKIT_CASE_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
       fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), entryOf(20));
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, ...lint.env });
@@ -288,7 +300,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const world = mkWorld();
       const out = mkOut(world);
       const lint = lintStandIn(world);
-      const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'CHANGELOG.md': entryOf(62) });
+      const repo = mkRepo({ scripts: { test: 'echo x >> "$WORKKIT_CASE_OUT/counter"' } }, { 'CHANGELOG.md': entryOf(62) });
       fs.writeFileSync(path.join(repo, 'app.js'), 'const x = 2;\n');
       const tree = treeHash(repo);
       const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, ...lint.env });
@@ -302,7 +314,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
     test('a 62-word entry in a workspace path with a space: caught before the suite, no record', () => {
       const world = mkWorld();
       const out = mkOut(world);
-      const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'my pkg/CHANGELOG.md': CHANGELOG() });
+      const repo = mkRepo({ scripts: { test: 'echo x >> "$WORKKIT_CASE_OUT/counter"' } }, { 'my pkg/CHANGELOG.md': CHANGELOG() });
       fs.writeFileSync(path.join(repo, 'my pkg', 'CHANGELOG.md'), entryOf(62));
       const res = npm(world, repo, ['test'], world.wrapper, out.env);
       assert.strictEqual(res.code, 1, `the run refuses, got: ${res.code} ${res.err}`);
@@ -315,15 +327,15 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       cleanup(world.root); cleanup(repo);
     });
 
-    test('no linter where WORKFLOW_DIR points: the check stands aside, the suite runs and records', () => {
+    test('no linter where WORKKIT_ENGINE_DIR points: the check stands aside, the suite runs and records', () => {
       const world = mkWorld();
       const out = mkOut(world);
       const empty = path.join(world.root, 'empty-engine');
       fs.mkdirSync(empty);
-      const repo = mkRepo({ scripts: { test: 'echo x >> "$WK_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
+      const repo = mkRepo({ scripts: { test: 'echo x >> "$WORKKIT_CASE_OUT/counter"' } }, { 'CHANGELOG.md': CHANGELOG() });
       fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), entryOf(62));
       const tree = treeHash(repo);
-      const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, WORKFLOW_DIR: shellPath(empty) });
+      const res = npm(world, repo, ['test'], world.wrapper, { ...out.env, WORKKIT_ENGINE_DIR: shellPath(empty) });
       assert.strictEqual(res.code, 0, `the run is green, got: ${res.code} ${res.out} ${res.err}`);
       assert.strictEqual(lineCount(path.join(out.dir, 'counter')), 1, 'the suite ran once');
       assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
@@ -359,7 +371,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const runs = [4, 5].map((code) => ({ code, pid: path.join(out.dir, `${code}.pid`), call: npmStart(world, repo, ['test', '--', String(code)]) }));
       try {
         for (const { code, pid, call } of runs) {
-          await t.waitFor(() => assert.ok(pidIn(pid) > 0, `the run given ${code} never started beside the other; npm said: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+          await t.waitFor(() => assert.ok(pidIn(pid) > 0, `the run given ${code} never started beside the other; npm said: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
         }
         fs.writeFileSync(go, '');
         for (const { code, call } of runs) {
@@ -387,14 +399,14 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       let wrapper;
       let run;
       try {
-        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the narrowed run never wrote its pid; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the narrowed run never wrote its pid; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         run = pidIn(pidFile);
-        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_TIMEOUT });
         const [{ log, lock }] = runPathsUnder(world.env, [[root, 'test', wrapper]]);
         assert.ok(fs.existsSync(log) && fs.existsSync(lock), `the run's slot is there while it runs: ${log}, ${lock}`);
         process.kill(wrapper, 'SIGINT');
-        await t.waitFor(() => assert.ok(!alive(run), `the narrowed run (pid ${run}) outlived the INT`), { timeout: SPAWN_DEADLINE });
-        await t.waitFor(() => assert.ok(ended(child), `npm never ended after the INT; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(!alive(run), `the narrowed run (pid ${run}) outlived the INT`), { timeout: SPAWN_TIMEOUT });
+        await t.waitFor(() => assert.ok(ended(child), `npm never ended after the INT; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(child.exitCode, 130, `the call's code is 130; npm said: ${output()}`);
         assert.ok(!fs.existsSync(log), `the run's log is gone: ${log}`);
         assert.ok(!fs.existsSync(lock), `the run's lock is gone: ${lock}`);
@@ -424,14 +436,14 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       let wrapper;
       let script;
       try {
-        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the script never said it started; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(pidIn(pidFile) > 0, `the script never said it started; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         script = pidIn(pidFile);
-        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.notStrictEqual((wrapper = childPid(child.pid, 'script-shell')), undefined, `npm (pid ${child.pid}) never showed a script-shell child`), { timeout: SPAWN_TIMEOUT });
         process.kill(wrapper, 'SIGTERM');
         await assert.rejects(t.waitFor(() => assert.ok(ended(child)), { interval: 1, timeout: 1000 }), waitTimedOut, `the call ended before its script did; npm said: ${output()}`);
         assert.strictEqual(alive(script), true, `the script (pid ${script}) still runs`);
         fs.writeFileSync(go, '');
-        await t.waitFor(() => assert.ok(ended(child), `npm never ended once its script could; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), `npm never ended once its script could; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(fs.existsSync(done), true, 'the script ran to its end');
         assert.strictEqual(child.exitCode, 143, `the TERM's code; npm said: ${output()}`);
         assert.strictEqual(packaged(world, repo), undefined, 'a run cut by TERM writes no package record');
@@ -447,7 +459,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
     test('a root npm test whose suite freezes: exit 124, the log\'s last line the frozen line', { skip: skipOnWindows() }, () => {
       const world = mkWorld();
       const out = mkOut(world);
-      const repo = mkRepo({ scripts: { test: 'echo $$ > "$WK_OUT/suite.pid"; exec sleep 600' } }, SHORT_CHECK);
+      const repo = mkRepo({ scripts: { test: 'echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; exec sleep 600' } }, SHORT_CHECK);
       const pidFile = path.join(out.dir, 'suite.pid');
       try {
         const res = npm(world, repo, ['test'], world.wrapper, out.env);
@@ -465,18 +477,18 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
       const out = mkOut(world);
       // Busy and silent until the case writes its go file, then green; exec
       // keeps the pid it wrote, so a red case ends the busy loop itself.
-      const busy = 'exec node -e \'const fs = require("fs"); while (!fs.existsSync(process.env.WK_OUT + "/go")) {}\'';
-      const repo = mkRepo({ scripts: { test: `echo $$ > "$WK_OUT/suite.pid"; ${busy}` } }, SHORT_CHECK);
+      const busy = 'exec node -e \'const fs = require("fs"); while (!fs.existsSync(process.env.WORKKIT_CASE_OUT + "/go")) {}\'';
+      const repo = mkRepo({ scripts: { test: `echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; ${busy}` } }, SHORT_CHECK);
       const tree = treeHash(repo);
       const pidFile = path.join(out.dir, 'suite.pid');
       const { child, output, end } = npmStart(world, repo, ['test'], out.env);
       try {
-        await t.waitFor(() => assert.ok(ended(child), `npm never returned; npm said: ${output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(ended(child), `npm never returned; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(child.exitCode, 125, `the look's code; npm said: ${output()}`);
         const suite = pidIn(pidFile);
         assert.ok(suite > 0 && alive(suite), `the suite runs on, pid: ${suite}`);
         fs.writeFileSync(path.join(out.dir, 'go'), '');
-        await t.waitFor(() => assert.notStrictEqual(recorded(world, repo), undefined, 'the green end never wrote its record'), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.notStrictEqual(recorded(world, repo), undefined, 'the green end never wrote its record'), { timeout: SPAWN_TIMEOUT });
         assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
       } finally {
         reap(pidIn(pidFile));

@@ -11,7 +11,7 @@
  * string, or absent when unset.
  */
 export type WorkkitEnv = {
-  WORKFLOW_HOME?: string;
+  WORKKIT_USER_DIR?: string;
   HOME?: string;
   USERPROFILE?: string;
   TMPDIR?: string;

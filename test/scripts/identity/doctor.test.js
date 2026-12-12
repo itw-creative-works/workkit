@@ -23,7 +23,7 @@ const {
 
 /**
  * A scratch world, kit and opted-in repo whose origin is acme/rostered, enabled
- * on the roster unless `rostered` is false; WORKFLOW_HOME is the home's ~/.workkit,
+ * on the roster unless `rostered` is false; WORKKIT_USER_DIR is the home's ~/.workkit,
  * so the roster, the settings and the login file share the one user dir every
  * reading of it agrees on.
  */
@@ -161,7 +161,7 @@ describe('workkit doctor: identity', () => {
   // handed the shell's. Git Bash mounts /tmp on the temp folder, so that run keeps
   // this suite's own (each variable nodeTempEnv moves, unset where the suite's is),
   // the one shellPath computed the spelling against.
-  test('This repo, with WORKFLOW_HOME in the shell\'s spelling: a rostered repo the App is not installed on still gets its not installed line', {
+  test('This repo, with WORKKIT_USER_DIR in the shell\'s spelling: a rostered repo the App is not installed on still gets its not installed line', {
     skip: !IS_WINDOWS && 'off Windows a shell spelling and a native one are the same string',
   }, async (t) => {
     const scene = mkScene();
@@ -174,7 +174,7 @@ describe('workkit doctor: identity', () => {
       useTokenService(scene.world.home, `${missing.url}/token`);
       const suiteTemp = Object.fromEntries(Object.keys(nodeTempEnv('')).map((key) => [key, process.env[key]]));
       const warn = doctor(scene, {
-        ...suiteTemp, GITHUB_API_URL: missing.url, WORKFLOW_HOME: shellPath(path.join(scene.world.home, '.workkit')),
+        ...suiteTemp, GITHUB_API_URL: missing.url, WORKKIT_USER_DIR: shellPath(path.join(scene.world.home, '.workkit')),
       });
       assert.ok(repoLines(warn.said).some((l) => l.includes('not installed')), `it says the App is not installed on acme/rostered, got: ${warn.said}`);
     } finally {

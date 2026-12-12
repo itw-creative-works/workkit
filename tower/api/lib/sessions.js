@@ -14,8 +14,10 @@ const { gitPath } = require('./repos');
 const { userDir } = require('../../../workflow/user-dir');
 const { crewRecordDir } = require('../../../hooks/mods/markers.js');
 const { crewRecordOf } = require('../../../hooks/mods/crew.js');
+const { msOf } = require('../../../workflow/lib/bounded');
 
-const DEFAULT_IDLE_MINUTES = 45;
+// The idle window when WORKKIT_TOWER_IDLE_TIMEOUT names none: 45 minutes, in ms.
+const TOWER_IDLE_TIMEOUT = 2700000;
 
 // How long a transcript may stay quiet before its session reads stale: one day.
 const STALE_MS = 24 * 60 * 60 * 1000;
@@ -28,20 +30,14 @@ const NAME_READ_BYTES = 256 * 1024;
 /**
  * How long a transcript may stay quiet before its writer counts as finished, in
  * ms: the one liveness rule, read by `listSessions` and telemetry.js alike.
- * @param {object} opts the caller's options: `idleMinutes` overrides everything
+ * @param {object} opts the caller's options: `idleTimeout` (ms) overrides
+ *   WORKKIT_TOWER_IDLE_TIMEOUT, which overrides TOWER_IDLE_TIMEOUT
  * @returns {number} milliseconds
+ * @throws {Error} a WORKKIT_TOWER_IDLE_TIMEOUT outside msOf's rule, read only when no `idleTimeout` is given
  */
-const idleWindowMs = (opts) => {
-  const minutes = (() => {
-    if (typeof opts.idleMinutes === 'number') return opts.idleMinutes;
-    const env = process.env.TOWER_IDLE_MINUTES;
-    // A non-numeric override falls back rather than passing through, so a
-    // typo cannot quietly disable the idle check.
-    if (env && /^\d+$/.test(env)) return Number(env);
-    return DEFAULT_IDLE_MINUTES;
-  })();
-  return minutes * 60 * 1000;
-};
+const idleWindowMs = (opts) => (typeof opts.idleTimeout === 'number'
+  ? opts.idleTimeout
+  : msOf(process.env, 'WORKKIT_TOWER_IDLE_TIMEOUT', TOWER_IDLE_TIMEOUT));
 
 /** The last custom title in a chunk of transcript, else the last generated one. */
 const titleIn = (text) => {
@@ -140,7 +136,7 @@ const stateOf = (quietMs, idleMs) => {
  * @param {object} [opts]
  * @param {string} [opts.workflowHome] the machine folder the hooks write to, userDir(home) by default
  * @param {string} [opts.home] overrides ~ for the default machine folder
- * @param {number} [opts.idleMinutes] override the idle threshold
+ * @param {number} [opts.idleTimeout] override the idle threshold, in ms
  * @param {number} [opts.now] override "now" in ms
  * @param {number} [opts.nameReadBytes] bytes read from each end of a transcript
  * @returns {Array<{cwd: string, session: string, chatName: string|null, state: string, model: string|null, effort: string|null, transcript: string, lastActivity: number|null, aliveSince: number|null}>}
@@ -186,5 +182,5 @@ const listSessions = (opts = {}) => {
 };
 
 module.exports = {
-  listSessions, chatNameFrom, idleWindowMs, DEFAULT_IDLE_MINUTES, NAME_READ_BYTES, STALE_MS,
+  listSessions, chatNameFrom, idleWindowMs, TOWER_IDLE_TIMEOUT, NAME_READ_BYTES, STALE_MS,
 };

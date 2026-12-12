@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { SPAWN_DEADLINE } = require('./harness');
+const { SPAWN_TIMEOUT } = require('./harness');
 const { spawnSync } = require('./platform');
 const { mkRepo } = require('./git-repo');
 const { homeOf, runFolders } = require('./workflow-home');
@@ -46,7 +46,7 @@ const mkWorld = () => mkRepo('red-proof-', {
 // The command under the node running this suite, as `workkit proof red` starts it under one at the floor.
 const runScript = (w, args, cwd = w.repo, env = w.env) => {
   const res = spawnSync(process.execPath, [SCRIPT, ...args], {
-    cwd, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.notStrictEqual(res.status, null, `the script finished (no timeout): ${res.error || ''}`);
   return { code: res.status, out: res.stdout || '', err: res.stderr || '' };

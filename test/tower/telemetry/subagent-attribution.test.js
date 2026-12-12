@@ -91,7 +91,7 @@ describe('tower/telemetry: subagent attribution', () => {
     // An hour quiet: outside the 45-minute default, inside a widened window.
     assert.strictEqual(collect(w, { now }).sessions[0].subagents[0].state, 'done', 'the default window closed on it');
     resetCache();
-    assert.strictEqual(collect(w, { now, idleMinutes: 120 }).sessions[0].subagents[0].state, 'working', 'the override moves both tiers');
+    assert.strictEqual(collect(w, { now, idleTimeout: 7200000 }).sessions[0].subagents[0].state, 'working', 'the override moves both tiers');
     cleanup(w.root);
   });
 });

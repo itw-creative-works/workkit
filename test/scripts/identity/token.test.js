@@ -10,7 +10,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, SPAWN_DEADLINE,
+  describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { IS_WINDOWS, NODE_DIR, shellPath } = require('../../lib/platform');
 const { underEnv } = require('../../lib/under-env');
@@ -135,7 +135,7 @@ const tokenKit = () => {
   const home = mkTmp('wk-identity-kit-home-');
   const tokenJs = path.join(kit, 'workflow', 'identity', 'token.js');
   const command = (args, extra = {}) => spawnSync(process.execPath, [tokenJs, ...args],
-    { env: scratchEnv(home, extra), encoding: 'utf8', timeout: SPAWN_DEADLINE });
+    { env: scratchEnv(home, extra), encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   const atKeyboard = (args, extra = {}) => atTerminal([process.execPath, tokenJs, ...args], { env: scratchEnv(home, extra), dir: home });
   return {
     kit, home, command, atKeyboard,
@@ -391,11 +391,11 @@ describe('identity/token: the refusals', () => {
 describe('identity/token: a machine settings file the merge sets aside', () => {
   /**
    * tokenFor with no injected settings, signed in, the cache empty, and the machine
-   * file under a scratch WORKFLOW_HOME holding `text`: `{ file, service, run }`, `run` the
+   * file under a scratch WORKKIT_USER_DIR holding `text`: `{ file, service, run }`, `run` the
    * promise, settled before the env is put back.
    */
-  const withMachineFile = (text) => underEnv({ WORKFLOW_HOME: mkTmp('wk-identity-workflow-home-') }, async () => {
-    const file = path.join(process.env.WORKFLOW_HOME, 'settings.json');
+  const withMachineFile = (text) => underEnv({ WORKKIT_USER_DIR: mkTmp('wk-identity-workflow-home-') }, async () => {
+    const file = path.join(process.env.WORKKIT_USER_DIR, 'settings.json');
     fs.writeFileSync(file, text);
     const service = fakeService([['ghs_minted', '2099-01-01T00:00:00Z']]);
     const run = load().tokenFor(REPO, {
@@ -676,17 +676,17 @@ describe('identity/token: the command form', () => {
 
   // --status reads the machine folder for the login file before any settings or network.
   // PATH is node's folder alone: Git's usr/bin, where cygpath lives, is left off.
-  test('a WORKFLOW_HOME in the shell\'s spelling with no cygpath on PATH: the one line naming WORKFLOW_HOME and the fix, exit 1, no stack', {
+  test('a WORKKIT_USER_DIR in the shell\'s spelling with no cygpath on PATH: the one line naming WORKKIT_USER_DIR and the fix, exit 1, no stack', {
     skip: !IS_WINDOWS && 'off Windows a machine folder is never handed to cygpath',
   }, () => {
     const home = mkTmp('wk-identity-kit-home-');
     const folder = shellPath(path.join(home, '.workkit'));
     const res = spawnSync(process.execPath, [MODULE, '--status'], {
-      env: { ...scratchEnv(home, { PATH: NODE_DIR }), WORKFLOW_HOME: folder }, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      env: { ...scratchEnv(home, { PATH: NODE_DIR }), WORKKIT_USER_DIR: folder }, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     assert.strictEqual(res.status, 1, `exit 1, got: ${res.stdout}${res.stderr}`);
     assert.strictEqual(res.stdout, '', 'nothing on stdout');
-    assert.strictEqual(res.stderr, `workkit: cannot read WORKFLOW_HOME (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKFLOW_HOME to a drive path (C:/Users/name)\n`, 'the one line');
+    assert.strictEqual(res.stderr, `workkit: cannot read WORKKIT_USER_DIR (${folder}): cygpath could not convert it (ENOENT); start the command from Git Bash, or set WORKKIT_USER_DIR to a drive path (C:/Users/name)\n`, 'the one line');
     assert.doesNotMatch(res.stderr, /^ {4}at /m, `no stack line, got: ${res.stderr}`);
   });
 });

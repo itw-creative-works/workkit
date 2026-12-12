@@ -17,11 +17,11 @@ export const FIX_NOW = "Make this fix now, in this session, without asking; it r
 
 /**
  * The folder the session start's inbox counts are cached in, one file per session folder:
- * STATE_CHECK_CACHE, else <home>/.claude/logs/state-check.
+ * WORKKIT_STATE_CHECK_CACHE, else <home>/.claude/logs/state-check.
  * @param {object} env the variables the module read
  * @returns {string}
  */
-export const inboxCacheDir = (env) => env.STATE_CHECK_CACHE || `${homeOf(env)}/.claude/logs/state-check`;
+export const inboxCacheDir = (env) => env.WORKKIT_STATE_CHECK_CACHE || `${homeOf(env)}/.claude/logs/state-check`;
 
 // The gh issue subcommands that can change an inbox count whatever labels they name.
 const MOVES_ISSUE = new Set(['close', 'reopen', 'transfer', 'delete']);

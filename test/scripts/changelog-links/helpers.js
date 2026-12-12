@@ -5,7 +5,7 @@
 const path = require('path');
 const fs = require('fs');
 const { spawnSync, execFileSync } = require('child_process');
-const { mkTmp, SPAWN_DEADLINE } = require('../../lib/harness');
+const { mkTmp, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { SYSTEM_PATH, pathWith } = require('../../lib/platform');
 const { writeGh } = require('../../lib/gh-stub');
 const { readArgv } = require('../../lib/argv-log');
@@ -71,9 +71,9 @@ const mkRepo = (changelog, commits) => {
 const runScript = (cwd, stub, args = [], { workflowHome = mkTmp('cll-home-') } = {}) => {
   const res = spawnSync('node', [SCRIPT, ...args], {
     cwd,
-    env: { ...process.env, WORKFLOW_HOME: workflowHome, PATH: stub ? pathWith(stub.binDir) : SYSTEM_PATH },
+    env: { ...process.env, WORKKIT_USER_DIR: workflowHome, PATH: stub ? pathWith(stub.binDir) : SYSTEM_PATH },
     encoding: 'utf8',
-    timeout: SPAWN_DEADLINE,
+    timeout: SPAWN_TIMEOUT,
   });
   return { code: res.status, out: (res.stdout || '') + (res.stderr || '') };
 };

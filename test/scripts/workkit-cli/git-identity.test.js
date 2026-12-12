@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE, WORKKIT_DIR,
+  describe, test, SPAWN_TIMEOUT, WORKKIT_DIR,
 } = require('../../lib/harness');
 const {
   SYSTEM_PATH, which, stubToolJs, handOverJs, joinPath, spawnSync: runSync,
@@ -230,7 +230,7 @@ describe('git identity: a commit in a repo with commit.attribution false', () =>
       ...w.env, ...CLOUD, CLAUDECODE: '1', HOME: home, PATH: joinPath(gh.binDir, w.env.PATH),
     };
     const commit = () => runSync('git', ['commit', '-m', 'docs: note the fixture'], {
-      cwd: w.repo, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      cwd: w.repo, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     w.write('README.md', '# fixture, noted\n');
     w.git('add', 'README.md');
@@ -240,7 +240,7 @@ describe('git identity: a commit in a repo with commit.attribution false', () =>
     assert.ok(before.stderr.includes('commit-attribution: BLOCKED this commit: its author and committer identity is Claude'), `on the identity deny, got: ${before.stderr}`);
 
     const { world } = mkScene();
-    const step = identityStep(world, { cwd: w.repo, env: { HOME: home, USERPROFILE: home, WORKFLOW_HOME: w.workflowHome } });
+    const step = identityStep(world, { cwd: w.repo, env: { HOME: home, USERPROFILE: home, WORKKIT_USER_DIR: w.workflowHome } });
     assert.strictEqual(step.code, 0, `the step exits 0, got: ${step.said}`);
 
     const after = commit();

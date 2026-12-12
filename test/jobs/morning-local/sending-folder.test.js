@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, alive, pidIn, start, SPAWN_DEADLINE,
+  describe, test, mkTmp, alive, pidIn, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { fmtCalls } = require('../../lib/argv-log');
 const {
@@ -34,7 +34,7 @@ const renderedAgent = (world) => {
   fs.writeFileSync(entry, `process.exitCode = require(${JSON.stringify(INSTALL)}).main([], { platform: 'darwin' });\n`);
   const env = { ...world.env };
   delete env.WORKKIT_SCHEDULE_OK;
-  const res = spawnSync(process.execPath, [entry], { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
+  const res = spawnSync(process.execPath, [entry], { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env });
   assert.strictEqual(res.status, 0, `the installer rendered the agent: ${res.stdout}${res.stderr}`);
   const file = path.join(world.home, 'Library', 'LaunchAgents', 'com.workkit.claude-daily.plist');
   const json = spawnSync('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' });
@@ -46,7 +46,7 @@ const renderedAgent = (world) => {
 const startAgent = (world, agent) => {
   const [program, ...args] = agent.ProgramArguments;
   const env = { ...world.env, PATH: joinPath(path.join(world.root, 'bin'), agent.EnvironmentVariables.PATH) };
-  return spawnSync(program, args, { encoding: 'utf8', timeout: SPAWN_DEADLINE, env });
+  return spawnSync(program, args, { encoding: 'utf8', timeout: SPAWN_TIMEOUT, env });
 };
 
 /** What the morning wrote to the job's log and its own, for a failure message. */
@@ -73,7 +73,7 @@ const recordMorningPid = (world) => {
 };
 
 /** Waits, through the case's context `t`, until the morning whose pid `pidFile` holds started and has ended; `why` names it. */
-const morningEnded = (t, pidFile, why) => t.waitFor(() => assert.ok(pidIn(pidFile) > 0 && !alive(pidIn(pidFile)), why()), { timeout: SPAWN_DEADLINE });
+const morningEnded = (t, pidFile, why) => t.waitFor(() => assert.ok(pidIn(pidFile) > 0 && !alive(pidIn(pidFile)), why()), { timeout: SPAWN_TIMEOUT });
 
 describe('jobs/morning (local)', () => {
   describe('jobs/morning (local): the folder it runs from', () => {
@@ -147,7 +147,7 @@ describe('jobs/morning (local)', () => {
 
       const job = start(process.execPath, [SCRIPT, 'hello'], { env: world.env });
       t.after(() => job.end('SIGKILL'));
-      await t.waitFor(() => assert.ok(pidIn(sendPid) > 0, `the send started: ${job.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(pidIn(sendPid) > 0, `the send started: ${job.output()}`), { timeout: SPAWN_TIMEOUT });
       const scratches = () => fs.readdirSync(temp).filter((name) => name.startsWith('morning-'));
       assert.strictEqual(scratches().length, 1, `the run's scratch folder is there while it sends: ${fs.readdirSync(temp).join(', ')}`);
       // A sync send holds the morning until it ends, so the case ends it after the signal.

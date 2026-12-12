@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const {
-  describe, test, start, SPAWN_DEADLINE,
+  describe, test, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const { IS_WINDOWS, skipWithoutCaughtSignal, removeStubTool } = require('../../lib/platform');
 const { isCall, fmtCalls } = require('../../lib/argv-log');
@@ -39,7 +39,7 @@ describe('workkit setup: the token handover', () => {
 
   // handoverToken(kit) at the terminal seam; a case adds env, kit or thenSignal.
   const HANDOVER_CALL = { file: 'workkit/token.js', fn: 'handoverToken', kit: { interactive: true } };
-  const WAIT_60 = { WORKKIT_PAGES_WAIT: '60' };
+  const WAIT_60 = { WORKKIT_PAGES_TIMEOUT: '60000' };
 
   test('the token reaches the browser in a file, never in an argument', async (t) => {
     const world = mkPagesWorld(PUBLISHED);
@@ -70,7 +70,7 @@ describe('workkit setup: the token handover', () => {
     let during;
     let end;
     try {
-      await t.waitFor(() => assert.ok(call.stdout().includes('the browser now holds it'), `the step handed the token over, got: ${call.output()}`), { timeout: SPAWN_DEADLINE });
+      await t.waitFor(() => assert.ok(call.stdout().includes('the browser now holds it'), `the step handed the token over, got: ${call.output()}`), { timeout: SPAWN_TIMEOUT });
       during = world.tmpFiles();
       end = await call.done;
     } finally {
@@ -99,11 +99,12 @@ describe('workkit setup: the token handover', () => {
     }
   });
 
-  test('a publish Pages has not served yet prints the URL and opens nothing', () => {
+  test('WORKKIT_PAGES_TIMEOUT=1 and a publish Pages has not served yet: skipped after the first read, naming 1ms, the URL printed and nothing opened', () => {
     const world = mkPagesWorld(PUBLISHED, [['building', '']]);
-    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: { WORKKIT_PAGES_WAIT: '0' } });
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: { WORKKIT_PAGES_TIMEOUT: '1' } });
     assert.strictEqual(code, 0, 'a wait that ran out is not a failure');
-    assert.match(out, /GitHub Pages has not served the publish/, `it names what it was waiting for, got: ${out}`);
+    assert.ok(out.includes('site: GitHub Pages has not served the publish after 1ms, so the token was not handed over; '), `it names what it waited for and the bound in ms, got: ${out}`);
+    assert.strictEqual(pagesPolls(world).length, 1, `one read of the build: ${fmtCalls(pagesPolls(world))}`);
     assert.ok(out.includes(SETTINGS_URL), 'and the page to hand the token over on by hand');
     assert.ok(!out.includes('#token='), `with no fragment on that URL, got: ${out}`);
     assert.strictEqual(world.openerCalls().length, 0, 'nothing was opened');
@@ -168,11 +169,11 @@ describe('workkit setup: the token handover', () => {
       const world = mkPagesWorld(PUBLISHED, [['built', PUSHED]]);
       const { kit, script } = mkSetupKit();
       const run = start(process.execPath, [script, 'setup'], {
-        cwd: world.root, env: { ...world.env, WK_COMMAND_LOGGED: path.join(world.root, 'outer-raw.log') },
+        cwd: world.root, env: { ...world.env, WORKKIT_COMMAND_LOG: path.join(world.root, 'outer-raw.log') },
       });
       let end;
       try {
-        await t.waitFor(() => assert.ok(run.stdout().includes(SETUP_DONE) && htmlLeft(world), `setup's closing line printed with the page still on disk, got: ${run.output()}`), { timeout: SPAWN_DEADLINE });
+        await t.waitFor(() => assert.ok(run.stdout().includes(SETUP_DONE) && htmlLeft(world), `setup's closing line printed with the page still on disk, got: ${run.output()}`), { timeout: SPAWN_TIMEOUT });
         process.kill(run.pid, signal);
         end = await run.done;
       } finally {
@@ -239,7 +240,7 @@ describe('workkit setup: the token handover', () => {
   test('a gh-pages head read that never answers is a named skip ending on the bound it ran out', () => {
     const world = mkWorld({ authToken: HANDOVER, pagesRefHangs: true });
     seedSettings(world, PUBLISHED);
-    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: { ...WAIT_60, WORKKIT_GH_TIMEOUT: '1' } });
+    const { code, out } = inNode(world, { ...HANDOVER_CALL, env: { ...WAIT_60, WORKKIT_GH_TIMEOUT: '1000' } });
     assert.strictEqual(code, 0, 'exit 0');
     assert.ok(out.includes(`site: owner/home's gh-pages head could not be read, so there is no publish to wait for: no answer within 1000 ms; open ${SETTINGS_URL}`), `the bound before the fix, got: ${out}`);
     assert.strictEqual(pagesPolls(world).length, 0, `Pages was never polled: ${fmtCalls(world.ghCalls())}`);

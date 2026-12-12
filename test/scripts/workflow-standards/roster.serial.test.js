@@ -76,8 +76,8 @@ describe('standards.js: the roster', () => {
     const env = seededEnv({
       ...process.env,
       PATH: basePath,
-      WORKFLOW_HOME: home,
-      WORKFLOW_CLAUDE_HOME: claudeHome,
+      WORKKIT_USER_DIR: home,
+      WORKKIT_CLAUDE_HOME: claudeHome,
     });
     const [codes, slugCode] = await Promise.all([
       Promise.all(repos.map((repo) => start(process.execPath, [SCRIPT, repo], { env }).done

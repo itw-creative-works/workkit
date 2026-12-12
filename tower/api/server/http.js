@@ -94,7 +94,7 @@ const corsOrigin = (origin, hosts) => {
 /** The names this tower answers to. */
 const allowedHosts = (extra) => {
   const listed = []
-    .concat(LOCAL_HOSTS, extra || [], (process.env.TOWER_ALLOW_HOST || '').split(','))
+    .concat(LOCAL_HOSTS, extra || [], (process.env.WORKKIT_TOWER_API_ALLOW_HOST || '').split(','))
     .map((name) => hostnameOf(String(name).trim()))
     .filter(Boolean);
   return new Set(listed);

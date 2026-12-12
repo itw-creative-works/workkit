@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, SPAWN_DEADLINE } = require('../../lib/harness');
+const { describe, test, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { gitPath, spawnSync } = require('../../lib/platform');
 const {
   cleanup, mkWorld, runCli, mkCacheKit, mkKit, seedSettings,
@@ -30,12 +30,12 @@ const seedHomeClone = (world, script) => {
   spawnSync('git', ['init', '-q', '--bare', '-b', 'main', remote], { encoding: 'utf8' });
   world.env.WORKKIT_HOME_REMOTE = remote;
   // Both nodes are started here, not by Git Bash, so they are handed the native folder.
-  const env = { ...world.env, WORKFLOW_HOME: world.workflowHome };
+  const env = { ...world.env, WORKKIT_USER_DIR: world.workflowHome };
   const cloned = runHomeSteps({ ...world, env }, [['repo', 'clone', ['owner/home']]]);
   assert.strictEqual(cloned.code, 0, `the home is cloned, got: ${cloned.out}`);
   // The cache kit's own home program seeds it, as the engine's seed step starts it.
   const seeded = spawnSync(process.execPath, [path.join(path.dirname(script), 'home.js'), 'seed-runner'], {
-    cwd: world.root, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd: world.root, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   assert.strictEqual(seeded.status, 0, `the clone is seeded, got: ${seeded.stdout}${seeded.stderr}`);
 };

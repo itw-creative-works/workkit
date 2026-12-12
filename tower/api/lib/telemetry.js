@@ -82,7 +82,7 @@ const sessionRow = (session, now, idleMs) => {
  * @param {object} [opts]
  * @param {string} [opts.workflowHome] the machine folder whose crew records list the sessions
  * @param {string} [opts.home] overrides ~ for the default machine folder
- * @param {number} [opts.idleMinutes] override the idle threshold
+ * @param {number} [opts.idleTimeout] override the idle threshold, in ms
  * @param {number} [opts.now] override "now" in ms
  * @returns {{sessions: object[], byModel: object, byClass: object, overTime: Array<{label: string, tokens: number}>}}
  */
@@ -94,7 +94,7 @@ const collectTelemetry = (opts = {}) => {
     listing = listSessions({
       workflowHome: opts.workflowHome,
       home: opts.home,
-      idleMinutes: opts.idleMinutes,
+      idleTimeout: opts.idleTimeout,
     });
   } catch {
     listing = [];

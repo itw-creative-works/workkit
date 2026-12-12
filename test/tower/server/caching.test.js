@@ -30,13 +30,13 @@ describe('tower/api/server/http: cached', () => {
       return new Promise((resolve) => { finish = resolve; });
     });
     const first = slot();
-    pause(0.06);
+    pause(60);
     assert.strictEqual(slot(), first, 'the round in flight past its TTL is shared');
     finish('answer');
     await first;
     assert.strictEqual(await slot(), 'answer', 'its answer kept, the TTL counted from when it resolved');
     assert.strictEqual(rounds, 1, 'one round');
-    pause(0.06);
+    pause(60);
     slot();
     assert.strictEqual(rounds, 2, 'a read a TTL past the answer starts the next round');
   });

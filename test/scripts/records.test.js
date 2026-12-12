@@ -28,7 +28,7 @@ const recWorld = () => {
   emptyRepo(repo);
   const home = path.join(base, 'home');
   const workflowHome = path.join(home, '.workkit');
-  const env = homeEnv(home, { PATH: process.env.PATH, WORKFLOW_HOME: workflowHome });
+  const env = homeEnv(home, { PATH: process.env.PATH, WORKKIT_USER_DIR: workflowHome });
   const root = run('git', ['rev-parse', '--show-toplevel'], { cwd: repo, env }).stdout.trim();
   return { repo, root, workflowHome, env };
 };

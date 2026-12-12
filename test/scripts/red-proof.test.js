@@ -10,13 +10,13 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, SPAWN_DEADLINE, alive, pidIn,
+  describe, test, SPAWN_TIMEOUT, alive, pidIn,
 } = require('../lib/harness');
 const {
   RUN_JS, jsPath, gitPath, joinPath, spawn, skipWithoutModes, skipWithoutCaughtSignal, nodeTempEnv,
 } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
-const { skipWithoutNpm } = require('../lib/core-repo');
+const { CORE, skipWithoutNpm } = require('../lib/core-repo');
 const { coreBin } = require('../lib/workkit-bin');
 const { linesOf } = require('../lib/run-lists');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
@@ -178,10 +178,10 @@ const termMidRun = async (t, w, args, marker) => {
   child.stdout.on('data', (d) => { said += d; });
   child.stderr.on('data', (d) => { said += d; });
   child.on('exit', (code, signal) => { exit = { code, signal }; });
-  await t.waitFor(() => assert.ok(exit !== null || fs.existsSync(marker), `the command wrote no marker: ${said}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(exit !== null || fs.existsSync(marker), `the command wrote no marker: ${said}`), { timeout: SPAWN_TIMEOUT });
   assert.ok(fs.existsSync(marker), `the command started and wrote its marker before the script exited: ${said}`);
   child.kill('SIGTERM');
-  await t.waitFor(() => assert.notStrictEqual(exit, null, `the script did not exit after TERM: ${said}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.notStrictEqual(exit, null, `the script did not exit after TERM: ${said}`), { timeout: SPAWN_TIMEOUT });
   return { ...exit, said };
 };
 
@@ -202,7 +202,7 @@ const closedReader = async (t, w, args) => {
   let closed = null;
   child.stderr.on('data', (d) => { err += d; });
   child.on('close', (code, signal) => { closed = { code, signal }; });
-  await t.waitFor(() => assert.ok(closed, `the script did not end with its stdout closed: ${err}`), { timeout: SPAWN_DEADLINE });
+  await t.waitFor(() => assert.ok(closed, `the script did not end with its stdout closed: ${err}`), { timeout: SPAWN_TIMEOUT });
   return { ...closed, err };
 };
 
@@ -1040,14 +1040,50 @@ describe('proof red: the kit runner\'s summary file', () => {
     cleanup(w.dir);
   });
 
-  test('a runner stopped before any suite by a TEST_DEADLINE that is no number: exit 2, no test ran, never red', () => {
+  test('a runner stopped before any suite by a WORKKIT_SUITE_TIMEOUT that is no number: exit 2, no test ran, never red', () => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
     w.write('tests/x.test.js', NODE_TEST_OF(2));
-    const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', RUNNER], w.repo, { ...w.env, TEST_DEADLINE: 'abc' });
-    assert.ok(`${out}${err}`.includes('TEST_DEADLINE must be a positive number of seconds, got abc'), `the runner stopped at its start: ${out}${err}`);
+    const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', RUNNER], w.repo, { ...w.env, WORKKIT_SUITE_TIMEOUT: 'abc' });
+    assert.ok(`${out}${err}`.includes('WORKKIT_SUITE_TIMEOUT must be a positive whole number of milliseconds, got abc'), `the runner stopped at its start: ${out}${err}`);
     assertStop(code, out, err, NO_TEST_RAN);
+    assertNoWorktree(w);
+    cleanup(w.dir);
+  });
+
+  test('a runner that cannot load a named file of its own, so no test runs: exit 2 naming the module, never red', () => {
+    const w = mkWorld();
+    fs.cpSync(CORE, path.join(w.repo, 'packages', 'core'), { recursive: true });
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'core');
+    takeSnapshot(w);
+    w.write('packages/core/test/lib/new.js', 'export default 1;\n');
+    // The import goes after the shebang line, which must stay first.
+    w.write('packages/core/test/run.js', fs.readFileSync(path.join(CORE, 'test', 'run.js'), 'utf8').replace('\n', "\nimport './lib/new.js';\n"));
+    const { code, out, err } = runScript(w, ['packages/core/test/lib/new.js', '--', 'node', 'packages/core/bin/workkit.js', 'test']);
+    assert.ok(err.includes('ERR_MODULE_NOT_FOUND'), `the runner failed to load: ${err}`);
+    assert.strictEqual(code, 2, `exit 2: ${out}${err}`);
+    assert.ok(!out.includes('red-proof: red') && !out.includes('red-proof: green'), `no verdict: ${out}`);
+    const last = lines(err).pop() || '';
+    assert.ok(last.startsWith('red-proof: not runnable: a module failed to load: ') && last.endsWith(path.join('lib', 'new.js')), `the last stderr line names the module: ${err}`);
+    assertNoWorktree(w);
+    cleanup(w.dir);
+  });
+
+  test('a suite whose workkit-core harness cannot load a named file, the runner writing its summary: red, exit 0', () => {
+    const w = mkWorld();
+    fs.cpSync(CORE, path.join(w.repo, 'packages', 'core'), { recursive: true });
+    w.write('tests/harness.test.js', "require('../packages/core/test/index.js');\n");
+    w.git('add', '-A');
+    w.git('commit', '-q', '-m', 'core');
+    takeSnapshot(w);
+    w.write('packages/core/test/lib/new.js', 'export default 1;\n');
+    w.write('packages/core/test/index.js', `import './lib/new.js';\n${fs.readFileSync(path.join(CORE, 'test', 'index.js'), 'utf8')}`);
+    const { code, out, err } = runScript(w, ['packages/core/test/lib/new.js', '--', 'node', 'packages/core/bin/workkit.js', 'test', 'tests/harness.test.js']);
+    assert.ok(`${out}${err}`.includes(path.join('test', 'index.js')) && totalsAt(`${out}${err}`, 0, 1) >= 0, `the runner failed the suite on the harness's load: ${out}${err}`);
+    assert.strictEqual(code, 0, `exit 0: ${out}${err}`);
+    assert.strictEqual(lines(out).pop(), 'red-proof: red', `the last stdout line: ${out}`);
     assertNoWorktree(w);
     cleanup(w.dir);
   });
@@ -1451,19 +1487,19 @@ describe('proof red: the run folder', () => {
   // and npm's script shell it was handed (null for none).
   const ENV_SEEN = [
     "const fs = require('fs');",
-    "const home = process.env.WORKFLOW_CLAUDE_HOME || '';",
+    "const home = process.env.WORKKIT_CLAUDE_HOME || '';",
     "const dir = home !== '' && fs.existsSync(home) && fs.statSync(home).isDirectory();",
     "console.log('claude', JSON.stringify({ home, real: dir ? fs.realpathSync(home) : null, entries: dir ? fs.readdirSync(home) : null }));",
     "console.log('shell', JSON.stringify(process.env.npm_config_script_shell ?? null));",
   ].join(' ');
 
-  test('the command runs with an empty WORKFLOW_CLAUDE_HOME of its own in the run folder, never the caller\'s, gone after', () => {
+  test('the command runs with an empty WORKKIT_CLAUDE_HOME of its own in the run folder, never the caller\'s, gone after', () => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
     const caller = path.join(w.dir, 'caller-claude');
     fs.mkdirSync(caller);
-    const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, { ...w.env, WORKFLOW_CLAUDE_HOME: caller });
+    const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, { ...w.env, WORKKIT_CLAUDE_HOME: caller });
     const seen = JSON.parse(field(out, 'claude') || 'null');
     assert.deepStrictEqual(seen?.entries, [], `an existing empty folder: ${out}${err}`);
     const rel = path.relative(fs.realpathSync(proofBase(homeOf(w))), seen.real).split(path.sep);

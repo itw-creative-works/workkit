@@ -5,7 +5,7 @@
 
 /**
  * The limit, in ms, every wiring test runs under (test/lib/mod-testing.ts), in place of the
- * testing kit's own 5 s; test/scripts/mod-testing.test.js holds it to the kit's SPAWN_DEADLINE.
+ * testing kit's own 5 s; test/scripts/mod-testing.test.js holds it to the kit's SPAWN_TIMEOUT.
  */
 export const TEST_WAIT = 60000
 

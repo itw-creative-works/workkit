@@ -193,7 +193,7 @@ const servers = [];
 const marked = (line) => fs.existsSync(MARK) && fs.readFileSync(MARK, 'utf8').split('\\n').includes(line);
 const opened = async (line, t, first) => {
   if (first === undefined) await require('node:timers/promises').setTimeout(0);
-  else await t.waitFor(() => assert.ok(marked(first), first + ' never marked'), { timeout: SPAWN_DEADLINE });
+  else await t.waitFor(() => assert.ok(marked(first), first + ' never marked'), { timeout: SPAWN_TIMEOUT });
   const server = http.createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   servers.push(server);
@@ -212,7 +212,7 @@ ${on}after(closed);
 test('alpha', () => {});
 `);
 
-// The bound every run here must end within, so no case sits to the suite deadline.
+// The bound every run here must end within, so no case sits to the suite timeout.
 const LIMIT = 20 * 1000;
 
 // A suite whose before, under hook options `options`, starts a silent child through the door's
@@ -250,7 +250,7 @@ const marksIn = (w) => (w.read(MARKER) ?? '').split('\n').filter(Boolean);
 // marker's lines. A run still going at the limit is ended, and fails the case naming it.
 const runLimited = async (files, args, w = mkWorld()) => {
   w.write(files);
-  const runner = w.start(args, { deadline: LIMIT });
+  const runner = w.start(args, { timeout: LIMIT });
   const { status, timedOut } = await runner.done;
   const output = runner.output();
   assert.strictEqual(timedOut, false, `the run passed its ${LIMIT / 1000} second limit and was ended; got: ${output}`);

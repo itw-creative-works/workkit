@@ -112,8 +112,7 @@ usage: workkit <command> [args]
   issue ask <owner/name> <what>
                        record an ask for the owner's permission to make a new
                        issue or pull request on such a repo, then ask him in
-                       chat; one ask opens one, so his yes in his next message
-                       opens one there for this ask
+                       chat; one ask opens one, and it waits until he answers it
   ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]
                        ship the work through the stage named, publish when
                        none, each stage running every one before it; the

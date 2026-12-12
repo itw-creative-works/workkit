@@ -11,7 +11,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, run, SPAWN_DEADLINE,
+  describe, test, mkTmp, start, run, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
   BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
@@ -34,6 +34,8 @@ const {
 const { plantPkgRecord } = require('../../lib/suite-record');
 const { BLOCK: PROOF_BLOCK, SKIPPED: PROOF_SKIPPED, QA_BLOCK } = require('../../hooks/proof-guard/helpers');
 const { NOT_FOUND } = require('../../lib/issues-read-answers');
+const { said } = require('../../lib/mods-inputs');
+const { writePasses } = require('../../../workflow/identity/pass-write.js');
 
 // The client's cache, one token per repo, so a token names the repo it was read for.
 const CACHED = {
@@ -140,7 +142,7 @@ const runShim = (world, args, {
   if (tempDir) argv = [...NO_RC, '-c', 'gh "$@"', 'gh', ...args];
   if (script !== undefined) argv = [...NO_RC, '-c', script];
   const res = spawnBash(argv, {
-    cwd, env, input, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+    cwd, env, input, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
   });
   return {
     code: res.status, stdout: res.stdout || '', stderr: res.stderr || '', calls: ghCalls(stub), envs: ghEnvs(stub), requests: ghRequests(stub), ghBin: stub.binDir,
@@ -207,8 +209,8 @@ const runVerb = (world, args, {
 
 // The session the reach cases run in; its crew record and pass files are keyed sess_a_1.
 const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-a.1' };
-const REACH_BLOCK = (sub, slug, verb = 'issue') => `reach-guard: BLOCKED this gh ${verb} ${sub} on ${slug}: it makes a new issue or pull request on a repo other than this session's own (acme/rostered), and the owner has not asked for one there in his current message.`;
-const ASK_LINE = (slug) => `Ask the owner for his permission: record the ask with \`workkit issue ask ${slug} <what you want to do there>\`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes in his next message, in any words, opens each ask it covers.`;
+const REACH_BLOCK = (sub, slug, verb = 'issue') => `reach-guard: BLOCKED this gh ${verb} ${sub} on ${slug}: it makes a new issue or pull request on a repo other than this session's own (acme/rostered), and no unused word of the owner's opens one there.`;
+const ASK_LINE = (slug) => `Ask the owner for his permission: record the ask with \`workkit issue ask ${slug} <what you want to do there>\`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
 const OTHER_COMMENT = ['issue', 'comment', '5', '--repo', 'other/rostered', '--body', 'x'];
 const OTHER_CREATE = ['issue', 'create', '--repo', 'other/rostered', '--title', 'A thing to build', '--body', 'x'];
 
@@ -669,7 +671,7 @@ describe('identity/gh: the refusals', () => {
     assert.strictEqual(which('gh', after), null, 'the world holds no gh after the shim');
     const env = homeEnv(world.home, { PATH: joinPath(shimDir, after), CLAUDECODE: '1' });
     const res = spawnBash(shimArgv(world.shim, ['issue', 'list']), {
-      cwd: world.rostered, env, encoding: 'utf8', timeout: SPAWN_DEADLINE,
+      cwd: world.rostered, env, encoding: 'utf8', timeout: SPAWN_TIMEOUT,
     });
     assert.strictEqual(res.status, 127, `exit 127 (stderr: ${res.stderr})`);
     assert.strictEqual(res.stderr, `gh: no gh on PATH after the workkit shim at ${shimDir}/gh\n`, 'the one line');
@@ -1144,7 +1146,7 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     assert.strictEqual(callsOf(res, close).length, 1, `the real gh ran the close, got ${fmtCalls(res.calls)}`);
   });
 
-  test('case 12: an unproved close in a Claude session runs unjudged from a repo not opted in and under HOOK_DISABLE=1, and the leak scan still bounces there', async () => {
+  test('case 12: an unproved close in a Claude session runs unjudged from a repo not opted in and under WORKKIT_HOOKS_OFF=1, and the leak scan still bounces there', async () => {
     const world = mkGateWorld();
     const close = ['issue', 'close', '9'];
     // A repo with an origin and a .env but no .workkit/settings.json.
@@ -1154,8 +1156,8 @@ describe('identity/gh: the gate\'s label and filing gates, in a Claude session',
     const lines = journalLines(path.join(world.home, '.workkit'), world.unrostered);
     assert.deepStrictEqual(lines.map((l) => l.slice(1, 5)), [['issue', 'close', 'acme/unrostered', '9']], 'the session still journals the write');
 
-    const disabled = runShim(world, close, { ...NO_PROOF, env: { HOOK_DISABLE: '1' } });
-    assert.strictEqual(disabled.code, 0, `the close under HOOK_DISABLE=1 passes (stderr: ${disabled.stderr.trim()})`);
+    const disabled = runShim(world, close, { ...NO_PROOF, env: { WORKKIT_HOOKS_OFF: '1' } });
+    assert.strictEqual(disabled.code, 0, `the close under WORKKIT_HOOKS_OFF=1 passes (stderr: ${disabled.stderr.trim()})`);
     assert.strictEqual(callsOf(disabled, close).length, 1, `the real gh ran it, got ${fmtCalls(disabled.calls)}`);
 
     const leak = ['issue', 'comment', '9', '--body', `the key is ${SECRET}`];
@@ -1222,6 +1224,37 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
     assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'a pass naming another repo');
   });
 
+  test('a grant held across a later owner message about something else still lets one create through and is used up; a second create is refused', async () => {
+    const world = mkReachWorld();
+    plantSessionPass(world, 'repos', 'other/rostered');
+    await writePasses({ session: SESSION.CLAUDE_CODE_SESSION_ID, home: path.join(world.home, '.workkit'), said: { ...said(), guessed: [] } });
+    const granted = runShim(world, OTHER_CREATE, { env: SESSION });
+    assert.strictEqual(granted.code, 0, `the granted create passes (stderr: ${granted.stderr.trim()})`);
+    assert.strictEqual(callsOf(granted, OTHER_CREATE).length, 1, `gh filed it once, got ${fmtCalls(granted.calls)}`);
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'a second create on the one grant');
+  });
+
+  test('a slug line held beside triage, or a ship that covers the repo: a create there passes and uses the line, and a second create passes on the word', async () => {
+    const world = mkReachWorld();
+    for (const [word, cwd] of [['triage', world.rostered], ['ship', world.other]]) {
+      plantSessionPass(world, 'repos', `${word}\nother/rostered`);
+      for (const which of ['the first', 'the second']) {
+        const res = runShim(world, OTHER_CREATE, { env: SESSION, cwd });
+        assert.strictEqual(res.code, 0, `${word}: ${which} create passes (stderr: ${res.stderr.trim()})`);
+        assert.strictEqual(callsOf(res, OTHER_CREATE).length, 1, `${word}: gh filed ${which} once, got ${fmtCalls(res.calls)}`);
+        assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-repos-pass'), 'utf8'), word, `${word}: the word alone after ${which}`);
+      }
+    }
+  });
+
+  test('with only a pending ask a create there is refused, and the ask stays', async () => {
+    const world = mkReachWorld();
+    const ask = 'ask other/rostered file the guard bug';
+    plantSessionPass(world, 'repos', ask);
+    assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the create on an ask alone');
+    assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-repos-pass'), 'utf8'), ask, 'the ask still waits');
+  });
+
   test('case 22: a create on the session\'s own repo passes with no repos pass, by the cwd and by --repo', async () => {
     const world = mkReachWorld();
     const create = ['issue', 'create', '--title', 'A thing to build', '--body', 'x'];
@@ -1279,7 +1312,12 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
     const create = ['issue', 'create', '--repo', 'me/home', '--title', 'Move every consumer to the new standard', '--body', 'x'];
     plantSessionPass(world, 'repos', 'triage');
     const held = runShim(world, create, { env: SESSION });
-    assertBounced(held, create, 'reach-guard: BLOCKED this gh issue create on me/home: it makes a new issue or pull request on the home repo', 'the create under triage');
+    const refusal = [
+      'reach-guard: BLOCKED this gh issue create on me/home: it makes a new issue or pull request on the home repo, which only the owner\'s yes to an ask opens, and no unused yes of his opens one.',
+      ASK_LINE('me/home'),
+      'The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo\'s work is filed on that repo.',
+    ].join('\n');
+    assertBounced(held, create, refusal, 'the create under triage');
     plantSessionPass(world, 'repos', 'me/home');
     const granted = runShim(world, create, { env: SESSION });
     assert.strictEqual(granted.code, 0, `the granted create passes (stderr: ${granted.stderr.trim()})`);
@@ -1645,11 +1683,11 @@ describe('identity/gh: the hand-over to the real gh', () => {
       try { process.kill(Number(fs.readFileSync(ready, 'utf8')), 'SIGKILL'); } catch {}
       await shim.end('SIGKILL');
     });
-    await t.waitFor(() => assert.ok(fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') !== '', `the real gh started, stderr: ${shim.stderr()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(ready) && fs.readFileSync(ready, 'utf8') !== '', `the real gh started, stderr: ${shim.stderr()}`), { timeout: SPAWN_TIMEOUT });
     process.kill(shim.child.pid, 'SIGTERM');
     await shim.done;
     const said = () => (fs.existsSync(termed) ? fs.readFileSync(termed, 'utf8') : '');
-    await t.waitFor(() => assert.strictEqual(said(), 'TERM', `what the real gh's TERM handler wrote, stderr: ${shim.stderr()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.strictEqual(said(), 'TERM', `what the real gh's TERM handler wrote, stderr: ${shim.stderr()}`), { timeout: SPAWN_TIMEOUT });
   });
 
   test('node shim signal: a TERM while the token step waits, before the real gh runs, ends the shim by the signal and leaves no copy of the stdin body', { skip: skipWithoutCaughtSignal() }, async (t) => {
@@ -1664,7 +1702,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
       "server.listen(0, '127.0.0.1', () => process.stdout.write(server.address().port + '\\n'));",
     ].join('\n')]);
     t.after(() => hold.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(hold.stdout().endsWith('\n') || hold.child.exitCode !== null, `the stand-in printed its port or ended, stderr: ${hold.stderr()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(hold.stdout().endsWith('\n') || hold.child.exitCode !== null, `the stand-in printed its port or ended, stderr: ${hold.stderr()}`), { timeout: SPAWN_TIMEOUT });
     const url = `http://127.0.0.1:${hold.stdout().trim()}`;
 
     const world = mkWorld({ cache: false, tokenUrl: `${url}/token` });
@@ -1674,7 +1712,7 @@ describe('identity/gh: the hand-over to the real gh', () => {
     const body = 'held body: ünïcode\nno line end';
     const shim = start(world.shim, ['issue', 'comment', '1', '--body-file', '-'], { cwd: world.rostered, env, input: body });
     t.after(() => shim.end('SIGKILL'));
-    await t.waitFor(() => assert.ok(fs.existsSync(asked) || shim.child.exitCode !== null, `the token step asked the stand-in, stderr: ${shim.stderr()}`), { timeout: SPAWN_DEADLINE });
+    await t.waitFor(() => assert.ok(fs.existsSync(asked) || shim.child.exitCode !== null, `the token step asked the stand-in, stderr: ${shim.stderr()}`), { timeout: SPAWN_TIMEOUT });
     assert.strictEqual(shim.child.exitCode, null, `the shim still waits on the token step, stderr: ${shim.stderr()}`);
     process.kill(shim.child.pid, 'SIGTERM');
     const done = await shim.done;

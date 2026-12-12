@@ -14,22 +14,22 @@ const USER_SETTINGS_SEED = '{}\n';
 const USER_REPOS_SEED = '{\n  "repos": {}\n}\n';
 
 /**
- * The folder under <home>, WORKFLOW_HOME never read: the roster readers resolve
- * through os.homedir() alone, which is why jobs/morning.js pins WORKFLOW_HOME there.
+ * The folder under <home>, WORKKIT_USER_DIR never read: the roster readers resolve
+ * through os.homedir() alone, which is why jobs/morning.js pins WORKKIT_USER_DIR there.
  * @param {string} [home] overrides os.homedir()
  * @returns {string}
  */
 const homeUserDir = (home) => path.join(home || os.homedir(), WORKKIT_DIR);
 
 /**
- * The folder, WORKFLOW_HOME first, else ~/.workkit, the variable
+ * The folder, WORKKIT_USER_DIR first, else ~/.workkit, the variable
  * read in its native spelling (nativePath), so a Git Bash `/c/...` is `C:/...`.
  * @param {string} [home] overrides os.homedir() for the default
  * @returns {string}
- * @throws {Error} nativePath's, when WORKFLOW_HOME cannot be read
+ * @throws {Error} nativePath's, when WORKKIT_USER_DIR cannot be read
  */
-const userDir = (home) => (process.env.WORKFLOW_HOME
-  ? nativePath(process.env.WORKFLOW_HOME, { variable: 'WORKFLOW_HOME' })
+const userDir = (home) => (process.env.WORKKIT_USER_DIR
+  ? nativePath(process.env.WORKKIT_USER_DIR, { variable: 'WORKKIT_USER_DIR' })
   : homeUserDir(home));
 
 /**

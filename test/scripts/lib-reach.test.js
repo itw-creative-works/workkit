@@ -42,7 +42,7 @@ const mkWorld = ({ state = null, roster = null, site = null } = {}) => {
   const machine = path.join(home, '.workkit');
   if (roster !== null) fs.writeFileSync(path.join(machine, '.repos.json'), roster);
   if (site) fs.writeFileSync(path.join(machine, 'settings.json'), `${JSON.stringify({ site: { repo: site } }, null, 2)}\n`);
-  const reach = (slug) => underEnv({ WORKFLOW_HOME: machine, HOME: home, USERPROFILE: home }, () => inReach(slug, here));
+  const reach = (slug) => underEnv({ WORKKIT_USER_DIR: machine, HOME: home, USERPROFILE: home }, () => inReach(slug, here));
   return { app, here, reach };
 };
 

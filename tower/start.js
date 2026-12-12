@@ -243,7 +243,7 @@ const endHalves = async (halves) => {
  */
 const main = async (args) => {
   // The engine's voice with no indent.
-  process.env.WK_LOG_INDENT = '';
+  process.env.WORKKIT_LOG_INDENT = '';
   const ports = wordsOf(process.env.WORKKIT_TOWER_PORTS ?? DEFAULT_PORTS);
   const verbose = Boolean(process.env.WORKKIT_TOWER_VERBOSE) || args.some((arg) => arg === '-v' || arg === '--verbose');
   // A half writing to a pipe sees a non-tty and drops its colors; force them back
