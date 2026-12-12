@@ -7,26 +7,28 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.118.0] - 2026-12-11
+
 ### Added
 
-- [#662](../../issues/662) - A workkit-core suite file sets its own timeout with suiteTimeout(<ms>), which wins over WORKKIT_SUITE_TIMEOUT for that file and its toolCase and modCase.
+- [#662](../../issues/662) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - A workkit-core suite file sets its own timeout with suiteTimeout(<ms>), which wins over WORKKIT_SUITE_TIMEOUT for that file and its toolCase and modCase.
 
 ### Changed
 
-- [#662](../../issues/662) - Breaking: workkit-core's limits are timeouts in milliseconds, and no old name works: rename SPAWN_DEADLINE, CASE_DEADLINE and SUITE_DEADLINE to SPAWN_TIMEOUT, CASE_TIMEOUT and SUITE_TIMEOUT (same values), run's and start's deadline option to timeout (both now refuse any other option), and TEST_DEADLINE=<seconds> to WORKKIT_SUITE_TIMEOUT=<milliseconds>. Timeout lines print milliseconds.
-- [#662](../../issues/662) - Breaking: workkit-core's toolCase and appCases refuse an option they do not take; toolCase takes cwd, env and skip, appCases timeout.
-- [#662](../../issues/662) - `safety:test-bar` names a literal wait bound under its rule `timeout`, renamed from `deadline`.
-- [#663](../../issues/663) - Breaking: every environment variable the kit owns starts with WORKKIT_, and no old name is read: HOOK_DISABLE is WORKKIT_HOOKS_OFF, QUIET is WORKKIT_QUIET, WORKFLOW_HOME is WORKKIT_USER_DIR (also in the $.workkit noun's WorkkitEnv), and MANAGER_* are WORKKIT_MANAGER_*. The issue lists every rename.
-- [#663](../../issues/663) - Breaking: WORKFLOW_CLAUDE_HOME is WORKKIT_CLAUDE_HOME, WORKFLOW_DIR is WORKKIT_ENGINE_DIR, NOTIFLY is WORKKIT_NOTIFLY_PATH, READER_LIVE is WORKKIT_READER_LIVE, WK_LAUNCH_WAIT is WORKKIT_RUN_LAUNCH_TIMEOUT and WK_END_WAIT is WORKKIT_RUN_END_TIMEOUT (both now in ms), WK_COMMAND_LOGGED is WORKKIT_COMMAND_LOG, and each other WK_* variable is WORKKIT_*.
-- [#663](../../issues/663) - Breaking: a morning.d script reads WORKKIT_MORNING_LOG, WORKKIT_MORNING_MANUAL and WORKKIT_MORNING_WORK_DIR, renamed from LOG_FILE, MANUAL and WORK_DIR; the tower's API reads WORKKIT_TOWER_API_PORT, WORKKIT_TOWER_API_BIND and WORKKIT_TOWER_API_ALLOW_HOST, renamed from TOWER_PORT, TOWER_BIND and TOWER_ALLOW_HOST.
-- [#663](../../issues/663) - Breaking: every time variable counts milliseconds. WORKKIT_JOB_TIMEOUT, WORKKIT_GH_TIMEOUT, WORKKIT_RELEASE_TIMEOUT and WORKKIT_HOME_POLL_INTERVAL keep their names (900 seconds is now 900000); WORKKIT_PAGES_WAIT, WORKKIT_RELEASE_POLL, WORKKIT_CI_WATCH_WAIT and TOWER_IDLE_MINUTES become WORKKIT_PAGES_TIMEOUT, WORKKIT_RELEASE_POLL_INTERVAL, WORKKIT_CI_WATCH_INTERVAL and WORKKIT_TOWER_IDLE_TIMEOUT.
-- [#663](../../issues/663) - Breaking: every millisecond variable takes WORKKIT_SUITE_TIMEOUT's rule: digits with _ between groups, no leading zero, more than 0 and at most 2147483647. Any other value stops the command naming the variable and the value, where junk used to read as the default.
+- [#662](../../issues/662) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: workkit-core's limits are timeouts in milliseconds, and no old name works: rename SPAWN_DEADLINE, CASE_DEADLINE and SUITE_DEADLINE to SPAWN_TIMEOUT, CASE_TIMEOUT and SUITE_TIMEOUT (same values), run's and start's deadline option to timeout (both now refuse any other option), and TEST_DEADLINE=<seconds> to WORKKIT_SUITE_TIMEOUT=<milliseconds>. Timeout lines print milliseconds.
+- [#662](../../issues/662) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: workkit-core's toolCase and appCases refuse an option they do not take; toolCase takes cwd, env and skip, appCases timeout.
+- [#662](../../issues/662) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - `safety:test-bar` names a literal wait bound under its rule `timeout`, renamed from `deadline`.
+- [#663](../../issues/663) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: every environment variable the kit owns starts with WORKKIT_, and no old name is read: HOOK_DISABLE is WORKKIT_HOOKS_OFF, QUIET is WORKKIT_QUIET, WORKFLOW_HOME is WORKKIT_USER_DIR (also in the $.workkit noun's WorkkitEnv), and MANAGER_* are WORKKIT_MANAGER_*. The issue lists every rename.
+- [#663](../../issues/663) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: WORKFLOW_CLAUDE_HOME is WORKKIT_CLAUDE_HOME, WORKFLOW_DIR is WORKKIT_ENGINE_DIR, NOTIFLY is WORKKIT_NOTIFLY_PATH, READER_LIVE is WORKKIT_READER_LIVE, WK_LAUNCH_WAIT is WORKKIT_RUN_LAUNCH_TIMEOUT and WK_END_WAIT is WORKKIT_RUN_END_TIMEOUT (both now in ms), WK_COMMAND_LOGGED is WORKKIT_COMMAND_LOG, and each other WK_* variable is WORKKIT_*.
+- [#663](../../issues/663) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: a morning.d script reads WORKKIT_MORNING_LOG, WORKKIT_MORNING_MANUAL and WORKKIT_MORNING_WORK_DIR, renamed from LOG_FILE, MANUAL and WORK_DIR; the tower's API reads WORKKIT_TOWER_API_PORT, WORKKIT_TOWER_API_BIND and WORKKIT_TOWER_API_ALLOW_HOST, renamed from TOWER_PORT, TOWER_BIND and TOWER_ALLOW_HOST.
+- [#663](../../issues/663) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: every time variable counts milliseconds. WORKKIT_JOB_TIMEOUT, WORKKIT_GH_TIMEOUT, WORKKIT_RELEASE_TIMEOUT and WORKKIT_HOME_POLL_INTERVAL keep their names (900 seconds is now 900000); WORKKIT_PAGES_WAIT, WORKKIT_RELEASE_POLL, WORKKIT_CI_WATCH_WAIT and TOWER_IDLE_MINUTES become WORKKIT_PAGES_TIMEOUT, WORKKIT_RELEASE_POLL_INTERVAL, WORKKIT_CI_WATCH_INTERVAL and WORKKIT_TOWER_IDLE_TIMEOUT.
+- [#663](../../issues/663) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - Breaking: every millisecond variable takes WORKKIT_SUITE_TIMEOUT's rule: digits with _ between groups, no leading zero, more than 0 and at most 2147483647. Any other value stops the command naming the variable and the value, where junk used to read as the default.
 
 ### Fixed
 
-- [#662](../../issues/662) - The workkit-core runner names a suite that throws at its top level after its first case as `load <suite>` with the thrown message, where it read `run <suite>: exited with code 7`.
-- [#662](../../issues/662) - `workkit proof red` stops with `not runnable: a module failed to load` when the workkit-core runner itself cannot load, so no test ran, where it read red.
-- [#664](../../issues/664) - A `workkit issue ask` waits until the owner answers it, and his unused yes until a creation uses it, where his next message dropped both. A bare yes opens only the ask the agent just put to him, and a plugin's prompt, told by its origin, grants nothing.
+- [#662](../../issues/662) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - The workkit-core runner names a suite that throws at its top level after its first case as `load <suite>` with the thrown message, where it read `run <suite>: exited with code 7`.
+- [#662](../../issues/662) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - `workkit proof red` stops with `not runnable: a module failed to load` when the workkit-core runner itself cannot load, so no test ran, where it read red.
+- [#664](../../issues/664) [`1839dda2`](../../commit/1839dda2) Thanks [@ianwieds]! - A `workkit issue ask` waits until the owner answers it, and his unused yes until a creation uses it, where his next message dropped both. A bare yes opens only the ask the agent just put to him, and a plugin's prompt, told by its origin, grants nothing.
 
 ## [0.117.1] - 2026-12-10
 
