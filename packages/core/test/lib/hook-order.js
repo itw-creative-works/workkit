@@ -1,8 +1,12 @@
-// The door's `before` and `after`: Node's own, but an `after` runs only once
-// every `before` Node has started has settled, so a file whose cases a filter
-// left out never runs its top-level `after` beside a `before` still in flight.
+// The door's hooks, Node's own with a `t.waitFor` that stops at its settle
+// (wait-for.js). An `after` runs only once every `before` Node has started has
+// settled, so a file whose cases a filter left out never runs its top-level
+// `after` beside a `before` still in flight.
 
-import { before as nodeBefore, after as nodeAfter } from 'node:test';
+import {
+  before as nodeBefore, after as nodeAfter, beforeEach as nodeBeforeEach, afterEach as nodeAfterEach,
+} from 'node:test';
+import { withSettledWaits } from './wait-for.js';
 
 // Each started `before` not yet settled, passed or failed.
 const inFlight = new Set();
@@ -37,7 +41,7 @@ const whenSettled = (run) => (inFlight.size === 0 ? run() : Promise.all(inFlight
  * @param {Function} fn the hook, promise or callback form
  * @param {object} [options] Node's hook options
  */
-export const before = (fn, options) => nodeBefore(typeof fn !== 'function' ? fn : fn.length === 2
+export const before = (fn, options) => nodeBefore(withSettledWaits(typeof fn !== 'function' ? fn : fn.length === 2
   ? function before(ctx, done) {
     const { promise, resolve } = Promise.withResolvers();
     track(promise, options);
@@ -52,14 +56,14 @@ export const before = (fn, options) => nodeBefore(typeof fn !== 'function' ? fn 
     const result = Reflect.apply(fn, this, args);
     if (typeof result?.then === 'function') track(Promise.resolve(result), options);
     return result;
-  }, options);
+  }), options);
 
 /**
  * Node's `after`, its function run once no started `before` is in flight.
  * @param {Function} fn the hook, promise or callback form
  * @param {object} [options] Node's hook options
  */
-export const after = (fn, options) => nodeAfter(typeof fn !== 'function' ? fn : fn.length === 2
+export const after = (fn, options) => nodeAfter(withSettledWaits(typeof fn !== 'function' ? fn : fn.length === 2
   ? function after(ctx, done) {
     const run = () => Reflect.apply(fn, this, [ctx, done]);
     if (inFlight.size === 0) return run();
@@ -68,4 +72,12 @@ export const after = (fn, options) => nodeAfter(typeof fn !== 'function' ? fn : 
   }
   : function after(...args) {
     return whenSettled(() => Reflect.apply(fn, this, args));
-  }, options);
+  }), options);
+
+/**
+ * Node's `beforeEach` and `afterEach`.
+ * @param {Function} fn the hook, promise or callback form
+ * @param {object} [options] Node's hook options
+ */
+export const beforeEach = (fn, options) => nodeBeforeEach(withSettledWaits(fn), options);
+export const afterEach = (fn, options) => nodeAfterEach(withSettledWaits(fn), options);

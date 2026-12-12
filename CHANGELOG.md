@@ -7,6 +7,14 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#665](../../issues/665) - `workkit test` takes a quoted pattern, `workkit test "test/**/*.test.js"`: it runs the suites the pattern matches as if each were typed, and one matching no suite exits 1 with `No suite matches <arg>`.
+
+### Fixed
+
+- [#666](../../issues/666) - A workkit-core suite whose async `t.waitFor` times out reports the failed case and ends at once, where Node kept polling and held the file open until its timeout. The door's `beforeEach` and `afterEach` are Node's behind that fix, as its `before` and `after` are.
+
 ## [0.118.0] - 2026-12-11
 
 ### Added

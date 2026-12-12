@@ -1,8 +1,9 @@
 // How a suite path someone wrote (a command-line argument) is read, for the
-// runner (test/run.js): a suite file, or a folder naming every suite under it.
-// The door does not re-export it.
+// runner (test/run.js): a suite file, a folder naming every suite under it, or
+// a pattern. The door does not re-export it.
 
 import path from 'node:path';
+import { suiteName } from './suites.js';
 
 // The runner's two flags: readFlag builds the lines a missing value or a
 // second flag stops the run with, and a pool that is no whole number has its own.
@@ -10,6 +11,9 @@ const FILTER_FLAG = '--filter';
 const POOL_FLAG = '--pool';
 const needsLine = (flag, what) => `${flag} needs a ${what}`;
 const poolNotWhole = (value) => `${POOL_FLAG} must be a whole number, 1 or more, got ${value}`;
+
+// A character that makes a part of a path a pattern.
+const PATTERN_CHAR = /[*?[{]/;
 
 /**
  * The absolute path a written suite path names from the start folder, a `\`
@@ -91,7 +95,7 @@ const isWithin = (folder, at) => {
  * @param {string} written the path as typed
  * @returns {string|null}
  */
-const inStart = (root, written) => {
+export const inStart = (root, written) => {
   const at = fromStart(root, written);
   return isWithin(root, at) ? at : null;
 };
@@ -106,55 +110,57 @@ const inStart = (root, written) => {
 export const namedPaths = (root, written) => written.map((each) => inStart(root, each)).filter((at) => at !== null);
 
 /**
- * The suites one written path names: the suite file itself, or every suite of
- * <suites> under the folder it names. <suites> is the run's walk, so a
- * folder's suites follow its rule; none when the path names neither, or
- * resolves outside the start folder.
- * @param {string} root the folder the runner starts in
+ * The suites one path names: the suite file itself, or every suite of <suites>
+ * under the folder it names. <suites> is the run's walk, so a folder's suites
+ * follow its rule; none when the path names neither.
  * @param {string[]} suites the suites found, absolute paths
- * @param {string} written the path as typed
+ * @param {string} at the absolute path
  * @returns {string[]} absolute paths, in <suites>' order
  */
-const suitesOf = (root, suites, written) => {
-  const at = inStart(root, written);
-  if (at === null) return [];
+export const suitesAt = (suites, at) => {
   if (suites.includes(at)) return [at];
   const inside = at.endsWith(path.sep) ? at : `${at}${path.sep}`;
   return suites.filter((suite) => suite.startsWith(inside));
 };
 
 /**
- * The suites written paths name from the start folder: absolute, each once, sorted.
+ * A written path read as a pattern over the suites' printed names. Its folder
+ * is its fixed part, the parts before the first one with a pattern character.
  * @param {string} root the folder the runner starts in
- * @param {string[]} suites the suites found, absolute paths
- * @param {string[]} written the paths as typed
- * @returns {string[]}
+ * @param {string} written the path as typed
+ * @returns {{folder: string, matches: (suite: string) => boolean}|null}
+ *   the folder and the suites it is asked of absolute; null when it holds no
+ *   pattern character or resolves outside the start folder
  */
-export const namedSuites = (root, suites, written) => [...new Set(written.flatMap((each) => suitesOf(root, suites, each)))].sort();
-
-/**
- * The written paths a run's suites come from: a path another written path sits
- * inside steps aside, so only the inner path's suites run, at any depth and in
- * any order. Asked after `unmatchedLine`, which judges each path as typed.
- * @param {string} root the folder the runner starts in
- * @param {string[]} written the paths as typed
- * @returns {string[]} the paths kept, as typed, in their order
- */
-export const narrowedPaths = (root, written) => {
-  const named = written.map((each) => inStart(root, each));
-  const holdsAnother = (outer) => named.some((inner) => inner !== null && inner !== outer && isWithin(outer, inner));
-  return written.filter((each, at) => named[at] === null || !holdsAnother(named[at]));
+export const patternOf = (root, written) => {
+  const at = inStart(root, written);
+  if (at === null) return null;
+  const pattern = suiteName(root, at);
+  const parts = pattern.split('/');
+  const first = parts.findIndex((part) => PATTERN_CHAR.test(part));
+  if (first === -1) return null;
+  return {
+    folder: path.join(root, ...parts.slice(0, first)),
+    matches: (suite) => path.posix.matchesGlob(suiteName(root, suite), pattern),
+  };
 };
 
 /**
- * The error line for the first written path that names none of <suites>, the
- * path as typed; null when each names one.
- * @param {string} root the folder the runner starts in
- * @param {string[]} suites the suites found, absolute paths
- * @param {string[]} written the paths as typed
- * @returns {string|null}
+ * The paths a run's suites come from: a path another path or a pattern's suite
+ * sits inside steps aside, so only the inner one's suites run, at any depth and
+ * in any order. Asked once every argument has named a suite.
+ * @param {string[]} plain the paths typed, absolute
+ * @param {string[]} matched the suites the patterns matched, absolute, which never step aside
+ * @returns {string[]} the paths of <plain> kept, in their order
  */
-export const unmatchedLine = (root, suites, written) => {
-  const missing = written.find((each) => suitesOf(root, suites, each).length === 0);
-  return missing === undefined ? null : `No suite matches ${missing}`;
+export const narrowedPaths = (plain, matched) => {
+  const named = [...plain, ...matched];
+  return plain.filter((outer) => !named.some((inner) => inner !== outer && isWithin(outer, inner)));
 };
+
+/**
+ * The line an argument that names no suite stops the run with.
+ * @param {string} written the argument as typed
+ * @returns {string}
+ */
+export const unmatchedLine = (written) => `No suite matches ${written}`;

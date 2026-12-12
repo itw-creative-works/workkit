@@ -5,7 +5,7 @@
 // workspace-packages.test.js, app-cases.test.js, test/scripts/script-shell.test.js and script-shell-detached.test.js
 // (SUITE, RUNNER), runner-folders.test.js (stamped), test/runner.test.js (MEET, stamped, MOD_FILES, claudeStub),
 // runner-pool.test.js (MEET, meetCase, stamped), workspace-packages.test.js (MEET, meetCase, stamped), test/mod-case.test.js (MOD_FILES, claudeStub),
-// runner-narrow.test.js (SUITE), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
+// runner-narrow.test.js and runner-pattern.test.js (SUITE), wait-for.test.js (HARNESS, SUITE, MEET), stdout-guard.test.js (RUNNER, HARNESS) and tool-case.test.js (HARNESS, SUITE).
 
 const fs = require('fs');
 const path = require('path');

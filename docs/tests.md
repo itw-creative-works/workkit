@@ -171,6 +171,9 @@
   - A `before` or `after` inside a `describe` gets a suite context, which has no `waitFor`, so its wait moves to a `beforeEach`, an `afterEach`, the case, or a top-level hook.
   - It looks again until the condition returns without throwing, so the condition asserts: one that only answers true or false resolves at its first look.
   - Past its `timeout` it rejects with `waitFor() timed out`, the last look's error its `cause`.
+  - Once it has settled its polling stops, the door's one change to Node's (`wait-for.js`): Node polls again when an async look still in flight at the timeout then rejects, and never stops, so the suite's process stays open until its file's timeout.
+    - It holds for every context a suite waits on: a case's, one marked `.only`, `.todo` or `.expectFailure` included, a subtest's and a hook's. A suite that takes every word from `node:test` itself gets Node's own `waitFor`.
+    - A look that never settles holds whatever it opened: the suite's own leak, which its file's timeout shows.
   - Positive: `await t.waitFor(() => assert.ok(<check>, <why>), { timeout: SPAWN_TIMEOUT })`, since Node's default `timeout`, 1000 ms, is too short for a loaded pool.
   - Negative: `await assert.rejects(t.waitFor(() => assert.ok(<check>), { interval: 1, timeout: <short> }), waitTimedOut, <why>)`; the door's `waitTimedOut(err)` is true when the last look's error, the rejection's `cause`, is Node's `AssertionError`, so a condition that threw for any other reason fails the case and a broken check is never a quiet pass.
     - Why `interval: 1`: Node looks at the start and then once per `interval`, and the bound ends the wait with no last look, so on the default 50 ms a bound of 50 looks once and any bound leaves its last 50 ms unseen; `interval: 1` makes the bound the window the wait watches.
@@ -183,9 +186,10 @@
 
 | The door keeps | Why Node has no twin |
 |---|---|
-| `describe`, `beforeEach`, `afterEach`, `mock` | Node's own, passed on untouched |
-| `test`, `it` | Node's, wrapped only to give a case that states none `CASE_TIMEOUT`: under `node <file>` Node gives none, and `run({ timeout })` and `--test-timeout` bound the whole file, not each case |
-| `before`, `after` | Node's, held in order: under a filter that leaves no case Node runs a top-level `after` before a `before` has settled |
+| `describe`, `mock` | Node's own, passed on untouched |
+| `test`, `it` | Node's, wrapped to stop a settled `t.waitFor`'s polling (above) and to give a case that states none `CASE_TIMEOUT`: under `node <file>` Node gives none, and `run({ timeout })` and `--test-timeout` bound the whole file, not each case |
+| `beforeEach`, `afterEach` | Node's, wrapped only to stop a settled `t.waitFor`'s polling |
+| `before`, `after` | Node's, wrapped the same way and held in order: under a filter that leaves no case Node runs a top-level `after` before a `before` has settled |
 | `needs`, `noDisplay` | skip values: Node's `skip` option takes them, but Node has no PATH or display lookup |
 | `alive`, `groupLives`, `readPid`, `pidIn` | Node's `process.kill(pid, 0)` reads a process that ended and was never collected as alive; Node reads no pid file and no process group |
 | `waitTimedOut` | `t.waitFor` rejects with a plain `Error`, its kind only in its `cause`; Node has no check that a wait timed out on its assertion |
@@ -207,10 +211,12 @@
   - `test/run.js`;
   - `test/tools.js` (the `tools` verb);
   - its library in `test/lib/`:
-    - `harness.js`, `cases.js`, `hook-order.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`, `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-timeout.js`, `door-calls.js`, `options.js`, `on-path.js`;
+    - `harness.js`, `cases.js`, `hook-order.js`, `wait-for.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`;
+    - `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-timeout.js`, `door-calls.js`, `options.js`, `on-path.js`;
     - and `held-output.js` and `stdout-guard.js`, the second loaded for its effect alone, by `harness.js` first and by the runner's preload in each suite process: under Node's runner a child the suite starts gets the suite's stderr where it would get its stdout (below);
-    - `hook-order.js` is the door's `before` and `after`, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
-    - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too); `suite-path.js` reads a suite path, the narrowing rule below among its reads, and the runner's two flags, `--filter` and `--pool`, through one reader, `readFlag`;
+    - `hook-order.js` is the door's four hooks, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
+    - `wait-for.js` is the fix of Node's `t.waitFor` (§ Node's own tools first), made once per process on the prototype every test context shares, by the first function of `cases.js` or `hook-order.js` Node calls with one;
+    - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too); `suite-path.js` reads a suite path or a pattern, the narrowing rule below among its reads, and the runner's two flags, `--filter` and `--pool`, through one reader, `readFlag`;
     - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `suite-timeout.js` is the run's timeout and the door's `suiteTimeout`, for the runner and that host case: the value rule, its line and the order (a file's own, then `WORKKIT_SUITE_TIMEOUT`, then `SUITE_TIMEOUT`);
     - `door-calls.js` is the shared reader of a door call in a suite's text (`literalCalls`), for `workkit tools`' `needs(` and the runner's `suiteTimeout(`;
@@ -219,7 +225,7 @@
     - `workspace-packages.js` reads a monorepo root's workspace packages and runs one package's `npm test`;
     - `kit-module.js` loads a kit file the package ships a copy of (`kitModule(stem)`); `proc-state.js` is `alive`, the kit's `pidAlive` of `workflow/lib/proc-state.js` handed the starter of `workkit-core/run`, so the kit and the package keep one rule for a live pid, and reads through the same file whether every member of a group ended and waits uncollected, for `groupLives`;
       - `proc-state.js` also holds what `spawn.js`'s end throws for a target alive after SIGKILL: `groupMembers(pgid)`, each member of the group `/proc` shows with its state letter (`[{ pid, state }]`, empty without `/proc`), and `survivedText(who, pid, members)`, the text naming them;
-  - the export `workkit-core/test`, the entry `harness.js` builds: Node's case functions, its own `test`, `it`, `before`, `after`, `needs`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `events.js`, `app-cases.js` and `mods.js`, `toolCase` of `tool-case.js`, and `suiteTimeout` of `suite-timeout.js`;
+  - the export `workkit-core/test`, the entry `harness.js` builds: Node's `describe` and `mock`, its own `test`, `it` and four hooks, `needs`, `noDisplay` and `WORKKIT_DIR`, every export of `process.js`, `scratch.js`, `seed.js`, `suites.js`, `log.js`, `spawn.js`, `events.js`, `app-cases.js` and `mods.js`, `toolCase` of `tool-case.js`, and `suiteTimeout` of `suite-timeout.js`;
     - each export, with why Node has no twin, is listed in § Node's own tools first;
     - its types, `test/index.d.ts`, which `exports["./test"]` names and the package ships: every value the door exports, and no other, and no type. The case functions keep Node's own types (`node:test`, so a type-check needs `@types/node`, 22 or later, the package's Node floor), and each kit helper is typed from its JSDoc;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
@@ -228,10 +234,11 @@
   - `kit-module.js` reads each of the two: in the kit's own checkout (the folder two above the package holds `workflow/workkit.js`, its pinned `KIT_FILE`, which the kit's `test/kit-module.test.js` holds equal to `workflow/lib/repo.js`'s) the kit's file, so a copy a local `npm pack` left there never wins; elsewhere the packed copy.
 - It is ES, and a CommonJS suite `require()`s it alike.
 - Its README (`packages/core/README.md`) lists the exports.
-- The door, `workkit-core/test`, hands out Node's own `describe`, `beforeEach`, `afterEach` and `mock`, untouched, and `before` and `after` in hook order (`hook-order.js`, the hook rule under `--filter` below).
+- The door, `workkit-core/test`, hands out Node's own `describe` and `mock`, untouched, and Node's hooks, `before` and `after` in hook order (`hook-order.js`, the hook rule under `--filter` below).
   - Its `test` and `it` are Node's behind one thin wrap: a case that states no `timeout` gets `CASE_TIMEOUT`, 120000 ms.
-  - The wrap carries every property Node's word carries (`skip`, `todo`, `only`, `mock` and the rest), each Node's own but `before` and `after`, the door's.
-  - Its limits: a case marked `.only` or `.todo`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
+  - The wrap of a case and of a hook stops a settled `t.waitFor`'s polling (`wait-for.js`, § Node's own tools first).
+  - The wrap carries every property Node's word carries (`skip`, `todo`, `only`, `mock` and the rest), each Node's own but the four hooks, the door's, and `only`, `todo` and `expectFailure`, Node's behind the same `t.waitFor` fix.
+  - Its limits: a case marked `.only`, `.todo` or `.expectFailure`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
   - Under `node <file>`, Node's own reporter names the wrap's file as a case's location; the kit runner's failure frame names the suite's line.
   - A suite that takes `test` from `node:test` itself runs too, with Node's own default, no limit.
 - A repo installs it with `npm i -D workkit-core` and sets `"test": "workkit test"`.
@@ -318,9 +325,15 @@
     - A folder named beside a path inside it steps aside: only the inner path's suites run (`workkit test out out/a.test.js` runs `out/a.test.js` alone).
       - It holds for a tracked folder and a git-ignored one, the start folder (`.`) included, at any depth and in any order of the arguments.
       - A folder with no named path inside it still names every suite under it, and a suite two kept paths name runs once.
+    - An argument that names no suite that way and holds `*`, `?`, `[` or `{` is a pattern, quoted so no shell expands it: `workkit test "test/**/*.test.js"`. It stands for the suites it matches, as if each were typed.
+      - It is matched against each suite's printed name by Node's `path.posix.matchesGlob`: `**` crosses folders, `*` does not, `{a,b}` is either. On macOS and Windows a part holding `*`, `?` or `[` matches whatever the letter case.
+      - It is read as a path is: from the start folder, a `\` as `/` (so nothing escapes a character), a leading `./` or an absolute pattern inside the start folder fine.
+      - It picks only from the suites its fixed part, the folders before its first pattern character, names as a path: `dist-test/**/*.test.js` sees a git-ignored `dist-test`, and `**/*.test.js` sees what `.` does.
+      - A folder named beside it steps aside when a suite it matched is inside; a pattern never steps aside.
+      - A suite whose own name holds such a character (`test/[id].test.js`), or a folder holding one, is named by its path as typed.
     - A narrowed `*.serial.test.js` suite runs in the serial tail.
   - A path matching no suite exits 1 with `No suite matches <arg>`, the argument as typed, and runs nothing.
-    - So does a folder holding no suite, or one holding its own `package.json`, and a path that resolves outside the start folder (`..`). The start folder itself (`.`) names every suite.
+    - So does a folder holding no suite, or one holding its own `package.json`, a path that resolves outside the start folder (`..`), and a pattern that matches no suite. The start folder itself (`.`) names every suite.
     - It is decided per argument, before the narrowing, so `out out/missing.test.js` exits 1 naming `out/missing.test.js`.
 - `--filter=<text>`, once, anywhere among the arguments, runs only the cases whose full name holds the text, in the suites the run would run anyway.
   - `workkit test --filter=<text>` and `npm test -- --filter=<text>` both carry it.

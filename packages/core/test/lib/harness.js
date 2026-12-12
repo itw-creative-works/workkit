@@ -1,13 +1,13 @@
 // The test library's one entry: Node's own case functions, `test` and `it`
-// behind the case timeout, `before` and `after` in hook order (hook-order.js),
-// the skip values `needs` and `noDisplay`, and every concern file's exports.
-// It loads stdout-guard.js first, for its effect alone. AGENTS.md § Tests.
+// behind the case timeout, the hooks (hook-order.js), the skip values `needs`
+// and `noDisplay`, and every concern file's exports. It loads stdout-guard.js
+// first, for its effect alone. AGENTS.md § Tests.
 
 import './stdout-guard.js';
 import { onPath } from './on-path.js';
 
-export { describe, beforeEach, afterEach, mock } from 'node:test';
-export { before, after } from './hook-order.js';
+export { describe, mock } from 'node:test';
+export { before, after, beforeEach, afterEach } from './hook-order.js';
 export { test, it } from './cases.js';
 export * from './process.js';
 export * from './scratch.js';

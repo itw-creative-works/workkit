@@ -50,8 +50,12 @@ npm i -D workkit-core
     - A folder with no named path inside it names every suite under it, and a suite two kept paths name runs once.
   - A path git ignores runs all the same, asked of the path itself, so one inside an ignored folder counts: a file is one suite, a folder every suite under it by every rule but the ignore rule.
   - A folder git does not ignore, and the start folder (`.`), still skip what git ignores under them.
+  - An argument that names no suite that way and holds `*`, `?`, `[` or `{` is a pattern, standing for the suites it matches as if each were typed: `workkit test "test/**/*.test.js"`, quoted so no shell expands it.
+    - Node's `path.posix.matchesGlob` matches it against each suite's printed name: `**` crosses folders, `*` does not, `{a,b}` is either. A `\` is a `/`, so nothing escapes a character.
+    - It picks only from the suites its folders before the first pattern character name as a path, so it never picks a file that path would not.
+    - A folder named beside it steps aside when a suite it matched is inside; the pattern never does.
 - A path that names no suite fails the run before any suite starts: `No suite matches <arg>`.
-  - A folder holding no suite, or holding its own `package.json`, is such a path.
+  - A folder holding no suite, or holding its own `package.json`, is such a path, and so is a pattern that matches none.
   - Each path is judged as typed, before a folder steps aside, so `dist-test dist-test/missing.test.js` fails naming `dist-test/missing.test.js`.
 - `--filter=<text>` runs only the cases whose full name (the `describe` path and the case's name, joined by spaces) holds the text as typed, case and every character counting.
   - The run prints `filter: <text>` first. A case left out prints nothing, and a suite with no case left prints nothing and is no failure.
@@ -168,12 +172,14 @@ describe('render', { skip: needs('ffmpeg') }, () => {
 ```
 
 - A `describe` body runs when the file is collected, before any case: setup that must run between cases lives in a hook or in the case.
-- The cases: Node's own `describe`, `beforeEach`, `afterEach` and `mock`; `before` and `after`, Node's in hook order; and `test` and `it`, Node's behind one thin wrap.
+- The cases: Node's own `describe` and `mock`; Node's hooks, each behind the `t.waitFor` fix below, `before` and `after` in hook order too; and `test` and `it`, Node's behind one thin wrap.
+  - A case's and a hook's `t.waitFor` stops looking once it has settled. Node's own looks on when an async look in flight at the timeout then rejects, which holds the suite's process open until its file's timeout.
+    - It holds for every `t` a file waits on: a case's, one marked `.only`, `.todo` or `.expectFailure` included, a subtest's and a hook's. A file that takes every word from `node:test` gets Node's own.
   - A `before` starts when Node calls it, as Node's does; an `after` first waits until every `before` that started has settled, passed or failed.
     - A `before` Node ends on its `timeout` or `signal` stops holding the `after` then; one with neither that never settles holds it for good.
   - A case that states no `timeout` gets `CASE_TIMEOUT`, 120000 ms; one that states its own keeps it.
-  - `test.before` and `test.after` (and `it`'s) are the library's `before` and `after`; `test.skip`, `test.todo`, `test.only` and every other property of Node's word are Node's own.
-  - The wrap's limits: a case marked `.only` or `.todo`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
+  - `test.before`, `test.after`, `test.beforeEach` and `test.afterEach` (and `it`'s) are the library's hooks; `test.only`, `test.todo` and `test.expectFailure` are Node's behind that `t.waitFor` fix alone; `test.skip` and every other property of Node's word are Node's own.
+  - The wrap's limits: a case marked `.only`, `.todo` or `.expectFailure`, and one stating `timeout: null`, get no default; a subtest inherits its parent's limit.
   - Under `node <file>`, Node's reporter names the library's wrap file as the location of a case or a top-level `before` or `after`; the kit runner names the suite: a case's failure frame its line, a top-level hook's failure `run <suite>`.
 - A skip is Node's `skip` option, its value `false` or the reason text, never another falsy value: `false` and `undefined` run the case, `true` or a reason skips it.
   - For `''`, `0` or `null`, Node runs a case's body anyway and labels it skipped, and on a `describe` it cancels the children, which fails the run.

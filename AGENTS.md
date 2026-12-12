@@ -137,7 +137,7 @@
 - `npm test` is `workkit test`, the bin of the runner the kit ships as the npm package `workkit-core`.
   - The package is `packages/core/`, its library in `test/lib/` there.
   - The global `workkit test` hands its arguments to this `npm test`.
-  - A path after `--` is a suite file or a folder, every suite under it; `--filter=<text>` runs only the cases whose full name holds the text, and records no proof (`docs/project-state.md` § The proof).
+  - A path after `--` is a suite file, a folder, every suite under it, or a quoted pattern (`"test/**/*.test.js"`), every suite it matches; `--filter=<text>` runs only the cases whose full name holds the text, and records no proof (`docs/project-state.md` § The proof).
   - `--pool=<n>` runs at most `n` suite files at once, and at a workspace root as many workspace packages; a package sets it in its own `test` script, and a root never hands it to a package (`docs/tests.md` § The kit's runner).
   - The kit's root lists `packages/*` as workspaces, and `packages/core` has no `test` script, so the root run starts no package.
 - `test/lib/harness.js` is a one-line re-export of `workkit-core/test`, which carries the whole library.
@@ -148,14 +148,14 @@
 - The runner finds a suite by its name (`*.test.js`, `*.test.mjs`, `*.test.cjs`) anywhere under the repo root, never in `node_modules`, a `.` or `_` name, a nested package or a file git ignores; a suite path git itself ignores lifts only that last rule, for every suite under it (`docs/tests.md` § The kit's runner).
 - This repo's suites live under `test/hooks/`, `test/scripts/`, `test/tower/`, `test/jobs/`, `test/docs/`, `test/mods/` and `test/live/`.
   - `test/live/` is the opt-in live suite, skipped unless its flag is set; the flag is named in `docs/hooks.md` § Owner words.
-  - The library's own suites sit at the `test/` root (`runner`, `runner-color`, `runner-filter`, `runner-folders`, `runner-narrow`, `runner-pool`, `workspace-packages`, `stdout-guard`, `kit-module`, `paint`, `harness`, `log`, `spawn`, `lexer`, `events`, `app-cases`, `mod-case`, `tool-case`, `door-types`).
+  - The library's own suites sit at the `test/` root (`runner`, `runner-color`, `runner-filter`, `runner-folders`, `runner-narrow`, `runner-pattern`, `runner-pool`, `workspace-packages`, `stdout-guard`, `kit-module`, `paint`, `harness`, `wait-for`, `log`, `spawn`, `lexer`, `events`, `app-cases`, `mod-case`, `tool-case`, `door-types`).
 - A suite keeps to its own temp folder through `mkTmp` and touches no fixed shared path.
   - One that must is named `*.serial.test.js`, with the path named in a one-line comment at its top.
 - The hooks module's wiring suites, `test/mods/*.test.ts`, run inside the engine through `claude plugin test` on the kit root: one case, `modCase`, of the host suite `test/mods.test.js`.
   - With no `claude` on PATH that case is a named skip, and every other suite still runs.
   - `npm test -- test/mods.test.js` runs them alone; a `test/mods/<name>.test.ts` after `--` is no suite, since `claude plugin test` takes a folder.
 - One suite runs alone as `npm test -- test/<path>.test.js`, or as `node test/<path>.test.js` with no line added.
-  - The runner takes suite paths after `--`, and exits 1 naming a path that matches no suite.
+  - The runner takes suite paths and quoted patterns after `--`, and exits 1 naming one that matches no suite.
   - A case that starts the runner, or a suite file with `node`, passes `aloneEnv()` (`test/lib/alone-env.js`), its env without `NODE_TEST_CONTEXT`, `WORKKIT_TEST_SUMMARY` and `WORKKIT_TEST_NO_MATCH`.
   - `test/lib/run-lists.js` reads a run's end (`TOTALS_LINE`, `linesOf`, `listsOf`, `marksOf`, `totalsOf`, `failuresOf`, `failureLinesOf`, `headingsOf`, `messageOf`).
 - Every suite runs on macOS and on Windows under Git Bash, or skips whole by name on the platform it cannot answer.

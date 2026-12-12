@@ -1,9 +1,11 @@
-// The case timeout's wrap: Node's `test` or `it` with a default `timeout`, in
-// every call form Node takes, and the door's `test` and `it` built from it.
+// The case wrap: Node's `test` or `it` with a default `timeout` and a
+// `t.waitFor` that stops at its settle (wait-for.js), in every call form Node
+// takes, and the door's `test` and `it` built from it.
 
 import { test as nodeTest, it as nodeIt } from 'node:test';
 import { CASE_TIMEOUT } from './process.js';
-import { before, after } from './hook-order.js';
+import { before, after, beforeEach, afterEach } from './hook-order.js';
+import { withSettledWaits } from './wait-for.js';
 
 const isOptions = (value) => value !== null && typeof value === 'object';
 
@@ -20,23 +22,33 @@ const withTimeout = (args, ms) => {
 
 /**
  * Node's `word` (its `test` or `it`), where a case that states no `timeout`
- * gets `ms`; one that states its own keeps it. Every property Node's word
- * carries (`.skip`, `.todo`, `.only`, `.mock` and the rest) is Node's own,
- * its lazy getters kept lazy.
+ * gets `ms` and one that states its own keeps it, the case's `t.waitFor`
+ * stopping at its settle (wait-for.js). Every property Node's word carries
+ * (`.skip`, `.todo`, `.only`, `.mock` and the rest) is Node's own, its lazy
+ * getters kept lazy.
  * @param {Function} word
  * @param {number} ms
  * @returns {Function}
  */
 export const withCaseTimeout = (word, ms) => Object.defineProperties(
-  (...args) => word(...withTimeout(args, ms)),
+  (...args) => word(...withTimeout(args, ms).map((each) => withSettledWaits(each))),
   Object.getOwnPropertyDescriptors(word),
 );
 
-// `word` carrying the door's `before` and `after` in place of Node's, each descriptor else kept.
-const withHookOrder = (word) => Object.defineProperties(word, {
-  before: { ...Object.getOwnPropertyDescriptor(word, 'before'), value: before },
-  after: { ...Object.getOwnPropertyDescriptor(word, 'after'), value: after },
-});
+// Node's forms that mark a case and still run it; Node 22 has no `.expectFailure`.
+const MARKS = ['only', 'todo', 'expectFailure'];
+// One such form with the case's `t.waitFor` fixed and nothing else: no default `timeout`.
+const marked = (form) => (...args) => form(...args.map((each) => withSettledWaits(each)));
 
-export const test = withHookOrder(withCaseTimeout(nodeTest, CASE_TIMEOUT));
-export const it = withHookOrder(withCaseTimeout(nodeIt, CASE_TIMEOUT));
+// `word` carrying the door's hooks and marked forms in place of Node's, each descriptor else kept.
+const withDoorForms = (word) => {
+  const marks = MARKS.filter((key) => key in word).map((key) => [key, marked(word[key])]);
+  const doors = { before, after, beforeEach, afterEach, ...Object.fromEntries(marks) };
+  for (const [key, value] of Object.entries(doors)) {
+    Object.defineProperty(word, key, { ...Object.getOwnPropertyDescriptor(word, key), value });
+  }
+  return word;
+};
+
+export const test = withDoorForms(withCaseTimeout(nodeTest, CASE_TIMEOUT));
+export const it = withDoorForms(withCaseTimeout(nodeIt, CASE_TIMEOUT));
