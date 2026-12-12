@@ -16,7 +16,7 @@ const {
   RUN_JS, jsPath, gitPath, joinPath, spawn, skipWithoutModes, skipWithoutCaughtSignal, nodeTempEnv,
 } = require('../lib/platform');
 const { mkRepo } = require('../lib/git-repo');
-const { CORE, skipWithoutNpm } = require('../lib/core-repo');
+const { CORE, copyPackedCore, skipWithoutNpm } = require('../lib/core-repo');
 const { coreBin } = require('../lib/workkit-bin');
 const { linesOf } = require('../lib/run-lists');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
@@ -1054,7 +1054,7 @@ describe('proof red: the kit runner\'s summary file', () => {
 
   test('a runner that cannot load a named file of its own, so no test runs: exit 2 naming the module, never red', () => {
     const w = mkWorld();
-    fs.cpSync(CORE, path.join(w.repo, 'packages', 'core'), { recursive: true });
+    copyPackedCore(path.join(w.repo, 'packages', 'core'));
     w.git('add', '-A');
     w.git('commit', '-q', '-m', 'core');
     takeSnapshot(w);
@@ -1073,7 +1073,7 @@ describe('proof red: the kit runner\'s summary file', () => {
 
   test('a suite whose workkit-core harness cannot load a named file, the runner writing its summary: red, exit 0', () => {
     const w = mkWorld();
-    fs.cpSync(CORE, path.join(w.repo, 'packages', 'core'), { recursive: true });
+    copyPackedCore(path.join(w.repo, 'packages', 'core'));
     w.write('tests/harness.test.js', "require('../packages/core/test/index.js');\n");
     w.git('add', '-A');
     w.git('commit', '-q', '-m', 'core');

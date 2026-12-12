@@ -7,9 +7,9 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test, mkTmp, run } = require('./lib/harness');
+const { CORE, copyPackedCore } = require('./lib/core-repo');
 
 const KIT = path.join(__dirname, '..');
-const CORE = path.join(KIT, 'packages', 'core');
 
 // Prints the file kitModule(<stem>) loaded, found in the require cache by its exports.
 const WHICH_FILE = (kitModulePath, stem) => `
@@ -40,8 +40,7 @@ const consumerRepo = (stem, name = 'consumer') => {
   fs.mkdirSync(path.join(repo, 'workflow', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'workflow', 'lib', `${stem}.js`), "module.exports = { marker: 'consumer' };\n");
   const installed = path.join(repo, 'node_modules', 'workkit-core');
-  fs.cpSync(CORE, installed, { recursive: true, filter: (src) => path.basename(src) !== 'node_modules' });
-  fs.copyFileSync(path.join(KIT, 'workflow', 'lib', `${stem}.js`), path.join(installed, `${stem}.cjs`));
+  copyPackedCore(installed, [stem]);
   return { repo, installed };
 };
 

@@ -3,9 +3,9 @@
 // kit's packages/core, a test/lib/harness.js re-exporting `workkit-core/test`,
 // and two suites, a and b. Consumers: test/scripts/workkit-core.test.js,
 // test/scripts/workkit-cli/test-verb.test.js, test/scripts/release.test.js,
-// test/scripts/red-proof.test.js (CORE and the npm precondition), test/workspace-packages.test.js
+// test/scripts/red-proof.test.js (CORE, its packed copy and the npm precondition), test/workspace-packages.test.js
 // (those and the totals line), test/runner-folders.test.js (the totals line alone), test/door-types.test.js
-// (CORE, the npm precondition and the npm call) and test/runner-pool.test.js (the precondition and the call).
+// (CORE, the npm precondition and the npm call), test/kit-module.test.js (the packed copy) and test/runner-pool.test.js (the precondition and the call).
 
 const fs = require('fs');
 const path = require('path');
@@ -92,6 +92,20 @@ const mkCoreRepo = () => {
   return repo;
 };
 
+// The kit files `npm pack` copies beside the package, each workflow/lib/<stem>.js as <stem>.cjs.
+const PACKED = ['run', 'expand-workspaces', 'proc-state'];
+
+/**
+ * The package as `npm pack` ships it, at `dest`. Its packed files come from the
+ * kit's own: the ones a checkout holds are what its last pack left, or none.
+ * @param {string} dest the folder it lands in
+ * @param {string[]} [stems] the packed files it holds, all of them unless given
+ */
+const copyPackedCore = (dest, stems = PACKED) => {
+  fs.cpSync(CORE, dest, { recursive: true, filter: (src) => path.basename(src) !== 'node_modules' && !src.endsWith('.cjs') });
+  for (const stem of stems) fs.copyFileSync(path.join(CORE, '..', '..', 'workflow', 'lib', `${stem}.js`), path.join(dest, `${stem}.cjs`));
+};
+
 // The totals line: `passed` passing cases, `failed` failed (none unless given),
 // across `suites` suites, and `packages` workspace packages when given.
 const TOTALS = (passed, suites, { failed = 0, packages } = {}) => {
@@ -100,5 +114,5 @@ const TOTALS = (passed, suites, { failed = 0, packages } = {}) => {
 };
 
 module.exports = {
-  CORE, SUITE, TOTALS, skipWithoutNpm, npmEnv, npmIn, mkCoreRepo,
+  CORE, SUITE, TOTALS, copyPackedCore, skipWithoutNpm, npmEnv, npmIn, mkCoreRepo,
 };
