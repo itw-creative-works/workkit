@@ -1,8 +1,8 @@
 /**
  * workflow/lib/read.js: the one read of a file that may not be there, as text
- * or as JSON, whether anything is there at all, and the plain files a folder
- * holds, for the kit's Node scripts; every caller keeps its own reaction to null.
- * Usage: const { readOrNull, readJsonOrNull, present, filesUnder } = require('../lib/read');
+ * (an unreadable one null, or a throw) or as JSON, whether anything is there at all, and the plain files a
+ * folder holds, for the kit's Node scripts; every caller keeps its own reaction to null.
+ * Usage: const { readOrNull, readIfThere, readJsonOrNull, present, filesUnder } = require('../lib/read');
  */
 
 const fs = require('fs');
@@ -18,6 +18,22 @@ const readOrNull = (file) => {
     return fs.readFileSync(file, 'utf8');
   } catch {
     return null;
+  }
+};
+
+/**
+ * A file's text, or null only when no file is there, so a caller that writes
+ * the file back never takes one it could not read for an absent one.
+ * @param {string} file
+ * @returns {string|null}
+ * @throws {Error} a file that is there but could not be read
+ */
+const readIfThere = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (cause) {
+    if (cause.code === 'ENOENT' || cause.code === 'ENOTDIR') return null;
+    throw new Error(`${file} is there but could not be read`, { cause });
   }
 };
 
@@ -82,5 +98,5 @@ const filesUnder = (root, skipName = () => false) => {
 };
 
 module.exports = {
-  readOrNull, readJsonOrNull, present, filesUnder,
+  readOrNull, readIfThere, readJsonOrNull, present, filesUnder,
 };

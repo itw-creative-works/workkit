@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// workflow/issue/ask.js: the agent's ask for the owner's permission to make a new issue or pull request on a repo in reach
-// (lib.js), recorded as an `ask <owner/name> <what>` line in the session's repos pass, where it waits until
-// the owner answers it, his yes opening one creation (docs/hooks.md § safety:owner-pass); no `gh` call.
+// workflow/issue/ask.js: the agent's ask for the owner's permission to make a new issue or pull request on any GitHub repo,
+// in reach or not (`anyRepo` in lib.js), recorded as an `ask <owner/name> <what>` line in the session's repos pass,
+// where it waits until the owner answers it, his yes opening one creation (docs/hooks.md § safety:owner-pass); no `gh` call.
 // Every line of its own is `issue-ask:` on stderr. Run from inside the caller's repo, then ask in chat:
 //   workkit issue ask <owner/name> <what you want to do there>
 
@@ -44,6 +44,7 @@ const main = issueVerb({
     return what === '' ? null : {
       reads: null,
       piped: false,
+      anyRepo: true,
       act: (say) => recordAsk(slug, what, say),
       done: `asked to make a new issue or pull request on ${slug}: ${what}. Now ask the owner in chat; one ask opens one new issue or pull request, and this one waits until he answers it`,
     };

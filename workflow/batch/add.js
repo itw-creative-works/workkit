@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 // workflow/batch/add.js (`workkit batch add <issue>... [--batch <n>] [--name <words>] [--description <words>]`):
 // put issues at a stage the plan holds in a new last batch at waiting, named and described, or in batch
-// n not complete, n the batch the owner was shown (shownBatch), where an issue the plan holds moves from
-// its batch; each judged by GitHub's labels and a new batch's words (admit in hooks/mods/batch.js),
-// then the batch's status set from GitHub in the same call (planCaughtUp).
-// One refusal refuses the call, and nothing is written; so does an added issue GitHub cannot read,
-// and, before any read, a settings file adding nothing or a batch value the merge set aside (capsAt),
-// a bad cap (batchCaps) or an add past batch.maxBatches or batch.maxSize (capRefusal).
+// n not complete, n the batch this session's list names (shownBatch), where an issue the plan holds moves
+// from its batch; each judged by GitHub's labels and a new batch's words (admit in hooks/mods/batch.js), then
+// the batch's status set from GitHub (planCaughtUp). One refusal refuses the call, nothing written; so does
+// an added issue GitHub cannot read, a batch number the list lacks or a batch out of the plan, and, before
+// any read, a settings file adding nothing or a batch value the merge set aside (capsAt), a bad cap
+// (batchCaps) or an add past batch.maxBatches or batch.maxSize (capRefusal).
 
 const { sayAs } = require('../lib/say');
 const { settingsAt, faultsAt } = require('../lib/settings');
 const {
-  verbRoot, planCall, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
+  verbRoot, planCall, refusedCall, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
 } = require('./lib');
 const {
   admit, batchIndexOf, capRefusal, issuesText, planCaughtUp, shortForm,
@@ -55,29 +55,48 @@ const parsed = (argv) => {
 };
 
 /**
+ * The call's target against <plan>: its `--batch` number as the batch's place there (shownBatch).
+ * @param {string} root the repo whose plan the call acts on
+ * @param {{batches: object[]}} plan
+ * @param {{batch?: number, name?: string, description?: string}} target
+ * @returns {{target: object}|{refused: string}} the target as it is with no `--batch`; or the line of a
+ *   number that names no batch of <plan>
+ */
+const aimedAt = (root, plan, target) => {
+  if (target.batch === undefined) return { target };
+  const shown = shownBatch(root, plan, target.batch);
+  return shown.n ? { target: { ...target, batch: shown.n } } : { refused: shown.refused ?? shown.gone };
+};
+
+/**
  * The add's change to the caught-up plan, pure: the issues added (admit), then the plan
  * caught up to the added and listed answers together (planCaughtUp), so the batch takes the
- * status GitHub shows; or each refusal and nothing added. An added issue GitHub could not read
- * refuses the call, as does a `--batch` <before> lacks or the catch-up took out (shownBatch).
+ * status GitHub shows, printed as written; or each refusal and nothing added: an added issue GitHub could not
+ * read, or the line of a `--batch` that names no batch of <plan>.
  * @param {{batches: object[]}} plan
  * @param {object[]} answers GitHub's answer for each named issue, `error` on one not read
  * @param {object[]} seen GitHub's answers for the listed issues read in this call
- * @param {{batch?: number, name?: string, description?: string}} target
- * @param {{batches: object[]}} before the plan before the catch-up
- * @returns {{code: number, plan?: object, said?: string[], out?: string[]}}
+ * @param {{target?: object, refused?: string}} aimed the call's target read against <plan> (aimedAt)
+ * @returns {{code: number, plan?: object, lines: function(object): {said?: string[], out?: string[]}}}
  */
-const added = (plan, answers, seen, target, before) => {
+const added = (plan, answers, seen, aimed) => {
   const unread = answers.find((answer) => answer.error);
-  if (unread) return { code: 1, said: [`GitHub could not be read for ${shortForm(unread)} (${unread.error}), so nothing was added`] };
-  const shown = target.batch === undefined ? null : shownBatch(before, plan, target.batch);
-  if (shown && !shown.n) return { code: 1, said: refusal([shown.refused ?? shown.gone]) };
-  const admitted = admit(plan, answers, shown ? { ...target, batch: shown.n } : target);
+  if (unread) return refusedCall([`GitHub could not be read for ${shortForm(unread)} (${unread.error}), so nothing was added`]);
+  if (aimed.refused) return refusedCall(refusal([aimed.refused]));
+  const admitted = admit(plan, answers, aimed.target);
   if (Array.isArray(admitted)) {
-    return { code: 1, said: refusal(admitted.map((one) => (one.repo ? `${shortForm(one)}: ${one.reason}` : one.reason))) };
+    return refusedCall(refusal(admitted.map((one) => (one.repo ? `${shortForm(one)}: ${one.reason}` : one.reason))));
   }
-  const result = planCaughtUp(admitted, [...seen, ...answers]);
-  const at = batchIndexOf(result, answers[0]);
-  return { code: 0, plan: result, out: [`batch ${at + 1} ${result.batches[at].name}: ${issuesText(result.batches[at])}`] };
+  return {
+    code: 0,
+    plan: planCaughtUp(admitted, [...seen, ...answers]),
+    // One line for each batch holding an added issue: a claimed `agent:ok` one may have moved apart.
+    lines: (landed) => ({
+      out: landed.batches
+        .filter((batch, i) => answers.some((answer) => batchIndexOf(landed, answer) === i))
+        .map((batch) => `${batch.name}: ${issuesText(batch)}`),
+    }),
+  };
 };
 
 /**
@@ -121,8 +140,12 @@ const main = async (argv) => {
     for (const line of refusal(refused)) say(line);
     return 1;
   }
-  const refuse = (plan) => refusal(capRefusal(plan, named, call.target, caps));
-  return planCall(root, say, { extra: named, refuse, change: (plan, answers, seen, before) => added(plan, answers, seen, call.target, before) });
+  const refuse = (plan) => {
+    const { target } = aimedAt(root, plan, call.target);
+    // A number naming no batch is refused after the reads, the plan caught up (added).
+    return target ? refusal(capRefusal(plan, named, target, caps)) : [];
+  };
+  return planCall(root, say, { extra: named, refuse, change: (plan, answers, seen) => added(plan, answers, seen, aimedAt(root, plan, call.target)) });
 };
 
 if (require.main === module) {

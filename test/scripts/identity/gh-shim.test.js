@@ -210,7 +210,7 @@ const runVerb = (world, args, {
 // The session the reach cases run in; its crew record and pass files are keyed sess_a_1.
 const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-a.1' };
 const REACH_BLOCK = (sub, slug, verb = 'issue') => `reach-guard: BLOCKED this gh ${verb} ${sub} on ${slug}: it makes a new issue or pull request on a repo other than this session's own (acme/rostered), and no unused word of the owner's opens one there.`;
-const ASK_LINE = (slug) => `Ask the owner for his permission: record the ask with \`workkit issue ask ${slug} <what you want to do there>\`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
+const ASK_LINE = (slug) => `Ask the owner for his permission: record the ask, from an opted-in repo, with \`workkit issue ask ${slug} <what you want to do there>\`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
 const OTHER_COMMENT = ['issue', 'comment', '5', '--repo', 'other/rostered', '--body', 'x'];
 const OTHER_CREATE = ['issue', 'create', '--repo', 'other/rostered', '--title', 'A thing to build', '--body', 'x'];
 
@@ -1245,6 +1245,25 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
         assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-repos-pass'), 'utf8'), word, `${word}: the word alone after ${which}`);
       }
     }
+  });
+
+  test('on a repo off the roster, an ask and the owner\'s yes open one pull request from a clone not opted in, and a second is refused', async () => {
+    const world = mkReachWorld();
+    const at = { env: SESSION, cwd: world.unrostered };
+    const open = ['pr', 'create', '--repo', 'planet/awesome', '--head', 'me:add-link', '--title', 'Add a theme', '--body', 'x'];
+    const blocked = REACH_BLOCK('create', 'planet/awesome', 'pr');
+    assertBounced(runShim(world, open, at), open, blocked, 'before the ask');
+
+    const ask = runVerb(world, ['ask', 'planet/awesome', 'open a pull request'], { env: SESSION });
+    assert.strictEqual(ask.code, 0, `the ask is recorded (stderr: ${ask.stderr.trim()})`);
+    assertBounced(runShim(world, open, at), open, blocked, 'before his yes');
+
+    const yes = { ...said(), guessed: [], approved: ['ask planet/awesome open a pull request'] };
+    await writePasses({ session: SESSION.CLAUDE_CODE_SESSION_ID, home: path.join(world.home, '.workkit'), said: yes });
+    const granted = runShim(world, open, at);
+    assert.strictEqual(granted.code, 0, `the pull request opens (stderr: ${granted.stderr.trim()})`);
+    assert.strictEqual(callsOf(granted, open).length, 1, `gh opened it once, got ${fmtCalls(granted.calls)}`);
+    assertBounced(runShim(world, open, at), open, blocked, 'a second on the one yes');
   });
 
   test('with only a pending ask a create there is refused, and the ask stays', async () => {

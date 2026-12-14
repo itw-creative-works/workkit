@@ -22,7 +22,7 @@ const notesOf = (w: any) => w.store.get(NOTES) ?? null
 const FINDING = /^(manager:close-guard|background-guard|workflow:batch):/
 const findings = (w: any, from = 0) => w.logs.slice(from).filter((l: string) => FINDING.test(l))
 // A plan whose line is [Batch 2/2 • second • building], and a final reply without it.
-const WORKING = planFile(REPO, planBatch('first', 'waiting', planIssue(12)), planBatch('second', 'building', planIssue(14)))
+const WORKING = planFile(REPO, planBatch('first', 'complete', planIssue(12)), planBatch('second', 'building', planIssue(14)))
 const REPLY = 'Parked #14 at qa; the verifier runs next.'
 
 describe('classic.Stop: the Contract cases', () => {

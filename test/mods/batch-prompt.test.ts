@@ -9,6 +9,7 @@ import {
   mkWorld, planFile, planPath, planBatch, planIssue, kitLogs, feedRequests, feedAnswer,
   BATCH_HOME, BATCH_FRESH, REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
 } from '../lib/mod-world.ts'
+import { BATCH_LIST, batchList } from '../lib/mod-fixtures.mjs'
 
 // A prompt that also loads the workkit:feature skill, so the batch line has a context before it.
 const prompt = ($: any, session = SID) => $.classic.UserPromptSubmit({ prompt: 'work on #12', session_id: session, cwd: REPO } as any)
@@ -36,10 +37,10 @@ const THREE = [
   described(...CUT, 'waiting', planIssue(15)),
 ]
 const TAIL = 'on its own line at the top of your reply, under the stamp line when your output style opens with one.'
-const WAITS = (n: number) => `It waits for the owner's go (workkit batch go ${n}): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.`
+const WAITS = 'It waits for the owner\'s go: write the Spec of each of its issues still at status:inbox, then run workkit batch show and ask for the go (workkit batch go <n>); build none of it before then.'
 const FIRST_OF_THREE = `workkit batch: [Batch 1/3 • ${GATES[0]} • building] ${GATES[1]}: repo#12, repo#13. It is the batch in hand: build its issues in parallel groups and park them together. Put [Batch 1/3 • ${GATES[0]} • building] ${TAIL}`
 const FIRST_COMPLETE = planFile(REPO, described(...GATES, 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1))
-const SECOND_OF_THREE = `workkit batch: [Batch 2/3 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS(2)} Put [Batch 2/3 • ${DOCS[0]} • waiting] ${TAIL}`
+const SECOND_OF_THREE = `workkit batch: [Batch 2/3 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS} Put [Batch 2/3 • ${DOCS[0]} • waiting] ${TAIL}`
 
 describe('classic.UserPromptSubmit: workflow:batch', () => {
   test('a plan of three batches, the first building: the last context is batch 1\'s building line, naming the batch and its direction, with no Next: sentence', async ($, on) => {
@@ -75,7 +76,40 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
     expect(batchLines(await prompt($)), 'the first prompt').toEqual([FIRST_OF_THREE])
     const rewritten = planFile(REPO, described(...GATES, 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1), planBatch('fourth', 'waiting', planIssue(16)))
     w.files.set(planPath(REPO), rewritten[planPath(REPO)])
-    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: [Batch 2/4 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS(2)} Put [Batch 2/4 • ${DOCS[0]} • waiting] ${TAIL}`])
+    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: [Batch 2/4 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS} Put [Batch 2/4 • ${DOCS[0]} • waiting] ${TAIL}`])
+  })
+})
+
+describe('classic.UserPromptSubmit: workflow:batch, the session\'s list', () => {
+  const A = { id: 'ua', ...planBatch('a', 'waiting', planIssue(1)) }
+  const B = { id: 'ub', ...planBatch('b', 'waiting', planIssue(2)) }
+  const C = { id: 'uc', ...planBatch('c', 'waiting', planIssue(3)) }
+
+  // A fresh refresh marker, so the one run a prompt can make is the line's.
+  const world = (on: any, feed: any, ...batches: any[]) => mkWorld(on, {
+    now: NOW,
+    feed,
+    files: { ...planFile(REPO, ...batches), [BATCH_LIST]: batchList(REPO, A, B, C), [BATCH_FRESH]: NINE_MINUTES_AGO },
+  })
+
+  test('a, b, c listed and the plan now c building, a, b: the line prints Batch 1/3 for c, and the feed is told it printed 1 for c', async ($, on) => {
+    const w = world(on, {}, { ...C, status: 'building' }, A, B)
+    expect(batchLines(await prompt($))[0]).toContain('[Batch 1/3 • c • building]')
+    expect(feedRequests(w)).toEqual([{ op: 'line', home: REPO, session: SID, n: 1, id: 'uc' }])
+  })
+
+  test('a, b, c listed and the line naming a under its own number 1: the feed is not run', async ($, on) => {
+    const w = world(on, {}, { ...A, status: 'building' }, B, C)
+    expect(batchLines(await prompt($))[0]).toContain('[Batch 1/3 • a • building]')
+    expect(feedRequests(w)).toEqual([])
+  })
+
+  test('the line run exits non-zero: one owner line that the list was not updated, the context still given, and the next prompt runs it again', async ($, on) => {
+    const w = world(on, { line: feedAnswer(null, 1, 'batch: the plan is locked\n') }, { ...C, status: 'building' }, A, B)
+    expect(batchLines(await prompt($))[0]).toContain('[Batch 1/3 • c • building]')
+    expect(ownerLines(w)).toEqual(['workflow:batch: the session\'s batch list was not updated (batch: the plan is locked)'])
+    await prompt($)
+    expect(feedRequests(w).map((r: any) => r.op)).toEqual(['line', 'line'])
   })
 })
 

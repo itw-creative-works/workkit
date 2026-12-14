@@ -12,34 +12,37 @@ const {
   WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
 const {
-  NODE_DIR, SYSTEM_PATH, gitPath, homeEnv, joinPath,
+  NODE_DIR, SYSTEM_PATH, gitPath, homeEnv, joinPath, spawnSync,
 } = require('../../lib/platform');
 const { mkOriginRepo } = require('../../lib/git-repo');
 const { mkGhWorld } = require('../../lib/gh-world');
+const { planLockPath } = require('../../../workflow/batch/lib');
 
 const CLI = path.join(__dirname, '..', '..', '..', 'workflow', 'workkit.js');
 const FEED = path.join(__dirname, '..', '..', '..', 'workflow', 'batch', 'feed.js');
-const BATCH_LIB = path.join(__dirname, '..', '..', '..', 'workflow', 'batch', 'lib.js');
+const LOCK_LIB = path.join(__dirname, '..', '..', '..', 'workflow', 'lib', 'lock.js');
 
-// A node that takes the plan lock through withPlanLock, says `held` once inside,
+// A node that takes the lock folder its argument names, says `held` once it has it,
 // and keeps it until its stdin ends; `not taken` when the lock was not free.
-const HOLDER = `const { withPlanLock } = require(${JSON.stringify(BATCH_LIB)});
-withPlanLock(() => new Promise((done) => {
-  process.stdout.write('held\\n');
-  process.stdin.on('end', done);
+const HOLDER = `const { takeLock, dropLock } = require(${JSON.stringify(LOCK_LIB)});
+const lock = process.argv[1];
+takeLock(lock).then((taken) => {
+  process.stdout.write(taken ? 'held\\n' : 'not taken\\n');
+  if (!taken) return;
+  process.stdin.on('end', () => dropLock(lock));
   process.stdin.resume();
-})).then((r) => { if (r === null) process.stdout.write('not taken\\n'); });`;
+});`;
 const APP = 'acme/app';
 const LIB = 'acme/lib';
 const PLAIN = 'acme/plain';
 const SESSION = 'sess1';
 
 /**
- * The plan lock held by a node of its own under `env`, from `cwd`, until its `release()`, so any run under the
+ * The plan lock `lock` held by a node of its own under `env`, from `cwd`, until its `release()`, so any run under the
  * same machine folder finds it taken; `t` the case's context, whose waitFor waits.
  */
-const holdPlanLock = async (t, env, cwd) => {
-  const holder = start(process.execPath, ['-e', HOLDER], { cwd, env, stdin: 'open' });
+const holdPlanLock = async (t, lock, env, cwd) => {
+  const holder = start(process.execPath, ['-e', HOLDER, lock], { cwd, env, stdin: 'open' });
   let ended = false;
   holder.done.then(() => { ended = true; });
   await t.waitFor(() => assert.ok(ended || /held|not taken/.test(holder.stdout()), `the holder answered, got: ${holder.output()}`), { timeout: SPAWN_TIMEOUT });
@@ -72,11 +75,14 @@ const seed = seeded((dir) => {
   fs.mkdirSync(path.join(dir, 'tmp'));
 });
 
-/** `plan` with each batch's id left out, so a case compares names, statuses and issues; the id cases read `idsOf`. */
-const withoutIds = (plan) => ({ batches: plan.batches.map((b) => Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'id'))) });
+/** `plan` with each batch's id left out, so a case compares names, statuses and issues; the cases about ids read `ids`. */
+const bare = (plan) => ({ ...plan, batches: plan.batches.map((b) => Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'id'))) });
 
 /** Each batch's id in `plan`, in order. */
 const idsOf = (plan) => plan.batches.map((b) => b.id);
+
+/** A plan's file text: a string as given, else its JSON. */
+const textOf = (plan) => (typeof plan === 'string' ? plan : `${JSON.stringify(plan, null, 2)}\n`);
 
 /** A plan entry: one issue of `repo`. */
 const issue = (number, repo = APP) => ({ repo, number });
@@ -90,9 +96,10 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
  * absent: no file; a string is the file's text as given), `app` and `lib` enabled on the machine's roster, `settings` the
  * keys `app`'s .workkit/settings.json holds beside its opt-in, and every issues read waiting `viewWaitMs`.
  * @returns {object} `run(args, { cwd, session, env })` runs `workkit batch <args>`, `env` laid over the world's, from a
- *   repo's folder (`app` by default), `startRun` without waiting; `feed(request)`
- *   runs the hook's program from `app` (a string request as given, else its JSON),
- *   `startFeed` without waiting; `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back; `holdLock(t)` is holdPlanLock under its env
+ *   repo's folder (`app` by default), `startRun` without waiting, `show(opts)` is a run of `show` asserted to exit 0; `feed(request)`
+ *   runs the hook's program from `app` (a string request as given, else its JSON), `startFeed` without waiting; `closeIssue(number)` closes that issue of `app` on GitHub, `relabel(number, { add, remove })` changes its labels;
+ *   `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back, `writePlan(plan, name)` writes one;
+ *   `listFile(session)` the file of that session's list, the terminal's for none; `holdLock(t)` is holdPlanLock under its env, `lockLeft()` whether the plan lock's folder is on disk
  */
 const mkBatchWorld = ({
   issues = {}, unreadable = [], plans = {}, settings = null, viewWaitMs = 0,
@@ -108,7 +115,7 @@ const mkBatchWorld = ({
   const planFile = (name) => path.join(roots[name], W, 'state', 'batch.json');
   for (const [name, plan] of Object.entries(plans)) {
     fs.mkdirSync(path.dirname(planFile(name)), { recursive: true });
-    fs.writeFileSync(planFile(name), typeof plan === 'string' ? plan : `${JSON.stringify(plan, null, 2)}\n`);
+    fs.writeFileSync(planFile(name), textOf(plan));
   }
   const gh = mkGhWorld(Object.fromEntries([APP, LIB, PLAIN].map((slug) => [slug, issues[slug] || []])), { unreadable, viewWaitMs });
   // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
@@ -133,26 +140,51 @@ const mkBatchWorld = ({
     const text = planText(name);
     return text.trim() === '' ? { batches: [] } : JSON.parse(text);
   };
-  const plan = (name = 'app') => withoutIds(filePlan(name));
+  const plan = (name = 'app') => bare(filePlan(name));
   const ids = (name = 'app') => idsOf(filePlan(name));
+  const show = (opts) => {
+    const res = run(['show'], opts);
+    assert.strictEqual(res.code, 0, `show exits 0, stdout: ${res.out.trim()}, stderr: ${res.err.trim()}`);
+    return res;
+  };
+  const listFile = (session = null) => path.join(workflowHome, 'markers', 'claude-batch-list', session ?? 'terminal');
   const markHome = (name, session = SESSION) => {
     const marker = path.join(workflowHome, 'markers', 'claude-batch-home', session);
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(marker, `${gitPath(roots[name])}\n`);
   };
-  const holdLock = (t) => holdPlanLock(t, env, roots.app);
-  return {
-    roots, gh, run, startRun, feed, startFeed, plan, ids, planText, markHome, holdLock, workflowHome, homeOf: (name) => gitPath(roots[name]),
+  const lock = planLockPath(workflowHome);
+  const holdLock = (t) => holdPlanLock(t, lock, env, roots.app);
+  const lockLeft = () => fs.existsSync(lock);
+  const writePlan = (plan, name = 'app') => fs.writeFileSync(planFile(name), textOf(plan));
+  const ghWrite = (verb, number, ...flags) => {
+    const res = spawnSync('gh', ['issue', verb, String(number), '--repo', APP, ...flags], { cwd: roots.app, env, encoding: 'utf8' });
+    assert.strictEqual(res.status, 0, `gh issue ${verb} ${number}: ${res.stderr}`);
   };
+  const closeIssue = (number) => ghWrite('close', number);
+  const relabel = (number, { add, remove }) => ghWrite('edit', number, '--add-label', add.join(','), '--remove-label', remove.join(','));
+  return {
+    roots, gh, closeIssue, relabel, run, startRun, show, feed, startFeed, plan, ids, listFile, planText, writePlan, markHome, holdLock, lockLeft, workflowHome, homeOf: (name) => gitPath(roots[name]),
+  };
+};
+
+/** A world of `opts` whose plan `show` has just printed outside a session, so there a batch's number is its place. */
+const shownWorld = (opts) => {
+  const world = mkBatchWorld(opts);
+  world.show();
+  return world;
 };
 
 /** A uuid of version 4, as `crypto.randomUUID` makes one. */
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** `plan` with each batch given a typed id first, in the key order the plan file holds, so a write that changes nothing keeps its text. */
+/** `plan` as a write leaves it: each batch given a typed id, in the key order the plan file holds, so a write that changes nothing keeps its text. */
 const idsOn = (plan) => ({
   batches: plan.batches.map((b, i) => ({ id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, ...b })),
 });
+
+/** The refusal, as `saysInOrder` reads it, of a batch number the session's last list lacks. */
+const UNLISTED = (n) => `this session's last list has no batch ${n}; run workkit batch show and give the number it prints`;
 
 /** The `--name` and `--description` arguments of a new batch, each word its own argument, as a shell hands them. */
 const naming = (name, description) => ['--name', ...name.split(' '), '--description', ...description.split(' ')];
@@ -160,6 +192,16 @@ const naming = (name, description) => ['--name', ...name.split(' '), '--descript
 /** A fake GitHub issue of number `number` carrying `labels`, open unless `state` says closed. */
 const ghIssue = (number, labels, state = 'open') => ({
   number, title: `Issue ${number}`, labels, state,
+});
+
+/** One journal event of `repo#number`, worked under `session`. */
+const event = (number, kind, session = SESSION, repo = APP) => ({
+  repo, number, kind, session,
+});
+
+/** The hook program's `events` request over `world`'s app plan. */
+const eventsOf = (world, events, session = SESSION) => ({
+  op: 'events', home: world.homeOf('app'), session, events,
 });
 
 /** A run's own words for an assertion message. */
@@ -209,5 +251,5 @@ const remedyOf = (text, short) => {
 };
 
 module.exports = {
-  mkBatchWorld, lockNamed, ghIssue, issue, batchOf, UUID_V4, idsOn, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, shownWorld, lockNamed, ghIssue, issue, batchOf, UNLISTED, UUID_V4, idsOn, event, eventsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
 };

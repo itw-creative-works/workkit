@@ -1,15 +1,18 @@
 /**
  * hooks/mods/batch-hook.js: workflow:batch's gatherers around the plan's rules
  * (batch.js): the session's marker, kept at its start and each prompt and emptied
- * at its end; the prompt's line and the stop check; the journal feed and the
+ * at its end; the prompt's line and the stop check; the journal feed, the number
+ * either line gives another batch than the session's list, and the
  * prompt's catch-up, run once the last is past REFRESH_MS, handed to the feed
- * program (workflow/batch/feed.js). It writes no plan.
+ * program (workflow/batch/feed.js). It writes no plan and no list.
  */
 
-import { contextLine, journalEvents, planOf, planPath, stopNote } from './batch.js';
+import {
+  contextLine, journalEvents, lineNumber, listBlanked, listRead, planOf, planPath, stopNote,
+} from './batch.js';
 import { rootOptedIn } from './gate.js';
 import { engineDirOf, userDirOf } from './log.js';
-import { batchFreshPath, batchHomePath, writeOrSay } from './markers.js';
+import { batchFreshPath, batchHomePath, batchListPath, writeOrSay } from './markers.js';
 import { ghRepoSlug, placeLine, rosterOf } from './optin.js';
 import { READER_LIMIT_MS } from './owner-reader.js';
 import { LONG_RUN_MS } from './suite.js';
@@ -29,6 +32,9 @@ async function markHome(io, env, session, root) {
   if ((await io.read(path)) !== `${root}\n`) await writeMarker(io, path, `${root}\n`, "the session's batch marker");
 }
 
+// What each op of the feed program updates, as a failed run's owner line names it.
+const FED = { events: 'the plan', start: 'the plan', line: "the session's batch list" };
+
 // The engine's feed program run once from the home root with one request and
 // the caller's limit: its answer, each of its `notes` an owner line; or null
 // after one owner line when it exits non-zero, cannot start, answers no JSON
@@ -37,18 +43,28 @@ async function feed(io, env, request, timeoutMs) {
   const program = `${engineDirOf(env, io.pluginRoot)}/batch/feed.js`;
   const ran = await io.run(['node', program, JSON.stringify(request)], { cwd: request.home, timeoutMs });
   if (ran.exitCode !== 0) {
-    io.log(`workflow:batch: the plan was not updated (${lastErrLine(ran.stderr, `the feed program exited ${ran.exitCode}`)})`);
+    io.log(`workflow:batch: ${FED[request.op]} was not updated (${lastErrLine(ran.stderr, `the feed program exited ${ran.exitCode}`)})`);
     return null;
   }
   let answer;
   try {
     answer = JSON.parse(ran.stdout);
   } catch {
-    io.log('workflow:batch: the plan was not updated (the feed program answered no JSON)');
+    io.log(`workflow:batch: ${FED[request.op]} was not updated (the feed program answered no JSON)`);
     return null;
   }
   for (const note of answer?.notes ?? []) io.log(`workflow:batch: ${note}`);
   return answer;
+}
+
+// The number the line of <plan> prints blanked in the session's list (batchListPath) when the list has
+// another batch under it (listBlanked), by the feed program's `line` under the plan lock, waited for up
+// to READER_LIMIT_MS; a list that agrees, or none, runs nothing.
+async function blankNumber(io, env, session, root, plan) {
+  if (!session) return;
+  const list = listRead(await io.read(batchListPath(session, userDirOf(env))), root);
+  if (listBlanked(list, plan) === list) return;
+  await feed(io, env, { op: 'line', home: root, session, ...lineNumber(plan) }, READER_LIMIT_MS);
 }
 
 /**
@@ -103,11 +119,11 @@ export async function batchStartGather(io, env, session, root) {
 }
 
 /**
- * A prompt's context line (contextLine), the session's marker kept first (markHome); the
- * session's catch-up, from its first prompt on, an empty plan's too, since it also lists the
- * open issues: a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time
- * and the feed's `start` is waited for up to READER_LIMIT_MS: the line is the plan after it,
- * read again. An empty plan, or one that does not read (planOrNull), is no line.
+ * A prompt's context line (contextLine), the session's marker kept first (markHome) and the line's
+ * number blanked in the session's list where it names another batch (blankNumber). A refresh marker
+ * absent, unreadable or past REFRESH_MS takes the prompt's time, an empty plan's too, since `start`
+ * also lists the open issues, and the feed's `start` is waited for up to READER_LIMIT_MS: the line is
+ * the plan read after it. An empty plan, or one that does not read (planOrNull), is no line.
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -122,21 +138,27 @@ export async function batchPromptGather(io, env, session, root) {
     await feed(io, env, { op: 'start', home: root, session: session ?? null }, READER_LIMIT_MS);
   }
   const plan = await planOrNull(io.read, root);
-  return plan === null ? null : contextLine(plan);
+  if (plan === null) return null;
+  await blankNumber(io, env, session, root, plan);
+  return contextLine(plan);
 }
 
 /**
- * The manager's stop: the note for a final reply that does not hold the
- * plan's line (stopNote), which it holds while the plan holds a batch; an empty
+ * The manager's stop: the line's number blanked in the session's list as at a prompt (blankNumber),
+ * note or none, since workflow:next's line prints it too; then the note for a final reply that does
+ * not hold the plan's line (stopNote), which it holds while the plan holds a batch; an empty
  * plan, an absent reply, or a stop already continued has none.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
+ * @param {object} env the variables the module read
  * @param {object} e the Stop event's input
  * @param {string} root the opted-in repo root (batchRoot)
  * @returns {Promise<{note: string}|null>}
  */
-export async function batchStopGather(io, e, root) {
+export async function batchStopGather(io, env, e, root) {
+  const plan = await readPlan(io.read, root);
+  await blankNumber(io, env, e.session_id, root, plan);
   if (typeof e.last_assistant_message !== 'string') return null;
-  const note = stopNote(await readPlan(io.read, root), e.last_assistant_message, stopContinued(e));
+  const note = stopNote(plan, e.last_assistant_message, stopContinued(e));
   return note ? { note } : null;
 }
 

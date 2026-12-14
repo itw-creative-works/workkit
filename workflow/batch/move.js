@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-// workflow/batch/move.js (`workkit batch move <n> <place>`): put batch n at a place, a number or
-// `last` (the plan's count), the batches between shifting one (planMoved in hooks/mods/batch.js),
-// after bringing the plan up to date from GitHub; n is the batch the owner was shown (shownBatch), a
-// place a place in the caught-up plan. A number the plan lacks, or a batch the catch-up took out, refuses
-// the call, and nothing is written, the catch-up included; a batch put at its own place changes nothing.
+// workflow/batch/move.js (`workkit batch move <n> <place>`): put batch n beside the batch at <place>
+// (planMoved in hooks/mods/batch.js), after bringing the plan up to date from GitHub; both are batches this
+// session's list names (shownBatch): n goes right ahead of one ahead of it in the list, right behind one
+// behind it, and `last` puts it behind the plan's last batch. A number the list lacks, a batch out of the
+// plan, or a target of another status refuses the call, and nothing is written, the catch-up included; a
+// batch already there changes nothing. A move that changed the order blanks the session's list, so the
+// next number comes from a new `show`.
 
 const { sayAs } = require('../lib/say');
 const {
-  verbRoot, planCall, isBatchNumber, shownBatch,
+  verbRoot, planCall, refusedCall, isBatchNumber, shownBatch,
 } = require('./lib');
-const { issuesText, planMoved } = require('../../hooks/mods/batch.js');
+const { issuesText, listOf, planMoved } = require('../../hooks/mods/batch.js');
 
 const USAGE = 'usage: workkit batch move <n> <place>';
 
@@ -28,22 +30,39 @@ const parsed = (argv) => {
 };
 
 /**
- * The move's change to the fresh, caught-up plan, pure: n read as the batch of
- * <before> the owner was shown (shownBatch), the place and `last` (the plan's
- * count) as places in <plan>, then the move (planMoved); or its refusal and nothing moved.
+ * The call's target against <plan>: the batch the list names at <place> (shownBatch), ahead of it when the
+ * list has it ahead of batch n; or, for `last`, behind the plan's last batch.
+ * @param {string} root the repo whose plan the call acts on
  * @param {{batches: object[]}} plan
  * @param {{n: number, place: string}} call
- * @param {{batches: object[]}} before the plan before the catch-up
- * @returns {{code: number, plan?: object, said?: string[], out?: string[]}}
+ * @returns {object} shownBatch's answer, with `ahead`
  */
-const moved = (plan, { n, place }, before) => {
-  const shown = shownBatch(before, plan, n);
-  if (!shown.n) return { code: 1, said: [shown.refused ?? shown.gone] };
-  const at = place === 'last' ? plan.batches.length : Number(place);
-  const result = planMoved(plan, shown.n, at);
-  if (typeof result === 'string') return { code: 1, said: [result] };
-  const batch = result.batches[at - 1];
-  return { code: 0, plan: result, out: [`batch ${at} ${batch.name}: ${issuesText(batch)}`] };
+const targetAt = (root, plan, { n, place }) => (place === 'last'
+  ? { n: plan.batches.length, ahead: false }
+  : { ...shownBatch(root, plan, Number(place)), ahead: Number(place) < n });
+
+/**
+ * The move's change to the fresh, caught-up plan, pure: the batch put beside its target (planMoved),
+ * the session's list blanked when the order changed; or its refusal and nothing moved.
+ * @param {string} root the repo whose plan the call acts on
+ * @param {{batches: object[]}} plan
+ * @param {object} shown the batch the call names (shownBatch)
+ * @param {object} target the batch it goes beside (targetAt)
+ * @returns {{code: number, plan?: object, list?: function(): object, lines: function(): {said?: string[], out?: string[]}}}
+ */
+const moved = (root, plan, shown, target) => {
+  const unnamed = [shown, target].find((s) => !s.n);
+  if (unnamed) return refusedCall([unnamed.refused ?? unnamed.gone]);
+  const result = planMoved(plan, shown.n, target.n, target.ahead);
+  if (typeof result === 'string') return refusedCall([result]);
+  const batch = plan.batches[shown.n - 1];
+  const stays = result.batches[shown.n - 1].id === batch.id;
+  return {
+    code: 0,
+    plan: result,
+    ...(stays ? {} : { list: () => listOf({ batches: [] }, root) }),
+    lines: () => ({ out: [`${batch.name}: ${issuesText(batch)}`] }),
+  };
 };
 
 /**
@@ -59,7 +78,7 @@ const main = async (argv) => {
   }
   const root = verbRoot(say);
   if (root === null) return 1;
-  return planCall(root, say, { change: (plan, extra, seen, before) => moved(plan, call, before) });
+  return planCall(root, say, { change: (plan) => moved(root, plan, shownBatch(root, plan, call.n), targetAt(root, plan, call)) });
 };
 
 if (require.main === module) {

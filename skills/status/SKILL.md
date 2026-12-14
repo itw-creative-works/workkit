@@ -48,7 +48,7 @@ disallowed-tools: AskUserQuestion
    - An inbox issue a batch holds is that batch's work: it shows under **Up next**, and its Spec is written inside the batch.
 7. **The recommendation**: the digest ENDS with ONE explicit recommendation: the first step the `workflow:next` line names (`docs/hooks.md` § `workflow:next`), handed over in the brief (§ Rules), never a second answer worked out from the plan.
    - That step is a ship step (commit, push, release, deploy), else `build batch <n>` or `go on batch <n>`, else `plan a batch from <N> open issues`. A brief with no line says nothing is pending, and the recommendation says so.
-   - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then the ask for its go (`workkit batch go <n>`).
+   - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then `workkit batch show` and the ask for its go (`workkit batch go <n>`).
    - A plan step proposes one batch as the planning rule of the `workflow:next` entry says (`nextContext` in `hooks/mods/stages.js`).
    - Never a batch of issues whose one link is needing a Spec.
    - Never cram a batch into one sentence. Each of its issues gets its own bullet with its outcome brief.

@@ -189,8 +189,8 @@
   - `test/lib/mods-inputs.js` is the one builder of the arguments the logic suites hand the `hooks/mods/` functions, so every suite spells a shape the same way.
     - Its exports: `mods(name)`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (`row.user`, `row.say`, `row.result`, `row.tool`), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `passFacts`, `PASS_HOME`, `chainFacts`.
   - `test/lib/mod-fixtures.mjs` is the one home of the fixtures both halves share.
-    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`.
-    - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK` and `BG_MAIN`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
+    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `BATCH_LIST`, `batchList`, `ghView`, `journalText`.
+    - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `BATCH_LIST` and `batchList`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
     - `git-repo.js` re-exports `OPT_IN_SHAPES` for the logic suites.
   - And `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites.
     - `mkWorld(on)`: files, git, gh, the engine scripts, the store and the session, answered from memory.

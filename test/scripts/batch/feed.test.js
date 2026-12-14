@@ -14,7 +14,7 @@ const {
   describe, test, SPAWN_TIMEOUT, WORKKIT_DIR: W,
 } = require('../../lib/harness');
 const {
-  mkBatchWorld, lockNamed, ghIssue, issue, batchOf, idsOn, naming, said, endedRun, UUID_V4, UNREAD_WORDS, UNREAD_LIST, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, shownWorld, lockNamed, ghIssue, issue, batchOf, idsOn, event, eventsOf, naming, said, endedRun, UUID_V4, UNREAD_WORDS, UNREAD_LIST, APP, LIB, PLAIN, SESSION,
 } = require('./helpers');
 const { mods } = require('../../lib/mods-inputs');
 
@@ -32,17 +32,8 @@ const planNotes = (res) => (answerOf(res).notes || []).filter((note) => !note.st
 /** The open-issues file of `name`'s repo. */
 const openIssuesFile = (world, name = 'app') => path.join(world.roots[name], W, 'state', 'open-issues.json');
 
-/** One journal event of `repo#number`, worked under `session`. */
-const event = (number, kind, session = SESSION, repo = APP) => ({
-  repo, number, kind, session,
-});
-
 /** The program's printed answer, its one JSON line read. */
 const answerOf = (res) => JSON.parse(res.out.trim());
-
-const eventsOf = (world, events, session = SESSION) => ({
-  op: 'events', home: world.homeOf('app'), session, events,
-});
 
 describe('batch feed: events', () => {
   test('a leave of app#12, listed by the home plan and by a roster repo\'s plan: the home plan moves, the roster repo\'s plan is as it was, and it prints {}', () => {
@@ -76,7 +67,7 @@ describe('batch feed: events', () => {
     assert.strictEqual(world.planText('lib'), theirs, 'the roster repo\'s plan file byte for byte');
   });
 
-  test('a claim the plan does not list, by the request\'s own session: the home plan gains a new last batch at building, named by its short form, with no description and a version 4 uuid, with no GitHub read; the next prompt\'s context line asks for its name', () => {
+  test('a claim the plan does not list, by the request\'s own session: the home plan gains a new batch at building, ahead of the waiting one, named by its short form, with no description and a version 4 uuid, with no GitHub read; the next prompt\'s context line asks for its name', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:building']), ghIssue(20, ['status:building'])] },
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12))] } },
@@ -84,11 +75,30 @@ describe('batch feed: events', () => {
     const res = world.feed(eventsOf(world, [event(20, 'claim')]));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(12)), batchOf('app#20', 'building', issue(20))] });
-    assert.match(world.ids('app')[1], UUID_V4, 'the claim\'s batch id');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#20', 'building', issue(20)), batchOf('one', 'waiting', issue(12))] });
+    assert.match(world.ids('app')[0], UUID_V4, 'the claim\'s batch id');
     const { planOf, contextLine } = mods('batch');
-    const asked = 'Batch 2 app#20 needs a name of 3 to 5 words and a description of 5 to 10: give them with workkit batch edit 2 --name <words> --description <words>.';
+    const asked = 'app#20 needs a name of 3 to 5 words and a description of 5 to 10: run workkit batch show, then give them with workkit batch edit <n> --name <words> --description <words>.';
     assert.ok(contextLine(planOf(world.planText('app'))).includes(asked), 'the context line over the written plan asks for its name');
+  });
+
+  test('a claim the plan does not list takes place 1 from a waiting batch, then show and edit 1, as the context line asks: the claim\'s batch is renamed, and the waiting batch is as it was', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:specced']), ghIssue(20, ['status:building'])] },
+      plans: { app: { batches: [batchOf('one', 'waiting', issue(12))] } },
+    });
+    const fed = world.feed(eventsOf(world, [event(20, 'claim')]));
+    assert.strictEqual(fed.code, 0, `the program exits 0 (${said(fed)})`);
+    for (const args of [['show'], ['edit', '1', ...naming('the claimed issue here', 'one issue claimed outside every batch')]]) {
+      const res = world.run(args);
+      assert.strictEqual(res.code, 0, `${args[0]} exits 0 (${said(res)})`);
+    }
+    assert.deepStrictEqual(world.plan('app'), {
+      batches: [
+        { ...batchOf('the claimed issue here', 'building', issue(20)), description: 'one issue claimed outside every batch' },
+        batchOf('one', 'waiting', issue(12)),
+      ],
+    });
   });
 
   test('a claim of app#20 by the request\'s own session, the home plan not listing it and lib\'s plan listing it: the home plan gains it at building, and lib\'s plan file is as it was', () => {
@@ -101,11 +111,11 @@ describe('batch feed: events', () => {
     const theirs = world.planText('lib');
     const res = world.feed(eventsOf(world, [event(20, 'claim')]));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(12)), batchOf('app#20', 'building', issue(20))] }, 'the home plan');
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#20', 'building', issue(20)), batchOf('one', 'waiting', issue(12))] }, 'the home plan');
     assert.strictEqual(world.planText('lib'), theirs, 'lib\'s plan file byte for byte');
   });
 
-  test('the repo\'s batch.maxBatches 2, a plan of 2 and a claim the plan does not list by the request\'s own session: the plan holds 3, the claim\'s last, and no cap line is said', () => {
+  test('the repo\'s batch.maxBatches 2, a plan of 2 and a claim the plan does not list by the request\'s own session: the plan holds 3, the claim\'s first, and no cap line is said', () => {
     const two = [batchOf('one', 'waiting', issue(12)), batchOf('two', 'waiting', issue(13))];
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:specced']), ghIssue(13, ['status:specced']), ghIssue(20, ['status:building'])] },
@@ -115,7 +125,47 @@ describe('batch feed: events', () => {
     const res = world.feed(eventsOf(world, [event(20, 'claim')]));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     assert.ok(!`${res.out}${res.err}`.includes('past the cap'), `no cap line (${said(res)})`);
-    assert.deepStrictEqual(world.plan('app'), { batches: [...two, batchOf('app#20', 'building', issue(20))] });
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#20', 'building', issue(20)), ...two] });
+  });
+
+  test('complete a and waiting b, c, d shown, then a claim the plan does not list in front of them: edit 2, add --batch 3 and go 4 still act on b, c and d, the batches shown under those numbers', () => {
+    const world = shownWorld({
+      issues: { [APP]: [ghIssue(1, ['status:qa']), ...[2, 3, 4, 9].map((n) => ghIssue(n, ['status:specced'])), ghIssue(20, ['status:building'])] },
+      plans: { app: { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'waiting', issue(2)), batchOf('c', 'waiting', issue(3)), batchOf('d', 'waiting', issue(4))] } },
+    });
+    const fed = world.feed(eventsOf(world, [event(20, 'claim')]));
+    assert.strictEqual(fed.code, 0, `the program exits 0 (${said(fed)})`);
+    for (const args of [['edit', '2', '--name', 'the', 'renamed', 'batch'], ['add', '9', '--batch', '3'], ['go', '4']]) {
+      const res = world.run(args);
+      assert.strictEqual(res.code, 0, `${args.join(' ')} exits 0 (${said(res)})`);
+    }
+    assert.deepStrictEqual(world.plan('app'), {
+      batches: [
+        batchOf('a', 'complete', issue(1)), batchOf('app#20', 'building', issue(20)), batchOf('d', 'building', issue(4)),
+        batchOf('the renamed batch', 'waiting', issue(2)), batchOf('c', 'waiting', issue(3), issue(9)),
+      ],
+    });
+  });
+
+  test('complete a, building b, waiting c shown, c taken out by a leave, then a claim the plan does not list at its place: edit 3, move 3 2 and add --batch 3 each exit 1 saying batch 3 is no longer in the plan, the file as it was; after another show, edit 3 renames the claim\'s batch', () => {
+    const world = shownWorld({
+      issues: { [APP]: [ghIssue(1, ['status:qa']), ghIssue(2, ['status:building']), ghIssue(3, ['status:specced']), ghIssue(9, ['status:specced']), ghIssue(20, ['status:building'])] },
+      plans: { app: { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'building', issue(2)), batchOf('c', 'waiting', issue(3))] } },
+    });
+    const ran = (what, res) => assert.strictEqual(res.code, 0, `${what} exits 0 (${said(res)})`);
+    const RENAME = ['edit', '3', '--name', 'the', 'renamed', 'batch'];
+    ran('the leave', world.feed(eventsOf(world, [event(3, 'leave')])));
+    ran('the claim', world.feed(eventsOf(world, [event(20, 'claim')])));
+    const before = world.planText('app');
+    for (const args of [RENAME, ['move', '3', '2'], ['add', '9', '--batch', '3']]) {
+      const res = world.run(args);
+      assert.strictEqual(res.code, 1, `${args.join(' ')}: exit 1 (${said(res)})`);
+      assert.ok(res.err.includes('batch: batch 3 is no longer in the plan'), `${args.join(' ')} (${said(res)})`);
+      assert.strictEqual(world.planText('app'), before, `${args.join(' ')}: the plan file as it was`);
+    }
+    world.show();
+    ran('edit 3', world.run(RENAME));
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'building', issue(2)), batchOf('the renamed batch', 'building', issue(20))] });
   });
 
   test('a claim the plan does not list, by another session or by none: the plan does not gain it', () => {
@@ -210,17 +260,27 @@ describe('batch feed: events, a claim of an issue a plan lists', () => {
     const done = await claimed;
     assert.strictEqual(done.code, 0, `the claim's run exits 0 (${said(done)})`);
     assert.deepStrictEqual(answerOf(done), {}, 'its answer');
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('app#20', 'building', issue(20))] });
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#20', 'building', issue(20)), batchOf('one', 'building', issue(12), issue(13))] });
   });
 
-  test('a claim of app#12, carrying agent:ok, in waiting batch one beside app#13 at status:specced: app#12 moves to a new last batch app#12 at building, and one stays waiting with app#13', () => {
+  test('building one, waiting two and waiting three, and a claim of app#13 in three: three turns building and is batch 2, ahead of two', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(12, ['status:specced']), ghIssue(13, ['status:building'])] },
+      plans: { app: { batches: [batchOf('one', 'building', issue(11)), batchOf('two', 'waiting', issue(12)), batchOf('three', 'waiting', issue(13))] } },
+    });
+    const res = world.feed(eventsOf(world, [event(13, 'claim')]));
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(11)), batchOf('three', 'building', issue(13)), batchOf('two', 'waiting', issue(12))] });
+  });
+
+  test('a claim of app#12, carrying agent:ok, in waiting batch one beside app#13 at status:specced: app#12 moves to a new batch app#12 at building, and one stays waiting behind it with app#13', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:building', 'agent:ok']), ghIssue(13, ['status:specced'])] },
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13))] } },
     });
     const res = world.feed(eventsOf(world, [event(12, 'claim')]));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'waiting', issue(13)), batchOf('app#12', 'building', issue(12))] });
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#12', 'building', issue(12)), batchOf('one', 'waiting', issue(13))] });
   });
 });
 
@@ -245,9 +305,9 @@ describe('batch feed: start', () => {
     }, 'one line naming the two issues GitHub does not hold');
     assert.deepStrictEqual(world.plan('app'), {
       batches: [
+        batchOf('third', 'complete', issue(17)),
         batchOf('first', 'waiting', issue(12), issue(13), issue(15)),
         batchOf('second', 'waiting', issue(7, LIB)),
-        batchOf('third', 'complete', issue(17)),
       ],
     });
   });
@@ -400,19 +460,37 @@ describe('batch feed: the one plan lock', () => {
     assert.deepStrictEqual(byNumber(world.plan('app').batches), NUMBERS.map(claimed));
   });
 
-  test('a verb\'s add raced by fifty events runs at once: the plan holds the added batch and every claim\'s', async () => {
-    // The claims can land before the add reads the plan, so the cap must hold them all and the add's batch.
-    const world = mkBatchWorld({
-      issues: { [APP]: [...NUMBERS.map((n) => ghIssue(n, ['status:building'])), ghIssue(100, ['status:specced'])] },
-      settings: { batch: { maxBatches: NUMBERS.length + 1 } },
+  test('a plan shown, then an add, a go and an edit raced by fifty events runs at once: every run exits 0 and its change is in the plan, the file is in order, each id is there once and the lock folder is gone', async () => {
+    const NAMED = batchOf('the batch in hand', 'building', issue(200));
+    const WAITS = batchOf('the waiting batch here', 'waiting', issue(300));
+    // The claims can land before the add reads the plan, so the cap must hold them all and the three batches beside them.
+    const world = shownWorld({
+      issues: { [APP]: [...NUMBERS.map((n) => ghIssue(n, ['status:building'])), ghIssue(100, ['status:specced']), ghIssue(200, ['status:building']), ghIssue(300, ['status:specced'])] },
+      plans: { app: { batches: [NAMED, WAITS] } },
+      settings: { batch: { maxBatches: NUMBERS.length + 3 } },
     });
     const claims = NUMBERS.map((n) => claimRun(world, n));
-    const add = world.startRun(['add', '100', ...naming('the added batch here', 'its one issue joins the plan beside claims')]);
-    const [added, ...fed] = await Promise.all([add, ...claims].map(endedRun));
-    assert.strictEqual(added.code, 0, `add exits 0 (${said(added)})`);
-    fed.forEach((res, i) => assert.strictEqual(res.code, 0, `events run ${i + 1} exits 0 (${said(res)})`));
-    const addedBatch = { ...batchOf('the added batch here', 'waiting', issue(100)), description: 'its one issue joins the plan beside claims' };
-    assert.deepStrictEqual(byNumber(world.plan('app').batches), [...NUMBERS.map(claimed), addedBatch]);
+    const verbs = [
+      ['add', '100', ...naming('the added batch here', 'its one issue joins the plan beside claims')],
+      ['go', '2'],
+      ['edit', '1', '--name', 'the', 'renamed', 'batch'],
+    ].map((args) => world.startRun(args));
+    const ended = await Promise.all([...verbs, ...claims].map(endedRun));
+    const names = ['add', 'go', 'edit', ...NUMBERS.map((n) => `events run ${n}`)];
+    ended.forEach((res, i) => assert.strictEqual(res.code, 0, `${names[i]} exits 0 (${said(res)})`));
+    const { batches } = world.plan('app');
+    assert.deepStrictEqual(byNumber(batches), [
+      ...NUMBERS.map(claimed),
+      { ...batchOf('the added batch here', 'waiting', issue(100)), description: 'its one issue joins the plan beside claims' },
+      { ...NAMED, name: 'the renamed batch' },
+      { ...WAITS, status: 'building' },
+    ]);
+    const firstWaiting = batches.findIndex((b) => b.status === 'waiting');
+    assert.ok(batches.slice(firstWaiting).every((b) => b.status === 'waiting'), `the building batches ahead of every waiting one, got: ${batches.map((b) => b.status)}`);
+    const ids = world.ids('app');
+    for (const id of ids) assert.match(id, UUID_V4);
+    assert.strictEqual(new Set(ids).size, batches.length, 'each id once');
+    assert.strictEqual(world.lockLeft(), false, 'the lock folder gone');
   });
 
   test('the lock held by another process past the wait: the program and a verb each say the lock\'s line, write nothing and exit non-zero', async (t) => {
@@ -472,13 +550,13 @@ describe('batch feed: one GitHub request per 100 issues of a repo', () => {
     assert.deepStrictEqual(commandsOf(world), ['api graphql', 'api graphql'], 'two issues reads, no gh issue view');
     assert.deepStrictEqual(world.gh.answered(), [2, 2], 'each answer saw both requests asked');
     assert.deepStrictEqual(world.gh.queried().sort(), numbers.map((n) => `${APP}#${n}`).sort(), 'every listed issue asked once, app#1 of the complete batch among them');
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('done', 'building', issue(1)), batchOf('one', 'complete', ...rest)] });
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', ...rest), batchOf('done', 'building', issue(1))] });
   });
 
   test('a start whose plan lists app#13, which GitHub does not hold: one issues read, app#13 named unread with its batch as it was, and app#12 and app#14 caught up', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(14, ['status:specced'])] },
-      plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'complete', issue(14))] } },
+      plans: { app: { batches: [batchOf('one', 'complete', issue(14)), batchOf('two', 'building', issue(12), issue(13))] } },
     });
     const res = world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
@@ -486,7 +564,7 @@ describe('batch feed: one GitHub request per 100 issues of a repo', () => {
     assert.deepStrictEqual(answerOf(res), {
       notes: ['GitHub could not be read for app#13; its batch stays as it is. If the issue is gone: workkit batch remove acme/app#13'],
     }, 'the unread line for app#13 alone');
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'building', issue(14))] });
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(14)), batchOf('two', 'building', issue(12), issue(13))] });
   });
 
   test('a start whose plan lists app#12 and lib#7 and lib#8, every read of lib failing with no JSON: one request per repo, lib#7 and lib#8 unread, and app#12 caught up', () => {

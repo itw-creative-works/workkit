@@ -225,6 +225,11 @@ describe('markers: the marker paths', () => {
     assert.strictEqual(await markers().batchHomePath('s-1', '/h'), '/h/markers/claude-batch-home/s_1', 'the path');
   });
 
+  test('batchListPath, the list a session\'s batch show saved, is the batch-list folder plus the session key, and one file named terminal outside a session', async () => {
+    assert.strictEqual(await markers().batchListPath('s-1', '/h'), '/h/markers/claude-batch-list/s_1', 'a session');
+    assert.strictEqual(await markers().batchListPath(undefined, '/h'), '/h/markers/claude-batch-list/terminal', 'no session');
+  });
+
   test('batchFreshPath, the refresh marker of a plan\'s repo root, is the batch-fresh folder plus the sha of the root', async () => {
     assert.strictEqual(await markers().batchFreshPath('/repos/thing', '/h'), `/h/markers/claude-batch-fresh/${SHA1_THING}`, 'the path');
   });

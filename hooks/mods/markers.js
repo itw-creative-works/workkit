@@ -1,6 +1,6 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review,
- * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the crew record among them), the owner passes (findings and ship), their session read and their one writer, their owner message's stamp, an owner prompt's edits of both, a hook's marker write that says its failure, the gh shim's journals
+ * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the batch home, the batch list and the crew record among them), the owner passes (findings and ship), their session read and their one writer, their owner message's stamp, an owner prompt's edits of both, a hook's marker write that says its failure, the gh shim's journals
  * and the read of what a call changed in them, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
@@ -192,6 +192,16 @@ export const TRIAGE_MAX_AGE_S = 1800;
  * @returns {string}
  */
 export const batchHomePath = (sessionId, home) => sessionMarkerPath('claude-batch-home', sessionId, home);
+
+/**
+ * The marker holding a session's batch list, the batches its last `workkit batch show` printed
+ * (listOf in batch.js), which every batch number the session gives is read from (sessionMarkerPath).
+ * @param {string|null} sessionId the session id (CLAUDE_CODE_SESSION_ID), null outside a session: one
+ *   shared file, `terminal`
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const batchListPath = (sessionId, home) => sessionMarkerPath('claude-batch-list', sessionId || 'terminal', home);
 
 // The crew record's folder name, under the markers folder.
 const CREW_RECORD_DIR = 'claude-crew-record';

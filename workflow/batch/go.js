@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // workflow/batch/go.js (`workkit batch go <n>...`): the owner's go, each named waiting batch set to
-// building (planStarted in hooks/mods/batch.js), after bringing the plan up to date from GitHub. A
-// batch already building or complete is said and passed over, so running it twice equals running it
-// once. Each number is the batch the owner was shown (shownBatch), one the catch-up took out passed
-// over the same way. A named waiting batch holding an issue at status:inbox or one GitHub could not read
-// (unspecced) is refused alone, exit 1, the rest started and written with the catch-up; a call that
-// starts nothing for such a refusal, or names a number the plan lacks, writes nothing.
+// building (planStarted in hooks/mods/batch.js), which the heal puts ahead of the waiting ones, after bringing
+// the plan up to date from GitHub; each line names a batch by its name. Each number is the batch this
+// session's list names (shownBatch); one already building or complete, or out of the plan, is said and
+// passed over. A number the list lacks, or a named waiting batch holding an issue the list did not show
+// in it (unlisted), refuses the call, nothing written. A named waiting batch holding an issue at
+// status:inbox or one GitHub could not read (unspecced) is refused alone, exit 1, the rest started and
+// written with the catch-up; a call that starts nothing for such a refusal writes nothing.
 
 const { sayAs } = require('../lib/say');
 const {
-  verbRoot, planCall, isBatchNumber, shownBatch,
+  verbRoot, planCall, refusedCall, isBatchNumber, shownBatch,
 } = require('./lib');
-const { planStarted, shortForm, unspecced } = require('../../hooks/mods/batch.js');
+const {
+  planStarted, shortForm, unlisted, unspecced,
+} = require('../../hooks/mods/batch.js');
 
 const USAGE = 'usage: workkit batch go <n>...';
 
@@ -28,47 +31,56 @@ const parsed = (argv) => {
   return [...new Set(argv.map(Number))];
 };
 
-// The refusal line of one issue that holds batch <named> back.
-const heldLine = (held, named) => (held.stage === 'inbox'
-  ? `${shortForm(held)} in ${named} is at status:inbox: its Spec is not written yet`
-  : `${shortForm(held)} in ${named} could not be read, so the go cannot tell it is specced`);
+// The refusal line of one issue that holds the batch <name> back.
+const heldLine = (held, name) => (held.stage === 'inbox'
+  ? `${shortForm(held)} in ${name} is at status:inbox: its Spec is not written yet`
+  : `${shortForm(held)} in ${name} could not be read, so the go cannot tell it is specced`);
 
-// The lines said for batch n, named by its number and name: each issue that holds it back, then its
-// closing line; or, for one already building or complete, that the go changes nothing; none for a
-// batch the go starts.
+// The lines said for the batch at place n of the caught-up plan: each issue that holds it back, then its
+// closing line; or, for one already building or complete, that the go changes nothing; none for a batch
+// the go starts.
 const saidFor = (plan, n, held) => {
   const mine = held.filter((h) => h.batch === n);
   const { name, status } = plan.batches[n - 1];
-  const named = `batch ${n} ${name}`;
-  if (mine.length > 0) return [...mine.map((h) => heldLine(h, named)), `${named} was not started: a go starts only batches whose every issue is specced`];
-  return status === 'waiting' ? [] : [`${named} is ${status}, so the go changes nothing`];
+  if (mine.length > 0) return [...mine.map((h) => heldLine(h, name)), `${name} was not started: a go starts only batches whose every issue is specced`];
+  return status === 'waiting' ? [] : [`${name} is ${status}, so the go changes nothing`];
+};
+
+// The lines refusing the go for one named batch: each issue the waiting batch holds that the list did not
+// show in it (unlisted), so a go never starts work the owner did not see; none for any other batch.
+const unseenLines = (plan, { n, issues }) => {
+  const batch = plan.batches[n - 1];
+  if (batch.status !== 'waiting') return [];
+  return unlisted(batch, issues).map((issue) => `${batch.name} holds ${shortForm(issue)}, which this session's last list did not show; run workkit batch show and ask for the go again`);
 };
 
 /**
- * The go's change to the caught-up plan, pure: each number the batch of <before>
- * the owner was shown (shownBatch); each named waiting batch all specced started
- * (planStarted), printed under its number in <plan>; each other one said, one taken
- * out passed over; exit 1 for one refused for an issue not specced (unspecced), no plan
- * when none started; or the first number <before> lacks refused, and no plan.
+ * The go's change to the caught-up plan, pure: each named waiting batch all specced started
+ * (planStarted), each other one said, one out of the plan passed over; exit 1 for one refused for an
+ * issue not specced (unspecced), no plan when none started; or the first number the list lacks, else
+ * each issue it did not show (unseenLines), said, and no plan.
  * @param {{batches: object[]}} plan
- * @param {number[]} numbers
+ * @param {object[]} shown the batches the call names (shownBatch), in its order
  * @param {object[]} seen GitHub's answers for the listed issues read in this call
- * @param {{batches: object[]}} before the plan before the catch-up
- * @returns {{code: number, plan?: object, said?: string[], out?: string[]}}
+ * @returns {{code: number, plan?: object, lines: function(object): {said: string[], out?: string[]}}}
  */
-const started = (plan, numbers, seen, before) => {
-  const shown = numbers.map((n) => shownBatch(before, plan, n));
+const started = (plan, shown, seen) => {
   const refused = shown.find((s) => s.refused);
-  if (refused) return { code: 1, said: [refused.refused] };
-  const live = shown.filter((s) => s.n).map((s) => s.n);
+  if (refused) return refusedCall([refused.refused]);
+  const named = shown.filter((s) => s.n);
+  const unseen = named.flatMap((s) => unseenLines(plan, s));
+  if (unseen.length > 0) return refusedCall(unseen);
+  const live = named.map((s) => s.n);
   const held = unspecced(plan, live, seen);
   const go = live.filter((n) => plan.batches[n - 1].status === 'waiting' && !held.some((h) => h.batch === n));
   return {
     code: held.length > 0 ? 1 : 0,
-    // No batch started: settle writes the caught-up plan on exit 0, nothing on a refusal.
+    // No batch started: changePlan writes the caught-up plan on exit 0, nothing on a refusal.
     plan: go.length > 0 ? planStarted(plan, go) : undefined,
-    said: shown.flatMap((s) => (s.gone ? [`${s.gone}, so the go changes nothing`] : saidFor(plan, s.n, held))),
-    out: go.map((n) => `batch ${n} ${plan.batches[n - 1].name}: building`),
+    lines: () => ({
+      said: shown.flatMap((s) => (s.gone ? [`${s.gone}, so the go changes nothing`] : saidFor(plan, s.n, held))),
+      out: go.map((n) => `${plan.batches[n - 1].name}: building`),
+    }),
   };
 };
 
@@ -85,7 +97,7 @@ const main = async (argv) => {
   }
   const root = verbRoot(say);
   if (root === null) return 1;
-  return planCall(root, say, { change: (plan, extra, seen, before) => started(plan, numbers, seen, before) });
+  return planCall(root, say, { change: (plan, extra, seen) => started(plan, numbers.map((n) => shownBatch(root, plan, n)), seen) });
 };
 
 if (require.main === module) {

@@ -272,14 +272,19 @@ flowchart TB
 - The manager builds the batches at `building` in plan order, from the one the `[Batch N/M • <name> • <status>]` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
   - With every batch complete, the manager suggests the next step and starts none of it: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
-- A waiting batch is not built: once its Specs are written, the manager names it and asks the owner for the go.
+- A waiting batch is not built: once its Specs are written, the manager runs `workkit batch show`, names it and asks the owner for the go.
   - The go is the owner's word to start a batch ("go 3", "build it"). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
-  - `workkit batch go` starts each named batch whose every issue is specced and refuses only a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).
+  - `workkit batch go` starts each named batch whose every issue is specced and refuses a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).
+  - A go covers what the owner saw: a waiting batch that gained an issue since the session's last `workkit batch show` refuses the go, so the manager shows the plan and asks again.
   - An issue carrying `agent:ok` needs no go: its claim moves it into a batch of its own at `building`, so the rest of the batch it left still waits for the go (`project-state.md` § Queue semantics, the Batches bullet).
 - The plan holds the order of the batches (`project-state.md` § Queue semantics, the queue order bullet).
   - The owner's word on which batch an issue joins (step 2) runs `workkit batch add <issue> --batch <n>`.
   - A blocker and its dependent ride one batch.
-  - The owner moves a batch (`workkit batch move <n> <place>`, `last` for the end).
+  - Complete batches come first, then building ones, then waiting ones, so a started batch goes ahead of every waiting one by itself.
+  - A batch number means the batch this session's last `workkit batch show` printed under it, wherever that batch sits now, so "go 4" and then "go 3" start the two batches of that list.
+    - Only `show` gives a batch its number: a new batch has none until the next `show`, a move that changed the order ends the list, and a number the list lacks is refused.
+    - Only the manager runs `workkit batch show`, never a subagent, and it pastes the rows of each `show` it runs into its reply, so the session's list is the one the owner saw.
+  - The owner moves a batch among those of its own status (`workkit batch move <n> <place>`, the place a batch of that list too, `last` for the end of the plan).
   - The manager's own earlier plan, order, or session file never serializes a batch.
   - Order belongs to batches and ships, never to the issues inside one.
 - The plan is the file `workkit batch` keeps (`hooks.md` § `workflow:batch`).
@@ -287,8 +292,8 @@ flowchart TB
   - The plan holds only the issues the owner gives. With no plan, the first issue he names starts it, as batch 1 (`workkit batch add <issue>... --name <words> --description <words>`); no step puts every open issue into it.
     - A batch's name says what it is for in 3 to 5 words, its description what it does in 5 to 10, the shape of an issue line's short summary (`project-state.md` § Restating an issue) but for the batch.
   - `workkit batch show` prints the plan, every batch with its status. "What's next" runs the `workkit:status` skill, whose digest reads it (`../skills/status/SKILL.md` § Rules).
-  - A claim puts an unplanned issue in a new last batch by itself, at `building`, named by the issue as a placeholder.
-    - The manager names it with `workkit batch edit <n> --name <words> --description <words>` when the prompt's context line asks.
+  - A claim puts an unplanned issue in a new batch by itself, at `building`, behind the other building ones, named by the issue as a placeholder.
+    - When the prompt's context line asks, the manager runs `workkit batch show`, then names it with `workkit batch edit <n> --name <words> --description <words>`.
   - `workkit batch add` refuses an add that would pass a cap, `batch.maxBatches` or `batch.maxSize` (`project-state.md` § The model; `hooks.md` § `workflow:batch`).
     - The manager says that refusal to the owner like any refused add, and never raises a cap on its own: only the owner's word changes a setting.
 - The start rule: inside a started batch, an issue is built the moment it is specced, its Spec covered by a go (its batch's, or its own for a late member), and the manager has hands free, and it spawns then.

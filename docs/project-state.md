@@ -210,7 +210,7 @@
   - The assignee is a person's mark, never the claim: the bot that posts the agent's bookkeeping cannot be an assignee.
   - The standards heal flips a `status:specced` issue carrying it to `status:building`, and releases a claim idle for 24 hours.
 - **Exactly one `status:` label per open issue.** Every relabel removes the old one in the same command: `gh issue edit <N> --remove-label status:inbox --add-label status:specced`.
-- **A new issue or pull request on a repo other than the session's own waits for the owner's word; every issue write there runs through `workkit issue`**: a comment, a new issue, a label or body change, a close, a move.
+- **A new issue or pull request on a repo other than the session's own waits for the owner's word; every issue write on a repo in reach runs through `workkit issue`**: a comment, a new issue, a label or body change, a close, a move.
   - A new issue is a create, or a move, which lands the issue on its destination as a new one. Every other write there (a comment, a label or body change, a close, a merge) runs without his word.
   - The word is his yes, in any words, to the agent's ask for that repo; his naming that repo himself for a new one ("file it in workkit"); or a word that runs a cross-repo step, `triage`, a checkpoint, or `ship`, `commit` or `push` for the repo being shipped.
   - A yes or a named repo opens one new issue or pull request and is held until a creation uses it or he takes it back, whatever else he says meanwhile. Two new issues there take two asks.
@@ -218,6 +218,7 @@
   - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
   - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
   - The ask: the agent records it with `workkit issue ask <owner/name> <what>`, one for each new issue or pull request, then asks him in chat for permission. A no removes it. A message that does not answer it grants nothing and leaves it waiting. He never has to type a slug or a line of names.
+    - It takes any GitHub repo, someone else's too, where his yes opens one plain `gh pr create --repo <owner/name>` or `gh issue create --repo <owner/name>`.
     - A bare yes answers only what the agent just asked him, so the agent puts a pending ask again in chat whenever it asks him something else. It records the ask once.
     - A yes beside a question counts at once. The creation itself waits until the question is answered.
   - `file` alone grants no repo; `agent:ok` on another repo's issue grants nothing. The agent never hands him the command or writes the content on its own repo instead.
@@ -225,7 +226,7 @@
   - `safety:reach-guard` holds it in the `gh` shim, so a bare `gh issue create --repo <other>` meets it as the verb does (`docs/hooks.md` § `safety:reach-guard`).
   - The call is `cd <session repo root> && workkit issue comment|create|edit|close|transfer|ask <owner/name> ...`, the body on stdin as a quoted here-doc; a ship's writes on the repo it ships run from that repo's root (`cd <shipped root> && workkit issue ...`), where the owner's ship word covers them.
   - Every rule a bare `gh issue` call meets binds it, judged on the target repo's own settings: the secrets scan, the proof and spec gates, the findings route; and the prose rules, the search first and the litmus run on the target repo.
-  - The verb reaches this repo, an opted-in repo on this machine's roster and the home repo (`site.repo`), and refuses any other before a `gh` call. An unreachable repo's entry stays local, the skip named.
+  - Each verb but `ask` reaches this repo, an opted-in repo on this machine's roster and the home repo (`site.repo`), and refuses any other before a `gh` call. An unreachable repo's entry stays local, the skip named.
   - Reads (`gh issue list --repo`, `gh issue view --repo`) and every write on the session's own repo stay bare `gh` calls.
 - The four groups are orthogonal and compose: `status:specced` + `priority:high` + `agent:ok` on one issue is legal and means exactly what it says.
 - `area:*` is deliberately NOT bootstrapped. It is project-specific; a repo adds its own if it wants one. Adopt a group deliberately, never speculatively.
@@ -729,8 +730,8 @@ flowchart TB
 - **Done** = closed `completed`. **Rejected** = closed `not planned`: the institutional no, and the thing triage cites.
   - **Duplicate** = closed `duplicate`: nothing was built on it, and its content lives on in another issue or issues; `--duplicate-of` names the one that holds it. Never a rejection, and never cited as one: triage's dump, graduation and merge closes are duplicates.
 - Queue order: `priority:high`, then unlabeled (= normal), then `priority:low`. GitHub has no manual ordering; `priority:` is the substitute.
-  - The batch plan holds the build order (the Batches bullet), stored so the order stays the same until an issue is added or closes, or a batch moves; a catch-up from GitHub that turns a batch complete or back leaves it in its place.
-  - A new issue is stored where `workkit batch add` puts it: a new last batch, or batch n with `--batch <n>`; `workkit batch move` changes the order.
+  - The batch plan holds the build order (the Batches bullet), always complete batches first, then building ones, then waiting ones; inside each of the three, batches keep the order they had until one moves.
+  - A new issue is stored where `workkit batch add` puts it: a new last batch, or batch n with `--batch <n>`; `workkit batch move` changes the order among the batches of one status.
   - No code orders the plan by dependency: a blocker is put ahead of its dependent by a move.
 - **Within one priority, order by dependency, risk, and reviewability**:
   - blockers first (work other issues wait on), then bugs;
@@ -760,6 +761,7 @@ flowchart TB
     - Each batch is `waiting` for the owner's go, `building` or `complete`; a batch whose every issue closed leaves the plan.
     - Each batch carries an id, a uuid code sets; a name of 3 to 5 words saying what it is for; and a description of 5 to 10 words saying what it does. `workkit batch add` and `workkit batch edit` refuse a name or description outside those counts.
     - `workkit batch` adds to it and changes it, and the `workflow:batch` hook gives its `[Batch N/M • <name> • <status>]` line on every prompt whose repo has a plan (`docs/hooks.md` § `workflow:batch`).
+    - The plan holds no batch number: a number is the one this session's last `workkit batch show` printed (`docs/hooks.md` § `workflow:batch`, the session's list).
     - How a batch starts, and when the next one builds: `agents.md` § Batches.
   - What authorizes a build, its one home: the owner's go on the issue's batch, which accepts its Specs (`workkit batch go <n>`).
     - For an issue that joined a batch already building, his go on that issue once its Spec is shown to him.

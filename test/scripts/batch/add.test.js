@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { spawnSync } = require('../../lib/platform');
 const {
-  mkBatchWorld, ghIssue, issue, batchOf, naming, said, saysInOrder, UUID_V4, UNREAD_ADD, APP, LIB,
+  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, naming, said, saysInOrder, outLines, UUID_V4, UNREAD_ADD, APP, LIB,
 } = require('./helpers');
 
 const NAME = 'batch names and ids';
@@ -124,7 +124,7 @@ describe('workkit batch add', () => {
   });
 
   test('--batch n adds to batch n; --name and --description name and describe the new last batch', () => {
-    const world = mkBatchWorld({
+    const world = shownWorld({
       issues: { [APP]: [ghIssue(12, ['status:specced']), ghIssue(13, ['status:specced']), ghIssue(14, ['status:specced'])] },
       plans: { app: { batches: [batchOf('app#12', 'waiting', issue(12))] } },
     });
@@ -140,15 +140,16 @@ describe('workkit batch add', () => {
     });
   });
 
-  test('batch 1 shipped since the plan was shown: add app#9 --batch 3 puts app#9 in the batch that was 3, printed under its number 2', () => {
-    const world = mkBatchWorld({
-      issues: { [APP]: [ghIssue(9, ['status:specced']), ghIssue(12, ['status:qa'], 'closed'), ghIssue(13, ['status:specced']), ghIssue(14, ['status:specced'])] },
+  test('batch 1 shipped since the plan was shown: add app#9 --batch 3 puts app#9 in the batch shown as 3 and prints that batch\'s name and issues', () => {
+    const world = shownWorld({
+      issues: { [APP]: [9, 12, 13, 14].map((n) => ghIssue(n, ['status:specced'])) },
       plans: { app: { batches: [batchOf('one', 'waiting', issue(12)), batchOf('two', 'waiting', issue(13)), batchOf('three', 'waiting', issue(14))] } },
     });
+    world.closeIssue(12);
     const res = world.run(['add', '9', '--batch', '3']);
     assert.strictEqual(res.code, 0, `add exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('two', 'waiting', issue(13)), batchOf('three', 'waiting', issue(14), issue(9))] });
-    assert.ok(res.out.includes('batch 2 three: app#14, app#9'), said(res));
+    assert.deepStrictEqual(outLines(res), ['three: app#14, app#9'], said(res));
   });
 
   test('a GitHub that cannot be read: add is refused naming the issue it cannot judge, and writes nothing', () => {
@@ -159,13 +160,21 @@ describe('workkit batch add', () => {
     assert.deepStrictEqual(world.plan('app'), { batches: [] }, 'the plan is still empty');
   });
 
-  test('a new batch\'s status is set by the same call\'s catch-up: an issue at status:building gives building, one at status:qa gives complete', () => {
+  test('a new batch\'s status is set by the same call\'s catch-up: an issue at status:building gives building, one at status:qa gives complete, ahead of the building one', () => {
     const world = mkBatchWorld({ issues: { [APP]: [ghIssue(12, ['status:building']), ghIssue(13, ['status:qa'])] } });
     for (const [n, name] of [['12', 'the building batch here'], ['13', 'the parked batch here']]) {
       const res = world.run(addNamed(name, n));
       assert.strictEqual(res.code, 0, `add ${n} exits 0 (${said(res)})`);
     }
-    assert.deepStrictEqual(world.plan(), { batches: [added('the building batch here', 'building', issue(12)), added('the parked batch here', 'complete', issue(13))] });
+    assert.deepStrictEqual(world.plan(), { batches: [added('the parked batch here', 'complete', issue(13)), added('the building batch here', 'building', issue(12))] });
+  });
+
+  test('a new batch of app#12 and app#13, app#13 claimed with agent:ok: it ends in a batch of its own, and add prints one line for each of the two batches', () => {
+    const world = mkBatchWorld({ issues: { [APP]: [ghIssue(12, ['status:specced']), ghIssue(13, ['status:building', 'agent:ok'])] } });
+    const res = world.run(addNamed(NAME, '12', '13'));
+    assert.strictEqual(res.code, 0, `add exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan(), { batches: [batchOf('app#13', 'building', issue(13)), added(NAME, 'waiting', issue(12))] });
+    assert.deepStrictEqual(outLines(res).sort(), ['app#13: app#13', `${NAME}: app#12`], said(res));
   });
 });
 
@@ -209,7 +218,7 @@ describe('workkit batch add: an issue the plan holds', () => {
   };
 
   test('app#2 alone in batch 1 and app#7 in batch 3: add app#2 --batch 3 drops batch 1, and the new batch 2 holds app#7 and app#2', () => {
-    const world = mkBatchWorld({
+    const world = shownWorld({
       issues: ISSUES,
       plans: { app: { batches: [batchOf('one', 'waiting', issue(2)), batchOf('two', 'waiting', issue(5)), batchOf('three', 'waiting', issue(7))] } },
     });
@@ -218,8 +227,8 @@ describe('workkit batch add: an issue the plan holds', () => {
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('two', 'waiting', issue(5)), batchOf('three', 'waiting', issue(7), issue(2))] });
   });
 
-  test('app#2 in batch 3: add app#2 --batch 3 and add app#2 are each refused with batch 3 three holds it already, and the plan file is as it was', () => {
-    const world = mkBatchWorld({
+  test('app#2 in batch 3: add app#2 --batch 3 and add app#2 are each refused with three holds it already, and the plan file is as it was', () => {
+    const world = shownWorld({
       issues: ISSUES,
       plans: { app: { batches: [batchOf('one', 'waiting', issue(5)), batchOf('two', 'waiting', issue(9)), batchOf('three', 'waiting', issue(7), issue(2))] } },
     });
@@ -227,7 +236,7 @@ describe('workkit batch add: an issue the plan holds', () => {
     for (const args of [['add', '2', '--batch', '3'], addNamed(NAME, '2')]) {
       const res = world.run(args);
       assert.notStrictEqual(res.code, 0, `${args.join(' ')} is refused (${said(res)})`);
-      assert.ok(res.err.includes('app#2: batch 3 three holds it already'), said(res));
+      assert.ok(saysInOrder(res.err, ['app#2: three holds it already', 'nothing was added']), said(res));
       assert.strictEqual(world.planText(), before, `${args.join(' ')}: the plan file as it was`);
     }
   });
@@ -237,16 +246,16 @@ describe('workkit batch add: the refusals the call itself earns', () => {
   const PLAN = { batches: [batchOf('one', 'waiting', issue(12))] };
   const ISSUES = { [APP]: [ghIssue(12, ['status:specced']), ghIssue(13, ['status:specced']), ghIssue(14, ['status:specced'])] };
   const refusals = [
-    ['--batch 2, a batch the plan lacks', ['add', '13', '--batch', '2'], 'there is no batch 2'],
-    ['--name with --batch', ['add', '13', '--batch', '1', '--name', 'the', 'docs', 'pass'], '--name names a new batch; batch 1 one keeps its own'],
+    ['--batch 2, a batch the list lacks', ['add', '13', '--batch', '2'], UNLISTED(2)],
+    ['--name with --batch', ['add', '13', '--batch', '1', '--name', 'the', 'docs', 'pass'], '--name names a new batch; one keeps its own'],
     ['an issue named twice', addNamed(NAME, '13', '14', '13'), 'app#13: it is named twice'],
   ];
   for (const [what, args, named] of refusals) {
     test(`${what}: refused with its reason, nothing written`, () => {
-      const world = mkBatchWorld({ issues: ISSUES, plans: { app: PLAN } });
+      const world = shownWorld({ issues: ISSUES, plans: { app: PLAN } });
       const res = world.run(args);
       assert.notStrictEqual(res.code, 0, `refused (${said(res)})`);
-      assert.ok(res.err.includes(named), `the reason names ${named} (${said(res)})`);
+      assert.ok(saysInOrder(res.err, [named, 'nothing was added']), `the reason is ${named} (${said(res)})`);
       assert.deepStrictEqual(world.plan(), PLAN, 'the plan as it was');
     });
   }
@@ -262,7 +271,8 @@ describe('workkit batch add: the refusals the call itself earns', () => {
 
   test('batch 2 shipped since the plan was shown: add app#9 --batch 2 says it is no longer in the plan, exit 1, nothing written', () => {
     const plan = { batches: [batchOf('one', 'waiting', issue(12)), batchOf('two', 'waiting', issue(13)), batchOf('three', 'waiting', issue(14))] };
-    const world = mkBatchWorld({ issues: { [APP]: [ghIssue(9, ['status:specced']), ghIssue(12, ['status:specced']), ghIssue(13, ['status:qa'], 'closed'), ghIssue(14, ['status:specced'])] }, plans: { app: plan } });
+    const world = shownWorld({ issues: { [APP]: [9, 12, 13, 14].map((n) => ghIssue(n, ['status:specced'])) }, plans: { app: plan } });
+    world.closeIssue(13);
     const before = world.planText();
     const res = world.run(['add', '9', '--batch', '2']);
     assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
@@ -271,13 +281,13 @@ describe('workkit batch add: the refusals the call itself earns', () => {
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
   });
 
-  test('batch 1 complete: add app#9 --batch 1 is refused with batch 1 one is complete, and the plan file is as it was', () => {
+  test('batch 1 complete: add app#9 --batch 1 is refused with one is complete, and the plan file is as it was', () => {
     const plan = { batches: [batchOf('one', 'complete', issue(12)), batchOf('two', 'building', issue(14))] };
-    const world = mkBatchWorld({ issues: { [APP]: [ghIssue(9, ['status:specced']), ghIssue(12, ['status:qa']), ghIssue(14, ['status:building'])] }, plans: { app: plan } });
+    const world = shownWorld({ issues: { [APP]: [ghIssue(9, ['status:specced']), ghIssue(12, ['status:qa']), ghIssue(14, ['status:building'])] }, plans: { app: plan } });
     const before = world.planText();
     const res = world.run(['add', '9', '--batch', '1']);
     assert.notStrictEqual(res.code, 0, `refused (${said(res)})`);
-    assert.ok(res.err.includes('batch: batch 1 one is complete'), said(res));
+    assert.ok(saysInOrder(res.err, ['one is complete', 'nothing was added']), said(res));
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
   });
 });
@@ -309,16 +319,16 @@ describe('workkit batch add: an issue GitHub cannot read', () => {
 const specced = (list) => list.map((n) => ghIssue(n, ['status:specced']));
 
 /**
- * Asserts the run was refused with exit 1, saying `line` then `batch: nothing was added`, and asked GitHub nothing;
- * a path in a said line is read with forward slashes.
+ * Asserts the run was refused with exit 1, saying `line` then `batch: nothing was added`, and asked GitHub nothing past
+ * the `asked` calls made before it; a path in a said line is read with forward slashes.
  */
-const refusedBeforeReads = (world, res, line) => {
+const refusedBeforeReads = (world, res, line, asked = 0) => {
   assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
   const lines = res.err.split('\n').map((l) => l.trim().replaceAll('\\', '/'));
   const at = lines.indexOf(line);
   assert.ok(at >= 0, `says ${line} (${said(res)})`);
   assert.strictEqual(lines[at + 1], 'batch: nothing was added', `then nothing was added (${said(res)})`);
-  assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
+  assert.deepStrictEqual(world.gh.calls().slice(asked), [], 'no gh call');
 };
 
 describe('workkit batch add: the plan caps', () => {
@@ -351,17 +361,29 @@ describe('workkit batch add: the plan caps', () => {
     const res = world.run(addNamed(NAME, '9'));
     refusedBeforeReads(world, res, 'batch: the plan would hold 3 batches not complete, past the cap of 2 (raise batch.maxBatches in .workkit/settings.json)');
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
+    world.show();
     const into = world.run(['add', '9', '--batch', '1']);
     assert.strictEqual(into.code, 0, `add 9 --batch 1 exits 0 (${said(into)})`);
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('one', 'waiting', issue(1), issue(9)), batchOf('two', 'waiting', issue(2))] });
   });
 
-  test('the repo\'s batch.maxSize 3 and batch 1 holding 3: add app#9 --batch 1 is refused with the batch 1 line, no gh call, nothing written', () => {
+  test('the repo\'s batch.maxSize 3 and batch 1 holding 3: add app#9 --batch 1 is refused with that batch\'s size line, no gh call, nothing written', () => {
     const plan = { batches: [batchOf('one', 'waiting', issue(1), issue(2), issue(3))] };
-    const world = mkBatchWorld({ issues: { [APP]: specced([1, 2, 3, 9]) }, plans: { app: plan }, settings: { batch: { maxSize: 3 } } });
+    const world = shownWorld({ issues: { [APP]: specced([1, 2, 3, 9]) }, plans: { app: plan }, settings: { batch: { maxSize: 3 } } });
     const before = world.planText();
+    const asked = world.gh.calls().length;
     const res = world.run(['add', '9', '--batch', '1']);
-    refusedBeforeReads(world, res, 'batch: batch 1 one would hold 4 issues, past the cap of 3 (raise batch.maxSize in .workkit/settings.json)');
+    refusedBeforeReads(world, res, 'batch: one would hold 4 issues, past the cap of 3 (raise batch.maxSize in .workkit/settings.json)', asked);
+    assert.strictEqual(world.planText(), before, 'the plan file as it was');
+  });
+
+  test('--batch 7 on a list of 1 batch, naming 41 issues, past the default cap: refused for the number alone, with no cap line, and nothing written', () => {
+    const named = numbers(101, 41);
+    const world = shownWorld({ issues: { [APP]: specced([1, ...named]) }, plans: { app: { batches: [batchOf('one', 'waiting', issue(1))] } } });
+    const before = world.planText();
+    const res = world.run(['add', ...named.map(String), '--batch', '7']);
+    assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
+    assert.deepStrictEqual(res.err.trim().split('\n').map((l) => l.trim()), [`batch: ${UNLISTED(7)}`, 'batch: nothing was added'], said(res));
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
   });
 

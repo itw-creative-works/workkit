@@ -7,6 +7,14 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- [#668](../../issues/668) - `workkit issue ask` takes any GitHub repo, someone else's too, so the owner's yes opens one pull request or issue there. The refusal of `safety:reach-guard` says to record the ask from a repo opted in to workkit.
+
+### Fixed
+
+- [#667](../../issues/667) - Each edit repairs the batch plan and sorts it complete, building, then waiting, so a batch that completes or reopens can move. An unreadable plan is never overwritten. A batch number means what this session's last `workkit batch show` printed, and `workkit batch go` refuses one that gained an issue.
+
 ## [0.119.0] - 2026-12-12
 
 ### Added

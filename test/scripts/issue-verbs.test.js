@@ -264,9 +264,9 @@ describe('workkit issue: the gh call', () => {
 });
 
 describe('workkit issue: the refusals, each before any gh call', () => {
-  test('case 14: each verb on a repo out of reach, and a transfer to one, is its out-of-reach line, exit 1', () => {
+  test('case 14: each verb but ask on a repo out of reach, and a transfer to one, is its out-of-reach line, exit 1', () => {
     const world = mkWorld();
-    const runs = [...Object.entries(CALL).map(([name, call]) => [name, call('other/repo')]), ['transfer', ['transfer', 'acme/app', '7', 'other/repo']]];
+    const runs = [...Object.entries(CALL).filter(([name]) => name !== 'ask').map(([name, call]) => [name, call('other/repo')]), ['transfer', ['transfer', 'acme/app', '7', 'other/repo']]];
     for (const [name, args] of runs) {
       const res = world.verb(args, { input: BODY });
       assert.strictEqual(res.code, 1, `[${args.join(' ')}]: ${said(res)}`);
@@ -374,6 +374,17 @@ describe('workkit issue ask: the agent\'s ask for the owner\'s permission', () =
     assert.strictEqual(reposPass(world), 'ask acme/app file the ruling as an issue', 'the ask line');
     assert.strictEqual(lastLine(res.err), 'issue-ask: asked to make a new issue or pull request on acme/app: file the ruling as an issue. Now ask the owner in chat; one ask opens one new issue or pull request, and this one waits until he answers it', 'the last line');
     noCall(world, 'the ask');
+  });
+
+  test('ask on a repo out of reach is recorded as one on a roster repo is, with a roster that does not parse too, exit 0', () => {
+    for (const roster of [null, '{ "repos": ']) {
+      const world = mkWorld({ roster });
+      const res = world.verb(['ask', 'other/repo', 'open', 'a', 'pull', 'request'], { more: SESSION });
+      assert.strictEqual(res.code, 0, `roster ${roster}: ${said(res)}`);
+      assert.strictEqual(reposPass(world), 'ask other/repo open a pull request', `roster ${roster}: the ask line`);
+      assert.ok(lastLine(res.err).startsWith('issue-ask: asked to make a new issue or pull request on other/repo: open a pull request.'), `roster ${roster}: the last line, got: ${res.err}`);
+      noCall(world, 'the ask');
+    }
   });
 
   test('a second ask keeps the first, a second ask on one repo beside its first, so two new issues there take two asks', () => {

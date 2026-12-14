@@ -599,7 +599,7 @@ export function register(on) {
     const warned = opted ? await caught($, HOOK.closeGuard, closeGuardGather(io, env, e)) : null;
     const left = opted ? await caught($, HOOK.backgroundGuard, backgroundLeftGather(io, e)) : null;
     const batchAt = await caught($, HOOK.batch, batchRoot(io));
-    const unlined = batchAt ? await caught($, HOOK.batch, batchStopGather(io, e, batchAt)) : null;
+    const unlined = batchAt ? await caught($, HOOK.batch, batchStopGather(io, env, e, batchAt)) : null;
     // The stop is the one event the crew record's effort level is read from.
     await caught($, HOOK.crew, crewGather(ioLoud($, env), env, e.session_id, { transcript: e.transcript_path, effort: e.effort?.level }));
     const fires = [HOOK.closeGuard, HOOK.backgroundGuard].map((hook) => [hook, verdictOf(hook, opted)]);

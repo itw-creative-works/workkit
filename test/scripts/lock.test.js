@@ -319,6 +319,22 @@ describe('lock.js: editMarker', () => {
     assert.strictEqual(textOf(w.file), 'commit', 'one line spent');
   });
 
+  test('a changed text is a new file put in place whole: the old file, held by a second name, keeps its text, and no temp file is left', async () => {
+    const w = passWorld('commit\ncommit');
+    const held = path.join(mkTmp('lock-held-'), 'held');
+    fs.linkSync(w.file, held);
+    assert.strictEqual(await editMarker(w.file, w.home, dropFirstLine), true, 'the edit wrote');
+    assert.strictEqual(textOf(held), 'commit\ncommit', 'a write in place would have changed the old file under its reader');
+    assert.deepStrictEqual(fs.readdirSync(path.dirname(w.file)), [path.basename(w.file)], 'the marker alone in its folder');
+  });
+
+  test('a changed text keeps the marker\'s mode', { skip: skipWithoutModes('a file has no mode to keep') }, async () => {
+    const w = passWorld('commit\ncommit');
+    fs.chmodSync(w.file, 0o600);
+    assert.strictEqual(await editMarker(w.file, w.home, dropFirstLine), true, 'the edit wrote');
+    assert.strictEqual((fs.statSync(w.file).mode & 0o777).toString(8), '600', 'still the owner\'s alone');
+  });
+
   test('case 5: an edit that returns its text: false, the file as it was', async () => {
     const w = passWorld('commit\ncommit');
     assert.strictEqual(await editMarker(w.file, w.home, (text) => text), false, 'an unchanged text writes nothing');

@@ -244,7 +244,7 @@ describe('reach-guard: the refusal', () => {
     const lines = denyOf(await verdict(CREATE, 'me/there', {})).split('\n');
     assert.deepStrictEqual(lines, [
       'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and no unused word of the owner\'s opens one there.',
-      'Ask the owner for his permission: record the ask with `workkit issue ask me/there <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.',
+      'Ask the owner for his permission: record the ask, from an opted-in repo, with `workkit issue ask me/there <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.',
     ]);
   });
 });

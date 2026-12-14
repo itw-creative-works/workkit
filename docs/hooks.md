@@ -104,14 +104,14 @@
   - The shell that stays, git's hooks, the `git` shim and npm's script shell, sources no library and calls no `jq`; each hands over to one Node program where kit logic is needed (`workflow/README.md`, the `githooks/`, `gitshim/` and `script-shell.sh` entries).
 
 - `markerPath` in `hooks/mods/markers.js`: the one derivation of a marker's path, over Node's own digest (`sha1Hex`), so no machine needs `shasum` or `sha1sum`.
-  - Every cache name goes through the same digest, and every marker name but the owner passes' and their stamp's, the batch home's and the crew record's, which are keyed by their session (below).
+  - Every cache name goes through the same digest, and every marker name but the owner passes' and their stamp's, the batch home's, the batch list's and the crew record's, which are keyed by their session (below).
   - The markers keyed by it are the review and triage markers, through `reviewMarkerPath` and `triageMarkerPath`, the suite and package records, the `gh` shim's journal (`journalPath`), the batch plan's refresh marker (`batchFreshPath`), and the change tracker's fingerprint (`changeTrackerPath`).
     - A skill writes two markers: the review and triage markers, through `workkit review mark` and `workkit triage mark`.
     - The records are named as `suiteMarkerPath` and `pkgMarkerPath`, written by `workflow/lib/records.js`; their writers and readers: `workflow/README.md`, the `lib/records.js` entry.
   - The same derivation names the run locks and fallback logs of the detached suite run, supervised run, CI watch and narrowed runs' slots: `runPaths` in `workflow/lib/run-paths.js` names them all.
   - Every marker kind lives at `markers/<kind>/<sha1>` in the machine folder (`${WORKKIT_USER_DIR:-$HOME/.workkit}/markers`, `markersDir`).
     - It never lives in the temp folder a system cleaner empties, and nothing reads a marker anywhere else.
-    - Four kinds are keyed by their session id instead of a digest, every character but a letter or a digit as `_` (`sessionKey`), each path named by the one builder `sessionMarkerPath(dir, sessionId, home)` in `hooks/mods/markers.js`.
+    - Five kinds are keyed by their session id instead of a digest, every character but a letter or a digit as `_` (`sessionKey`), each path named by the one builder `sessionMarkerPath(dir, sessionId, home)` in `hooks/mods/markers.js`.
     - A reader outside the kit finds the owner passes and the batch home through the kit's noun, `$.workkit.passPath` and `$.workkit.batchHomePath` (§ The hooks module, `$.workkit`), never by spelling their paths.
       - The noun answers with `passPath` and `batchHomePath` over `sessionMarkerPath`, `markersDir` and `sessionKey` in `hooks/mods/markers.js`, so a change to the path reaches the reader with nothing copied.
       - Every other marker, and a Bash call's record (§ The hooks module, State), is the kit's own: its place, form and life may change, and no reader outside the kit reads it.
@@ -120,13 +120,14 @@
     - Another is their stamp, `markers/claude-pass-stamp/<session>` (`passStampPath`): the count of the owner messages that wrote them, which the pass program writes and a give-back reads (§ `safety:owner-pass`).
     - The `gh` shim's gate reads the repos and ship passes (§ `safety:reach-guard`) and reads and writes the findings pass (§ `safety:findings-guard`), git's hooks the ship pass (§ `safety:ship-guard`), and the ship program reads it before any write and writes it once a run at or past its release ends the grant, each through `editPass`.
     - Another is the batch home, `markers/claude-batch-home/<session>` (`batchHomePath`): the repo root of the session's project root and a newline, which `workkit batch` reads to find the session's plan from any folder (§ `workflow:batch`).
+    - Another is the batch list, `markers/claude-batch-list/<session>` (`batchListPath`), `terminal` outside a session: the batches the session's last `workkit batch show` printed, which every batch number it gives is read from (§ `workflow:batch`, the session's list).
     - The last is the crew record, `markers/claude-crew-record/<session>` (`crewRecordPath`): one JSON line of the session's id, project root, transcript, model and effort (§ `workflow:crew`).
     - The tower lists the machine's live sessions from the crew records alone (`listSessions` in `tower/api/lib/sessions.js`), each read through the hook's own `crewRecordOf`.
       - It reads no file a harness outside the kit writes, so its crew list works on a machine with the kit and nothing else.
   - The kit sweeps its own: each writer runs the sweep, `sweepMarkers` in `workflow/lib/lock.js`.
     - The `gh` shim's journal append (`journalAppend` in `workflow/identity/call.js`) runs it after it writes.
     - The package record writer (`writePkgRecord` in `workflow/lib/records.js`) runs it before it writes.
-    - The suite record writer (`writeSuiteRecord`, beside it) and the review and triage marker verbs run it through `writeMarker` in `workflow/lib/lock.js`, after they write.
+    - The suite record writer (`writeSuiteRecord`, beside it), the review and triage marker verbs, and the batch list's writer (`saveList` in `workflow/batch/lib.js`) run it through `writeMarker` in `workflow/lib/lock.js`, after they write.
     - An owner pass's edit in Node (`editPass`), and the owner-pass hook's pass program (`workflow/identity/pass-write.js`), run it the same way, through `editMarker` beside it.
     - The sweep removes every regular file one folder under that base whose mtime is older than `MARKER_KEEP_DAYS` (7 days).
     - It never enters a folder there (a run lock).
@@ -134,6 +135,7 @@
     - The module reads markers, and writes two: the batch home (`batchHomePath`) and the crew record (`crewRecordPath`). The owner passes and their stamp (`passPath`, `passStampPath` in `hooks/mods/markers.js`) its pass program writes. A Bash call's record it keeps in the session's store, never a file (§ The hooks module, State).
     - It writes a third, the batch plan's refresh marker (`batchFreshPath`): the time in milliseconds it last started the plan's refresh for that repo root (§ `workflow:batch`, the refresh).
     - And a fourth, the change tracker's fingerprint (`changeTrackerPath`): the SHA-1 of the last tree it nagged about in that repo root (§ `docs:change-tracker`).
+    - It only reads the batch list (`batchListPath`): `workkit batch` writes it, and the hook's feed program, which blanks a number in it (§ `workflow:batch`, the session's list). One the sweep took reads as no list, so a number is refused until the next `show`; `session.end` leaves it, for a session resumed later.
     - Every owner prompt's pass program writes the stamp again, and the ship pass, and the findings and repos passes whenever they hold a line, each again or with its time moved on (§ `safety:owner-pass`), so the sweep never takes a pass a session in use holds.
     - The batch home is written at session start and at each prompt whenever it is missing or wrong, so one the sweep took is back at the next prompt; `session.end` ends it.
     - The crew record is written the same way, and again at a stop whose effort level differs; `session.end` ends it.
@@ -241,7 +243,7 @@
     - It also holds the gh journal folder and its sized listing, the journals a call changed and their tail read.
     - Those are `journalDir`, `journalPath`, `journalSizes`, `journalsGrown`, `journalTail`, `journalLines`, `onIssue`.
     - It holds the full-panel time a review marker's text holds (`reviewFullMs`, beside `reviewMarkerPath`) and the triage marker's age limit `TRIAGE_MAX_AGE_S`.
-    - It holds the one builder of a session-keyed marker's path (`sessionMarkerPath`), the batch home's (`batchHomePath`), and an owner pass's path, its session read and its one writer (`passPath`, `sessionPassPath`, `heldPass`, `editPass`), and an owner prompt's edits (`promptEdits`); what each pass holds is `PASSES`' in `hooks/mods/owner-pass.js`.
+    - It holds the one builder of a session-keyed marker's path (`sessionMarkerPath`), the batch home's (`batchHomePath`), the batch list's (`batchListPath`), and an owner pass's path, its session read and its one writer (`passPath`, `sessionPassPath`, `heldPass`, `editPass`), and an owner prompt's edits (`promptEdits`); what each pass holds is `PASSES`' in `hooks/mods/owner-pass.js`.
     - It holds the passes' stamp path, its session path and its session read (`passStampPath`, `sessionPassStampPath`, `heldPassStamp`), found as a pass is.
     - It holds the session's PATH with the `git` shim's folder first (`sessionPath`).
     - It holds the crew record's folder and path (`crewRecordDir`, `crewRecordPath`).
@@ -1641,7 +1643,7 @@
 
 ### `safety:reach-guard`: the gh shim
 
-- Holds the owner's rule that a new issue or pull request in another of his repos waits for his word, each word good for one (`docs/project-state.md` § Labels, the cross-repo bullet).
+- Holds the owner's rule that a new issue or pull request in another repo, his or someone else's, waits for his word, each word good for one (`docs/project-state.md` § Labels, the cross-repo bullet).
 - Runs in the `gh` shim, on the call itself (`workflow/identity/gate.js`), in a Claude session (`CLAUDECODE=1`, `WORKKIT_HOOKS_OFF` not `1`), wherever the call runs from:
   - where `sessionJudges` holds for the cwd's git toplevel, first of the session's gates: a refused creation reads nothing more and uses no `file` grant;
   - elsewhere (a folder in no repo, a repo not on the kit), alone, where `sessionJudges` holds for the session's own project root (`reachJudges`): the proof, spec and findings gates keep the cwd's rule.
@@ -1687,12 +1689,14 @@
     - the cwd's repo there is its origin, never the remote gh takes (`ghRepoSlug`): from a fork clone, a write to upstream is a write to someone else's repo, so it stays an ask;
   - the repos pass holds `ship`, or the ship pass covers the cwd's repo root (`shipCovers`): the repo of the folder the call runs in, the repo being shipped, since a ship's calls run from its root; never the home repo, from its clone either.
 - The refusal, on the call's stderr, exit 1, before the real `gh` runs: `reach-guard: BLOCKED this gh <verb> <sub> on <slug>: it makes a new issue or pull request on a repo other than this session's own (<own>), and no unused word of the owner's opens one there.` (`gh issue create`, `gh issue transfer`, `gh pr create`, `gh api post`, `gh api graphql`).
-  - Then: ``Ask the owner for his permission: record the ask with `workkit issue ask <slug> <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.``
+  - Then: ``Ask the owner for his permission: record the ask, from an opted-in repo, with `workkit issue ask <slug> <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.``
   - A graphql creation names each repo not covered, joined `and`, and asks for each.
   - On the home repo its first line is `reach-guard: BLOCKED this gh <verb> <sub> on <home>: it makes a new issue or pull request on the home repo, which only the owner's yes to an ask opens, and no unused yes of his opens one.`, then the ask line.
     - Then `HOME_PURPOSE`: `The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.`
   - The agent records the ask once, asks in chat, and puts a pending ask again in chat whenever it asks the owner something else, so his next yes has the ask in view; it never retries the creation before his answer, never has him type a slug or a line of names, never hands him the command, and never writes the content on the session's own repo instead.
-- The ask: `workkit issue ask <owner/name> <what>` (`workflow/issue/ask.js`) checks the caller's repo, its opt-in and the reach as every `workkit issue` verb does, then adds `ask <owner/name> <what>` to the session's repos pass (`askText`, through `editPass`, the pass made when there is none); it makes no `gh` call and grants nothing itself.
+- The ask: `workkit issue ask <owner/name> <what>` (`workflow/issue/ask.js`) checks the caller's repo and its opt-in as every `workkit issue` verb does, then adds `ask <owner/name> <what>` to the session's repos pass (`askText`, through `editPass`, the pass made when there is none); it makes no `gh` call and grants nothing itself.
+  - It takes any GitHub repo, with no reach check (`anyRepo` in `workflow/issue/lib.js`), since it writes on none. On a repo out of reach (a pull request on someone else's list) his yes opens a plain `gh` creation alone; the other `workkit issue` verbs stay refused there.
+    - It names the repo, `gh pr create --repo <owner/name>`: with no `--repo`, a fork's clone with no upstream remote is judged on the fork.
   - One ask is one creation: two new issues on one repo take two asks, each its own line; the same ask recorded again is held once.
   - Its last line: `issue-ask: asked to make a new issue or pull request on <slug>: <what>. Now ask the owner in chat; one ask opens one new issue or pull request, and this one waits until he answers it`.
   - With no session id no ask can be recorded: it says so, exit 1, and the creation stays refused.
@@ -1953,9 +1957,10 @@
     - It never outranks what the owner's message asks for, starts no commit, push or ship, and changes no label rule.
 - **The plan file** is `.workkit/state/batch.json` at a repo root (`planPath` in `hooks/mods/batch.js`), gitignored with the rest of that folder.
   - It holds the batches in build order: `{ "batches": [ { "id", "name", "description", "status", "issues": [ { "repo", "number" } ] } ] }`.
-    - The order is the order the issues were added in, the manager's joins and the moves ([`project-state.md`](project-state.md) § Queue semantics).
-  - `id` is a random version 4 uuid (`crypto.randomUUID`), set by code, never by the model, and never changed once written: it travels with its batch through every move, catch-up and join.
-    - It is minted at the write (below). No verb and no hook line prints it; it is in the plan file only.
+    - The order is complete batches, then building, then waiting (the heal, below); inside each, the order the issues were added in, the manager's joins and the moves ([`project-state.md`](project-state.md) § Queue semantics).
+  - `id` is a random version 4 uuid (`crypto.randomUUID`), set by code, never by the model: it travels with its batch through every move, catch-up and join, and changes only when an earlier batch has the same one (the heal, below).
+    - The heal makes it (below). No verb and no hook line prints it; it is in the plan file and the session's list (below) only.
+  - It holds no batch number: a number is a place in a session's list (the session's list, below).
   - `name` says what the batch is for, 3 to 5 words (`NAME_WORDS`); `description` says what the whole batch does, 5 to 10 words (`DESCRIPTION_WORDS`), the shape of an issue line's short summary ([`project-state.md`](project-state.md) § Restating an issue) but for the batch.
     - A word is a run of characters with no whitespace (`wordsOf` in `hooks/mods/text.js`), so `workkit#639` and `agent:ok` are one word each. Each is stored as its words joined by one space.
     - A name holds no `]` and no `•`, the two characters the line's readers stop at.
@@ -1969,33 +1974,67 @@
   - `repo` is `owner/name`, so one batch may hold issues of several repos.
   - One plan per repo, shared by every chat there. The prompt's line and the stop check read the file from disk each time, so every chat shows the newest plan.
   - An absent or blank file is the empty plan (`planOf`). A file that is not a plan throws, since only the kit's own Node writes it: `workkit batch` and the hook's program.
+    - To `workkit batch` and the hook's program, a file that is there but cannot be read throws too (`readIfThere` in `workflow/lib/read.js`): the writer says the failure and writes nothing.
+      - The prompt's line and the stop check only read, so there it is no plan and no line.
   - `planOf` keeps only the fields above, so a field the plan does not define is dropped at the next write.
     - It keeps an `id` and a `description` that are non-empty strings, and leaves the key out of a batch that has none; nothing else of an old batch changes, and an old name is read as it is.
   - Each write is the whole file put in place by a rename, made only when its text changed.
-  - The ids are minted at the write: `writePlan` in `workflow/batch/lib.js`, the one function every plan write goes through, writes `withIds(plan, randomUUID)`, each batch with no id given one, each with one keeping it.
-    - `withIds` is pure in `hooks/mods/batch.js`, its maker handed in. A new batch has no id until that write, and nothing reads the id before then.
-    - So an old batch gets its id at its plan's next write: the first catch-up of a session, at its first refresh (a prompt once the refresh marker is stale, below), writes the plan whenever a batch lacks one, since the minted id changes its text.
   - An Edit or Write of it is refused (§ `safety:workkit-guard`). The verb is `workkit batch` (`workflow/README.md`, the `batch/` entry).
-- **The lock**: every write of a batch plan is made under one lock, so no two writers ever overlap and no reader sees half a file.
-  - It is one lock for every batch plan on the machine, `.batch.lock` in the machine folder (`planLockPath` in `workflow/batch/lib.js`), taken by `takeLock` of `workflow/lib/lock.js`.
-  - `withPlanLock(fn)` in the same file runs `fn` holding it and drops it on every way out; it resolves `null` when the lock was not taken.
-  - Its takers: the `workkit batch` verbs, the catch-up every verb runs, and the hook's program.
-  - It is held for moments, never across a `gh` read: a caller asks GitHub first, for every issue, then takes the lock, reads the plan again, applies the answers and its own change, and writes.
-  - A lock not taken in time is one said line naming the lock and no write; a verb or the program's `events` then exits non-zero.
+- **The pipeline**: every edit of a batch plan is one call of `changePlan(root, change, seen)` in `workflow/batch/lib.js`, its steps in this order:
+  1. take the plan lock (below);
+  2. read the file: the plan before;
+  3. heal it, catch it up to GitHub's answers in `seen` (feed two, below; none changes nothing), then heal it again: the fresh plan;
+     - Healed first, an issue listed twice never starts the second batch that lists it.
+  4. run `change(fresh)`, which answers `{ code, plan, list, lines }`;
+  5. heal the plan it answers; with none, the fresh plan on code 0, and on any other code nothing is written;
+  6. write the file when its text changed;
+  7. save the session's list when the change asks (`list(landed)`, below): a `show`'s, or the one a `move` blanks;
+  8. drop the lock, on every way out.
+  - Its callers: `planCall`, one `workkit batch` verb's call; `catchUpPlan`, a catch-up alone; and the hook's program for its `events`. Nothing else writes a plan.
+  - It answers the plan `before`, the plan `landed` (as written; the fresh one on a refusal) and the lines `lines(landed)` gives for stderr and stdout, so what a verb prints is what the file holds.
+    - A plan that did not read or write is `{ code: 1, failed }`, and a lock not taken is `null`.
+- **The session's list** is what a batch number means: the batches this session's last `workkit batch show` printed, in order, so a number never changes its batch because the plan moved.
+  - It is a session marker, `markers/claude-batch-list/<session>` (`batchListPath(sessionId, home)` in `hooks/mods/markers.js`), one file per session; outside a session one shared file, `terminal`.
+  - It holds `{ "root": "<repo root>", "batches": [ { "id", "issues": [ { "repo", "number" } ] } | null ] }` (`listOf(plan, root)`), a `null` a number blanked.
+  - `show` saves it whole, under the plan lock once the plan is written, so it is the plan `show` prints. Only `show` and the `[Batch N/M • <name> • <status>]` line print a batch's number.
+    - A list that cannot be written is one line, exit 1, and no row is printed: `the batch plan itself is saved, but this session's batch list at <path> could not be written (<why>); run workkit batch show`. A `move` says the same.
+  - The kit's own Node writes every list, always under the plan lock and through one function (`saveList` in `workflow/batch/lib.js`): a `show`'s, the one a `move` blanks, and a number blanked by the program's `op: line` (below). The hook writes none.
+  - `listRead(text, root)` reads it: no text, a text that does not read, or another repo's root is a list of no batch.
+  - `listedAt(list, plan, n)` finds batch n of the list by its id in the plan, wherever it sits. So a go, a claim, a completion, an `agent:ok` issue moved apart or another session's edit changes no number's meaning.
+  - A `move` that changed the order blanks the whole list, since the next number is one of a new order; a move that changed nothing, or a refused one, keeps it.
+  - The batch line prints a number too, and the `workflow:next` line names the same batch by it. At every prompt and every stop, note or none, when N is another batch than the list's batch N (`listBlanked(list, plan)`), the hook has the program blank N (`blankNumber` in `hooks/mods/batch-hook.js`), so N is refused until the next `show`.
+    - The program reads the list again under the lock, so a `show` that saved a new list meanwhile stands, less N when its batch N is not the one the line printed.
+    - A line that agrees with the list, or a session with no list, runs nothing. A failed run is one owner line, and the prompt or the stop goes on.
+- **The heal** (`planHealed(plan, newId)` in `hooks/mods/batch.js`) puts right whatever a plan file holds wrong, in this order:
+  1. only the fields above are kept, and a status outside the three is `waiting`;
+  2. complete batches go first, then building ones, then waiting ones, each group in the order it had;
+  3. an issue listed twice stays in the first batch that lists it, in that order, so a building batch keeps an issue a waiting one lists too;
+  4. a batch with no issue is dropped;
+  5. a batch with no name takes its first issue's short form, the placeholder a claim's batch has, so the prompt asks for a real name;
+  6. a batch with no id, or one an earlier batch has, takes a new one from `newId` (`crypto.randomUUID`).
+  - A healed plan healed again is the same plan, and no id is made.
+  - It is the one place the order and the ids are set: a rule says only what it changes, and the heal places a started batch, a claim's or a completed one. `move` refuses a target that would break the order.
+  - So no waiting batch sits ahead of a complete or a building one, and a file left wrong is put right by the next call that writes the plan, a prompt's refresh among them, even when no status changed.
+  - A batch that completes in turn, the first of the building ones, keeps its place; one that completes ahead of an earlier building batch moves in front of it, and a complete one that reopens goes behind the complete ones.
+- **The lock**: every edit of a batch plan, and every write of a session's list, is made under one lock, the queue each edit waits its turn in, so no two writers ever overlap and no reader sees half a file.
+  - It is one lock for every batch plan on the machine, `.batch.lock` in the machine folder (`planLockPath` in `workflow/batch/lib.js`), taken by `takeLock` of `workflow/lib/lock.js` in `withPlanLock` alone, for `changePlan` and the program's `op: line` (`blankLine`).
+  - It is held for moments, never across a `gh` read: a caller asks GitHub first, for every issue, then hands the answers to `changePlan`.
+  - A lock not taken in time is one said line naming the lock and no write; a verb or the program's `events` or `line` then exits non-zero.
     - A catch-up that does not take the lock (a prompt's refresh, the one after a park or a listed claim) is one line ending `no batch plan was brought up to date`, and its caller still exits 0.
-  - A read needs no lock, since every write is a whole file put in place by a rename. So the prompt's line and the stop check read the plan in the engine.
+  - A read of a plan needs no lock, since every write is a whole file put in place by a rename. So the prompt's line and the stop check read the plan in the engine.
 - **The program** is `workflow/batch/feed.js`, the kit's program the hook runs, never a verb. The hook writes no plan.
   - The hook runs it once from the home root, as `workflow:snapshot` runs its engine file: `node <engine>/batch/feed.js '<request>'`, the engine `WORKKIT_ENGINE_DIR` or the plugin's own `workflow/`.
-    - Its `timeoutMs` is the caller's: 600 seconds after a Bash call, `READER_LIMIT_MS` (8 seconds) at a prompt's refresh.
-  - The request is one JSON argument, `{ op, home, session, events? }`: `home` the session's plan's repo root (`batchRoot`), `session` the session id or null, read only by `events`.
+    - Its `timeoutMs` is the caller's: 600 seconds after a Bash call, `READER_LIMIT_MS` (8 seconds) at a prompt's refresh and for a `line`.
+  - The request is one JSON argument, `{ op, home, session, events?, n?, id? }`: `home` the session's plan's repo root (`batchRoot`), `session` the session id or null, read by `events` and `line`.
   - `op: events` (after a Bash call): the events move the session's plan, `home`'s, under the lock; then it is caught up when it lists the issue of a `park` event, or of a `claim` event it listed before the events (feed one, below).
   - `op: start` (a prompt's refresh only): the session's plan is caught up on the same path as after a park (`catchUpPlan`, feed two, below), then the open issues are listed (`catchUpOpenIssues`, below). A plan that does not read, a lock not taken and a list gh could not answer are notes, and it exits 0.
     - A session start runs no program: the hook writes the session's marker and nothing else, so opening a session after a long idle asks GitHub nothing, and its first refresh, at its first prompt once the refresh marker is stale, is its first catch-up.
     - Before it runs `start`, the hook writes the refresh marker with the time (the refresh, below).
-  - The answer of either op is `{}`, or `{ "notes": [...] }` when the run has lines the owner should see (each line of a catch-up); the hook shows each note as one `$.ui.log` line starting `workflow:batch`.
+  - `op: line` (a prompt or a stop whose line disagrees with the session's list): `n` is the number the line printed, `id` its batch's id, null for a batch with none yet. It blanks n in the list when the list's batch n has another id (`blankLine` in `workflow/batch/lib.js`), and reads and writes no plan.
+  - The answer of any op is `{}`, or `{ "notes": [...] }` when the run has lines the owner should see (each line of a catch-up); the hook shows each note as one `$.ui.log` line starting `workflow:batch`.
   - The answer is one JSON line on stdout, and each line the program says goes to stderr after `batch:`.
   - It refuses a home that has not opted in: one line, exit 1, nothing made or written there. A request that does not read is its usage line and exit 2.
-  - A run that exits non-zero, cannot start, answers no JSON or passes its limit is one `$.ui.log` line for the owner: `workflow:batch: the plan was not updated (<the program's last stderr line>)`.
+  - A run that exits non-zero, cannot start, answers no JSON or passes its limit is one `$.ui.log` line for the owner: `workflow:batch: the plan was not updated (<the program's last stderr line>)`, or `the session's batch list was not updated` for a `line`.
     - Nothing of it throws into the hook's step.
 - **The refresh**: a prompt brings the plan up to GitHub when the last refresh is more than ten minutes old, so a label changed on GitHub's site shows with no new session.
   - The refresh marker (`batchFreshPath(root, home)` in `hooks/mods/markers.js`, one per repo root) holds the time in milliseconds the hook last started `start` for that plan, at a prompt.
@@ -2008,7 +2047,7 @@
     - A plan that does not read is not empty (`planOrNull`), so a stale marker runs `start` and its note says why; the prompt then has no batch context line. A fresh marker reads the plan once per prompt.
     - So a plan whose last issues shipped empties with no new session.
     - A session's first prompt runs it once the marker is past `REFRESH_MS`, as after a long idle; one opened within ten minutes of another chat's refresh of the same plan runs nothing then.
-  - A prompt with a marker inside ten minutes runs nothing and writes no marker.
+  - A prompt with a marker inside ten minutes runs no `start` and writes no marker.
 - **The open issues**: `start` lists the open issues of the plan's repo at `status:inbox` and `status:specced` (`stageList` in `hooks/mods/gh.js`, `issuesAt`) into `.workkit/state/open-issues.json` (`openIssuesPath` in `hooks/mods/batch.js`), `[{ repo, number }]`, written whole when it changed (`catchUpOpenIssues` in `workflow/batch/lib.js`).
   - The repo is the one gh acts on from the home root (`ghRepoSlug`); a repo gh names none for is skipped, nothing written.
   - Each list is bounded by `GH_TIMEOUT_MS` (`hooks/mods/gh.js`).
@@ -2021,10 +2060,10 @@
   - The session's end ends it by writing it empty, and an empty marker reads as none.
   - A verb run outside a session, or with no marker, acts on the plan of its own folder's repo.
 - **The rules** (`planAfter(plan, event)`): an event is `{ repo, number, kind }`, `kind` one of `claim`, `leave`, `park`.
-  - A claim of an issue no batch lists is a new last batch of its own at `building`, named by the issue (`<name>#<n>`) as a placeholder, with no description. It never joins another batch, and a claim of a listed issue changes nothing.
+  - A claim of an issue no batch lists is a new batch of its own at `building`, which the heal puts last of the building ones, named by the issue (`<name>#<n>`) as a placeholder, with no description. It never joins another batch, and a claim of a listed issue changes nothing.
     - Code makes no name of its own: the prompt's context line asks the manager to name it at the next prompt (below).
   - A leave takes the issue out, and a batch left empty goes with it.
-  - A park changes no plan: it is what makes the program run a catch-up.
+  - A park changes no batch: it is what makes the program run a catch-up.
 - **Feed one, the journal**: the guard on the chain after a Bash call (`batchGuard` on `POST_BASH_GUARDS`), after `safety:script-write` and before `docs:state-check`.
   - Its events are the call's gh journal lines (`journalEvents(lines)`), by an `edit`'s first added `status:` label: `status:building` a claim; `status:backlog` or `status:blocked` a leave; `status:qa` or `status:complete` a park.
   - A `close` is a park too. Any other line is no event, a `status:inbox` or `status:specced` one among them.
@@ -2041,15 +2080,14 @@
   - An issue seen open at `status:backlog` or `status:blocked`, or with no status label, is taken out, and a batch left empty goes with it. One seen at `status:inbox` stays.
   - Then each batch whose every issue was seen closed is dropped, and the batches behind it move up one: the plan holds only open work, and its count goes down after a ship.
     - A batch with some issues closed and others open stays whole until all of it is closed.
-    - A plan whose every listed issue was seen closed is emptied, so the next batch added is batch 1.
-  - Then each issue seen open at `status:building` carrying `agent:ok`, in a batch at `waiting` that holds another issue, moves out to a new last batch of its own at `building`, named by its short form as a placeholder with no description, in the plan's order (`agentOkApart`): the claim needed no go, and the rest of the batch it left still waits for the owner's.
+    - A plan whose every listed issue was seen closed is emptied, so the next batch added is the plan's first.
+  - Then each issue seen open at `status:building` carrying `agent:ok`, in a batch at `waiting` that holds another issue, moves out to a new batch of its own at `building`, named by its short form as a placeholder with no description (`agentOkApart`), which the heal puts ahead of the waiting batch it left: the claim needed no go, and the rest of the batch it left still waits for the owner's.
     - One alone in its waiting batch keeps that batch, which goes `building` below; one in a building batch stays, since the owner's go already covers it; an unclaimed one stays where it is.
   - Then each batch's status is set from the answers (`statusBy`), in this order, so the prompt's line needs no GitHub call:
     - `complete`: every issue of the batch was seen closed, or open at `status:qa` or `status:complete`;
     - `building`: an issue of the batch was seen open at `status:building`, or the batch was `complete` and an issue was seen open at `status:specced` or `status:building`;
     - `waiting`: the batch was `complete` and an issue was seen open at `status:inbox`, so a reopened issue sent back for triage is not skipped;
     - any other batch keeps the status it had, so the owner's go is kept: a building batch never falls back to `waiting`.
-  - Every batch keeps its place when its status changes: one that turns complete or reopens never moves, so a batch number changes only by a `workkit batch move`, a drop or an emptied batch. Work runs in order, so the complete batches are the ones in front.
   - A batch that loses every issue is removed, whatever its status, and the batches behind it move up one.
   - An issue GitHub could not read keeps its batch as it is: a batch holding one is not set `complete` or dropped, and keeps its status unless another of its issues sets it `building` or `waiting`.
   - The catch-up never adds an issue the plan lacks: only `workkit batch add` and a claim do.
@@ -2075,7 +2113,7 @@
   - Every reader and writer of the line takes this shape: `batchLine`, the context line, `workkit batch show`'s last line and the stop check.
     - A reader takes any name with no `]` and no `•`: a name of 3 to 5 words, an old one-word name, and a name holding `#`, `.` or `:` (`app#9`, `v1.2`, `docs: pass`).
   - The batch in hand (`currentIndex(plan)`) is the first batch at `building`, else the first batch not complete.
-    - So after `workkit batch go 3` alone the line is `[Batch 3/8 • <name> • building]`, batch 3's name in it, even while batch 2 waits.
+    - So with batch 1 complete and the rest waiting, after `workkit batch go 3` the line is `[Batch 2/8 • <name> • building]`, the started batch's name in it: it went ahead of the waiting batch 2.
   - The line names the batch in hand, or the last batch when every batch is complete (`lineIndex(plan)`): then N is M and the status is `complete`.
   - It prints whenever the plan holds a batch. Only an empty plan has no line.
   - It is the same line in every chat of the repo.
@@ -2084,9 +2122,10 @@
     - a batch with no description reads `[Batch N/M • <name> • <status>] <issue>, ...`; the name is in the line, so it is said once;
   - what its status asks:
     - a building batch: `It is the batch in hand: build its issues in parallel groups and park them together.`;
-    - a waiting batch: `It waits for the owner's go (workkit batch go <n>): write the Spec of each of its issues still at status:inbox, then ask for the go; build none of it before then.`;
+    - a waiting batch: `It waits for the owner's go: write the Spec of each of its issues still at status:inbox, then run workkit batch show and ask for the go (workkit batch go <n>); build none of it before then.`;
   - with every batch complete, `Every batch of the plan is complete.` in place of the ask;
-  - then, in plan order, one sentence per batch still to name (`namingDue(plan)`): `Batch <n> <name> needs a name of 3 to 5 words and a description of 5 to 10: give them with workkit batch edit <n> --name <words> --description <words>.`
+  - then, in plan order, one sentence per batch still to name (`namingDue(plan)`): `Batch <name> needs a name of 3 to 5 words and a description of 5 to 10: run workkit batch show, then give them with workkit batch edit <n> --name <words> --description <words>.`
+    - This `<n>`, and the `<n>` of the go's ask, is printed as it is here, the number `show` prints: the line's own N is the only batch number the context holds.
     - The batches it asks for: each at `building`, the batch in hand, and the first at `waiting` behind it, each one whose name and description `namingRefusal` refuses as for a new batch.
     - So a code-made batch, always at `building`, is asked for at the next prompt; with no batch building, the batch in hand and the next waiting one are. The complete form has no batch in hand and asks for none.
   - then the instruction: `Put [Batch N/M • <name> • <status>] on its own line at the top of your reply, under the stamp line when your output style opens with one.`
@@ -2099,7 +2138,7 @@
   - It checks whenever the plan holds a batch, a plan whose every batch is complete included.
   - A plan that moved during the turn is no special case: the note names the plan's line at the stop, as any other miss.
     - A rename is such a move: a reply after `workkit batch edit` carries the new name, and one holding the old `[Batch N/M • <status>]` shape gets the note.
-  - Its note comes last of the Stop's notes.
+  - Its note comes last of the Stop's notes. With no note too, the line's number is blanked in the session's list when it names another batch there (the session's list, above).
   - A stop already continued (`stop_hook_active`, read by `stopContinued`), an empty plan, and an event with no final reply add no note.
 - **The session's end** (`session.end`): the hook ends its marker, written empty, and starts no program.
   - In a repo that has not opted in it writes one `workflow:batch` line in the hooks log and touches no marker.
@@ -2107,44 +2146,45 @@
   - Its fire in the hooks log is `run` or `stood-down` by that gate. On the chain after a Bash call the chain's verdict stands for it, and the guard stands down inside.
 - Where it does not look: a flip that left no journal line on this machine (one made on the web, by a commit's trailer, or on another machine) moves the plan only at the next catch-up.
 - **The verbs** are `workkit batch show`, `add`, `edit`, `remove`, `move` and `go`, each bringing its plan up to GitHub first (feed two).
-  - A call writes the plan its change answers; with none, the caught-up plan only when it exits 0 (`settle` in `workflow/batch/lib.js`).
-    - So a call refused whole writes nothing, its catch-up included: the plan file stays as it was.
+  - Each is one `planCall` in `workflow/batch/lib.js`: GitHub asked, then the plan changed through the pipeline (above), then its lines printed.
+    - A call refused whole writes nothing, its catch-up included: the plan file stays as it was.
   - They are the `verbs` of `batch`'s entry in `COMMANDS` (`workflow/workkit/command-list.js`), which the command's route reads.
-  - A batch number given to `go`, `move`, `edit` or `add --batch` is the batch the owner was shown: it is read against the plan as it stood before the call's catch-up, the plan the last prompt showed (`shownBatch` in `workflow/batch/lib.js`).
-    - `settle` hands the change that plan beside the caught-up one; `planCall` hands it on as `change(plan, extra, seen, before)`.
-    - The call then acts on that same batch in the caught-up plan, wherever the catch-up moved it: the first batch there holding an issue the named batch held (`batchAfter(before, after, n)`). An issue sits in one batch only and a catch-up never joins two, so the answer is one batch; a batch the catch-up moved an `agent:ok` issue out of stays ahead of the new one, which goes last.
-    - A number the shown plan lacks is refused as before: `there is no batch <n>; the plan holds <count>`, the count the shown plan's.
-    - A named batch the catch-up dropped, shipped or emptied is no batch to act on: `go` says `batch <n> is no longer in the plan, so the go changes nothing` and passes it over, exit 0.
+  - A batch number given to `go`, `move`, `edit` or `add --batch` is the batch the session's list has under it (above), found in the caught-up plan by its id (`shownBatch` in `workflow/batch/lib.js`, over `listedAt`, the one place every such number is read).
+    - So `go 4`, then `go 3`, starts the two batches the list showed, as `go 4 3` does, and a second `go 4` says that batch is already building.
+    - A number the list lacks (no `show` in this session yet, one of another repo, past its end, or blanked) is refused, exit 1, nothing written: `this session's last list has no batch <n>; run workkit batch show and give the number it prints`. `add` then says `nothing was added`, `edit` `nothing was changed`.
+    - A batch an `add` or a claim made since the last `show` has no number until the next one.
+    - A batch of the list that left the plan is no batch to act on: `go` says `batch <n> is no longer in the plan, so the go changes nothing` and passes it over, exit 0.
       - `move`, `edit` and `add --batch` refuse the call, `batch <n> is no longer in the plan` (`add` then `nothing was added`, `edit` then `nothing was changed`), exit 1, nothing written.
-    - `move`'s `<place>` stays a place in the caught-up plan, as `last` is: a place names a position, never a batch.
-    - Every printed line names a batch by its number in the plan the call writes, so it matches the next prompt's `[Batch N/M • <name> • <status>]` line; the name beside it says which batch it is.
+    - `move`'s `<place>` is a batch number too, read the same way and refused with the same lines; `last` is the plan's last batch.
+    - Every line but `show`'s own names a batch by its name alone, with a number only where it repeats the one the caller gave.
   - `show` prints one line per batch, `<n> <name> [<status>]: <issue> <stage>, ...`, then the `[Batch N/M • <name> • <status>]` line (`batchLine`, the batch the prompt's line and the stop check name); an empty plan is `batch: no plan`.
     - A batch with a description gets one more line under its row, the description indented two spaces; an old batch with none gets no second line. No uuid is printed.
+    - It saves the plan it prints as the session's list (above), an empty plan's too.
     - Each stage is the one GitHub answered in that call (`seenStage`): `closed`, the status label without `status:`, or `?` for an issue not read.
   - `add <issue>... [--batch <n>] [--name <words>] [--description <words>]` (`admit(plan, issues, target)`) puts issues in a new last batch at `waiting`, or in batch n, each judged by GitHub's labels; one refusal refuses the call, and nothing is added.
-    - It prints `batch <n> <name>: <issue>, ...` for the batch the issues are in.
+    - It prints `<name>: <issue>, ...` for each batch that holds an added issue, in the plan's order: two when a claimed `agent:ok` one moved apart (feed two).
     - `--name` and `--description` each take every word up to the next flag. An add that makes a new batch needs both, judged by `namingRefusal`; there is no default name.
       - Each naming refusal joins the add's other refusals, as every refused add, in this order, the name's first:
         - `a new batch needs --name, 3 to 5 words saying what it is for`; `a batch name is 3 to 5 words; --name gave <k>`; `a batch name holds no ] or •; the batch line reads up to them`;
         - `a new batch needs --description, 5 to 10 words saying what it does`; `a batch description is 5 to 10 words; --description gave <k>`.
     - An issue the plan holds in another batch moves into batch n with `--batch <n>`, and a batch it leaves empty is dropped.
     - Refused: a closed issue, one at `status:backlog` or `status:blocked`, one with no status label, and one the call names twice.
-    - Refused too: one the plan holds, with no `--batch` or with `--batch` naming the batch that holds it (`batch <n> <name> holds it already`).
-    - Refused too: `--batch <n>` for a batch the shown plan lacks or one no longer in the plan, checked first, its one line alone and then `nothing was added`, as go's number is.
-    - Refused too: `--batch <n>` for a complete batch (`batch <n> <name> is complete`), and `--name` with `--batch` (`--name names a new batch; batch <n> <name> keeps its own`), since a batch keeps its own name.
-      - So is `--description` with `--batch` (`--description describes a new batch; batch <n> <name> keeps its own`), after the `--name` line when both are given; `workkit batch edit` renames a batch.
+    - Refused too: one the plan holds, with no `--batch` or with `--batch` naming the batch that holds it (`<name> holds it already`).
+    - Refused too: `--batch <n>` for a number the list lacks or a batch no longer in the plan, checked first, its one line alone and then `nothing was added`, as go's number is.
+    - Refused too: `--batch <n>` for a complete batch (`<name> is complete`), and `--name` with `--batch` (`--name names a new batch; <name> keeps its own`), since a batch keeps its own name.
+      - So is `--description` with `--batch` (`--description describes a new batch; <name> keeps its own`), after the `--name` line when both are given; `workkit batch edit` renames a batch.
     - Refused before the caps are read and GitHub is asked: in any layer, a settings file adding nothing or a value under `batch` the merge set aside (`faultsAt(root)`, kept by `faultsUnder`).
       - Each fault's line, as `<file> is not a JSON object, so it adds nothing` or `<file>: batch is not an object, so the value below it stands`.
       - Then `nothing was added`, exit 1, the plan file as it was.
     - Refused before GitHub is asked: an add past a cap, `batch.maxBatches` or `batch.maxSize` ([`project-state.md`](project-state.md) § The model), read by `batchCaps` in `hooks/mods/settings.js`.
-      - It is judged by `capRefusal` on the shown plan and the named issues, once, through `planCall`'s `refuse`; never again under the lock on the caught-up plan.
+      - It is judged by `capRefusal` on the plan as read, before the catch-up, and the named issues, once, through `planCall`'s `refuse`; never again under the lock on the caught-up plan.
       - With no `--batch`, the new last batch: `the plan would hold <k> batches not complete, past the cap of <cap> (raise batch.maxBatches in .workkit/settings.json)`. A complete batch stays in the plan until a ship closes its issues, so it never counts.
       - Then, or alone: `the new batch would hold <k> issues, past the cap of <cap> (raise batch.maxSize in .workkit/settings.json)`.
-      - With `--batch <n>`, batch n grown by each named issue it does not hold: `batch <n> <name> would hold <k> issues, past the cap of <cap> (raise batch.maxSize in .workkit/settings.json)`.
-        - A named issue batch n holds is not counted, since its refusal is the one above; a number the shown plan lacks is not judged here.
+      - With `--batch <n>`, batch n grown by each named issue it does not hold: `<name> would hold <k> issues, past the cap of <cap> (raise batch.maxSize in .workkit/settings.json)`.
+        - A named issue batch n holds is not counted, since its refusal is the one above; a number the list lacks, or a batch out of the plan, is not judged here.
       - Then `nothing was added`, exit 1, GitHub not asked and the plan file as it was.
       - A cap that is not a whole number above 0 refuses the add the same way: `batch.<key> must be a whole number above 0 (got <value as JSON>)`, `maxBatches` checked first.
-      - No other verb judges a cap: `move` only reorders, `remove` only shrinks, `go` only sets a status and `show` changes nothing, so a plan past a cap is still shown and shrunk.
+      - No other verb judges a cap: `move` only reorders, `remove` only shrinks, `go` only sets a status and its place, and `show` only saves the session's list, so a plan past a cap is still shown and shrunk.
     - Growth no verb makes is never refused, since it records what GitHub already says: a claim of an issue no plan lists (the rules, above), and an `agent:ok` issue moved apart (feed two).
       - Each adds one batch of one issue, so it may carry the plan past `maxBatches`, never past `maxSize`.
       - Past it, an add of a new batch is refused until a batch turns complete or leaves, dropping the plan back to the cap; `add --batch <n>` still works.
@@ -2152,32 +2192,39 @@
     - The same call's catch-up then sets the batch's status like any other, the added issues' answers with the listed ones: a batch whose issue is already at `status:building` is `building`, one whose issues are all at `status:qa` is `complete`.
   - `remove <issue>...` takes issues out of the plan, a batch left empty with them; an issue the plan lacks is said and passed over.
     - A removed issue stays out until `workkit batch add` or its claim enters it again.
-  - `move <n> <place>` (`planMoved(plan, n, place)`) puts batch n at a place, a number or `last`, the batches between shifting one, and prints `batch <place> <name>: <issue>, ...`.
-    - A complete batch may move, and the move holds: a catch-up never reorders the plan. A batch put at its own place changes nothing and exits 0.
-    - A batch the shown plan lacks, or a place the caught-up plan lacks, refuses the call, naming the number and that plan's count, and nothing is written; a place that is neither a number nor `last` is the usage line, exit 2.
-  - `go <n>...` (`planStarted(plan, numbers)`) is the owner's go: each named waiting batch whose every issue is specced is set to `building`, and `batch <n> <name>: building` printed for each.
-    - A named batch already building or complete is said, `batch <n> <name> is <status>, so the go changes nothing`, and passed over, exit 0: running it twice equals running it once.
-    - A number the shown plan lacks refuses the call, and nothing is written; it is checked first, its one line alone.
+  - `move <n> <place>` (`planMoved(plan, n, to, ahead)`) puts batch n beside the batch the list has at `<place>`, the batches between shifting one, and prints `<name>: <issue>, ...`.
+    - A `<place>` ahead of n in the list puts n right ahead of that batch, one behind n right behind it, and `last` puts n behind the plan's last batch. So on a list of four, `move 2 4` and `move 2 last` both leave the order 1, 3, 4, 2.
+    - The side is the list's, whatever moved since: after `go 4`, `move 3 2` still puts batch 3 between 1 and 2, behind the started one.
+    - A batch moves only among the batches of its own status, a complete one included, and the move holds: the plan's order keeps each group's own. A batch already there changes nothing, exits 0 and keeps the list.
+    - A move that changed the order blanks the session's list (above), so the next number is refused until a `show`.
+    - A target of another status would break the plan's order, so it refuses the call, exit 1, nothing written: `<name> is <status> and <target name> is <target status>; a batch moves only among those of its own status`.
+      - So `last` is refused for a batch with a later group behind it.
+    - A number the list lacks, or a batch no longer in the plan, refuses the call with its line above, n's before the place's, and nothing is written. A place that is neither a number nor `last` is the usage line, exit 2.
+  - `go <n>...` (`planStarted(plan, numbers)`) is the owner's go: each named waiting batch whose every issue is specced is set to `building`, which puts it ahead of every waiting one, and `<name>: building` printed for each.
+    - A named batch already building or complete is said, `<name> is <status>, so the go changes nothing`, and passed over, exit 0: running it twice equals running it once, and a second go never starts the batch that took the first one's place.
+    - A number the list lacks refuses the call, and nothing is written; it is checked first, its one line alone.
+    - A go covers what the owner saw. A named waiting batch holding an issue the list did not show in it (`unlisted(batch, listed)`) refuses the whole call, exit 1, nothing written, one line per such issue: `<name> holds <issue>, which this session's last list did not show; run workkit batch show and ask for the go again`.
+      - An issue that left the batch since refuses nothing.
     - A named waiting batch holding an issue not yet specced is refused alone (`unspecced(plan, numbers, seen)`): after the catch-up, each issue GitHub answered open at `status:inbox`, and each it could not read, is said on its own line, in the call's batch order then the batch's issue order.
-      - `<repo>#<n> in batch <b> <name> is at status:inbox: its Spec is not written yet`, or `<repo>#<n> in batch <b> <name> could not be read, so the go cannot tell it is specced`;
-      - then, for that batch, `batch <b> <name> was not started: a go starts only batches whose every issue is specced`.
+      - `<repo>#<n> in <name> is at status:inbox: its Spec is not written yet`, or `<repo>#<n> in <name> could not be read, so the go cannot tell it is specced`;
+      - then, for that batch, `<name> was not started: a go starts only batches whose every issue is specced`.
       - The other named waiting batches still start, and the plan is written with them, the catch-up included; the call exits 1. A call that starts no batch writes nothing.
       - An issue at `status:specced`, `status:building`, `status:qa` or `status:complete`, or closed, passes; a named batch already building or complete is not checked.
     - The manager runs it on the owner's go, never ahead of it ([`agents.md`](agents.md) § Batches). No hook guards it: the plan stays a direction.
   - `edit <n> [--name <words>] [--description <words>]` (`planEdited(plan, n, { name, description })`) renames batch n, one field or both; any batch may be renamed, a complete one included.
     - Each field given is judged by `namingRefusal`, with the lines `add` says; a field not given keeps its value. One refusal refuses the call: its lines, then `nothing was changed`, exit 1, nothing written.
-    - A number the shown plan lacks says `there is no batch <n>; the plan holds <count>`, and a batch the catch-up dropped `batch <n> is no longer in the plan`; each then `nothing was changed`, exit 1, nothing written.
-    - It prints `batch <n> <name>: <description>`, the number in the plan the call writes; a batch still with no description prints `batch <n> <name>`.
+    - A number the list lacks says its line above, and a batch no longer in the plan `batch <n> is no longer in the plan`; each then `nothing was changed`, exit 1, nothing written.
+    - It prints `<name>: <description>`; a batch still with no description prints `<name>`.
     - The same edit run twice prints the same line, and the second write changes no text, so running it twice equals running it once.
     - With neither flag, a flag with no word, or a bad number, it is its usage line, exit 2.
   - The usage lines: `usage: workkit batch move <n> <place>`, `usage: workkit batch go <n>...`, `usage: workkit batch edit <n> [--name <words>] [--description <words>]`.
-- The logic is plain functions in `hooks/mods/batch.js`, with no read, no write and no clock: the rules, the catch-up and its move apart, the line, the add and its cap check, the move, the go and its refusal, and the stop's note above.
-  - Beside them: `batchRefusal`, the one range check of a batch number (`add --batch`, `move`, `go`, `edit`), and `batchAfter`, a shown batch's number once the plan caught up.
+- The logic is plain functions in `hooks/mods/batch.js`, with no read, no write and no clock: the rules, the heal, whose uuid maker is handed in, the catch-up and its move apart, the line, the add and its cap check, the move, the go and its refusal, and the stop's note above.
+  - Beside them, the session's list: `listOf`, `listRead`, `listedAt`, `lineNumber`, `numberBlanked`, `listBlanked` and `unlisted`.
   - And the open issues: `openIssuesPath`, the file's place, and `unbatchedCount(plan, open)`, the ones no batch holds (`batchIndexOf`).
-  - And the naming: `NAME_WORDS`, `DESCRIPTION_WORDS`, `namingRefusal`, `namingDue`, `planEdited`, and `withIds`, whose uuid maker is handed in.
+  - And the naming: `NAME_WORDS`, `DESCRIPTION_WORDS`, `namingRefusal`, `namingDue` and `planEdited`.
   - `hooks/mods/batch-hook.js` holds the gatherers: `batchRoot`, `batchStartGather`, `batchPromptGather`, `batchGuard`, `batchStopGather`, `batchEndGather` and `REFRESH_MS`. They read the plan, run the program and write no plan.
     - Their two writes, the session's marker and the refresh marker, go through `ioLoud`; a failed write of either is one `$.ui.log` line for the owner, starting `workflow:batch` and naming the path.
-  - The verbs' and the program's reads, writes, lock and catch-up are `workflow/batch/lib.js`, the open-issues file's read and catch-up (`readOpenIssues`, `catchUpOpenIssues`) among them.
+  - The verbs' and the program's reads, the pipeline and the lock are `workflow/batch/lib.js`, the open-issues file's read and catch-up (`readOpenIssues`, `catchUpOpenIssues`) among them.
 
 ### `workflow:crew`: classic.SessionStart, classic.UserPromptSubmit, classic.Stop and session.end
 

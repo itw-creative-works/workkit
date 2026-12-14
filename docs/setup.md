@@ -87,7 +87,7 @@ claude plugin install workkit@workkit
      - The kit keeps no git, gh or npm rule: the ship's writes run inside its one program (`workkit ship`), which checks the owner's word before any write, and every other call is judged by Claude Code as any command is.
      - `workkit setup` only adds rules, so a rule of a removed command stays in the global settings until removed by hand.
        - An agent's issue write on another opted-in repo runs through `workkit issue comment|create|edit|close|transfer|ask`, whose one rule is `Bash(workkit issue:*)` ([`project-state.md`](project-state.md) § Labels).
-       - Its reach is the caller's own repo, each opted-in repo on this machine's roster and the home repo; any other repo is refused before a `gh` call.
+       - Each verb but `ask` reaches the caller's own repo, each opted-in repo on this machine's roster and the home repo, and refuses any other before a `gh` call; `ask` takes any GitHub repo, since it writes on none.
        - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that no unused word of his opens, and the agent asks him with `workkit issue ask` ([`hooks.md`](hooks.md) § `safety:reach-guard`).
          - It refuses a new one on the home repo without his yes to an ask, even when he named it or it is the session's own.
      - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.

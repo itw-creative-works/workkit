@@ -4,7 +4,8 @@
 // with no final message note nothing. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, managerStop, blockOf, planFile, planBatch, planIssue, stopNotesKey, REPO } from '../lib/mod-world.ts'
+import { mkWorld, managerStop, blockOf, planFile, planBatch, planIssue, stopNotesKey, feedRequests, REPO, SID } from '../lib/mod-world.ts'
+import { BATCH_LIST, batchList } from '../lib/mod-fixtures.mjs'
 
 // A complete batch, a building one and a waiting one: the line is [Batch 2/3 • batch names and ids • building].
 const WORKING = planFile(REPO, planBatch('done', 'complete', planIssue(9)), planBatch('batch names and ids', 'building', planIssue(12)), planBatch('second', 'waiting', planIssue(14)))
@@ -44,6 +45,33 @@ describe('classic.Stop: workflow:batch, the note', () => {
     const w = mkWorld(on, { files: done })
     await managerStop($, w, REPLY)
     expect(batchLines(w)).toEqual([note('[Batch 3/3 • third • complete]')])
+  })
+})
+
+describe('classic.Stop: workflow:batch, the session\'s list', () => {
+  const A = { id: 'ua', ...planBatch('a', 'waiting', planIssue(1)) }
+  const B = { id: 'ub', ...planBatch('b', 'waiting', planIssue(2)) }
+  const C = { id: 'uc', ...planBatch('c', 'waiting', planIssue(3)) }
+
+  test('a, b, c listed, the plan at the stop c building, a, b, and a reply without the line: the note, and the feed is told the line printed 1 for c', async ($, on) => {
+    const w = mkWorld(on, { files: { ...planFile(REPO, { ...C, status: 'building' }, A, B), [BATCH_LIST]: batchList(REPO, A, B, C) } })
+    await managerStop($, w, REPLY)
+    expect(batchLines(w)).toEqual([note('[Batch 1/3 • c • building]')])
+    expect(feedRequests(w)).toEqual([{ op: 'line', home: REPO, session: SID, n: 1, id: 'uc' }])
+  })
+
+  test('the same plan and list, and a reply holding the line: no note, and the feed is told all the same', async ($, on) => {
+    const w = mkWorld(on, { files: { ...planFile(REPO, { ...C, status: 'building' }, A, B), [BATCH_LIST]: batchList(REPO, A, B, C) } })
+    await managerStop($, w, `[Batch 1/3 • c • building]\n${REPLY}`)
+    expect(batchLines(w)).toEqual([])
+    expect(feedRequests(w)).toEqual([{ op: 'line', home: REPO, session: SID, n: 1, id: 'uc' }])
+  })
+
+  test('a, b, c listed and the line naming a under its own number 1: the feed is not run', async ($, on) => {
+    const w = mkWorld(on, { files: { ...planFile(REPO, { ...A, status: 'building' }, B, C), [BATCH_LIST]: batchList(REPO, A, B, C) } })
+    await managerStop($, w, REPLY)
+    expect(batchLines(w)).toEqual([note('[Batch 1/3 • a • building]')])
+    expect(feedRequests(w)).toEqual([])
   })
 })
 

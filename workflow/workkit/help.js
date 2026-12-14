@@ -111,8 +111,9 @@ usage: workkit <command> [args]
                        ask)
   issue ask <owner/name> <what>
                        record an ask for the owner's permission to make a new
-                       issue or pull request on such a repo, then ask him in
-                       chat; one ask opens one, and it waits until he answers it
+                       issue or pull request on any GitHub repo, then ask him
+                       in chat; one ask opens one, and it waits until he
+                       answers it
   ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]
                        ship the work through the stage named, publish when
                        none, each stage running every one before it; the
@@ -131,7 +132,8 @@ usage: workkit <command> [args]
   batch show           print the batch plan, each batch's status and
                        description, each issue's stage on GitHub, and its
                        [Batch N/M • <name> • <status>] line, after bringing it
-                       up to date
+                       up to date; every batch number below is one this
+                       session's last show printed
   batch add <issue>... [--batch <n>] [--name <words>] [--description <words>]
                        put open issues in a new last batch, named in 3 to 5
                        words and described in 5 to 10, or in batch n not
@@ -143,10 +145,14 @@ usage: workkit <command> [args]
   batch remove <issue>...
                        take issues out of the plan
   batch move <n> <place>
-                       move batch n to a place: a number or last
+                       put batch n beside the batch at <place>, both numbers
+                       of the last show and of one status; last is the plan's
+                       end; a changed order needs a new show before the next
+                       number
   batch go <n>...      on the owner's go, set each named waiting batch to
-                       building; one holding an issue not yet specced is
-                       refused
+                       building, ahead of the waiting ones; one holding an
+                       issue not yet specced, or one added since the last show,
+                       is refused
   proof red [--live] [--head] <path>... -- <command>...
                        run the command against the paths as the claim found
                        them, or as HEAD has them with --head, so the tests must

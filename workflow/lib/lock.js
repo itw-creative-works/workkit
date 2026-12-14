@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
-const { readOrNull } = require('./read');
+const { readOrNull, readIfThere } = require('./read');
 const { pidAlive } = require('./proc-state');
 
 // The days a marker outlives its last write.
@@ -348,16 +348,17 @@ const sweepMarkers = (home) => {
 };
 
 /**
- * Write the marker <file> holding <text>, its folder made first, then sweep the
- * old markers: the one writer the marker verbs and the suite record share, so
- * each marker is made alike.
+ * Write the marker <file> holding <text> whole (writeWhole of write.js, loaded here alone: it requires
+ * platform.js, which requires this file), its folder made first and the mode of a marker already there
+ * kept, then sweep the old markers. So no reader sees half a marker.
  * @param {string} file the marker's path (markerPath of hooks/mods/markers.js)
  * @param {string} home the machine folder
  * @param {string} [text] the marker's content, empty by default
  */
 const writeMarker = (file, home, text = '') => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, text);
+  const held = fs.statSync(file, { throwIfNoEntry: false });
+  require('./write').writeWhole(file, text, held && { mode: held.mode & 0o777 });
   sweepMarkers(home);
 };
 
@@ -378,9 +379,8 @@ const editMarker = async (file, home, edit, { create = false, deadline } = {}) =
   const lock = `${file}.lock`;
   const locked = await takeLock(lock, { deadline });
   try {
-    const held = readOrNull(file);
+    const held = create ? readIfThere(file) : readOrNull(file);
     if (held === null && !create) return false;
-    if (held === null && fs.existsSync(file)) throw new Error(`${file} is there but could not be read`);
     const text = await edit(held);
     if (text === held) return false;
     if (text === null) {

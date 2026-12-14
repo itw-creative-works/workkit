@@ -149,6 +149,12 @@ export const planIssue = (number, repo = 'acme/repo') => ({ repo, number })
 /** One batch of a batch plan: its name, its status (`waiting`, `building` or `complete`), and its issues. */
 export const planBatch = (name, status, ...issues) => ({ name, status, issues })
 
+/** SID's list in the wiring world's machine folder: the batches its last `workkit batch show` printed. */
+export const BATCH_LIST = '/w/home/.workkit/markers/claude-batch-list/sess_1'
+
+/** The text of a list for `root` holding the id and the issues of each of `batches` under its place. */
+export const batchList = (root, ...batches) => JSON.stringify({ root, batches: batches.map(({ id, issues }) => ({ id, issues })) })
+
 /** What `gh issue view <n> --json state,labels` answers: `OPEN` or `CLOSED`, and the labels by name. */
 export const ghView = (state, ...labels) => ({ state, labels: labels.map((name) => ({ name })) })
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // workflow/batch/edit.js (`workkit batch edit <n> [--name <words>] [--description <words>]`): rename
 // batch n, one field or both (planEdited in hooks/mods/batch.js), after bringing the plan up to date
-// from GitHub; n is the batch the owner was shown (shownBatch), any batch, a complete one included.
-// A number the shown plan lacks, a batch the catch-up took out, or a field outside its words
-// (namingRefusal) refuses the call, and nothing is written; the same edit run twice writes no new text.
+// from GitHub; n is the batch this session's list names (shownBatch), any batch, a complete one included.
+// A number the list lacks, a batch out of the plan, or a field outside its words (namingRefusal)
+// refuses the call, and nothing is written; the same edit run twice writes no new text.
 
 const { sayAs } = require('../lib/say');
 const {
-  verbRoot, planCall, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
+  verbRoot, planCall, refusedCall, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
 } = require('./lib');
 const { planEdited } = require('../../hooks/mods/batch.js');
 
@@ -36,21 +36,26 @@ const parsed = (argv) => {
 };
 
 /**
- * The edit's change to the caught-up plan, pure: n read as the batch of <before>
- * the owner was shown (shownBatch), then its fields set (planEdited), printed
- * under its number in the plan written; or the refusal and nothing changed.
+ * The edit's change to the caught-up plan, pure: the batch's fields set (planEdited), printed
+ * by its name as written; or the refusal and nothing changed.
  * @param {{batches: object[]}} plan
- * @param {{n: number, fields: {name?: string, description?: string}}} call
- * @param {{batches: object[]}} before the plan before the catch-up
- * @returns {{code: number, plan?: object, said?: string[], out?: string[]}}
+ * @param {object} shown the batch the call names (shownBatch)
+ * @param {{name?: string, description?: string}} fields
+ * @returns {{code: number, plan?: object, lines: function(object): {said?: string[], out?: string[]}}}
  */
-const edited = (plan, { n, fields }, before) => {
-  const shown = shownBatch(before, plan, n);
-  if (!shown.n) return { code: 1, said: [shown.refused ?? shown.gone, NOTHING] };
+const edited = (plan, shown, fields) => {
+  if (!shown.n) return refusedCall([shown.refused ?? shown.gone, NOTHING]);
   const result = planEdited(plan, shown.n, fields);
-  if (Array.isArray(result)) return { code: 1, said: [...result, NOTHING] };
-  const { name, description } = result.batches[shown.n - 1];
-  return { code: 0, plan: result, out: [description ? `batch ${shown.n} ${name}: ${description}` : `batch ${shown.n} ${name}`] };
+  if (Array.isArray(result)) return refusedCall([...result, NOTHING]);
+  return {
+    code: 0,
+    plan: result,
+    lines: (landed) => {
+      // The same place: new words change no batch's status, so the heal moves none.
+      const { name, description } = landed.batches[shown.n - 1];
+      return { out: [description ? `${name}: ${description}` : name] };
+    },
+  };
 };
 
 /**
@@ -66,7 +71,7 @@ const main = async (argv) => {
   }
   const root = verbRoot(say);
   if (root === null) return 1;
-  return planCall(root, say, { change: (plan, extra, seen, before) => edited(plan, call, before) });
+  return planCall(root, say, { change: (plan) => edited(plan, shownBatch(root, plan, call.n), call.fields) });
 };
 
 if (require.main === module) {

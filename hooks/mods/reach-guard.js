@@ -113,7 +113,7 @@ const landsOn = (call) => (call.verb === 'issue' && call.sub === 'transfer' ? [c
 const creationsOf = (call) => call.documents.reduce((count, document) => count + creations(document), 0);
 
 // The refusal's ask line, for the repo `target` (`<owner/name>` for several, `each` set).
-const askLine = (target, each) => `Ask the owner for his permission: record the ask with \`workkit issue ask ${target} <what you want to do there>\`${each ? ' for each repo' : ''}, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
+const askLine = (target, each) => `Ask the owner for his permission: record the ask, from an opted-in repo, with \`workkit issue ask ${target} <what you want to do there>\`${each ? ' for each repo' : ''}, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
 
 // A graphql creation's refusal before its repos are known, null for a call none holds: a body file not read,
 // more than one creation, or no Repository id read (none named, none answered), its node read failed.

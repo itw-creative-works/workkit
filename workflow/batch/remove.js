@@ -15,17 +15,16 @@ const say = sayAs('batch');
  * The removal's change to the fresh, caught-up plan, pure.
  * @param {{batches: object[]}} plan
  * @param {Array<{repo: string, number: number}>} named the issues the call names
- * @returns {{code: number, plan?: object, said: string[], out?: string[]}}
+ * @returns {{code: number, plan: object, lines: function(): {said: string[], out: string[]}}}
  */
 const removed = (plan, named) => {
   const held = named.filter((issue) => batchIndexOf(plan, issue) !== -1);
   const said = named.filter((each) => !held.includes(each)).map((issue) => `${shortForm(issue)} is not in the plan`);
-  if (held.length === 0) return { code: 0, said };
+  const out = held.length > 0 ? [`removed ${held.map(shortForm).join(', ')}`] : [];
   return {
     code: 0,
     plan: held.reduce((at, issue) => planAfter(at, { ...issue, kind: 'leave' }), plan),
-    said,
-    out: [`removed ${held.map(shortForm).join(', ')}`],
+    lines: () => ({ said, out }),
   };
 };
 
