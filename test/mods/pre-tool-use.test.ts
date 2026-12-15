@@ -6,7 +6,7 @@ import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, spied, SPY, MODELS } from '../lib/mod-world.ts'
 
 const agentCall = ($: any, subagentType: string, extra: any = {}) => $.tool.call({
-  tool: 'Agent', subagent_type: subagentType, prompt: 'do the thing', description: 'a task', ...extra,
+  tool: 'Agent', subagent_type: subagentType, prompt: 'Brief: /tmp/brief.md. Build #1.', description: 'a task', ...extra,
 })
 
 describe('classic.PreToolUse: manager:spawn-guard', () => {
@@ -27,6 +27,20 @@ describe('classic.PreToolUse: manager:spawn-guard', () => {
     await agentCall($, 'workkit:worker')
     expect(spied(w)[0]?.additionalContext).toBeUndefined()
     expect(w.logs.filter((l: string) => !l.startsWith('spy:'))).toHaveLength(0)
+  })
+
+  test('a worker spawn whose prompt names no issue warns: the warning reaches the context and the log, the call still runs', { plugins: [SPY] }, async ($, on) => {
+    const w = mkWorld(on)
+    await agentCall($, 'workkit:worker', { prompt: 'Brief: /tmp/brief.md. The issue is not filed yet.' })
+    expect((spied(w)[0]?.additionalContext || []).join('\n')).toContain('names no issue')
+    expect(w.logs.some((l: string) => !l.startsWith('spy:') && l.includes('names no issue'))).toBe(true)
+    expect(w.toolRan).toBeDefined()
+  })
+
+  test('a worker spawn carrying a No issue: line is silent', { plugins: [SPY] }, async ($, on) => {
+    const w = mkWorld(on)
+    await agentCall($, 'workkit:worker', { prompt: 'Brief: /tmp/brief.md.\nNo issue: the owner said "fix in place".' })
+    expect(spied(w)[0]?.additionalContext).toBeUndefined()
   })
 
   test('no path ever returns a permission decision', { plugins: [SPY] }, async ($, on) => {

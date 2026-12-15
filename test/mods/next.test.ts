@@ -5,7 +5,8 @@
 // and a stop already continued add nothing. The gatherers on their own: test/hooks/next.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, managerStop, kitLogs, feedRequests, planFile, planBatch, planIssue, REPO, SID, OPTED_OUT } from '../lib/mod-world.ts'
+import { mkWorld, managerStop, kitLogs, feedRequests, planBatch, planIssue, REPO, SID, OPTED_OUT } from '../lib/mod-world.ts'
+import { planFile } from '../lib/mod-batch.ts'
 
 // The two programs a prompt starts, each by its folder and name.
 const FEED = 'batch/feed.js'
@@ -32,7 +33,7 @@ describe('workflow:next: a pending step', () => {
   })
 
   test('a first prompt: the program starts after the batch refresh it reads has ended, never beside it', async ($, on) => {
-    const w = mkWorld(on, { next: PRINTS })
+    const w = mkWorld(on, { next: PRINTS, files: UNLINED })
     await prompt($)
     const programs = w.calls.map((c: any) => c.argv.find((a: string) => a.endsWith(FEED) || a.endsWith(NEXT))).filter(Boolean)
     expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])

@@ -22,7 +22,7 @@ import { crewEndGather, crewGather } from './mods/crew.js';
 import { featureContext } from './mods/feature.js';
 import { isOwnerOrigin, isSystemPrompt } from './mods/frame.js';
 import { isExempt } from './mods/gate.js';
-import { GH_TIMEOUT_MS } from './mods/gh.js';
+import { GH_TIMEOUT_MS, stageList } from './mods/gh.js';
 import { BASH_GUARDS, FILE_GUARDS, GUARDS_FAILED, POST_BASH_GUARDS, READ_GUARDS, callRoots, callSince, folderOpted, markCall, runChain } from './mods/guards.js';
 import { engineDirOf, homeOf, pad, userDirOf } from './mods/log.js';
 import { crewClass, isAdvise } from './mods/manager.js';
@@ -128,9 +128,9 @@ async function inboxOf($, env, cwd) {
   } catch {
     // No cache yet: ask.
   }
-  const gh = await run($, ['gh', 'issue', 'list', '--state', 'open', '--label', 'status:inbox', '--json', 'number', '--limit', '1000'], { cwd, timeoutMs: GH_TIMEOUT_MS });
-  if (gh.exitCode !== 0 || !gh.stdout.trim()) return 0;
-  const count = inboxCount(gh.stdout);
+  const { text } = await stageList(ioOf($, env).run, 'status:inbox', { cwd, timeoutMs: GH_TIMEOUT_MS });
+  if (text === null) return 0;
+  const count = inboxCount(text);
   try {
     await $.fs.write(cache, String(count));
   } catch {
@@ -324,7 +324,7 @@ async function addonHook($, env, e) {
 }
 
 async function spawnGuardHook($, env, e, cwd) {
-  const warning = spawnGuardWarning(await configOf($, env, cwd), e.subagent_type, e.model, await sessionModel($));
+  const warning = spawnGuardWarning(await configOf($, env, cwd), e.subagent_type, e.model, await sessionModel($), e.prompt);
   if (warning) $.ui.log(warning);
   return warning;
 }

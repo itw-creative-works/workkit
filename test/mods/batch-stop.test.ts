@@ -4,8 +4,8 @@
 // with no final message note nothing. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, managerStop, blockOf, planFile, planBatch, planIssue, stopNotesKey, feedRequests, REPO, SID } from '../lib/mod-world.ts'
-import { BATCH_LIST, batchList } from '../lib/mod-fixtures.mjs'
+import { mkWorld, managerStop, blockOf, planBatch, planIssue, stopNotesKey, feedRequests, REPO, SID } from '../lib/mod-world.ts'
+import { planFile, batchList, BATCH_LIST } from '../lib/mod-batch.ts'
 
 // A complete batch, a building one and a waiting one: the line is [Batch 2/3 • batch names and ids • building].
 const WORKING = planFile(REPO, planBatch('done', 'complete', planIssue(9)), planBatch('batch names and ids', 'building', planIssue(12)), planBatch('second', 'waiting', planIssue(14)))

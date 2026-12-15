@@ -25,7 +25,7 @@
   - `settings.json`, the tracked opt-in;
   - `capture.md`, the ONE owner-editable file (§ Capture);
   - `agents/`, the repo's committed add-ons, the owner's: one `<name>.md` per kit agent and nothing else ([`agents.md`](agents.md) § Personal add-ons);
-  - `state/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), `open-issues.json` (the open issues at `status:inbox` and `status:specced` that hook's refresh lists, read by `workflow:next`), and any scratch an agent makes for one job.
+  - `state/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), and any scratch an agent makes for one job.
     - A set-aside folder (a backup, a patch, the scripts that park and restore files) is `.workkit/state/held/<number>/`, the issue number alone.
   - `logs/`, the repo's log folder by default. The logs are the kit's own, the owner's and the agents' alike to read and neither's to write:
     - `suite.log`, a root `npm test`'s output;
@@ -148,7 +148,7 @@
     - `afterCommit` runs once, after the work commit; the release commit fires `beforeRelease` instead. `afterPush` runs once per push, twice in a versioned ship (the work push and the release commit's push), so it never assumes one run per ship.
   - `ci`, its `windows`: `false` by default, and `true` runs the repo's CI suite on `windows-latest` beside `ubuntu-latest`, read off the repo's own file alone (§ The system works without the harness).
   - `batch`, the batch plan's two caps: `maxBatches`, the most batches not complete a plan holds (10 by default), and `maxSize`, the most issues one batch holds (40 by default).
-    - `workkit batch add` refuses, before it asks GitHub anything, an add that would pass either ([`hooks.md`](hooks.md) § `workflow:batch`). Each is a whole number above 0; a larger one raises its cap, and there is no off switch.
+    - `workkit batch add` refuses, each time before it asks GitHub, an add that would pass either ([`hooks.md`](hooks.md) § `workflow:batch`). Each is a whole number above 0; a larger one raises its cap, and there is no off switch.
   - A separate system claims a separate key and leaves them alone.
   - The one in use today is `manager`: the manager system's `mode`, model `tiers` and an `enabled` of its own, defaults in the same file.
     - It is a Claude-harness concern documented in [`hooks.md`](hooks.md) § `manager:resolver`, with no effect on the issue workflow.

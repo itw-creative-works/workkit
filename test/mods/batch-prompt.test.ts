@@ -2,14 +2,14 @@
 // entry: the batch in hand, its direction by status, and the [Batch N/M • <name> • <status>] instruction, read
 // from .workkit/state/batch.json at each prompt and the same for every session of the repo. With every batch complete,
 // the entry says so and suggests nothing; an empty plan has no entry. A prompt also runs `start`, waited for up to 8 seconds,
-// when the refresh marker is absent or more than ten minutes old, an empty plan's prompt too, so a session's first prompt is its first catch-up. The plan's rules on their own: test/hooks/batch.test.js.
+// when the refresh marker is absent or more than ten minutes old and the plan is not empty, so a session's first prompt is its first catch-up. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, planFile, planPath, planBatch, planIssue, kitLogs, feedRequests, feedAnswer,
-  BATCH_HOME, BATCH_FRESH, REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
+  mkWorld, planBatch, planIssue, kitLogs, feedRequests, feedAnswer,
+  REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
 } from '../lib/mod-world.ts'
-import { BATCH_LIST, batchList } from '../lib/mod-fixtures.mjs'
+import { planFile, planPath, batchList, BATCH_HOME, BATCH_LIST, BATCH_FRESH } from '../lib/mod-batch.ts'
 
 // A prompt that also loads the workkit:feature skill, so the batch line has a context before it.
 const prompt = ($: any, session = SID) => $.classic.UserPromptSubmit({ prompt: 'work on #12', session_id: session, cwd: REPO } as any)
@@ -55,11 +55,11 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
   })
 
-  test('no plan file and a refresh marker eleven minutes old: one start run, the marker holds the prompt\'s time, and no batch context', async ($, on) => {
+  test('no plan file and a refresh marker eleven minutes old: no start run, the marker as it was, and no batch context', async ($, on) => {
     const w = mkWorld(on, { now: NOW, files: { [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
-    expect(freshTime(w), 'the marker').toBe(NOW)
+    expect(feedRequests(w)).toEqual([])
+    expect(freshWrites(w), 'the marker').toEqual([])
   })
 
   test('every batch complete, the refresh marker eleven minutes old: one start run, and the context is the every-batch-complete line with no suggestion', async ($, on) => {

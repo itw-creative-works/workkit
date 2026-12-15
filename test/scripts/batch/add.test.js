@@ -9,10 +9,10 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test } = require('../../lib/harness');
+const { describe, test, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { spawnSync } = require('../../lib/platform');
 const {
-  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, naming, said, saysInOrder, outLines, UUID_V4, UNREAD_ADD, APP, LIB,
+  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, naming, said, saysInOrder, outLines, endedRun, UUID_V4, UNREAD_ADD, APP, LIB,
 } = require('./helpers');
 
 const NAME = 'batch names and ids';
@@ -375,6 +375,21 @@ describe('workkit batch add: the plan caps', () => {
     const res = world.run(['add', '9', '--batch', '1']);
     refusedBeforeReads(world, res, 'batch: one would hold 4 issues, past the cap of 3 (raise batch.maxSize in .workkit/settings.json)', asked);
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
+  });
+
+  test('the repo\'s batch.maxBatches 2 and a plan of 1, and another writer\'s batch 2 landing while add app#9 waits on the plan lock: refused with the batch-count line, the plan as that writer left it', async (t) => {
+    const one = batchOf('one', 'waiting', issue(1));
+    const world = mkBatchWorld({ issues: { [APP]: specced([1, 2, 9]) }, plans: { app: { batches: [one] } }, settings: { batch: { maxBatches: 2 } } });
+    const lock = await world.holdLock(t);
+    const done = endedRun(world.startRun(addNamed(NAME, '9')));
+    await t.waitFor(() => assert.ok(world.gh.queried().includes(`${APP}#9`), 'GitHub answered for app#9'), { timeout: SPAWN_TIMEOUT });
+    world.writePlan({ batches: [one, batchOf('two', 'waiting', issue(2))] });
+    const left = world.planText();
+    await lock.release();
+    const res = await done;
+    assert.strictEqual(res.code, 1, `exit 1 (${said(res)})`);
+    assert.ok(saysInOrder(res.err, ['the plan would hold 3 batches not complete, past the cap of 2 (raise batch.maxBatches in .workkit/settings.json)', 'nothing was added']), said(res));
+    assert.strictEqual(world.planText(), left, 'the plan as the other writer left it');
   });
 
   test('--batch 7 on a list of 1 batch, naming 41 issues, past the default cap: refused for the number alone, with no cap line, and nothing written', () => {

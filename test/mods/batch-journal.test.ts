@@ -6,9 +6,10 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, journaledCall, planFile, planPath, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
-  BATCH_HOME, REPO, SID, OPTED_IN,
+  mkWorld, journaledCall, planBatch, planIssue, ghEntry, kitLogs, feedRequests, feedAnswer,
+  REPO, SID, OPTED_IN,
 } from '../lib/mod-world.ts'
+import { planFile, planPath, BATCH_HOME } from '../lib/mod-batch.ts'
 
 const OTHER = '/w/other'
 // A started session in REPO, its marker written, with a plan of `batches` there.

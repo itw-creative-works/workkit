@@ -1,7 +1,7 @@
 // Tests for hooks/mods/gh.js, the one home of the gh reads the guards share:
 // buildingList(run, { repo }), over a recording `run`: the argv it builds, with
 // and without --repo, and the answer handed back, gh's text on success, else no
-// text and why; and the issues read's argv (issuesReadArgv), each issue's answer
+// text and why; stageList with no stage, one list of every open issue; and the issues read's argv (issuesReadArgv), each issue's answer
 // from its run (issuesAnswered) and its one reader (readIssues, issueViews).
 
 const assert = require('node:assert/strict');
@@ -52,6 +52,17 @@ describe('gh.js: buildingList', () => {
     assert.deepStrictEqual(await mods('gh').buildingList(failed.run, {}), { text: null, why: NO_ISSUE }, "a failed list names gh's reason");
     const empty = recorder(runResult({ stdout: '\n' }));
     assert.deepStrictEqual(await mods('gh').buildingList(empty.run, {}), { text: null, why: RETURNED_NOTHING }, 'an empty list names no cause gh never gave');
+  });
+});
+
+describe('gh.js: stageList with no stage', () => {
+  test('stageList with a null stage and a repo asks one gh issue list of every open issue, no --label, its run options handed on', async () => {
+    const { run: r, calls } = recorder();
+    const answer = await mods('gh').stageList(r, null, { repo: 'acme/widgets', cwd: '/w', timeoutMs: 5000 });
+    assert.strictEqual(calls.length, 1, 'one gh call');
+    assert.deepStrictEqual(argsOf(calls[0]), ['issue', 'list', '--repo', 'acme/widgets', '--state', 'open', '--limit', '1000', '--json', 'number,labels']);
+    assert.deepStrictEqual(calls[0].init, { cwd: '/w', timeoutMs: 5000 }, 'the run options');
+    assert.deepStrictEqual(answer, { text: '{"ok":true}\n', why: '' }, 'the list as gh printed it');
   });
 });
 

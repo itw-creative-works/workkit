@@ -120,10 +120,10 @@ export async function batchStartGather(io, env, session, root) {
 
 /**
  * A prompt's context line (contextLine), the session's marker kept first (markHome) and the line's
- * number blanked in the session's list where it names another batch (blankNumber). A refresh marker
- * absent, unreadable or past REFRESH_MS takes the prompt's time, an empty plan's too, since `start`
- * also lists the open issues, and the feed's `start` is waited for up to READER_LIMIT_MS: the line is
- * the plan read after it. An empty plan, or one that does not read (planOrNull), is no line.
+ * number blanked in the session's list where it names another batch (blankNumber). For a plan that is
+ * not empty, a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time and the feed's
+ * `start` is waited for up to READER_LIMIT_MS: the line is the plan read after it. An empty plan has nothing
+ * to catch up, so it runs nothing. An empty plan, or one that does not read (planOrNull), is no line.
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
  * @param {string|undefined} session the event's session id
@@ -132,12 +132,15 @@ export async function batchStartGather(io, env, session, root) {
  */
 export async function batchPromptGather(io, env, session, root) {
   if (session) await markHome(io, env, session, root);
+  let plan = await planOrNull(io.read, root);
+  // A plan that does not read still runs `start`, whose note says why.
+  const empty = plan !== null && plan.batches.length === 0;
   const ms = await io.now();
-  if (await stale(io, env, root, ms)) {
+  if (!empty && await stale(io, env, root, ms)) {
     await markFresh(io, env, root, ms);
     await feed(io, env, { op: 'start', home: root, session: session ?? null }, READER_LIMIT_MS);
+    plan = await planOrNull(io.read, root);
   }
-  const plan = await planOrNull(io.read, root);
   if (plan === null) return null;
   await blankNumber(io, env, session, root, plan);
   return contextLine(plan);

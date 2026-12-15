@@ -7,6 +7,20 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#671](../../issues/671) - The spawn guard warns when a worker is started with no issue named in its dispatch line. A line opening `No issue:` with the owner's words keeps a fix-in-place order quiet.
+
+### Changed
+
+- [#669](../../issues/669) - The `Next:` line asks GitHub for the open issues each time it is made, so its plan step counts what is open now, and `.workkit/state/open-issues.json` is no longer written. When GitHub cannot be asked, the line leaves the plan step out.
+
+### Fixed
+
+- [#667](../../issues/667) - A batch one chat just finished no longer goes back to building when another chat updates the plan with an older answer from GitHub: a plan that changed while GitHub was being asked is asked for again.
+- [#670](../../issues/670) - The issue guard counts an `owner/name#N` issue reference as a public GitHub name, so a comment linking a public repo's issue that way is no longer refused when the owner's name matches a private `.env` value.
+- (no issue) - The owner's click allowing a command auto mode blocked no longer counts as a message the owner typed, so its quoted command is never read as an owner word.
+
 ## [0.120.0] - 2026-12-13
 
 ### Changed

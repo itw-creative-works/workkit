@@ -2,7 +2,7 @@
 // workflow/batch/feed.js: the program the workflow:batch hook runs, never a verb. One JSON request, for an opted-in home,
 // `{ op, home, session, events?, n?, id? }`: `events` moves the home plan, and no other (planAfterEvents, through changePlan),
 // then catches it up when it lists a park's issue, or a claim's issue it listed before the events (catchUpPlan);
-// `start` catches the home plan up the same way and the open-issues file beside it (catchUpOpenIssues); `line` blanks
+// `start` catches the home plan up the same way, alone; `line` blanks
 // number n in the session's list when its batch there is not <id>, the one the plan's line printed (blankLine), and
 // writes no plan. Its answer is one JSON line, `notes` the owner's.
 // Usage: node feed.js '{"op":"events"|"start"|"line","home":"<root>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}'
@@ -10,7 +10,7 @@
 const { sayAs, writeOut } = require('../lib/say');
 const { optedIn } = require('../lib/settings');
 const {
-  changePlan, unchanged, notOptedIn, blankLine, catchUpPlan, catchUpOpenIssues,
+  changePlan, unchanged, notOptedIn, blankLine, catchUpPlan,
 } = require('./lib');
 const { batchIndexOf, planAfterEvents } = require('../../hooks/mods/batch.js');
 
@@ -80,8 +80,7 @@ const applied = async (home, session, events) => {
 
 /**
  * One request done: the events applied, a line's number blanked (blankLine), or a start's catch-up of the home
- * plan (catchUpPlan) and its open-issues file (catchUpOpenIssues) run at once, each of their lines one note,
- * a lock not taken, a plan that does not read and a list gh could not answer among them.
+ * plan (catchUpPlan), each of its lines one note, a lock not taken and a plan that does not read among them.
  * @param {{op: string, home: string, session?: string|null, events?: object[], n?: number, id?: string|null}} request
  * @returns {Promise<number>} the exit code
  */
@@ -94,11 +93,9 @@ const done = async ({
     if (code === 0) answer([]);
     return code;
   }
-  // Both at once, so their reads fit the prompt's wait on the feed; the plan's lines come first.
-  const plan = [];
-  const open = [];
-  await Promise.all([catchUpPlan(home, (line) => plan.push(line)), catchUpOpenIssues(home, (line) => open.push(line))]);
-  answer([...plan, ...open]);
+  const notes = [];
+  await catchUpPlan(home, (line) => notes.push(line));
+  answer(notes);
   return 0;
 };
 

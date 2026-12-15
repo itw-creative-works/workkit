@@ -7,9 +7,10 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, managerStop, journaledCall, blockOf, planFile, planPath, planBatch, planIssue, BATCH_HOME, BATCH_FRESH, ghEntry,
+  mkWorld, managerStop, journaledCall, blockOf, planBatch, planIssue, ghEntry,
   feedRequests, REPO, SID, OPTED_OUT,
 } from '../lib/mod-world.ts'
+import { planFile, planPath, BATCH_HOME, BATCH_FRESH } from '../lib/mod-batch.ts'
 
 const start = ($: any) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO } as any)
 const end = ($: any) => $.session.end({ reason: 'other', sessionId: SID, resume: {} } as any)

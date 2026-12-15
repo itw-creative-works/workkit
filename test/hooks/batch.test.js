@@ -278,11 +278,11 @@ describe('batch: batchPromptGather', () => {
   const gather = (w) => mods('batch-hook').batchPromptGather(w.io, ENV, S, ROOT);
 
   for (const [what, files] of [['no plan file', {}], ['a plan file with no batch', { [PLAN]: '{ "batches": [] }\n' }]]) {
-    test(`${what} and no refresh marker: the feed runs, the refresh marker is written, and no context`, async () => {
+    test(`${what} and no refresh marker: no feed run, no refresh marker written, and no context`, async () => {
       const w = world(files);
       assert.strictEqual(await gather(w), null, 'no context');
-      assert.strictEqual(w.calls.run, 1, 'the feed ran');
-      assert.ok(w.calls.writes.includes(FRESH), 'the refresh marker written');
+      assert.strictEqual(w.calls.run, 0, 'no feed run');
+      assert.ok(!w.calls.writes.includes(FRESH), 'no refresh marker written');
     });
   }
 

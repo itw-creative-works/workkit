@@ -1,7 +1,8 @@
 // Tests for workflow/ship/next.js, the next-step program, run from a real repo on the ship world:
 // the line naming the first stage still pending (commit, push, release, then the batch in hand to
-// build or a batch to plan from the open issues no batch holds) and the later stages the repo has,
-// or nothing when nothing is pending; a package.json that does not parse is one `next:` line on
+// build or a batch to plan from the open issues no batch holds, one gh issue list asked, a fixture gh's
+// here) and the later stages the repo has, or nothing when nothing is pending; a gh with no list leaves
+// the plan step out, exit 0; a package.json that does not parse is one `next:` line on
 // stderr and exit 1. The line on its own and the hook that runs it: test/hooks/next.test.js.
 
 const fs = require('fs');
@@ -10,7 +11,8 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
-const { spawnSync } = require('../lib/platform');
+const { spawnSync, stubToolJs, joinPath } = require('../lib/platform');
+const { makeGhStub, ghCalls } = require('../lib/gh-stub');
 const { KIT, mkShipWorld, dirty } = require('../lib/ship-world');
 
 const NEXT = path.join(KIT, 'workflow', 'ship', 'next.js');
@@ -160,31 +162,84 @@ describe('ship next: the work after the ship', () => {
     }],
   }, null, 2)}\n`);
 
-  /** The open-issues file the batch feed's start writes, holding `numbers`. */
-  const openIssues = (w, ...numbers) => w.write('.workkit/state/open-issues.json', `${JSON.stringify(held(...numbers))}\n`);
+  /** The world's repo on GitHub as SLUG, its `upstream` remote, so gh acts on it; origin stays the local one. */
+  const onGitHub = (w) => w.git('remote', 'add', 'upstream', `https://github.com/${SLUG}.git`);
 
-  test('batch 1 building and an open-issues file, with 1 changed file: the ship stages, then the build of batch 1', () => {
+  /** gh's `issue list` answer of `labelled`, `[number, label]` pairs. */
+  const listOf = (labelled) => labelled.map(([number, label]) => ({ number, labels: [{ name: label }] }));
+
+  /** A fixture gh (makeGhStub of `opts`) first on the world's PATH. */
+  const ghStubbed = (w, opts) => {
+    onGitHub(w);
+    const stub = makeGhStub(opts);
+    w.env = { ...w.env, PATH: joinPath(stub.binDir, w.env.PATH) };
+    return stub;
+  };
+
+  /** A fixture gh first on the world's PATH, its `issue list` answered with `labelled`. */
+  const ghListing = (w, ...labelled) => ghStubbed(w, { list: listOf(labelled) });
+
+  /** A gh first on the world's PATH running `source`, in its own folder. */
+  const ghRunning = (w, source) => {
+    onGitHub(w);
+    const bin = mkTmp('ship-next-gh-');
+    stubToolJs(bin, 'gh', source);
+    w.env = { ...w.env, PATH: joinPath(bin, w.env.PATH) };
+  };
+
+  /** Nothing left to ship: the work commit released and pushed. */
+  const shipped = (w) => {
+    w.git('commit', '-q', '--allow-empty', '-m', 'chore(release): 1.1.1');
+    w.git('push', '-q');
+  };
+
+  test('batch 1 building and open issues listed, with 1 changed file: the ship stages, then the build of batch 1', () => {
     const w = mkShipWorld();
     planOne(w, 'naming pass', 'building', 12);
-    openIssues(w, 12, 20, 21);
+    const stub = ghListing(w, [12, 'status:building'], [20, 'status:inbox'], [21, 'status:specced']);
     dirty(w);
     assert.strictEqual(lineOf(w), 'Next: commit (1 file changed), then push, release, then build batch 1 (naming pass)');
+    assert.deepStrictEqual(ghCalls(stub), [], 'a batch in hand asks gh nothing, since the plan step cannot show');
   });
 
   test('batch 1 waiting on the owner\'s go and nothing to ship: the go on batch 1, never its build', () => {
     const w = mkShipWorld();
     planOne(w, 'naming pass', 'waiting', 12);
-    w.git('commit', '-q', '--allow-empty', '-m', 'chore(release): 1.1.1');
-    w.git('push', '-q');
+    shipped(w);
     assert.strictEqual(lineOf(w), 'Next: go on batch 1 (naming pass)');
   });
 
-  test('every batch complete, 3 open issues of which 1 sits in it, and nothing to ship: the plan step with the 2 no batch holds', () => {
+  test('every batch complete, gh listing 3 open issues at inbox and specced of which 1 sits in it, and nothing to ship: the plan step with the 2 no batch holds, from one issue list', () => {
     const w = mkShipWorld();
     planOne(w, 'naming pass', 'complete', 12);
-    openIssues(w, 12, 20, 21);
-    w.git('commit', '-q', '--allow-empty', '-m', 'chore(release): 1.1.1');
-    w.git('push', '-q');
+    const stub = ghListing(w, [12, 'status:specced'], [20, 'status:inbox'], [21, 'status:specced']);
+    shipped(w);
     assert.strictEqual(lineOf(w), 'Next: plan a batch from 2 open issues');
+    assert.deepStrictEqual(ghCalls(stub), [['issue', 'list', '--repo', SLUG, '--state', 'open', '--limit', '1000', '--json', 'number,labels']], 'one issue list of the repo');
+  });
+
+  test('gh listing open issues only at building and qa, and nothing to ship: no plan step, no line', () => {
+    const w = mkShipWorld();
+    ghListing(w, [30, 'status:building'], [31, 'status:qa']);
+    shipped(w);
+    assert.strictEqual(lineOf(w), '', 'building and qa issues are no plan\'s');
+  });
+
+  test('gh failing offline, or not signed in, with an inbox issue open and nothing to ship: no plan step, no line, exit 0', () => {
+    const offline = mkShipWorld();
+    ghStubbed(offline, { list: listOf([[20, 'status:inbox']]), fails: true });
+    shipped(offline);
+    assert.strictEqual(lineOf(offline), '', 'an offline gh');
+    const signedOut = mkShipWorld();
+    ghRunning(signedOut, "process.stderr.write('To get started with GitHub CLI, please run:  gh auth login\\n'); process.exitCode = 4;");
+    shipped(signedOut);
+    assert.strictEqual(lineOf(signedOut), '', 'a signed-out gh');
+  });
+
+  test('gh answering past its time bound, with nothing to ship: no plan step, no line, exit 0', () => {
+    const w = mkShipWorld();
+    ghRunning(w, "setTimeout(() => process.stdout.write('[{\"number\":20,\"labels\":[{\"name\":\"status:inbox\"}]}]'), 30000);");
+    shipped(w);
+    assert.strictEqual(lineOf(w), '', 'a gh that never answers in time');
   });
 });

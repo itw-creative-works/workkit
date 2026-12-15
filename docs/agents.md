@@ -469,6 +469,7 @@ flowchart TB
 
 1. **Brief in a file.** The dispatcher writes the task brief to a file (session scratchpad dir).
    - It passes the path plus a 1–3 sentence dispatch line.
+   - A worker's dispatch line names its issue (`<repo>#<number>` or `#<number>`), or carries a line opening `No issue:` with the owner's words ("fix in place") or the reason the job has none; `manager:spawn-guard` warns on a worker spawn with neither.
    - Briefs are **behavioral, not procedural**: state the goal, constraints, and done-criteria, not step-by-step file paths that go stale.
    - A brief file exists only for a dispatch being made now.
      - The spawn rides the same turn (or the owner explicitly asked for the file).

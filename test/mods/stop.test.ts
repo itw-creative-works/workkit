@@ -4,8 +4,9 @@
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
-  mkWorld, hooksLog, row, REPO, SID, MODELS, ranIntoBackground, agentStop, planFile, planBatch, planIssue, stopNotesKey,
+  mkWorld, hooksLog, row, REPO, SID, MODELS, ranIntoBackground, agentStop, planBatch, planIssue, stopNotesKey,
 } from '../lib/mod-world.ts'
+import { planFile } from '../lib/mod-batch.ts'
 import { BG_TASK as TASK } from '../lib/mod-fixtures.mjs'
 
 const stop = ($: any, extra: any = {}) => $.classic.Stop({

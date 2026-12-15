@@ -606,20 +606,8 @@ export const feedRequests = (w: any) => w.runs('/workflow/batch/feed.js').map((c
 /** The request of each `workflow/identity/pass-write.js` run the world saw, in order. */
 export const passRequests = (w: any) => w.runs(PASS_PROGRAM).map((c: any) => JSON.parse(c.argv[c.argv.findIndex((a: string) => a.endsWith(PASS_PROGRAM)) + 1]))
 
-/** A repo root's batch plan file. */
-export const planPath = (root: string) => `${root}/.workkit/state/batch.json`
-
-/** The `files` entry of a batch plan at `root` holding `batches`. */
-export const planFile = (root: string, ...batches: any[]) => ({ [planPath(root)]: JSON.stringify({ batches }, null, 2) })
-
-/** SID's plan marker in the machine folder, the repo root of its project root; a marker's key spells `-` as `_`. */
-export const BATCH_HOME = `${HOME}/.workkit/markers/claude-batch-home/sess_1`
-
 /** The SHA-1 of REPO (/w/repo), the key of every marker and cache name REPO has. */
 export const REPO_SHA1 = '2d98e56dc36b7431b8f668bf4d7715c564698d73'
-
-/** REPO's batch refresh marker in the machine folder, keyed by the root's SHA-1: when the hook last started `start`. */
-export const BATCH_FRESH = `${HOME}/.workkit/markers/claude-batch-fresh/${REPO_SHA1}`
 
 /** REPO's gh journal in the machine's journal folder, keyed by the root's SHA-1: every file there is read after a Bash call. */
 export const GH_JOURNAL = `${HOME}/.workkit/markers/claude-gh-journal/${REPO_SHA1}`

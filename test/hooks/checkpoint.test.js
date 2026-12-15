@@ -41,6 +41,9 @@ const PROMPTS = [
   ['plain text', 'work on #12 and then compact', false],
   ['plain text that mentions a tag', 'why does <ide_opened_file> show up?', false],
   ['a frame word without its brackets', 'Subagent hand-back is what this is called', false],
+  ['a blocked command\'s permission grant', 'Permission granted for this exact command: python3 -c "re.compile(\'(?:a)\')"', true],
+  ['a grant for several commands', 'Permission granted for these exact commands:\ngit status', true],
+  ['owner prose quoting the grant words mid-line', 'why did it say Permission granted for this exact command?', false],
 ];
 
 describe('docs-checkpoint: the compact count', () => {

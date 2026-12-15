@@ -1,6 +1,6 @@
 /**
  * hooks/mods/batch.js: the batch plan's rules, pure: the plan file's place and
- * text, the open-issues file and the open issues no batch holds, each batch's status, the batch in
+ * text, the open issues no batch holds, each batch's status, the batch in
  * hand and its `[Batch N/M • <name> • <status>]` line, the one heal every written plan has been
  * through (its fields, issues, names, ids and order), the journal's events and the plan after them,
  * the plan after a catch-up from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, the
@@ -135,17 +135,9 @@ export function planHealed(plan, newId) {
 export const batchIndexOf = (plan, issue) => plan.batches.findIndex((batch) => batch.issues.some((held) => sameIssue(held, issue)));
 
 /**
- * The open-issues file of a repo root: the feed's last list of its open issues
- * at `status:inbox` and `status:specced`, `[{ repo, number }]`.
- * @param {string} root the repo root
- * @returns {string}
- */
-export const openIssuesPath = (root) => `${root}/${STATE_DIR}/open-issues.json`;
-
-/**
  * The open issues no batch of the plan holds (batchIndexOf).
  * @param {{batches: object[]}} plan
- * @param {Array<{repo: string, number: number}>} open the open-issues file's list
+ * @param {Array<{repo: string, number: number}>} open the open issues gh listed
  * @returns {number}
  */
 export const unbatchedCount = (plan, open) => open.filter((issue) => batchIndexOf(plan, issue) === -1).length;

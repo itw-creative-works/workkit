@@ -1,5 +1,5 @@
-// Tests for manager:spawn-guard's logic, spawnGuardWarning(config, subagentType, givenModel, parentModel) in
-// hooks/mods/spawn-guard.js: the warn-only companion to the resolver. Both rules, both class spellings, and the
+// Tests for manager:spawn-guard's logic, spawnGuardWarning(config, subagentType, givenModel, parentModel, prompt) in
+// hooks/mods/spawn-guard.js: the warn-only companion to the resolver. The three rules, both class spellings, and the
 // silence everywhere else. The warning's delivery, the never-a-decision invariant and the ladder read are
 // test/mods/pre-tool-use.test.ts.
 
@@ -13,7 +13,9 @@ const ladder = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'hook
 const MODELS = { fable: 'claude-fable-5[1m]', opus: 'claude-opus-4-7', sonnet: 'claude-sonnet-4-5' };
 
 const config = (user) => mods('manager').managerConfig(ladder, mergedSettings({ user }));
-const warn = (type, given, parent = MODELS.opus, cfg = config()) => textOf(mods('spawn-guard').spawnGuardWarning(cfg, type, given, parent));
+const ISSUE_PROMPT = 'Brief: /tmp/brief.md. Build #669.';
+const warn = (type, given, parent = MODELS.opus, cfg = config(), prompt = ISSUE_PROMPT) => textOf(mods('spawn-guard').spawnGuardWarning(cfg, type, given, parent, prompt));
+const promptWarn = (type, prompt) => warn(type, undefined, MODELS.opus, config(), prompt);
 
 describe('manager-spawn-guard: rule 1, a hand-passed model on a class spawn', () => {
   for (const cls of ['scout', 'worker', 'verifier', 'advisor']) {
@@ -49,6 +51,40 @@ describe('manager-spawn-guard: rule 2, the advisor in a frontier session', () =>
     assert.ok(msg.includes('redundant'), msg);
     assert.strictEqual(msg.split('manager:spawn-guard').length, 2, 'the prefix appears once');
   });
+});
+
+describe('manager-spawn-guard: rule 3, a worker spawn names its issue', () => {
+  test('a worker prompt naming #669 is silent', () => {
+    assert.strictEqual(promptWarn('workkit:worker', 'Brief: /tmp/b.md. Build #669.'), '', 'silent');
+  });
+  for (const named of ['Build workkit#669.', 'Build acme/widgets#12.', 'Fix [workkit#669](https://example.com).']) {
+    test(`a worker prompt naming its issue as "${named}" is silent`, () => {
+      assert.strictEqual(promptWarn('workkit:worker', `Brief: /tmp/b.md. ${named}`), '', 'silent');
+    });
+  }
+  test("an HTML entity's &# is no issue reference: it warns", () => {
+    assert.ok(promptWarn('worker', 'Brief: /tmp/b.md. It&#39;s small.').includes('names no issue'), 'warns');
+  });
+  test('a worker prompt naming a GitHub issue URL is silent', () => {
+    assert.strictEqual(promptWarn('worker', 'Brief: /tmp/b.md for https://github.com/acme/widgets/issues/12'), '', 'silent');
+  });
+  test('a worker prompt carrying a No issue: line is silent', () => {
+    assert.strictEqual(promptWarn('workkit:worker', 'Brief: /tmp/b.md.\nNo issue: the owner said "fix in place".'), '', 'silent');
+  });
+  test('a worker prompt with neither warns, naming the issue and the No issue: line', () => {
+    const msg = promptWarn('workkit:worker', 'Brief: /tmp/b.md. The issue is not filed yet.');
+    assert.ok(msg.startsWith('manager:spawn-guard: '), msg);
+    assert.ok(msg.includes('names no issue'), msg);
+    assert.ok(msg.includes('No issue:'), msg);
+  });
+  test('a number with no # before it is no issue reference: it warns', () => {
+    assert.ok(promptWarn('worker', 'Run the 3 suites.').includes('names no issue'), 'warns');
+  });
+  for (const type of ['workkit:scout', 'workkit:verifier', 'workkit:advisor', 'Explore']) {
+    test(`a ${type} prompt with neither is silent`, () => {
+      assert.strictEqual(promptWarn(type, 'Find where the cache is written.'), '', 'silent');
+    });
+  }
 });
 
 describe('manager-spawn-guard: silence everywhere else', () => {

@@ -21,15 +21,18 @@ export const isOwnerOrigin = (origin) => origin === undefined || OWNER_KINDS.inc
 const TAG = /^\s*<[A-Za-z][A-Za-z0-9_.:-]*>/;
 const PASTE = /^\s*<pasted_content/;
 const FRAME = /\[SYSTEM NOTIFICATION - NOT USER INPUT\]|Another Claude session sent a message|<agent-message |\[Subagent hand-back\]|(?:^|\n)[ \t\r]*The \S+ plugin sent a message:[ \t\r]*(?:\n|$)/;
+// Claude Code's note after the owner allows a command auto mode blocked, quoting the command; its origin is
+// `auto-continuation`, one of OWNER_KINDS, so only its opening tells it.
+const GRANT = /^\s*Permission granted for (?:this|these) exact /;
 
 /**
  * Whether Claude Code delivered the prompt (a task notification, a subagent
  * hand-back, an agent message, a plugin's prompt framed by a line of its own,
- * `The <name> plugin sent a message:`) rather than the owner typing it.
+ * `The <name> plugin sent a message:`, a blocked command's permission grant) rather than the owner typing it.
  * @param {string} text the prompt
  * @returns {boolean}
  */
 export function isSystemPrompt(text) {
   const prompt = String(text ?? '');
-  return FRAME.test(prompt) || (TAG.test(prompt) && !PASTE.test(prompt));
+  return FRAME.test(prompt) || GRANT.test(prompt) || (TAG.test(prompt) && !PASTE.test(prompt));
 }

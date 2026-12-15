@@ -47,8 +47,8 @@ export async function inboxGuard(facts) {
 }
 
 /**
- * The open inbox count `gh issue list --json number` printed; 0 for anything
- * that is not a list.
+ * The open inbox count the `status:inbox` issue list printed (`stageList`); 0 for
+ * anything that is not a list.
  * @param {string} stdout what gh printed
  * @returns {number}
  */

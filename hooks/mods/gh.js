@@ -1,6 +1,6 @@
 /**
  * hooks/mods/gh.js: the gh reads the guards make, each spelled once: an
- * issue's JSON view's argv, the open issues at a status: label and the repos some
+ * issue's JSON view's argv, the open issues at a status: label or all of them, and the repos some
  * graphql Repository node ids are, and the texts a gh guard answers with around them, the cause a
  * failed or empty read names among them (ghSaid, readWhy, boundedGh, the engine's too). Plain
  * functions over the `run` a gatherer hands them; the answers' readers are
@@ -110,15 +110,16 @@ const repoArgs = (repo) => (repo ? ['--repo', repo] : []);
 export const issueViewArgv = (n, fields, repo = '') => ['gh', 'issue', 'view', String(n), ...repoArgs(repo), '--json', fields];
 
 /**
- * `gh issue list [--repo <repo>] --state open --label <stage>`, every one up
- * to gh's 1000 with its labels, the list `issuesAt` reads.
+ * `gh issue list [--repo <repo>] --state open [--label <stage>]`, every one up
+ * to gh's 1000 with its labels, the list `issuesAt` reads; no stage lists every open issue in one call.
  * @param {function} run runs `(argv, init)`, resolving `{ exitCode, stdout, stderr }`
- * @param {string} stage the status: label (`status:qa`)
- * @param {{repo?: string, cwd?: string}} [init] the repo it names ('' for the folder's), and the run's options
+ * @param {string|null} stage the status: label (`status:qa`), or null for every open issue
+ * @param {{repo?: string, cwd?: string, timeoutMs?: number}} [init] the repo it names ('' for the folder's), and the run's options
  * @returns {Promise<{text: string|null, why: string}>} gh's JSON text; null when gh could not answer, `why` its cause
  */
 export async function stageList(run, stage, { repo = '', ...init } = {}) {
-  return answerOf(await run(['gh', 'issue', 'list', ...repoArgs(repo), '--state', 'open', '--label', stage, '--limit', '1000', '--json', 'number,labels'], init));
+  const label = stage === null ? [] : ['--label', stage];
+  return answerOf(await run(['gh', 'issue', 'list', ...repoArgs(repo), '--state', 'open', ...label, '--limit', '1000', '--json', 'number,labels'], init));
 }
 
 /**

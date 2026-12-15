@@ -267,6 +267,14 @@ describe('issue-guard: public GitHub names', () => {
     await passes(['issue', 'comment', '1', '-Ritw-creative-works/workkit', '--body', 'x'], { envFiles: ORG_ENV });
   });
 
+  test('an owner/name#N issue reference naming the org, from another origin: the write passes', async () => {
+    await passes(['issue', 'comment', '1', '--body', 'comes later with itw-creative-works/workkit#590.'], { envFiles: ORG_ENV, slug: 'alice/dotfiles' });
+  });
+
+  test('the org beside a slash with no issue number, from another origin: refused naming ORG', async () => {
+    await blocks(['issue', 'comment', '1', '--body', 'see itw-creative-works/workkit today'], ENV_VALUE('ORG'), { envFiles: ORG_ENV, slug: 'alice/dotfiles' });
+  });
+
   test('a github.com name segment ending in one punctuation character: the write passes', async () => {
     await passes(['issue', 'comment', '1', '--body', 'see (https://github.com/alice/itw-creative-works)'], { envFiles: ORG_ENV });
   });
