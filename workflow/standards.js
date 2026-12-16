@@ -64,7 +64,6 @@ const heal = async (run) => {
   const { registerInRoster, reportUserSettings, removeSettingsTemps } = require('./standards/state');
   const { ensureWorkflowIgnored, ensureGitignoreBasics, ensureLocalFile } = require('./standards/gitignore');
   const { ensureGitHooks } = require('./standards/githooks');
-  const { SESSION_FILE } = require('../hooks/mods/settings.js');
   const { ensureIssueForms } = require('./standards/templates');
   const { ensureCiWorkflow } = require('./standards/checks');
   const {
@@ -82,7 +81,6 @@ const heal = async (run) => {
     ensureGitignoreBasics,
     ensureGitHooks,
     (each) => ensureLocalFile(each, 'capture.md'),
-    (each) => ensureLocalFile(each, 'session.md', SESSION_FILE),
     ensureIssueForms,
     ensureCiWorkflow,
     ensureBranchProtection,

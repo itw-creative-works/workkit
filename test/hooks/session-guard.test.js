@@ -12,7 +12,7 @@ const { ioIn } = require('../../workflow/lib/io');
 const { nodeHomeEnv } = require('../lib/platform');
 const { mkRosterHome } = require('../lib/roster');
 
-const SESSION = `/w/repo/${W}/state/session.md`;
+const SESSION = `/w/repo/${W}/state/harness/session.md`;
 const verdict = (text, file = SESSION) => textOf(mods('session-guard').sessionGuardVerdict(file, text));
 
 /** The template's shape, with `bullets` as its Active entries. */
@@ -28,7 +28,7 @@ describe('session-guard: the line cap', () => {
   });
 
   test('a C:\\ spelled session.md gets the verdict the / spelling gets', () => {
-    const file = `C:\\Users\\ian\\repo\\${W}\\state\\session.md`;
+    const file = `C:\\Users\\ian\\repo\\${W}\\state\\harness\\session.md`;
     // The bounce names the file, so the two are compared with that name taken out.
     const unnamed = (out) => out.replace(/^session-guard: \S+/, 'session-guard: <file>');
     assert.strictEqual(unnamed(verdict(doc(notes(45)), file)), unnamed(verdict(doc(notes(45)))), 'over the cap, the same bounce');
@@ -75,12 +75,12 @@ describe('session-guard: the bullet cap', () => {
 });
 
 describe('session-guard: scope', () => {
-  test('another file in .workkit/state is ignored, however long', () => {
-    assert.strictEqual(verdict(doc(notes(60)), `/w/repo/${W}/state/notes.md`), '', 'only session.md');
+  test('another file in a work folder is ignored, however long', () => {
+    assert.strictEqual(verdict(doc(notes(60)), `/w/repo/${W}/state/harness/notes.md`), '', 'only session.md');
   });
 
-  test('a session.md outside .workkit/state is ignored, however long', () => {
-    assert.strictEqual(verdict(doc(notes(60)), '/w/repo/docs/session.md'), '', 'only the state folder');
+  test('a session.md outside a work folder is ignored, however long', () => {
+    assert.strictEqual(verdict(doc(notes(60)), '/w/repo/docs/session.md'), '', 'only a work folder');
   });
 
   // docs:session warns past the same bar from the same constants: the scaffolding
@@ -102,9 +102,9 @@ describe('session-guard: scope', () => {
   });
 });
 
-const SESSION_LINE = 'session-guard: .workkit/state/session.md holds this session only. A line for this repo in every session goes in its AGENTS.md or docs/<topic>.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.';
-const DOCS_LINE = 'session-guard: docs/x.md holds this repo, in every session. A line for this session only goes in .workkit/state/session.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.';
-const GLOBAL_LINE = 'session-guard: ~/.claude/AGENTS.md holds every repo of this user. A line for this session only goes in .workkit/state/session.md; a line for this repo alone goes in its AGENTS.md or docs/<topic>.md.';
+const SESSION_LINE = 'session-guard: .workkit/state/<work>/session.md holds this piece of work only. A line for this repo in every chat goes in its AGENTS.md or docs/<topic>.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.';
+const DOCS_LINE = 'session-guard: docs/x.md holds this repo, in every chat. A line for this piece of work only goes in .workkit/state/<work>/session.md; a line for every repo of this user goes in ~/.claude/AGENTS.md.';
+const GLOBAL_LINE = 'session-guard: ~/.claude/AGENTS.md holds every repo of this user. A line for this piece of work only goes in .workkit/state/<work>/session.md; a line for this repo alone goes in its AGENTS.md or docs/<topic>.md.';
 const KIT_SENTENCE = 'A change to workkit itself goes on a workkit issue (itw-creative-works/workkit).';
 
 /**
@@ -125,7 +125,7 @@ const machine = (clones) => {
 
 /** The reminder for each of the three homes on machine `m`, in the order session, repo docs, global. */
 const reminders = (m) => Promise.all([
-  [path.join(m.repo, W, 'state', 'session.md'), `${W}/state/session.md`],
+  [path.join(m.repo, W, 'state', 'harness', 'session.md'), `${W}/state/harness/session.md`],
   [path.join(m.repo, 'docs', 'x.md'), 'docs/x.md'],
   [path.join(m.home, '.claude', 'AGENTS.md'), null],
 ].map(([file, rel]) => mods('session-guard').homeReminder(file, rel, m.env, m.io)));

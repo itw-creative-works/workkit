@@ -5,7 +5,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, REPO, SID } from '../lib/mod-world.ts'
 
-// A plugin beside the kit: its session start answers what $.workkit.batchHomePath answered, without
+// A plugin beside the kit: its session start answers what $.workkit.workMarkerPath answered, without
 // passing on, so the kit's own session start never runs. Each consumer spells its call in full, its
 // env included, since the engine runs a plugin from its own text and refuses $.workkit used as a value.
 const CONSUMER = {
@@ -14,7 +14,7 @@ const CONSUMER = {
   register(on: any) {
     on('classic.SessionStart', async ($: any) => {
       const place = { sessionId: 'sess-wire', env: { HOME: '/home/tester' }, platform: 'linux' }
-      return { additionalContext: [await $.workkit.batchHomePath(place)] }
+      return { additionalContext: [await $.workkit.workMarkerPath(place)] }
     })
   },
 }
@@ -26,7 +26,7 @@ const MOVED_CONSUMER = {
   register(on: any) {
     on('classic.SessionStart', async ($: any) => {
       const place = { sessionId: 'sess-wire', env: { HOME: '/home/tester', WORKKIT_USER_DIR: '/w/moved' }, platform: 'linux' }
-      return { additionalContext: [await $.workkit.batchHomePath(place)] }
+      return { additionalContext: [await $.workkit.workMarkerPath(place)] }
     })
   },
 }
@@ -38,21 +38,21 @@ const RETIRED_CONSUMER = {
   register(on: any) {
     on('classic.SessionStart', async ($: any) => {
       const place = { sessionId: 'sess-wire', env: { HOME: '/home/tester', WORKFLOW_HOME: '/w/moved' }, platform: 'linux' }
-      return { additionalContext: [await $.workkit.batchHomePath(place)] }
+      return { additionalContext: [await $.workkit.workMarkerPath(place)] }
     })
   },
 }
 
-// The same plugin answering what $.workkit.sessionFile answered.
+// The same plugin answering what $.workkit.sessionFile answered for a work folder.
 const SESSION_READER = {
   name: 'consumer',
   tier: 'prepend' as const,
   register(on: any) {
-    on('classic.SessionStart', async ($: any) => ({ additionalContext: [await $.workkit.sessionFile()] }))
+    on('classic.SessionStart', async ($: any) => ({ additionalContext: [await $.workkit.sessionFile({ folder: '/r/.workkit/state/harness' })] }))
   },
 }
 
-const BATCH_HOME = '/home/tester/.workkit/markers/claude-batch-home/sess_wire'
+const WORK_MARKER = '/home/tester/.workkit/markers/claude-work/sess_wire'
 
 const start = ($: any) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO })
 
@@ -63,28 +63,28 @@ const answers = async ($: any, want: string) => {
 }
 
 describe('engine.create: the $.workkit noun', () => {
-  test('$.workkit is on a consumer\'s $, and batchHomePath answers the batch home across the engine as plain data', { plugins: [CONSUMER] }, async ($, on) => {
+  test('$.workkit is on a consumer\'s $, and workMarkerPath answers the session\'s work marker across the engine as plain data', { plugins: [CONSUMER] }, async ($, on) => {
     mkWorld(on)
-    await answers($, BATCH_HOME)
+    await answers($, WORK_MARKER)
   })
 
   test('given WORKKIT_HOOKS_OFF=1, $.workkit is still on $', { plugins: [CONSUMER] }, async ($, on) => {
     mkWorld(on, { env: { WORKKIT_HOOKS_OFF: '1' } })
-    await answers($, BATCH_HOME)
+    await answers($, WORK_MARKER)
   })
 
   test('given WORKKIT_USER_DIR in the env handed over, the marker path is under it', { plugins: [MOVED_CONSUMER] }, async ($, on) => {
     mkWorld(on)
-    await answers($, '/w/moved/markers/claude-batch-home/sess_wire')
+    await answers($, '/w/moved/markers/claude-work/sess_wire')
   })
 
   test('given the retired WORKFLOW_HOME in the env handed over, the marker path stays under HOME', { plugins: [RETIRED_CONSUMER] }, async ($, on) => {
     mkWorld(on)
-    await answers($, BATCH_HOME)
+    await answers($, WORK_MARKER)
   })
 
-  test('sessionFile answers the session file\'s path from the repo root', { plugins: [SESSION_READER] }, async ($, on) => {
+  test('sessionFile answers a work folder\'s session.md', { plugins: [SESSION_READER] }, async ($, on) => {
     mkWorld(on)
-    await answers($, '.workkit/state/session.md')
+    await answers($, '/r/.workkit/state/harness/session.md')
   })
 })

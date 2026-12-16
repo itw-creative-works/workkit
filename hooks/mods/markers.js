@@ -1,6 +1,6 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review,
- * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the batch home, the batch list and the crew record among them), the owner passes (findings and ship), their session read and their one writer, their owner message's stamp, an owner prompt's edits of both, a hook's marker write that says its failure, the gh shim's journals
+ * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the work marker, the batch list and the crew record among them), the owner passes (findings and ship), their session read and their one writer, their owner message's stamp, an owner prompt's edits of both, a hook's marker write that says its failure, the gh shim's journals
  * and the read of what a call changed in them, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
@@ -10,7 +10,7 @@
  */
 
 import { userDirOf } from './log.js';
-import { PASSES, nextStamp, passText } from './owner-pass.js';
+import { PASSES, grantText, nextStamp, passText } from './owner-pass.js';
 
 /**
  * The SHA-1 of a text, as lowercase hex: the one digest every marker and cache
@@ -159,7 +159,7 @@ export async function markerPath(dir, anchor, home) {
  * The marker file `<home>/markers/<dir>` holds for a session, keyed by the id
  * itself (sessionKey), not a digest, so a harness finds it by name: the one
  * builder every session-keyed marker goes through.
- * @param {string} dir the marker folder's name (`claude-batch-home`)
+ * @param {string} dir the marker folder's name (`claude-work`)
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
@@ -184,14 +184,24 @@ export const triageMarkerPath = (anchor, home) => markerPath('claude-triage-mark
 /** The triage marker's age in seconds up to which a triage run is going. */
 export const TRIAGE_MAX_AGE_S = 1800;
 
+// The work markers' folder name, under the markers folder.
+const WORK_MARKER_DIR = 'claude-work';
+
 /**
- * The marker holding the repo root of a session's project root, one line:
- * where `workkit batch` finds the session's plan (sessionMarkerPath).
+ * The folder every work marker lives in, one file per session (workMarkerPath).
+ * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @returns {string}
+ */
+export const workMarkerDir = (home) => `${markersDir(home)}/${WORK_MARKER_DIR}`;
+
+/**
+ * The work marker of a session (sessionMarkerPath): one JSON line naming the work folder the chat
+ * holds or held (workMarkerText in work.js), where every hook and `workkit batch` find its folder.
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
  */
-export const batchHomePath = (sessionId, home) => sessionMarkerPath('claude-batch-home', sessionId, home);
+export const workMarkerPath = (sessionId, home) => sessionMarkerPath(WORK_MARKER_DIR, sessionId, home);
 
 /**
  * The marker holding a session's batch list, the batches its last `workkit batch show` printed
@@ -225,13 +235,13 @@ export const crewRecordDir = (home) => `${markersDir(home)}/${CREW_RECORD_DIR}`;
 export const crewRecordPath = (sessionId, home) => sessionMarkerPath(CREW_RECORD_DIR, sessionId, home);
 
 /**
- * The refresh marker of a batch plan's repo root (markerPath): the time in
+ * The refresh marker of a batch plan's work folder (markerPath): the time in
  * milliseconds the workflow:batch hook last started the feed program's `start` for it.
- * @param {string} root the plan's repo root
+ * @param {string} folder the plan's work folder
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {Promise<string>}
  */
-export const batchFreshPath = (root, home) => markerPath('claude-batch-fresh', root, home);
+export const batchFreshPath = (folder, home) => markerPath('claude-batch-fresh', folder, home);
 
 /**
  * The change tracker's marker of a repo root (markerPath): the fingerprint of
@@ -312,17 +322,21 @@ const passEdit = (pass, edit) => (PASSES[pass].keepsEmpty ? edit : (held) => {
 
 /**
  * The edits an owner prompt makes, in order: the stamp one message on (nextStamp), then each pass of
- * PASSES its passText text as passEdit hands it on, null for no file there. The pass program
- * (workflow/identity/pass-write.js) runs each under its file's lock.
+ * PASSES its passText text as passEdit hands it on, null for no file there. A blocked command's grant
+ * note (`said.outcome` `grant`, grantRead in triggers.js) is no owner message: its one edit is the ship
+ * pass's grantText, no stamp and no other pass. The pass program (workflow/identity/pass-write.js) runs each under its file's lock.
  * @param {string} session the session id
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @param {object} said wordsIn's read of the prompt (triggers.js), `repos` the granted slugs
+ * @param {object} said wordsIn's read of the prompt (triggers.js), `repos` the granted slugs, or grantRead's
  * @returns {Array<{path: string, edit: (held: string|null) => string|null}>}
  */
-export const promptEdits = (session, home, said) => [
-  { path: passStampPath(session, home), edit: nextStamp },
-  ...Object.keys(PASSES).map((pass) => ({ path: passPath(pass, session, home), edit: passEdit(pass, (held) => passText(pass, held, said)) })),
-];
+export const promptEdits = (session, home, said) => {
+  if (said.outcome === 'grant') return [{ path: passPath('ship', session, home), edit: (held) => grantText(held, said) }];
+  return [
+    { path: passStampPath(session, home), edit: nextStamp },
+    ...Object.keys(PASSES).map((pass) => ({ path: passPath(pass, session, home), edit: passEdit(pass, (held) => passText(pass, held, said)) })),
+  ];
+};
 
 /**
  * The one writer a guard, the ship program and the ask change a session's pass through: the facts'
@@ -501,6 +515,13 @@ export const onIssue = (line) => line.verb === 'issue' || line.verb === 'api';
 export function sessionKey(sessionId) {
   return String(sessionId).replace(/[^a-zA-Z0-9]/g, '_');
 }
+
+/**
+ * Whether a file name is a session key (sessionKey), so a temp file a write leaves beside a marker is none.
+ * @param {string} name the file name
+ * @returns {boolean}
+ */
+export const isSessionKey = (name) => /^[a-zA-Z0-9_]+$/.test(name);
 
 /**
  * A file's age in whole seconds; an unreadable file reads as made at the

@@ -1,17 +1,27 @@
 /**
  * workflow/lib/temp.js: a write's temp file, `<file>.tmp.<pid>` beside the file
- * it becomes, the one home of that form, and the ones a killed write left. CJS,
- * requiring only lib/regex.js, lib/run.js and lib/proc-state.js, so lib/link.js and lib/write.js share it.
+ * it becomes, the one home of that form, and the ones a killed write left. CJS, requiring only lib/run.js,
+ * lib/proc-state.js and lib/read.js, so lib/link.js and lib/write.js share it.
  * Usage: const { tempOf, leftTemps } = require('../lib/temp');
  */
 
-const fs = require('fs');
 const path = require('path');
-const { escapeRegex } = require('./regex');
 const { spawnSync } = require('./run');
+const { namesIn } = require('./read');
 const { pidAlive } = require('./proc-state');
 
+// What a whole write's temp file puts between the file's name and the writing process's pid. Twin of
+// hooks/mods/text.js's, with isTempName below: a copy of workflow/ alone loads this file, so change both together.
 const TEMP_INFIX = '.tmp.';
+
+/**
+ * Whether a name is a write's temp file of the file named <base>, `<base>` TEMP_INFIX `<digits>`: the one judge
+ * leftTemps and a work folder's emptiness (folderEmpty in hooks/mods/work.js) share.
+ * @param {string} name a name in the folder
+ * @param {string} base the file's own name
+ * @returns {boolean}
+ */
+const isTempName = (name, base) => name.startsWith(`${base}${TEMP_INFIX}`) && /^\d+$/.test(name.slice(base.length + TEMP_INFIX.length));
 
 /**
  * This process's temp file for a write of `file`.
@@ -25,23 +35,14 @@ const tempOf = (file) => `${file}${TEMP_INFIX}${process.pid}`;
  * `<name>.tmp.<digits>` whose process is gone (`pidAlive` in lib/proc-state.js).
  * One whose process still runs is a write in flight, so it is never among them.
  * @param {string} file
- * @returns {string[]} their paths, in name order; none when the folder is missing or not a folder
+ * @returns {string[]} their paths, in name order; none when the folder is missing or not a folder (namesIn)
  * @throws {Error} the folder's read error, any other
  */
 const leftTemps = (file) => {
   const dir = path.dirname(file);
-  const form = new RegExp(`^${escapeRegex(`${path.basename(file)}${TEMP_INFIX}`)}(\\d+)$`);
-  let names;
-  try {
-    names = fs.readdirSync(dir);
-  } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return [];
-    throw err;
-  }
-  return names.filter((name) => {
-    const digits = form.exec(name)?.[1];
-    return digits !== undefined && !pidAlive(digits, spawnSync);
-  }).sort().map((name) => path.join(dir, name));
+  const base = path.basename(file);
+  return namesIn(dir).filter((name) => isTempName(name, base) && !pidAlive(name.slice(base.length + TEMP_INFIX.length), spawnSync))
+    .map((name) => path.join(dir, name));
 };
 
-module.exports = { tempOf, leftTemps };
+module.exports = { TEMP_INFIX, isTempName, tempOf, leftTemps };

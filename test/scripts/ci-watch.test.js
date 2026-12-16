@@ -11,7 +11,7 @@ const {
   describe, test, mkTmp, alive, pidIn, start, endTree, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, BASH, NODE_DIR, NO_RC, shellPath, gitPath, homeEnv, stubToolJs, systemPathWith, spawnSync,
+  IS_WINDOWS, BASH, NODE_DIR, NO_RC, shellPath, gitPath, homeEnv, stubToolJs, systemPathWith, skipWithoutModes, spawnSync,
 } = require('../lib/platform');
 const { recordArgvJs, readArgv, isCall, eqArgv, fmtCalls } = require('../lib/argv-log');
 const { ciLockPath, suiteLogPath } = require('../lib/suite-record');
@@ -439,6 +439,22 @@ describe('ship watch: no run', () => {
     const r = runWatch(w, SHA);
     assert.strictEqual(r.code, 0, `exit 0 (stderr: ${r.err})`);
     assert.strictEqual(answered(r), 'ci-watch: no CI configured for push\n', 'the one quiet line');
+    cleanup(w.dir);
+  });
+
+  test('a workflows folder that cannot be read: the watch fails loudly, never no CI configured', {
+    skip: skipWithoutModes('a folder without read permission still lists'),
+  }, () => {
+    const w = makeWorld({ empty: 99, workflows: { 'ci.yml': 'name: CI\non: push\njobs: {}\n' } });
+    const wf = path.join(w.repo, '.github', 'workflows');
+    fs.chmodSync(wf, 0o000);
+    try {
+      const r = runWatch(w, SHA);
+      assert.notStrictEqual(r.code, 0, `a non-zero exit (stdout: ${r.out})`);
+      assert.ok(!`${r.out}${r.err}`.includes('no CI configured'), `no quiet line, got: ${r.out}${r.err}`);
+    } finally {
+      fs.chmodSync(wf, 0o755);
+    }
     cleanup(w.dir);
   });
 

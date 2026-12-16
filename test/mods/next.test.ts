@@ -5,8 +5,8 @@
 // and a stop already continued add nothing. The gatherers on their own: test/hooks/next.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, managerStop, kitLogs, feedRequests, planBatch, planIssue, REPO, SID, OPTED_OUT } from '../lib/mod-world.ts'
-import { planFile } from '../lib/mod-batch.ts'
+import { mkWorld, managerStop, kitLogs, feedRequests, planBatch, planIssue, REPO, SID, OPTED_IN, OPTED_OUT } from '../lib/mod-world.ts'
+import { planFile, workFolder } from '../lib/mod-batch.ts'
 
 // The two programs a prompt starts, each by its folder and name.
 const FEED = 'batch/feed.js'
@@ -19,7 +19,7 @@ const PRINTS = { stdout: `${LINE}\n` }
 const REPLY = 'Parked #12 at qa; the verifier runs next.'
 // A plan whose building batch's line the reply lacks, so the stop holds workflow:batch's note.
 const UNLINED = planFile(REPO, planBatch('batch names and ids', 'building', planIssue(12)))
-const NOTE = "workflow:batch: the reply did not hold [Batch 1/1 • batch names and ids • building], the plan's line at this stop."
+const NOTE = "workflow:batch: the reply did not hold **[harness • Batch 1/1 • batch names and ids • `building`]**, the plan's line at this stop."
 
 const prompt = ($: any) => $.classic.UserPromptSubmit({ prompt: 'what is left', session_id: SID, cwd: REPO } as any)
 const contexts = (r: any): string[] => (Array.isArray(r?.additionalContext) ? r.additionalContext : [])
@@ -36,7 +36,7 @@ describe('workflow:next: a pending step', () => {
     const w = mkWorld(on, { next: PRINTS, files: UNLINED })
     await prompt($)
     const programs = w.calls.map((c: any) => c.argv.find((a: string) => a.endsWith(FEED) || a.endsWith(NEXT))).filter(Boolean)
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
     expect(programs.map((p: string) => p.split('/').slice(-2).join('/'))).toEqual([FEED, NEXT])
   })
 
@@ -53,6 +53,35 @@ describe('workflow:next: a pending step', () => {
     const w = mkWorld(on, { next: { exitCode: 1, stderr: 'next: package.json does not parse as JSON\n' } })
     await managerStop($, w, REPLY)
     expect(nextLogs(w)).toEqual(['workflow:next: the next step was not read (next: package.json does not parse as JSON)'])
+  })
+})
+
+describe('workflow:next: the repo the line is read in', () => {
+  const OTHER = '/w/other'
+  // SID holding other's work folder, whose plan holds one building batch.
+  const THEIRS = planFile(OTHER, planBatch('their batch names', 'building', planIssue(7, 'acme/other')))
+  const nextRuns = (w: any) => w.runs('/workflow/ship/next.js').map((c: any) => ({ cwd: c.init.cwd, folder: c.argv.at(-1) }))
+
+  test('the chat holding other\'s folder, its project a repo that has not opted in: the prompt\'s entry and the stop\'s line, each read in other with its folder', async ($, on) => {
+    const w = mkWorld(on, { next: PRINTS, repos: { [REPO]: null, [OTHER]: OPTED_IN }, files: THEIRS })
+    expect(nextEntries(await prompt($)).map((e) => e.startsWith(ENTRY_HEAD))).toEqual([true])
+    await managerStop($, w, REPLY)
+    expect(nextLogs(w)).toEqual([LINE])
+    expect(nextRuns(w)).toEqual([{ cwd: OTHER, folder: workFolder(OTHER) }, { cwd: OTHER, folder: workFolder(OTHER) }])
+  })
+
+  test('the chat holding other\'s folder, its project an opted-in repo: the line is read in other, never in the project\'s repo', async ($, on) => {
+    const w = mkWorld(on, { next: PRINTS, repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN }, files: THEIRS })
+    await prompt($)
+    await managerStop($, w, REPLY)
+    expect(nextRuns(w).map((r: any) => r.cwd)).toEqual([OTHER, OTHER])
+  })
+
+  test('a chat holding no folder in an opted-in repo: the line is read in the project\'s repo, handed no folder', async ($, on) => {
+    const w = mkWorld(on, { next: PRINTS })
+    await prompt($)
+    await managerStop($, w, REPLY)
+    expect(w.runs('/workflow/ship/next.js').map((c: any) => [c.init.cwd, c.argv.at(-1).endsWith(NEXT)])).toEqual([[REPO, true], [REPO, true]])
   })
 })
 

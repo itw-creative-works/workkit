@@ -115,10 +115,12 @@ describe('workkit batch: a number the session\'s list lacks', () => {
     for (const args of CALLS) refused(world, args, UNLISTED(1), { session: ONE });
   });
 
-  test('a session whose last show was of another repo: the same four are refused', () => {
+  test('a session whose last show was of another repo\'s work folder: the same four are refused', () => {
     const world = mkBatchWorld({ issues: BOARD, plans: { app: THREE, lib: { batches: [batchOf('theirs', 'waiting', issue(5, LIB)), batchOf('also theirs', 'waiting', issue(6, LIB))] } } });
     world.show({ session: ONE });
-    world.show({ session: ONE, cwd: 'lib' });
+    world.hold('lib', ONE);
+    world.show({ session: ONE });
+    world.hold('app', ONE);
     for (const args of CALLS) refused(world, args, UNLISTED(1), { session: ONE });
   });
 
@@ -225,7 +227,7 @@ describe('batch feed: line, the number a batch line printed for another batch', 
   /** The places of `session`'s list by the name their batch had in THREE, null for a blank one. */
   const listed = (world, session = ONE) => JSON.parse(listText(world, session)).batches.map((b) => b && 'abc'[b.issues[0].number - 1]);
   /** The feed told that the line of session one's prompt or stop printed `n` for the batch `id`. */
-  const lineOp = (world, n, id) => ({ op: 'line', home: world.homeOf('app'), session: ONE, n, id });
+  const lineOp = (world, n, id) => ({ op: 'line', folder: world.folderOf('app'), session: ONE, n, id });
   const told = (world, n, id) => {
     const res = world.feed(lineOp(world, n, id));
     assert.strictEqual(res.code, 0, `the feed exits 0 (${said(res)})`);

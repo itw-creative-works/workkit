@@ -76,6 +76,8 @@ claude
    - Your repo can run its own commands before or after any step (`hooks` in its `.workkit/settings.json`, [docs/project-state.md](docs/project-state.md)).
 
 - Ask for more at any time, even mid-build: each ask travels this road on its own, its issues joining a running batch or a later one, each Spec shown to you before it builds.
+- Each piece of work keeps its notes and its batches in its own folder, named in plain words (`harness`), which one chat holds at a time.
+  - Two chats on unrelated work never share them, and a new chat picks up where the last one left off: it takes the one free folder by itself, or asks which work to continue when there are several.
 - Hooks guard each step on their own.
   - For example, no code commits until the full test suite has passed on exactly what is being committed.
 - A repo that has not turned workkit on gets none of its hooks.
@@ -96,7 +98,7 @@ claude
 
 | Part | Count | What it does |
 |---|---|---|
-| [Hooks](docs/hooks.md) | 40 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Twenty-nine run inside Claude Code as one module; eleven guards run in the `gh` shim, the `git` shim and git's own commit and push hooks |
+| [Hooks](docs/hooks.md) | 41 | Run by themselves: at session start, before edits, commits and pushes, and when a reply ends. Thirty run inside Claude Code as one module; eleven guards run in the `gh` shim, the `git` shim and git's own commit and push hooks |
 | [Agents](docs/agents.md) | 5 | The crew your chat delegates to, each briefed from a role template in [`briefs/`](briefs/) |
 | Skills | 9 | Procedures Claude follows when your words match, or when you type `/workkit:<name>` |
 | [Dashboard](tower/README.md) | 7 pages | `workkit tower` opens a local view of every board, the running agents, token spend, and repo health |

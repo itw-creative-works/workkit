@@ -10,12 +10,12 @@
 
 import { planPath } from './batch.js';
 import { userDirOf } from './log.js';
-import { batchHomePath, passPath, sessionKey, shellEnvOf, tempDirOf } from './markers.js';
+import { passPath, sessionKey, shellEnvOf, tempDirOf, workMarkerPath } from './markers.js';
 import { ghCountedHosts, ghHostsPath } from './optin.js';
 import { SHIPPED } from './owner-pass.js';
-import { SESSION_FILE } from './settings.js';
 import { ghDefaultRepo, slugFromGhRepo } from './slug.js';
 import { stagesCall } from './stages.js';
+import { sessionFileOf, workFolderOf } from './work.js';
 
 // The machine folder every session-keyed marker is written under.
 const machineDir = (env, platform) => userDirOf(shellEnvOf(env, platform));
@@ -25,10 +25,11 @@ export const workkit = {
   tempDir: async ({ env, platform }) => tempDirOf(env, platform),
   sessionKey: async ({ sessionId }) => sessionKey(sessionId),
   passPath: async ({ pass, sessionId, env, platform }) => passPath(pass, sessionId, machineDir(env, platform)),
-  batchHomePath: async ({ sessionId, env, platform }) => batchHomePath(sessionId, machineDir(env, platform)),
-  planPath: async ({ root }) => planPath(root),
+  workMarkerPath: async ({ sessionId, env, platform }) => workMarkerPath(sessionId, machineDir(env, platform)),
+  workFolderOf: async ({ text }) => workFolderOf(text),
+  planPath: async ({ folder }) => planPath(folder),
   shippedPrefix: async () => SHIPPED,
-  sessionFile: async () => SESSION_FILE,
+  sessionFile: async ({ folder }) => sessionFileOf(folder),
   ghHostsPath: async ({ env, platform }) => ghHostsPath(env, platform),
   // The caller reads the hosts file at ghHostsPath, GH_HOST and CLAUDE_CODE_REMOTE, so gh's own host rule applies.
   ghRepo: async ({ named, remotes, hostsText, env }) => (named

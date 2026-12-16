@@ -9,25 +9,28 @@
 
 import { closedIssues } from './commit-gate/checks.js';
 import { editPass, heldPass } from './markers.js';
-import { grantFor, openShip, spend } from './owner-pass.js';
+import {
+  grantFor, holds, openShip, spend,
+} from './owner-pass.js';
 import { hasLabel } from './proof.js';
 import { parseJson } from './settings.js';
 
 /**
  * The guard's verdict on one commit or push: null lets it through using
  * nothing up (a cloud session, no pass file or no session id, or `ship`
- * covering the repo); `{ spend: true }` lets it through on its one-time word;
- * `{ grant: true }` lets a commit through on `agent:ok`; else the deny line.
+ * covering the repo, no line of the call's word held); `{ spend: true }` on
+ * its one-time word, `ship: true` beside it where `ship` covers it and the held
+ * word goes too; `{ grant: true }` a commit on `agent:ok`; else the deny line.
  * The caller settles the pass for a spend or a grant (settleShipPass).
  * @param {{kind: 'commit'|'push', held: string|null, root: string, cloud: boolean, agentOk: boolean}} call
  *   `held` the ship pass's text, null for no file or no session id; `root` the
  *   repo root; `agentOk` whether every issue the `Fixes` lines name (at least one) carries `agent:ok`
- * @returns {{deny: string}|{spend: true}|{grant: true}|null}
+ * @returns {{deny: string}|{spend: true, ship?: true}|{grant: true}|null}
  */
 export function shipGuardVerdict({ kind, held, root, cloud, agentOk }) {
   if (cloud || held === null) return null;
   const grant = grantFor(held, kind, root);
-  if (grant === 'ship') return null;
+  if (grant === 'ship') return holds(held, kind) ? { spend: true, ship: true } : null;
   if (grant === kind) return { spend: true };
   if (kind === 'commit' && agentOk) return { grant: true };
   const okLine = kind === 'commit' ? ' A commit whose Fixes lines name only agent:ok issues goes through too.' : '';
@@ -59,20 +62,20 @@ async function merging(run, root) {
 /**
  * The guard's verdict for the hook's session: its ship pass (heldPass, none
  * read without a session id), and a cloud session (CLAUDE_CODE_REMOTE true)
- * not judged. A commit is let through using nothing up while a merge is in
- * progress, so a merging pull finishes; a commit it would deny has its
- * `Fixes` issues asked about `agent:ok`, and one gh cannot answer for keeps
- * the deny, named.
+ * not judged. A commit no `ship` covers is let through using nothing up while
+ * a merge is in progress, so a merging pull finishes; a commit it would deny
+ * has its `Fixes` issues asked about `agent:ok`, and one gh cannot answer for
+ * keeps the deny, named.
  * @param {{env: object, read: function, run: function}} g the judge's facts (facts.js bashFacts)
  * @param {{kind: 'commit'|'push', root: string, message?: string, issueViews?: function}} call
  *   `root` the repo root the judge resolved; `message` and `issueViews(numbers)` (commitFacts in commit-gate.js) for a commit
- * @returns {Promise<{deny: string}|{spend: true}|{grant: true}|null>}
+ * @returns {Promise<{deny: string}|{spend: true, ship?: true}|{grant: true}|null>}
  */
 export async function shipGuardOf(g, { kind, root, message = '', issueViews }) {
   const cloud = g.env.CLAUDE_CODE_REMOTE === 'true';
   const held = await heldPass('ship', g);
   const verdict = shipGuardVerdict({ kind, held, root, cloud, agentOk: false });
-  if (verdict === null || kind !== 'commit') return verdict;
+  if (verdict === null || verdict.ship || kind !== 'commit') return verdict;
   if (await merging(g.run, root)) return null;
   if (!verdict.deny) return verdict;
   const { ok, unread } = await agentOkOf(message, issueViews);
@@ -81,16 +84,15 @@ export async function shipGuardOf(g, { kind, root, message = '', issueViews }) {
 }
 
 /**
- * Writes what a verdict that let the call through owes the session's ship
- * pass, once the call has passed every ruling: a spend removes one line of
- * the call's word (spend), a grant opens the ship (openShip), so the release
- * commit and the pushes of the run pass; any other verdict writes nothing. A
- * spend whose locked edit removed no word lets nothing through.
+ * Writes what a passed call owes the ship pass: a spend removes one line of
+ * its word (spend), a grant opens the ship (openShip); else nothing. A spend
+ * that removed no word, or whose pass cannot be written, is refused, but a
+ * call `ship` covers passes, the latter with a notice (as spendReachPass does).
  * @param {{env: object, editMarker: function}} g the judge's facts (facts.js bashFacts)
  * @param {'commit'|'push'} kind the call
  * @param {string} root the repo root the judge resolved
- * @param {{spend?: true, grant?: true}|null} verdict the guard's verdict (shipGuardOf)
- * @returns {Promise<{deny: string}|null>} the deny, its own line, for a pass not written or a word another call used
+ * @param {{spend?: true, ship?: true, grant?: true}|null} verdict the guard's verdict (shipGuardOf)
+ * @returns {Promise<{deny: string}|{context: string}|null>} the deny, or the notice that the word is still held
  */
 export async function settleShipPass(g, kind, root, verdict) {
   let edit = null;
@@ -98,9 +100,12 @@ export async function settleShipPass(g, kind, root, verdict) {
   if (verdict?.grant) edit = (held) => openShip(held, root);
   if (edit === null) return null;
   const { wrote, failed } = await editPass('ship', g, edit);
+  if (failed !== null && verdict.ship) {
+    return { context: `ship-guard: "ship" covers this ${kind}, but ${failed}, so the "${kind}" grant it would use up is still held.` };
+  }
   if (failed !== null) {
     return { deny: `ship-guard: BLOCKED this ${kind}: it passed every ruling, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the ${kind} again.` };
   }
-  if (wrote || verdict.grant) return null;
+  if (wrote || verdict.grant || verdict.ship) return null;
   return { deny: `ship-guard: BLOCKED this ${kind}: another call used the word "${kind}" first, so no grant is left for this one.\nThe word "${kind}" or "ship" in the owner's own message opens it again, and the word alone on its line always does.` };
 }

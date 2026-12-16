@@ -42,9 +42,9 @@ describe('classic.PostToolUse: the Contract cases', () => {
     expect(r.block).toContain('AGENTS BUDGET')
   })
 
-  test('a Write to .workkit/state/session.md with a 351-character bullet blocks with session-guard text', async ($, on) => {
+  test('a Write to a work folder\'s .workkit/state/harness/session.md with a 351-character bullet blocks with session-guard text', async ($, on) => {
     const bullet = `- ${'x'.repeat(349)}`
-    const file = `${REPO}/.workkit/state/session.md`
+    const file = `${REPO}/.workkit/state/harness/session.md`
     mkWorld(on, { files: { [file]: sessionDoc([bullet]) } })
     const r = await write($, file)
     expect(r.block).toContain('351 chars')
@@ -252,13 +252,13 @@ describe('classic.PostToolUse: test-bar (safety:test-bar suite)', () => {
 
 describe('classic.PostToolUse: session-guard, the reminder on a write to a home', () => {
   // Each home's line opens this way; the whole lines are test/hooks/session-guard.test.js's.
-  const SESSION = 'session-guard: .workkit/state/session.md holds this session only.'
-  const repoDocs = (rel: string) => `session-guard: ${rel} holds this repo, in every session.`
+  const SESSION = 'session-guard: .workkit/state/<work>/session.md holds this piece of work only.'
+  const repoDocs = (rel: string) => `session-guard: ${rel} holds this repo, in every chat.`
   const GLOBAL = 'session-guard: ~/.claude/AGENTS.md holds every repo of this user.'
   const globalFile = `${HOME}/.claude/AGENTS.md`
 
-  test('a Write to session.md inside both caps: nothing blocks, and the context carries the session line', async ($, on) => {
-    const file = `${REPO}/.workkit/state/session.md`
+  test('a Write to a work folder\'s session.md inside both caps: nothing blocks, and the context carries the session line', async ($, on) => {
+    const file = `${REPO}/.workkit/state/harness/session.md`
     mkWorld(on, { files: { [file]: sessionDoc(['- #1: a queued entry.']) } })
     const r = await write($, file)
     expect(r.block).toBeUndefined()

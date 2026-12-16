@@ -10,7 +10,7 @@ const {
   describe, test, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
-  NODE_DIR, SYSTEM_PATH, joinPath, spawnSync,
+  NODE_DIR, SYSTEM_PATH, joinPath, skipWithoutModes, spawnSync,
 } = require('../lib/platform');
 const { fmtCalls, isCall } = require('../lib/argv-log');
 const { mkRepo, commitGh } = require('../lib/git-repo');
@@ -349,6 +349,26 @@ describe('ci-release.js: the workflows a published release would have started', 
     const ran = calls.findIndex((c) => isCall(c, 'workflow', 'run'));
     assert.ok(created >= 0 && ran > created, `the run comes after the create, got: ${fmtCalls(calls)}`);
     assert.ok(all.split('\n').some((l) => l.includes('notify.yml')), `a warning names notify.yml, got: ${all}`);
+  });
+
+  test('a workflows folder that cannot be read: the release is made, no workflow run, and a non-zero exit naming the read error', {
+    skip: skipWithoutModes('a folder without read permission still lists'),
+  }, () => {
+    const { g, before } = mkWorld({ '.github/workflows/pages.yml': PAGES });
+    releaseCommit(g, '1.2.3');
+    const gh = releaseGh(g);
+    const wf = path.join(g.repo, '.github', 'workflows');
+    fs.chmodSync(wf, 0o000);
+    let res;
+    try {
+      res = scan(g, gh, before);
+    } finally {
+      fs.chmodSync(wf, 0o755);
+    }
+    assert.notStrictEqual(res.code, 0, `a non-zero exit, got: ${res.all}`);
+    assert.ok(res.all.includes('EACCES'), `the read error named, got: ${res.all}`);
+    assert.strictEqual(creates(gh).length, 1, `the release is made, got: ${fmtCalls(gh.calls())}`);
+    assert.deepStrictEqual(gh.calls().filter((c) => isCall(c, 'workflow', 'run')), [], 'no workflow run');
   });
 
   test('a re-run after the release was made: v1.2.3 already there, its release commit in the push, the dispatch is tried again', () => {

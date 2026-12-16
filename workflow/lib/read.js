@@ -1,8 +1,9 @@
 /**
  * workflow/lib/read.js: the one read of a file that may not be there, as text
- * (an unreadable one null, or a throw) or as JSON, whether anything is there at all, and the plain files a
- * folder holds, for the kit's Node scripts; every caller keeps its own reaction to null.
- * Usage: const { readOrNull, readIfThere, readJsonOrNull, present, filesUnder } = require('../lib/read');
+ * (an unreadable one null, or a throw) or as JSON, whether anything is there at all, the names a folder
+ * holds and the plain files under it, for the kit's Node scripts; every caller keeps its own reaction to null.
+ * The one listing rule: a folder not there, or no folder, lists nothing; one that cannot be read throws.
+ * Usage: const { readOrNull, readIfThere, readJsonOrNull, present, namesIn, filesUnder } = require('../lib/read');
  */
 
 const fs = require('fs');
@@ -66,37 +67,56 @@ const present = (p) => {
   }
 };
 
+// Whether a read error means the path is not there or is no folder: the one listing rule lists nothing for it, and
+// throws any other.
+const gone = (err) => err.code === 'ENOENT' || err.code === 'ENOTDIR';
+
+// A folder's entries (readdirSync with <options>) under the listing rule (gone).
+const listed = (dir, options) => {
+  try {
+    return fs.readdirSync(dir, options);
+  } catch (err) {
+    if (gone(err)) return [];
+    throw err;
+  }
+};
+
+/**
+ * The names in a folder, sorted, so two reads of one folder compare; none when it is not there or is no folder.
+ * @param {string} dir
+ * @returns {string[]}
+ * @throws {Error} the read error of a folder that cannot be read
+ */
+const namesIn = (dir) => listed(dir).sort();
+
+// A folder's entries with their types (fs.Dirent), in name order, under the listing rule (gone).
+const entriesIn = (dir) => listed(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+
 /**
  * Every plain file under `root`, as `find -type f` lists them: a link is no
  * file, a linked folder is never walked (the root included), and a name
- * `skipName` answers true for is neither listed nor walked into. A folder that
- * cannot be read, the root included, holds nothing.
+ * `skipName` answers true for is neither listed nor walked into. A root that is
+ * not there holds nothing (entriesIn).
  * @param {string} root
  * @param {(name: string) => boolean} [skipName]
  * @returns {string[]} the files' paths, `root` joined in front, in name order
+ * @throws {Error} the read error of a folder under it, the root included, that cannot be read
  */
 const filesUnder = (root, skipName = () => false) => {
-  const walk = (dir) => {
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return [];
-    }
-    return entries.sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((entry) => {
-      if (skipName(entry.name)) return [];
-      const at = path.join(dir, entry.name);
-      if (entry.isDirectory()) return walk(at);
-      return entry.isFile() ? [at] : [];
-    });
-  };
+  const walk = (dir) => entriesIn(dir).flatMap((entry) => {
+    if (skipName(entry.name)) return [];
+    const at = path.join(dir, entry.name);
+    if (entry.isDirectory()) return walk(at);
+    return entry.isFile() ? [at] : [];
+  });
   try {
     return fs.lstatSync(root).isDirectory() ? walk(root) : [];
-  } catch {
-    return [];
+  } catch (err) {
+    if (gone(err)) return [];
+    throw err;
   }
 };
 
 module.exports = {
-  readOrNull, readIfThere, readJsonOrNull, present, filesUnder,
+  readOrNull, readIfThere, readJsonOrNull, present, namesIn, filesUnder,
 };

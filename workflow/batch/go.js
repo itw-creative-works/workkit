@@ -10,13 +10,14 @@
 
 const { sayAs } = require('../lib/say');
 const {
-  verbRoot, planCall, refusedCall, isBatchNumber, shownBatch,
+  planCall, refusedCall, isBatchNumber, shownBatch,
 } = require('./lib');
+const { verbFolder } = require('../work/lib');
 const {
   planStarted, shortForm, unlisted, unspecced,
 } = require('../../hooks/mods/batch.js');
 
-const USAGE = 'usage: workkit batch go <n>...';
+const USAGE = 'usage: workkit batch go <n>... [--work <work>]';
 
 const say = sayAs('batch');
 
@@ -85,19 +86,20 @@ const started = (plan, shown, seen) => {
 };
 
 /**
- * Start the named batches, or say why not (planCall).
- * @param {string[]} argv
+ * Start the named batches of the work folder's plan (verbFolder), or say why not (planCall).
+ * @param {string[]} args
  * @returns {Promise<number>} the exit code
  */
-const main = async (argv) => {
+const main = async (args) => {
+  const at = verbFolder(args, say);
+  if (at === null) return 1;
+  const { folder, argv } = at;
   const numbers = parsed(argv);
   if (numbers === null) {
     say(USAGE);
     return 2;
   }
-  const root = verbRoot(say);
-  if (root === null) return 1;
-  return planCall(root, say, { change: (plan, extra, seen) => started(plan, numbers.map((n) => shownBatch(root, plan, n)), seen) });
+  return planCall(folder, say, { change: (plan, extra, seen) => started(plan, numbers.map((n) => shownBatch(folder, plan, n)), seen) });
 };
 
 if (require.main === module) {

@@ -31,6 +31,15 @@ describe('tower/telemetry: subagent attribution', () => {
     cleanup(w.root);
   });
 
+  test('a session with no subagents folder: no subagents, and the session keeps its own tokens', () => {
+    const w = mkWorld();
+    mkSession(w, { lines: [assistantLine({ id: 'root', input: 30 })] });
+    const [session] = collect(w).sessions;
+    assert.deepStrictEqual(session.subagents, [], 'no folder lists no subagent');
+    assert.strictEqual(session.tokens.total, 30, 'the session itself still read');
+    cleanup(w.root);
+  });
+
   test('the sidecar answers when the parent line is gone, and neither reads unknown', () => {
     const w = mkWorld();
     const transcript = mkSession(w, { lines: [assistantLine({ id: 'root', input: 1 })] });

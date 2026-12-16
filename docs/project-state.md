@@ -25,8 +25,15 @@
   - `settings.json`, the tracked opt-in;
   - `capture.md`, the ONE owner-editable file (§ Capture);
   - `agents/`, the repo's committed add-ons, the owner's: one `<name>.md` per kit agent and nothing else ([`agents.md`](agents.md) § Personal add-ons);
-  - `state/`, everything the agents maintain: `session.md`, the batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), and any scratch an agent makes for one job.
-    - A set-aside folder (a backup, a patch, the scripts that park and restore files) is `.workkit/state/held/<number>/`, the issue number alone.
+  - `state/`, everything the agents maintain:
+    - one work folder per piece of work, `.workkit/state/<work>/`, named in plain English (one to three lowercase words joined by `-`), which exactly one chat holds at a time ([`hooks.md`](hooks.md) § `workflow:work`);
+      - it holds that work's `session.md` (§ Capture), its batch plan `batch.json` (written by `workkit batch` and the program the `workflow:batch` hook runs alone, under one lock), and any file a plugin beside the kit keeps per piece of work;
+      - it also holds any scratch an agent makes for one job of that work, and each set-aside folder (a backup, a patch, the scripts that park and restore files) that work made, `.workkit/state/<work>/aside/<number>/`, the issue number alone; an agent whose chat holds no work folder takes one before it makes either;
+      - a chat finds its folder through its work marker, in whichever repo the folder lives, and releases it when it ends; a hold its chat has not written for a day is released too, that chat gone;
+      - a `/clear` takes back the folder the cleared session named, and a new chat takes over a released folder of its repo by itself, asking the owner when there are several; a released folder holding nothing is deleted;
+      - no `session.md` or `batch.json` sits directly in `state/`;
+    - the ship's progress `ship.json`.
+    - The top of `state/` holds those two kinds alone: the work folders and `ship.json`.
   - `logs/`, the repo's log folder by default. The logs are the kit's own, the owner's and the agents' alike to read and neither's to write:
     - `suite.log`, a root `npm test`'s output;
     - `run.log`, a `workkit supervise` run's;
@@ -76,7 +83,7 @@
     - the shared-tree guard's in the `git` shim, on git's real arguments.
     - All three sit behind one gate, a Claude session in a repo that is a yes (`sessionJudges`: [`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for `safety:reach-guard` the session's own project root too, whatever folder the call runs from.
   - Every Bash call's changed files are checked on disk after it runs.
-  - No guard reads a command's text. The one match left is whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no.
+  - No guard reads a command's text. The hooks read it in two places: whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no, and the git commands a grant note quotes, which open the owner's `commit` or `push` pass ([`hooks.md`](hooks.md) § `safety:owner-pass`).
   - How a hook in the hooks module finds the repo it acts on: [`hooks.md`](hooks.md) § Where every hook stands down.
 
 - **Every heal runs.** Nothing in a repo records which heals it has had.
@@ -169,7 +176,7 @@
 - The user-level `~/.claude/CLAUDE.md` is out of scope: it is no repo file, and Claude Code documents no global `AGENTS.md`, so that pointer stays.
 - `docs:state-check` names the fix at session start; making it stays the agent's.
 
-- A line lives in one of three homes, by how far it reaches: `.workkit/state/session.md` holds this session only; the repo's `AGENTS.md` and its `docs/<topic>.md` hold this repo, in every session; the user's `~/.claude/AGENTS.md` holds every repo of that user.
+- A line lives in one of three homes, by how far it reaches: a work folder's `.workkit/state/<work>/session.md` holds that piece of work only; the repo's `AGENTS.md` and its `docs/<topic>.md` hold this repo, in every chat; the user's `~/.claude/AGENTS.md` holds every repo of that user.
   - Each write to one of them gets `docs:session-guard`'s reminder of what that file holds and where the other two kinds of line go; it never blocks.
 
 - `AGENTS.md` stays ≤250 lines AND carries no line over 400 BYTES.
@@ -489,27 +496,28 @@ flowchart TB
   - Those two are the only comments posted there.
   - A question is answered on the public issue directly, and any other free-form public reply waits for the owner's word.
 
-- **`.workkit/state/session.md`** is the first of the agents' own files: the session's scratchpad.
-  - The standards script creates it from a fixed template and never overwrites it once it has content.
+- **`.workkit/state/<work>/session.md`** is the first of the agents' own files: one piece of work's scratchpad, in its work folder (§ The model).
+  - `workkit work new <work>` creates it from a fixed template with the folder; the standards heal seeds none.
   - Three sections, always the same:
     - `## Active` (the one issue being worked);
     - `## Queue` (what comes next that is not in the batch plan; the plan, `batch.json` beside it, holds the queue of issue batches);
     - `## Notes` (scratch: durable findings are promoted to their issue as a comment before stopping).
-  - One file named for the session, not for a task, so it is found and updated instead of rotting.
+  - One file per piece of work, not per task and not per chat, so it is found and updated instead of rotting, and outlives the chat that wrote it.
 
-- Its one job is keeping the LOCAL AGENT on task across a compaction, a resume, or a restart.
-  - That is why it is READ BACK at every session start: the `docs:session` hook injects it on every source, silent when the file holds only its header.
+- Its one job is keeping the chat that holds the work on task across a compaction, a resume, a restart or a new chat.
+  - That is why it is READ BACK at every session start: the `docs:session` hook injects the file of the folder the chat holds on every source, silent when the file holds only its header.
+  - A chat holding no folder gets the repo's work folders instead, and asks the owner which to continue or what the new work is.
   - It is a queue, not a journal, and not long-term storage.
   - Past 40 content lines the injection says so.
-  - The `docs:session-guard` hook bounces the write itself: the same 40-line bar, plus a 350-character cap per bullet.
+  - The `docs:session-guard` hook bounces the write itself: the same 40-line bar, plus a 350-character cap per bullet, each folder's file on its own.
     - The reason: everything durable belonged on an issue the moment it existed.
-    - A write inside both caps gets its reminder instead: the file holds this session only, and a standing line goes in a repo doc or `~/.claude/AGENTS.md` (§ Repo docs).
+    - A write inside both caps gets its reminder instead: the file holds this piece of work only; a rule for the repo, in every chat, goes in its AGENTS.md or `docs/<topic>.md`, and a rule for every repo in `~/.claude/AGENTS.md` (§ Repo docs).
   - A session.md growing into a board of work items is the failure the bar exists to catch.
 
 - Before a deliberate compaction, the `workkit:checkpoint` skill APPLIES the conversation to the board:
   - every owner verdict, decision and question is enumerated first, then filed or commented onto its issue by the triage table;
   - every stage the owner's words moved is flipped (a spoken "X is done" on a qa item IS the grant to `status:complete`);
-  - `session.md` is trimmed to what is in flight.
+  - the `session.md` of the chat's own work folder is trimmed to what is in flight.
   - So the chat's findings survive on the board instead of in the scrollback.
 
 ## Issue anatomy
@@ -649,7 +657,7 @@ flowchart TB
   - Ask: on a healthy machine, with nobody changing anything, will this happen again?
   - No → one-time. Name the cause in one line of the report, rerun when it clears, and raise nothing.
   - Yes, or it has already happened twice → a finding, handled by the fix-or-file rule above.
-  - Unsure → one bullet under `## Notes` of `.workkit/state/session.md`, and raise nothing.
+  - Unsure → one bullet under `## Notes` of the chat's own `.workkit/state/<work>/session.md`, and raise nothing.
     - The second time it happens makes it a finding.
 
 | One-time, never raised | Recurring, a real finding |
@@ -757,10 +765,10 @@ flowchart TB
     - The `batch` caps (`maxBatches`, `maxSize`, § The model) are a ceiling, never a target: they refuse a plan far past normal work, and no batch is sized to meet them.
   - An issue alone is a batch of one.
   - When a batch starts and grows is the start rule bullet of `agents.md` § Batches.
-  - The batch plan holds them: `.workkit/state/batch.json`, each open issue the owner gave (`status:inbox` through `status:complete`) in build order, each issue by its repo and number.
+  - The batch plan holds them: the work folder's `.workkit/state/<work>/batch.json`, each open issue the owner gave (`status:inbox` through `status:complete`) in build order, each issue by its repo and number, and each issue in one work folder's plan alone.
     - Each batch is `waiting` for the owner's go, `building` or `complete`; a batch whose every issue closed leaves the plan.
     - Each batch carries an id, a uuid code sets; a name of 3 to 5 words saying what it is for; and a description of 5 to 10 words saying what it does. `workkit batch add` and `workkit batch edit` refuse a name or description outside those counts.
-    - `workkit batch` adds to it and changes it, and the `workflow:batch` hook gives its `[Batch N/M • <name> • <status>]` line on every prompt whose repo has a plan (`docs/hooks.md` § `workflow:batch`).
+    - `workkit batch` adds to it and changes it, and the `workflow:batch` hook gives its ``**[<work> • Batch N/M • <name> • `<status>`]**`` line on every prompt whose chat's work folder has a plan (`docs/hooks.md` § `workflow:batch`).
     - The plan holds no batch number: a number is the one this session's last `workkit batch show` printed (`docs/hooks.md` § `workflow:batch`, the session's list).
     - How a batch starts, and when the next one builds: `agents.md` § Batches.
   - What authorizes a build, its one home: the owner's go on the issue's batch, which accepts its Specs (`workkit batch go <n>`).
@@ -1181,7 +1189,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - installs the issue templates;
     - keeps the required-checks CI workflow (`.github/workflows/workkit-checks.yml`, the kit's caller, rewritten whenever it differs: § The system works without the harness);
     - asks GitHub for branch protection on the caller's check, `checks / test` (best effort, quietly skipped where the plan refuses);
-    - seeds `.workkit/capture.md` and `.workkit/state/session.md`;
+    - seeds `.workkit/capture.md` (a work folder's `session.md` is `workkit work new`'s);
     - registers the repo in this machine's roster (`repos` in `~/.workkit/.repos.json`, pruning the entries that went away);
     - keeps `.workkit/` in `.gitignore` (settings.json and the add-ons excepted: the five lines of § The model), along with the basics every repo needs;
       - those are `.DS_Store` and `.env`, appended only when nothing already covers them;
@@ -1197,9 +1205,11 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - It also announces an `AGENTS.md` past either half of its budget (over 250 lines, or any line over 400 bytes).
   - Heal-on-contact, no manual sweeps.
   - Standing rule: every new doctrine gets its detection added here (or to the guard) the same turn it is adopted.
-- **`docs:session`** (SessionStart, every source): injects `.workkit/state/session.md` in a participating repo so a compacted or restarted session reads its own task state first, and says so when the file has grown past the ~40-line light bar. Silent for a header-only or absent file.
+- **`workflow:work`** (SessionStart, UserPromptSubmit, session end): gives each chat one work folder, taken at session start before any other read, said at each prompt while it holds none, released at its end and deleted when empty (`docs/hooks.md` § `workflow:work`).
+- **`docs:session`** (SessionStart, every source): injects the `session.md` of the work folder the chat holds so a compacted, resumed or new chat reads its task state first, and says so when the file has grown past the ~40-line light bar; holding none, it lists the repo's work folders and asks the owner's word.
+  - Its owner line, naming the folder the chat holds or saying it holds none, is always logged; a header-only or absent file injects nothing.
   - It also names each settings value the merge set aside, one `settings: <line>` line each, so the manager tells the owner.
-- **`docs:session-guard`** (PostToolUse): bounces a `.workkit/state/session.md` write that leaves the file over 40 content lines or any bullet over 350 characters: the write-time enforcement of the same bar `docs:session` warns about, with the `workkit:ship` close step (delete the entries a ship completed) as the workflow fix.
+- **`docs:session-guard`** (PostToolUse): bounces a `.workkit/state/<work>/session.md` write that leaves that file over 40 content lines or any bullet over 350 characters: the write-time enforcement of the same bar `docs:session` warns about, with the `workkit:ship` close step (delete the entries a ship completed) as the workflow fix.
   - Every write to one of the three homes (§ Repo docs) that no write check bounces gets its reminder line, what that file holds and where the other two kinds of line go; the reminder never blocks.
 - **`docs:change-tracker`** (after the Bash call that parks, blocks or closes an issue, with uncommitted work): re-injects the three obligations as that call's context, before the final reply: keep the issue true, promote durable findings out of `.workkit/`, doc parity on finalized work.
   - Once per change: it fingerprints the state it nags about and remembers it in the machine's markers folder, one marker per repo root, so the endpoints over an unchanged tree are silent.

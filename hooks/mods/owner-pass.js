@@ -138,6 +138,18 @@ export function passText(pass, held, said) {
 }
 
 /**
+ * The ship pass's text for a blocked command's grant note (grantRead in triggers.js): each word it grants
+ * added once, and not at all where the pass already holds it, so one allowed call stays one grant beside
+ * the owner's own order for it; held lines first, in their order.
+ * @param {string|null} held the ship pass's text, null where there is no file
+ * @param {{counts: object}} said grantRead's read
+ * @returns {string}
+ */
+export function grantText(held, said) {
+  return textOf(PASSES.ship.triggers.filter((word) => said.counts[word] > 0).reduce(withLine, linesOf(held)));
+}
+
+/**
  * The grant in a ship pass that lets a commit or a push in the repo at
  * `root` through: `ship` while it covers that repo (shipCovers), else the
  * call's own word where the pass holds it, else none.

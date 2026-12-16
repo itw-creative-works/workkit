@@ -53,7 +53,7 @@ const refused = async (file, env) => {
 };
 
 /** The refusal of a Write of <file> inside .workkit/agents/ that is no add-on, whole. */
-const addonRefusal = (file) => `workkit-guard: BLOCKED writing ${file}: .workkit/agents/ holds the repo's add-ons alone, one <name>.md per kit agent, and it is committed. Agent scratch goes in .workkit/state/, and a set-aside folder goes in .workkit/state/held/<number>/, the issue number alone.`;
+const addonRefusal = (file) => `workkit-guard: BLOCKED writing ${file}: .workkit/agents/ holds the repo's add-ons alone, one <name>.md per kit agent, and it is committed; agent scratch goes in the work folder the chat holds, .workkit/state/<work>/ (a chat holding none takes one first), and a set-aside folder in .workkit/state/<work>/aside/<number>/, the issue number alone.`;
 
 const passed = async (file, env) => {
   assert.strictEqual(denyOf(await guard(file, env)), null, `passed: ${file}`);
@@ -65,16 +65,16 @@ describe('workkit-guard: a Write in a real repo', () => {
     await refused(`${w.repo}/.workkit/scratch/a/b.md`, w.env);
   });
 
-  test('.workkit/state/held/276/park.sh, .workkit/state/session.md, .workkit/agents/worker.md, .workkit/settings.json and .workkit/logs/new/x.log: passed', async () => {
+  test('.workkit/state/harness/aside/276/park.sh, .workkit/agents/worker.md, .workkit/settings.json and .workkit/logs/new/x.log: passed', async () => {
     const w = mkWorld();
-    for (const rel of ['state/held/276/park.sh', 'state/session.md', 'agents/worker.md', 'settings.json', 'logs/new/x.log']) {
+    for (const rel of ['state/harness/aside/276/park.sh', 'agents/worker.md', 'settings.json', 'logs/new/x.log']) {
       await passed(`${w.repo}/.workkit/${rel}`, w.env);
     }
   });
 
-  test('.workkit/agents/notes.md, session.md, held/276/park.sh and foo.md, no add-on of a kit agent: each refused with the add-on folder refusal', async () => {
+  test('.workkit/agents/notes.md, session.md, aside/276/park.sh and foo.md, no add-on of a kit agent: each refused with the add-on folder refusal', async () => {
     const w = mkWorld();
-    for (const rel of ['notes.md', 'session.md', 'held/276/park.sh', 'foo.md']) {
+    for (const rel of ['notes.md', 'session.md', 'aside/276/park.sh', 'foo.md']) {
       const file = `${w.repo}/.workkit/agents/${rel}`;
       assert.strictEqual(denyOf(await guard(file, w.env)), addonRefusal(file), `${rel}: the refusal, whole`);
     }
@@ -85,16 +85,31 @@ describe('workkit-guard: a Write in a real repo', () => {
     const file = `${w.repo}/.workkit/decisions.md`;
     const deny = denyOf(await guard(file, w.env));
     assert.notStrictEqual(deny, null, 'refused');
-    for (const part of [`BLOCKED writing ${file}: `, 'settings.json, capture.md, agents, state and logs','A log goes in .workkit/logs/; agent scratch goes in .workkit/state/, and a set-aside folder goes in .workkit/state/held/<number>/, the issue number alone.']) {
+    for (const part of [`BLOCKED writing ${file}: `, 'settings.json, capture.md, agents, state and logs','A log goes in .workkit/logs/; agent scratch goes in the work folder the chat holds, .workkit/state/<work>/ (a chat holding none takes one first), and a set-aside folder in .workkit/state/<work>/aside/<number>/, the issue number alone.']) {
       assert.ok(deny.includes(part), `naming ${part}, got: ${deny}`);
     }
   });
 
-  test('.workkit/state/batch.json, the batch plan: refused with the one refusal naming the command workkit batch and no verb', async () => {
+  test('.workkit/state/harness/batch.json, a work folder\'s batch plan: refused with the one refusal naming the command workkit batch and no verb', async () => {
     const w = mkWorld();
-    const file = `${w.repo}/.workkit/state/batch.json`;
+    const file = `${w.repo}/.workkit/state/harness/batch.json`;
     const deny = denyOf(await guard(file, w.env));
     assert.strictEqual(deny, `workkit-guard: BLOCKED writing ${file}: the batch plan is written by workkit batch alone; run it instead of editing the file.`, 'the refusal, whole');
+  });
+
+  test('the flat .workkit/state/batch.json: refused naming the plan of the work folder the chat holds, or, holding none, the no-folder line', async () => {
+    const w = mkWorld();
+    const file = `${w.repo}/.workkit/state/batch.json`;
+    const lead = `workkit-guard: BLOCKED writing ${file}: a piece of work's batch plan lives in its own work folder, .workkit/state/<work>/batch.json, written by workkit batch alone`;
+    assert.strictEqual(denyOf(await guard(file, w.env)), `${lead}, and ${mods('work').NO_FOLDER}.`, 'no session: the no-folder line');
+    const harness = `${w.root}/.workkit/state/harness`;
+    const marker = mods('markers').workMarkerPath('sessA', path.join(w.dir, 'home', '.workkit'));
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, `${JSON.stringify({ folder: harness, held: true })}\n`);
+    const deny = denyOf(await mods('workkit-guard').workkitGuardGuard({
+      ...ioIn(w.env), file, env: w.env, session: 'sessA',
+    }));
+    assert.strictEqual(deny, `${lead}, this chat's is ${harness}/batch.json.`, 'the chat holding harness: its plan named');
   });
 
   test('a .workkit deeper in the tree, sub/.workkit/x.md: not judged', async () => {
@@ -171,7 +186,7 @@ describe('workkit-guard: the kit\'s log names', () => {
     const saved = 'test-run.log.20261204T101530123Z-4242';
     assert.strictEqual(isKitLog(saved), true, 'a kit log');
     assert.strictEqual(strayEntry(saved), false, 'no stray, so the note never names it');
-    const note = strayNote([{ root: '/r', name: saved }]);
+    const note = strayNote([{ root: '/r', name: saved }], null);
     assert.ok(note.includes(`/r/.workkit/${saved} to /r/.workkit/logs/${saved}`), `its home is the logs folder, got: ${note}`);
   });
 });

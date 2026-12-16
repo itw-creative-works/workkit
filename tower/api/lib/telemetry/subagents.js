@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const { namesIn } = require('../../../../workflow/lib/read');
 const { readUsage } = require('./read');
 
 /** A crew class from a subagent_type: `workkit:worker` and `worker` both read worker. */
@@ -32,7 +33,7 @@ const subagentState = (lastAt, now, idleMs) => {
 
 /**
  * The subagents a session spawned, each with its own usage, its class and
- * whether it is still working.
+ * whether it is still working. No subagents folder is none (namesIn); one there that cannot be read throws.
  *
  * @param {string} transcript the parent transcript path
  * @param {object} taskTypes parent tool_use id -> subagent_type
@@ -42,18 +43,10 @@ const subagentState = (lastAt, now, idleMs) => {
  */
 const readSubagents = (transcript, taskTypes, now, idleMs) => {
   const dir = path.join(transcript.replace(/\.jsonl$/, ''), 'subagents');
-  let names;
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    // No subagents were spawned, or the folder is gone. Both are an empty list.
-    return { rows: [], readings: [], files: [] };
-  }
-
   const rows = [];
   const readings = [];
   const files = [];
-  for (const name of names.sort()) {
+  for (const name of namesIn(dir)) {
     if (!/^agent-.+\.jsonl$/.test(name)) continue;
     const id = name.replace(/\.jsonl$/, '');
     const file = path.join(dir, name);

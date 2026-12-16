@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const { describe, test, SPAWN_TIMEOUT } = require('../../lib/harness');
 const { spawnSync } = require('../../lib/platform');
 const {
-  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, naming, said, saysInOrder, outLines, endedRun, UUID_V4, UNREAD_ADD, APP, LIB,
+  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, naming, said, saysInOrder, outLines, endedRun, planLine, UUID_V4, UNREAD_ADD, APP, LIB,
 } = require('./helpers');
 
 const NAME = 'batch names and ids';
@@ -24,20 +24,20 @@ const added = (name, status, ...issues) => ({ ...batchOf(name, status, ...issues
 /** `add` of `issues` into a new batch named `name`, described by DESCRIPTION. */
 const addNamed = (name, ...issues) => ['add', ...issues, ...naming(name, DESCRIPTION)];
 
-/** The `[Batch N/M • <name> • <status>]` line `show` prints, or null for none. */
+/** The ``**[<work> • Batch N/M • <name> • `<status>`]**`` line `show` prints, or null for none. */
 const shownLine = (world) => {
   const res = world.run(['show']);
   assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
-  return res.out.split('\n').map((l) => l.trim()).find((l) => /^\[Batch \d+\/\d+ • [^\]•]+ • [a-z]+\]$/.test(l)) ?? null;
+  return planLine(res);
 };
 
 describe('workkit batch add', () => {
-  test('an issue at status:inbox into an empty plan: batch 1 at waiting, and the line is [Batch 1/1 • batch names and ids • waiting]', () => {
+  test('an issue at status:inbox into an empty plan: batch 1 at waiting, and the line is **[harness • Batch 1/1 • batch names and ids • `waiting`]**', () => {
     const world = mkBatchWorld({ issues: { [APP]: [ghIssue(12, ['status:inbox', 'type:idea'])] } });
     const res = world.run(addNamed(NAME, '12'));
     assert.strictEqual(res.code, 0, `add exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan(), { batches: [added(NAME, 'waiting', issue(12))] });
-    assert.strictEqual(shownLine(world), '[Batch 1/1 • batch names and ids • waiting]');
+    assert.strictEqual(shownLine(world), '**[harness • Batch 1/1 • batch names and ids • `waiting`]**');
   });
 
   test('an empty plan, then three adds: each a new last batch at waiting, carrying its name, and show reads batch 1\'s line over 1, 2 and 3 batches', () => {
@@ -50,9 +50,9 @@ describe('workkit batch add', () => {
       return shownLine(world);
     });
     assert.deepStrictEqual(walk, [
-      '[Batch 1/1 • the first batch here • waiting]',
-      '[Batch 1/2 • the first batch here • waiting]',
-      '[Batch 1/3 • the first batch here • waiting]',
+      '**[harness • Batch 1/1 • the first batch here • `waiting`]**',
+      '**[harness • Batch 1/2 • the first batch here • `waiting`]**',
+      '**[harness • Batch 1/3 • the first batch here • `waiting`]**',
     ]);
     assert.deepStrictEqual(world.plan(), {
       batches: [

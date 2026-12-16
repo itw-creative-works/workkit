@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // workflow/ship/next.js: the program the workflow:next hook runs, never a verb. From its folder's repo it prints the
-// pipeline's next-step line (nextLine in hooks/mods/stages.js), read through the ship's own reads, the batch plan and
-// one GitHub list of the open issues, or nothing, and exits 0; a package.json that does not parse, or any other failure,
-// is one `next:` line on stderr, exit 1.
-// Usage: node next.js (run from the repo root)
+// pipeline's next-step line (nextLine in hooks/mods/stages.js), read through the ship's own reads, the batch plan of the
+// chat's work folder, every work folder's plan and one GitHub list of the open issues, or nothing, and exits 0; a
+// package.json that does not parse, or any other failure, is one `next:` line on stderr, exit 1.
+// Usage: node next.js [<work folder>] (run from the repo root; no folder for a chat holding none)
 
 const { sayAs, writeOut } = require('../lib/say');
 const { repoRoot, hasOrigin } = require('../lib/git');
@@ -15,6 +15,7 @@ const { unreleasedCount } = require('./release-commits');
 const { treeVersion } = require('./release');
 const { deployScript } = require('./deploy');
 const { readPlan } = require('../batch/lib');
+const { plansOf } = require('../work/lib');
 const { GH_TIMEOUT_MS, stageList } = require('../../hooks/mods/gh.js');
 const { issuesAt } = require('../../hooks/mods/proof.js');
 const { currentIndex, unbatchedCount } = require('../../hooks/mods/batch.js');
@@ -53,10 +54,13 @@ const batchInHand = (plan) => {
 };
 
 /**
- * The line for the repo the program runs in, printed when there is one.
+ * The line for the repo the program runs in, printed when there is one: the batch in hand the chat's work
+ * folder's, the open issues counted less every work folder's plan, so one chat never offers another's issues.
+ * @param {string[]} argv the chat's work folder, or none
  * @returns {Promise<number>} 0, or 1 for a package.json that does not parse, said
+ * @throws {Error} a work folder's plan that does not read, asked for only when the plan step needs every plan (plansOf)
  */
-const main = async () => {
+const main = async (argv) => {
   const root = repoRoot(process.cwd());
   let deploy;
   try {
@@ -66,8 +70,8 @@ const main = async () => {
     say('package.json does not parse as JSON');
     return 1;
   }
-  const plan = readPlan(root);
-  const batch = batchInHand(plan);
+  const [folder] = argv;
+  const batch = folder ? batchInHand(readPlan(folder)) : null;
   // A batch in hand comes before the plan step, so gh is asked only with none.
   const open = batch ? null : await planStageIssues(root);
   const line = nextLine({
@@ -78,14 +82,14 @@ const main = async () => {
     version: treeVersion(root) !== null,
     deploy,
     batch,
-    open: open === null ? 0 : unbatchedCount(plan, open),
+    open: open === null ? 0 : unbatchedCount({ batches: plansOf(root).flatMap(({ plan }) => plan.batches) }, open),
   });
   if (line) writeOut(`${line}\n`);
   return 0;
 };
 
 if (require.main === module) {
-  main().then((code) => { process.exitCode = code; }, (err) => {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
     say(err?.message ?? String(err));
     process.exitCode = 1;
   });

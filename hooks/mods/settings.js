@@ -93,8 +93,8 @@ export const ADDONS_DIR = '.workkit/agents';
 /** The repo's ignored folder of everything the agents keep, from the repo root. */
 export const STATE_DIR = '.workkit/state';
 
-/** The session queue file, from the repo root. */
-export const SESSION_FILE = `${STATE_DIR}/session.md`;
+/** A work folder's session queue file, by its name in the folder (workFolder in work.js). */
+export const SESSION_NAME = 'session.md';
 
 // The three files read and walked once: mergedView's answer, a promise of it
 // when `read` is async.

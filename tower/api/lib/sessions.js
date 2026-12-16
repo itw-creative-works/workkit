@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { readOrNull } = require('../../../workflow/lib/read');
+const { namesIn, readOrNull } = require('../../../workflow/lib/read');
 const { gitPath } = require('./repos');
 const { userDir } = require('../../../workflow/user-dir');
 const { crewRecordDir } = require('../../../hooks/mods/markers.js');
@@ -132,7 +132,7 @@ const stateOf = (quietMs, idleMs) => {
 /**
  * Every session with a crew record in the machine folder, `state` working,
  * idle or stale. An empty, unparseable or partial record is not listed, and
- * no record folder is an empty crew.
+ * no record folder is an empty crew (namesIn); one there that cannot be read throws.
  * @param {object} [opts]
  * @param {string} [opts.workflowHome] the machine folder the hooks write to, userDir(home) by default
  * @param {string} [opts.home] overrides ~ for the default machine folder
@@ -148,15 +148,8 @@ const listSessions = (opts = {}) => {
   const now = opts.now || Date.now();
   const nameReadBytes = opts.nameReadBytes || NAME_READ_BYTES;
 
-  let names;
-  try {
-    names = fs.readdirSync(recordDir);
-  } catch {
-    return [];
-  }
-
   const out = [];
-  for (const name of names.sort()) {
+  for (const name of namesIn(recordDir)) {
     const file = path.join(recordDir, name);
     const record = crewRecordOf(readOrNull(file));
     if (!record) continue;

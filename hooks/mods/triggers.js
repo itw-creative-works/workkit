@@ -113,6 +113,9 @@ export function zeroCounts() {
   return Object.fromEntries(Object.keys(TRIGGERS).map((word) => [word, 0]));
 }
 
+// A read's lists with nothing in them, fresh each call: no word refused, no repo granted, no line answered or guessed.
+const nothingSaid = () => ({ noes: [], repos: [], approved: [], refused: [], guessed: [] });
+
 // A block wrapped in a tag pair, `<name ...>` through its `</name>` in any
 // letter case, holding no opening of its own name: a paste or any other text
 // the owner did not type, innermost first. A tag with no closing pair stays.
@@ -173,7 +176,7 @@ function repoMatcher(names) {
  */
 export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
   const counts = zeroCounts();
-  const nothing = { noes: [], repos: [], approved: [], refused: [], guessed: [] };
+  const nothing = nothingSaid();
   const own = ownText(prompt);
   if (own === null) return { ...nothing, counts, outcome: 'none' };
   const live = Object.keys(TRIGGERS).filter((word) => !skip.includes(word));
@@ -210,6 +213,18 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
   for (const name of answer.repos) if (asked.includes(name)) granted.add(name);
   const { noes, approved, refused } = answer;
   return { ...nothing, counts, noes, repos: [...granted], approved, refused, outcome: 'read' };
+}
+
+/**
+ * The read a blocked command's grant note gives, in wordsIn's shape: a count of 1 for each pass it opens
+ * (grantPasses in grant.js), 0 for every other word, nothing else said, its outcome `grant`, which writes
+ * the ship pass alone (promptEdits in markers.js).
+ * @param {Array<'commit'|'push'>} grants the passes the note opens
+ * @returns {{counts: Record<string, number>, noes: string[], repos: string[], approved: string[], refused: string[], guessed: string[], outcome: string}}
+ */
+export function grantRead(grants) {
+  const counts = { ...zeroCounts(), ...Object.fromEntries(grants.map((word) => [word, 1])) };
+  return { ...nothingSaid(), counts, outcome: 'grant' };
 }
 
 /**

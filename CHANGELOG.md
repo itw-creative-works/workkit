@@ -7,6 +7,14 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#590](../../issues/590) - Each piece of work keeps its notes, batch plan, scratch and set-aside folders in its own folder, `.workkit/state/<work>/`, held by one chat (`workkit work take`, `workkit work new`); the batch line leads, bold, with the work's name. A flat `session.md` or `batch.json` is no longer read: move it by hand.
+
+### Fixed
+
+- [#674](../../issues/674) - Allowing a `git commit` or `git push` that auto mode blocked opens that one grant, so it goes through without the owner typing the word. Nothing else in the allowed command's note counts as his words. A call `ship` lets through also uses up a held `commit` or `push` grant.
+
 ## [0.121.0] - 2026-12-15
 
 ### Added

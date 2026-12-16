@@ -48,12 +48,24 @@ const repoIn = (dir, name) => {
   return repo;
 };
 
-/** A world of two opted-in repos and a home. */
+/**
+ * A world of two opted-in repos and a home, its machine folder `machine`; `hold(session, work)` writes that
+ * session's work marker holding the first repo's work folder `work` and answers the folder.
+ */
 const mkWorld = () => {
   const dir = mkTmp('wk-script-write-');
   fs.mkdirSync(path.join(dir, 'home'));
+  const machine = path.join(dir, 'home', '.workkit');
+  const repo = repoIn(dir, 'a');
+  const hold = (session, work) => {
+    const folder = `${repo.replace(/\\/g, '/')}/.workkit/state/${work}`;
+    const marker = mods('markers').workMarkerPath(session, machine);
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, `${JSON.stringify({ folder, held: true })}\n`);
+    return folder;
+  };
   return {
-    repo: repoIn(dir, 'a'), other: repoIn(dir, 'b'), env: homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH }),
+    repo, other: repoIn(dir, 'b'), env: homeEnv(path.join(dir, 'home'), { PATH: process.env.PATH, WORKKIT_USER_DIR: machine }), hold,
   };
 };
 
@@ -62,13 +74,17 @@ const mkWorld = () => {
  * ended in `cwd`, `roots` the two repo roots. A second of slack before the start covers a filesystem whose clock
  * trails the process's. Returns the chain's answer: `notice` as text, `deny` and `error` as the chain gave them.
  */
-const callThen = async (world, line, { from = world.repo, cwd = from, roots = [from] } = {}) => {
+const callThen = async (world, line, {
+  from = world.repo, cwd = from, roots = [from], session = null,
+} = {}) => {
   const since = Date.now() - 1000;
   const res = spawnBash([...NO_RC, '-c', line], { cwd: from, env: world.env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   assert.strictEqual(res.status, 0, `the call ran: ${line}, stderr: ${res.stderr}`);
   const entry = mods('guards').POST_BASH_GUARDS.filter((g) => g.hook === HOOK);
   assert.strictEqual(entry.length, 1, `${HOOK} is on the after-call chain once`);
-  const chain = await mods('guards').runChain(ioIn(world.env), world.env, entry, { cwd, background: false, since, roots });
+  const chain = await mods('guards').runChain(ioIn(world.env), world.env, entry, {
+    cwd, background: false, since, roots, session,
+  });
   return { notice: textOf(chain.notice), deny: chain.deny, error: chain.error };
 };
 
@@ -109,12 +125,22 @@ describe('script-write: where it looks', () => {
 });
 
 describe('script-write: a new entry at the top of .workkit/', () => {
-  test('a call that makes .workkit/scratch/: the note names the entry, its home under state/ and the set-aside home', async () => {
-    const r = await callThen(mkWorld(), 'mkdir .workkit/scratch');
+  test('the chat holding harness makes .workkit/scratch/: the note moves it into harness by its path, and names the set-aside home', async () => {
+    const world = mkWorld();
+    const folder = world.hold('sessA', 'harness');
+    const r = await callThen(world, 'mkdir .workkit/scratch', { session: 'sessA' });
     assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
-    assert.ok(r.notice.includes('scratch'), `the note names the entry, got: ${r.notice}`);
-    assert.ok(r.notice.includes('.workkit/state/scratch'), `and its home, .workkit/state/scratch, got: ${r.notice}`);
-    assert.ok(r.notice.includes('.workkit/state/held/<number>/'), `and the set-aside home, got: ${r.notice}`);
+    assert.ok(r.notice.includes(`.workkit/scratch to ${folder}/scratch`), `its home, the held folder's scratch, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('<work>/scratch'), `never a <work> placeholder as the move's home, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('take one (workkit work take <work>)'), `no take asked of a chat holding one, got: ${r.notice}`);
+    assert.ok(r.notice.includes('.workkit/state/<work>/aside/<number>/'), `and the set-aside home, got: ${r.notice}`);
+  });
+
+  test('a chat holding no work folder makes .workkit/scratch/: the note moves it into the folder the chat takes first, and names the two verbs', async () => {
+    const r = await callThen(mkWorld(), 'mkdir .workkit/scratch', { session: 'sessB' });
+    assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
+    assert.ok(r.notice.includes('.workkit/scratch to the work folder this chat takes first'), `its home is the folder taken first, got: ${r.notice}`);
+    assert.ok(r.notice.includes('this chat holds no work folder; take one (workkit work take <work>) or start one (workkit work new <work>)'), `and how to take one, got: ${r.notice}`);
   });
 
   test('a repo whose logs.dir is .workkit/runs: a call that makes .workkit/runs/ earns no note', async () => {
@@ -138,24 +164,25 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     }
   });
 
-  test('a session file the heal already moved to state/, renamed over by a later call: no new-entry note, and the session-guard reminder', async () => {
+  test('a work folder\'s session.md renamed over by a later call: no new-entry note, and the session-guard reminder', async () => {
     const world = mkWorld();
-    const sessionFile = mods('settings').SESSION_FILE;
+    const sessionFile = '.workkit/state/harness/session.md';
     const session = path.join(world.repo, sessionFile);
-    const state = path.dirname(session);
+    const folder = path.dirname(session);
+    const state = path.dirname(folder);
     const seededText = fs.readFileSync(path.join(__dirname, '..', '..', 'workflow', 'templates', 'session.md'), 'utf8');
-    fs.mkdirSync(state);
+    fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(session, seededText);
     const before = new Date(Date.now() - 60000);
-    for (const at of [session, state]) fs.utimesSync(at, before, before);
-    const next = seededText.replace('## Active\n', '## Active\n- #4: the session file stays where the heal put it\n');
+    for (const at of [session, folder, state]) fs.utimesSync(at, before, before);
+    const next = seededText.replace('## Active\n', '## Active\n- #4: the session file stays in its work folder\n');
     assert.notStrictEqual(next, seededText, 'the bullet lands under ## Active');
-    // A rename inside state/ moves the folder's modified time, which an in-place write never does.
+    // A rename inside the work folder moves the folder's modified time, which an in-place write never does.
     const r = await callThen({ ...world, env: { ...world.env, WORKKIT_CASE_NEXT: next } },
       `printf '%s' "$WORKKIT_CASE_NEXT" > ${sessionFile}.next && mv ${sessionFile}.next ${sessionFile}`);
     assert.strictEqual(fs.readFileSync(session, 'utf8'), next, 'the call rewrote the session file');
-    assert.ok(fs.statSync(state).mtimeMs > before.getTime(), 'and the rename moved state/\'s modified time');
-    assert.ok(!r.notice.includes('.workkit/state/held/<number>/'), `state/ is no new entry, got: ${r.notice}`);
-    assert.ok(r.notice.includes('session-guard: .workkit/state/session.md holds this session only.'), `the reminder rides the notice, got: ${r.notice}`);
+    assert.ok(fs.statSync(folder).mtimeMs > before.getTime(), 'and the rename moved the work folder\'s modified time');
+    assert.ok(!r.notice.includes('aside/<number>/'), `state/ is no new entry, got: ${r.notice}`);
+    assert.ok(r.notice.includes('session-guard: .workkit/state/<work>/session.md holds this piece of work only.'), `the reminder rides the notice, got: ${r.notice}`);
   });
 });

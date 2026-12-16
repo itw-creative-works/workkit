@@ -1,6 +1,7 @@
 // The shared world of the `workkit batch` suites beside this one: two opted-in
 // repos on a scratch home's roster, `app` (origin acme/app) and `lib` (origin
-// acme/lib), a repo that has not opted in, `plain` (origin acme/plain, no
+// acme/lib), each with one work folder WORK (.workkit/state/<WORK>/, its session.md
+// seeded), a repo that has not opted in, `plain` (origin acme/plain, no
 // .workkit/ at all), and a stateful fake GitHub on PATH, so each verb runs whole
 // through workflow/workkit.js, the hook's program workflow/batch/feed.js runs
 // whole too, and nothing reaches GitHub.
@@ -36,6 +37,10 @@ const APP = 'acme/app';
 const LIB = 'acme/lib';
 const PLAIN = 'acme/plain';
 const SESSION = 'sess1';
+const WORK = 'harness';
+
+/** A repo's work folder WORK under `root`. */
+const workDir = (root) => path.join(root, W, 'state', WORK);
 
 /**
  * The plan lock `lock` held by a node of its own under `env`, from `cwd`, until its `release()`, so any run under the
@@ -68,6 +73,8 @@ const seed = seeded((dir) => {
     fs.mkdirSync(path.join(repo, W), { recursive: true });
     mkOriginRepo(repo, `https://github.com/${slug}.git`);
     fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify({ enabled: true }, null, 2)}\n`);
+    fs.mkdirSync(workDir(repo), { recursive: true });
+    fs.writeFileSync(path.join(workDir(repo), 'session.md'), '# Session\n');
   }
   fs.mkdirSync(path.join(dir, 'plain'));
   mkOriginRepo(path.join(dir, 'plain'), `https://github.com/${PLAIN}.git`);
@@ -92,14 +99,15 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
 
 /**
  * A copied world: GitHub holding `issues` (`{ [slug]: fixtures }`, each label list as names), the slugs in
- * `unreadable` failing every issue read, each repo's plan file written from `plans` (`{ app, lib, plain }`,
+ * `unreadable` failing every issue read, each repo's plan file in its work folder WORK written from `plans` (`{ app, lib }`,
  * absent: no file; a string is the file's text as given), `app` and `lib` enabled on the machine's roster, `settings` the
  * keys `app`'s .workkit/settings.json holds beside its opt-in, and every issues read waiting `viewWaitMs`.
  * @returns {object} `run(args, { cwd, session, env })` runs `workkit batch <args>`, `env` laid over the world's, from a
- *   repo's folder (`app` by default), `startRun` without waiting, `show(opts)` is a run of `show` asserted to exit 0; `feed(request)`
- *   runs the hook's program from `app` (a string request as given, else its JSON), `startFeed` without waiting; `closeIssue(number)` closes that issue of `app` on GitHub, `relabel(number, { add, remove })` changes its labels;
- *   `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back, `writePlan(plan, name)` writes one;
- *   `listFile(session)` the file of that session's list, the terminal's for none; `holdLock(t)` is holdPlanLock under its env, `lockLeft()` whether the plan lock's folder is on disk
+ *   repo's folder (`app` by default), a session holding the folder `hold` gave it, else its cwd repo's work folder; `startRun` without
+ *   waiting, `show(opts)` is a run of `show` asserted to exit 0; `feed(request)` runs the hook's program from `app` (a string request as given, else its JSON), `startFeed` without waiting; `closeIssue(number)` closes that issue of `app` on GitHub, `relabel(number, { add, remove })` changes its labels;
+ *   `plan(name)` (each id left out), `ids(name)`, `planText(name)` read a plan back, `writePlan(plan, name)` writes one, `planFile(name)` its path;
+ *   `hold(name, session)` writes that session's work marker holding repo `name`'s work folder, `folderOf(name)` that folder as a feed request names it; `listFile(session)`
+ *   the file of that session's list, the terminal's for none; `holdLock(t)` is holdPlanLock under its env, `lockLeft()` whether the plan lock's folder is on disk
  */
 const mkBatchWorld = ({
   issues = {}, unreadable = [], plans = {}, settings = null, viewWaitMs = 0,
@@ -112,7 +120,7 @@ const mkBatchWorld = ({
   const workflowHome = path.join(home, '.workkit');
   fs.writeFileSync(path.join(workflowHome, '.repos.json'),
     `${JSON.stringify({ repos: Object.fromEntries(['app', 'lib'].map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
-  const planFile = (name) => path.join(roots[name], W, 'state', 'batch.json');
+  const planFile = (name) => path.join(workDir(roots[name]), 'batch.json');
   for (const [name, plan] of Object.entries(plans)) {
     fs.mkdirSync(path.dirname(planFile(name)), { recursive: true });
     fs.writeFileSync(planFile(name), textOf(plan));
@@ -125,9 +133,16 @@ const mkBatchWorld = ({
     WORKKIT_USER_DIR: workflowHome,
     WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
   });
-  const verbOpts = (cwd, session, extra = {}) => ({
-    cwd: roots[cwd], env: { ...env, ...(session ? { CLAUDE_CODE_SESSION_ID: session } : {}), ...extra }, input: '',
-  });
+  const markerFile = (session) => path.join(workflowHome, 'markers', 'claude-work', session);
+  const hold = (name, session = SESSION) => {
+    fs.mkdirSync(path.dirname(markerFile(session)), { recursive: true });
+    fs.writeFileSync(markerFile(session), `${JSON.stringify({ folder: gitPath(workDir(roots[name])), held: true })}\n`);
+  };
+  // A session's run holds a work folder: the one hold() gave it, else the folder of the repo it runs in.
+  const verbOpts = (cwd, session, extra = {}) => {
+    if (session && !fs.existsSync(markerFile(session))) hold(cwd, session);
+    return { cwd: roots[cwd], env: { ...env, ...(session ? { CLAUDE_CODE_SESSION_ID: session } : {}), ...extra }, input: '' };
+  };
   const answer = (res) => ({ code: res.status, out: res.stdout || '', err: res.stderr || '' });
   const run = (args, { cwd = 'app', session = null, env: extra = {} } = {}) => answer(runProgram(process.execPath, [CLI, 'batch', ...args], verbOpts(cwd, session, extra)));
   const startRun = (args, { cwd = 'app', session = null } = {}) => start(process.execPath, [CLI, 'batch', ...args], verbOpts(cwd, session));
@@ -148,11 +163,6 @@ const mkBatchWorld = ({
     return res;
   };
   const listFile = (session = null) => path.join(workflowHome, 'markers', 'claude-batch-list', session ?? 'terminal');
-  const markHome = (name, session = SESSION) => {
-    const marker = path.join(workflowHome, 'markers', 'claude-batch-home', session);
-    fs.mkdirSync(path.dirname(marker), { recursive: true });
-    fs.writeFileSync(marker, `${gitPath(roots[name])}\n`);
-  };
   const lock = planLockPath(workflowHome);
   const holdLock = (t) => holdPlanLock(t, lock, env, roots.app);
   const lockLeft = () => fs.existsSync(lock);
@@ -164,7 +174,7 @@ const mkBatchWorld = ({
   const closeIssue = (number) => ghWrite('close', number);
   const relabel = (number, { add, remove }) => ghWrite('edit', number, '--add-label', add.join(','), '--remove-label', remove.join(','));
   return {
-    roots, gh, closeIssue, relabel, run, startRun, show, feed, startFeed, plan, ids, listFile, planText, writePlan, markHome, holdLock, lockLeft, workflowHome, homeOf: (name) => gitPath(roots[name]),
+    roots, gh, closeIssue, relabel, run, startRun, show, feed, startFeed, plan, ids, listFile, planFile, planText, writePlan, hold, holdLock, lockLeft, workflowHome, folderOf: (name) => gitPath(workDir(roots[name])),
   };
 };
 
@@ -201,7 +211,7 @@ const event = (number, kind, session = SESSION, repo = APP) => ({
 
 /** The hook program's `events` request over `world`'s app plan. */
 const eventsOf = (world, events, session = SESSION) => ({
-  op: 'events', home: world.homeOf('app'), session, events,
+  op: 'events', folder: world.folderOf('app'), session, events,
 });
 
 /** A run's own words for an assertion message. */
@@ -228,6 +238,9 @@ const endedRun = async (started) => {
   return { code: status, out: started.stdout(), err: started.stderr() };
 };
 
+/** The ``**[<work> • Batch N/M • <name> • `<status>`]**`` line a run printed, trimmed, or null for none. */
+const planLine = (res) => res.out.split('\n').map((l) => l.trim()).find((l) => /^\*\*\[[a-z0-9-]+ • Batch \d+\/\d+ • [^\]•]+ • `[a-z]+`\]\*\*$/.test(l)) ?? null;
+
 /** The printed line of batch `n` in `show`'s output: the line whose first word's digits are n. */
 const batchLine = (out, n) => out.split('\n').find((l) => l.trim().split(/\s+/)[0].replace(/\D/g, '') === String(n)) || '';
 
@@ -251,5 +264,5 @@ const remedyOf = (text, short) => {
 };
 
 module.exports = {
-  mkBatchWorld, shownWorld, lockNamed, ghIssue, issue, batchOf, UNLISTED, UUID_V4, idsOn, event, eventsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION,
+  mkBatchWorld, shownWorld, lockNamed, ghIssue, issue, batchOf, UNLISTED, UUID_V4, idsOn, event, eventsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, planLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION, WORK,
 };

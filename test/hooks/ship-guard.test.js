@@ -1,11 +1,13 @@
 // Tests for safety:ship-guard's shipGuardVerdict({ kind, held, root, cloud, agentOk }) in hooks/mods/ship-guard.js:
 // a commit or a push goes through with no pass file, under a ship that covers its repo, or on its own one-time word,
 // and is refused otherwise; a commit the owner's agent:ok covers is granted. settleShipPass: a spend lets its call
-// through only when its own edit used the word up; shipGuardOf keeps the deny for a Fixes issue gh cannot
+// through only when its own edit used the word up, and a ship-covered call uses a held line of its word up too,
+// never refused for finding none; shipGuardOf keeps the deny for a Fixes issue gh cannot
 // answer for, naming gh's reason. The wiring, a real commit and push in git's own hooks:
 // test/scripts/githooks.test.js.
 
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const { describe, test } = require('../lib/harness');
 const { mods, passFacts, chainFacts } = require('../lib/mods-inputs');
 const { NOT_WRITTEN, USED_FIRST } = require('../lib/ship-pass');
@@ -30,10 +32,10 @@ describe('ship-guard: through', () => {
     for (const kind of ['commit', 'push']) assert.strictEqual(verdict({ kind, held: null }), null, `a ${kind} with no pass`);
   });
 
-  test('case 18: ship lets either kind through using nothing up, unless a shipped line names the repo; the call\'s own word is spent', () => {
+  test('case 18: ship lets either kind through, spending a held line of its word, unless a shipped line names the repo; the call\'s own word is spent', () => {
     for (const kind of ['commit', 'push']) {
       assert.strictEqual(verdict({ kind, held: 'ship' }), null, `a ${kind} under ship`);
-      assert.strictEqual(verdict({ kind, held: text('ship', kind) }), null, `a ${kind} under ship and ${kind}: ship covers it`);
+      assert.deepStrictEqual(verdict({ kind, held: text('ship', kind) }), { spend: true, ship: true }, `a ${kind} under ship and ${kind}: ship covers it, its word spent`);
       denied(verdict({ kind, held: text('ship', 'shipped /a'), root: '/a' }), `a ${kind} at /a after its ship ended`);
       assert.strictEqual(verdict({ kind, held: text('ship', 'shipped /a'), root: '/b' }), null, `a ${kind} at /b, whose ship goes on`);
       assert.deepStrictEqual(verdict({ kind, held: kind }), { spend: true }, `a ${kind} under its own word`);
@@ -84,6 +86,43 @@ describe('ship-guard: settleShipPass, one word for one call', () => {
     const { facts } = passFacts({ text: 'commit', writeFails: true });
     const line = denied(await settle(facts, '/w/repo', { spend: true }), 'a spend over a pass that cannot be written');
     assert.match(line, NOT_WRITTEN, `the line says the pass could not be written, got: ${line}`);
+  });
+});
+
+describe('ship-guard: a ship-covered call uses its own word up too', () => {
+  const noIssues = async () => new Map();
+  const guardOf = (g, kind, root) => mods('ship-guard').shipGuardOf(g, { kind, root, issueViews: noIssues });
+  const settle = (g, kind, root, v) => mods('ship-guard').settleShipPass(g, kind, root, v);
+
+  test('a call under ship with its word held removes that line, so a later one after shipped <root> is refused', async () => {
+    for (const kind of ['commit', 'push']) {
+      const { facts, file, root } = chainFacts('ship', text('ship', kind));
+      assert.strictEqual(await settle(facts, kind, root, await guardOf(facts, kind, root)), null, `the ${kind} under ship`);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), 'ship', `the ${kind} line spent`);
+      fs.writeFileSync(file, text('ship', `shipped ${root}`));
+      denied(await guardOf(facts, kind, root), `a later ${kind} once the ship ended`);
+    }
+  });
+
+  test('a call under ship with no line of its word passes and writes nothing', async () => {
+    for (const kind of ['commit', 'push']) {
+      const { facts, edits } = passFacts({ text: 'ship', writeFails: true });
+      assert.strictEqual(await settle(facts, kind, '/w/repo', verdict({ kind, held: 'ship', root: '/w/repo' })), null, `the ${kind} under ship`);
+      assert.strictEqual(edits.length, 0, `the ${kind} edits no pass`);
+    }
+  });
+
+  test('a ship-covered spend over a pass that cannot be written passes, saying the word is still held', async () => {
+    const { facts } = passFacts({ text: text('ship', 'commit'), writeFails: true });
+    const out = await settle(facts, 'commit', '/w/repo', { spend: true, ship: true });
+    assert.strictEqual(out?.deny, undefined, `no deny, got: ${out?.deny}`);
+    assert.match(out?.context ?? '', /still held/, `the notice names the held word, got: ${out?.context}`);
+  });
+
+  test('a ship-covered spend whose line another call took first still passes', async () => {
+    const { facts, file, root } = chainFacts('ship', 'ship');
+    assert.strictEqual(await settle(facts, 'commit', root, { spend: true, ship: true }), null, 'the commit under ship');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'ship', 'the pass as it was');
   });
 });
 

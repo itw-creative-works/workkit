@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+// workflow/work/take.js (`workkit work take <work>`): this chat holds the work folder <work> (workRequest's `take`), the
+// folder it held released first, and deleted when it holds nothing. A folder another chat holds moves here: that chat's
+// marker turns `held: false`, and its next prompt says it holds none. Run on the owner's naming alone.
+
+const { sayAs, writeOut } = require('../lib/say');
+const { lockBusy } = require('../batch/lib');
+const { chatCall, releasedLines, workRequest } = require('./lib');
+const { workNameRefusal } = require('../../hooks/mods/work.js');
+
+const USAGE = 'usage: workkit work take <work>';
+
+const say = sayAs('work');
+
+/**
+ * Hold the folder, or say why not.
+ * @param {string[]} argv
+ * @returns {Promise<number>} the exit code
+ */
+const main = async (argv) => {
+  if (argv.length !== 1) {
+    say(USAGE);
+    return 2;
+  }
+  const [work] = argv;
+  const refusal = workNameRefusal(work);
+  if (refusal) {
+    say(refusal);
+    return 1;
+  }
+  const call = chatCall('take', say);
+  if (call === null) return 1;
+  const taken = await workRequest({
+    op: 'take', root: call.root, session: call.session, work,
+  });
+  if (taken === null) {
+    say(lockBusy('no folder changed hands'));
+    return 1;
+  }
+  if (taken.refused) {
+    say(taken.refused);
+    return 1;
+  }
+  if (taken.already) {
+    writeOut(`this chat holds the work folder ${work} already\n`);
+    return 0;
+  }
+  const moved = taken.from ? [`took ${work} from the chat ${taken.from}, which now holds none`] : [];
+  for (const line of [...releasedLines(taken.released), ...moved, `this chat holds the work folder ${work}: ${taken.folder}`]) writeOut(`${line}\n`);
+  return 0;
+};
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+}

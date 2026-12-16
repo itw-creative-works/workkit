@@ -4,10 +4,11 @@
 // is said and passed over, so running it twice equals running it once.
 
 const { sayAs } = require('../lib/say');
-const { verbRoot, planCall, issuesOf } = require('./lib');
+const { planCall, issuesOf } = require('./lib');
+const { verbFolder } = require('../work/lib');
 const { batchIndexOf, planAfter, shortForm } = require('../../hooks/mods/batch.js');
 
-const USAGE = 'usage: workkit batch remove <issue>...';
+const USAGE = 'usage: workkit batch remove <issue>... [--work <work>]';
 
 const say = sayAs('batch');
 
@@ -29,20 +30,21 @@ const removed = (plan, named) => {
 };
 
 /**
- * Remove the issues the plan holds, and say each one it does not (planCall).
- * @param {string[]} argv
+ * Remove the issues the work folder's plan (verbFolder) holds, and say each one it does not (planCall).
+ * @param {string[]} args
  * @returns {Promise<number>} the exit code
  */
-const main = async (argv) => {
+const main = async (args) => {
+  const at = verbFolder(args, say);
+  if (at === null) return 1;
+  const { folder, argv } = at;
   if (argv.length === 0 || argv.some((arg) => arg.startsWith('--'))) {
     say(USAGE);
     return 2;
   }
-  const root = verbRoot(say);
-  if (root === null) return 1;
   const named = issuesOf(argv, say);
   if (named === null) return 1;
-  return planCall(root, say, { change: (plan) => removed(plan, named) });
+  return planCall(folder, say, { change: (plan) => removed(plan, named) });
 };
 
 if (require.main === module) {

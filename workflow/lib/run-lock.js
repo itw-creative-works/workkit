@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
-const { readOrNull } = require('./read');
+const { readOrNull, namesIn } = require('./read');
 const { writeWhole } = require('./write');
 const { removeHeld } = require('./held');
 const { endTreeOf } = require('./tree');
@@ -314,13 +314,7 @@ const slotLeft = (lock) => {
 const slotsAt = (base) => {
   const dir = path.dirname(base);
   const prefix = path.basename(base);
-  let names = [];
-  try {
-    names = fs.readdirSync(dir).filter((name) => name.startsWith(prefix)).sort();
-  } catch {
-    return [];
-  }
-  return names.filter((name) => isDir(path.join(dir, name))).map((name) => name.slice(prefix.length));
+  return namesIn(dir).filter((name) => name.startsWith(prefix) && isDir(path.join(dir, name))).map((name) => name.slice(prefix.length));
 };
 
 /**

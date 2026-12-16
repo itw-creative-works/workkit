@@ -7,11 +7,12 @@
 
 const { sayAs } = require('../lib/say');
 const {
-  verbRoot, planCall, refusedCall, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
+  planCall, refusedCall, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch,
 } = require('./lib');
+const { verbFolder } = require('../work/lib');
 const { planEdited } = require('../../hooks/mods/batch.js');
 
-const USAGE = 'usage: workkit batch edit <n> [--name <words>] [--description <words>]';
+const USAGE = 'usage: workkit batch edit <n> [--name <words>] [--description <words>] [--work <work>]';
 // The line every refused edit ends on.
 const NOTHING = 'nothing was changed';
 
@@ -59,19 +60,20 @@ const edited = (plan, shown, fields) => {
 };
 
 /**
- * Rename the batch, or say why not (planCall).
- * @param {string[]} argv
+ * Rename the batch of the work folder's plan (verbFolder), or say why not (planCall).
+ * @param {string[]} args
  * @returns {Promise<number>} the exit code
  */
-const main = async (argv) => {
+const main = async (args) => {
+  const at = verbFolder(args, say);
+  if (at === null) return 1;
+  const { folder, argv } = at;
   const call = parsed(argv);
   if (call === null) {
     say(USAGE);
     return 2;
   }
-  const root = verbRoot(say);
-  if (root === null) return 1;
-  return planCall(root, say, { change: (plan) => edited(plan, shownBatch(root, plan, call.n), call.fields) });
+  return planCall(folder, say, { change: (plan) => edited(plan, shownBatch(folder, plan, call.n), call.fields) });
 };
 
 if (require.main === module) {

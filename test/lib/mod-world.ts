@@ -6,6 +6,7 @@
 import { mock } from './mod-testing.ts'
 import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID } from './mod-fixtures.mjs'
 import { promptEdits } from '../../hooks/mods/markers.js'
+import { workFeedRun } from './mod-work.ts'
 
 export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID } from './mod-fixtures.mjs'
 
@@ -412,6 +413,11 @@ export const mkWorld = (on: any, opts: any = {}) => {
       const done = feedAnswer({})
       return ok(done.stdout, done.stderr, done.exitCode)
     }
+    // `node <kit>/workflow/work/feed.js <request>`: `opts.work[op]`'s `{ stdout, stderr, exitCode }`, else the take,
+    // keep or release played on `files` (workFeedRun in ./mod-work.ts).
+    const worked = argv.findIndex((a) => a.endsWith('/workflow/work/feed.js'))
+    const workRun = worked >= 0 ? (opts.work || {})[feedRequest(argv[worked + 1])?.op] ?? workFeedRun({ files, mtimes, mtimeOf, now }, env, feedRequest(argv[worked + 1])) : null
+    if (workRun) return ok(workRun.stdout, workRun.stderr, workRun.exitCode)
     // `node <kit>/workflow/ship/next.js`: `opts.next`'s `{ stdout, stderr, exitCode }`, else nothing pending: no line, exit 0.
     if (argv.some((a) => a.endsWith('/workflow/ship/next.js'))) return ok(opts.next?.stdout ?? '', opts.next?.stderr ?? '', opts.next?.exitCode ?? 0)
     if (cmd === 'gh') {

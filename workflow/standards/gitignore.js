@@ -2,14 +2,14 @@
  * workflow/standards/gitignore.js: the heals that touch .gitignore and the
  * local working files: `.workkit/` untracked except the committed
  * settings.json and the add-ons in `.workkit/agents/`, the basics every repo
- * ignores, and the session files seeded from their templates. Steps of the
+ * ignores, and the capture file seeded from its template. Steps of the
  * heal, run in the repo root.
  * Usage: const { ensureWorkflowIgnored, ensureLocalFile } = require('./gitignore');
  */
 
 const fs = require('fs');
 const path = require('path');
-const { ADDONS_DIR, SESSION_FILE } = require('../../hooks/mods/settings.js');
+const { ADDONS_DIR, SESSION_NAME, STATE_DIR } = require('../../hooks/mods/settings.js');
 const { gitIn, ignored } = require('../lib/git');
 const { isFile } = require('../lib/lock');
 const { nativePath } = require('../lib/platform');
@@ -46,7 +46,7 @@ const WORKFLOW_COMMENT = "Workflow state (workflow spec): settings.json and the 
 
 // The probes the outcome is judged by: the first three ignored, the last two not.
 const ADDON_PROBE = `${ADDONS_DIR}/worker.md`;
-const IGNORED_PROBES = [`${WORKKIT_DIR}/capture.md`, SESSION_FILE, `${ADDONS_DIR}/batch.json`];
+const IGNORED_PROBES = [`${WORKKIT_DIR}/capture.md`, `${STATE_DIR}/work/${SESSION_NAME}`, `${ADDONS_DIR}/batch.json`];
 const KEPT_PROBES = [REPO_SETTINGS, ADDON_PROBE];
 
 // A kept file a pattern still ignores, named with that pattern, flags the run.
@@ -136,14 +136,13 @@ const ensureGitignoreBasics = () => {
 };
 
 /**
- * A local working file seeded from its template, never over one with content,
- * so an empty or truncated file gets its sections back. `file` places it when
- * it is not `.workkit/<name>`; a missing template flags the run, and the heal goes on.
+ * A local working file, `.workkit/<name>`, seeded from its template, never over one with content,
+ * so an empty or truncated file gets its sections back; a missing template flags the run, and the heal goes on.
  * @param {{kit: string, needsAttention: boolean}} run
  * @param {string} name the template's name in workflow/templates
- * @param {string} [file] its path from the repo root
  */
-const ensureLocalFile = (run, name, file = `${WORKKIT_DIR}/${name}`) => {
+const ensureLocalFile = (run, name) => {
+  const file = `${WORKKIT_DIR}/${name}`;
   const label = name.replace(/\.md$/, '');
   if (fs.statSync(file, { throwIfNoEntry: false })?.size > 0) {
     skip(`${label}: ${file} already exists`);

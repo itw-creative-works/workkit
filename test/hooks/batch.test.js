@@ -20,6 +20,8 @@ const LIB = 'acme/lib';
 const APP = 'acme/app';
 const S = 'sess-1';
 const T = 'sess-2';
+// The work folder whose plan each line names.
+const WORK = 'harness';
 
 const planWith = (...batches) => ({ batches });
 const waiting = (name, ...issues) => planBatch(name, 'waiting', ...issues);
@@ -135,35 +137,40 @@ describe('batch: planOf', () => {
 });
 
 describe('batch: currentIndex and batchLine', () => {
-  test('three batches, complete, building and waiting, batch 2 named batch names and ids: [Batch 2/3 • batch names and ids • building]', () => {
+  test('three batches, complete, building and waiting, batch 2 named batch names and ids, in the work folder harness: **[harness • Batch 2/3 • batch names and ids • `building`]**', () => {
     const plan = frozen(planWith(complete('a', planIssue(1)), building(NAME, planIssue(2)), waiting('c', planIssue(3))));
     assert.strictEqual(batch().currentIndex(plan), 1, 'the index');
-    assert.strictEqual(batch().batchLine(plan), '[Batch 2/3 • batch names and ids • building]');
+    assert.strictEqual(batch().batchLine(plan, WORK), '**[harness • Batch 2/3 • batch names and ids • `building`]**');
+  });
+
+  test('the same plan in the work folder newsletter-images: the line leads with that name', () => {
+    const plan = frozen(planWith(complete('a', planIssue(1)), building(NAME, planIssue(2)), waiting('c', planIssue(3))));
+    assert.strictEqual(batch().batchLine(plan, 'newsletter-images'), '**[newsletter-images • Batch 2/3 • batch names and ids • `building`]**');
   });
 
   test('the batch in hand named gates, app#9 or docs: v1.2 pass: the line carries each name as it is', () => {
     for (const name of ['gates', 'app#9', 'docs: v1.2 pass']) {
       const plan = frozen(planWith(complete('a', planIssue(1)), building(name, planIssue(2)), waiting('c', planIssue(3))));
-      assert.strictEqual(batch().batchLine(plan), `[Batch 2/3 • ${name} • building]`, name);
+      assert.strictEqual(batch().batchLine(plan, WORK), `**[harness • Batch 2/3 • ${name} • \`building\`]**`, name);
     }
   });
 
-  test('three batches, complete, waiting and waiting, none building: [Batch 2/3 • b • waiting]', () => {
+  test('three batches, complete, waiting and waiting, none building: **[harness • Batch 2/3 • b • `waiting`]**', () => {
     const plan = frozen(planWith(complete('a', planIssue(1)), waiting('b', planIssue(2)), waiting('c', planIssue(3))));
-    assert.strictEqual(batch().batchLine(plan), '[Batch 2/3 • b • waiting]');
+    assert.strictEqual(batch().batchLine(plan, WORK), '**[harness • Batch 2/3 • b • `waiting`]**');
   });
 
-  test('three batches, all complete: no batch in hand, and the line is the last batch\'s, [Batch 3/3 • c • complete]', () => {
+  test('three batches, all complete: no batch in hand, and the line is the last batch\'s, **[harness • Batch 3/3 • c • `complete`]**', () => {
     const plan = frozen(planWith(complete('a', planIssue(1)), complete('b', planIssue(2)), complete('c', planIssue(3))));
     assert.strictEqual(batch().currentIndex(plan), -1, 'the index');
     assert.strictEqual(batch().lineIndex(plan), 2, 'the line\'s index');
-    assert.strictEqual(batch().batchLine(plan), '[Batch 3/3 • c • complete]');
+    assert.strictEqual(batch().batchLine(plan, WORK), '**[harness • Batch 3/3 • c • `complete`]**');
   });
 
   test('an empty plan: -1 and no line', () => {
     assert.strictEqual(batch().currentIndex(planWith()), -1, 'the index');
     assert.strictEqual(batch().lineIndex(planWith()), -1, 'the line\'s index');
-    assert.strictEqual(batch().batchLine(planWith()), null, 'the line');
+    assert.strictEqual(batch().batchLine(planWith(), WORK), null, 'the line');
   });
 });
 
@@ -172,38 +179,38 @@ describe('batch: contextLine', () => {
 
   test('building batch 1 batch names and ids and waiting batch 2 the docs pass, each described: the batch in hand, its direction and the top-of-reply instruction, word for word, with no Next: sentence and no naming sentence', () => {
     const plan = frozen(planWith(described(NAME, DESCRIPTION, 'building', planIssue(1, APP)), described('the docs pass', DOCS, 'waiting', planIssue(2, APP))));
-    assert.strictEqual(batch().contextLine(plan), `workkit batch: [Batch 1/2 • batch names and ids • building] ${DESCRIPTION}: app#1. It is the batch in hand: build its issues in parallel groups and park them together. Put [Batch 1/2 • batch names and ids • building] ${TAIL}`);
+    assert.strictEqual(batch().contextLine(plan, WORK), `workkit batch: **[harness • Batch 1/2 • batch names and ids • \`building\`]** ${DESCRIPTION}: app#1. It is the batch in hand: build its issues in parallel groups and park them together. Put **[harness • Batch 1/2 • batch names and ids • \`building\`]** ${TAIL}`);
   });
 
-  test('the batch in hand gates with no description: it reads [Batch 1/2 • gates • building] app#1, and its naming sentence stands just before the Put sentence', () => {
+  test('the batch in hand gates with no description: it reads **[harness • Batch 1/2 • gates • `building`]** app#1, and its naming sentence stands just before the Put sentence', () => {
     const plan = frozen(planWith(building('gates', planIssue(1, APP)), described('the docs pass', DOCS, 'waiting', planIssue(2, APP))));
-    const line = batch().contextLine(plan);
-    assert.ok(line.startsWith('workkit batch: [Batch 1/2 • gates • building] app#1. It is the batch in hand'), line);
-    assert.ok(line.includes(`${NAMING('gates')} Put [Batch 1/2 • gates • building] ${TAIL}`), line);
+    const line = batch().contextLine(plan, WORK);
+    assert.ok(line.startsWith('workkit batch: **[harness • Batch 1/2 • gates • `building`]** app#1. It is the batch in hand'), line);
+    assert.ok(line.includes(`${NAMING('gates')} Put **[harness • Batch 1/2 • gates • \`building\`]** ${TAIL}`), line);
   });
 
-  test('four batches, waiting, complete, building and waiting: the line is [Batch 3/4 • c • building], the building batch ahead of the waiting one before it', () => {
+  test('four batches, waiting, complete, building and waiting: the line is **[harness • Batch 3/4 • c • `building`]**, the building batch ahead of the waiting one before it', () => {
     const plan = frozen(planWith(one('waiting', 'a', 1), one('complete', 'b', 2), one('building', 'c', 3), one('waiting', 'd', 4)));
-    assert.strictEqual(batch().batchLine(plan), '[Batch 3/4 • c • building]', 'the line');
+    assert.strictEqual(batch().batchLine(plan, WORK), '**[harness • Batch 3/4 • c • `building`]**', 'the line');
   });
 
-  test('four batches, complete, building, building and waiting: the line is [Batch 2/4 • b • building], the first building batch', () => {
+  test('four batches, complete, building, building and waiting: the line is **[harness • Batch 2/4 • b • `building`]**, the first building batch', () => {
     const plan = frozen(planWith(one('complete', 'a', 1), one('building', 'b', 2), one('building', 'c', 3), one('waiting', 'd', 4)));
-    assert.strictEqual(batch().batchLine(plan), '[Batch 2/4 • b • building]', 'the line');
+    assert.strictEqual(batch().batchLine(plan, WORK), '**[harness • Batch 2/4 • b • `building`]**', 'the line');
   });
 
   test('batch 1 complete, batches 2 and 3 waiting: the batch in hand has its inbox issues specced, then waits for the owner\'s go, its number the one show prints', () => {
     const plan = frozen(planWith(one('complete', 'a', 1), one('waiting', 'b', 2), one('waiting', 'c', 3)));
-    assert.ok(batch().contextLine(plan).includes('[Batch 2/3 • b • waiting] app#2. It waits for the owner\'s go: write the Spec of each of its issues still at status:inbox, then run workkit batch show and ask for the go (workkit batch go <n>); build none of it before then.'));
+    assert.ok(batch().contextLine(plan, WORK).includes('**[harness • Batch 2/3 • b • `waiting`]** app#2. It waits for the owner\'s go: write the Spec of each of its issues still at status:inbox, then run workkit batch show and ask for the go (workkit batch go <n>); build none of it before then.'));
   });
 
   test('every batch complete: the every-batch-complete line and the put instruction, word for word, with no suggestion and no naming sentence', () => {
     const plan = frozen(planWith(one('complete', 'a', 1), one('complete', 'b', 2), one('complete', 'c', 3)));
-    assert.strictEqual(batch().contextLine(plan), `workkit batch: [Batch 3/3 • c • complete] app#3. Every batch of the plan is complete. Put [Batch 3/3 • c • complete] ${TAIL}`);
+    assert.strictEqual(batch().contextLine(plan, WORK), `workkit batch: **[harness • Batch 3/3 • c • \`complete\`]** app#3. Every batch of the plan is complete. Put **[harness • Batch 3/3 • c • \`complete\`]** ${TAIL}`);
   });
 
   test('an empty plan: no context line, so no suggestion', () => {
-    assert.strictEqual(batch().contextLine(planWith()), null);
+    assert.strictEqual(batch().contextLine(planWith(), WORK), null);
   });
 });
 
@@ -231,7 +238,7 @@ describe('batch: namingDue, the batches the context line asks names for', () => 
   test('building batch 1 and waiting batch 3 named and described, and the claim\'s batch 2 app#9 at building: [1], and the context line holds the one sentence for app#9, giving it no number', () => {
     const plan = frozen(planWith(named('building', 1), building('app#9', app(9)), named('waiting', 3)));
     assert.deepStrictEqual(batch().namingDue(plan), [1]);
-    const line = batch().contextLine(plan);
+    const line = batch().contextLine(plan, WORK);
     assert.ok(line.includes(NAMING('app#9')), line);
     assert.doesNotMatch(line, /batch \d+ app#9/i, 'app#9 is named with no number');
     assert.strictEqual(line.split(NAMING_WORDS).length - 1, 1, `one naming sentence: ${line}`);
@@ -253,10 +260,11 @@ describe('batch: namingDue, the batches the context line asks names for', () => 
 });
 
 describe('batch: batchPromptGather', () => {
-  const ROOT = '/batch/repo';
+  const FOLDER = '/batch/repo/.workkit/state/harness';
   const ENV = { HOME: '/batch/home' };
-  const PLAN = `${ROOT}/.workkit/state/batch.json`;
-  const FRESH = '/batch/home/.workkit/markers/claude-batch-fresh/78cdcdd1af02f39060455add648e2f59556050cf';
+  const PLAN = `${FOLDER}/batch.json`;
+  // Keyed by the SHA-1 of FOLDER.
+  const FRESH = '/batch/home/.workkit/markers/claude-batch-fresh/792f31eab6578486fe675e7e4c9fd635b9ce5915';
   const BEFORE = `${JSON.stringify(planWith(building('first', planIssue(12))))}\n`;
   const AFTER = `${JSON.stringify(planWith(building('caught up', planIssue(12))))}\n`;
   // The engine calls the gatherer makes, in memory; `now` and `run` count their calls, `reads` the plan's
@@ -275,7 +283,7 @@ describe('batch: batchPromptGather', () => {
     };
     return { io, calls };
   };
-  const gather = (w) => mods('batch-hook').batchPromptGather(w.io, ENV, S, ROOT);
+  const gather = (w) => mods('batch-hook').batchPromptGather(w.io, ENV, S, FOLDER);
 
   for (const [what, files] of [['no plan file', {}], ['a plan file with no batch', { [PLAN]: '{ "batches": [] }\n' }]]) {
     test(`${what} and no refresh marker: no feed run, no refresh marker written, and no context`, async () => {
@@ -288,13 +296,13 @@ describe('batch: batchPromptGather', () => {
 
   test('a plan holding a batch, its refresh marker fresh: the plan read once, its line, no feed run', async () => {
     const w = world({ [PLAN]: BEFORE, [FRESH]: '0' });
-    assert.match(await gather(w), /^workkit batch: \[Batch 1\/1 • first • building\] repo#12\. /, 'the plan\'s line');
+    assert.match(await gather(w), /^workkit batch: \*\*\[harness • Batch 1\/1 • first • `building`\]\*\* repo#12\. /, 'the plan\'s line, led by its work folder\'s name');
     assert.deepStrictEqual({ reads: w.calls.reads, run: w.calls.run }, { reads: 1, run: 0 }, 'one read of the plan and no feed run');
   });
 
   test('a plan holding a batch, no refresh marker: the feed runs once, then the line is the plan it left', async () => {
     const w = world({ [PLAN]: BEFORE }, AFTER);
-    assert.match(await gather(w), /^workkit batch: \[Batch 1\/1 • caught up • building\] repo#12\. /, 'the plan after the feed');
+    assert.match(await gather(w), /^workkit batch: \*\*\[harness • Batch 1\/1 • caught up • `building`\]\*\* repo#12\. /, 'the plan after the feed');
     assert.strictEqual(w.calls.run, 1, 'one feed run');
     assert.ok(w.calls.writes.includes(FRESH), 'the refresh marker written');
   });
@@ -312,22 +320,22 @@ describe('batch: stopNote', () => {
     building(NAME, planIssue(12), planIssue(7, LIB)),
     waiting('second', planIssue(14)),
   ));
-  const NOTE = 'workflow:batch: the reply did not hold [Batch 2/3 • batch names and ids • building], the plan\'s line at this stop.';
+  const NOTE = 'workflow:batch: the reply did not hold **[harness • Batch 2/3 • batch names and ids • `building`]**, the plan\'s line at this stop.';
 
   test('a reply without the line, or holding another batch\'s line, is the note naming the plan\'s line at the stop', () => {
-    assert.strictEqual(batch().stopNote(WORKING, 'Parked #12 at qa.', false), NOTE, 'the line missing');
-    assert.strictEqual(batch().stopNote(WORKING, '[Batch 3/3 • second • waiting]\nParked #12 at qa.', false), NOTE, 'another batch\'s line');
+    assert.strictEqual(batch().stopNote(WORKING, WORK, 'Parked #12 at qa.', false), NOTE, 'the line missing');
+    assert.strictEqual(batch().stopNote(WORKING, WORK, '**[harness • Batch 3/3 • second • `waiting`]**\nParked #12 at qa.', false), NOTE, 'another batch\'s line');
   });
 
-  test('a reply holding the old [Batch 2/3 • building], or the line under the batch\'s name before a rename in the turn: the note naming the line under the plan\'s name', () => {
-    assert.strictEqual(batch().stopNote(WORKING, '[Batch 2/3 • building]\nParked #12 at qa.', false), NOTE, 'the old shape');
-    assert.strictEqual(batch().stopNote(WORKING, '[Batch 2/3 • first • building]\nParked #12 at qa.', false), NOTE, 'the name before the rename');
+  test('a reply holding the line under another work folder\'s name, or under the batch\'s name before a rename in the turn: the note naming the plan\'s line', () => {
+    assert.strictEqual(batch().stopNote(WORKING, WORK, '**[docs • Batch 2/3 • batch names and ids • `building`]**\nParked #12 at qa.', false), NOTE, 'another work folder\'s name');
+    assert.strictEqual(batch().stopNote(WORKING, WORK, '**[harness • Batch 2/3 • first • `building`]**\nParked #12 at qa.', false), NOTE, 'the name before the rename');
   });
 
   test('the line in the reply, a stop already continued, or an empty plan: no note', () => {
-    assert.strictEqual(batch().stopNote(WORKING, '[Batch 2/3 • batch names and ids • building]\nParked #12 at qa.', false), null, 'the line present');
-    assert.strictEqual(batch().stopNote(WORKING, 'Parked #12 at qa.', true), null, 'a stop already continued');
-    assert.strictEqual(batch().stopNote(planWith(), 'Parked #12 at qa.', false), null, 'an empty plan');
+    assert.strictEqual(batch().stopNote(WORKING, WORK, '**[harness • Batch 2/3 • batch names and ids • `building`]**\nParked #12 at qa.', false), null, 'the line present');
+    assert.strictEqual(batch().stopNote(WORKING, WORK, 'Parked #12 at qa.', true), null, 'a stop already continued');
+    assert.strictEqual(batch().stopNote(planWith(), WORK, 'Parked #12 at qa.', false), null, 'an empty plan');
   });
 });
 
@@ -421,29 +429,30 @@ describe('batch: planHealed', () => {
 });
 
 describe('batch: a session\'s list', () => {
-  const ROOT = '/list/repo';
+  const FOLDER = '/list/repo/.workkit/state/harness';
   const [a, b, c, d] = [1, 2, 3, 4].map((n) => planIssue(n));
   const A = { id: 'ua', ...waiting('a', a) };
   const B = { id: 'ub', ...waiting('b', b, d) };
   const C = { id: 'uc', ...building('c', c) };
   // What a show of A, B and C saves, each batch its id and its issues, as it is spelled on disk.
-  const SAVED = { root: ROOT, batches: [{ id: 'ua', issues: [a] }, { id: 'ub', issues: [b, d] }, { id: 'uc', issues: [c] }] };
+  const SAVED = { folder: FOLDER, batches: [{ id: 'ua', issues: [a] }, { id: 'ub', issues: [b, d] }, { id: 'uc', issues: [c] }] };
   const LIST = frozen(SAVED.batches);
   const UNLISTED = (n) => `this session's last list has no batch ${n}; run workkit batch show and give the number it prints`;
 
-  test('listOf: each batch in the plan\'s order, its id and its issues alone, under the repo root', () => {
-    assert.deepStrictEqual(batch().listOf(frozen(planWith(A, B, C)), ROOT), SAVED);
+  test('listOf: each batch in the plan\'s order, its id and its issues alone, under the work folder', () => {
+    assert.deepStrictEqual(batch().listOf(frozen(planWith(A, B, C)), FOLDER), SAVED);
   });
 
-  test('listRead: the batches of a list saved for this root, a blank one among them', () => {
-    const blanked = { root: ROOT, batches: [null, ...SAVED.batches.slice(1)] };
-    assert.deepStrictEqual(batch().listRead(JSON.stringify(SAVED), ROOT), SAVED.batches);
-    assert.deepStrictEqual(batch().listRead(JSON.stringify(blanked), ROOT), blanked.batches);
+  test('listRead: the batches of a list saved for this work folder, a blank one among them', () => {
+    const blanked = { folder: FOLDER, batches: [null, ...SAVED.batches.slice(1)] };
+    assert.deepStrictEqual(batch().listRead(JSON.stringify(SAVED), FOLDER), SAVED.batches);
+    assert.deepStrictEqual(batch().listRead(JSON.stringify(blanked), FOLDER), blanked.batches);
   });
 
-  test('listRead: no file, a blank one, a text that is no JSON or no list, or a list saved for another root: no batches', () => {
-    for (const text of [null, '', '{ "root": ', '[]', 'null', JSON.stringify({ root: ROOT }), JSON.stringify(SAVED).replace(ROOT, '/list/other')]) {
-      assert.deepStrictEqual(batch().listRead(text, ROOT), [], JSON.stringify(text));
+  test('listRead: no file, a blank one, a text that is no JSON or no list, or a list saved for another work folder: no batches', () => {
+    const other = JSON.stringify(SAVED).replace(FOLDER, '/list/repo/.workkit/state/docs');
+    for (const text of [null, '', '{ "folder": ', '[]', 'null', JSON.stringify({ folder: FOLDER }), other]) {
+      assert.deepStrictEqual(batch().listRead(text, FOLDER), [], JSON.stringify(text));
     }
   });
 
@@ -510,7 +519,7 @@ describe('batch: planAfter', () => {
     ), 'a batch keeping another issue');
     const emptied = after(plan, [event(4, 'leave')]);
     assert.deepStrictEqual(emptied, planWith(complete('a', planIssue(3)), waiting('b', planIssue(1), planIssue(2))), 'the emptied batch gone');
-    assert.strictEqual(batch().batchLine(emptied), '[Batch 2/2 • b • waiting]', 'the count shrank');
+    assert.strictEqual(batch().batchLine(emptied, WORK), '**[harness • Batch 2/2 • b • `waiting`]**', 'the count shrank');
   });
 
   test('case 43: a repo in another letter case is the same repo: a leave of Acme/App#3 takes out acme/app#3, and a claim of it adds nothing', () => {
@@ -573,7 +582,7 @@ describe('batch: planCaughtUp, what leaves', () => {
     ];
     const next = batch().planCaughtUp(plan, seen);
     assert.deepStrictEqual(next, planWith(waiting('a', planIssue(1)), waiting('c', planIssue(6))));
-    assert.strictEqual(batch().batchLine(next), '[Batch 1/2 • a • waiting]', 'the count shrank');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 1/2 • a • `waiting`]**', 'the count shrank');
   });
 
   test('batch 1 every issue read closed, batch 2 open: batch 1 is gone and batch 2 is batch 1', () => {
@@ -581,7 +590,7 @@ describe('batch: planCaughtUp, what leaves', () => {
     const seen = [read(1, ghView('CLOSED', 'status:complete')), read(2, ghView('CLOSED', 'status:qa')), read(3, ghView('OPEN', 'status:specced'))];
     const next = batch().planCaughtUp(plan, seen);
     assert.deepStrictEqual(next, planWith(waiting('b', planIssue(3))));
-    assert.strictEqual(batch().batchLine(next), '[Batch 1/1 • b • waiting]', 'the line');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 1/1 • b • `waiting`]**', 'the line');
   });
 
   test('a batch with one issue closed and one at status:qa: it stays whole, complete', () => {
@@ -590,7 +599,7 @@ describe('batch: planCaughtUp, what leaves', () => {
     assert.deepStrictEqual(batch().planCaughtUp(plan, seen), planWith(complete('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
   });
 
-  test('every listed issue read closed empties the plan, and the next add is [Batch 1/1 • batch names and ids • waiting]', () => {
+  test('every listed issue read closed empties the plan, and the next add is **[harness • Batch 1/1 • batch names and ids • `waiting`]**', () => {
     const plan = frozen(planWith(complete('a', planIssue(1), planIssue(2)), building('b', planIssue(3, LIB))));
     const seen = [
       read(1, ghView('CLOSED', 'status:complete')),
@@ -600,7 +609,7 @@ describe('batch: planCaughtUp, what leaves', () => {
     const emptied = batch().planCaughtUp(plan, seen);
     assert.deepStrictEqual(emptied, planWith());
     const added = batch().admit(emptied, [read(9, ghView('OPEN', 'status:specced'))], { name: NAME, description: DESCRIPTION });
-    assert.strictEqual(batch().batchLine(added), '[Batch 1/1 • batch names and ids • waiting]', 'the next batch is batch 1');
+    assert.strictEqual(batch().batchLine(added, WORK), '**[harness • Batch 1/1 • batch names and ids • `waiting`]**', 'the next batch is batch 1');
   });
 });
 
@@ -618,7 +627,7 @@ describe('batch: planCaughtUp, each batch\'s status', () => {
     ];
     const next = batch().planCaughtUp(plan, seen);
     assert.deepStrictEqual(next, planWith(complete('a', planIssue(1), planIssue(2), planIssue(3, LIB)), waiting('b', planIssue(4))));
-    assert.strictEqual(batch().batchLine(next), '[Batch 2/2 • b • waiting]', 'the line');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 2/2 • b • `waiting`]**', 'the line');
   });
 
   test('a waiting batch with one issue read at status:building: building', () => {
@@ -632,7 +641,7 @@ describe('batch: planCaughtUp, each batch\'s status', () => {
     const seen = [read(1, ghView('OPEN', 'status:specced')), read(2, ghView('OPEN', 'status:qa')), read(3, ghView('OPEN', 'status:specced'))];
     const next = batch().planCaughtUp(plan, seen);
     assert.deepStrictEqual(next, planWith(building('a', planIssue(1), planIssue(2)), waiting('b', planIssue(3))));
-    assert.strictEqual(batch().batchLine(next), '[Batch 1/2 • a • building]', 'the line');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 1/2 • a • `building`]**', 'the line');
   });
 
   test('a complete batch with one issue read closed and one read open at status:inbox: waiting', () => {
@@ -640,7 +649,7 @@ describe('batch: planCaughtUp, each batch\'s status', () => {
     const seen = [read(1, ghView('CLOSED', 'status:complete')), read(2, ghView('OPEN', 'status:inbox'))];
     const next = batch().planCaughtUp(plan, seen);
     assert.deepStrictEqual(next, planWith(waiting('a', planIssue(1), planIssue(2))));
-    assert.strictEqual(batch().batchLine(next), '[Batch 1/1 • a • waiting]', 'the line');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 1/1 • a • `waiting`]**', 'the line');
   });
 
   test('a complete batch with one issue not read and the rest read closed: still complete', () => {
@@ -701,11 +710,11 @@ describe('batch: planCaughtUp then planHealed, the plan ordered complete, buildi
     assert.deepStrictEqual(caughtUp(plan, at(['status:specced', 'status:qa'])), planWith(complete('b', b), waiting('a', a)));
   });
 
-  test('complete a, building b, building c, and c\'s issue read at status:qa: c turns complete ahead of b, and the line is [Batch 3/3 • b • building]', () => {
+  test('complete a, building b, building c, and c\'s issue read at status:qa: c turns complete ahead of b, and the line is **[harness • Batch 3/3 • b • `building`]**', () => {
     const plan = frozen(planWith(complete('a', a), building('b', b), building('c', c)));
     const next = caughtUp(plan, at(['status:qa', 'status:building', 'status:qa']));
     assert.deepStrictEqual(next, planWith(complete('a', a), complete('c', c), building('b', b)));
-    assert.strictEqual(batch().batchLine(next), '[Batch 3/3 • b • building]', 'the line');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 3/3 • b • `building`]**', 'the line');
   });
 
   test('complete a, complete b, building c, and a\'s issue read back at status:building: a turns building behind b and ahead of c', () => {
@@ -738,11 +747,11 @@ describe('batch: planCaughtUp, a claimed agent:ok issue moved apart', () => {
   const app = (n) => planIssue(n, APP);
   const at = (n, ...labels) => read(n, ghView('OPEN', ...labels), APP);
 
-  test('a waiting batch of app#2 at status:specced and app#3 at status:building carrying agent:ok: app#3 moves to a new batch app#3 at building with no description, ahead of the waiting one, and the line is [Batch 1/2 • app#3 • building]', () => {
+  test('a waiting batch of app#2 at status:specced and app#3 at status:building carrying agent:ok: app#3 moves to a new batch app#3 at building with no description, ahead of the waiting one, and the line is **[harness • Batch 1/2 • app#3 • `building`]**', () => {
     const plan = frozen(planWith(waiting('a', app(2), app(3))));
     const next = healed(batch().planCaughtUp(plan, [at(2, 'status:specced'), at(3, 'status:building', 'agent:ok')]));
     assert.deepStrictEqual(next, planWith(building('app#3', app(3)), waiting('a', app(2))));
-    assert.strictEqual(batch().batchLine(next), '[Batch 1/2 • app#3 • building]', 'the line');
+    assert.strictEqual(batch().batchLine(next, WORK), '**[harness • Batch 1/2 • app#3 • `building`]**', 'the line');
   });
 
   test('a waiting batch holding only app#3 at status:building carrying agent:ok: that batch goes building, and no batch is added', () => {
@@ -824,11 +833,11 @@ describe('batch: admit', () => {
     ));
   });
 
-  test('every batch complete: one more add is the new last batch, and the line is [Batch 4/4 • batch names and ids • waiting]', () => {
+  test('every batch complete: one more add is the new last batch, and the line is **[harness • Batch 4/4 • batch names and ids • `waiting`]**', () => {
     const plan = frozen(planWith(complete('a', planIssue(1)), complete('b', planIssue(2)), complete('c', planIssue(3))));
     const added = batch().admit(plan, [read(4, ghView('OPEN', 'status:specced'))], { name: NAME, description: DESCRIPTION });
     assert.deepStrictEqual(added.batches[3], described(NAME, DESCRIPTION, 'waiting', planIssue(4)), 'the last batch');
-    assert.strictEqual(batch().batchLine(added), '[Batch 4/4 • batch names and ids • waiting]');
+    assert.strictEqual(batch().batchLine(added, WORK), '**[harness • Batch 4/4 • batch names and ids • `waiting`]**');
   });
 
   test('no batch number and no name: the missing-name line among the refusals, and nothing added; an issue at status:backlog beside it: both listed', () => {

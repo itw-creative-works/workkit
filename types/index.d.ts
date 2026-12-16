@@ -1,8 +1,8 @@
 /**
  * The contract of the `workkit` noun the kit adds to `$` at engine.create
- * (hooks/mods/noun.js): the paths of the kit's session markers, a repo's batch
- * plan, the kit's temp folder, the ship pass's `shipped ` prefix, the
- * session file's path from the repo root, gh's hosts file and the repo a gh call acts on, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
+ * (hooks/mods/noun.js): the paths of the kit's session markers, the work folder a
+ * work marker names, a work folder's batch plan and session file, the kit's temp folder,
+ * the ship pass's `shipped ` prefix, gh's hosts file and the repo a gh call acts on, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
  * `dependencies` gets this file laid into its `.claude-plugin/types/workkit/`.
  */
 
@@ -42,7 +42,7 @@ export type WorkkitSession = WorkkitPlace & {
 /** An owner pass a reader outside the kit may find. */
 export type WorkkitPass = 'findings' | 'ship';
 
-/** The noun: every method one plain-data argument and a string answer (`ghRepo` also null). */
+/** The noun: every method one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null). */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
   tempDir: (input: WorkkitPlace) => Promise<string>;
@@ -50,14 +50,16 @@ export type Workkit = {
   sessionKey: (input: { sessionId: string }) => Promise<string>;
   /** The file the session's owner pass is held in. */
   passPath: (input: WorkkitSession & { pass: WorkkitPass }) => Promise<string>;
-  /** The batch home: the marker holding the repo root of the session's project root. */
-  batchHomePath: (input: WorkkitSession) => Promise<string>;
-  /** The batch plan file of a repo root. */
-  planPath: (input: { root: string }) => Promise<string>;
+  /** The work marker: the session's one JSON line naming the work folder it holds or held, whose text `workFolderOf` reads. */
+  workMarkerPath: (input: WorkkitSession) => Promise<string>;
+  /** The work folder, absolute, a work marker's text names while the chat holds it; null for no text, `held: false` or a text that does not read. */
+  workFolderOf: (input: { text: string | null }) => Promise<string | null>;
+  /** The batch plan file of a work folder, absolute. */
+  planPath: (input: { folder: string }) => Promise<string>;
   /** What a ship pass's line for a repo whose ship has ended starts with, the root after it. */
   shippedPrefix: () => Promise<string>;
-  /** The session file's path from the repo root: the agents' session queue. */
-  sessionFile: () => Promise<string>;
+  /** The session queue file of a work folder, absolute. A plugin keeps its own per-work file in the same folder, at zero bytes while it holds nothing. */
+  sessionFile: (input: { folder: string }) => Promise<string>;
   /** gh's hosts file, whose text `ghRepo` takes: in GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on Windows APPDATA/GitHub CLI, else the home's .config/gh. */
   ghHostsPath: (input: WorkkitPlace) => Promise<string>;
   /**

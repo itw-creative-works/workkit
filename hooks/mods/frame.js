@@ -22,8 +22,8 @@ const TAG = /^\s*<[A-Za-z][A-Za-z0-9_.:-]*>/;
 const PASTE = /^\s*<pasted_content/;
 const FRAME = /\[SYSTEM NOTIFICATION - NOT USER INPUT\]|Another Claude session sent a message|<agent-message |\[Subagent hand-back\]|(?:^|\n)[ \t\r]*The \S+ plugin sent a message:[ \t\r]*(?:\n|$)/;
 // Claude Code's note after the owner allows a command auto mode blocked, quoting the command; its origin is
-// `auto-continuation`, one of OWNER_KINDS, so only its opening tells it.
-const GRANT = /^\s*Permission granted for (?:this|these) exact /;
+// `auto-continuation`, one of OWNER_KINDS, so only its opening tells it; its quoted git calls are read in grant.js.
+export const GRANT = /^\s*Permission granted for (?:this|these) exact /;
 
 /**
  * Whether Claude Code delivered the prompt (a task notification, a subagent

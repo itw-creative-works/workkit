@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
-const { readOrNull, readIfThere } = require('./read');
+const { readOrNull, readIfThere, namesIn } = require('./read');
 const { pidAlive } = require('./proc-state');
 
 // The days a marker outlives its last write.
@@ -78,15 +78,6 @@ const removed = (file) => {
   } catch { /* a folder, or no longer ours to remove */ }
 };
 
-/** The names in <dir>, sorted, so two reads of one folder compare; none when it cannot be read. */
-const lockFiles = (dir) => {
-  try {
-    return fs.readdirSync(dir).sort();
-  } catch {
-    return [];
-  }
-};
-
 /**
  * A tag no other take on this machine holds: this process's pid, a count of
  * the tags it made, and a random part against a pid used again later.
@@ -133,7 +124,7 @@ const claimDir = (dir, tag) => {
     return false;
   }
   const claim = path.join(dir, 'claim');
-  if (lockFiles(dir).length > 0) return false;
+  if (namesIn(dir).length > 0) return false;
   const mark = path.join(dir, `id.${tag}`);
   if (!touched(mark)) return false;
   if (!created(claim, `${tag}\n`)) {
@@ -155,7 +146,7 @@ const claimDir = (dir, tag) => {
 const lockMark = (dir) => {
   const tag = (readOrNull(path.join(dir, 'claim')) ?? '').split('\n')[0];
   if (tag !== '' && isFile(path.join(dir, `id.${tag}`))) return `id.${tag}`;
-  const gone = lockFiles(dir).find((name) => name.startsWith('gone.') && isFile(path.join(dir, name)));
+  const gone = namesIn(dir).find((name) => name.startsWith('gone.') && isFile(path.join(dir, name)));
   if (gone) return gone;
   return isFile(path.join(dir, 'id.orphan')) ? 'id.orphan' : null;
 };
@@ -179,7 +170,7 @@ const retireLock = (dir, mark) => {
   } catch {
     return false;
   }
-  for (const name of lockFiles(dir)) {
+  for (const name of namesIn(dir)) {
     if (name !== 'claim' && name !== gone) removed(path.join(dir, name));
   }
   removed(path.join(dir, 'claim'));
@@ -203,7 +194,7 @@ const retireLock = (dir, mark) => {
  *   the judge (retireJudged passes them); read here, at the call, when absent
  * @returns {boolean} whether the folder went
  */
-const adoptLock = (dir, seen = lockFiles(dir)) => {
+const adoptLock = (dir, seen = namesIn(dir)) => {
   try {
     fs.rmdirSync(dir);
     return true;
@@ -211,7 +202,7 @@ const adoptLock = (dir, seen = lockFiles(dir)) => {
   if (!isDir(dir)) return false;
   const orphan = path.join(dir, 'id.orphan');
   const made = created(orphan, '');
-  const others = lockFiles(dir).filter((name) => name !== 'id.orphan');
+  const others = namesIn(dir).filter((name) => name !== 'id.orphan');
   if (lockMark(dir) !== 'id.orphan' || others.join(' ') !== [...seen].sort().join(' ')) {
     if (made) removed(orphan);
     return false;
@@ -233,7 +224,7 @@ const adoptLock = (dir, seen = lockFiles(dir)) => {
 const retireJudged = async (dir, judge) => {
   const mark = lockMark(dir);
   if (mark?.startsWith('gone.') && markLives(mark)) return null;
-  const seen = mark ? [] : lockFiles(dir);
+  const seen = mark ? [] : namesIn(dir);
   const verdict = await judge(dir);
   if (verdict !== true) return verdict;
   return mark ? retireLock(dir, mark) : adoptLock(dir, seen);
@@ -267,7 +258,7 @@ const claimTagged = (dir) => {
 const holderGone = (dir, first) => {
   const pid = markPid(lockMark(dir));
   if (pid !== null) return !pidAlive(pid, spawnSync);
-  const names = lockFiles(dir);
+  const names = namesIn(dir);
   if (names.some((name) => name.startsWith('id.') && markLives(name))) return false;
   return first !== null && names.join(' ') === first;
 };
@@ -294,7 +285,7 @@ const takeLock = async (dir, { deadline = Infinity } = {}) => {
   let first = null;
   for (let tries = 1; ; tries += 1) {
     if (claimTagged(dir)) return true;
-    if (tries === 1 && markPid(lockMark(dir)) === null) first = lockFiles(dir).join(' ');
+    if (tries === 1 && markPid(lockMark(dir)) === null) first = namesIn(dir).join(' ');
     const waited = tries >= LOCK_TRIES;
     if (await retireJudged(dir, (at) => holderGone(at, waited ? first : null)) === true && claimTagged(dir)) return true;
     const left = deadline - Date.now();

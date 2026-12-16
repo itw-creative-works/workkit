@@ -1,11 +1,12 @@
 // tool.call Edit/Write through the hooks module: safety:workkit-guard on FILE_GUARDS. The top of a
 // participating repo's .workkit/ is a closed list (settings.json, capture.md, agents/, state/, logs/): a
 // Write that makes any other entry there is refused, naming the homes under state/ and logs/; inside
-// agents/ only a kit agent's <name>.md is written; an Edit or Write of the batch plan is refused, naming
+// agents/ only a kit agent's <name>.md is written; an Edit or Write of a work folder's batch plan is refused, naming
 // workkit batch. A deeper .workkit, the machine folder and a repo that has not opted in are never judged.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, TOOL_SPY, REPO, HOME, SID, OPTED_IN, denyOf } from '../lib/mod-world.ts'
+import { heldFolder, planPath, workFolder } from '../lib/mod-batch.ts'
 
 const OTHER = '/w/other'
 const CALLER = `${REPO}/.github/workflows/workkit-checks.yml`
@@ -45,19 +46,19 @@ describe('tool.call Write: safety:workkit-guard', () => {
     expect(fired(w)).toEqual(['run', 'run'])
   })
 
-  test('a Write of .workkit/agents/notes.md, session.md or held/276/park.sh, and of foo.md the kit ships no agent for: each refused before it runs, naming .workkit/state/', { plugins: [TOOL_SPY] }, async ($, on) => {
+  test('a Write of .workkit/agents/notes.md, session.md or aside/276/park.sh, and of foo.md the kit ships no agent for: each refused before it runs, naming the work folder the chat holds', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on)
-    const files = ['notes.md', 'session.md', 'held/276/park.sh', 'foo.md'].map((rel) => `${REPO}/.workkit/agents/${rel}`)
+    const files = ['notes.md', 'session.md', 'aside/276/park.sh', 'foo.md'].map((rel) => `${REPO}/.workkit/agents/${rel}`)
     for (const file of files) await writeFile($, file)
     expect(w.toolRan).toBeUndefined()
     for (const [i, file] of files.entries()) {
-      expect(denyOf(w, i)).toBe(`workkit-guard: BLOCKED writing ${file}: .workkit/agents/ holds the repo's add-ons alone, one <name>.md per kit agent, and it is committed. Agent scratch goes in .workkit/state/, and a set-aside folder goes in .workkit/state/held/<number>/, the issue number alone.`)
+      expect(denyOf(w, i)).toBe(`workkit-guard: BLOCKED writing ${file}: .workkit/agents/ holds the repo's add-ons alone, one <name>.md per kit agent, and it is committed; agent scratch goes in the work folder the chat holds, .workkit/state/<work>/ (a chat holding none takes one first), and a set-aside folder in .workkit/state/<work>/aside/<number>/, the issue number alone.`)
     }
   })
 
-  test('an Edit and a Write of .workkit/state/batch.json: each refused before it runs, the refusal naming the command workkit batch and no verb', { plugins: [TOOL_SPY] }, async ($, on) => {
-    const w = mkWorld(on)
-    const file = `${REPO}/.workkit/state/batch.json`
+  test('an Edit and a Write of a work folder\'s .workkit/state/harness/batch.json: each refused before it runs, the refusal naming the command workkit batch and no verb', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { files: heldFolder(REPO) })
+    const file = planPath(REPO)
     await $.tool.call({ tool: 'Edit', file_path: file, old_string: '[]', new_string: '[1]' } as any)
     await writeFile($, file)
     expect(w.toolRan).toBeUndefined()
@@ -66,9 +67,9 @@ describe('tool.call Write: safety:workkit-guard', () => {
     }
   })
 
-  test('a Write under state/held/<number>/, to state/session.md, to the add-on agents/worker.md or to settings.json: not refused', { plugins: [TOOL_SPY] }, async ($, on) => {
-    const w = mkWorld(on)
-    await passes($, w, [`${REPO}/.workkit/state/held/276/park.sh`, `${REPO}/.workkit/state/session.md`, `${REPO}/.workkit/agents/worker.md`, `${REPO}/.workkit/settings.json`])
+  test('a Write under the held work folder\'s aside/<number>/, to the session.md of the work folder the chat holds, to the add-on agents/worker.md or to settings.json: not refused', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { files: heldFolder(REPO) })
+    await passes($, w, [`${workFolder(REPO)}/aside/276/park.sh`,`${workFolder(REPO)}/session.md`, `${REPO}/.workkit/agents/worker.md`, `${REPO}/.workkit/settings.json`])
   })
 
   test('a .workkit deeper in the tree, the machine folder, and a repo that has not opted in: not judged', { plugins: [TOOL_SPY] }, async ($, on) => {

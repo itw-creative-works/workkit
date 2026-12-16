@@ -1,20 +1,22 @@
 #!/usr/bin/env node
-// workflow/batch/feed.js: the program the workflow:batch hook runs, never a verb. One JSON request, for an opted-in home,
-// `{ op, home, session, events?, n?, id? }`: `events` moves the home plan, and no other (planAfterEvents, through changePlan),
-// then catches it up when it lists a park's issue, or a claim's issue it listed before the events (catchUpPlan);
-// `start` catches the home plan up the same way, alone; `line` blanks
-// number n in the session's list when its batch there is not <id>, the one the plan's line printed (blankLine), and
-// writes no plan. Its answer is one JSON line, `notes` the owner's.
-// Usage: node feed.js '{"op":"events"|"start"|"line","home":"<root>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}'
+// workflow/batch/feed.js: the program the workflow:batch hook runs, never a verb. One JSON request, `{ op, folder, session,
+// events?, n?, id? }`, `folder` the work folder the session holds, of an opted-in repo: `events` moves its plan, and no
+// other (planAfterEvents, through changePlan), a claim of an issue another work folder's plan holds left out
+// (ownEvents; one of those plans that does not read fails the run, its path said), then catches it up when it lists a park's issue, or a claim's issue it listed before the events
+// (catchUpPlan); `start` catches it up the same way, alone; `line` blanks number n in the session's list when its batch
+// there is not <id>, the one the plan's line printed (blankLine), and writes no plan. Its answer is one JSON line.
+// Usage: node feed.js '{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}'
 
 const { sayAs, writeOut } = require('../lib/say');
 const { optedIn } = require('../lib/settings');
 const {
   changePlan, unchanged, notOptedIn, blankLine, catchUpPlan,
 } = require('./lib');
-const { batchIndexOf, planAfterEvents } = require('../../hooks/mods/batch.js');
+const { otherPlans } = require('../work/lib');
+const { batchIndexOf, ownEvents, planAfterEvents } = require('../../hooks/mods/batch.js');
+const { rootOfFolder, sessionFileOf, workFileOf } = require('../../hooks/mods/work.js');
 
-const USAGE = 'usage: feed.js \'{"op":"events"|"start"|"line","home":"<repo root>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}\'';
+const USAGE = 'usage: feed.js \'{"op":"events"|"start"|"line","folder":"<work folder>","session":"<id>"|null,"events":[...],"n":<n>,"id":"<id>"|null}\'';
 const KINDS = ['claim', 'leave', 'park'];
 
 const say = sayAs('batch');
@@ -27,7 +29,7 @@ const isEvent = (event) => typeof event?.repo === 'string' && event.repo !== ''
   && Number.isInteger(event.number) && event.number > 0
   && KINDS.includes(event.kind) && isId(event.session);
 
-// Each op, with whether a request of it holds what the op needs beside its home.
+// Each op, with whether a request of it holds what the op needs beside its folder.
 const OPS = {
   events: ({ session, events }) => isId(session) && Array.isArray(events) && events.every(isEvent),
   start: () => true,
@@ -35,9 +37,9 @@ const OPS = {
 };
 
 /**
- * The request the one argument holds, or null for one that does not read (OPS).
+ * The request the one argument holds, or null for one that does not read (OPS): its folder a work folder's path.
  * @param {string[]} argv
- * @returns {{op: string, home: string, session?: string|null, events?: object[], n?: number, id?: string|null}|null}
+ * @returns {{op: string, folder: string, session?: string|null, events?: object[], n?: number, id?: string|null}|null}
  */
 const requestOf = (argv) => {
   if (argv.length !== 1) return null;
@@ -48,7 +50,7 @@ const requestOf = (argv) => {
     return null;
   }
   if (typeof request?.op !== 'string' || !Object.hasOwn(OPS, request.op)) return null;
-  if (typeof request.home !== 'string' || request.home === '') return null;
+  if (typeof request.folder !== 'string' || workFileOf(sessionFileOf(request.folder)) === null) return null;
   return OPS[request.op](request) ? request : null;
 };
 
@@ -61,49 +63,54 @@ const catchesUp = (before, after, event) => batchIndexOf(after, event) !== -1
   && (event.kind === 'park' || (event.kind === 'claim' && batchIndexOf(before, event) !== -1));
 
 /**
- * The events applied to the home plan (changePlan), then its catch-up
- * when it lists a park's or a listed claim's issue, GitHub asked with no lock
- * held (catchUpPlan); each of its lines one note.
- * @param {string} home
+ * The events applied to the folder's plan (changePlan), less each claim another work folder's plan holds
+ * (ownEvents), those plans read under the same lock, then its catch-up when it lists a park's or a listed
+ * claim's issue, GitHub asked with no lock held (catchUpPlan); each of its lines one note.
+ * @param {string} folder
  * @param {string|null} session
  * @param {object[]} events
  * @returns {Promise<number>} the exit code; 1, said, when the events did not land (unchanged)
  */
-const applied = async (home, session, events) => {
-  const moved = await changePlan(home, (fresh) => ({ code: 0, plan: planAfterEvents(fresh, events, session) }));
-  if (unchanged(home, moved, say)) return 1;
+const applied = async (folder, session, events) => {
+  let own = [];
+  const moved = await changePlan(folder, (fresh) => {
+    own = ownEvents(otherPlans(folder), events);
+    return { code: 0, plan: planAfterEvents(fresh, own, session) };
+  });
+  if (unchanged(folder, moved, say)) return 1;
   const notes = [];
-  if (events.some((event) => catchesUp(moved.before, moved.landed, event))) await catchUpPlan(home, (line) => notes.push(line));
+  if (own.some((event) => catchesUp(moved.before, moved.landed, event))) await catchUpPlan(folder, (line) => notes.push(line));
   answer(notes);
   return 0;
 };
 
 /**
- * One request done: the events applied, a line's number blanked (blankLine), or a start's catch-up of the home
- * plan (catchUpPlan), each of its lines one note, a lock not taken and a plan that does not read among them.
- * @param {{op: string, home: string, session?: string|null, events?: object[], n?: number, id?: string|null}} request
+ * One request done: the events applied, a line's number blanked (blankLine), or a start's catch-up of the
+ * folder's plan (catchUpPlan), each of its lines one note, a lock not taken and a plan that does not read among them.
+ * @param {{op: string, folder: string, session?: string|null, events?: object[], n?: number, id?: string|null}} request
  * @returns {Promise<number>} the exit code
  */
 const done = async ({
-  op, home, session, events, n, id,
+  op, folder, session, events, n, id,
 }) => {
-  if (op === 'events') return applied(home, session, events);
+  if (op === 'events') return applied(folder, session, events);
   if (op === 'line') {
-    const code = await blankLine(home, session, { n, id }, say);
+    const code = await blankLine(folder, session, { n, id }, say);
     if (code === 0) answer([]);
     return code;
   }
   const notes = [];
-  await catchUpPlan(home, (line) => notes.push(line));
+  await catchUpPlan(folder, (line) => notes.push(line));
   answer(notes);
   return 0;
 };
 
 /**
- * Do the request, or say why not: a home that has not opted in is refused, nothing made or written.
+ * Do the request, or say why not: a work folder whose repo has not opted in is refused, nothing made or written.
  * @param {string[]} argv
- * @returns {Promise<number>} 0 done; 1 a home not opted in, or an events or line run whose lock was not taken or
+ * @returns {Promise<number>} 0 done; 1 a repo not opted in, or an events or line run whose lock was not taken or
  *   whose plan or list would not read or write; 2 a bad request
+ * @throws {Error} an events run with another work folder's plan that does not read (plansOf), said as one line
  */
 const main = async (argv) => {
   const request = requestOf(argv);
@@ -111,13 +118,17 @@ const main = async (argv) => {
     say(USAGE);
     return 2;
   }
-  if (!optedIn(request.home)) {
-    say(notOptedIn(request.home));
+  const root = rootOfFolder(request.folder);
+  if (!optedIn(root)) {
+    say(notOptedIn(root));
     return 1;
   }
   return done(request);
 };
 
 if (require.main === module) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
+    say(err?.message ?? String(err));
+    process.exitCode = 1;
+  });
 }

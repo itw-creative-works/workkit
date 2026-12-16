@@ -5,9 +5,8 @@
 // verb, or the hook's program, whole against the fake GitHub in ./helpers.js.
 
 const fs = require('fs');
-const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, WORKKIT_DIR: W } = require('../../lib/harness');
+const { describe, test } = require('../../lib/harness');
 const { skipWithoutModes } = require('../../lib/platform');
 const {
   mkBatchWorld, shownWorld, ghIssue, issue, batchOf, event, eventsOf, naming, said, outLines, UUID_V4, APP, SESSION,
@@ -66,7 +65,7 @@ const healedTo = (world, batches) => {
 const feedClaim = (world) => world.feed(eventsOf(world, [event(20, 'claim')]));
 
 /** The feed's catch-up of the app plan. */
-const feedStart = (world) => world.feed({ op: 'start', home: world.homeOf('app'), session: SESSION });
+const feedStart = (world) => world.feed({ op: 'start', folder: world.folderOf('app'), session: SESSION });
 
 describe('workkit batch: a plan file with every fault at once', () => {
   test('show: the file on disk is healed, and the rows printed are its batches in its order', () => {
@@ -78,7 +77,7 @@ describe('workkit batch: a plan file with every fault at once', () => {
       '2 app#4 [building]: app#4 building',
       '3 the first batch [waiting]: app#1 specced, app#2 specced',
       '4 the fourth batch [waiting]: app#5 specced',
-      '[Batch 2/4 • app#4 • building]',
+      '**[harness • Batch 2/4 • app#4 • `building`]**',
     ]);
   });
 
@@ -147,7 +146,7 @@ describe('workkit batch: a plan file that is not a plan, or cannot be read', () 
 
   test('a plan file nothing may read, show, go, edit, move, add, remove and the feed\'s events and start: each says the failure, leaves the file as it was and no lock folder', { skip: skipWithoutModes('a file with mode 0 still reads') }, () => {
     const world = shownWorld({ issues: BOARD, plans: { app: SOUND } });
-    const file = path.join(world.roots.app, W, 'state', 'batch.json');
+    const file = world.planFile('app');
     // Readable for the look alone, then closed again for the next writer.
     eachFails(world, () => {
       fs.chmodSync(file, 0o600);

@@ -7,6 +7,14 @@ import {
   mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
+import { heldFolder, workFolder, workMarker, WORK_MARKER } from '../lib/mod-batch.ts'
+
+// SID holding the work folder harness, and each of `others` a folder named as the session, each session.md
+// holding no content line: a start in REPO then says no work line, its own or the no-folder block.
+const holding = (...others: string[]) => Object.assign(heldFolder(REPO), ...others.map((session) => ({
+  [`${HOME}/.workkit/markers/claude-work/${session.replace(/-/g, '_')}`]: workMarker(`${REPO}/.workkit/state/${session}`),
+  [`${REPO}/.workkit/state/${session}/session.md`]: '# Session\n',
+})))
 
 const start = ($: any, cwd: string, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd, ...extra })
 const HEAL = { exitCode: 0, stdout: '', stderr: '  ✓ issue forms: installed\n  ✓ gitignore: added .workkit/*\n' }
@@ -29,7 +37,7 @@ const markerPath = (w: any) => [...w.files.keys()].find((p: string) => p.startsW
 
 describe('classic.SessionStart: the Contract case', () => {
   test('outside any git repo: standards returns the setup line only, reload-guard stamps, state-check adds nothing', async ($, on) => {
-    const w = mkWorld(on, { setup: false, gh: { issues: [{ number: 1 }] }, standards: { state: 'nogit' } })
+    const w = mkWorld(on, { cwd: PLAIN, setup: false, gh: { issues: [{ number: 1 }] }, standards: { state: 'nogit' } })
     const r = await start($, PLAIN)
     expect(r.additionalContext).toHaveLength(1)
     expect(r.additionalContext[0]).toContain('SETUP:')
@@ -41,13 +49,13 @@ describe('classic.SessionStart: the Contract case', () => {
 
 describe('classic.SessionStart: docs:state-check (state-check suite)', () => {
   test('a non-git directory: silent, gh is never called', async ($, on) => {
-    const w = mkWorld(on, { gh: { issues: [{ number: 1 }] }, standards: { state: 'nogit' } })
+    const w = mkWorld(on, { cwd: PLAIN, gh: { issues: [{ number: 1 }] }, standards: { state: 'nogit' } })
     expect(contextOf(await start($, PLAIN))).toBe('')
     expect(w.ghCalls()).toHaveLength(0)
   })
 
   test('a repo with no inbox issues: silent', async ($, on) => {
-    mkWorld(on, { gh: { issues: [] } })
+    mkWorld(on, { gh: { issues: [] }, files: holding() })
     expect(contextOf(await start($, REPO))).toBe('')
   })
 
@@ -71,7 +79,7 @@ describe('classic.SessionStart: docs:state-check (state-check suite)', () => {
   })
 
   test('gh failing (offline / unauthenticated): silent skip', async ($, on) => {
-    mkWorld(on, { gh: 'offline' })
+    mkWorld(on, { gh: 'offline', files: holding() })
     expect(contextOf(await start($, REPO))).toBe('')
   })
 
@@ -88,13 +96,13 @@ describe('classic.SessionStart: docs:state-check (state-check suite)', () => {
   })
 
   test('empty cwd in input: exit 0', async ($, on) => {
-    const w = mkWorld(on, { gh: { issues: [{ number: 1 }] }, standards: { state: 'nogit' } })
+    const w = mkWorld(on, { cwd: PLAIN, gh: { issues: [{ number: 1 }] }, standards: { state: 'nogit' } })
     expect(contextOf(await start($, ''))).not.toContain('status:inbox')
     expect(w.ghCalls()).toHaveLength(0)
   })
 
   test('an empty queue is cached: a second session inside 30 minutes makes no gh call', async ($, on) => {
-    const w = mkWorld(on, { gh: { issues: [] } })
+    const w = mkWorld(on, { gh: { issues: [] }, files: holding('sess-2') })
     expect(contextOf(await start($, REPO))).toBe('')
     expect(w.ghCalls()).toHaveLength(1)
     expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toBe('')
@@ -115,7 +123,7 @@ describe('classic.SessionStart: docs:state-check (state-check suite)', () => {
   })
 
   test('triage drains the inbox and the first session past the window goes quiet', async ($, on) => {
-    const w = mkWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] } })
+    const w = mkWorld(on, { gh: { issues: [{ number: 1 }, { number: 2 }] }, files: holding('sess-2') })
     const before = new Set(w.files.keys())
     expect(contextOf(await start($, REPO))).toContain('2 open status:inbox')
     const cache = [...w.files.keys()].filter((p: string) => !before.has(p) && p.startsWith(`${HOME}/.claude/logs/`) && w.files.get(p) !== today())
@@ -177,7 +185,7 @@ describe('classic.SessionStart: docs:state-check (state-check suite)', () => {
 
 describe('classic.SessionStart: workflow:standards (workflow-standards suites)', () => {
   test('second session the same day: no re-run, no output', async ($, on) => {
-    const w = mkWorld(on, { standards: { heal: HEAL } })
+    const w = mkWorld(on, { standards: { heal: HEAL }, files: holding('sess-2') })
     expect(contextOf(await start($, REPO))).toContain('issue forms')
     expect(contextOf(await start($, REPO, { session_id: 'sess-2' }))).toBe('')
     expect(heals(w)).toHaveLength(1)
@@ -264,13 +272,13 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
   }
 
   test('non-git cwd: silent exit 0, creates nothing', async ($, on) => {
-    const w = mkWorld(on, { standards: { state: 'nogit', heal: HEAL } })
+    const w = mkWorld(on, { cwd: PLAIN, standards: { state: 'nogit', heal: HEAL } })
     expect(contextOf(await start($, PLAIN))).toBe('')
     expect(heals(w)).toHaveLength(0)
   })
 
   test('empty cwd in input: exit 0 (standards)', async ($, on) => {
-    const w = mkWorld(on, { standards: { state: 'nogit', heal: HEAL } })
+    const w = mkWorld(on, { cwd: PLAIN, standards: { state: 'nogit', heal: HEAL } })
     expect(contextOf(await start($, ''))).toBe('')
     expect(heals(w)).toHaveLength(0)
   })
@@ -325,7 +333,7 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
   })
 
   test('setup is a machine question: the pester reaches a non-git cwd too', async ($, on) => {
-    mkWorld(on, { setup: false, standards: { state: 'nogit' } })
+    mkWorld(on, { cwd: PLAIN, setup: false, standards: { state: 'nogit' } })
     expect(contextOf(await start($, PLAIN))).toMatch(SETUP_RUN)
   })
 
@@ -425,35 +433,37 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
   })
 })
 
-// docs:session: .workkit/state/session.md handed back with its closing lines,
-// the carried-over line the owner sees, and the stale cloud brief line.
-const STATE = `${REPO}/.workkit/state/session.md`
-const CARRIED = 'workkit: state carried over. Say "continue" to resume the session queue'
+// docs:session: the session.md of the work folder the chat holds handed back with its closing lines,
+// the line naming that folder to the owner, and the stale cloud brief line.
+const STATE = `${workFolder(REPO)}/session.md`
+const CARRIED = 'workkit: this chat holds the work folder harness. Say "continue" to resume its queue'
 const marker = (n: number) => JSON.stringify(briefMarker(n))
 const filled = (n: number) => ['# Session', '', '## Active', ...Array.from({ length: n }, (_, i) => `- #${i}: a queued entry.`), '', '## Queue', ''].join('\n')
 const carried = (w: any) => w.logs.filter((l: string) => l === CARRIED)
+// SID holding the work folder harness, whose session.md is `text`.
+const held = (text: string) => ({ [WORK_MARKER]: workMarker(workFolder(REPO)), [STATE]: text })
 
 describe('classic.SessionStart: docs:session (the Contract cases)', () => {
-  test('a 10-line session.md: SESSION STATE with the body and both closing lines, and the carried-over line', async ($, on) => {
-    const w = mkWorld(on, { now: NOW, files: { [STATE]: filled(10) } })
+  test('a held work folder\'s 10-line session.md: SESSION STATE with the body and both closing lines, and the line naming the folder', async ($, on) => {
+    const w = mkWorld(on, { now: NOW, files: held(filled(10)) })
     const ctx = contextOf(await start($, REPO))
     expect(ctx).toContain('SESSION STATE: ')
-    expect(ctx).toContain('.workkit/state/session.md')
+    expect(ctx).toContain('.workkit/state/harness/session.md')
     expect(ctx).toContain('- #9: a queued entry.')
     expect(ctx).toContain('Manager: open your first reply after a restart or compaction with this state in plain words.')
-    expect(ctx).toContain('Owner: state carried over. Say "continue" and this session resumes the queue above.')
+    expect(ctx).toContain('Owner: this chat holds the work folder harness. Say "continue" and it resumes the queue above.')
     expect(carried(w)).toHaveLength(1)
     expect(hooksLog(w).some((l: any) => l.hook === 'docs:session' && l.verdict === 'run')).toBe(true)
   })
 
-  test('no session.md: no SESSION STATE and no carried-over line', async ($, on) => {
+  test('no work folder, so no session.md: no SESSION STATE and no line naming a folder', async ($, on) => {
     const w = mkWorld(on, { now: NOW })
     expect(contextOf(await start($, REPO))).not.toContain('SESSION STATE')
     expect(carried(w)).toHaveLength(0)
   })
 
   test('41 content lines: the NOTE: line', async ($, on) => {
-    mkWorld(on, { now: NOW, files: { [STATE]: filled(41) } })
+    mkWorld(on, { now: NOW, files: held(filled(41)) })
     const ctx = contextOf(await start($, REPO))
     expect(ctx.split('\n').some((l: string) => l.startsWith('NOTE:'))).toBe(true)
     expect(ctx).toContain('41 content lines')
@@ -463,7 +473,7 @@ describe('classic.SessionStart: docs:session (the Contract cases)', () => {
     mkWorld(on, {
       now: NOW,
       files: {
-        [STATE]: filled(3),
+        ...held(filled(3)),
         [`${HOME}/.workkit/brief-status.json`]: marker(3),
         [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'owner/private-home' } }),
       },
@@ -483,14 +493,14 @@ describe('classic.SessionStart: docs:session (the Contract cases)', () => {
 
 describe('classic.SessionStart: docs:session (session suite)', () => {
   test('every source, a compaction included, gets the session state', async ($, on) => {
-    mkWorld(on, { now: NOW, files: { [STATE]: filled(2) } })
+    mkWorld(on, { now: NOW, files: held(filled(2)) })
     for (const source of ['startup', 'resume', 'clear', 'compact']) {
       expect(contextOf(await start($, REPO, { source }))).toContain('- #1: a queued entry.')
     }
   })
 
   test('a session opened in a subdirectory finds the repo root', async ($, on) => {
-    mkWorld(on, { now: NOW, files: { [STATE]: filled(2) }, dirs: [`${REPO}/src/deep`] })
+    mkWorld(on, { now: NOW, files: held(filled(2)), dirs: [`${REPO}/src/deep`] })
     expect(contextOf(await start($, `${REPO}/src/deep`))).toContain('- #1: a queued entry.')
   })
 
@@ -499,17 +509,36 @@ describe('classic.SessionStart: docs:session (session suite)', () => {
     ['a repo that turned the workflow off: silent', OPTED_OUT],
   ] as const) {
     test(`${name}`, async ($, on) => {
-      const w = mkWorld(on, { now: NOW, repos: { [REPO]: settings }, standards: { state: settings ? 'disabled' : 'undecided' }, files: { [STATE]: filled(2) } })
+      const w = mkWorld(on, { now: NOW, repos: { [REPO]: settings }, standards: { state: settings ? 'disabled' : 'undecided' }, files: held(filled(2)) })
       expect(contextOf(await start($, REPO))).not.toContain('SESSION STATE')
       expect(carried(w)).toHaveLength(0)
       expect(hooksLog(w).some((l: any) => l.hook === 'docs:session' && l.verdict === 'stood-down')).toBe(true)
     })
   }
 
-  test('no cwd in the payload: silent', async ($, on) => {
+  test('a chat holding none, its session root the opted-in repo and its event cwd in no repo: the no-folder block, from the session root\'s repo', async ($, on) => {
+    const w = mkWorld(on, { now: NOW, root: REPO, cwd: PLAIN })
+    const ctx = contextOf(await start($, PLAIN))
+    expect(ctx).toContain('WORK FOLDER: this chat holds no work folder yet.')
+    expect(w.logs).toContain('workkit: this chat holds no work folder yet; say which work to continue, or what this chat is for')
+    expect(hooksLog(w).some((l: any) => l.hook === 'docs:session' && l.verdict === 'run')).toBe(true)
+  })
+
+  test('a chat holding none, its session root in no repo and its event cwd the opted-in repo: silent, docs:session stood down', async ($, on) => {
+    const w = mkWorld(on, { now: NOW, cwd: PLAIN })
+    expect(contextOf(await start($, REPO))).not.toContain('WORK FOLDER')
+    expect(hooksLog(w).some((l: any) => l.hook === 'docs:session' && l.verdict === 'stood-down')).toBe(true)
+  })
+
+  test('no cwd in the payload, the chat holding no folder: silent', async ($, on) => {
     const w = mkWorld(on, { now: NOW, cwd: PLAIN, standards: { state: 'nogit' }, files: { [STATE]: filled(2) } })
     expect(contextOf(await start($, ''))).not.toContain('SESSION STATE')
     expect(carried(w)).toHaveLength(0)
+  })
+
+  test('no cwd in the payload, the chat holding harness: its session state, since the held folder\'s repo decides', async ($, on) => {
+    mkWorld(on, { now: NOW, cwd: PLAIN, standards: { state: 'nogit' }, files: held(filled(2)) })
+    expect(contextOf(await start($, ''))).toContain('- #1: a queued entry.')
   })
 
   test('the marker is read from WORKKIT_USER_DIR, the folder the 9am job writes it to', async ($, on) => {
@@ -518,7 +547,7 @@ describe('classic.SessionStart: docs:session (session suite)', () => {
   })
 
   test('a marker that does not parse: silent', async ($, on) => {
-    mkWorld(on, { now: NOW, files: { [`${HOME}/.workkit/brief-status.json`]: '{ "lastBrief": ' } })
+    mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [`${HOME}/.workkit/brief-status.json`]: '{ "lastBrief": ' } })
     expect(contextOf(await start($, REPO))).toBe('')
   })
 

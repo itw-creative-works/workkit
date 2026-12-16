@@ -22,6 +22,7 @@ import { scriptWriteGuard } from './script-write.js';
 import { snapshotGuard } from './snapshot.js';
 import { inboxGuard } from './state-check.js';
 import { vendorGuardGuard } from './vendor-guard.js';
+import { workFolderAt } from './work-hook.js';
 import { workkitGuardGuard } from './workkit-guard.js';
 
 /** The Bash guards on `tool.call`. */
@@ -72,25 +73,27 @@ export async function folderOpted(io, dir) {
 /**
  * The gh journal lines a Bash call left, from the journal folder alone: each
  * journal the call changed (journalsGrown) read from the offset it answers,
- * the lines oldest first by `ms`, ties in read order. A line is kept when the
- * repo holding its `cwd` opted in (folderOpted, each folder asked once), or
- * when it has no `cwd`.
+ * the lines oldest first by `ms`, ties in read order. A line is kept with no `cwd`, when its `cwd`'s repo opted in
+ * (folderOpted), or when the session that ran it holds a work folder whose repo opted in (workFolderAt), each asked once.
  * @param {object} io the engine calls register.js hands over (`ioOf`)
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
+ * @param {object} env the variables the module read
  * @param {{journal: string, bytes: number}[]} marks the journals and lengths the call's record holds (markCall)
  * @param {function} size async, a journal's length in bytes
  * @returns {Promise<object[]>} journalLines entries
  */
-export async function grownLines(io, home, marks, size) {
-  const now = await journalSizes(io.list, size, home);
+export async function grownLines(io, env, marks, size) {
+  const now = await journalSizes(io.list, size, userDirOf(env));
   const reads = await Promise.all(journalsGrown(marks, now).map(({ journal, bytes }) => journalTail(io, journal, bytes)));
   const lines = reads.flat().sort((a, b) => a.ms - b.ms);
   const asked = new Map();
-  const optedAt = (dir) => {
-    if (!asked.has(dir)) asked.set(dir, folderOpted(io, dir));
-    return asked.get(dir);
+  const once = (key, ask) => {
+    if (!asked.has(key)) asked.set(key, ask());
+    return asked.get(key);
   };
-  const keep = await Promise.all(lines.map((line) => !line.cwd || optedAt(line.cwd)));
+  const holds = async (session) => Boolean(session) && Boolean((await workFolderAt(io, env, session)).folder);
+  const keep = await Promise.all(lines.map(async (line) => !line.cwd
+    || (await once(`cwd:${line.cwd}`, () => folderOpted(io, line.cwd)))
+    || once(`session:${line.session}`, () => holds(line.session))));
   return lines.filter((_, i) => keep[i]);
 }
 
@@ -141,7 +144,7 @@ export async function callSince(io, env, id) {
   const record = await io.storeGet(callKey(id));
   if (!record) return { lines: [], since: null, began: null };
   await io.storeDrop(callKey(id));
-  const lines = await grownLines(io, userDirOf(env), record.journals, (journal) => journalSize(io, journal));
+  const lines = await grownLines(io, env, record.journals, (journal) => journalSize(io, journal));
   return { lines, since: record.ms, began: record.root };
 }
 
@@ -184,7 +187,7 @@ export async function runChain(io, env, guards, facts) {
   const roots = after ? await optedRoots(io, facts.roots ?? []) : [];
   const opted = after ? roots.length > 0 || facts.lines.length > 0 : await folderOpted(io, isBash ? facts.cwd : facts.gateDir);
   const gathered = isBash ? bashFacts(io, env, after ? { ...facts, roots } : facts) : {
-    ...facts, env: guardEnv(io, env), read: io.read, run: io.run, top: io.top, stat: io.stat, now: io.now, pluginRoot: io.pluginRoot,
+    ...facts, env: guardEnv(io, env), read: io.read, run: io.run, top: io.top, stat: io.stat, list: io.list, now: io.now, pluginRoot: io.pluginRoot,
   };
   const notices = [];
   const says = [];

@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('../../workflow/lib/run');
 const { gitIn, hasCommit, textAt } = require('../../workflow/lib/git');
+const { namesIn } = require('../../workflow/lib/read');
 const {
   sayAs, writeErr, endOf, errLine,
 } = require('../../workflow/lib/say');
@@ -92,7 +93,7 @@ const create = (root, { sha, version }, notes, after) => {
  */
 const dispatch = (root, branch, tag) => {
   const dir = path.join(root, WORKFLOWS);
-  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort() : [];
+  const names = namesIn(dir).filter((name) => /\.ya?ml$/.test(name));
   let failed = false;
   for (const name of names) {
     const file = path.join(dir, name);

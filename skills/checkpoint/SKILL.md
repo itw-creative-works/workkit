@@ -56,16 +56,17 @@ user-invocable: true
 - One `status:` label per issue: remove the old one in the same command, `gh issue edit <N> --remove-label status:qa --add-label status:complete`. A flip to `status:blocked` takes `agent:claimed` off in the same edit: a block releases the claim (spec § Labels).
 - On an issue in a repo other than the session's own, the quote is `workkit issue comment <owner/name> <N>`, its body on stdin as a quoted here-doc, then the flip is `workkit issue edit <owner/name> <N> --remove-label ... --add-label ...` (spec § Labels).
   - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, and no unused word of his opens that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat.
-  - The ask waits until he answers it, and the verdict stays in `.workkit/state/session.md` until then.
+  - The ask waits until he answers it, and the verdict stays in the chat's own `.workkit/state/<work>/session.md` until then.
 - Never `agent:ok`, and never a flip the owner did not speak. A verdict is applied, never inferred.
 - One case where a spoken pass does NOT move the label: a `status:qa` item whose comments carry no line starting `Proof:`.
   - Quote the owner's words under their `@<login>` on the issue as always, then LEAVE it at `status:qa` and say so in the Filed trail.
   - The proof is a hard gate (spec § The proof), so `safety:proof-guard` bounces the flip anyway.
   - The fix is a re-park: the agent that built the item runs its layers and comments the `Proof:` line, then the flip follows.
 
-## 4. Update `.workkit/state/session.md`
+## 4. Update the work folder's `session.md`
 
-- One bullet per item now in flight or queued, each pointing at its issue.
+- The file is the `session.md` of the work folder this chat holds, `.workkit/state/<work>/session.md`, and no other: another chat's folder is that chat's (`docs/hooks.md` § `workflow:work`). A chat holding none writes none.
+- One bullet per item of this piece of work now in flight or queued, each pointing at its issue.
   - The batches themselves are `workkit batch`'s plan, never bullets here: `## Queue` holds only what comes next outside it.
 - DELETE the bullets the issues now hold: the file is a queue, not a journal.
 - The 40-line bar and the 350-character bullet cap hold (spec § Capture, `docs:session-guard`).

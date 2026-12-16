@@ -3,8 +3,8 @@
 // call makes first (an issue leaving at backlog, blocked or with no status label,
 // each batch's status set from the answers: complete when GitHub has every issue at
 // qa or later, building when one is at building, back to building when a complete
-// batch has one at specced or building; the plan ordered), and which repo's plan a call uses: the
-// session's recorded project root, else the folder's repo. Each case runs the verb
+// batch has one at specced or building; the plan ordered), and which plan a call uses: the work
+// folder the session holds, else the folder's repo's only one. Each case runs the verb
 // whole against the fake GitHub in ./helpers.js.
 
 const assert = require('node:assert/strict');
@@ -46,7 +46,7 @@ describe('workkit batch remove', () => {
 });
 
 describe('workkit batch show', () => {
-  test('a complete batch and a waiting one: one line per batch, its number, name, [<status>] and each issue\'s stage as GitHub answered, ? for one not read; then [Batch 2/2 • second • waiting]', () => {
+  test('a complete batch and a waiting one: one line per batch, its number, name, [<status>] and each issue\'s stage as GitHub answered, ? for one not read; then **[harness • Batch 2/2 • second • `waiting`]**, led by the work folder\'s name', () => {
     const world = mkBatchWorld({
       issues: {
         [APP]: [ghIssue(1, ['status:complete'], 'closed'), ghIssue(2, ['status:qa']), ghIssue(4, ['status:specced'])],
@@ -66,12 +66,12 @@ describe('workkit batch show', () => {
     assert.deepStrictEqual(outLines(res), [
       '1 first [complete]: app#1 closed, app#2 qa',
       '2 second [waiting]: app#3 ?, app#4 specced, lib#5 inbox',
-      '[Batch 2/2 • second • waiting]',
+      '**[harness • Batch 2/2 • second • `waiting`]**',
     ]);
     assert.ok(res.err.includes(UNREAD('app#3')), 'the unread issue named');
   });
 
-  test('a file left with waiting a ahead of building b, and no status changed: show writes b, a, rows them in that order, and the last line is [Batch 1/2 • b • building]', () => {
+  test('a file left with waiting a ahead of building b, and no status changed: show writes b, a, rows them in that order, and the last line is **[harness • Batch 1/2 • b • `building`]**', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:specced']), ghIssue(2, ['status:specced'])] },
       plans: { app: { batches: [batchOf('a', 'waiting', issue(1)), batchOf('b', 'building', issue(2))] } },
@@ -79,7 +79,7 @@ describe('workkit batch show', () => {
     const res = world.run(['show']);
     assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('b', 'building', issue(2)), batchOf('a', 'waiting', issue(1))] });
-    assert.deepStrictEqual(outLines(res), ['1 b [building]: app#2 specced', '2 a [waiting]: app#1 specced', '[Batch 1/2 • b • building]']);
+    assert.deepStrictEqual(outLines(res), ['1 b [building]: app#2 specced', '2 a [waiting]: app#1 specced', '**[harness • Batch 1/2 • b • `building`]**']);
   });
 
   test('batch 1 batch names and ids, described and building, and batch 2 gates with no description: batch 1\'s row, its description indented two spaces, batch 2\'s row with no line under it, then the line', () => {
@@ -93,7 +93,7 @@ describe('workkit batch show', () => {
       `1 ${NAME} [building]: app#1 building`,
       `  ${DESCRIPTION}`,
       '2 gates [waiting]: app#2 specced',
-      `[Batch 1/2 • ${NAME} • building]`,
+      `**[harness • Batch 1/2 • ${NAME} • \`building\`]**`,
     ]);
   });
 
@@ -141,7 +141,7 @@ describe('workkit batch: the catch-up every call makes first', () => {
     }
   });
 
-  test('three batches and GitHub showing every issue of batch 1 at status:qa: show sets batch 1 complete and reads [Batch 2/3 • b • building]', () => {
+  test('three batches and GitHub showing every issue of batch 1 at status:qa: show sets batch 1 complete and reads **[harness • Batch 2/3 • b • `building`]**', () => {
     const world = mkBatchWorld({
       issues: { [APP]: [ghIssue(1, ['status:qa']), ghIssue(2, ['status:qa']), ghIssue(3, ['status:building']), ghIssue(4, ['status:specced'])] },
       plans: { app: { batches: [batchOf('a', 'building', issue(1), issue(2)), batchOf('b', 'waiting', issue(3)), batchOf('c', 'waiting', issue(4))] } },
@@ -149,7 +149,7 @@ describe('workkit batch: the catch-up every call makes first', () => {
     const res = world.run(['show']);
     assert.strictEqual(res.code, 0, `show exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan(), { batches: [batchOf('a', 'complete', issue(1), issue(2)), batchOf('b', 'building', issue(3)), batchOf('c', 'waiting', issue(4))] });
-    assert.strictEqual(outLines(res).at(-1), '[Batch 2/3 • b • building]');
+    assert.strictEqual(outLines(res).at(-1), '**[harness • Batch 2/3 • b • `building`]**');
   });
 
   test('a complete batch, one issue of which goes back to status:building: show sets it building and reads its line, and an add --batch 1 with no show between puts the issue in it', () => {
@@ -163,7 +163,7 @@ describe('workkit batch: the catch-up every call makes first', () => {
     const shown = reopened();
     const res = shown.show();
     assert.deepStrictEqual(shown.plan(), { batches: [batchOf('one', 'building', issue(12), issue(13)), batchOf('two', 'waiting', issue(14))] }, 'show');
-    assert.strictEqual(outLines(res).at(-1), '[Batch 1/2 • one • building]');
+    assert.strictEqual(outLines(res).at(-1), '**[harness • Batch 1/2 • one • `building`]**');
     const added = reopened();
     const add = added.run(['add', '16', '--batch', '1']);
     assert.strictEqual(add.code, 0, `add --batch 1 exits 0 (${said(add)})`);
@@ -196,9 +196,9 @@ describe('workkit batch: the catch-up every call makes first', () => {
 });
 
 describe('workkit batch: which plan a call uses', () => {
-  test('a session\'s call uses its recorded project root\'s plan from any folder; a call outside a session uses its folder\'s', () => {
+  test('a session\'s call uses the plan of the work folder it holds from any folder; a call outside a session uses its folder\'s repo\'s', () => {
     const world = mkBatchWorld({ issues: { [APP]: [ghIssue(12, ['status:specced'])] } });
-    world.markHome('app');
+    world.hold('app');
     const res = world.run(['add', `${APP}#12`, ...naming(NAME, DESCRIPTION)], { cwd: 'lib', session: SESSION });
     assert.strictEqual(res.code, 0, `add exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan('app'), { batches: [{ ...batchOf(NAME, 'waiting', issue(12)), description: DESCRIPTION }] });

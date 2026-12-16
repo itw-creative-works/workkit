@@ -284,7 +284,7 @@ export function ioOf($, env, sid) {
 
 // ioOf with a `write` and a `storeSet` that reject on a failure, for a caller
 // that reports its own failed write: a Bash call's record in the store,
-// workflow:batch's markers, workflow:crew's record of the session, and the
+// workflow:batch's refresh marker, workflow:crew's record of the session, and the
 // after-Bash chain's write alone (docs:change-tracker's fingerprint).
 export function ioLoud($, env, sid) {
   return {

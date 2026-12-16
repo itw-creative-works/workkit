@@ -1,11 +1,11 @@
-// workflow/batch/lib.js: what the `workkit batch` verbs and the hook's feed program share: the one
-// pipeline every plan edit runs through (changePlan: lock, read, heal, catch up, change, write, healed after each,
-// the session's list saved, unlock), run with GitHub's answers for a verb's call (planCall) and a catch-up alone (catchUpPlan);
-// a printed number blanked in the session's list (blankLine, the plan lock's other taker); the plan a verb acts on,
-// its read; the issue, batch number (shownBatch) and naming flag arguments; GitHub's answers, read before the lock, again
-// when the plan changed meanwhile (changeAsked).
-// Usage: const { planLockPath, readPlan, changePlan, unchanged, refusedCall, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag,
-//   shownBatch, blankLine, notOptedIn, verbRoot, planCall, catchUpPlan } = require('./lib');
+// workflow/batch/lib.js: what the `workkit batch` verbs, the hook's feed program and the work folders' writers share:
+// the plan lock (withPlanLock); the one pipeline every plan edit runs through (changePlan: lock, read, heal, catch up,
+// change, write, healed after each, the session's list saved, unlock), run with GitHub's answers for a verb's call
+// (planCall) and a catch-up alone (catchUpPlan); a printed number blanked in the session's list (blankLine); a work
+// folder's plan read; the issue, batch number (shownBatch) and naming flag arguments; GitHub's answers, read before the
+// lock, again when the plan changed meanwhile (changeAsked). The folder a verb acts on is workflow/work/lib.js's (verbFolder).
+// Usage: const { planLockPath, withPlanLock, lockBusy, sessionOf, readPlan, changePlan, unchanged, refusedCall, issuesOf,
+//   isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch, blankLine, notOptedIn, NO_PLAN, planCall, catchUpPlan } = require('./lib');
 
 const fs = require('fs');
 const path = require('path');
@@ -14,14 +14,14 @@ const { readOrNull, readIfThere } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
 const { takeLock, dropLock, writeMarker } = require('../lib/lock');
 const { writeOut } = require('../lib/say');
-const { repoRoot } = require('../lib/git');
 const { ghRepoSlug } = require('../lib/repo');
 const { slugFromGhRepo } = require('../slug');
 const { home } = require('../lib/records');
-const { notParticipating, participatingRoot } = require('../lib/settings');
+const { notParticipating } = require('../lib/settings');
 const { SLUG_RE, boundedRead } = require('../public/lib');
 const { readIssues } = require('../../hooks/mods/gh.js');
-const { batchHomePath, batchListPath } = require('../../hooks/mods/markers.js');
+const { batchListPath } = require('../../hooks/mods/markers.js');
+const { rootOfFolder } = require('../../hooks/mods/work.js');
 const {
   planPath, planOf, planText, planCaughtUp, planHealed, shortForm, listRead, listedAt, numberBlanked,
 } = require('../../hooks/mods/batch.js');
@@ -45,33 +45,21 @@ const planLockPath = (userDir) => `${userDir}/.batch.lock`;
 const lockBusy = (undone) => `the plan lock at ${planLockPath(home())} was not free; ${undone}`;
 
 /**
- * The repo root whose plan a verb acts on: the one the session's batch-home
- * marker names, else the root of the repo holding <cwd>; null outside both.
- * @param {string} cwd the verb's folder
- * @returns {string|null}
- */
-const planRootOf = (cwd) => {
-  const session = sessionOf();
-  const marked = session ? (readOrNull(batchHomePath(session, home())) ?? '').trim() : '';
-  return marked || repoRoot(cwd);
-};
-
-/**
- * The plan of a repo root, the empty plan only when it has no file.
- * @param {string} root
+ * The plan of a work folder, the empty plan only when it has no file.
+ * @param {string} folder
  * @returns {{batches: object[]}}
  * @throws {Error} a file that is there but cannot be read (readIfThere), or is not a plan
  */
-const readPlan = (root) => planOf(readIfThere(planPath(root)));
+const readPlan = (folder) => planOf(readIfThere(planPath(folder)));
 
 /**
  * The plan written whole (a temp file then a rename), only when its text changed; an empty
  * plan makes no file where there is none. changePlan is its one caller.
- * @param {string} root
+ * @param {string} folder
  * @param {{batches: object[]}} plan a healed plan (planHealed)
  */
-const writePlan = (root, plan) => {
-  const file = planPath(root);
+const writePlan = (folder, plan) => {
+  const file = planPath(folder);
   const text = planText(plan);
   const held = readIfThere(file);
   if (held === text || (held === null && plan.batches.length === 0)) return;
@@ -82,15 +70,15 @@ const writePlan = (root, plan) => {
 /**
  * A session's list read as its batches (listRead).
  * @param {string|null} session
- * @param {string} root the repo root of the plan a number is asked for
+ * @param {string} folder the work folder of the plan a number is asked for
  * @returns {Array<{id: string, issues: object[]}|null>}
  */
-const readList = (session, root) => listRead(readOrNull(batchListPath(session, home())), root);
+const readList = (session, folder) => listRead(readOrNull(batchListPath(session, home())), folder);
 
 /**
  * A session's list written through writeMarker, the one place a list is saved, always under the plan lock.
  * @param {string|null} session
- * @param {{root: string, batches: Array<object|null>}} list listOf's, or one with a number blanked
+ * @param {{folder: string, batches: Array<object|null>}} list listOf's, or one with a number blanked
  * @returns {string|null} null once saved, or what went wrong, the path in it
  */
 const saveList = (session, list) => {
@@ -122,17 +110,17 @@ const withPlanLock = async (fn) => {
 /**
  * The number a line printed blanked in the session's list when it has another batch there (numberBlanked),
  * the list read and written under the plan lock, so a `show` in between is never overwritten; no plan is read or written.
- * @param {string} root
+ * @param {string} folder
  * @param {string|null} session
  * @param {{n: number, id: string|null}} line the number and the id of the batch the line printed (lineNumber)
  * @param {(line: string) => void} say
  * @returns {Promise<number>} the exit code; 1, said, for a lock not taken or a list that could not be written
  */
-const blankLine = async (root, session, { n, id }, say) => {
+const blankLine = async (folder, session, { n, id }, say) => {
   const answer = await withPlanLock(() => {
-    const list = readList(session, root);
+    const list = readList(session, folder);
     const batches = numberBlanked(list, n, id);
-    return { failed: batches === list ? null : saveList(session, { root, batches }) };
+    return { failed: batches === list ? null : saveList(session, { folder, batches }) };
   });
   const failed = answer === null ? lockBusy('nothing was written') : answer.failed;
   if (failed) say(failed);
@@ -142,7 +130,7 @@ const blankLine = async (root, session, { n, id }, say) => {
 /**
  * The one way a plan is edited, every step under the plan lock (withPlanLock): the plan read, healed (planHealed),
  * caught up to <seen> (planCaughtUp), changed and written, healed again after each, then the session's list saved.
- * @param {string} root
+ * @param {string} folder the plan's work folder
  * @param {function(object): {code: number, plan?: object, list?: function(object): object, lines?: function(object): {said?: string[], out?: string[]}}} change
  *   `change(fresh)` of the caught-up plan. With no `plan`, code 0 writes the fresh plan and any other code writes nothing;
  *   `list(landed)` the session's list to save (listOf), whose failure is code 1 and the one line; `lines(landed)` the lines for stderr and stdout
@@ -151,11 +139,11 @@ const blankLine = async (root, session, { n, id }, say) => {
  *   `landed` the plan as written, the fresh one on a refusal; `failed` a plan that did not read or write; `overtaken` a plan
  *   another writer changed since it was asked for, nothing written; null for a lock not taken
  */
-const changePlan = (root, change, { asked, seen } = { asked: null, seen: [] }) => withPlanLock(() => {
+const changePlan = (folder, change, { asked, seen } = { asked: null, seen: [] }) => withPlanLock(() => {
   let before;
   let fresh;
   try {
-    before = readPlan(root);
+    before = readPlan(folder);
     if (asked !== null && planText(before) !== asked) return { overtaken: true };
     // Healed first, so an issue listed twice never starts the second batch that lists it.
     fresh = planHealed(planCaughtUp(planHealed(before, randomUUID), seen), randomUUID);
@@ -168,7 +156,7 @@ const changePlan = (root, change, { asked, seen } = { asked: null, seen: [] }) =
   const landed = plan === null ? fresh : planHealed(plan, randomUUID);
   if (plan !== null) {
     try {
-      writePlan(root, landed);
+      writePlan(folder, landed);
     } catch (failed) {
       return { code: 1, failed };
     }
@@ -270,14 +258,14 @@ const namingFlag = (argv, at, fields) => {
 /**
  * Batch number n as a caller gives it: the batch this session's last `workkit batch show` printed under
  * it, found in <plan> (listedAt). The one place a verb's batch number is read.
- * @param {string} root the plan's repo root
+ * @param {string} folder the plan's work folder
  * @param {{batches: object[]}} plan
  * @param {number} n
  * @returns {{n: number, issues: object[]}|{refused: string}|{gone: string}} its place in <plan> and the
  *   issues the list showed in it; or the line of a number the list lacks, or of a batch <plan> lacks
  */
-const shownBatch = (root, plan, n) => {
-  const list = readList(sessionOf(), root);
+const shownBatch = (folder, plan, n) => {
+  const list = readList(sessionOf(), folder);
   const at = listedAt(list, plan, n);
   return at.n ? { ...at, issues: list[n - 1].issues } : at;
 };
@@ -289,30 +277,22 @@ const NO_PLAN = 'there is no batch plan here';
 const notOptedIn = (root) => notParticipating(root, NO_PLAN);
 
 /** The line for a plan that did not read or write. */
-const unwritten = (root, err) => `the batch plan at ${planPath(root)} could not be read or written: ${err.message}`;
+const unwritten = (folder, err) => `the batch plan at ${planPath(folder)} could not be read or written: ${err.message}`;
 
 /**
  * Whether a changePlan answer is of an edit that never ran or never landed, its line said: a lock
  * not taken, or a plan that did not read or write.
- * @param {string} root
+ * @param {string} folder
  * @param {object|null} result changePlan's
  * @param {(line: string) => void} say
  * @returns {boolean}
  */
-const unchanged = (root, result, say) => {
+const unchanged = (folder, result, say) => {
   if (result === null) say(lockBusy('nothing was written'));
-  else if (result.failed) say(unwritten(root, result.failed));
+  else if (result.failed) say(unwritten(folder, result.failed));
   else return false;
   return true;
 };
-
-/**
- * The repo root whose plan a verb acts on (planRootOf), or null, said, outside
- * every repo or in a repo that has not opted in, where nothing is made or written.
- * @param {(line: string) => void} say
- * @returns {string|null}
- */
-const verbRoot = (say) => participatingRoot(planRootOf(process.cwd()), NO_PLAN, say);
 
 /**
  * GitHub's answer for each issue, every one asked whatever its batch, through the one issues reader
@@ -343,8 +323,8 @@ const sayUnread = (unread, say) => {
 
 /**
  * A catch-up's first half, no lock held: the plan read, judged by <refuse>, then
- * GitHub asked for its listed issues and <extra> together (askIssues).
- * @param {string} root
+ * GitHub asked for its listed issues and <extra> together (askIssues), from the folder's repo root.
+ * @param {string} folder
  * @param {Array<{repo: string, number: number}>} extra issues asked besides the listed ones (`add`'s)
  * @param {function(object): string[]} refuse `refuse(plan)`: the lines refusing the call
  *   before GitHub is asked, [] for none (`add`'s caps)
@@ -352,12 +332,12 @@ const sayUnread = (unread, say) => {
  *   text as read, the listed answers read and not read, and <extra>'s answers in order; or <refuse>'s lines, GitHub not asked
  * @throws {Error} a plan file that is not a plan, or is there but cannot be read
  */
-const askAhead = async (root, extra, refuse) => {
-  const plan = readPlan(root);
+const askAhead = async (folder, extra, refuse) => {
+  const plan = readPlan(folder);
   const refused = refuse(plan);
   if (refused.length > 0) return { refused };
   const listed = plan.batches.flatMap((batch) => batch.issues);
-  const answers = await askIssues([...listed, ...extra], root);
+  const answers = await askIssues([...listed, ...extra], rootOfFolder(folder));
   const read = answers.slice(0, listed.length);
   return {
     asked: planText(plan), seen: read.filter((answer) => !answer.error), unread: read.filter((answer) => answer.error), extra: answers.slice(listed.length),
@@ -368,66 +348,66 @@ const askAhead = async (root, extra, refuse) => {
  * The plan changed with GitHub's answers: GitHub asked with no lock held (askAhead), then the plan changed
  * (changePlan), both again while another writer changed the plan in between, so an answer older than that
  * change is never applied over it.
- * @param {string} root
+ * @param {string} folder
  * @param {{extra?: object[], refuse?: function(object): string[], change?: function(object, object[], object[]): object}} [call]
  *   `refuse(plan)` askAhead's; `change(plan, extra answers, listed answers read)`, answering as changePlan's does
  * @returns {Promise<{refused: string[]}|{unread: object[], result: object|null}>} <refuse>'s lines; or the
  *   listed issues not read and changePlan's answer, a plan askAhead could not read its `failed`
  */
-const changeAsked = async (root, { extra = [], refuse = () => [], change = () => ({ code: 0 }) } = {}) => {
+const changeAsked = async (folder, { extra = [], refuse = () => [], change = () => ({ code: 0 }) } = {}) => {
   // No cap: a turn is taken again only after another writer's change landed, so some writer always goes on.
   for (;;) {
     let ahead;
     // Around the read alone, so a throw of <change> is never said as a plan that did not read.
     try {
-      ahead = await askAhead(root, extra, refuse);
+      ahead = await askAhead(folder, extra, refuse);
     } catch (failed) {
       return { unread: [], result: { code: 1, failed } };
     }
     if (ahead.refused) return ahead;
-    const result = await changePlan(root, (fresh) => change(fresh, ahead.extra, ahead.seen), ahead);
+    const result = await changePlan(folder, (fresh) => change(fresh, ahead.extra, ahead.seen), ahead);
     if (!result?.overtaken) return { unread: ahead.unread, result };
   }
 };
 
 /**
- * One verb's call on an opted-in root's plan: the plan as read judged by <refuse>, a refusal said with
+ * One verb's call on a work folder's plan: the plan as read judged by <refuse>, a refusal said with
  * nothing asked or written; else GitHub asked and the plan changed (changeAsked), the unread issues said
  * (sayUnread), then the change's lines, once the lock is dropped.
- * @param {string} root
+ * @param {string} folder the work folder (verbFolder in workflow/work/lib.js)
  * @param {(line: string) => void} say
  * @param {object} [call] changeAsked's
  * @returns {Promise<number>} the exit code; a refusal or a lock not taken is 1, its lines said
  */
-const planCall = async (root, say, call) => {
-  const { refused, unread, result } = await changeAsked(root, call);
+const planCall = async (folder, say, call) => {
+  const { refused, unread, result } = await changeAsked(folder, call);
   if (refused) {
     for (const line of refused) say(line);
     return 1;
   }
   sayUnread(unread, say);
-  if (unchanged(root, result, say)) return 1;
+  if (unchanged(folder, result, say)) return 1;
   for (const line of result.said) say(line);
   for (const line of result.out) writeOut(`${line}\n`);
   return result.code;
 };
 
 /**
- * The catch-up of <root>'s plan: GitHub asked, then the plan caught up and written with no other change (changeAsked);
+ * The catch-up of <folder>'s plan: GitHub asked, then the plan caught up and written with no other change (changeAsked);
  * the unread issues (sayUnread), a failure and a lock not taken said through
  * <say>, never a throw.
- * @param {string} root
+ * @param {string} folder
  * @param {(line: string) => void} say
  * @returns {Promise<void>}
  */
-const catchUpPlan = async (root, say) => {
-  const { unread, result } = await changeAsked(root);
+const catchUpPlan = async (folder, say) => {
+  const { unread, result } = await changeAsked(folder);
   if (result === null) say(lockBusy('no batch plan was brought up to date'));
-  else if (result.failed) say(`the batch plan of ${root} could not be brought up to date: ${result.failed.message}`);
+  else if (result.failed) say(`the batch plan of ${folder} could not be brought up to date: ${result.failed.message}`);
   else sayUnread(unread, say);
 };
 
 module.exports = {
-  planLockPath, readPlan, changePlan, unchanged, refusedCall, issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch, notOptedIn,
-  blankLine, verbRoot, planCall, catchUpPlan,
+  planLockPath, withPlanLock, lockBusy, sessionOf, readPlan, changePlan, unchanged, refusedCall, issuesOf, isBatchNumber, NAMING_FLAGS,
+  namingFlag, shownBatch, notOptedIn, NO_PLAN, blankLine, planCall, catchUpPlan,
 };

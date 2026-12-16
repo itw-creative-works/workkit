@@ -1,16 +1,20 @@
 /**
- * hooks/mods/session.js: docs:session's context at session start: the
- * session state file with its closing lines, led by a line when the cloud
- * brief has gone stale and one per settings value the merge set aside
- * (docs/hooks.md § docs:session).
+ * hooks/mods/session.js: docs:session's context at session start, after workflow:work's take: the
+ * session.md of the work folder the chat holds with its closing lines, or, holding none, the repo's
+ * work folders and the ask for the owner's word; led by a line when the cloud brief has gone stale and
+ * one per settings value the merge set aside (docs/hooks.md § docs:session).
  */
 
 import { userDirOf } from './log.js';
-import { MAX_CONTENT_LINES, contentLineCount } from './session-guard.js';
+import { MAX_CONTENT_LINES } from './session-guard.js';
 import {
-  BRIEF_WORKFLOW, SESSION_FILE, homeSlugOf, isPlain, parseJson, rootFaults, rootSettings,
+  BRIEF_WORKFLOW, homeSlugOf, isPlain, parseJson, rootFaults, rootSettings,
 } from './settings.js';
-import { chomp } from './text.js';
+import { chomp, contentLineCount } from './text.js';
+import {
+  NONE_OWNER_LINE, folderLine, holdsOwnerLine, sessionFileOf, workLabel,
+} from './work.js';
+import { workFoldersAt } from './work-hook.js';
 
 // How old the newest brief may be, in whole UTC calendar days, before it is
 // judged stopped: one day is the ordinary morning. FRESH_DAYS in
@@ -62,58 +66,75 @@ export function briefLine(brief, repoSlug, now) {
   return repoSlug ? `${line} · check: gh run list --repo ${repoSlug} --workflow ${BRIEF_WORKFLOW}` : line;
 }
 
-// The state block: the file, the light-bar note past the bar, then one closing
+// The state block: the work folder's file, the light-bar note past the bar, then one closing
 // line per reader under a rule, the owner's last.
-const stateBlock = (state, path, lines) => {
-  let block = `SESSION STATE: ${path} (your task queue across compactions; keep it current):\n${chomp(state)}`;
+const stateBlock = (state, path, lines, work) => {
+  let block = `SESSION STATE: ${path} (this piece of work's task queue across compactions; keep it current):\n${chomp(state)}`;
   if (lines > MAX_CONTENT_LINES) {
     block += `\nNOTE: session.md is ${lines} content lines (bar ${MAX_CONTENT_LINES}). It is a queue, not a journal. Promote anything durable to its issue and prune the rest.`;
   }
-  return `${block}\n\n---\nManager: open your first reply after a restart or compaction with this state in plain words.\nOwner: state carried over. Say "continue" and this session resumes the queue above.`;
+  return `${block}\n\n---\nManager: open your first reply after a restart or compaction with this state in plain words.\nOwner: this chat holds the work folder ${work}. Say "continue" and it resumes the queue above.`;
 };
 
 /**
- * The session-start context: the stale-brief line, a `settings:` line per fault, then the
- * state block. `carried` is true when the file holds content lines, the owner's case.
- * @param {object} facts the session's facts
- * @param {string|null} facts.state the session.md text, null when there is none
- * @param {string} facts.path the session.md path the context names
- * @param {object|null} facts.brief the parsed brief-status.json, null when absent
- * @param {string|null} [facts.repoSlug] the home repo from the machine settings
- * @param {number} facts.now the time, in milliseconds
- * @param {object[]} [facts.faults] the repo's settings faults (rootFaults), none when absent
- * @returns {{context: string|null, carried: boolean}}
+ * The block of a chat holding no work folder: the folder another chat took from it, the repo's work
+ * folders, one bullet each (folderLine, none of them this chat's), and the ask for the owner's word before
+ * any write to session.md or the plan.
+ * @param {{folders: Array<{work: string, holder: string|null, active: string|null}>, takenBy: {work: string, holder: string}|null}} none
+ * @returns {string}
  */
-export function sessionContext({ state, path, brief, repoSlug, now, faults = [] }) {
-  const alert = briefLine(brief, repoSlug, now);
-  const said = faults.map(({ line }) => `settings: ${line}`).join('\n');
-  const lines = typeof state === 'string' ? contentLineCount(state) : 0;
-  const block = lines > 0 ? stateBlock(state, path, lines) : null;
-  const context = [alert, said, block].filter(Boolean).join('\n\n') || null;
-  return { context, carried: block !== null };
+export function noFolderBlock({ folders, takenBy }) {
+  const taken = takenBy ? [`The work folder ${takenBy.work} this chat held is held now by the chat ${takenBy.holder}.`] : [];
+  const listed = folders.length > 0 ? ["The repo's work folders:", ...folders.map((entry) => `- ${folderLine(entry, null)}`)] : ['The repo has no work folder yet.'];
+  return [
+    'WORK FOLDER: this chat holds no work folder yet.', ...taken, ...listed,
+    'Manager: ask the owner which work to continue (workkit work take <work>) or what the new work is (workkit work new <work>), before any write to session.md or the batch plan.',
+  ].join('\n');
 }
 
 /**
- * The hook: the facts gathered from git's toplevel and the machine folder,
- * the context returned, and the owner told when state carried over.
- * @param {object} io the engine calls as plain functions: `top(cwd)` (the git
- *   toplevel, null outside a repo), `read(path)` (text, null when absent), `now()`, `log(text)`,
- *   and `pluginRoot`, the kit whose defaults the machine settings merge over
+ * The session-start context: the stale-brief line, a `settings:` line per fault, then the state block
+ * of the work folder the chat holds, or, holding none, the no-folder block.
+ * @param {object} facts `state` the session.md text (null for none), `path` its path and `work` its folder's label (workLabel, null
+ *   holding no folder), `brief` the parsed brief-status.json (null when absent), `repoSlug` the home repo from the machine
+ *   settings, `now` the time in milliseconds, `faults` the repo's settings faults (rootFaults), `none` noFolderBlock's facts
+ * @returns {{context: string|null}}
+ */
+export function sessionContext({
+  state, path, work, brief, repoSlug, now, faults = [], none = null,
+}) {
+  const alert = briefLine(brief, repoSlug, now);
+  const said = faults.map(({ line }) => `settings: ${line}`).join('\n');
+  const lines = typeof state === 'string' ? contentLineCount(state) : 0;
+  const block = lines > 0 ? stateBlock(state, path, lines, work) : null;
+  const context = [alert, said, block, none ? noFolderBlock(none) : null].filter(Boolean).join('\n\n') || null;
+  return { context };
+}
+
+/**
+ * The hook, after workflow:work's take: the facts gathered from the repo the chat's lines come from, the machine folder
+ * and, holding none, that repo's work folders (workFoldersAt); the context returned, and the owner told which work
+ * folder the chat holds, its repo named when not the cwd's (workLabel), or that it holds none.
+ * @param {object} io the engine calls as plain functions: `top(cwd)` (the git toplevel, null outside a repo),
+ *   `read(path)` (text, null when absent), `list(path)`, `now()`, `log(text)`, and `pluginRoot`, the kit whose defaults
+ *   the machine settings merge over
  * @param {object} env the variables the module read, for the machine folder
- * @param {object} e the SessionStart input, for its `cwd`
+ * @param {object} e the SessionStart input, for its `cwd` and `session_id`
+ * @param {{folder: string|null, root: string|null}} held workFolderAt's answer handed batchRoot, `root` null for no context
  * @returns {Promise<string|null>} the context
  */
-export async function sessionGather(io, env, e) {
-  const root = await io.top(e.cwd);
+export async function sessionGather(io, env, e, { folder, root }) {
   if (!root) return null;
-  const path = `${root}/${SESSION_FILE}`;
+  const none = folder ? null : await workFoldersAt(io, env, e.session_id, root);
+  const path = folder ? sessionFileOf(folder) : null;
   const machine = userDirOf(env);
   const [state, brief, settings, faults, now] = await Promise.all([
-    io.read(path), io.read(`${machine}/brief-status.json`), rootSettings(null, env, io), rootFaults(root, env, io), io.now(),
+    path ? io.read(path) : null, io.read(`${machine}/brief-status.json`), rootSettings(null, env, io), rootFaults(root, env, io), io.now(),
   ]);
-  const { context, carried } = sessionContext({
-    state, path, brief: parseJson(brief), repoSlug: homeSlugOf(settings), now, faults,
+  const work = folder ? workLabel(folder, await io.top(e.cwd)) : null;
+  const { context } = sessionContext({
+    state, path, work, brief: parseJson(brief), repoSlug: homeSlugOf(settings), now, faults, none,
   });
-  if (carried) io.log('workkit: state carried over. Say "continue" to resume the session queue');
+  io.log(folder ? holdsOwnerLine(work) : NONE_OWNER_LINE);
   return context;
 }

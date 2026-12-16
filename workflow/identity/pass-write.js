@@ -1,9 +1,10 @@
 /**
  * workflow/identity/pass-write.js: safety:owner-pass's write of an owner prompt's passes, the hooks module's
  * program, never a verb: `node pass-write.js '{"session","home","said"}'`, `home` the machine folder and `said`
- * the prompt's read (wordsIn's, its `repos` the granted slugs). The stamp first, then each pass under its own
- * lock (editMarker in lib/lock.js), the lock every guard's spend and give-back takes, so neither is written
- * over. Its lock waits end by one deadline inside the hook's limit. Exit 0 once all are written; a failure is
+ * the prompt's read (wordsIn's, its `repos` the granted slugs), or a blocked command's grant note's (grantRead's,
+ * outcome `grant`). The stamp first, then each pass under its own lock (editMarker in lib/lock.js), the lock every
+ * guard's spend and give-back takes, so neither is written over; a grant note's run writes the ship pass alone, no
+ * stamp. Its lock waits end by one deadline inside the hook's limit. Exit 0 once all are written; a failure is
  * one stderr line and 1. CJS.
  */
 
@@ -37,9 +38,11 @@ const locked = (file, edit) => (held) => {
 };
 
 /**
- * Writes an owner prompt's passes: each of promptEdits in order (the stamp, then every pass) through its
- * file's locked edit, so a spend or give-back that holds the lock first is carried as a held line.
- * @param {{session: string, home: string, said: object}} request the session id, the machine folder, the prompt's read
+ * Writes an owner prompt's passes: each of promptEdits in order (the stamp, then every pass; a grant note's
+ * read, the ship pass alone) through its file's locked edit, so a spend or give-back that holds the lock
+ * first is carried as a held line.
+ * @param {{session: string, home: string, said: object}} request the session id, the machine folder, the prompt's
+ *   read (wordsIn's, or grantRead's for a grant note)
  * @param {{deadline?: number}} [options] `deadline`: the time past which no lock is waited for, each edit
  *   made anyway (takeLock's); none by default
  * @returns {Promise<void>} rejects on the first write that failed, naming its file

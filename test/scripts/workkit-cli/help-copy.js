@@ -155,9 +155,12 @@ ${Object.values(HELP_SHIP).join('')}  review covers        whether the full-pane
                        guard lets it read the capture file
   batch show           print the batch plan, each batch's status and
                        description, each issue's stage on GitHub, and its
-                       [Batch N/M • <name> • <status>] line, after bringing it
-                       up to date; every batch number below is one this
-                       session's last show printed
+                       **[<work> • Batch N/M • <name> • \`<status>\`]** line,
+                       after bringing it up to date; every batch number below
+                       is one this session's last show printed. Every batch
+                       verb acts on the plan of the work folder the chat
+                       holds; outside a chat, --work <work> names one, else
+                       the repo's only one
 ${HELP_BATCH_ADD}  batch edit <n> [--name <words>] [--description <words>]
                        rename batch n, its name 3 to 5 words, its description
                        5 to 10
@@ -172,6 +175,13 @@ ${HELP_BATCH_ADD}  batch edit <n> [--name <words>] [--description <words>]
                        building, ahead of the waiting ones; one holding an
                        issue not yet specced, or one added since the last show,
                        is refused
+  work show            print the repo's work folders, each with who holds it
+                       and the first line of its ## Active
+  work new <work>      make the work folder .workkit/state/<work>/, its
+                       session.md seeded, held by this chat; <work> is one to
+                       three lowercase words joined by -
+  work take <work>     hold the work folder <work> in this chat, on the
+                       owner's naming; one another chat holds moves here
 ${HELP_PROOF_RED}  changelog lint <file> [--added-only [--base=<ref>]] [--staged] [--unreleased-only]
                        check the CHANGELOG entries against the entry format
 

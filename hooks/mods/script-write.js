@@ -16,6 +16,7 @@ import { repoPathOf } from './optin.js';
 import { homeReminder, sessionGuardVerdict } from './session-guard.js';
 import { testBarContext } from './test-bar.js';
 import { isCodePath, isTestPath, testReminderContext } from './test-reminder.js';
+import { workFolderAt } from './work-hook.js';
 import { isMachineFolder, logEntryOf, strayEntry, strayNote } from './workkit-guard.js';
 
 /** The most files one call's check runs on; the notice counts the rest. */
@@ -175,9 +176,9 @@ async function straysOf(facts, roots, since) {
  * The guard's run over the facts of a Bash call that already ran: every file
  * the call changed since `since` in each of `roots` (at most CHECK_LIMIT),
  * each run through the five write checks in order (writeChecks), and one note
- * for the stray entries changed at the top of a root's `.workkit/` (strayNote).
- * @param {{since: number|null, roots: string[], cwd: string, run: function, list: function, stat: function, now: function, env: object}} facts
- *   the call's start time, the opted-in repo roots it began and ended in (runChain cuts them), and the reads
+ * for the stray entries changed at the top of a root's `.workkit/` (strayNote), naming the work folder the chat holds.
+ * @param {{since: number|null, roots: string[], cwd: string, session: string|null, run: function, read: function, list: function, stat: function, now: function, env: object}} facts
+ *   the call's start time, the opted-in repo roots it began and ended in (runChain cuts them), the chain's session id, and the reads
  * @returns {Promise<{context: string}|null>}
  */
 export async function scriptWriteGuard(facts) {
@@ -193,7 +194,7 @@ export async function scriptWriteGuard(facts) {
     }
   }
   const strays = await straysOf(facts, roots, since);
-  if (strays.length > 0) lines.push(strayNote(strays));
+  if (strays.length > 0) lines.push(strayNote(strays, (await workFolderAt(facts, facts.env, facts.session)).folder));
   for (const { root, rel } of changed.slice(0, CHECK_LIMIT)) lines.push(...(await linesFor(facts, root, rel)));
   if (changed.length > CHECK_LIMIT) {
     lines.push(`script-write: ${changed.length} files changed during this Bash call; ${changed.length - CHECK_LIMIT} were not checked, past the ${CHECK_LIMIT} a call is checked for.`);

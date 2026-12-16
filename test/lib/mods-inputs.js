@@ -80,7 +80,7 @@ const {
 } = require('./mod-fixtures.mjs');
 
 /**
- * sessionContext's facts: `state` the text of .workkit/state/session.md (null
+ * sessionContext's facts: `state` the text of a work folder's session.md (null
  * when absent), `brief` the parsed ~/.workkit/brief-status.json (null when
  * absent or unparsed), `repoSlug` the machine settings' `site.repo` (null when
  * unset), `now` the clock in milliseconds since the epoch.

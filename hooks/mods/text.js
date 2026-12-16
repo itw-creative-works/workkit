@@ -65,6 +65,17 @@ export function rowsOf(text) {
   return rows;
 }
 
+// A row that is no content: blank, a heading, a blockquote or an HTML comment.
+const NOT_CONTENT = /^\s*$|^\s*#|^\s*>|^\s*<!--/;
+
+/**
+ * The content lines of a session.md: non-blank, not a heading, a blockquote
+ * or an HTML comment, so the seeded template counts zero.
+ * @param {string} text the file's text
+ * @returns {number}
+ */
+export const contentLineCount = (text) => rowsOf(text).filter((row) => !NOT_CONTENT.test(row)).length;
+
 /**
  * The stderr line of a run failed because its output passed the limit a run
  * keeps: the engine's `run` and the real machine's (workflow/lib/io.js) both say it.
@@ -72,3 +83,19 @@ export function rowsOf(text) {
  * @returns {string}
  */
 export const outputCut = (program) => `${program}: its output passed the limit a run keeps`;
+
+/**
+ * What a whole write's temp file puts between the file's name and the writing process's pid, `<file>.tmp.<pid>`.
+ * Twin of workflow/lib/temp.js's, which a copy of workflow/ alone must load and no in-process mod can:
+ * change both together (test/scripts/one-home.test.js pins them equal).
+ */
+export const TEMP_INFIX = '.tmp.';
+
+/**
+ * Whether a name is a write's temp file of the file named <base>, `<base>` TEMP_INFIX `<digits>`: a work folder's
+ * emptiness (folderEmpty in work.js) judges a leftover by it, the twin of leftTemps' judge in workflow/lib/temp.js.
+ * @param {string} name a name in the folder
+ * @param {string} base the file's own name
+ * @returns {boolean}
+ */
+export const isTempName = (name, base) => name.startsWith(`${base}${TEMP_INFIX}`) && /^\d+$/.test(name.slice(base.length + TEMP_INFIX.length));

@@ -221,8 +221,8 @@ describe('markers: the marker paths', () => {
     assert.strictEqual(await markers().passPath('ship', 's-1', '/h'), '/h/markers/claude-ship-pass/s_1', 'the ship pass');
   });
 
-  test('batchHomePath, the session\'s recorded project root, is the batch-home folder plus the session key', async () => {
-    assert.strictEqual(await markers().batchHomePath('s-1', '/h'), '/h/markers/claude-batch-home/s_1', 'the path');
+  test('workMarkerPath, the work folder a session holds, is the claude-work folder plus the session key', async () => {
+    assert.strictEqual(await markers().workMarkerPath('s-1', '/h'), '/h/markers/claude-work/s_1', 'the path');
   });
 
   test('batchListPath, the list a session\'s batch show saved, is the batch-list folder plus the session key, and one file named terminal outside a session', async () => {
@@ -230,7 +230,7 @@ describe('markers: the marker paths', () => {
     assert.strictEqual(await markers().batchListPath(undefined, '/h'), '/h/markers/claude-batch-list/terminal', 'no session');
   });
 
-  test('batchFreshPath, the refresh marker of a plan\'s repo root, is the batch-fresh folder plus the sha of the root', async () => {
+  test('batchFreshPath, the refresh marker of a plan\'s work folder, is the batch-fresh folder plus the sha of the folder', async () => {
     assert.strictEqual(await markers().batchFreshPath('/repos/thing', '/h'), `/h/markers/claude-batch-fresh/${SHA1_THING}`, 'the path');
   });
 
@@ -403,6 +403,19 @@ describe('markers: promptEdits, an owner prompt\'s edits', () => {
     }));
     assert.deepStrictEqual(answers, { 'claude-findings-pass': null, 'claude-ship-pass': '', 'claude-repos-pass': 'o/n' }, 'each pass\'s answer');
   });
+
+  // A grant note's read: one commit granted, its outcome grant.
+  const grantEdits = () => markers().promptEdits('sess-1', PASS_HOME, { ...said({ commit: 1 }), guessed: [], outcome: 'grant' });
+
+  test('a grant note\'s read gives the ship pass\'s edit alone: no stamp, no findings or repos pass', () => {
+    assert.deepStrictEqual(grantEdits().map(({ path: at }) => at.split('/').at(-2)), ['claude-ship-pass']);
+  });
+
+  test('a grant for commit leaves one commit line over a ship pass holding one, and adds one beside a pass holding none', () => {
+    const [{ edit }] = grantEdits();
+    const table = [['commit', 'commit'], ['', 'commit'], ['push', 'push\ncommit']];
+    for (const [held, wanted] of table) assert.strictEqual(edit(held), wanted, `over ${JSON.stringify(held)}`);
+  });
 });
 
 describe('markers: sessionPath, the session\'s PATH with the git shim\'s folder first', () => {
@@ -453,21 +466,27 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     sessionKey: [
       ['sessionKey', { sessionId: 'abc-123.x' }, 'abc_123_x'],
     ],
-    batchHome: [
-      ['batchHomePath', { sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-batch-home/sess_wire'],
-      ['batchHomePath', { sessionId: 'sess-wire', env: { ...TESTER, WORKKIT_USER_DIR: '/kit/state' }, platform: 'linux' }, '/kit/state/markers/claude-batch-home/sess_wire'],
-      ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester' }, platform: 'win32' }, 'C:/Users/tester/.workkit/markers/claude-batch-home/sess_wire'],
-      ['batchHomePath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester', WORKKIT_USER_DIR: '/c/kit/state' }, platform: 'win32' }, 'C:/kit/state/markers/claude-batch-home/sess_wire'],
+    workMarker: [
+      ['workMarkerPath', { sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-work/sess_wire'],
+      ['workMarkerPath', { sessionId: 'sess-wire', env: { ...TESTER, WORKKIT_USER_DIR: '/kit/state' }, platform: 'linux' }, '/kit/state/markers/claude-work/sess_wire'],
+      ['workMarkerPath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester' }, platform: 'win32' }, 'C:/Users/tester/.workkit/markers/claude-work/sess_wire'],
+      ['workMarkerPath', { sessionId: 'sess-wire', env: { HOME: '/c/Users/tester', WORKKIT_USER_DIR: '/c/kit/state' }, platform: 'win32' }, 'C:/kit/state/markers/claude-work/sess_wire'],
+    ],
+    workFolder: [
+      ['workFolderOf', { text: '{"folder":"/r/.workkit/state/harness","held":true}\n' }, '/r/.workkit/state/harness'],
+      ['workFolderOf', { text: '{"folder":"/r/.workkit/state/harness","held":false}\n' }, null],
+      ['workFolderOf', { text: 'not json' }, null],
+      ['workFolderOf', { text: null }, null],
     ],
     pass: [
       ['passPath', { pass: 'ship', sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-ship-pass/sess_wire'],
     ],
     planAndPrefix: [
-      ['planPath', { root: '/r' }, '/r/.workkit/state/batch.json'],
+      ['planPath', { folder: '/r/.workkit/state/harness' }, '/r/.workkit/state/harness/batch.json'],
       ['shippedPrefix', undefined, 'shipped '],
     ],
     sessionFile: [
-      ['sessionFile', undefined, '.workkit/state/session.md'],
+      ['sessionFile', { folder: '/r/.workkit/state/harness' }, '/r/.workkit/state/harness/session.md'],
     ],
     ghRepo: [
       ['ghRepo', { named: 'A/B', remotes: null, hostsText: null, env: {} }, 'A/B'],
@@ -516,13 +535,15 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('sessionKey spells the session id as a file name', () => answers(ROWS.sessionKey));
 
-  test('batchHomePath is under the machine folder: HOME/.workkit, else WORKKIT_USER_DIR, each in its drive form on win32', () => answers(ROWS.batchHome));
+  test('workMarkerPath is under the machine folder: HOME/.workkit, else WORKKIT_USER_DIR, each in its drive form on win32', () => answers(ROWS.workMarker));
+
+  test('workFolderOf is the folder a work marker\'s text holds: null for a released marker, text that does not parse, or none', () => answers(ROWS.workFolder));
 
   test('passPath for the ship pass is its kind\'s folder under the machine folder plus the session key', () => answers(ROWS.pass));
 
-  test('planPath is the root\'s batch plan; shippedPrefix is the ship pass\'s shipped prefix', () => answers(ROWS.planAndPrefix));
+  test('planPath is the work folder\'s batch plan; shippedPrefix is the ship pass\'s shipped prefix', () => answers(ROWS.planAndPrefix));
 
-  test('sessionFile is the session file\'s path from the repo root', () => answers(ROWS.sessionFile));
+  test('sessionFile is the work folder\'s session.md', () => answers(ROWS.sessionFile));
 
   test('ghRepo is the owner/repo a gh call acts on: GH_REPO\'s, else the remote gh takes, null for none', () => answers(ROWS.ghRepo));
 
@@ -538,10 +559,11 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       tempDir: ({ env, platform }) => markers().tempDirOf(env, platform),
       sessionKey: ({ sessionId }) => markers().sessionKey(sessionId),
       passPath: ({ pass, sessionId, env, platform }) => markers().passPath(pass, sessionId, machineDir(env, platform)),
-      batchHomePath: ({ sessionId, env, platform }) => markers().batchHomePath(sessionId, machineDir(env, platform)),
-      planPath: ({ root }) => mods('batch').planPath(root),
+      workMarkerPath: ({ sessionId, env, platform }) => markers().workMarkerPath(sessionId, machineDir(env, platform)),
+      workFolderOf: ({ text }) => mods('work').workFolderOf(text),
+      planPath: ({ folder }) => mods('batch').planPath(folder),
       shippedPrefix: () => mods('owner-pass').SHIPPED,
-      sessionFile: () => mods('settings').SESSION_FILE,
+      sessionFile: ({ folder }) => mods('work').sessionFileOf(folder),
       ghRepo: ({ named, remotes, hostsText, env }) => (named
         ? mods('slug').slugFromGhRepo(named)
         : mods('slug').ghDefaultRepo(remotes, mods('optin').ghCountedHosts(hostsText, env))),
@@ -553,7 +575,7 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     }
   });
 
-  test('the noun holds these ten methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['batchHomePath', 'ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir']);
+  test('the noun holds these eleven methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir', 'workFolderOf', 'workMarkerPath']);
   });
 });

@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('./run');
 const { repoRoot } = require('./git');
-const { readOrNull } = require('./read');
+const { readOrNull, namesIn } = require('./read');
 const { editMarker } = require('./lock');
 
 const KIT = path.join(__dirname, '..', '..');
@@ -68,7 +68,7 @@ const ioIn = (env) => ({
   read: async (p) => readOrNull(p),
   readRange: async (p, offset, length) => readRangeOf(p, offset, length),
   exists: async (p) => fs.existsSync(p),
-  list: async (dir) => { try { return fs.readdirSync(dir); } catch { return []; } },
+  list: async (dir) => namesIn(dir),
   run: runIn(env),
   pluginRoot: KIT,
   stat: async (p) => statOf(p),

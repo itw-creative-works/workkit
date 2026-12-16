@@ -22,7 +22,7 @@ const notesOf = (w: any) => w.store.get(NOTES) ?? null
 // The owner lines of the three Stop findings, in the order logged.
 const FINDING = /^(manager:close-guard|background-guard|workflow:batch):/
 const findings = (w: any, from = 0) => w.logs.slice(from).filter((l: string) => FINDING.test(l))
-// A plan whose line is [Batch 2/2 • second • building], and a final reply without it.
+// A plan whose line is **[harness • Batch 2/2 • second • `building`]**, and a final reply without it.
 const WORKING = planFile(REPO, planBatch('first', 'complete', planIssue(12)), planBatch('second', 'building', planIssue(14)))
 const REPLY = 'Parked #14 at qa; the verifier runs next.'
 
@@ -108,7 +108,7 @@ describe('classic.Stop: every finding a note', () => {
     const lines = findings(w, from)
     expect(lines.map((l: string) => l.match(FINDING)?.[1])).toEqual(['manager:close-guard', 'background-guard', 'workflow:batch'])
     expect(lines[1]).toContain(TASK.id)
-    expect(lines[2]).toContain('[Batch 2/2 • second • building]')
+    expect(lines[2]).toContain('**[harness • Batch 2/2 • second • `building`]**')
     expect(notesOf(w)).toEqual(lines)
     expect(r?.block).toBeUndefined()
     expect(r?.additionalContext).toBeUndefined()
@@ -116,7 +116,7 @@ describe('classic.Stop: every finding a note', () => {
   })
 
   test('stop-notes already holding a note: the stop\'s new note follows it', async ($, on) => {
-    const older = 'workflow:batch: the reply did not hold [Batch 1/1 • batch names and ids • building], the plan\'s line at this stop.'
+    const older = 'workflow:batch: the reply did not hold **[harness • Batch 1/1 • batch names and ids • `building`]**, the plan\'s line at this stop.'
     const w = mkWorld(on, { model: MODELS.fable, store: { [NOTES]: [older] }, messages: [row.user(), ...spawn('workkit:worker')] })
     await stop($)
     expect(notesOf(w)).toEqual([older, ...guardLogs(w)])

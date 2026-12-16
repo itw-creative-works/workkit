@@ -1,6 +1,6 @@
 // Rules the kit keeps in one home each, read against the tree's own text: each case names
 // every file outside the home that spells the rule by hand, a write's temp name
-// (workflow/lib/temp.js), whether a pid runs (workflow/lib/proc-state.js) or a path from a
+// (workflow/lib/temp.js, its infix hooks/mods/text.js's), whether a pid runs (workflow/lib/proc-state.js) or a path from a
 // root with `/` (workflow/lib/platform.js); then each check runs over the spellings it must catch.
 
 const path = require('path');
@@ -41,9 +41,18 @@ const spelledOutside = (files, homes, spells) => files.filter((rel) => !homes.in
   && spells(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
 
 describe('one home per rule', () => {
-  test('no kit code file but workflow/lib/temp.js spells `.tmp.`: every writer names its temp through it', () => {
-    const spelled = spelledOutside(kitCode(), ['workflow/lib/temp.js'], (text) => text.includes('.tmp.'));
+  test('no kit code file but workflow/lib/temp.js and its twin hooks/mods/text.js spells `.tmp.` or builds on TEMP_INFIX: every writer names its temp through tempOf, every reader judges one through isTempName', () => {
+    const spelled = spelledOutside(kitCode(), ['workflow/lib/temp.js', 'hooks/mods/text.js'], (text) => text.includes('.tmp.') || text.includes('TEMP_INFIX'));
     assert.deepStrictEqual(spelled, [], `each of these builds a temp name by hand: ${spelled.join(', ')}`);
+  });
+
+  test('the temp-name twins agree: hooks/mods/text.js and workflow/lib/temp.js hold one infix and judge every name alike', async () => {
+    const hook = await import('../../hooks/mods/text.js');
+    const lib = require('../../workflow/lib/temp.js');
+    assert.equal(hook.TEMP_INFIX, lib.TEMP_INFIX);
+    const names = ['batch.json.tmp.123', 'batch.json.tmp.', 'batch.json.tmp.12a', 'batch.jsonx.tmp.1', 'session.md.tmp.9', 'batch.json'];
+    assert.deepEqual(names.map((n) => hook.isTempName(n, 'batch.json')), names.map((n) => lib.isTempName(n, 'batch.json')));
+    assert.deepEqual(names.map((n) => lib.isTempName(n, 'batch.json')), [true, false, false, false, false, false]);
   });
 
   test('no kit code file but workflow/lib/proc-state.js asks one pid a zero signal: every liveness question goes through pidAlive', () => {

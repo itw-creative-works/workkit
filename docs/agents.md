@@ -94,9 +94,10 @@ flowchart TB
     - Then one call, `workkit ship [<stage>]`, runs every mechanical step through the stage the owner's word names.
 - `scout` is recon. Dispatch it at any point.
 - Dispatch is one level deep throughout (§ Definition rules), so every stage is the manager's to open and close.
-- The manager keeps `.workkit/state/session.md` current as it goes.
-  - It holds the task queue and quick notes.
+- The manager keeps the `session.md` of the work folder its chat holds current as it goes (`.workkit/state/<work>/session.md`, `hooks.md` § `workflow:work`).
+  - It holds this piece of work's task queue and quick notes; a rule for the repo goes in its AGENTS.md or `docs/`.
   - Durable facts are promoted to their issue the moment they exist.
+  - A chat holding no work folder asks the owner which work to continue (`workkit work take <work>`) or what the new work is (`workkit work new <work>`) before it writes `session.md` or the plan; `take` runs only on the owner's naming.
 - Design calls, contract changes, final verdicts, and anything security-adjacent stay the manager's, never the crew's.
 - The self-edit line: the manager edits inline only when doing the edit costs fewer tokens than briefing a worker.
   - In practice that is up to a line or a function.
@@ -269,7 +270,7 @@ flowchart TB
 - Inside a batch every issue builds at once.
   - The manager never serializes the issues of a batch unless the owner asks.
   - A shared seam is handled by grouping, never by waiting.
-- The manager builds the batches at `building` in plan order, from the one the `[Batch N/M • <name> • <status>]` line names.
+- The manager builds the batches at `building` in plan order, from the one the ``**[<work> • Batch N/M • <name> • `<status>`]**`` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
   - With every batch complete, the manager suggests the next step and starts none of it: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
 - A waiting batch is not built: once its Specs are written, the manager runs `workkit batch show`, names it and asks the owner for the go.
@@ -287,7 +288,7 @@ flowchart TB
   - The owner moves a batch among those of its own status (`workkit batch move <n> <place>`, the place a batch of that list too, `last` for the end of the plan).
   - The manager's own earlier plan, order, or session file never serializes a batch.
   - Order belongs to batches and ships, never to the issues inside one.
-- The plan is the file `workkit batch` keeps (`hooks.md` § `workflow:batch`).
+- The plan is the file `workkit batch` keeps in the work folder the chat holds (`hooks.md` § `workflow:batch`, § `workflow:work`): one plan per piece of work, and an issue sits in one work folder's plan alone.
   - It directs the order of the manager's issue work, and is never a gate or a label.
   - The plan holds only the issues the owner gives. With no plan, the first issue he names starts it, as batch 1 (`workkit batch add <issue>... --name <words> --description <words>`); no step puts every open issue into it.
     - A batch's name says what it is for in 3 to 5 words, its description what it does in 5 to 10, the shape of an issue line's short summary (`project-state.md` § Restating an issue) but for the batch.

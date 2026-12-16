@@ -71,8 +71,8 @@ function messageRulings(g, root, message, facts) {
 
 // commit-msg's five rulings in order, the first deny ending it, the notices
 // kept; a ship-guard spend or grant writes the ship pass once every ruling
-// passed, and a pass that cannot be written, or a word another call used
-// first, refuses the commit with its own line.
+// passed; a pass that cannot be written refuses the commit, and so does a
+// word another call used first, unless `ship` covers the commit.
 async function commitMsg(g, root, file) {
   const message = messageOf(fs.readFileSync(path.resolve(root, file), 'utf8'));
   const facts = mod('commit-gate').commitFacts(g, root, message);
@@ -94,14 +94,15 @@ async function commitMsg(g, root, file) {
     if (verdict?.spend || verdict?.grant) guard = verdict;
     if (verdict?.context) notices.push(verdict.context);
   }
-  const refused = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
-  if (refused) return refused;
+  const settled = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
+  if (settled?.deny) return settled;
+  if (settled?.context) notices.push(settled.context);
   return notices.length > 0 ? { context: notices.join('\n') } : null;
 }
 
-// pre-push's one ruling, the ship guard; a push let through on `push` uses it
-// up, and a pass that cannot be written, or a word another call used first,
-// refuses the push with its own line.
+// pre-push's one ruling, the ship guard; a push let through on `push` or
+// `ship` uses up a held `push`; a pass that cannot be written, or a word
+// another call used first, refuses the push, unless `ship` covers it.
 async function prePush(g, root) {
   const verdict = await mod('ship-guard').shipGuardOf(g, { kind: 'push', root });
   if (verdict?.deny) return verdict;

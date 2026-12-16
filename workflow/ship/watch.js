@@ -13,7 +13,7 @@ const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawn } = require('../lib/run');
 const { repoRoot, headSha, currentBranch } = require('../lib/git');
-const { readOrNull } = require('../lib/read');
+const { readOrNull, namesIn } = require('../lib/read');
 const { exitOf, startFailed } = require('../lib/detach');
 const { msOf } = require('../lib/bounded');
 const { REFUSED_MS } = require('../lib/platform');
@@ -148,7 +148,7 @@ const stepsOf = (sha, aborted) => {
   // Whether any workflow at the repo's toplevel runs on the event.
   const triggeredOn = (event) => {
     const dir = path.join(root, '.github', 'workflows');
-    const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => /^[^.].*\.ya?ml$/.test(name)) : [];
+    const names = namesIn(dir).filter((name) => /^[^.].*\.ya?ml$/.test(name));
     return names.some((name) => listensTo(path.join(dir, name), event));
   };
 

@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isDir, isFile } = require('../lib/lock');
-const { filesUnder } = require('../lib/read');
+const { filesUnder, namesIn } = require('../lib/read');
 const { nativePath, relSlashed } = require('../lib/platform');
 const { escapeRegex } = require('../lib/regex');
 const { StuckLink, removeCopy } = require('../lib/remove-copy');
@@ -48,15 +48,7 @@ const excluded = (name) => TOWER_APP_EXCLUDE.includes(name);
  * @param {string} app
  * @returns {string[]}
  */
-const appFolders = (app) => {
-  let names;
-  try {
-    names = fs.readdirSync(app);
-  } catch {
-    return [];
-  }
-  return names.sort().filter((name) => !name.startsWith('.') && isDir(path.join(app, name)) && !excluded(name));
-};
+const appFolders = (app) => namesIn(app).filter((name) => !name.startsWith('.') && isDir(path.join(app, name)) && !excluded(name));
 
 // The seed's two copies are its own, not tree-copy.js's copyEntry: that file
 // loads the hook layer, which the cloud runner must not need.
@@ -110,12 +102,7 @@ const sameBytes = (a, b) => {
  * @returns {string[]}
  */
 const manifestsOf = (home) => {
-  let targets;
-  try {
-    targets = fs.readdirSync(path.join(home, 'targets')).filter((name) => !name.startsWith('.')).sort();
-  } catch {
-    targets = [];
-  }
+  const targets = namesIn(path.join(home, 'targets')).filter((name) => !name.startsWith('.'));
   return [path.join(home, 'package.json'), ...targets.map((name) => path.join(home, 'targets', name, 'package.json'))].filter(isFile);
 };
 

@@ -52,6 +52,7 @@ const COMMAND_TABLE = [
   ['ship', 'allow', { stages: SHIP_STAGES, event: 'Ship' }], ['ship items', 'allow'], ['ship plan', 'allow'], ['ship deploy', 'ask'],
   ['review', 'allow', { verbs: ['covers', 'mark'] }], ['triage', 'allow', { verbs: ['mark'] }],
   ['batch', 'allow', { verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] }],
+  ['work', 'allow', { verbs: ['show', 'new', 'take'] }],
   ['proof red', 'none'],
   ['changelog', 'allow', { verbs: ['lint'] }], ['tower', 'none'], ['enable', 'allow', { event: 'Enable' }], ['decline', 'allow'],
   ['heal', 'allow', { event: 'Heal' }], ['state', 'allow'], ['repos', 'allow'], ['note', 'allow', { event: 'Note' }],

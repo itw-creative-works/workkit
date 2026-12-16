@@ -191,7 +191,7 @@ user-invocable: true
 
 ## After the ship
 
-- PRUNE, if the repo participates: delete from `.workkit/state/session.md` every entry this ship completed (the issues closed, the release).
+- PRUNE, if the repo participates: delete from the `session.md` of the work folder this chat holds, `.workkit/state/<work>/session.md`, every entry this ship completed (the issues closed, the release); another chat's folder is left alone, and a chat holding none prunes nothing.
   - The batch plan needs no prune: the ship's close is a park, so the session's plan is caught up right after it.
 - A partly addressed issue stays open with a progress comment, a bare `gh issue comment` of its own, and is not named to `--close`; on a ship of a repo other than the session's own, `workkit issue comment <owner/name> <N>`, its body on stdin.
 - A ship of the kit repo itself: its `afterShip` hook reruns `workkit setup` or `workkit publish` when the diff touched their surface, and the manager then does what the kit's `AGENTS.md` asks after a kit release.

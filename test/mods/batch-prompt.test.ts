@@ -1,15 +1,17 @@
 // classic.UserPromptSubmit through the hooks module: workflow:batch adds the plan's context line as the last context
-// entry: the batch in hand, its direction by status, and the [Batch N/M • <name> • <status>] instruction, read
-// from .workkit/state/batch.json at each prompt and the same for every session of the repo. With every batch complete,
+// entry: the batch in hand, its direction by status, and the **[<work> • Batch N/M • <name> • `<status>`]** instruction, read
+// at each prompt from the batch.json of the work folder the chat holds, whichever chat holds it. With every batch complete,
 // the entry says so and suggests nothing; an empty plan has no entry. A prompt also runs `start`, waited for up to 8 seconds,
 // when the refresh marker is absent or more than ten minutes old and the plan is not empty, so a session's first prompt is its first catch-up. The plan's rules on their own: test/hooks/batch.test.js.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, planBatch, planIssue, kitLogs, feedRequests, feedAnswer,
-  REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
+  HOME, REPO, SID, MODELS, OPTED_IN, SESSION_NOW,
 } from '../lib/mod-world.ts'
-import { planFile, planPath, batchList, BATCH_HOME, BATCH_LIST, BATCH_FRESH } from '../lib/mod-batch.ts'
+import {
+  planFile, planPath, heldFolder, workFolder, workMarker, batchList, WORK_MARKER, BATCH_LIST, BATCH_FRESH,
+} from '../lib/mod-batch.ts'
 
 // A prompt that also loads the workkit:feature skill, so the batch line has a context before it.
 const prompt = ($: any, session = SID) => $.classic.UserPromptSubmit({ prompt: 'work on #12', session_id: session, cwd: REPO } as any)
@@ -38,9 +40,9 @@ const THREE = [
 ]
 const TAIL = 'on its own line at the top of your reply, under the stamp line when your output style opens with one.'
 const WAITS = 'It waits for the owner\'s go: write the Spec of each of its issues still at status:inbox, then run workkit batch show and ask for the go (workkit batch go <n>); build none of it before then.'
-const FIRST_OF_THREE = `workkit batch: [Batch 1/3 • ${GATES[0]} • building] ${GATES[1]}: repo#12, repo#13. It is the batch in hand: build its issues in parallel groups and park them together. Put [Batch 1/3 • ${GATES[0]} • building] ${TAIL}`
+const FIRST_OF_THREE = `workkit batch: **[harness • Batch 1/3 • ${GATES[0]} • \`building\`]** ${GATES[1]}: repo#12, repo#13. It is the batch in hand: build its issues in parallel groups and park them together. Put **[harness • Batch 1/3 • ${GATES[0]} • \`building\`]** ${TAIL}`
 const FIRST_COMPLETE = planFile(REPO, described(...GATES, 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1))
-const SECOND_OF_THREE = `workkit batch: [Batch 2/3 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS} Put [Batch 2/3 • ${DOCS[0]} • waiting] ${TAIL}`
+const SECOND_OF_THREE = `workkit batch: **[harness • Batch 2/3 • ${DOCS[0]} • \`waiting\`]** ${DOCS[1]}: repo#14. ${WAITS} Put **[harness • Batch 2/3 • ${DOCS[0]} • \`waiting\`]** ${TAIL}`
 
 describe('classic.UserPromptSubmit: workflow:batch', () => {
   test('a plan of three batches, the first building: the last context is batch 1\'s building line, naming the batch and its direction, with no Next: sentence', async ($, on) => {
@@ -56,7 +58,7 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
   })
 
   test('no plan file and a refresh marker eleven minutes old: no start run, the marker as it was, and no batch context', async ($, on) => {
-    const w = mkWorld(on, { now: NOW, files: { [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
+    const w = mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
     expect(feedRequests(w)).toEqual([])
     expect(freshWrites(w), 'the marker').toEqual([])
@@ -67,8 +69,8 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
       now: NOW,
       files: { ...planFile(REPO, planBatch('first', 'complete', planIssue(12)), planBatch('second', 'complete', planIssue(14))), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
     })
-    expect(batchLines(await prompt($))).toEqual([`workkit batch: [Batch 2/2 • second • complete] repo#14. Every batch of the plan is complete. Put [Batch 2/2 • second • complete] ${TAIL}`])
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
+    expect(batchLines(await prompt($))).toEqual([`workkit batch: **[harness • Batch 2/2 • second • \`complete\`]** repo#14. Every batch of the plan is complete. Put **[harness • Batch 2/2 • second • \`complete\`]** ${TAIL}`])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
   })
 
   test('the plan file rewritten between two prompts: the second prompt\'s line is the new file\'s', async ($, on) => {
@@ -76,7 +78,7 @@ describe('classic.UserPromptSubmit: workflow:batch', () => {
     expect(batchLines(await prompt($)), 'the first prompt').toEqual([FIRST_OF_THREE])
     const rewritten = planFile(REPO, described(...GATES, 'complete', planIssue(12), planIssue(13)), ...THREE.slice(1), planBatch('fourth', 'waiting', planIssue(16)))
     w.files.set(planPath(REPO), rewritten[planPath(REPO)])
-    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: [Batch 2/4 • ${DOCS[0]} • waiting] ${DOCS[1]}: repo#14. ${WAITS} Put [Batch 2/4 • ${DOCS[0]} • waiting] ${TAIL}`])
+    expect(batchLines(await prompt($)), 'the second prompt').toEqual([`workkit batch: **[harness • Batch 2/4 • ${DOCS[0]} • \`waiting\`]** ${DOCS[1]}: repo#14. ${WAITS} Put **[harness • Batch 2/4 • ${DOCS[0]} • \`waiting\`]** ${TAIL}`])
   })
 })
 
@@ -94,19 +96,19 @@ describe('classic.UserPromptSubmit: workflow:batch, the session\'s list', () => 
 
   test('a, b, c listed and the plan now c building, a, b: the line prints Batch 1/3 for c, and the feed is told it printed 1 for c', async ($, on) => {
     const w = world(on, {}, { ...C, status: 'building' }, A, B)
-    expect(batchLines(await prompt($))[0]).toContain('[Batch 1/3 • c • building]')
-    expect(feedRequests(w)).toEqual([{ op: 'line', home: REPO, session: SID, n: 1, id: 'uc' }])
+    expect(batchLines(await prompt($))[0]).toContain('**[harness • Batch 1/3 • c • `building`]**')
+    expect(feedRequests(w)).toEqual([{ op: 'line', folder: workFolder(REPO), session: SID, n: 1, id: 'uc' }])
   })
 
   test('a, b, c listed and the line naming a under its own number 1: the feed is not run', async ($, on) => {
     const w = world(on, {}, { ...A, status: 'building' }, B, C)
-    expect(batchLines(await prompt($))[0]).toContain('[Batch 1/3 • a • building]')
+    expect(batchLines(await prompt($))[0]).toContain('**[harness • Batch 1/3 • a • `building`]**')
     expect(feedRequests(w)).toEqual([])
   })
 
   test('the line run exits non-zero: one owner line that the list was not updated, the context still given, and the next prompt runs it again', async ($, on) => {
     const w = world(on, { line: feedAnswer(null, 1, 'batch: the plan is locked\n') }, { ...C, status: 'building' }, A, B)
-    expect(batchLines(await prompt($))[0]).toContain('[Batch 1/3 • c • building]')
+    expect(batchLines(await prompt($))[0]).toContain('**[harness • Batch 1/3 • c • `building`]**')
     expect(ownerLines(w)).toEqual(['workflow:batch: the session\'s batch list was not updated (batch: the plan is locked)'])
     await prompt($)
     expect(feedRequests(w).map((r: any) => r.op)).toEqual(['line', 'line'])
@@ -114,9 +116,15 @@ describe('classic.UserPromptSubmit: workflow:batch, the session\'s list', () => 
 })
 
 describe('classic.UserPromptSubmit: workflow:batch, two sessions in one repo', () => {
+  // The plan of THREE in the work folder, held by `session` alone; a marker's key spells `-` as `_`.
+  const heldBy = (session: string) => ({
+    ...Object.fromEntries(Object.entries(planFile(REPO, ...THREE)).filter(([path]) => path !== WORK_MARKER)),
+    [`${HOME}/.workkit/markers/claude-work/${session.replace(/-/g, '_')}`]: workMarker(workFolder(REPO)),
+  })
+
   for (const session of [SID, 'sess-2']) {
-    test(`session ${session}: the same batch 1 building line and its direction`, async ($, on) => {
-      mkWorld(on, { sessionId: session, files: planFile(REPO, ...THREE) })
+    test(`session ${session} holding the work folder: the same batch 1 building line and its direction`, async ($, on) => {
+      mkWorld(on, { sessionId: session, files: heldBy(session) })
       expect(batchLines(await prompt($, session))).toEqual([FIRST_OF_THREE])
     })
   }
@@ -130,7 +138,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
       feed: { start: { ...feedAnswer({}), writes: FIRST_COMPLETE } },
     })
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
     expect(w.runs('/workflow/batch/feed.js')[0].init.timeoutMs, 'the limit').toBe(8000)
     expect(freshTime(w), 'the marker').toBe(NOW)
   })
@@ -143,7 +151,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
     })
     await start($)
     expect(batchLines(await prompt($))).toEqual([SECOND_OF_THREE])
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO, session: SID }])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO), session: SID }])
     expect(w.runs('/workflow/batch/feed.js')[0].init.timeoutMs, 'the limit').toBe(8000)
     expect(freshTime(w), 'the marker').toBe(NOW)
     expect(ownerLines(w), 'an answer with no notes').toEqual([])
@@ -159,14 +167,14 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
   })
 
   test('a plan file that is not a plan and a refresh marker eleven minutes old: one start run, the marker holds the prompt\'s time, and no batch context', async ($, on) => {
-    const w = mkWorld(on, { now: NOW, files: { [planPath(REPO)]: '{ "batches": [\n', [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
+    const w = mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [planPath(REPO)]: '{ "batches": [\n', [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO, session: SID }])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO), session: SID }])
     expect(freshTime(w), 'the marker').toBe(NOW)
   })
 
   test('a plan file that is not a plan and a refresh marker nine minutes old: no run and no batch context', async ($, on) => {
-    const w = mkWorld(on, { now: NOW, files: { [planPath(REPO)]: '{ "batches": [\n', [BATCH_FRESH]: NINE_MINUTES_AGO } })
+    const w = mkWorld(on, { now: NOW, files: { ...heldFolder(REPO), [planPath(REPO)]: '{ "batches": [\n', [BATCH_FRESH]: NINE_MINUTES_AGO } })
     expect(batchLines(await prompt($))).toEqual([])
     expect(feedRequests(w)).toEqual([])
   })
@@ -175,7 +183,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
     const w = mkWorld(on, { now: NOW, files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: ELEVEN_MINUTES_AGO } })
     await prompt($)
     await prompt($)
-    expect(feedRequests(w)).toMatchObject([{ op: 'start', home: REPO }])
+    expect(feedRequests(w)).toMatchObject([{ op: 'start', folder: workFolder(REPO) }])
   })
 
   test('a refresh marker nine minutes old: no run started, and the marker as it was', async ($, on) => {
@@ -186,7 +194,7 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
   })
 
   test('a refresh run that exits non-zero: one owner line that the plan was not updated, carrying the program\'s line, and the context unchanged', async ($, on) => {
-    const FAILED = 'batch: EACCES: permission denied, open \'/w/repo/.workkit/state/batch.json\''
+    const FAILED = `batch: EACCES: permission denied, open '${planPath(REPO)}'`
     const w = mkWorld(on, {
       now: NOW,
       files: { ...planFile(REPO, ...THREE), [BATCH_FRESH]: ELEVEN_MINUTES_AGO },
@@ -210,32 +218,36 @@ describe('classic.UserPromptSubmit: workflow:batch, the refresh', () => {
 })
 
 describe('classic.UserPromptSubmit: workflow:batch, the session\'s project root', () => {
-  test('the shell standing in another opted-in repo: the line and the marker are the project root\'s, never the folder\'s', async ($, on) => {
+  test('the shell standing in another opted-in repo with a plan of its own: the line is the held work folder\'s plan, never the folder\'s repo\'s', async ($, on) => {
     const OTHER = '/w/other'
-    const w = mkWorld(on, {
+    const theirs = Object.entries(planFile(OTHER, planBatch('theirs', 'building', planIssue(7, 'acme/other')))).filter(([path]) => path !== WORK_MARKER)
+    mkWorld(on, {
       cwd: OTHER,
       root: REPO,
       repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN },
-      files: { ...planFile(REPO, ...THREE), ...planFile(OTHER, planBatch('theirs', 'building', planIssue(7, 'acme/other'))) },
+      files: { ...Object.fromEntries(theirs), ...planFile(REPO, ...THREE) },
     })
     const lines = batchLines(await $.classic.UserPromptSubmit({ prompt: 'go on', session_id: SID, cwd: OTHER } as any))
     expect(lines).toEqual([FIRST_OF_THREE])
-    expect(w.files.get(BATCH_HOME)).toBe(`${REPO}\n`)
   })
-})
 
-describe('classic.UserPromptSubmit: workflow:batch, the session\'s marker', () => {
-  for (const [what, files] of [['no marker on the disk', {}], ['an ended marker', { [BATCH_HOME]: '' }], ['a marker naming another root', { [BATCH_HOME]: '/w/other\n' }]] as const) {
-    test(`${what}: the prompt writes the repo root of the session's project root`, async ($, on) => {
-      const w = mkWorld(on, { files })
-      await prompt($)
-      expect(w.files.get(BATCH_HOME)).toBe(`${REPO}\n`)
+  test('the project a repo that has not opted in, the chat holding an opted-in repo\'s work folder: the line is that folder\'s plan', async ($, on) => {
+    const PLAIN_REPO = '/w/plainrepo'
+    mkWorld(on, {
+      cwd: PLAIN_REPO,
+      repos: { [REPO]: OPTED_IN, [PLAIN_REPO]: null },
+      files: planFile(REPO, ...THREE),
     })
-  }
+    const lines = batchLines(await $.classic.UserPromptSubmit({ prompt: 'go on', session_id: SID, cwd: PLAIN_REPO } as any))
+    expect(lines).toEqual([FIRST_OF_THREE])
+  })
 
-  test('the marker already right: the prompt writes nothing to it', async ($, on) => {
-    const w = mkWorld(on, { files: { [BATCH_HOME]: `${REPO}\n` } })
-    await prompt($)
-    expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path === BATCH_HOME)).toEqual([])
+  test('the chat holding the work folder of a repo that has not opted in, its project opted in: no batch line', async ($, on) => {
+    const PLAIN_REPO = '/w/plainrepo'
+    mkWorld(on, {
+      repos: { [REPO]: OPTED_IN, [PLAIN_REPO]: null },
+      files: planFile(PLAIN_REPO, ...THREE),
+    })
+    expect(batchLines(await prompt($))).toEqual([])
   })
 })

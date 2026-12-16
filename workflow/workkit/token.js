@@ -18,6 +18,7 @@ const {
 const { spin } = require('../lib/spin');
 const { opener } = require('../lib/flows');
 const { nativePath } = require('../lib/platform');
+const { namesIn } = require('../lib/read');
 const { chomp } = require('../../hooks/mods/text.js');
 const { boundedGh, readWhy } = require('../../hooks/mods/gh.js');
 const { homeMissing } = require('./kit');
@@ -41,13 +42,7 @@ const URL_UNSAFE = /["\\<>#\s]/;
 
 /** A leftover page of an interrupted run, gone before anything new is written. */
 const sweepPages = (kit) => {
-  let names = [];
-  try {
-    names = fs.readdirSync(scratchDir(kit));
-  } catch {
-    return;
-  }
-  for (const name of names) {
+  for (const name of namesIn(scratchDir(kit))) {
     if (name.startsWith(PAGE_PREFIX)) fs.rmSync(path.join(scratchDir(kit), name), { force: true });
   }
 };

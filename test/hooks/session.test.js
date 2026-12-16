@@ -1,6 +1,6 @@
-// Tests for docs:session's logic: sessionContext({ path, state, brief, repoSlug, now, faults }) and briefLine(brief, repoSlug,
-// now) in hooks/mods/session.js. The state handed back with its closing lines, the light bar, the line naming a cloud brief
-// that stopped arriving, and a line per settings fault; every date counts from SESSION_NOW. The wiring (every source, the repo root, the
+// Tests for docs:session's logic: sessionContext({ path, work, state, brief, repoSlug, now, faults }) and briefLine(brief, repoSlug,
+// now) in hooks/mods/session.js. The held work folder's state handed back with its closing lines, the light bar, the line naming a cloud brief
+// that stopped arriving, a line per settings fault, and the block of a chat holding no work folder (noFolderBlock); every date counts from SESSION_NOW. The wiring (every source, the repo root, the
 // opt-in, the visible channel, the brief marker's read) is test/mods/session-start.test.ts.
 
 const fs = require('fs');
@@ -12,12 +12,12 @@ const {
 } = require('../lib/mods-inputs');
 
 const TEMPLATE = path.join(__dirname, '..', '..', 'workflow', 'templates', 'session.md');
-const OWNER = 'Owner: state carried over. Say "continue" and this session resumes the queue above.';
+const OWNER = 'Owner: this chat holds the work folder harness. Say "continue" and it resumes the queue above.';
 const MANAGER = 'Manager: open your first reply after a restart or compaction with this state in plain words.';
 
-// The state file's absolute path, which the SESSION STATE line names; every call carries it.
-const STATE_PATH = `/w/repo/${W}/state/session.md`;
-const session = (facts) => mods('session').sessionContext({ ...sessionFacts(facts), path: STATE_PATH });
+// The held work folder's session.md, which the SESSION STATE line names, and its work name; every call carries both.
+const STATE_PATH = `/w/repo/${W}/state/harness/session.md`;
+const session = (facts) => mods('session').sessionContext({ ...sessionFacts(facts), path: STATE_PATH, work: 'harness' });
 const ctx = (facts) => session(facts).context || '';
 const brief = (marker, repoSlug = null) => textOf(mods('session').briefLine(marker, repoSlug, sessionFacts().now));
 
@@ -40,7 +40,6 @@ describe('session: the file is injected when it has content', () => {
     const out = session({ state: filled(['#12: the board sweep, mid-build']) });
     assert.ok(out.context.includes('#12: the board sweep, mid-build'), `the content is in the context: ${out.context}`);
     assert.ok(out.context.includes(`SESSION STATE: ${STATE_PATH}`), `the preamble names the file by its path: ${out.context}`);
-    assert.strictEqual(out.carried, true, 'a state file with content is carried over');
   });
 });
 
@@ -67,25 +66,21 @@ describe('session: silence', () => {
   test('no session.md at all: silent exit 0', () => {
     const out = session({ state: null });
     assert.strictEqual(out.context || '', '', 'says nothing');
-    assert.strictEqual(out.carried, false, 'nothing carried over');
   });
 
   test('an empty session.md: silent', () => {
     const out = session({ state: '' });
     assert.strictEqual(out.context || '', '', 'says nothing');
-    assert.strictEqual(out.carried, false, 'nothing carried over');
   });
 
   test('the shipped template, untouched: headings and notes only, silent', () => {
     const out = session({ state: fs.readFileSync(TEMPLATE, 'utf8') });
     assert.strictEqual(out.context || '', '', 'a freshly seeded file counts zero content lines');
-    assert.strictEqual(out.carried, false, 'nothing carried over');
   });
 
   test('a header-only session.md: silent, and the closing lines do not leak', () => {
     const out = session({ state: filled([]) });
-    assert.strictEqual(out.context || '', '', 'headings alone say nothing, not even the owner line');
-    assert.strictEqual(out.carried, false, 'and the owner hears nothing either');
+    assert.strictEqual(out.context || '', '', 'headings alone inject nothing, not even the closing lines');
   });
 });
 
@@ -122,7 +117,6 @@ describe('session: the cloud brief went quiet', () => {
     const out = session({ brief: briefMarker(4) });
     assert.ok(out.context.startsWith('cloud brief: last posted'), `the alert is the whole context: ${out.context}`);
     assert.ok(!out.context.includes('SESSION STATE'), 'there is no state to hand back');
-    assert.strictEqual(out.carried, false, 'an alert-only injection speaks to the model alone');
   });
 
   test('a machine that has not checked in days names itself, not the runner', () => {
@@ -156,7 +150,6 @@ describe('session: the cloud brief went quiet', () => {
     assert.ok(out.context.startsWith('cloud brief: last posted'), `the alert is first: ${out.context.slice(0, 80)}`);
     assert.ok(out.context.includes('#12: mid-build'), 'the state is still handed back');
     assert.ok(out.context.trimEnd().endsWith('resumes the queue above.'), 'and the owner line is still last');
-    assert.strictEqual(out.carried, true, 'the visible channel still carries the owner line');
   });
 
   test('a brief posted yesterday is not stale: one day is the ordinary morning', () => {
@@ -188,7 +181,9 @@ describe('session: the cloud brief went quiet', () => {
 describe('session: the settings faults are named', () => {
   const FAULT = { file: 'X', key: 'tests', line: 'X: tests is not an object, so the value below it stands' };
   const FACTS = { state: filled(['#12: mid-build']), brief: briefMarker(5) };
-  const withFaults = (faults) => mods('session').sessionContext({ ...sessionFacts(FACTS), path: STATE_PATH, faults }).context || '';
+  const withFaults = (faults) => mods('session').sessionContext({
+    ...sessionFacts(FACTS), path: STATE_PATH, work: 'harness', faults,
+  }).context || '';
 
   test('one fault: its settings: line rides after the brief alert and before the state block; no fault: no settings: line', () => {
     const lines = withFaults([FAULT]).split('\n');
@@ -199,5 +194,31 @@ describe('session: the settings faults are named', () => {
 
     const none = withFaults([]);
     assert.ok(!none.split('\n').some((l) => l.startsWith('settings:')), `no settings: line: ${none}`);
+  });
+});
+
+describe('session: a chat holding no work folder', () => {
+  const block = (none) => mods('session').noFolderBlock(none).split('\n');
+  const ASK = 'Manager: ask the owner which work to continue (workkit work take <work>) or what the new work is (workkit work new <work>), before any write to session.md or the batch plan.';
+
+  test('harness taken by sessB, docs released and notes with nothing active: the taken line, each folder\'s line, then the ask', () => {
+    const folders = [
+      { work: 'docs', holder: null, active: '#30: the docs pass' },
+      { work: 'harness', holder: 'sessB', active: '#12: the harness hooks' },
+      { work: 'notes', holder: null, active: null },
+    ];
+    assert.deepStrictEqual(block({ folders, takenBy: { work: 'harness', holder: 'sessB' } }), [
+      'WORK FOLDER: this chat holds no work folder yet.',
+      'The work folder harness this chat held is held now by the chat sessB.',
+      "The repo's work folders:",
+      '- docs [released]: #30: the docs pass',
+      '- harness [held by another chat]: #12: the harness hooks',
+      '- notes [released]: nothing active',
+      ASK,
+    ]);
+  });
+
+  test('no work folder and none taken: the repo has none yet, then the ask', () => {
+    assert.deepStrictEqual(block({ folders: [], takenBy: null }), ['WORK FOLDER: this chat holds no work folder yet.', 'The repo has no work folder yet.', ASK]);
   });
 });

@@ -25,8 +25,12 @@ export function gitGlobals(argv) {
   return argv.slice(0, i);
 }
 
-// The subcommand past git's global options, and the arguments after it.
-function gitSubcommand(argv) {
+/**
+ * The subcommand past git's global options, and the arguments after it.
+ * @param {string[]} argv git's arguments
+ * @returns {{sub: string, rest: string[]}} `sub` '' where there is none
+ */
+export function gitSubcommand(argv) {
   const at = gitGlobals(argv).length;
   return at < argv.length ? { sub: argv[at], rest: argv.slice(at + 1) } : { sub: '', rest: [] };
 }

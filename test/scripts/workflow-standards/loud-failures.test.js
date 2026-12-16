@@ -21,7 +21,7 @@ describe('standards.js: it fails loudly, never silently', () => {
     fs.mkdirSync(engine);
     fs.cpSync(WORKFLOW_DIR, engine, { recursive: true });
     copyKitSiblings(kit);
-    fs.rmSync(path.join(engine, 'templates', 'session.md'));
+    fs.rmSync(path.join(engine, 'templates', 'capture.md'));
     const repo = makeRepo();
     const stub = makeGhStub();
     const res = heal([repo], {

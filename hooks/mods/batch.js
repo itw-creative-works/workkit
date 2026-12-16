@@ -1,7 +1,7 @@
 /**
  * hooks/mods/batch.js: the batch plan's rules, pure: the plan file's place and
  * text, the open issues no batch holds, each batch's status, the batch in
- * hand and its `[Batch N/M • <name> • <status>]` line, the one heal every written plan has been
+ * hand and its ``**[<work> • Batch N/M • <name> • `<status>`]**`` line, the one heal every written plan has been
  * through (its fields, issues, names, ids and order), the journal's events and the plan after them,
  * the plan after a catch-up from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, the
  * session's list, which a batch number is read from, the issues
@@ -12,7 +12,6 @@
 
 import { onIssue } from './markers.js';
 import { ghRepoIsHere } from './optin.js';
-import { STATE_DIR } from './settings.js';
 import { wordsOf } from './text.js';
 
 // The labels that take an issue out of the plan.
@@ -28,12 +27,15 @@ const READY = ['status:inbox', ...WORKING, ...PARKING];
 /** A batch's statuses: waiting for the owner's go, building, complete; the plan's order is the reverse (planHealed). */
 export const BATCH_STATUSES = ['waiting', 'building', 'complete'];
 
+/** A work folder's batch plan file, by its name in the folder. */
+export const PLAN_NAME = 'batch.json';
+
 /**
- * The plan file of a repo root.
- * @param {string} root the repo root
+ * The plan file of a work folder (workFolder in work.js).
+ * @param {string} folder the work folder, absolute
  * @returns {string}
  */
-export const planPath = (root) => `${root}/${STATE_DIR}/batch.json`;
+export const planPath = (folder) => `${folder}/${PLAN_NAME}`;
 
 /** The words a batch name holds, fewest and most. */
 export const NAME_WORDS = { min: 3, max: 5 };
@@ -142,6 +144,30 @@ export const batchIndexOf = (plan, issue) => plan.batches.findIndex((batch) => b
  */
 export const unbatchedCount = (plan, open) => open.filter((issue) => batchIndexOf(plan, issue) === -1).length;
 
+// The work of the first of <others> whose plan holds the issue, or null.
+const holdingWork = (others, issue) => others.find(({ plan }) => batchIndexOf(plan, issue) !== -1)?.work ?? null;
+
+/**
+ * The refusal line of each named issue another work folder's plan holds, [] for none: an issue belongs
+ * to one piece of work.
+ * @param {Array<{work: string, plan: {batches: object[]}}>} others the repo's other work folders' plans
+ * @param {Array<{repo: string, number: number}>} named the add's issues
+ * @returns {string[]}
+ */
+export const elsewhereRefusal = (others, named) => named.flatMap((issue) => {
+  const work = holdingWork(others, issue);
+  return work === null ? [] : [`${shortForm(issue)} is in the plan of ${work}`];
+});
+
+/**
+ * The events with each claim of an issue another work folder's plan holds left out, so the claim places
+ * nothing in this plan.
+ * @param {Array<{work: string, plan: {batches: object[]}}>} others the repo's other work folders' plans
+ * @param {Array<{repo: string, number: number, kind: string}>} events journalEvents'
+ * @returns {object[]}
+ */
+export const ownEvents = (others, events) => events.filter((event) => event.kind !== 'claim' || holdingWork(others, event) === null);
+
 // gh's `{ name }` labels by name.
 const labelNames = (labels) => (labels ?? []).map((label) => label.name);
 
@@ -173,28 +199,29 @@ export function lineIndex(plan) {
   return at === -1 ? plan.batches.length - 1 : at;
 }
 
-// The `[Batch N/M • <name> • <status>]` line of the batch at an index.
-const lineAt = (plan, at) => `[Batch ${at + 1}/${plan.batches.length} • ${plan.batches[at].name} • ${plan.batches[at].status}]`;
+// The ``**[<work> • Batch N/M • <name> • `<status>`]**`` line of the batch at an index of <work>'s plan.
+const lineAt = (plan, at, work) => `**[${work} • Batch ${at + 1}/${plan.batches.length} • ${plan.batches[at].name} • \`${plan.batches[at].status}\`]**`;
 
 /**
- * The plan's line, `[Batch N/M • <name> • <status>]` of the batch at lineIndex, or null
+ * The plan's line, ``**[<work> • Batch N/M • <name> • `<status>`]**`` of the batch at lineIndex, or null
  * only for an empty plan.
  * @param {{batches: object[]}} plan
+ * @param {string} work the name of the work folder holding the plan (workOf)
  * @returns {string|null}
  */
-export function batchLine(plan) {
+export function batchLine(plan, work) {
   const at = lineIndex(plan);
-  return at === -1 ? null : lineAt(plan, at);
+  return at === -1 ? null : lineAt(plan, at, work);
 }
 
 /**
  * The list a session's `workkit batch show` saves (batchListPath in markers.js): each batch it
  * printed, in order, by its id and its issues. A batch number means the batch at its place here.
  * @param {{batches: object[]}} plan a healed plan (planHealed), so every batch has an id
- * @param {string} root the plan's repo root
- * @returns {{root: string, batches: Array<{id: string, issues: Array<{repo: string, number: number}>}>}}
+ * @param {string} folder the plan's work folder
+ * @returns {{folder: string, batches: Array<{id: string, issues: Array<{repo: string, number: number}>}>}}
  */
-export const listOf = (plan, root) => ({ root, batches: plan.batches.map(({ id, issues }) => ({ id, issues: plainIssues(issues) })) });
+export const listOf = (plan, folder) => ({ folder, batches: plan.batches.map(({ id, issues }) => ({ id, issues: plainIssues(issues) })) });
 
 // Whether a value is a list's entry: a batch as listOf saves one, or null, a number blanked (listBlanked).
 const isListed = (entry) => entry === null || (isText(entry?.id) && Array.isArray(entry.issues));
@@ -202,17 +229,17 @@ const isListed = (entry) => entry === null || (isText(entry?.id) && Array.isArra
 /**
  * A session's list file's text read as its batches.
  * @param {string|null|undefined} text the file's text, null or undefined when there is none
- * @param {string} root the repo root of the plan a number is asked for
- * @returns {Array<{id: string, issues: object[]}|null>} [] for no text, one that does not read, or another root's
+ * @param {string} folder the work folder of the plan a number is asked for
+ * @returns {Array<{id: string, issues: object[]}|null>} [] for no text, one that does not read, or another folder's
  */
-export function listRead(text, root) {
+export function listRead(text, folder) {
   let held;
   try {
     held = JSON.parse(text ?? '');
   } catch {
     return [];
   }
-  return held?.root === root && Array.isArray(held.batches) && held.batches.every(isListed) ? held.batches : [];
+  return held?.folder === folder && Array.isArray(held.batches) && held.batches.every(isListed) ? held.batches : [];
 }
 
 /**
@@ -277,9 +304,9 @@ export const unlisted = (batch, listed) => batch.issues.filter((issue) => !liste
 export const issuesText = (batch) => batch.issues.map(shortForm).join(', ');
 
 // The batch at an index as the prompt's line names it: its line, its description when it has one, its issues.
-const batchText = (plan, at) => {
+const batchText = (plan, at, work) => {
   const { description } = plan.batches[at];
-  return `${lineAt(plan, at)} ${description ? `${description}: ` : ''}${issuesText(plan.batches[at])}`;
+  return `${lineAt(plan, at, work)} ${description ? `${description}: ` : ''}${issuesText(plan.batches[at])}`;
 };
 
 // Whether a word count is outside a range.
@@ -339,18 +366,19 @@ const namingAsk = ({ name }) => `Batch ${name} needs a name of ${NAME_WORDS.min}
  * is in place of the ask, and no batch to name. The line's own number is the only batch number in it.
  * The next step is workflow:next's line alone.
  * @param {{batches: object[]}} plan
+ * @param {string} work the name of the work folder holding the plan (workOf)
  * @returns {string|null}
  */
-export function contextLine(plan) {
+export function contextLine(plan, work) {
   const at = lineIndex(plan);
   if (at === -1) return null;
-  const put = `Put ${lineAt(plan, at)} on its own line at the top of your reply, under the stamp line when your output style opens with one.`;
-  if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at)}. Every batch of the plan is complete. ${put}`;
+  const put = `Put ${lineAt(plan, at, work)} on its own line at the top of your reply, under the stamp line when your output style opens with one.`;
+  if (currentIndex(plan) === -1) return `workkit batch: ${batchText(plan, at, work)}. Every batch of the plan is complete. ${put}`;
   const hand = plan.batches[at].status === 'building'
     ? 'It is the batch in hand: build its issues in parallel groups and park them together.'
     : 'It waits for the owner\'s go: write the Spec of each of its issues still at status:inbox, then run workkit batch show and ask for the go (workkit batch go <n>); build none of it before then.';
   const naming = namingDue(plan).map((due) => `${namingAsk(plan.batches[due])} `).join('');
-  return `workkit batch: ${batchText(plan, at)}. ${hand} ${naming}${put}`;
+  return `workkit batch: ${batchText(plan, at, work)}. ${hand} ${naming}${put}`;
 }
 
 /**
@@ -358,12 +386,13 @@ export function contextLine(plan) {
  * line as read at the stop, or null when it holds it, the plan is empty, or
  * the stop was already continued.
  * @param {{batches: object[]}} plan
+ * @param {string} work the name of the work folder holding the plan (workOf)
  * @param {string} message the final reply's text
  * @param {boolean} active the event's `stop_hook_active`
  * @returns {string|null}
  */
-export function stopNote(plan, message, active) {
-  const line = batchLine(plan);
+export function stopNote(plan, work, message, active) {
+  const line = batchLine(plan, work);
   if (active || line === null || String(message ?? '').includes(line)) return null;
   return `workflow:batch: the reply did not hold ${line}, the plan's line at this stop.`;
 }

@@ -26,7 +26,7 @@ const entryOf = (command, permission) => new RegExp(`\\{\\s*command:\\s*(['"])${
 const BATCH_ENTRY_UP_TO_GO =/(command:\s*(['"])batch\2[^}]*?verbs:\s*\[[^\]]*?(['"])go\3)/;
 
 describe('command-list.js', () => {
-  test('the list holds exactly the table\'s entries, in its order: { command, permission }, verbs on the six commands, an event on each write command, its write verbs on public and issue, the stages on ship', () => {
+  test('the list holds exactly the table\'s entries, in its order: { command, permission }, verbs on the seven commands, an event on each write command, its write verbs on public and issue, the stages on ship', () => {
     assert.deepStrictEqual(COMMANDS, TABLE.map(([command, permission, extra]) => ({ command, permission, ...extra })));
   });
 
@@ -38,7 +38,7 @@ describe('command-list.js', () => {
   });
 
   test('verbCommands answers the first words with verbs, in the list\'s order', () => {
-    assert.deepStrictEqual(verbCommands(), ['public', 'issue', 'ship', 'review', 'triage', 'batch', 'proof', 'changelog']);
+    assert.deepStrictEqual(verbCommands(), ['public', 'issue', 'ship', 'review', 'triage', 'batch', 'work', 'proof', 'changelog']);
   });
 
   test('commandsWith(allow) holds each command with verbs once, by its one word and never a verb of its own, and ship deploy is still the one ask', () => {
