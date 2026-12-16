@@ -14,6 +14,7 @@ const { readOrNull, readIfThere } = require('../lib/read');
 const { writeWhole } = require('../lib/write');
 const { takeLock, dropLock, writeMarker } = require('../lib/lock');
 const { writeOut } = require('../lib/say');
+const { nativePath } = require('../lib/platform');
 const { ghRepoSlug } = require('../lib/repo');
 const { slugFromGhRepo } = require('../slug');
 const { home } = require('../lib/records');
@@ -42,7 +43,7 @@ const planLockPath = (userDir) => `${userDir}/.batch.lock`;
  * @param {string} undone `nothing was written` for one hold, `no batch plan was brought up to date` for a catch-up
  * @returns {string}
  */
-const lockBusy = (undone) => `the plan lock at ${planLockPath(home())} was not free; ${undone}`;
+const lockBusy = (undone) => `the plan lock at ${nativePath(planLockPath(home()))} was not free; ${undone}`;
 
 /**
  * The plan of a work folder, the empty plan only when it has no file.
@@ -87,7 +88,7 @@ const saveList = (session, list) => {
     writeMarker(file, home(), planText(list));
     return null;
   } catch (err) {
-    return `this session's batch list at ${file} could not be written (${err.message})`;
+    return `this session's batch list at ${nativePath(file)} could not be written (${err.message})`;
   }
 };
 
@@ -277,7 +278,7 @@ const NO_PLAN = 'there is no batch plan here';
 const notOptedIn = (root) => notParticipating(root, NO_PLAN);
 
 /** The line for a plan that did not read or write. */
-const unwritten = (folder, err) => `the batch plan at ${planPath(folder)} could not be read or written: ${err.message}`;
+const unwritten = (folder, err) => `the batch plan at ${nativePath(planPath(folder))} could not be read or written: ${err.message}`;
 
 /**
  * Whether a changePlan answer is of an edit that never ran or never landed, its line said: a lock
@@ -403,7 +404,7 @@ const planCall = async (folder, say, call) => {
 const catchUpPlan = async (folder, say) => {
   const { unread, result } = await changeAsked(folder);
   if (result === null) say(lockBusy('no batch plan was brought up to date'));
-  else if (result.failed) say(`the batch plan of ${folder} could not be brought up to date: ${result.failed.message}`);
+  else if (result.failed) say(`the batch plan of ${nativePath(folder)} could not be brought up to date: ${result.failed.message}`);
   else sayUnread(unread, say);
 };
 

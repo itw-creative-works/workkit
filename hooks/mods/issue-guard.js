@@ -141,7 +141,7 @@ export function leakVerdict({ text, bodies = [], envFiles, slug, parseEnv }) {
 
 // A folder's .env files, `.env` then `.env.*` in name order.
 async function envFilesIn(dir, list, read) {
-  const names = (await list(dir)).filter((name) => name === '.env' || name.startsWith('.env.')).sort();
+  const names = (await list(dir)).filter((name) => name === '.env' || name.startsWith('.env.'));
   const files = await Promise.all(names.map(async (name) => ({ path: `${dir}/${name}`, text: await read(`${dir}/${name}`) })));
   return files.filter((file) => file.text !== null);
 }

@@ -1,26 +1,19 @@
-// The shared world of the `workkit batch` suites beside this one: two opted-in
-// repos on a scratch home's roster, `app` (origin acme/app) and `lib` (origin
-// acme/lib), each with one work folder WORK (.workkit/state/<WORK>/, its session.md
-// seeded), a repo that has not opted in, `plain` (origin acme/plain, no
-// .workkit/ at all), and a stateful fake GitHub on PATH, so each verb runs whole
-// through workflow/workkit.js, the hook's program workflow/batch/feed.js runs
-// whole too, and nothing reaches GitHub.
+// The `workkit batch` suites beside this one over the shared world (test/lib/work-world.js), `app` and `lib` both on
+// the machine's roster, each with one work folder WORK (.workkit/state/<WORK>/, its session.md seeded): each verb
+// runs from a repo's folder, and the hook's program workflow/batch/feed.js from app's.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start, SPAWN_TIMEOUT,
+  WORKKIT_DIR: W, start, SPAWN_TIMEOUT,
 } = require('../../lib/harness');
+const { gitPath, spawnSync } = require('../../lib/platform');
 const {
-  NODE_DIR, SYSTEM_PATH, gitPath, homeEnv, joinPath, spawnSync,
-} = require('../../lib/platform');
-const { mkOriginRepo } = require('../../lib/git-repo');
-const { mkGhWorld } = require('../../lib/gh-world');
+  mkWorkRepos, ghIssue, said, endedRun, CLI, BATCH_FEED: FEED, APP, LIB, PLAIN,
+} = require('../../lib/work-world');
 const { planLockPath } = require('../../../workflow/batch/lib');
 
-const CLI = path.join(__dirname, '..', '..', '..', 'workflow', 'workkit.js');
-const FEED = path.join(__dirname, '..', '..', '..', 'workflow', 'batch', 'feed.js');
 const LOCK_LIB = path.join(__dirname, '..', '..', '..', 'workflow', 'lib', 'lock.js');
 
 // A node that takes the lock folder its argument names, says `held` once it has it,
@@ -33,9 +26,6 @@ takeLock(lock).then((taken) => {
   process.stdin.on('end', () => dropLock(lock));
   process.stdin.resume();
 });`;
-const APP = 'acme/app';
-const LIB = 'acme/lib';
-const PLAIN = 'acme/plain';
 const SESSION = 'sess1';
 const WORK = 'harness';
 
@@ -67,21 +57,6 @@ const lockNamed = (text, undone = 'nothing was written') => {
   return line ? line.slice(LOCK_HEAD.length, line.length - tail.length) : null;
 };
 
-const seed = seeded((dir) => {
-  for (const [name, slug] of [['app', APP], ['lib', LIB]]) {
-    const repo = path.join(dir, name);
-    fs.mkdirSync(path.join(repo, W), { recursive: true });
-    mkOriginRepo(repo, `https://github.com/${slug}.git`);
-    fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify({ enabled: true }, null, 2)}\n`);
-    fs.mkdirSync(workDir(repo), { recursive: true });
-    fs.writeFileSync(path.join(workDir(repo), 'session.md'), '# Session\n');
-  }
-  fs.mkdirSync(path.join(dir, 'plain'));
-  mkOriginRepo(path.join(dir, 'plain'), `https://github.com/${PLAIN}.git`);
-  fs.mkdirSync(path.join(dir, 'home', '.workkit'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'tmp'));
-});
-
 /** `plan` with each batch's id left out, so a case compares names, statuses and issues; the cases about ids read `ids`. */
 const bare = (plan) => ({ ...plan, batches: plan.batches.map((b) => Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'id'))) });
 
@@ -112,43 +87,27 @@ const batchOf = (name, status, ...issues) => ({ name, status, issues });
 const mkBatchWorld = ({
   issues = {}, unreadable = [], plans = {}, settings = null, viewWaitMs = 0,
 } = {}) => {
-  const dir = mkTmp('wk-batch-');
-  seed(dir);
-  const roots = Object.fromEntries(['app', 'lib', 'plain'].map((name) => [name, fs.realpathSync(path.join(dir, name))]));
+  const world = mkWorkRepos({
+    prefix: 'wk-batch-', work: WORK, enabled: ['app', 'lib'], repos: Object.fromEntries([APP, LIB, PLAIN].map((slug) => [slug, issues[slug] || []])), unreadable, viewWaitMs,
+  });
+  const { roots, workflowHome, env, gh } = world;
   if (settings) fs.writeFileSync(path.join(roots.app, W, 'settings.json'), `${JSON.stringify({ enabled: true, ...settings }, null, 2)}\n`);
-  const home = path.join(dir, 'home');
-  const workflowHome = path.join(home, '.workkit');
-  fs.writeFileSync(path.join(workflowHome, '.repos.json'),
-    `${JSON.stringify({ repos: Object.fromEntries(['app', 'lib'].map((name) => [gitPath(roots[name]), 'enabled'])) })}\n`);
   const planFile = (name) => path.join(workDir(roots[name]), 'batch.json');
   for (const [name, plan] of Object.entries(plans)) {
     fs.mkdirSync(path.dirname(planFile(name)), { recursive: true });
     fs.writeFileSync(planFile(name), textOf(plan));
   }
-  const gh = mkGhWorld(Object.fromEntries([APP, LIB, PLAIN].map((slug) => [slug, issues[slug] || []])), { unreadable, viewWaitMs });
-  // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
-  const env = homeEnv(home, {
-    PATH: joinPath(gh.binDir, SYSTEM_PATH, NODE_DIR),
-    TMPDIR: path.join(dir, 'tmp'),
-    WORKKIT_USER_DIR: workflowHome,
-    WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
-  });
-  const markerFile = (session) => path.join(workflowHome, 'markers', 'claude-work', session);
-  const hold = (name, session = SESSION) => {
-    fs.mkdirSync(path.dirname(markerFile(session)), { recursive: true });
-    fs.writeFileSync(markerFile(session), `${JSON.stringify({ folder: gitPath(workDir(roots[name])), held: true })}\n`);
-  };
+  const hold = (name, session = SESSION) => world.writeMarker(session, gitPath(workDir(roots[name])), true);
   // A session's run holds a work folder: the one hold() gave it, else the folder of the repo it runs in.
-  const verbOpts = (cwd, session, extra = {}) => {
-    if (session && !fs.existsSync(markerFile(session))) hold(cwd, session);
-    return { cwd: roots[cwd], env: { ...env, ...(session ? { CLAUDE_CODE_SESSION_ID: session } : {}), ...extra }, input: '' };
+  const held = (cwd, session) => {
+    if (session && !fs.existsSync(world.markerPath(session))) hold(cwd, session);
+    return { cwd: roots[cwd], session };
   };
-  const answer = (res) => ({ code: res.status, out: res.stdout || '', err: res.stderr || '' });
-  const run = (args, { cwd = 'app', session = null, env: extra = {} } = {}) => answer(runProgram(process.execPath, [CLI, 'batch', ...args], verbOpts(cwd, session, extra)));
-  const startRun = (args, { cwd = 'app', session = null } = {}) => start(process.execPath, [CLI, 'batch', ...args], verbOpts(cwd, session));
+  const run = (args, { cwd = 'app', session = null, env: extra = {} } = {}) => world.run([CLI, 'batch', ...args], { ...held(cwd, session), env: extra });
+  const startRun = (args, { cwd = 'app', session = null } = {}) => world.start([CLI, 'batch', ...args], held(cwd, session));
   const requestArg = (request) => (typeof request === 'string' ? request : JSON.stringify(request));
-  const feed = (request) => answer(runProgram(process.execPath, [FEED, requestArg(request)], verbOpts('app', null)));
-  const startFeed = (request) => start(process.execPath, [FEED, requestArg(request)], verbOpts('app', null));
+  const feed = (request) => world.run([FEED, requestArg(request)], { cwd: roots.app });
+  const startFeed = (request) => world.start([FEED, requestArg(request)], { cwd: roots.app });
   const planText = (name = 'app') => (fs.existsSync(planFile(name)) ? fs.readFileSync(planFile(name), 'utf8') : '');
   // An absent or empty file is the empty plan, as the Contract reads it.
   const filePlan = (name) => {
@@ -199,11 +158,6 @@ const UNLISTED = (n) => `this session's last list has no batch ${n}; run workkit
 /** The `--name` and `--description` arguments of a new batch, each word its own argument, as a shell hands them. */
 const naming = (name, description) => ['--name', ...name.split(' '), '--description', ...description.split(' ')];
 
-/** A fake GitHub issue of number `number` carrying `labels`, open unless `state` says closed. */
-const ghIssue = (number, labels, state = 'open') => ({
-  number, title: `Issue ${number}`, labels, state,
-});
-
 /** One journal event of `repo#number`, worked under `session`. */
 const event = (number, kind, session = SESSION, repo = APP) => ({
   repo, number, kind, session,
@@ -213,9 +167,6 @@ const event = (number, kind, session = SESSION, repo = APP) => ({
 const eventsOf = (world, events, session = SESSION) => ({
   op: 'events', folder: world.folderOf('app'), session, events,
 });
-
-/** A run's own words for an assertion message. */
-const said = (res) => `exit ${res.code}, stdout: ${res.out.trim()}, stderr: ${res.err.trim()}`;
 
 /** Each line of a run's stdout, trimmed, the empty ones left out. */
 const outLines = (res) => res.out.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -230,12 +181,6 @@ const saysInOrder = (text, lines) => {
     from = at + 1;
   }
   return true;
-};
-
-/** A started run's answer once it ended, as `run` answers: `{ code, out, err }`. */
-const endedRun = async (started) => {
-  const { status } = await started.done;
-  return { code: status, out: started.stdout(), err: started.stderr() };
 };
 
 /** The ``**[<work> • Batch N/M • <name> • `<status>`]**`` line a run printed, trimmed, or null for none. */

@@ -9,7 +9,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const assert = require('node:assert/strict');
 const { describe, test, mkTmp, SPAWN_TIMEOUT } = require('../lib/harness');
 const {
-  IS_WINDOWS, NODE_DIR, gitPath, homeEnv, shellPath,
+  IS_WINDOWS, NODE_DIR, gitPath, homeEnv, shellPath, skipWithoutModes,
 } = require('../lib/platform');
 const { savedEnv } = require('../lib/under-env');
 
@@ -121,6 +121,18 @@ describe('jobs/nightly-payload: the transcript index', () => {
 
   test('a missing projects root is an empty index, not a crash', () => {
     assert.strictEqual(indexIn('/nonexistent/projects').length, 0, 'a machine with no transcripts still gets a payload');
+  });
+
+  test('a project folder that cannot be read throws its EACCES, never an index that leaves it out', { skip: skipWithoutModes('a mode-0 folder still reads') }, () => {
+    const root = mkProjects([{ project: 'repo-a', name: 'fresh.jsonl', agoHours: 2 }]);
+    const project = path.join(root, 'repo-a');
+    fs.chmodSync(project, 0o000);
+    try {
+      assert.throws(() => indexIn(root), { code: 'EACCES' }, 'the read error reaches the step');
+    } finally {
+      fs.chmodSync(project, 0o700);
+      cleanup(root);
+    }
   });
 
   test('WORKKIT_CLAUDE_PROJECTS overrides the root', () => {

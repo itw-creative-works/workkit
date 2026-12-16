@@ -14,7 +14,7 @@ const NOTICE = 'workkit changed since this session loaded. /reload-plugins picks
  * at any depth, and the two files a session's mod loads from outside it, the
  * lexer and serial-name.js.
  * @param {function} list async, a folder's entries (`{ name, kind }`) by its
- *   path from the root, [] when it cannot be read
+ *   path from the root, [] when it is not there, a rejection when it cannot be read
  * @returns {Promise<string[]>}
  */
 export async function surfacePaths(list) {

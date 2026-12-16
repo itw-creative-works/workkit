@@ -507,7 +507,7 @@ node jobs/install.js
   - `main(args, { now })` takes its clock as epoch ms, so the suite reaches a Sunday's rollup on any day.
 - `nightly-payload.js` is the composer. It holds:
   - the reflection instruction;
-  - the day's transcript INDEX: every `.jsonl` under `~/.claude/projects/` that moved in the last 24 hours, newest first, with size and mtime and no contents;
+  - the day's transcript INDEX: every `.jsonl` under `~/.claude/projects/` that moved in the last 24 hours, newest first, with size and mtime and no contents; a folder that is not there lists nothing, and one that cannot be read fails the payload, so the step warns instead of reporting no sessions;
   - `git log --since="24 hours ago"` across the roster.
 - `--cadence weekly|monthly` swaps in the rollup instruction and reads the prior summaries from stdin.
   - So the module stays a pure composer, and the API call stays with the step that holds the credentials.

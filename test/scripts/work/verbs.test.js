@@ -90,6 +90,7 @@ describe('workkit work new', () => {
     for (const name of ['harness', 'Harness!', 'a-b-c-d']) {
       const refused = w.work(['new', name], { session: A });
       assert.notStrictEqual(refused.code, 0, `new ${name} is refused (${said(refused)})`);
+      if (name === 'harness') assert.ok(refused.err.includes(`${w.folder('harness')} is there already`), `the refusal names the folder (${said(refused)})`);
       assert.deepStrictEqual(stateTree(w), tree, `new ${name}: nothing made under .workkit/state/`);
       assert.strictEqual(w.markText(A), marker, `new ${name}: the chat's marker as it was`);
     }
@@ -106,6 +107,15 @@ describe('workkit work new', () => {
 });
 
 describe('workkit work take', () => {
+  test('take docs with no docs folder: exit 1 naming the repo and workkit work new docs, nothing made, the marker as it was', () => {
+    const w = mkWorkWorld({ folders: { harness: { session: sessionDoc('#12: the harness hooks') } } });
+    const tree = stateTree(w);
+    const res = w.work(['take', 'docs'], { session: A });
+    assert.strictEqual(res.code, 1, `take docs exits 1 (${said(res)})`);
+    assert.ok(res.err.includes(`there is no work folder docs in ${w.root}; start it with workkit work new docs`), `the refusal names the repo (${said(res)})`);
+    assert.deepStrictEqual([stateTree(w), w.marker(A)], [tree, null], 'nothing made, no marker');
+  });
+
   test('take harness while another chat holds it: this chat holds it, and the other chat\'s marker reads held: false', () => {
     const w = mkWorkWorld({ folders: { harness: { session: sessionDoc('#12: the harness hooks, mid-build') } } });
     w.mark(B, 'harness', true);

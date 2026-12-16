@@ -40,6 +40,12 @@ describe('safety:workkit-guard: the session.md a chat may edit', () => {
     expect(w.toolRan?.file_path).toBe(notesOf('harness'))
   })
 
+  test('harness held by two fresh markers, sess_1\'s written first: the holder is the last in name order, sess_1, as the work verbs read it, so its Edit passes', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { files: { [notesOf('harness')]: notes(2), [OWN]: markerText('harness'), [OTHER]: markerText('harness') } })
+    await edit($, notesOf('harness'))
+    expect(denyOf(w, 0)).toBeNull()
+  })
+
   test('docs held by sessB, whose marker was last written 25 hours ago: an Edit of docs\'s session.md is refused as held by no chat', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on, { files: { [notesOf('harness')]: notes(2), [notesOf('docs')]: notes(2), [OWN]: markerText('harness'), [OTHER]: markerText('docs') } })
     w.mtimes.set(OTHER, w.now - 25 * 3600e3)

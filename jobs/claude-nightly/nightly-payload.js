@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { unreadPathStop } = require('../../workflow/lib/platform');
+const { entriesIn } = require('../../workflow/lib/read');
 const { execFileSync } = require('../../workflow/lib/run');
 const { machineHome, projectsRoot } = require('../lib/machine');
 
@@ -72,7 +73,8 @@ const defaultExec = (cmd, args, opts = {}) => execFileSync(cmd, args, {
 
 /**
  * The session transcripts that moved inside the window, newest first, one level
- * down from the projects root. An unreadable directory is skipped, not fatal.
+ * down from the projects root. A folder or file that is not there is skipped;
+ * any other read error throws, so the step says the payload failed.
  *
  * @param {object} [opts]
  * @param {string} [opts.projectsRoot] the transcripts root (default ~/.claude/projects)
@@ -88,33 +90,15 @@ const transcriptIndex = (opts = {}) => {
   const now = opts.now === undefined ? Date.now() : opts.now;
   const cutoff = now - WINDOW_MS;
 
-  let projects;
-  try {
-    projects = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
   const found = [];
-  for (const project of projects) {
+  for (const project of entriesIn(root)) {
     if (!project.isDirectory()) continue;
     const dir = path.join(root, project.name);
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
+    for (const entry of entriesIn(dir)) {
       if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
       const file = path.join(dir, entry.name);
-      let stat;
-      try {
-        stat = fs.statSync(file);
-      } catch {
-        continue;
-      }
-      if (stat.mtimeMs < cutoff) continue;
+      const stat = fs.statSync(file, { throwIfNoEntry: false });
+      if (!stat || stat.mtimeMs < cutoff) continue;
       found.push({ path: file, bytes: stat.size, modifiedAt: new Date(stat.mtimeMs).toISOString() });
     }
   }

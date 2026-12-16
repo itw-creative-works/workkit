@@ -42,7 +42,7 @@ export type WorkkitSession = WorkkitPlace & {
 /** An owner pass a reader outside the kit may find. */
 export type WorkkitPass = 'findings' | 'ship';
 
-/** The noun: every method one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null). */
+/** The noun: every method one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null; `stagesCall` a boolean, `commandsIn` word lists). */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
   tempDir: (input: WorkkitPlace) => Promise<string>;
@@ -76,6 +76,12 @@ export type Workkit = {
    * `ship items` and `ship nope` do not.
    */
   stagesCall: (input: { argv: string[] }) => Promise<boolean>;
+  /**
+   * Each simple command of the shell text `text`, its words in order, split as a POSIX shell splits it and nothing
+   * expanded: a here-document's lines, a comment and an arithmetic `((...))` command skipped, and the words that only
+   * open a command (`then`, `!`) and its leading `NAME=value` assignments left off, so each first word is its program.
+   */
+  commandsIn: (input: { text: string }) => Promise<string[][]>;
 };
 
 declare module 'claude-code' {

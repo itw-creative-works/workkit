@@ -15,6 +15,7 @@ const { settingsOptedIn } = require('../../hooks/mods/gate.js');
 const { rosterFile } = require('../../hooks/mods/log.js');
 const { userDir } = require('../user-dir');
 const { readOrNull } = require('./read');
+const { nativePath } = require('./platform');
 
 const KIT = path.join(__dirname, '..', '..');
 
@@ -92,7 +93,7 @@ const repoOwnSettings = (root) => {
  * @param {string} undone `nothing was committed`, `there is no batch plan here`
  * @returns {string}
  */
-const notParticipating = (root, undone) => `${root} is not a participating repo, so ${undone}; \`workkit enable\` joins it`;
+const notParticipating = (root, undone) => `${nativePath(root)} is not a participating repo, so ${undone}; \`workkit enable\` joins it`;
 
 /**
  * A verb's repo root when it opted in, else null, said through <say>: no root is
@@ -104,7 +105,7 @@ const notParticipating = (root, undone) => `${root} is not a participating repo,
  */
 const participatingRoot = (root, undone, say) => {
   if (root === null) {
-    say(`${process.cwd()} is not inside a git repo, so ${undone}`);
+    say(`${nativePath(process.cwd())} is not inside a git repo, so ${undone}`);
     return null;
   }
   if (optedIn(root)) return root;

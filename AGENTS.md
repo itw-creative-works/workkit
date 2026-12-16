@@ -192,7 +192,7 @@
     - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`.
     - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK` and `BG_MAIN`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
     - `git-repo.js` re-exports `OPT_IN_SHAPES` for the logic suites.
-  - And `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites; `mod-batch.ts` beside it holds the batch plan's files there, and `mod-work.ts` the work feed program played on its files.
+  - And `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites; `mod-batch.ts` beside it holds the batch plan's files there, and `mod-work.ts` the work feed program played on its files; `work-world.js` is the two-repo world (`mkWorkRepos`) the work and batch verb suites share.
     - `mkWorld(on)`: files, git, gh, the engine scripts, the store and the session, answered from memory.
     - Its files answer as the engine's: a read cut by `offset` and `length` and refused past 4 MiB, a size in bytes, a write that makes its folders.
     - It records each program start (`calls`) and each read and write (`fsOps`), so a case shows a hook started no `rm`, `wc`, `tail` or `mkdir`.

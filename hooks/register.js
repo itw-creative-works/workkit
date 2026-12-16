@@ -9,7 +9,7 @@
  */
 
 import {
-  caught, configOf, engineLine, envOf, exists, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, realPath, run,
+  caught, configOf, engineLine, entriesIn, envOf, exists, ioLoud, ioOf, logFires, now, physicalPath, quiet, readText, realPath, run,
   sessionCwd, sessionId, sessionModel, sessionNames, storeDrop, storeGet, storeKey, storeSet,
 } from './engine.js';
 import { addonContext, addonPaths } from './mods/addon.js';
@@ -158,13 +158,7 @@ async function stateCheckHook($, env, e) {
 // once, this module's own among them.
 async function fingerprintOf($, env) {
   const root = env.WORKKIT_RELOAD_GUARD_ROOT || $.plugin.root;
-  const listed = async (dir) => {
-    try {
-      return await $.fs.list(`${root}/${dir}`);
-    } catch {
-      return [];
-    }
-  };
+  const listed = (dir) => entriesIn($, `${root}/${dir}`);
   const [paths, hooksJson] = await Promise.all([surfacePaths(listed), readText($, `${root}/hooks/hooks.json`)]);
   const surfaces = await Promise.all(paths.map(async (path) => {
     try {

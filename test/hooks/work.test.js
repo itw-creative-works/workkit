@@ -49,6 +49,19 @@ describe('work: who holds a folder, and when it is empty', () => {
   });
 });
 
+describe('work: a take or new the step refuses', () => {
+  const ROOT = '/w/repo';
+  const read = { now: 0, markers: [], states: { [ROOT]: [{ name: 'harness', text: '# Session\n' }] }, entries: null };
+  const step = (op, name) => work().workStep({ op, root: ROOT, session: 'sessA', work: name }, read);
+
+  test('take docs, absent: the answer is { absent: true } with no writes; new harness, there: { exists: its folder }, nothing seeded', () => {
+    const taken = step('take', 'docs');
+    assert.deepStrictEqual([taken.answer, taken.writes, taken.seed], [{ absent: true }, [], null], 'take of an absent folder');
+    const made = step('new', 'harness');
+    assert.deepStrictEqual([made.answer, made.writes, made.seed], [{ exists: `${ROOT}/.workkit/state/harness` }, [], null], 'new over a folder holding a session.md');
+  });
+});
+
 describe('work: the marker as the noun reads it', () => {
   test('workMarkerText is one JSON line of the folder and held; workFolderOf answers the folder for held: true, and null for held: false, empty text and text that does not parse', async () => {
     const held = work().workMarkerText({ folder: FOLDER, held: true });

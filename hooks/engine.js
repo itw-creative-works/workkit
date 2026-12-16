@@ -259,9 +259,21 @@ export async function configOf($, env, cwd) {
   return managerConfig(ladderText, settings);
 }
 
-// A folder's entry names, none when it is absent.
-function namesIn($, path) {
-  return $.fs.list(path).then((entries) => entries.map((f) => f.name), () => []);
+// A folder's entries ({ name, kind }) in name order, the twin of workflow/lib/read.js's listing rule (change both
+// together): none for a folder that is not there or is no folder, a rejection for any other read error. The
+// engine's error carries its cause's code in its message alone.
+export async function entriesIn($, path) {
+  try {
+    return (await $.fs.list(path)).sort((a, b) => (a.name < b.name ? -1 : 1));
+  } catch (err) {
+    if (/: (?:ENOENT|ENOTDIR)\b/.test(String(err?.message ?? err))) return [];
+    throw err;
+  }
+}
+
+// A folder's entry names, under the listing rule (entriesIn).
+async function namesIn($, path) {
+  return (await entriesIn($, path)).map((f) => f.name);
 }
 
 // The engine calls a mods gatherer makes, as plain functions: `$` stays here.

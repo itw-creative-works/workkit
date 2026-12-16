@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { sayAs, writeOut } = require('../lib/say');
+const { nativePath } = require('../lib/platform');
 const { lockBusy } = require('../batch/lib');
 const { chatCall, releasedLines, workRequest } = require('./lib');
 const { workNameRefusal } = require('../../hooks/mods/work.js');
@@ -42,11 +43,11 @@ const main = async (argv) => {
     say(lockBusy('nothing was made'));
     return 1;
   }
-  if (made.refused) {
-    say(`${made.refused}; nothing was made`);
+  if (made.exists) {
+    say(`${nativePath(made.exists)} is there already; a folder holding a session.md is continued with workkit work take ${work}; nothing was made`);
     return 1;
   }
-  for (const line of [...releasedLines(made.released), `this chat holds the new work folder ${work}: ${made.folder}`]) writeOut(`${line}\n`);
+  for (const line of [...releasedLines(made.released), `this chat holds the new work folder ${work}: ${nativePath(made.folder)}`]) writeOut(`${line}\n`);
   return 0;
 };
 

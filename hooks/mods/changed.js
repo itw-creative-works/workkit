@@ -60,7 +60,7 @@ export async function changedSince(io, root, ms) {
  * @returns {Promise<string[]>}
  */
 export async function workkitTopSince(io, root, ms) {
-  const names = [...(await io.list(`${root}/.workkit`))].sort();
+  const names = await io.list(`${root}/.workkit`);
   const stats = await Promise.all(names.map((name) => io.stat(`${root}/.workkit/${name}`)));
   return names.filter((_, i) => stats[i] && stats[i].mtimeMs >= ms);
 }

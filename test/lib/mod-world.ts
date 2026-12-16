@@ -248,9 +248,11 @@ export const mkWorld = (on: any, opts: any = {}) => {
     const p = norm(e.path, world.cwd)
     return { value: fileText(p) !== undefined || isDir(p) }
   })
+  // A folder in `opts.unreadable` is refused as the engine refuses one it cannot read.
   on('fs.list', ($: any, e: any) => {
     const p = norm(e.path, world.cwd)
-    return isDir(p) ? { value: children(p) } : missing(p)
+    if (!isDir(p)) return fileText(p) !== undefined ? { deny: `ENOTDIR: not a directory, scandir '${p}'` } : missing(p)
+    return unreadable.has(p) ? { deny: `EACCES: permission denied, scandir '${p}'` } : { value: children(p) }
   })
   on('fs.stat', ($: any, e: any) => {
     const p = norm(e.path, world.cwd)

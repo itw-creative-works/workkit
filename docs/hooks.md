@@ -231,9 +231,10 @@
     - `ghSaid`, `readWhy`, `boundedGh` and the three causes are the engine's too: every kit line that reports a failed gh call ends on gh's reason through them (`workflow/README.md`, the `public/` row).
   - `graphql.js`: the reading of a `gh api graphql` document, over the language's tokens: whether it writes (`mutates`), and how many new issues or pull requests it makes (`creations`, and `createsIn` for any, by `CREATE_FIELDS`), which the `gh` shim's gate and `safety:reach-guard` share.
   - `shell.js`: a shell text's simple commands, each as its words (`commandsIn`), nothing expanded.
-    - Quotes and backslashes are taken off, a command ends at `&&`, `||`, `;`, `|`, `&`, a parenthesis or a line's end, and a comment and a here-document's lines are skipped.
+    - Quotes, backslashes and backslash-newlines are taken off, a command ends at `&&`, `||`, `;`, `|`, `&`, a parenthesis, `$(`, a backtick or a line's end, and a comment, a here-document's lines and an arithmetic `((...))` command are skipped.
+    - A `$((...))`, and a `$(...)` or a backtick inside double quotes, stays in its word; a `((` whose two parentheses close apart (`((cd x); ls)`) is two subshells.
     - The words that only open a command (`then`, `!`) and its `NAME=value` assignments are left off, so its first word is its program.
-    - The owner-pass hook reads a grant note's commands through it (`grantPasses`, § `safety:owner-pass`).
+    - The owner-pass hook reads a grant note's commands through it (`grantPasses`, § `safety:owner-pass`), and a plugin beside the kit through the noun's `commandsIn` (§ The hooks module, `$.workkit`).
   - `grant.js`: the passes a blocked command's grant note opens (`grantPasses`, § `safety:owner-pass`), the note told by frame.js's `GRANT`.
   - `proof.js`: the `gh` calls' answers and the `Proof:` pattern.
   - `own-repos.js`: which repos are the session's own, its repo and the public one it pairs with (`ownRepos`, over the crew record's `sessionRoot`), and whether a repo is one of them (`ownsRepo`, never the home repo), which `safety:reach-guard` and the owner-pass hook share.
@@ -471,6 +472,7 @@
   - `register.js` hands them the engine calls as plain functions, built by `ioOf` in `hooks/engine.js`, so no mods file touches `$`.
     - Its `readRange(path, offset, length)` is the engine's ranged read (`$.fs.read` with `offset` and `length`): the file's bytes from `offset`, at most `length`, null for a file it cannot read.
     - Its `write` is the engine's, which makes the file's missing folders.
+    - Its `list(path)` is a folder's names under the one listing rule (`workflow/lib/read.js`): in name order, none for a folder that is not there or is no folder, a rejection for any other read error. `entriesIn` beside it answers the entries (`{ name, kind }`) under that rule, for the reload guard's surfaces.
     - `ioLoud` beside it is `ioOf` with a `write` and a `storeSet` that reject on a failure, for the callers that report their own failed write: a Bash call's record, `workflow:batch`'s refresh marker, and `workflow:crew`'s crew record.
       - The guard chains use `ioOf`, but the chain after a Bash call takes `ioLoud`'s `write` alone, for `docs:change-tracker`'s fingerprint marker.
       - Its `storeSet(name, value)` is `$.store.set` under the session's key, rejecting with the engine's error, and with `no session id` where it has no session.
@@ -678,7 +680,7 @@
   - The `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) chains never block.
   - Every other handler's `.catch` passes the event on.
 - **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's path and name rules instead of copying them.
-  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null, `stagesCall` a boolean), the kit's own export over the same input, with no rule of its own.
+  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null, `stagesCall` a boolean, `commandsIn` word lists), the kit's own export over the same input, with no rule of its own.
     - `tempDir({ env, platform })`: the temp folder the kit keeps per-session files under (`tempDirOf`, § Platforms).
     - `sessionKey({ sessionId })`: a session id as a marker's file name, every character but a letter or a digit as `_` (`sessionKey`).
     - `passPath({ pass, sessionId, env, platform })`: the session's `findings` or `ship` owner pass (`passPath`) in the machine folder, `userDirOf(shellEnvOf(env, platform))`.
@@ -693,6 +695,7 @@
       - It is `slugFromGhRepo`, else `ghDefaultRepo` over `ghCountedHosts(hostsText, env)` in `hooks/mods/optin.js`, gh's own order (§ Platforms), the rule and the host filter `ghRepoSlug` reads a folder's repo by.
     - `stagesCall({ argv })`: whether the `workkit` call whose arguments are `argv`, the command first, runs the ship's stages program: bare `ship`, or `ship` with a flag first or a stage word (`ship push`, `ship --version 1.2.0`), never `ship items`, `ship plan` or an unknown word.
       - It is `stagesCall` in `hooks/mods/stages.js`, the stage words' one home, which `workflow/ship/stages.js` and `workflow/workkit/command-list.js` require.
+    - `commandsIn({ text })`: each simple command of the shell text, its words in order, its program first (`commandsIn` in `hooks/mods/shell.js`, the splitting's one home, its rules in the `shell.js` entry under § Platforms), so a plugin beside the kit reads a Bash call's commands without a splitter of its own.
   - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKKIT_USER_DIR`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `LOCALAPPDATA`, for `ghHostsPath` `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA`, and for `ghRepo` `GH_HOST` and `CLAUDE_CODE_REMOTE`. `platform` is `win32` on Windows, any other string elsewhere.
     - The noun reads no variable and touches no `$`, so it answers the same in every environment.
   - The paths behind it are the kit's own and may change; the noun follows them, since each method only calls the export that names the path or the name.

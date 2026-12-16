@@ -99,6 +99,11 @@ describe('workflow:work at a session start', () => {
     expect(listed(contextOf(await start($)), 'harness', 'held by another chat')).toHaveLength(1)
   })
 
+  test('a state folder that cannot be read, harness inside it: the start never says the repo has no work folder', async ($, on) => {
+    mkWorkWorld(on, { files: HARNESS, unreadable: [`${REPO}/.workkit/state`] })
+    expect(contextOf(await start($))).not.toContain('The repo has no work folder yet.')
+  })
+
   test('a /clear with docs and notes released: the end runs the release as a /clear\'s, and the next session\'s take is handed the session this module last started, whose harness notes it injects', async ($, on) => {
     const { requests } = mkWorkWorld(on, { files: { ...HARNESS, ...DOCS, ...NOTES, [OWN]: markerText('harness') } }, (world, r) => {
       if (r.op === 'end') world.files.set(OWN, markerText('harness', false))

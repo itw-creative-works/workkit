@@ -521,11 +521,16 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       ['stagesCall', { argv: ['publish'] }, false],
       ['stagesCall', { argv: [] }, false],
     ],
+    commandsIn: [
+      ['commandsIn', { text: 'cd /x && FOO=1 git push; echo `gh pr merge`' }, [['cd', '/x'], ['git', 'push'], ['echo'], ['gh', 'pr', 'merge']]],
+      ['commandsIn', { text: 'cat <<EOF\ngit push\nEOF' }, [['cat']]],
+      ['commandsIn', { text: '' }, []],
+    ],
   };
 
   const answers = async (rows) => {
     for (const [method, arg, want] of rows) {
-      assert.strictEqual(await noun()[method](arg), want, `${method}(${JSON.stringify(arg)})`);
+      assert.deepStrictEqual(await noun()[method](arg), want, `${method}(${JSON.stringify(arg)})`);
     }
   };
 
@@ -553,6 +558,8 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('stagesCall is whether a call runs a command\'s stages program: bare `ship`, a flag first or a stage word; `ship items`, `ship plan`, `ship nope` and a command with no stages do not', () => answers(ROWS.stagesCall));
 
+  test('commandsIn is a shell text\'s simple commands, each as its words: a backtick ends one, a here-document\'s lines are none', () => answers(ROWS.commandsIn));
+
   test('every row above: the noun answers what the export it calls answers over the same input', async () => {
     const machineDir = (env, platform) => mods('log').userDirOf(markers().shellEnvOf(env, platform));
     const exportOf = {
@@ -569,13 +576,14 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
         : mods('slug').ghDefaultRepo(remotes, mods('optin').ghCountedHosts(hostsText, env))),
       ghHostsPath: ({ env, platform }) => mods('optin').ghHostsPath(env, platform),
       stagesCall: ({ argv }) => mods('stages').stagesCall(argv),
+      commandsIn: ({ text }) => mods('shell').commandsIn(text),
     };
     for (const [method, arg] of Object.values(ROWS).flat()) {
-      assert.strictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
+      assert.deepStrictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
     }
   });
 
-  test('the noun holds these eleven methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir', 'workFolderOf', 'workMarkerPath']);
+  test('the noun holds these twelve methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['commandsIn', 'ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir', 'workFolderOf', 'workMarkerPath']);
   });
 });

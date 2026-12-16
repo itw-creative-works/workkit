@@ -305,7 +305,7 @@ export function workStep(request, {
   }
   if (op === 'take') {
     const entry = folders.find((each) => each.work === work && rootOfFolder(each.folder) === root);
-    if (!entry) return { ...none, answer: { refused: `there is no work folder ${work} in ${root}; start it with workkit work new ${work}` } };
+    if (!entry) return { ...none, answer: { absent: true } };
     if (own?.held && own.folder === entry.folder) return { ...none, answer: { folder: entry.folder, already: true } };
     return {
       answer: { folder: entry.folder, from: entry.holder, released: release }, writes: changed(markers, holding(markers, key, entry.folder)), drop, seed: null,
@@ -314,7 +314,7 @@ export function workStep(request, {
   if (op !== 'new') throw new Error(`workStep: no op ${op}; start, keep, end, take and new are the ops`);
   const folder = workFolder(root, work);
   if ((states[root] ?? []).some((each) => each.name === work && each.text !== null)) {
-    return { ...none, answer: { refused: `${folder} is there already; a folder holding a session.md is continued with workkit work take ${work}` } };
+    return { ...none, answer: { exists: folder } };
   }
   return {
     answer: { folder, released: release }, writes: changed(markers, holding(markers, key, folder)), drop, seed: folder,

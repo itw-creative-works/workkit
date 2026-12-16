@@ -965,6 +965,8 @@
   - `namesIn(dir)` is a folder's names in name order, under that rule.
     - `leftTemps` (`lib/temp.js`), the lock folder's reads (`lib/lock.js`, `lib/run-lock.js`), the io's `list` (`lib/io.js`), the work folders (`work/lib.js`), `home/seed.js`, `workkit/token.js`, the CI watch's workflows (`ship/watch.js`) and `.github/scripts/ci-release.js` read it.
     - So do the tower's session and subagent lists (`tower/api/lib/sessions.js`, `tower/api/lib/telemetry/subagents.js`).
+  - `entriesIn(dir)` is a folder's entries with their types (`fs.Dirent`), in name order, under that rule; the nightly composer's transcript index (`../jobs/claude-nightly/nightly-payload.js`) reads it.
+    - The hooks module cannot load this file, so `entriesIn` in `hooks/engine.js` is its twin over the engine's list (the io's `list`, `../docs/hooks.md` § The hooks module): change both together.
   - `filesUnder(root, skipName)` is every plain file under `root` in name order, as `find -type f` lists them: a link is no file, a linked folder is never walked, and a name `skipName` answers true for is neither listed nor walked into.
     - Each folder it walks, the root included, is listed under the one listing rule.
     - Its callers: home's seed and sync (`home/seed.js`), the export of a committed copy (`home/committed.js`) and the runner's sweep of `brief/` (`home/runner.js`).

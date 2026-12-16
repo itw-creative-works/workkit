@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const { readOrNull, namesIn } = require('../lib/read');
+const { nativePath } = require('../lib/platform');
 const { writeMarker, isDir } = require('../lib/lock');
 const { home } = require('../lib/records');
 const { repoRoot } = require('../lib/git');
@@ -54,7 +55,7 @@ const plansOf = (root) => workFoldersOf(root).map(({ work, folder }) => {
   try {
     return { work, folder, plan: readPlan(folder) };
   } catch (cause) {
-    throw new Error(`the batch plan at ${planPath(folder)} does not read: ${cause.message}`, { cause });
+    throw new Error(`the batch plan at ${nativePath(planPath(folder))} does not read: ${cause.message}`, { cause });
   }
 });
 
@@ -86,7 +87,8 @@ const entriesOf = (folder) => (isDir(folder) ? namesIn(folder).map((name) => {
  * @param {{op: string, root: string|null, session: string, previous?: string|null, clear?: boolean, work?: string}} request workStep's
  * @param {string|null} [seed] the session.md template's text, for `new`
  * @returns {Promise<object|null>} workStep's answer: `start` takeOrder's, `keep` `{ kept }`, `end` `{ answer: release }`,
- *   `take` `{ folder, already?, from?, released? }`, `new` `{ folder, released }`, either `{ refused }`; null for a lock not taken
+ *   `take` `{ folder, already?, from?, released? }` or `{ absent }`, `new` `{ folder, released }` or `{ exists }` (the folder);
+ *   null for a lock not taken
  */
 const workRequest = (request, seed = null) => withPlanLock(() => {
   const read = markers();
@@ -166,9 +168,10 @@ const verbFolder = (argv, say) => {
   const folders = workFoldersOf(root);
   const named = at === -1 ? folders : folders.filter(({ work }) => work === argv[at + 1]);
   if (named.length === 1) return { folder: named[0].folder, argv: rest };
-  if (at !== -1) say(`there is no work folder ${argv[at + 1] ?? '(none named)'} in ${root}; its work folders: ${namesOf(folders) || 'none'}`);
-  else if (folders.length === 0) say(`${root} has no work folder; a chat starts one with workkit work new <work>`);
-  else say(`${root} has ${folders.length} work folders (${namesOf(folders)}); name one with --work <work>`);
+  const native = nativePath(root);
+  if (at !== -1) say(`there is no work folder ${argv[at + 1] ?? '(none named)'} in ${native}; its work folders: ${namesOf(folders) || 'none'}`);
+  else if (folders.length === 0) say(`${native} has no work folder; a chat starts one with workkit work new <work>`);
+  else say(`${native} has ${folders.length} work folders (${namesOf(folders)}); name one with --work <work>`);
   return null;
 };
 

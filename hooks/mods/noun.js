@@ -3,7 +3,7 @@
  * engine.create, so a plugin that lists the kit under `dependencies` calls the
  * kit's own path and name rules instead of copying them (docs/hooks.md § The hooks
  * module, `$.workkit`). Each method is one plain-data argument and a string
- * answer (or null, or stagesCall's boolean) over the export it names, with no rule
+ * answer (or null, stagesCall's boolean, commandsIn's word lists) over the export it names, with no rule
  * of its own; it reads no variable and touches no `$`. The types are the contract,
  * types/index.d.ts.
  */
@@ -13,6 +13,7 @@ import { userDirOf } from './log.js';
 import { passPath, sessionKey, shellEnvOf, tempDirOf, workMarkerPath } from './markers.js';
 import { ghCountedHosts, ghHostsPath } from './optin.js';
 import { SHIPPED } from './owner-pass.js';
+import { commandsIn } from './shell.js';
 import { ghDefaultRepo, slugFromGhRepo } from './slug.js';
 import { stagesCall } from './stages.js';
 import { sessionFileOf, workFolderOf } from './work.js';
@@ -36,4 +37,5 @@ export const workkit = {
     ? slugFromGhRepo(named)
     : ghDefaultRepo(remotes, ghCountedHosts(hostsText, env))),
   stagesCall: async ({ argv }) => stagesCall(argv),
+  commandsIn: async ({ text }) => commandsIn(text),
 };

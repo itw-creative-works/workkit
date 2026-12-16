@@ -1,39 +1,16 @@
-// The shared world of the work-folder suites beside this one: one opted-in repo on a scratch home's roster,
-// `app` (origin acme/app), and a second opted-in repo beside it, `lib` (origin acme/lib), each with its work folders
-// under .workkit/state/<work>/, each chat's work marker in the
-// machine folder (markers/claude-work/<session>), and a stateful fake GitHub on PATH. The verbs run whole
-// through workflow/workkit.js and the hook's programs (workflow/work/feed.js, workflow/batch/feed.js) run
-// whole too, so every take, release and delete is the real one under the real plan lock.
+// The work-folder suites beside this one over the shared world (test/lib/work-world.js), `app` alone on the
+// machine's roster: each work folder a case names made under app's or lib's .workkit/state/<work>/, the verbs
+// and the hook's programs (workflow/work/feed.js, workflow/batch/feed.js) run from app's root.
 
 const fs = require('fs');
 const path = require('path');
+const { WORKKIT_DIR: W } = require('../../lib/harness');
+const { gitPath } = require('../../lib/platform');
 const {
-  WORKKIT_DIR: W, mkTmp, seeded, run: runProgram, start,
-} = require('../../lib/harness');
-const {
-  NODE_DIR, SYSTEM_PATH, gitPath, homeEnv, joinPath,
-} = require('../../lib/platform');
-const { mkOriginRepo } = require('../../lib/git-repo');
-const { mkGhWorld } = require('../../lib/gh-world');
-const { mods } = require('../../lib/mods-inputs');
+  mkWorkRepos, ghIssue, said, endedRun, CLI, WORK_FEED, BATCH_FEED, APP,
+} = require('../../lib/work-world');
 
-const KIT = path.join(__dirname, '..', '..', '..');
-const CLI = path.join(KIT, 'workflow', 'workkit.js');
-const WORK_FEED = path.join(KIT, 'workflow', 'work', 'feed.js');
-const BATCH_FEED = path.join(KIT, 'workflow', 'batch', 'feed.js');
-const TEMPLATE = fs.readFileSync(path.join(KIT, 'workflow', 'templates', 'session.md'), 'utf8');
-const APP = 'acme/app';
-
-const seed = seeded((dir) => {
-  for (const name of ['app', 'lib']) {
-    const repo = path.join(dir, name);
-    fs.mkdirSync(path.join(repo, W), { recursive: true });
-    mkOriginRepo(repo, `https://github.com/acme/${name}.git`);
-    fs.writeFileSync(path.join(repo, W, 'settings.json'), `${JSON.stringify({ enabled: true }, null, 2)}\n`);
-  }
-  fs.mkdirSync(path.join(dir, 'home', '.workkit'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'tmp'));
-});
+const TEMPLATE = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'workflow', 'templates', 'session.md'), 'utf8');
 
 /** A session.md of the template's shape whose `## Active` holds each of `active` as a bullet. */
 const sessionDoc = (...active) => ['# Session', '', '## Active', ...active.map((l) => `- ${l}`), '', '## Queue', '', '## Notes', ''].join('\n');
@@ -44,12 +21,6 @@ const planOf = (name, status, ...numbers) => ({
     name, description: 'the batch this work folder plans here', status, issues: numbers.map((number) => ({ repo: APP, number })),
   }],
 });
-
-/** A fake GitHub issue of acme/app numbered `number`, open, carrying `labels`. */
-const ghIssue = (number, labels) => ({ number, title: `Issue ${number}`, labels, state: 'open' });
-
-/** A run's own words for an assertion message. */
-const said = (res) => `exit ${res.code}, stdout: ${res.out.trim()}, stderr: ${res.err.trim()}`;
 
 /**
  * A copied world: GitHub holding `issues` (acme/app's), each issues read waiting `viewWaitMs`, and each of `folders` (`{ [work]: { session, plan, files } }`)
@@ -66,13 +37,11 @@ const said = (res) => `exit ${res.code}, stdout: ${res.out.trim()}, stderr: ${re
 const mkWorkWorld = ({
   issues = [], folders = {}, libFolders = {}, viewWaitMs = 0,
 } = {}) => {
-  const dir = mkTmp('wk-work-');
-  seed(dir);
-  const root = fs.realpathSync(path.join(dir, 'app'));
-  const lib = fs.realpathSync(path.join(dir, 'lib'));
-  const home = path.join(dir, 'home');
-  const workflowHome = path.join(home, '.workkit');
-  fs.writeFileSync(path.join(workflowHome, '.repos.json'), `${JSON.stringify({ repos: { [gitPath(root)]: 'enabled' } })}\n`);
+  const repos = mkWorkRepos({
+    prefix: 'wk-work-', enabled: ['app'], repos: { [APP]: issues }, viewWaitMs,
+  });
+  const { app: root, lib } = repos.roots;
+  const { markerPath } = repos;
   const state = path.join(root, W, 'state');
   const folder = (work, at = root) => path.join(at, W, 'state', work);
   for (const [at, made] of [[root, folders], [lib, libFolders]]) {
@@ -83,26 +52,12 @@ const mkWorkWorld = ({
       for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(folder(work, at), name), text);
     }
   }
-  const gh = mkGhWorld({ [APP]: issues }, { viewWaitMs });
-  // Native paths: the command is a node, which reads a shell's /d/a/x as D:\d\a\x.
-  const env = homeEnv(home, {
-    PATH: joinPath(gh.binDir, SYSTEM_PATH, NODE_DIR),
-    TMPDIR: path.join(dir, 'tmp'),
-    WORKKIT_USER_DIR: workflowHome,
-    WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
-  });
-  const opts = (session, cwd = root) => ({ cwd, env: { ...env, ...(session ? { CLAUDE_CODE_SESSION_ID: session } : {}) }, input: '' });
-  const answer = (res) => ({ code: res.status, out: res.stdout || '', err: res.stderr || '' });
-  const markerPath = (session) => mods('markers').sessionMarkerPath('claude-work', session, workflowHome);
   const markText = (session) => (fs.existsSync(markerPath(session)) ? fs.readFileSync(markerPath(session), 'utf8') : null);
   const marker = (session) => {
     const text = markText(session);
     return text === null || text.trim() === '' ? null : JSON.parse(text);
   };
-  const mark = (session, work, held, at = root) => {
-    fs.mkdirSync(path.dirname(markerPath(session)), { recursive: true });
-    fs.writeFileSync(markerPath(session), `${JSON.stringify({ folder: folder(work, at), held })}\n`);
-  };
+  const mark = (session, work, held, at = root) => repos.writeMarker(session, folder(work, at), held);
   const markers = () => {
     const at = path.dirname(markerPath('x'));
     return fs.existsSync(at) ? fs.readdirSync(at) : [];
@@ -122,8 +77,8 @@ const mkWorkWorld = ({
     root,
     lib,
     feedRoot: (at = root) => gitPath(at),
-    workflowHome,
-    gh,
+    workflowHome: repos.workflowHome,
+    gh: repos.gh,
     folder,
     folders: workFolders,
     marker,
@@ -137,19 +92,13 @@ const mkWorkWorld = ({
     },
     holders,
     planText,
-    work: (args, { session = null, cwd = root } = {}) => answer(runProgram(process.execPath, [CLI, 'work', ...args], opts(session, cwd))),
-    batch: (args, { session = null, cwd = root } = {}) => answer(runProgram(process.execPath, [CLI, 'batch', ...args], opts(session, cwd))),
-    startBatch: (args, { session = null } = {}) => start(process.execPath, [CLI, 'batch', ...args], opts(session)),
-    feed: (request) => answer(runProgram(process.execPath, [WORK_FEED, requestArg(request)], opts(null))),
-    startFeed: (request) => start(process.execPath, [WORK_FEED, requestArg(request)], opts(null)),
-    batchFeed: (request) => answer(runProgram(process.execPath, [BATCH_FEED, requestArg(request)], opts(null))),
+    work: (args, { session = null, cwd = root } = {}) => repos.run([CLI, 'work', ...args], { cwd, session }),
+    batch: (args, { session = null, cwd = root } = {}) => repos.run([CLI, 'batch', ...args], { cwd, session }),
+    startBatch: (args, { session = null } = {}) => repos.start([CLI, 'batch', ...args], { cwd: root, session }),
+    feed: (request) => repos.run([WORK_FEED, requestArg(request)], { cwd: root }),
+    startFeed: (request) => repos.start([WORK_FEED, requestArg(request)], { cwd: root }),
+    batchFeed: (request) => repos.run([BATCH_FEED, requestArg(request)], { cwd: root }),
   };
-};
-
-/** A started run's answer once it ended, as `run` answers: `{ code, out, err }`. */
-const endedRun = async (started) => {
-  const { status } = await started.done;
-  return { code: status, out: started.stdout(), err: started.stderr() };
 };
 
 module.exports = {

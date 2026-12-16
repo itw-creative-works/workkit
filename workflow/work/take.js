@@ -4,6 +4,7 @@
 // marker turns `held: false`, and its next prompt says it holds none. Run on the owner's naming alone.
 
 const { sayAs, writeOut } = require('../lib/say');
+const { nativePath } = require('../lib/platform');
 const { lockBusy } = require('../batch/lib');
 const { chatCall, releasedLines, workRequest } = require('./lib');
 const { workNameRefusal } = require('../../hooks/mods/work.js');
@@ -37,8 +38,8 @@ const main = async (argv) => {
     say(lockBusy('no folder changed hands'));
     return 1;
   }
-  if (taken.refused) {
-    say(taken.refused);
+  if (taken.absent) {
+    say(`there is no work folder ${work} in ${nativePath(call.root)}; start it with workkit work new ${work}`);
     return 1;
   }
   if (taken.already) {
@@ -46,7 +47,7 @@ const main = async (argv) => {
     return 0;
   }
   const moved = taken.from ? [`took ${work} from the chat ${taken.from}, which now holds none`] : [];
-  for (const line of [...releasedLines(taken.released), ...moved, `this chat holds the work folder ${work}: ${taken.folder}`]) writeOut(`${line}\n`);
+  for (const line of [...releasedLines(taken.released), ...moved, `this chat holds the work folder ${work}: ${nativePath(taken.folder)}`]) writeOut(`${line}\n`);
   return 0;
 };
 
