@@ -13,8 +13,13 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ### Fixed
 
-- (no issue) - The nightly summary step warns that its payload could not be composed when a transcripts folder cannot be read, instead of reporting a day with no sessions.
 - [#674](../../issues/674) - Allowing a `git commit` or `git push` that auto mode blocked opens that one grant, so it goes through without the owner typing the word. Nothing else in the allowed command's note counts as his words. A call `ship` lets through also uses up a held `commit` or `push` grant.
+
+## [0.122.0] - 2026-12-16
+
+### Fixed
+
+- (no issue) - The nightly summary step warns that its payload could not be composed when a transcripts folder cannot be read, instead of reporting a day with no sessions.
 
 ## [0.121.0] - 2026-12-15
 
