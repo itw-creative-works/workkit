@@ -961,7 +961,9 @@
     - Its callers: `editMarker` in `lib/lock.js` with `create`, and the batch plan's read and write (`batch/lib.js`).
   - `readJsonOrNull(file)` is its parsed JSON, or null when it cannot be read or does not parse.
   - `present(p)` is whether anything is there, a dangling link included, the shell's `-e || -L`; `lib/tree-copy.js`, `lib/remove-copy.js` and `proof/` read it, beside `isDir` in `lib/lock.js`.
-  - The one listing rule, every folder listing's here: a folder that is not there, or is no folder, lists nothing; one that cannot be read throws its read error. Two best-effort sweeps keep their own catch, since a failed sweep must never fail its caller: `sweepMarkers` (`lib/lock.js`) and `removeEmptyDirs` (`home/runner.js`).
+  - The one listing rule, every folder listing's here: a folder that is not there, or is no folder, lists nothing; one that cannot be read throws its read error.
+    - Two best-effort sweeps keep their own catch, since a failed sweep must never fail its caller: `sweepMarkers` (`lib/lock.js`) and `removeEmptyDirs` (`home/runner.js`).
+    - A lock folder's reads (`lockNames`, `lib/lock.js`) also list nothing on Windows' `EPERM`, which a folder another process is removing answers.
   - `namesIn(dir)` is a folder's names in name order, under that rule.
     - `leftTemps` (`lib/temp.js`), the lock folder's reads (`lib/lock.js`, `lib/run-lock.js`), the io's `list` (`lib/io.js`), the work folders (`work/lib.js`), `home/seed.js`, `workkit/token.js`, the CI watch's workflows (`ship/watch.js`) and `.github/scripts/ci-release.js` read it.
     - So do the tower's session and subagent lists (`tower/api/lib/sessions.js`, `tower/api/lib/telemetry/subagents.js`).

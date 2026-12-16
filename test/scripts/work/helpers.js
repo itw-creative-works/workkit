@@ -27,7 +27,7 @@ const planOf = (name, status, ...numbers) => ({
  * made under app's .workkit/state/, each of `libFolders` under lib's: `session` its session.md text (the template when absent, none when null), `plan` its
  * batch.json (an object as JSON, a string as given, none when absent), `files` any other file by name.
  * @returns {object} `root` (app's), `lib` (lib's root), `feedRoot(at)` a root as a request names it (app's by default), `workflowHome`;
- *   `folder(work, at)` a folder's path in the repo at `at` (app's by default),
+ *   `folder(work, at)` a folder's path in the repo at `at` (app's by default), `kitFolder(work, at)` the same as the kit spells it,
  *   `folders()` the names under app's .workkit/state/ holding a session.md; `marker(session)` its marker read (null when
  *   absent), `markerPath(session)`, `markText(session)`, `mark(session, work, held, at)` writes one, `age(session, ms)` dates its last write `ms` ago, `holders(work)` the
  *   sessions whose marker holds that folder; `work(args, { session, cwd })` and `batch(args, { session, cwd })` run the verbs (cwd app's root by default),
@@ -57,7 +57,9 @@ const mkWorkWorld = ({
     const text = markText(session);
     return text === null || text.trim() === '' ? null : JSON.parse(text);
   };
-  const mark = (session, work, held, at = root) => repos.writeMarker(session, folder(work, at), held);
+  // A folder as the kit spells it, in a marker or a request: git's root, then /.workkit/state/<work>.
+  const kitFolder = (work, at = root) => `${gitPath(at)}/${W}/state/${work}`;
+  const mark = (session, work, held, at = root) => repos.writeMarker(session, kitFolder(work, at), held);
   const markers = () => {
     const at = path.dirname(markerPath('x'));
     return fs.existsSync(at) ? fs.readdirSync(at) : [];
@@ -80,6 +82,7 @@ const mkWorkWorld = ({
     workflowHome: repos.workflowHome,
     gh: repos.gh,
     folder,
+    kitFolder,
     folders: workFolders,
     marker,
     markerPath,

@@ -78,6 +78,16 @@ const removed = (file) => {
   } catch { /* a folder, or no longer ours to remove */ }
 };
 
+// A lock folder's names; one another process is removing answers EPERM on Windows until the removal ends, and lists nothing.
+const lockNames = (dir) => {
+  try {
+    return namesIn(dir);
+  } catch (err) {
+    if (err.code === 'EPERM' && process.platform === 'win32') return [];
+    throw err;
+  }
+};
+
 /**
  * A tag no other take on this machine holds: this process's pid, a count of
  * the tags it made, and a random part against a pid used again later.
@@ -124,7 +134,7 @@ const claimDir = (dir, tag) => {
     return false;
   }
   const claim = path.join(dir, 'claim');
-  if (namesIn(dir).length > 0) return false;
+  if (lockNames(dir).length > 0) return false;
   const mark = path.join(dir, `id.${tag}`);
   if (!touched(mark)) return false;
   if (!created(claim, `${tag}\n`)) {
@@ -146,7 +156,7 @@ const claimDir = (dir, tag) => {
 const lockMark = (dir) => {
   const tag = (readOrNull(path.join(dir, 'claim')) ?? '').split('\n')[0];
   if (tag !== '' && isFile(path.join(dir, `id.${tag}`))) return `id.${tag}`;
-  const gone = namesIn(dir).find((name) => name.startsWith('gone.') && isFile(path.join(dir, name)));
+  const gone = lockNames(dir).find((name) => name.startsWith('gone.') && isFile(path.join(dir, name)));
   if (gone) return gone;
   return isFile(path.join(dir, 'id.orphan')) ? 'id.orphan' : null;
 };
@@ -170,7 +180,7 @@ const retireLock = (dir, mark) => {
   } catch {
     return false;
   }
-  for (const name of namesIn(dir)) {
+  for (const name of lockNames(dir)) {
     if (name !== 'claim' && name !== gone) removed(path.join(dir, name));
   }
   removed(path.join(dir, 'claim'));
@@ -194,7 +204,7 @@ const retireLock = (dir, mark) => {
  *   the judge (retireJudged passes them); read here, at the call, when absent
  * @returns {boolean} whether the folder went
  */
-const adoptLock = (dir, seen = namesIn(dir)) => {
+const adoptLock = (dir, seen = lockNames(dir)) => {
   try {
     fs.rmdirSync(dir);
     return true;
@@ -202,7 +212,7 @@ const adoptLock = (dir, seen = namesIn(dir)) => {
   if (!isDir(dir)) return false;
   const orphan = path.join(dir, 'id.orphan');
   const made = created(orphan, '');
-  const others = namesIn(dir).filter((name) => name !== 'id.orphan');
+  const others = lockNames(dir).filter((name) => name !== 'id.orphan');
   if (lockMark(dir) !== 'id.orphan' || others.join(' ') !== [...seen].sort().join(' ')) {
     if (made) removed(orphan);
     return false;
@@ -224,7 +234,7 @@ const adoptLock = (dir, seen = namesIn(dir)) => {
 const retireJudged = async (dir, judge) => {
   const mark = lockMark(dir);
   if (mark?.startsWith('gone.') && markLives(mark)) return null;
-  const seen = mark ? [] : namesIn(dir);
+  const seen = mark ? [] : lockNames(dir);
   const verdict = await judge(dir);
   if (verdict !== true) return verdict;
   return mark ? retireLock(dir, mark) : adoptLock(dir, seen);
@@ -258,7 +268,7 @@ const claimTagged = (dir) => {
 const holderGone = (dir, first) => {
   const pid = markPid(lockMark(dir));
   if (pid !== null) return !pidAlive(pid, spawnSync);
-  const names = namesIn(dir);
+  const names = lockNames(dir);
   if (names.some((name) => name.startsWith('id.') && markLives(name))) return false;
   return first !== null && names.join(' ') === first;
 };
@@ -285,7 +295,7 @@ const takeLock = async (dir, { deadline = Infinity } = {}) => {
   let first = null;
   for (let tries = 1; ; tries += 1) {
     if (claimTagged(dir)) return true;
-    if (tries === 1 && markPid(lockMark(dir)) === null) first = namesIn(dir).join(' ');
+    if (tries === 1 && markPid(lockMark(dir)) === null) first = lockNames(dir).join(' ');
     const waited = tries >= LOCK_TRIES;
     if (await retireJudged(dir, (at) => holderGone(at, waited ? first : null)) === true && claimTagged(dir)) return true;
     const left = deadline - Date.now();

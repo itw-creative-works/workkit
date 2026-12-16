@@ -53,7 +53,7 @@ describe('workkit batch: each chat\'s own plan', () => {
       repo: APP, number, kind: 'claim', session: A,
     }));
     const fed = w.batchFeed({
-      op: 'events', folder: w.folder('harness'), session: A, events: claims,
+      op: 'events', folder: w.kitFolder('harness'), session: A, events: claims,
     });
     assert.strictEqual(fed.code, 0, `the events run exits 0 (${said(fed)})`);
     assert.deepStrictEqual(numbersIn(w, 'harness'), [30], 'the unplanned claim is placed, the one docs plans is not');
@@ -68,7 +68,7 @@ describe('workkit batch: each chat\'s own plan', () => {
     assert.strictEqual(added.code, 1, `the add exits 1 (${said(added)})`);
     assert.match(added.err, docsPlan, `the add names docs's batch.json (${said(added)})`);
     const fed = w.batchFeed({
-      op: 'events', folder: w.folder('harness'), session: A, events: [{
+      op: 'events', folder: w.kitFolder('harness'), session: A, events: [{
         repo: APP, number: 20, kind: 'claim', session: A,
       }],
     });
