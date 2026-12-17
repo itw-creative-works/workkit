@@ -7,6 +7,14 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- (no issue) - The status digest ends with the next step the `workflow:next` line names, put to the owner as one decision in the question shape, never a recommendation of its own.
+
+### Fixed
+
+- (no issue) - The `workflow:next` prompt note names `push` among the owner words for the next step.
+
 ## [0.123.0] - 2026-12-16
 
 ### Added
@@ -22,7 +30,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#672](../../issues/672) [`0bea9587`](../../commit/0bea9587) Thanks [@ianwieds]! - The park's test check no longer asks for a run of a test file your `workkit-core` runner never runs (a `.ts` test, one under `test/_in-app/`); it names the file instead, so its printed command runs. `workkit-core` now counts in any dependency field.
 - [#673](../../issues/673) [`0bea9587`](../../commit/0bea9587) Thanks [@ianwieds]! - `workkit prove` and `workkit proof red` without `--live` run their copy's commands in their own home holding only your git settings, so a tool keeping its state in your home no longer writes there. A test that checks your machine sees an empty home there; `npm test` still runs it.
 - [#674](../../issues/674) [`0bea9587`](../../commit/0bea9587) Thanks [@ianwieds]! - Allowing a `git commit` or `git push` that auto mode blocked opens that one grant, so it goes through without the owner typing the word. Nothing else in the allowed command's note counts as his words. A call `ship` lets through also uses up a held `commit` or `push` grant.
-- (no issue) - The kit's Bash command reader now finds a command run inside double quotes (`echo "$(git push)"`, a backtick there too) or inside arithmetic (`$(( $(git push) + 1 ))`), so the guards that read a call's commands no longer miss it. Single quotes stay plain text.
+- [#674](../../issues/674) [`0bea9587`](../../commit/0bea9587) Thanks [@ianwieds]! - The kit's Bash command reader now finds a command run inside double quotes (`echo "$(git push)"`, a backtick there too) or inside arithmetic (`$(( $(git push) + 1 ))`), so the guards that read a call's commands no longer miss it. Single quotes stay plain text.
 - (no issue) - A plugin beside the kit asks `$.workkit.gone({ message })` whether a filesystem call failed because the path is not there, instead of matching the engine's error text itself.
 
 ## [0.122.1] - 2026-12-16

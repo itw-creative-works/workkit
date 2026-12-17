@@ -17,7 +17,7 @@
 {{plan}}
 
 - The lines `workkit batch show` printed, or the note the skill's § Rules puts here when the plan was not read: the digest's **Up next** reads them.
-- Under them, the prompt's `workkit next:` line, or the note that the prompt carried none: the recommendation is the step it names.
+- Under them, the prompt's `workkit next:` line, or the note that the prompt carried none: the digest's next step is the step it names.
 
 ## Task
 

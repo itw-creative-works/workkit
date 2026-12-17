@@ -75,6 +75,7 @@ describe('next: the prompt\'s context entry', () => {
     const entry = mods('stages').nextContext(LINE);
     assert.ok(entry.includes('Put the next step to the owner as one decision'), `the decision, got: ${entry}`);
     assert.ok(entry.includes('§ How questions are asked'), `the question shape, got: ${entry}`);
+    assert.ok(entry.includes('(commit, commit and push, push, ship, its work step)'), `every owner word a choice may be, got: ${entry}`);
     assert.ok(!/copying this line/.test(entry), `no copy instruction, got: ${entry}`);
   });
 

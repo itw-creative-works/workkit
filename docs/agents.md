@@ -143,8 +143,7 @@ flowchart TB
   - The exception is a workspace link (one resolving inside the repo root and outside every `node_modules`).
     - It points at the same path inside the copy.
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
-- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config (`proofHome` in `workflow/lib/proof-dir.js`).
-  - A variable the caller set that names a login or a place (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME`) still reaches the command, since the kit names no other tool's variables; a login kept only in the real home is not there. `--live` keeps the real home.
+- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
 - A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`; the `--head` form reads none (below).
 - A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`.
   - `--live` reads its `paths` alone, with the same stop.

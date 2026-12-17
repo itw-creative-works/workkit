@@ -13,13 +13,13 @@ disallowed-tools: AskUserQuestion
 - The status brief is one `workkit:scout`'s, its brief from `briefs/status-scout.md` (the shape: `docs/agents.md` § File-handoff convention).
 - The brief carries the mode (§ Modes), the scope: this repo (§ Repo mode) or every project (§ Global mode), and the plan: the lines `workkit batch show` printed (§ Rules).
 - The scout reads this file as a file and runs its reads; its report is the digest, in this file's shape.
-- The manager relays the digest. The recommendation is the manager's to change, and a changed one is said as the manager's.
+- The manager relays the digest. The next step is the manager's to change, and a changed one is said as the manager's.
 
 ## Modes
 
 - **Bare** (the default, and every plain-English ask: "what's next", "where are we", "brief me"): the full digest.
 - **`qa`** ("what do I check", "qa walkthrough"): the **Waiting on your check** walkthrough alone, commands included.
-- **`build`**: **Up next** plus **The recommendation** alone: the plan's batches and the pick. Reached by the `build` argument or the manager's judgment; it has no auto-trigger phrase of its own.
+- **`build`**: **Up next** plus **The next step** alone: the plan's batches and the pick. Reached by the `build` argument or the manager's judgment; it has no auto-trigger phrase of its own.
 - A mode reply carries only the sections it names. The tally opens the full digest alone. Every rule below holds in all three.
 
 ## Repo mode (default: a project repo is the cwd)
@@ -46,13 +46,14 @@ disallowed-tools: AskUserQuestion
    - An empty plan (`batch: no plan`) is said in one line.
 6. **Inbox**: the count of the `status:inbox` issues no batch holds, then offer the `workkit:triage` skill.
    - An inbox issue a batch holds is that batch's work: it shows under **Up next**, and its Spec is written inside the batch.
-7. **The recommendation**: the digest ENDS with ONE explicit recommendation: the first step the `workflow:next` line names (`docs/hooks.md` § `workflow:next`), handed over in the brief (§ Rules), never a second answer worked out from the plan.
-   - That step is a ship step (commit, push, release, deploy), else `build batch <n>` or `go on batch <n>`, else `plan a batch from <N> open issues`. A brief with no line says nothing is pending, and the recommendation says so.
+7. **The next step**: the digest ENDS with the first step the `workflow:next` line names (`docs/hooks.md` § `workflow:next`), handed over in the brief (§ Rules), never a second answer worked out from the plan.
+   - It is put to the owner as one decision in the question shape (`skills/interview/SKILL.md` § How questions are asked): each choice an owner word for a step that line names, then waiting.
+   - That step is a ship step (commit, push, release, deploy), else `build batch <n>` or `go on batch <n>`, else `plan a batch from <N> open issues`. A brief with no line says nothing is pending, and the digest says so.
    - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then `workkit batch show` and the ask for its go (`workkit batch go <n>`).
    - A plan step proposes one batch as the planning rule of the `workflow:next` entry says (`nextContext` in `hooks/mods/stages.js`).
    - Never a batch of issues whose one link is needing a Spec.
    - Never cram a batch into one sentence. Each of its issues gets its own bullet with its outcome brief.
-   - One recommendation either way, never a second ranked list.
+   - One decision either way, never a second ranked list.
 
 - A qa item's check command and a blocked item's question both live in its comments: `gh issue view <N> --comments`.
 - Omit empty sections. No jargon without a plain-words gloss.
@@ -76,10 +77,10 @@ disallowed-tools: AskUserQuestion
   - In Global mode `{{plan}}` holds the plan of the repo the session sits in.
   - Under the show lines `{{plan}}` holds the `workkit next:` line of the prompt's context (`workflow:next`), or says the prompt carried none; `qa` mode skips it too.
 - Never start work, begin the top item, or edit an issue. The scout writes nothing. No digest files: the answer is generated on demand, never stored. `qa` mode never closes an issue: the owner confirms a check in chat and the manager acts on it there.
-- **The reply IS the deliverable.** End with the last section the mode carries, then STOP. In the full digest and `build`, that is the recommendation.
+- **The reply IS the deliverable.** End with the last section the mode carries, then STOP. In the full digest and `build`, that is the next step.
 - Never the AskUserQuestion tool (the frontmatter removes it). The owner picks in chat, and the manager acts on that word.
 - Every issue is RESTATED wherever it appears, as an OUTCOME brief in the cold-reader line. Its shape, cap and example pair have one home, `docs/project-state.md` § Restating an issue; this skill carries none of its own.
 - Plain sentences over tables; this is the "explain simpler" surface.
 - Offline or no `gh`: say so plainly, then report from `.workkit/` alone. Never guess at the queue.
 - Nothing in flight and nothing blocked: say which batch the plan's line names.
-  - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete. The step after it is the recommendation's alone.
+  - A `waiting` one needs the owner's go; a `building` one is the work in hand; with every batch `complete`, say the plan is complete. The step after it is the next step's alone.

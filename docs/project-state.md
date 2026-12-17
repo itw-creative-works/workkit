@@ -356,10 +356,8 @@ flowchart TB
     - It runs the root suite in a throwaway copy of the index outside the repo and, on green, records the index's tree.
     - With `CI` set it refuses before the copy, exit 1, since the record is its only product.
     - So held work stays in the folder, and neither the folder nor the index changes.
-    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config (`workflow/README.md`, `lib/proof-dir.js`).
-      - A variable the caller set that names a login or a place (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME`) still reaches it, since the kit names no other tool's variables.
+    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
       - `workkit proof red`'s copy mode runs its command the same way; `--live` keeps the caller's home.
-      - A test that reads the owner's machine sees an empty home there and skips or fails by its own rule; the folder's own `npm test` still runs it against the real home.
     - The commit gate's bounce names it for exactly that state.
     - The ship picks it after staging when the index differs from the disk, untracked files included. So the whole-folder run never starts there.
       - The test: `git diff --quiet` fails, or `git ls-files --others --exclude-standard` prints a file.
