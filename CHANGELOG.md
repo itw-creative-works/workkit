@@ -7,6 +7,8 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+## [0.123.1] - 2026-12-16
+
 ### Changed
 
 - (no issue) - The status digest ends with the next step the `workflow:next` line names, put to the owner as one decision in the question shape, never a recommendation of its own.
