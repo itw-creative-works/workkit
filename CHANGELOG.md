@@ -7,6 +7,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- (no issue) - The `workflow:feature` and `docs:checkpoint` reminders no longer carry a kit issue number, which read as one of the owner's own issues.
+- (no issue) - "Close this chat" and "leave this chat" are compact mentions, so "can I close this chat now?" fires the `docs:checkpoint` reminder.
+
 ## [0.123.1] - 2026-12-16
 
 ### Changed

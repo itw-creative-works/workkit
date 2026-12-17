@@ -95,7 +95,7 @@ export const TRIGGERS = {
   pass: reminderWord(new RegExp(whole(`(?:${PASS.join('|')})`), 'm'), PASS, { marks: '.!' }),
   // `compact` is a substring on purpose (`compaction`, `/compact`), `checkpoint` a whole word; `context`
   // fires only beside a follower on its own line, each bounded by a non-letter.
-  compact: reminderWord(new RegExp(String.raw`compact|${TYPOS.compact.join('|')}|${whole('checkpoint')}|clear the chat|clear this chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context`, 'm'), ['compact', 'checkpoint', ...TYPOS.compact], { commands: ['compact', 'workkit:checkpoint', 'checkpoint'] }),
+  compact: reminderWord(new RegExp(String.raw`compact|${TYPOS.compact.join('|')}|${whole('checkpoint')}|(clear|close|leave) (the|this) chat|new chat|fresh session|start over|context.*(^|[^a-z\n])(full|low|running out|window)([^a-z]|$)|(running out of|out of|low on) context`, 'm'), ['compact', 'checkpoint', ...TYPOS.compact], { commands: ['compact', 'workkit:checkpoint', 'checkpoint'] }),
   // `#N`, a whole-word queue phrase (`presume` is not `resume`), or a bare 2 to 4 digits. `go` and `batch`
   // are wide on purpose: the reader judges them. A go line (`go`, `go 2 3`) is a bare line, so a batch's go
   // loads the feature skill.

@@ -13,7 +13,7 @@ const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.
 const sessionStart = ($: any, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO, ...extra })
 const GATED = ['manager:profile', 'docs:checkpoint', 'workflow:feature', 'workflow:pass']
 const REMINDERS = 'compact the chat, then work on #12\npass'
-const LINE = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]'
+const LINE = '[Issue work detected: load the workkit:feature skill before working the issue.]'
 const FULL = 'run the workkit:checkpoint skill before anything else'
 const noticed = (r: any) => contextOf(r).includes('/reload-plugins')
 const feature = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Issue work detected'))

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mods, textOf } = require('../lib/mods-inputs');
 
-const LINE = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]';
+const LINE = '[Issue work detected: load the workkit:feature skill before working the issue.]';
 const say = (count) => textOf(mods('feature').featureContext(count));
 
 describe('workflow-feature: the issue count', () => {

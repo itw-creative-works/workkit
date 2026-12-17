@@ -51,8 +51,14 @@ describe('docs-checkpoint: the compact count', () => {
     for (const count of [1, 3]) {
       const ctx = say(count);
       assert.ok(ctx.includes('workkit:checkpoint'), `count ${count}: the injection must name the skill, got: ${ctx}`);
-      assert.ok(ctx.includes('#238'), `count ${count}: the injection must cite its issue`);
+      assert.doesNotMatch(ctx, /#\d/, `count ${count}: the injection names no issue number, which reads as the owner's`);
     }
+  });
+
+  test('the repeat instruction names no issue number either', () => {
+    const ctx = say(1, Date.UTC(2026, 11, 16, 5, 1));
+    assert.ok(ctx.includes('already issued'), `the repeat line, got: ${ctx}`);
+    assert.doesNotMatch(ctx, /#\d/, 'no issue number in the repeat line');
   });
 
   test('a compact count of 0 hands over nothing', () => {

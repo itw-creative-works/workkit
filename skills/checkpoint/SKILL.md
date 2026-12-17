@@ -14,7 +14,7 @@ user-invocable: true
 
 ## The trigger: the owner leaving the chat now, or asking whether it is safe to
 
-- A line that mentions compacting, in any form, is read on the one path every owner word takes: compact, compaction, `/compact`, context full or low or running out, clear the chat, new chat, fresh session, start over (`docs/hooks.md` § Owner words).
+- A line that mentions compacting, in any form, is read on the one path every owner word takes: compact, compaction, `/compact`, context full or low or running out, clear, close or leave the chat, new chat, fresh session, start over (`docs/hooks.md` § Owner words).
   - A bare `compact` or `/compact` line fires it with no model asked.
   - Any other mention is the reader's call: it fires when the owner is about to compact, clear or leave the chat, or asks whether they can, and not on talk about what to do when a chat gets long, a plan for later, or a question about something said earlier.
 - A question form ("can I compact?", "should I compact?") is answered by running this skill first, then yes.

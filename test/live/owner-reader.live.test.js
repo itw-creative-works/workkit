@@ -24,6 +24,7 @@ const CASES = [
   ['did you push', { push: 0 }],
   ['File: src/a.js is too big', { file: 0 }],
   ['can i compact?', { compact: 1 }],
+  ['can I close this chat now?', { compact: 1 }],
   ['i may start a new chat later to continue this, so what do we do', { compact: 0 }],
   ['why did you say safe to compact twice', { compact: 0 }],
   ['i want to start a new chat but continue the harness work.. so what do we do?', { compact: 0 }],

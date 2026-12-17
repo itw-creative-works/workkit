@@ -77,7 +77,7 @@ describe('triggers: a word\'s mention', () => {
     const heard = [
       'Can I compact?', 'my context is running out', 'context window is full', 'the context is low',
       'we are running out of context here', 'I am running low on context', 'almost out of context, what next', 'clear the chat',
-      'clear this chat', 'new chat', 'fresh session', 'start over',
+      'clear this chat', 'new chat', 'fresh session', 'start over', 'can I close this chat now?', 'close the chat', 'leave this chat',
     ];
     for (const prompt of heard) assert.ok((await askedOf(prompt)).includes('compact'), `${JSON.stringify(prompt)} asks about compact`);
     for (const prompt of ['ship the release when CI is green', 'in this context, follow the steps below', 'the context of the bug is issue #12']) {

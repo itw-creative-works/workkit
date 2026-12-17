@@ -4,7 +4,7 @@
  * (docs/hooks.md § workflow:feature).
  */
 
-const CONTEXT = '[Issue work detected (#374): load the workkit:feature skill before working the issue.]';
+const CONTEXT = '[Issue work detected: load the workkit:feature skill before working the issue.]';
 
 /**
  * The instruction for a prompt, or null when it gives no `issue`. Once the

@@ -390,7 +390,7 @@
   - A question beside a yes, an order or a pass takes nothing back: "yes file it, and why did it fail?" approves the ask. Holding the work until the question is answered is the agent's part, never the pass's.
 - `mention` is the tripwire: a line holding it may give the word, and the reader says whether it does.
   - An order word's and `pass`'s is the whole word anywhere, `ship`'s either spelling, or one of the word's `TYPOS`. A word joined to another by `-` or `/`, or part of a longer word, is no mention: `pre-push`, `commit-msg`, `commit/ship`, `shipped`, `released`, `pre-release`, `triage-guard`, `triaged`.
-  - `compact`'s is `compact` or one of its `TYPOS` anywhere, `compaction` and `/compact` included; `checkpoint` as a whole word; `clear the chat`, `clear this chat`, `new chat`, `fresh session`, `start over`;
+  - `compact`'s is `compact` or one of its `TYPOS` anywhere, `compaction` and `/compact` included; `checkpoint` as a whole word; `clear`, `close` or `leave` with `the chat` or `this chat`, `new chat`, `fresh session`, `start over`;
     - and `context` beside `full`, `low`, `running out` or `window` on its line, or `running out of context`, `out of context`, `low on context`.
   - `issue`'s is `#N`, a bare number of 2 to 4 digits bounded by non-alphanumerics (a year, a port, a time), or a queue phrase as whole words:
     - `work on`, `work the`, `do issue`, `the issues`, `next issue`;
@@ -914,7 +914,7 @@
 
 - Fires on the `compact` owner word: the prompt's one read (§ Owner words) gives a `compact` count above 0.
   - A bare `compact` or `/compact` line counts with no model asked; any other compact word goes to the reader, which counts it when the owner is about to compact, clear or leave the chat, or asks whether they can.
-  - "can i compact?" fires; "i may start a new chat later to continue this, so what do we do" does not.
+  - "can i compact?" and "can I close this chat now?" fire; "i may start a new chat later to continue this, so what do we do" does not.
   - A reader that gave no answer fires it on any compact word.
 - Silent on a prompt that is not the owner's, whatever words it holds, and to a compact word inside a paste or any other block wrapped in a tag pair (§ Owner words).
   - Such a prompt's origin is not one of the owner's kinds, a plugin's above all (`isOwnerOrigin` in `hooks/mods/frame.js`), or its text carries a frame line, opens with a tag other than `<pasted_content` or opens with a permission grant's note (`isSystemPrompt`, beside it).

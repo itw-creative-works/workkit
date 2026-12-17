@@ -71,6 +71,7 @@ Examples:
 "can i compact?" -> {"compact":1,"no":[]}
 "context is running low" -> {"compact":1,"no":[]}
 "ok starting a new chat" -> {"compact":1,"no":[]}
+"can I close this chat now?" -> {"compact":1,"no":[]}
 "i may start a new chat later to continue this, so what do we do" -> {"compact":0,"issue":0,"no":[]}
 "i want to start a new chat but continue the harness work.. so what do we do?" -> {"compact":0,"issue":0,"no":[]}
 "why did you say safe to compact twice" -> {"compact":0,"no":[]}
