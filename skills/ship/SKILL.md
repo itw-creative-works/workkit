@@ -13,7 +13,7 @@ user-invocable: true
 - The flow the owner sees is commit, push, release, deploy: `merge` is the pull-request path's step between push and release, and release means the version and its publish.
   - At each prompt and stop in an opted-in repo, the `workflow:next` hook names the first stage still pending from the repo's real state, `Next: <stage> (<count>), then <later steps>, then <work>`.
     - The ship's steps come first, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
-    - Copy that line, never suggest a step of your own (`docs/hooks.md` § `workflow:next`).
+    - Put that line to the owner as one decision at the end of the reply, its choices only the line's steps and waiting, never a step of your own (`docs/hooks.md` § `workflow:next`).
   - "ship" (or "release") runs every step the repo has, through its last one: deploy, where the repo has one, still behind Step 5's question and Claude Code's prompt.
 - The stages, in order: `commit`, `push`, `merge`, `release`, `publish`, `deploy`. Each runs every stage before it, and bare `workkit ship` goes through `publish`.
 
@@ -199,7 +199,7 @@ user-invocable: true
 ## The owner's word is the invocation, and it authorizes that ship alone
 
 - Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "commit" or "push" runs it the same way, at that stage.
-- It never runs unattended, and no agent starts a ship without the owner's word or asks in chat whether to ship.
+- It never runs unattended, and no agent starts a ship without the owner's word. The agent asks for that word only in the next-step decision (`docs/hooks.md` § `workflow:next`).
 - A built, verified item parks at `status:qa` with its check comment (`workkit:feature`) until the owner's check passes it to `status:complete`. The one exception: an `agent:ok` issue, the owner's word given in advance, per issue, which covers its whole ship.
 
 ## The reply is the outcome, not the working

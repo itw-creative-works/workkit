@@ -1,5 +1,5 @@
 // Tests for standards.js: a participating repo passes the test runner check when
-// its devDependencies name workkit-core, whatever script wraps `workkit test`,
+// any dependency field names workkit-core, whatever script wraps `workkit test`,
 // read off package.json alone; any other repo gets one warning naming both
 // changes, never a bounce. The suite folder's name changes nothing the heal prints.
 // The shared prologue is ./helpers.js.
@@ -61,6 +61,15 @@ describe('standards.js: the test runner', () => {
       cleanup(repo); cleanup(stub.dir);
     });
   }
+
+  test('dependencies alone naming workkit-core and a test script of workkit test: no warning, exit 0', () => {
+    const repo = repoTesting('workkit test', {}, { dependencies: { 'workkit-core': '^1.0.0' } });
+    const stub = makeGhStub();
+    const { code, output } = runScript(repo, { pathPrefix: stub.binDir });
+    assert.strictEqual(code, 0, `exit 0, got: ${output}`);
+    assert.deepStrictEqual(warnings(output), [], `no test-runner warning, got: ${output}`);
+    cleanup(repo); cleanup(stub.dir);
+  });
 
   // The hand-off file beside each script is one a file grep would pass.
   for (const [shape, script, pkg] of [

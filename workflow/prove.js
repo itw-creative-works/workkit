@@ -13,7 +13,9 @@ const { bodyEnd } = require('./lib/body');
 const { exitOf, startFailed } = require('./lib/detach');
 const { runPaths, LogsDirError } = require('./lib/run-paths');
 const { launchSaved } = require('./lib/saved-runs');
-const { proofBase, proofDir, proofClaudeHome } = require('./lib/proof-dir');
+const {
+  proofBase, proofDir, proofHome, proofEnv,
+} = require('./lib/proof-dir');
 const {
   copyIndex, writeTree, treeId, indexTreeId,
 } = require('./lib/tree-hash');
@@ -113,12 +115,12 @@ const body = async (root) => {
   // copy writes no record of its own.
   const sh = onPath('sh');
   if (sh === null) fail('no sh on PATH for npm to run the suite with');
-  // The suite's own empty Claude home, beside the copy (why: proofClaudeHome).
-  const claudeHome = proofClaudeHome(state.tmp);
-  if (claudeHome === null) fail(`could not make a Claude home in ${state.tmp}`);
+  // The suite's own home, beside the copy (why: proofHome).
+  const home = proofHome(state.tmp);
+  if (home === null) fail(`could not make a home in ${state.tmp}`);
   halted();
   const started = Date.now();
-  const rc = await npmTest(copy, sh, { ...process.env, WORKKIT_CLAUDE_HOME: claudeHome });
+  const rc = await npmTest(copy, sh, proofEnv(process.env, home));
   const ms = Date.now() - started;
   // One turn of the loop, so a signal that came before the suite's end is seen
   // before its code is read, as bash runs a trap once its command ends.

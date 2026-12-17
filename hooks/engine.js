@@ -13,7 +13,7 @@ import { appendLog, hooksLogOf, logLine, userDirOf } from './mods/log.js';
 import { managerConfig } from './mods/manager.js';
 import { sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
 import { loadSettings } from './mods/settings.js';
-import { outputCut } from './mods/text.js';
+import { goneError, outputCut } from './mods/text.js';
 
 export const storeKey = (sid, name) => `workkit:${sid}:${name}`;
 const failedRun = (err) => ({ exitCode: 1, stdout: '', stderr: String(err?.message ?? err), isStarted: false });
@@ -260,13 +260,12 @@ export async function configOf($, env, cwd) {
 }
 
 // A folder's entries ({ name, kind }) in name order, the twin of workflow/lib/read.js's listing rule (change both
-// together): none for a folder that is not there or is no folder, a rejection for any other read error. The
-// engine's error carries its cause's code in its message alone.
+// together): none for a folder that is not there or is no folder (goneError), a rejection for any other read error.
 export async function entriesIn($, path) {
   try {
     return (await $.fs.list(path)).sort((a, b) => (a.name < b.name ? -1 : 1));
   } catch (err) {
-    if (/: (?:ENOENT|ENOTDIR)\b/.test(String(err?.message ?? err))) return [];
+    if (goneError(err?.message ?? err)) return [];
     throw err;
   }
 }

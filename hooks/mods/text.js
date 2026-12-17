@@ -39,6 +39,14 @@ export const firstErrLine = (stderr, fallback) => String(stderr ?? '').trim().sp
 export const lastErrLine = (stderr, fallback) => String(stderr ?? '').trim().split('\n').pop().trim() || fallback;
 
 /**
+ * Whether the engine refused a `$.fs` call because the path is not there or is no folder: its rejection
+ * carries the cause's code in its message alone (`<plugin>: $.fs.list(<path>) failed: ENOENT`).
+ * @param {string} message the rejection's message
+ * @returns {boolean}
+ */
+export const goneError = (message) => /: (?:ENOENT|ENOTDIR)\b/.test(String(message ?? ''));
+
+/**
  * A text's words, each a run of characters with no whitespace, as a batch's name
  * and description, the CHANGELOG word cap, the version stamp's folders and the
  * tower's port list read them.

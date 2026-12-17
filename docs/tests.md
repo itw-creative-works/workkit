@@ -211,11 +211,12 @@
   - `test/run.js`;
   - `test/tools.js` (the `tools` verb);
   - its library in `test/lib/`:
-    - `harness.js`, `cases.js`, `hook-order.js`, `wait-for.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`;
+    - `harness.js`, `cases.js`, `hook-order.js`, `wait-for.js`, `lexer.js`, `log.js`, `node-test.js`, `process.js`, `proc-state.js`, `scratch.js`, `seed.js`, `spawn.js`, `suites.js`, `suite-rule.js`, `suite-path.js`, `pick.js`, `serial-name.js`, `workspace-packages.js`, `kit-module.js`;
     - `paint.js`, `events.js`, `app-cases.js`, `tool-case.js`, `mods.js`, `suite-timeout.js`, `door-calls.js`, `options.js`, `on-path.js`;
     - and `held-output.js` and `stdout-guard.js`, the second loaded for its effect alone, by `harness.js` first and by the runner's preload in each suite process: under Node's runner a child the suite starts gets the suite's stderr where it would get its stdout (below);
     - `hook-order.js` is the door's four hooks, which `cases.js` also hangs on `test` and `it` (the hook rule under `--filter` below);
     - `wait-for.js` is the fix of Node's `t.waitFor` (§ Node's own tools first), made once per process on the prototype every test context shares, by the first function of `cases.js` or `hook-order.js` Node calls with one;
+    - `suites.js` finds the suites by the suite rule (`suite-rule.js`, importing nothing so `safety:proof-guard` reads it too, below);
     - `pick.js` picks a run's suites and its serial tail by name (`serial-name.js`, importing nothing so `safety:test-bar` reads it too); `suite-path.js` reads a suite path or a pattern, the narrowing rule below among its reads, and the runner's two flags, `--filter` and `--pool`, through one reader, `readFlag`;
     - `tool-case.js` is `toolCase` and the one host case it and `modCase` stand on; `mods.js` is `modCase`; `on-path.js` finds a command's files on the PATH, for `needs` and `modCase`;
     - `suite-timeout.js` is the run's timeout and the door's `suiteTimeout`, for the runner and that host case: the value rule, its line and the order (a file's own, then `WORKKIT_SUITE_TIMEOUT`, then `SUITE_TIMEOUT`);
@@ -299,6 +300,7 @@
   - It never reads:
     - `node_modules`;
     - a file or folder whose name starts with `.` or `_`;
+      - this rule and the name above are the suite rule, whose one home is `suite-rule.js` (`SUITE_NAME`, `skipsName`, `isSuitePath`, and `packageFolders` for the nested-package rule below): the walk reads it, and so does `safety:proof-guard`, so a touched test file the runner never takes is not required at the park (`docs/hooks.md` § `safety:proof-guard`);
     - a folder below the start folder that holds its own `package.json`, a nested package that runs its own suites;
     - a file git ignores; only a suite path that git itself ignores lifts this one rule, for every suite under it (below).
   - A start folder inside a git-ignored folder, at any depth, holds no suite, even one a suite path names.
@@ -456,7 +458,7 @@
   - The heal's rewrite of `workkit-checks.yml` to the kit's caller drops a `FORCE_COLOR` an older copy carries.
 - The standards heal names a participating repo whose test script does not run this runner.
   - It is one line: `npm i -D workkit-core` and `"test": "workkit test"`.
-  - It is skipped when the repo's devDependencies name `workkit-core`, whatever its test script.
+  - It is skipped when any of the repo's dependency fields names `workkit-core`, whatever its test script.
     - A script of the repo's own may wrap `workkit test` (`workflow/README.md`, the `standards/` row).
 
 ### A tool's run as one case

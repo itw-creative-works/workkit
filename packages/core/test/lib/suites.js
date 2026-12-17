@@ -1,18 +1,16 @@
 // Suite discovery for the kit's runner (test/run.js) and `workkit tools`
-// (test/tools.js), so which files count as a suite has one home: the suites by
-// name under the start folder.
+// (test/tools.js): the suites under the start folder, by the suite rule
+// (suite-rule.js), the nested-package rule and git's ignore rule.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { run } from './spawn.js';
+import { SUITE_NAME, packageFolders, skipsName } from './suite-rule.js';
 
 // The width a run takes with no `--pool`, how many suites, or packages at a
 // workspace root, the runner runs at once: a core left for everything else.
 export const POOL = Math.max(1, os.availableParallelism() - 1);
-
-// A suite's file name.
-const SUITE_NAME = /\.test\.[cm]?js$/;
 
 // What git says, under LC_ALL=C, when the folder is in no work tree.
 const NO_WORK_TREE = /^fatal: (not a git repository|this operation must be run in a work tree)/m;
@@ -65,15 +63,21 @@ const onWay = (keep, rel) => keep === '' || rel === keep || rel.startsWith(`${ke
 // parts, '' for all), skipping what <ignored> holds and what the name rules skip.
 const walkSuites = (root, keep, ignored) => {
   const out = [];
+  // Whether a folder on the way to <rel> holds a package.json, each folder read once.
+  const held = new Map();
+  const inPackage = (rel) => packageFolders(rel).some((folder) => {
+    if (!held.has(folder)) held.set(folder, fs.existsSync(path.join(root, folder, 'package.json')));
+    return held.get(folder);
+  });
   const walk = (dir, rel) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const { name } = entry;
-      if (name === 'node_modules' || name.startsWith('.') || name.startsWith('_')) continue;
+      if (skipsName(name)) continue;
       const full = path.join(dir, name);
       const relPath = rel ? `${rel}/${name}` : name;
       if (!onWay(keep, relPath)) continue;
       if (entry.isDirectory()) {
-        if (!ignored.has(`${relPath}/`) && !fs.existsSync(path.join(full, 'package.json'))) walk(full, relPath);
+        if (!ignored.has(`${relPath}/`) && !inPackage(`${relPath}/`)) walk(full, relPath);
       } else if (SUITE_NAME.test(name) && !ignored.has(relPath)) {
         out.push(full);
       }

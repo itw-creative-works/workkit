@@ -10,7 +10,7 @@ const { hasCorePackage } = require('../lib/repo');
 const { warn } = require('../lib/voice');
 
 /**
- * Silent when devDependencies names workkit-core, whatever script wraps
+ * Silent when any dependency field names workkit-core, whatever script wraps
  * `workkit test`, and when there is no test script; any other test script gets
  * one line naming both changes, never a flag on the run.
  * @param {{root: string}} run

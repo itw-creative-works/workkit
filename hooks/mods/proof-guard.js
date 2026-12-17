@@ -17,6 +17,8 @@ import { viewHasProof } from './proof.js';
 import { faultsUnder, parseJson, repoSettingsFile, rootFaults, rootSettings } from './settings.js';
 import { LONG_RUN_MS, factOf, hasTestScript, pkgProved, suiteProved, testPackageDir, treeHash } from './suite.js';
 import { isTestName, isTestPath } from './test-reminder.js';
+import { namesCorePackage } from '../../workflow/lib/repo.js';
+import { isSuitePath, packageFolders } from '../../packages/core/test/lib/suite-rule.js';
 
 const SHAPE = 'The key proof.rootOnly in the settings is not an array of folder strings, so no package was taken as proved by the root run alone.';
 // The working diff's two git reads, the one spelling workflow/lib/snapshot.js's
@@ -68,19 +70,27 @@ async function checkQa(root, facts) {
   if (!tree) {
     return { deny: `proof-guard: BLOCKED this flip to status:qa: the working tree of ${root} could not be hashed, so the park's test record cannot be read. Fix what stops git hashing the tree (git add -A into a throwaway index, then git write-tree), then flip again.` };
   }
-  if (suiteProved(await factOf(facts.suiteRecord, root), tree)) {
-    return { context: `proof-guard: the whole root suite is green on this tree, which covers the ${tests.length} touched test file(s).${notes}` };
-  }
   const pkgs = new Map();
   const unprovable = [];
+  const unsuited = [];
   for (const path of tests) {
     const pkg = await facts.packages(path, root);
     if (pkg === null) {
       unprovable.push(path);
       continue;
     }
+    if (await facts.notSuite(path, root, pkg)) {
+      unsuited.push(path);
+      continue;
+    }
     if (!pkgs.has(pkg)) pkgs.set(pkg, []);
     pkgs.get(pkg).push(pkg === '.' ? path : path.slice(pkg.length + 1));
+  }
+  const unsuitedLine = unsuited.length > 0 ? `Not a suite its package's runner takes (the kit's suite rule), so not required: ${unsuited.join(' ')}.` : '';
+  if (unsuitedLine) notes = ` ${unsuitedLine}${notes}`;
+  const covered = tests.length - unsuited.length;
+  if (covered > 0 && suiteProved(await factOf(facts.suiteRecord, root), tree)) {
+    return { context: `proof-guard: the whole root suite is green on this tree, which covers the ${covered} touched test file(s).${notes}` };
   }
   if (unprovable.length > 0) notes = ` Cannot be proved by npm test, since the repo root has no test script, so not required: ${unprovable.join(' ')}.${notes}`;
   const rootOnly = rootOnlyOf(await factOf(facts.rootOnly, root));
@@ -112,10 +122,10 @@ async function checkQa(root, facts) {
   }
   if (missing.length > 0) {
     const head = `proof-guard: BLOCKED this flip to status:qa: the ${missingCount} touched test file(s) below have no green test run recorded on this tree. In each package named, run its own tests narrowed to those files (\`npm test -- <files>\` from that folder, with the paths in the form its runner takes), then flip again.`;
-    return { deny: [[head, ...keyed].join(' '), ...missing, ...(rootOnly === null ? [SHAPE] : []), ...faults].join('\n') };
+    return { deny: [[head, ...keyed].join(' '), ...missing, ...(unsuitedLine ? [unsuitedLine] : []), ...(rootOnly === null ? [SHAPE] : []), ...faults].join('\n') };
   }
   if (rooted) notes = ` The root npm test before the commit is the proof of the package(s) the settings declare:${rooted}${notes}`;
-  if (proved.length === 0 && !rooted) return { context: `proof-guard: no touched test file can be proved by npm test here, so the qa flip needs no test record.${notes}` };
+  if (proved.length === 0 && !rooted) return { context: `proof-guard: no touched test file is required here, so the qa flip needs no test record.${notes}` };
   if (proved.length === 0) return { context: `proof-guard: no touched test file needs a package record on this tree.${notes}` };
   return { context: `proof-guard: every touched test file has a green npm test recorded on this tree: ${proved.join(', ')}.${notes}` };
 }
@@ -157,8 +167,8 @@ async function qaOn(repo, cwd, facts) {
  * @param {{steps: Array<{sub: string, number: string, add: string[], remove: string[]}>, cwd: string, repo: string, facts: object}} call
  *   the repo is '' for the cwd's; the facts: `root` (cwd's repo root or null); `issueViews(numbers, repo)`
  *   async gh's `--json comments` view of each, a Map of issueViews' `{ text, why }`; `touched` (lazy) the working paths, null when unread; `packages(path,
- *   root)` async the owning package, `.` the root, null with no root test script; `suiteRecord`,
- *   `packageRecord`, `treeId` (lazy) text or null; `pkgTree(root, pkg)` async a package's own `{ id, note }` (treeHash); `roster` the parsed .repos.json; `rootOnly`
+ *   root)` async the owning package, `.` the root, null with no root test script; `notSuite(path, root, pkg)` async true when that package
+ *   names workkit-core and the kit's suite rule refuses the path from its folder; `suiteRecord`, `packageRecord`, `treeId` (lazy) text or null; `pkgTree(root, pkg)` async a package's own `{ id, note }` (treeHash); `roster` the parsed .repos.json; `rootOnly`
  *   (lazy) proof.rootOnly from the merged settings, undefined none; `settingsFaults` (lazy) the settingsFaults faults, `[]` none;
  *   `run`, `toplevel`, `read` (a file's text or null) async, `env` and `pluginRoot` (callIsHere's); `baseless`; `unread` (lazy) the working-diff read that failed when `touched` is null
  * @returns {Promise<{deny: string}|{context: string}|null>}
@@ -222,6 +232,13 @@ export async function proofFacts(facts) {
     return touched.get(root);
   };
   const tested = (root) => async (dir) => hasTestScript(parseJson(await read(`${root}/${dir}/package.json`)));
+  // Whether a folder below `dir` on the way to `rel` holds a package.json: a nested package the walk never enters.
+  const nested = async (dir, rel) => {
+    for (const folder of packageFolders(rel)) {
+      if ((await read(`${dir}/${folder}/package.json`)) !== null) return true;
+    }
+    return false;
+  };
   return {
     root: await facts.top(facts.cwd),
     roster: await rosterOf(env, read),
@@ -238,6 +255,12 @@ export async function proofFacts(facts) {
       const pkg = await testPackageDir(path, tested(root));
       if (pkg) return pkg;
       return hasTestScript(parseJson(await read(`${root}/package.json`))) ? '.' : null;
+    },
+    notSuite: async (path, root, pkg) => {
+      const dir = pkg === '.' ? root : `${root}/${pkg}`;
+      if (!namesCorePackage(parseJson(await read(`${dir}/package.json`)))) return false;
+      const rel = pkg === '.' ? path : path.slice(pkg.length + 1);
+      return !isSuitePath(rel) || nested(dir, rel);
     },
     treeId: async (root) => (await treeHash(run, facts.pluginRoot, root, env)).id,
     pkgTree: (root, pkg) => treeHash(run, facts.pluginRoot, root, env, pkg),

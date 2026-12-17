@@ -1,6 +1,7 @@
 // A scratch workflow home, where every marker and record lives, a HOME's cache
 // and its proof run folders (unlocked after a case that locked one), and a file or
-// run folder aged by its mtime for the sweeps. Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker,
+// run folder aged by its mtime for the sweeps, and a preload that keeps a run's own
+// home from being made. Consumers: the lib-record, twins, workflow:snapshot, proof-guard, commit-gate/marker,
 // review-covers, detach, records, proof-dir, red-proof, red-proof --head, prove and publish-plan suites, test/lib/red-snapshot.js and test/lib/red-proof-world.js.
 
 const fs = require('fs');
@@ -102,6 +103,32 @@ const plantRun = (home, name, days, rel = 'copy/left.js') => {
   for (let dir = path.dirname(file); dir !== path.dirname(run); dir = path.dirname(dir)) fs.utimesSync(dir, at, at);
 };
 
+/**
+ * The env a node needs so that, before each folder is made at or under the
+ * `home` of a run folder under proofBase(home), a file is put at that `home`:
+ * a preload on NODE_OPTIONS, so the run's own home cannot be made.
+ * @param {string} home - the HOME, native
+ * @returns {{NODE_OPTIONS: string}}
+ */
+const homeBlocked = (home) => {
+  const preload = path.join(mkTmp('proof-home-block-'), 'block.js');
+  fs.writeFileSync(preload, [
+    "const fs = require('fs'), path = require('path');",
+    `const base = ${JSON.stringify(proofBase(home))};`,
+    'const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };',
+    'const block = (target) => {',
+    '  for (let at = path.resolve(String(target)); at !== path.dirname(at); at = path.dirname(at)) {',
+    '    const run = path.dirname(at);',
+    "    if (path.basename(at) === 'home' && real(path.dirname(run)) === real(base) && fs.existsSync(run) && !fs.existsSync(at)) fs.writeFileSync(at, '');",
+    '  }',
+    '};',
+    'const { mkdirSync } = fs;',
+    'fs.mkdirSync = (p, ...rest) => { block(p); return mkdirSync(p, ...rest); };',
+    '',
+  ].join('\n'));
+  return { NODE_OPTIONS: `--require ${preload}` };
+};
+
 module.exports = {
-  scratchWorkflowHome, daysAgo, agedFile, homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun,
+  scratchWorkflowHome, daysAgo, agedFile, homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun, homeBlocked,
 };

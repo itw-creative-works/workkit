@@ -22,6 +22,7 @@ const { schtasksStub } = require('../../lib/schtasks-stub');
 const { mkPluginCopy } = require('../../lib/plugin-copy');
 const { mkOriginRepo, OPT_IN_SHAPES } = require('../../lib/git-repo');
 const { copySettingsKit } = require('../../lib/settings-kit');
+const { copyHooksReach } = require('../../lib/hooks-reach');
 const { writeLogin } = require('../../lib/identity');
 const {
   HELP, HELP_SHIP, HELP_SETUP, HELP_NOTE, HELP_PROVE, HELP_BATCH_ADD, HELP_PROOF_RED,
@@ -532,18 +533,7 @@ const signIn = (world) => writeLogin(world.home, { token: 'ghu_doctoruser', logi
 // The workflow/ entries of the command and of every module it loads (the hook event list reads the ship's stages); the programs it starts stay out.
 const COMMAND_FILES = ['workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js', path.join('ship', 'stages.js')];
 
-// The files outside hooks/ that hooks/ itself loads (test-bar.js's two imports), and the package.json that makes them ES modules.
-const HOOKS_REACH = ['packages/core/package.json', 'packages/core/test/lib/lexer.js', 'packages/core/test/lib/serial-name.js'];
-
-/** Copy HOOKS_REACH into the kit copy at `kit`. */
-const copyHooksReach = (kit) => {
-  for (const rel of HOOKS_REACH) {
-    fs.mkdirSync(path.dirname(path.join(kit, rel)), { recursive: true });
-    fs.copyFileSync(path.join(KIT_ROOT, rel), path.join(kit, rel));
-  }
-};
-
-/** The whole hooks/ folder and HOOKS_REACH, which the command's settings and roster reads load, into the kit copy at `kit`. */
+/** The whole hooks/ folder and what it loads outside it (copyHooksReach), which the command's settings and roster reads load, into the kit copy at `kit`. */
 const copyHooks = (kit) => {
   fs.cpSync(path.join(KIT_ROOT, 'hooks'), path.join(kit, 'hooks'), { recursive: true });
   copyHooksReach(kit);

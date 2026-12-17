@@ -18,6 +18,7 @@ const {
 const { suiteMarkerPath } = require('./suite-record');
 const { makeGhStub, ghCalls, ghRequests } = require('./gh-stub');
 const { mkOriginRepo } = require('./git-repo');
+const { copyHooksReach } = require('./hooks-reach');
 
 /** The identity line a cloud session prints, in doctor and in setup --cloud. */
 const IDENTITY_NA = 'identity: not applicable in a cloud session; the session\'s GitHub proxy signs every call as the account';
@@ -174,13 +175,15 @@ const startService = (t, status, body) => startServer(
 );
 
 /**
- * A scratch kit holding a copy of this checkout's `workflow/`, `hooks/`, `defaults/`
- * and root `package.json`, the shim's gate loading the guards from `hooks/` and its
- * floor check reading `engines.node`; returns the kit folder.
+ * A scratch kit holding a copy of this checkout's `workflow/`, `hooks/`, `defaults/`,
+ * what `hooks/` loads outside it (copyHooksReach) and root `package.json`, the shim's
+ * gate loading the guards from `hooks/` and its floor check reading `engines.node`;
+ * returns the kit folder.
  */
 const scratchKit = () => {
   const kit = mkTmp('wk-identity-kit-');
   for (const dir of ['workflow', 'hooks', 'defaults']) fs.cpSync(path.join(KIT, dir), path.join(kit, dir), { recursive: true });
+  copyHooksReach(kit);
   fs.copyFileSync(path.join(KIT, 'package.json'), path.join(kit, 'package.json'));
   return kit;
 };

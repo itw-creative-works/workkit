@@ -11,9 +11,17 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 - [#590](../../issues/590) - Each piece of work keeps its notes, batch plan, scratch and set-aside folders in its own folder, `.workkit/state/<work>/`, held by one chat (`workkit work take`, `workkit work new`); the batch line leads, bold, with the work's name. A flat `session.md` or `batch.json` is no longer read: move it by hand.
 
+### Changed
+
+- [#675](../../issues/675) - The `workflow:next` prompt note asks the agent to put the next step to the owner as one decision, its choices only the line's steps and waiting, never the line copied as text. The ship and feature skills ask for the ship word only there.
+
 ### Fixed
 
+- [#672](../../issues/672) - The park's test check no longer asks for a run of a test file your `workkit-core` runner never runs (a `.ts` test, one under `test/_in-app/`); it names the file instead, so its printed command runs. `workkit-core` now counts in any dependency field.
+- [#673](../../issues/673) - `workkit prove` and `workkit proof red` without `--live` run their copy's commands in their own home holding only your git settings, so a tool keeping its state in your home no longer writes there. A test that checks your machine sees an empty home there; `npm test` still runs it.
 - [#674](../../issues/674) - Allowing a `git commit` or `git push` that auto mode blocked opens that one grant, so it goes through without the owner typing the word. Nothing else in the allowed command's note counts as his words. A call `ship` lets through also uses up a held `commit` or `push` grant.
+- (no issue) - The kit's Bash command reader now finds a command run inside double quotes (`echo "$(git push)"`, a backtick there too) or inside arithmetic (`$(( $(git push) + 1 ))`), so the guards that read a call's commands no longer miss it. Single quotes stay plain text.
+- (no issue) - A plugin beside the kit asks `$.workkit.gone({ message })` whether a filesystem call failed because the path is not there, instead of matching the engine's error text itself.
 
 ## [0.122.1] - 2026-12-16
 

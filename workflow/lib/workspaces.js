@@ -8,7 +8,8 @@
 const fs = require('fs');
 const path = require('path');
 const { expandWorkspaces, PlanError } = require('./expand-workspaces');
-const { depNamesOf, readJson } = require('../ship/plan');
+const { depNamesOf } = require('./dep-names');
+const { readJson } = require('../ship/plan');
 const { relSlashed } = require('./platform');
 
 /** Whether folder `outer` is folder `inner` or holds it, both relative to the root. */

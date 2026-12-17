@@ -5,7 +5,7 @@
  * starts of a Node program the command runs as a program, the start of a
  * home.js verb in the caller's voice, the line for a missing program, and one
  * reading of an answer the steps share.
- * Usage: const { kitOf, nodeRun, nodeRead, homeEnv, homeRun, missingLine, homeMissing, flagged } = require('./kit');
+ * Usage: const { kitOf, nodeRun, nodeRead, homeVerbEnv, homeRun, missingLine, homeMissing, flagged } = require('./kit');
  */
 
 const fs = require('fs');
@@ -146,7 +146,7 @@ const nodeRead = (kit, file, args = [], options = {}) => {
  * @param {object} kit
  * @returns {object}
  */
-const homeEnv = (kit) => ({
+const homeVerbEnv = (kit) => ({
   ...kit.env, WORKKIT_LOG_STDERR: kit.env.WORKKIT_LOG_STDERR || '0', WORKKIT_LOG_INDENT: indent(), WORKKIT_QUIET: quiet() ? '1' : '0',
 });
 
@@ -159,7 +159,7 @@ const homeEnv = (kit) => ({
  * @returns {{code: number, stdout: string|null, stderr: string|null}}
  */
 const homeRun = (kit, args, options = {}) => nodeRead(kit, kit.files.home, args, {
-  stdio: ['inherit', 'pipe', 'inherit'], ...options, env: homeEnv(kit),
+  stdio: ['inherit', 'pipe', 'inherit'], ...options, env: homeVerbEnv(kit),
 });
 
 /**
@@ -186,5 +186,5 @@ const homeMissing = (kit, step) => missingLine(step, kit.files.home);
 const flagged = (code) => (code !== 0 ? 1 : 0);
 
 module.exports = {
-  kitOf, nodeRun, nodeRead, homeEnv, homeRun, missingLine, homeMissing, flagged,
+  kitOf, nodeRun, nodeRead, homeVerbEnv, homeRun, missingLine, homeMissing, flagged,
 };

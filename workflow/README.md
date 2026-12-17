@@ -24,10 +24,11 @@
 | `lib/tree-hash.js` | The one home of the tree ids the records hold: the working tree's, a package's own and the real index's, and the index's scratch copy and its tree `prove.js` takes, CJS, requiring `lib/run.js` and, for a package, `lib/workspaces.js` |
 | `lib/tree-copy.js` | The Node home of a tree copy: the copy less `.git`, every package's `node_modules` and the kit's own paths, the fill that links each package's `node_modules`, and the worktree a copy is made in, checked out and filled with the live repo's gitignored files, and removed with its run folder, its links unlinked first, CJS |
 | `lib/remove-copy.js` | The one recursive removal of a folder that may hold links, every link unlinked first, CJS, a leaf requiring only `lib/read.js` |
-| `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the empty Claude home a run hands its copy, CJS |
+| `lib/proof-dir.js` | A proof run's folder under `~/.cache/workkit/proof`, its one-day sweep, and the home of its own a run hands its copy, seeded with git's user-level config, CJS |
 | `lib/snapshot.js` | The red-proof snapshot: `take`, `add`, `stale` and `drop`, as exports and as the command `workflow:snapshot` runs, CJS |
 | `lib/records.js` | The suite and package records' writes and reads, the rules in `hooks/mods/suite.js` bound to the disk, CJS |
 | `lib/workspaces.js` | The workspace packages a package's tree id leaves out |
+| `lib/dep-names.js` | The names a `package.json` depends on across its four dependency fields (`depNamesOf`), CJS, requiring nothing: the publish plan, `lib/workspaces.js` and `lib/repo.js` read it |
 | `lib/expand-workspaces.js` | The expansion of a root's `workspaces` the publish plan, `lib/workspaces.js` and workkit-core's runner share, and the mark a root run's package carries |
 | `lib/hold.js` | The full-suite hold, which the script shell's bare root run and `prove.js` ask in process, CJS |
 | `lib/runs.js` | A detached run, one Node process from the lock to the answer: the take, the launch, the attach and the end, its answers handed back in process, CJS |
@@ -273,7 +274,7 @@
   - `hooks.js`: the hook layer's self-check (`checkHookLayer`).
   - `tests.js`: whether `npm test` runs `workkit-core`'s runner (`checkTestRunner`).
     - `package.json` is read, never run.
-    - A test script passes when its devDependencies name `workkit-core` (`hasCorePackage`, `lib/repo.js`), whatever the script, since one may wrap `workkit test`.
+    - A test script passes when any dependency field names `workkit-core` (`hasCorePackage`, `lib/repo.js`), whatever the script, since one may wrap `workkit test`.
     - Any other test script warns once, naming `npm i -D workkit-core` and `"test": "workkit test"`. It never marks the run unfinished.
     - The shape it stands for: `docs/tests.md` § The shape.
 - `templates/github-workflows/`:
@@ -393,7 +394,7 @@
     - The home is `machineHome(env)` of `lib/machine-home.js`, the jobs' reading too.
     - The machine folder is `userDir`: `WORKKIT_USER_DIR`, else `<home>/.workkit` (`userDir` of `hooks/mods/log.js`), native. Its `shellExe` (`script-shell.exe`) and `hooksLog` (`hooks.log`) keep that module's spellings, and the roster, the site settings, the state lock, the command logs and `workkit note` read the folder there.
     - `nodeRun(kit, file, args, options)` starts a Node program of the kit with the running Node on this terminal and answers its code; `nodeRead` does the same with its two streams read.
-    - `homeEnv(kit)` and `homeRun(kit, args, options)` start a verb of `home.js` in the caller's voice: its stream, its indent and its quiet.
+    - `homeVerbEnv(kit)` and `homeRun(kit, args, options)` start a verb of `home.js` in the caller's voice: its stream, its indent and its quiet.
     - `missingLine(step, file)` is the line a step prints for a program of the kit that is not there: `<step>: <file name> is missing at <path>; the kit is incomplete`. `homeMissing(kit, step)` is that line for `home.js`.
     - `flagged(code)` is a step's code as one count.
     - A program's output as a shell's `$(...)` takes it, its trailing newlines dropped, is `chomp(text)` of `hooks/mods/text.js`.
@@ -546,7 +547,15 @@
     - So a run folder a run kept for a link that would not unlink is retried a day on; the prune of any later `worktreeRemove` in that repo drops its worktree entry once it is gone.
     - One holding `live` is left: a `--live` run that could not restore keeps the live files there. A run that put every live file back removes its `live/`, so a folder it kept for a stuck link is retried too.
     - One it cannot remove is left, and never fails the run; a removed copy's worktree entry is left for that prune.
-  - `proofClaudeHome(dir)` makes the empty `<dir>/claude-home` that `workkit prove` hands its suite and `workkit proof red` its copy's command as `WORKKIT_CLAUDE_HOME`, so nothing run in a copy reaches the machine's Claude home; null when it cannot be made.
+  - `proofHome(dir)` makes `<dir>/home`, the home `workkit prove` hands its suite and `workkit proof red` its copy's command, so a tool that finds its machine state through the home reads and changes the run's; null when it cannot be made or seeded.
+    - It holds only a copy of git's user-level config, each part when present: `<home>/.gitconfig`, and, with `XDG_CONFIG_HOME` unset or empty, `config`, `ignore` and `attributes` of `<home>/.config/git`, the home being the caller's (`homeOf`).
+    - Each is copied with every link followed, so a `git config --global` write in the run lands in the copy, never through a link into the caller's file. A file an `[include]` names is not copied; git skips an include it cannot find.
+    - A caller with no `.gitconfig` gets an empty one there, since git sends a global write to `.gitconfig` whenever it exists and else to `$XDG_CONFIG_HOME/git/config`, the caller's own file.
+    - Why git's: the copy was filled by git's ignore rules as read under the real home (`fillIgnored`), so git in the copy sees the tree the copy was made from. No gh login, npm config, Claude or other tool state is seeded.
+  - `proofEnv(env, home)` is that command's environment, pure: `HOME` and `USERPROFILE` both `home` on every platform, `WORKKIT_USER_DIR` and `WORKKIT_CLAUDE_HOME` removed so each falls to its place under it, every other variable the caller's.
+    - So every program that finds its machine state through the home reads the run's (gh, npm, Claude Code, the kit's machine folder, a tool's own list under `~`).
+    - A variable the caller set that names a login or a place (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME`, a tool's own) still reaches the command: the kit names no other tool's variables.
+    - A test that reads the owner's machine sees an empty home there, as on a fresh machine, and skips or fails by its own rule; the folder's own `npm test` still runs it against the real home.
 - `lib/tree-copy.js`:
   - The Node home of a tree copy, CJS, which `lib/snapshot.js`, `prove.js`, `proof/place.js`, `proof/red.js`, `ship/publish.js` and `publish.js` share; its removal is `lib/remove-copy.js`'s.
   - `copyTree(src, root, dest, only)` copies every entry of `src` but `.git`, or only the paths in `only` whose parent `dest` holds.
@@ -1136,17 +1145,19 @@
     - The script shell's re-point asks it first, so hooks already set start no heal; `workkit setup` and `doctor` ask it for their This repo line (`gitHooksLine` in `workkit/setup.js`).
   - `executable(file)` is whether a file is there and executable; the publish's switch step asks it of the clone's omega binary (`publish.js`).
 - `lib/repo.js`:
-  - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `ghRepoSlug(dir, env)`, `ghCountedHosts(text, env)`, `isKitCheckout(dir)`, `hasCorePackage(dir)` and `isCoreFile(file)`.
+  - `repoSlug(dir)` (the origin's `owner/name` by `slugFromRemote`, or `''`), `ghRepoSlug(dir, env)`, `ghCountedHosts(text, env)`, `isKitCheckout(dir)`, `namesCorePackage(pkg)`, `hasCorePackage(dir)` and `isCoreFile(file)`.
   - `ghRepoSlug` is the `owner/name` gh acts on from `dir` for a call naming no repo, or `''`: `ghDefaultRepo` over its remotes, each on a host `ghCountedHosts` counts, its hosts file read at `ghHostsPath` of `hooks/mods/optin.js` (never in a cloud session).
   - `ghCountedHosts` is `ghHostsOf` over the hosts text and `GH_HOST`, or null in a cloud session, every host counted; the hooks module's twin is `ghCountedHosts` in `hooks/mods/optin.js` (`docs/hooks.md` § Platforms).
     - The `gh` shim's call repo, `workkit batch`'s bare issue numbers (after `GH_REPO`, as `gh issue view <n>` reads one, read once per call), and the full-suite hold (`lib/hold.js`) read it; the hooks module's twin is `ghRepoSlug` in `hooks/mods/optin.js`.
   - `isKitCheckout` is whether `dir` lies in a git working tree whose top holds `KIT_FILE`, `workflow/workkit.js`, the kit's command: a checkout of the kit itself under any origin or none, never a repo merely named `workkit` such as the home repo's clone. A copy outside git is none.
     - The engine's address, `cloneOutranks` and the caller's by-path form (`checksRewrite`) read it, and the kit's CI copy (`.github/scripts/ci-kit.js`) checks the kit it copies by it.
-  - `hasCorePackage` is whether `<dir>/package.json` names `workkit-core` in its devDependencies, which the heal's test runner check asks.
+  - `namesCorePackage` is whether a parsed `package.json` names `workkit-core` in any dependency field (`depNamesOf` of `lib/dep-names.js`); a value that is not an object names none.
     - It requires `isPlain` from `hooks/mods/settings.js` at the call, so the file loads with no `hooks/` beside it.
+    - `safety:proof-guard` asks it of a touched test file's package (`docs/hooks.md` § `safety:proof-guard`).
+  - `hasCorePackage` is `namesCorePackage` over `<dir>/package.json`, which the heal's test runner check asks.
   - `isCoreFile` is whether a file is workkit-core's own (the runner or its harness): the nearest `package.json` at or above its folder names `workkit-core`; `''` is none.
     - `workkit proof red` (`proof/red.js`) asks it of a load failure's requiring file when the run left no test summary.
-  - Both read the package name from the file's one constant, `CORE_PACKAGE` (not exported).
+  - Each reads the package name from the file's one constant, `CORE_PACKAGE` (not exported).
 - `lib/discussions.js`:
   - `ready()`, `meta(slug, { refresh })`, `enable(slug)`, `CATEGORIES` and `BRIEF_CATEGORY` (`Brief`, one of the four).
     - `ready()` is `gh` on PATH. `meta` answers the cached or fetched meta as an object, or null with no `gh` or when the API could not answer; `enable` answers `{ code, why }`, code 0 turned on, 2 already on, 1 could not, `why` then its cause (`ghSaid`, `readWhy`), which the wizard's warning ends on.
@@ -1716,7 +1727,9 @@
   - A copy whose tree is not the index's runs nothing.
   - The suite runs there as `npm test --script-shell=<sh>`, the `sh` `onPath` finds.
     - So the copy writes no record of its own.
-    - Its `WORKKIT_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), beside the copy, so a start in the copy never points the machine's engine address at it; the rest of the env is the caller's.
+    - Its home is a folder of its own in the run folder (`proofHome`), beside the copy, its env `proofEnv`'s: `HOME` and `USERPROFILE` that folder, no `WORKKIT_USER_DIR` or `WORKKIT_CLAUDE_HOME`, the rest the caller's. So a start in the copy never points the machine's engine address at it, and a tool that finds its state through the home changes the run's, never the caller's.
+    - A home that cannot be made or seeded stops the run before the suite: `prove: could not make a home in <run folder>`, exit 1.
+    - The caller's `~/.npmrc` is not read there, and the script shell is the `--script-shell` flag all the same.
   - On green, with the copy's tree unchanged, the index's tree is recorded for the real repo (`writeSuiteRecord` in `lib/records.js`).
   - The working folder and the index are never changed.
   - The copy is removed on every exit, and its run folder with it (`removeRun`, the shared removal beside the add), but one.
@@ -1995,7 +2008,7 @@
   - It is the library `release.js`, `publish.js` and `lib/workspaces.js` require.
     - It gives the first two how they name npm's end: `npmEnd`, `lib/say.js`'s `endOf` after `npm`.
     - It passes on `lib/expand-workspaces.js`'s `expandWorkspaces` and `PlanError` for `release.js`.
-    - For `lib/workspaces.js` it gives `readJson` and `depNamesOf` (the dependency fields, `optionalDependencies` among them).
+    - For `lib/workspaces.js` it gives `readJson`; the dependency fields, `optionalDependencies` among them, are `depNamesOf`'s, in `lib/dep-names.js`, which it and `lib/workspaces.js` both require.
     - `safety:release-taken` (`hooks/mods/release-taken.js`) imports `skipReason`, the rule for which packages publish.
   - `report(root, say, print)` makes the plan and prints it: the refusal and the notes through `say`, each `publish` and `skip` line through `print`.
     - The command passes stderr and stdout, so its refusals and notes speak as `publish-plan:` and its plan lines go bare to stdout.
@@ -2134,8 +2147,9 @@
       - The place's restore records that error on the job (`job.stuck`) rather than throwing, so a `--live` restore that put every live path back is never cut short by its worktree's removal.
       - A `--live` restore that put every live path back removes the emptied `live/`, so the sweep retries a folder kept for a stuck link (`lib/proof-dir.js`).
     - Each place answers the folder the command runs in and a `restore()` that leaves the live tree and the worktree list as they were.
-    - In the copy mode the command's `WORKKIT_CLAUDE_HOME` is an empty folder in the run folder (`proofClaudeHome`), as `prove.js` hands its suite; a `--live` command keeps the caller's.
-    - In the copy mode its `npm_config_script_shell` is also the `sh` on PATH (`onPath`), so an npm there runs its script with plain sh, needs no wrapper behind that Claude home and writes no record, as in `workkit prove`; with no `sh` on PATH, and in `--live`, it is the caller's.
+    - In the copy mode the command's home is a folder of its own in the run folder (`proofHome`), its env `proofEnv`'s, as `prove.js` hands its suite; a `--live` command keeps the caller's environment, home included.
+      - A home that cannot be made or seeded stops the proof before its command: `red-proof: could not make a home in <run folder>`, exit 2.
+    - In the copy mode its `npm_config_script_shell` is also the `sh` on PATH (`onPath`), so an npm there runs its script with plain sh, since the caller's `~/.npmrc` is not read there, and writes no record, as in `workkit prove`; with no `sh` on PATH, and in `--live`, it is the caller's.
   - The command's stdout and stderr stream live, each on its own stream, and are kept for the reading.
   - Red exits 0, green 1, and any other stop 2 with a `red-proof:` line. A `--live` run a HUP, INT or TERM ends exits 129, 130 or 143 once its command has ended, the live tree restored.
   - The copy, the `--head` copy, the late-claim line, the copy mode's end on a HUP, INT or TERM, the stop on a reader of stdout or stderr that closes, the load check, the summary check and the limits are `docs/agents.md` § Crew sizing; the names they run through are below.

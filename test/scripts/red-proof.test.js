@@ -21,7 +21,7 @@ const { coreBin } = require('../lib/workkit-bin');
 const { linesOf } = require('../lib/run-lists');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
 const {
-  homeOf, proofBase, runFolders, unlockRuns, plantRun, daysAgo,
+  homeOf, proofBase, runFolders, unlockRuns, plantRun, daysAgo, homeBlocked,
 } = require('../lib/workflow-home');
 const { kitUnder } = require('../lib/kit-under');
 const { followingRemoval } = require('../lib/link-follow');
@@ -1483,31 +1483,58 @@ describe('proof red: the run folder', () => {
     });
   }
 
-  // A command printing the Claude home it was handed (as given, its real path and its entries, null for no folder)
-  // and npm's script shell it was handed (null for none).
+  // A command printing the home it was handed (HOME as given; the real paths of HOME, USERPROFILE and
+  // os.homedir(), null for none), npm's script shell it was handed (null for none) and which of
+  // WORKKIT_USER_DIR and WORKKIT_CLAUDE_HOME it was handed.
   const ENV_SEEN = [
-    "const fs = require('fs');",
-    "const home = process.env.WORKKIT_CLAUDE_HOME || '';",
-    "const dir = home !== '' && fs.existsSync(home) && fs.statSync(home).isDirectory();",
-    "console.log('claude', JSON.stringify({ home, real: dir ? fs.realpathSync(home) : null, entries: dir ? fs.readdirSync(home) : null }));",
+    "const fs = require('fs'), os = require('os');",
+    'const real = (p) => (p && fs.existsSync(p) ? fs.realpathSync(p) : null);',
+    "console.log('home', JSON.stringify({ raw: process.env.HOME, HOME: real(process.env.HOME), USERPROFILE: real(process.env.USERPROFILE), homedir: real(os.homedir()) }));",
     "console.log('shell', JSON.stringify(process.env.npm_config_script_shell ?? null));",
+    "console.log('vars', JSON.stringify(['WORKKIT_USER_DIR', 'WORKKIT_CLAUDE_HOME'].filter((k) => k in process.env)));",
   ].join(' ');
 
-  test('the command runs with an empty WORKKIT_CLAUDE_HOME of its own in the run folder, never the caller\'s, gone after', () => {
+  test('the copy mode\'s command runs with its home in proof/<six>/home, never the caller\'s, gone after; the caller\'s WORKKIT_USER_DIR and WORKKIT_CLAUDE_HOME never reach it', () => {
     const w = mkWorld();
     takeSnapshot(w);
     w.write('src/x.js', 'module.exports = 2;\n');
-    const caller = path.join(w.dir, 'caller-claude');
-    fs.mkdirSync(caller);
-    const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, { ...w.env, WORKKIT_CLAUDE_HOME: caller });
-    const seen = JSON.parse(field(out, 'claude') || 'null');
-    assert.deepStrictEqual(seen?.entries, [], `an existing empty folder: ${out}${err}`);
-    const rel = path.relative(fs.realpathSync(proofBase(homeOf(w))), seen.real).split(path.sep);
-    assert.strictEqual(rel.length, 2, `a folder of its own in the run folder, beside the copy: ${seen.real}`);
-    assert.match(rel[0], /^[^/\\]{6}$/, `a folder of its own in the run folder, beside the copy: ${seen.real}`);
-    assert.notStrictEqual(rel[1], 'copy', `a folder of its own in the run folder, beside the copy: ${seen.real}`);
-    assert.notStrictEqual(seen.real, fs.realpathSync(caller), 'not the caller\'s');
-    assert.strictEqual(fs.existsSync(seen.home), false, 'gone after the run');
+    const callerClaude = path.join(homeOf(w), 'caller-claude');
+    fs.mkdirSync(callerClaude);
+    const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, { ...w.env, WORKKIT_USER_DIR: w.workflowHome, WORKKIT_CLAUDE_HOME: callerClaude });
+    assert.deepStrictEqual(JSON.parse(field(out, 'vars') || 'null'), [], `neither kit variable reaches the command: ${out}${err}`);
+    const seen = JSON.parse(field(out, 'home') || 'null');
+    const rel = path.relative(fs.realpathSync(proofBase(homeOf(w))), seen?.HOME || '').split(path.sep);
+    assert.strictEqual(rel.length, 2, `HOME is proof/<six>/home: ${out}${err}`);
+    assert.match(rel[0], /^[^/\\]{6}$/, `HOME is proof/<six>/home: ${out}${err}`);
+    assert.strictEqual(rel[1], 'home', `HOME is proof/<six>/home: ${out}${err}`);
+    assert.strictEqual(seen.USERPROFILE, seen.HOME, 'USERPROFILE is the same folder');
+    assert.strictEqual(seen.homedir, seen.HOME, 'os.homedir() is the same folder');
+    assert.notStrictEqual(seen.HOME, fs.realpathSync(homeOf(w)), 'not the caller\'s');
+    assert.strictEqual(fs.existsSync(seen.raw), false, 'gone after the run');
+    cleanup(w.dir);
+  });
+
+  test('a --live command\'s HOME is the caller\'s', () => {
+    const w = mkWorld();
+    takeSnapshot(w);
+    w.write('src/x.js', 'module.exports = 2;\n');
+    const { out, err } = runScript(w, ['--live', 'src/x.js', '--', 'node', '-e', ENV_SEEN]);
+    const seen = JSON.parse(field(out, 'home') || 'null');
+    assert.strictEqual(seen?.raw, w.env.HOME, `the caller's HOME as it was handed: ${out}${err}`);
+    cleanup(w.dir);
+  });
+
+  test('a run folder whose home cannot be made (a file in its place): exit 2 with could not make a home in <dir>, the command never started', () => {
+    const w = mkWorld();
+    takeSnapshot(w);
+    w.write('src/x.js', 'module.exports = 2;\n');
+    const { code, out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', ENV_SEEN], w.repo, { ...w.env, ...homeBlocked(homeOf(w)) });
+    assert.strictEqual(code, 2, `a stop, got ${code}: ${out}${err}`);
+    const line = lines(err).find((l) => l.startsWith('red-proof: could not make a home in ')) || '';
+    const named = line.slice('red-proof: could not make a home in '.length);
+    assert.strictEqual(line !== '' && fs.realpathSync(path.dirname(named)) === fs.realpathSync(proofBase(homeOf(w))), true, `the line names a run folder under proof/: ${out}${err}`);
+    assert.strictEqual(field(out, 'home'), '', `the command never started: ${out}`);
+    assertNoWorktree(w);
     cleanup(w.dir);
   });
 

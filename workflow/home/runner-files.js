@@ -64,6 +64,7 @@ module.exports = [
   ['workflow/lib/proc-state.js', 'brief/workflow/lib/proc-state.js'],
   ['workflow/lib/regex.js', 'brief/workflow/lib/regex.js'],
   ['workflow/lib/repo.js', 'brief/workflow/lib/repo.js'],
+  ['workflow/lib/dep-names.js', 'brief/workflow/lib/dep-names.js'],
   ['workflow/lib/say.js', 'brief/workflow/lib/say.js'],
   ['workflow/lib/spin.js', 'brief/workflow/lib/spin.js'],
   ['workflow/lib/temp.js', 'brief/workflow/lib/temp.js'],

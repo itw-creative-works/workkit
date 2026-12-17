@@ -2,8 +2,8 @@
 // which call proofVerdict({ steps, cwd, repo, facts }) in hooks/mods/proof-guard.js,
 // one step per issue ({ sub, number, add, remove }) and `facts` the plain facts
 // { root, issueViews, touched, packages, suiteRecord, packageRecord, treeId, pkgTree,
-// roster, run, rootOnly, settingsFaults }: the steps, the issue-view stub, the facts' defaults, the
-// package lookup, the real-facts flip and its session, and the hook's exact texts.
+// roster, run, rootOnly, settingsFaults, notSuite }: the steps, the issue-view stub, the facts' defaults, the
+// package lookup, the real facts, their flip and its session, and the hook's exact texts.
 
 const assert = require('node:assert/strict');
 const {  } = require('../../lib/harness');
@@ -90,6 +90,8 @@ const judge = (steps, { cwd = ROOT, repo = null, ...over } = {}) => mods('proof-
     run: async () => ({ exitCode: 1, stdout: '', stderr: '' }),
     rootOnly: undefined,
     settingsFaults: [],
+    // No package runs the kit's runner, so every test-shaped file is required, as today.
+    notSuite: async () => false,
     ...over,
   },
 });
@@ -102,27 +104,32 @@ const QA = [step('edit', 3, ['status:qa'], ['status:building'])];
 const VIEW = JSON.stringify({ state: 'OPEN', labels: [{ name: 'status:building' }], comments: [{ body: 'Proof: unit: npm test' }], body: '' });
 
 /**
- * proofVerdict on the qa flip in <dir> of <repo> (null: the cwd's), its facts the real proofFacts over the io of a session
- * whose variables are <env>; <answer>(argv) stands in for any run it answers (a run result), the rest run for real.
+ * The real proofFacts in <dir>, over the io of a session whose variables are <env>; <answer>(argv)
+ * stands in for any run it answers (a run result), the issue view answers VIEW, the rest run for real.
  */
-const flip = async (dir, env, answer = () => undefined, repo = null) => {
+const factsIn = (dir, env, answer = () => undefined) => {
   const io = ioIn(env);
   const run = (argv, init) => {
     if (argv[0] === 'gh') return Promise.resolve(runResult({ stdout: VIEW }));
     const stood = answer(argv);
     return stood ? Promise.resolve(stood) : io.run(argv, init);
   };
-  const { proofVerdict, proofFacts } = mods('proof-guard');
-  const facts = await proofFacts(mods('facts').bashFacts({ ...io, run }, env, { cwd: dir }));
-  return proofVerdict({ steps: QA, cwd: dir, repo, facts });
+  return mods('proof-guard').proofFacts(mods('facts').bashFacts({ ...io, run }, env, { cwd: dir }));
 };
 
-/** The session flip reads <dir> in, over a scratch workflow home, and the repo's root as git names it. */
+/** proofVerdict on the qa flip in <dir> of <repo> (null: the cwd's), its facts factsIn's. */
+const flip = async (dir, env, answer = () => undefined, repo = null) => mods('proof-guard').proofVerdict({
+  steps: QA, cwd: dir, repo, facts: await factsIn(dir, env, answer),
+});
+
+/** The session flip reads <dir> in, over a scratch workflow home (where a record is planted), and the repo's root as git names it. */
 const sessionOf = (dir, prefix) => {
-  const { env: homeEnv } = scratchWorkflowHome(prefix);
+  const { workflowHome, env: homeEnv } = scratchWorkflowHome(prefix);
   const env = { ...process.env, ...homeEnv, PATH: joinPath(NODE_DIR, process.env.PATH) };
   const root = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
-  return { dir, env, root };
+  return {
+    dir, env, root, workflowHome,
+  };
 };
 
 const BLOCK = (n, what) => `proof-guard: BLOCKED this command. Issue #${n} carries no comment whose line starts with "Proof:", so it cannot ${what} (docs/project-state.md, "The proof": the proof is a hard gate).\nThe proof is written at the PARK by the agent that built the item, from the layers it actually ran (skills/feature/SKILL.md section 6): comment the Proof: line on the issue first, one entry per layer with the command or the reason that layer was skipped, then run this again. It is never invented at ship time and never written on the owner's behalf.`;
@@ -144,5 +151,5 @@ const passText = (r, what) => {
 
 module.exports = {
   ROOT, TREE, OTHER_TREE, WORLD, OFFLINE, comments, viewer, packagesOf, pkgRecord, suiteRecord, step, judge, denyOf, textOf,
-  QA, VIEW, flip, sessionOf, BLOCK, SKIPPED, QA_BLOCK, DIFF_BLOCK, HASH_BLOCK, ROOT_ONLY, assertBlocks, passText,
+  QA, VIEW, factsIn, flip, sessionOf, BLOCK, SKIPPED, QA_BLOCK, DIFF_BLOCK, HASH_BLOCK, ROOT_ONLY, assertBlocks, passText,
 };

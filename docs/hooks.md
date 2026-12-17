@@ -232,7 +232,11 @@
   - `graphql.js`: the reading of a `gh api graphql` document, over the language's tokens: whether it writes (`mutates`), and how many new issues or pull requests it makes (`creations`, and `createsIn` for any, by `CREATE_FIELDS`), which the `gh` shim's gate and `safety:reach-guard` share.
   - `shell.js`: a shell text's simple commands, each as its words (`commandsIn`), nothing expanded.
     - Quotes, backslashes and backslash-newlines are taken off, a command ends at `&&`, `||`, `;`, `|`, `&`, a parenthesis, `$(`, a backtick or a line's end, and a comment, a here-document's lines and an arithmetic `((...))` command are skipped.
-    - A `$((...))`, and a `$(...)` or a backtick inside double quotes, stays in its word; a `((` whose two parentheses close apart (`((cd x); ls)`) is two subshells.
+    - A `$((...))`, a `${...}`, and a `$(...)` or a backtick inside double quotes, stays in its word; a `((` whose two parentheses close apart (`((cd x); ls)`) is two subshells.
+    - A `$(...)` or a backtick inside one of those words, or inside an arithmetic `((...))` command, still runs: its commands come before the command holding it (`echo "$(git push)"` is `git push`, then `echo`). Inside single quotes it is text.
+    - A substitution ends at the `)` that closes it, never at a case pattern's `)`, a `)` inside `${...}` or one inside a backtick within it.
+    - Past 100 substitutions inside one another (`MAX_NESTING`) the rest of the text is read flat, so the reader never runs out of stack.
+      - There every quote, parenthesis, brace, `$` and operator ends a command, so a program anywhere in that rest still reads as a command's first word, and a guard blocking it still sees it.
     - The words that only open a command (`then`, `!`) and its `NAME=value` assignments are left off, so its first word is its program.
     - The owner-pass hook reads a grant note's commands through it (`grantPasses`, § `safety:owner-pass`), and a plugin beside the kit through the noun's `commandsIn` (§ The hooks module, `$.workkit`).
   - `grant.js`: the passes a blocked command's grant note opens (`grantPasses`, § `safety:owner-pass`), the note told by frame.js's `GRANT`.
@@ -257,6 +261,7 @@
     - It holds the crew record's folder and path (`crewRecordDir`, `crewRecordPath`).
     - It holds the marker write that says its own failure (`writeOrSay`), one owner line naming the hook and the path, which `workflow:batch` and `workflow:crew` write through.
   - `text.js`: the small text rules, `chomp` (the text without its trailing newlines, as a shell's `$(...)` takes a program's output) and `lowered` (ASCII letters lowered, as `LC_ALL=C tr` folds them, which `safety:findings-guard` and every owner-word pattern `wordsIn` matches read through, § Owner words).
+    - Beside them `goneError(message)`: whether a `$.fs` rejection says the path is not there or is no folder, `: ENOENT` or `: ENOTDIR` in its message, the one place the engine puts the cause's code. `entriesIn` in `hooks/engine.js` and the noun's `gone` read it.
     - `wordsOf` is the whitespace word split a batch's name and description, the CHANGELOG lint's word cap, the version stamp's folders and the tower's port list read.
     - `outputCut` is the stderr line of a run failed for output past the cap, which the engine's `run` and `workflow/lib/io.js`'s `run` share.
     - `firstErrLine(stderr, fallback)` is a failed program's cause, its first stderr line trimmed, else the fallback: `ghSaid`, `errLine` (`workflow/lib/say.js`), the reach-guard's node read and the release-taken lookups read it.
@@ -680,7 +685,7 @@
   - The `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) chains never block.
   - Every other handler's `.catch` passes the event on.
 - **`$.workkit`, the kit's noun.** The module's one `engine.create` hook adds `workkit` (`hooks/mods/noun.js`) beside what the steps beneath built, so a plugin beside the kit calls the kit's path and name rules instead of copying them.
-  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null, `stagesCall` a boolean, `commandsIn` word lists), the kit's own export over the same input, with no rule of its own.
+  - Each method is an event, `workkit.<method>`: one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null, `stagesCall` and `gone` a boolean, `commandsIn` word lists), the kit's own export over the same input, with no rule of its own.
     - `tempDir({ env, platform })`: the temp folder the kit keeps per-session files under (`tempDirOf`, § Platforms).
     - `sessionKey({ sessionId })`: a session id as a marker's file name, every character but a letter or a digit as `_` (`sessionKey`).
     - `passPath({ pass, sessionId, env, platform })`: the session's `findings` or `ship` owner pass (`passPath`) in the machine folder, `userDirOf(shellEnvOf(env, platform))`.
@@ -696,6 +701,7 @@
     - `stagesCall({ argv })`: whether the `workkit` call whose arguments are `argv`, the command first, runs the ship's stages program: bare `ship`, or `ship` with a flag first or a stage word (`ship push`, `ship --version 1.2.0`), never `ship items`, `ship plan` or an unknown word.
       - It is `stagesCall` in `hooks/mods/stages.js`, the stage words' one home, which `workflow/ship/stages.js` and `workflow/workkit/command-list.js` require.
     - `commandsIn({ text })`: each simple command of the shell text, its words in order, its program first (`commandsIn` in `hooks/mods/shell.js`, the splitting's one home, its rules in the `shell.js` entry under § Platforms), so a plugin beside the kit reads a Bash call's commands without a splitter of its own.
+    - `gone({ message })`: whether a `$.fs` call's rejection, its message, says the path is not there or is no folder (`goneError` in `hooks/mods/text.js`, the rule `entriesIn` lists a folder by), so a plugin beside the kit reads such a path as holding nothing without matching the engine's text itself.
   - `env` holds the variables the rules read, as the caller read them, each a string or absent: `WORKKIT_USER_DIR`, `HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `LOCALAPPDATA`, for `ghHostsPath` `GH_CONFIG_DIR`, `XDG_CONFIG_HOME` and `APPDATA`, and for `ghRepo` `GH_HOST` and `CLAUDE_CODE_REMOTE`. `platform` is `win32` on Windows, any other string elsewhere.
     - The noun reads no variable and touches no `$`, so it answers the same in every environment.
   - The paths behind it are the kit's own and may change; the noun follows them, since each method only calls the export that names the path or the name.
@@ -1780,7 +1786,7 @@
   - Its two reads are `WORKING_READS` (`UNBORN_READS` with no commit) in `hooks/mods/proof-guard.js`, the reads `workingPaths` in `workflow/lib/snapshot.js` makes for the snapshot, `workkit proof red` and `workkit review covers`.
   - In a repo with no commit yet, the staged list, `git ls-files -z`, stands in for the diff against HEAD.
   - A failed `git diff HEAD` or `git ls-files` read, or one that did not start, denies the flip naming the read.
-- Every test-shaped path (`*.test.*`, `*.spec.*`, `*_test.*`: `isTestName` in `hooks/mods/test-reminder.js`) counts, whatever its extension.
+- Every test-shaped path (`*.test.*`, `*.spec.*`, `*_test.*`: `isTestName` in `hooks/mods/test-reminder.js`) counts, whatever its extension, but one the kit's runner never takes as a suite in a package that runs it (below).
 - A file's package is the nearest folder at or above it, short of the root, whose `package.json` declares a test script.
   - It is found by `testPackageDir` in `hooks/mods/suite.js`.
   - A file in no such folder is the root's, `.`.
@@ -1819,6 +1825,15 @@
   - That sentence is its `workspaces:` stderr lines, in order, as they are (`note` of `treeHash` in `hooks/mods/suite.js`).
 - A file under a `test`, `tests` or `__tests__` folder that is not test-shaped (a helper such as `test/lib/harness.js`, a data file) is never required.
 - Nor is a test file the root owns while the root has no test script, since no `npm test` there can record a run.
+- Nor is a test file the kit's runner never takes as a suite, in a package that runs that runner.
+  - A package runs it when its `package.json` names `workkit-core` in any dependency field (`namesCorePackage` in `workflow/lib/repo.js`, the rule the heal's test-runner check reads too).
+  - The file is not a suite there when the kit's suite rule (`isSuitePath` in `packages/core/test/lib/suite-rule.js`, which `findSuites` walks by) refuses its path from the package's folder, or when a folder between that folder and the file (`packageFolders` there) holds a `package.json`, a nested package the walk never enters.
+    - So a `.ts` test, a `*.spec.js`, and a file under a `.` or `_` folder (`test/_in-app/`) are set aside; the parts above the package's folder never count.
+    - Git's ignore rule is not read, since a named path git ignores still runs.
+  - Each one is set aside before the suite record is read and the packages are grouped, and the notice names it, a block's included: `Not a suite its package's runner takes (the kit's suite rule), so not required: <paths>.`
+    - So the whole root suite's notice counts only the files left, and with none left the flip reads as needing no record.
+  - So the block lists only paths the runner takes, and its `npm test -- <files>` runs as printed. Such a file's proof is the host suite that runs it, or the root `npm test` before the commit.
+  - A package naming no `workkit-core` keeps the rule above: every test-shaped file it owns is required.
 - The committed leg reads the commits since `origin`'s default branch, else since this branch's upstream.
   - With neither, or when HEAD shares no merge base with it, that leg reads nothing.
 - The check's one skip is the committed `proof.rootOnly` declaration above, which names a package rather than skipping the check; no env var turns it off. What a package's `npm test` proves is that package's runner's to define; a layer skipped on purpose is recorded in the `Proof:` line for the reader, naming the layer and the reason, and is never handed to the guard.
@@ -1826,7 +1841,8 @@
 - The tower Board's own move of a card to Complete applies the same gate off the same read, on both of its write paths; the one difference is that a read the board cannot make refuses the move, where this guard lets the call go ahead. Detail: `tower/README.md`.
 - The logic is `proofVerdict({ steps, cwd, repo, facts })` in `hooks/mods/proof-guard.js`.
   - It takes one step `{ sub, number, add, remove }` per issue, and `repo` '' for the cwd's.
-  - `facts` is `{ root, issueViews, touched, unread, packages, suiteRecord, packageRecord, treeId, pkgTree, roster, rootOnly, settingsFaults, slugOf, read, toplevel, baseless }`.
+  - `facts` is `{ root, issueViews, touched, unread, packages, notSuite, suiteRecord, packageRecord, treeId, pkgTree, roster, rootOnly, settingsFaults, slugOf, read, toplevel, baseless }`.
+  - `notSuite(path, root, pkg)` is whether the package runs the kit's runner and that runner never takes the path as a suite (above).
   - The qa facts may be async functions of the repo root.
   - `proofFacts` builds them from the gate's reads (`workflow/lib/io.js`), each gathered only when the qa check asks, once per root.
 
@@ -2341,7 +2357,7 @@
 
 ### `workflow:next`: classic.UserPromptSubmit and classic.Stop
 
-- Names the next step of the pipeline, read from the repo's real state, so the agent copies it and never guesses one. The pipeline is the ship, commit, push, release, deploy, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
+- Names the next step of the pipeline, read from the repo's real state, so the agent puts it to the owner as a decision and never guesses one. The pipeline is the ship, commit, push, release, deploy, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
 - **The one list**: `PIPELINE` in `hooks/mods/stages.js`, beside `STAGES`, one entry per stage in order, each `{ step, has(state), pending(state) }`: `has` whether the repo has the stage at all, `pending` the stage's words with its count, or null.
   - A step not in `STAGES` is a work stage (`build`, `plan`). The ship's `merge` rides push's pull-request path and `publish` rides release.
   - `nextLine` and `nextContext` live in the same file and read only the list, so a stage is added, dropped or reordered with one edit.
@@ -2365,7 +2381,7 @@
   - It reads the state through the ship's own reads, the origin, the folder's plan (`readPlan` in `workflow/batch/lib.js`), the open issues gh lists and, with a list, every work folder's plan, and prints `nextLine` of it.
   - It prints the line, or nothing, and exits 0; a package.json that does not parse is `next: package.json does not parse as JSON` on stderr, exit 1, and any other failure `next: <its message>`, exit 1.
   - The prompt and the stop run the same engine, `WORKKIT_ENGINE_DIR`'s when it is set (`engineDirOf`).
-- **The prompt**: the context entry, `workkit next: <line>.` followed by the nudge, copy-only and planning rules, whose one home is `nextContext` in `hooks/mods/stages.js`. No line, or a run that failed, is no entry.
+- **The prompt**: the context entry, `workkit next: <line>.` followed by the nudge, decision and planning rules, whose one home is `nextContext` in `hooks/mods/stages.js`. No line, or a run that failed, is no entry.
 - **The stop**: at the manager's `classic.Stop`, after the notes, one `$.ui.log` line, the line itself. It is no note: nothing is held for the next prompt, which reads the repo again.
   - A stop already continued (`stopContinued`) prints nothing, as it adds no note.
   - A program that fails prints `workflow:next: the next step was not read (<its last stderr line, or "the program exited <code>">)` instead.

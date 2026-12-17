@@ -87,5 +87,5 @@ const stepsOr = () => {
  */
 export function nextContext(line) {
   if (!line) return null;
-  return `workkit next: ${line}. It is a nudge: the owner's word decides each step, and a step the owner has not asked for is suggested, never started. Name the next step only by copying this line, never a ${stepsOr()} of your own; the stop prints it again, as the repo then stands, under your final reply. A plan step proposes one batch from those open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it; never a batch only to write Specs.`;
+  return `workkit next: ${line}. It is a nudge: the owner's word decides each step, and a step the owner has not asked for is suggested, never started. Put the next step to the owner as one decision at the end of your final reply, in the interview skill's question shape (§ How questions are asked): each choice an owner word for a step this line names (commit, commit and push, ship, its work step), then waiting, never a ${stepsOr()} of your own, and never this line copied as text. The stop prints the line itself, as the repo then stands, under your final reply. A plan step proposes one batch from those open issues, inbox and specced alike, grouped by the work they share on the owner's word and specced inside it; never a batch only to write Specs.`;
 }

@@ -56,7 +56,7 @@ describe('proof-guard: the park reads the records and runs nothing', () => {
   for (const label of ['a root with no test script']) {
     test(`${label}: exit 0, the touched file named as not provable by npm test`, async () => {
       const msg = passText(await flip(['tests/a.test.js'], { packages: packagesOf([], false) }), label);
-      assert.ok(msg.startsWith('proof-guard: no touched test file can be proved by npm test here, so the qa flip needs no test record. Cannot be proved by npm test, since the repo root has no test script, so not required: tests/a.test.js.'), `the file is named as one npm test cannot prove, got: ${msg}`);
+      assert.ok(msg.startsWith('proof-guard: no touched test file is required here, so the qa flip needs no test record. Cannot be proved by npm test, since the repo root has no test script, so not required: tests/a.test.js.'), `the file is named as one npm test cannot prove, got: ${msg}`);
     });
   }
 

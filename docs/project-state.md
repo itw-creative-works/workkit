@@ -290,7 +290,7 @@ flowchart TB
 - **The park.** Build done, tests green, review passed → the work STAYS IN THE WORKING TREE until the owner's word commits it: a "commit" before the pass carries it as code only.
   - `safety:commit-gate` check 7 bounces a commit naming an open issue that is not at `status:complete`.
   - Then the agent flips `building` → `qa` and comments naming what to check and where.
-  - That flip is MECHANICAL: no human moves a status, and the agent never asks in chat whether to ship.
+  - That flip is MECHANICAL: no human moves a status, and the flip asks nothing. The ship's word is asked for only in the next-step decision (`docs/hooks.md` § `workflow:next`).
   - It releases `agent:claimed` in the same edit: the agent is done and the wait is the owner's.
     - A claim left standing is swept as stale after 24 idle hours.
   - The work stays in that tree, and `status:qa` is what says so.
@@ -356,6 +356,10 @@ flowchart TB
     - It runs the root suite in a throwaway copy of the index outside the repo and, on green, records the index's tree.
     - With `CI` set it refuses before the copy, exit 1, since the record is its only product.
     - So held work stays in the folder, and neither the folder nor the index changes.
+    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config (`workflow/README.md`, `lib/proof-dir.js`).
+      - A variable the caller set that names a login or a place (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME`) still reaches it, since the kit names no other tool's variables.
+      - `workkit proof red`'s copy mode runs its command the same way; `--live` keeps the caller's home.
+      - A test that reads the owner's machine sees an empty home there and skips or fails by its own rule; the folder's own `npm test` still runs it against the real home.
     - The commit gate's bounce names it for exactly that state.
     - The ship picks it after staging when the index differs from the disk, untracked files included. So the whole-folder run never starts there.
       - The test: `git diff --quiet` fails, or `git ls-files --others --exclude-standard` prints a file.
@@ -379,6 +383,8 @@ flowchart TB
       - It asks for that package's own tests, run from its folder and narrowed to those files in the path form its runner takes.
       - That run is the test worker's: `agents.md` § File-handoff convention, its handoff table.
     - A touched test file whose package has no test script (the root included) is named as not provable and never required. The other packages are still checked.
+    - In a package that runs the kit's runner (its `package.json` names `workkit-core`), a touched test file that runner never takes as a suite is named and never required, so the block lists only paths its `npm test -- <files>` runs.
+      - Its proof is the host suite that runs it, or the root run before the commit. The rule: [`hooks.md`](hooks.md) § `safety:proof-guard`.
     - A package whose own `npm test` cannot run outside the root battery (one that boots an emulator, say) is declared in `.workkit/settings.json`.
       - The form is `"proof": { "rootOnly": ["<folder>"] }`, with `.` for the root.
       - The park needs no record for it, and the root run before the commit is its proof.
@@ -411,7 +417,7 @@ flowchart TB
   - the commit;
   - the close of each issue against its entry, which releases the label.
   - The flow is commit, push, release, deploy, and "ship" runs every step the repo has, through its last. After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
-    - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent copies its line ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
+    - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent puts it to the owner as one decision ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
   - The owner's "commit", "commit and push" and "push" are the same ship stopped at an earlier stage, `workkit ship commit` or `workkit ship push` (`skills/ship/SKILL.md` § The owner's word is the stage).
     - A "commit" commits the whole tree whatever the qa or complete stage of its items, closing nothing: the `status:complete` items get their `Fixes` lines and every other item rides as code only.
       - An item still at `status:building` holds its root run until it parks (the full-suite hold, § The proof).

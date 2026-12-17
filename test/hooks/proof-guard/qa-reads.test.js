@@ -1,8 +1,8 @@
 // Tests for safety:proof-guard's touched read at the flip to status:qa, through
 // the real facts (proofFacts over the machine's io): a working-diff read git
 // fails, or cannot start, leaves the touched test files unknown, so the flip is
-// denied; a failed ref read changes nothing, and in a repo with no commit yet
-// the staged list stands in for the diff against HEAD.
+// denied; a failed ref read changes nothing, in a repo with no commit yet
+// the staged list stands in for the diff against HEAD, and notSuite reads a package's suite rule.
 
 const path = require('path');
 const fs = require('fs');
@@ -12,7 +12,7 @@ const { describe, test, mkTmp } = require('../../lib/harness');
 const { mkRepo } = require('../../lib/script-shell');
 const { runResult } = require('../../lib/mods-inputs');
 const {
-  flip, sessionOf, QA_BLOCK, DIFF_BLOCK, assertBlocks, passText,
+  factsIn, flip, sessionOf, QA_BLOCK, DIFF_BLOCK, assertBlocks, passText,
 } = require('./helpers');
 
 const PKG = { name: 'fixture', scripts: { test: 'node test/a.test.js' } };
@@ -98,6 +98,18 @@ describe('proof-guard: a flip on the repo gh acts on from the folder', () => {
       assert.strictEqual(ran.status, 0, `git remote ${args.join(' ')}: ${ran.stderr}`);
     }
     assertBlocks(await flip(dir, env, undefined, 'acme/widgets'), ON_ROOT, 'upstream is the folder\'s own repo to gh, so its flip is judged here');
+  });
+});
+
+describe('proof-guard: the notSuite read', () => {
+  test('a package naming workkit-core, a touched _in-app file beside a plain suite: notSuite answers true for the _in-app file, false for the suite', async () => {
+    const files = { 'test/_in-app/a.test.js': "require('../../app.js');\n", 'test/b.test.js': "require('../app.js');\n" };
+    const dir = mkRepo({ scripts: { test: 'workkit test' }, devDependencies: { 'workkit-core': '^1.0.0' } }, files);
+    for (const rel of Object.keys(files)) fs.appendFileSync(path.join(dir, rel), '// touched\n');
+    const { env, root } = sessionOf(dir, 'qa-reads-notsuite-home-');
+    const { notSuite } = await factsIn(dir, env);
+    assert.strictEqual(await notSuite('test/_in-app/a.test.js', root, '.'), true, 'the runner never takes an _in-app path');
+    assert.strictEqual(await notSuite('test/b.test.js', root, '.'), false, 'a plain suite is one the runner takes');
   });
 });
 

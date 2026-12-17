@@ -14,8 +14,8 @@ const path = require('path');
 const { isSemver } = require('./semver');
 const { endOf } = require('../lib/say');
 const { expandWorkspaces, PlanError } = require('../lib/expand-workspaces');
+const { depNamesOf } = require('../lib/dep-names');
 
-const DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 /** How an npm call ended, for a line that names it (`endOf` in lib/say.js). */
 const npmEnd = (res) => `npm ${endOf(res)}`;
 
@@ -35,13 +35,6 @@ const readJson = (file) => {
   }
   return value;
 };
-
-/**
- * The names a parsed package.json depends on, across every DEP_FIELDS field.
- * @param {object} pkg the parsed package.json
- * @returns {string[]} the dependency names, a name in two fields listed twice
- */
-const depNamesOf = (pkg) => DEP_FIELDS.flatMap((field) => Object.keys(pkg[field] || {}));
 
 /** Why a package is not a candidate, or null when it is one. */
 const skipReason = (pkg) => {
@@ -201,5 +194,5 @@ if (require.main === module) {
 }
 
 module.exports = {
-  plan, expandWorkspaces, depNamesOf, readJson, PlanError, rootArg, report, npmEnd, skipReason,
+  plan, expandWorkspaces, readJson, PlanError, rootArg, report, npmEnd, skipReason,
 };

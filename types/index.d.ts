@@ -2,7 +2,8 @@
  * The contract of the `workkit` noun the kit adds to `$` at engine.create
  * (hooks/mods/noun.js): the paths of the kit's session markers, the work folder a
  * work marker names, a work folder's batch plan and session file, the kit's temp folder,
- * the ship pass's `shipped ` prefix, gh's hosts file and the repo a gh call acts on, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
+ * the ship pass's `shipped ` prefix, gh's hosts file and the repo a gh call acts on, a Bash call's commands and whether
+ * an engine fs refusal means a path is not there, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
  * `dependencies` gets this file laid into its `.claude-plugin/types/workkit/`.
  */
 
@@ -42,7 +43,7 @@ export type WorkkitSession = WorkkitPlace & {
 /** An owner pass a reader outside the kit may find. */
 export type WorkkitPass = 'findings' | 'ship';
 
-/** The noun: every method one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null; `stagesCall` a boolean, `commandsIn` word lists). */
+/** The noun: every method one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null; `stagesCall` and `gone` a boolean, `commandsIn` word lists). */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
   tempDir: (input: WorkkitPlace) => Promise<string>;
@@ -80,8 +81,14 @@ export type Workkit = {
    * Each simple command of the shell text `text`, its words in order, split as a POSIX shell splits it and nothing
    * expanded: a here-document's lines, a comment and an arithmetic `((...))` command skipped, and the words that only
    * open a command (`then`, `!`) and its leading `NAME=value` assignments left off, so each first word is its program.
+   * A substitution inside double quotes or arithmetic is read too, its commands before the command holding it.
    */
   commandsIn: (input: { text: string }) => Promise<string[][]>;
+  /**
+   * Whether a `$.fs` call's rejection, its `message`, says the path is not there or is no folder (ENOENT or ENOTDIR),
+   * the engine carrying the cause's code in the message alone, so a reader takes such a path as holding nothing.
+   */
+  gone: (input: { message: string }) => Promise<boolean>;
 };
 
 declare module 'claude-code' {

@@ -12,7 +12,8 @@ const {
   describe, test, run, pidIn, mkTmp, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
-  IS_WINDOWS, NODE_DIR, SYSTEM_PATH, joinPath, which, stubToolJs, handOverJs, basePathWithout, skipWithoutCaughtSignal, skipWithoutModes,
+  IS_WINDOWS, NODE_DIR, SYSTEM_PATH, RUN_JS, jsPath, joinPath, which, stubToolJs, handOverJs, basePathWithout, skipWithoutCaughtSignal, skipWithoutModes,
+  skipWithoutFileLink,
 } = require('../lib/platform');
 const { followingRemoval } = require('../lib/link-follow');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
@@ -27,7 +28,7 @@ const {
 const { runCli } = require('./workkit-cli/helpers');
 const { gateOn } = require('../lib/real-gate');
 const {
-  homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun,
+  homeOf, cacheBase, proofBase, runFolders, unlockRuns, plantRun, homeBlocked,
 } = require('../lib/workflow-home');
 const {
   CHECK_MINUTES, skipOnWindows, checkSettings, reap, realOf,
@@ -37,6 +38,7 @@ const { workkitStart } = require('../lib/supervise-world');
 const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 const CLI = path.join(__dirname, '..', '..', 'workflow', 'workkit.js');
+const KIT_PLATFORM = path.join(__dirname, '..', '..', 'workflow', 'lib', 'platform.js');
 
 // The fixture's suite: every file under test/ required in turn, so an untracked
 // test file is part of the run the way a real suite's discovery makes it.
@@ -309,35 +311,6 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       cleanup(w.dir);
     });
 
-    // A fixture test writing, to the file WORKKIT_CASE_PROVE_SEEN names, the Claude home it was handed: as given, real, and its entries.
-    const CLAUDE_HOME_SEEN = [
-      "const fs = require('fs');",
-      "const home = process.env.WORKKIT_CLAUDE_HOME || '';",
-      "const dir = home !== '' && fs.existsSync(home) && fs.statSync(home).isDirectory();",
-      'fs.writeFileSync(process.env.WORKKIT_CASE_PROVE_SEEN, JSON.stringify({ home, real: dir ? fs.realpathSync(home) : null, entries: dir ? fs.readdirSync(home) : null }));',
-      '',
-    ].join('\n');
-
-    test('the suite runs with an empty WORKKIT_CLAUDE_HOME of its own in the run folder, never the caller\'s, gone after', () => {
-      const w = mkWorld({ 'test/claude-home.test.js': CLAUDE_HOME_SEEN });
-      const seen = path.join(w.dir, 'seen.json');
-      const caller = path.join(w.dir, 'caller-claude');
-      fs.mkdirSync(caller);
-      stagePassing(w);
-      const res = prove(w, { WORKKIT_CASE_PROVE_SEEN: seen, WORKKIT_CLAUDE_HOME: caller });
-      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
-      const report = JSON.parse(fs.readFileSync(seen, 'utf8'));
-      assert.deepStrictEqual(report.entries, [], `an existing empty folder, got: ${JSON.stringify(report)}`);
-      const parts = path.relative(cacheBase(fs.realpathSync(homeOf(w))), report.real).split(path.sep);
-      assert.strictEqual(parts.length, 3, `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
-      assert.strictEqual(parts[0], 'proof', `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
-      assert.match(parts[1], /^[^/\\]{6}$/, `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
-      assert.notStrictEqual(parts[2], 'copy', `a folder of its own in proof/<id>/, beside the copy, got: ${parts.join('/')}`);
-      assert.notStrictEqual(report.real, fs.realpathSync(caller), 'not the caller\'s');
-      assert.strictEqual(fs.existsSync(report.home), false, 'gone after the run');
-      cleanup(w.dir);
-    });
-
     test('a run folder under proof/ changed over a day ago is removed by the next run, one changed within the day is left', () => {
       const w = mkWorld();
       plantRun(homeOf(w), 'stale1', 2);
@@ -397,6 +370,144 @@ describe('workkit prove', { skip: skipWithoutWrapper() }, () => {
       assert.strictEqual(res.code, 1, `exit 1, got: ${res.said}`);
       const line = res.said.split('\n').find((l) => l.startsWith('prove: could not make a run folder under ')) || '';
       assert.ok(line.endsWith('.cache/workkit/proof'), `the line names the folder, got: ${res.said}`);
+      assert.strictEqual(recorded(w), undefined, 'nothing recorded');
+      cleanup(w.dir);
+    });
+  });
+
+  describe('workkit prove: the run\'s own home', () => {
+    /**
+     * A world whose suite runs <body> with `real(p)` (p's real path, null when absent) and
+     * `git(args, cwd)` in scope, then writes its `seen` to WORKKIT_CASE_PROVE_SEEN; passing work staged.
+     */
+    const homeWorld = (body) => {
+      const w = mkWorld({
+        'test/home.test.js': [
+          "const fs = require('fs'), os = require('os'), path = require('path');",
+          'const real = (p) => (p && fs.existsSync(p) ? fs.realpathSync(p) : null);',
+          `const git = (args, cwd) => require(${jsPath(RUN_JS)}).spawnSync('git', args, { cwd, encoding: 'utf8' });`,
+          ...body,
+          'fs.writeFileSync(process.env.WORKKIT_CASE_PROVE_SEEN, JSON.stringify(seen));',
+          '',
+        ].join('\n'),
+      });
+      stagePassing(w);
+      const file = path.join(w.dir, 'seen.json');
+      return { w, env: { WORKKIT_CASE_PROVE_SEEN: file }, seen: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+    };
+
+    /** That <p> is `proof/<six>/home/<rest>` under the world's cache folder, by its real path. */
+    const assertInRunHome = (w, p, rest, label) => {
+      const parts = path.relative(cacheBase(fs.realpathSync(homeOf(w))), p || '').split(path.sep);
+      const shown = `${label}: proof/<six>/home${rest.map((r) => `/${r}`).join('')} under the caller's cache, got: ${p}`;
+      assert.deepStrictEqual([parts[0], ...parts.slice(2)], ['proof', 'home', ...rest], shown);
+      assert.match(parts[1], /^[^/\\]{6}$/, shown);
+    };
+
+    test('HOME, USERPROFILE and os.homedir() in the suite are one folder proof/<six>/home under the caller\'s cache, never the caller\'s home, gone after', () => {
+      const { w, env, seen } = homeWorld([
+        'const seen = { raw: process.env.HOME, HOME: real(process.env.HOME), USERPROFILE: real(process.env.USERPROFILE), homedir: real(os.homedir()) };',
+      ]);
+      const res = prove(w, env);
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      const s = seen();
+      assertInRunHome(w, s.HOME, [], 'HOME');
+      assert.strictEqual(s.USERPROFILE, s.HOME, 'USERPROFILE is the same folder');
+      assert.strictEqual(s.homedir, s.HOME, 'os.homedir() is the same folder');
+      assert.notStrictEqual(s.HOME, fs.realpathSync(homeOf(w)), 'not the caller\'s home');
+      assert.strictEqual(fs.existsSync(s.raw), false, 'gone after the run');
+      cleanup(w.dir);
+    });
+
+    test('a suite writing <os.homedir()>/.x/list.json: the file lands in the run\'s home, the caller\'s home holds no .x', () => {
+      const { w, env, seen } = homeWorld([
+        "const file = path.join(os.homedir(), '.x', 'list.json');",
+        'fs.mkdirSync(path.dirname(file), { recursive: true });',
+        "fs.writeFileSync(file, '[]\\n');",
+        'const seen = { file: real(file) };',
+      ]);
+      const res = prove(w, env);
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      assertInRunHome(w, seen().file, ['.x', 'list.json'], 'the written file');
+      assert.strictEqual(fs.existsSync(path.join(homeOf(w), '.x')), false, 'the caller\'s home holds no .x');
+      cleanup(w.dir);
+    });
+
+    test('a caller with WORKKIT_USER_DIR and WORKKIT_CLAUDE_HOME set: neither reaches the suite, whose claudeHome() is <run home>/.claude', () => {
+      const { w, env, seen } = homeWorld([
+        `const claude = require(${jsPath(KIT_PLATFORM)}).claudeHome();`,
+        "const seen = { vars: ['WORKKIT_USER_DIR', 'WORKKIT_CLAUDE_HOME'].filter((k) => k in process.env), name: path.basename(claude), parent: real(path.dirname(claude)), home: real(os.homedir()) };",
+      ]);
+      const callerClaude = path.join(homeOf(w), 'caller-claude');
+      fs.mkdirSync(callerClaude);
+      const res = prove(w, { ...env, WORKKIT_USER_DIR: w.workflowHome, WORKKIT_CLAUDE_HOME: callerClaude });
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      const s = seen();
+      assert.deepStrictEqual(s.vars, [], 'neither kit variable is in the suite\'s env');
+      assertInRunHome(w, s.parent, [], 'claudeHome()\'s folder');
+      assert.strictEqual(s.name, '.claude', `claudeHome() is <run home>/.claude, got: ${s.parent}/${s.name}`);
+      assert.strictEqual(s.parent, s.home, 'claudeHome() sits in the suite\'s own home');
+      cleanup(w.dir);
+    });
+
+    test('a caller .gitconfig that links to a file elsewhere: git config --global answers its user.email, and a global write leaves the linked file byte for byte', {
+      skip: skipWithoutFileLink(),
+    }, () => {
+      const { w, env, seen } = homeWorld([
+        "const email = git(['config', '--global', 'user.email']).stdout.trim();",
+        "const set = git(['config', '--global', 'x.y', 'z']).status;",
+        "const seen = { email, set, after: git(['config', '--global', 'x.y']).stdout.trim() };",
+      ]);
+      const target = path.join(w.dir, 'elsewhere', 'gitconfig');
+      fs.mkdirSync(path.dirname(target));
+      fs.writeFileSync(target, '[user]\n\temail = owner@example.com\n');
+      fs.symlinkSync(target, path.join(homeOf(w), '.gitconfig'), 'file');
+      const before = fs.readFileSync(target);
+      const res = prove(w, env);
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      const s = seen();
+      assert.strictEqual(s.email, 'owner@example.com', 'the caller\'s user.email');
+      assert.deepStrictEqual([s.set, s.after], [0, 'z'], 'the global write took, in the run\'s own copy');
+      assert.ok(fs.readFileSync(target).equals(before), 'the linked file is byte for byte as it was');
+      cleanup(w.dir);
+    });
+
+    test('a caller with XDG_CONFIG_HOME holding git/config and no .gitconfig: a global write in the run takes, and leaves the XDG file byte for byte', () => {
+      const { w, env, seen } = homeWorld([
+        "const seen = { set: git(['config', '--global', 'x.y', 'z']).status };",
+      ]);
+      const xdg = path.join(w.dir, 'xdg');
+      fs.mkdirSync(path.join(xdg, 'git'), { recursive: true });
+      fs.writeFileSync(path.join(xdg, 'git', 'config'), '[user]\n\temail = owner@example.com\n');
+      const before = fs.readFileSync(path.join(xdg, 'git', 'config'));
+      const res = prove(w, { ...env, XDG_CONFIG_HOME: xdg });
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      assert.strictEqual(seen().set, 0, 'the global write took');
+      assert.ok(fs.readFileSync(path.join(xdg, 'git', 'config')).equals(before), 'the XDG file is byte for byte as it was');
+      cleanup(w.dir);
+    });
+
+    test('a caller .config/git/ignore naming held.txt, XDG_CONFIG_HOME unset: git check-ignore held.txt in the copy exits 0', () => {
+      const { w, env, seen } = homeWorld([
+        "const seen = { ignored: git(['check-ignore', 'held.txt'], path.join(__dirname, '..')).status };",
+      ]);
+      fs.mkdirSync(path.join(homeOf(w), '.config', 'git'), { recursive: true });
+      fs.writeFileSync(path.join(homeOf(w), '.config', 'git', 'ignore'), 'held.txt\n');
+      const res = prove(w, env);
+      assert.strictEqual(res.code, 0, `green, got: ${res.said}`);
+      assert.strictEqual(seen().ignored, 0, 'held.txt is ignored in the copy');
+      cleanup(w.dir);
+    });
+
+    test('a run folder whose home cannot be made (a file in its place): prove stops with could not make a home in <dir>, the suite never started, no record', () => {
+      const { w, seen, env } = seeingWorld();
+      stagePassing(w);
+      const res = prove(w, { ...env, ...homeBlocked(homeOf(w)) });
+      assert.notStrictEqual(res.code, 0, `a stop, got: ${res.said}`);
+      const line = res.said.split('\n').find((l) => l.startsWith('prove: could not make a home in ')) || '';
+      const named = line.slice('prove: could not make a home in '.length);
+      assert.strictEqual(line !== '' && realOf(path.dirname(named)) === realOf(proofBase(homeOf(w))), true, `the line names a run folder under proof/, got: ${res.said}`);
+      assert.strictEqual(fs.existsSync(seen), false, 'the suite never started');
       assert.strictEqual(recorded(w), undefined, 'nothing recorded');
       cleanup(w.dir);
     });

@@ -17,7 +17,9 @@ const { isCoreFile } = require('../lib/repo');
 const {
   signalCode, exitOf, startFailed, notRunnable, END_SIGNALS,
 } = require('../lib/detach');
-const { proofBase, proofDir, proofClaudeHome } = require('../lib/proof-dir');
+const {
+  proofBase, proofDir, proofHome, proofEnv,
+} = require('../lib/proof-dir');
 const { workingPaths } = require('../lib/snapshot');
 const { removeRun } = require('../lib/tree-copy');
 const { present } = require('../lib/read');
@@ -283,14 +285,14 @@ const judge = async (job, place, { cmd, paths }) => {
   }
   // The kit's runner adds one line of counts per run to this file.
   const file = `${job.tmp}/summary`;
-  const env = { ...process.env, WORKKIT_TEST_SUMMARY: spelled(file) };
+  let env = { ...process.env, WORKKIT_TEST_SUMMARY: spelled(file) };
   if (!job.live) {
-    // The copy's command gets its own empty Claude home (why: proofClaudeHome).
-    const claudeHome = proofClaudeHome(job.tmp);
-    if (claudeHome === null) fail(`could not make a Claude home in ${spelled(job.tmp)}`);
-    env.WORKKIT_CLAUDE_HOME = claudeHome;
+    // The copy's command gets a home of its own (why: proofHome).
+    const home = proofHome(job.tmp);
+    if (home === null) fail(`could not make a home in ${spelled(job.tmp)}`);
+    env = proofEnv(env, home);
     // An npm in the copy runs its script with plain sh, as in `workkit prove`, so it
-    // needs no wrapper behind that Claude home and writes no record of its own. No sh
+    // needs no wrapper behind that home and writes no record of its own. No sh
     // on PATH leaves the caller's value: the command may not be npm at all.
     const sh = onPath('sh');
     if (sh !== null) env.npm_config_script_shell = sh;

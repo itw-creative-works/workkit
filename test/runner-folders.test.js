@@ -1,12 +1,14 @@
 // Tests for a folder as a suite path in the kit's runner (packages/core/test/run.js):
 // after `--` it names every suite under it by the bare run's rule, and a path git
-// ignores runs when it is named, while a bare run still skips it.
+// ignores runs when it is named, while a bare run still skips it; and the suite rule
+// safety:proof-guard reads (suite-rule.js) takes exactly the suites the walk finds.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test } = require('./lib/harness');
+const { describe, test, findSuites } = require('./lib/harness');
 const { skipWithoutFileLink } = require('./lib/platform');
+const { relSlashed } = require('../workflow/lib/platform');
 const { linesOf, headingsOf } = require('./lib/run-lists');
 const { TOTALS } = require('./lib/core-repo');
 const { SUITE, stamped, mkWorld } = require('./lib/runner-world');
@@ -106,6 +108,34 @@ describe('run.js: a folder after --', () => {
     const all = here.run(['.']);
     assert.strictEqual(all.code, 0, `.: exit 0, got: ${all.output}`);
     assert.strictEqual(counted(all.output, 3, 3), true, `.: all three ran, got: ${all.output}`);
+  });
+});
+
+describe('suite-rule.js: the rule the walk and safety:proof-guard share', () => {
+  test('over suites, _x/, .hid/, node_modules/, a .ts test and a nested package, isSuitePath with the packageFolders read takes exactly what findSuites finds', () => {
+    const w = mkWorld();
+    w.write({
+      ...HOOKS,
+      'test/b.test.mjs': NEVER,
+      'test/c.test.cjs': NEVER,
+      'test/helpers.js': 'module.exports = {};\n',
+      'test/_x/d.test.js': NEVER,
+      'test/.hid/e.test.js': NEVER,
+      'node_modules/f.test.js': NEVER,
+      'test/node_modules/g.test.js': NEVER,
+      'test/h.test.ts': NEVER,
+      'test/pkg/package.json': { name: 'pkg', private: true },
+      'test/pkg/i.test.js': NEVER,
+    });
+    const { isSuitePath, packageFolders } = require('../packages/core/test/lib/suite-rule');
+    const files = fs.readdirSync(w.root, { recursive: true }).map((rel) => path.join(w.root, rel))
+      .filter((file) => fs.statSync(file).isFile()).map((file) => relSlashed(w.root, file));
+    // The guard's form: the rule, then a package.json read in each of packageFolders.
+    const nested = (rel) => packageFolders(rel).some((folder) => fs.existsSync(path.join(w.root, folder, 'package.json')));
+    const taken = files.filter((rel) => isSuitePath(rel) && !nested(rel)).sort();
+    const found = findSuites(w.root).map((file) => relSlashed(w.root, file)).sort();
+    assert.deepStrictEqual(found, ['test/b.test.mjs', 'test/c.test.cjs', 'test/hooks/x.test.js', 'test/hooks/y.test.js', 'test/other.test.js'], 'the walk finds the five suites');
+    assert.deepStrictEqual(taken, found, 'the rule takes what the walk finds, no more and no less');
   });
 });
 

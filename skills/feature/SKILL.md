@@ -131,7 +131,7 @@ gh issue edit <N> --remove-label status:building,agent:claimed --add-label statu
 - On an issue whose repo is not the session's own, the two are `workkit issue comment <owner/name> <N>`, the comment on stdin as a quoted here-doc, then `workkit issue edit <owner/name> <N> --remove-label status:building,agent:claimed --add-label status:qa` (spec § Labels).
 
 - `agent:claimed` comes off with the flip: the claim ends, the agent is done and the wait is the owner's. The work stays in that tree, and `status:qa` says so.
-- Do not ship, and do not ask in chat whether to ship. The owner's word runs [workkit:ship](../ship/SKILL.md), and asking for it asks them to approve their own gate (spec § Labels).
+- Do not ship: the owner's word runs [workkit:ship](../ship/SKILL.md) (spec § Labels). The reply asks for that word only in the next-step decision (`docs/hooks.md` § `workflow:next`).
 - A failed check comes back here: fix it in place and re-comment; the label does not move.
 - A batch parks together: every issue goes to `status:qa` with its own comment once the batch's one panel and its fix round are done (`docs/agents.md` § Batches).
   - The batch is a plan batch at `building`, the first of them the one every prompt's ``**[<work> • Batch N/M • <name> • `<status>`]**`` line names, each one `workkit batch show` prints with its status.

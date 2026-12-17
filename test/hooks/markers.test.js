@@ -526,6 +526,11 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       ['commandsIn', { text: 'cat <<EOF\ngit push\nEOF' }, [['cat']]],
       ['commandsIn', { text: '' }, []],
     ],
+    gone: [
+      ['gone', { message: 'workkit: $.fs.list(/w/x) failed: ENOENT' }, true],
+      ['gone', { message: 'workkit: $.fs.list(/w/x) failed: ENOTDIR' }, true],
+      ['gone', { message: 'workkit: $.fs.list(/w/x) failed: EACCES' }, false],
+    ],
   };
 
   const answers = async (rows) => {
@@ -560,6 +565,8 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('commandsIn is a shell text\'s simple commands, each as its words: a backtick ends one, a here-document\'s lines are none', () => answers(ROWS.commandsIn));
 
+  test('gone is whether an engine fs refusal means the path is not there or is no folder: ENOENT or ENOTDIR', () => answers(ROWS.gone));
+
   test('every row above: the noun answers what the export it calls answers over the same input', async () => {
     const machineDir = (env, platform) => mods('log').userDirOf(markers().shellEnvOf(env, platform));
     const exportOf = {
@@ -577,13 +584,14 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       ghHostsPath: ({ env, platform }) => mods('optin').ghHostsPath(env, platform),
       stagesCall: ({ argv }) => mods('stages').stagesCall(argv),
       commandsIn: ({ text }) => mods('shell').commandsIn(text),
+      gone: ({ message }) => mods('text').goneError(message),
     };
     for (const [method, arg] of Object.values(ROWS).flat()) {
       assert.deepStrictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
     }
   });
 
-  test('the noun holds these twelve methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['commandsIn', 'ghHostsPath', 'ghRepo', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir', 'workFolderOf', 'workMarkerPath']);
+  test('the noun holds these thirteen methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), ['commandsIn', 'ghHostsPath', 'ghRepo', 'gone', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir', 'workFolderOf', 'workMarkerPath']);
   });
 });

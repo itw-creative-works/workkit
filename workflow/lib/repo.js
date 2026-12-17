@@ -3,7 +3,7 @@
  * slug, the repo gh acts on from it, whether it is a checkout of the kit itself
  * (and the file that tells), whether its package.json takes the kit's test runner,
  * and whether a file is that runner's own.
- * Usage: const { repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage, isCoreFile } = require('../lib/repo');
+ * Usage: const { repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, namesCorePackage, hasCorePackage, isCoreFile } = require('../lib/repo');
  */
 
 const path = require('path');
@@ -11,6 +11,7 @@ const { gitIn, repoRoot } = require('./git');
 const { isFile } = require('./lock');
 const { readJsonOrNull, readOrNull } = require('./read');
 const { isCloud } = require('./cloud');
+const { depNamesOf } = require('./dep-names');
 const { slugFromRemote, ghDefaultRepo, ghHostsOf } = require('../slug');
 
 // The file only the kit's own tree holds, its command, by its path from the
@@ -80,19 +81,25 @@ const isKitCheckout = (dir) => {
 };
 
 /**
- * Whether `<dir>/package.json` names workkit-core, the kit's test runner, in
- * its devDependencies; an absent or null devDependencies is none.
+ * Whether a parsed package.json names workkit-core, the kit's test runner, in
+ * any dependency field (depNamesOf of lib/dep-names.js); a value that is not an
+ * object names none.
+ * @param {*} pkg the parsed package.json
+ * @returns {boolean}
+ */
+const namesCorePackage = (pkg) => {
+  // At the call, not at load: this file must load with no hooks/ beside it.
+  const { isPlain } = require('../../hooks/mods/settings.js');
+  return isPlain(pkg) && depNamesOf(pkg).includes(CORE_PACKAGE);
+};
+
+/**
+ * Whether `<dir>/package.json` names workkit-core in any dependency field
+ * (namesCorePackage).
  * @param {string} [dir] the cwd by default
  * @returns {boolean}
  */
-const hasCorePackage = (dir = '.') => {
-  // At the call, not at load: this file must load with no hooks/ beside it.
-  const { isPlain } = require('../../hooks/mods/settings.js');
-  const pkg = readJsonOrNull(path.join(dir, 'package.json'));
-  if (!isPlain(pkg)) return false;
-  const dev = pkg.devDependencies ?? {};
-  return isPlain(dev) && Object.hasOwn(dev, CORE_PACKAGE);
-};
+const hasCorePackage = (dir = '.') => namesCorePackage(readJsonOrNull(path.join(dir, 'package.json')));
 
 /**
  * Whether `file` is one of workkit-core's own, the kit's test runner and its
@@ -110,5 +117,5 @@ const isCoreFile = (file) => {
 };
 
 module.exports = {
-  repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, hasCorePackage, isCoreFile,
+  repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, namesCorePackage, hasCorePackage, isCoreFile,
 };

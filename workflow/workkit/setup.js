@@ -14,7 +14,7 @@ const { isFile } = require('../lib/lock');
 const { repoRoot } = require('../lib/git');
 const { gitHooksInstalled } = require('../lib/participation');
 const {
-  nodeRun, homeEnv, homeRun, homeMissing, flagged,
+  nodeRun, homeVerbEnv, homeRun, homeMissing, flagged,
 } = require('./kit');
 const { machineLinks } = require('./links');
 const { installCron } = require('./schedule');
@@ -96,7 +96,7 @@ const gitHooksLine = async (kit, state, heal) => {
   if (root === null) return 0;
   let folder = gitHooksInstalled(root);
   if (folder === null && heal === 'heal') {
-    await nodeRun(kit, kit.files.standards, ['--git-hooks', root], { env: homeEnv(kit) });
+    await nodeRun(kit, kit.files.standards, ['--git-hooks', root], { env: homeVerbEnv(kit) });
     folder = gitHooksInstalled(root);
   }
   if (folder !== null) {

@@ -71,6 +71,13 @@ describe('next: the prompt\'s context entry', () => {
     assert.ok(entry.includes('never a commit, push, release, deploy, build or plan of your own'), `every step in order, got: ${entry}`);
   });
 
+  test('nextContext of a line: the step is put to the owner as a decision, never copied', () => {
+    const entry = mods('stages').nextContext(LINE);
+    assert.ok(entry.includes('Put the next step to the owner as one decision'), `the decision, got: ${entry}`);
+    assert.ok(entry.includes('§ How questions are asked'), `the question shape, got: ${entry}`);
+    assert.ok(!/copying this line/.test(entry), `no copy instruction, got: ${entry}`);
+  });
+
   test('nextContext of no line: no entry', () => {
     assert.strictEqual(mods('stages').nextContext(null), null);
   });
