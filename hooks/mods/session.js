@@ -12,7 +12,7 @@ import {
 } from './settings.js';
 import { chomp, contentLineCount } from './text.js';
 import {
-  NONE_OWNER_LINE, folderLine, holdsOwnerLine, sessionFileOf, workLabel,
+  FOLDER_FIX, NONE_OWNER_LINE, folderLine, holdsOwnerLine, sessionFileOf, workLabel,
 } from './work.js';
 import { workFoldersAt } from './work-hook.js';
 
@@ -88,7 +88,7 @@ export function noFolderBlock({ folders, takenBy }) {
   const listed = folders.length > 0 ? ["The repo's work folders:", ...folders.map((entry) => `- ${folderLine(entry, null)}`)] : ['The repo has no work folder yet.'];
   return [
     'WORK FOLDER: this chat holds no work folder yet.', ...taken, ...listed,
-    'Manager: at the first edit or new issue, run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds.',
+    `Manager: at the first edit or new issue, ${FOLDER_FIX}.`,
   ].join('\n');
 }
 

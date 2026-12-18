@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Fixed
+
+- [#677](../../issues/677) - `workkit ship` from a chat holding no work folder is no longer refused when its branch already has a pull request open, since the merge opens none.
+
 ## [0.124.0] - 2026-12-17
 
 ### Added

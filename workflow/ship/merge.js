@@ -3,7 +3,7 @@
 // its merge as a merge commit carrying the work subject and the `Fixes` lines,
 // then the clone moved onto the merge. `gh` is called by name, so in a cloud
 // session the shim serves each `pr` call over REST (workflow/identity/rest-pr.js).
-// Usage: const { defaultBranch, landed, workLines, openPr, mergePr, followMerge } = require('./merge');
+// Usage: const { defaultBranch, landed, workLines, prOf, openPr, mergePr, followMerge } = require('./merge');
 
 const { gitIn, gitLine, githubRepo } = require('../lib/git');
 const { endOf } = require('../lib/say');
@@ -54,21 +54,28 @@ const workLines = (root, base) => {
 };
 
 /**
- * The open pull request whose head is <branch>, opened from it when none is.
+ * The open pull request whose head is <branch>: `{pr}`, `{}` for none, or `{said}` when gh could not tell.
+ * @param {string} root - the repo root
+ * @param {string} branch - the head
+ * @returns {{pr?: {number: string, url: string}, said?: string}}
+ */
+const prOf = (root, branch) => {
+  const res = runGh(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url', '--limit', '1'], { cwd: root });
+  if (!res.ok) return { said: `gh pr list --head ${branch} failed: ${ghSaid(res)}` };
+  const list = parseJson(res.stdout);
+  if (!Array.isArray(list)) return { said: `gh pr list --head ${branch} answered no PR list` };
+  return isPlain(list[0]) ? { pr: { number: String(list[0].number), url: String(list[0].url) } } : {};
+};
+
+/**
+ * The open pull request whose head is <branch> (prOf), opened from it when none is.
  * @param {string} root - the repo root
  * @param {{branch: string, base: string, subject: string, body: string}} pr - the head, base, title and body
  * @param {function(string): void} say - the ship's line
  * @returns {{number: string, url: string}|null} null with why said
  */
 const openPr = (root, { branch, base, subject, body }, say) => {
-  const find = () => {
-    const res = runGh(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number,url', '--limit', '1'], { cwd: root });
-    if (!res.ok) return { said: `gh pr list --head ${branch} failed: ${ghSaid(res)}` };
-    const list = parseJson(res.stdout);
-    if (!Array.isArray(list)) return { said: `gh pr list --head ${branch} answered no PR list` };
-    return isPlain(list[0]) ? { pr: { number: String(list[0].number), url: String(list[0].url) } } : {};
-  };
-  const found = find();
+  const found = prOf(root, branch);
   if (found.pr || found.said) {
     if (found.said) say(found.said);
     else say(`PR #${found.pr.number} is open for ${branch}: ${found.pr.url}`);
@@ -79,7 +86,7 @@ const openPr = (root, { branch, base, subject, body }, say) => {
     say(`gh pr create failed: ${ghSaid(made)}, so no PR was opened for ${branch}`);
     return null;
   }
-  const opened = find();
+  const opened = prOf(root, branch);
   if (!opened.pr) {
     say(opened.said ?? `gh pr create answered, but no open PR for ${branch} was found`);
     return null;
@@ -133,5 +140,5 @@ const followMerge = (root, base, cloud, say) => {
 };
 
 module.exports = {
-  defaultBranch, landed, workLines, openPr, mergePr, followMerge,
+  defaultBranch, landed, workLines, prOf, openPr, mergePr, followMerge,
 };

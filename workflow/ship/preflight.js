@@ -1,5 +1,5 @@
 // workflow/ship/preflight.js: the ship's checks before any write and before the long root test: safety:work-guard's
-// hold on the pull request a merge opens (lib/work-gate.js), commit-msg's message rulings, the proof the commit takes
+// hold on the pull request a merge opens (workRefusal; none when the branch has one open), commit-msg's message rulings, the proof the commit takes
 // (the index equal to the disk, else `workkit prove`), the release commit's dry run and commit-msg's rulings on its
 // message (release-taken among them), the caller check, and the owner's word for each stage still to write
 // (stageCovered: the session's ship pass, or `agent:ok` on every issue the message's `Fixes` lines name, the read
@@ -11,12 +11,14 @@ const { releaseFiles, treeVersion, bumpVersion } = require('./release');
 const { releaseMessage } = require('./release-commits');
 const { callerLine } = require('./releases');
 const { scopeWhole, scopeFiles } = require('./commit');
+const { prOf } = require('./merge');
 const { COVERED_BY } = require('./stages');
 const { judged, messageRulings } = require('../githooks/judge');
 const { today } = require('../lib/day');
+const { currentBranch } = require('../lib/git');
+const { workRefusal } = require('../lib/work-gate');
 const { ioIn } = require('../lib/io');
 const { writeErr } = require('../lib/say');
-const { workRefusal } = require('../lib/work-gate');
 const { ghIssues, issueReadFailed } = require('../public/lib');
 const { bashFacts } = require('../../hooks/mods/facts.js');
 const { heldPass } = require('../../hooks/mods/markers.js');
@@ -112,8 +114,11 @@ const preflight = async (root, inputs, plan, say) => {
   const g = bashFacts(ioIn(process.env), process.env, { cwd: root });
   // Outside a Claude session a person at a terminal ran the ship, and git's hooks judge nothing.
   const judges = judged(root);
-  const refused = plan.words.includes('merge') ? await workRefusal(root, 'pr') : null;
-  if (refused) {
+  // A pull request already open is the one the merge takes (prOf), so only one it would open is held.
+  const refused = plan.words.includes('merge') ? await workRefusal(root, 'pr', g) : null;
+  const open = refused ? prOf(root, inputs.branch ?? currentBranch(root)) : {};
+  if (open.said) say(open.said);
+  if (refused && !open.pr) {
     writeErr(`${refused}\n`);
     say('the pull request the merge opens is refused, so nothing was written');
     return 1;

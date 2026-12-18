@@ -140,7 +140,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     const r = await callThen(mkWorld(), 'mkdir .workkit/scratch', { session: 'sessB' });
     assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
     assert.ok(r.notice.includes('.workkit/scratch to the work folder this chat takes first'), `its home is the folder taken first, got: ${r.notice}`);
-    assert.ok(r.notice.includes('this chat holds no work folder; run workkit work show, then take a released one that fits (workkit work take <work>) or start one (workkit work new <work>), and say which in one line'), `and how to take one, got: ${r.notice}`);
+    assert.ok(r.notice.includes('this chat holds no work folder; run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds'), `and how to take one, got: ${r.notice}`);
   });
 
   test('a repo whose logs.dir is .workkit/runs: a call that makes .workkit/runs/ earns no note', async () => {

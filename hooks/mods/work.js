@@ -24,8 +24,11 @@ export const KEEP_MS = 3600000;
 // The files the file browsers leave in a folder, which hold nothing of the work.
 const BROWSER_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
+/** The order a chat holding no work folder is given, in every line that names it: show, take one that fits or start one, say which. */
+export const FOLDER_FIX = 'run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds';
+
 /** The line every batch verb refuses with, and each prompt carries, while the chat holds no work folder. */
-export const NO_FOLDER = 'this chat holds no work folder; run workkit work show, then take a released one that fits (workkit work take <work>) or start one (workkit work new <work>), and say which in one line';
+export const NO_FOLDER = `this chat holds no work folder; ${FOLDER_FIX}`;
 
 /** The owner line of a session start whose chat holds no work folder. */
 export const NONE_OWNER_LINE = 'workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which';

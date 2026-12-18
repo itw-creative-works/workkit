@@ -31,7 +31,7 @@
 | `lib/dep-names.js` | The names a `package.json` depends on across its four dependency fields (`depNamesOf`), CJS, requiring nothing: the publish plan, `lib/workspaces.js` and `lib/repo.js` read it |
 | `lib/expand-workspaces.js` | The expansion of a root's `workspaces` the publish plan, `lib/workspaces.js` and workkit-core's runner share, and the mark a root run's package carries |
 | `lib/hold.js` | The full-suite hold, which the script shell's bare root run and `prove.js` ask in process, CJS |
-| `lib/work-gate.js` | `workRefusal(root, verb)`, CJS: safety:work-guard's refusal of the new issue or pull request a kit program makes (`issue/create.js`, `public/intake.js`, `ship/preflight.js`) while the chat holds no work folder, asked before its first write, only where `sessionJudges` holds (`docs/hooks.md` § `safety:work-guard`) |
+| `lib/work-gate.js` | `workRefusal(root, verb, facts)`, CJS: safety:work-guard's refusal of the new issue or pull request a kit program makes (`issue/create.js`, `public/intake.js`, `ship/preflight.js` with the facts it built) while the chat holds no work folder, asked before its first write, only where `sessionJudges` holds (`docs/hooks.md` § `safety:work-guard`) |
 | `lib/runs.js` | A detached run, one Node process from the lock to the answer: the take, the launch, the attach and the end, its answers handed back in process, CJS |
 | `lib/run-lock.js` | The run lock: the take and its judge, the pid file, the record beside the lock, the live and held reads, the end request, the end of a run's processes and the listing and sweep of the narrowed runs' slots, CJS |
 | `lib/run-paths.js` | Where a detached run logs and locks, the suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot; the slots a repo holds, a slot removed, and the record beside a lock of the test run it holds, CJS |
@@ -1936,7 +1936,8 @@
   - Exits: 0 done, 1 a stop, 2 usage, 4 a ship that did not finish (no answer), 5 a ship already running here.
 - `ship/preflight.js`:
   - `preflight(root, inputs, plan, say)` runs every check that needs no root test, before any write; the first failure stops the ship, exit 1.
-  - First, for a run whose merge stage will open a pull request (`merge` among the plan's words: a ship off the default branch, not yet merged), the work-guard's hold (`workRefusal(root, 'pr')`, `lib/work-gate.js`), only where `sessionJudges` holds.
+  - First, for a run whose merge stage will open a pull request (`merge` among the plan's words: a ship off the default branch, not yet merged), the work-guard's hold (`workRefusal(root, 'pr', facts)` over the facts preflight builds), only where `sessionJudges` holds; a `gh pr list` that fails is said, and the hold stays.
+    - A branch with a pull request already open (`prOf`, `merge.js`) is never held: the merge takes that one and opens none.
     - A chat holding no work folder gets the refusal's lines, `work-guard: BLOCKED this pr create: ...`, then `ship: the pull request the merge opens is refused, so nothing was written`: no commit, no push, no branch left with no pull request.
     - A ship on the default branch opens none, so it is never held here.
   - Only where git's hooks judge (`judges`, from `judged` in `githooks/judge.js`: a Claude session in an opted-in repo), for a work commit to make, commit-msg's four message rulings on the stdin message: the commit gate's, commit-language's, commit-attribution's and release-taken's `taken` (`messageRulings`).
@@ -1958,7 +1959,7 @@
   - `defaultBranch(root)`: GitHub's answer, else `origin/HEAD`'s, else the one `git ls-remote --symref origin HEAD` names; null for none.
   - `landed(root, base)`: whether HEAD already sits in origin's default branch, origin fetched first.
   - `workLines(root, base)`: the merge's title, the subject of the branch's newest commit that is no release commit, and its body, one `Fixes #N` line for each issue the branch's commits close.
-  - `openPr`: the branch's open pull request (`PR #<n> is open for <branch>: <url>`), else one opened with `gh pr create` (`opened PR #<n>: <url>`); a failure is one line, exit 1.
+  - `prOf`: the branch's open pull request, none, or gh's failure; `openPr`: that pull request (`PR #<n> is open for <branch>: <url>`), else one opened with `gh pr create` (`opened PR #<n>: <url>`); a failure is one line, exit 1.
   - `mergePr`: `gh pr merge <n> --merge --delete-branch --subject <title> --body <body>`, a merge commit, never a squash, so the shas the CHANGELOG's links name land as they are; a branch the merge leaves is said.
   - `followMerge`: a cloud session fast-forwards its own branch to the default branch (`git pull --ff-only origin <base>`); a machine checks the default branch out and pulls it.
   - `gh` is called by name, so in a cloud session the shim serves each `pr` call over REST (`identity/rest-pr.js`).
@@ -2250,7 +2251,7 @@ node workflow/workkit.js setup
 | `workkit proof red [--live] [--head] <path>... -- <command>...` | the verifier's red run: `proof/red.js`, under a node at the kit's floor |
 | `workkit changelog lint <file> [flags]` | the CHANGELOG entry check: `changelog/lint.js` |
 
-- **The commands that file an issue or open a pull request hold a chat with no work folder first**: `issue create` (its plan's `gate` step), `public intake` and the ship's merge (its preflight) each ask `workRefusal` (`lib/work-gate.js`) before their first write.
+- **The commands that file an issue or open a pull request hold a chat with no work folder first**: `issue create` (its plan's `gate` step), `public intake` and the ship's merge (its preflight) each ask before their first write.
   - A chat holding none gets `safety:work-guard`'s refusal, exit 1, nothing written (`docs/hooks.md` § `safety:work-guard`).
 - **The commands that do work write a log**, one whole run per file, replaced by the next run (`lib/command-log.js`):
   - `setup` (every form), `update`, `doctor` and `publish` to `~/.workkit/logs/<command>.log`, since they may run outside any repo;

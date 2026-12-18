@@ -95,6 +95,22 @@ describe('ship merge: a chat holding no work folder', () => {
     assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
   });
 
+  test('a ship on a work branch whose pull request is already open, which opens none: not refused, that one merged', () => {
+    const w = mkShipWorld({
+      held: false,
+      prs: [{
+        number: 9, url: 'https://github.com/owner/repo/pull/9', state: 'OPEN', headRefName: BRANCH, baseRefName: 'main', title: SUBJECT,
+      }],
+    });
+    w.git('switch', '-q', '-c', BRANCH);
+    dirty(w);
+    const { code, all } = ship(w, null, ['--close', '5']);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
+    assert.deepStrictEqual(orderOf(w, 'pr-create', 'merge'), ['merge'], 'the open one merged');
+    mergedAsWork(w);
+  });
+
   test('a ship on the default branch, which opens no pull request: not refused, the work pushed', () => {
     const w = mkShipWorld({ held: false });
     dirty(w);

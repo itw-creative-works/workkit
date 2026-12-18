@@ -15,12 +15,13 @@ const { workCreateVerdict } = require('../../hooks/mods/work-guard.js');
  * The work-guard's refusal of a create from the repo at <root>, while the session holds no work folder.
  * @param {string} root the repo root the program writes from
  * @param {string} [verb] `issue` or `pr`, which the refusal names
+ * @param {object} [facts] the facts the caller already built, else built here (bashFacts)
  * @returns {Promise<string|null>} the refusal, or null
  */
-const workRefusal = async (root, verb = 'issue') => {
+const workRefusal = async (root, verb = 'issue', facts = null) => {
   const { env } = process;
   if (!judged(root)) return null;
-  return (await workCreateVerdict(bashFacts(ioIn(env), env, { cwd: root }), verb))?.deny ?? null;
+  return (await workCreateVerdict(facts ?? bashFacts(ioIn(env), env, { cwd: root }), verb))?.deny ?? null;
 };
 
 module.exports = { workRefusal };

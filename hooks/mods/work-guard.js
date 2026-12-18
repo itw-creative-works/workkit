@@ -7,13 +7,14 @@
 
 import { rootOptedIn } from './gate.js';
 import { ownWorkkitPath, resolveDots } from './optin.js';
+import { FOLDER_FIX } from './work.js';
 import { workFolderAt } from './work-hook.js';
 
 // The refusal's head: the chat's first work step, <what> (`writing <file>`, `this issue create`), while it holds no work folder.
 const refusalHead = (what) => `work-guard: BLOCKED ${what}: this chat holds no work folder.`;
 
 // The fix the main loop is told: show, take a released folder that fits or start one, then say which.
-const MANAGER_FIX = 'Run workkit work show; take a released folder whose Active line fits (workkit work take <work>), else start one (workkit work new <work>); then tell the owner in one line which folder this chat holds.';
+const MANAGER_FIX = `Manager: ${FOLDER_FIX}.`;
 
 // A subagent shares its manager's session, so its own take or new would race the other workers': it reports instead.
 const AGENT_FIX = 'Stop and report to the manager that this chat holds no work folder; never run workkit work take or workkit work new yourself, since the manager takes or makes the one folder its agents work in.';

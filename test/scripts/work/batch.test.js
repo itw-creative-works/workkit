@@ -12,7 +12,7 @@ const { planLine } = require('../batch/helpers');
 
 const A = 'sessA';
 const B = 'sessB';
-const NO_FOLDER = 'this chat holds no work folder; run workkit work show, then take a released one that fits (workkit work take <work>) or start one (workkit work new <work>), and say which in one line';
+const NO_FOLDER = 'this chat holds no work folder; run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds';
 const SPECCED = (...numbers) => numbers.map((n) => ghIssue(n, ['status:specced']));
 
 /** The `--name` and `--description` arguments of a new batch, each word its own argument. */

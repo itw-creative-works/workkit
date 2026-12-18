@@ -20,10 +20,10 @@ describe('tower/start: the log filter', () => {
     try {
       await t.waitFor(() => assert.match(out(), /✓ dashboard at/, 'the dashboard was announced'), { timeout: SPAWN_TIMEOUT });
       await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the error line came through'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.match(out(), /WARN missing key/, 'the warning came through too'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /✓ dashboard at https:\/\/localhost:14300/, 'at the URL the app itself named');
       assert.strictEqual(text.match(/✓ dashboard at/g).length, 1, 'once, not once per URL the app printed');
-      assert.match(text, /WARN missing key/, 'the warning came through too');
       // The prefix is the whole test, deliberately: omega's benign notes ride in
       // beside its refusals. A note is one line; a swallowed refusal is a blank
       // terminal.
@@ -126,16 +126,16 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, BENIGN_APP, QUIET_PORTS);
     const out = tower.output;
     try {
-      // The error is the app half's last line, so seeing it means every line
-      // above it has been through the filter - and it is the keep net's own
-      // regression here, the way the quiet case above pins it.
+      // stdout and stderr are two pipes with no order between them, so each
+      // stream's last line is waited for: then every line above it has been
+      // through the filter. The error is also the keep net's own regression here.
       await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the error line still came through'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.match(out(), /4 passed, 10 failed, 1 warned, 20 skipped/, 'ten of them too - the zero it exempts is a whole number'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.doesNotMatch(text, /GNotificationCenterDelegate/, 'the duplicate-library warning did not');
       assert.doesNotMatch(text, /objc\[/, 'nor any of it');
       assert.doesNotMatch(text, /6 passed, 0 failed, 1 warned, 20 skipped/, 'nor the check summary of a run where nothing failed');
       assert.match(text, /4 passed, 2 failed, 1 warned, 20 skipped/, 'a summary with real failures is still read out');
-      assert.match(text, /4 passed, 10 failed, 1 warned, 20 skipped/, 'ten of them too - the zero it exempts is a whole number');
     } finally {
       await tower.end('SIGKILL');
       cleanup(dir);
@@ -249,10 +249,10 @@ describe('tower/start: the log filter', () => {
     const tower = start(dir, HOLD, NOISY_APP, QUIET_PORTS, { args: ['--verbose'] });
     const out = tower.output;
     try {
-      // The app half's last line, the way the quiet case above polls for it: a
-      // snapshot taken at an earlier line can be read before the lines after it
-      // have arrived, and the assertions below are about those later lines.
+      // The last line of each stream, stdout's and stderr's, the way the quiet
+      // case above polls for them: the two pipes keep no order between them.
       await t.waitFor(() => assert.match(out(), /the board failed to load/, 'the app half was read to its last line'), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.match(out(), /WARN missing key/, 'and to its last stdout line'), { timeout: SPAWN_TIMEOUT });
       const text = out();
       assert.match(text, /compiled 42 files/, 'the build timings are back');
       assert.match(text, /cloudflare/, 'and the framework chatter with them');
