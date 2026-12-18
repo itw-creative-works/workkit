@@ -76,7 +76,7 @@ const mergeOnOrigin = (origin, { base, head, subject, body }) => {
  * close. `tags` are released from the start; `late[tag]` misses that many views first;
  * `never` are never released, any other release commit on the origin's main is; `viewFails`
  * fails each release view as a signed-out gh does. `run` is every commit's one CI run: `conclusion`,
- * `watches` one exit per watch, `none` no run, `listFails` a failing run list. `prs` are open from the start.
+ * `watches` one exit per watch, `none` no run, `listFails` a failing run list. `prs` are open from the start; `prListFails` fails each pull request list.
  * @returns {number}
  */
 const answerShipGh = (config, argv) => {
@@ -148,6 +148,7 @@ const answerShipGh = (config, argv) => {
       return 0;
     }
     if (command === 'pr list') {
+      if (config.prListFails) { complain('HTTP 401: Bad credentials\n'); return 1; }
       const head = flagOf(argv, '-H', '--head');
       const wanted = (flagOf(argv, '-s', '--state') || 'open').toUpperCase();
       const prs = state.prs.filter((p) => (head === undefined || p.headRefName === head) && (wanted === 'ALL' || p.state === wanted));

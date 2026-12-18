@@ -1,7 +1,7 @@
 // Tests for workflow/ship/merge.js through the ship program (`workkit ship [<stage>]` off the
 // default branch): the branch pushed, the pull request opened when none is, its CI waited for,
 // the merge made as a merge commit with the work subject and the Fixes lines, then the local
-// checkout back on the default branch; a chat holding no work folder refused before any write. The fake gh keeps
+// checkout back on the default branch; a chat holding no work folder refused before any write, a failed pull request lookup said. The fake gh keeps
 // the pull requests and merges on the world's bare origin (test/lib/ship-gh-answers.js).
 
 const assert = require('node:assert/strict');
@@ -109,6 +109,20 @@ describe('ship merge: a chat holding no work folder', () => {
     assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
     assert.deepStrictEqual(orderOf(w, 'pr-create', 'merge'), ['merge'], 'the open one merged');
     mergedAsWork(w);
+  });
+
+  test('a ship on a work branch whose pull request list fails: gh\'s failure said, still refused, exit 1, nothing committed, pushed or opened', () => {
+    const w = mkShipWorld({ held: false, prListFails: true });
+    w.git('switch', '-q', '-c', BRANCH);
+    dirty(w);
+    const head = headOf(w);
+    const { code, all } = ship(w, null, ['--close', '5']);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.match(all, /gh pr list --head issue\/5-x failed: HTTP 401: Bad credentials/, 'the failed lookup is said');
+    assert.strictEqual(refusalMiss(all, 'this pr create'), null);
+    assert.strictEqual(headOf(w), head, 'no commit made');
+    assert.strictEqual(originHas(w, BRANCH), null, 'the branch never pushed');
+    assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
   });
 
   test('a ship on the default branch, which opens no pull request: not refused, the work pushed', () => {

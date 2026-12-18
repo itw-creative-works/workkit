@@ -328,10 +328,11 @@ const startBranch = (root, name) => {
  * What the run still writes, for preflight: a work commit (none with no message, the
  * tree's changes left where they are), a release commit, a release wait, and each
  * stage whose write needs the owner's word; `whole` preflight sets. <base> is the default
- * branch, or null when the run reaches no push; only a ship off it merges.
+ * branch, or null when the run reaches no push; only a ship off it, from `branch`, merges.
  */
 const planOf = (root, inputs, steps, base) => {
   const reach = (stage) => reaches(inputs, stage);
+  const branch = inputs.branch ?? currentBranch(root);
   const made = standingCommit(root, steps) !== null;
   const commit = !made && inputs.message !== null && pendingChanges(root, inputs.add);
   const releaseCommit = reach('release') && inputs.version !== null && !releaseCommitted(root, inputs.version);
@@ -339,13 +340,13 @@ const planOf = (root, inputs, steps, base) => {
   const todo = {
     commit: commit || releaseCommit,
     push: reach('push') && (commit || releaseCommit || pushPending(root)),
-    merge: reach('merge') && (inputs.branch ?? currentBranch(root)) !== base && !steps.merge,
+    merge: reach('merge') && branch !== base && !steps.merge,
     release: reach('release') && releaseOwed(inputs, steps),
     publish: reach('publish') && steps.publish === undefined,
     deploy: reach('deploy') && !steps.deploy,
   };
   return {
-    commit, releaseCommit, releaseWait, words: STAGES.filter((stage) => todo[stage]), whole: null,
+    commit, releaseCommit, releaseWait, branch, words: STAGES.filter((stage) => todo[stage]), whole: null,
   };
 };
 

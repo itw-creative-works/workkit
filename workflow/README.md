@@ -1917,7 +1917,7 @@
     - On exit 0, a run reaching `release` or later ends the ship's grant after `afterShip` (`endShipGrant`); any stop keeps it, so the rerun goes on under the same word.
   - Inside, in order, each step only after the one before passed:
     - the default branch (`defaultBranch` in `ship/merge.js`), read when the stage reaches `push` or `--branch` is given: none is one line, exit 1, and so is a HEAD on no branch at `push`;
-    - what the run still writes (`planOf`): a work commit, a release commit, a release wait and the stages whose write needs the owner's word (`merge` only off the default branch, `release` only while the version's release is owed);
+    - what the run still writes (`planOf`): a work commit, a release commit, a release wait, the branch it ships from and the stages whose write needs the owner's word (`merge` only off the default branch, `release` only while the version's release is owed);
     - with no message, `push` and every later stage skip the work commit and ship what is already committed, while a `commit` stage is `ship: the commit message goes on stdin, as a quoted here-doc; nothing was shipped`, exit 2;
     - `ship: resuming at <step>` on a resumed run, then preflight (`ship/preflight.js`), then `--branch`'s branch;
     - the work commit (`ship/commit.js`); a `commit` stage ends there;

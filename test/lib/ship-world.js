@@ -130,7 +130,7 @@ const seedWorld = seeded((seed, { files, version, publishable, scripts, released
  * (w.note(name) appends name to the order file); `files` are committed over the seed's
  * (null leaves one out); `version` is package.json's; `released` the release commits
  * the history holds; `pass` the words the session's ship pass holds (null: no pass file);
- * `issues`, `tags`, `late`, `never`, `viewFails`, `run`, `prs`, `refuseClose` configure the fake gh
+ * `issues`, `tags`, `late`, `never`, `viewFails`, `run`, `prs`, `prListFails`, `refuseClose` configure the fake gh
  * (ship-gh-answers.js); `taken` the `name@version` npm already has, `failPublish` the package
  * whose npm publish fails. `npmRuns()` is each view and publish: its argv, folder and index.js there. `held` false
  * leaves the session holding no work folder; else it holds `harness` (holdWork).
@@ -138,7 +138,7 @@ const seedWorld = seeded((seed, { files, version, publishable, scripts, released
  */
 const mkShipWorld = ({
   hooks = () => ({}), files = {}, version = '1.1.0', publishable = false, scripts = {}, released = ['1.1.0'],
-  pass = ['ship'], issues = { 5: passedIssue() }, tags = [], late = {}, never = [], viewFails = false, run = {}, prs = [], refuseClose = {},
+  pass = ['ship'], issues = { 5: passedIssue() }, tags = [], late = {}, never = [], viewFails = false, run = {}, prs = [], prListFails = false, refuseClose = {},
   taken = [], failPublish = null, held = true,
 } = {}) => {
   const dir = mkTmp('ship-world-');
@@ -189,6 +189,7 @@ const mkShipWorld = ({
       never,
       viewFails,
       prs,
+      prListFails,
       run: { id: 42, conclusion: 'success', watches: [], ...run },
     },
   });

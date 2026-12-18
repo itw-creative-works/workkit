@@ -15,7 +15,6 @@ const { prOf } = require('./merge');
 const { COVERED_BY } = require('./stages');
 const { judged, messageRulings } = require('../githooks/judge');
 const { today } = require('../lib/day');
-const { currentBranch } = require('../lib/git');
 const { workRefusal } = require('../lib/work-gate');
 const { ioIn } = require('../lib/io');
 const { writeErr } = require('../lib/say');
@@ -104,9 +103,9 @@ const fixesIssues = async (root, message, say) => {
  * Every check that needs no root test, before any write.
  * @param {string} root - the repo root
  * @param {object} inputs - the run's inputs (ship.js)
- * @param {{commit: boolean, releaseCommit: boolean, releaseWait: boolean, words: string[], whole: (boolean|null)}} plan - what
- *   the run still writes: a work commit, a release commit, a release wait, and the stages whose write needs the
- *   owner's word; `whole` is set here for a work commit, whether its scope leaves the index equal to the disk (scopeWhole)
+ * @param {{commit: boolean, releaseCommit: boolean, releaseWait: boolean, branch: (string|null), words: string[], whole: (boolean|null)}} plan - what
+ *   the run still writes: a work commit, a release commit, a release wait, the branch it ships from, and the stages whose
+ *   write needs the owner's word; `whole` is set here for a work commit, whether its scope leaves the index equal to the disk (scopeWhole)
  * @param {function(string): void} say - the ship's line
  * @returns {Promise<number>} 0 passed, 1 a check failed, said
  */
@@ -116,7 +115,7 @@ const preflight = async (root, inputs, plan, say) => {
   const judges = judged(root);
   // A pull request already open is the one the merge takes (prOf), so only one it would open is held.
   const refused = plan.words.includes('merge') ? await workRefusal(root, 'pr', g) : null;
-  const open = refused ? prOf(root, inputs.branch ?? currentBranch(root)) : {};
+  const open = refused ? prOf(root, plan.branch) : {};
   if (open.said) say(open.said);
   if (refused && !open.pr) {
     writeErr(`${refused}\n`);

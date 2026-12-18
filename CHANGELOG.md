@@ -7,6 +7,10 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Changed
+
+- (no issue) - The ship's preflight reads the branch it ships from out of the ship's plan, where it is worked out once, and a test covers its line for a failed pull request lookup.
+
 ## [0.124.1] - 2026-12-17
 
 ### Fixed
