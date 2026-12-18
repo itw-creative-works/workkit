@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // workflow/work/take.js (`workkit work take <work>`): this chat holds the work folder <work> (workRequest's `take`), the
 // folder it held released first, and deleted when it holds nothing. A folder another chat holds moves here: that chat's
-// marker turns `held: false`, and its next prompt says it holds none. Run on the owner's naming alone.
+// marker turns `held: false`, and its next prompt says it holds none. Run on the manager's own match of a released
+// folder, or on the owner's naming; a folder another chat holds is taken on the owner's naming alone.
 
 const { sayAs, writeOut } = require('../lib/say');
 const { nativePath } = require('../lib/platform');

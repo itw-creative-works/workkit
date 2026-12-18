@@ -1,8 +1,9 @@
 // Tests for `workkit public intake`: an open public issue with no status: label
 // becomes a private status:inbox issue linked by its `Public:` line, with the
-// intake comment and status:inbox on the public one. Each case runs the verb
-// whole against the fake GitHub in ./helpers.js.
+// intake comment and status:inbox on the public one; a chat holding no work folder
+// files nothing. Each case runs the verb whole against the fake GitHub in ./helpers.js.
 
+const path = require('path');
 const assert = require('node:assert/strict');
 const {
   describe, test,
@@ -10,6 +11,8 @@ const {
 const {
   mkPublicWorld, publicLine, said, PRIVATE, PUBLIC,
 } = require('./helpers');
+const { holdWork } = require('../../lib/held-work');
+const { refusalMiss } = require('../../lib/mod-fixtures.mjs');
 
 const REPORT = {
   number: 44,
@@ -128,6 +131,33 @@ describe('workkit public intake', () => {
     assert.ok(res.err.includes(`public: ${PUBLIC}#44 was not fully taken in`), said(res));
     assert.deepStrictEqual(world.gh.issue(PUBLIC, 44).labels, ['bug'], 'the public issue is not marked taken');
     assert.deepStrictEqual(world.gh.answered(), [], 'no slow view had answered when intake ended');
+  });
+});
+
+describe('workkit public intake: a chat holding no work folder', () => {
+  // A run from a Claude chat: its session id, and CLAUDECODE as Claude Code sets it.
+  const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-w', CLAUDECODE: '1' };
+
+  test('a report to file: the work-guard\'s line for this issue create once, exit 1, nothing written on either repo; once the chat holds harness, it is taken in', () => {
+    const second = { ...REPORT, number: 45, title: 'A second report' };
+    const world = mkPublicWorld({ issues: { public: [REPORT, second], private: [PRIVATE_OPEN] } });
+    const res = world.run(['intake'], SESSION);
+    assert.strictEqual(res.code, 1, said(res));
+    assert.strictEqual(refusalMiss(res.err, 'this issue create'), null);
+    assert.strictEqual(res.err.split('work-guard: BLOCKED').length, 2, `refused once, not per issue: ${said(res)}`);
+    assert.deepStrictEqual(world.gh.writes(), [], 'nothing written');
+    holdWork(world.repo.replace(/\\/g, '/'), SESSION.CLAUDE_CODE_SESSION_ID, path.join(world.home, '.workkit'));
+    const taken = world.run(['intake'], SESSION);
+    assert.strictEqual(taken.code, 0, `holding harness: ${said(taken)}`);
+    assert.strictEqual(madeIssues(world).length, 2, 'both reports filed');
+  });
+
+  test('a report already filed, its public side unfinished: no create, so the comment and the label land with no folder held', () => {
+    const filed = { number: 8, title: REPORT.title, body: `${publicLine(44)}\n\nThe report.`, labels: ['status:inbox'] };
+    const world = mkPublicWorld({ issues: { public: [REPORT], private: [PRIVATE_OPEN, filed] } });
+    const res = world.run(['intake'], SESSION);
+    assert.strictEqual(res.code, 0, said(res));
+    assert.ok(world.gh.issue(PUBLIC, 44).labels.includes('status:inbox'), 'the public issue is marked taken');
   });
 });
 

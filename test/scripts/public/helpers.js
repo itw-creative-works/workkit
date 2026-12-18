@@ -49,8 +49,8 @@ const publicLine = (n) => `Public: https://github.com/${PUBLIC}/issues/${n}`;
  * on the roster as enabled, and GitHub holding `issues` (`{ public, private }`,
  * each a list of the fake's issue fixtures), `fail` the writes it refuses once,
  * and every `issue view` waiting `viewWaitMs` before it answers.
- * @returns {{repo: string, home: string, gh: object, run: Function}} `run(args)`
- *   runs `workkit public <args>` in the repo, resolving `{ code, out, err }`
+ * @returns {{repo: string, home: string, gh: object, run: Function}} `run(args, more)`
+ *   runs `workkit public <args>` in the repo, `more` laid over its env, resolving `{ code, out, err }`
  */
 const mkPublicWorld = ({
   paired = true, issues = {}, fail = [], viewWaitMs = 0,
@@ -72,8 +72,8 @@ const mkPublicWorld = ({
     WORKKIT_USER_DIR: path.join(home, '.workkit'),
     WORKKIT_CLAUDE_HOME: path.join(home, '.claude'),
   });
-  const run = (args) => {
-    const res = runProgram(process.execPath, [CLI, 'public', ...args], { cwd: repo, env, input: '' });
+  const run = (args, more = {}) => {
+    const res = runProgram(process.execPath, [CLI, 'public', ...args], { cwd: repo, env: { ...env, ...more }, input: '' });
     return { code: res.status, out: res.stdout || '', err: res.stderr || '' };
   };
   return {

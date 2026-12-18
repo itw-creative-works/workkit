@@ -11,8 +11,8 @@ import { heldFolder, planPath, workFolder } from '../lib/mod-batch.ts'
 const OTHER = '/w/other'
 const CALLER = `${REPO}/.github/workflows/workkit-checks.yml`
 // The kit's own checkout: its top holds the kit's command, KIT_FILE (workflow/lib/repo.js,
-// which this runtime cannot load), the file isKitCheckout reads.
-const KIT_CHECKOUT = { files: { [`${REPO}/workflow/workkit.js`]: '\n' } }
+// which this runtime cannot load), the file isKitCheckout reads; the chat holds a work folder, so safety:work-guard passes a write outside .workkit/.
+const KIT_CHECKOUT = { files: { [`${REPO}/workflow/workkit.js`]: '\n', ...heldFolder(REPO) } }
 
 /** The refusal of a Write or Edit of <file>, a workflow named workkit-*. */
 const kitWorkflowRefusal = (file: string) => `workkit-guard: BLOCKED writing ${file}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
@@ -72,8 +72,8 @@ describe('tool.call Write: safety:workkit-guard', () => {
     await passes($, w, [`${workFolder(REPO)}/aside/276/park.sh`,`${workFolder(REPO)}/session.md`, `${REPO}/.workkit/agents/worker.md`, `${REPO}/.workkit/settings.json`])
   })
 
-  test('a .workkit deeper in the tree, the machine folder, and a repo that has not opted in: not judged', { plugins: [TOOL_SPY] }, async ($, on) => {
-    const w = mkWorld(on, { repos: { [REPO]: OPTED_IN, [OTHER]: null } })
+  test('a .workkit deeper in the tree, the machine folder, and a repo that has not opted in: not judged (the chat holds a work folder, so safety:work-guard passes the deeper one)', { plugins: [TOOL_SPY] }, async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_IN, [OTHER]: null }, files: heldFolder(REPO) })
     await passes($, w, [`${REPO}/sub/.workkit/x.md`, `${HOME}/.workkit/x.md`, `${OTHER}/.workkit/decisions.md`])
   })
 

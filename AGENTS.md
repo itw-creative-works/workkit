@@ -23,7 +23,7 @@
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (ci.yml's changelog lint, its flags)
 │                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's beforeInstall and afterInstall hooks, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
-│   ├── register.js       # the hooks module: the thirty in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
+│   ├── register.js       # the hooks module: the thirty-one in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
 │   ├── mods/             # each hook's logic and the reads they share, plain functions over plain data (facts.js: the Bash guards' facts; changed.js: a call's changed files; slug.js)
 │   └── manager/          # resources/ladder.json (the rungs and the classes; the tiers' defaults are defaults/settings.json's)
@@ -60,7 +60,7 @@
 
 ## Hooks
 
-- Thirty of the forty-one run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
+- Thirty-one of the forty-two run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
   - The module is `hooks/register.js`, each hook's logic in `hooks/mods/`, loaded once per session.
   - It adds the `$.workkit` noun (`hooks/mods/noun.js`, its contract `types/index.d.ts`), so a plugin that depends on the kit calls its marker paths (`docs/hooks.md` § The hooks module).
 - Eleven guards run in the `gh` shim, the `git` shim and git's hooks, below.
@@ -76,7 +76,7 @@
   - The `gh` shim's secrets scan runs on every `gh` call.
 - No guard reads a command's text. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
   - `safety:script-write` runs after a Bash call: the five write checks on each file the call changed on disk, as notices.
-- The index of all forty-one and what each one does: `docs/hooks.md` § The hooks module.
+- The index of all forty-two and what each one does: `docs/hooks.md` § The hooks module.
 
 ## Agents
 
@@ -189,8 +189,8 @@
   - `test/lib/mods-inputs.js` is the one builder of the arguments the logic suites hand the `hooks/mods/` functions, so every suite spells a shape the same way.
     - Its exports: `mods(name)`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (`row.user`, `row.say`, `row.result`, `row.tool`), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `passFacts`, `PASS_HOME`, `chainFacts`.
   - `test/lib/mod-fixtures.mjs` is the one home of the fixtures both halves share.
-    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`.
-    - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK` and `BG_MAIN`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
+    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`, `refusalMiss` (the work-guard's no-folder refusal and its fix order), `agentRefusal` (its refusal to a subagent).
+    - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `refusalMiss` and `agentRefusal`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
     - `git-repo.js` re-exports `OPT_IN_SHAPES` for the logic suites.
   - And `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites; `mod-batch.ts` beside it holds the batch plan's files there, and `mod-work.ts` the work feed program played on its files; `work-world.js` is the two-repo world (`mkWorkRepos`) the work and batch verb suites share.
     - `mkWorld(on)`: files, git, gh, the engine scripts, the store and the session, answered from memory.

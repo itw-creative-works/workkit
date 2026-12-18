@@ -3,8 +3,8 @@
  * in the shim's process, or `node gate.js <cwd> <gh argv...>` as a program.
  * It reads the call from its real argv: the leak scan (safety:issue-guard) on every call but a send
  * to the secret store; where the shim found the session's gates rule (`WORKKIT_GATE_JUDGES=1`, its
- * `sessionJudges`) the reach, label and filing gates (safety:reach-guard, proof-guard, spec-guard,
- * findings-guard), each through its verdict in hooks/mods; elsewhere the reach gate alone, where the
+ * `sessionJudges`) the reach, work folder, label and filing gates (safety:reach-guard, work-guard, proof-guard,
+ * spec-guard, findings-guard), each through its verdict in hooks/mods; elsewhere the reach gate alone, where the
  * session's own root opted in (`reachJudges`). Code 0 passes, with the journal line of a write (the
  * program prints it on stdout) and the grants its gates used up, which `giveBackSpent` gives back when
  * the call then ends non-zero, into the owner message they were spent from alone; 1 bounces, the hook's text on stderr. The repo is the one the shim
@@ -350,13 +350,21 @@ async function givenBack({ file, repos, stamp }, facts) {
   return [...lost, `gh: the grants this call used are not given back, since a newer owner message started new passes: ${newer.join(', ')}.`];
 }
 
-// The Claude session's gates: reach first, so a refused creation reads nothing and uses no `file`
-// grant, then the Bash chain's order: proof, spec, findings; a repos grant used up last (reachSpent),
-// never once another gate refused, so a refused call uses no grant of either kind. `stamp` is the owner
-// message's the call's judge read before any spend (heldPassStamp), null for none.
+// The work-guard's verdict on a new issue or pull request (workCreateVerdict); null for any other call.
+async function workGate(call, facts) {
+  if (call.kind !== 'write' || call.sub !== 'create' || !['issue', 'pr'].includes(call.verb)) return null;
+  return mod('work-guard').workCreateVerdict(facts, call.verb);
+}
+
+// The Claude session's gates: reach first, so a refused creation reads nothing and uses no `file` grant, then the
+// work folder a creation needs (workGate), then the Bash chain's order: proof, spec, findings; a repos grant used up
+// last (reachSpent), never once another gate refused, so a refused call uses no grant of either kind. `stamp` is the
+// owner message's the call's judge read before any spend (heldPassStamp), null for none.
 async function sessionGates(call, facts, stamp) {
   const reach = mod('reach-guard').creates(call) ? await reachGate(call, facts) : null;
   if (reach?.deny) return [reach];
+  const work = await workGate(call, facts);
+  if (work?.deny) return [work];
   const verdicts = [...(reach ? [reach] : []), ...(await issueGates(call, facts))];
   return reachSpent(call, reach, verdicts, facts, stamp);
 }

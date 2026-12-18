@@ -2,9 +2,11 @@
 // workflow/issue/create.js: a new issue on a repo in reach (lib.js), the body read whole from
 // stdin and filed as `gh issue create --repo <owner/name> --title <title> [--label <labels>]
 // --body-file -`, gh's URL of it on stdout. Every line of its own is `issue-create:` on stderr.
+// Where the session rule holds, a chat holding no work folder files nothing (safety:work-guard's refusal, lib/work-gate.js).
 // Run from inside the caller's repo:
 //   workkit issue create <owner/name> --title <title> [--label <labels>] <<'EOF' ... EOF
 
+const { workRefusal } = require('../lib/work-gate');
 const { issueVerb, VALUE } = require('./lib');
 
 const main = issueVerb({
@@ -15,6 +17,7 @@ const main = issueVerb({
   plan: ({ slug, words, given }) => (words.length !== 0 || given['--title'] === undefined ? null : {
     reads: 'the body',
     piped: true,
+    gate: workRefusal,
     args: () => [
       'issue', 'create', '--repo', slug, '--title', given['--title'],
       ...(given['--label'] === undefined ? [] : ['--label', given['--label']]),

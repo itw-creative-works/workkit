@@ -22,7 +22,7 @@
   - an expected value computed from the implementation;
   - a language or library guarantee;
   - a removed string's absence or any removed feature;
-  - a file's existence or bit;
+  - a file's existence or bit, unless the code under test set that mode or bit (its save, write, mkdir or copy); a chmod of the case's own is setup, though the hook counts it as an act;
   - a regex over source text;
   - a prose pin, a wording repeat, a duplicate break or a log-line check.
 - What a look can check once goes in the `Proof:` line.

@@ -718,6 +718,99 @@ describe('test-bar: each mechanical miss names its line and rule', () => {
     assert.deepStrictEqual(ruleLines(out, 'worth'), [`test-bar: ${rel}:5 worth`], 'a mode check through its matcher call');
   });
 
+  test('a case that saves, then asserts the file mode is 0o600: no worth line', () => {
+    const out = write('tests/tokens.test.js', [
+      "const fs = require('fs');",
+      "const assert = require('node:assert/strict');",
+      "const { test } = require('workkit-core/test');",
+      "const { client, tokenPath } = require('../scripts/client');",
+      "test('saves the tokens private', () => {",
+      "  client.saveTokens({ token: 't' });",
+      '  assert.equal(fs.statSync(tokenPath).mode & 0o777, 0o600);',
+      '});',
+    ]);
+    assert.deepStrictEqual(ruleLines(out, 'worth'), [], 'the mode is what the save promised');
+  });
+
+  test('a case that loosens a mode, saves, then asserts the mode: no worth line', () => {
+    const out = write('tests/tokens.test.js', [
+      "const fs = require('fs');",
+      "const assert = require('node:assert/strict');",
+      "const { test } = require('workkit-core/test');",
+      "const { client, tokenPath } = require('../scripts/client');",
+      "test('tightens a loose file on the next save', () => {",
+      '  fs.chmodSync(tokenPath, 0o644);',
+      "  client.saveTokens({ token: 't' });",
+      '  assert.equal(fs.statSync(tokenPath).mode & 0o777, 0o600);',
+      '});',
+    ]);
+    assert.deepStrictEqual(ruleLines(out, 'worth'), [], 'the mode is what the save promised');
+  });
+
+  test('a case that saves, then only checks access with no mode or with F_OK: the worth rule at the check', () => {
+    const fixture = (check) => [
+      "const fs = require('fs');",
+      "const assert = require('node:assert/strict');",
+      "const { test } = require('workkit-core/test');",
+      "const { client, tokenPath } = require('../scripts/client');",
+      "test('saves the tokens', () => {",
+      "  client.saveTokens({ token: 't' });",
+      `  ${check}`,
+      '});',
+    ];
+    const rel = 'tests/access.test.js';
+    const bare = write(rel, fixture('assert.doesNotThrow(() => fs.accessSync(tokenPath));'));
+    assert.deepStrictEqual(ruleLines(bare, 'worth'), [`test-bar: ${rel}:7 worth`], 'an accessSync with no mode is an existence check');
+    const exists = write(rel, fixture('assert.doesNotThrow(() => fs.accessSync(tokenPath, fs.constants.F_OK));'));
+    assert.deepStrictEqual(ruleLines(exists, 'worth'), [`test-bar: ${rel}:7 worth`], 'F_OK is the existence mode');
+  });
+
+  test('a case that writes a file, then only asserts it exists: the worth rule at the assertion', () => {
+    const rel = 'tests/written.test.js';
+    const out = write(rel, [
+      "const fs = require('fs');",
+      "const assert = require('node:assert/strict');",
+      "const { test } = require('workkit-core/test');",
+      "const { made } = require('../scripts/made');",
+      "test('writes it', () => {",
+      '  const p = made();',
+      "  fs.writeFileSync(p, 'x');",
+      '  assert.ok(fs.existsSync(p));',
+      '});',
+    ]);
+    assert.deepStrictEqual(ruleLines(out, 'worth'), [`test-bar: ${rel}:8 worth`], 'an existence check stays weak after an act');
+  });
+
+  test('a case whose only assertion is a mode check, its save in a beforeEach( hook: the worth rule at the assertion', () => {
+    const rel = 'tests/tokens.test.js';
+    const out = write(rel, [
+      "const fs = require('fs');",
+      "const assert = require('node:assert/strict');",
+      "const { describe, test, beforeEach } = require('workkit-core/test');",
+      "const { client, tokenPath } = require('../scripts/client');",
+      "describe('the store', () => {",
+      "  beforeEach(() => { client.saveTokens({ token: 't' }); });",
+      "  test('keeps the tokens private', () => {",
+      '    assert.equal(fs.statSync(tokenPath).mode & 0o777, 0o600);',
+      '  });',
+      '});',
+    ]);
+    assert.deepStrictEqual(ruleLines(out, 'worth'), [`test-bar: ${rel}:8 worth`], 'a hook\'s act counts to no case');
+  });
+
+  test('a mode assertion holding a save call on its own line: the worth rule at the assertion', () => {
+    const rel = 'tests/tokens.test.js';
+    const out = write(rel, [
+      "const assert = require('node:assert/strict');",
+      "const { test } = require('workkit-core/test');",
+      "const { modeAfter, save } = require('../scripts/store');",
+      "test('saves it private', () => {",
+      '  assert.equal(modeAfter(save()), 0o600);',
+      '});',
+    ]);
+    assert.deepStrictEqual(ruleLines(out, 'worth'), [`test-bar: ${rel}:5 worth`], 'an act counts only on a line before the assertion');
+  });
+
   test('an assert.match( whose readFileSync( of a source path sits on its next line: the source-regex rule at the readFileSync( line', () => {
     const rel = 'test/a.test.js';
     const out = write(rel, [

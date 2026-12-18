@@ -15,7 +15,7 @@ import { kitAgentFile } from './addon.js';
 import { PLAN_NAME, planPath } from './batch.js';
 import { userDirOf } from './log.js';
 import { sessionKey } from './markers.js';
-import { nearestFolder } from './optin.js';
+import { ownWorkkitPath, resolveDots } from './optin.js';
 import {
   ADDONS_DIR, SESSION_NAME, STATE_DIR, logDirOf, rootSettings,
 } from './settings.js';
@@ -32,20 +32,6 @@ export const TOP_ENTRIES = ['settings.json', 'capture.md', ...[ADDONS_DIR, STATE
 const TOP_LIST = `${TOP_ENTRIES.slice(0, -1).join(', ')} and ${TOP_ENTRIES.at(-1)}`;
 const WORK_HOME = `${STATE_DIR}/<work>`;
 const SCRATCH_HOMES = `agent scratch goes in the work folder the chat holds, ${WORK_HOME}/ (a chat holding none takes one first), and a set-aside folder in ${WORK_HOME}/aside/<number>/, the issue number alone`;
-
-// A path with its `.` and `..` parts resolved, as the tool will write it; a
-// `..` above a relative path's start leaves it outside the repo, null.
-function resolveDots(path) {
-  const head = path.match(/^([A-Za-z]:)?\//)?.[0] ?? '';
-  const kept = [];
-  for (const part of path.slice(head.length).split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part !== '..') kept.push(part);
-    else if (kept.length > 0) kept.pop();
-    else if (!head) return null;
-  }
-  return `${head}${kept.join('/')}`;
-}
 
 /**
  * The kit's own repo log names; a narrowed run's `test.log` also ends in its pid, and a saved run's name in its start and pid (isKitLog).
@@ -182,7 +168,7 @@ async function sessionFileVerdict(root, rel, file, facts) {
   const holder = (await workHolders(facts, userDirOf(facts.env))).get(workFolder(root, named.work)) ?? null;
   if (holder === sessionKey(facts.session)) return null;
   const why = holder === null
-    ? `the work folder ${named.work} is held by no chat; take it on the owner's word (workkit work take ${named.work}) before writing its notes`
+    ? `the work folder ${named.work} is held by no chat; take it when it fits the work in hand (workkit work take ${named.work}) before writing its notes`
     : `the work folder ${named.work} is held by the chat ${holder}, not this one; a chat writes the session.md of the folder it holds alone`;
   return { deny: `workkit-guard: BLOCKED writing ${file}: ${why}.` };
 }
@@ -236,29 +222,23 @@ async function isAddon(rel, { stat, pluginRoot }) {
 /**
  * The guard's run over the file facts, the path's `..` parts resolved: a batch
  * plan, then a workflow named workkit-*, is refused wherever it is, with no git
- * call (batchPlanVerdict, kitWorkflowVerdict); a path
- * with no `.workkit` part passes with no git call; else its path from its repo
- * root, asked of git in the nearest folder there (nearestFolder), so a linked spelling of the repo (`/tmp`, `/var` on a
- * Mac) still finds it. A path inside `.workkit/agents/` is an add-on when the kit ships its agent (kitAgentFile, asked
+ * call (batchPlanVerdict, kitWorkflowVerdict); any other path is judged only in its repo's own `.workkit/`
+ * (ownWorkkitPath: its path from the repo root, with no git call for a path with no `.workkit` part). A path inside
+ * `.workkit/agents/` is an add-on when the kit ships its agent (kitAgentFile, asked
  * through `stat`). The machine folder passes, and so does the repo's own log folder (logEntryOf), read only for a path
  * the verdict refuses. A path it passes is judged last as a flat state file (flatFileVerdict), then a session.md.
  * @param {{file: string|null, env: object, run: function, stat: function, read: function, pluginRoot: string}} facts the chain's file facts
  * @returns {Promise<{deny: string}|null>}
  */
 export async function workkitGuardGuard(facts) {
-  const { env, run, stat } = facts;
+  const { env } = facts;
   const file = facts.file ? resolveDots(facts.file) : null;
   const denied = file ? batchPlanVerdict(file) ?? kitWorkflowVerdict(file) : null;
   if (denied) return denied;
-  if (!/(^|\/)\.workkit\//.test(file ?? '')) return null;
-  const dir = await nearestFolder(file.slice(0, file.lastIndexOf('/')) || '/', async (path) => (await stat(path)) !== null);
-  const asked = await run(['git', 'rev-parse', '--show-toplevel', '--show-prefix'], { cwd: dir });
-  if (asked.exitCode !== 0) return null;
-  const [root, prefix = ''] = asked.stdout.split('\n').map((line) => line.trim());
-  if (!root || isMachineFolder(root, env)) return null;
-  const rel = `${prefix}${file.slice(dir.length + (dir.endsWith('/') ? 0 : 1))}`;
+  const own = file ? await ownWorkkitPath(file, facts) : null;
+  if (!own || isMachineFolder(own.root, env)) return null;
+  const { root, rel } = own;
   const verdict = workkitGuardVerdict({ rel, addon: await isAddon(rel, facts), file });
   if (verdict && rel.split('/')[1] === (await logEntryOf(root, env, facts))) return null;
-  const resolved = resolveDots(rel);
-  return verdict ?? (await flatFileVerdict(resolved, file, facts)) ?? sessionFileVerdict(root, resolved, file, facts);
+  return verdict ?? (await flatFileVerdict(rel, file, facts)) ?? sessionFileVerdict(root, rel, file, facts);
 }

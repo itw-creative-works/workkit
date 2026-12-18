@@ -1,7 +1,7 @@
 /**
  * hooks/mods/session.js: docs:session's context at session start, after workflow:work's take: the
  * session.md of the work folder the chat holds with its closing lines, or, holding none, the repo's
- * work folders and the ask for the owner's word; led by a line when the cloud brief has gone stale and
+ * work folders and the order to take or make one at the first work step; led by a line when the cloud brief has gone stale and
  * one per settings value the merge set aside (docs/hooks.md § docs:session).
  */
 
@@ -78,8 +78,8 @@ const stateBlock = (state, path, lines, work) => {
 
 /**
  * The block of a chat holding no work folder: the folder another chat took from it, the repo's work
- * folders, one bullet each (folderLine, none of them this chat's), and the ask for the owner's word before
- * any write to session.md or the plan.
+ * folders, one bullet each (folderLine, none of them this chat's), and the order for the first edit or new issue:
+ * show, take a released folder that fits or start one, and tell the owner which in one line.
  * @param {{folders: Array<{work: string, holder: string|null, active: string|null}>, takenBy: {work: string, holder: string}|null}} none
  * @returns {string}
  */
@@ -88,7 +88,7 @@ export function noFolderBlock({ folders, takenBy }) {
   const listed = folders.length > 0 ? ["The repo's work folders:", ...folders.map((entry) => `- ${folderLine(entry, null)}`)] : ['The repo has no work folder yet.'];
   return [
     'WORK FOLDER: this chat holds no work folder yet.', ...taken, ...listed,
-    'Manager: ask the owner which work to continue (workkit work take <work>) or what the new work is (workkit work new <work>), before any write to session.md or the batch plan.',
+    'Manager: at the first edit or new issue, run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds.',
   ].join('\n');
 }
 

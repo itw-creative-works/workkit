@@ -130,7 +130,8 @@ ${HELP_PROVE}  supervise -- <command> [args...]
   issue create <owner/name> --title <title> [--label <labels>]
                        file an issue on such a repo, the body read from stdin,
                        and print its URL; a repo other than the session's own
-                       only on the owner's word (issue ask)
+                       only on the owner's word (issue ask); its gate refuses
+                       a chat holding no work folder before gh runs
   issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]
                        change the labels of issues on such a repo, or with
                        --body the body, read from stdin
@@ -180,8 +181,9 @@ ${HELP_BATCH_ADD}  batch edit <n> [--name <words>] [--description <words>]
   work new <work>      make the work folder .workkit/state/<work>/, its
                        session.md seeded, held by this chat; <work> is one to
                        three lowercase words joined by -
-  work take <work>     hold the work folder <work> in this chat, on the
-                       owner's naming; one another chat holds moves here
+  work take <work>     hold the work folder <work> in this chat: a released
+                       one on the manager's own match, one another chat holds
+                       (moved here) on the owner's naming alone
 ${HELP_PROOF_RED}  changelog lint <file> [--added-only [--base=<ref>]] [--staged] [--unreleased-only]
                        check the CHANGELOG entries against the entry format
 

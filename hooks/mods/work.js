@@ -25,10 +25,10 @@ export const KEEP_MS = 3600000;
 const BROWSER_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 /** The line every batch verb refuses with, and each prompt carries, while the chat holds no work folder. */
-export const NO_FOLDER = 'this chat holds no work folder; take one (workkit work take <work>) or start one (workkit work new <work>)';
+export const NO_FOLDER = 'this chat holds no work folder; run workkit work show, then take a released one that fits (workkit work take <work>) or start one (workkit work new <work>), and say which in one line';
 
 /** The owner line of a session start whose chat holds no work folder. */
-export const NONE_OWNER_LINE = 'workkit: this chat holds no work folder yet; say which work to continue, or what this chat is for';
+export const NONE_OWNER_LINE = 'workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which';
 
 /**
  * The owner line of a session start whose chat holds a work folder.

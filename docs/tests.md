@@ -14,6 +14,7 @@
   - a language or library guarantee;
   - a removed string's absence;
   - a file's existence or executable bit;
+    - a mode or bit the code under test set (its save, write, mkdir or copy) is behavior, never this; the hook's `worth` rule counts a chmod as an act too, so a case that only chmods and checks passes it and is still this (`docs/hooks.md` § `safety:test-bar`);
   - a regex over source, markup or stylesheet text;
   - a prose pin on a doc, skill, agent or prompt;
   - a wording or ANSI repeat of a case beside it;
@@ -108,6 +109,7 @@
   - A whole file skips through its outer `describe`'s `skip` option: `describe('supervise', { skip: skipOnWindows() }, () => { ... })`, the kit's helper in `test/lib/supervise.js`. A suite that needs a tool states `needs` there (its bullets below).
     - `test/lib/supervise.js` also holds the detached-run suites' shared fakes and worlds: `actsAfter`, `writesAfter`, `rootHolding`, `rootWith`, `handLock`, `claimNaming`, `tagOf`, `deadPid`, `holding`, `attachArgv`, `underEndWait`, `ridesSignals`, `nodeBody`, `launchBody`.
     - A run's paths as a case names them: `runPathsUnder` in `test/lib/run-paths.js`, and `repoMarkerPath` beside the record paths in `test/lib/suite-record.js`.
+    - A chat holding a work folder, planted on disk as `workkit work new` leaves it (the folder's session.md and the chat's work marker): `holdWork(root, session, machine, work)` in `test/lib/held-work.js`; `mkShipWorld` plants `harness` for its session unless `held: false`.
     - The session's ship pass as a real-git or ship-command case plants and reads it: `SESSION_ID`, `passFile`, `plantPass`, `heldLines`, `lockFile` (a file that reads and cannot be written), `lockPass` (`lockFile` over the planted ship pass), `NOT_WRITTEN` (the refusal's failed-write wording) and `USED_FIRST` (the refusal's wording for a grant another call used first) in `test/lib/ship-pass.js`.
     - A `workflow/lib` export asked under a world's env: `kitUnder(env, file, name, asks)` in `test/lib/kit-under.js` calls `<name>` of `workflow/lib/<file>` once per ask, each ask an argument list, all in one node of its own under `env`, so the machine folder, the temp folder and git's config it reads are the world's.
       - The answers come back in order, as JSON brings them. A call that throws in that node throws in the test with its message, and the asks after it are never made.

@@ -199,7 +199,7 @@ describe('session: the settings faults are named', () => {
 
 describe('session: a chat holding no work folder', () => {
   const block = (none) => mods('session').noFolderBlock(none).split('\n');
-  const ASK = 'Manager: ask the owner which work to continue (workkit work take <work>) or what the new work is (workkit work new <work>), before any write to session.md or the batch plan.';
+  const ASK = 'Manager: at the first edit or new issue, run workkit work show, take a released folder whose Active line fits the work (workkit work take <work>), else start one (workkit work new <work>), then tell the owner in one line which folder this chat holds.';
 
   test('harness taken by sessB, docs released and notes with nothing active: the taken line, each folder\'s line, then the ask', () => {
     const folders = [

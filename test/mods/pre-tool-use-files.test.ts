@@ -8,6 +8,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, toolSpied, TOOL_SPY, REPO, HOME, OPTED_IN } from '../lib/mod-world.ts'
 import { CAPTURE_READ as READ } from '../lib/mod-fixtures.mjs'
+import { heldFolder } from '../lib/mod-batch.ts'
 
 const NOW = 1800000000000
 const TMPDIR = '/w/tmp'
@@ -28,9 +29,9 @@ const readFile = ($: any, file: string) => call($, 'Read', { file_path: file })
 const denyOf = (w: any, i = 0) => (typeof toolSpied(w)[i]?.deny === 'string' ? toolSpied(w)[i].deny.replace(/\n$/, '') : null)
 const fired = (w: any, hook: string) => hooksLog(w).filter((l: any) => l.hook === hook).map((l: any) => l.verdict)
 
-// A world with the clock fixed and the markers' TMPDIR.
+// A world with the clock fixed and the markers' TMPDIR, the chat holding a work folder, so safety:work-guard passes each write.
 const world = (on: any, opts: any = {}) => {
-  const files = { [CAPTURE]: '# capture\n\n- a private thought\n', ...(opts.files || {}) }
+  const files = { [CAPTURE]: '# capture\n\n- a private thought\n', ...heldFolder(REPO), ...(opts.files || {}) }
   return mkWorld(on, { now: NOW, ...opts, env: { TMPDIR, ...(opts.env || {}) }, files })
 }
 

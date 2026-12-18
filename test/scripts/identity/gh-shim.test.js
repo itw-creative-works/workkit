@@ -70,6 +70,10 @@ const mkWorld = ({ signedIn = true, cache = true, tokenUrl = NO_SERVICE } = {}) 
   const home = mkRosterHome([[rostered, 'enabled'], [other, 'enabled']]);
   useTokenService(home, tokenUrl);
   if (signedIn) writeLogin(home, { token: 'ghu_owneruser', login: 'owner' });
+  // The session sess-a.1 holds a work folder of the rostered repo, so safety:work-guard passes its creations.
+  const workMarker = path.join(home, '.workkit', 'markers', 'claude-work', 'sess_a_1');
+  fs.mkdirSync(path.dirname(workMarker), { recursive: true });
+  fs.writeFileSync(workMarker, `${JSON.stringify({ folder: `${gitPath(rostered)}/.workkit/state/harness`, held: true })}\n`);
   if (cache) {
     const cacheDir = path.join(home, '.workkit', 'identity');
     fs.mkdirSync(cacheDir, { recursive: true });

@@ -1,8 +1,8 @@
 // Tests for workflow/ship/merge.js through the ship program (`workkit ship [<stage>]` off the
 // default branch): the branch pushed, the pull request opened when none is, its CI waited for,
 // the merge made as a merge commit with the work subject and the Fixes lines, then the local
-// checkout back on the default branch. The fake gh keeps the pull requests and merges on the
-// world's bare origin (test/lib/ship-gh-answers.js).
+// checkout back on the default branch; a chat holding no work folder refused before any write. The fake gh keeps
+// the pull requests and merges on the world's bare origin (test/lib/ship-gh-answers.js).
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -10,6 +10,7 @@ const {
   mkShipWorld, ship, orderOf, assertOrder, at, headOf, originHas, originSubjects, originMessage, ghCallsOf, dirty,
   versionSeen, noting,
 } = require('../lib/ship-world');
+const { refusalMiss } = require('../lib/mod-fixtures.mjs');
 
 const BRANCH = 'issue/5-x';
 const SUBJECT = 'fix(ship): the thing the ship fixes';
@@ -77,5 +78,28 @@ describe('ship merge: the branch path', () => {
     assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
     assert.deepStrictEqual(orderOf(w, 'pr-create', 'merge'), ['merge'], 'the open one merged');
     mergedAsWork(w);
+  });
+});
+
+describe('ship merge: a chat holding no work folder', () => {
+  test('a ship on a work branch: refused in preflight with the work-guard\'s line for this pr create, exit 1, nothing committed, pushed or opened', () => {
+    const w = mkShipWorld({ held: false });
+    w.git('switch', '-q', '-c', BRANCH);
+    dirty(w);
+    const head = headOf(w);
+    const { code, all } = ship(w, null, ['--close', '5']);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    assert.strictEqual(refusalMiss(all, 'this pr create'), null);
+    assert.strictEqual(headOf(w), head, 'no commit made');
+    assert.strictEqual(originHas(w, BRANCH), null, 'the branch never pushed');
+    assert.deepStrictEqual(ghCallsOf(w, 'pr', 'create'), [], 'no pull request opened');
+  });
+
+  test('a ship on the default branch, which opens no pull request: not refused, the work pushed', () => {
+    const w = mkShipWorld({ held: false });
+    dirty(w);
+    const { code, all } = ship(w, 'push');
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.strictEqual(originHas(w, 'main'), headOf(w), 'origin\'s main holds the work');
   });
 });

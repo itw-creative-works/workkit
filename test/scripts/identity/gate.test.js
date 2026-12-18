@@ -4,18 +4,22 @@
 // (`dest`) and a graphql call's node ids (`ids`). A unit case; the wiring is gh-shim.test.js's, the reading of a
 // GraphQL document itself test/hooks/graphql.test.js's. And for sessionGates(call, facts, stamp), the findings and repos
 // spends of a create, one whose grant another call used between the gate's read and its locked edit, a refused one
-// using no grant of either kind, and judge's `spent`, which giveBackSpent holds again once the call failed, only
-// while the owner message it was spent from still stamps the passes, read under each pass's lock.
+// using no grant of either kind, judge's `spent`, which giveBackSpent holds again once the call failed, only while the
+// owner message it was spent from still stamps the passes (read under each pass's lock), and no-folder creates.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test,
+  describe, test, mkTmp, seeded,
 } = require('../../lib/harness');
-const { chainFacts } = require('../../lib/mods-inputs');
+const { chainFacts, mods } = require('../../lib/mods-inputs');
 const { USED_FIRST } = require('../../lib/ship-pass');
-const { mkOriginRepo } = require('../../lib/git-repo');
+const { mkOriginRepo, OPT_IN_SHAPES } = require('../../lib/git-repo');
+const { nodeHomeEnv, spawnSync } = require('../../lib/platform');
+const { ioIn } = require('../../../workflow/lib/io');
+const { refusalMiss } = require('../../lib/mod-fixtures.mjs');
+const { holdWork } = require('../../lib/held-work');
 
 const GATE = path.join(__dirname, '..', '..', '..', 'workflow', 'identity', 'gate.js');
 const { takeLock, dropLock } = require(path.join(__dirname, '..', '..', '..', 'workflow', 'lib', 'lock.js'));
@@ -420,5 +424,57 @@ describe('identity/gate: a grant is given back only into the owner message it wa
     assert.match(deny, USED_FIRST, `the repos grant was used first, got: ${deny}`);
     assert.match(deny.split('\n').at(-1), /^gh: the grants this call used are not given back, since a newer owner message started new passes: the file grant\.$/, `why, got: ${deny}`);
     assert.deepStrictEqual([textAt(findings), textAt(repos)], [null, 'o/n'], 'the file grant not added to the new message');
+  });
+});
+
+describe('identity/gate: a create by a chat holding no work folder', () => {
+  // An opted-in repo and one with no settings, `plain`, each with origin CWD_REPO, and a machine folder beside them.
+  const seed = seeded((dir) => {
+    for (const name of ['repo', 'plain']) {
+      fs.mkdirSync(path.join(dir, name), { recursive: true });
+      mkOriginRepo(path.join(dir, name), `https://github.com/${CWD_REPO}.git`);
+    }
+    fs.mkdirSync(path.join(dir, 'repo', '.workkit'));
+    fs.writeFileSync(path.join(dir, 'repo', '.workkit', 'settings.json'), OPT_IN_SHAPES.current);
+    fs.mkdirSync(path.join(dir, 'home', '.workkit'), { recursive: true });
+  });
+
+  /**
+   * A fresh copy, chat s-1 holding the work folder harness when `held`, the call made from `at` (the opted-in repo
+   * by default): the facts, the call's folder, and the env judge runs under.
+   */
+  const mkChat = (held, at = 'repo') => {
+    const dir = mkTmp('gate-work-');
+    seed(dir);
+    const repo = path.join(dir, at);
+    const machine = path.join(dir, 'home', '.workkit');
+    const env = nodeHomeEnv(path.join(dir, 'home'), { PATH: process.env.PATH, WORKKIT_USER_DIR: machine, CLAUDE_CODE_SESSION_ID: 's-1' });
+    if (held) holdWork(spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).stdout.trim(), 's-1', machine);
+    return { facts: mods('facts').bashFacts(ioIn(env), env, { cwd: repo }), repo, env: { ...env, WORKKIT_GATE_JUDGES: '1', WORKKIT_GATE_REPO: CWD_REPO } };
+  };
+  const CREATE = ['issue', 'create', '--title', 'A thing to build', '--body', 'x'];
+  /** The session gates' first refusal of `argv` by `chat`, null for none. */
+  const denied = async (chat, argv = CREATE) => (await require(GATE).sessionGates(require(GATE).classify(argv, CWD_REPO), chat.facts, null)).find((verdict) => verdict?.deny)?.deny ?? null;
+
+  test('gh issue create in the opted-in repo, no folder held: refused with the work-guard\'s line, show, take or new, and the one line; judge answers 1, so gh never runs', async () => {
+    const chat = mkChat(false);
+    assert.strictEqual(refusalMiss(await denied(chat), 'this issue create'), null);
+    const verdict = await require(GATE).judge([chat.repo, ...CREATE], chat.env);
+    assert.deepStrictEqual([verdict.code, verdict.line], [1, ''], 'refused, nothing journaled');
+  });
+
+  test('gh pr create in the opted-in repo, no folder held: refused with the work-guard\'s line for this pr create', async () => {
+    const deny = await denied(mkChat(false), ['pr', 'create', '--title', 'A thing to build', '--body', 'x']);
+    assert.strictEqual(refusalMiss(deny, 'this pr create'), null);
+  });
+
+  test('gh issue create in the opted-in repo, the work folder harness held: no gate refuses it, and judge answers 0', async () => {
+    const chat = mkChat(true);
+    assert.strictEqual(await denied(chat), null, 'no refusal');
+    assert.strictEqual((await require(GATE).judge([chat.repo, ...CREATE], chat.env)).code, 0, 'the create passes');
+  });
+
+  test('gh issue create from a repo that has not opted in, no folder held: no gate refuses it', async () => {
+    assert.strictEqual(await denied(mkChat(false, 'plain')), null, 'no refusal');
   });
 });

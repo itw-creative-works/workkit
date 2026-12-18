@@ -156,3 +156,31 @@ export const ghView = (state, ...labels) => ({ state, labels: labels.map((name) 
 export const journalText = (...entries) => entries
   .map((e) => `${[e.ms, e.verb, e.sub, e.repo, e.numbers.join(','), e.add.join(','), e.remove.join(','), e.cwd, e.session].join('\t')}\n`)
   .join('')
+
+// The fix a chat holding no work folder is refused with, in its order.
+const FIX_ORDER = ['workkit work show', 'workkit work take <work>', 'workkit work new <work>']
+
+/**
+ * What a text misses of the work-guard's refusal of `what`, null when it holds the refusal's head, then
+ * show, take and new in that order, then the one line to the owner.
+ * @param {string|null} text a refusal, or the output holding one
+ * @param {string} what the refused step as the head names it: `writing <file>`, `this issue create`, `this pr create`
+ * @returns {string|null}
+ */
+export const refusalMiss = (text, what) => {
+  const head = `work-guard: BLOCKED ${what}: this chat holds no work folder.`
+  const start = (text ?? '').indexOf(head)
+  if (start < 0) return `no refusal head "${head}" in: ${text}`
+  const rest = text.slice(start + head.length)
+  const at = FIX_ORDER.map((cmd) => rest.indexOf(cmd))
+  if (!at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]))) return `not show, then take, then new, in: ${rest}`
+  return rest.includes('one line') ? null : `no one line to the owner in: ${rest}`
+}
+
+/**
+ * The work-guard's refusal of `what` to a subagent of a chat holding no work folder, whole: stop and report to the
+ * manager, never a take or a new of its own, so parallel workers never race to make one.
+ * @param {string} what the refused step as the head names it
+ * @returns {string}
+ */
+export const agentRefusal = (what) => `work-guard: BLOCKED ${what}: this chat holds no work folder.\nStop and report to the manager that this chat holds no work folder; never run workkit work take or workkit work new yourself, since the manager takes or makes the one folder its agents work in.`

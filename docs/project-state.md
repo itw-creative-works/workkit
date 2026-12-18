@@ -510,7 +510,7 @@ flowchart TB
 
 - Its one job is keeping the chat that holds the work on task across a compaction, a resume, a restart or a new chat.
   - That is why it is READ BACK at every session start: the `docs:session` hook injects the file of the folder the chat holds on every source, silent when the file holds only its header.
-  - A chat holding no folder gets the repo's work folders instead, and asks the owner which to continue or what the new work is.
+  - A chat holding no folder gets the repo's work folders instead; at its first edit or new issue it runs `workkit work show`, takes a released folder that fits or starts one, and says which in one line (`safety:work-guard`).
   - It is a queue, not a journal, and not long-term storage.
   - Past 40 content lines the injection says so.
   - The `docs:session-guard` hook bounces the write itself: the same 40-line bar, plus a 350-character cap per bullet, each folder's file on its own.
@@ -1210,7 +1210,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - Heal-on-contact, no manual sweeps.
   - Standing rule: every new doctrine gets its detection added here (or to the guard) the same turn it is adopted.
 - **`workflow:work`** (SessionStart, UserPromptSubmit, session end): gives each chat one work folder, taken at session start before any other read, said at each prompt while it holds none, released at its end and deleted when empty (`docs/hooks.md` § `workflow:work`).
-- **`docs:session`** (SessionStart, every source): injects the `session.md` of the work folder the chat holds so a compacted, resumed or new chat reads its task state first, and says so when the file has grown past the ~40-line light bar; holding none, it lists the repo's work folders and asks the owner's word.
+- **`docs:session`** (SessionStart, every source): injects the `session.md` of the work folder the chat holds so a compacted, resumed or new chat reads its task state first, and says so when the file has grown past the ~40-line light bar; holding none, it lists the repo's work folders and gives the order for the first edit or new issue.
+  - The order: run `workkit work show`, take a released folder that fits or start one, and say which in one line (`safety:work-guard` holds that step until it does).
   - Its owner line, naming the folder the chat holds or saying it holds none, is always logged; a header-only or absent file injects nothing.
   - It also names each settings value the merge set aside, one `settings: <line>` line each, so the manager tells the owner.
 - **`docs:session-guard`** (PostToolUse): bounces a `.workkit/state/<work>/session.md` write that leaves that file over 40 content lines or any bullet over 350 characters: the write-time enforcement of the same bar `docs:session` warns about, with the `workkit:ship` close step (delete the entries a ship completed) as the workflow fix.

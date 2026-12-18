@@ -520,7 +520,7 @@ describe('classic.SessionStart: docs:session (session suite)', () => {
     const w = mkWorld(on, { now: NOW, root: REPO, cwd: PLAIN })
     const ctx = contextOf(await start($, PLAIN))
     expect(ctx).toContain('WORK FOLDER: this chat holds no work folder yet.')
-    expect(w.logs).toContain('workkit: this chat holds no work folder yet; say which work to continue, or what this chat is for')
+    expect(w.logs).toContain('workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which')
     expect(hooksLog(w).some((l: any) => l.hook === 'docs:session' && l.verdict === 'run')).toBe(true)
   })
 

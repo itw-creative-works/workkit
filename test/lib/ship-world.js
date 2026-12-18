@@ -1,5 +1,5 @@
 // The ship program's world: an opted-in repo on `main` with a bare origin, 1.1.0 released, and
-// `node workflow/ship/ship.js [<stage>]` run there in a session whose ship pass holds `ship`. A
+// `node workflow/ship/ship.js [<stage>]` run there in a session whose ship pass holds `ship` and which holds a work folder. A
 // fake gh answers the whole ship (ship-gh-answers.js), a fake npm notes each publish, and hooks,
 // the root test, scripts and gh each append to one order file, read back for what ran and when.
 // Consumers: the ship program's suites; ship-hooks, ci-scripts and publish-plan its `enabledWith`;
@@ -17,6 +17,7 @@ const {
 const { readArgv, recordArgvJs, isCall } = require('./argv-log');
 const { writeGh } = require('./gh-stub');
 const { SESSION_ID, plantPass } = require('./ship-pass');
+const { holdWork } = require('./held-work');
 
 const KIT = path.join(__dirname, '..', '..');
 const SHIP = path.join(KIT, 'workflow', 'ship', 'ship.js');
@@ -131,13 +132,14 @@ const seedWorld = seeded((seed, { files, version, publishable, scripts, released
  * the history holds; `pass` the words the session's ship pass holds (null: no pass file);
  * `issues`, `tags`, `late`, `never`, `viewFails`, `run`, `prs`, `refuseClose` configure the fake gh
  * (ship-gh-answers.js); `taken` the `name@version` npm already has, `failPublish` the package
- * whose npm publish fails. `npmRuns()` is each view and publish: its argv, folder and index.js there.
+ * whose npm publish fails. `npmRuns()` is each view and publish: its argv, folder and index.js there. `held` false
+ * leaves the session holding no work folder; else it holds `harness` (holdWork).
  * @returns {object} the world: `repo`, `dir`, `origin`, `env`, `git`, `write`, `note`, `order`, ...
  */
 const mkShipWorld = ({
   hooks = () => ({}), files = {}, version = '1.1.0', publishable = false, scripts = {}, released = ['1.1.0'],
   pass = ['ship'], issues = { 5: passedIssue() }, tags = [], late = {}, never = [], viewFails = false, run = {}, prs = [], refuseClose = {},
-  taken = [], failPublish = null,
+  taken = [], failPublish = null, held = true,
 } = {}) => {
   const dir = mkTmp('ship-world-');
   seedWorld(dir, {
@@ -233,6 +235,7 @@ const mkShipWorld = ({
   w.npmCalls = () => readArgv(npmLog);
   w.npmRuns = () => (fs.existsSync(npmRuns) ? lines(fs.readFileSync(npmRuns, 'utf8')).map((l) => JSON.parse(l)) : []);
   if (pass !== null) plantPass(w, ...pass);
+  if (held) holdWork(git('rev-parse', '--show-toplevel').trim(), SESSION_ID, workflowHome);
   return w;
 };
 

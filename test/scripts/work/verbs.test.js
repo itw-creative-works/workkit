@@ -2,12 +2,14 @@
 // session id: `show` lists each work folder with its holder and first Active line, a hold over a day old released; `new` seeds the
 // folder's session.md from the template and the chat holds it, refusing a folder whose session.md is there or a name off the rule;
 // `take` moves a folder another chat holds to this one; either releases the
-// chat's own folder first, deleting it when empty. The rule's own table: test/hooks/work.test.js.
+// chat's own folder first, deleting it when empty. A batch verb of a chat holding none says how to hold one, and that
+// way works. The rule's own table: test/hooks/work.test.js.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
+const { mods } = require('../../lib/mods-inputs');
 const {
   mkWorkWorld, sessionDoc, said, TEMPLATE,
 } = require('./helpers');
@@ -148,5 +150,18 @@ describe('workkit work take', () => {
       assert.strictEqual(fs.existsSync(w.folder('docs')), kept, kept ? 'docs with a content line stays' : 'docs holding only the seed is deleted');
       assert.deepStrictEqual(w.holders('docs'), [], 'and no chat holds docs');
     }
+  });
+});
+
+describe('workkit batch by a chat holding no work folder', () => {
+  test('batch show refuses with the no-folder line; after the take it names, workkit work take docs, batch show runs', () => {
+    const w = mkWorkWorld({ folders: { docs: { session: sessionDoc('#30: the docs pass') } } });
+    const refused = w.batch(['show'], { session: A });
+    assert.notStrictEqual(refused.code, 0, `show is refused (${said(refused)})`);
+    assert.ok(`${refused.out}\n${refused.err}`.includes(mods('work').NO_FOLDER), `the no-folder line (${said(refused)})`);
+    const took = w.work(['take', 'docs'], { session: A });
+    assert.strictEqual(took.code, 0, `take docs exits 0 (${said(took)})`);
+    const shown = w.batch(['show'], { session: A });
+    assert.strictEqual(shown.code, 0, `show exits 0 holding docs (${said(shown)})`);
   });
 });

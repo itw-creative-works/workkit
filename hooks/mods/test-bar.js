@@ -74,7 +74,14 @@ const SOURCE_READ = /\breadFileSync\s*\((.*)/;
 // A read names the source tree by a repo-root anchor or a repo-relative literal.
 const SOURCE_ANCHOR = /__dirname|process\.cwd\(\)|\b[A-Z_]*(ROOT|KIT|REPO)[A-Z_]*\b|['"`][\w.-]+\/[\w./-]+['"`]|['"`][\w-]+\.(js|cjs|mjs|ts|md|json|sh|css|scss|html)['"`]/;
 const NAMED = /\b(?:const|let|var)\s+(\w+)\s*=/;
-const WEAK = [/\bexistsSync\s*\(/, /\bl?stat(Sync)?\s*\(.*\.mode\b|\b0o[0-7]{3,4}\b|\bX_OK\b|\baccessSync\s*\(/, /\b(assert(\.ok)?|expect)\s*\(\s*true\s*[,)]/];
+const WEAK = [/\bexistsSync\s*\(/, /\b(assert(\.ok)?|expect)\s*\(\s*true\s*[,)]/];
+// A mode or exec-bit check: weak only when its case has not acted on a line before it.
+const MODE_CHECK = /\bl?stat(Sync)?\s*\(.*\.mode\b|\b0o[0-7]{3,4}\b|\bX_OK\b|\baccessSync\s*\(/;
+// An act: a call whose callee name starts with one of these, on any object.
+const ACT = /\b(chmod|write|save|mkdir|copy)[\w$]*\s*\(/i;
+// An `accessSync(` given no mode, or the existence mode, checks existence alone.
+const ACCESS = /\baccessSync\s*\(/g;
+const EXISTS_MODE = /^\s*(?:[\w$]+\s*\.\s*)*F_OK\s*$/;
 // A regex check's opening call: `assert.match(`, or `expect(` when its matcher chain is `.toMatch`.
 const REGEX_OPEN = /\b(assert\.match|expect)\s*\(/g;
 // What follows an `expect(` call's close to chain its matcher call: `.toBe(`, `.not.toThrow(`.
@@ -436,11 +443,26 @@ function matcherAt(text, close) {
 }
 
 /**
- * The `[line, 'worth']` findings: a case whose every assertion is an
- * existence, mode or exec-bit check, `assert.ok(true)` or `expect(true)`,
- * named at its first.
+ * Whether an assertion's call is weak: an existence check (an `accessSync(`
+ * given no mode or `F_OK` among them), `assert.ok(true)` or `expect(true)`, or
+ * a mode or exec-bit check its case has not acted before.
+ * @param {string} call the assertion's whole call, its lines joined
+ * @param {boolean} acted whether its case acted on a line before the assertion's own
+ * @returns {boolean}
+ */
+function weakCheck(call, acted) {
+  const exists = [...call.matchAll(ACCESS)].some((m) => {
+    const args = callArgs(call, m.index + m[0].length);
+    return args.length < 2 || EXISTS_MODE.test(call.slice(...args[1]));
+  });
+  return exists || WEAK.some((weak) => weak.test(call)) || (!acted && MODE_CHECK.test(call));
+}
+
+/**
+ * The `[line, 'worth']` findings: a case whose every assertion is weak
+ * (`weakCheck`), named at its first.
  * A case ends at the next case, `describe` or hook (`before`, `after`,
- * `beforeEach`, `afterEach`) line; a hook's assertions count to no case.
+ * `beforeEach`, `afterEach`) line; a hook's assertions and acts count to no case.
  * An assertion is judged by its whole call, read across lines through `chainAt`,
  * an `expect(` call's through its chained matcher call's close.
  * A case inside quoted text is a fixture's, so this reads the quote-free lines.
@@ -450,18 +472,26 @@ function matcherAt(text, close) {
 function worthFindings(lines) {
   const found = [];
   let asserts = null;
+  let acted = false;
   const close = () => {
-    if (asserts?.length && asserts.every(([, call]) => WEAK.some((weak) => weak.test(call)))) found.push([asserts[0][0], 'worth']);
+    if (asserts?.length && asserts.every(([, weak]) => weak)) found.push([asserts[0][0], 'worth']);
     asserts = null;
   };
   lines.forEach((line, i) => {
     if (CASE_START.test(line) || GROUP_START.test(line) || HOOK_START.test(line)) close();
-    if (CASE_START.test(line)) asserts = [];
+    if (CASE_START.test(line)) {
+      asserts = [];
+      acted = false;
+    }
+    if (!asserts) return;
     const m = line.match(ASSERTION);
-    if (!asserts || !m) return;
-    const { text, args, matcher } = chainAt(lines, i, m.index + m[0].length);
-    const end = m[1] === 'expect' && matcher ? matcher.close : closeOf(args);
-    asserts.push([i + 1, text.slice(m.index, end + 1).replace(/\n/g, ' ')]);
+    if (m) {
+      const { text, args, matcher } = chainAt(lines, i, m.index + m[0].length);
+      const end = m[1] === 'expect' && matcher ? matcher.close : closeOf(args);
+      asserts.push([i + 1, weakCheck(text.slice(m.index, end + 1).replace(/\n/g, ' '), acted)]);
+    }
+    // Read after the line's assertion, so an act counts only to a later line's.
+    if (ACT.test(line)) acted = true;
   });
   close();
   return found;

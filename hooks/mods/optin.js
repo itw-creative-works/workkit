@@ -1,8 +1,8 @@
 /**
  * hooks/mods/optin.js: the kit's own repo, the roster's one reader and its enabled roots, the
  * names the owner gives repos by, a folder's origin slug and the repo gh acts on from it, a file's path from
- * its repo root, the root of the repo holding a folder, and the folder a gh
- * journal line's call acted on.
+ * its repo root (and whether it sits in the repo's own `.workkit/`), the root of the repo holding a folder, and the
+ * folder a gh journal line's call acted on.
  */
 
 import { homeOf, rosterFile, userDirOf } from './log.js';
@@ -350,4 +350,44 @@ export async function nearestFolder(dir, exists) {
   let at = dir;
   while (!(await exists(at)) && at !== '/' && at.includes('/')) at = at.slice(0, at.lastIndexOf('/')) || '/';
   return at;
+}
+
+/**
+ * A path with its `.` and `..` parts resolved, as a tool will write it; a
+ * `..` above a relative path's start leaves it outside the repo, null.
+ * @param {string} path the path
+ * @returns {string|null}
+ */
+export function resolveDots(path) {
+  const head = path.match(/^([A-Za-z]:)?\//)?.[0] ?? '';
+  const kept = [];
+  for (const part of path.slice(head.length).split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part !== '..') kept.push(part);
+    else if (kept.length > 0) kept.pop();
+    else if (!head) return null;
+  }
+  return `${head}${kept.join('/')}`;
+}
+
+// A path with a `.workkit` part: the only paths that can sit in their repo's own `.workkit/`.
+const UNDER_WORKKIT = /(^|\/)\.workkit\//;
+
+/**
+ * A written path in its repo's own `.workkit/`: the repo root and the path from there, starting `.workkit/`, asked of
+ * git in the nearest folder that is there (nearestFolder), so a linked spelling of the repo (`/tmp`, `/var` on a Mac)
+ * still finds it. Null for a path in no repo, for a `.workkit` deeper in a tree, and with no git call for a path with
+ * no `.workkit` part: the one judgment safety:workkit-guard judges by and safety:work-guard leaves to it.
+ * @param {string} file the path, its dots resolved (resolveDots)
+ * @param {{run: function, stat: function}} io runs `(argv, { cwd })`; a path's stat, null when it is not there
+ * @returns {Promise<{root: string, rel: string}|null>}
+ */
+export async function ownWorkkitPath(file, { run, stat }) {
+  if (!UNDER_WORKKIT.test(file)) return null;
+  const dir = await nearestFolder(file.slice(0, file.lastIndexOf('/')) || '/', async (path) => (await stat(path)) !== null);
+  const asked = await run(['git', 'rev-parse', '--show-toplevel', '--show-prefix'], { cwd: dir });
+  if (asked.exitCode !== 0) return null;
+  const [root, prefix = ''] = asked.stdout.split('\n').map((line) => line.trim());
+  const rel = `${prefix}${file.slice(dir.length + (dir.endsWith('/') ? 0 : 1))}`;
+  return root && rel.startsWith('.workkit/') ? { root, rel } : null;
 }

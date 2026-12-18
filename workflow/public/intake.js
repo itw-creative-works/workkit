@@ -8,6 +8,7 @@
 const {
   STATUS, PublicError, runGh, ghJson, ghView, ghWrite, outLine, warnLine, pairing, publicLink, linkLine, statusLabels, main,
 } = require('./lib');
+const { workRefusal } = require('../lib/work-gate');
 
 const INBOX = `${STATUS}inbox`;
 // Every capture's labels: triage retypes it.
@@ -58,11 +59,12 @@ const commented = (gh, repo, n, root) => ghView(gh, n, 'comments', repo, root)
   .comments.some((c) => String(c.body).trim() === INTAKE_COMMENT);
 
 /**
- * Takes in every untaken public issue.
+ * Takes in every untaken public issue; a run with a private issue to file is first judged once by the work-guard
+ * (workRefusal), a refusal writing nothing on either repo.
  * @param {{cwd?: string, gh?: function, out?: function, warn?: function}} [opts]
- * @returns {number} 0, or 1 when any issue could not be taken in
+ * @returns {Promise<number>} 0, or 1 when any issue could not be taken in or the work-guard refused
  */
-const intake = ({
+const intake = async ({
   cwd = process.cwd(), gh = runGh, out = outLine, warn = warnLine,
 } = {}) => {
   const pair = pairing(cwd);
@@ -75,6 +77,11 @@ const intake = ({
     return 0;
   }
   const linked = linkedIssues(gh, root);
+  const refused = issues.some((issue) => !linked.has(issue.url)) ? await workRefusal(root) : null;
+  if (refused) {
+    warn(refused);
+    return 1;
+  }
   let failed = 0;
   for (const issue of issues) {
     try {

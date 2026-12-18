@@ -2,7 +2,7 @@
 
 - This file is the behavior detail behind `AGENTS.md` § Hooks, which keeps one line per hook.
 - The rules the hooks enforce live in [`project-state.md`](project-state.md). This file describes how each hook executes them.
-- Of the forty-one hooks, thirty run in process, in the hooks module (§ The hooks module).
+- Of the forty-two hooks, thirty-one run in process, in the hooks module (§ The hooks module).
   - Eleven guards run in the `gh` shim, the `git` shim and git's `pre-commit`, `commit-msg` and `pre-push` hooks.
   - `hooks/hooks.json` wires no shell hook.
 
@@ -459,7 +459,7 @@
 
 ## The hooks module
 
-- Of the forty-one hooks, thirty run inside Claude Code itself, in one hooks module.
+- Of the forty-two hooks, thirty-one run inside Claude Code itself, in one hooks module.
 - Eleven guards run in the `gh` shim, the `git` shim and git's `pre-commit`, `commit-msg` and `pre-push` hooks.
   - The module's one part in them: its `classic.SessionStart` puts the `git` shim's folder first on the session's PATH (§ `safety:tree-guard`).
 - `hooks/hooks.json` names the module under `modules` (`./register.js`), and the session loads it once.
@@ -511,7 +511,7 @@
 | `docs:session-guard` | `classic.PostToolUse` (Edit/Write) | Bounces a write that leaves a work folder's `.workkit/state/<work>/session.md` past either cap, each file on its own: a 350-char bullet or 40 content lines; reminds each write to a `session.md`, a repo's `AGENTS.md` or `docs/`, or `~/.claude/AGENTS.md` what that file holds |
 | `safety:test-reminder` | `classic.PostToolUse` (Edit/Write) | Asks once per file per session, never bouncing, whether a written code file that no test names needs a test |
 | `safety:test-bar` | `classic.PostToolUse` (Edit/Write) | Names each line of a written test file that misses the mechanical half of the test bar, with its rule, never bouncing |
-| `docs:session` | `classic.SessionStart` | Injects the `session.md` of the work folder the chat holds (the queue a compacted session reads first) closing with one line for the manager and one for the owner, or, holding none, the repo's work folders and the ask for the owner's word; led by a line when the cloud brief has gone stale and a `settings:` line per setting set aside |
+| `docs:session` | `classic.SessionStart` | Injects the `session.md` of the work folder the chat holds (the queue a compacted session reads first) closing with a manager and an owner line, or, holding none, the repo's work folders and the order to take a released folder that fits or start one at the first edit or new issue; led by a stale-brief line and a `settings:` line per setting set aside |
 | `manager:close-guard` | `classic.Stop` | Warns in a stop note (never blocks) when a frontier session did the bulk editing, or when worker output ended the turn with no verifier pass |
 | `docs:change-tracker` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | Nags once per change, at the call that parks, blocks or closes an issue, about uncommitted work, keeping the issue true, promoting findings, and unfiled captures |
 | `safety:commit-gate` | git `pre-commit` and `commit-msg` | Blocks a `git commit` the work is not ready for (the proved-tree record, test files, review marker, CHANGELOG entry, the issue it closes and its proof, an issue it names that the owner has not passed, a closing line naming more than one issue) |
@@ -530,6 +530,7 @@
 | `safety:findings-guard` | the `gh` shim | Blocks the `gh issue create` of a `review notes from` issue while `findings.file` is not on, so findings go to chat under 🧭 Findings, unless a `file` grant from the owner's own order covers it, one create per grant (`safety:owner-pass`) |
 | `safety:vendor-guard` | `tool.call` (Edit/Write) | Blocks edits to generated, vendored, and gitignored files (`_attic/`, `.workkit/`, `.env*` excepted) |
 | `safety:workkit-guard` | `tool.call` (Edit/Write) | Blocks a write making an entry at the top of `.workkit/` outside its closed list, one in `.workkit/agents/` but a kit agent's `<name>.md`, one of the flat `.workkit/state/session.md` or `.workkit/state/batch.json` or a `session.md` the chat does not hold, and one of a work folder's batch plan or a `workkit-*` workflow |
+| `safety:work-guard` | `tool.call` (Edit/Write), the `gh` shim, the kit's creates | Blocks a chat's first work step while it holds no work folder: a write in an opted-in repo outside its own `.workkit/`, a `gh issue create` or `gh pr create`, and the kit's own (`issue create`, `public intake`, the ship's merge); the fix is show, take or start a folder, say which (a subagent: report) |
 | `workflow:snapshot` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | Copies the repo folder when an issue moves to `status:building`: the snapshot `workkit proof red` runs against |
 | `workflow:public-mirror` | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | After a `gh issue edit` the gh journal shows adding a `status:` label in a repo paired with a public one, copies that status onto each named issue's public issue, never blocking |
 | `workflow:work` | `classic.SessionStart`, `classic.UserPromptSubmit` and `session.end` | Gives each chat one work folder, `.workkit/state/<work>/`, holding its `session.md`, its batch plan and a plugin's per-work file: takes one at session start before any other read, says at each prompt while the chat holds none, releases it at the end, deleting it when empty |
@@ -559,7 +560,7 @@
 | `classic.SubagentStop` | `safety:background-guard`: its reason as the `block`, which sends the subagent back on purpose |
 | `session.end` | it deletes every `$.store` key of the ending session; then `workflow:work`: the session's work folder released, deleted when empty; then `workflow:crew`: the session's crew record ended |
 | `tool.call` (Bash) | `BASH_GUARDS` in `hooks/mods/guards.js`: `safety:capture-guard`, then `safety:background-guard`; once the chain has answered, `safety:background-guard`'s record of a subagent's background task |
-| `tool.call` (Edit/Write) and (Read/Grep) | `FILE_GUARDS` (`safety:vendor-guard`, then `safety:capture-guard`, then `safety:workkit-guard`) and `READ_GUARDS` (`safety:capture-guard`) in `hooks/mods/guards.js` |
+| `tool.call` (Edit/Write) and (Read/Grep) | `FILE_GUARDS` (`safety:vendor-guard`, then `safety:capture-guard`, then `safety:workkit-guard`, then `safety:work-guard`) and `READ_GUARDS` (`safety:capture-guard`) in `hooks/mods/guards.js` |
 | `classic.PostToolUse` and `classic.PostToolUseFailure` (Bash) | `POST_BASH_GUARDS` in `hooks/mods/guards.js`: `workflow:snapshot`, then `workflow:public-mirror`, then `safety:script-write`, then `workflow:batch`, then `docs:state-check`, then `docs:change-tracker` |
 
 - **`classic.SessionStart`**, the row's detail:
@@ -614,6 +615,7 @@
 - **`tool.call` (Edit/Write) and (Read/Grep)**, the row's detail:
   - The same runner, event and answers as the Bash chain, logged under `PreToolUse`.
   - The event carries the tool's input flat beside `tool`, `tool_use_id` and `agentId`, and no folder, so the cwd is `$.session.cwd()`.
+  - The file facts (`fileFacts` in `hooks/register.js`) carry `agent`, the event's `agentId`, null on the main loop, which `safety:work-guard` words its refusal by.
   - An Edit or Write is gated by the repo holding the file, a Read or Grep by the cwd's (`gateDir`).
   - An empty chain passes the event straight on.
 - **`classic.PostToolUse` and `classic.PostToolUseFailure` (Bash)**, the row's detail:
@@ -1195,6 +1197,9 @@
       - so `expect(mode).toBe(0o755)` is a mode check, and so is `expect(mode)` with `.toBe(0o755)` on its next line;
       - a matcher is read on the line the `expect(` call closes or the next, by the one chain reader (`chainAt`) this rule, `timeout` and `source-regex` share;
       - so `assert.ok(` with `fs.existsSync(p),` on its next line is an existence check, while an `existsSync` after an `assert.equal(` call's close on its last line is no part of it;
+    - a mode or exec-bit check (`MODE_CHECK`) is no weak assertion once its case has acted (`ACT`) on a line before the check's own, so a case proving its save writes a file `0o600` passes;
+      - a mode check is a `stat` call's `.mode`, a `0o` literal, `X_OK`, or an `accessSync(` given a mode other than `F_OK`; one given none or `F_OK` stays an existence check;
+      - an act is a call whose callee name starts with `chmod`, `write`, `save`, `mkdir` or `copy`, on any object, in any letter case (`fs.chmodSync(`, `client.saveTokens(`), and a hook's acts count to no case;
     - a case runs to the next case, a `describe(` (its `.skip`, `.todo` or `.only` form too), or a hook (`before(`, `after(`, `beforeEach(`, `afterEach(`), and a hook's assertions count to no case;
     - a case inside a quoted span or a template literal spanning lines is left alone: a fixture's text, never this suite's case;
   - `source-regex`: a `readFileSync` of a source path (a repo-root anchor or a repo-relative literal, never a path through a `test/` or `tests/` folder) whose text reaches a regex check, `assert.match` or `expect(...).toMatch`, inline or through the name it is held under;
@@ -1250,8 +1255,8 @@
 - Holding none, no file is injected. One context block (`noFolderBlock` in `hooks/mods/session.js`) says so:
   - the folder this chat held that another chat holds now, naming that chat, when its marker names one;
   - each of the repo's work folders, `- <work> [released|held by another chat]: <its first ## Active line>`, `workkit work show`'s line (`folderLine` in `hooks/mods/work.js`);
-  - and the ask: the manager asks the owner which work to continue (`workkit work take <work>`) or what the new work is (`workkit work new <work>`), before any write to `session.md` or the plan.
-  - The owner line: `workkit: this chat holds no work folder yet; say which work to continue, or what this chat is for`.
+  - and the order for its first edit or new issue (§ `safety:work-guard`): the manager runs `workkit work show`, takes a released folder whose Active line fits the work (`workkit work take <work>`), else starts one (`workkit work new <work>`), then tells the owner in one line which folder this chat holds.
+  - The owner line: `workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which` (`NONE_OWNER_LINE` in `hooks/mods/work.js`).
 - The gate: § `workflow:work`, the gate. Its settings faults are the repo's its lines come from: the held folder's, else the no-folder root's.
   - Every read goes through `$.fs`.
 - It also names a cloud brief that stopped arriving (`briefLine` in `hooks/mods/session.js`).
@@ -2023,13 +2028,14 @@
   - The start's take never moves a folder a live chat holds.
 - **The verbs**: `workkit work show` lists the repo's work folders, `<work> [held by this chat|held by another chat|released]: <its first ## Active line>` (`folderLine`, the line a start holding none lists too).
   - `workkit work new <work>` seeds the folder's `session.md` from `workflow/templates/session.md`, held by this chat, making the folder or keeping the other files of one already there; it refuses a name off the rule, or a folder whose `session.md` is there, nothing made.
-  - `workkit work take <work>` holds an existing folder, on the owner's naming alone ("continue harness"); one another chat holds moves here, that chat's marker turned `held: false`, and its next prompt says it holds none.
+  - `workkit work take <work>` holds an existing folder: a released one on the manager's own match of its Active line to the work in hand, or on the owner's naming ("continue harness"); one another chat holds, on the owner's naming alone, moves here, that chat's marker turned `held: false`, and its next prompt says it holds none.
+  - A chat holding none runs them at its first edit or new issue, which `safety:work-guard` holds until it does: show, take a released folder that fits or start one, then tell the owner in one line which folder it holds, which he corrects with one word.
   - Either verb in a chat already holding a folder releases that one first. Both run inside a chat only.
 - **The release**: a chat's `session.end` sets its marker to `held: false`, run from the held folder's repo (the gate, below); a `/clear` releases the same way, and the next start takes the folder back (step 1).
   - A released folder that is empty is deleted, but never at a `/clear`, since the folder is coming back (`folderEmpty`): no subfolder, a `session.md` with no content line (the seed counts zero), a `batch.json` holding no batch, and every other file at zero bytes.
   - A `.DS_Store`, a `Thumbs.db` and a plan write's leftover temp file (`batch.json` with the kit's temp infix and a pid, `TEMP_INFIX` in `hooks/mods/text.js`) count as empty whatever they hold. Any other file keeps the folder while it holds anything, a plugin's own file among them.
 - **The lock**: every take, keep, steal, release and delete runs under the batch plan's machine lock (`planLockPath`, § `workflow:batch`), so two chats starting at once never both take one folder, and no plan write overlaps a delete. A marker read needs no lock: each write is a whole file put in place by a rename.
-- **Each prompt**: while the chat holds none, in an opted-in project, one context line, `workkit work: this chat holds no work folder; take one (workkit work take <work>) or start one (workkit work new <work>)`, the line every batch verb refuses with too.
+- **Each prompt**: while the chat holds none, in an opted-in project, one context line, `workkit work: this chat holds no work folder; run workkit work show, then take a released one that fits (workkit work take <work>) or start one (workkit work new <work>), and say which in one line` (`NO_FOLDER` in `hooks/mods/work.js`), the line every batch verb refuses with too.
   - A marker last written more than an hour ago is written again while it still holds (`keep`), from the held folder's repo (the gate, below), so a chat working a day in a repo that has not opted in keeps its hold live; one another chat's take turned `held: false` writes nothing and carries the line.
 - **The program** is `workflow/work/feed.js`, run as `node <engine>/work/feed.js '<request>'` from the request's `root`, else the session's project root, within `READER_LIMIT_MS`, `{ op: start|keep|end, root, session, previous?, clear? }`.
   - `root` is the project's repo root for a `start` (`batchRoot`), null where it has not opted in, and the held folder's for a `keep` or an `end` (`rootOfFolder`); `previous` the session a `/clear`'s start follows; `clear` true for a `/clear`'s `end`.
@@ -2153,7 +2159,7 @@
   - The time is the engine clock's (`now` in `hooks/engine.js`, handed to the gatherer as `io.now`). No timer: nothing runs while no prompt comes.
 - **The session's plan** is the plan of the work folder it holds, in whichever repo, wherever its shell stands: the hook runs on the folder its work marker holds (§ `workflow:work`, the gate).
   - The work marker names the folder, so `workkit batch` run from any folder of the session finds the plan (`verbFolder` in `workflow/work/lib.js`). This hook writes no marker.
-  - Inside a chat, `--work` is refused: the chat's folder is the one. A chat holding none is refused with `this chat holds no work folder; take one (workkit work take <work>) or start one (workkit work new <work>)`.
+  - Inside a chat, `--work` is refused: the chat's folder is the one. A chat holding none is refused with the no-folder line, `NO_FOLDER` (§ `workflow:work`, each prompt).
   - Outside a chat (a `workkit batch` run by hand, no session id), a verb acts on the folder `--work <work>` names in its own folder's repo, else that repo's only work folder; with none or several and no flag, it refuses, naming the folders.
 - **The rules** (`planAfter(plan, event)`): an event is `{ repo, number, kind }`, `kind` one of `claim`, `leave`, `park`.
   - A claim of an issue no batch lists is a new batch of its own at `building`, which the heal puts last of the building ones, named by the issue (`<name>#<n>`) as a placeholder, with no description. It never joins another batch, and a claim of a listed issue changes nothing.
@@ -2519,7 +2525,7 @@
   - the flat `.workkit/state/batch.json`: `workkit-guard: BLOCKED writing <path>: a piece of work's batch plan lives in its own work folder, .workkit/state/<work>/batch.json, written by workkit batch alone, this chat's is <its batch.json>.`
 - An Edit or Write of a work folder's `session.md` the chat does not hold is refused after that (`sessionFileVerdict`):
   - a work folder's `session.md` another chat holds, naming that chat: `... the work folder <work> is held by the chat <key>, not this one; a chat writes the session.md of the folder it holds alone.`;
-  - one no chat holds: `... the work folder <work> is held by no chat; take it on the owner's word (workkit work take <work>) before writing its notes.`
+  - one no chat holds: `... the work folder <work> is held by no chat; take it when it fits the work in hand (workkit work take <work>) before writing its notes.`, a released folder the manager may take on its own match (§ `workflow:work`, the verbs).
   - The holders are every work marker's (`workHolders` in `hooks/mods/work-hook.js`), a hold last written over a day ago none (`holdersOf`); a call with no session id is judged on the flat files alone.
 - An Edit or Write of a workflow workkit owns is refused right after it, before the `.workkit/` match: a path, its `.` and `..` parts resolved, whose folder is `.github/workflows/` and whose name starts `workkit-`, at any depth and with no git call.
   - The refusal is `workkit-guard: BLOCKED writing <path>: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
@@ -2529,10 +2535,11 @@
   - It is `kitWorkflowVerdict(path)`, local to the same file, answering `{ deny }` or null.
 - A repo's own log folder joins the list: when `logs.dir` names a folder under `.workkit/` other than `logs`, its first part there passes too.
   - It is `logEntryOf` in the same file, the repo's merged settings walked by `logDirOf` (`hooks/mods/settings.js`), read only for a path the verdict refuses.
-- It runs last in the Edit/Write chain, after `safety:vendor-guard`, which lets every `.workkit/` path pass, and `safety:capture-guard`.
+- It runs in the Edit/Write chain after `safety:vendor-guard`, which lets every `.workkit/` path pass, and `safety:capture-guard`, and before `safety:work-guard`, which leaves every path in the repo's own `.workkit/` to it.
 - A path with no `.workkit` part passes with no git call.
   - Any other path's repo root and its path from there are asked of git (`git rev-parse --show-toplevel --show-prefix`) in the nearest folder that exists (`nearestFolder` in `hooks/mods/optin.js`, the climb `rootOf` makes too).
   - So a linked spelling of the repo (`/tmp`, `/var` on a Mac) still finds it.
+  - It judges a path whose path from the root, dots resolved, starts `.workkit/`: `ownWorkkitPath(file, io)` in `hooks/mods/optin.js` (`resolveDots` beside it), the one judgment `safety:work-guard` reads too.
 - A Bash call cannot be refused for it, since the path is known only after the call. `safety:script-write` names such an entry after the call instead, never refusing.
   - A Bash call that changes a `workkit-*` workflow is neither refused nor named: the kit's heal and seed write them that way.
 - Where it does not look:
@@ -2543,6 +2550,30 @@
   - `workkitGuardGuard(facts)` gathers the facts for the chain, `addon` among them.
   - The same file holds the kit's own log names (`KIT_LOGS`, and `test.log.<digits>` and a saved run's `test-run.log.<start>-<pid>` through `isKitLog`), the one list `safety:script-write`'s notice reads.
     - A saved run's name is `SAVED_RUN` there, its `<start>-<pid>` written by `savedRunId` and read by `isSavedRun`, which `workflow/lib/saved-runs.js` names and keeps its saved runs by; no other file spells it.
+
+### `safety:work-guard`: tool.call (Edit/Write) and the gh shim
+
+- Holds a chat's first real work step until it holds a work folder (§ `workflow:work`), so no chat edits or files while holding none. Questions need no folder: a read, a search and a lookup run free.
+- Held is what every hook reads: `workFolderAt` in `hooks/mods/work-hook.js` answers a folder the session holds, in any opted-in repo, so a chat holding a folder of another repo works here too.
+- An Edit or Write is refused before it runs while the chat holds none: last in `FILE_GUARDS`, after `safety:workkit-guard`.
+  - The refusal is `work-guard: BLOCKED writing <file>: this chat holds no work folder.`, then the fix line below.
+  - A path in the repo's own `.workkit/` is never judged here: its path from the repo root, dots resolved, starts `.workkit/` (`ownWorkkitPath` in `hooks/mods/optin.js`, the judgment `safety:workkit-guard` makes), so `workkit work new` and the take's own writes are never held.
+    - A `.workkit` deeper in a tree (`home/.workkit/settings.json`), and a path whose dots leave `.workkit/` (`.workkit/../README.md`), are judged like any other write.
+  - A call with no session id passes, and a repo that has not opted in stands the guard down (§ Where every hook stands down).
+- A new issue or pull request is refused the same way, `work-guard: BLOCKED this issue create: ...` (`this pr create` for a pull request):
+  - in the `gh` shim's gate (`workflow/identity/gate.js`, `sessionGates`), where `sessionJudges` holds for the cwd's git toplevel: a `gh issue create` or `gh pr create`, after `safety:reach-guard` and before the label and filing gates, so a refused create uses no grant;
+  - and before the first write of each kit program that creates one, through `workRefusal(root, verb)` in `workflow/lib/work-gate.js`, where `sessionJudges` holds for its repo, over the facts the gate builds (`bashFacts`), so no program stops halfway with its create refused:
+    - `workkit issue create` (`workflow/issue/create.js`): after the verb's usage, stdin and reach checks, exit 1, before any `gh` call (the plan's `gate`, `workflow/issue/lib.js`);
+    - `workkit public intake` (`workflow/public/intake.js`): once, when a private issue is to be filed, exit 1, nothing written on either repo; a run that only finishes public sides is never held;
+    - the ship, in its preflight (`workflow/ship/preflight.js`), when its merge stage will open a pull request (a ship off the default branch): exit 1 before any commit or push, so no branch is left pushed with no pull request.
+  - The session is `CLAUDE_CODE_SESSION_ID`; none passes.
+- The fix line, every refusal's second: `Run workkit work show; take a released folder whose Active line fits (workkit work take <work>), else start one (workkit work new <work>); then tell the owner in one line which folder this chat holds.`
+  - The manager takes a released folder on its own match; a folder another chat holds waits for the owner's naming ([`agents.md`](agents.md) § Crew sizing, the work folder bullet).
+- A subagent shares its manager's session id, so its own take or new would race the other workers'. An Edit or Write a subagent makes (the event's `agentId`, the file facts' `agent`) gets another second line:
+  - `Stop and report to the manager that this chat holds no work folder; never run workkit work take or workkit work new yourself, since the manager takes or makes the one folder its agents work in.`
+  - The creates get the fix line whoever runs them: the `gh` shim and the kit's programs run in a child of the Bash call, which carries no agent id, and the call's record (`markCall`) holds none either.
+- A batch verb already refuses a chat holding none with `NO_FOLDER` (§ `workflow:batch`).
+- The logic is `hooks/mods/work-guard.js`: `workGuardGuard(facts)` over the chain's file facts, and `workCreateVerdict(facts, verb)` over the gate's or a kit program's (`workRefusal`), each answering `{ deny }` or null.
 
 ### `docs:change-tracker`: classic.PostToolUse and classic.PostToolUseFailure (Bash)
 

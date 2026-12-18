@@ -1,5 +1,5 @@
 /**
- * hooks/register.js: the workkit hooks module, the thirty in-process
+ * hooks/register.js: the workkit hooks module, the thirty-one in-process
  * hooks on thirteen events (docs/hooks.md § The hooks module); eleven guards run in
  * the `gh` and `git` shims and git's hooks instead. With hooks/engine.js (the
  * engine's readers), one of the two files that touch `$`: each hook's logic is
@@ -376,16 +376,18 @@ async function guardChain($, e, next, event, guards, facts) {
   return event === 'tool.call' ? { ...result, context: [chain.notice, ...(result?.context ?? [])] } : withContext(result, [chain.notice]);
 }
 
-// A file guard's facts. `tool.call` carries the input flat beside `tool`,
-// `tool_use_id` and `agentId`, and no folder: the cwd is the session's. An
-// Edit or Write is gated by the file's repo, a Read or Grep by the cwd's.
-// `file` is where the file really is, `typed` the path as the input spells it; `session` the engine's session id.
+// A file guard's facts. `tool.call` carries the input flat beside `tool`, `tool_use_id` and `agentId`, and no
+// folder: the cwd is the session's. An Edit or Write is gated by the file's repo, a Read or Grep by the cwd's.
+// `file` is where the file really is, `typed` the path as the input spells it; `session` the engine's session id,
+// `agent` the calling subagent's id (`agentId`), null on the main loop.
 async function fileFacts($, e) {
   const input = Object.fromEntries(Object.entries(e).filter(([key]) => !NOT_INPUT.has(key)));
   const cwd = await $.session.cwd();
   const file = await physicalPath($, filePathOf({ tool_input: input, cwd }));
   const dir = file ? dirOf(file) : cwd;
-  return { tool: e.tool, input, cwd, file, typed: filePathOf({ tool_input: input, cwd }), dir, gateDir: e.tool === 'Read' || e.tool === 'Grep' ? cwd : dir, session: (await sessionId($, e)) || null };
+  return {
+    tool: e.tool, input, cwd, file, typed: filePathOf({ tool_input: input, cwd }), dir, gateDir: e.tool === 'Read' || e.tool === 'Grep' ? cwd : dir, session: (await sessionId($, e)) || null, agent: e.agentId ?? null,
+  };
 }
 
 // The last stop's notes as this prompt's entry (stopNotesContext), the key

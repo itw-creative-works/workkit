@@ -132,7 +132,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
     assert.ok(r.notice.includes(`.workkit/scratch to ${folder}/scratch`), `its home, the held folder's scratch, got: ${r.notice}`);
     assert.ok(!r.notice.includes('<work>/scratch'), `never a <work> placeholder as the move's home, got: ${r.notice}`);
-    assert.ok(!r.notice.includes('take one (workkit work take <work>)'), `no take asked of a chat holding one, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('(workkit work take <work>)'), `no take asked of a chat holding one, got: ${r.notice}`);
     assert.ok(r.notice.includes('.workkit/state/<work>/aside/<number>/'), `and the set-aside home, got: ${r.notice}`);
   });
 
@@ -140,7 +140,7 @@ describe('script-write: a new entry at the top of .workkit/', () => {
     const r = await callThen(mkWorld(), 'mkdir .workkit/scratch', { session: 'sessB' });
     assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
     assert.ok(r.notice.includes('.workkit/scratch to the work folder this chat takes first'), `its home is the folder taken first, got: ${r.notice}`);
-    assert.ok(r.notice.includes('this chat holds no work folder; take one (workkit work take <work>) or start one (workkit work new <work>)'), `and how to take one, got: ${r.notice}`);
+    assert.ok(r.notice.includes('this chat holds no work folder; run workkit work show, then take a released one that fits (workkit work take <work>) or start one (workkit work new <work>), and say which in one line'), `and how to take one, got: ${r.notice}`);
   });
 
   test('a repo whose logs.dir is .workkit/runs: a call that makes .workkit/runs/ earns no note', async () => {

@@ -31,6 +31,7 @@
 | `lib/dep-names.js` | The names a `package.json` depends on across its four dependency fields (`depNamesOf`), CJS, requiring nothing: the publish plan, `lib/workspaces.js` and `lib/repo.js` read it |
 | `lib/expand-workspaces.js` | The expansion of a root's `workspaces` the publish plan, `lib/workspaces.js` and workkit-core's runner share, and the mark a root run's package carries |
 | `lib/hold.js` | The full-suite hold, which the script shell's bare root run and `prove.js` ask in process, CJS |
+| `lib/work-gate.js` | `workRefusal(root, verb)`, CJS: safety:work-guard's refusal of the new issue or pull request a kit program makes (`issue/create.js`, `public/intake.js`, `ship/preflight.js`) while the chat holds no work folder, asked before its first write, only where `sessionJudges` holds (`docs/hooks.md` § `safety:work-guard`) |
 | `lib/runs.js` | A detached run, one Node process from the lock to the answer: the take, the launch, the attach and the end, its answers handed back in process, CJS |
 | `lib/run-lock.js` | The run lock: the take and its judge, the pid file, the record beside the lock, the live and held reads, the end request, the end of a run's processes and the listing and sweep of the narrowed runs' slots, CJS |
 | `lib/run-paths.js` | Where a detached run logs and locks, the suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot; the slots a repo holds, a slot removed, and the record beside a lock of the test run it holds, CJS |
@@ -78,9 +79,9 @@
 | `lib/settings.js` | The settings loader bound to the disk for the kit's Node scripts, CJS, `repoOwnSettings(root)` (CI's read of a repo's own file), and `optedIn(root)`, whether a repo opted in, with `notParticipating` and `participatingRoot`, a verb's refusal where it has not; `rosterRoots` (the roster walk) and `ROSTER_UNPARSED` |
 | `lib/cloud.js` | A cloud session or a GitHub Actions run, CJS, requiring nothing: `isCloud(env)`, `CLAUDE_CODE_REMOTE` is `true`, read by `lib/hooks.js`, `ship/ship.js`, `identity/gate.js`, `identity/call.js` and `workkit/`'s `allow`, `doctor`, `doctor-machine`, `identity`, `install`, `update`; `inActions(env)`, `GITHUB_ACTIONS` is `true`, read by `lib/hooks.js` and `jobs/morning.js` |
 | `public/` | The public pairing's three verbs, each a Node script run from the private repo |
-| `issue/lib.js` | What the `workkit issue` verbs share, CJS: `issueVerb` on `verbMain` (`lib/verb.js`), its plan the fixed flags, the target `owner/name` and the words after it (`callOf`, `SLUG_RE`) and the verb's plan; its step the reach (`inReach`, `lib/reach.js`) of each repo named, none under `anyRepo` (`ask`), then the verb's step or the one `gh` run from the caller's root |
+| `issue/lib.js` | What the `workkit issue` verbs share, CJS: `issueVerb` on `verbMain` (`lib/verb.js`), its plan the fixed flags, the target and the words after it (`callOf`, `SLUG_RE`); its step the reach (`inReach`) of each repo named, none under `anyRepo` (`ask`), then the plan's `gate` (`create`: `lib/work-gate.js`), then the verb's step or the one `gh` run from the caller's root |
 | `issue/comment.js` | `workkit issue comment <owner/name> <N>`, from inside an opted-in repo: the body read whole from stdin, posted as `gh issue comment <N> --repo <owner/name> --body-file -` on a repo in reach (`inReach`) |
-| `issue/create.js` | `workkit issue create <owner/name> --title <title> [--label <labels>]`, from inside an opted-in repo: the body from stdin, filed with `--body-file -` on a repo in reach, gh's URL of the new issue on stdout |
+| `issue/create.js` | `workkit issue create <owner/name> --title <title> [--label <labels>]`, from inside an opted-in repo: the body from stdin, filed with `--body-file -` on a repo in reach, gh's URL of the new issue on stdout; where `sessionJudges` holds, a chat holding no work folder is refused after the reach, exit 1 (`lib/work-gate.js`, `docs/hooks.md` § `safety:work-guard`) |
 | `issue/edit.js` | `workkit issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]`, from inside an opted-in repo: one `gh issue edit` on a repo in reach, at least one of the three; `--body` reads the body from stdin |
 | `issue/close.js` | `workkit issue close <owner/name> <N> [--reason "not planned"\|duplicate] [--duplicate-of <M>]`, from inside an opted-in repo: the closing comment read from stdin and handed to `gh issue close --comment` as one argument, on a repo in reach; `<M>` is `N`, `#N` (passed as `N`) or a GitHub issue URL, never with `not planned` |
 | `issue/transfer.js` | `workkit issue transfer <owner/name> <N> <owner/name>`, from inside an opted-in repo: `gh issue transfer <N> <destination> --repo <owner/name>`, both repos in reach, no stdin read, gh's URL of the moved issue on stdout |
@@ -120,7 +121,7 @@
 | `changelog/job.js` | A repo's `workkit-checks.yml` as the heal writes it: the heal requires it, the commit gate runs it, `node job.js rewrite [template]` |
 | `ship/ship.js` | The ship, `workkit ship [<stage>]`: every stage up to the one named, each stage's write between its own hooks, the body detached with its log `ship.log` (the `ship/ship.js` entry) |
 | `ship/stages.js` | `STAGES`, the ship's six stages in order, and `COVERED_BY`, the owner's words that cover each; it requires only `hooks/mods/stages.js`, the stage words' home |
-| `ship/preflight.js` | The ship's checks before any write and before the root test: the message rulings, the proof the commit takes, the release dry run, the caller check, the owner's word (`stageCovered`) |
+| `ship/preflight.js` | The ship's checks before any write and before the root test: the work-guard's hold on the pull request a merge opens, the message rulings, the proof the commit takes, the release dry run, the caller check, the owner's word (`stageCovered`) |
 | `ship/progress.js` | The ship's progress file, `.workkit/state/ship.json`: the run's inputs, each step done and each hook's result, so a rerun resumes |
 | `ship/merge.js` | The ship's branch path: the default branch, the pull request opened when none is, its merge as a merge commit, the clone moved onto it |
 | `ship/releases.js` | The ship's GitHub releases, which CI makes: the wait for each version CI owes and its afterRelease hooks (`releaseAll`), the caller check, the end of the ship's grant; `.github/scripts/ci-release.js` reads its notes and its catch-up walk |
@@ -1267,6 +1268,7 @@
     - The public issue gets the intake comment, if it lacks one, then `status:inbox`.
     - So a refused comment is retried on the next run.
     - Its read of a resumed issue's comments is the bounded view (`ghView`): a read past `GH_TIMEOUT_MS` is a failed read, the issue not taken in.
+    - A run with a private issue to file asks the work-guard once first (`workRefusal`, `lib/work-gate.js`), only where `sessionJudges` holds: a chat holding no work folder gets the refusal's lines, `work-guard: BLOCKED this issue create: ...`, exit 1, nothing written on either repo; a run that only finishes public sides is never held.
   - `mirror.js` (`<N>...` or `--all`, every open linked issue): the public issue's `status:` label becomes the private one's.
     - Every other `status:` label is removed, with no comment.
     - Its reads of a private issue and of a public issue's labels are the bounded view (`ghView`): a read past `GH_TIMEOUT_MS` is a failed read, that issue not mirrored.
@@ -1461,13 +1463,14 @@
     - That is the `secret` and `variable` verbs, and an `api` write to an Actions secret or variable endpoint.
   - With `WORKKIT_GATE_JUDGES=1` (the shim's `sessionJudges` answer) it runs the gates on an issue's steps too (`gatesOf`):
     - first, a creation (`creates`: `gh issue create`, `gh pr create` (gh's `new` of either), `gh issue transfer`, an `api` POST to a repo's issues or pulls route itself, or a graphql mutation naming a creating field) through `reachVerdict` (`reach-guard.js`), its facts `reachFacts(facts, call)`; a block there ends the call before any other gate reads anything or uses a `file` grant;
+    - then a `gh issue create` or `gh pr create` through `workCreateVerdict` (`hooks/mods/work-guard.js`), refused while the session in `CLAUDE_CODE_SESSION_ID` holds no work folder (`docs/hooks.md` § `safety:work-guard`); a block there ends the call before any other gate reads anything;
     - a close that builds something (not `nothingBuilt`), or a flip adding `status:qa` or `status:complete`, through `proofVerdict` (`proof-guard.js`);
     - a flip adding `status:specced` through `specVerdict` (`spec-guard.js`);
     - an `issue create` with a title through `findingsVerdict` (`findings-guard.js`), called once, its route read from the target repo's settings (`findingsRouteOf(facts, repo)`); a `file` line in the session's findings pass (`findingsPassOf`, `passPath` for `CLAUDE_CODE_SESSION_ID`) drops its block;
     - then `spendFindingsPass` uses a `file` grant up as `docs/hooks.md` § `safety:owner-pass` rules, a failed write refusing the create, and so a grant another call used first when the grant dropped the block (`needed`);
     - last, after every other gate passed, a creation on a repo the repos pass holds a slug line of uses that line up, one a step's word covers too (`spendReachPass`, through `reachSpent`); a refused repos spend gives back the `file` grant the findings spend took (`giveBackFindingsPass`), so a refused call uses no grant;
     - each with its facts from `lib/io.js`, whose run starts a child named `node` under the gate's own Node (`process.execPath`), so the tree id needs no node on PATH.
-  - Without it, a creation still meets `reachVerdict` alone where the session rule holds for the session's own project root, its crew record's `cwd` (`reachJudges` in `reach-guard.js`), whatever the cwd; the proof, spec and findings gates do not run there.
+  - Without it, a creation still meets `reachVerdict` alone where the session rule holds for the session's own project root, its crew record's `cwd` (`reachJudges` in `reach-guard.js`), whatever the cwd; the work folder, proof, spec and findings gates do not run there.
   - A graphql creation's repos come from one `gh api graphql` read of its node ids (`nodeRead` in `hooks/mods/gh.js`); a read that fails blocks it (`docs/hooks.md` § `safety:reach-guard`).
   - The repo is `WORKKIT_GATE_REPO`, the one the shim resolved, so no `--repo` is ever unreadable.
   - Every `gh` read runs `WORKKIT_REAL_GH`: the real gh the shim found, in git's spelling of its path.
@@ -1933,6 +1936,9 @@
   - Exits: 0 done, 1 a stop, 2 usage, 4 a ship that did not finish (no answer), 5 a ship already running here.
 - `ship/preflight.js`:
   - `preflight(root, inputs, plan, say)` runs every check that needs no root test, before any write; the first failure stops the ship, exit 1.
+  - First, for a run whose merge stage will open a pull request (`merge` among the plan's words: a ship off the default branch, not yet merged), the work-guard's hold (`workRefusal(root, 'pr')`, `lib/work-gate.js`), only where `sessionJudges` holds.
+    - A chat holding no work folder gets the refusal's lines, `work-guard: BLOCKED this pr create: ...`, then `ship: the pull request the merge opens is refused, so nothing was written`: no commit, no push, no branch left with no pull request.
+    - A ship on the default branch opens none, so it is never held here.
   - Only where git's hooks judge (`judges`, from `judged` in `githooks/judge.js`: a Claude session in an opted-in repo), for a work commit to make, commit-msg's four message rulings on the stdin message: the commit gate's, commit-language's, commit-attribution's and release-taken's `taken` (`messageRulings`).
     - The gate reads the files the commit will carry, not the index as it stands, since the scope is staged later: what the index holds now and the working diff under the scope (`scopeFiles` in `ship/commit.js`).
     - A deny prints its line, then `ship: the commit message is refused, so nothing was written`.
@@ -2240,10 +2246,12 @@ node workflow/workkit.js setup
 | `workkit review covers` · `mark [full]` | the review tier and the review marker: `review/covers.js`, `review/mark.js`, under a node at the kit's floor |
 | `workkit triage mark` | the triage marker: `triage/mark.js`, under a node at the kit's floor |
 | `workkit batch show` · `add <issue>... [--batch <n>] [--name <words>] [--description <words>]` · `edit <n> [--name <words>] [--description <words>]` · `remove <issue>...` · `move <n> <place>` · `go <n>...` | the chat's work folder's plan, `--work <work>` outside a chat (`docs/hooks.md` § `workflow:batch`): `batch/<verb>.js` (rows above) |
-| `workkit work show` · `new <work>` · `take <work>` | the work folders (`docs/hooks.md` § `workflow:work`): `work/<verb>.js` (their rows above); `new` and `take` run inside a chat, `take` on the owner's naming alone |
+| `workkit work show` · `new <work>` · `take <work>` | the work folders (`docs/hooks.md` § `workflow:work`): `work/<verb>.js` (their rows above); `new` and `take` run inside a chat, `take` on the manager's own match of a released folder or the owner's naming, a folder another chat holds on his naming alone |
 | `workkit proof red [--live] [--head] <path>... -- <command>...` | the verifier's red run: `proof/red.js`, under a node at the kit's floor |
 | `workkit changelog lint <file> [flags]` | the CHANGELOG entry check: `changelog/lint.js` |
 
+- **The commands that file an issue or open a pull request hold a chat with no work folder first**: `issue create` (its plan's `gate` step), `public intake` and the ship's merge (its preflight) each ask `workRefusal` (`lib/work-gate.js`) before their first write.
+  - A chat holding none gets `safety:work-guard`'s refusal, exit 1, nothing written (`docs/hooks.md` § `safety:work-guard`).
 - **The commands that do work write a log**, one whole run per file, replaced by the next run (`lib/command-log.js`):
   - `setup` (every form), `update`, `doctor` and `publish` to `~/.workkit/logs/<command>.log`, since they may run outside any repo;
   - `ship items` and `ship plan` to `ship-items.log` and `ship-plan.log`, and `proof red` to `proof-red.log`, each placed as `logPathOf` places a log (`lib/run-paths.js`, `logs.dir`, [The two settings files](#the-two-settings-files)); outside a repo they write none;
@@ -2855,7 +2863,7 @@ workkit note fix the tower poller
     - The exceptions are `gh auth` and a call under `WORKKIT_IDENTITY_OFF=1`.
     - The owner's own terminal calls and a cloud session's are included.
     - The leak scan runs always.
-    - The reach, label and filing gates run where `sessionJudges` holds for the cwd's git toplevel, and the reach gate also where it holds for the session's own project root, from any folder (the `identity/call.js` and `identity/gate.js` entries).
+    - The reach, work folder, label and filing gates run where `sessionJudges` holds for the cwd's git toplevel, and the reach gate also where it holds for the session's own project root, from any folder (the `identity/call.js` and `identity/gate.js` entries).
     - A bounce ends the call before any `gh` runs.
   - In a cloud session (`isCloud`: `CLAUDE_CODE_REMOTE=true`) it hands every `issue`, `label`, `auth`, `pr` and `release` call, and every `api graphql` call, to `identity/rest.js` (`cloudServed` in `identity/argv.js`).
     - The repo is resolved as below, and it fetches no token.

@@ -18,7 +18,7 @@ const OTHER = `${MARKERS}/sessB`
 const folderOf = (work: string) => `${REPO}/.workkit/state/${work}`
 const notesOf = (work: string) => `${folderOf(work)}/session.md`
 const HOLDS = (work: string) => `workkit: this chat holds the work folder ${work}. Say "continue" to resume its queue`
-const HOLDS_NONE = 'workkit: this chat holds no work folder yet; say which work to continue, or what this chat is for'
+const HOLDS_NONE = 'workkit: this chat holds no work folder yet; its first edit or new issue takes a released one that fits or starts one, and says which'
 const HOUR = 3600e3
 // A second opted-in repo, whose work folder a chat of REPO may hold.
 const LIB = '/w/lib'

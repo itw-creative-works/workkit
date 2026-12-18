@@ -232,11 +232,12 @@ const issueNumbers = (args) => args.map((a) => {
  * A verb's entry: runs it, prints a PublicError's message after `public:`,
  * and exits with the code it answered (1 for a refusal); a path nativePath
  * could not read, or a time value msOf refused, is unreadPathStop's line and 1.
- * @param {function(): number} verb
+ * @param {function(): (number|Promise<number>)} verb
+ * @returns {Promise<void>}
  */
-const main = (verb) => {
+const main = async (verb) => {
   try {
-    process.exitCode = verb();
+    process.exitCode = await verb();
   } catch (err) {
     // unreadPathStop throws on any error that is neither an unread path nor a refused time value.
     if (!(err instanceof PublicError)) {

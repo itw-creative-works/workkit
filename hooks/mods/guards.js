@@ -22,6 +22,7 @@ import { scriptWriteGuard } from './script-write.js';
 import { snapshotGuard } from './snapshot.js';
 import { inboxGuard } from './state-check.js';
 import { vendorGuardGuard } from './vendor-guard.js';
+import { workGuardGuard } from './work-guard.js';
 import { workFolderAt } from './work-hook.js';
 import { workkitGuardGuard } from './workkit-guard.js';
 
@@ -36,6 +37,7 @@ export const FILE_GUARDS = [
   { hook: 'safety:vendor-guard', run: vendorGuardGuard },
   { hook: 'safety:capture-guard', run: captureGuardGuard },
   { hook: 'safety:workkit-guard', run: workkitGuardGuard },
+  { hook: 'safety:work-guard', run: workGuardGuard },
 ];
 
 /** The guards on `tool.call` for Read and Grep. */

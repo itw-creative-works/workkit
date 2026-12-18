@@ -7,6 +7,14 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#677](../../issues/677) - A chat holding no work folder is refused at its first edit, issue or pull request, `workkit ship` to a merge and `workkit public intake`, each refusal naming `workkit work take`; a subagent is told to report to the manager instead. Only the repo's own root `.workkit/` is exempt.
+
+### Fixed
+
+- [#676](../../issues/676) - The `safety:test-bar` hook no longer flags a test's file-mode check made after the test's own write, save or chmod.
+
 ## [0.123.2] - 2026-12-16
 
 ### Fixed

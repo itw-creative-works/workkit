@@ -3,7 +3,7 @@
 // repo, a recording `gh` stand-in first on PATH: the one gh call each verb makes
 // from its fixed arguments, its body or closing comment carried from stdin byte
 // for byte, its own lines, every refusal made before any gh call, and the ask's
-// line in the session's repos pass, which makes no gh call.
+// line in the session's repos pass, which makes no gh call; and a create refused while its chat holds no work folder.
 
 const fs = require('fs');
 const path = require('path');
@@ -18,6 +18,8 @@ const { atTerminal, NO_TERMINAL } = require('../lib/terminal');
 const { recordArgvJs, readArgv, fmtCalls } = require('../lib/argv-log');
 const { mkOriginRepo } = require('../lib/git-repo');
 const { feedSlowly } = require('../lib/slow-pipe');
+const { holdWork } = require('../lib/held-work');
+const { refusalMiss } = require('../lib/mod-fixtures.mjs');
 
 const CLI = path.join(__dirname, '..', '..', 'workflow', 'workkit.js');
 
@@ -408,5 +410,25 @@ describe('workkit issue ask: the agent\'s ask for the owner\'s permission', () =
     assert.strictEqual(res.code, 1, said(res));
     assert.ok(res.err.includes('issue-ask: no session id (CLAUDE_CODE_SESSION_ID) to record the ask under, so no ask was recorded'), `the line, got: ${res.err}`);
     assert.strictEqual(reposPass(world), null, 'no pass written');
+  });
+});
+
+describe('workkit issue create: a chat holding no work folder', () => {
+  // A call from a Claude chat: its session id, and CLAUDECODE as Claude Code sets it.
+  const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-w', CLAUDECODE: '1' };
+
+  /** Marks chat sess-w as holding the work folder harness of `here`. */
+  const holdHarness = (world) => holdWork(gitPath(world.roots.here), SESSION.CLAUDE_CODE_SESSION_ID, path.join(world.dir, 'home', '.workkit'));
+
+  test('create from the opted-in here, no folder held: the work-guard\'s line, show, take or new and the one line, exit 1, gh never called; once it holds harness, the create files', () => {
+    const world = mkWorld({ out: 'https://github.com/acme/here/issues/3\n' });
+    const res = world.verb(CALL.create('acme/here'), { input: BODY, more: SESSION });
+    assert.strictEqual(res.code, 1, said(res));
+    assert.strictEqual(refusalMiss(res.err, 'this issue create'), null);
+    noCall(world, 'the refused create');
+    holdHarness(world);
+    const filed = world.verb(CALL.create('acme/here'), { input: BODY, more: SESSION });
+    assert.strictEqual(filed.code, 0, `holding harness: ${said(filed)}`);
+    assert.strictEqual(world.calls().length, 1, 'the one gh call');
   });
 });
