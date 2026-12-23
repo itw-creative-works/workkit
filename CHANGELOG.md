@@ -8,6 +8,7 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 ## [Unreleased]
 
 ### Fixed
+- (no issue) - The kit's own test suite passes on GitHub's machines again. A new case committed in a repo of its own with no git name set, which only a machine that can make one up lets through.
 - [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy workkit recognizes needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
 - [#687](../../issues/687) - The ship no longer repeats a full review when nothing changed after it. `workkit review covers` compares every changed file with what the last full review saw, never a file's or folder's time, so a later edit or deletion always counts. Each repo runs one full review after updating.

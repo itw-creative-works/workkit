@@ -161,6 +161,8 @@ describe('tree-hash.js: diskChange, what the disk holds unlike HEAD', () => {
     };
     fs.mkdirSync(path.join(w.repo, 'sub'));
     inSub('init', '-q');
+    inSub('config', 'user.email', 'test@example.com');
+    inSub('config', 'user.name', 'Test');
     inSub('commit', '-q', '--allow-empty', '-m', 'one');
     w.git('add', 'sub');
     w.git('commit', '-q', '-m', 'chore: add the submodule');
