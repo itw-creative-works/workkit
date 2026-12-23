@@ -11,6 +11,11 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 - [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
+
+## [0.125.1] - 2026-12-22
+
+### Fixed
+
 - (no issue) - The kit's own test suite passes on Windows again. Six new cases expected a path with backslashes where the kit prints forward slashes, and one needed the snapshot's copying program to outlive its claim, which it does not on Windows.
 
 ## [0.125.0] - 2026-12-22
