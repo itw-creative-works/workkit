@@ -37,16 +37,18 @@ const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : un
 const lineCount = (file) => (read(file) || '').split('\n').filter(Boolean).length;
 
 // A folder outside the repo the suite scripts write to (a counter, their pid),
-// so nothing they leave changes the tree they prove; `env` hands it over.
+// so nothing they leave changes the tree they prove; `env` hands it over and
+// `letEnd` lets an IN_FLIGHT suite end.
 const mkOut = (world) => {
   const dir = path.join(world.root, 'out');
   fs.mkdirSync(dir, { recursive: true });
-  return { dir, env: { WORKKIT_CASE_OUT: shellPath(dir) } };
+  return { dir, env: { WORKKIT_CASE_OUT: shellPath(dir) }, letEnd: () => fs.writeFileSync(path.join(dir, 'let-end'), '') };
 };
 
-// A suite that announces itself, counts its runs, leaves its pid, and ends
-// two seconds later.
-const IN_FLIGHT = 'echo start; echo x >> "$WORKKIT_CASE_OUT/counter"; echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; sleep 2; echo end';
+// A suite that announces itself, counts its runs, leaves its pid, and ends once the
+// case lets it, or after two minutes, so a case that failed leaves none behind.
+const IN_FLIGHT = 'echo start; echo x >> "$WORKKIT_CASE_OUT/counter"; echo $$ > "$WORKKIT_CASE_OUT/suite.pid"; '
+  + 'n=0; while [ ! -e "$WORKKIT_CASE_OUT/let-end" ] && [ $n -lt 480 ]; do sleep 0.25; n=$((n+1)); done; echo end';
 
 // npm started without waiting for it, as an agent's tool starts a job: the
 // harness handle, whose caller polls `child.exitCode`, reads both streams
@@ -138,6 +140,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         child.kill('SIGTERM');
         await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_TIMEOUT });
         assert.ok(!read(logFile).split('\n').includes('end'), 'npm ended while the suite still ran');
+        out.letEnd();
         await t.waitFor(() => assert.ok(read(logFile).endsWith('script-shell: exit 0\n'), `the suite never finished; log: ${JSON.stringify(read(logFile))}`), { timeout: SPAWN_TIMEOUT });
         assert.ok(read(logFile).endsWith('\nend\nscript-shell: exit 0\n'), `the log holds the suite's last line, then the closing line, got: ${JSON.stringify(read(logFile))}`);
         assertRecord(recorded(world, repo), tree, 'the record holds the tree it proved');
@@ -164,6 +167,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         const said = second.err.match(/^script-shell: a root npm test is already running \(pid (\d+)\); its output is in (.+)$/m);
         assert.ok(said && said[1] === pid.trim(), `the line names the lock's pid ${pid.trim()}, got: ${second.err}`);
         assert.strictEqual(realOf(said[2]), realOf(tmpLog(world, repo)), `the line names the suite log, got: ${second.err}`);
+        out.letEnd();
         await t.waitFor(() => assert.ok(ended(child), `the first run never ended; npm said: ${output()}`), { timeout: SPAWN_TIMEOUT });
         assert.strictEqual(child.exitCode, 0, `the first run is green; npm said: ${output()}`);
         assert.strictEqual(lineCount(counter), 1, 'the script ran once');
@@ -233,6 +237,7 @@ describe('script-shell detached', { skip: skipWithoutWrapper() }, () => {
         supervisor = pidIn(lockPid(world, repo));
         child.kill('SIGTERM');
         await t.waitFor(() => assert.ok(ended(child), 'npm never ended after TERM'), { timeout: SPAWN_TIMEOUT });
+        out.letEnd();
         // The supervisor writes the done file and then exits, so its exit is the done file's arrival.
         await t.waitFor(() => assert.ok(!alive(supervisor), `the first run's supervisor (pid ${supervisor}) never ended`), { timeout: SPAWN_TIMEOUT });
         const second = npm(world, repo, ['test'], world.wrapper, out.env);

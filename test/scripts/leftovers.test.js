@@ -12,7 +12,7 @@ const {
   describe, test, mkTmp, run, start, alive, SPAWN_TIMEOUT,
 } = require('../lib/harness');
 const {
-  RUN_JS, joinPath, jsPath, skipWithoutModes,
+  RUN_JS, gitPath, joinPath, jsPath, skipWithoutModes,
 } = require('../lib/platform');
 const { mkRepo, commitGh } = require('../lib/git-repo');
 const { heldGh } = require('../lib/held-gh');
@@ -96,7 +96,7 @@ describe('leftovers: snapshots', () => {
     const dropped = run(process.execPath, [SNAPSHOT, 'drop', w.root], { env: w.env });
     assert.strictEqual(dropped.status, 0, `the drop: ${dropped.output}`);
     assert.deepStrictEqual(left(snap), [snap], 'the drop leaves it');
-    assert.ok(cleaned(w).includes(`leftovers: kept ${snap} (in use)`), 'the cleanup says why it stays');
+    assert.ok(cleaned(w).includes(`leftovers: kept ${gitPath(snap)} (in use)`), 'the cleanup says why it stays');
     assert.deepStrictEqual(left(path.join(snap, 'tree', 'x.js')), [path.join(snap, 'tree', 'x.js')], 'and leaves it whole');
     await user.end('SIGKILL');
     cleaned(w);
@@ -120,7 +120,7 @@ describe('leftovers: snapshots', () => {
     const unmounted = of(path.join('disk', 'repo'), 8);
     const said = cleaned(w);
     assert.deepStrictEqual(left(gone, moved, unmounted), [moved, unmounted], 'the last may be a disk that is not there now');
-    assert.ok(said.includes(`leftovers: kept ${moved} (its repo is gone)`), `the log names the one still waiting: ${said}`);
+    assert.ok(said.includes(`leftovers: kept ${gitPath(moved)} (its repo is gone)`), `the log names the one still waiting: ${said}`);
   });
 
   test('a removal killed right after it moved the snapshot aside: none stands under its name, and the next cleanup removes the rest', () => {
@@ -240,7 +240,7 @@ describe('leftovers: the rest of the machine', () => {
     plantRun(w.home, 'lives1', 2, 'live/x');
     const said = cleaned(w);
     assert.deepStrictEqual(fs.readdirSync(proofBase(w.home)).sort(), ['lives1', 'used01'], 'the folder nobody uses went');
-    assert.ok(said.includes(`leftovers: kept ${path.join(proofBase(w.home), 'lives1')} (it holds live files a proof could not put back)`), `a person has to judge it: ${said}`);
+    assert.ok(said.includes(`leftovers: kept ${gitPath(path.join(proofBase(w.home), 'lives1'))} (it holds live files a proof could not put back)`), `a person has to judge it: ${said}`);
   });
 
   test('a temp folder naming its process: gone with the process once a day old, left while it runs or within the day', () => {
@@ -461,7 +461,7 @@ describe('leftovers: once a day', () => {
     fs.mkdirSync(path.dirname(w.log), { recursive: true });
     fs.writeFileSync(w.log, 'leftovers: removed /a/folder (its process is gone)\n');
     const starter = starterOf(w);
-    assert.deepStrictEqual(starter.say(), [`leftovers: the last cleanup did not finish; its log is ${w.log}`], 'one line naming the log');
+    assert.deepStrictEqual(starter.say(), [`leftovers: the last cleanup did not finish; its log is ${gitPath(w.log)}`], 'one line naming the log');
     assert.strictEqual(starter.runs(), 1, 'it is tried again');
     await over(t, w);
   });
@@ -487,7 +487,7 @@ describe('leftovers: once a day', () => {
     const first = startHeld();
     await cutOff(first.gh);
     const second = startHeld();
-    assert.deepStrictEqual(second.said, [`leftovers: the last cleanup did not finish; its log is ${w.log}`], 'the first start after it says so');
+    assert.deepStrictEqual(second.said, [`leftovers: the last cleanup did not finish; its log is ${gitPath(w.log)}`], 'the first start after it says so');
     await cutOff(second.gh);
     const third = starterOf(w);
     assert.deepStrictEqual(third.say(), [], 'another repo\'s start that day does not say it again');

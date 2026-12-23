@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const {
   describe, test, mkTmp, seeded,
 } = require('../lib/harness');
-const { homeEnv, spawnSync } = require('../lib/platform');
+const { gitPath, homeEnv, spawnSync } = require('../lib/platform');
 const { mods } = require('../lib/mods-inputs');
 const { ioIn } = require('../../workflow/lib/io');
 
@@ -232,7 +232,7 @@ describe('generated: the one read', () => {
     const w = mkWorld();
     const { runs, io } = recorded(w);
     w.attributes('site/demo/** linguist-generated\n');
-    const [vendored, marked, output] = ['vendor/lib.js', 'site/demo/app.js', 'dist/app.js'].map((rel) => path.join(w.repo, rel));
+    const [vendored, marked, output] = ['vendor/lib.js', 'site/demo/app.js', 'dist/app.js'].map((rel) => gitPath(path.join(w.repo, rel)));
     const answer = await generated().generatedOf(io, null, [vendored, marked, output]);
     assert.deepStrictEqual(runs, [], 'nothing started');
     assert.strictEqual(answer.unread, null, 'no read failed');

@@ -12,7 +12,7 @@ const {
 } = require('../lib/harness');
 const {
   NODE_DIR, shellPath, stubToolJs, joinPath, systemPathWith, homeEnv, spawnBash, spawnSync,
-  skipWithoutModes, skipWithoutCaughtSignal,
+  IS_WINDOWS, skipWithoutModes, skipWithoutCaughtSignal,
 } = require('../lib/platform');
 const { makeGhStub, ghCalls } = require('../lib/gh-stub');
 const { mkRepo, mkOriginRepo, commitGh } = require('../lib/git-repo');
@@ -501,7 +501,8 @@ describe('workflow:snapshot: two users at one moment', () => {
     assert.deepStrictEqual(issuesOf(snap), ['6'], 'recorded for the new claim');
   });
 
-  test('a claim killed while the program that copies for it lives on: the next claim leaves that copy, however old', async (t) => {
+  const NO_ORPHAN = IS_WINDOWS && 'Windows ends the program that copies with the claim that started it';
+  test('a claim killed while the program that copies for it lives on: the next claim leaves that copy, however old', { skip: NO_ORPHAN }, async (t) => {
     const w = mkWorld();
     const copies = heldCopies();
     const claim = start(process.execPath, [SNAPSHOT, 'take', rootOf(w), '5'], { env: { ...w.env, NODE_OPTIONS: copies.nodeOptions } });
