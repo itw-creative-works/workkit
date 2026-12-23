@@ -10,12 +10,16 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 ### Fixed
 - [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy workkit recognizes needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
-- (no issue) - Every new issue you order counts: a yes to one filing and a second issue ordered on the same repo open two, where the second was lost. And "11 yes" still opens item 11 after later answers numbered 1 to 3.
 - [#687](../../issues/687) - The ship no longer repeats a full review when nothing changed after it. `workkit review covers` compares every changed file with what the last full review saw, never a file's or folder's time, so a later edit or deletion always counts. Each repo runs one full review after updating.
 - [#687](../../issues/687) - A test run started with git's own variables set, as a git hook does, keeps to its own repo. `workkit prove`, `workkit proof red`, the ship's publish and `npm test` drop them first, so none unstages your work or writes over your index.
 - [#687](../../issues/687) - On Windows the daily cleanup's log, and the other kit lines that still printed backslashes, name each path with forward slashes.
 - [#687](../../issues/687) - The public dashboard builds again. A new release of the `wonderful-fetch` library broke the build, so the page pins the version before it until its framework's fix is out.
 - [#688](../../issues/688) - Your "deploy" now covers every step still left, as "ship" does, and Claude is told the one command, `workkit ship deploy`. An `npx` call of the command your deploy script runs is that same deploy: it needs your word before it starts, then runs to its end.
+
+## [0.125.4] - 2026-12-23
+
+### Fixed
+- (no issue) - Every new issue you order counts: a yes to one filing and a second issue ordered on the same repo open two, where the second was lost. And "11 yes" still opens item 11 after later answers numbered 1 to 3.
 
 ## [0.125.3] - 2026-12-23
 
