@@ -8,9 +8,6 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 ## [Unreleased]
 
 ### Fixed
-- (no issue) - `workkit proof red` says when its snapshot is older than a commit that changed a named path, so a red may come from code already committed. It names `--head` as the way out.
-- (no issue) - The write check after a Bash call also sees a file or folder moved in with an old modified time, which it missed.
-- (no issue) - A test's stand-in command that outlives a cut-off run ends itself after ten minutes, where one could keep a processor busy for hours.
 - [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy workkit recognizes needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
 - [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
 - [#687](../../issues/687) - The ship no longer repeats a full review when nothing changed after it. `workkit review covers` compares every changed file with what the last full review saw, never a file's or folder's time, so a later edit or deletion always counts. Each repo runs one full review after updating.
@@ -18,6 +15,13 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 - [#687](../../issues/687) - On Windows the daily cleanup's log, and the other kit lines that still printed backslashes, name each path with forward slashes.
 - [#687](../../issues/687) - The public dashboard builds again. A new release of the `wonderful-fetch` library broke the build, so the page pins the version before it until its framework's fix is out.
 - [#688](../../issues/688) - Your "deploy" now covers every step still left, as "ship" does, and Claude is told the one command, `workkit ship deploy`. An `npx` call of the command your deploy script runs is that same deploy: it needs your word before it starts, then runs to its end.
+
+## [0.125.2] - 2026-12-23
+
+### Fixed
+- (no issue) - `workkit proof red` says when its snapshot is older than a commit that changed a named path, so a red may come from code already committed. It names `--head` as the way out.
+- (no issue) - The write check after a Bash call also sees a file or folder moved in with an old modified time, which it missed.
+- (no issue) - A test's stand-in command that outlives a cut-off run ends itself after ten minutes, where one could keep a processor busy for hours.
 
 ## [0.125.1] - 2026-12-22
 
