@@ -90,6 +90,8 @@ describe('owner-reader: readerAnswer', () => {
   test('case 36: asked about workkit and omega, the repos list keeps the names asked about, a left-out list none, and a repos that is no list is no answer', () => {
     const repos = (text) => mods('owner-reader').readerAnswer(text, [], ['workkit', 'omega']);
     assert.deepStrictEqual(repos('{"repos":["workkit"],"no":[]}').repos, ['workkit'], 'the name asked about');
+    assert.deepStrictEqual(repos('{"repos":["omega","workkit","Omega"]}').repos, ['omega', 'workkit', 'omega'], 'a name once for each new issue there');
+    assert.strictEqual(repos(JSON.stringify({ repos: Array(40).fill('omega') })).repos.length, 9, 'no more than one message can order');
     assert.deepStrictEqual(repos('{"repos":["nope"]}').repos, [], 'a name not asked about dropped');
     assert.deepStrictEqual(repos('{"no":[]}').repos, [], 'repos left out: none');
     assert.strictEqual(repos('{"repos":"workkit"}'), null, 'a repos that is no list');

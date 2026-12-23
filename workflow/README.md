@@ -1619,7 +1619,7 @@
   - A failure before a verdict is one stderr line and 1 (`gateFailed`), so the call does not run.
 - `identity/pass-write.js`:
   - The `safety:owner-pass` hook's write of an owner prompt's passes, a program since the hooks module's engine offers no lock: `node pass-write.js '{"session","home","said"}'`, `home` the machine folder and `said` the prompt's read, its `repos` the granted slugs.
-    - At a stop the request holds `asks`, `asked` and `numbered`, and in a second write `first`, the asks the first one recorded, in place of `said`: the run records the reply's asks in their passes (`askEdits` in `hooks/mods/owner-pass.js`), no stamp.
+    - At a stop the request holds `asks`, `asked` and `numbers`, and in a second write `first`, the asks the first one recorded, in place of `said`: the run records the reply's asks in their passes (`askEdits` in `hooks/mods/owner-pass.js`), no stamp.
     - For a blocked command's grant note `said` is `grantRead`'s (`hooks/mods/triggers.js`), its outcome `grant`: the run writes the ship pass alone, no stamp ([`docs/hooks.md`](../docs/hooks.md) § `safety:owner-pass`).
   - `writePasses(request, { deadline })` runs each of `promptEdits` (`hooks/mods/owner-pass.js`: the stamp one on by `nextStamp`, then each pass of `PASSES` its `passText` text through `passEdit`; for a grant note the ship pass's `grantText` alone) in turn through `editMarker` with `create` and `deadline`.
     - It hands `promptEdits` `(run) => runAlive(run, spawnSync)` (`lib/run-id.js`), so a deploy run's record stays at an owner message while that run still goes.

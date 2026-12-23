@@ -1264,7 +1264,7 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
       at: '5.1', act: 'create', target: 'planet/awesome', count: 1, words,
     }];
     await writePasses({
-      ...of, asks, asked: true, numbered: true,
+      ...of, asks, asked: true, numbers: ['5.1'],
     });
     assertBounced(runShim(world, open, at), open, blocked, 'before his yes');
 

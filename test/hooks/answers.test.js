@@ -105,7 +105,7 @@ describe('answers: a yes that names nothing', () => {
 
   test('case 26: a plain yes answers the newest reply\'s ask alone; the older one stays', async () => {
     const both = stopped(after(COMMIT), DEPLOY);
-    assert.deepStrictEqual(await settled(both, 'yes', DOWN, DEPLOY), [['deploy', 'ship:no-deploy'], ['commit - old']]);
+    assert.deepStrictEqual(await settled(both, 'yes', DOWN, DEPLOY), [['deploy', 'ship:no-deploy'], ['commit 3.1 old']]);
   });
 
   test('case 27: "yes" and "all yes" never pass a qa item beside a question', async () => {

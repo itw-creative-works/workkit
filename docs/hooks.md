@@ -445,17 +445,20 @@
     - "release" right after a whole "no " or "skip " (`RELEASE`) is no mention: those are the ship's own opt-outs, so "ship" on one line and "no release" on the next is a ship, the reader asked about its deploy alone.
   - The three reminder words each hand the agent a reminder: `pass` (§ `workflow:pass`), `compact` (§ `docs:checkpoint`, and the repos pass's `checkpoint`) and `issue` (§ `workflow:feature`).
   - "What's next" is no owner word: the agent answers it through the `workkit:status` skill, which its description names.
-- The repo names are read on the same path: each grants one new issue or pull request on that repo (the repos pass, § `safety:owner-pass`; § `safety:reach-guard`).
+- The repo names are read on the same path: each grants a new issue or pull request on that repo for each he orders there (the repos pass, § `safety:owner-pass`; § `safety:reach-guard`).
   - The names are `repoNames(env, read)` in `hooks/mods/optin.js`: each enabled roster root's folder name, lowered, a leading dot dropped (`{ name, dir }`).
     - The home repo (`site.repo`) is none of them: naming it, by its name or its slug, grants nothing, since only his yes to an ask opens it (§ `safety:reach-guard`). A name it shares with a roster checkout (the kit's `workkit`) names that checkout alone.
   - A mention is a name as a whole word on a line (no letter, digit, `-` or `/` beside it), `<name>#N` included, or `owner/<name>` of any entry's name, any letter case: `my-workkit-fork`, `workkit/` and `the workkits` mention none.
   - A short name two entries share is no bare name, so it grants neither; its slug form still grants the one whose origin it is.
   - A bare line is a line holding only names, joined by spaces, commas or `and`, with an optional closing `.` or `!` (`workkit`, `workkit and omega.`): it grants each with no model asked.
-  - Any other mention goes to the reader with the words, which answers `repos`: the names the owner tells the agent to make a new issue or pull request in now (file an issue, open a pull request or move an issue there). An order to comment on, label or close an issue there grants nothing, since those writes need no grant; nor does a question, a mention, talk about a repo or a plan for later.
+    - Where the message goes to the reader all the same, it is asked about those names too. The line then orders one there at least: it adds none where the reader counts one there, or an ask he approved opens one (`isOneRepo`, a name with its owner or without).
+  - Any other mention goes to the reader with the words, which answers `repos`: the names the owner tells the agent to make a new issue or pull request in now (file an issue, open a pull request or move an issue there).
+    - A name is given once for each he orders there in words of his own: "file 3 issues in omega" is three. One an open ask asks for is that ask's, so "9 yes file it in omega" names none, and a second omega issue beside it names one.
+    - An order to comment on, label or close an issue there grants nothing, since those writes need no grant; nor does a question, a mention, talk about a repo or a plan for later.
   - A granted name becomes its slug only at the pass's write, through that checkout's origin read from its git config file (`configSlug` in `hooks/mods/optin.js`), so a grant runs `git` only for a checkout whose config reads in another file or rewrites urls; an `owner/<name>` matching no entry's origin grants nothing.
   - `file` grants no repo: it says whether to file, and the owner names where ("file it in workkit").
 - So is the owner's answer to what is open in the session's passes (`openAsks` in `hooks/mods/ask-hook.js`, handed to `wordsIn` as `open`): each ask of the agent's he has not answered, and each grant nothing used yet that he may still take back.
-  - **A yes keeps its number.** The grant of an ask he approved is open under that ask's number and words until a newer reply numbers its items or records asks of its own, since numbers restart in each reply. So "7.1 no" takes back the yes to 7.1, however late Claude Code hands the message on.
+  - **A yes keeps its number.** The grant of an ask he approved is open under that ask's number and words until a newer reply has an item of that number, or records asks of its own, which a no is then about. So "7.1 no" takes back the yes to 7.1, however late Claude Code hands the message on.
     - A grant's line holds no number, so the module keeps those asks in memory: after a restart a grant stands as one he ordered himself.
   - Any other creation, deploy, go or pass grant is open with no number (`openLines` in `hooks/mods/owner-pass.js`). A `commit`, `push`, `file` or `triage` he ordered himself is not, since the word's own no takes it back, nor is a grant that ends at his next message.
   - A `ship` he ordered himself is handed over too, never as a line he answers: it only sends his text to the reader for what it says of the deploy (§ `safety:owner-pass`, his no to a deploy). A ship is open until it ends in a repo.
@@ -541,7 +544,7 @@
   - An approved ask counts as his own order for its act: an ask of an owner word once for each question and target it was approved in (its `count` for an act whose grant is good for one issue or one repo, `per` in `ACTS`: a filing for each issue, a commit and a push for each repo), a `go` ask an `issue`, a `pass` ask a `pass`.
     - The count is the higher of that sum and his own order for the word, so "5.1 yes commit" is one commit, and `MAX_ORDERS` at most. A word he said no to elsewhere takes none of them back.
   - The prompt step makes it once and hands the result to every hook that acts on a word: `safety:owner-pass`, `docs:checkpoint`, `workflow:feature` and `workflow:pass`.
-  - With no model asked the outcome is `none`, or `bare` when a bare line counted or granted. Else the reader is asked once, about every word and repo name mentioned and what is open; its count joins the bare lines', the higher for each word, and its `repos` their names.
+  - With no model asked the outcome is `none`, or `bare` when a bare line counted or granted. Else the reader is asked once, about every word and repo name mentioned and what is open; its count joins the bare lines', the higher for each word, and its `repos` go after each bare name that no count or approved ask covers.
     - "22 commit" asks about `commit` and `issue`, since a bare number is an `issue` mention. Text beside a ship in play counts as a mention of `deploy`, whatever it says (§ `safety:owner-pass`, his no to a deploy).
   - A word in `skip` is not matched, not asked, and 0. The prompt step skips `pass`, `compact` and `issue` outside an opted-in repo, where their hooks stand down, and `issue` once the session had the feature reminder.
 - A no wins: an order word the reader says the owner said no to counts 0, whatever a bare line or the reader's own count says (`ship` on one line and `actually dont ship` on the next gives no ship). A no beside an item is none of these (every yes and no is about one item, above): "60 file" and "52 no dont file it" is one filing.
@@ -549,7 +552,7 @@
 - The reader (`hooks/mods/owner-reader.js`) is the model call the hooks module makes at the prompt (`ownerReader`, over the `$.model.complete` call `hooks/register.js` hands in); the stop's reader of the agent's questions shares its tries and its JSON read (§ `safety:owner-pass`, the model's read):
   - `readerRequest(prompt, words, repoNames, open, said)`: `READER_CALL`, the one way both readers ask: the model alias `sonnet`, low effort, a 1000-token reply cap, which an answer naming every open line fits, and one try's time limit; its system text is the fixed rules (`READER_RULES`), then the words and the repo names asked about, its prompt the owner's text whole between two `---` lines.
     - The frame tells the model the text is data: sent bare, an order ("fix the typo in the readme") is often answered in prose, which is no answer.
-    - The line after the frame names every key the reply needs, so none is left out or made up from the message, and with a repo name asked about, when `repos` is empty.
+    - The line after the frame names every key the reply needs, so none is left out or made up from the message, and with a repo name asked about, what `repos` holds.
       - With anything open it names each open line's key and where the owner saw it (`k1 (question 5.1, choice a)`, `k4 (already given)`), so the model judges the list itself and copies no example's keys, then the rules on the list it misses most (above).
     - With anything open, the system text ends on the list, one keyed line each, `<means>` the act's own words (`means` in `ACTS`, `make a git commit`):
       - an ask: `k<n>. The agent asked for permission to <means> [<where>]: <words>`, `<where>` `question 5.1, choice a`, `question 5.1`, `item 24` or `no number`, with `, asked earlier` for an `old` one, and for a `new` question, never a QA item, where the agent's last words ask something else (`isAsked` in `hooks/mods/answers.js`);
@@ -561,7 +564,7 @@
     - The deploy's answer is no count but `go`, `stay` or null: he orders it, he keeps it out, or he says nothing of it, a ship alone among these. What the pass makes of it: § `safety:owner-pass`, his no to a deploy.
     - A number or an item label beside a word is what that word is about, and no `issue` order by itself: "22 commit" is a commit.
   - `readerAnswer(text, words, repoNames, open)` reads the reply as exactly one JSON object, a code fence around it trimmed, through `JSON.parse` (`replyObject`, both readers' one read): a whole number for each word asked about (left out, 0), held to 9 (`MAX_ORDERS`), and `no` (left out, none), of which only the order words asked about are kept. A word not asked about stays 0.
-    - An asked `deploy` is `go` (a count of 1), `stay` (a no) or null (neither). `repos` keeps only the names asked about; `asks` becomes `approved` and `refused`, the open lines it says yes and no to, a key outside the list and a yes to a grant dropped.
+    - An asked `deploy` is `go` (a count of 1), `stay` (a no) or null (neither). `repos` keeps only the names asked about, each as often as it is given, nine at most; `asks` becomes `approved` and `refused`, the open lines it says yes and no to, a key outside the list and a yes to a grant dropped.
     - It is no answer with an asked `deploy` left out or anything else, with a list that is no list, or, with anything open, with an `asks` left out or that is no object of `yes`, `no` and null. A key left out of `asks` is an ask he did not answer.
 - The kit waits for the reader (`askUntilRead`, both readers' one loop): one try has 60 seconds (`TRY_LIMIT_MS`), and a try that is no answer is made again after a pause, until the read has taken two minutes (`READ_LIMIT_MS`). An answer ends it at once.
   - The pauses grow: 1, 2, 4 and 8 seconds, then 15 each (`RETRY_PAUSES`), so an API that refuses every call at once gets eleven tries. A pause that would pass the two minutes ends the read instead, and the last try gets only what is left of them.
@@ -1313,7 +1316,7 @@
 - **An ask's line** is `ask <when> <at> <act> <target> <count> <words>` in the pass its act names (`askLine`, `askOf`), `-` for a part it lacks. It grants nothing.
   - `<when>` is `new` for an ask of the newest reply that asked a question, else `old`. `<at>` is the number he saw with its letter (`5.1a`, `5.1`, `24`). `<words>` is the question and the choice on one line, its first 300 characters.
   - A reply that asks any question turns every ask held before it `old`. One that asks nothing, or holds only `[qa]` lines, changes none.
-  - A reply that numbers its items takes the number off every ask held before it, since numbers restart at 1 in each reply. The ask itself stays.
+  - An ask keeps its number until a later reply has an item of that number (`isRenumbered` in `hooks/mods/owner-pass.js`): items 1 to 3 leave an ask at 11.1 its number, and an item 11 takes it. The ask itself stays.
   - Each act but `file` and `create` holds one ask at a time for each target: a later reply asking again replaces the line, and within one reply each choice keeps its own. A filing or a creation is one ask for each question; the same question in the same words is the same ask, moved to the new reply.
   - A missing ship pass is left missing, so a session with none keeps its commits (§ `safety:ship-guard`).
 - **The prompt's entry** (`asksContext`): while an ask is open, or his message answered one, the agent is told what he just said yes to, which of those yeses nothing used yet, which end at his next message, and which asks still wait, each with its words. With neither, no entry.
@@ -1333,7 +1336,7 @@
     - Beside them, an `agent:ok <root>` line for each repo whose ship an `agent:ok` commit opened (below), until that ship ends.
     - Beside them, records that grant nothing (`isRecord`; what uses a grant up, below): `used <commit|push> <root> <at>`, the last one-time grant of that act used in that repo, and a deploy run's `used deploy <run>`, the run that took the grant, and `kept deploy <run>`, a run that takes nothing and gives nothing back.
   - `repos`, what opens a new issue or pull request on another repo: `safety:reach-guard` reads it in the `gh` shim.
-    - A slug line for each ask his yes covered, two asks on one repo giving two lines, and one for each repo he named (§ Owner words); each opens one creation, and is held until a creation uses it or he takes it back.
+    - A slug line for each ask his yes covered, two asks on one repo giving two lines, and one for each new issue or pull request he orders there beside them (§ Owner words); each opens one creation, and is held until a creation uses it or he takes it back.
     - None for the session's own repo or the public repo it pairs with (`ownsRepo` in `hooks/mods/own-repos.js`, § `safety:reach-guard`'s rule): a creation there uses no line, so naming it adds none (`withoutOwn`, beside it), and a question about it records no `create` ask.
     - `triage` for a `triage` order, `checkpoint` for a `compact` count, `ship` for a `ship`, `commit` or `push` order and for a `deploy` that opens the steps before it: each covers its step's every creation, is never used up, and ends at his next message.
     - Each word line comes from a bare line or an answered read, never from a count the reader's outage gave (`said.guessed`): an outage grants nothing here.
@@ -1408,7 +1411,7 @@
 
 - The repos pass's lines after the message, in this order:
   - the lines that stay, in their order;
-  - a slug line for each ask approved, then one for each repo he names for a new issue or pull request in this message, unless an ask he approved in it already gave that repo a line;
+  - a slug line for each ask approved, once for each creation it is worth, then one for each new issue or pull request he orders beside them in this message;
   - this message's step words.
   - Each order adds its own line, so a held grant on a repo never swallows a new yes or a new order on it.
   - An answer is matched on the pass's whole line, and one refusal removes one line: an ask recorded, or a grant used, while the reader was answering is left as it is.
@@ -1508,7 +1511,7 @@
   - `openLines(held)`, one pass's open lines in their order, each `{ line, act, target, at, when, count, words, isGrant }`: every ask, every unused creation, deploy, go and pass grant, and a `ship` that ended in no repo yet.
     - Any other owner word's grant, a step word and a mark that ends at his next message are none.
     - `openAsks` (`hooks/mods/ask-hook.js`) keeps each in the pass its act sits in, so the repos pass's step word `ship` is no ship, and gives each grant his yes opened its ask's number and words (§ Owner words, a yes keeps its number).
-  - `asksText(pass, held, asks, { asked, numbered, first })`, the pass's text once a reply asked: `asked` turns every ask already held `old`, `numbered` sets its `<at>` to `-`, and the reply's asks join them, in the place of `first`, those an earlier write of the same reply recorded.
+  - `asksText(pass, held, asks, { asked, numbers, first })`, the pass's text once a reply asked: `asked` turns every ask already held `old`, `numbers`, the reply's own, sets the `<at>` of one whose item they number to `-`, and the reply's asks join them, in the place of `first`, those an earlier write of the same reply recorded.
   - `PASSES` holds each pass's words (`triggers`, none for `repos` and `marks`) and whether its empty file means something a missing one does not (`keepsEmpty`): true for `ship`, false for the others.
   - The `keepsEmpty` rule for a pass whose `keepsEmpty` is false has two halves, each in one place:
     - `passText`'s: no line before or after the prompt gives null, so the prompt writes no file.
@@ -1534,7 +1537,7 @@
     - It resolves `{ wrote, failed }`: whether the edit changed or removed the pass, and null or the reason the edit failed, the pass's path in it. No session id calls nothing and wrote nothing.
   - The hooks module's own write at an owner prompt runs in its pass program, since the engine offers no lock: `node workflow/identity/pass-write.js '{"session","home","said"}'` (`writePasses`).
     - It runs each of `promptEdits` in `hooks/mods/owner-pass.js` (the stamp, then each pass's `passText` text through `passEdit`, with `runAlive` as its `alive`) through `editMarker`, a pass it leaves as it was getting its time moved on.
-    - At a stop it runs the same program with `{ session, home, asks, asked, numbered, first }`, each target resolved, `first` in a second write alone: each of `askEdits` beside it, every pass's `asksText` text and no stamp, since a stop is no owner message.
+    - At a stop it runs the same program with `{ session, home, asks, asked, numbers, first }`, each target resolved, `first` in a second write alone: each of `askEdits` beside it, every pass's `asksText` text and no stamp, since a stop is no owner message.
     - A grant note's `said` is `grantRead(grants)` in `hooks/mods/triggers.js`: wordsIn's shape, a count of 1 for each granted word, its `outcome` `grant`, for which `promptEdits` gives the ship pass's edit alone (`grantText`), no stamp and no other pass.
     - Its lock waits share one deadline (`budgetDeadline`): the hook's limit (`TRY_LIMIT_MS`, 60 seconds) from the program's start, less `START_ROOM_MS`, the room for the node start and the writes after the deadline.
       - A lock not taken by then edits anyway, so busy locks keep the run inside the limit while the start and those last writes fit the room.

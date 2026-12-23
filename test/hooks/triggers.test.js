@@ -585,6 +585,21 @@ describe('triggers: the repo names', () => {
     assert.deepStrictEqual(read.repos, ['omega', 'workkit'], 'the bare line and the reader\'s answer');
     const unanswered = await grantsOf(message, NO_ANSWER);
     assert.deepStrictEqual(unanswered.repos, ['workkit'], 'no answer: the bare line alone');
+    const three = await grantsOf('file 3 issues in omega for these', answered({ file: 3 }, [], ['omega', 'omega', 'omega']));
+    assert.deepStrictEqual(three.repos, ['omega', 'omega', 'omega'], 'case 22: three ordered there');
+  });
+
+  test('case 22: a name alone on its line orders one there at least: the reader is asked about it too, and its count, an approved ask or the other spelling of the repo adds the bare line none', async () => {
+    const message = 'omega\nfile 3 issues in omega for these';
+    const three = await grantsOf(message, answered({ file: 3 }, [], ['omega', 'omega', 'omega']));
+    assert.deepStrictEqual([three.calls[0][2], three.repos], [['omega'], ['omega', 'omega', 'omega']], 'three ordered in words');
+    const none = await grantsOf(message, answered());
+    assert.deepStrictEqual(none.repos, ['omega'], 'the reader counts none: the bare line alone');
+    const spelled = await grantsOf('me/omega\nmake one in omega for this', answered({}, [], ['omega']));
+    assert.deepStrictEqual(spelled.repos, ['omega'], 'one repo, spelled two ways');
+    const agent = '- **9.1 File it on me/omega?**\n- **10.1 File the timeout bug as an issue on me/omega?**';
+    const { passes } = await answeredOver(stopped(passesOf(), agent), '9.1 yes, 10.1 yes\nomega', { agent, names: NAMES, reader: { approve: /./ } });
+    assert.strictEqual(passes.repos, 'me/omega\nme/omega', 'case 23: two asks approved, the name beside them');
   });
 
   test('case 37: two roster folders named omega with different origins: omega alone grants neither, ITW-Creative-Works/omega grants that one', async () => {

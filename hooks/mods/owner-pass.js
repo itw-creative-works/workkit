@@ -8,7 +8,7 @@
  */
 
 import {
-  ACTS, MAX_ORDERS, NONE, askLine, askOf, choiceOf, letterOf, numberOf, questionOf, unnumbered, wordOf,
+  ACTS, MAX_ORDERS, NONE, askLine, askOf, choiceOf, letterOf, questionOf, unnumbered, wordOf,
 } from './asks.js';
 import { passPath, passStampPath, sessionPassPath } from './markers.js';
 import { ghRepoIsHere } from './optin.js';
@@ -29,7 +29,7 @@ import { commandsRun, programOf, writesOf } from './writes.js';
 export const PASSES = {
   findings: { triggers: ['file'], keepsEmpty: false },
   ship: { triggers: ['ship', 'commit', 'push', 'deploy'], keepsEmpty: true },
-  // A slug line for each yes of his and each repo he named, held until a creation uses it (spendRepo) or he takes
+  // A slug line for each creation he said yes to or ordered, held until a creation uses it (spendRepo) or he takes
   // it back; and one message's cross-repo step words (reposGrants).
   repos: { triggers: [], keepsEmpty: false },
   // What no guard checks, each line `<act> <target>`: a go and a QA pass until used, the rest until his next message.
@@ -139,6 +139,9 @@ export function openLines(held) {
 // Whether two asks are for one thing: acts of one owner word (wordOf), a ship with its deploy or without among them, on one target.
 const sameTarget = (a, b) => wordOf(a.act) === wordOf(b.act) && ghRepoIsHere(a.target, b.target);
 
+/** Whether a reply's `numbers` (asksIn) hold the item an ask was seen under, 5 for 5.1; never for an ask with no number. */
+export const isRenumbered = ({ at }, numbers) => numbers.some((number) => parseInt(number, 10) === parseInt(at, 10));
+
 /**
  * One pass's text once a reply asked the owner something: the asks it holds, aged, then the reply's own of its acts,
  * each `new`. A new ask takes the place of a held one for the same act and target: of any where the act holds one at
@@ -146,20 +149,23 @@ const sameTarget = (a, b) => wordOf(a.act) === wordOf(b.act) && ghRepoIsHere(a.t
  * @param {string} pass the pass (PASSES)
  * @param {string|null} held the pass's text
  * @param {Array<{at: string, act: string, target: string, count: number, words: string}>} asks the reply's (asksIn), targets resolved
- * @param {{asked: boolean, numbered: boolean, first?: Array<object>}} reply `asked` turns every held ask `old`; `numbered`
- *   takes its number off; `first` the reply's asks an earlier write recorded, whose place these take
+ * @param {{asked: boolean, numbers?: string[], first?: Array<object>}} reply `asked` turns every held ask `old`; `numbers`,
+ *   the reply's own, take the number off one whose item they number (isRenumbered); `first` the reply's asks an earlier
+ *   write recorded, whose place these take
  * @returns {string}
  */
-export function asksText(pass, held, asks, { asked, numbered, first = [] }) {
+export function asksText(pass, held, asks, { asked, numbers, first = [] }) {
   const mine = asks.filter((ask) => ACTS[ask.act].pass === pass);
   const replaced = (ask) => mine.some((each) => sameTarget(each, ask)
     && (ACTS[ask.act].single || askOf(askLine(each, 'new')).words === ask.words));
   const written = first.map((ask) => askLine(ask, 'new'));
+  // A chat started before the stop sent the numbers says none, so any number may be another item's by now.
+  const isTaken = (ask) => numbers === undefined || isRenumbered(ask, numbers);
   const kept = linesOf(held).filter((line) => !written.includes(line)).flatMap((line) => {
     const ask = askOf(line);
     if (!ask) return [line];
     if (replaced(ask)) return [];
-    return [askLine({ ...ask, at: numbered && numberOf(ask) ? unnumbered(ask) : ask.at }, asked ? 'old' : ask.when)];
+    return [askLine({ ...ask, at: isTaken(ask) ? unnumbered(ask) : ask.at }, asked ? 'old' : ask.when)];
   });
   return textOf(mine.map((ask) => askLine(ask, 'new')).reduce(withLine, kept));
 }
@@ -269,16 +275,13 @@ function keptLines(pass, held, said, approved, alive) {
 }
 
 // What a message adds to the repos pass: each approved ask's slug, once for each creation it is worth, MAX_ORDERS in all at
-// most, one for each named repo no approved ask gave one, then its step words, never from a reader outage's count (`guessed`).
+// most, each it orders beside them (`said.repos`), then its step words, never from a reader outage's count (`guessed`).
 function reposGrants(approved, said) {
   const granted = approved.filter(({ act }) => act === 'create').flatMap(({ target, count }) => Array(count).fill(target)).slice(0, MAX_ORDERS);
-  for (const slug of said.repos) {
-    if (!granted.some((line) => ghRepoIsHere(slug, line))) granted.push(slug);
-  }
   const heard = (word) => said.counts[word] > 0 && !said.guessed.includes(word);
   // A deploy alone makes no issue, so an order for one covers none; one with the steps before it is a ship.
   const steps = { triage: heard('triage'), checkpoint: heard('compact'), ship: BEFORE_DEPLOY.some(heard) || deploysWhole(said) };
-  return [...granted, ...STEPS.filter((step) => steps[step])];
+  return [...granted, ...said.repos, ...STEPS.filter((step) => steps[step])];
 }
 
 /**
@@ -649,7 +652,7 @@ export const promptEdits = (session, home, said, alive) => {
  * safety:ship-guard stands down for a missing one.
  * @param {string} session the session id
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @param {{asks: object[], asked: boolean, numbered: boolean, first?: object[]}} reply asksIn's (asks.js), each target
+ * @param {{asks: object[], asked: boolean, numbers?: string[], first?: object[]}} reply asksIn's (asks.js), each target
  *   resolved, and asksText's `first`
  * @returns {Array<{path: string, edit: (held: string|null) => string|null}>}
  */

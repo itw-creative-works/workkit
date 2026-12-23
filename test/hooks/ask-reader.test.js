@@ -230,12 +230,12 @@ describe('a closing question that repeats a numbered one: one ask, at the number
     }
   });
 
-  test('case 10: the plain match\'s asks written first and the whole set in their place leave each ask once, the reply\'s own new and numbered, an older one aged once', async () => {
+  test('case 10: the plain match\'s asks written first and the whole set in their place leave each ask once, the reply\'s own new and numbered, an older one aged once, its number its own still', async () => {
     const older = stopped(passesOf(), '- **3.1 Push it?**\n- **4.1 File it on me/there?**');
     const reply = '- **7.1 Commit the 12 files?**\n- **8.1 Deploy the new header and leave the old footer?**\n\nWant me to file the gap on Acme-Works/kit?';
     const says = byQuestion(['Deploy the new', orders(['yes', 'deploy'])], ['Want me to file', orders(['yes', 'file', { target: 'Acme-Works/kit' }])]);
     assert.deepStrictEqual(asksOf(await stoppedRead(older, reply, says)), [
-      'commit 7.1 new', 'create - new', 'create - old', 'deploy 8.1 new', 'file - new', 'file - old', 'push - old',
+      'commit 7.1 new', 'create - new', 'create 4.1 old', 'deploy 8.1 new', 'file - new', 'file 4.1 old', 'push 3.1 old',
     ]);
   });
 });

@@ -183,13 +183,13 @@ const ask = (at, act, {
 /** The ask a `[qa]` item numbered `at` makes for the pass of me/app#`number`. */
 const passAsk = (at, number) => ask(at, 'pass', { target: `me/app#${number}`, words: `[app#${number}](url) [qa]: the header overlaps on mobile` });
 
-/** The passes once a reply asked `asks`; `asked` whether it held a question, `numbered` whether it numbered an item, `first` the asks an earlier write of it recorded. */
-const recorded = (passes, asks, { asked = true, numbered = true, first } = {}) => edited(passes, mods('owner-pass').askEdits(SESSION, PASS_HOME, { asks, asked, numbered, first }));
+/** The passes once a reply asked `asks`; `asked` whether it held a question, `numbers` those it gave its items and questions, its asks' own unless given, `first` the asks an earlier write of it recorded. */
+const recorded = (passes, asks, { asked = true, numbers = asks.map(mods('asks').numberOf).filter(Boolean), first } = {}) => edited(passes, mods('owner-pass').askEdits(SESSION, PASS_HOME, { asks, asked, numbers, first }));
 
 /** The passes once the agent's final `reply` was read, each target taken as written. */
 const stopped = (passes, reply) => {
-  const { asks, asked, numbered } = mods('asks').asksIn(reply);
-  return recorded(passes, asks, { asked, numbered });
+  const { asks, asked, numbers } = mods('asks').asksIn(reply);
+  return recorded(passes, asks, { asked, numbers });
 };
 
 /**
@@ -220,7 +220,7 @@ const inKit = (file) => {
  * @param {object} passes
  * @param {string} reply
  * @param {string|function} reader the model's answer, or a function of the request resolving its result
- * @returns {Promise<Array<{asks: object[], asked: boolean, numbered: boolean, first?: object[]}>>} what the stop hands the
+ * @returns {Promise<Array<{asks: object[], asked: boolean, numbers: string[], first?: object[]}>>} what the stop hands the
  *   pass program, one request a run, each target resolved
  */
 const stopOn = async (passes, reply, reader) => {
@@ -266,11 +266,12 @@ const openIn = (passes) => mods('ask-hook').openAsks(async (file) => passes[PASS
  * The passes after one owner `message`, the agent having just said `agent`.
  * @param {object} passes
  * @param {string} message
- * @param {{reader?: object|function|null, agent?: string}} [how] `reader` what the fake model answers: readerReply's
- *   answer by pattern, a function of the request resolving its result, or null for a model that never answers
+ * @param {{reader?: object|function|null, agent?: string, names?: Array<{name: string, dir: string}>}} [how] `reader` what the fake model answers: readerReply's
+ *   answer by pattern, a function of the request resolving its result, or null for a model that never answers; `names`
+ *   the roster's repo names, as repoNames gives them
  * @returns {Promise<{passes: object, calls: number}>} the passes, and how often the model was asked
  */
-const answered = async (passes, message, { reader = null, agent = '' } = {}) => {
+const answered = async (passes, message, { reader = null, agent = '', names = [] } = {}) => {
   let calls = 0;
   const complete = async (request) => {
     calls += 1;
@@ -278,7 +279,7 @@ const answered = async (passes, message, { reader = null, agent = '' } = {}) => 
     return reader === null ? { isAnswered: false, reason: 'api-error' } : { isAnswered: true, text: readerReply(request, reader) };
   };
   const read = mods('owner-reader').ownerReader(complete, () => {}, agent, movingClock());
-  const got = await mods('triggers').wordsIn(message, read, [], [], await openIn(passes));
+  const got = await mods('triggers').wordsIn(message, read, [], names, await openIn(passes));
   return { passes: edited(passes, mods('owner-pass').promptEdits(SESSION, PASS_HOME, got)), calls };
 };
 

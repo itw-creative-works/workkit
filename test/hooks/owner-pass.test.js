@@ -135,7 +135,7 @@ describe('owner-pass: passText', () => {
     const { asksText, endShip, heldGrant } = mods('owner-pass');
     const asking = (act, words) => ({ at: '4.1', act, target: '-', count: 1, words });
     const [whole, left] = [asking('ship', 'Ship it?'), asking('ship:no-deploy', 'Ship it without the deploy?')];
-    const NEW = { asked: true, numbered: true };
+    const NEW = { asked: true, numbers: ['4', '4.1'] };
     const held = asksText('ship', '', [left], NEW);
     assert.strictEqual(held, 'ask new 4.1 ship:no-deploy - 1 Ship it without the deploy?', 'the ask as its pass holds it');
     assert.strictEqual(asksText('ship', held, [whole], NEW), 'ask new 4.1 ship - 1 Ship it?', 'a later ask to ship');
@@ -312,6 +312,10 @@ describe('owner-pass: the repos pass keeps what the owner did not answer', () =>
     assert.strictEqual(answered(text(FIRST, SECOND), { approved: [SECOND] }), text(FIRST, 'me/there'));
   });
 
+  test('case 23: two asks on one repo, both approved: two slug lines', () => {
+    assert.strictEqual(answered(text(FIRST, SECOND), { approved: [FIRST, SECOND] }), text('me/there', 'me/there'));
+  });
+
   test('two asks, the first approved and the second refused: one slug line and no ask', () => {
     assert.strictEqual(answered(text(FIRST, SECOND), { approved: [FIRST], refused: [SECOND] }), 'me/there');
   });
@@ -336,8 +340,9 @@ describe('owner-pass: the repos pass keeps what the owner did not answer', () =>
     assert.strictEqual(answered('me/there', { repos: ['me/there'], given: { file: 1 } }), text('me/there', 'me/there'));
   });
 
-  test('an approved ask and the same repo named in the same message, in another letter case: one slug line', () => {
-    assert.strictEqual(answered(FIRST, { approved: [FIRST], repos: ['ME/There'] }), 'me/there');
+  test('case 22: an approved ask and another new issue ordered on the same repo in the same message: two slug lines, and each one more ordered there a line more', () => {
+    assert.strictEqual(answered(FIRST, { approved: [FIRST], repos: ['me/there'] }), text('me/there', 'me/there'), 'one beside the yes');
+    assert.strictEqual(answered(null, { repos: ['me/there', 'me/there', 'me/web'] }), text('me/there', 'me/there', 'me/web'), 'two ordered there and one elsewhere');
   });
 
   test('triage, checkpoint and ship beside a slug line and a message with no step word: the slug line alone', () => {

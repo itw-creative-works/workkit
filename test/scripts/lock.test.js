@@ -443,7 +443,7 @@ describe('lock.js: editMarker', () => {
     const ask = (slug) => start(process.execPath, ['-e', [
       `const { editMarker } = require(${JSON.stringify(LOCK)});`,
       `const { asksText } = require(${JSON.stringify(ownerPass)});`,
-      `editMarker(${JSON.stringify(file)}, ${JSON.stringify(home)}, (held) => asksText('repos', held, [${JSON.stringify(asked(slug))}], { asked: false, numbered: false }), { create: true })`,
+      `editMarker(${JSON.stringify(file)}, ${JSON.stringify(home)}, (held) => asksText('repos', held, [${JSON.stringify(asked(slug))}], { asked: false, numbers: [] }), { create: true })`,
       '  .then((wrote) => { process.exitCode = wrote ? 0 : 3; });',
     ].join('\n')]);
     const asks = [ask('me/one'), ask('me/two')];

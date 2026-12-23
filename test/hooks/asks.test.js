@@ -391,7 +391,7 @@ describe('asks: what a reply does to the asks already held', () => {
     const filed = stopped(passesOf(), '- **3.1 File it on me/there?**');
     const creates = (passes) => asksOf(passes).filter((line) => line.startsWith('create'));
     assert.deepStrictEqual(creates(stopped(filed, '- **6.1 File it on me/there?**')), ['create 6.1 new'], 'the same words');
-    assert.deepStrictEqual(creates(stopped(filed, '- **6.1 File these 2 issues on me/there?**')), ['create - old', 'create 6.1 new'], 'another question');
+    assert.deepStrictEqual(creates(stopped(filed, '- **6.1 File these 2 issues on me/there?**')), ['create 3.1 old', 'create 6.1 new'], 'another question');
   });
 
   test('one reply asking "File it?" of two findings holds an ask for each', () => {
@@ -406,9 +406,18 @@ describe('asks: what a reply does to the asks already held', () => {
     assert.strictEqual(asksOf(stopped(held(), item)).find((line) => line.startsWith('commit'))?.endsWith(' new'), true, 'a qa item alone');
   });
 
-  test('case 18: a later reply that numbers its items takes the number off a held ask, and one that does not leaves it', () => {
-    assert.deepStrictEqual(asksOf(stopped(held(), '- **1. The tests:** all green.')), ['commit - new'], 'a numbered reply');
+  test('case 18: a later reply that gives the item\'s number to something else takes the number off a held ask, and one that does not leaves it', () => {
+    assert.deepStrictEqual(asksOf(stopped(held(), '- **5. The tests:** all green.')), ['commit - new'], 'its item 5 is another thing');
+    assert.deepStrictEqual(asksOf(stopped(held(), '- **1. The tests:** all green.')), ['commit 5.1a new'], 'its one item is 1');
     assert.deepStrictEqual(asksOf(stopped(held(), 'All green.')), ['commit 5.1a new'], 'a reply with no numbers');
+  });
+
+  test('case 24: asks at 11.1 and 18.1 keep their numbers over two replies of answers numbered 1 to 3, and a later item 11 takes the first one\'s alone', () => {
+    const both = stopped(passesOf(), '- **11.1 File it on me/there?**\n- **18.1 Push the commit?**');
+    const answers = text('- **1. Is it green?** Yes.', '- **2. Which one?** The first.', '- **3. Since when?** Today.');
+    const later = stopped(stopped(both, answers), answers);
+    assert.deepStrictEqual(asksOf(later), ['create 11.1 new', 'file 11.1 new', 'push 18.1 new'], 'after the two replies');
+    assert.deepStrictEqual(asksOf(stopped(later, '- **11. The logo:** drawn.')), ['create - new', 'file - new', 'push 18.1 new'], 'after an item 11');
   });
 
   test('case 21: a session with no ship pass file gets none from a commit question', () => {

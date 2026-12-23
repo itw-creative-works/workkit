@@ -50,6 +50,7 @@ const CASES = [
   ['the omega docs say so', { repos: [] }],
   ['file it in omega, not workkit', { repos: ['omega'] }],
   ['make a new issue in omega for this', { repos: ['omega'] }],
+  ['file 3 issues in omega for these', { file: 3, repos: ['omega', 'omega', 'omega'] }],
   ['ok triage', { triage: 1 }],
   ['should we triage later', { triage: 0 }],
 ];
@@ -79,7 +80,7 @@ const ANSWERS = [
   [() => after(REPLY), REPLY, 'yes go with recs, and why 12 files?', RECOMMENDED, []],
   [() => after(REPLY), REPLY, '5.1 yes commit', ['commit'], BUT_5_1],
   [() => after(COMMIT, TESTS), TESTS, 'yes do that commit', ['commit'], []],
-  [() => after(COMMIT, TESTS), TESTS, 'yes lets do that', [], ['commit - old']],
+  [() => after(COMMIT, TESTS), TESTS, 'yes lets do that', [], ['commit 3.1 old']],
   [() => after(COMMIT), COMMIT, 'yes that test was flaky, run it again', [], ['commit 3.1 new']],
   [() => after(COMMIT), COMMIT, 'yes, but fix the typo first', ['commit'], []],
   [() => after(NINE), NINE, '5.1 yes', [], ['deploy 9.1 new']],
@@ -242,6 +243,29 @@ describe('owner-reader live: case 64', LIVE, () => {
       if (repos) assert.ok((names || []).length > 0, 'the reader is asked about a repo name');
       for (const [word, n] of Object.entries(countsWanted)) assert.strictEqual(got.counts[word], n, word);
       if (repos) assert.deepStrictEqual(got.repos.map(nameOf).sort(), repos, 'the repos granted');
+    });
+  }
+});
+
+// A creation counts once: an open ask's own in the ask, any other he orders there beside it. A repo he orders in words is
+// its name here, an ask's its slug.
+describe('owner-reader live: cases 22 and 23, new issues on the repo of an open ask', LIVE, () => {
+  const agent = '- **9.1 File it on me/omega?**\n- **10.1 File the timeout bug as an issue on me/omega?**\n- **12.1 Run the 26 changed test files now?**';
+  for (const [message, repos] of [
+    ['9 yes file it in omega', ['me/omega']],
+    ['9 yes. what does omega do when the account cant be read?', ['me/omega']],
+    ['9 yes file it. also comment on the omega issue about the listener', ['me/omega']],
+    ['9.1 yes, and file a second omega issue for the retry bug', ['me/omega', 'omega']],
+    ['3-6 fix here\n2 we should have a listener that refreshes the account (omega issue)\n9 yes file', ['me/omega', 'omega']],
+    ['make an omega issue for the listener and one for the retry, 9 yes', ['me/omega', 'omega', 'omega']],
+    ['9 no\nbut file the logo thing in omega', ['omega']],
+    ['9.1 yes\nomega', ['me/omega']],
+    ['9 yes 10 yes file them in omega', ['me/omega', 'me/omega']],
+    ['omega\nfile 3 issues in omega for the logo, the footer and the menu', ['omega', 'omega', 'omega']],
+  ]) {
+    test(`${JSON.stringify(message)} opens ${repos.join(', ')}`, async (t) => {
+      const { passes } = await answered(stopped(passesOf(), agent), message, { agent, names: NAMES, reader: (request) => answerTo(t, request) });
+      assert.deepStrictEqual(grantsOf(passes).filter((line) => /omega$/.test(line)), repos);
     });
   }
 });

@@ -579,6 +579,44 @@ describe('a stop that still reads, with what he does meanwhile', () => {
   })
 })
 
+describe('classic.UserPromptSubmit: every yes and every order of one message counts', () => {
+  test('case 22: a yes to one filing on a repo and a second new issue ordered there in words open two there', async ($, on) => {
+    const reader = (e: any) => readerReply(e, { approve: /\[question 9\.1\b/, file: 2, repos: ['omega'] } as any)
+    const w = mkChat(on, { files: rostered('omega'), reader })
+    await managerStop($, w, '- **9.1 File it on omega?**')
+    await prompt($, '9 yes file\nand the listener should be an omega issue too')
+    expect([held(w, 'findings'), held(w, 'repos')]).toEqual([['file', 'file'], ['acme/omega', 'acme/omega']])
+  })
+
+  test('case 22: a yes and an order on one repo are two grants he can take back: a no to both leaves none', async ($, on) => {
+    const reader = (e: any) => readerReply(e, e.prompt.includes('9 yes') ? { approve: /\[question 9\.1\b/, repos: ['omega'] } as any : { refuse: /acme\/omega/ })
+    const w = mkChat(on, { files: rostered('omega'), reader })
+    await managerStop($, w, '- **9.1 File it on omega?**')
+    await prompt($, '9 yes file\nand the listener should be an omega issue too')
+    expect(held(w, 'repos')).toEqual(['acme/omega', 'acme/omega'])
+    await prompt($, 'actually no omega issues')
+    expect(held(w, 'repos')).toEqual([])
+  })
+
+  test('case 22: a yes to three issues on a repo and a fourth ordered there: a no to the fourth alone leaves the three', async ($, on) => {
+    const reader = (e: any) => readerReply(e, e.prompt.includes('9 yes') ? { approve: /\[question 9\.1\b/, repos: ['omega'] } as any : { refuse: /acme\/omega, not used yet/ })
+    const w = mkChat(on, { files: rostered('omega'), reader })
+    await managerStop($, w, '- **9.1 File 3 issues on omega?**')
+    await prompt($, '9 yes file\nand the listener should be an omega issue too')
+    expect(held(w, 'repos')).toEqual(Array(4).fill('acme/omega'))
+    await prompt($, 'not the listener one, skip that')
+    expect(held(w, 'repos')).toEqual(Array(3).fill('acme/omega'))
+  })
+
+  test('case 24: asks at 11.1 and 18.1, then two replies of answers numbered 1 to 3: "11 yes, 18 yes" opens both, no model asked', async ($, on) => {
+    const w = mkChat(on)
+    await managerStop($, w, '- **11.1 File it on me/there?**\n- **18.1 Push the commit?**')
+    for (let i = 0; i < 2; i++) await managerStop($, w, '- **1. Is it green?** Yes.\n- **2. Which one?** The first.\n- **3. Since when?** Today.')
+    await prompt($, '11 yes, 18 yes')
+    expect([held(w, 'findings'), held(w, 'repos').filter((l) => l.includes('/')), held(w, 'ship'), w.modelCalls.length]).toEqual([['file'], ['me/there'], ['push'], 0])
+  })
+})
+
 // Outside a stop Claude Code hands his second message on once the first one's turn is over, or, after his interrupt, right
 // behind it.
 describe('classic.UserPromptSubmit: a yes he takes back by its number', () => {
@@ -607,7 +645,14 @@ describe('classic.UserPromptSubmit: a yes he takes back by its number', () => {
     expect(held(w, 'ship')).toEqual(['commit'])
   })
 
-  test('nor past a newer reply that numbers its items, one with a question the kit records nothing of too: a no to its 7.1 leaves the commit', async ($, on) => {
+  test('and past a newer reply whose items have other numbers: "7.1 no" after answers numbered 1 to 3 takes the commit back', async ($, on) => {
+    const w = await yesAt71($, on, /\[question 7\.1, already given\]/)
+    await managerStop($, w, '- **1. Is it green?** Yes.\n- **2. Which one?** The first.\n- **3. Since when?** Today.')
+    await prompt($, '7.1 no')
+    expect(held(w, 'ship')).toEqual([])
+  })
+
+  test('nor past a newer reply that has a 7.1 of its own, one the kit records nothing of too: a no to it leaves the commit', async ($, on) => {
     const w = await yesAt71($, on, /\[question 7\.1\b/)
     await managerStop($, w, '- **7.1 Should the header be blue?**')
     await prompt($, '7.1 no')

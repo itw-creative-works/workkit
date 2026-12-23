@@ -132,7 +132,7 @@ describe('pass-write: an owner prompt\'s passes', () => {
       at, act, target, count: 1, words,
     }));
     const request = (w) => ({
-      session: 's-1', home: w.home, asks, asked: true, numbered: true,
+      session: 's-1', home: w.home, asks, asked: true, numbers: ['5.1', '6.1', '8.1'],
     });
     const w = world({ stamp: '1', ship: 'push', repos: 'me/web' });
     await writePasses(request(w));
@@ -150,6 +150,17 @@ describe('pass-write: an owner prompt\'s passes', () => {
     const none = world({ stamp: '1' });
     await writePasses(request(none));
     assert.strictEqual(textAt(none.files.ship), null, 'no ship pass made');
+  });
+
+  test('case 25: a stop of a chat whose hooks module is older than this program, so it says no numbers: its ask lands, and one held before it has no number', async () => {
+    const w = world({ stamp: '1', repos: 'ask new 6.1 create me/there 1 File it on me/there?' });
+    const asks = [{
+      at: '6.1', act: 'create', target: 'me/web', count: 1, words: 'File it on me/web?',
+    }];
+    await writePasses({
+      session: 's-1', home: w.home, asks, asked: true, numbered: true,
+    });
+    assert.strictEqual(textAt(w.files.repos), 'ask old - create me/there 1 File it on me/there?\nask new 6.1 create me/web 1 File it on me/web?');
   });
 
   // 59 seconds is the run test/mods/user-prompt-submit.test.ts holds the hook to waiting for.

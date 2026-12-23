@@ -170,6 +170,12 @@ function repoMatcher(names) {
   return { mention, only };
 }
 
+// Whether two names are one repo's, either maybe without its owner.
+const isOneRepo = (a, b) => {
+  const [one, other] = [a, b].map((name) => name.toLowerCase());
+  return one === other || one.endsWith(`/${other}`) || other.endsWith(`/${one}`);
+};
+
 // What the approved asks count for each word: one for each question and target it was approved in, its count for an act a
 // grant of is good for one issue or one repo (ACTS' `per`): a filing for each issue, a commit and a push for each repo.
 function askedCounts(asks) {
@@ -215,9 +221,9 @@ function shutsDeploy({
 
 /**
  * What the owner's own text (wrapped blocks out) asks for: each word's count, the order words it says no to, and
- * the repo names it grants (`repos`, as written, lowered). A bare line (`alone`, or names only) counts its word or
+ * the repo names it grants (`repos`, as written, lowered, one for each new issue there). A bare line (`alone`, or names only) counts its word or
  * grants its names with no model; any other mention, and any text while a line is `open`, goes to `read` once, whole.
- * An answer joins the bare counts (the higher), a no zeroing its word, its repos the bare names; no answer gives each
+ * An answer joins the bare counts (the higher), a no zeroing its word, its repos the bare names neither they nor an approved ask cover; no answer gives each
  * asked word its `unanswered` count at least (`guessed`, those counted for that alone). A `skip` word is 0. An approved ask
  * counts its word too (askedCounts), whatever word he says no to. `noDeploy`: it shuts the deploy (shutsDeploy).
  * @param {string} prompt the owner's prompt, '' for one that is not his (promptWords in register.js judges whose it is)
@@ -258,10 +264,10 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
     if (noDeploy) counts.deploy = 0;
     return { ...said, noDeploy };
   };
-  const asked = [...named].filter((name) => !granted.has(name));
+  const asked = [...new Set([...granted, ...named])];
   // A `ship` he ordered himself is no line he answers: the word's own no takes it back.
   const answerable = open.filter(({ line, words }) => line !== 'ship' || words !== '');
-  if (mentioned.size === 0 && asked.length === 0 && answerable.length === 0) {
+  if (mentioned.size === 0 && named.size === 0 && answerable.length === 0) {
     return judged({ ...nothing, counts, repos: [...granted], outcome: bare ? 'bare' : 'none' });
   }
   const words = live.filter((word) => mentioned.has(word));
@@ -276,15 +282,17 @@ export async function wordsIn(prompt, read, skip = [], names = [], open = []) {
   for (const word of words) counts[word] = Math.max(counts[word], answer.counts[word]);
   // A no wins over a bare line and over a count alike.
   for (const word of answer.noes) counts[word] = 0;
-  for (const name of answer.repos) if (asked.includes(name)) granted.add(name);
   // A no to a push to production is one to the deploy alone.
   const isLive = answer.noes.includes('deploy') && pushesLive(own);
   const noes = answer.noes.filter((word) => word !== 'push' || !isLive);
   const { approved, refused } = answer;
   const askedFor = askedCounts(approved.map(askOf).filter(Boolean));
   for (const word of live) counts[word] = Math.min(Math.max(counts[word], askedFor[word] ?? 0), MAX_ORDERS);
+  // A repo's name alone on its line orders one there at least, so it adds none where a yes or the reader's count gives one.
+  const filed = approved.map(askOf).filter((ask) => ask?.act === 'create').map(({ target }) => target);
+  const alone = [...granted].filter((name) => ![...filed, ...answer.repos].some((repo) => isOneRepo(name, repo)));
   return judged({
-    ...nothing, counts, noes, repos: [...granted], approved, refused, outcome: 'read',
+    ...nothing, counts, noes, repos: [...alone, ...answer.repos], approved, refused, outcome: 'read',
   });
 }
 

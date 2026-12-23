@@ -15,7 +15,7 @@ import { engineDirOf, userDirOf } from './log.js';
 import { batchListPath, passPath } from './markers.js';
 import { configSlug, ghRepoIsHere, repoNames, repoSlug } from './optin.js';
 import { ownedBy, withoutOwn } from './own-repos.js';
-import { heldGrant, linesOf, openLines } from './owner-pass.js';
+import { heldGrant, isRenumbered, linesOf, openLines } from './owner-pass.js';
 import { TRY_LIMIT_MS, askWords } from './owner-reader.js';
 import { SHIP_NO_DEPLOY } from './stages.js';
 import { andList, lastErrLine, lowered } from './text.js';
@@ -37,8 +37,8 @@ const passTexts = (read, session, home) => Promise.all(ASK_PASSES.map((pass) => 
 // a step word, no ship.
 const openOf = (texts) => texts.flatMap((text, i) => openLines(text).filter(({ act }) => ACTS[act].pass === ASK_PASSES[i]));
 
-// The asks he said yes to since the last reply that numbered an item or recorded asks, each while nothing used its grant. A grant's line holds
-// no number, so a later no takes the grant back by these.
+// The asks he said yes to since the last reply that recorded asks or gave their number to another item, each while nothing
+// used its grant. A grant's line holds no number, so a later no takes the grant back by these.
 let lastYeses = [];
 
 /**
@@ -55,7 +55,12 @@ export async function openAsks(read, session, home) {
   const given = lastYeses.map((ask) => ({
     ...ask, line: heldGrant(lines, ask), when: NONE, isGrant: true,
   })).filter(({ line }) => line !== undefined);
-  return [...given, ...openOf(texts).filter(({ line }) => !given.some((each) => each.line === line))];
+  // A yes stands for as many lines as its ask was worth, so one more grant of the same text is open beside it.
+  const rest = given.flatMap(({ line, count }) => Array(count).fill(line)).reduce((left, line) => {
+    const at = left.findIndex((each) => each.line === line);
+    return at === -1 ? left : left.toSpliced(at, 1);
+  }, openOf(texts));
+  return [...given, ...rest];
 }
 
 // The pass program run once for one request, in the time one try of a read has: null, or why it failed.
@@ -210,25 +215,25 @@ function resolverOf(io, env, e) {
  */
 export async function askStopGather(io, env, e, readAsks) {
   if (!e.session_id || typeof e.last_assistant_message !== 'string') return 'none';
-  const { asks: written, asked, numbered } = asksIn(e.last_assistant_message);
+  const { asks: written, asked, numbers } = asksIn(e.last_assistant_message);
   const resolve = resolverOf(io, env, e);
   const plain = meant(await resolved(resolve, written));
   const unread = unreadQuestions(e.last_assistant_message, plain);
   const known = replyAsks(plain, []);
   const home = userDirOf(env);
   const write = (asks, reply) => writePasses(io, env, { session: e.session_id, home, asks, ...reply });
-  const ages = (ask) => !ask.isGrant && ((asked && ask.when === 'new') || (numbered && numberOf(ask) !== null));
-  const isDue = known.length > 0 || ((asked || numbered) && (await openAsks(io.read, e.session_id, home)).some(ages));
-  let why = isDue ? await write(known, { asked, numbered }) : null;
+  const ages = (ask) => !ask.isGrant && ((asked && ask.when === 'new') || isRenumbered(ask, numbers));
+  const isDue = known.length > 0 || ((asked || numbers.length > 0) && (await openAsks(io.read, e.session_id, home)).some(ages));
+  let why = isDue ? await write(known, { asked, numbers }) : null;
   let recorded = why === null ? known : [];
   const read = unread.length > 0 ? await readAsks(unread) : { asks: [], lost: [] };
   const asks = replyAsks(plain, await resolved(resolve, read.asks));
   if (unread.length > 0 && JSON.stringify(asks) !== JSON.stringify(recorded)) {
-    why = await write(asks, why === null ? { asked: false, numbered: false, first: known } : { asked, numbered });
+    why = await write(asks, why === null ? { asked: false, numbers: [], first: known } : { asked, numbers });
     if (why === null) recorded = asks;
   }
-  // Numbers restart in each reply that has any, so a yes he gave before this one has none from here on.
-  if (numbered || recorded.length > 0) lastYeses = [];
+  // Where this reply's asks are recorded, a no is about those, so the yeses he gave before it have no number from here on.
+  lastYeses = recorded.length > 0 ? [] : lastYeses.filter((ask) => !isRenumbered(ask, numbers));
   const lost = [...read.lost, ...unwritten(asks, recorded, why)];
   if (lost.length > 0) io.log(`${HOOK}: ${lostLine(lost)}`);
   else if (why !== null) io.log(`${HOOK}: the asks held before this reply were not brought up to date (${why})`);
@@ -284,11 +289,11 @@ export function openedLine(said) {
   return opened.length === 0 ? null : `${HOOK}: your yes opened ${andList([...new Set(opened)])}`;
 }
 
-// The prompt's read as the pass program takes it: the granted repo names as their slugs, the session's own repos left out.
-// A name that resolves to none grants nothing.
+// The prompt's read as the pass program takes it: the granted repo names as their slugs, one for each creation, the
+// session's own repos left out. A name that resolves to none grants nothing.
 async function saidFor(io, env, e, { said, names }) {
   const slugs = (await Promise.all(said.repos.map((name) => slugsNamed(io, names, name)))).flat();
-  return withoutOwn({ ...said, repos: [...new Set(slugs)] }, factsOf(io, env, e), (root) => originSlug(io, root));
+  return withoutOwn({ ...said, repos: slugs }, factsOf(io, env, e), (root) => originSlug(io, root));
 }
 
 /**

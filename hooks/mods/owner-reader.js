@@ -44,7 +44,7 @@ ${ORDER_WORDS.map((word) => `- ${word}: ${ACTS[word].means()}`).join('\n')}
 - compact: the person compacts, clears or leaves this chat now, asks for a checkpoint now, or asks whether it is safe to do so now
 - issue: the person tells the agent to work on an issue, to go on with the queue, or gives the go on a batch
 
-Say also which of the repo names asked about the person tells the agent to make a new issue or pull request in now: file an issue there, open a pull request there, or move an issue there. An order to comment on, label or close an issue there is no such order. Give them in "repos", each as written in the list.
+Say also which of the repo names asked about the person tells the agent to make a new issue or pull request in now: file an issue there, open a pull request there, or move an issue there. An order to comment on, label or close an issue there is no such order. Give them in "repos", each as written in the list, once for each new issue or pull request the message orders there beside the open asks: one an ask of the list below asks for is answered in "asks" and is left out of "repos".
 
 A word is an order only when the person tells the agent to do it, or says what its meaning above says. A question, a mention, talk about the word or a plan for later is no order. The same holds for a repo name: a question about the repo, a mention of it, talk about it or a plan for later grants nothing.
 A number or an item label beside another word of the list says what that word is about, and that word is still an order. Such a number is no "issue" order by itself: "22 commit" is commit 1 and issue 0, on one line or with more lines after it.
@@ -144,6 +144,14 @@ With the repo names asked about workkit, omega:
 "does omega build" -> {"repos":[],"no":[]}
 "workkit's readme covers it" -> {"repos":[],"no":[]}
 "file in workkit, not omega" -> {"file":1,"repos":["workkit"],"no":[]}
+"file 3 issues in omega for these" -> {"file":3,"repos":["omega","omega","omega"],"no":[]}
+With k1. permission to make a new issue or pull request in me/omega [question 9.1, choice a] "File it on me/omega?", the repo name asked about omega:
+"9 yes file it in omega" -> {"asks":{"k1":"yes"},"file":1,"repos":[],"no":[]}
+"9 yes file
+and the login one should be an omega issue too" -> {"asks":{"k1":"yes"},"file":2,"repos":["omega"],"no":[]}
+"9 no
+make one in omega for the logo" -> {"asks":{"k1":"no"},"repos":["omega"],"no":[]}
+"9 yes, and does omega build" -> {"asks":{"k1":"yes"},"repos":[],"no":[]}
 With k1. permission to make a git commit [question 5.1, choice a], k2. permission to make a git commit [question 5.1, choice b], k3. permission to git push [question 5.1, choice b] and k4. permission to file an issue [question 6.1, choice a]:
 "yes go with recs" -> {"asks":{"k1":"yes","k2":"no","k3":"no","k4":"yes"},"no":[]}
 "5.1 yes" -> {"asks":{"k1":"yes","k2":"no","k3":"no","k4":null},"no":[]}
@@ -201,7 +209,7 @@ With k1. permission already given to make a git commit [question 7.1], the agent
 With k1. permission already given to make a new issue or pull request in me/workkit:
 "actually dont file that in workkit" -> {"asks":{"k1":"no"},"file":0,"no":["file"]}
 
-Reply with one JSON object and nothing else: a whole number for every word asked about, 0 included, but for "deploy" asked about its answer, "go", "stay" or null, never left out, "no", a list of words, "repos", a list of the repo names asked about where the message orders a new issue or pull request, empty for a question, a mention or any other order, and, when the list of what is open holds anything, "asks", an object with each of its keys and that line's verdict, "yes", "no" or null.`;
+Reply with one JSON object and nothing else: a whole number for every word asked about, 0 included, but for "deploy" asked about its answer, "go", "stay" or null, never left out, "no", a list of words, "repos", a list of the repo names asked about, each once for each new issue or pull request the rule above counts there, empty for none, and, when the list of what is open holds anything, "asks", an object with each of its keys and that line's verdict, "yes", "no" or null.`;
 
 // Where the owner saw an ask: its question or item, the choice's letter, that it was asked earlier, and that he said yes to it.
 function whereOf({
@@ -248,7 +256,7 @@ export function readerRequest(prompt, words, repoNames = [], held = [], said = '
   asked.push(...openText(open, said));
   const keys = [...words, 'no', ...(repoNames.length ? ['repos'] : []), ...(open.length ? ['asks'] : [])];
   const last = [`Reply with the JSON object alone, its keys ${andList(keys.map((key) => `"${key}"`))}.`];
-  if (repoNames.length) last.push('"repos" is empty unless it orders a new issue or a new pull request there.');
+  if (repoNames.length) last.push('"repos" has a repo once for each new issue or pull request the message orders there in words of its own, whatever it says of the open asks; a yes to an open ask adds none, nor does a question about a repo or a comment there.');
   if (open.length) {
     last.push(`"asks" has one verdict for each open line, each judged for itself: ${open.map((entry, i) => `k${i + 1} (${entry.act}, ${whereOf(entry)})`).join(', ')}.`);
     last.push('Read the message to its end first: a yes to an ask that a later line takes back, says no to or puts off is no yes, so its verdict is "no" or null. An ask it says nothing of is null.');
@@ -288,8 +296,8 @@ const isVerdicts = (asks) => typeof asks === 'object' && asks !== null && !Array
 /**
  * What a reply says one message asks for. The reply, a code fence trimmed, is one JSON object and nothing else: each asked
  * word's count (left out, 0) held to MAX_ORDERS, every other word at 0; the asked order words in its `no`, a reminder word
- * there not kept; the asked repo names in its `repos`, any other dropped; `asks`, its verdict on each open line, as
- * answeredLines' `approved` and `refused`; an asked `deploy` as `go` (one order), `stay` (a no) or null. Each may be left
+ * there not kept; the asked repo names in its `repos`, one for each new issue there, MAX_ORDERS at most, any other
+ * dropped; `asks`, its verdict on each open line, as answeredLines' `approved` and `refused`; an asked `deploy` as `go` (one order), `stay` (a no) or null. Each may be left
  * out but the deploy and, with anything open, `asks`. Null for any other reply: text around the object, a count that is no
  * whole number from 0 up, a list that is none, `asks` that is no object of verdicts (isVerdicts), a `deploy` it needs left out.
  * @param {string} text the reply's text
@@ -313,7 +321,7 @@ export function readerAnswer(text, words, repoNames = [], open = []) {
   const noes = words.filter((word) => ORDER_WORDS.includes(word) && (no.includes(word) || (word === 'deploy' && deploy === 'stay')));
   const all = zeroCounts();
   words.forEach((word, i) => { all[word] = Math.min(counts[i], MAX_ORDERS); });
-  const repos = repoNames.filter((name) => named.some((given) => typeof given === 'string' && ghRepoIsHere(given, name)));
+  const repos = named.flatMap((given) => repoNames.filter((name) => typeof given === 'string' && ghRepoIsHere(given, name))).slice(0, MAX_ORDERS);
   return { counts: all, noes, repos, ...answeredLines(open, asks) };
 }
 

@@ -727,13 +727,13 @@ function questionAsks(question) {
  * The asks a reply puts to the owner: each act of ACTS a question of its orders, at the question's number
  * and the choice's letter, and the pass of each `[qa]` issue line.
  * @param {string} reply the agent's final reply
- * @returns {{asked: boolean, numbered: boolean, asks: Array<{at: string, act: string, target: string, count: number, words: string, known?: string}>}}
- *   `asked` whether it holds a question but a `[qa]` line, `numbered` whether it numbers any item; a target
+ * @returns {{asked: boolean, numbers: string[], asks: Array<{at: string, act: string, target: string, count: number, words: string, known?: string}>}}
+ *   `asked` whether it holds a question but a `[qa]` line, `numbers` what it numbers its items and questions (numbersAt); a target
  *   as written (a repo's name, a batch's number), NONE for none; `known` a name the roster has to have for it to be an ask
  */
 export function asksIn(reply) {
   const { questions, numbers } = read(reply);
-  return { asked: questions.some(({ issue }) => issue === null), numbered: numbers.length > 0, asks: questions.flatMap(questionAsks) };
+  return { asked: questions.some(({ issue }) => issue === null), numbers, asks: questions.flatMap(questionAsks) };
 }
 
 // --- the questions the plain match leaves ---
