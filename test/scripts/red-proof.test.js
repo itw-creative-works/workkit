@@ -1514,6 +1514,22 @@ describe('proof red: the run folder', () => {
     cleanup(w.dir);
   });
 
+  test('the copy mode\'s command finds a default keychain of its own, in proof/<six>/home/Library/Keychains', {
+    skip: process.platform !== 'darwin' && 'a keychain is macOS only',
+  }, () => {
+    const w = mkWorld();
+    takeSnapshot(w);
+    w.write('src/x.js', 'module.exports = 2;\n');
+    const reads = [
+      `const said = require(${jsPath(RUN_JS)}).spawnSync('/usr/bin/security', ['default-keychain'], { encoding: 'utf8' }).stdout;`,
+      "console.log('keychain', said.trim() && require('fs').realpathSync(JSON.parse(said)));",
+    ].join(' ');
+    const { out, err } = runScript(w, ['src/x.js', '--', 'node', '-e', reads]);
+    const rel = path.relative(fs.realpathSync(proofBase(homeOf(w))), field(out, 'keychain'));
+    assert.match(rel, /^[^/]{6}\/home\/Library\/Keychains\/login\.keychain-db$/, `the run's own keychain: ${out}${err}`);
+    cleanup(w.dir);
+  });
+
   test('a --live command\'s HOME is the caller\'s', () => {
     const w = mkWorld();
     takeSnapshot(w);

@@ -2,7 +2,7 @@
  * hooks/mods/settings.js: the one settings loader, the kit defaults under the
  * machine's file under the repo's (workflow/README.md § The two settings
  * files), for the mods and the engine's Node scripts alike, and the
- * findings.file, commit.attribution and docs.bullets predicates, the
+ * autoEnable, findings.file, commit.attribution and docs.bullets predicates, the
  * docs.paths, tests.check and batch caps readers and the route sentence read through it.
  */
 
@@ -196,6 +196,17 @@ export function homeSlugOf(settings) {
   return typeof repo === 'string' && repo.includes('/') ? repo : null;
 }
 
+/**
+ * Whether autoEnable is on, so workflow:standards sets workkit up in every repo
+ * that has not answered: off unless the machine's file says true
+ * (docs/project-state.md § The model).
+ * @param {object} settings the merged view with no repo root (rootSettings(null, ...)), so no repo's own file turns it on
+ * @returns {boolean}
+ */
+export function autoEnableOn(settings) {
+  return settings.autoEnable === true;
+}
+
 // The cloud brief's workflow on the home repo, as the runner seed names it.
 export const BRIEF_WORKFLOW = 'workkit-brief.yml';
 
@@ -283,20 +294,26 @@ export function checkMinutes(settings) {
 }
 
 /**
+ * One cap of the batch plan, batch.<key>; a claim reads maxSize alone.
+ * @param {object} settings the merged view (loadSettings)
+ * @param {'maxBatches'|'maxSize'} key
+ * @returns {number}
+ * @throws {Error} when the value is not a whole number above 0, naming it (shownValue)
+ */
+export function batchCap(settings, key) {
+  const value = settings.batch?.[key];
+  if (Number.isInteger(value) && value > 0) return value;
+  throw new Error(`batch.${key} must be a whole number above 0 (got ${shownValue(value)})`);
+}
+
+/**
  * The batch plan's two caps, batch.maxBatches and batch.maxSize
  * (docs/hooks.md § workflow:batch, the add).
  * @param {object} settings the merged view (loadSettings)
  * @returns {{maxBatches: number, maxSize: number}}
- * @throws {Error} the first key, maxBatches first, whose value is not a whole
- *   number above 0, naming it (shownValue)
+ * @throws {Error} the first bad one, maxBatches first (batchCap)
  */
-export function batchCaps(settings) {
-  const caps = { maxBatches: settings.batch?.maxBatches, maxSize: settings.batch?.maxSize };
-  for (const [key, value] of Object.entries(caps)) {
-    if (!Number.isInteger(value) || value < 1) throw new Error(`batch.${key} must be a whole number above 0 (got ${shownValue(value)})`);
-  }
-  return caps;
-}
+export const batchCaps = (settings) => ({ maxBatches: batchCap(settings, 'maxBatches'), maxSize: batchCap(settings, 'maxSize') });
 
 /**
  * The one sentence naming where a finding outside the issue in hand goes: a

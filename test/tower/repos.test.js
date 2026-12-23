@@ -42,8 +42,8 @@ const mkRepo = (root, rel, { settings = { enabled: true }, origin = null } = {})
 
 /**
  * A ~/.workkit fixture, in the two files the engine keeps there: the
- * machine-maintained `.repos.json` (the roster and the declines) and the
- * hand-edited `settings.json` (the site options, `site.repo` among them).
+ * machine-maintained `.repos.json` (the roster) and the hand-edited
+ * `settings.json` (the site options, `site.repo` among them).
  *
  * `repos` is the map verbatim when an object; an array of paths is the ordinary
  * case - every one registered as the engine writes it. `homeSlug` is what the
@@ -135,18 +135,6 @@ describe('tower/repos: which repos are in', () => {
     cleanup(tmp);
   });
 
-  test('a declined entry is skipped, and the enabled ones beside it are not', () => {
-    const tmp = mkTmp('tower-repos-');
-    const kept = mkRepo(tmp, 'Owner/kept');
-    const declined = mkRepo(tmp, 'Owner/declined');
-    const workflowHome = mkWorkflowHome(tmp, {
-      [rosterKey(declined)]: 'declined',
-      [rosterKey(kept)]: 'enabled',
-    });
-    assert.deepStrictEqual(names(discoverRepos({ workflowHome })), ['kept'], 'the declined repo is not listed');
-    cleanup(tmp);
-  });
-
   test('a hidden repo directory is listed - .dotfiles is a real repo', () => {
     const tmp = mkTmp('tower-repos-');
     const repo = mkRepo(tmp, 'Owner/.dotfiles');
@@ -169,27 +157,6 @@ describe('tower/repos: which repos are in', () => {
     const found = discoverRepos({ workflowHome: home });
     assert.deepStrictEqual(names(found), ['listed', 'tower'], 'the clone joins the roster entries');
     assert.strictEqual(found.find((r) => r.name === 'tower').slug, 'owner/workkit', 'named from its origin like any other');
-    cleanup(tmp);
-  });
-
-  test('a tower path this user declined is not listed', () => {
-    // By-path discovery has no committed file to read, so the decline in the
-    // roster is the only record of the answer - and it is an answer.
-    const tmp = mkTmp('tower-repos-');
-    const home = mkWorkflowHome(tmp, {}, { homeSlug: 'owner/workkit' });
-    const tower = path.join(home, 'tower');
-    fs.mkdirSync(tower, { recursive: true });
-    git(tower, 'init', '-q', '-b', 'main');
-    git(tower, 'remote', 'add', 'origin', 'https://github.com/owner/workkit.git');
-    // The key is written the way the engine writes one, through the same fold
-    // (`nativePath`): git's spelling, which is the joined path on this machine
-    // and the slashed one on Windows. A `path.join` key would be a file no real
-    // machine holds, and the lookup would miss.
-    fs.writeFileSync(
-      path.join(home, '.repos.json'),
-      `${JSON.stringify({ repos: { [rosterKey(tower)]: 'declined' } }, null, 2)}\n`,
-    );
-    assert.deepStrictEqual(names(discoverRepos({ workflowHome: home })), [], 'a declined clone stays off the board');
     cleanup(tmp);
   });
 
@@ -286,28 +253,6 @@ describe('tower/repos: git\'s spelling of a path', () => {
     cleanup(tmp);
   });
 
-  test('on Windows a decline recorded in git\'s spelling still answers the lookup', (t) => {
-    // The other compare the same fold serves: the decline is the
-    // only record there is of that answer, and a lookup in the joined spelling
-    // reads a declined clone as one nobody has been asked about.
-    const tmp = mkTmp('tower-repos-');
-    // The folded spelling holds the repo the lookup reaches, as in the case above.
-    mkRepo(tmp, 'win/x/workflow-home/tower', { origin: 'https://github.com/owner/workkit.git' });
-    const home = mkWorkflowHome(path.join(tmp, 'win\\x'), {}, { homeSlug: 'owner/workkit' });
-    const tower = path.join(home, 'tower');
-    // Off Windows the joined spelling is a second directory that needs a repo of its own.
-    if (!fs.existsSync(path.join(tower, '.git'))) {
-      fs.mkdirSync(tower, { recursive: true });
-      git(tower, 'init', '-q', '-b', 'main');
-      git(tower, 'remote', 'add', 'origin', 'https://github.com/owner/workkit.git');
-    }
-    fs.writeFileSync(
-      path.join(home, '.repos.json'),
-      `${JSON.stringify({ repos: { [asWindows(t, () => rosterKey(tower))]: 'declined' } }, null, 2)}\n`,
-    );
-    assert.deepStrictEqual(names(asWindows(t, () => discoverRepos({ workflowHome: home }))), [], 'a declined clone stays off the board');
-    cleanup(tmp);
-  });
 });
 
 describe('tower/repos: the origin slug', () => {

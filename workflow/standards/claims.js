@@ -12,6 +12,7 @@ const { readJsonOrNull } = require('../lib/read');
 const { ok, warn } = require('../lib/voice');
 const { flag } = require('./flag');
 const { ghSaid } = require('../public/lib');
+const { BUILDING } = require('../../hooks/mods/gh.js');
 const {
   LABELS_JSON, ghRead, ghStep, memo, ghReadiness,
 } = require('./labels');
@@ -20,9 +21,8 @@ const {
 // The label is the claim; an assignee is a person's mark and never read as one.
 const CLAIM_LABEL = 'agent:claimed';
 const CLAIM_STALE_SECONDS = 86400;
-// The two pipeline states a release moves between: an unclaimed issue whose
+// The pipeline state a release moves BUILDING back to: an unclaimed issue whose
 // Spec is still written is specced, not building.
-const BUILDING_LABEL = 'status:building';
 const SPECCED_LABEL = 'status:specced';
 
 /** Whether a gh list of labels (or an issue's `labels`) names `name`. */
@@ -72,8 +72,8 @@ const sweepStaleClaims = (run) => {
     const args = ['--remove-label', CLAIM_LABEL];
     // The status flip rides along in the same edit: two edits would leave a
     // window where the issue is unclaimed but still reads as in flight.
-    const building = canFlip && hasLabel(issue.labels, BUILDING_LABEL);
-    if (building) args.push('--remove-label', BUILDING_LABEL, '--add-label', SPECCED_LABEL);
+    const building = canFlip && hasLabel(issue.labels, BUILDING);
+    if (building) args.push('--remove-label', BUILDING, '--add-label', SPECCED_LABEL);
 
     const released = ghStep(run, ['issue', 'edit', `${n}`, ...args]);
     if (!released.ok) {
@@ -86,7 +86,7 @@ const sweepStaleClaims = (run) => {
     // failed would record something that did not happen.
     let body = `Released by the standards stale-claim sweep: this issue carried ${CLAIM_LABEL} with no activity for 24 hours, so the label was cleared. Any assignee stays: an assignee is a person, never the claim. It is free to claim again.`;
     if (building) {
-      body = `${body} It also went back from ${BUILDING_LABEL} to ${SPECCED_LABEL}: the Spec is still written, the work is simply unclaimed; whatever partial progress exists is in this issue's own trail.`;
+      body = `${body} It also went back from ${BUILDING} to ${SPECCED_LABEL}: the Spec is still written, the work is simply unclaimed; whatever partial progress exists is in this issue's own trail.`;
     }
     const commented = ghStep(run, ['issue', 'comment', `${n}`, '--body', body]);
     if (!commented.ok) {
@@ -104,12 +104,12 @@ const sweepStaleClaims = (run) => {
 /**
  * A claimed spec is work in flight: specced plus CLAIM_LABEL flips to
  * building; an assignee alone flips nothing. The release sweep runs first, so
- * the two never fight. A repo missing BUILDING_LABEL or CLAIM_LABEL is left alone.
+ * the two never fight. A repo missing BUILDING or CLAIM_LABEL is left alone.
  * @param {{root: string, labels?: object[]|null, needsAttention: boolean}} run
  */
 const flipClaimedSpecced = (run) => {
   if (ghReadiness(run) !== null) return;
-  if (!run.labels || !hasLabel(run.labels, BUILDING_LABEL) || !hasLabel(run.labels, CLAIM_LABEL)) return;
+  if (!run.labels || !hasLabel(run.labels, BUILDING) || !hasLabel(run.labels, CLAIM_LABEL)) return;
 
   const read = claimedIssues(run);
   if (!read.ok) {
@@ -123,15 +123,15 @@ const flipClaimedSpecced = (run) => {
   let failed = false;
   for (const { number: n } of claimed) {
     const flipped = ghStep(run, [
-      'issue', 'edit', `${n}`, '--remove-label', SPECCED_LABEL, '--add-label', BUILDING_LABEL,
+      'issue', 'edit', `${n}`, '--remove-label', SPECCED_LABEL, '--add-label', BUILDING,
     ]);
     if (!flipped.ok) {
-      warn(`claims: could not flip #${n} to ${BUILDING_LABEL}, left as it was: ${ghSaid(flipped)}`);
+      warn(`claims: could not flip #${n} to ${BUILDING}, left as it was: ${ghSaid(flipped)}`);
       failed = true;
       continue;
     }
     // The comment follows the edit: the trail records what happened.
-    const body = `Flipped to ${BUILDING_LABEL} by the standards sweep: this issue was ${SPECCED_LABEL} and carried ${CLAIM_LABEL}, which is a claim, so the work is in flight. If nobody is working on it, remove ${CLAIM_LABEL} and put ${SPECCED_LABEL} back.`;
+    const body = `Flipped to ${BUILDING} by the standards sweep: this issue was ${SPECCED_LABEL} and carried ${CLAIM_LABEL}, which is a claim, so the work is in flight. If nobody is working on it, remove ${CLAIM_LABEL} and put ${SPECCED_LABEL} back.`;
     const commented = ghStep(run, ['issue', 'comment', `${n}`, '--body', body]);
     if (!commented.ok) {
       warn(`claims: flipped #${n} but could not comment on it: ${ghSaid(commented)}`);
@@ -140,7 +140,7 @@ const flipClaimedSpecced = (run) => {
   }
 
   if (failed) run.needsAttention = true;
-  if (moved > 0) ok(`claims: flipped ${moved} claimed ${SPECCED_LABEL} issue(s) to ${BUILDING_LABEL}`);
+  if (moved > 0) ok(`claims: flipped ${moved} claimed ${SPECCED_LABEL} issue(s) to ${BUILDING}`);
 };
 
 /**

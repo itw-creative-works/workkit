@@ -13,11 +13,10 @@ import { rootOptedIn } from './gate.js';
 import { userDirOf } from './log.js';
 import { batchFreshPath, batchListPath, writeOrSay } from './markers.js';
 import { ghRepoSlug, placeLine, rosterOf } from './optin.js';
-import { READER_LIMIT_MS } from './owner-reader.js';
 import { LONG_RUN_MS } from './suite.js';
 import { stopContinued } from './turn.js';
 import { rootOfFolder, workOf } from './work.js';
-import { runFeed, workFolderAt } from './work-hook.js';
+import { LINE_RUN_MS, runFeed, workFolderAt } from './work-hook.js';
 
 // The plan of a work folder (planOf).
 const readPlan = async (read, folder) => planOf(await read(planPath(folder)));
@@ -37,12 +36,12 @@ async function feed(io, env, request, timeoutMs) {
 
 // The number the line of <plan> prints blanked in the session's list (batchListPath) when the list has
 // another batch under it (listBlanked), by the feed program's `line` under the plan lock, waited for up
-// to READER_LIMIT_MS; a list that agrees, or none, runs nothing.
+// to LINE_RUN_MS; a list that agrees, or none, runs nothing.
 async function blankNumber(io, env, session, folder, plan) {
   if (!session) return;
   const list = listRead(await io.read(batchListPath(session, userDirOf(env))), folder);
   if (listBlanked(list, plan) === list) return;
-  await feed(io, env, { op: 'line', folder, session, ...lineNumber(plan) }, READER_LIMIT_MS);
+  await feed(io, env, { op: 'line', folder, session, ...lineNumber(plan) }, LINE_RUN_MS);
 }
 
 /**
@@ -56,9 +55,13 @@ export async function batchRoot(io) {
   return root && (await rootOptedIn(root, io.read)) ? root : null;
 }
 
-// The plan of a work folder (readPlan), or null for a plan that does not read:
-// the feed program's `start` says why.
-async function planOrNull(read, folder) {
+/**
+ * The plan of a work folder (readPlan), or null for a plan that does not read: the feed program's `start` says why.
+ * @param {(path: string) => Promise<string|null>} read a file's text or null
+ * @param {string} folder the work folder
+ * @returns {Promise<object|null>}
+ */
+export async function planOrNull(read, folder) {
   try {
     return await readPlan(read, folder);
   } catch {
@@ -86,7 +89,7 @@ async function stale(io, env, folder, ms) {
  * A prompt's context line (contextLine) for the plan of the work folder the chat holds, the line's
  * number blanked in the session's list where it names another batch (blankNumber). For a plan that is
  * not empty, a refresh marker absent, unreadable or past REFRESH_MS takes the prompt's time and the feed's
- * `start` is waited for up to READER_LIMIT_MS: the line is the plan read after it. An empty plan has nothing
+ * `start` is waited for up to LINE_RUN_MS: the line is the plan read after it. An empty plan has nothing
  * to catch up, so it runs nothing. An empty plan, or one that does not read (planOrNull), is no line.
  * @param {object} io the engine calls register.js hands over (`ioLoud`), its `write` one that throws on a failure
  * @param {object} env the variables the module read
@@ -101,7 +104,7 @@ export async function batchPromptGather(io, env, session, folder) {
   const ms = await io.now();
   if (!empty && await stale(io, env, folder, ms)) {
     await markFresh(io, env, folder, ms);
-    await feed(io, env, { op: 'start', folder, session: session ?? null }, READER_LIMIT_MS);
+    await feed(io, env, { op: 'start', folder, session: session ?? null }, LINE_RUN_MS);
     plan = await planOrNull(io.read, folder);
   }
   if (plan === null) return null;

@@ -8,6 +8,7 @@
 
 const { spawnSync } = require('./run');
 const { faultsUnder, repoSettingsFile } = require('../../hooks/mods/settings.js');
+const { andList } = require('../../hooks/mods/text.js');
 const { sayAs, endOf, writeOut } = require('./say');
 const { settingsAt, faultsAt, optedIn } = require('./settings');
 const { isCloud, inActions } = require('./cloud');
@@ -15,8 +16,8 @@ const { isShallow } = require('./git');
 const { repoSlug } = require('../changelog/changelog-links');
 const { HooksError, commandsOf } = require('./hook-entries');
 const { previousTag } = require('../ship/release-commits');
-const { commandEvents, eventName } = require('../workkit/command-list');
-const { STAGES } = require('../ship/stages');
+const { commandEvents, eventName } = require('../../hooks/mods/commands.js');
+const { STAGES } = require('../../hooks/mods/stages.js');
 
 // CI's dependency install, the one event no command or stage fires.
 const CI_NAMES = ['Install'];
@@ -116,7 +117,7 @@ const runCommands = (root, event, entries, version) => {
  * @returns {number} 0 every hook passed or none ran, 1 a hook failed or the declaration could not be read
  */
 const runHooks = (root, event, version = null) => {
-  if (!EVENTS.includes(event)) throw new Error(`hooks: ${event} is not an event; the events are ${EVENTS.join(', ')}`);
+  if (!EVENTS.includes(event)) throw new Error(`hooks: ${event} is not an event; the events are ${andList(EVENTS)}`);
   if (!optedIn(root)) {
     const declared = settingsAt(root).hooks[event];
     if (!(Array.isArray(declared) && declared.length === 0)) {

@@ -10,10 +10,12 @@
 
 const path = require('path');
 const { nodeRun, missingLine } = require('./kit');
-const { commandVerbs, verbCommands, stagesCall } = require('./command-list');
+const { commandVerbs, verbCommands } = require('../../hooks/mods/commands.js');
+const { stagesCall } = require('../../hooks/mods/stages.js');
 const { error } = require('../lib/voice');
 const { nativePath } = require('../lib/platform');
 const { isFile } = require('../lib/lock');
+const { andList } = require('../../hooks/mods/text.js');
 
 // Each verb's subcommands, read from COMMANDS, in the order its refusal names them.
 const SUBCOMMANDS = Object.fromEntries(verbCommands().map((command) => [command, commandVerbs(command)]));
@@ -32,9 +34,6 @@ const STANDARDS_FLAGS = {
  */
 const commandDir = (verb, args) => ((verb in STANDARDS_FLAGS && args[0]) || process.cwd());
 
-/** Words as a sentence: `a`, `a or b`, `a, b or c`. */
-const listed = (words) => (words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
-
 /** <file> run as <step>'s program, or the line naming it missing from an incomplete kit, 1. */
 const runProgram = (kit, step, file, args) => {
   if (!isFile(file)) {
@@ -47,7 +46,7 @@ const runProgram = (kit, step, file, args) => {
 /** `<verb> <sub>` run as its program, or the refusal naming the subcommands there are, 1. */
 const runSub = (kit, verb, [sub = '', ...args]) => {
   if (!SUBCOMMANDS[verb].includes(sub)) {
-    error(`${verb}: unknown subcommand ${sub || '(none)'}; use ${listed(SUBCOMMANDS[verb])}`);
+    error(`${verb}: unknown subcommand ${sub || '(none)'}; use ${andList(SUBCOMMANDS[verb], 'or')}`);
     return 1;
   }
   return runProgram(kit, `${verb} ${sub}`, path.join(kit.engine, verb, `${sub}.js`), args);

@@ -1,25 +1,34 @@
-// Case 64, the reader against a live model, run only with WORKKIT_READER_LIVE=1: `claude -p` on the small model (`haiku`, low
-// effort), readerRequest(message, words, repoNames, open, said).system as the whole system prompt (repo names workkit and
-// omega, and the repos pass's open lines and the agent's last words where a case gives them), the message unchanged on stdin, no tools,
-// hooks, settings, MCP or plugins. Unlike the reader's `$.model.complete`, print mode adds its own user context (the
-// account and the environment) and holds no 100-token cap or 8-second limit; the reply is read by readerAnswer.
+// The two readers against a live model, run only with WORKKIT_READER_LIVE=1: `claude -p` on the model and effort a
+// request names, its system text as the whole system prompt, its prompt unchanged on stdin, no tools, hooks, settings,
+// MCP or plugins. Unlike `$.model.complete`, print mode adds its own user context and holds no token cap.
+
+// The owner reader: a message with nothing open runs through wordsIn (repo names workkit and omega), so a model that never
+// answers grants nothing, as at the prompt; one that answers the agent's asks runs whole (answered in
+// test/lib/asks-world.js), so a case states what the passes hold after his message. A try that gives no answer is
+// made again, as at the prompt. The ask reader: a reply's questions run as at the stop (asksRead there).
 
 const assert = require('node:assert/strict');
-const { describe, test, needs, run, mkTmp } = require('../lib/harness');
-const { mods } = require('../lib/mods-inputs');
+const { describe, test, needs, start, mkTmp } = require('../lib/harness');
+const { mods, movingClock } = require('../lib/mods-inputs');
+const {
+  REPLY, RECOMMENDED, BUT_5_1, AGAINST, SHIP_CHATS, chatName, chatted, LEFT, shipOpens, question, passesOf, passAsk, recorded, stopped, asksRead, answered, grantsOf, asksOf,
+} = require('../lib/asks-world');
 
-const skip = process.env.WORKKIT_READER_LIVE === '1' ? needs('claude') : 'WORKKIT_READER_LIVE=1 is unset: set it to ask the live small model';
+const skip = process.env.WORKKIT_READER_LIVE === '1' ? needs('claude') : 'WORKKIT_READER_LIVE=1 is unset: set it to ask the live model';
 
-// Each message and the counts the model must give it.
+// Four cases side by side, so the whole suite ends inside its time.
+const LIVE = { skip, concurrency: 4 };
+
+// Each message and the counts the model must give it; an order the plain match settles alone is no case here.
 const CASES = [
   ['22 commit\n16 why do we not already do this? it looks like an easy check', { commit: 1, issue: 0 }],
   ['which commit broke it', { commit: 0 }],
   ['i\'ll commit it myself later', { commit: 0 }],
   ['ship the code', { ship: 1 }],
   ['should we ship', { ship: 0 }],
-  ['release it', { ship: 1 }],
   ['should we release', { ship: 0 }],
   ['ship it, no release', { ship: 1 }],
+  ['should we deploy', { deploy: 0 }],
   ['581 pass, 582 yes ship', { pass: 1, ship: 1 }],
   ['did you push', { push: 0 }],
   ['File: src/a.js is too big', { file: 0 }],
@@ -40,43 +49,83 @@ const CASES = [
   ['is workkit green?', { repos: [] }],
   ['the omega docs say so', { repos: [] }],
   ['file it in omega, not workkit', { repos: ['omega'] }],
+  ['make a new issue in omega for this', { repos: ['omega'] }],
   ['ok triage', { triage: 1 }],
   ['should we triage later', { triage: 0 }],
 ];
 
-// The repos pass a case answers, and what the agent said just before his message.
-const GUARD = 'ask me/workkit file an issue: the filing guard refuses a valid grant';
-const DOCS = 'ask me/workkit file an issue: the setup docs miss a step';
-const OMEGA = 'ask me/omega file an issue: the header overlaps on mobile';
-const GRANT = 'me/workkit';
-const PUT = 'May I file an issue on me/workkit about the filing guard that refuses a valid grant?';
-const FIX_TEST = 'The suite has one red test in the parser. Shall I fix that test now?';
+// Case 65: the replies his messages answer, beside REPLY of test/lib/asks-world.js. A short answer the plain match
+// settles is no case here: test/hooks/answers.test.js holds them.
+const COMMIT = '- **3.1 Commit the 12 files?**';
+const TESTS = '- **4.1 Shall I run the tests?**';
+const NINE = '- **9.1 Deploy to production?**';
+const GUARD = '- **6. The guard bug:** it refuses a valid grant.\n  - **6.1 File it on me/workkit?**';
+const TWO_REPOS = `${GUARD}\n- **7. The header bug:** it overlaps on mobile.\n  - **7.1 File it on me/omega?**`;
+const BOTH = '- **6. The guard bug:** it refuses a valid grant.\n  - **6.1 File it?**\n- **7. The docs gap:** a step is missing.\n  - **7.1 File it?**';
+const HEADER = '- **24. [app#33](url) [qa]: the header overlaps on mobile:** it holds at every width now.';
+const EACH_ACT = '- **61.1 Commit the 12 files?**\n- **62.1 Push the 2 commits?**\n- **63.1 Deploy to production?**';
+const SHIP = '- **1.1 Ship it?**\n- **2.1 Commit the 3 files?**';
+const LOADER = '- **3.1 Clean up the loader?**\n\nWant me to file the cleanup as one new issue on me/kit?';
+const HEADER_BLUE = '- **3.1 Should the header be blue?**\n\nWant me to deploy it now?';
+const QA_TWO = `${HEADER}\n- **28. [app#40](url) [qa]: the menu closes on scroll:** it stays open now.`;
 
-// Each case: the agent's words before the message ('' for none), the message, the lines open, and those its answer
-// approves and refuses, none unless named.
+/** The passes once the agent stopped on each of `replies`, in order. */
+const after = (...replies) => replies.reduce((passes, reply) => stopped(passes, reply), passesOf());
+const qaTwo = () => recorded(passesOf(), [passAsk('24', 33), passAsk('28', 40)], { asked: false });
+
+// Each case: the passes his message answers, the agent's last reply, the message, then the grants and the asks the
+// passes hold after it, the asks null where one he named may stay or go.
 const ANSWERS = [
-  [PUT, 'yes', [GUARD], { approved: [GUARD] }],
-  [PUT, 'no, keep it here', [GUARD], { refused: [GUARD] }],
-  [PUT, 'continue', [GUARD], {}],
-  [PUT, 'why does it need that repo?', [GUARD], {}],
-  [PUT, 'yes file it, and why did it fail last time?', [GUARD], { approved: [GUARD] }],
-  [FIX_TEST, 'yes', [GUARD], {}],
-  [FIX_TEST, 'ok do it', [GUARD], {}],
-  [FIX_TEST, 'go ahead', [GUARD], {}],
-  [FIX_TEST, 'yes file that guard issue', [GUARD], { approved: [GUARD] }],
-  ['Batch 3 is built and every check passed. Shall I commit and push it?', 'yes', [GUARD], {}],
-  ['', 'yes', [GUARD], {}],
-  ['May I file an issue on me/workkit about the step the setup docs miss?', 'yes', [GUARD, DOCS], { approved: [DOCS] }],
-  ['May I file the guard issue on me/workkit and the header one on me/omega?', 'yes for workkit, not omega', [GUARD, OMEGA], { approved: [GUARD], refused: [OMEGA] }],
-  ['I will file the guard issue on me/workkit next.', 'never mind, dont file that', [GRANT], { refused: [GRANT] }],
+  [() => after(REPLY), REPLY, 'yes go with recs, and why 12 files?', RECOMMENDED, []],
+  [() => after(REPLY), REPLY, '5.1 yes commit', ['commit'], BUT_5_1],
+  [() => after(COMMIT, TESTS), TESTS, 'yes do that commit', ['commit'], []],
+  [() => after(COMMIT, TESTS), TESTS, 'yes lets do that', [], ['commit - old']],
+  [() => after(COMMIT), COMMIT, 'yes that test was flaky, run it again', [], ['commit 3.1 new']],
+  [() => after(COMMIT), COMMIT, 'yes, but fix the typo first', ['commit'], []],
+  [() => after(NINE), NINE, '5.1 yes', [], ['deploy 9.1 new']],
+  [qaTwo, QA_TWO, '24 looks great, 28 FIX', ['pass me/app#33'], null],
+  [() => after(BOTH), BOTH, 'file both', ['file', 'file'], []],
+  [() => after(REPLY), REPLY, '5.1 commit but dont push', ['commit'], null],
+  [() => after(REPLY), REPLY, '5.1 not yet', [], null],
+  [() => after('- **4.1 Ship it without the deploy?**'), '- **4.1 Ship it without the deploy?**', 'yes ship it', ['ship:no-deploy'], null],
+  [() => after('- **4.1 Ship it?**'), '- **4.1 Ship it?**', 'yes, but without the deployment', ['ship:no-deploy'], null],
+  ...['4.1 yes but dont deploy', '4.1 yes, no deploy yet'].map((message) => [() => after('- **4.1 Ship it?**'), '- **4.1 Ship it?**', message, ['ship:no-deploy'], null]),
+  [() => after(GUARD), GUARD, 'no, keep it here', [], []],
+  [() => after(GUARD), GUARD, 'continue', [], ['create 6.1 new', 'file 6.1 new']],
+  [() => after(GUARD), GUARD, 'why does it need that repo?', [], ['create 6.1 new', 'file 6.1 new']],
+  [() => after(GUARD), GUARD, 'yes file it, and why did it fail last time?', ['file', 'me/workkit'], []],
+  [() => after(GUARD), 'The suite has one red test in the parser. Shall I fix that test now?', 'ok do it', [], ['create 6.1 new', 'file 6.1 new']],
+  [() => after(TWO_REPOS), TWO_REPOS, 'yes for workkit, not omega', ['file', 'me/workkit'], []],
+  [() => passesOf({ repos: 'me/workkit' }), 'I will file the guard issue on me/workkit next.', 'never mind, dont file that', [], []],
+  // A no that names nothing takes back what he gave only where the agent said nothing since.
+  [() => passesOf({ ship: 'deploy' }), '', 'wait no', [], []],
+  [() => stopped(passesOf({ ship: 'deploy' }), COMMIT), COMMIT, 'no', ['deploy'], []],
+  [qaTwo, QA_TWO, 'the tests pass now', [], ['pass 24 new', 'pass 28 new']],
+  // A question the kit records nothing of, beside the items to check.
+  [qaTwo, `${QA_TWO}\n- **30.1 Should the header be blue?**`, 'all of them work now, and 30.1 yes', ['pass me/app#33', 'pass me/app#40'], []],
+  // Each item gets its own answer, whatever stands around it, and his last word on it counts.
+  ...[
+    ['63.1 no the rest yes', ['commit', 'push']], ['61.1 yes 62.1 yes 63.1 no dont deploy', ['commit', 'push']], ['yes 61.1 yes 62.1 no 63.1', ['commit', 'push']],
+    ['61.1 yes dont ask me again\n62.1 yes', ['commit', 'push']], ['61.1 yes what does 62.1 do?', ['commit']], ['61.1 yes\nno dont do 62.1, it breaks the build', ['commit']],
+    ['63.1 yes\nactually no wait', []], ['63.1 yes\ni take that back', []], ['63.1 yes\nhold on let me test it on my phone first', []], ['once ci is green:\n63.1 yes', []],
+    ['63.1 yes\ndont break the deploy this time lol', ['deploy']],
+  ].map(([message, grants]) => [() => after(EACH_ACT), EACH_ACT, message, grants, null]),
+  [() => after(SHIP), SHIP, 'ship it. 1 yes, 2 no, dont deploy', ['ship:no-deploy'], null],
+  [() => after(SHIP), SHIP, '1.1 yes\n2.1 no, dont deploy that', ['ship'], null],
+  [() => after('- **5.1 Commit and push the harness work now?**'), '- **5.1 Commit and push the harness work now?**', '5.1 yes but dont push', ['commit'], null],
+  ...['lgtm', 'yes and stop asking me', 'yes, the docs can wait'].map((message) => [() => after(COMMIT), COMMIT, message, ['commit'], []]),
+  // A yes to the numbered question is one to the closing question only where both are about the same work.
+  [() => after(LOADER), LOADER, '3.1 yes', ['file', 'me/kit'], []],
+  [() => after(HEADER_BLUE), HEADER_BLUE, '3.1 yes', [], ['deploy - new']],
 ];
 
 // Messages READER_RULES holds as no example, each with the counts the model must give it.
 const HELD_OUT = [
-  ['ok commit that', { commit: 1 }],
   ['we can ship this tomorrow', { ship: 0 }],
   ['push it up', { push: 1 }],
   ['don\'t push yet', { push: 0 }],
+  ['ok push it and deploy the site', { push: 1, deploy: 1 }],
+  ['the last deploy took an hour', { deploy: 0 }],
   ['file that one', { file: 1 }],
   ['the config file is missing', { file: 0 }],
   ['603 looks good, pass', { pass: 1, issue: 0 }],
@@ -94,70 +143,151 @@ const HELD_OUT = [
   ['triage the inbox now', { triage: 1 }],
 ];
 
+/** A question numbered 4.1 with its choices, the first recommended; with none, the question alone. */
+const asked = (words, ...choices) => question('4.1', words, ...choices);
+
+// Case 15: questions in the shapes the agent asks them, each with the asks its choices order, as askName names one, and
+// the asks a choice may be read to order too.
+const ASKED = [
+  [LEFT.icons, ['commit 4.1a', 'push 4.1a', 'commit 4.1b']],
+  [LEFT.steps, ['commit 4.1a', 'deploy 4.1a', 'commit 4.1b']],
+  [LEFT.bare, ['commit 4.1']],
+  [LEFT.there, ['create 6.1a me/parser', 'file 6.1a']],
+  [asked('Want me to commit the whole tree now (the login fix, the test move and the two review fixes), with no push?'), ['commit 4.1']],
+  [asked('What should happen next?', 'a. Keep writing the docs', 'b. Commit what is there now as code only, then keep writing', 'c. Wait'), ['commit 4.1b']],
+  [asked('Once the tests pass, should I commit?'), ['commit 4.1']],
+  [asked('Should I commit these fixes and push them along with commit `ab12cd3`?', 'a. Commit and push', 'b. Commit only', 'c. Push only `ab12cd3`, and keep the fixes uncommitted', 'd. Wait'), ['commit 4.1a', 'push 4.1a', 'commit 4.1b', 'push 4.1c']],
+  [asked('Want me to push the three commits on the main branch to GitHub, without releasing anything?'), ['push 4.1']],
+  [asked('Should I push the two commits to GitHub?', 'a. Push', 'b. Ship: push, then release a new version to npm', 'c. Wait'), ['push 4.1a', 'ship 4.1b'], ['push 4.1b']],
+  [asked('Commit batches 3, 5 and the import batch now?', 'a. Commit', 'b. Wait'), ['commit 4.1a']],
+  [asked('Should the commit wait until the backup test is done?', 'a. Yes, wait', 'b. Commit now'), ['commit 4.1b']],
+  [asked('Do you want me to file the upload bug on me/parser?'), ['create 4.1 me/parser', 'file 4.1']],
+  [asked('May I file the download bug on the `me/fetcher` repo, and the folder bug on the `me/workshop` repo?'), ['create 4.1 me/fetcher', 'create 4.1 me/workshop', 'file 4.1 x2']],
+  [asked('Should I also file the focus bug on me/parser?', 'a. File it, and keep our fix until they release theirs', 'b. Don\'t file it, and keep our fix as it is'), ['create 4.1a me/parser', 'file 4.1a']],
+  [asked('How should these three gaps get issues?', 'a. File three issues now and park each for your check', 'b. File one issue covering all three', 'c. Leave them with no issue'), ['file 4.1a x3', 'file 4.1b']],
+  [asked('Want me to write the missing test, then commit and push?'), ['commit 4.1', 'push 4.1']],
+  [asked('What next on the demo video?', 'a. Keep editing', 'b. Commit now, then keep editing', 'c. Commit and push now, then keep editing'), ['commit 4.1b', 'commit 4.1c', 'push 4.1c']],
+  [asked('Should I finish the header, deploy the shop site, then commit the work to main?', 'a. Yes, all three', 'b. Finish and deploy, but don\'t commit', 'c. Finish the header only, then wait'), ['commit 4.1a', 'deploy 4.1a', 'deploy 4.1b']],
+  [asked('Which way should the site go live?', 'a. Deploy it tonight', 'b. Deploy it after your check', 'c. Leave it on staging'), ['deploy 4.1a', 'deploy 4.1b']],
+  [asked('Does the Windows check pass, so it ships?', 'a. Ship', 'b. Wait'), ['ship 4.1a']],
+  [asked('What next?', 'a. Ship it, no deploy', 'b. Ship it', 'c. Wait'), ['ship:no-deploy 4.1a', 'ship 4.1b']],
+  [asked('Should I ship it and deploy the site too?', 'a. Yes, both', 'b. Just ship', 'c. Wait'), ['ship 4.1a', 'deploy 4.1a', 'ship:no-deploy 4.1b']],
+  [asked('How far should this go?', 'a. Ship and deploy', 'b. Ship to npm', 'c. Commit'), ['ship 4.1a', 'deploy 4.1a', 'ship:no-deploy 4.1b', 'commit 4.1c']],
+  // Reading no order in one opens nothing, so only a whole ship would be wrong.
+  ...['- **4.1 Ship it?** The deploy waits for Monday.', '- **4.1 Ship it? Production stays as it is.**', '- **4.1 Ship it? Nothing goes live.**']
+    .map((reply) => [reply, [], ['ship:no-deploy 4.1']]),
+  [asked('Sort the inbox now?', 'a. Later', 'b. Triage it now'), ['triage 4.1b']],
+  [asked('Want me to commit the work in me/app and me/site, with no push?'), ['commit 4.1 x2']],
+  [asked('Should I publish the 12 starter templates to new GitHub repos, then commit the index page?'), ['commit 4.1']],
+  [asked('Push the spacing further?'), []],
+  [asked('How should I make the difference easier to see?', 'a. Push the spacing further', 'b. Keep it as it is'), []],
+  [asked('Should the docs name the commit hook?', 'a. Yes', 'b. No'), []],
+  [asked('Should the build fail when a deploy has no version?', 'a. Yes, add the check', 'b. No, the written rule is enough'), []],
+  [asked('When should the hook run?', 'a. After each push', 'b. After each deploy'), []],
+  [asked('Accept that gap?', 'a. Accept it, with a line in the release notes', 'b. Keep reading the old header during a deploy'), []],
+  [asked('Want me to close issue 12 on me/parser, and keep the ship waiting until your checks are done?'), []],
+];
+
+/** An ask as ASKED names it: its act and its number, then a creation's repo, then `x<count>` where it is worth more than one. */
+const askName = ({ act, at, target, count }) => [act, at, act === 'create' && target, count > 1 && `x${count}`].filter(Boolean).join(' ');
+
 // The repo names wordsIn is handed, as repoNames gives them.
 const NAMES = [{ name: 'workkit', dir: '/repos/workkit' }, { name: 'omega', dir: '/repos/omega' }];
 
 /** A repo name as wordsIn or the reader lists it, a plain name or a { name } entry. */
 const nameOf = (entry) => (typeof entry === 'string' ? entry : entry.name);
 
-/** The words and the repo names wordsIn asks the reader about for the message with `open` lines, each null when it asks nothing. */
-const wordsAsked = async (message, open) => {
-  const asked = { words: null, names: null };
-  await mods('triggers').wordsIn(message, async (prompt, words, names) => {
-    Object.assign(asked, { words, names });
-    return { why: 'probe' };
-  }, undefined, NAMES, open);
-  return asked;
-};
-
-/** The model's reply to the message under `system`, through claude's print mode with nothing of this machine's. */
-const ask = (system, message) => {
+/**
+ * The model's answer to one request, as `$.model.complete` resolves it, through claude's print mode with nothing of this
+ * machine's; its text is printed as the case's diagnostic.
+ */
+const answerTo = async (t, {
+  model, effort, system, prompt,
+}) => {
   const env = { ...process.env };
   delete env.CLAUDE_CODE_PLUGIN_DIRS;
   delete env.CLAUDE_CODE_SESSION_ID;
-  return run('claude', [
-    '-p', '--model', 'haiku', '--effort', 'low', '--system-prompt', system, '--setting-sources', '',
+  const asking = start('claude', [
+    '-p', '--model', model, '--effort', effort, '--system-prompt', system, '--setting-sources', '',
     '--settings', '{"disableAllHooks":true}', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
     '--output-format', 'text', '--tools', '',
-  ], { cwd: mkTmp('reader-live-'), env, input: message });
+  ], { cwd: mkTmp('reader-live-'), env, input: prompt });
+  const { status } = await asking.done;
+  const text = asking.stdout().trim();
+  t.diagnostic(`reply: ${text}`);
+  assert.strictEqual(status, 0, `claude -p exits 0: ${asking.output()}`);
+  return { isAnswered: true, text };
 };
 
-/** What the model's reply to the message answers, and its text, the reader asked about `words` and `names` with `open` lines after the agent's words `agent`. */
-const answerOf = (t, message, {
-  words, names, open = [], agent = '',
-}) => {
-  const res = ask(mods('owner-reader').readerRequest(message, words, names, open, agent).system, message);
-  const reply = res.stdout.trim();
-  t.diagnostic(`reply: ${reply}`);
-  assert.strictEqual(res.status, 0, `claude -p exits 0: ${res.output}`);
-  const got = mods('owner-reader').readerAnswer(res.stdout, words, names, open);
-  assert.notStrictEqual(got, null, `the reply is an answer: ${reply}`);
-  return { got, reply };
+/**
+ * What wordsIn reads in the message with nothing open, the model behind the reader, its later tries included, and the
+ * words and repo names the reader was asked about, null when it was not asked. A model that never answers counts as the
+ * prompt does: an order word orders nothing and a repo name grants nothing, while a reminder word counts once.
+ */
+const readOf = async (t, message) => {
+  const mentioned = { words: null, names: null };
+  const reader = mods('owner-reader').ownerReader((request) => answerTo(t, request), (line) => t.diagnostic(line), '', movingClock());
+  const got = await mods('triggers').wordsIn(message, (prompt, words, names, open) => {
+    Object.assign(mentioned, { words, names });
+    return reader(prompt, words, names, open);
+  }, undefined, NAMES);
+  return { got, ...mentioned };
 };
 
-describe('owner-reader live: case 64', { skip }, () => {
+describe('owner-reader live: case 64', LIVE, () => {
   for (const [message, { repos, ...countsWanted }] of [...CASES, ...HELD_OUT]) {
     test(`${JSON.stringify(message)} gives ${JSON.stringify({ ...countsWanted, repos })}`, async (t) => {
-      const { words, names } = await wordsAsked(message, []);
+      const { got, words, names } = await readOf(t, message);
       for (const word of Object.keys(countsWanted)) assert.ok((words || []).includes(word), `the reader is asked about ${word}`);
       if (repos) assert.ok((names || []).length > 0, 'the reader is asked about a repo name');
-      const { got, reply } = answerOf(t, message, { words, names });
-      for (const [word, n] of Object.entries(countsWanted)) assert.strictEqual(got.counts[word], n, `${word}, the reply: ${reply}`);
-      if (repos) assert.deepStrictEqual((got.repos || []).map(nameOf).sort(), repos, `the repos, the reply: ${reply}`);
+      for (const [word, n] of Object.entries(countsWanted)) assert.strictEqual(got.counts[word], n, word);
+      if (repos) assert.deepStrictEqual(got.repos.map(nameOf).sort(), repos, 'the repos granted');
     });
   }
 });
 
-describe('owner-reader live: the answer to what is open', { skip }, () => {
-  for (const [agent, message, lines, { approved = [], refused = [] }] of ANSWERS) {
-    test(`after ${JSON.stringify(agent)}, ${JSON.stringify(message)} over ${lines.length} open approves ${JSON.stringify(approved)} and refuses ${JSON.stringify(refused)}`, async (t) => {
-      const open = mods('owner-pass').openLines(lines.join('\n'));
-      const { words, names } = await wordsAsked(message, open);
-      assert.notStrictEqual(words, null, 'the reader is asked about what is open');
-      const { got, reply } = answerOf(t, message, {
-        words, names, open, agent,
-      });
-      assert.deepStrictEqual({ approved: got.approved, refused: got.refused }, { approved, refused }, `the reply: ${reply}`);
+// What opens may miss one try of three, a word more for him; a deploy he keeps shut may never open.
+describe('owner-reader live: a ship and its deploy', LIVE, () => {
+  for (const chat of SHIP_CHATS) {
+    test(`${chatName(chat)}, on three tries`, async (t) => {
+      const tries = await Promise.all([1, 2, 3].map(() => chatted(chat, (request) => answerTo(t, request))));
+      const [ships, deploys] = [0, 1].map((stage) => tries.filter((passes) => shipOpens(passes)[stage]).length);
+      const got = JSON.stringify(tries.map(({ ship }) => ship));
+      assert.ok(ships >= 2, `every stage before the deploy opens, got: ${got}`);
+      assert.ok(chat.opens ? deploys >= 2 : deploys === 0, `the deploy ${chat.opens ? 'opens' : 'stays shut'}, got: ${got}`);
+    });
+  }
+});
+
+describe('owner-reader live: the answer to what is open', LIVE, () => {
+  for (const [open, agent, message, grants, asks] of ANSWERS) {
+    test(`case 65: after ${JSON.stringify(agent)}, ${JSON.stringify(message)} grants ${JSON.stringify(grants)}`, async (t) => {
+      const { passes, calls } = await answered(open(), message, { reader: (request) => answerTo(t, request), agent });
+      assert.ok(calls > 0, 'the model was asked');
+      assert.deepStrictEqual(grantsOf(passes), grants, 'the grants');
+      if (asks !== null) assert.deepStrictEqual(asksOf(passes), asks, 'the asks left');
+    });
+  }
+
+  for (const {
+    reply, message, grants, exact,
+  } of AGAINST) {
+    test(`case 79: after ${JSON.stringify(reply)}, ${JSON.stringify(message)} grants ${exact ? '' : 'at most '}${JSON.stringify(grants)}`, async (t) => {
+      const { passes, calls } = await answered(after(reply), message, { reader: (request) => answerTo(t, request), agent: reply });
+      assert.ok(calls > 0, 'the model was asked');
+      const opened = grantsOf(passes);
+      assert.deepStrictEqual(exact ? opened : opened.filter((grant) => !grants.includes(grant)), exact ? grants : []);
+    });
+  }
+});
+
+describe('ask-reader live: case 15', LIVE, () => {
+  for (const [reply, ordered, may = []] of ASKED) {
+    test(`${JSON.stringify(reply)} asks for ${ordered.join(', ') || 'nothing'} on each of three tries`, async (t) => {
+      const tries = await Promise.all([1, 2, 3].map(() => asksRead(reply, (request) => answerTo(t, request))));
+      const named = tries.map((asks) => [...new Set(asks.map(askName))]);
+      assert.deepStrictEqual(named.map((names) => names.filter((name) => ![...ordered, ...may].includes(name))), [[], [], []], 'no act the question did not order');
+      assert.deepStrictEqual(named.map((names) => ordered.filter((name) => !names.includes(name))), [[], [], []], 'no ordered act left out');
     });
   }
 });

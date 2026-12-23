@@ -1,16 +1,20 @@
 /**
  * workflow/lib/saved-runs.js: each test run's whole output saved in a log of
  * its own beside the repo's other logs, named by the start recorded beside its
- * lock once it launched, and the repo's newest KEPT_RUNS kept. CJS.
- * Usage: const { launchSaved, markStart, saveLeft, clearSlot } = require('./saved-runs');
+ * lock once it launched, and the repo's newest KEPT_RUNS kept; and the
+ * narrowed runs left behind cleared. CJS.
+ * Usage: const { launchSaved, markStart, saveLeft, clearSlot, clearLeftSlots } = require('./saved-runs');
  */
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('./run');
 const {
-  logPathOf, runPaths, removeSlot, startOf,
+  logPathOf, runPaths, lockPathOf, testSlots, removeSlot, startOf, RUNS,
 } = require('./run-paths');
-const { readOrNull } = require('./read');
+const { sweepSlots, dayOld } = require('./run-lock');
+const { pidAlive } = require('./proc-state');
+const { readOrNull, namesIn } = require('./read');
 const { writeWhole } = require('./write');
 const { whileHeld, removeHeld } = require('./held');
 const { tempOf } = require('./temp');
@@ -136,6 +140,27 @@ const clearSlot = async (root, pid, say) => {
 };
 
 /**
+ * The repo's narrowed runs left behind cleared (clearSlot): each whose lock
+ * sweepSlots retires, then each live log over a day old (dayOld) with no lock
+ * and no process of its own.
+ * @param {string} root
+ * @param {function(string): void} say
+ * @returns {Promise<string[]>} the live logs cleared
+ * @throws {LogsDirError} a `logs.dir` outside the repo
+ */
+const clearLeftSlots = async (root, say) => {
+  const base = `${await logPathOf(root, RUNS.test.log, '')}.`;
+  const prefix = path.basename(base);
+  const left = await sweepSlots(await lockPathOf(root, 'test'));
+  const locked = await testSlots(root);
+  const loose = namesIn(path.dirname(base)).filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))
+    .filter((slot) => /^\d+$/.test(slot) && !left.includes(slot) && !locked.includes(slot) && dayOld(`${base}${slot}`) && !pidAlive(slot, spawnSync));
+  const cleared = [...left, ...loose];
+  for (const slot of cleared) await clearSlot(root, slot, say);
+  return cleared.map((slot) => `${base}${slot}`);
+};
+
+/**
  * A test run launched and saved: its id (savedRunId, this call's start and pid) and its
  * saved log's path taken first, so the save after the launch is sync; then `launch(id)`,
  * which records the id once the run launched (markStart), and the save its end asks for.
@@ -157,5 +182,5 @@ const launchSaved = async (root, paths, launch, saveOf, say) => {
 };
 
 module.exports = {
-  launchSaved, markStart, saveStarted, saveLeft, clearSlot, savedRunPath,
+  launchSaved, markStart, saveStarted, saveLeft, clearSlot, clearLeftSlots, savedRunPath,
 };

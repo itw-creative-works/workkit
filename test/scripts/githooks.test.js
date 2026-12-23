@@ -20,8 +20,9 @@ const { readArgv } = require('../lib/argv-log');
 const { recordingNode } = require('../lib/node-fakes');
 const { mkRepo, commitGh } = require('../lib/git-repo');
 const { runShip } = require('../lib/ship-world');
+const { passesOf, stopped, answered } = require('../lib/asks-world');
 const {
-  SESSION_ID, plantPass, heldLines, lockPass, NOT_WRITTEN,
+  SESSION_ID, passFile, plantPass, heldLines, recordLines, lockPass, NOT_WRITTEN, OPENS,
 } = require('../lib/ship-pass');
 const { plantRecord, reviewMarkerPath, kitIndexTree } = require('../lib/suite-record');
 const { PREFIX, T, CHANGELOG } = require('../hooks/commit-gate/helpers');
@@ -72,7 +73,8 @@ const mkWorld = ({ claude = true, issues, tags, files = {}, optIn = true, hooks 
   };
 };
 
-const commits = (w) => Number(w.git('rev-list', '--count', 'HEAD').trim());
+// Every ref's commits, so a branch with no commit yet counts too.
+const commits = (w) => Number(w.git('rev-list', '--count', '--all').trim());
 
 /** `cmd args` run from `cwd` with the world's env plus `env`: its exit, its stderr, and whether a commit landed. */
 const attempt = (w, cmd, args, { cwd = w.repo, env = {} } = {}) => {
@@ -131,6 +133,9 @@ const hookAt = (file, source) => {
 };
 // A hook's source that appends `text` and a newline to `file`.
 const appends = (file, text) => `require('fs').appendFileSync(${JSON.stringify(file)}, ${JSON.stringify(`${text}\n`)});`;
+// The line of a hook that refuses, and the hook's source: it refuses while `flag` is there.
+const THEIR_REFUSAL = 'their own hook says stop';
+const refusesWhile = (flag) => `if (require('fs').existsSync(${JSON.stringify(flag)})) { process.stderr.write(${JSON.stringify(`${THEIR_REFUSAL}\n`)}); process.exitCode = 1; }`;
 
 // What a hook that appends to `file` wrote there, '' when it never ran.
 const wrote = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
@@ -216,6 +221,54 @@ describe('githooks: pre-commit judges the staged tree', () => {
     plantRecord(w.workflowHome, w.repo, carried);
     landed(commit(w, ['-m', 'fix: tweak app', '--', 'app.js']), 'the pathspec tree proved');
     assert.strictEqual(treeWith(w), carried, 'the commit carries the tree the hook judged');
+  });
+
+  test('a new file .gitattributes marks linguist-generated lands with no test, the mark staged by git add or by -a; an unmarked new file beside it is still refused', () => {
+    // A tracked .gitattributes, edited to mark the new file's folder, so -a stages the mark.
+    const marked = (w) => {
+      w.write('site/demo/main.js', 'module.exports = 4;\n');
+      w.git('add', 'site/demo/main.js');
+      w.write('.gitattributes', 'vendor/** linguist-generated\nsite/demo/** linguist-generated\n');
+      freshReview(w);
+    };
+    const files = { '.gitattributes': 'vendor/** linguist-generated\n' };
+    const forms = [
+      ['git add', (w) => {
+        w.git('add', '.gitattributes');
+        plantRecord(w.workflowHome, w.repo, kitIndexTree(w.repo, w.env));
+        return commit(w, ['-m', BAD_MSG]);
+      }],
+      ['-a', (w) => {
+        plantRecord(w.workflowHome, w.repo, treeWith(w, 'site/demo/main.js', '.gitattributes'));
+        return commit(w, ['-a', '-m', BAD_MSG]);
+      }],
+    ];
+    for (const [form, go] of forms) {
+      const w = mkWorld({ files });
+      marked(w);
+      landed(go(w), `the mark staged by ${form}`);
+    }
+
+    const w = mkWorld({ files });
+    marked(w);
+    w.git('add', '.gitattributes');
+    stageUntested(w);
+    bounced(commit(w, ['-m', BAD_MSG]), NEW_FILES, 'the unmarked file, named alone');
+  });
+
+  test('case 18: a new vendor/lib.js, root dist/app.js, lib/x.min.js and a file the staged .gitattributes marks linguist-vendored land with no test; a new src/x.js beside them is refused, named alone', () => {
+    // The four generated files staged with the vendored mark, `more` beside them, the review fresh and the index proved.
+    const stageOutput = (w, ...more) => {
+      const files = ['vendor/lib.js', 'dist/app.js', 'lib/x.min.js', 'third/lib.js', ...more];
+      w.write('.gitattributes', 'third/** linguist-vendored\n');
+      for (const rel of files) w.write(rel, 'module.exports = 5;\n');
+      w.git('add', '.gitattributes', ...files);
+      freshReview(w);
+      plantRecord(w.workflowHome, w.repo, kitIndexTree(w.repo, w.env));
+      return w;
+    };
+    landed(commit(stageOutput(mkWorld()), ['-m', BAD_MSG]), 'the generated files alone');
+    bounced(commit(stageOutput(mkWorld(), 'src/x.js'), ['-m', BAD_MSG]), T.newFiles('src/x.js'), 'with a hand-written file beside them');
   });
 });
 
@@ -615,9 +668,15 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     w.git('add', rel);
     w.git('commit', '-q', '-m', `docs: add ${rel}`);
   };
-  const remoteOf = (w) => {
-    const bare = path.join(w.dir, 'remote.git');
+  const remoteOf = (w, name = 'remote.git') => {
+    const bare = path.join(w.dir, name);
     w.git('init', '-q', '--bare', bare);
+    return bare;
+  };
+  // A bare remote whose own hook refuses every push while `flag` is there.
+  const refusingRemote = (w, flag) => {
+    const bare = remoteOf(w);
+    hookAt(path.join(bare, 'hooks', 'pre-receive'), refusesWhile(flag));
     return bare;
   };
   // The commit main names on the bare remote, null while it has none.
@@ -778,12 +837,12 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     }
   });
 
-  test('case 25: a commit whose Fixes line names an issue carrying agent:ok lands under an empty ship pass, and the pass holds ship afterwards', () => {
+  test('case 25: a commit whose Fixes line names an issue carrying agent:ok lands under an empty ship pass, and the pass holds that repo\'s agent:ok line afterwards, never ship', () => {
     const w = mkWorld({ issues: { 1: issue(1, true) } });
     const message = stageFixes(w, [1]);
     plantPass(w);
     landed(commit(w, ['-m', message], { env: SESSION }), 'the owner\'s agent:ok on #1');
-    assert.deepStrictEqual(heldLines(w), ['ship'], 'the pass holds ship');
+    assert.deepStrictEqual(heldLines(w), [`agent:ok ${w.git('rev-parse', '--show-toplevel').trim()}`], 'the pass holds the repo\'s agent:ok line');
   });
 
   test('case 36: a pass holding commit lets one commit land and is then without commit, and git refuses the second; commit held twice lets two land', () => {
@@ -803,6 +862,215 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
       twice.git('add', rel);
       landed(commit(twice, ['-m', `docs: add ${rel}`], { env: SESSION }), `the commit of ${rel} under commit twice`);
     }
+    assert.strictEqual(recordLines(twice).length, 1, `the second use replaced the first one's record, got: ${recordLines(twice)}`);
+  });
+
+  test('case 13: a push the remote refuses, or the repo\'s own pre-push, goes through again on the same yes until it lands; the next push is refused', () => {
+    const stops = [
+      ['the remote', (w, flag) => refusingRemote(w, flag)],
+      ['the repo\'s own pre-push', (w, flag) => {
+        hookAt(path.join(w.repo, '.git', 'hooks', 'pre-push'), refusesWhile(flag));
+        return remoteOf(w);
+      }],
+    ];
+    for (const [who, mkRemote] of stops) {
+      const w = mkWorld();
+      const flag = path.join(w.tmp, 'refuse');
+      fs.writeFileSync(flag, '');
+      const bare = mkRemote(w, flag);
+      plantPass(w, 'push');
+      for (const nth of ['first', 'second']) {
+        const res = push(w, bare);
+        assert.notStrictEqual(res.code, 0, `${who}, the ${nth} try: the push ends non-zero, stderr: ${res.err}`);
+        assert.ok(res.err.includes(THEIR_REFUSAL), `${who}, the ${nth} try: the guard let it through, got: ${res.err}`);
+      }
+      // What the refusal asked for, committed on top: the retry sends it too.
+      commitUnjudged(w, 'fix.md');
+      fs.rmSync(flag);
+      const res = push(w, bare);
+      assert.strictEqual(res.code, 0, `${who}: the third try exits 0, stderr: ${res.err}`);
+      const sent = w.git('rev-parse', 'HEAD').trim();
+      assert.strictEqual(remoteMain(w, bare), sent, `${who}: the remote main is the pushed commit`);
+      commitUnjudged(w, 'next.md');
+      assert.notStrictEqual(push(w, bare).code, 0, `${who}: the push after the one that landed`);
+      assert.strictEqual(remoteMain(w, bare), sent, `${who}: the remote did not move`);
+    }
+  });
+
+  test('case 13: one yes opens no second push: not one with a ref more than the failed one, and not the same branch to another remote once it landed', () => {
+    const w = mkWorld();
+    const flag = path.join(w.tmp, 'refuse');
+    fs.writeFileSync(flag, '');
+    const bare = refusingRemote(w, flag);
+    const other = remoteOf(w, 'other.git');
+    plantPass(w, 'push');
+    assert.ok(push(w, bare).err.includes(THEIR_REFUSAL), 'the first push reached the remote');
+    fs.rmSync(flag);
+
+    const wider = attempt(w, 'git', ['push', '-q', bare, 'main', 'main:refs/heads/live'], { env: SESSION });
+    assert.notStrictEqual(wider.code, 0, `the push with a ref more ends non-zero, stderr: ${wider.err}`);
+    assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
+
+    assert.strictEqual(push(w, bare).code, 0, 'the retry of the first push exits 0');
+    const elsewhere = push(w, other);
+    assert.notStrictEqual(elsewhere.code, 0, `the push to the other remote ends non-zero, stderr: ${elsewhere.err}`);
+    assert.strictEqual(remoteMain(w, other), null, 'the other remote holds no main');
+  });
+
+  test('case 14: a commit the repo\'s own commit-msg refuses goes through again on the same yes until it lands, on a branch with no commit yet too; the next commit is refused', () => {
+    const branches = [
+      ['a branch with commits', () => {}],
+      ['a branch with no commit yet', (w) => { w.git('symbolic-ref', 'HEAD', 'refs/heads/fresh'); w.git('read-tree', '--empty'); }],
+    ];
+    for (const [where, prepare] of branches) {
+      const w = mkWorld();
+      prepare(w);
+      const flag = path.join(w.tmp, 'refuse');
+      fs.writeFileSync(flag, '');
+      hookAt(path.join(w.repo, '.git', 'hooks', 'commit-msg'), refusesWhile(flag));
+      stageReadme(w);
+      plantPass(w, 'commit');
+      for (const nth of ['first', 'second']) {
+        bounced(commit(w, ['-m', 'docs: note'], { env: SESSION }), THEIR_REFUSAL, `${where}, the ${nth} try, which the guard let through`);
+      }
+      fs.rmSync(flag);
+      landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), `${where}: the third try`);
+      w.write('second.md', '# second\n');
+      w.git('add', 'second.md');
+      bounced(commit(w, ['-m', 'docs: second note'], { env: SESSION }), 'ship', `${where}: the commit after the one that landed`);
+    }
+  });
+
+  test('case 14: one yes opens no second commit: HEAD back at the commit the first was made on, by a new branch or a reset, is refused', () => {
+    for (const back of [['switch', '-q', '-c', 'topic', 'HEAD~1'], ['reset', '-q', '--hard', 'HEAD~1']]) {
+      const w = mkWorld();
+      plantPass(w, 'commit');
+      stageReadme(w);
+      landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the commit he said yes to');
+      w.git(...back);
+      stageReadme(w);
+      bounced(commit(w, ['-m', 'docs: note again'], { env: SESSION }), 'ship-guard: BLOCKED this commit', `after git ${back.join(' ')}`);
+    }
+  });
+
+  test('a repo whose HEAD keeps no log (core.logAllRefUpdates=false and no logs/HEAD): a commit HEAD is put back under is refused, never read as a retry, and so is one the repo\'s own commit-msg refused', () => {
+    const noLog = (w) => {
+      w.git('config', 'core.logAllRefUpdates', 'false');
+      fs.rmSync(path.join(w.repo, '.git', 'logs', 'HEAD'), { force: true });
+    };
+    const w = mkWorld();
+    noLog(w);
+    plantPass(w, 'commit');
+    stageReadme(w);
+    landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the commit he said yes to');
+    w.git('reset', '-q', '--hard', 'HEAD~1');
+    stageReadme(w);
+    bounced(commit(w, ['-m', 'docs: note again'], { env: SESSION }), 'ship-guard: BLOCKED this commit', 'HEAD put back with no log to tell');
+
+    const refused = mkWorld();
+    noLog(refused);
+    const flag = path.join(refused.tmp, 'refuse');
+    fs.writeFileSync(flag, '');
+    hookAt(path.join(refused.repo, '.git', 'hooks', 'commit-msg'), refusesWhile(flag));
+    stageReadme(refused);
+    plantPass(refused, 'commit');
+    bounced(commit(refused, ['-m', 'docs: note'], { env: SESSION }), THEIR_REFUSAL, 'the try the guard let through');
+    fs.rmSync(flag);
+    bounced(commit(refused, ['-m', 'docs: note'], { env: SESSION }), 'ship-guard: BLOCKED this commit', 'no log, no retry: the safe side');
+  });
+
+  // The world's ship pass planted again as an owner `message` leaves it, the prompt's own edits over it (answered).
+  const afterMessage = async (w, message) => {
+    const { passes } = await answered(passesOf({ ship: fs.readFileSync(passFile(w), 'utf8') }), message);
+    plantPass(w, passes.ship);
+  };
+
+  test('case 28: a commit the repo\'s own commit-msg refused, then an owner message with no word, then the same commit: refused, its line naming commit', async () => {
+    const w = mkWorld();
+    const flag = path.join(w.tmp, 'refuse');
+    fs.writeFileSync(flag, '');
+    hookAt(path.join(w.repo, '.git', 'hooks', 'commit-msg'), refusesWhile(flag));
+    stageReadme(w);
+    plantPass(w, 'commit');
+    bounced(commit(w, ['-m', 'docs: note'], { env: SESSION }), THEIR_REFUSAL, 'the try the guard let through');
+    await afterMessage(w, 'thanks, looking at it now');
+    fs.rmSync(flag);
+    const again = commit(w, ['-m', 'docs: note'], { env: SESSION });
+    bounced(again, 'ship-guard: BLOCKED this commit', 'the same commit after his message');
+    assert.ok(again.err.includes(OPENS('commit')), `the line names the word commit, got: ${again.err}`);
+  });
+
+  test('case 29: a tag pushed under push, deleted on the remote, then pushed again after an owner message: refused', async () => {
+    const w = mkWorld();
+    const bare = remoteOf(w);
+    const remoteTag = () => spawnSync('git', ['--git-dir', bare, 'rev-parse', '--verify', '-q', 'refs/tags/v9.9.9'], { env: w.env, encoding: 'utf8' }).status === 0;
+    const pushTag = () => attempt(w, 'git', ['push', '-q', bare, 'refs/tags/v9.9.9'], { env: SESSION });
+    w.git('tag', 'v9.9.9');
+    plantPass(w, 'push');
+    const first = pushTag();
+    assert.strictEqual(first.code, 0, `the tag push under push exits 0, stderr: ${first.err}`);
+    w.git('--git-dir', bare, 'tag', '-d', 'v9.9.9');
+    assert.strictEqual(remoteTag(), false, 'the tag is gone from the remote');
+    await afterMessage(w, 'ok, thanks');
+    const again = pushTag();
+    assert.notStrictEqual(again.code, 0, `the tag pushed again ends non-zero, stderr: ${again.err}`);
+    assert.ok(again.err.includes('ship-guard: BLOCKED this push'), `the guard refused it, got: ${again.err}`);
+    assert.strictEqual(remoteTag(), false, 'the remote holds no tag');
+  });
+
+  test('a push is judged by the remote\'s state alone: a branch pushed to a named remote, whose remote copy git logs, and put back there goes again on the grant it used, as a tag does', () => {
+    for (const [ref, remoteRef] of [['main', 'refs/heads/main'], ['refs/tags/v9.9.9', 'refs/tags/v9.9.9']]) {
+      const w = mkWorld();
+      const bare = remoteOf(w);
+      w.git('remote', 'set-url', 'origin', bare);
+      w.git('tag', 'v9.9.9');
+      plantPass(w, 'push');
+      const first = attempt(w, 'git', ['push', '-q', 'origin', ref], { env: SESSION });
+      assert.strictEqual(first.code, 0, `${ref}: the push under push exits 0, stderr: ${first.err}`);
+      w.git('--git-dir', bare, 'update-ref', '-d', remoteRef);
+      const again = attempt(w, 'git', ['push', '-q', 'origin', ref], { env: SESSION });
+      assert.strictEqual(again.code, 0, `${ref}: the same push again goes through on the grant it used, stderr: ${again.err}`);
+      const there = spawnSync('git', ['--git-dir', bare, 'rev-parse', '--verify', '-q', remoteRef], { env: w.env, encoding: 'utf8' });
+      assert.strictEqual(there.stdout.trim(), w.git('rev-parse', ref).trim(), `${ref}: the remote holds the pushed commit`);
+    }
+  });
+
+  test('case 32: a push by hand while deploy is held is refused, its line naming the repo\'s own deploy script, npm run release in a release-only repo, and workkit ship deploy', () => {
+    for (const [scripts, named] of [[{ release: 'echo released' }, 'npm run release'], [{ deploy: 'echo deployed', release: 'echo released' }, 'npm run deploy']]) {
+      const w = mkWorld({ files: { 'package.json': `${JSON.stringify({ name: 'fixture', version: '1.2.2', scripts: { test: 'exit 0', ...scripts } }, null, 2)}\n` } });
+      const bare = remoteOf(w);
+      plantPass(w, 'deploy');
+      const res = push(w, bare);
+      assert.notStrictEqual(res.code, 0, `${named}: the push ends non-zero, stderr: ${res.err}`);
+      for (const command of [named, 'workkit ship deploy']) assert.ok(res.err.includes(command), `${named}: the line names ${command}, got: ${res.err}`);
+      assert.strictEqual(remoteMain(w, bare), null, `${named}: the remote holds no main`);
+    }
+  });
+
+  test('cases 14 and 33: a question alone opens no commit; "102 yes" to it lets one commit land, then git refuses a second, and a push all along', async () => {
+    const w = mkWorld();
+    const bare = remoteOf(w);
+    const reply = '- **102. Want me to commit the staged files on main, with no push?**';
+    const asked = stopped(passesOf(), reply);
+    plantPass(w, asked.ship);
+    stageReadme(w);
+    bounced(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'ship', 'the question alone');
+    const { passes } = await answered(asked, '102 yes', { reader: { approve: /question 102\]/ }, agent: reply });
+    plantPass(w, passes.ship);
+    assert.notStrictEqual(push(w, bare).code, 0, 'a push on the yes to a commit');
+    assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
+    landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the commit he said yes to');
+    w.write('second.md', '# second\n');
+    w.git('add', 'second.md');
+    bounced(commit(w, ['-m', 'docs: second note'], { env: SESSION }), 'ship', 'the second commit');
+  });
+
+  test('case 58: a commit on his own word lands and clears a waiting commit ask', () => {
+    const w = mkWorld();
+    plantPass(w, 'commit', 'ask old - commit - 1 Commit the 12 files?', 'ask new 6.1 push - 1 Push main?');
+    stageReadme(w);
+    landed(commit(w, ['-m', 'docs: note'], { env: SESSION }), 'the commit');
+    assert.deepStrictEqual(heldLines(w), ['ask new 6.1 push - 1 Push main?'], 'the push ask alone waits');
   });
 
   test('case 46: a commit under a pass holding commit in a file that can be read and not written is refused, the line saying the pass could not be written', { skip: skipWithoutModes('a pass file that cannot be written') }, () => {
@@ -877,7 +1145,12 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
   // `workkit ship <stage>` in the session, the message on stdin.
   const shipStage = (w, stage, input) => runShip({ ...w, env: { ...w.env, ...SESSION } }, stage, [], { binDirs: [w.ghDir], input });
   const headOf = (w) => w.git('rev-parse', 'HEAD').trim();
-  const wordLine = (stage, word) => `ship: the owner's word does not cover ${stage}: say ${word}`;
+  // That the program refused `stage` before any write: its line naming the stage, then opensLine of its word (case 42).
+  const refusedFor = (all, stage) => {
+    const head = new RegExp(`^ship: the owner's word does not cover ${stage}\\b`, 'm').exec(all);
+    assert.ok(head, `the line naming ${stage}, got: ${all}`);
+    assert.ok(all.slice(head.index).includes(OPENS(stage)), `the refusal ends with opensLine('${stage}'), got: ${all}`);
+  };
 
   test('workkit ship commit under an empty ship pass: the program\'s word line, exit 1, nothing committed', () => {
     const w = mkWorld();
@@ -886,7 +1159,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const before = headOf(w);
     const refused = shipStage(w, 'commit', 'docs: note\n');
     assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.all}`);
-    assert.ok(refused.all.split('\n').includes(wordLine('commit', 'commit')), `the word line, got: ${refused.all}`);
+    refusedFor(refused.all, 'commit');
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
   });
 
@@ -898,7 +1171,7 @@ describe('githooks: the ship guard reads the session\'s ship pass', () => {
     const before = headOf(w);
     const refused = shipStage(w, 'push', '');
     assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.all}`);
-    assert.ok(refused.all.split('\n').includes(wordLine('push', 'push')), `the word line, got: ${refused.all}`);
+    refusedFor(refused.all, 'push');
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.strictEqual(remoteMain(w, bare), null, 'the remote holds no main');
   });

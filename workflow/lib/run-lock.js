@@ -2,8 +2,9 @@
  * workflow/lib/run-lock.js: the run lock, one folder per detached run, CJS: the
  * take and its judge (a run that is over, a live holder, a launch still under
  * way), the supervisor's pid file, the record beside the lock, the live and held
- * reads, the end request and its wait, the end of a run's processes, and the
- * listing and sweep of the narrowed runs' slots. The folder's own rules are lib/lock.js's.
+ * reads, the end request and its wait, the end of a run's processes, the
+ * listing and sweep of the narrowed runs' slots, and the sweep of every lock
+ * folder under the markers. The folder's own rules are lib/lock.js's.
  * Usage: const { takeRunLock, dropRunLock } = require('./run-lock');
  */
 
@@ -11,14 +12,14 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
-const { readOrNull, namesIn } = require('./read');
+const { readOrNull, entriesIn } = require('./read');
 const { writeWhole } = require('./write');
 const { removeHeld } = require('./held');
 const { endTreeOf } = require('./tree');
 const { pidAlive } = require('./proc-state');
 const { msOf } = require('./bounded');
 const {
-  claimDir, lockMark, retireJudged, lockTag, markPid, isFile, isDir, DAY_MS,
+  claimDir, lockMark, retireJudged, lockNames, lockTag, markPid, markerFolders, isFile, isDir, DAY_MS,
 } = require('./lock');
 const { chomp } = require('../../hooks/mods/text.js');
 
@@ -49,7 +50,10 @@ const END_LADDER = ['SIGINT', 'SIGTERM', 'SIGKILL'];
 const GROUP_POLLS = 15;
 const GROUP_POLL_MS = 100;
 
-// The days a narrowed run's slot outlives its done file.
+// A name a lock folder holds: its marks (lib/lock.js), and what a run puts in it.
+const LOCK_NAME = /^(?:claim|(?:id|gone)\..+|pid|done|end|ending|look|foreground)$/;
+
+// The days a narrowed run's slot outlives its done file, and a lock folder or a live log whose run is gone its last change.
 const SLOT_KEEP_DAYS = 1;
 
 /** Wait while <holds()> does, up to <ms>, looking every TAKE_POLL_MS. */
@@ -295,14 +299,27 @@ const endRun = async (pid) => {
   return true;
 };
 
-/** The sweep's judge: true for a slot whose wrapper was cut off, its done file over a day old, or a gone mark at any age. */
-const slotLeft = (lock) => {
-  if (lockMark(lock)?.startsWith('gone.')) return true;
+/**
+ * Whether <at> itself, never what a link names, last changed over SLOT_KEEP_DAYS ago; one that cannot be read did not.
+ * @param {string} at
+ * @returns {boolean}
+ */
+const dayOld = (at) => {
   try {
-    return Date.now() - fs.statSync(path.join(lock, 'done')).mtimeMs > SLOT_KEEP_DAYS * DAY_MS;
+    return Date.now() - fs.lstatSync(at).mtimeMs > SLOT_KEEP_DAYS * DAY_MS;
   } catch {
     return false;
   }
+};
+
+/**
+ * The sweeps' judge: true for a gone mark at any age, for a lock whose wrapper
+ * was cut off, its done file over a day old, and for a lock folder over a day
+ * old that names no process still running, a taker's or the supervisor's.
+ */
+const slotLeft = (lock) => {
+  if (lockMark(lock)?.startsWith('gone.') || dayOld(path.join(lock, 'done'))) return true;
+  return dayOld(lock) && ![lockPid(lock), ...lockNames(lock).map(markPid)].some((pid) => pidAlive(pid, spawnSync));
 };
 
 /**
@@ -314,7 +331,7 @@ const slotLeft = (lock) => {
 const slotsAt = (base) => {
   const dir = path.dirname(base);
   const prefix = path.basename(base);
-  return namesIn(dir).filter((name) => name.startsWith(prefix) && isDir(path.join(dir, name))).map((name) => name.slice(prefix.length));
+  return entriesIn(dir).filter((entry) => entry.name.startsWith(prefix) && entry.isDirectory()).map(({ name }) => name.slice(prefix.length));
 };
 
 /**
@@ -331,7 +348,27 @@ const sweepSlots = async (base) => {
   return swept;
 };
 
+/**
+ * Remove each lock folder left behind under the markers folder, a run's and a
+ * marker edit's alike (slotLeft), of every repo. A live remover's stays, a link
+ * is never entered, and a folder that holds files but no LOCK_NAME is no lock.
+ * @param {string} home the machine folder
+ * @returns {Promise<string[]>} the lock folders removed
+ */
+const sweepLocks = async (home) => {
+  const swept = [];
+  for (const dir of markerFolders(home)) {
+    for (const entry of entriesIn(dir).filter((each) => each.isDirectory())) {
+      const lock = path.join(dir, entry.name);
+      const names = lockNames(lock);
+      if (names.length > 0 && !names.some((name) => LOCK_NAME.test(name))) continue;
+      if (await retireJudged(lock, slotLeft) === true) swept.push(lock);
+    }
+  }
+  return swept;
+};
+
 module.exports = {
   takeRunLock, runLive, runHeld, writePid, leaveRecord, recordedCode, dropRunLock, runEndTimeout, askEnd, slotsAt, sweepSlots,
-  endRun, doneCode,
+  sweepLocks, dayOld, endRun, doneCode,
 };

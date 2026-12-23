@@ -15,6 +15,7 @@ const {
   isCall, fmtCalls, recordArgvJs, readArgv,
 } = require('../../lib/argv-log');
 const { handLock, claimNaming, tagOf } = require('../../lib/supervise');
+const { BOB, BOBS, plantGh } = require('../workflow-standards/own-world');
 const {
   WORKFLOW_DIR, LABEL, cleanup, mkWorld, withNpm, runCli, ACTED, mkRepo, seedSettings, inNode,
   mkSetupKit, mkPartialKit, mkScheduleKit, windowsForm,
@@ -85,18 +86,31 @@ describe('workkit setup', () => {
     cleanup(world.root); cleanup(kit); cleanup(repo);
   });
 
-  // `setup` at a terminal from an undecided repo, the answers on stdin.
-  // The world has no home repo and no login, so its node answers the repo's state
-  // and the one question before the repo's is the sign-in's, declined so no device
-  // flow starts; the answer given goes to the repo's.
-  const repoQuestion = (input) => {
+  // `setup` at a terminal from an undecided repo. With no home repo and no login the one question
+  // before the repo's is the sign-in's, declined so no device flow starts; `input` goes to the repo's.
+  // `machine` is the machine's settings file, none unless given; `origin` the repo's one remote, `knows` what GitHub says of it.
+  const repoQuestion = (input, { machine = null, origin = null, knows = null } = {}) => {
     const world = mkWorld();
     const { kit } = mkSetupKit();
     const repo = mkRepo();
+    const env = withNode(world);
+    if (knows) {
+      const gh = plantGh(path.join(world.root, 'own-gh'));
+      gh.github(knows);
+      env.PATH = joinPath(gh.bin, env.PATH);
+    }
+    // With a file of its own, since a repo holding nothing but .git waits to be set up.
+    fs.writeFileSync(path.join(repo, 'index.html'), '<!doctype html>\n');
+    if (origin) spawnSync('git', ['remote', 'add', 'origin', origin], { cwd: repo });
+    if (machine) {
+      fs.mkdirSync(world.workflowHome, { recursive: true });
+      fs.writeFileSync(path.join(world.workflowHome, 'settings.json'), `${JSON.stringify(machine)}\n`);
+    }
     const res = inNode(world, {
-      engine: path.join(kit, 'workflow'), file: 'workkit/setup.js', fn: 'setup', kit: { interactive: true }, cwd: repo, input: `n\n${input}`, env: withNode(world),
+      engine: path.join(kit, 'workflow'), file: 'workkit/setup.js', fn: 'setup', kit: { interactive: true }, cwd: repo, input: `n\n${input}`, env,
     });
-    return { ...res, repo, done: () => { cleanup(world.root); cleanup(kit); cleanup(repo); } };
+    const state = () => runCli(world, ['state'], { cwd: repo, env }).out.trim();
+    return { ...res, repo, state, done: () => { cleanup(world.root); cleanup(kit); cleanup(repo); } };
   };
 
   test('the repo question answered YES enables the repo', () => {
@@ -114,6 +128,20 @@ describe('workkit setup', () => {
     assert.ok(!fs.existsSync(path.join(repo, W)), 'nothing is written to the repo');
     assert.match(said, /repo: left as it is/, `and the skip line says so, got: ${said}`);
     done();
+  });
+
+  test('autoEnable on: a repo of the owner\'s is set up with no repo question, another person\'s is asked about as ever', () => {
+    const QUESTION = /Add .+ to the issue workflow\?/;
+    const machine = { autoEnable: true };
+    const his = repoQuestion('', { machine });
+    assert.strictEqual(his.code, 0, `exit 0, got: ${his.said}`);
+    assert.doesNotMatch(his.said, QUESTION, `nothing is asked about his repo, got: ${his.said}`);
+    assert.strictEqual(his.state(), 'enabled', `his repo ends enabled, got: ${his.said}`);
+    his.done();
+    const theirs = repoQuestion('\n', { machine, origin: BOB, knows: BOBS });
+    assert.match(theirs.said, QUESTION, `another person's repo gets the question, got: ${theirs.said}`);
+    assert.strictEqual(theirs.state(), 'undecided', 'and Enter leaves it as it was');
+    theirs.done();
   });
 
   test('a second setup reports nothing to do', () => {

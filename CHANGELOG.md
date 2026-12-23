@@ -7,6 +7,26 @@ Each entry is one short paragraph starting with its issue link; the depth lives 
 
 ## [Unreleased]
 
+### Added
+
+- [#680](../../issues/680) - The kit clears its own leftovers: a red-proof snapshot goes once every issue it was taken for is done, and once a day a background cleanup takes the snapshot copies, proof runs, temp folders, locks and old markers left on the machine. Nothing a running process uses is removed.
+- [#685](../../issues/685) - With `"autoEnable": true` in `~/.workkit/settings.json`, workkit sets itself up in every repo you work in but another person's, and in a plain folder at its first file. Off by default. `workkit decline` now writes `"enabled": false` in the repo, for every clone; an old personal `declined` no longer counts.
+
+### Changed
+
+- [#678](../../issues/678) - A yes in any words now opens whatever Claude asked you for in chat: a commit, push, ship, deploy, filing, batch go or QA pass. The kit records each ask from the question itself, so `workkit issue ask` is gone.
+- [#686](../../issues/686) - A new issue joins an open batch, one being built first. With one open, `workkit batch add` without `--batch` adds nothing and lists each with the call that joins it; `--new` makes a new batch on purpose. A claimed issue no batch holds joins the one being built.
+- [#683](../../issues/683) - A plugin beside the kit asks `$.workkit` for more of its rules: whether a file is generated or a test, how a run ended and whose prompt it is.
+- (no issue) - Breaking: `$.workkit.shippedPrefix` is gone. A plugin asks `$.workkit.writesOf` for the writes a command makes, and `$.workkit.orderCovers` whether a held order covers a command.
+
+### Fixed
+
+- [#679](../../issues/679) - A browser test under `workkit prove` or `workkit proof red` finds the browsers Puppeteer and Playwright downloaded, with no variable typed. A browser the run downloads or removes there changes the run's own home alone, and a cache folder you set yourself still wins.
+- [#681](../../issues/681) - On a Mac, an app tested under `workkit prove` or `workkit proof red` no longer opens a "Keychain Not Found" window. The run's home now holds an empty keychain of its own, and yours is neither read nor changed.
+- [#682](../../issues/682) - Your yes opens what Claude asked, in any words. "ship" runs every step your repo has, the deploy included; "ship, no deploy" and `agent:ok` never deploy. Every deploy needs your word, even under `WORKKIT_HOOKS_OFF=1`. A commit or push that did not land retries until your next message.
+- [#683](../../issues/683) - One check now says whether a file is generated, for every guard: built-in defaults (vendored folders, `dist/`, lockfiles, minified files) plus your `.gitattributes` `linguist-generated` and `linguist-vendored` marks, which add or clear them. Generated files need no test and are never hand-edited. Paths holding a double quote now read right.
+- [#684](../../issues/684) - A numbered question and the closing question that repeats it are one ask, so "15.1 yes" opens it. Each yes or no counts for its own item, as the model reads it, and that model is now Sonnet. No message is dropped because the model was slow.
+
 ## [0.124.2] - 2026-12-17
 
 ### Changed

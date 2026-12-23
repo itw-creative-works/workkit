@@ -1,7 +1,7 @@
 // The tower's repo roster: the machine-local index the engine keeps under
 // `repos` in `~/.workkit/.repos.json`, each entry still carrying its committed
-// opt-in (the membership SSOT), declines skipped, plus the home clone found by
-// path (tower/README.md § Endpoints).
+// opt-in (the membership SSOT), plus the home clone found by path
+// (tower/README.md § Endpoints).
 //
 // Usage:
 //   discoverRepos();                 // the live roster
@@ -97,20 +97,18 @@ const discoverRepos = (opts = {}) => {
 
   const found = [];
   if (registered && typeof registered === 'object') {
-    for (const [dir, value] of Object.entries(registered)) {
-      if (value === 'declined') continue;
+    for (const dir of Object.keys(registered)) {
       if (!isEnabled(dir)) continue;
       found.push({ name: path.basename(dir), path: dir, slug: originSlug(dir, exec) });
     }
   }
 
   // The home repo, which the roster never carries: known by path, and listed
-  // only when not declined and its origin matches `site.repo`, never a foreign
-  // checkout parked there. The path is in git's spelling, so both compares
-  // below match the roster keys on Windows.
+  // only when its origin matches `site.repo`, never a foreign checkout parked
+  // there. The path is in git's spelling, so the compare below matches the
+  // roster keys on Windows.
   const tower = gitPath(towerDir(workflowHome));
-  const towerDeclined = !!registered && typeof registered === 'object' && registered[tower] === 'declined';
-  if (!towerDeclined && !found.some((r) => r.path === tower) && fs.existsSync(path.join(tower, '.git'))) {
+  if (!found.some((r) => r.path === tower) && fs.existsSync(path.join(tower, '.git'))) {
     const homeRepo = homeSlug(workflowHome);
     const slug = originSlug(tower, exec);
     if (homeRepo && slug === homeRepo) {

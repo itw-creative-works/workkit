@@ -2,14 +2,17 @@
  * workflow/lib/proc-state.js: a process's state, CJS, requiring nothing beyond
  * Node so workkit-core ships a copy (`proc-state.cjs`): the fields of its
  * /proc entry, whether it has ended and waits for its parent to collect it, and
- * whether it still runs, the kit's one rule for that (`pidAlive`).
+ * whether it still runs, the kit's one rule for that (`pidAlive`), and which read of a
+ * process this machine has (`IS_WINDOWS`, `HAS_PROC`).
  * A program it starts goes through the caller's starter from lib/run.js.
  * Usage: const { ended, pidAlive } = require('./proc-state'); pidAlive(pid, spawnSync);
  */
 
 const fs = require('fs');
 
+/** Whether this is Windows, where no /proc entry and no `ps` state is read. */
 const IS_WINDOWS = process.platform === 'win32';
+/** Whether a process's state is read from /proc (Linux) rather than from `ps`. */
 const HAS_PROC = !IS_WINDOWS && fs.existsSync('/proc/self/stat');
 
 // The longest the `ps` read of one process's state may take.
@@ -71,4 +74,6 @@ const pidAlive = (pid, spawnSync) => {
   return !ended(n, spawnSync);
 };
 
-module.exports = { procStat, ended, pidAlive };
+module.exports = {
+  procStat, ended, pidAlive, IS_WINDOWS, HAS_PROC,
+};

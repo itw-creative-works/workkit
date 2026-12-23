@@ -14,6 +14,7 @@ import { userDirOf } from './log.js';
 import { pkgMarkerPath, suiteMarkerPath } from './markers.js';
 import { callIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
 import { viewHasProof } from './proof.js';
+import { runText, started } from './runs.js';
 import { faultsUnder, parseJson, repoSettingsFile, rootFaults, rootSettings } from './settings.js';
 import { LONG_RUN_MS, factOf, hasTestScript, pkgProved, suiteProved, testPackageDir, treeHash } from './suite.js';
 import { isTestName, isTestPath } from './test-reminder.js';
@@ -156,7 +157,7 @@ async function qaOn(repo, cwd, facts) {
   }
   const folder = await rosterPath(repo.toLowerCase(), facts.roster, facts.read, (dir) => repoSlug(dir, facts.run));
   const root = folder ? await facts.toplevel(folder) : null;
-  if (!folder) return { context: `proof-guard: ${repo.toLowerCase()} is not opted in on this machine's workkit roster (absent or declined), so the park's test-record check did not run.` };
+  if (!folder) return { context: `proof-guard: ${repo.toLowerCase()} is not opted in on this machine's workkit roster, so the park's test-record check did not run.` };
   if (!root) return { context: `proof-guard: ${folder} is inside no git repository, so the park's test-record check did not run at the qa flip.` };
   return checkQa(root, facts);
 }
@@ -205,11 +206,10 @@ async function touchedOf(root, { run, read }) {
   const born = (await git('rev-parse', '--verify', '-q', 'HEAD')).exitCode === 0;
   for (const args of born ? WORKING_READS : UNBORN_READS) {
     const r = await git(...args);
-    if (r.isStarted === false) return { paths: null, base, unread: `git ${args.join(' ')} did not start` };
-    if (r.exitCode !== 0) return { paths: null, base, unread: `git ${args.join(' ')} exited ${r.exitCode}` };
+    if (!started(r) || r.exitCode !== 0) return { paths: null, base, unread: runText({ argv: ['git', ...args], run: r }) };
     lists.push((r.stdout ?? '').split('\0'));
   }
-  if (base) lists.push(((await git('-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=d', base, 'HEAD')).stdout ?? '').split('\n'));
+  if (base) lists.push(((await git('-c', 'core.quotePath=false', 'diff', '--name-only', '-z', '--diff-filter=d', base, 'HEAD')).stdout ?? '').split('\0'));
   const paths = [];
   for (const path of [...new Set(lists.flat())].filter(Boolean).sort()) {
     // Only a test path is ever read, so only it pays for the deletion check.

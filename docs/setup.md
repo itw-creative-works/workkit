@@ -58,10 +58,10 @@ claude plugin install workkit@workkit
   - whether to turn workkit on for this repo;
   - whether to publish the dashboard;
   - whether to create your home repo.
-- Your agent asks you each one in chat instead. It applies all three itself:
-  - `workkit enable` for the repo;
-  - `site.publish` in `~/.workkit/settings.json` for the dashboard;
-  - `workkit setup --home` for the home repo.
+- Your agent asks you each one in chat instead, and a yes in any words is enough. It applies all three itself:
+  - "Enable workkit here?", then `workkit enable` for the repo (with `autoEnable` on, asked only where that setup leaves the repo out, [Opting a repo in](#opting-a-repo-in));
+  - "Publish the dashboard?", then `site.publish` in `~/.workkit/settings.json`;
+  - "Create the private home repo `<login>/workkit`?", then `workkit setup --home`.
 - **This machine**
 
   1. **The plugin.** Installs workkit into Claude Code from the copy setup runs from, unless it is already installed.
@@ -74,6 +74,7 @@ claude plugin install workkit@workkit
   5. **npm's script shell.** Points npm's `script-shell` setting at the kit's wrapper.
      - From then on a root `npm test` records the tree it proved ([`project-state.md`](project-state.md) § The proof); a `test` event runs on the Node npm runs on; below 22.22 the script still runs and is not recorded, one line saying so ([`workflow/README.md`](../workflow/README.md), the `script-shell.js` entry).
      - It lints any new CHANGELOG entry before the suite starts.
+     - In a Claude session of an opted-in repo it checks each event of a deploy run for the owner's word before the script runs ([`hooks.md`](hooks.md) § `safety:ship-guard`); below 22.22 it refuses such an event, since it cannot judge it, and every other event runs plain.
      - It keeps running if the call that started it is cut, and logs to `.workkit/logs/suite.log` (another folder when the repo's `logs.dir` names one; [`project-state.md`](project-state.md) § The model).
      - The kit's own wrapper reached through a linked folder reads as current.
      - A value someone else set is warned about and left alone.
@@ -81,16 +82,19 @@ claude plugin install workkit@workkit
      - With that link missing, setup prints a named skip and `script-shell` stays unset.
      - On Windows, setup first builds the kit's script shell with the compiler every Windows ships.
   6. **The allow and ask rules.** Adds the kit's allow rules (`ALLOW_RULES` in `workflow/workkit/allow.js`) to `permissions.allow` in `~/.claude/settings.json`, and its ask rules (`ASK_RULES`) to `permissions.ask`, in one write.
-     - The kit's own rules in both are built from one list, `COMMANDS` in `workflow/workkit/command-list.js`: each kit command as `{ command, permission, verbs? }`, the permission `allow`, `ask` or `none`.
-     - A command whose verbs share its permission holds them in `verbs` (`batch`), and is ruled once by that permission; a command with one entry per verb (`ship deploy`, `proof red`) is ruled entry by entry, each by its own permission.
-     - An `allow` command's rule is `Bash(workkit <command>:*)` at `permissions.allow`, so the command runs with no prompt and auto mode never blocks it; the one `Bash(workkit ship:*)` covers every ship stage, `ship items` and `ship plan`, and the deploy's ask rule beats it.
+     - The kit's own rules in both are built from one list, `COMMANDS` in `hooks/mods/commands.js`: each kit command as `{ command, permission, verbs? }`, the permission `allow`, `ask` or `none`.
+     - A command whose verbs share its permission holds them in `verbs` (`batch`), and is ruled once by that permission; a command with one entry per verb (`ship items`, `proof red`) is ruled entry by entry, each by its own permission.
+     - An `allow` command's rule is `Bash(workkit <command>:*)` at `permissions.allow`, so the command runs with no prompt and auto mode never blocks it; the one `Bash(workkit ship:*)` covers every ship stage, the deploy included, `ship items` and `ship plan`.
      - The kit keeps no git, gh or npm rule: the ship's writes run inside its one program (`workkit ship`), which checks the owner's word before any write, and every other call is judged by Claude Code as any command is.
-     - `workkit setup` only adds rules, so a rule of a removed command stays in the global settings until removed by hand.
-       - An agent's issue write on another opted-in repo runs through `workkit issue comment|create|edit|close|transfer|ask`, whose one rule is `Bash(workkit issue:*)` ([`project-state.md`](project-state.md) § Labels).
-       - Each verb but `ask` reaches the caller's own repo, each opted-in repo on this machine's roster and the home repo, and refuses any other before a `gh` call; `ask` takes any GitHub repo, since it writes on none.
-       - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that no unused word of his opens, and the agent asks him with `workkit issue ask` ([`hooks.md`](hooks.md) § `safety:reach-guard`).
+     - `workkit setup` adds rules, and takes out only the ask rules the kit keeps no more (`RETIRED_ASKS`), so another rule of a removed command stays in the global settings until removed by hand.
+       - An agent's issue write on another opted-in repo runs through `workkit issue comment|create|edit|close|transfer`, whose one rule is `Bash(workkit issue:*)` ([`project-state.md`](project-state.md) § Labels).
+       - Each verb reaches the caller's own repo, each opted-in repo on this machine's roster and the home repo, and refuses any other before a `gh` call.
+       - The rule lets the call run; the owner's word decides each new issue: `safety:reach-guard` refuses a new issue or pull request on a repo other than the session's own that no unused word of his opens, and the agent then asks him in chat ("File it on `<owner/name>`?"; [`hooks.md`](hooks.md) § `safety:reach-guard`).
          - It refuses a new one on the home repo without his yes to an ask, even when he named it or it is the session's own.
-     - An `ask` command's rule is the same shape at `permissions.ask`. `Bash(workkit ship deploy:*)` is the one there: Claude Code weighs an ask rule before an allow rule, in auto mode too, so it asks at every `workkit ship deploy`, inside a ship as well, and that call needs a person to answer that prompt.
+     - An `ask` command's rule would be the same shape at `permissions.ask`, which Claude Code weighs before an allow rule, in auto mode too; no command asks.
+       - The deploy has no ask rule: your yes in chat or your own "ship" or "deploy" is the one permission, checked by the kit's ship guard at `workkit ship` and `npm run <the deploy script>` alike, so nothing asks again at the call.
+       - Where that check holds: [`hooks.md`](hooks.md) § Where every hook stands down, the deploy check. `workkit ship` runs in no repo that has not opted in, and refuses there before any write; `npm run <the deploy script>` there, and a run at your own terminal, meet no kit check.
+       - The deploy's old ask rule, `Bash(workkit ship deploy:*)`, is taken out of `permissions.ask` by every setup and update that finds it, your other ask rules left as they are.
      - A `none` command gets no rule, so Claude Code checks it as it checks any command: `test`, `proof red`, `tower`, `prove` and `supervise` each run other code.
      - `workkit` refuses a command whose first word the list does not name, so a new command cannot ship without its permission.
      - Only the missing rules are added, after the ones already there, and every other key stays as it is.
@@ -99,7 +103,7 @@ claude plugin install workkit@workkit
      - A missing one is created holding only the rules.
      - One that is not valid JSON, or whose `permissions.allow` or `permissions.ask` is not a list, is left alone and warned about by a human's run and by doctor, never by the daily run.
      - `workkit update` and the daily `update --auto` keep the rules too (the daily run creates no `~/.claude`).
-     - `workkit doctor` names each one that is missing, an ask rule with `permissions.ask`.
+     - `workkit doctor` names each one that is missing.
   7. **The 9am schedule.** Installs the daily-brief schedule through `jobs/install.js`, with the machine's own scheduler.
      - On a Mac it loads a launchd agent; on Windows it registers a Task Scheduler task, which runs only while you are signed in.
      - Any other system gets one skip line, and the brief still runs in the cloud.
@@ -134,6 +138,7 @@ claude plugin install workkit@workkit
 - **This repo**
 
   14. **Joining.** Offers to turn workkit on for the repo you are standing in.
+      - With `autoEnable` on, the repo is set up without the question, unless it is another person's ([Opting a repo in](#opting-a-repo-in)).
   15. **The App's install.** Signed in, in a repo opted in to workkit (its committed `.workkit/settings.json` says enabled), it asks the token service whether `workkit-agent[bot]` is installed there.
       - When it is not, it builds the App's install page pre-selected on the repo's owner.
       - The owner is read through GitHub's repo endpoint before the service is asked.
@@ -241,6 +246,7 @@ claude plugin install workkit@workkit
 - `~/.workkit` itself is a plain folder holding what only this machine knows, split by who writes it:
   - `settings.json` is yours to edit. It holds:
     - the site options: which repo the site publishes from, whether it publishes at all, any custom domain, and your own sidebar link groups ([`workflow/README.md`](../workflow/README.md#the-two-settings-files) § The two settings files);
+    - `autoEnable`, whether workkit sets itself up in every repo you work in (off when absent; no repo's own file can turn it on, [Opting a repo in](#opting-a-repo-in));
     - the bot identity's `identity.tokenUrl`, the token service's address, the hosted one when absent;
     - `findings.file`, whether an agent files its findings as issues instead of saying them in chat (off when absent; a repo's own `.workkit/settings.json` can override it);
     - `commit.attribution`, whether a commit may credit Claude (allowed when absent; `false` has `safety:commit-attribution` refuse a Claude author or committer identity and a Claude attribution line, [`hooks.md`](hooks.md) § `safety:commit-attribution`, and the release's thanks leave a Claude author out; a repo's own `.workkit/settings.json` can override it);
@@ -249,10 +255,10 @@ claude plugin install workkit@workkit
     - `batch`, the batch plan's caps: `maxBatches`, the most batches not complete a plan holds, and `maxSize`, the most issues one batch holds (10 and 40 when absent, [`project-state.md`](project-state.md) § The model; a repo's own `.workkit/settings.json` can override it).
     - It starts holding no setting: an absent key reads the kit's default from `defaults/settings.json`.
     - Setup asks the publish question once and never again.
-  - `.repos.json` is the engine's list of repos on this machine, plus the ones you declined.
+  - `.repos.json` is the engine's list of the repos on this machine that use workkit.
   - `.cache.json` is throwaway state, and `jobs/` is the daily job's state.
   - `scheduled/` holds, on Windows, the copy of the task file the installer registered, its "installed" mark ([`jobs/README.md`](../jobs/README.md#install)).
-  - `logs/` holds the last run of `workkit setup`, `update`, `doctor` and `publish`, one plain file each (`setup.log` and so on), ending `workkit <command>: exit <code>`; the terminal shows the same run in color. The token mint and the GitHub sign-in show on the terminal, or on an agent's call's own output, never in a log.
+  - `logs/` holds the last run of `workkit setup`, `update`, `doctor` and `publish`, one plain file each (`setup.log` and so on), ending `workkit <command>: exit <code>`; the terminal shows the same run in color. The daily cleanup's is `leftovers.log`. The token mint and the GitHub sign-in show on the terminal, or on an agent's call's own output, never in a log.
   - `morning.d/` is yours too: every executable `*.sh` in it is the 9am job's sixth step, run in name order ([`jobs/README.md`](../jobs/README.md#the-morning-on-this-machine)).
 - The full rules for this global layer: [`project-state.md`](project-state.md) § The global layer.
 
@@ -276,12 +282,23 @@ claude plugin install workkit@workkit
 
 ## Opting a repo in
 
-- Participation is deliberate. Nothing is written into a repo until someone says yes.
+- Participation is deliberate. Nothing is written into a repo until you say yes, for that repo or once for every repo you work in (`autoEnable`, below).
 - `workkit enable <repo>` writes that repo's committed `.workkit/settings.json` yes, `{ "enabled": true }`, then brings it to the standard.
   - That line is the only yes: a repo with no settings file, an empty one, or one with no `enabled` key is off.
   - A `true` in `~/.workkit/settings.json` turns no repo on.
-- `workkit decline <repo>` records your personal no in `~/.workkit/.repos.json`, outside the repo.
-- A repo that has answered neither hears one offer per session and is never written to.
+- `workkit decline <repo>` writes the no in the same file, `"enabled": false`. Commit it, and every clone keeps the no and is never asked again.
+- A repo that has answered neither hears one offer per session and is not written to, unless `autoEnable` is on (below).
+- **Every repo at once.** With `"autoEnable": true` in `~/.workkit/settings.json`, workkit sets itself up in every repo you work in, unless its settings say `"enabled": false`. It is off until you set it.
+  - It happens at the session start in the repo, or after the first call that makes it or works in it. You get one line on screen, and its files go in your next commit.
+  - Another person's repo is left alone and keeps the offer: one your `gh` login is no admin of, or a fork. Workkit still works there once you run `workkit enable` in it.
+    - With no answer from GitHub nothing is set up, and the next session asks again. A repo with no remote is never another person's.
+  - A plain folder works too: start Claude in it, and at the first file written there it becomes a git repo with workkit in it.
+    - Never your home folder, the root of a disk, your Desktop, Documents, Downloads or another of your home's own folders (OneDrive's too), a folder that already holds a repo, or a Mercurial, Subversion or Jujutsu copy. A folder inside your Desktop is fine.
+    - To keep a plain folder as it is, run `workkit decline` in it. `workkit enable` there takes the no back.
+  - These keep the offer too: an archived repo, a worktree, a submodule, a repo in a temp or hidden folder, and one that was set up before on another branch.
+  - It waits for the repo's first file, and while a git command, a merge, a rebase or a test run is going in the repo.
+  - To take one repo out, run `workkit decline`. Deleting the committed file alone leaves the repo with the offer.
+  - The whole rule: [`project-state.md`](project-state.md) § The model.
 - Every other setting has its default in the kit's `defaults/settings.json`.
   - Your `~/.workkit/settings.json` overrides a default for every repo on the machine.
   - A repo's own `.workkit/settings.json` overrides both, key by key ([`project-state.md`](project-state.md) § The model).

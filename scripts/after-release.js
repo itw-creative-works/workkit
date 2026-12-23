@@ -106,6 +106,8 @@ const main = () => {
     say(`${ROSTER_UNPARSED}, so no repo was healed`);
     return 1;
   }
+  // No person asked for these heals, so each writes to GitHub only where the heal's own rule lets it.
+  process.env.WORKKIT_AUTO_HEAL = '1';
   const counts = { current: 0, healed: 0, attention: 0 };
   for (const repo of roots) {
     if (!samePath(fs.realpathSync(repo), fs.realpathSync(self))) counts[healRepo(repo)] += 1;

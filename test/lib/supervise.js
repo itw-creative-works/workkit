@@ -8,7 +8,7 @@
  * attached to a run through attachRun, the end wait a case sets in process, and a
  * detached body in Node with a command that rides out signals.
  * Consumers: test/scripts/detach.test.js, runs.test.js, lock.test.js, script-shell-detached.test.js, prove.test.js, supervise.test.js,
- * watch.test.js, tree.test.js, logs-dir.test.js, attach-floor.test.js, workflow-standards/loud-failures.test.js, workkit-cli/setup.test.js and test/lib/supervise-world.js.
+ * watch.test.js, saved-runs.test.js, in-use.test.js, proof-dir.test.js, leftovers.test.js, tree.test.js, logs-dir.test.js, attach-floor.test.js, workflow-standards/loud-failures.test.js, workkit-cli/setup.test.js and test/lib/supervise-world.js.
  */
 
 const fs = require('fs');

@@ -1,4 +1,4 @@
-// Tests for standards.js: participation, the four states and where each lives.
+// Tests for standards.js: participation, the states and the file they live in.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
@@ -17,10 +17,8 @@ const {
 const { settingsAt } = require('../../../workflow/lib/settings');
 
 describe('standards.js: participation', () => {
-  // Four states, two files. A yes (or a deliberate project-level no) is the
-  // repo's committed settings.json; never-asked and declined are personal and
-  // live in the user file, so a teammate never reads one developer's hesitation
-  // as the project's decision.
+  // One file, the repo's own settings.json: a yes, a no, or no answer yet. What
+  // `--decline` writes there is ./own-repos.test.js's.
   const stateOf = (repo, opts) => runScript(repo, { ...opts, args: ['--state'] }).stdout.trim();
 
   // Nothing at all may land in a repo that has not said yes.
@@ -54,20 +52,6 @@ describe('standards.js: participation', () => {
     }
   });
 
-  test('a file with no enabled answer, declined on this machine: silent, untouched', () => {
-    const repo = makeRepo({ settings: '{}\n' });
-    const home = mkTmp('wf-std-');
-    fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
-      repos: { [gitPath(fs.realpathSync(repo))]: 'declined' },
-    }, null, 2));
-    assert.strictEqual(stateOf(repo, { workflowHome: home }), 'declined', 'state');
-    const { code, output: stdout } = runScript(repo, { workflowHome: home });
-    assert.strictEqual(code, 0, 'exit 0');
-    assert.strictEqual(stdout, '', `never asks, got: ${stdout}`);
-    assert.ok(!fs.existsSync(path.join(repo, '.github')), 'no issue templates written');
-    cleanup(repo); cleanup(home);
-  });
-
   test('enabled: false heals nothing and says nothing', () => {
     const repo = makeRepo({ settings: '{ "enabled": false }\n' });
     const { code, output: stdout } = runScript(repo);
@@ -91,18 +75,6 @@ describe('standards.js: participation', () => {
     assert.ok(stdout.includes('--decline'), 'and how to be left alone');
     assertUntouched(repo);
     cleanup(repo);
-  });
-
-  test('a declined repo is silent and stays untouched', () => {
-    const repo = makeRepo({ settings: null });
-    const home = mkTmp('wf-std-');
-    runScript(repo, { args: ['--decline'], workflowHome: home });
-    assert.strictEqual(stateOf(repo, { workflowHome: home }), 'declined', 'state');
-    const { code, output: stdout } = runScript(repo, { workflowHome: home });
-    assert.strictEqual(code, 0, 'exit 0');
-    assert.strictEqual(stdout, '', `never asks again, got: ${stdout}`);
-    assertUntouched(repo);
-    cleanup(repo); cleanup(home);
   });
 
   // The tower clone at <WORKKIT_USER_DIR>/tower is engine territory:
@@ -138,14 +110,12 @@ describe('standards.js: participation', () => {
   });
 
   test('--decline refuses on the tower clone', () => {
-    // Symmetric with --enable: a decline recorded against the clone's path
-    // would drop the home repo from the board's by-path discovery for good.
+    // Symmetric with --enable: the clone is the engine's, so no answer is written into it.
     const { home, tower } = makeHomeClone();
     const { code, output: stdout } = runScript(tower, { workflowHome: home, args: ['--decline'] });
     assert.notStrictEqual(code, 0, `the refusal is a failure, got exit ${code}`);
     assert.ok(stdout.includes('engine territory'), `says why, got: ${stdout}`);
-    assert.ok(!rosterOf(home)[gitPath(fs.realpathSync(tower))], 'no decline recorded');
-    assert.deepStrictEqual(rosterOf(home), {}, 'the roster is untouched');
+    assertUntouched(tower);
     cleanup(home);
   });
 
@@ -157,7 +127,7 @@ describe('standards.js: participation', () => {
     const home = path.join(mkTmp('wf-std-'), 'never-touched');
     runScript(repo, { args: ['--state'], workflowHome: home });
     const file = path.join(home, 'settings.json');
-    assert.ok(fs.existsSync(file), 'created without any decline');
+    assert.ok(fs.existsSync(file), 'created without any answer');
     assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).repos, undefined, 'the roster is not in the hand-edited file');
     const { site } = settingsAt(null, file);
     assert.strictEqual(site.repo, null, 'the home repo is unset');
@@ -200,42 +170,6 @@ describe('standards.js: participation', () => {
       const { output } = runScript(repo, { workflowHome: home });
       assert.doesNotMatch(output, warning, `${JSON.stringify(fine)}: no warning, got: ${output}`);
     }
-    cleanup(repo); cleanup(home);
-  });
-
-  test('--decline records the repo under repos in the machine\'s roster file', () => {
-    // The decline is the machine's record, not the owner's typing, so it lands
-    // in `.repos.json` beside the settings rather than in them.
-    const repo = makeRepo({ settings: null });
-    const home = mkTmp('wf-std-');
-    const { code, output: stdout } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    assert.strictEqual(code, 0, 'exit 0');
-    assert.ok(stdout.includes('recorded'), `reports the record, got: ${stdout}`);
-    const file = path.join(home, '.repos.json');
-    assert.ok(fs.existsSync(file), 'the roster file exists');
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const root = fs.realpathSync(repo);
-    assert.strictEqual(parsed.repos[gitPath(root)], 'declined', 'keyed by the absolute repo root');
-    const settings = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
-    assert.strictEqual(settings.repos, undefined, 'and nothing was written into the hand-edited file');
-    cleanup(repo); cleanup(home);
-  });
-
-  test('--decline writes only the repos key: every other key survives', () => {
-    const repo = makeRepo({ settings: null });
-    const home = mkTmp('wf-std-');
-    const seeded = {
-      editor: 'code',
-      nested: { keep: ['me', 1] },
-      repos: { '/some/other/repo': 'declined' },
-    };
-    fs.writeFileSync(path.join(home, '.repos.json'), `${JSON.stringify(seeded, null, 2)}\n`);
-    runScript(repo, { args: ['--decline'], workflowHome: home });
-    const parsed = JSON.parse(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'));
-    assert.strictEqual(parsed.editor, 'code', 'unrelated key survives with its value');
-    assert.deepStrictEqual(parsed.nested, { keep: ['me', 1] }, 'nested value survives');
-    assert.strictEqual(parsed.repos['/some/other/repo'], 'declined', 'other repo decisions survive');
-    assert.strictEqual(parsed.repos[gitPath(fs.realpathSync(repo))], 'declined', 'and the new one is added');
     cleanup(repo); cleanup(home);
   });
 

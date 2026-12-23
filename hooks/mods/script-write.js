@@ -1,9 +1,10 @@
 /**
  * hooks/mods/script-write.js: safety:script-write. The write hooks fire on the
  * Edit and Write tools alone, so after a Bash call this lists the files that
- * changed on disk during it (changedSince) and runs the five write checks an Edit
- * gets on each. A failed check is a notice naming the file and the check; the
- * file stays as written and nothing is refused (docs/hooks.md § safety:script-write).
+ * changed on disk during it (changedSince), less the generated ones
+ * (generatedOf), and runs the five write checks an Edit gets on each. A failed
+ * check is a notice naming the file and the check; the file stays as written
+ * and nothing is refused (docs/hooks.md § safety:script-write).
  * The five checks over one file (writeChecks) live here, and the Edit and
  * Write handler runs the same ones.
  */
@@ -11,8 +12,10 @@
 import { boardGuardGather, boardGuardRepo } from './board-guard.js';
 import { CAPTURE_PATH, changedSince, workkitTopSince } from './changed.js';
 import { changelogGuardVerdict, isChangelog, linterPath } from './changelog-guard.js';
+import { generatedOf } from './generated.js';
 import { triageGoing, triageMarkerAge } from './markers.js';
-import { repoPathOf } from './optin.js';
+import { dirOf, repoPathOf } from './optin.js';
+import { runText, started } from './runs.js';
 import { homeReminder, sessionGuardVerdict } from './session-guard.js';
 import { testBarContext } from './test-bar.js';
 import { isCodePath, isTestPath, testReminderContext } from './test-reminder.js';
@@ -28,17 +31,6 @@ const HOOK = {
 };
 /** The five write checks, as settings and the hooks log name them, in the order they run. */
 export const WRITE_CHECKS = Object.values(HOOK);
-
-/**
- * A path's folder; a drive root keeps its slash (`C:/`), so git never runs drive-relative.
- * @param {string} path the path, forward slashes
- * @returns {string}
- */
-export const dirOf = (path) => {
-  const cut = path.lastIndexOf('/');
-  if (cut <= 0) return '/';
-  return /^[A-Za-z]:$/.test(path.slice(0, cut)) ? path.slice(0, cut + 1) : path.slice(0, cut);
-};
 
 // Each check fails open on its own: the error goes to the debug log and the check says nothing.
 async function caught(io, hook, work) {
@@ -56,7 +48,7 @@ async function changelogCheck(io, env, file, text) {
   if (!(await io.exists(linter))) return null;
   const lint = await io.run(['node', linter, file, '--added-only'], { cwd: dirOf(file) });
   // No node to run the linter, or a run past its timeout: the check stands aside, out loud.
-  if (lint.isStarted !== false) return changelogGuardVerdict(file, lint);
+  if (started(lint)) return changelogGuardVerdict(file, lint);
   io.log?.(`docs/changelog-guard: the linter did not start (${lint.stderr.trim()}); the write is not judged`);
   return null;
 }
@@ -71,14 +63,16 @@ async function repoRel(io, cwd, file) {
   return rel && { root, rel };
 }
 
-// Asked once per file per session, through the session store where the io has one.
+// Asked once per file per session, through the session store where the io has
+// one. It reads no marks: vendor-guard denies a generated file's Edit or Write
+// before it lands, and scriptWriteGuard drops one a Bash call changed.
 async function testReminderCheck(io, where) {
   if (!where) return null;
   const { root, rel } = where;
   const seen = (await io.storeGet?.('test-reminder')) ?? [];
   if (!isCodePath(rel) || seen.includes(`${root}/${rel}`)) return null;
-  const listing = await io.run(['git', '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root });
-  const files = listing.exitCode === 0 ? listing.stdout.split('\n').filter(Boolean) : [];
+  const listing = await io.run(['git', '-c', 'core.quotePath=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root });
+  const files = listing.exitCode === 0 ? listing.stdout.split('\0').filter(Boolean) : [];
   const tests = {};
   await Promise.all(files.filter(isTestPath).map(async (path) => {
     tests[path] = (await io.read(`${root}/${path}`)) ?? '';
@@ -172,12 +166,25 @@ async function straysOf(facts, roots, since) {
   return found.flat();
 }
 
+// A root's changed files less the ones the generated check names, asked once
+// for them all; a read of the marks that fails leaves the defaults alone to
+// name them, with one debug line.
+async function handWritten(facts, root, rels) {
+  const { marked, unread } = await generatedOf(facts, root, rels);
+  if (unread) {
+    facts.debug?.(`safety:script-write: the generated marks in ${root} were not read (${runText(unread)}), so each file is checked as the kit's defaults alone say`);
+  }
+  const generated = new Set(marked.map(({ file }) => file));
+  return rels.filter((rel) => !generated.has(rel));
+}
+
 /**
  * The guard's run over the facts of a Bash call that already ran: every file
- * the call changed since `since` in each of `roots` (at most CHECK_LIMIT),
- * each run through the five write checks in order (writeChecks), and one note
- * for the stray entries changed at the top of a root's `.workkit/` (strayNote), naming the work folder the chat holds.
- * @param {{since: number|null, roots: string[], cwd: string, session: string|null, run: function, read: function, list: function, stat: function, now: function, env: object}} facts
+ * the call changed since `since` in each of `roots`, less the generated ones
+ * (generatedOf), at most CHECK_LIMIT, each run through the five write checks
+ * in order (writeChecks), and one note for the stray entries changed at the
+ * top of a root's `.workkit/` (strayNote), naming the work folder the chat holds.
+ * @param {{since: number|null, roots: string[], cwd: string, session: string|null, run: function, read: function, list: function, stat: function, now: function, env: object, debug?: function}} facts
  *   the call's start time, the opted-in repo roots it began and ended in (runChain cuts them), the chain's session id, and the reads
  * @returns {Promise<{context: string}|null>}
  */
@@ -187,11 +194,14 @@ export async function scriptWriteGuard(facts) {
   const lines = [];
   const changed = [];
   for (const root of roots) {
+    let rels;
     try {
-      changed.push(...(await changedSince(facts, root, since)).map((rel) => ({ root, rel })));
+      rels = await changedSince(facts, root, since);
     } catch (err) {
       lines.push(`script-write: the files changed during this Bash call could not be listed (${err.message}), so none in that repo was checked.`);
+      continue;
     }
+    changed.push(...(await handWritten(facts, root, rels)).map((rel) => ({ root, rel })));
   }
   const strays = await straysOf(facts, roots, since);
   if (strays.length > 0) lines.push(strayNote(strays, (await workFolderAt(facts, facts.env, facts.session)).folder));

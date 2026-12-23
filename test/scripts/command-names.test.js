@@ -10,7 +10,8 @@ const { mdSection } = require('../lib/md-section');
 
 const REPO = path.join(__dirname, '..', '..');
 const WORKFLOW_DIR = path.join(REPO, 'workflow');
-const { verbCommands, commandVerbs, stagesCall } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
+const { verbCommands, commandVerbs } = require(path.join(REPO, 'hooks', 'mods', 'commands.js'));
+const { stagesCall } = require(path.join(REPO, 'hooks', 'mods', 'stages.js'));
 const { HELP } = require(path.join(WORKFLOW_DIR, 'workkit', 'help.js'));
 
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');

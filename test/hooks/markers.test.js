@@ -2,17 +2,15 @@
 // journalsGrown, the pick of the journals a Bash call's Post hook reads, and journalLines, their lines read; the
 // call's record in the session's store over the real journal files (markCall, callSince and journalSize in
 // hooks/mods/guards.js); the marker paths and reviewFullMs, the full-panel time a review marker holds; the folders
-// Git Bash means by a path, the home variables only Git Bash can read, editPass (the one writer of a session's
-// pass), promptEdits (an owner prompt's), and sessionPath, the session's PATH with the git shim's folder first. The record kept through the hooks
+// Git Bash means by a path, the home variables only Git Bash can read, and sessionPath, the session's PATH with the
+// git shim's folder first. editPass, promptEdits and giveBackPass: ./owner-pass.test.js. The record kept through the hooks
 // module: test/mods/post-tool-use-bash.test.ts; the session's PATH set through it: test/mods/session-path.test.ts.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const {
-  mods, passFacts, said, PASS_HOME,
-} = require('../lib/mods-inputs');
+const { mods } = require('../lib/mods-inputs');
 const { OPT_IN_SHAPES, mkRepo } = require('../lib/git-repo');
 const { samePath } = require('../lib/platform');
 const { ioIn } = require('../../workflow/lib/io');
@@ -343,81 +341,6 @@ describe('markers: shellDirOf and tempDirOf, the folder Git Bash means by a path
   });
 });
 
-describe('markers: editPass, the one writer of a session\'s pass', () => {
-  // The ship pass of passFacts' session `sess-1`, named `sess_1` under its machine folder.
-  const SHIP = `${PASS_HOME}/markers/claude-ship-pass/sess_1`;
-  const edit = (pass, facts, fn) => markers().editPass(pass, facts, fn);
-
-  test('case 10: the edit goes to the facts\' editMarker once, with the session\'s ship pass path and the edit itself; an editMarker resolving true is { wrote: true, failed: null }', async () => {
-    const spent = passFacts({ text: 'commit' });
-    const fn = () => '';
-    assert.deepStrictEqual(await edit('ship', spent.facts, fn), { wrote: true, failed: null }, 'an edit that lands');
-    assert.deepStrictEqual(spent.edits.map((call) => [call.path, call.edit === fn]), [[SHIP, true]], 'one call, the ship pass and the edit given');
-  });
-
-  test('an editMarker resolving false, or no session id, is { wrote: false, failed: null }; no session id calls no editMarker', async () => {
-    const same = passFacts({ text: 'commit' });
-    assert.deepStrictEqual(await edit('ship', same.facts, (held) => held), { wrote: false, failed: null }, 'an edit that changes nothing');
-
-    const none = passFacts({ text: 'commit', sessionId: null });
-    assert.deepStrictEqual(await edit('ship', none.facts, () => ''), { wrote: false, failed: null }, 'no session id');
-    assert.deepStrictEqual(none.edits, [], 'editMarker never called');
-  });
-
-  // The findings pass of the same session, and an edit that spends one line of it.
-  const FINDINGS = `${PASS_HOME}/markers/claude-findings-pass/sess_1`;
-  const spendOne = (held) => held.split('\n').slice(1).join('\n');
-
-  test('case 3.4: the findings pass: an edit emptying a pass that held text is handed on as one answering null, any other answer as it is; { wrote: true, failed: null } when it lands', async () => {
-    const spent = passFacts({ text: 'file' });
-    assert.deepStrictEqual(await edit('findings', spent.facts, spendOne), { wrote: true, failed: null }, 'the spend that empties the pass');
-    assert.deepStrictEqual(spent.edits.map((call) => call.path), [FINDINGS], 'one call, the findings pass');
-    const handed = spent.edits[0].edit;
-    assert.strictEqual(handed('file'), null, 'emptied: no file');
-    assert.strictEqual(handed('file\nfile'), 'file', 'a line left');
-    assert.strictEqual(handed(''), '', 'an empty pass left empty: unchanged, never removed');
-  });
-
-  test('case 3.4: a spend over an empty findings pass changes nothing: { wrote: false, failed: null }', async () => {
-    const empty = passFacts({ text: '' });
-    assert.deepStrictEqual(await edit('findings', empty.facts, spendOne), { wrote: false, failed: null }, 'no grant to spend');
-  });
-
-  test('case 11: an editMarker that rejects resolves wrote false and a failed reason naming the pass\'s path', async () => {
-    const failed = passFacts({ text: 'commit', writeFails: true });
-    const got = await edit('ship', failed.facts, () => '');
-    assert.strictEqual(got?.wrote, false, `wrote is false, got: ${JSON.stringify(got)}`);
-    assert.strictEqual(typeof got?.failed, 'string', `a failed reason, got: ${JSON.stringify(got)}`);
-    assert.ok(got.failed.includes(SHIP), `the failed reason holds ${SHIP}, got: ${JSON.stringify(got)}`);
-  });
-});
-
-describe('markers: promptEdits, an owner prompt\'s edits', () => {
-  test('a no to every pass\'s words over passes that held lines: the findings pass answers null, no file; the ship pass \'\'; the repos pass keeps its unused grant', () => {
-    const noes = said({}, ['file', 'ship', 'commit', 'push']);
-    const edits = markers().promptEdits('sess-1', PASS_HOME, { ...noes, guessed: [] });
-    const held = { 'claude-findings-pass': 'file', 'claude-ship-pass': 'commit', 'claude-repos-pass': 'o/n' };
-    const answers = Object.fromEntries(edits.slice(1).map(({ path: at, edit }) => {
-      const kind = at.split('/').at(-2);
-      return [kind, edit(held[kind])];
-    }));
-    assert.deepStrictEqual(answers, { 'claude-findings-pass': null, 'claude-ship-pass': '', 'claude-repos-pass': 'o/n' }, 'each pass\'s answer');
-  });
-
-  // A grant note's read: one commit granted, its outcome grant.
-  const grantEdits = () => markers().promptEdits('sess-1', PASS_HOME, { ...said({ commit: 1 }), guessed: [], outcome: 'grant' });
-
-  test('a grant note\'s read gives the ship pass\'s edit alone: no stamp, no findings or repos pass', () => {
-    assert.deepStrictEqual(grantEdits().map(({ path: at }) => at.split('/').at(-2)), ['claude-ship-pass']);
-  });
-
-  test('a grant for commit leaves one commit line over a ship pass holding one, and adds one beside a pass holding none', () => {
-    const [{ edit }] = grantEdits();
-    const table = [['commit', 'commit'], ['', 'commit'], ['push', 'push\ncommit']];
-    for (const [held, wanted] of table) assert.strictEqual(edit(held), wanted, `over ${JSON.stringify(held)}`);
-  });
-});
-
 describe('markers: sessionPath, the session\'s PATH with the git shim\'s folder first', () => {
   const SHIM = '/kit/workflow/gitshim';
 
@@ -442,10 +365,13 @@ describe('markers: sessionPath, the session\'s PATH with the git shim\'s folder 
   });
 });
 
-// The $.workkit noun's methods (hooks/mods/noun.js), each the kit's own export over a plain-data argument;
-// the noun through the engine: test/mods/noun.test.ts.
+// The $.workkit noun's methods (hooks/mods/noun.js), each the kit's own export over a plain-data argument; the
+// rows of ownerOrigin, ownerPrompt and unwrapped: test/hooks/checkpoint.test.js; of generatedReads and generated:
+// test/hooks/generated.test.js; of testName, testPath and codeFamily: test/hooks/test-reminder.test.js; the noun
+// through the engine: test/mods/noun.test.ts.
 describe('markers: the $.workkit noun, each method the export it calls', () => {
   const noun = () => mods('noun').workkit;
+  const { runResult } = require('../lib/mods-inputs');
   const WIN_TEMP = { TMP: 'C:\\Users\\x\\AppData\\Local\\Temp', TEMP: 'C:\\Users\\x\\AppData\\Local\\Temp', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' };
   const TESTER = { HOME: '/home/tester' };
   // A fork clone whose upstream is on a GHE host and origin on github.com.
@@ -481,12 +407,57 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     pass: [
       ['passPath', { pass: 'ship', sessionId: 'sess-wire', env: TESTER, platform: 'linux' }, '/home/tester/.workkit/markers/claude-ship-pass/sess_wire'],
     ],
-    planAndPrefix: [
+    plan: [
       ['planPath', { folder: '/r/.workkit/state/harness' }, '/r/.workkit/state/harness/batch.json'],
-      ['shippedPrefix', undefined, 'shipped '],
+    ],
+    // `held`: the session's ship pass text, null for none; `words`: one command's words.
+    orderCovers: [
+      ['orderCovers', { held: 'commit', words: ['git', 'commit', '-m', 'x'] }, true],
+      ['orderCovers', { held: 'commit', words: ['git', 'push'] }, false],
+      ['orderCovers', { held: 'push', words: ['git', 'push'] }, true],
+      ['orderCovers', { held: 'ship', words: ['workkit', 'ship'] }, true],
+      ['orderCovers', { held: 'ship', words: ['workkit', 'ship', 'deploy'] }, true],
+      ['orderCovers', { held: 'deploy', words: ['workkit', 'ship', 'deploy'] }, true],
+      ['orderCovers', { held: 'agent:ok /w/app', words: ['workkit', 'ship', 'publish'] }, true],
+      ['orderCovers', { held: 'agent:ok /w/app', words: ['workkit', 'ship', 'deploy'] }, false],
+      ['orderCovers', { held: 'ship\ncommit\npush', words: ['git', 'add', '.'] }, false],
+      ['orderCovers', { held: 'used push /w/app a1b2c3\nused deploy 4242\nkept deploy 4343', words: ['git', 'push'] }, false],
+      ['orderCovers', { held: null, words: ['git', 'push'] }, false],
+    ],
+    // `run`: a run's result as the engine's run answers it, `isStarted: false` for one that did not start.
+    runs: [
+      ['runFailed', { run: { exitCode: 0, stdout: 'x', stderr: '' } }, false],
+      ['runFailed', { run: { exitCode: 128, stdout: '', stderr: 'fatal: bad\n' } }, true],
+      ['runFailed', { run: { exitCode: 0, stdout: '', isStdoutTruncated: true } }, true],
+      ['runFailed', { run: { isStarted: false, stderr: 'spawn git ENOENT' } }, true],
+      ['runSaid', { argv: ['git', 'check-attr'], run: { exitCode: 128, stdout: '', stderr: 'fatal: bad\n' } }, 'git check-attr: 128, fatal: bad'],
+      ['runSaid', { argv: ['git', 'check-attr'], run: { isStarted: false, stderr: 'spawn git ENOENT' } }, 'git check-attr: did not start, spawn git ENOENT'],
+      // A cut read as the kit reads one (runRead): a failed run, exit 1, its line naming the cut, never `<argv>: 0`.
+      ['runRead', { argv: ['git', 'check-attr'], run: { exitCode: 0, stdout: 'x', stderr: '' } }, { exitCode: 0, stdout: 'x', stderr: '' }],
+      ['runRead', { argv: ['git', 'check-attr'], run: { exitCode: 0, stdout: 'x', stderr: 'w', isStderrTruncated: true } }, { exitCode: 0, stdout: 'x', stderr: 'w', isStderrTruncated: true }],
+      ['runRead', { argv: ['git', 'check-attr'], run: { exitCode: 0, stdout: 'part', stderr: '', isStdoutTruncated: true } },
+        { exitCode: 1, stdout: '', stderr: 'git: its output passed the limit a run keeps', isStarted: true }],
+      ['runRead', { argv: ['git', 'check-attr'], run: { isStarted: false, stderr: 'spawn git ENOENT' } }, { isStarted: false, stderr: 'spawn git ENOENT' }],
     ],
     sessionFile: [
       ['sessionFile', { folder: '/r/.workkit/state/harness' }, '/r/.workkit/state/harness/session.md'],
+    ],
+    // A written path's place in steps: the read and the folders to stat, the folder it runs in by their kinds, then the
+    // answer over the run there; and a run that threw, as the kit reads one.
+    place: [
+      ['placeReads', { file: '/w/app/new/a.js' }, { argv: ['git', 'rev-parse', '--show-toplevel', '--show-prefix'], stats: ['/w/app/new', '/w/app', '/w', '/'] }],
+      ['placeAt', { file: '/w/app/new/a.js', kinds: { '/w/app/new': null, '/w/app': 'dir', '/w': 'dir', '/': 'dir' } }, '/w/app'],
+      ['runThrown', { message: 'spawn git ENOENT' }, { exitCode: 1, stdout: '', stderr: 'spawn git ENOENT', isStarted: false }],
+      ['place', { file: '/w/app/new/a.js', at: '/w/app', run: { exitCode: 0, stdout: '/w\napp/\n', stderr: '' } }, { at: '/w/app', root: '/w', rel: 'app/new/a.js' }],
+      ['place', { file: '/x/a.js', at: '/x', run: { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } }, { at: '/x', root: null, rel: null }],
+    ],
+    // `path`: from the repo root, so an `_attic/` folder above the repo does not count.
+    parked: [
+      ['parked', { path: '_attic/x.js' }, true],
+      ['parked', { path: 'src/_attic/old/y.py' }, true],
+      ['parked', { path: 'src/my_attic/y.py' }, false],
+      ['parked', { path: '_attic' }, false],
+      ['parked', { path: 'src/app.js' }, false],
     ],
     ghRepo: [
       ['ghRepo', { named: 'A/B', remotes: null, hostsText: null, env: {} }, 'A/B'],
@@ -533,6 +504,18 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
     ],
   };
 
+  // Rows held to their export alone, its answers proved in its own suite: writesOf's (test/hooks/writes.test.js),
+  // and buildingRead's and buildingIssues' over the stage they name (test/hooks/gh.test.js).
+  const SAME = [
+    ...[['workkit', 'issue', 'create', 'me/app'], ['gh', 'issue', 'edit', '5', '--add-label', 'status:building'], ['workkit', 'batch', 'go', '2'], ['gh', 'issue', 'list'],
+      ['bash', '-c', 'git commit -m x; git push']]
+      .map((words) => ['writesOf', { words }]),
+    ['buildingRead', {}],
+    ['buildingRead', { repo: 'acme/widgets' }],
+    ['buildingIssues', { text: JSON.stringify([{ number: 5, labels: [{ name: 'status:building' }], body: 'b5' }, { number: 6, labels: [{ name: 'status:qa' }], body: 'b6' }]) }],
+    ['buildingIssues', { text: 'gh: not json' }],
+  ];
+
   const answers = async (rows) => {
     for (const [method, arg, want] of rows) {
       assert.deepStrictEqual(await noun()[method](arg), want, `${method}(${JSON.stringify(arg)})`);
@@ -551,7 +534,32 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
 
   test('passPath for the ship pass is its kind\'s folder under the machine folder plus the session key', () => answers(ROWS.pass));
 
-  test('planPath is the work folder\'s batch plan; shippedPrefix is the ship pass\'s shipped prefix', () => answers(ROWS.planAndPrefix));
+  test('planPath is the work folder\'s batch plan', () => answers(ROWS.plan));
+
+  test('placeReads is the place\'s git read and the folders to stat, nearest first; placeAt the nearest there by their kinds; place reads its run into the root and the path from it, null in no repo; runThrown is a run that threw', () => answers(ROWS.place));
+
+  test('parked is whether a path sits under an _attic/ folder, judged on the path as given', () => answers(ROWS.parked));
+
+  test('orderCovers is whether an order the ship pass holds covers a command\'s write: its own act alone, a write no act names and a record covered by none', () => answers(ROWS.orderCovers));
+
+  test('runFailed is whether a run failed as the kit reads one (not started, past 0, stdout cut); runSaid names it with its stderr; runRead reads a cut stdout as exit 1 naming the cut', () => answers(ROWS.runs));
+
+  test('a cut read through runRead is named as it is: exit 1 and the cut, never exit 0', async () => {
+    const run = await noun().runRead({ argv: ['git', 'check-attr'], run: { exitCode: 0, stdout: 'part', isStdoutTruncated: true } });
+    assert.strictEqual(await noun().runSaid({ argv: ['git', 'check-attr'], run }), 'git check-attr: 1, git: its output passed the limit a run keeps');
+  });
+
+  test('case 48: buildingRead is the full-suite hold\'s read of the open status:building issues with body added to its fields, a repo named or none', async () => {
+    for (const asked of [{}, { repo: 'acme/widgets' }]) {
+      let held = null;
+      await mods('gh').buildingList(async (argv) => {
+        held = [...argv];
+        return runResult({ stdout: '[]\n' });
+      }, asked);
+      const want = held.map((part, at) => (held[at - 1] === '--json' ? 'number,labels,body' : part));
+      assert.deepStrictEqual(await noun().buildingRead(asked), want, `buildingRead(${JSON.stringify(asked)})`);
+    }
+  });
 
   test('sessionFile is the work folder\'s session.md', () => answers(ROWS.sessionFile));
 
@@ -576,7 +584,6 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       workMarkerPath: ({ sessionId, env, platform }) => markers().workMarkerPath(sessionId, machineDir(env, platform)),
       workFolderOf: ({ text }) => mods('work').workFolderOf(text),
       planPath: ({ folder }) => mods('batch').planPath(folder),
-      shippedPrefix: () => mods('owner-pass').SHIPPED,
       sessionFile: ({ folder }) => mods('work').sessionFileOf(folder),
       ghRepo: ({ named, remotes, hostsText, env }) => (named
         ? mods('slug').slugFromGhRepo(named)
@@ -585,13 +592,29 @@ describe('markers: the $.workkit noun, each method the export it calls', () => {
       stagesCall: ({ argv }) => mods('stages').stagesCall(argv),
       commandsIn: ({ text }) => mods('shell').commandsIn(text),
       gone: ({ message }) => mods('text').goneError(message),
+      orderCovers: ({ held, words }) => mods('owner-pass').orderCovers(held, words),
+      runRead: ({ argv, run }) => mods('runs').runRead(argv, run),
+      runFailed: ({ run }) => mods('runs').failed(run),
+      runSaid: ({ argv, run }) => mods('runs').runSaid({ argv, run }),
+      placeReads: ({ file }) => mods('optin').filePlaceReads({ file }),
+      placeAt: ({ file, kinds }) => mods('optin').filePlaceAt({ file, kinds }),
+      runThrown: ({ message }) => mods('runs').thrownRun(message),
+      place: ({ file, at, run }) => mods('optin').filePlaceFrom({ file, at, run }),
+      parked: ({ path }) => mods('test-reminder').isParked(path),
+      writesOf: ({ words }) => mods('writes').writesOf(words),
+      buildingRead: ({ repo }) => mods('gh').stageListArgv('status:building', { repo, fields: 'number,labels,body' }),
+      buildingIssues: ({ text }) => mods('proof').stageIssues(text, 'status:building'),
     };
-    for (const [method, arg] of Object.values(ROWS).flat()) {
+    for (const [method, arg] of [...Object.values(ROWS).flat(), ...SAME]) {
       assert.deepStrictEqual(await noun()[method](arg), await exportOf[method](arg), `${method}(${JSON.stringify(arg)})`);
     }
   });
 
-  test('the noun holds these thirteen methods and no other', () => {
-    assert.deepStrictEqual(Object.keys(noun()).sort(), ['commandsIn', 'ghHostsPath', 'ghRepo', 'gone', 'passPath', 'planPath', 'sessionFile', 'sessionKey', 'shippedPrefix', 'stagesCall', 'tempDir', 'workFolderOf', 'workMarkerPath']);
+  test('the noun holds these thirty-two methods and no other', () => {
+    assert.deepStrictEqual(Object.keys(noun()).sort(), [
+      'buildingIssues', 'buildingRead', 'codeFamily', 'commandsIn', 'generated', 'generatedReads', 'ghHostsPath', 'ghRepo', 'gone', 'orderCovers', 'ownerOrigin', 'ownerPrompt',
+      'parked', 'passPath', 'place', 'placeAt', 'placeReads', 'planPath', 'runFailed', 'runRead', 'runSaid', 'runThrown', 'sessionFile', 'sessionKey', 'stagesCall', 'tempDir',
+      'testName', 'testPath', 'unwrapped', 'workFolderOf', 'workMarkerPath', 'writesOf',
+    ]);
   });
 });

@@ -109,15 +109,16 @@ const boundedRead = (cwd) => async ([gh, ...args]) => {
 };
 
 /**
- * Many issues of the folder's repo (readIssues through boundedRead): each issue's asked fields, or
+ * Many issues of one repo (readIssues through boundedRead): each issue's asked fields, or
  * readIssues' `error`, its cause, beside its number.
  * @param {Array<string|number>} numbers the issues
  * @param {string} fields the ISSUE_READ_FIELDS asked, comma-joined
  * @param {string} cwd
+ * @param {string} [repo] the repo they are in, owner/name; the folder's own when empty
  * @returns {Promise<object[]>} in the numbers' order, `{ number, <field>: value }` or `{ number, error }`
  */
-const ghIssues = async (numbers, fields, cwd) => (await readIssues(boundedRead(cwd), numbers.map((number) => ({ repo: '', number })), fields))
-  .map(({ repo, ...answer }) => answer);
+const ghIssues = async (numbers, fields, cwd, repo = '') => (await readIssues(boundedRead(cwd), numbers.map((number) => ({ repo, number })), fields))
+  .map(({ repo: _, ...answer }) => answer);
 
 /**
  * The line naming an issue ghIssues could not read, as ghWrite names a failed call.

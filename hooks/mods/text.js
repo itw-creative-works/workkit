@@ -13,12 +13,59 @@
 export const chomp = (text) => String(text ?? '').replace(/\n+$/, '');
 
 /**
+ * A path's text with each `\` made `/`, so one rule reads either spelling; null or undefined reads as ''.
+ * @param {*} path the path
+ * @returns {string}
+ */
+export const slashed = (path) => String(path ?? '').replace(/\\/g, '/');
+
+/**
  * A text with ASCII letters lowered and every other character kept, as
  * `LC_ALL=C tr` folds it.
  * @param {string} text the text
  * @returns {string}
  */
 export const lowered = (text) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/**
+ * A text with every regex metacharacter escaped, for a literal inside a built RegExp: the kit's one escape.
+ * @param {string} text the text
+ * @returns {string} a regex source that matches the text alone
+ */
+export const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * An alternation of words, the longest first so a longer word wins where it holds a shorter one, each space as `\s+`:
+ * the kit's one word list in a built RegExp.
+ * @param {string[]} words the words, each a regex source
+ * @returns {string} a regex source, ungrouped
+ */
+export const anyOf = (words) => [...words].sort((a, b) => b.length - a.length).join('|').replaceAll(' ', String.raw`\s+`);
+
+// What stands beside no whole word: a letter, a digit, `-` or `/`.
+const WORD_EDGE = '[a-z0-9/-]';
+
+/** wholeWord's right half alone, for a pattern whose left edge is its own (a repo slug's, which no `.` or `_` opens). */
+export const WORD_END = `(?!${WORD_EDGE})`;
+
+/**
+ * A regex source matched whole: no letter, digit, `-` or `/` on either side, so `pre-push` holds no whole `push`,
+ * nor `commit/ship` or `shipped` a whole `ship`. The kit's one word boundary over lowered text.
+ * @param {string} source the regex source
+ * @returns {string} a regex source
+ */
+export const wholeWord = (source) => `(?<!${WORD_EDGE})(?:${source})${WORD_END}`;
+
+/**
+ * Words as one list a person reads: `a`, `a and b`, `a, b and c`, or with `last` `or`, `a, b or c`. The kit's one spoken list.
+ * @param {string[]} words the words
+ * @param {string} [last] the word before the last one
+ * @returns {string} '' for no words
+ */
+export function andList(words, last = 'and') {
+  if (words.length < 2) return words.join('');
+  return `${words.slice(0, -1).join(', ')} ${last} ${words.at(-1)}`;
+}
 
 /**
  * A failed program's cause: the first line of its stderr, trimmed, or

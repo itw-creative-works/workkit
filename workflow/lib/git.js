@@ -137,21 +137,28 @@ const originHead = (root) => {
   return origin || null;
 };
 
+// A line jq printed for a boolean: true, false, or null for any other text.
+const flagOf = (line) => (['true', 'false'].includes(line) ? line === 'true' : null);
+
 /**
- * The repo at `root` as GitHub names it, the one read the checks caller and branch protection share:
- * one `gh api repos/{owner}/{repo}` when `ask` holds. `name` its full name, '' when GitHub did not
- * answer or was not asked; `branch` its default branch, else origin/HEAD's, else null: neither is a
- * failure, never a guess.
+ * The repo gh picks at `root`, the one its label and issue calls there write to, as GitHub tells it: one
+ * `gh api repos/{owner}/{repo}` when `ask` holds, the read the checks caller, branch protection and a hook's
+ * heal share. `name` is its full name, '' when GitHub did not answer or was not asked; `branch` its default
+ * branch, else origin/HEAD's, else null: neither is a failure, never a guess.
  * @param {string} root
  * @param {boolean} [ask] whether to ask GitHub; false reads origin/HEAD alone
- * @returns {{name: string, branch: string|null}}
+ * @param {number} [bound] the most ms the read may take; none by default
+ * @returns {{name: string, branch: string|null, isAdmin: boolean|null, isArchived: boolean|null, isFork: boolean|null, said: object|null}}
+ *   the signed-in account's admin right, the archive mark and the fork mark, null when not told; `said` gh's run, null when not asked
  */
-const githubRepo = (root, ask = true) => {
-  const gh = ask ? spawnSync('gh', ['api', 'repos/{owner}/{repo}', '--jq', '.full_name, .default_branch'], {
-    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+const githubRepo = (root, ask = true, bound = undefined) => {
+  const said = ask ? spawnSync('gh', ['api', 'repos/{owner}/{repo}', '--jq', '.full_name, .default_branch, .permissions.admin, .archived, .fork'], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: bound,
   }) : null;
-  const [name = '', branch = ''] = gh?.status === 0 ? gh.stdout.trim().split('\n') : [];
-  return { name, branch: branch || originHead(root) };
+  const [name = '', branch = '', admin, archived, fork] = said?.status === 0 ? said.stdout.trim().split('\n') : [];
+  return {
+    name, branch: branch || originHead(root), isAdmin: flagOf(admin), isArchived: flagOf(archived), isFork: flagOf(fork), said,
+  };
 };
 
 /**

@@ -14,7 +14,7 @@ const { homeEnv, spawnSync } = require('../lib/platform');
 const { mods } = require('../lib/mods-inputs');
 const { ioIn } = require('../../workflow/lib/io');
 const { OPT_IN_SHAPES } = require('../lib/git-repo');
-const { commandVerbs } = require('../../workflow/workkit/command-list');
+const { commandVerbs } = require('../../hooks/mods/commands.js');
 const { logName } = require('../../workflow/lib/command-log');
 const { RUNS } = require('../../workflow/lib/run-paths');
 

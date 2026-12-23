@@ -4,8 +4,8 @@
 # checkout, switch, restore, stash, clean or reset runs the real git at once; one
 # of those, in a Claude session, in a repo holding .workkit/settings.json, is
 # handed to judge.js tree-guard under the first node on PATH, which decides
-# whether the session is judged and rules over git's real arguments. No library
-# is loaded.
+# whether the session is judged and rules over git's real arguments. Only such
+# a call loads a file: git's hooks' body, for the session rule's bash half.
 
 set -uo pipefail
 
@@ -143,13 +143,6 @@ if [[ -n "$VERB" ]] && ! in_list "$VERB" "${JUDGED[@]}" && ! in_list "$VERB" "${
 fi
 [[ "$NAMES_JUDGED" -eq 1 ]] || exec "$GIT" "$@"
 
-# The cheap filter: outside a Claude session, under WORKKIT_HOOKS_OFF=1, or in a repo
-# with no settings file, nothing is judged; the judge applies the session rule
-# to the rest.
-[[ "${CLAUDECODE:-}" == 1 && "${WORKKIT_HOOKS_OFF:-}" != 1 ]] || exec "$GIT" "$@"
-ROOT="$("$GIT" ${GLOBALS[@]+"${GLOBALS[@]}"} ${OPTS[@]+"${OPTS[@]}"} rev-parse --show-toplevel 2>/dev/null)" || exec "$GIT" "$@"
-[[ -e "$ROOT/.workkit/settings.json" ]] || exec "$GIT" "$@"
-
 # real_path <path>: <path> with every link in its chain walked; macOS has no
 # `readlink -f`, so each hop is read and joined by hand.
 real_path() {
@@ -166,6 +159,13 @@ real_path() {
 
 SHIM="$(real_path "${BASH_SOURCE[0]}")"
 KIT_DIR="$(cd "${SHIM%/*}/../.." && pwd -P)"
+
+# The cheap filter, the session rule's bash half from git's hooks' body (wk_session_judges):
+# outside a Claude session, under WORKKIT_HOOKS_OFF=1, or in a repo with no settings file,
+# nothing is judged; the judge applies the session rule to the rest.
+# shellcheck source=../githooks/hook.sh
+. "$KIT_DIR/workflow/githooks/hook.sh"
+wk_session_judges "$GIT" ${GLOBALS[@]+"${GLOBALS[@]}"} ${OPTS[@]+"${OPTS[@]}"} || exec "$GIT" "$@"
 
 if ! command -v node >/dev/null 2>&1; then
   printf 'git: the workkit check cannot run: no node on PATH\n' >&2

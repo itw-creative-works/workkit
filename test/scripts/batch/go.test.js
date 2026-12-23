@@ -3,12 +3,15 @@
 // number the session's list lacks writes nothing; a named waiting batch holding an issue at
 // status:inbox, or one GitHub could not read, is refused alone, exit 1, while the
 // other named batches start; a started batch goes ahead of every waiting one. What a number
-// means once the plan has changed: ./list.test.js. Each case runs the verb whole against the fake GitHub in ./helpers.js.
+// means once the plan has changed: ./list.test.js. A started batch uses up the owner's yes held for it in the
+// session's marks pass. Each case runs the verb whole against the fake GitHub in ./helpers.js.
 
+const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const {
-  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, idsOn, said, saysInOrder, outLines, UNREAD, APP,
+  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, idsOn, said, saysInOrder, outLines, UNREAD, APP, SESSION,
 } = require('./helpers');
 
 const notStarted = (name) => `${name} was not started: a go starts only batches whose every issue is specced`;
@@ -109,6 +112,45 @@ describe('workkit batch go', () => {
     assert.strictEqual(res.code, 2, `exit 2 (${said(res)})`);
     assert.ok(res.err.includes('batch: usage: workkit batch go <n>...'), said(res));
     assert.strictEqual(world.planText(), before, 'the plan file as it was');
+  });
+});
+
+describe('workkit batch go: the owner\'s yes held as a mark', () => {
+  /** Batches a building and b, c waiting, shown to SESSION, whose marks pass holds `marks` of their ids; `left()` the lines after a run. */
+  const marked = (marks, labels = { 2: 'status:specced', 3: 'status:specced' }) => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(1, ['status:building']), ghIssue(2, [labels[2]]), ghIssue(3, [labels[3]])] },
+      plans: { app: { batches: [batchOf('a', 'building', issue(1)), batchOf('b', 'waiting', issue(2)), batchOf('c', 'waiting', issue(3))] } },
+    });
+    world.show({ session: SESSION });
+    const ids = world.ids();
+    const file = path.join(world.workflowHome, 'markers', 'claude-marks-pass', SESSION);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, marks(ids).join('\n'));
+    return { world, ids, left: () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []) };
+  };
+  const asked = (id) => `ask new 8.1 go ${id} 1 Go on this batch?`;
+
+  test('case 54: go 2 uses up the go on batch 2 and clears its ask, batch 3\'s kept', () => {
+    const { world, ids, left } = marked(([, b, c]) => [`go ${b}`, asked(b), `go ${c}`, 'pass acme/app#9']);
+    const res = world.run(['go', '2'], { session: SESSION });
+    assert.strictEqual(res.code, 0, `go exits 0 (${said(res)})`);
+    assert.deepStrictEqual(left(), [`go ${ids[2]}`, 'pass acme/app#9']);
+  });
+
+  test('the go of a batch the plan no longer has is dropped with it', () => {
+    const { world, ids, left } = marked(([, b, c]) => [`go ${b}`, `go ${c}`]);
+    world.closeIssue(2);
+    const res = world.run(['go', '3'], { session: SESSION });
+    assert.strictEqual(res.code, 0, `go exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.ids(), [ids[0], ids[2]], 'batch b gone from the plan');
+    assert.deepStrictEqual(left(), []);
+  });
+
+  test('a go that starts nothing, its batch not specced, keeps the mark', () => {
+    const { world, ids, left } = marked(([, b]) => [`go ${b}`], { 2: 'status:inbox', 3: 'status:specced' });
+    assert.strictEqual(world.run(['go', '2'], { session: SESSION }).code, 1, 'the go is refused');
+    assert.deepStrictEqual(left(), [`go ${ids[1]}`]);
   });
 });
 

@@ -8,7 +8,7 @@ const { describe, test } = require('../../lib/harness');
 const {
   mkWorkWorld, planOf, ghIssue, said, endedRun, APP,
 } = require('./helpers');
-const { planLine } = require('../batch/helpers');
+const { planLine, joinCalls } = require('../batch/helpers');
 
 const A = 'sessA';
 const B = 'sessB';
@@ -133,5 +133,15 @@ describe('workkit batch: a run by hand', () => {
     w.mark(A, 'harness', true);
     const inChat = w.batch(['show', '--work', 'docs'], { session: A });
     assert.notStrictEqual(inChat.code, 0, `--work inside a chat is refused (${said(inChat)})`);
+  });
+
+  test('two work folders, a waiting batch in each: the call add app#20 --work docs prints, run as printed, puts app#20 in docs\'s plan, and harness\'s is as it was', () => {
+    const w = mkWorkWorld({ issues: SPECCED(12, 13, 20), folders: { harness: { plan: planOf('the harness hooks work', 'waiting', 12) }, docs: { plan: planOf('the docs pass work', 'waiting', 13) } } });
+    const listed = w.batch(['add', '20', '--work', 'docs', ...naming]);
+    const [call] = joinCalls(listed);
+    assert.ok(call, `a call is printed (${said(listed)})`);
+    const res = w.batch(call);
+    assert.strictEqual(res.code, 0, `${call.join(' ')} exits 0 (${said(res)})`);
+    assert.deepStrictEqual([numbersIn(w, 'docs'), numbersIn(w, 'harness')], [[13, 20], [12]]);
   });
 });

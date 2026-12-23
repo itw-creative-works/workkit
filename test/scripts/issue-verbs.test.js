@@ -1,9 +1,8 @@
 // Tests for the `workkit issue` verbs (workflow/issue/comment.js, create.js,
-// edit.js, close.js, transfer.js, ask.js), each run whole through workflow/workkit.js from a scratch
+// edit.js, close.js, transfer.js), each run whole through workflow/workkit.js from a scratch
 // repo, a recording `gh` stand-in first on PATH: the one gh call each verb makes
 // from its fixed arguments, its body or closing comment carried from stdin byte
-// for byte, its own lines, every refusal made before any gh call, and the ask's
-// line in the session's repos pass, which makes no gh call; and a create refused while its chat holds no work folder.
+// for byte, its own lines, every refusal made before any gh call, and a create refused while its chat holds no work folder.
 
 const fs = require('fs');
 const path = require('path');
@@ -34,11 +33,9 @@ const USAGE = {
   edit: 'usage: workkit issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body], the body on stdin with --body',
   close: 'usage: workkit issue close <owner/name> <N> [--reason "not planned"|duplicate] [--duplicate-of <M>], the closing comment on stdin',
   transfer: 'usage: workkit issue transfer <owner/name> <N> <owner/name>',
-  ask: 'usage: workkit issue ask <owner/name> <what you want to do there>',
 };
 const UNDONE = {
   comment: 'nothing was posted', create: 'no issue was filed', edit: 'no issue was edited', close: 'no issue was closed', transfer: 'no issue was moved',
-  ask: 'no ask was recorded',
 };
 // One well-formed call of each verb on <slug>, past every argument check.
 const CALL = {
@@ -47,7 +44,6 @@ const CALL = {
   edit: (slug) => ['edit', slug, '7', '--add-label', 'status:qa'],
   close: (slug) => ['close', slug, '7'],
   transfer: (slug) => ['transfer', slug, '7', 'acme/web'],
-  ask: (slug) => ['ask', slug, 'comment', 'the', 'ruling', 'on', '#7'],
 };
 
 // `here` (origin acme/here) the opted-in caller, `app` (origin acme/app) and `web` (acme/web) opted-in roster repos,
@@ -266,9 +262,9 @@ describe('workkit issue: the gh call', () => {
 });
 
 describe('workkit issue: the refusals, each before any gh call', () => {
-  test('case 14: each verb but ask on a repo out of reach, and a transfer to one, is its out-of-reach line, exit 1', () => {
+  test('case 14: each verb on a repo out of reach, and a transfer to one, is its out-of-reach line, exit 1', () => {
     const world = mkWorld();
-    const runs = [...Object.entries(CALL).filter(([name]) => name !== 'ask').map(([name, call]) => [name, call('other/repo')]), ['transfer', ['transfer', 'acme/app', '7', 'other/repo']]];
+    const runs = [...Object.entries(CALL).map(([name, call]) => [name, call('other/repo')]), ['transfer', ['transfer', 'acme/app', '7', 'other/repo']]];
     for (const [name, args] of runs) {
       const res = world.verb(args, { input: BODY });
       assert.strictEqual(res.code, 1, `[${args.join(' ')}]: ${said(res)}`);
@@ -314,8 +310,6 @@ describe('workkit issue: the refusals, each before any gh call', () => {
       ['transfer', ['transfer', 'acme/app', '7']],
       ['transfer', ['transfer', 'acme/app', '7', 'acme']],
       ['transfer', ['transfer', 'acme/app', '7', '8', 'acme/web']],
-      ['ask', ['ask', 'acme/app']],
-      ['ask', ['ask', 'acme', 'comment']],
     ];
     for (const [name, args] of misuses) {
       const res = world.verb(args, { input: BODY });
@@ -358,58 +352,6 @@ describe('workkit issue: the refusals, each before any gh call', () => {
     assert.strictEqual(res.status, 2, `exit 2, the terminal showed: ${res.stdout}`);
     assert.ok(res.stdout.includes('issue-comment: the body goes on stdin, as a quoted here-doc; nothing was posted'), `the stdin line, got: ${res.stdout}`);
     noCall(world, 'the comment at a terminal');
-  });
-});
-
-describe('workkit issue ask: the agent\'s ask for the owner\'s permission', () => {
-  const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-a.1' };
-  /** The session's repos pass in the world, null when absent. */
-  const reposPass = (world) => {
-    const file = path.join(world.roots.here, '..', 'home', '.workkit', 'markers', 'claude-repos-pass', 'sess_a_1');
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-  };
-
-  test('ask records its line in the session\'s repos pass, says to ask the owner in chat, reads no stdin and calls no gh, exit 0', () => {
-    const world = mkWorld();
-    const res = world.verb(['ask', 'acme/app', 'file', 'the', 'ruling', 'as', 'an', 'issue'], { more: SESSION });
-    assert.strictEqual(res.code, 0, said(res));
-    assert.strictEqual(reposPass(world), 'ask acme/app file the ruling as an issue', 'the ask line');
-    assert.strictEqual(lastLine(res.err), 'issue-ask: asked to make a new issue or pull request on acme/app: file the ruling as an issue. Now ask the owner in chat; one ask opens one new issue or pull request, and this one waits until he answers it', 'the last line');
-    noCall(world, 'the ask');
-  });
-
-  test('ask on a repo out of reach is recorded as one on a roster repo is, with a roster that does not parse too, exit 0', () => {
-    for (const roster of [null, '{ "repos": ']) {
-      const world = mkWorld({ roster });
-      const res = world.verb(['ask', 'other/repo', 'open', 'a', 'pull', 'request'], { more: SESSION });
-      assert.strictEqual(res.code, 0, `roster ${roster}: ${said(res)}`);
-      assert.strictEqual(reposPass(world), 'ask other/repo open a pull request', `roster ${roster}: the ask line`);
-      assert.ok(lastLine(res.err).startsWith('issue-ask: asked to make a new issue or pull request on other/repo: open a pull request.'), `roster ${roster}: the last line, got: ${res.err}`);
-      noCall(world, 'the ask');
-    }
-  });
-
-  test('a second ask keeps the first, a second ask on one repo beside its first, so two new issues there take two asks', () => {
-    const world = mkWorld();
-    world.verb(['ask', 'acme/app', 'file', 'the', 'first'], { more: SESSION });
-    world.verb(['ask', 'acme/web', 'move', '#7'], { more: SESSION });
-    world.verb(['ask', 'ACME/App', 'file', 'the', 'second'], { more: SESSION });
-    assert.strictEqual(reposPass(world), 'ask acme/app file the first\nask acme/web move #7\nask ACME/App file the second', 'the three asks');
-    noCall(world, 'the asks');
-  });
-
-  test('the same ask again: the pass holds it once', () => {
-    const world = mkWorld();
-    for (let i = 0; i < 2; i += 1) assert.strictEqual(world.verb(['ask', 'acme/app', 'file', 'the', 'first'], { more: SESSION }).code, 0, `ask ${i + 1}`);
-    assert.strictEqual(reposPass(world), 'ask acme/app file the first', 'the one ask');
-  });
-
-  test('ask with no session id records nothing and says so, exit 1', () => {
-    const world = mkWorld();
-    const res = world.verb(['ask', 'acme/app', 'comment'], { more: { CLAUDE_CODE_SESSION_ID: '' } });
-    assert.strictEqual(res.code, 1, said(res));
-    assert.ok(res.err.includes('issue-ask: no session id (CLAUDE_CODE_SESSION_ID) to record the ask under, so no ask was recorded'), `the line, got: ${res.err}`);
-    assert.strictEqual(reposPass(world), null, 'no pass written');
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * workflow/lib/hold.js: the full-suite hold, CJS, judged where the root suite
  * runs (script-shell.js's bare root run, prove.js) and in the repo it runs in,
- * only where a Claude session's checks rule (sessionJudges).
+ * only where a Claude session's checks rule (judgedAt, the session rule at a repo root).
  * Usage: const { suiteHold } = require('./hold');
  */
 
@@ -9,13 +9,11 @@ const { ioIn } = require('./io');
 const { readOrNull } = require('./read');
 const { suiteHolds, suiteRecordPath } = require('./records');
 const { sayAs } = require('./say');
-const { sessionJudges } = require('../../hooks/mods/gate.js');
-const { GH_UNPARSED, buildingList } = require('../../hooks/mods/gh.js');
+const { judgedAt, sessionJudges } = require('../../hooks/mods/gate.js');
+const { BUILDING, GH_UNPARSED, buildingList } = require('../../hooks/mods/gh.js');
 const { ghRepoSlug } = require('./repo');
 const { issuesAt } = require('../../hooks/mods/proof.js');
-const { repoSettingsFile } = require('../../hooks/mods/settings.js');
 
-const STAGE = 'status:building';
 const NARROW = "Run the narrowest test that proves the change (`npm test -- <file>` from the package's folder)";
 
 const say = sayAs('suite-hold');
@@ -31,7 +29,7 @@ const say = sayAs('suite-hold');
  * @returns {Promise<boolean>}
  */
 const suiteHold = async (root, readTree) => {
-  if (!sessionJudges(process.env, readOrNull(repoSettingsFile(root)))) return true;
+  if (!judgedAt(sessionJudges, process.env, root, readOrNull)) return true;
   let tree = null;
   try {
     tree = readTree(root);
@@ -47,13 +45,13 @@ const suiteHold = async (root, readTree) => {
   if (!ghRepoSlug(root, process.env)) return true;
   const { run } = ioIn(process.env);
   const { text: list, why } = await buildingList(run, { cwd: root });
-  const building = list === null ? null : issuesAt(list, STAGE);
+  const building = list === null ? null : issuesAt(list, BUILDING);
   if (building === null) {
-    say(`could not read the open issues at status:building (${list === null ? why : GH_UNPARSED}), so the building hold did not run on this command.`);
+    say(`could not read the open issues at ${BUILDING} (${list === null ? why : GH_UNPARSED}), so the building hold did not run on this command.`);
     return true;
   }
   if (building.length === 0) return true;
-  const numbers = building.map((n) => `#${n} (${STAGE})`).join(', ');
+  const numbers = building.map((n) => `#${n} (${BUILDING})`).join(', ');
   say(`the full suite runs once, at the commit, once no item in the tree is still building; still building: ${numbers}. That work has to finish first: its tests green and its Proof: comment posted, then its own park moves it to status:qa. Work that stops to wait on the owner moves to status:blocked, its true label, and that ends this hold. Never give an item a label that is not true, set WORKKIT_HOOKS_OFF or clear CLAUDECODE to get past this hold. ${NARROW}.`);
   return false;
 };

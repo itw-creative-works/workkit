@@ -10,7 +10,6 @@ import { kitModule } from './kit-module.js';
 
 const { spawnSync } = kitModule('run');
 const kit = kitModule('proc-state');
-const HAS_PROC = process.platform !== 'win32' && fs.existsSync('/proc/self/stat');
 
 /**
  * Whether <pid> names a live process this user may signal: the kit's
@@ -29,7 +28,7 @@ export const alive = (pid) => kit.pidAlive(pid, spawnSync);
  * @returns {{ members: { pid: number, state: string }[], unreadable: boolean }|null}
  */
 const scanGroup = (pgid) => {
-  if (!HAS_PROC) return null;
+  if (!kit.HAS_PROC) return null;
   let names;
   try {
     names = fs.readdirSync('/proc');

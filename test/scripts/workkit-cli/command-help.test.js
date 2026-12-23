@@ -16,7 +16,7 @@ const {
 } = require('./helpers');
 
 const { usage } = require(path.join(WORKFLOW_DIR, 'workkit', 'help.js'));
-const { COMMANDS } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
+const { COMMANDS } = require(path.join(WORKFLOW_DIR, '..', 'hooks', 'mods', 'commands.js'));
 
 /** An opted-in repo with an origin, and a gh that records every call a ship would make. */
 const shipWorld = () => {

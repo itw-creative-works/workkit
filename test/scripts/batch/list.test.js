@@ -1,6 +1,7 @@
 // Tests for what a batch number means to `workkit batch go`, `edit`, `move` and `add --batch`: the batch this
 // session's last `show` printed under it, wherever it sits in the plan now. A number the list lacks is
-// refused, a listed batch that left is said, a move ends the list, one session never changes another's
+// refused, a listed batch that left is said, a move ends the list, an add that lists the open batches keeps each
+// number of it, one session never changes another's
 // numbers, a go covers only the issues the list showed, and no line but `show`'s prints a number the caller did
 // not give; the feed's `line` blanks a number the batch line printed for another batch. Each case runs the verbs and
 // the feed whole against the fake GitHub in ./helpers.js, judged on the files on disk. The rules on their own:
@@ -11,7 +12,7 @@ const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const {
-  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, idsOn, event, eventsOf, naming, said, outLines, endedRun, APP, LIB, SESSION,
+  mkBatchWorld, shownWorld, ghIssue, issue, batchOf, UNLISTED, idsOn, event, eventsOf, naming, said, outLines, endedRun, joinCalls, APP, LIB, SESSION,
 } = require('./helpers');
 
 const ONE = SESSION;
@@ -24,7 +25,7 @@ const FOUR = { batches: [A, B, C, D] };
 const RENAME = ['--name', 'the', 'renamed', 'batch'];
 const LATE = 'the late batch here';
 const LATE_WORDS = 'one issue added after the show';
-const ADD_LATE = ['add', '9', ...naming(LATE, LATE_WORDS)];
+const ADD_LATE = ['add', '9', '--new', ...naming(LATE, LATE_WORDS)];
 const building = (batch) => ({ ...batch, status: 'building' });
 
 /** The verb run, its exit code asserted 0. */
@@ -169,6 +170,38 @@ describe('workkit batch: a move and the list', () => {
   });
 });
 
+describe('workkit batch: an add that lists the open batches, and the list', () => {
+  /** The add of app#4 naming no batch, its exit code asserted 1. */
+  const listing = (world) => {
+    const res = world.run(['add', '4', ...naming(LATE, LATE_WORDS)]);
+    assert.strictEqual(res.code, 1, `the add exits 1 (${said(res)})`);
+    return res;
+  };
+
+  test('a, b, c shown, go 2, then the listing add: add --batch 1 joins a, edit 2 renames b and go 3 starts c, the batches the show printed', () => {
+    const world = shownWorld({ issues: BOARD, plans: { app: THREE } });
+    ran(world, ['go', '2']);
+    listing(world);
+    for (const args of [['add', '4', '--batch', '1'], ['edit', '2', ...RENAME], ['go', '3']]) ran(world, args);
+    assert.deepStrictEqual(world.plan(), { batches: [{ ...building(B), name: 'the renamed batch' }, building(C), batchOf('a', 'waiting', issue(1), issue(4))] });
+  });
+
+  test('a, b, c shown, then a new batch made: the number the listing add gives it starts nothing in a go, its printed call joins it, and after the next show a go starts it', () => {
+    const world = shownWorld({ issues: BOARD, plans: { app: THREE } });
+    ran(world, ADD_LATE);
+    const call = joinCalls(listing(world)).at(-1);
+    const before = world.plan();
+    const n = call[call.indexOf('--batch') + 1];
+    const early = world.run(['go', n]);
+    assert.strictEqual(early.code, 1, `go ${n} exits 1 (${said(early)})`);
+    assert.deepStrictEqual(world.plan(), before, `go ${n} starts nothing`);
+    ran(world, call);
+    assert.deepStrictEqual(world.plan(), { batches: [A, B, C, { ...batchOf(LATE, 'waiting', issue(9), issue(4)), description: LATE_WORDS }] }, 'the join');
+    world.show();
+    assert.deepStrictEqual(outLines(ran(world, ['go', '4'])), [`${LATE}: building`]);
+  });
+});
+
 describe('workkit batch: two sessions on one plan', () => {
   /** Session one's show of a, b, c, then session two's show, move 3 1 and show, so two's list is c, a, b. */
   const twoLists = () => {
@@ -310,8 +343,8 @@ describe('workkit batch: the numbers a line prints', () => {
     ['an add of an issue that batch holds', ['add', '7', '--batch', '3'], 1],
     ['an add to a complete batch', ['add', '8', '--batch', '1'], 1],
     ['an add naming a batch that has a name', ['add', '8', '--batch', '3', ...naming(LATE, LATE_WORDS)], 1],
-    ['a new batch of an issue another batch holds', ['add', '6', ...naming(LATE, LATE_WORDS)], 1],
-    ['a new batch', ['add', '8', ...naming(LATE, LATE_WORDS)], 0],
+    ['a new batch of an issue another batch holds', ['add', '6', '--new', ...naming(LATE, LATE_WORDS)], 1],
+    ['a new batch', ['add', '8', '--new', ...naming(LATE, LATE_WORDS)], 0],
     ['a go on a batch holding an issue the list did not show', ['go', '3'], 1],
     ['a move out of its group', ['move', '3', '1'], 1],
     ['a place past the list', ['move', '3', '9'], 1],

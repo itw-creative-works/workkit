@@ -44,11 +44,12 @@ const touches = (changed, surface) => changed.some((file) => surface.some((place
  */
 const afterCommand = (root, env) => {
   if (!env.WORKKIT_VERSION) return null;
-  // A first release has no tag before it: every file it holds is new.
-  const args = env.WORKKIT_PREVIOUS_TAG ? ['diff', '--name-only', `${env.WORKKIT_PREVIOUS_TAG}..HEAD`] : ['ls-tree', '-r', '--name-only', 'HEAD'];
+  // A first release has no tag before it: every file it holds is new. A NUL
+  // list (-z), since git quotes a name holding `"` on a line whatever core.quotePath says.
+  const args = env.WORKKIT_PREVIOUS_TAG ? ['diff', '--name-only', '-z', `${env.WORKKIT_PREVIOUS_TAG}..HEAD`] : ['ls-tree', '-r', '--name-only', '-z', 'HEAD'];
   const diff = gitIn(root, ['-c', 'core.quotePath=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (diff.status !== 0) throw new Error(`git could not read the diff since ${env.WORKKIT_PREVIOUS_TAG ?? 'the first commit'}: ${(diff.stderr || '').trim()}`);
-  const changed = diff.stdout.split('\n').filter(Boolean);
+  const changed = diff.stdout.split('\0').filter(Boolean);
   if (touches(changed, [...surfaceOf(root, SETUP_FILES), 'jobs/', 'hooks/'])) return 'setup';
   if (touches(changed, ['tower/app/', ...surfaceOf(root, PUBLISH_FILES)])) return 'publish';
   return null;

@@ -1,12 +1,13 @@
 // The kit's two reply-shape homes and the skills that show them: every issue line reads
 // `- **N. [repo#N](url) [status]: short summary:** longer summary`, its short summary naming what
 // the issue is for, never a pipeline act done to it; every issue link carries its repo word, and a
-// question under a numbered item N is numbered N.1, N.2 and on.
+// question under a numbered item N is numbered N.1, N.2 and on, worded so that a plain yes means its choice a.
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
 const { mdSection } = require('../lib/md-section');
+const { mods } = require('../lib/mods-inputs');
 
 const REPO = path.join(__dirname, '..', '..');
 
@@ -90,6 +91,21 @@ describe('docs: the item line and the question shape', () => {
       });
     });
     assert.strictEqual(off.length, 0, `${off.length} questions off the N.M form:\n${off.join('\n')}`);
+  });
+
+  test('case 61: every question shown with lettered choices is one a plain yes answers: never open, never one thing or another, its choice a. never a no or a wait', () => {
+    const shown = QUESTION_HOMES.flatMap(({ rel, first, lines }) => lines.flatMap((line, i) => {
+      const choice = line.match(/^\s*- (?:\*\*)?a\. (.+)/);
+      const parent = choice ? parentOf(lines, i) : -1;
+      const question = parent >= 0 ? lines[parent].match(/^\s*- \*\*(?:[\dNM.]+ )?(.+\?)\*\*/) : null;
+      return question ? [{ at: `${rel}:${first + parent}`, question: question[1], a: choice[1] }] : [];
+    }));
+    assert.ok(shown.length > 0, 'the homes show no question with lettered choices');
+    const refuses = new RegExp(`^(?:no|${mods('asks').NOT_ASKED.join('|')})\\b`, 'i');
+    const off = shown.filter(({ question, a }) => /^(?:which|what|where|when|who|why|how)\b/i.test(question)
+      || /\bor\b/i.test(question)
+      || refuses.test(a));
+    assert.deepStrictEqual(off, []);
   });
 
   test('every line that opens as an issue line, fenced examples included, is the one issue-line form', () => {

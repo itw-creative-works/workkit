@@ -245,6 +245,17 @@ describe('settings: findingsOn and findingsRoute over the merged view', () => {
   });
 });
 
+describe('settings: autoEnableOn over the view with no repo', () => {
+  test('autoEnableOn: the machine file\'s true alone is on; absent, false, null, an object or a string is off', async () => {
+    const { autoEnableOn } = mods('settings');
+    const read = async (user) => autoEnableOn(await view(world({ user }), null));
+    assert.strictEqual(await read({ autoEnable: true }), true, 'true');
+    for (const user of [{}, { autoEnable: false }, { autoEnable: null }, { autoEnable: { on: true } }, { autoEnable: 'true' }]) {
+      assert.strictEqual(await read(user), false, JSON.stringify(user));
+    }
+  });
+});
+
 describe('settings: attributionOff over the merged view', () => {
   test('attributionOff: an absent commit.attribution, or a true one, reads false', async () => {
     const { attributionOff } = mods('settings');

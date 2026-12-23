@@ -61,8 +61,8 @@ const frozen = (value) => {
   return value;
 };
 
-/** The plan after each event in order. */
-const after = (plan, events) => events.reduce((p, e) => batch().planAfter(p, e), plan);
+/** The plan after each event in order, a claim judged under `caps` (none: a batch has no cap). */
+const after = (plan, events, caps) => events.reduce((p, e) => batch().planAfter(p, e, caps), plan);
 
 /** An id maker answering u1, u2 and on, counting its calls. */
 const idMaker = () => {
@@ -488,9 +488,9 @@ describe('batch: a session\'s list', () => {
 });
 
 describe('batch: planAfter', () => {
-  test('a claim of an unlisted issue: a new batch of its own at building, behind the building ones and ahead of the waiting ones, named by its short form, with no description and no id', () => {
+  test('a claim of an unlisted issue, the building batch full or none building: a new batch of its own at building, behind the building ones and ahead of the waiting ones, named by its short form, with no description and no id', () => {
     const plan = frozen(planWith(building('a', planIssue(1)), waiting('b', planIssue(2))));
-    assert.deepStrictEqual(healed(after(plan, [event(21, 'claim')])), planWith(
+    assert.deepStrictEqual(healed(after(plan, [event(21, 'claim')], { maxSize: 1 })), planWith(
       building('a', planIssue(1)),
       building('repo#21', planIssue(21)),
       waiting('b', planIssue(2)),
@@ -759,10 +759,10 @@ describe('batch: planCaughtUp, a claimed agent:ok issue moved apart', () => {
     assert.deepStrictEqual(batch().planCaughtUp(plan, [at(3, 'status:building', 'agent:ok')]), planWith(building('a', app(3))));
   });
 
-  test('a waiting batch of app#2 and app#3, both at status:building carrying agent:ok: app#2 moves to a batch of its own, app#3 keeps batch a, which goes building, and no batch is left empty', () => {
+  test('a waiting batch of app#2 and app#3, both at status:building carrying agent:ok: app#3 keeps batch a, which goes building, app#2 joins it there, and no batch is added or left empty', () => {
     const plan = frozen(planWith(waiting('a', app(2), app(3))));
     const seen = [at(2, 'status:building', 'agent:ok'), at(3, 'status:building', 'agent:ok')];
-    assert.deepStrictEqual(healed(batch().planCaughtUp(plan, seen)), planWith(building('a', app(3)), building('app#2', app(2))));
+    assert.deepStrictEqual(healed(batch().planCaughtUp(plan, seen)), planWith(building('a', app(3), app(2))));
   });
 
   test('a building batch of app#2 and app#3, app#3 at status:building carrying agent:ok: the plan as it was', () => {

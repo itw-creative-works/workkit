@@ -13,10 +13,8 @@ const { repoSlug } = require('../changelog/changelog-links');
 const { headSha, gitIn } = require('../lib/git');
 const { compareVersions } = require('./semver');
 const { releaseCommits } = require('./release-commits');
-const { bashFacts } = require('../../hooks/mods/facts.js');
-const { editPass } = require('../../hooks/mods/markers.js');
 const { endShip } = require('../../hooks/mods/owner-pass.js');
-const { ioIn } = require('../lib/io');
+const { editSessionPass } = require('../lib/session-pass');
 const { sayAs, errLine } = require('../lib/say');
 const { pause } = require('../lib/pause');
 const { msOf } = require('../lib/bounded');
@@ -209,15 +207,14 @@ const callerLine = (root, carried) => {
 
 /**
  * Ends the ship's grant for the repo at `root` in the ship pass of the session
- * in CLAUDE_CODE_SESSION_ID (endShip, through editPass), with the facts the
- * judge's guard reads; no session id or no pass file writes nothing. A pass
- * that cannot be written is one line, and the ship goes on.
+ * in CLAUDE_CODE_SESSION_ID (endShip, through editSessionPass); no session id or
+ * no pass file writes nothing. The deploy's grant is its own stage's, taken as it starts.
+ * A pass that cannot be written is one line, and the ship goes on.
  * @param {string} root - the repo root (repoRoot)
  * @returns {Promise<void>}
  */
 const endShipGrant = async (root) => {
-  const g = bashFacts(ioIn(process.env), process.env, { cwd: root });
-  const { failed } = await editPass('ship', g, (held) => endShip(held, root));
+  const failed = await editSessionPass('ship', root, (held) => endShip(held, root));
   if (failed !== null) say(`the ship's grant for ${root} could not be ended: ${failed}`);
 };
 

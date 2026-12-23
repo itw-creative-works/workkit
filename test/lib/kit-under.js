@@ -3,8 +3,8 @@
  * so the machine folder, the temp folder and git's config are the world's, never
  * this process's: the records, the run paths and the tree ids read them there.
  * And `run` of runs.js the same way, as the script shell calls it, so a signal to the call reaches that node.
- * Consumers: test/lib/run-paths.js, test/hooks/lib-record.test.js, test/scripts/script-shell.test.js,
- * test/scripts/records.test.js, test/scripts/runs.test.js, test/scripts/detach.test.js and test/scripts/red-proof.test.js.
+ * Consumers: test/lib/run-paths.js, test/hooks/lib-record.test.js, test/hooks/workflow-snapshot.test.js, test/scripts/script-shell.test.js,
+ * test/scripts/proof-dir.test.js, test/scripts/records.test.js, test/scripts/runs.test.js, test/scripts/detach.test.js and test/scripts/red-proof.test.js.
  */
 
 const fs = require('fs');

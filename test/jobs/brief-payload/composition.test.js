@@ -6,7 +6,6 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
-const { gitPath } = require('../../lib/platform');
 const {
   SLUG, STAMP, cleanup, issueNode, mkWorld, composeIn,
 } = require('./helpers');
@@ -35,12 +34,9 @@ describe('jobs/brief-payload: composition', () => {
     cleanup(world.root);
   });
 
-  test('a declined repo leaves the roster, and the brief', async () => {
+  test('a roster repo whose own file now says no leaves the brief', async () => {
     const world = mkWorld();
-    fs.mkdirSync(path.join(world.home, '.workkit'), { recursive: true });
-    fs.writeFileSync(path.join(world.home, '.workkit', '.repos.json'), JSON.stringify({
-      repos: { [gitPath(world.repo)]: 'declined' },
-    }));
+    fs.writeFileSync(path.join(world.repo, '.workkit', 'settings.json'), '{ "enabled": false }\n');
     const out = await composeIn(world);
     assert.strictEqual(out.counts.open, 0, 'nothing is swept');
     assert.strictEqual(out.warnings.length, 0, 'and nothing is on the table');

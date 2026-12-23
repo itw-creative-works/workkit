@@ -141,7 +141,7 @@ describe('ship next: the line', () => {
     w.write('package.json', '{ not json\n');
     const { code, out, err } = nextOf(w);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
-    assert.strictEqual(err.trim(), 'next: package.json does not parse as JSON', 'the one stderr line');
+    assert.match(err.trim(), /^next: the root package\.json of \S+ does not parse as JSON$/, 'the one stderr line');
     assert.strictEqual(out, '', 'no line');
   });
 

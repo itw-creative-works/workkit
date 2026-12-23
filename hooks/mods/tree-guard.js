@@ -11,6 +11,9 @@
 /** git's global options that take the next argument as their value; workflow/gitshim/git's VALUE_FLAGS is its bash twin. */
 export const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 
+/** The `git stash` forms that only read; any other parks the tree's state (writesOf in writes.js reads it too). */
+export const STASH_READS = ['list', 'show'];
+
 const isShortCluster = (word) => word.length > 1 && word[0] === '-' && word[1] !== '-';
 const forces = (word) => isShortCluster(word) && word.includes('f');
 
@@ -79,7 +82,7 @@ function restoreDiscards(args) {
 
 // The discarding shape a git call carries, named for the message, or ''.
 async function discardOf(sub, args, exists) {
-  if (sub === 'stash') return args[0] === 'list' || args[0] === 'show' ? '' : 'git stash';
+  if (sub === 'stash') return STASH_READS.includes(args[0]) ? '' : 'git stash';
   if (sub === 'checkout') return (await checkoutDiscards(args, exists)) ? 'git checkout with a pathspec' : '';
   if (sub === 'switch') return args.some((w) => w === '--discard-changes' || w === '--force' || forces(w)) ? 'git switch --discard-changes/--force' : '';
   if (sub === 'restore') return restoreDiscards(args) ? 'git restore over the working tree' : '';

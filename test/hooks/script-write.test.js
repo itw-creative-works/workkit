@@ -21,6 +21,8 @@ const LINK = '[#4](https://github.com/o/r/issues/4)';
 const DOC = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- ${LINK} - A good entry.\n\n- PLACEHOLDER\n`;
 const BAD = 'An entry with no issue link.';
 const SEEDED = ['CHANGELOG.md', 'bin/entry.sh', '.gitignore', '.workkit/settings.json'];
+// The line marking gen/ generated output.
+const GEN_MARK = 'gen/** linguist-generated\n';
 
 // One opted-in repo: a CHANGELOG and a script that appends a bad entry to it, committed.
 const seed = seeded((dir) => {
@@ -69,20 +71,32 @@ const mkWorld = () => {
   };
 };
 
+/** `files` (path to text) written into the world's first repo and committed there. */
+const commitFiles = (world, files) => {
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(world.repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(world.repo, rel), text);
+  }
+  for (const args of [['add', '-A'], ['commit', '-q', '-m', 'seed']]) {
+    const res = spawnSync('git', args, { cwd: world.repo, encoding: 'utf8', env: world.env });
+    assert.strictEqual(res.status, 0, `git ${args.join(' ')}, stderr: ${res.stderr}`);
+  }
+};
+
 /**
  * Runs `line` in a real bash from `from`, then the disk check for a call that began just before it there and
- * ended in `cwd`, `roots` the two repo roots. A second of slack before the start covers a filesystem whose clock
- * trails the process's. Returns the chain's answer: `notice` as text, `deny` and `error` as the chain gave them.
+ * ended in `cwd`, `roots` the two repo roots, over `io`. A second of slack before the start covers a filesystem whose
+ * clock trails the process's. Returns the chain's answer: `notice` as text, `deny` and `error` as the chain gave them.
  */
 const callThen = async (world, line, {
-  from = world.repo, cwd = from, roots = [from], session = null,
+  from = world.repo, cwd = from, roots = [from], session = null, io = ioIn(world.env),
 } = {}) => {
   const since = Date.now() - 1000;
   const res = spawnBash([...NO_RC, '-c', line], { cwd: from, env: world.env, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
   assert.strictEqual(res.status, 0, `the call ran: ${line}, stderr: ${res.stderr}`);
   const entry = mods('guards').POST_BASH_GUARDS.filter((g) => g.hook === HOOK);
   assert.strictEqual(entry.length, 1, `${HOOK} is on the after-call chain once`);
-  const chain = await mods('guards').runChain(ioIn(world.env), world.env, entry, {
+  const chain = await mods('guards').runChain(io, world.env, entry, {
     cwd, background: false, since, roots, session,
   });
   return { notice: textOf(chain.notice), deny: chain.deny, error: chain.error };
@@ -121,6 +135,49 @@ describe('script-write: where it looks', () => {
     const r = await callThen(world, `cd ../../b/repo && printf '%s\\n' '- ${BAD}' >> CHANGELOG.md`,
       { cwd: world.other, roots: [world.repo, world.other] });
     assert.ok(r.notice.includes('docs:changelog-guard'), `the second repo's CHANGELOG is checked, got: ${r.notice}`);
+  });
+});
+
+describe('script-write: a generated file the call changed is left out before the checks', () => {
+  test('a new and an edited file under a linguist-generated folder get no test-reminder note, and an unmarked new code file still does', async () => {
+    const world = mkWorld();
+    commitFiles(world, { '.gitattributes': GEN_MARK, 'gen/old.js': 'module.exports = 1;\n' });
+    const r = await callThen(world, "mkdir lib && printf 'x\\n' > gen/new.js && printf 'y\\n' >> gen/old.js && printf 'z\\n' > lib/feature.js");
+    assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
+    assert.ok(r.notice.includes('safety:test-reminder') && r.notice.includes('lib/feature.js has no test naming it.'), `the unmarked file is still asked about, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('gen/new.js'), `a new generated file is not asked about, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('gen/old.js'), `an edited generated file is not asked about, got: ${r.notice}`);
+  });
+
+  test('case 20: 60 files under a marked folder and one unmarked code file: the unmarked file gets its note, no check names a marked file, and no file is past the limit', async () => {
+    const world = mkWorld();
+    commitFiles(world, { '.gitattributes': GEN_MARK });
+    const r = await callThen(world, "mkdir gen lib && for i in {1..60}; do printf 'x\\n' > gen/f$i.js; done && printf 'z\\n' > lib/feature.js");
+    assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
+    assert.ok(r.notice.includes('lib/feature.js has no test naming it.'), `the unmarked file gets the test-reminder note, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('gen/'), `no check names a marked file, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('were not checked'), `no file left past the limit, got: ${r.notice}`);
+  });
+
+  test('case 21: the read of the marks failing: each file is checked as the defaults alone say, so a marked-only file gets its note, and one debug line names the read', async () => {
+    const world = mkWorld();
+    commitFiles(world, { '.gitattributes': GEN_MARK });
+    const real = ioIn(world.env);
+    const debug = [];
+    const failed = {
+      exitCode: 128, stdout: '', stderr: 'fatal: bad attributes\n', isStdoutTruncated: false, isStderrTruncated: false, isStarted: true,
+    };
+    const io = {
+      ...real, run: async (argv, init) => (argv.includes('check-attr') ? failed : real.run(argv, init)), debug: (text) => debug.push(text),
+    };
+    const r = await callThen(world, "mkdir gen vendor && printf 'x\\n' > gen/new.js && printf 'y\\n' > vendor/lib.js", { io });
+    assert.ok(!r.deny && !r.error, `neither a deny nor a crash, got: ${r.deny || r.error}`);
+    assert.ok(r.notice.includes('gen/new.js has no test naming it.'), `the marked-only file gets its note, got: ${r.notice}`);
+    assert.ok(!r.notice.includes('vendor/lib.js'), `a default still leaves its file out, got: ${r.notice}`);
+    const lines = debug.filter((text) => text.startsWith('safety:script-write: the generated marks in '));
+    assert.strictEqual(lines.length, 1, `one debug line, got: ${JSON.stringify(debug)}`);
+    assert.ok(lines[0].endsWith("), so each file is checked as the kit's defaults alone say"), `its text, got: ${lines[0]}`);
+    for (const text of ['were not read (', 'check-attr', '128']) assert.ok(lines[0].includes(text), `names ${text}, got: ${lines[0]}`);
   });
 });
 

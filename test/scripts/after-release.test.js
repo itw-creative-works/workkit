@@ -40,7 +40,7 @@ const initRepo = (dir, env) => {
   fs.writeFileSync(path.join(dir, 'README.md'), `# ${path.basename(dir)}\n`);
   for (const args of [
     ['init', '-q', '-b', 'main'], ['config', 'user.email', 'test@example.com'], ['config', 'user.name', 'Test'],
-    ['config', 'core.autocrlf', 'false'], ['remote', 'add', 'origin', `https://example.invalid/acme/${path.basename(dir)}.git`],
+    ['config', 'core.autocrlf', 'false'], ['remote', 'add', 'origin', `https://github.com/acme/${path.basename(dir)}.git`],
     ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main'], ['add', '-A'], ['commit', '-q', '-m', 'chore: init'],
   ]) gitIn(dir, env, ...args);
 };
@@ -74,16 +74,16 @@ const seed = seeded((dir) => {
 
 /**
  * A copied world: its repos by name, a home whose roster lists `names` in order (`cut` drops the
- * roster's closing braces, so it does not parse), and the env the hook runner gives the script.
+ * roster's closing braces, so it does not parse; `isAdmin` his right on each at GitHub), and the env the hook runner gives the script.
  */
-const mkWorld = (names, { cut = false } = {}) => {
+const mkWorld = (names, { cut = false, isAdmin = true } = {}) => {
   const dir = fs.realpathSync.native(mkTmp('after-release-'));
   seed(dir);
   const repos = Object.fromEntries(['ship', 'tidy', 'behind', 'refuses'].map((name) => [name, path.join(dir, name)]));
   const home = mkRosterHome(names.map((name) => [repos[name], 'enabled']));
   const roster = path.join(home, '.workkit', '.repos.json');
   if (cut) fs.writeFileSync(roster, fs.readFileSync(roster, 'utf8').trim().slice(0, -2));
-  const stub = makeGhStub();
+  const stub = makeGhStub({ repoRead: true, isAdmin });
   const env = nodeHomeEnv(home, {
     PATH: joinPath(stub.binDir, NODE_DIR, SYSTEM_PATH),
     WORKKIT_USER_DIR: path.join(home, '.workkit'),
@@ -175,6 +175,14 @@ describe('after-release: the kit\'s afterRelease hook', () => {
     assert.deepStrictEqual(states.map(([name]) => name), ['tidy'], `one line for tidy, got: ${all}`);
     assert.match(states[0][1], HEALED_ONE, `the rewrite of the dirty caller counts, got: ${all}`);
     assert.strictEqual(fs.readFileSync(caller, 'utf8'), committed, 'the heal wrote the caller back as the kit renders it');
+  });
+
+  test('a repo he is no admin of: the heal, which no person asked for, writes no caller there', () => {
+    const w = mkWorld(['behind'], { isAdmin: false });
+    const { code, all, lines } = afterRelease(w);
+    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
+    assert.deepStrictEqual(repoLines(w, lines), [['behind', 'current']], `behind is left as it was, got: ${all}`);
+    assert.strictEqual(w.status('behind'), '', 'no caller was written');
   });
 
   test('no WORKKIT_VERSION: one after-release line, no heal, exit 1', () => {

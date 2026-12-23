@@ -1,9 +1,37 @@
 #!/usr/bin/env bash
 # workflow/githooks/hook.sh: the body every hook in this folder shares. On
-# pre-commit, commit-msg and pre-push, in a Claude session, in a repo holding
-# .workkit/settings.json, the judge rules on the commit or push; then, for
-# every hook in every session, the hook the repo had before ours runs. Sourced,
-# functions only, no file loaded; KIT_DIR is the hook's.
+# pre-commit, commit-msg and pre-push, where the session rule may hold, the
+# judge rules on the commit or push; then, for every hook in every session, the
+# hook the repo had before ours runs. Sourced, functions only, no file loaded;
+# KIT_DIR is the hook's. The git shim sources it too, for the session rule's bash
+# half (wk_session_judges), and npm's script shell, for the deploy check's
+# (wk_deploy_judges) and the settings file's read (wk_settings_root): each one's one home in bash.
+
+# wk_settings_root [git and its options]: 0 when the root of the repo git finds holds
+# .workkit/settings.json, the file the judge then reads the opt-in from; plain `git`
+# unless a git is given.
+wk_settings_root() {
+  local root
+  root="$("${@:-git}" rev-parse --show-toplevel 2>/dev/null)" && [ -e "$root/.workkit/settings.json" ]
+}
+
+# wk_session_judges [git and its options]: 0 where the session rule may hold, the shell
+# half of sessionJudges in hooks/mods/gate.js, which reads the opt-in itself:
+# WORKKIT_HOOKS_OFF not 1 and the deploy check's rule (wk_deploy_judges). The git
+# shim hands it its git; git's hooks, none.
+# shellcheck disable=SC2120
+wk_session_judges() {
+  [ "${WORKKIT_HOOKS_OFF:-}" != 1 ] && wk_deploy_judges "$@"
+}
+
+# wk_deploy_judges [git and its options]: 0 where the deploy check may rule, the shell
+# half of deployJudges in hooks/mods/gate.js: a Claude session (CLAUDECODE=1) and a repo
+# whose root holds the settings file (wk_settings_root), WORKKIT_HOOKS_OFF unread.
+# npm's script shell asks it at a deploy's or a release's events.
+# shellcheck disable=SC2120
+wk_deploy_judges() {
+  [ "${CLAUDECODE:-}" = 1 ] && wk_settings_root "$@"
+}
 
 # wk_githooks_kit <root> <folder>: 0 and prints the kit root when <folder>, a
 # relative one read against <root> as git reads it, is a kit's hooks folder under
@@ -55,31 +83,30 @@ wk_githook_chain() {
 
 # wk_githook_push [args]: pre-push's ruling, never returning. Git's ref lines are
 # read once from stdin: none means the push sends nothing, so the judge does not
-# rule; then the chain, the same lines handed back on its stdin.
+# rule; else the judge, then the chain, each handed the same lines on its stdin.
 wk_githook_push() {
   local refs="" line
   while IFS= read -r line || [ -n "$line" ]; do refs+="$line"$'\n'; done
   if [ -z "$refs" ]; then
     wk_githook_chain pre-push "$@" </dev/null
   fi
-  node "$KIT_DIR/workflow/githooks/judge.js" pre-push "$@" </dev/null || exit $?
+  printf '%s' "$refs" | node "$KIT_DIR/workflow/githooks/judge.js" pre-push "$@" || exit $?
   printf '%s' "$refs" | wk_githook_chain pre-push "$@"
   exit $?
 }
 
-# wk_githook_run <hook> [args]: for pre-commit, commit-msg and pre-push, in a Claude
-# session with WORKKIT_HOOKS_OFF not 1, in a repo holding .workkit/settings.json, the judge
-# under the first node on PATH (a judged pre-push through wk_githook_push), then for
-# every hook the chain, its stdin untouched. A non-zero judge ends the git call.
+# wk_githook_run <hook> [args]: for pre-commit, commit-msg and pre-push, where the session
+# rule may hold (wk_session_judges), the judge under the first node on PATH (a judged
+# pre-push through wk_githook_push), then for every hook the chain, its stdin untouched.
+# A non-zero judge ends the git call.
 wk_githook_run() {
-  local hook="$1" root=""
+  local hook="$1" judged=1
   shift
+  # shellcheck disable=SC2119
   case "$hook" in
-    pre-commit|commit-msg|pre-push)
-      if [ "${CLAUDECODE:-}" = 1 ] && [ "${WORKKIT_HOOKS_OFF:-}" != 1 ]; then root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""; fi
-      ;;
+    pre-commit|commit-msg|pre-push) wk_session_judges && judged=0 ;;
   esac
-  if [ -n "$root" ] && [ -e "$root/.workkit/settings.json" ]; then
+  if [ "$judged" = 0 ]; then
     if ! command -v node >/dev/null 2>&1; then
       printf '%s: the workkit check cannot run: no node on PATH\n' "$hook" >&2
       exit 1

@@ -105,6 +105,6 @@ describe('proof-guard: the park stands down out loud', () => {
     const found = passText(await flip([], over), 'rostered');
     assert.strictEqual(found, "proof-guard: /w/other is inside no git repository, so the park's test-record check did not run at the qa flip.", 'the folder its config names');
     const missing = passText(await flip([], { ...over, repo: 'acme/elsewhere' }), 'off the roster');
-    assert.strictEqual(missing, "proof-guard: acme/elsewhere is not opted in on this machine's workkit roster (absent or declined), so the park's test-record check did not run.", 'no folder holds it');
+    assert.strictEqual(missing, "proof-guard: acme/elsewhere is not opted in on this machine's workkit roster, so the park's test-record check did not run.", 'no folder holds it');
   });
 });

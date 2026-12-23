@@ -1,6 +1,6 @@
 /**
  * hooks/mods/proof.js: the issue view's two answers (the proof and the stage),
- * an issue's label test, the stage lists' read, and the `Proof:` line pattern. Plain functions
+ * an issue's label test, the `agent:ok` read, the stage lists' read, and the `Proof:` line pattern. Plain functions
  * over gh's JSON text; the gh calls are gh.js's.
  */
 
@@ -74,17 +74,41 @@ export function unpassedOf(n, stage) {
 export const hasLabel = (issue, name) => listOf(issue?.labels).some((l) => l?.name === name);
 
 /**
- * The open issues at a status: label, from gh's `issue list --json
- * number,labels` answer. Never agent:claimed: an agent:ok item keeps that
- * claim through the park, so it would hold the ship's own run.
- * @param {string} list gh's answer
- * @param {string} stage the status: label (`status:qa`)
- * @returns {number[]|null} null when the list cannot be read
+ * Whether `agent:ok`, the owner's `ship` word given in advance, covers a commit: every issue the `Fixes` lines name,
+ * one at least, read and carrying it. The one reader the ship guard and the ship's preflight share.
+ * @param {Array<object|null>} issues each issue as gh answered it, parsed; null for one gh could not read
+ * @returns {boolean}
  */
-export function issuesAt(list, stage) {
+export const allAgentOk = (issues) => issues.length > 0 && issues.every((issue) => issue !== null && hasLabel(issue, 'agent:ok'));
+
+/**
+ * The one wording of an issue whose `agent:ok` label could not be read.
+ * @param {string|number} n the issue's number
+ * @param {string} why the read's cause
+ * @returns {string}
+ */
+export const agentOkUnread = (n, why) => `could not read issue #${n} (${why}), so its agent:ok label could not be checked`;
+
+/**
+ * The open issues at a status: label, from gh's `issue list --json number,labels[,body]` answer (stageListArgv in
+ * gh.js), each `{ number, body }`. Never agent:claimed: an agent:ok item keeps that claim through the park, so it would
+ * hold the ship's own run.
+ * @param {string|null} list gh's answer
+ * @param {string} stage the status: label (`status:building`)
+ * @returns {Array<{number: number, body: string}>|null} null when the list cannot be read
+ */
+export function stageIssues(list, stage) {
   const issues = parseJson(list);
   if (!Array.isArray(issues)) return null;
   return issues
     .filter((issue) => hasLabel(issue, stage))
-    .map((issue) => issue.number);
+    .map((issue) => ({ number: issue.number, body: issue.body }));
 }
+
+/**
+ * The numbers of the open issues at a status: label (stageIssues).
+ * @param {string|null} list gh's answer
+ * @param {string} stage the status: label (`status:qa`)
+ * @returns {number[]|null} null when the list cannot be read
+ */
+export const issuesAt = (list, stage) => stageIssues(list, stage)?.map(({ number }) => number) ?? null;

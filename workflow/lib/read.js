@@ -3,7 +3,7 @@
  * (an unreadable one null, or a throw) or as JSON, whether anything is there at all, the names a folder
  * holds and the plain files under it, for the kit's Node scripts; every caller keeps its own reaction to null.
  * The one listing rule: a folder not there, or no folder, lists nothing; one that cannot be read throws.
- * Usage: const { readOrNull, readIfThere, readJsonOrNull, present, namesIn, entriesIn, filesUnder } = require('../lib/read');
+ * Usage: const { readOrNull, readIfThere, readJsonOrNull, present, gone, namesIn, entriesIn, filesUnder } = require('../lib/read');
  */
 
 const fs = require('fs');
@@ -67,8 +67,12 @@ const present = (p) => {
   }
 };
 
-// Whether a read error means the path is not there or is no folder: the one listing rule lists nothing for it, and
-// throws any other.
+/**
+ * Whether a read error means the path is not there or is no folder: the one listing rule lists nothing for it, and
+ * throws any other.
+ * @param {Error} err
+ * @returns {boolean}
+ */
 const gone = (err) => err.code === 'ENOENT' || err.code === 'ENOTDIR';
 
 // A folder's entries (readdirSync with <options>) under the listing rule (gone).
@@ -118,5 +122,5 @@ const filesUnder = (root, skipName = () => false) => {
 };
 
 module.exports = {
-  readOrNull, readIfThere, readJsonOrNull, present, namesIn, entriesIn, filesUnder,
+  readOrNull, readIfThere, readJsonOrNull, present, gone, namesIn, entriesIn, filesUnder,
 };

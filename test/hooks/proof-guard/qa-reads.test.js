@@ -62,7 +62,7 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
     const diff = standIn(DIFF, exited(128));
     const r = await flip(dir, env, diff.answer);
     assert.ok(diff.asked, 'the working diff was read');
-    assertBlocks(r, DIFF_BLOCK(root, diff.asked, 'exited 128'), 'an unread diff is never "no touched test files"');
+    assertBlocks(r, DIFF_BLOCK(root, diff.asked, 128), 'an unread diff is never "no touched test files"');
   });
 
   test('git ls-files --others exiting 128 over an untracked test file: the qa flip is denied the same way', async () => {
@@ -70,7 +70,7 @@ describe('proof-guard: a git read the touched files hang on, failing', () => {
     const others = standIn(OTHERS, exited(128));
     const r = await flip(dir, env, others.answer);
     assert.ok(others.asked, 'the untracked list was read');
-    assertBlocks(r, DIFF_BLOCK(root, others.asked, 'exited 128'), 'an unread untracked list is never "no touched test files"');
+    assertBlocks(r, DIFF_BLOCK(root, others.asked, 128), 'an unread untracked list is never "no touched test files"');
   });
 
   test('git diff HEAD that did not start: the qa flip is denied, naming the read as not started', async () => {

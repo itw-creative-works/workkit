@@ -81,7 +81,7 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     r.failOn = (argv) => (path.basename(argv[0]) === 'git' && argv.includes(`:${CALLER_FILE}`)
       ? { exitCode: 128, stderr: 'fatal: the stub cannot read this folder\n' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): the kit\'s CI caller'));
-    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run: \`git [^\`]+\` exited 128 \\(fatal: the stub cannot read this folder\\)`);
+    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run \\(git .+: 128, fatal: the stub cannot read this folder\\)`);
     assert.match(deny, shape, `the check, the command and its stderr are named, got: ${deny}`);
     assert.ok(deny.endsWith(HELD), `the check, the command and its stderr are named, got: ${deny}`);
     assert.ok(!deny.includes('no review has run'), `never the review bounce: ${deny}`);
@@ -93,20 +93,20 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     r.failOn = (argv) => (startsJob(argv) && argv.includes('rewrite')
       ? { isStarted: false, stderr: 'spawn node ENOENT' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): the kit\'s CI caller'));
-    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run: \`[^\`]+\` did not start`);
+    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run \\(job\\.js rewrite: did not start, spawn node ENOENT\\)`);
     assert.match(deny, shape, `the check, the command and did not start, got: ${deny}`);
     assert.ok(deny.endsWith(HELD), `the check, the command and did not start, got: ${deny}`);
   });
 
-  test('a tool that started and ended with no exit code inside the rewrite check holds the commit naming exited null, never a pass', async () => {
+  test('a tool that started and ended with no exit code inside the rewrite check holds the commit naming its exit as null, never a pass', async () => {
     const r = withCaller();
     proveTree(r);
     r.failOn = (argv) => (startsJob(argv) && argv.includes('rewrite')
       ? { exitCode: null, isStarted: true, stdout: '', stderr: '' } : null);
     const deny = denyOf(await judge(r, 'chore(workflow): the kit\'s CI caller'));
-    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run: \`[^\`]+\` exited null`);
-    assert.match(deny, shape, `the check, the command and exited null, got: ${deny}`);
-    assert.ok(deny.endsWith(HELD), `the check, the command and exited null, got: ${deny}`);
+    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run \\(job\\.js rewrite: null\\)`);
+    assert.match(deny, shape, `the check, the command and its null exit, got: ${deny}`);
+    assert.ok(deny.endsWith(HELD), `the check, the command and its null exit, got: ${deny}`);
   });
 
   test('no default branch to read holds the commit naming the rewrite and the fix, never a pass or the review bounce', async () => {
@@ -114,7 +114,7 @@ describe('commit-gate: a heal-output check whose tool fails is held by name', ()
     r.defaultBranch = null;
     proveTree(r);
     const deny = denyOf(await judge(r, 'chore(workflow): the kit\'s CI caller'));
-    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run: \`[^\`]*rewrite\` exited 2 \\(changelog-job: no default branch: [^)]*git remote set-head origin -a\\)`);
+    const shape = new RegExp(`^${PREFIX}the workkit-checks\\.yml rewrite check could not run \\(job\\.js rewrite: 2, changelog-job: no default branch: [^)]*git remote set-head origin -a\\)`);
     assert.match(deny, shape, `held, naming the fix, got: ${deny}`);
     assert.ok(deny.endsWith(HELD), `held, naming the fix, got: ${deny}`);
   });

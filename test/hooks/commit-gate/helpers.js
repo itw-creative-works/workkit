@@ -1,11 +1,11 @@
 // The shared prologue of the safety:commit-gate logic suites beside this one,
 // one suite per check: a repo held in memory (HEAD, the index, the working
 // tree), the facts preCommitVerdict(facts) and commitMsgVerdict(facts) in
-// hooks/mods/commit-gate.js read off it, and the block and notice texts, byte
-// for byte the shell hook's. The stubbed reads answer from the same repo:
-// `show`, `run` (git, npm's script-shell), `issueViews`;
-// `lint` runs the real changelog linter over a scratch copy of the repo,
-// `jobRewrite` the gate's own start of the real changelog job's rewrite.
+// hooks/mods/commit-gate.js read off it, and the block and notice texts as the
+// gate words them, each whole but the new-files block's opening sentence. The
+// stubbed reads answer from the same repo: `show`, `stat`, `run` (git, npm's script-shell),
+// `issueViews`; `lint` and git's `check-attr` run for real over a scratch copy of
+// the repo, `jobRewrite` the gate's own start of the real changelog job's rewrite.
 
 const path = require('path');
 const fs = require('fs');
@@ -38,7 +38,8 @@ const OPTED = OPT_IN_SHAPES.current;
 // --- The texts, the shell hook's own. ---
 const PREFIX = 'commit-gate: BLOCKED this commit: ';
 const T = {
-  newFiles: (list) => `the commit adds new source files (${list}) but touches no test file. The test obligation scales with the change (AGENTS.md §6): write/extend tests for the new files, stage them, then commit.`,
+  // The new-files block's opening, naming the files; the ways out follow it.
+  newFiles: (list) => `the commit adds new source files (${list}) but touches no test file.`,
   noReview: 'the commit contains code and no review has run. Run the workkit:review skill on the diff first (it records a marker), then commit.',
   stale: "the review marker predates the last commit. This commit's code has not been reviewed. Run the workkit:review skill again, then commit.",
   lint: 'the CHANGELOG entry does not match the format (see docs/project-state.md). ',
@@ -125,6 +126,19 @@ const filtered = (list, statusOf, filter) => {
   return list.filter((p) => (keep.length === 0 || keep.includes(statusOf(p))) && !drop.includes(statusOf(p)));
 };
 
+// A path as git ends it in a list: NUL under -z; else a line, C-quoted when it holds a quote, a
+// backslash or a control byte, or a byte past ASCII unless the call sets core.quotePath=false.
+const NAMED = { 7: 'a', 8: 'b', 9: 't', 10: 'n', 11: 'v', 12: 'f', 13: 'r', 34: '"', 92: '\\' };
+const listed = (p, more, settings) => {
+  if (more.includes('-z')) return `${p}\0`;
+  const raw = settings.includes('core.quotePath=false');
+  const escaped = Buffer.concat([...Buffer.from(p)].map((b) => {
+    if (NAMED[b]) return Buffer.from(`\\${NAMED[b]}`);
+    return b < 32 || b === 127 || (b > 127 && !raw) ? Buffer.from(`\\${b.toString(8).padStart(3, '0')}`) : Buffer.from([b]);
+  })).toString();
+  return escaped === p ? `${p}\n` : `"${escaped}"\n`;
+};
+
 const relOf = (p) => String(p).replace(/\\/g, '/').replace(new RegExp(`^${ROOT}/`), '');
 const inRepo = (dir) => dir === ROOT || String(dir).startsWith(`${ROOT}/`);
 // A real file: an absolute path outside the world's /w/ tree that exists.
@@ -146,8 +160,11 @@ function hashed(r, argv, init) {
 // git, answered from the repo: the reads the gate and its heal arms make.
 function git(r, args, dir, init) {
   const rest = [...args];
+  // The call's own -c settings, which a real git run keeps.
+  const settings = [];
   while (rest[0] === '-c' || rest[0] === '-C') {
     if (rest[0] === '-C') dir = rest[1];
+    else settings.push(...rest.slice(0, 2));
     rest.splice(0, 2);
   }
   if (!inRepo(dir)) return fatal('not a git repository (or any of the parent directories): .git');
@@ -174,7 +191,7 @@ function git(r, args, dir, init) {
     const cached = more.includes('--cached') || more.includes('--staged');
     const filter = (more.find((a) => a.startsWith('--diff-filter=')) || '').slice('--diff-filter='.length);
     const list = cached ? filtered(stagedList(r), (p) => cachedStatus(r, p), filter) : filtered(changedList(r), (p) => workStatus(r, p), filter);
-    return runResult({ stdout: under(list).map((p) => `${p}\n`).join('') });
+    return runResult({ stdout: under(list).map((p) => listed(p, more, settings)).join('') });
   }
   if (sub === 'show' || (sub === 'cat-file' && more.includes('-p'))) {
     const [rev, p] = splitSpec(more.filter((a) => !a.startsWith('-')).pop());
@@ -187,7 +204,7 @@ function git(r, args, dir, init) {
     const cached = more.includes('--cached') || more.includes('-c') || !others;
     const untracked = Object.keys(r.work).filter((p) => !(p in r.index));
     const list = under([...(cached ? Object.keys(r.index) : []), ...(others ? untracked : [])].sort());
-    return runResult({ stdout: list.map((p) => `${p}${more.includes('-z') ? '\0' : '\n'}`).join('') });
+    return runResult({ stdout: list.map((p) => listed(p, more, settings)).join('') });
   }
   if (sub === 'checkout-index') {
     const prefix = (more.find((a) => a.startsWith('--prefix=')) || '--prefix=').slice('--prefix='.length);
@@ -199,6 +216,15 @@ function git(r, args, dir, init) {
   }
   if (sub === 'log') return runResult({ stdout: `${r.headTime}\n` });
   if (sub === 'hash-object') return hashed(r, more, init);
+  // check-attr: real git's answer over a scratch copy of the repo, its .gitattributes as the repo holds them,
+  // with the call's -c settings and stdin.
+  if (sub === 'check-attr') {
+    const scratch = materialize(r);
+    const res = spawnSync('git', [...settings, ...rest], {
+      cwd: dir === ROOT ? scratch.repo : path.join(scratch.repo, relOf(dir)), env: scratch.env, input: init.stdin, encoding: 'utf8',
+    });
+    return runResult({ exitCode: res.status, stdout: res.stdout || '', stderr: res.stderr || '' });
+  }
   return runResult({ exitCode: 1 });
 }
 
@@ -240,6 +266,17 @@ const realRewrite = (template, branch = 'main') => {
 const rewriteOf = (r, b) => {
   const template = b === undefined || onDisk(b) ? b : asFile(b, 'template.yml');
   return realRewrite(template, r.defaultBranch);
+};
+
+// A path's kind in the working tree, as the real io's stat answers one: the folders above the root, the root and
+// its .git, a file the tree holds and a folder holding one; null for anything else. A drive is dropped first.
+const statOf = (r, p) => {
+  const full = path.posix.resolve(ROOT, String(p).replace(/\\/g, '/').replace(/^[A-Za-z]:/, ''));
+  const rel = full.slice(ROOT.length + 1);
+  const inTree = full.startsWith(`${ROOT}/`);
+  const isDir = ['/', '/w', ROOT, `${ROOT}/.git`].includes(full) || (inTree && Object.keys(r.work).some((f) => f.startsWith(`${rel}/`)));
+  if (isDir) return { kind: 'dir', size: 0, mtimeMs: 0, isLink: false };
+  return inTree && rel in r.work ? { kind: 'file', size: Buffer.byteLength(r.work[rel]), mtimeMs: 0, isLink: false } : null;
 };
 
 // A working tree file's text by repo path, else a file on disk; null for none.
@@ -295,10 +332,12 @@ function runStub(r, cwd) {
   };
 }
 
-// A scratch git repo holding the same three states, where the real linter runs.
+// A scratch git repo holding the same three states, where the real linter and check-attr run:
+// mkGitRepo's world, its `repo` and the `env` of its scratch home.
 const materialize = (r) => {
   // An empty HEAD cannot be committed, so it takes the opt-in file the linter never reads.
-  const { repo, git: runGit, write: writeFile } = mkGitRepo('cg-lint-', r.head, undefined, { optIn: Object.keys(r.head).length === 0 });
+  const world = mkGitRepo('cg-lint-', r.head, undefined, { optIn: Object.keys(r.head).length === 0 });
+  const { repo, git: runGit, write: writeFile } = world;
   const every = [...new Set([...Object.keys(r.head), ...Object.keys(r.index), ...Object.keys(r.work)])];
   const settle = (files) => {
     for (const p of every) if (!(p in files)) fs.rmSync(path.join(repo, p), { force: true });
@@ -307,7 +346,7 @@ const materialize = (r) => {
   settle(r.index);
   runGit('add', '-A');
   settle(r.work);
-  return repo;
+  return world;
 };
 
 /**
@@ -316,7 +355,7 @@ const materialize = (r) => {
  * working tree's edits, `diskTreeId` the working tree's id. Past the Contract's names it carries `originless` and
  * `read(path)` (a working tree file's text, or null), the reads its list leaves
  * out; `hashOf` is the real hash-object, autocrlf in; `real` answers a file on
- * disk, null for none; `lint` reads the index, as the hook's own run does.
+ * disk, null for none; `lint` reads the index, as the hook's own run does; `stat` is a path's kind in the working tree.
  */
 const factsOf = (r) => {
   let scratch = null;
@@ -344,6 +383,7 @@ const factsOf = (r) => {
       return file in side ? side[file] : null;
     },
     run: runStub(r, ROOT),
+    stat: async (p) => statOf(r, p),
     issueViews: async (numbers) => {
       r.calls.issueViews.push(numbers.map(String));
       const viewOf = (n) => {
@@ -357,7 +397,7 @@ const factsOf = (r) => {
     },
     lint: async (p, ...rest) => {
       r.calls.lint.push([p, ...rest]);
-      scratch ??= materialize(r);
+      scratch ??= materialize(r).repo;
       const res = spawnSync(process.execPath, [LINTER, path.join(scratch, relOf(p)), '--added-only', '--staged'],
         { cwd: scratch, encoding: 'utf8', timeout: SPAWN_TIMEOUT });
       return runResult({ exitCode: res.status, stdout: res.stdout || '', stderr: res.stderr || '' });
@@ -376,7 +416,7 @@ const factsOf = (r) => {
       return onDisk(q) ? fs.realpathSync(q) : null;
     },
     hashOf: async (p, text) => {
-      scratch ??= materialize(r);
+      scratch ??= materialize(r).repo;
       const res = spawnSync('git', ['-c', `core.autocrlf=${r.autocrlf}`, 'hash-object', `--path=${relOf(p)}`, '--stdin'], { cwd: scratch, input: text, encoding: 'utf8' });
       assert.strictEqual(res.status, 0, `git hash-object answers, stderr: ${res.stderr}`);
       return res.stdout.trim();

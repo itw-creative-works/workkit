@@ -3,17 +3,21 @@
  * cache folder (cacheDirOf in hooks/mods/log.js), where `workkit prove`,
  * `workkit proof red` and `workkit ship publish` each make theirs, and the
  * sweep of the old ones; and the home of its own a run hands its copy.
- * Usage: const { proofBase, proofDir, proofHome, proofEnv } = require('./proof-dir');
+ * Usage: const { proofBase, proofDir, proofHome, proofEnv, sweepRuns } = require('./proof-dir');
  */
 
 const fs = require('fs');
 const path = require('path');
+const { linkBrowsers } = require('./browsers');
+const { markUse, inUse } = require('./in-use');
 const { DAY_MS } = require('./lock');
+const { entriesIn } = require('./read');
 const { removeCopy } = require('./remove-copy');
+const { execFileSync } = require('./run');
 const { cacheDirOf, homeOf } = require('../../hooks/mods/log.js');
 const { shellEnvOf } = require('../../hooks/mods/markers.js');
 
-// The days a run folder outlives its last change; proofDir removes older.
+// The days a run folder nobody uses outlives its last change; sweepRuns removes older.
 const PROOF_KEEP_DAYS = 1;
 
 // git's user-level config under a home: the file, and the folder git reads with XDG_CONFIG_HOME unset or empty.
@@ -27,35 +31,66 @@ const GIT_XDG_FILES = ['config', 'ignore', 'attributes'].map((name) => `.config/
  */
 const proofBase = () => `${cacheDirOf(shellEnvOf(process.env, process.platform))}/proof`;
 
-/** Each run folder under `base` last changed over PROOF_KEEP_DAYS ago removed, its links unlinked first (removeCopy), save one holding `live` or one that will not go. */
-const sweep = (base, now) => {
-  for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+/**
+ * Each run folder nobody uses (inUse), last changed over PROOF_KEEP_DAYS ago,
+ * removed, its links unlinked first (removeCopy). One holding `live` stays: a
+ * `--live` run that could not restore the live tree keeps its only copy of the
+ * live files there. One that will not go waits for a later sweep.
+ * @param {number} now the time, in ms
+ * @param {function(string): void} [say] a line for each folder removed, and each kept for its `live`
+ * @throws {Error} the read error of a proof folder that cannot be read
+ */
+const sweepRuns = (now, say = () => {}) => {
+  for (const entry of entriesIn(proofBase())) {
     if (!entry.isDirectory()) continue;
-    const run = path.join(base, entry.name);
+    const run = `${proofBase()}/${entry.name}`;
     try {
-      if (now - fs.lstatSync(run).mtimeMs <= PROOF_KEEP_DAYS * DAY_MS || fs.existsSync(path.join(run, 'live'))) continue;
-      removeCopy(run);
-    } catch {
-      // A folder the sweep cannot remove waits for a later run.
+      if (inUse(run)) continue;
+      if (fs.existsSync(`${run}/live`)) {
+        say(`kept ${run} (it holds live files a proof could not put back)`);
+      } else if (now - fs.lstatSync(run).mtimeMs > PROOF_KEEP_DAYS * DAY_MS) {
+        removeCopy(run);
+        say(`removed ${run} (its proof is over)`);
+      }
+    } catch (err) {
+      say(`could not remove ${run}: ${err.message}`);
     }
   }
 };
 
 /**
  * A new run folder, `<proofBase>/<six characters>`, made after the sweep, since
- * no system cleaner reaches the cache folder. A `--live` run that could not
- * restore the live tree keeps its only copy of the live files in `live`.
+ * no system cleaner reaches the cache folder, and marked used by this process
+ * (markUse) until the folder goes.
  * @returns {string|null} the folder, null when none can be made
  */
 const proofDir = () => {
   const base = proofBase();
   try {
     fs.mkdirSync(base, { recursive: true });
-    sweep(base, Date.now());
-    return fs.mkdtempSync(`${base}/`);
+    sweepRuns(Date.now());
+    const dir = fs.mkdtempSync(`${base}/`);
+    markUse(dir);
+    return dir;
   } catch {
     return null;
   }
+};
+
+/**
+ * An empty, unlocked login keychain in `home`, which macOS takes as the default
+ * one there, so an app storing a key opens no "Keychain Not Found" window.
+ * HOME keeps the caller's keychain list as it is: `security` adds a keychain it
+ * makes to the list of the home it reads. Throws when a step fails.
+ */
+const makeKeychain = (home) => {
+  const file = `${home}/Library/Keychains/login.keychain-db`;
+  const options = { env: { ...process.env, HOME: home }, stdio: 'ignore' };
+  // macOS notes its keychain settings in Preferences.
+  for (const name of ['Preferences', 'Keychains']) fs.mkdirSync(`${home}/Library/${name}`, { recursive: true });
+  execFileSync('/usr/bin/security', ['create-keychain', '-p', '', file], options);
+  // With no option it never locks itself.
+  execFileSync('/usr/bin/security', ['set-keychain-settings', file], options);
 };
 
 /**
@@ -65,7 +100,8 @@ const proofDir = () => {
  * git's user-level config, each part when present, every link followed, so git
  * in the copy reads the ignore rules the copy was filled by and a write never
  * lands in the caller's file; `.config/git` only with XDG_CONFIG_HOME unset or
- * empty, and an empty `.gitconfig` when the caller has none.
+ * empty, and an empty `.gitconfig` when the caller has none; the caller's
+ * downloaded browsers (linkBrowsers); and, on a Mac, an empty keychain (makeKeychain).
  * @param {string} dir a run folder proofDir made
  * @returns {string|null} the folder, null when it cannot be made or seeded
  */
@@ -83,6 +119,8 @@ const proofHome = (dir) => {
     }
     // git sends a global write to .gitconfig whenever it exists, never to $XDG_CONFIG_HOME/git/config.
     if (!fs.existsSync(`${home}/${GIT_HOME_FILE}`)) fs.writeFileSync(`${home}/${GIT_HOME_FILE}`, '');
+    linkBrowsers(real, home);
+    if (process.platform === 'darwin') makeKeychain(home);
     return home;
   } catch {
     return null;
@@ -105,5 +143,5 @@ const proofEnv = (env, home) => {
 };
 
 module.exports = {
-  proofBase, proofDir, proofHome, proofEnv,
+  proofBase, proofDir, proofHome, proofEnv, sweepRuns,
 };

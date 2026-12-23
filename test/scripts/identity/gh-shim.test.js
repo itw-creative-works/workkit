@@ -17,7 +17,7 @@ const {
   BASH, NO_RC, NODE_DIR, skipWithoutFileLink, skipWithoutCaughtSignal, skipWithoutModes, shellPath, gitPath, jsPath, which, spawnBash,
   systemPathWith, joinPath, homeEnv, nodeTempEnv, basePathWithout, stubToolJs, samePath,
 } = require('../../lib/platform');
-const { lockFile, NOT_WRITTEN } = require('../../lib/ship-pass');
+const { lockFile, NOT_WRITTEN, OPENS } = require('../../lib/ship-pass');
 const {
   eqArgv, fmtCalls, recordArgvJs, readArgv,
 } = require('../../lib/argv-log');
@@ -214,7 +214,6 @@ const runVerb = (world, args, {
 // The session the reach cases run in; its crew record and pass files are keyed sess_a_1.
 const SESSION = { CLAUDE_CODE_SESSION_ID: 'sess-a.1' };
 const REACH_BLOCK = (sub, slug, verb = 'issue') => `reach-guard: BLOCKED this gh ${verb} ${sub} on ${slug}: it makes a new issue or pull request on a repo other than this session's own (acme/rostered), and no unused word of the owner's opens one there.`;
-const ASK_LINE = (slug) => `Ask the owner for his permission: record the ask, from an opted-in repo, with \`workkit issue ask ${slug} <what you want to do there>\`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
 const OTHER_COMMENT = ['issue', 'comment', '5', '--repo', 'other/rostered', '--body', 'x'];
 const OTHER_CREATE = ['issue', 'create', '--repo', 'other/rostered', '--title', 'A thing to build', '--body', 'x'];
 
@@ -1199,7 +1198,7 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
     const world = mkReachWorld();
     const bare = runShim(world, OTHER_CREATE, { env: SESSION });
     assertBounced(bare, OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the bare create');
-    assert.ok(bare.stderr.includes(ASK_LINE('other/rostered')), `the refusal says to ask the owner, got: ${bare.stderr}`);
+    assert.ok(bare.stderr.includes(OPENS('create', { repo: 'other/rostered' })), `the refusal says what opens it, got: ${bare.stderr}`);
 
     const verb = runVerb(world, ['create', 'other/rostered', '--title', 'A thing to build'], { input: 'The body.\n', env: SESSION });
     assert.strictEqual(verb.code, 1, `the verb's exit (stderr: ${verb.stderr.trim()})`);
@@ -1251,19 +1250,24 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
     }
   });
 
-  test('on a repo off the roster, an ask and the owner\'s yes open one pull request from a clone not opted in, and a second is refused', async () => {
+  test('on a repo off the roster, a question and the owner\'s yes open one pull request from a clone not opted in, and a second is refused', async () => {
     const world = mkReachWorld();
     const at = { env: SESSION, cwd: world.unrostered };
     const open = ['pr', 'create', '--repo', 'planet/awesome', '--head', 'me:add-link', '--title', 'Add a theme', '--body', 'x'];
     const blocked = REACH_BLOCK('create', 'planet/awesome', 'pr');
     assertBounced(runShim(world, open, at), open, blocked, 'before the ask');
 
-    const ask = runVerb(world, ['ask', 'planet/awesome', 'open a pull request'], { env: SESSION });
-    assert.strictEqual(ask.code, 0, `the ask is recorded (stderr: ${ask.stderr.trim()})`);
+    const of = { session: SESSION.CLAUDE_CODE_SESSION_ID, home: path.join(world.home, '.workkit') };
+    const words = 'Open a pull request on planet/awesome?';
+    const asks = [{
+      at: '5.1', act: 'create', target: 'planet/awesome', count: 1, words,
+    }];
+    await writePasses({
+      ...of, asks, asked: true, numbered: true,
+    });
     assertBounced(runShim(world, open, at), open, blocked, 'before his yes');
 
-    const yes = { ...said(), guessed: [], approved: ['ask planet/awesome open a pull request'] };
-    await writePasses({ session: SESSION.CLAUDE_CODE_SESSION_ID, home: path.join(world.home, '.workkit'), said: yes });
+    await writePasses({ ...of, said: { ...said(), guessed: [], approved: [`ask new 5.1 create planet/awesome 1 ${words}`] } });
     const granted = runShim(world, open, at);
     assert.strictEqual(granted.code, 0, `the pull request opens (stderr: ${granted.stderr.trim()})`);
     assert.strictEqual(callsOf(granted, open).length, 1, `gh opened it once, got ${fmtCalls(granted.calls)}`);
@@ -1272,7 +1276,7 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
 
   test('with only a pending ask a create there is refused, and the ask stays', async () => {
     const world = mkReachWorld();
-    const ask = 'ask other/rostered file the guard bug';
+    const ask = 'ask new 5.1 create other/rostered 1 File the guard bug on other/rostered?';
     plantSessionPass(world, 'repos', ask);
     assertBounced(runShim(world, OTHER_CREATE, { env: SESSION }), OTHER_CREATE, REACH_BLOCK('create', 'other/rostered'), 'the create on an ask alone');
     assert.strictEqual(fs.readFileSync(sessionFile(world, 'claude-repos-pass'), 'utf8'), ask, 'the ask still waits');
@@ -1337,8 +1341,8 @@ describe('identity/gh: safety:reach-guard, a new issue or pull request on a repo
     const held = runShim(world, create, { env: SESSION });
     const refusal = [
       'reach-guard: BLOCKED this gh issue create on me/home: it makes a new issue or pull request on the home repo, which only the owner\'s yes to an ask opens, and no unused yes of his opens one.',
-      ASK_LINE('me/home'),
       'The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo\'s work is filed on that repo.',
+      OPENS('create', { repo: 'me/home', home: true }),
     ].join('\n');
     assertBounced(held, create, refusal, 'the create under triage');
     plantSessionPass(world, 'repos', 'me/home');

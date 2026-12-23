@@ -18,7 +18,7 @@ const { slugFromGhRepo } = require('../slug');
 const { isCloud } = require('../lib/cloud');
 const {
   subAt, subOf, flagWord, flagRepo, flagOn, postsNothing, cloudServed, ALIASES, ISSUE_URL, THREADS_ROUTE, repoRoute,
-} = require('./argv');
+} = require('../../hooks/mods/argv.js');
 
 const MODS = path.join(__dirname, '..', '..', 'hooks', 'mods');
 const REST = path.join(__dirname, 'rest.js');
@@ -313,26 +313,57 @@ async function reachSpent(call, reach, verdicts, facts, stamp) {
   if (!reach?.spends || verdicts.some((verdict) => verdict?.deny)) return verdicts;
   const spent = await mod('reach-guard').spendReachPass(facts, call, reach.spends, reach.covered);
   if (!spent?.deny || !verdicts.some((verdict) => verdict?.spent)) return [...verdicts, spent];
-  const lost = await givenBack({ file: true, repos: [], stamp }, facts);
+  const lost = await givenBack({ lines: { findings: ['file'] }, stamp }, facts);
   return [...verdicts, { deny: [spent.deny, ...lost].join('\n') }];
 }
 
-// What a passed call's gates used up: the `file` grant (spendFindingsPass's `spent`) and the repos whose line
-// reachSpent used once every gate passed, all the reach verdict's `spends` but where spendReachPass names those
-// it `used`, with the owner message's stamp read before any spend; null for nothing.
-function spentOf(verdicts, stamp) {
-  const file = verdicts.some((verdict) => verdict?.spent === true);
-  const repos = verdicts.find((verdict) => verdict?.used)?.used ?? verdicts.find((verdict) => verdict?.spends)?.spends ?? [];
-  return file || repos.length > 0 ? { file, repos, stamp } : null;
+// The marks a write uses up (marksSpent): a flip to status:building the go on that issue, a flip to status:complete or a
+// close that built something its QA pass, an api issue write as the edit or close it makes.
+function marksOf(call) {
+  if (call.kind !== 'write' || !['issue', 'api'].includes(call.verb) || !call.repo) return [];
+  return call.steps.flatMap(({ sub, number, add }) => [
+    ...(sub === 'edit' && add.includes(mod('gh').BUILDING) ? [`go ${call.repo}#${number}`] : []),
+    ...((sub === 'close' && !call.nothingBuilt) || (sub === 'edit' && add.includes('status:complete')) ? [`pass ${call.repo}#${number}`] : []),
+  ]);
 }
 
-// Each grant of `spent` as a line names it.
-const grantsOf = ({ file, repos }) => [...(file ? ['the file grant'] : []), ...repos.map((slug) => `the grant on ${slug}`)];
+// The marks of a call that passed every gate taken out of the session's marks pass with their open asks (useUp), a repo
+// in any letter case: the lines used, or the notice of a pass that could not be written, which refuses nothing.
+async function marksSpent(call, facts) {
+  const marks = marksOf(call);
+  let used = [];
+  if (marks.length === 0) return { used, context: null };
+  const { linesOf, useUp } = mod('owner-pass');
+  const { failed } = await mod('owner-pass').editPass('marks', facts, (held) => {
+    const lineOf = (mark) => linesOf(held).find((line) => line.toLowerCase() === mark.toLowerCase());
+    used = marks.flatMap((mark) => lineOf(mark) ?? []);
+    return marks.reduce((text, mark) => useUp(text, lineOf(mark) ?? mark), held);
+  });
+  if (failed === null) return { used, context: null };
+  return { used: [], context: `gh: ${failed}, so the owner's word this call used up (${marks.join(', ')}) may still be held.` };
+}
 
-// Each grant of `spent` given back (giveBackFindingsPass, giveBackReachPass): the line of each it could not write.
+// What a passed call used up, each pass's lines: the `file` grant (spendFindingsPass's `spent`), the repos whose line
+// reachSpent used once every gate passed, all the reach verdict's `spends` but where spendReachPass names those
+// it `used`, and its marks (marksSpent), with the owner message's stamp read before any spend; null for nothing.
+function spentOf(verdicts, marks, stamp) {
+  const used = {
+    findings: verdicts.some((verdict) => verdict?.spent === true) ? ['file'] : [],
+    repos: verdicts.find((verdict) => verdict?.used)?.used ?? verdicts.find((verdict) => verdict?.spends)?.spends ?? [],
+    marks,
+  };
+  const lines = Object.fromEntries(Object.entries(used).filter(([, held]) => held.length > 0));
+  return Object.keys(lines).length > 0 ? { lines, stamp } : null;
+}
+
+// Each grant of `spent` as a line names it, by its pass.
+const NAMED = { findings: (line) => `the ${line} grant`, repos: (slug) => `the grant on ${slug}`, marks: (mark) => `the owner's ${mark.replace(' ', ' on ')}` };
+const grantsOf = (lines) => Object.entries(lines).flatMap(([pass, held]) => held.map(NAMED[pass]));
+
+// Each grant of `spent` given back (giveBackPass): the line of each it could not write.
 // Each pass's edit reads the stamp again under that pass's lock, which the owner-pass hook's write takes after
 // its stamp: another stamp than the spend read leaves the pass as it is, and one line names each such grant.
-async function givenBack({ file, repos, stamp }, facts) {
+async function givenBack({ lines, stamp }, facts) {
   const newer = [];
   const stamped = (grants) => ({
     ...facts,
@@ -342,10 +373,11 @@ async function givenBack({ file, repos, stamp }, facts) {
       return held;
     }, options),
   });
-  const lost = [
-    file ? await mod('findings-guard').giveBackFindingsPass(stamped(grantsOf({ file, repos: [] }))) : null,
-    repos.length > 0 ? await mod('reach-guard').giveBackReachPass(stamped(grantsOf({ file: false, repos })), repos) : null,
-  ].filter((line) => line !== null);
+  const lost = [];
+  for (const [pass, held] of Object.entries(lines)) {
+    const line = await mod('owner-pass').giveBackPass(pass, stamped(grantsOf({ [pass]: held })), held);
+    if (line !== null) lost.push(line);
+  }
   if (newer.length === 0) return lost;
   return [...lost, `gh: the grants this call used are not given back, since a newer owner message started new passes: ${newer.join(', ')}.`];
 }
@@ -419,14 +451,14 @@ const folderOf = (given, env, platform) => mod('markers').shellDirOf(given || pr
 /**
  * Judges one gh call: the leak scan (skipped on a send to the secret store), then the session's gates where
  * they rule (gatesOf). A block goes to stderr and answers code 1; a pass writes each verdict's notice on
- * stderr and answers code 0, with the journal line of a write ('' for a read) and what its gates used up (`spent`).
+ * stderr and answers code 0, with the journal line of a write ('' for a read) and what it used up, its marks last (`spent`).
  * @param {string[]} args the cwd, then gh's argv
  * @param {object} env the variables: WORKKIT_GATE_JUDGES, WORKKIT_REAL_GH, WORKKIT_GATE_REPO, CLAUDECODE, WORKKIT_HOOKS_OFF, and
  *   CLAUDE_CODE_SESSION_ID, the session whose crew record and passes the guards read and the journal line names
  * @param {{platform?: string, now?: function}} [opts] the platform and clock
- * @returns {Promise<{code: number, line: string, spent: {file: boolean, repos: string[], stamp: string|null}|null}>} `spent`:
- *   whether a pass used a `file` grant up, the repos whose slug line it used, and the stamp of the owner message
- *   whose passes it spent from, read before any spend (heldPassStamp, null for none); null for none and for a block
+ * @returns {Promise<{code: number, line: string, spent: {lines: Object<string, string[]>, stamp: string|null}|null}>} `spent`:
+ *   the lines it used of each pass, by the pass's name, and the stamp of the owner message whose passes it
+ *   spent from, read before any spend (heldPassStamp, null for none); null for none and for a block
  */
 async function judge([given = '', ...argv], env, { platform = process.platform, now = Date.now } = {}) {
   const cwd = folderOf(given, env, platform);
@@ -443,11 +475,12 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
     process.stderr.write(`${denied.deny}\n`);
     return { code: 1, line: '', spent: null };
   }
-  for (const verdict of verdicts) if (verdict?.context) process.stderr.write(`${verdict.context}\n`);
+  const marks = await marksSpent(call, facts);
+  for (const verdict of [...verdicts, marks]) if (verdict?.context) process.stderr.write(`${verdict.context}\n`);
   return {
     code: 0,
     line: call.kind === 'write' ? journalLine(call, cwd, now(), env.CLAUDE_CODE_SESSION_ID || '') : '',
-    spent: spentOf(verdicts, stamp),
+    spent: spentOf(verdicts, marks.used, stamp),
   };
 }
 
@@ -455,7 +488,7 @@ async function judge([given = '', ...argv], env, { platform = process.platform, 
  * Gives back every grant a passed call's gates used up (judge's `spent`) once the call ended non-zero, each through
  * its pass's locked edit, so a creation that made nothing uses no grant; none into a pass whose lock finds a newer
  * owner message's stamp than `spent.stamp`, since a grant goes back only into the message it was spent from.
- * @param {{file: boolean, repos: string[], stamp: string|null}} spent judge's
+ * @param {{lines: Object<string, string[]>, stamp: string|null}} spent judge's
  * @param {string} given the call's folder, as judge was given it
  * @param {object} env the variables judge ran under
  * @param {{platform?: string}} [opts] the platform
@@ -467,7 +500,7 @@ async function giveBackSpent(spent, given, env, { platform = process.platform } 
   try {
     return await givenBack(spent, factsIn(folderOf(given, env, platform), env));
   } catch (err) {
-    return [`gh: giving back the grants this call used failed (${err?.message ?? err}), so these may be lost: ${grantsOf(spent).join(', ')}.`];
+    return [`gh: giving back the grants this call used failed (${err?.message ?? err}), so these may be lost: ${grantsOf(spent.lines).join(', ')}.`];
   }
 }
 

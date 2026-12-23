@@ -1,8 +1,8 @@
 // Tests for workflow/ship/ship.js (`workkit ship [<stage>]`), the whole ship as one program,
 // on the default branch: each stage up to the one named, every stage's hooks where its work
-// happens, the release wait, the owner's word, the preflight, and the detached body. Each case
-// runs the program in its own world (test/lib/ship-world.js), reading back the order file the
-// hooks, the root test and the fake gh append to, the bare origin, and the session's ship pass.
+// happens, the release wait, the owner's word (the preflight's stageCovered beside the guard's verdicts), and the
+// detached body. Each case runs the program in its own world (test/lib/ship-world.js), reading back the order file
+// the hooks, the root test and the fake gh append to, the bare origin, and the session's ship pass.
 
 const fs = require('fs');
 const path = require('path');
@@ -18,7 +18,11 @@ const {
   originMessage, storedMessage, ghCallsOf, dirty, shipLog, progressOf, gateHook, openGate, failOnce, versionSeen, noting,
   rootOf, passedIssue,
 } = require('../lib/ship-world');
-const { heldLines, passFile, lockPass } = require('../lib/ship-pass');
+const {
+  heldLines, recordLines, passFile, lockPass, OPENS,
+} = require('../lib/ship-pass');
+const { mods } = require('../lib/mods-inputs');
+const { NOT_FOUND } = require('../lib/issues-read-answers');
 
 // A hook noting `<name> <HEAD's sha>`, so a case sees which commit it ran around.
 const atHead = (w, name) => w.note(`"${name} $(git rev-parse HEAD)"`);
@@ -32,8 +36,15 @@ const grantSeen = (w) => `if grep -q "^shipped " "${shellPath(passFile(w))}"; th
 // The origin a ship world takes when a case needs the repo to read as a GitHub one.
 const GITHUB_ORIGIN = 'https://github.com/owner/repo.git';
 
-// The word line the program refuses an uncovered stage with.
-const wordLine = (stage, word) => new RegExp(`^ship: the owner's word does not cover ${stage}: say ${word}$`, 'm');
+// The line the program refuses an uncovered stage with, `stage` a pattern.
+const coverLine = (stage) => new RegExp(`^ship: the owner's word does not cover ${stage}\\b`, 'm');
+
+/** That the ship refused `stage`: its line naming the stage, then the sentence naming the word that opens it (case 42). */
+const refusedFor = (all, stage, word) => {
+  const head = coverLine(stage).exec(all);
+  assert.ok(head, `the line naming ${stage}, got: ${all}`);
+  assert.ok(all.slice(head.index).includes(OPENS(word)), `the refusal ends with opensLine('${word}'), got: ${all}`);
+};
 
 describe('ship: the stages on the default branch', () => {
   test('ship commit on a dirty default branch: the commit between beforeCommit and afterCommit, nothing pushed or closed, afterShip last, exit 0', () => {
@@ -365,7 +376,7 @@ describe('ship: failures and running', () => {
     const args = ['--version', '1.2.0'];
     const refused = ship(w, 'release', args);
     assert.strictEqual(refused.code, 1, `exit 1, got: ${refused.all}`);
-    assert.match(refused.all, /^ship: package\.json, CHANGELOG\.md put back as they were before the release$/m, 'the put-back line');
+    assert.match(refused.all, /^ship: package\.json and CHANGELOG\.md put back as they were before the release$/m, 'the put-back line');
     assert.strictEqual(w.git('status', '--porcelain'), '', 'the tree and the index are as the work commit left them');
     assert.strictEqual(originSubjects(w)[0], 'fix(ship): the thing the ship fixes', 'no release commit');
     assert.deepStrictEqual(orderOf(w, 'afterShip'), [], 'no afterShip');
@@ -443,7 +454,7 @@ describe('ship: the owner\'s word', () => {
     const before = headOf(w);
     const { code, all } = ship(w, 'push');
     assert.strictEqual(code, 1, `exit 1, got: ${all}`);
-    assert.match(all, wordLine('push', '(push|ship)'), 'the word line naming push');
+    refusedFor(all, 'push', 'push');
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.strictEqual(originHas(w, 'main'), before, 'origin did not move');
     assert.deepStrictEqual(orderOf(w, 'test'), [], 'the root test never ran');
@@ -471,7 +482,7 @@ describe('ship: the owner\'s word', () => {
     const before = headOf(w);
     const { code, all } = ship(w, 'merge');
     assert.strictEqual(code, 1, `exit 1, got: ${all}`);
-    assert.match(all, wordLine('merge', 'ship'), 'the word line naming merge');
+    refusedFor(all, 'merge', 'ship');
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.strictEqual(originHas(w, 'issue/5-x'), null, 'nothing was pushed');
   });
@@ -482,18 +493,22 @@ describe('ship: the owner\'s word', () => {
     const before = headOf(w);
     const { code, all } = ship(w, 'release', ['--version', '1.2.0', '--close', '5']);
     assert.strictEqual(code, 1, `exit 1, got: ${all}`);
-    assert.match(all, wordLine('release', 'ship'), 'the word line naming release');
-    assert.doesNotMatch(all, wordLine('merge', 'ship'), 'no word line naming merge');
+    refusedFor(all, 'release', 'ship');
+    assert.doesNotMatch(all, coverLine('merge'), 'no line naming merge');
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.strictEqual(originHas(w, 'main'), before, 'origin did not move');
   });
 
-  test('a pass holding ship: ship deploy runs every stage, the deploy script between beforeDeploy and afterDeploy, exit 0', () => {
-    const w = mkShipWorld({ scripts: { deploy: 'node mark.js deploy' }, hooks: noting('afterCommit', 'afterPush', 'beforeDeploy', 'afterDeploy') });
-    dirty(w);
-    const { code, all } = ship(w, 'deploy', ['--close', '5']);
-    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
-    assertOrder(w, ['afterCommit', 'afterPush', 'beforeDeploy', 'deploy', 'afterDeploy'], 'every stage through the deploy');
+  test('case 35: the owner\'s ship alone, or ship and deploy held: ship deploy runs every stage, the deploy script between its hooks, a held deploy used along', () => {
+    const hooks = noting('afterCommit', 'afterPush', 'beforeDeploy', 'afterDeploy');
+    for (const pass of [['ship'], ['ship', 'deploy']]) {
+      const w = mkShipWorld({ scripts: { deploy: 'node mark.js deploy' }, hooks, pass });
+      dirty(w);
+      const ran = ship(w, 'deploy', ['--close', '5']);
+      assert.strictEqual(ran.code, 0, `${pass}: exit 0, got: ${ran.all}`);
+      assertOrder(w, ['afterCommit', 'afterPush', 'beforeDeploy', 'deploy', 'afterDeploy'], `${pass}: every stage through the deploy`);
+      assert.deepStrictEqual(heldLines(w), ['ship', `shipped ${rootOf(w)}`], `${pass}: the ship ended, no deploy left held`);
+    }
   });
 
   test('a Fixes issue without agent:ok and no word: the ship is refused before any write, exit 1', () => {
@@ -502,13 +517,103 @@ describe('ship: the owner\'s word', () => {
     const before = headOf(w);
     const { code, all } = ship(w, null);
     assert.strictEqual(code, 1, `exit 1, got: ${all}`);
-    assert.match(all, wordLine('\\w+', '\\w+'), 'the word line');
+    assert.match(all, coverLine('\\w+'), 'the line naming a stage');
     assert.strictEqual(headOf(w), before, 'HEAD did not move');
     assert.strictEqual(originHas(w, 'main'), before, 'origin did not move');
   });
+
+  test('case 41: a Fixes issue gh cannot read and no word: the commit stays uncovered, its line naming the issue and gh\'s reason in the one wording', () => {
+    const w = mkShipWorld({ pass: [], issues: {} });
+    dirty(w);
+    const before = headOf(w);
+    const { code, all } = ship(w, 'commit', ['--close', '5']);
+    assert.strictEqual(code, 1, `exit 1, got: ${all}`);
+    // The reason is the issues read's, gh's own words last.
+    assert.ok(all.includes('could not read issue #5 (') && all.includes(`${NOT_FOUND(5)}), so its agent:ok label could not be checked`), `the unread line, got: ${all}`);
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+  });
+
+  test('case 40: a commit ship commit made that the repo\'s own commit-msg refused: the rerun passes the preflight and commits on the same grant, and the next commit is refused', () => {
+    const w = mkShipWorld({ pass: ['commit'] });
+    w.git('config', 'core.hooksPath', path.join(KIT, 'workflow', 'githooks'));
+    const refuse = path.join(w.dir, 'refuse');
+    fs.writeFileSync(refuse, '');
+    stubToolJs(path.join(w.repo, '.git', 'hooks'), 'commit-msg', `if (require('fs').existsSync(${JSON.stringify(refuse)})) process.exitCode = 1;`);
+    dirty(w, 'README.md');
+    const before = headOf(w);
+    const refused = ship(w, 'commit', ['--close', '5']);
+    assert.strictEqual(refused.code, 1, `the repo's own hook refused the commit, got: ${refused.all}`);
+    assert.strictEqual(headOf(w), before, 'HEAD did not move');
+    assert.deepStrictEqual(heldLines(w), [], `the grant was spent at the kit's commit-msg, got: ${heldLines(w)}`);
+    assert.ok(recordLines(w).some((line) => line.startsWith(`used commit ${rootOf(w)} `)), `the used record of the repo, got: ${recordLines(w)}`);
+
+    fs.rmSync(refuse);
+    const rerun = ship(w, 'commit', ['--close', '5']);
+    assert.strictEqual(rerun.code, 0, `the rerun exits 0, got: ${rerun.all}`);
+    const landed = headOf(w);
+    assert.notStrictEqual(landed, before, 'the rerun\'s commit landed');
+
+    w.write('README.md', '# changed again\n');
+    const next = ship(w, 'commit', ['--close', '5']);
+    assert.notStrictEqual(next.code, 0, `the commit after the one that landed, got: ${next.all}`);
+    assert.ok(next.all.includes('ship-guard: BLOCKED this commit') && next.all.includes(OPENS('commit')), `the guard refused it, got: ${next.all}`);
+    assert.strictEqual(headOf(w), landed, 'HEAD did not move');
+  });
+
+  test('case 39: over one list of passes and every stage, the guard and the preflight let through the same acts as coveringWord names', async () => {
+    const { stageCovered } = require(path.join(KIT, 'workflow', 'ship', 'preflight.js'));
+    const { coveringWord } = mods('owner-pass');
+    const { shipGuardVerdict, deployVerdict } = mods('ship-guard');
+    const ROOT = '/w/repo';
+    const STAGES = ['commit', 'push', 'merge', 'release', 'publish', 'deploy'];
+    // Each pass, and the word that covers each stage under it, in STAGES' order.
+    const table = [
+      ['ship', ['ship', 'ship', 'ship', 'ship', 'ship', 'ship']],
+      ['ship:no-deploy', ['ship:no-deploy', 'ship:no-deploy', 'ship:no-deploy', 'ship:no-deploy', 'ship:no-deploy', null]],
+      [`ship:no-deploy\nshipped ${ROOT}`, [null, null, null, null, null, null]],
+      [`ship\nshipped ${ROOT}`, [null, null, null, null, null, null]],
+      [`agent:ok ${ROOT}`, ['agent:ok', 'agent:ok', 'agent:ok', 'agent:ok', 'agent:ok', null]],
+      ['agent:ok /w/other', [null, null, null, null, null, null]],
+      ['commit', ['commit', null, null, null, null, null]],
+      ['push', [null, 'push', null, null, null, null]],
+      ['deploy', [null, null, null, null, null, 'deploy']],
+      ['', [null, null, null, null, null, null]],
+    ];
+    const guardLets = (held, stage) => {
+      if (stage === 'deploy') return deployVerdict({ held, run: '4242-x', root: ROOT }) === null;
+      return !shipGuardVerdict({
+        kind: stage, held, root: ROOT, cloud: false, agentOk: false, deployRun: null, at: 'c0ffee0',
+      })?.deny;
+    };
+    for (const [held, words] of table) {
+      for (const [i, stage] of STAGES.entries()) {
+        const label = `${stage} over ${JSON.stringify(held)}`;
+        assert.strictEqual(coveringWord(held, stage, ROOT), words[i], `coveringWord: ${label}`);
+        assert.strictEqual(Boolean(await stageCovered(stage, held, ROOT, [])), words[i] !== null, `the preflight: ${label}`);
+        if (['commit', 'push', 'deploy'].includes(stage)) assert.strictEqual(guardLets(held, stage), words[i] !== null, `the guard: ${label}`);
+      }
+    }
+  });
+
+  test('case 33: no pass lets the preflight and the guard through every stage but the deploy, which a missing pass covers no more than an empty one', async () => {
+    const { stageCovered } = require(path.join(KIT, 'workflow', 'ship', 'preflight.js'));
+    const { shipGuardVerdict, deployVerdict } = mods('ship-guard');
+    const ROOT = '/w/repo';
+    for (const stage of ['commit', 'push', 'merge', 'release', 'publish']) {
+      assert.strictEqual(Boolean(await stageCovered(stage, null, ROOT, [])), true, `the preflight: ${stage}`);
+    }
+    for (const kind of ['commit', 'push']) {
+      const verdict = shipGuardVerdict({
+        kind, held: null, root: ROOT, cloud: false, agentOk: false, deployRun: null, at: 'c0ffee0',
+      });
+      assert.strictEqual(verdict, null, `the guard: ${kind}`);
+    }
+    assert.strictEqual(Boolean(await stageCovered('deploy', null, ROOT, [])), false, 'the preflight: deploy');
+    assert.ok(deployVerdict({ held: null, run: '4242-x', root: ROOT })?.deny, 'the guard: deploy');
+  });
 });
 
-describe('ship: agent:ok covers the whole ship', () => {
+describe('ship: agent:ok is the owner\'s ship word given in advance, never his deploy', () => {
   // A world whose every Fixes issue carries agent:ok, no word in the pass, and the kit's git hooks judging each commit and push.
   const agentOkWorld = (opts = {}) => {
     const w = mkShipWorld({ pass: [], issues: { 5: passedIssue(['agent:ok']) }, scripts: { deploy: 'node mark.js deploy' }, ...opts });
@@ -516,14 +621,27 @@ describe('ship: agent:ok covers the whole ship', () => {
     return w;
   };
 
-  test('no word but agent:ok on every Fixes issue: ship deploy runs every stage under the ship grant its first commit opened', () => {
-    const w = agentOkWorld({ hooks: noting('afterCommit', 'afterPush', 'afterDeploy') });
+  test('case 36: no word but agent:ok on every Fixes issue: ship publish runs commit through publish under the agent:ok grant its first commit opened, ended with the ship, and a bare ship or ship deploy refuses before any write, naming deploy', () => {
+    const agentOkSeen = (g) => `if grep -q "^agent:ok " "${shellPath(passFile(g))}"; then ${g.note('agent-ok-open')}; fi`;
+    const w = agentOkWorld({ publishable: true, hooks: (g) => ({ beforePublish: [agentOkSeen(g)] }) });
     dirty(w, 'README.md');
-    const { code, all } = ship(w, 'deploy', ['--close', '5']);
-    assert.strictEqual(code, 0, `exit 0, got: ${all}`);
-    assert.strictEqual(heldLines(w)[0], 'ship', `the first commit opened the ship grant, got: ${heldLines(w)}`);
-    assertOrder(w, ['afterCommit', 'afterPush', 'deploy', 'afterDeploy'], 'every stage ran through the deploy');
-    assert.strictEqual(originHas(w, 'main'), headOf(w), 'the push landed');
+    const shipped = ship(w, 'publish', ['--version', '1.2.0', '--close', '5']);
+    assert.strictEqual(shipped.code, 0, `ship publish exits 0, got: ${shipped.all}`);
+    assert.deepStrictEqual(orderOf(w, 'agent-ok-open'), ['agent-ok-open'], 'the first commit opened the agent:ok grant, held through publish');
+    assert.deepStrictEqual(heldLines(w), [], `the grant ended with the ship, got: ${heldLines(w)}`);
+    assert.deepStrictEqual(originSubjects(w).slice(0, 2), ['chore(release): 1.2.0', 'fix(ship): the thing the ship fixes'], 'the work and release commits landed on origin');
+    assert.deepStrictEqual(orderOf(w, 'publish', 'deploy'), ['publish fixture'], 'the publish ran, and no deploy');
+
+    for (const stage of [null, 'deploy']) {
+      const deploys = agentOkWorld({ hooks: noting('afterDeploy') });
+      dirty(deploys, 'README.md');
+      const before = headOf(deploys);
+      const refused = ship(deploys, stage, ['--close', '5']);
+      assert.strictEqual(refused.code, 1, `ship ${stage ?? '(bare)'} exits 1, got: ${refused.all}`);
+      refusedFor(refused.all, 'deploy', 'deploy');
+      assert.ok(refused.all.includes('`workkit ship publish`') && !refused.all.includes('ask him in chat'), `ship ${stage ?? '(bare)'}: the call agent:ok covers, got: ${refused.all}`);
+      assert.deepStrictEqual([headOf(deploys), orderOf(deploys, 'deploy', 'afterDeploy')], [before, []], `ship ${stage ?? '(bare)'}: nothing committed, the deploy never ran`);
+    }
   });
 
   test('that ship stopped after its merge and run again: it resumes at release under the same grant', () => {
@@ -531,23 +649,22 @@ describe('ship: agent:ok covers the whole ship', () => {
       hooks: (g) => ({
         afterMerge: [failOnce(g, 'afterMerge')],
         afterRelease: [versionSeen(g, 'afterRelease')],
-        afterDeploy: [g.note('afterDeploy')],
       }),
     });
     w.git('switch', '-q', '-c', 'issue/5-x');
     dirty(w, 'README.md');
     const args = ['--version', '1.2.0', '--close', '5'];
-    const stopped = ship(w, 'deploy', args);
+    const stopped = ship(w, 'publish', args);
     assert.strictEqual(stopped.code, 1, `the first run stops at the failed afterMerge, got: ${stopped.all}`);
     assert.deepStrictEqual(orderOf(w, 'merge', 'afterMerge'), ['merge', 'afterMerge failed'], 'the merge was made, its afterMerge failed');
     assert.deepStrictEqual(orderOf(w, 'afterRelease'), [], 'no release stage ran yet');
+    assert.deepStrictEqual(heldLines(w), [`agent:ok ${rootOf(w)}`], 'the agent:ok grant kept for the rerun');
 
-    const resumed = ship(w, 'deploy', args);
+    const resumed = ship(w, 'publish', args);
     assert.strictEqual(resumed.code, 0, `the rerun exits 0, got: ${resumed.all}`);
     assert.match(resumed.all, /^ship: resuming at release$/m, 'the resume line names the release stage');
     assert.strictEqual(ghCallsOf(w, 'pr', 'merge').length, 1, 'the merge was not made again');
     assert.deepStrictEqual(orderOf(w, 'afterRelease'), ['afterRelease 1.2.0 v1.2.0 v1.1.0'], 'the release stage ran once, on the rerun');
-    assert.deepStrictEqual(orderOf(w, 'afterDeploy'), ['afterDeploy'], 'the ship went on through the deploy');
-    assert.deepStrictEqual(heldLines(w), ['ship', `shipped ${rootOf(w)}`], 'the one ship grant, ended once the rerun ended');
+    assert.deepStrictEqual(heldLines(w), [], 'the one agent:ok grant, ended once the rerun ended');
   });
 });

@@ -15,9 +15,9 @@ const { rosterFile } = require('../../hooks/mods/log.js');
 const { isPlain } = require('../../hooks/mods/settings.js');
 
 /**
- * The repos a roster's text registers, every entry of `repos` whose answer is
- * not `declined`. A `repos` of null, false or none counts none, as does a
- * top level of null; an array counts its elements.
+ * The repos a roster's text registers, every entry of `repos`. A `repos` of
+ * null, false or none counts none, as does a top level of null; an array
+ * counts its elements.
  * @param {string} text the roster file's text
  * @returns {number|null} null for a text that is not JSON or not a roster's shape
  */
@@ -32,7 +32,7 @@ const rosterCount = (text) => {
   if (!isPlain(top)) return null;
   const repos = top.repos === undefined || top.repos === null || top.repos === false ? {} : top.repos;
   if (!Array.isArray(repos) && !isPlain(repos)) return null;
-  return Object.values(repos).filter((answer) => answer !== 'declined').length;
+  return Object.keys(repos).length;
 };
 
 /**

@@ -12,11 +12,11 @@ import { ENGINE_UNNAMED_LINE, engineFloorLine } from './mods/engine-floor.js';
 import { appendLog, hooksLogOf, logLine, userDirOf } from './mods/log.js';
 import { managerConfig } from './mods/manager.js';
 import { sha1Hex, shellEnvOf, windowsKit } from './mods/markers.js';
+import { runRead, thrownRun } from './mods/runs.js';
 import { loadSettings } from './mods/settings.js';
-import { goneError, outputCut } from './mods/text.js';
+import { goneError } from './mods/text.js';
 
 export const storeKey = (sid, name) => `workkit:${sid}:${name}`;
-const failedRun = (err) => ({ exitCode: 1, stdout: '', stderr: String(err?.message ?? err), isStarted: false });
 export const quiet = (promise) => promise.catch(() => undefined);
 
 // Every variable the module reads, once per dispatch, each folder the shell
@@ -99,17 +99,16 @@ export async function realPath($, path) {
   }
 }
 
-// A command that cannot start, or outlives its timeout, reads as a failed run;
-// so does one whose output the engine cut, never read as the whole of it.
+// A command that cannot start, or outlives its timeout, reads as a failed run (thrownRun in mods/runs.js);
+// so does one whose stdout the engine cut (runRead).
 export async function run($, argv, init) {
   let res;
   try {
     res = await $.process.run(argv, init);
   } catch (err) {
-    return failedRun(err);
+    return thrownRun(err);
   }
-  if (!res.isStdoutTruncated && !res.isStderrTruncated) return res;
-  return { ...failedRun(outputCut(argv[0])), isStarted: true };
+  return runRead(argv, res);
 }
 
 export async function gitTop($, cwd) {

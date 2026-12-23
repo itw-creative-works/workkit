@@ -19,7 +19,8 @@ const { writeWhole } = require('./write');
 const { signalCode } = require('./detach');
 const { childEnd } = require('./child-end');
 const { offLogLine } = require('./attach');
-const { commandVerbs, stagesCall } = require('../workkit/command-list');
+const { commandVerbs } = require('../../hooks/mods/commands.js');
+const { stagesCall } = require('../../hooks/mods/stages.js');
 
 // The commands that may run outside any repo, so they log to the machine folder.
 const MACHINE_COMMANDS = ['setup', 'update', 'doctor', 'publish'];

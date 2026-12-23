@@ -1,6 +1,6 @@
 // The red-proof world: a scratch repo with a home and a TMPDIR of its own, the
 // command `workkit proof red` run in it, and the checks that its place is gone
-// or put back. Consumers: the red-proof suite and the red-proof --head suite.
+// or put back. Consumers: the red-proof, red-proof --head and red-proof-run suites.
 
 const fs = require('fs');
 const path = require('path');

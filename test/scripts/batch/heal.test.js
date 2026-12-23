@@ -88,12 +88,12 @@ describe('workkit batch: a plan file with every fault at once', () => {
     ['move 3 last, the first batch behind the fourth', (w) => w.run(['move', '3', 'last']), [SECOND, THIRD, FOURTH, FIRST], 'the first batch: app#1, app#2'],
     [
       'add of an issue at status:qa',
-      (w) => w.run(['add', '30', ...naming('the parked batch', 'one issue parked outside every batch')]),
+      (w) => w.run(['add', '30', '--new', ...naming('the parked batch', 'one issue parked outside every batch')]),
       [SECOND, { ...batchOf('the parked batch', 'complete', issue(30)), description: 'one issue parked outside every batch' }, THIRD, FIRST, FOURTH],
       'the parked batch: app#30',
     ],
     ['remove 5', (w) => w.run(['remove', '5']), [SECOND, THIRD, FIRST]],
-    ['the feed\'s events, a claim of an unlisted issue', feedClaim, [SECOND, THIRD, batchOf('app#20', 'building', issue(20)), FIRST, FOURTH]],
+    ['the feed\'s events, a claim of an unlisted issue', feedClaim, [SECOND, batchOf('app#4', 'building', issue(4), issue(20)), FIRST, FOURTH]],
     ['the feed\'s start', feedStart, [SECOND, THIRD, FIRST, FOURTH]],
   ];
   for (const [what, write, batches, line] of writers) {

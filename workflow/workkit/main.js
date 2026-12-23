@@ -57,7 +57,7 @@ const missingOf = (err) => {
 const helpAsked = (argv) => {
   const [word = '', ...rest] = argv;
   if (word === '' || HELP_WORDS.includes(word)) return '';
-  const list = own('command-list.js');
+  const list = own('../../hooks/mods/commands.js');
   if (!list.commandListed(word)) return null;
   const cut = rest.indexOf('--');
   const words = cut < 0 ? rest : rest.slice(0, cut);
@@ -85,7 +85,7 @@ const routeOf = (kit, [verb, ...args]) => {
  * @returns {Promise<number>} the code the command ends with
  */
 const dispatch = async (kit, argv) => {
-  const name = own('command-list.js').wrappedEvent(argv);
+  const name = own('../../hooks/mods/commands.js').wrappedEvent(argv);
   const [verb, ...args] = argv;
   // Outside a repo no hook runs, so the hooks' pieces are not loaded there.
   const root = name === null ? null : own('../lib/git.js').repoRoot(own('verbs.js').commandDir(verb, args));
@@ -118,7 +118,7 @@ const run = async (argv) => {
     own('help.js').usage(process.stdout, asked);
     return 0;
   }
-  if (!own('command-list.js').commandListed(argv[0])) return unknownCommand(argv[0]);
+  if (!own('../../hooks/mods/commands.js').commandListed(argv[0])) return unknownCommand(argv[0]);
   const kit = own('kit.js').kitOf();
   const code = await routed(kit, argv);
   // Each answers a promise (the handover page's wait), awaited in turn while signals still land.

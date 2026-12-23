@@ -1,20 +1,24 @@
-// Tests for workflow:snapshot: snapshotPlan({ lines, cwd, roster, run, read, env, building }) in hooks/mods/snapshot.js decides,
-// over one Bash call's gh journal lines, a take at a claim and a drop at a release leaving none building or at qa (a real gh
-// call through the shim proves the line read); `node workflow/lib/snapshot.js take|add|stale|drop <root>` copies for
-// real in a temp repo with its own home. The wiring, the loader's take, a claim's mode: test/mods/post-tool-use-bash.test.ts.
+// Tests for workflow:snapshot: snapshotPlan({ lines, cwd, roster, run, read, env }) in hooks/mods/snapshot.js decides,
+// over one Bash call's gh journal lines, a take at a claim and a drop at a release (a real gh call through the shim
+// proves the line read); `node workflow/lib/snapshot.js take|add|stale|drop <root>` copies and judges for real in a
+// temp repo with its own home and a fake gh. The wiring, the loader's take, a claim's mode:
+// test/mods/post-tool-use-bash.test.ts. The machine's daily sweep of snapshots: test/scripts/leftovers.test.js.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const {
-  describe, test, mkTmp, start, SPAWN_TIMEOUT,
+  describe, test, mkTmp, start, SPAWN_TIMEOUT, waitTimedOut,
 } = require('../lib/harness');
 const {
   NODE_DIR, shellPath, stubToolJs, joinPath, systemPathWith, homeEnv, spawnBash, spawnSync,
   skipWithoutModes, skipWithoutCaughtSignal,
 } = require('../lib/platform');
 const { makeGhStub, ghCalls } = require('../lib/gh-stub');
-const { mkRepo, mkOriginRepo } = require('../lib/git-repo');
+const { mkRepo, mkOriginRepo, commitGh } = require('../lib/git-repo');
+const { queriedIn } = require('../lib/issues-read-answers');
+const { heldGh } = require('../lib/held-gh');
+const { kitUnder } = require('../lib/kit-under');
 const {
   snapshotBase, snapshotKey, snapshotDir, treeOf,
 } = require('../lib/red-snapshot');
@@ -23,6 +27,7 @@ const { scratchKit, shimArgv, journalFileText } = require('../lib/identity');
 const { mods, ghEntry } = require('../lib/mods-inputs');
 const { underEnv } = require('../lib/under-env');
 const { followingRemoval } = require('../lib/link-follow');
+const { reap } = require('../lib/supervise');
 
 const KIT = path.join(__dirname, '..', '..');
 const SNAPSHOT = path.join(KIT, 'workflow', 'lib', 'snapshot.js');
@@ -38,7 +43,9 @@ const CLOSE = (n) => ghEntry({ sub: 'close', numbers: [n] });
 const building = (...numbers) => numbers.map((number) => ({ number, labels: [{ name: 'status:building' }] }));
 /** The `issue list` answer: each number open at status:qa. */
 const atQa = (...numbers) => numbers.map((number) => ({ number, labels: [{ name: 'status:qa' }] }));
-const json = (o) => JSON.stringify(o);
+/** An open issue as an issues read answers it, at one status. */
+const at = (stage) => ({ state: 'OPEN', labels: [{ name: `status:${stage}` }] });
+const CLOSED = { state: 'CLOSED', labels: [] };
 
 // The plan's world: the session repo and another, both on the roster.
 const HERE = '/w/repo';
@@ -48,35 +55,29 @@ const SLUGS = { [HERE]: 'acme/repo', [OTHER]: 'owner/other' };
 
 /**
  * snapshotPlan over the journal `lines` of one Bash call from the session repo,
- * gh's building or qa answer `list` (null when it cannot answer), `ghSlugs` each folder's
- * repo gh acts on where it is not its origin; hands back the plan and how often that list was read.
+ * `ghSlugs` each folder's repo gh acts on where it is not its origin; hands back the plan.
  */
-const planOf = async (lines, {
-  list = [], roster = ROSTER, cwd = HERE, slugs = SLUGS, ghSlugs = {},
-} = {}) => {
-  let asked = 0;
-  const plan = await mods('snapshot').snapshotPlan({
-    lines,
-    cwd,
-    roster,
-    // Each folder's remotes as git answers them: its slug as origin, and an upstream where gh acts on another repo.
-    run: async (argv, { cwd: dir }) => {
-      const origin = slugs[dir] ? `https://github.com/${slugs[dir]}.git` : null;
-      if (argv.includes('get-url')) return origin ? { exitCode: 0, stdout: `${origin}\n` } : { exitCode: 2, stdout: '' };
-      const upstream = ghSlugs[dir] ? `remote.upstream.url https://github.com/${ghSlugs[dir]}.git\n` : '';
-      const lines = `${origin ? `remote.origin.url ${origin}\n` : ''}${upstream}`;
-      return lines ? { exitCode: 0, stdout: lines } : { exitCode: 1, stdout: '' };
-    },
-    env: {},
-    // Each folder's git config naming its slug as origin, what the roster search reads.
-    read: async (p) => {
-      const slug = p.endsWith('/.git/config') ? slugs[p.slice(0, -'/.git/config'.length)] : null;
-      return slug ? `[remote "origin"]\n\turl = https://github.com/${slug}.git\n` : null;
-    },
-    building: async () => { asked++; return list === null ? null : json(list); },
-  });
-  return { plan, asked };
-};
+const planOf = (lines, {
+  roster = ROSTER, cwd = HERE, slugs = SLUGS, ghSlugs = {},
+} = {}) => mods('snapshot').snapshotPlan({
+  lines,
+  cwd,
+  roster,
+  // Each folder's remotes as git answers them: its slug as origin, and an upstream where gh acts on another repo.
+  run: async (argv, { cwd: dir }) => {
+    const origin = slugs[dir] ? `https://github.com/${slugs[dir]}.git` : null;
+    if (argv.includes('get-url')) return origin ? { exitCode: 0, stdout: `${origin}\n` } : { exitCode: 2, stdout: '' };
+    const upstream = ghSlugs[dir] ? `remote.upstream.url https://github.com/${ghSlugs[dir]}.git\n` : '';
+    const remotes = `${origin ? `remote.origin.url ${origin}\n` : ''}${upstream}`;
+    return remotes ? { exitCode: 0, stdout: remotes } : { exitCode: 1, stdout: '' };
+  },
+  env: {},
+  // Each folder's git config naming its slug as origin, what the roster search reads.
+  read: async (p) => {
+    const slug = p.endsWith('/.git/config') ? slugs[p.slice(0, -'/.git/config'.length)] : null;
+    return slug ? `[remote "origin"]\n\turl = https://github.com/${slug}.git\n` : null;
+  },
+});
 // The plan as its steps, one per line in order (a lone answer is one step).
 const stepsOf = (plan) => (Array.isArray(plan) ? plan : (plan ? [plan] : []));
 const rootsOf = (plan, key) => stepsOf(plan).filter((s) => s && s[key]).map((s) => s[key]);
@@ -125,6 +126,12 @@ const viaShim = (w, args, { fails = false } = {}) => {
   return mods('markers').journalLines(journalFileText(path.join(w.home, '.workkit'), w.here));
 };
 
+// The gh a world's engine asks unless a case names its own: issues 1 to 10, each at status:complete. Made once.
+let doneGh = null;
+const allDone = () => (doneGh ??= commitGh({
+  issues: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, at('complete')])),
+}).binDir);
+
 /**
  * A repo with a root package.json, `src/x.js` and a test, committed; a
  * gitignored `dist/out.js`, `.env` and `node_modules/tiny` beside them.
@@ -139,7 +146,7 @@ const mkWorld = (prefix = 'snapshot-') => {
   w.write('dist/out.js', 'module.exports = 1;\n');
   w.write('.env', 'KEY="snap"\n');
   w.write('node_modules/tiny/index.js', 'module.exports = 5;\n');
-  return w;
+  return { ...w, env: { ...w.env, PATH: joinPath(allDone(), w.env.PATH) } };
 };
 
 // The root as the hook hands it to the command: git's own top-level answer.
@@ -190,6 +197,33 @@ const keyedUnder = (dir, w) => Object.keys(treeOf(dir)).filter((k) => path.basen
 const workingPaths = (w) => w.git('diff', 'HEAD', '--name-only', '--no-renames', '-z')
   + w.git('ls-files', '--others', '--exclude-standard', '-z');
 
+/**
+ * A preload every node under a take loads through NODE_OPTIONS. In a copy's own node, the one
+ * whose arguments name tree-copy.js, it marks that the copy started and then holds it until
+ * `release()`, so a case acts while the take copies; `count()` is how many copies started, `pids()` whose.
+ */
+const heldCopies = () => {
+  const dir = mkTmp('snapshot-hold-');
+  const [started, go, preload] = ['started', 'go', 'hold.js'].map((name) => path.join(dir, name));
+  fs.mkdirSync(started);
+  fs.writeFileSync(preload, [
+    "if (process.argv.slice(1).some((arg) => require('path').basename(arg) === 'tree-copy.js')) {",
+    "  const fs = require('fs');",
+    `  fs.writeFileSync(require('path').join(${JSON.stringify(started)}, String(process.pid)), '');`,
+    `  while (!fs.existsSync(${JSON.stringify(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);`,
+    '}',
+    '',
+  ].join('\n'));
+  return { count: () => fs.readdirSync(started).length, pids: () => fs.readdirSync(started).map(Number), release: () => fs.writeFileSync(go, ''), nodeOptions: `--require ${preload}` };
+};
+
+/** One mode of the engine's command with gh answering `issues`, exit 0: every call gh got. */
+const modeWith = (w, issues, name, ...args) => {
+  const gh = commitGh({ issues });
+  ok(mode(w, name, args, joinPath(gh.binDir, w.env.PATH)), `${name} ${args.join(' ')}`);
+  return gh.calls();
+};
+
 // The stale mode's answer with gh's building list stubbed (`fails` for a gh that cannot answer).
 const stale = (w, list, fails = false) => {
   const stub = makeGhStub({ list, fails });
@@ -199,13 +233,7 @@ const stale = (w, list, fails = false) => {
 
 describe('workflow:snapshot: the claim', () => {
   test('a claim with no snapshot takes one: the plan is a take of the session repo', async () => {
-    assert.deepStrictEqual(takes((await planOf([CLAIM(5)], { list: building(5) })).plan), [HERE], 'the claim takes the session repo');
-  });
-
-  test('a claim takes the snapshot with no building read, though GitHub lists nothing', async () => {
-    const { plan, asked } = await planOf([CLAIM(10)], { list: [] });
-    assert.deepStrictEqual(takenIssues(plan), ['10'], 'the take records #10');
-    assert.strictEqual(asked, 0, 'no building read');
+    assert.deepStrictEqual(takes(await planOf([CLAIM(5)])), [HERE], 'the claim takes the session repo');
   });
 
   test('a claim with no snapshot takes one: the whole tree, gitignored files in, no node_modules, no .git, head, paths and issues recorded', () => {
@@ -420,36 +448,161 @@ describe('workflow:snapshot: the claim', () => {
     assert.strictEqual(code, 1, 'an empty recorded list is live');
     assert.strictEqual(calls.length, 0, 'and asks GitHub nothing');
   });
+
+  test('a claim that replaces a stale snapshot hands its unfinished issues on: #1 at qa is recorded beside the new #3, #2 at complete is not', () => {
+    const w = mkWorld();
+    take(w, 1, 2);
+    modeWith(w, { 1: at('qa'), 2: at('complete') }, 'take', '3');
+    assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['1', '3'], 'the batch still at qa keeps a snapshot to prove against');
+  });
 });
 
-describe('workflow:snapshot: removal', () => {
-  test('the qa flip of the last building issue leaves the snapshot and asks GitHub nothing', async () => {
-    const { plan, asked } = await planOf([QA(5)], { list: [] });
-    assert.deepStrictEqual(stepsOf(plan), [], 'no step');
-    assert.strictEqual(asked, 0, 'no building read');
+describe('workflow:snapshot: two users at one moment', () => {
+  test('#1 claimed again while a claim of #3 asks GitHub about the old snapshot\'s done #1: the new snapshot is recorded for both', async (t) => {
+    const w = mkWorld();
+    take(w, 1);
+    const snap = snapshotDir(homeOf(w), w.repo);
+    const then = new Date(Date.now() - 60 * 1000);
+    fs.utimesSync(path.join(snap, 'issues'), then, then);
+    w.write('src/x.js', 'module.exports = 9;\n');
+    const gh = heldGh({ 1: at('complete') });
+    const claim = start(process.execPath, [SNAPSHOT, 'take', rootOf(w), '3'], { env: { ...w.env, PATH: joinPath(gh.binDir, w.env.PATH) } });
+    t.after(() => {
+      gh.release();
+      return claim.end('SIGKILL');
+    });
+    await t.waitFor(() => assert.ok(gh.asked(), `the claim never asked GitHub: ${claim.output()}`), { timeout: SPAWN_TIMEOUT });
+    ok(mode(w, 'add', ['1']), 'add 1');
+    gh.release();
+    const { status } = await claim.done;
+    assert.strictEqual(status, 0, `the claim is taken: ${claim.output()}`);
+    assert.deepStrictEqual(issuesOf(snap), ['1', '3'], 'GitHub answered about #1 before its new claim');
+    assert.strictEqual(read(path.join(snap, 'tree'), path.join('src', 'x.js')), 'module.exports = 9;\n', 'the new tree stands');
   });
 
-  for (const [flip, line] of [['the complete flip', COMPLETE(5)], ['the close', CLOSE(5)]]) {
-    test(`a release leaving no issue building or at qa removes the snapshot: ${flip}: the plan is a drop`, async () => {
-      const { plan, asked } = await planOf([line], { list: [] });
-      assert.deepStrictEqual(drops(plan), [HERE], 'none left building or at qa drops the session repo\'s snapshot');
-      assert.strictEqual(asked, 1, 'one building read');
-    });
-
-    test(`a release with another issue at qa leaves the snapshot: ${flip}`, async () => {
-      const { plan, asked } = await planOf([line], { list: atQa(6) });
-      assert.deepStrictEqual([...drops(plan), ...takes(plan)], [], 'neither a take nor a drop');
-      assert.strictEqual(asked, 1, 'one building read');
-    });
-  }
-
-  test('the last building issue leaving removes the snapshot: drop removes it whole', () => {
+  test('a claim that must replace a snapshot in use waits, and replaces it once the use ends', async (t) => {
     const w = mkWorld();
     take(w, 5);
     const snap = snapshotDir(homeOf(w), w.repo);
-    assert.ok(fs.existsSync(snap), `the take left a snapshot to drop: ${snapshots(w)}`);
+    const reader = start(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30);']);
+    t.after(() => reader.end('SIGKILL'));
+    fs.writeFileSync(path.join(snap, `used.${reader.pid}`), '');
+    w.write('src/x.js', 'module.exports = 9;\n');
+    const xIn = () => read(path.join(snap, 'tree'), path.join('src', 'x.js'));
+    const claim = start(process.execPath, [SNAPSHOT, 'take', rootOf(w), '6'], { env: w.env });
+    t.after(() => claim.end('SIGKILL'));
+    await assert.rejects(t.waitFor(() => {
+      assert.ok(claim.child.exitCode !== null || !fs.existsSync(path.join(snap, 'tree', 'src', 'x.js')) || xIn() !== 'module.exports = 1;\n');
+    }, { interval: 1, timeout: 1500 }), waitTimedOut, 'the snapshot stands as its reader found it, and the claim still waits');
+    await reader.end('SIGKILL');
+    const { status } = await claim.done;
+    assert.strictEqual(status, 0, `the claim is taken: ${claim.output()}`);
+    assert.strictEqual(xIn(), 'module.exports = 9;\n', 'the new tree stands');
+    assert.deepStrictEqual(issuesOf(snap), ['6'], 'recorded for the new claim');
+  });
+
+  test('a claim killed while the program that copies for it lives on: the next claim leaves that copy, however old', async (t) => {
+    const w = mkWorld();
+    const copies = heldCopies();
+    const claim = start(process.execPath, [SNAPSHOT, 'take', rootOf(w), '5'], { env: { ...w.env, NODE_OPTIONS: copies.nodeOptions } });
+    t.after(() => { reap(claim.pid, ...copies.pids()); });
+    await t.waitFor(() => assert.strictEqual(copies.count(), 1, `the claim never reached its copy: ${claim.output()}`), { timeout: SPAWN_TIMEOUT });
+    const [part] = snapshots(w);
+    // A loaded machine may start the copier before the claim has named it there: the claim gets a moment to.
+    await t.waitFor(() => assert.ok(fs.existsSync(path.join(snapshotBase(homeOf(w)), part, `used.${copies.pids()[0]}`))), { interval: 1, timeout: 1500 })
+      .catch((err) => { if (!waitTimedOut(err)) throw err; });
+    claim.child.kill('SIGKILL');
+    await claim.done;
+    const then = new Date(Date.now() - 20 * 60 * 1000);
+    fs.utimesSync(path.join(snapshotBase(homeOf(w)), part), then, then);
+    take(w, 6);
+    assert.ok(snapshots(w).includes(part), `somebody still writes into it: ${snapshots(w)}`);
+  });
+
+  test('two claims of #5 and #6 at one moment on a stale snapshot: one snapshot recorded for both, no copy beside it, no notice', async (t) => {
+    const w = mkWorld();
+    // A wide tree, so a removal of the old one lasts long enough to meet another.
+    for (let i = 0; i < 1200; i += 1) w.write(path.join('dist', String(i % 40), `${i}.js`), '');
+    take(w, 1);
+    const copies = heldCopies();
+    const claims = ['5', '6'].map((n) => start(process.execPath, [SNAPSHOT, 'take', rootOf(w), n], {
+      env: { ...w.env, NODE_OPTIONS: copies.nodeOptions },
+    }));
+    t.after(() => Promise.all(claims.map((claim) => claim.end('SIGKILL'))));
+    await t.waitFor(() => assert.ok(copies.count() > 0, 'neither claim reached its copy'), { timeout: SPAWN_TIMEOUT });
+    // Both copies are held, or one claim waits on the other: either may stand, and both are under way.
+    await t.waitFor(() => assert.strictEqual(copies.count(), 2), { interval: 1, timeout: 1500 })
+      .catch((err) => { if (!waitTimedOut(err)) throw err; });
+    copies.release();
+    const ends = await Promise.all(claims.map((claim) => claim.done));
+    assert.deepStrictEqual(ends.map(({ status }) => status), [0, 0], `both claims are taken: ${claims.map((claim) => claim.output())}`);
+    assert.deepStrictEqual(claims.map((claim) => claim.output()), ['', ''], 'neither says a notice');
+    assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['5', '6'], 'the one snapshot is recorded for both');
+    assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], 'nothing stands beside it');
+  });
+});
+
+describe('workflow:snapshot: removal', () => {
+  test('the qa flip of the last building issue leaves the snapshot: no step', async () => {
+    assert.deepStrictEqual(stepsOf(await planOf([QA(5)])), [], 'no step');
+  });
+
+  for (const [flip, line] of [['the complete flip', COMPLETE(5)], ['the close', CLOSE(5)]]) {
+    test(`a release is a drop step whatever else the repo holds: ${flip}`, async () => {
+      assert.deepStrictEqual(drops(await planOf([line])), [HERE], 'the session repo\'s snapshot is judged');
+    });
+  }
+
+  test('a snapshot recorded for #5, #5 at complete while #6 waits at qa: the drop removes it whole', () => {
+    const w = mkWorld();
+    take(w, 5);
+    modeWith(w, { 5: at('complete'), 6: at('qa') }, 'drop');
+    assert.deepStrictEqual(snapshots(w), [], 'another issue of the repo no longer holds it');
+  });
+
+  test('a snapshot recorded for #5 and #6, #5 closed and #6 at qa: the drop leaves it', () => {
+    const w = mkWorld();
+    take(w, 5, 6);
+    modeWith(w, { 5: CLOSED, 6: at('qa') }, 'drop');
+    assert.deepStrictEqual(issuesOf(snapshotDir(homeOf(w), w.repo)), ['5', '6'], 'a fix round of #6 still proves against it');
+  });
+
+  test('a snapshot whose issue is building, blocked, specced or back in the inbox: the drop leaves it', () => {
+    const w = mkWorld();
+    take(w, 5);
+    for (const stage of ['building', 'blocked', 'specced', 'inbox']) {
+      modeWith(w, { 5: at(stage) }, 'drop');
+      assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], `#5 at ${stage} still needs it`);
+    }
+  });
+
+  test('GitHub answers for #5 and not for #6: the drop leaves the snapshot, and the reason names #6', () => {
+    const w = mkWorld();
+    take(w, 5, 6);
+    const snap = snapshotDir(homeOf(w), w.repo);
+    const issues = { 5: at('complete') };
+    modeWith(w, issues, 'drop');
+    assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'a doubt keeps it');
+    const env = { ...w.env, PATH: joinPath(commitGh({ issues }).binDir, w.env.PATH) };
+    const [why] = kitUnder(env, 'snapshot-judge.js', 'whyKept', [[snap, rootOf(w)]]);
+    assert.match(why, /^#6 could not be read: /, 'the issue in doubt, and why');
+  });
+
+  test('a snapshot that names no issue: the drop leaves it', () => {
+    const w = mkWorld();
+    take(w);
     ok(mode(w, 'drop'), 'drop');
-    assert.ok(!fs.existsSync(snap), `the snapshot is gone: ${snapshots(w)}`);
+    assert.deepStrictEqual(snapshots(w), [snapshotKey(w.repo)], 'nobody can say it is done');
+  });
+
+  test('a release in a repo with no snapshot: the drop asks GitHub nothing', () => {
+    assert.deepStrictEqual(modeWith(mkWorld(), { 5: at('complete') }, 'drop'), [], 'no gh call');
+  });
+
+  test('a snapshot claimed for another repo than the folder\'s own: the drop reads its issue there', () => {
+    const w = mkWorld();
+    take(w, '--repo=acme/upstream', 5);
+    assert.deepStrictEqual(queriedIn(modeWith(w, { 5: at('complete') }, 'drop')), ['acme/upstream#5'], 'the repo the claim named');
   });
 
   /** World `w` with its ignored dist/outside a folder link to a folder outside the repo: that folder. */
@@ -505,49 +658,36 @@ describe('workflow:snapshot: removal', () => {
     assert.deepStrictEqual(snapshots(w), [], 'no snapshot taken');
   });
 
-  test('the complete flip with another issue still building leaves the snapshot', async () => {
-    const { plan } = await planOf([COMPLETE(5)], { list: building(6) });
-    assert.deepStrictEqual([...drops(plan), ...takes(plan)], [], 'neither a take nor a drop');
-  });
-
   for (const [flip, line] of [['the block', BLOCK(5)]]) {
-    test(`a flip off building that adds neither qa nor complete leaves the snapshot and calls no gh: ${flip}`, async () => {
-      const { plan, asked } = await planOf([line], { list: [] });
-      assert.deepStrictEqual(stepsOf(plan), [], 'no step');
-      assert.strictEqual(asked, 0, 'no building read');
+    test(`a flip off building that adds neither qa nor complete leaves the snapshot: ${flip}`, async () => {
+      assert.deepStrictEqual(stepsOf(await planOf([line])), [], 'no step');
     });
   }
-
-  test('a failed GitHub read at removal leaves the snapshot, exit 0', async () => {
-    const { plan } = await planOf([COMPLETE(5)], { list: null });
-    assert.deepStrictEqual([...drops(plan), ...takes(plan)], [], 'neither a take nor a drop');
-  });
 });
 
 describe('workflow:snapshot: which repo', () => {
   test('a claim naming another repo snapshots its roster folder, not the session repo', async () => {
-    assert.deepStrictEqual(takes((await planOf([CLAIM(5, { repo: 'owner/other' })], { list: building(5) })).plan), [OTHER], 'the take is the roster folder of owner/other');
+    assert.deepStrictEqual(takes(await planOf([CLAIM(5, { repo: 'owner/other' })])), [OTHER], 'the take is the roster folder of owner/other');
   });
 
   test('a claim naming a repo off the roster: the notice names it, no snapshot', async () => {
-    const { plan } = await planOf([CLAIM(5, { repo: 'owner/other' })],
-      { list: building(5), roster: { repos: { [HERE]: 'enabled' } } });
+    const plan = await planOf([CLAIM(5, { repo: 'owner/other' })], { roster: { repos: { [HERE]: 'enabled' } } });
     assert.deepStrictEqual([...takes(plan), ...drops(plan)], [], 'no snapshot taken or dropped');
   });
 
   test('a fork clone\'s claim journaled on its upstream, the repo gh acts on there, snapshots the session folder, though upstream is on no roster', async () => {
-    const { plan } = await planOf([CLAIM(5, { repo: 'acme/upstream' })], { list: building(5), ghSlugs: { [HERE]: 'acme/upstream' } });
+    const plan = await planOf([CLAIM(5, { repo: 'acme/upstream' })], { ghSlugs: { [HERE]: 'acme/upstream' } });
     assert.deepStrictEqual(takes(plan), [HERE], 'the take is the session folder');
   });
 });
 
 describe('workflow:snapshot: every journal line is a step, in order', () => {
   test('two claim lines from one Bash call are two steps on the session repo: issues [5, 6] both recorded', async () => {
-    assert.deepStrictEqual(takes((await planOf([CLAIM(5), CLAIM(6)], { list: building(5, 6) })).plan), [HERE, HERE], 'one take step per claim, in order');
+    assert.deepStrictEqual(takes(await planOf([CLAIM(5), CLAIM(6)])), [HERE, HERE], 'one take step per claim, in order');
   });
 
   test('two claims in two repos, owner/other on the second line, take a snapshot of each repo', async () => {
-    assert.deepStrictEqual(takes((await planOf([CLAIM(5), CLAIM(6, { repo: 'owner/other' })], { list: building(5, 6) })).plan), [HERE, OTHER], 'the session repo, then the roster folder of owner/other');
+    assert.deepStrictEqual(takes(await planOf([CLAIM(5), CLAIM(6, { repo: 'owner/other' })])), [HERE, OTHER], 'the session repo, then the roster folder of owner/other');
   });
 });
 
@@ -555,7 +695,7 @@ describe('workflow:snapshot: a real gh call, read back from the journal', () => 
   test('case 1: gh issue edit 7 --add-label status:building through the shim yields the claim step for 7 in the cwd\'s repo', async () => {
     const w = mkShimWorld();
     const lines = viaShim(w, ['issue', 'edit', '7', '--add-label', 'status:building']);
-    const { plan } = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
+    const plan = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
     assert.deepStrictEqual(takes(plan), [w.here], 'the take is the cwd\'s repo');
     assert.deepStrictEqual(takenIssues(plan), ['7'], 'the take records #7');
   });
@@ -563,7 +703,7 @@ describe('workflow:snapshot: a real gh call, read back from the journal', () => 
   test('case 1: the same claim with --repo other/rostered places the take in that roster folder', async () => {
     const w = mkShimWorld();
     const lines = viaShim(w, ['issue', 'edit', '7', '--repo', 'other/rostered', '--add-label', 'status:building']);
-    const { plan } = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
+    const plan = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
     assert.deepStrictEqual(takes(plan), [w.other], 'the take is the roster folder of other/rostered');
   });
 
@@ -572,7 +712,7 @@ describe('workflow:snapshot: a real gh call, read back from the journal', () => 
     const w = mkShimWorld();
     viaShim(w, ['issue', 'edit', '8', '--add-label', 'status:building']);
     const lines = viaShim(w, ['issue', 'edit', '7', '--add-label', 'status:building'], { fails: true });
-    const { plan } = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs, list: building(8) });
+    const plan = await planOf(lines, { cwd: w.here, roster: w.roster, slugs: w.slugs });
     assert.deepStrictEqual(takes(plan), [w.here], 'the answered claim still takes the cwd\'s repo');
     assert.deepStrictEqual(takenIssues(plan), ['8'], 'the take records #8 and never the failed #7');
   });
@@ -584,10 +724,8 @@ describe('workflow:snapshot: anything else', () => {
     ['a priority label', [ghEntry({ numbers: [5], add: ['priority:high'] })]],
     ['a comment', [ghEntry({ sub: 'comment', numbers: [5] })]],
   ]) {
-    test(`no claim and no park does nothing and calls no gh: ${call}`, async () => {
-      const { plan, asked } = await planOf(lines, { list: building(5) });
-      assert.deepStrictEqual(stepsOf(plan), [], 'no step');
-      assert.strictEqual(asked, 0, 'no building read');
+    test(`no claim and no release does nothing: ${call}`, async () => {
+      assert.deepStrictEqual(stepsOf(await planOf(lines)), [], 'no step');
     });
   }
 });
@@ -625,33 +763,16 @@ describe('workflow:snapshot: a failed take', () => {
     assert.deepStrictEqual(snapshots(w), [path.basename(snap)], 'one folder under the final name, no sibling');
   });
 
-  // A preload every node under the take loads through NODE_OPTIONS. In the copy's
-  // own node, the one whose arguments name tree-copy.js, it marks that the copy
-  // started and then blocks, so a signal lands while the take copies.
-  const stalledCopy = () => {
-    const dir = mkTmp('snapshot-stall-');
-    const started = path.join(dir, 'started');
-    const preload = path.join(dir, 'stall.js');
-    fs.writeFileSync(preload, [
-      "if (process.argv.slice(1).some((arg) => require('path').basename(arg) === 'tree-copy.js')) {",
-      `  require('fs').writeFileSync(${JSON.stringify(started)}, '');`,
-      '  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);',
-      '}',
-      '',
-    ].join('\n'));
-    return { started, nodeOptions: `--require ${preload}` };
-  };
-
   for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) {
     test(`a take ended by ${signal} while it copies leaves no temporary sibling and exits ${code}`, { skip: skipWithoutCaughtSignal() }, async (t) => {
       const w = mkWorld();
-      const copy = stalledCopy();
+      const copies = heldCopies();
       // The take leads its own group and the signal goes to the whole group, the way a cut ends a call.
       const run = start(process.execPath, [SNAPSHOT, 'take', rootOf(w), '5'], {
-        env: { ...w.env, NODE_OPTIONS: copy.nodeOptions }, detached: true,
+        env: { ...w.env, NODE_OPTIONS: copies.nodeOptions }, detached: true,
       });
       t.after(() => run.end('SIGKILL'));
-      await t.waitFor(() => assert.ok(fs.existsSync(copy.started) && snapshots(w).length === 1, `the take never reached the copy with its temporary sibling made: ${snapshots(w)} ${run.stderr()}`), { timeout: SPAWN_TIMEOUT });
+      await t.waitFor(() => assert.ok(copies.count() === 1 && snapshots(w).length === 1, `the take never reached the copy with its temporary sibling made: ${snapshots(w)} ${run.stderr()}`), { timeout: SPAWN_TIMEOUT });
       process.kill(-run.pid, signal);
       const exit = await run.done;
       assert.strictEqual(exit.status, code, `the take's exit: ${JSON.stringify(exit)}`);

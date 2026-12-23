@@ -11,7 +11,7 @@
 | Work items: capture, queue, findings, per-item decisions | **GitHub Issues** (comments carry the trail) | Cloud (the SSOT) |
 | Per-repo workflow opt-in + config | **`.workkit/settings.json`** in the repo | Yes: the project's answer |
 | Per-repo agent add-ons | **`.workkit/agents/<name>.md`** in the repo | Yes: the project's add-on for that agent |
-| Per-developer decisions about repos (declined, never asked) | **`~/.workkit/.repos.json`** (`$WORKKIT_USER_DIR` overrides) | Never, in any repo. It is one developer's file on one machine, written by the engine and keyed by the repo root in git's spelling, which differs between machines, so a fresh machine starts empty and is asked once per repo |
+| This machine's roster: the repos on it that use workkit | **`~/.workkit/.repos.json`** (`$WORKKIT_USER_DIR` overrides) | Never, in any repo. It is one developer's file on one machine, written by the engine and keyed by the repo root in git's spelling, which differs between machines, so a fresh machine starts empty and each heal adds its repo |
 | Per-developer, per-session working state | **`.workkit/`** in the repo, everything but `settings.json` and the add-ons gitignored: `capture.md` is the owner's, `state/` is the agents', `logs/` is the kit's | Never |
 | How the system works (doctrine, durable rules) | `AGENTS.md` + `docs/<topic>.md` | Yes |
 | Shipped record | `CHANGELOG.md` + git + Releases | Yes |
@@ -58,40 +58,82 @@
   - The same guard refuses a write inside `agents/` of anything but a kit agent's `<name>.md`, so a log goes in `logs/` and the agents' files in `state/`.
   - The boundary is structural rather than a convention: the owner writes `settings.json`, `capture.md` and `agents/`; the agents write inside `state/`.
     - The one file that crosses is `capture.md`, which an agent only ever CLEARS, during a triage run.
-- **Participation is a tri-state, split across the two settings files.**
-  - Only a real yes (or a deliberate project-level no) belongs in the repo; never-asked and declined are personal.
-  - A teammate reading `enabled: false` in a shared repo would take it for the project's decision when it was one developer undecided.
+- **Participation is a tri-state, read from the repo's own settings file alone**: a yes, a no, or no answer yet.
+  - A yes and a no are both committed, so each goes where the repo goes: a renamed folder, a second clone, another machine.
 
 | Repo state | What happens |
 |---|---|
 | Committed `.workkit/settings.json` with `"enabled": true` | Healed as usual. This is the only yes: `enabled` defaults to `false` and is read from the repo's own file alone, never from `~/.workkit/settings.json` |
-| Committed `.workkit/settings.json` with `"enabled": false` | Silent. The project turned it off on purpose |
-| No committed file, or one with no `enabled` answer (empty, `{}`, a value that is not a boolean), and no record in `~/.workkit/.repos.json` | Off, and one line per session offering to enable. **Nothing is written into the repo**: no stub settings.json, no `.gitignore` line, no templates |
-| No committed file, or one with no `enabled` answer, and `repos["<absolute repo root>"] == "declined"` in the user file | Silent, forever |
+| Committed `.workkit/settings.json` with `"enabled": false` | Silent, and never asked again |
+| No committed file, or one with no `enabled` answer (empty, `{}`, a value that is not a boolean) | Off, and one line per session offering to enable. **Nothing is written into the repo**: no stub settings.json, no `.gitignore` line, no templates. The one exception: with `autoEnable` on, workkit sets itself up instead (below) |
 | The tower clone at `~/.workkit/tower` | Silent, always. It is engine territory: never offered, never healed, never registered, and `--enable` refuses it |
 
 - **A repo that is not a yes gets none of the hooks.** No workkit hook runs for it, the safety guards and the manager's included.
   - Five run everywhere, since they speak to the machine or the session:
-    - `workflow:standards`, the source of the setup reminder and the offer line above (its own gate keeps the heal to a yes);
+    - `workflow:standards`, the source of the setup reminder and the offer line above (its own gate keeps the heal to a yes, or to a repo that has not answered while `autoEnable` is on);
     - `workflow:reload-guard`, the restart notice;
     - `workflow:crew`, the session's crew record, which the tower lists the machine's sessions from;
-    - `safety:owner-pass`, the session's findings and ship passes under the machine folder, which `safety:findings-guard` and `safety:ship-guard` read only for a repo that is a yes;
+    - `safety:owner-pass`, the session's owner passes under the machine folder: what the agent asked the owner for, and what he granted. The guards that use them read them only for a repo that is a yes;
     - `safety:issue-guard`, which the `gh` shim runs on every `gh` call, the owner's own included, to keep the machine's secrets out of every `gh` write.
-  - The guards that judge a commit, a `gh` write or a discarding `git` call run where the real action is visible:
+  - The guards that judge a commit, a `gh` write, a discarding `git` call or a deploy run run where the real action is visible:
     - the commit's and the push's in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, on the staged tree and the message;
     - the `gh` write's in the `gh` shim, on the expanded argv;
-    - the shared-tree guard's in the `git` shim, on git's real arguments.
-    - All three sit behind one gate, a Claude session in a repo that is a yes (`sessionJudges`: [`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for `safety:reach-guard` the session's own project root too, whatever folder the call runs from.
+    - the shared-tree guard's in the `git` shim, on git's real arguments;
+    - the deploy's in npm's script shell, at each event of a deploy run.
+    - Each rules only in a Claude session of a repo that is a yes ([`hooks.md`](hooks.md) § Where every hook stands down): the cwd's repo, and for `safety:reach-guard` the session's own project root too, whatever folder the call runs from.
+    - The first three ask `sessionJudges`, which `WORKKIT_HOOKS_OFF=1` stands aside; the deploy's asks `deployJudges`, which no switch does.
   - Every Bash call's changed files are checked on disk after it runs.
-  - No guard reads a command's text. The hooks read it in two places: whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no, and the git commands a grant note quotes, which open the owner's `commit` or `push` pass ([`hooks.md`](hooks.md) § `safety:owner-pass`).
+  - No guard reads a command's text. The hooks read it in two places: whether a Bash command names `.workkit/capture.md`, handed to `safety:capture-guard` as a yes or no, and the commands a grant note quotes, which open the owner's `commit`, `push` or `deploy` pass ([`hooks.md`](hooks.md) § `safety:owner-pass`).
   - How a hook in the hooks module finds the repo it acts on: [`hooks.md`](hooks.md) § Where every hook stands down.
 
 - **Every heal runs.** Nothing in a repo records which heals it has had.
   - Every heal is idempotent, so each daily heal runs them all.
 
-- Both answers are deliberate commands, never a hook's doing:
+- Each answer is a deliberate command:
   - `workkit enable [repo]` writes the committed `{ "enabled": true }` and then heals;
-  - `workkit decline [repo]` records the repo under `repos` in `~/.workkit/.repos.json`, writing only that key and leaving every other key and value intact.
+  - `workkit decline [repo]` writes `"enabled": false` in the same file, every other key kept, and says to commit it, so every clone has the no.
+    - In a plain folder it writes the same file there, so that folder is never made a repo. A folder in another tool's working copy, and the home folder, get the "not a git repo" line instead.
+    - `workkit state` in that folder then says `disabled`, and `workkit enable` writes `true` over the no and makes no repo; a chat's first file there may make one again (below). In a plain folder nobody declined, `state` says `nogit` and `enable` gets the "not a git repo" line.
+- **With `autoEnable` on, workkit sets itself up in every repo, unless its settings say `"enabled": false`.** It is `false` by default, and then nobody but those commands joins a repo.
+  - The heal of a repo that has not answered writes the same committed yes `workkit enable` writes, then heals.
+    - `workflow:standards` runs that heal at session start and after a call that worked in the repo ([`hooks.md`](hooks.md) § `workflow:standards`); `workkit heal` and `workkit setup` in the repo do the same, with or without a terminal.
+    - It commits nothing: the new files wait for the next commit.
+  - It is read from the kit's defaults and `~/.workkit/settings.json` alone (`autoEnableOn` in `hooks/mods/settings.js`), so no repo's own file turns it on.
+  - **Another person's repo is an early return from this setup alone** (`setUpAnswer` in `workflow/standards/own.js`): it keeps the offer, and workkit works there as anywhere once somebody runs `workkit enable` in it, or where it already carries the yes.
+    - A repo with no remote is never another person's, since a clone has one.
+    - With a remote, GitHub is asked once, as the signed-in `gh`, about the repo `gh` picks in that folder. It is another person's when he is no admin of it, or when it is a fork, since a file added there would ride into his pull requests to its parent.
+    - A repo GitHub does not show him is left the same way, one on another host or at a path on the disk among them.
+    - No answer (offline, signed out, a refused read, no reply in 5 seconds) sets nothing up, and the next session asks again.
+  - These keep the offer, whoever they belong to:
+    - a linked worktree or a submodule, whose `.git` is a file;
+    - a repo in the temp folder (on a Mac `/tmp` too), or below a hidden folder or `~/Library` (a cache, the trash, a plugin's own clone); a hidden name of its own is fine;
+    - a repo inside another repo's folder;
+    - a home folder that is itself a repo, since its `.workkit/` is the machine's own;
+    - a repo where any branch or tag, a remote's too, holds `.workkit/settings.json` in its history: it was set up before, and the checked-out branch is only older;
+    - a clone behind a default branch that holds the file, which his next pull brings;
+    - and an archived repo.
+  - **A plain folder a chat starts in becomes a repo first**, by `git init` when the first file is written in it, and then the setup runs in the same pass (`initFolder` in `workflow/standards/own.js`).
+    - It may hold files already; nothing is staged or committed.
+    - It is the folder the chat started in, never one the shell only stepped into.
+    - It never happens in:
+      - the home folder or one above it, and the root of a disk;
+      - the home's own `Desktop`, `Documents`, `Downloads`, `Movies`, `Music`, `Pictures`, `Public` and `Videos` themselves, a OneDrive folder of the home (`OneDrive`, `OneDrive - <company>`), and the same names directly in it; a folder inside any of them is fine;
+      - a folder that holds a repo: one of this machine's roster at any depth, or a `.git` in one of its folders down to four levels, hidden folders and `node_modules` passed over;
+      - a working copy of another version control tool: a `.hg`, `.svn` or `.jj` in it or above it;
+      - the temp folder, `~/Library`, a hidden folder or anything below one;
+      - a folder whose `.workkit/settings.json` says `"enabled": false` or cannot be read.
+  - To take one repo out, run `workkit decline`. Deleting the committed file alone leaves the repo with the offer, since its history holds the file.
+- **A heal no person asked for writes to GitHub only where GitHub says it may** (`writesGitHub` in `workflow/standards/own.js`), whatever `autoEnable` says. It is a hook's heal, or the kit's own after a release.
+  - The repo asked about is the one `gh` picks in that folder, since the labels and the issue edits land on it.
+  - It gets the labels, the CI caller, branch protection and the claim sweeps when it is not archived and either:
+    - he is an admin of it;
+    - or its default branch holds `"enabled": true` in `.workkit/settings.json`: a team's repo that uses workkit.
+  - Any other repo, an archived one, and one GitHub does not show him get the heal's local steps alone, and the day is done.
+    - So does one another person's origin or `upstream` was added to after the setup, and one whose yes is only on a side branch.
+    - So does one on another host (GitLab) or at a path on the disk, with no warning. Its remotes' own addresses say so before `gh` is asked, so signed out and offline end the day too; an ssh address may be an alias for GitHub, so there `gh` says it.
+    - So does every other repo of a machine with no `gh`, with a warning that says so.
+  - No answer (signed out, no reply in 5 seconds, an error, an answer that does not read) gets the local steps too, with a warning naming the cause, and the next session tries again.
+  - A repo with no origin, and a heal typed by hand, are asked nothing.
 - The gitignore pattern in a participating repo is five lines, under the comment `# Workflow state (workflow spec): settings.json and the agents' add-ons are committed`: `.workkit/*`, `!.workkit/settings.json`, `!.workkit/agents/`, `.workkit/agents/*`, `!.workkit/agents/*.md`.
   - So `.workkit/agents/<name>.md` is tracked, while a subfolder or any other file there stays ignored, and `state/`, `capture.md` and `logs/` are ignored by the first line.
 
@@ -108,12 +150,12 @@
     - the token client refuses a machine file that is no JSON object, or whose `identity` is set aside, rather than fall back to the hosted service;
     - the hooks run nothing from a repo file that is no JSON object, and a `hooks` set aside in any layer fails the event;
     - `workkit batch add` adds nothing under a settings file that is no JSON object, or a `batch` set aside, in any layer.
-  - `enabled` alone is the repo file's (the table above).
+  - `enabled` alone is the repo file's (the table above), and `autoEnable` alone is never the repo file's.
   - The kit's defaults missing or not parsing is an error naming the file, never a silent fallback.
   - The reader: `loadSettings` in `hooks/mods/settings.js`, the one loader for the hooks module and the engine's Node alike.
 
 - **Other systems may add their own key.** These keys belong to this spec:
-  - the top-level key above (`enabled`);
+  - the two top-level keys above (`enabled`, and the machine's `autoEnable`);
   - `public`, the paired public issue repo (§ Capture);
   - `proof`, its `rootOnly`: the packages the root run alone proves (§ The proof);
   - `tests`, its `budget`: the minutes a root run may take ([`tests.md`](tests.md) § The budget), and its `check`: the minutes between the supervisor's checks of a run ([`tests.md`](tests.md) § The checks);
@@ -141,7 +183,7 @@
     - The list is derived from the kit's command list (`COMMANDS`) and the ship's stages, and `defaults/settings.json` holds every event's `[]`. The read, marker, run and plan commands fire none: `ship items`, `ship plan` and `repos` among them.
     - A command's pair wraps its whole run through the one wrapper, `withHooks(root, name, work, version)`, so no command can forget it: `after` fires only on exit 0. A command's hooks belong to the repo it acts on (`enable <repo>`, `heal <repo>`).
       - A ship stage's pair wraps that stage's write, and a stage that writes nothing fires neither: a push of a branch origin already holds, a publish of versions npm already has. A step inside the ship (its issue close) fires the ship's events, never `IssueClose`.
-      - A kit hook that starts a program by path (`workflow:public-mirror`, the daily heal) fires no command hooks: only a command run through `workkit` does. A plain `git commit` or `git push` fires none.
+      - A kit hook that starts a program by path (`workflow:public-mirror`, the daily heal, the setup `autoEnable` turns on) fires no command hooks: only a command run through `workkit` does. A plain `git commit` or `git push` fires none.
     - A failing `before` hook means the work did not run and nothing was written; a failing `after` hook is a stop, the work standing; either way the command exits 1 naming the event.
     - Each hook runs with five variables, every outer value dropped first, and one with no value unset:
       - `WORKKIT_EVENT`, the event, and `WORKKIT_REPO`, the `owner/name` of a GitHub origin;
@@ -224,16 +266,16 @@
   - A step's word covers every creation its step makes, and lasts until his next message. A creation it covers uses up a yes or a named repo held for that repo too.
   - The home repo (`site.repo`) opens on his yes to an ask alone, one creation for each ask, from its own session too: no `triage`, checkpoint or ship word, no naming it, and no order to "file" covers it. It is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo's work is filed on that repo.
   - An order to comment on, label or close an issue on another repo grants no new one there; those writes need no word. An order to move an issue into it does, since the move lands there as a new one.
-  - The ask: the agent records it with `workkit issue ask <owner/name> <what>`, one for each new issue or pull request, then asks him in chat for permission. A no removes it. A message that does not answer it grants nothing and leaves it waiting. He never has to type a slug or a line of names.
+  - The ask is the agent's question in chat, naming the act and the repo ("File it on `<owner/name>`?", "Open a pull request on `<owner/name>`?"), one question for each new issue or pull request, or one with its count ("File 3 issues on `<owner/name>`?"). The kit records it from the reply (the **One path for every ask** bullet, below).
     - It takes any GitHub repo, someone else's too, where his yes opens one plain `gh pr create --repo <owner/name>` or `gh issue create --repo <owner/name>`.
-    - A bare yes answers only what the agent just asked him, so the agent puts a pending ask again in chat whenever it asks him something else. It records the ask once.
+    - He never has to type a slug or a line of names.
     - A yes beside a question counts at once. The creation itself waits until the question is answered.
   - `file` alone grants no repo; `agent:ok` on another repo's issue grants nothing. The agent never hands him the command or writes the content on its own repo instead.
   - The public repo paired with the session's repo counts as its own.
   - `safety:reach-guard` holds it in the `gh` shim, so a bare `gh issue create --repo <other>` meets it as the verb does (`docs/hooks.md` § `safety:reach-guard`).
-  - The call is `cd <session repo root> && workkit issue comment|create|edit|close|transfer|ask <owner/name> ...`, the body on stdin as a quoted here-doc; a ship's writes on the repo it ships run from that repo's root (`cd <shipped root> && workkit issue ...`), where the owner's ship word covers them.
+  - The call is `cd <session repo root> && workkit issue comment|create|edit|close|transfer <owner/name> ...`, the body on stdin as a quoted here-doc; a ship's writes on the repo it ships run from that repo's root (`cd <shipped root> && workkit issue ...`), where the owner's ship word covers them.
   - Every rule a bare `gh issue` call meets binds it, judged on the target repo's own settings: the secrets scan, the proof and spec gates, the findings route; and the prose rules, the search first and the litmus run on the target repo.
-  - Each verb but `ask` reaches this repo, an opted-in repo on this machine's roster and the home repo (`site.repo`), and refuses any other before a `gh` call. An unreachable repo's entry stays local, the skip named.
+  - Each verb reaches this repo, an opted-in repo on this machine's roster and the home repo (`site.repo`), and refuses any other before a `gh` call. An unreachable repo's entry stays local, the skip named.
   - Reads (`gh issue list --repo`, `gh issue view --repo`) and every write on the session's own repo stay bare `gh` calls.
 - The four groups are orthogonal and compose: `status:specced` + `priority:high` + `agent:ok` on one issue is legal and means exactly what it says.
 - `area:*` is deliberately NOT bootstrapped. It is project-specific; a repo adds its own if it wants one. Adopt a group deliberately, never speculatively.
@@ -356,7 +398,7 @@ flowchart TB
     - It runs the root suite in a throwaway copy of the index outside the repo and, on green, records the index's tree.
     - With `CI` set it refuses before the copy, exit 1, since the record is its only product.
     - So held work stays in the folder, and neither the folder nor the index changes.
-    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
+    - The suite there runs with a home of its own in the run folder, holding only a copy of git's user-level config, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry.
       - `workkit proof red`'s copy mode runs its command the same way; `--live` keeps the caller's home.
     - The commit gate's bounce names it for exactly that state.
     - The ship picks it after staging when the index differs from the disk, untracked files included. So the whole-folder run never starts there.
@@ -408,14 +450,19 @@ flowchart TB
     - The handle is the login the sign-in status reports (`identity/token.js --status`, what `workkit doctor` prints as `identity: signed in as @<login>`).
   - The verdict is the OWNER'S, exactly like `agent:ok`. An agent never applies it on their behalf, and only their explicit word moves the label.
     - The owner's "pass" is read on the one path every owner word takes, and the `workflow:pass` hook reminds the agent to record it: [`hooks.md`](hooks.md) § Owner words. The hook moves no label; the agent applies the pass from the owner's words.
+    - Each `[qa]` issue line of a final reply is an ask for that issue's pass. It takes the item's number, its issue's number, or a word that says it passed ("24 looks great", "591 pass", "both pass").
+    - A plain "yes" never passes a QA item: the item has no question, and a pass says the owner checked the thing.
   - On an `agent:ok` issue the agent's own passing check IS that word: it flips the label itself, comments the same way, and ships in the same run.
   - The stage exists so "checked and good to go" is queryable at a glance, however long the gap between the check and the ship.
 - **The nod.** The owner's word ("ship", "release", or `/workkit:ship`) runs the normal ship over the `status:complete` items:
   - the CHANGELOG move;
   - the commit;
   - the close of each issue against its entry, which releases the label.
-  - The flow is commit, push, release, deploy, and "ship" runs every step the repo has, through its last. After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
+  - The flow is commit, push, release, deploy, and "ship" runs every step the repo has, the deploy included (§ Ship authorization): a step the repo lacks (no npm package, no deploy script) is never run, and one that already stands is skipped. After the ship comes more work: build the batch in hand, else plan a batch from the open issues no batch holds.
     - When work ends, the next step is offered in that order, never guessed: the `workflow:next` hook names it from the repo's real state, and the agent puts it to the owner as one decision ([`hooks.md`](hooks.md) § `workflow:next`). It is a nudge: the owner's word decides each step.
+  - **The deploy** is the repo's root `package.json`'s `deploy` script, else its `release` script. No setting names it, and the script may run any command.
+    - A deploy run is that script's run, its `pre` and `post` events included, in any package of the repo, or the run `workkit ship deploy` starts. A run inside one belongs to it.
+    - An npm script of any other name is no deploy run: `deploy` in a repo whose root has none, and `release` where the root has a `deploy`.
   - The owner's "commit", "commit and push" and "push" are the same ship stopped at an earlier stage, `workkit ship commit` or `workkit ship push` (`skills/ship/SKILL.md` § The owner's word is the stage).
     - A "commit" commits the whole tree whatever the qa or complete stage of its items, closing nothing: the `status:complete` items get their `Fixes` lines and every other item rides as code only.
       - An item still at `status:building` holds its root run until it parks (the full-suite hold, § The proof).
@@ -430,7 +477,7 @@ flowchart TB
     - The ship names none of the qa items, so their code can ride while their issues stay open at qa.
   - The owner's ship sentence can name qa items ("ship all items in qa", "ship 210 211").
     - That sentence is their pass, quoted on each issue with the flip to `complete`, and that ship carries them.
-  - A bare "ship" with nothing at `complete` ships nothing and says so.
+  - A bare "ship" with nothing at `complete` commits nothing and says so; its call still runs the rest of the ship the repo has, the release, the publish and the deploy (`skills/ship/SKILL.md` § Step 0c).
   - File-level hold mechanics (shipping around un-passed work) are deliberately out of scope.
 - **The tree holds unshipped work while a batch sits in qa**, and the next batch builds on top of it.
   - A parked batch is no reason to wait (`docs/agents.md` § Batches).
@@ -443,11 +490,28 @@ flowchart TB
 - **Ship authorization**: nothing ships without the owner's word, and THE WORD IS THE PERMISSION.
   - "ship" (or "release") in chat or `/workkit:ship` authorizes that run, and "commit", "commit and push" or "push" the run at its earlier stage (§ The nod), with no follow-up permission prompt and no re-asking.
     - Harness-level git prompts were considered and rejected.
+  - His yes, in any words, to the agent's question that asks for a ship, a commit, a push or a deploy is that word, for what the question asked and nothing more (the next bullet).
+  - A deploy runs only on his own word: "ship" or "deploy" ("ship it", "deploy it", "commit and deploy"), his yes to a question that asks for either, or his Allow on a blocked deploy command. `agent:ok` never covers a deploy, and nor does his "ship" beside a no to the deploy ("ship it, but don't deploy").
+    - The kit checks every deploy run (the nod's deploy bullet, above), `npm run <the deploy script>` and `workkit ship deploy` alike, wherever its deploy check rules ([`hooks.md`](hooks.md) § Where every hook stands down). That check is the one permission: nothing asks him again at the call.
+    - An opened deploy runs to its end on that one word: its own commits and pushes go through, and the agent never asks him again for them.
+    - A deploy that fails keeps his word, so its rerun needs no new word.
   - A passing mention ("we'll ship this later") is not the word.
   - `agent:ok` is the one exception, granted per issue in advance.
   - No agent starts a ship without the owner's word.
-  - `safety:ship-guard` holds a Claude session's `git commit` and `git push` to it, per ask: each order the owner's message gives leaves a grant the commit or push it names uses up. The grant rules have one home, `docs/hooks.md` § `safety:owner-pass`.
-    - A grant is needed for a commit or a push and is never enough by itself: it starts nothing, and only the owner's word runs a ship.
+  - `safety:ship-guard` holds a Claude session's `git commit`, `git push` and deploy run to it, per ask: each order the owner's message gives leaves a grant the act it names uses up. The grant rules have one home, `docs/hooks.md` § `safety:owner-pass`.
+    - A grant is needed for a commit, a push or a deploy run and is never enough by itself: it starts nothing, and only the owner's word runs a ship.
+- **One path for every ask.** Whatever the agent asks the owner for, the kit records the ask from the question in the final reply, his yes in any words grants exactly what it asked, the act uses the grant up, and his no removes it.
+  - It covers a commit, a push, a ship, a deploy, a filing, a new issue or pull request, a triage, a go and a QA pass.
+  - It covers five asks nothing locks too: a new repo, enabling a repo, a free-form public reply, a raised batch cap, and publishing the dashboard. A yes to one of these ends at his next message.
+  - The agent runs no command to record one. How a question is worded, so that a plain yes means one thing, has one home: `skills/interview/SKILL.md` § How questions are asked.
+  - A yes that names nothing answers the newest reply that asked something, each question its recommended choice. An ask it does not answer waits until he names it, the agent asks again, or the act is done.
+    - Every question that asks for an act is recorded, however it is worded: a plain request at once, any other by a model reading it at the stop. A question that only talks about an act orders none.
+    - One question can ask for several acts, and a commit or a push of several repos is one for each.
+  - A yes grants the acts its question orders and no other: one to "Commit the 12 files?" never opens a push.
+  - A grant is gone only once its act landed: a commit or a push let through that did not land runs again on the same yes until his next message, and a deploy that failed gives its yes back.
+  - His own order with no ask before it ("commit", "ship it") opens the same grant.
+  - `agent:ok` is never an ask: the agent never asks for it, and no yes grants it.
+  - The mechanics: [`hooks.md`](hooks.md) § `safety:owner-pass`, and how his answer is read, § Owner words.
 
 ## Capture
 
@@ -498,7 +562,7 @@ flowchart TB
   - The daily heal mirrors it for any miss.
 - **The close** is the ship's: right after its own close, a versioned ship runs what `workkit public close <version> <N>...` runs, which comments "Fixed in v<version>: <the issue's CHANGELOG entry>. Thanks for reporting it." and closes the public issue.
   - Those two are the only comments posted there.
-  - A question is answered on the public issue directly, and any other free-form public reply waits for the owner's word.
+  - A question is answered on the public issue directly, and any other free-form public reply waits for the owner's word: the agent asks with the issue linked ("Post this reply on [app#12](url)?"), and his yes is good for that reply.
 
 - **`.workkit/state/<work>/session.md`** is the first of the agents' own files: one piece of work's scratchpad, in its work folder (§ The model).
   - `workkit work new <work>` creates it from a fixed template with the folder; the standards heal seeds none.
@@ -644,9 +708,9 @@ flowchart TB
     - it is a one-time thing (**The one-time test** below).
   - **Bring it to the owner** in every other case, while `findings.file` is false (the default): one bullet under **🧭 Findings** in the reply.
     - The bullet reads in the cold-reader line (§ Restating an issue).
-    - The owner answers file or drop. The agent files nothing on its own.
-  - **File an issue** only on the owner's "file", or at once when `findings.file` is true; the owner's order to file opens one ship's review-notes create per filing ordered (`docs/hooks.md` § `safety:owner-pass`).
-    - `file` alone files on the session's own repo. Filing on another repo needs his word for that repo too (his yes to the agent's ask, or "file it in workkit"), and runs on that repo's `findings.file` (§ Labels, the cross-repo bullet).
+    - It asks file or drop in the question shape, the recommended one the question ("File it?", or "Leave it unfiled?"). The agent files nothing on its own.
+  - **File an issue** only on the owner's "file" or his yes to a question that asks to file, or at once when `findings.file` is true; each opens one ship's review-notes create per filing (`docs/hooks.md` § `safety:owner-pass`).
+    - `file` alone files on the session's own repo. Filing on another repo needs his word for that repo too (his yes to "File it on `<owner/name>`?", or "file it in workkit"), and runs on that repo's `findings.file` (§ Labels, the cross-repo bullet).
     - `~/.workkit/settings.json` holds the setting, and a repo's `.workkit/settings.json` overrides it under the same key.
   - The litmus question decides where a filed finding lands. It is asked every time an issue is about to be created.
     - The question: *would closing an OPEN issue automatically mean this is done too?*
@@ -743,7 +807,7 @@ flowchart TB
   - **Duplicate** = closed `duplicate`: nothing was built on it, and its content lives on in another issue or issues; `--duplicate-of` names the one that holds it. Never a rejection, and never cited as one: triage's dump, graduation and merge closes are duplicates.
 - Queue order: `priority:high`, then unlabeled (= normal), then `priority:low`. GitHub has no manual ordering; `priority:` is the substitute.
   - The batch plan holds the build order (the Batches bullet), always complete batches first, then building ones, then waiting ones; inside each of the three, batches keep the order they had until one moves.
-  - A new issue is stored where `workkit batch add` puts it: a new last batch, or batch n with `--batch <n>`; `workkit batch move` changes the order among the batches of one status.
+  - A new issue is stored where `workkit batch add` puts it: batch n with `--batch <n>`, an open one first, or a new last batch with `--new` or with none open; `workkit batch move` changes the order among the batches of one status.
   - No code orders the plan by dependency: a blocker is put ahead of its dependent by a move.
 - **Within one priority, order by dependency, risk, and reviewability**:
   - blockers first (work other issues wait on), then bugs;
@@ -765,6 +829,8 @@ flowchart TB
     - The grouping and the crew: `agents.md` § Batches.
   - Related means one surface or one concern (the same folder, hook or skill, the tower, the jobs), or one issue must land before another.
     - A shared stage is never a relation: needing a Spec groups nothing.
+    - It groups the open issues no piece of work holds. A plan is one piece of work, so an issue of it joins an open batch, a building one before a waiting one; what gives it a batch of its own: `agents.md` § Batches, what fits an open batch.
+    - A claim of an issue no batch lists joins the first building batch with room for it, else is a batch of its own.
   - The work decides the size, never a number: fewer larger batches over more smaller ones.
     - The `batch` caps (`maxBatches`, `maxSize`, § The model) are a ceiling, never a target: they refuse a plan far past normal work, and no batch is sized to meet them.
   - An issue alone is a batch of one.
@@ -773,11 +839,11 @@ flowchart TB
     - Each batch is `waiting` for the owner's go, `building` or `complete`; a batch whose every issue closed leaves the plan.
     - Each batch carries an id, a uuid code sets; a name of 3 to 5 words saying what it is for; and a description of 5 to 10 words saying what it does. `workkit batch add` and `workkit batch edit` refuse a name or description outside those counts.
     - `workkit batch` adds to it and changes it, and the `workflow:batch` hook gives its ``**[<work> • Batch N/M • <name> • `<status>`]**`` line on every prompt whose chat's work folder has a plan (`docs/hooks.md` § `workflow:batch`).
-    - The plan holds no batch number: a number is the one this session's last `workkit batch show` printed (`docs/hooks.md` § `workflow:batch`, the session's list).
+    - The plan holds no batch number: a number is the one this session's last `workkit batch show` printed, or one a refused `workkit batch add` gave after those (`docs/hooks.md` § `workflow:batch`, the session's list).
     - How a batch starts, and when the next one builds: `agents.md` § Batches.
   - What authorizes a build, its one home: the owner's go on the issue's batch, which accepts its Specs (`workkit batch go <n>`).
     - For an issue that joined a batch already building, his go on that issue once its Spec is shown to him.
-    - Or the claim of an issue carrying `agent:ok`, which needs no go and moves it into a batch of its own at `building`.
+    - Or the claim of an issue carrying `agent:ok`, which needs no go and moves it into the first batch at `building` with room for it, else into one of its own.
     - The flip to `status:specced` authorizes nothing: it says only that the Spec is written.
     - Work is "authorized" in the manager's standing instruction when it is specced and its Spec is covered by one of those.
     - The flow itself, from the ask to the ship: `agents.md` § Batches.
@@ -822,7 +888,7 @@ flowchart TB
     - The ship's `merge` stage opens the pull request when none is open, waits for its checks, and lands it as ONE merge commit, never a squash.
     - That commit's subject is the work commit's, and its body carries the `Fixes #N` trailers.
     - So the CHANGELOG's commit links stay valid, and nothing pushes to the default branch directly.
-  - The merge runs under the owner's `ship` word, or an `agent:ok` on every issue the ship's `Fixes` lines name, which covers the whole ship ([`hooks.md`](hooks.md) § `safety:owner-pass`).
+  - The merge runs under the owner's `ship` word, or an `agent:ok` on every issue the ship's `Fixes` lines name, which covers the ship through its publish ([`hooks.md`](hooks.md) § `safety:owner-pass`).
   - The `workkit-checks.yml` workflow installed by the standards heal runs the test suite on every PR, in the kit's own repo as in every other.
     - So an author without the hooks still meets the bar.
   - It also runs on every push to the default branch but a release push (every change the CHANGELOG or a version stamp).
@@ -945,6 +1011,12 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 - Two surfaces, both generic.
   - There is no assumed folder layout anywhere, and no path outside them but one.
   - The one is the kit's cache folder, `~/.cache/workkit`: scratch, the run folders of `workkit prove`, `workkit proof red` and the ship's publish (when the folder differs from HEAD) under `proof/`, and the red-proof snapshots under `snapshot/` (`workflow/README.md`, `cacheDirOf` in `hooks/mods/log.js`).
+- **The kit clears its own leftovers**, with no command to type.
+  - A snapshot goes at the flip to `status:complete` or the close that ends the last issue it was taken for ([`hooks.md`](hooks.md) § `workflow:snapshot`).
+  - Once a day, the first session start in any opted-in repo starts a cleanup of the whole machine in the background ([`hooks.md`](hooks.md) § `workflow:standards`).
+    - It takes what a killed or finished run left: snapshots and their half-made copies, proof run folders, temp folders, old markers, lock folders, test run logs and cut-off writes.
+  - It never takes what a running process uses, nor a thing it cannot be sure about: that stays for another day.
+  - It leaves what only a person can judge: a work folder that holds something, and a proof run folder still holding live files.
 - **1. `~/.workkit`**: workkit's user-level home on any machine (`$WORKKIT_USER_DIR` overrides it).
   - It is a PLAIN FOLDER and never a git repo.
   - Nothing in it is versioned, so nothing in it has to be kept out of a commit.
@@ -953,10 +1025,10 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
 |---|---|
 | `settings.json` | HAND-EDITED: the machine's layer over the kit's defaults (in full under this table) |
 | `agents/` | HAND-WRITTEN: the personal add-ons, one `<name>.md` per kit agent, the layer under each repo's committed `.workkit/agents/` ([`agents.md`](agents.md) § Personal add-ons) |
-| `.repos.json` | MACHINE-MAINTAINED: the `repos` map: the roster (below) plus this developer's declines |
+| `.repos.json` | MACHINE-MAINTAINED: the `repos` map, the roster (below) |
 | `.cache.json` | DISPOSABLE: the cached GitHub node ids and the upstream-news cursor. Safe to delete; every reader rebuilds what it does not find |
 | `jobs/` | Scheduled-job state (marks, caches). Machine-local by definition; never a record |
-| `logs/` | MACHINE-WRITTEN: the machine commands' logs, `setup.log`, `update.log`, `doctor.log` and `publish.log`, each one whole plain run replaced by the next, never holding a token or a sign-in code (`workflow/README.md` § The one command). Scratch, never a record |
+| `logs/` | MACHINE-WRITTEN: the machine commands' logs, `setup.log`, `update.log`, `doctor.log` and `publish.log`, each one whole plain run replaced by the next, never holding a token or a sign-in code (`workflow/README.md` § The one command), and the daily cleanup's `leftovers.log` (above). Scratch, never a record |
 | `morning.d/` | HAND-WRITTEN: the owner's own scripts, which the local morning runs last, in name order (`jobs/README.md` § The morning on this machine) |
 | `tower/` | The clone of the home repo: the ONE git repo in the global layer, and the subject of everything below |
 
@@ -968,6 +1040,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - `site.publish` (the all-or-nothing publish switch);
     - `site.url` (the custom domain);
     - and `site.sidebar` (link groups the dashboard build appends to its sidebar).
+  - It holds `autoEnable`, whether workkit sets itself up in every repo (§ The model), which no repo's file overrides.
   - It holds any other setting for every repo on the machine, among them:
     - `findings.file` (whether an agent files a finding on its own, § How big is one issue);
     - `docs.bullets` (whether a markdown write must keep the doc shape, § Enforcement);
@@ -995,7 +1068,7 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - Each step is idempotent; each failure warns with the exact fix, and the wizard carries on.
   - **Nothing is ever converted or adopted**: an absent path is cloned, and the right clone is a no-op.
     - Anything else already at that path stops the home steps.
-  - The daily path and the session hook never create, clone, or enable anything.
+  - The daily path and the session hook never create or clone the home repo, nor enable anything on it.
     - The one exception is the `gh-pages` branch, which is generated output and belongs to the publish that generates it.
 - The seed copies the two `@omega.js` npm pins as they are.
   - A `file:` spec, which only a maintainer's tree left in local mode carries, is made absolute against the machine that seeded it.
@@ -1010,7 +1083,8 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - An idea with no repo becomes a `type:idea` issue there, and related notes accumulate as comments on it.
 - **Graduation is the owner's word: the system proposes, never creates**.
   - Triage's HQ pass proposes it when captures cluster around one project.
-  - The owner's yes executes it, and creation always asks who OWNS the new repo (the personal account or an org, never assumed).
+  - The owner's yes executes it, and creation always settles who OWNS the new repo (the personal account or an org, never assumed).
+    - The last question names the repo in full ("Create the private repo `<owner>/<name>`?"), and his yes to it is good for that repo alone.
   - The mechanics (transfer or recreate, the three questions a new repo is asked, the enable question) are the `workkit:triage` skill's § Graduation.
   - No automation ever creates a repo or moves an issue on its own.
 - **Unset `site.repo`, or no clone yet**: triage says so and leaves global entries where they are.
@@ -1020,10 +1094,10 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - Whenever the engine touches an enabled repo (`workkit enable`, the daily heal), it records that repo's absolute path.
     - The path goes under `repos` in `~/.workkit/.repos.json`, as `"enabled"`.
   - An entry is pruned on the same contact when one of these holds:
+    - it says anything but `"enabled"`, since a no lives in the repo's own file;
     - its path is gone;
     - its committed `.workkit/settings.json` is gone;
     - or its committed file no longer says `"enabled": true` (a file that cannot be read as JSON excepted).
-  - A `"declined"` entry is a decision rather than an observation and is never pruned.
   - The committed per-repo file stays the SSOT of membership.
     - This list is a self-maintaining machine-local INDEX of it, and the tower reads it.
   - A repo never opened on this machine is not on that machine's dashboard, correct by definition.
@@ -1170,13 +1244,13 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
   - the qa check that grants `status:complete`;
   - the word "ship".
 - Self-ratification is the defined meaning of the grant, given per issue with that understanding.
-- The ship it covers is the whole ship, the merge included, in the cloud as on a machine.
-  - Claude Code's ask rule on `workkit ship deploy` still prompts under it; with no one to answer, the deploy does not run.
+- The ship it covers is the whole ship, commit through publish, the merge included, in the cloud as on a machine.
+  - It is the owner's `ship` word given in advance, but the deploy, which only his own word opens: a ship under it stops at publish, and with no one to answer, the deploy does not run.
 - Imperative dispatch ("this agent, now") is adapter wiring (an @mention or a bot assignee), not part of this spec.
   - Both coexist, and neither replaces the label.
 - GitHub Actions is the runtime for everything above rung 1, machine-independent and teammate-visible.
 - Three rules bind any agent working the pipeline, granted or dispatched:
-  - **Never merge without an explicit grant.** The grant is the owner's `ship` word, or an `agent:ok` on every issue the ship's `Fixes` lines name, which covers the whole ship from wherever it is ([`hooks.md`](hooks.md) § `safety:owner-pass`).
+  - **Never merge without an explicit grant.** The grant is the owner's `ship` word, or an `agent:ok` on every issue the ship's `Fixes` lines name, which covers the ship from wherever it is through its publish ([`hooks.md`](hooks.md) § `safety:owner-pass`).
   - **Resume someone else's branch or PR only when it came from a trusted maintainer, or from an earlier run on this same issue.**
     - Anything else is started fresh: a stranger's branch is unverified input, not a starting point.
   - **When several issues are eligible, order by dependency, then risk, then reviewability**: blockers, bugs, and shared seams before dependent feature work.
@@ -1200,10 +1274,10 @@ released       - [#4](../../issues/4) [`1de1308`](../../commit/1de1308) Thanks [
     - and names any open issue missing a required `status:`/`type:` label or carrying two from an exclusive group.
       - Exactly one status, always: a violation flags the run, so the heal re-reports it every session until triage routes them.
   - **Participation gate**: the engine owns the tri-state above and the hook only routes it: heal, stay silent, or offer once.
-    - Joining is a deliberate `--enable`, never a side effect of opening a session.
-    - An undecided repo is never written to.
+    - Joining is a deliberate `--enable`, or the machine's own setup while `autoEnable` is on (§ The model). With the switch off, opening a session never joins a repo.
+    - A repo that has not answered is never written to, but for that setup.
   - Safe idempotent heals are silent; only real fixes are announced.
-  - Offline, unauthenticated, or remote-less = clean skip.
+  - Remote-less = clean skip. Offline or unauthenticated = the local steps, and the GitHub ones again next session (§ The model).
 - **`docs:state-check`** (SessionStart): announces open `status:inbox` issues and a non-empty `.workkit/capture.md`.
   - It also announces a repo `CLAUDE.md`, with the one fix its shape calls for (delete, rename, or merge by hand; § Repo docs).
   - It also announces an `AGENTS.md` past either half of its budget (over 250 lines, or any line over 400 bytes).

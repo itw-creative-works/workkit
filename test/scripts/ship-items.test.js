@@ -189,7 +189,7 @@ describe('ship items: nothing, a failure, and the repo', () => {
     const w = mkWorld();
     runScript(w);
     const listArgs = (stage) => ['issue', 'list', '--state', 'open', '--label', `status:${stage}`,
-      '--json', 'number,title,comments', '--limit', '1000'];
+      '--limit', '1000', '--json', 'number,title,comments'];
     assert.deepStrictEqual(w.calls(), [listArgs('qa'), listArgs('complete')], `no --repo without one: ${fmtCalls(w.calls())}`);
     fs.rmSync(path.join(w.dir, 'gh-argv.log'));
 

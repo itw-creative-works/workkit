@@ -1,7 +1,8 @@
 // Tests for docs:checkpoint's logic, checkpointContext(count, marker) in hooks/mods/checkpoint.js, on the compact
-// count of the prompt's one read, and the two tests of who sent a prompt the read stands on, isSystemPrompt(text) and
-// isOwnerOrigin(origin) in hooks/mods/frame.js. Which messages count compact: test/hooks/triggers.test.js; the marker and its repeat text:
-// test/mods/user-prompt-submit.test.ts.
+// count of the prompt's one read, and frame.js's reads of whose words a prompt holds: isSystemPrompt(text),
+// isOwnerOrigin(origin), isOwnerPrompt(text, origin), the pair the read stands on, and unwrapped(text), the prompt less
+// its wrapped blocks; with the $.workkit noun's ownerOrigin, ownerPrompt and unwrapped over them. Which messages count
+// compact: test/hooks/triggers.test.js; the marker and its repeat text: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -78,5 +79,61 @@ describe('docs-checkpoint: a system-delivered prompt', () => {
       [{ kind: 'plugin', name: 'harness' }, false], [{ kind: 'plugin', name: 'harness', asUser: true }, false], [{ kind: 'carrier-pigeon' }, false],
     ];
     for (const [origin, owners] of table) assert.strictEqual(mods('frame').isOwnerOrigin(origin), owners, JSON.stringify(origin));
+  });
+
+  test('case 30: isOwnerPrompt is true for an owner\'s origin, or none seen, with no frame in the text, and false for a plugin\'s origin or a framed text', () => {
+    const origins = [['none seen', undefined, true], ['the composer', { kind: 'composer' }, true], ['a plugin', { kind: 'plugin', name: 'harness' }, false]];
+    for (const [label, text, system] of PROMPTS) {
+      for (const [from, origin, owners] of origins) {
+        assert.strictEqual(mods('frame').isOwnerPrompt(text, origin), owners && !system, `${label}, from ${from}`);
+      }
+    }
+  });
+});
+
+describe('frame: unwrapped, the prompt with every wrapped block taken out', () => {
+  test('case 39: a paste, a block nested in another, a pair in any letter case and any tag go whole; an open tag and the owner\'s lines stay', () => {
+    const table = [
+      ['a paste after his line', 'commit this\n<pasted_content lines="2">\nship\npass\n</pasted_content>', 'commit this\n'],
+      ['a paste nested in a paste', 'look\n<pasted_content>x<pasted_content>y</pasted_content>ship\nz</pasted_content>', 'look\n'],
+      ['two tags, one inside the other', 'keep\n<outer>1<inner>2</inner>3</outer>', 'keep\n'],
+      ['an opener in mixed case, its closer in lower case', 'x <Pasted_Content>\nship\n</pasted_content>', 'x '],
+      ['any tag pair', '<notes>\nship\n</notes>\nok', '\nok'],
+      ['his line between two pastes', '<pasted_content>a</pasted_content>\nship\n<pasted_content>b</pasted_content>', '\nship\n'],
+      ['a tag with no closing pair', 'ok <notes>\nship', 'ok <notes>\nship'],
+      ['no tag at all', 'ship it\nthen compact', 'ship it\nthen compact'],
+    ];
+    for (const [label, text, left] of table) assert.strictEqual(mods('frame').unwrapped(text), left, label);
+  });
+});
+
+// The noun's methods over frame.js (hooks/mods/noun.js), each answering what its export answers, `origin` null read as
+// none seen; the noun's other rows: test/hooks/markers.test.js.
+describe('frame: the $.workkit noun\'s ownerOrigin, ownerPrompt and unwrapped', () => {
+  const PLUGIN = { kind: 'plugin', name: 'harness' };
+  const ROWS = [
+    ['ownerOrigin', { origin: null }, true],
+    ['ownerOrigin', { origin: { kind: 'composer' } }, true],
+    ['ownerOrigin', { origin: PLUGIN }, false],
+    ['ownerPrompt', { text: 'ship it', origin: null }, true],
+    ['ownerPrompt', { text: 'ship it', origin: { kind: 'bridge' } }, true],
+    ['ownerPrompt', { text: 'ship it', origin: PLUGIN }, false],
+    ['ownerPrompt', { text: '[Subagent hand-back]\nall four suites green', origin: null }, false],
+    ['unwrapped', { text: 'commit this\n<pasted_content lines="2">\nship\n</pasted_content>' }, 'commit this\n'],
+    ['unwrapped', { text: 'ok <notes>\nship' }, 'ok <notes>\nship'],
+  ];
+
+  test('case 31: each row answers as the export over the same input, and as the row says', async () => {
+    const frame = mods('frame');
+    const exportOf = {
+      ownerOrigin: ({ origin }) => frame.isOwnerOrigin(origin ?? undefined),
+      ownerPrompt: ({ text, origin }) => frame.isOwnerPrompt(text, origin ?? undefined),
+      unwrapped: ({ text }) => frame.unwrapped(text),
+    };
+    for (const [method, arg, want] of ROWS) {
+      const got = await mods('noun').workkit[method](arg);
+      assert.strictEqual(got, want, `${method}(${JSON.stringify(arg)})`);
+      assert.strictEqual(got, exportOf[method](arg), `${method}(${JSON.stringify(arg)}) as its export`);
+    }
   });
 });

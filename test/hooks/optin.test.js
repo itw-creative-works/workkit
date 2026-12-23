@@ -253,3 +253,51 @@ describe('optin.js: originless, a work tree no gh call names a repo from', () =>
     }, 'by folder');
   });
 });
+
+describe('optin.js: filePlaceOf, a written path\'s place, from a drive root', () => {
+  test('a file at a drive root, or under a folder not made yet there, is placed from D:/ with its slash, never the drive-relative D:', async () => {
+    // A Windows repo at D:/ itself: git answers there alone, and only D:/ is a folder that is there.
+    const cwds = [];
+    const io = {
+      stat: async (p) => (p === 'D:/' ? { isDirectory: true } : null),
+      run: async (argv, { cwd }) => {
+        cwds.push(cwd);
+        return cwd === 'D:/' ? { exitCode: 0, stdout: 'D:/\n\n', stderr: '' } : { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' };
+      },
+    };
+    const { filePlaceOf, nearestFolder } = mods('optin');
+    assert.deepStrictEqual(await filePlaceOf('D:/app.js', io), { at: 'D:/', root: 'D:/', rel: 'app.js' }, 'a file at the root');
+    assert.deepStrictEqual(await filePlaceOf('D:/new/app.js', io), { at: 'D:/', root: 'D:/', rel: 'new/app.js' }, 'a file under a folder not made yet');
+    assert.deepStrictEqual(cwds, ['D:/', 'D:/'], 'git asked at the drive root both times');
+    assert.strictEqual(await nearestFolder('E:/new', async () => false), 'E:/', 'a drive that is not there stops the climb at its root');
+  });
+});
+
+describe('optin.js: a written path\'s place in steps, its read (filePlaceReads), the folder it runs in (filePlaceAt) and its answer (filePlaceFrom)', () => {
+  test('the read is one git read and the folders whose kinds it needs, the path\'s folder first, then each above it to the root', () => {
+    const { filePlaceReads } = mods('optin');
+    assert.deepStrictEqual(filePlaceReads({ file: '/w/app/src/new/a.js' }), {
+      argv: ['git', 'rev-parse', '--show-toplevel', '--show-prefix'], stats: ['/w/app/src/new', '/w/app/src', '/w/app', '/w', '/'],
+    });
+    assert.deepStrictEqual(filePlaceReads({ file: 'D:/new/a.js' }).stats, ['D:/new', 'D:/'], 'a drive root keeps its slash');
+  });
+
+  test('the read runs in the nearest of those folders that is there, by the kinds the caller\'s stats gave; the last when none is', () => {
+    const { filePlaceAt } = mods('optin');
+    const file = '/w/app/src/new/a.js';
+    assert.strictEqual(filePlaceAt({ file, kinds: { '/w/app/src/new': null, '/w/app/src': 'dir', '/w/app': 'dir' } }), '/w/app/src', 'a folder not made yet');
+    assert.strictEqual(filePlaceAt({ file, kinds: { '/w/app/src/new': 'dir' } }), '/w/app/src/new', 'the file\'s own folder');
+    assert.strictEqual(filePlaceAt({ file, kinds: {} }), '/', 'none there: the root');
+  });
+
+  test('the answer reads the run in the folder it ran in: the root and the path from it, a folder not made yet kept; null in no repo, or for a read that failed', () => {
+    const { filePlaceFrom } = mods('optin');
+    const run = { exitCode: 0, stdout: '/w/app\nsrc/\n', stderr: '' };
+    assert.deepStrictEqual(filePlaceFrom({ file: '/w/app/src/new/a.js', at: '/w/app/src', run }), { at: '/w/app/src', root: '/w/app', rel: 'src/new/a.js' });
+    assert.deepStrictEqual(filePlaceFrom({ file: 'D:/a.js', at: 'D:/', run: { exitCode: 0, stdout: 'D:/\n\n' } }), { at: 'D:/', root: 'D:/', rel: 'a.js' });
+    const none = { at: '/x', root: null, rel: null };
+    assert.deepStrictEqual(filePlaceFrom({ file: '/x/a.js', at: '/x', run: { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } }), none, 'no repo');
+    assert.deepStrictEqual(filePlaceFrom({ file: '/x/a.js', at: '/x', run: { isStarted: false, stderr: 'spawn git ENOENT' } }), none, 'a read that did not start');
+    assert.deepStrictEqual(filePlaceFrom({ file: '/x/a.js', at: '/x', run: { exitCode: 0, stdout: '/x\n', isStdoutTruncated: true } }), none, 'a read cut short');
+  });
+});

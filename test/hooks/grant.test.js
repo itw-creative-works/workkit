@@ -1,6 +1,6 @@
-// Tests for grantPasses(text) in hooks/mods/grant.js: the passes Claude Code's note opens after the owner allows a
-// command auto mode blocked, read from the quoted command(s) alone. The prompt step that writes them:
-// test/mods/user-prompt-submit.test.ts.
+// Tests for grantPasses(text, deployName) in hooks/mods/grant.js: the passes Claude Code's note opens after the owner
+// allows a command auto mode blocked, read from the quoted command(s) alone, `deployName` the repo's deploy script.
+// The prompt step that writes them: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -11,9 +11,67 @@ const { mods } = require('../lib/mods-inputs');
 const note = (quoted) => `Permission granted for this exact command only, as one whole string: ${quoted}. This does not approve any other command, any part of this one, or running it with added options such as turning off the sandbox, extra network access, or running in the background. You may now retry this exact command if you would like. This covers one run.`;
 const granted = (command) => note(JSON.stringify(command));
 const grantedAll = (...commands) => `Permission granted for these exact commands:\n${commands.join('\n')}`;
-const passes = (text) => [...mods('grant').grantPasses(text)].sort();
+const passes = (text, deployName = 'deploy') => [...mods('grant').grantPasses(text, deployName)].sort();
 
 describe('grant: grantPasses', () => {
+  test('case 38: a grant for the repo\'s deploy script, for workkit ship deploy or for a bare workkit ship, which runs through the deploy, opens deploy; one for another script, an earlier stage, or any ship call in a repo with no deploy script opens no deploy', () => {
+    const table = [
+      ['npm run deploy', 'deploy', ['deploy']],
+      ['npm run-script deploy', 'deploy', ['deploy']],
+      ['workkit ship deploy', 'deploy', ['deploy']],
+      ['cd site && npm run deploy', 'deploy', ['deploy']],
+      ['npm run release', 'deploy', []],
+      ['npm run release', 'release', ['deploy']],
+      ['npm run deploy', 'release', []],
+      ['npm run deploy', null, []],
+      ['npm run build', 'deploy', []],
+      ['echo npm run deploy', 'deploy', []],
+      ['workkit ship', 'deploy', ['deploy']],
+      ['workkit ship publish', 'deploy', []],
+      ['workkit ship', null, []],
+      ['workkit ship deploy', null, []],
+      ['workkit ship --version 1.2.0', null, []],
+      ['git commit -m x && workkit ship', null, ['commit']],
+    ];
+    for (const [command, deployName, wanted] of table) {
+      assert.deepStrictEqual(passes(granted(command), deployName), wanted, `${command} where the deploy is ${deployName}`);
+    }
+  });
+
+  test('case 38: npm\'s verb and script are found past its flags that take a value, before the verb or after it', () => {
+    const table = [
+      ['npm --prefix site run deploy', ['deploy']],
+      ['npm -C site run deploy', ['deploy']],
+      ['npm -w app run deploy', ['deploy']],
+      ['npm --workspace app run-script deploy', ['deploy']],
+      ['npm run -w app deploy', ['deploy']],
+      ['npm --prefix site run build', []],
+    ];
+    for (const [command, wanted] of table) assert.deepStrictEqual(passes(granted(command)), wanted, command);
+  });
+
+  test('a grant for a ship stage call opens the act it makes (commandAct), as the git call for that act does: its commit, push or deploy, never ship', () => {
+    const table = [
+      ['workkit ship commit', ['commit']],
+      ['workkit ship push --version 1.2.0', ['push']],
+      ['workkit ship deploy', ['deploy']],
+      ['workkit ship release', []],
+      ['workkit ship --version 1.2.0', ['deploy']],
+    ];
+    for (const [command, wanted] of table) assert.deepStrictEqual(passes(granted(command)), wanted, command);
+  });
+
+  test('a grant for a shell\'s -c script opens each act it runs, read as writesOf reads it (commandsRun)', () => {
+    assert.deepStrictEqual(passes(granted('bash -c "git commit -m x && git push"')), ['commit', 'push'], 'the commit and the push');
+    assert.deepStrictEqual(passes(granted('sh -c "npm run deploy"')), ['deploy'], 'the deploy script');
+  });
+
+  test('a grant\'s git command found past a wrapper or an assignment opens its pass', () => {
+    assert.deepStrictEqual(passes(granted('env A=1 git commit -m x')), ['commit'], 'env and an assignment');
+    assert.deepStrictEqual(passes(granted('A=1 git push')), ['push'], 'an assignment');
+    assert.deepStrictEqual(passes(granted('env A=1 npm run deploy')), ['deploy'], 'the deploy past env');
+  });
+
   test('a grant for a git commit opens commit alone, never ship, whether it runs after another command or names a folder with -C', () => {
     const table = [
       ['git commit -m "ship it"', ['commit']],
@@ -32,6 +90,10 @@ describe('grant: grantPasses', () => {
     for (const command of ['echo git commit', 'grep "git push" file', 'git status', 'npm test']) {
       assert.deepStrictEqual(passes(granted(command)), [], command);
     }
+  });
+
+  test('a grant for git deploy opens nothing: deploy, an owner word, is no git command a grant opens', () => {
+    assert.deepStrictEqual(passes(granted('git deploy')), []);
   });
 
   test('a grant for several commands, one per line, opens the passes of the commands it lists, and none when none commits or pushes', () => {

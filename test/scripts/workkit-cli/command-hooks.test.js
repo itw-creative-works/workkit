@@ -1,5 +1,5 @@
 // Tests for the commands' own hooks: the router runs each command naming an event
-// in workflow/workkit/command-list.js through withHooks once, so its before hook
+// in hooks/mods/commands.js through withHooks once, so its before hook
 // runs before the work and its after hook after a clean exit, only in a repo whose
 // own file turns workkit on; the read and plan commands fire none. Each case runs
 // workflow/workkit.js in a hooked repo (./helpers.js), a `gh` first on PATH that
@@ -18,7 +18,7 @@ const {
   WORKFLOW_DIR, HOOK_MARKS, cleanup, mkWorld, runCli, mkSetupKit, hookSettings, hookedRepo, hookMarks,
 } = require('./helpers');
 
-const { COMMANDS } = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
+const { COMMANDS } = require(path.join(WORKFLOW_DIR, '..', 'hooks', 'mods', 'commands.js'));
 
 const ORIGIN = 'https://github.com/acme/here.git';
 const BODY = 'A body for the issue.\n';

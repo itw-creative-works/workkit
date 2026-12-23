@@ -13,12 +13,14 @@ import { engineDirOf, userDirOf } from './log.js';
 import {
   isSessionKey, sessionKey, workMarkerDir, workMarkerPath,
 } from './markers.js';
-import { READER_LIMIT_MS } from './owner-reader.js';
 import { STATE_DIR } from './settings.js';
 import { lastErrLine } from './text.js';
 import {
   KEEP_MS, NO_FOLDER, holdersOf, rootOfFolder, sessionFileOf, workFolder, workFoldersFrom, workLabel, workMarkerOf,
 } from './work.js';
+
+/** The time a program run behind a line of the prompt has, in milliseconds: the work, batch and next lines'. */
+export const LINE_RUN_MS = 8000;
 
 // The session id this module last served a start for, in any folder: a `/clear`'s start hands it to the take, which
 // carries the folder that session's marker names; a reload of the module forgets it.
@@ -49,9 +51,9 @@ export async function runFeed(io, env, {
   }
 }
 
-// The work feed program run from the repo root, else the session's project root, within READER_LIMIT_MS (runFeed).
+// The work feed program run from the repo root, else the session's project root, within LINE_RUN_MS (runFeed).
 const feed = async (io, env, request, undone) => runFeed(io, env, {
-  hook: 'workflow:work', script: 'work/feed.js', request, cwd: request.root ?? await io.sessionRoot(), timeoutMs: READER_LIMIT_MS, undone,
+  hook: 'workflow:work', script: 'work/feed.js', request, cwd: request.root ?? await io.sessionRoot(), timeoutMs: LINE_RUN_MS, undone,
 });
 
 // The session's marker, read (workMarkerOf), with its path.

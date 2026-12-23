@@ -1,8 +1,8 @@
 /**
  * hooks/mods/gate.js: the repo flag's one rule, a settings file's top-level
  * `enabled` as the heal reads it; the opt-in rule the module's gate applies on
- * it; and the session rule built on that, which the gh shim, the git judge and
- * the full-suite hold ask too.
+ * it; the session rule built on that, which the gh shim, the git judge and
+ * the full-suite hold ask too; and the deploy check's, which no switch stands aside.
  */
 
 import { isPlain, repoSettingsFile } from './settings.js';
@@ -56,8 +56,33 @@ export function settingsOptedIn(text) {
  * @returns {boolean}
  */
 export function sessionJudges(env, settingsText) {
-  return env.CLAUDECODE === '1' && env.WORKKIT_HOOKS_OFF !== '1' && settingsOptedIn(settingsText);
+  return env.WORKKIT_HOOKS_OFF !== '1' && deployJudges(env, settingsText);
 }
+
+/**
+ * Whether the deploy check rules in a repo: the session rule (sessionJudges) with WORKKIT_HOOKS_OFF unread, so the
+ * switch that stands every other check aside never lets a Claude session deploy unchecked. Its bash half is
+ * wk_deploy_judges in workflow/githooks/hook.sh.
+ * @param {object} env the variables the caller read
+ * @param {string|null|undefined} settingsText the repo's settings file's text, null when absent
+ * @returns {boolean}
+ */
+export function deployJudges(env, settingsText) {
+  return env.CLAUDECODE === '1' && settingsOptedIn(settingsText);
+}
+
+/**
+ * Whether a rule of this file holds for the repo at a root, its settings file read through `read`; no root is never
+ * judged. The session rule (sessionJudges) for the git judge (judged in workflow/githooks/judge.js), the gh shim's
+ * session half (workflow/identity/call.js) and the full-suite hold (workflow/lib/hold.js); the deploy check's
+ * (deployJudges) for npm's script shell at a deploy run's events, below the floor too, and the ship's preflight.
+ * @param {function(object, (string|null|undefined)): boolean} rule sessionJudges or deployJudges
+ * @param {object} env the variables the caller read
+ * @param {string|null} root the repo root
+ * @param {function(string): (string|null)} read a file's text, null when absent
+ * @returns {boolean}
+ */
+export const judgedAt = (rule, env, root, read) => Boolean(root) && rule(env, read(repoSettingsFile(root)));
 
 /**
  * Whether the repo at a root opted in: its `.workkit/settings.json` judged by

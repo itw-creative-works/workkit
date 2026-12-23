@@ -34,6 +34,7 @@ export const BG_MAIN = { id: 'bg-9', type: 'shell', status: 'running', descripti
  */
 export const DEFAULTS = {
   enabled: false,
+  autoEnable: false,
   public: null,
   proof: { rootOnly: null },
   tests: { budget: null, check: 5 },
@@ -156,6 +157,24 @@ export const ghView = (state, ...labels) => ({ state, labels: labels.map((name) 
 export const journalText = (...entries) => entries
   .map((e) => `${[e.ms, e.verb, e.sub, e.repo, e.numbers.join(','), e.add.join(','), e.remove.join(','), e.cwd, e.session].join('\t')}\n`)
   .join('')
+
+/** An issue link as the agent writes one in a reply, `[name#N](url)`, its repo `owner/name`. */
+export const issueLink = (repo, number) => `[${repo.split('/').pop()}#${number}](https://github.com/${repo}/issues/${number})`
+
+/** The lines of what is open in a reader request's system text, each opening with its key (`k1. ...`). */
+export const openKeyLines = (system) => String(system).split('\n').filter((line) => /^k[0-9]+\. /.test(line))
+
+/**
+ * A fake reader's reply to one request: yes to each open line `approve` matches and no to each `refuse` does, named
+ * by its key, with `no`, its answer about the deploy (null unless given) and a count for each other word given.
+ */
+export const readerReply = (request, {
+  approve = null, refuse = null, no = [], deploy = null, ...counts
+} = {}) => {
+  const verdictOn = (line) => (refuse?.test(line) ? 'no' : approve?.test(line) ? 'yes' : null)
+  const asks = Object.fromEntries(openKeyLines(request.system).map((line) => [line.slice(0, line.indexOf('.')), verdictOn(line)]))
+  return JSON.stringify({ ...counts, deploy, asks, no })
+}
 
 // The fix a chat holding no work folder is refused with, in its order.
 const FIX_ORDER = ['workkit work show', 'workkit work take <work>', 'workkit work new <work>']

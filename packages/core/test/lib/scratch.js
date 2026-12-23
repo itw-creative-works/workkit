@@ -5,8 +5,9 @@
 // form.
 
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { kitModule } from './kit-module.js';
+
+const { ownedFolder } = kitModule('owned-temp');
 
 const made = [];
 
@@ -17,9 +18,9 @@ process.on('exit', () => {
   }
 });
 
-/** A fresh folder in the temp dir, named `<prefix>XXXXXX`, removed at exit. */
+/** A fresh folder in the temp dir, named `<prefix>workkit-<pid>-<tag>.XXXXXX` (ownedFolder), removed at exit. */
 export const mkTmp = (prefix) => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const dir = fs.realpathSync(ownedFolder(prefix));
   made.push(dir);
   return dir;
 };

@@ -1,7 +1,6 @@
 // Tests for workflow/workkit/roster.js: the doctor's count of the roster file,
-// the edges it keeps (a null, a false, an array, a declined
-// entry, a shape it could not read), and the doctor's line for a roster that
-// is not JSON. The shared prologue is ./helpers.js.
+// the edges it keeps (a null, a false, an array, a shape it could not read), and
+// the doctor's line for a roster that is not JSON. The shared prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -26,8 +25,8 @@ describe('roster.js: rosterCount', () => {
     assert.strictEqual(rosterCount('{"repos":["a","b","c"]}'), 3);
   });
 
-  test('an entry marked declined is left out of the count', () => {
-    assert.strictEqual(rosterCount('{"repos":{"acme/a":"enabled","acme/b":"declined","acme/c":"enabled"}}'), 2);
+  test('repos as an object counts its entries', () => {
+    assert.strictEqual(rosterCount('{"repos":{"acme/a":"enabled","acme/c":"enabled"}}'), 2);
   });
 
   test('any other shape, or text that is not JSON, answers null', () => {

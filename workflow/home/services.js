@@ -18,6 +18,7 @@ const {
 const { spin } = require('../lib/spin');
 const { PAGES_BRANCH } = require('./options');
 const { ghSaid } = require('../../hooks/mods/gh.js');
+const { andList } = require('../../hooks/mods/text.js');
 
 // The ms between two reads of the categories, unless WORKKIT_HOME_POLL_INTERVAL sets it.
 const HOME_POLL_INTERVAL = 5000;
@@ -73,7 +74,7 @@ const discussions = async (slug, io) => {
     // WORKKIT_HOME_POLL_INTERVAL is the suite's seam: a case waits one interval it chose,
     // never the five seconds an owner gets. Read first, so a bad value opens no page.
     const interval = msOf(process.env, 'WORKKIT_HOME_POLL_INTERVAL', HOME_POLL_INTERVAL);
-    await enterToOpen(page, 'the categories page', `Make the ${missing.join(', ')} categories on this page, each with that exact name (any format).`, io);
+    await enterToOpen(page, 'the categories page', `Make the ${andList(missing)} categories on this page, each with that exact name (any format).`, io);
     let last = null;
     const check = async () => {
       const found = await categoriesPresent(slug);
@@ -87,7 +88,7 @@ const discussions = async (slug, io) => {
     // A read that failed during the poll keeps what was last known.
     if (last !== null && last.length > 0) missing = last;
   }
-  info(`home: the ${missing.join(', ')} categories do not exist yet; GitHub has no API that creates one, so make them once at ${page}. Until then the summaries and the brief publish in the repo's default category`);
+  info(`home: the ${andList(missing)} categories do not exist yet; GitHub has no API that creates one, so make them once at ${page}. Until then the summaries and the brief publish in the repo's default category`);
   return 0;
 };
 

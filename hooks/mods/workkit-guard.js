@@ -13,12 +13,14 @@
 
 import { kitAgentFile } from './addon.js';
 import { PLAN_NAME, planPath } from './batch.js';
+import { KIT_WORKFLOW_WHY } from './generated.js';
 import { userDirOf } from './log.js';
 import { sessionKey } from './markers.js';
 import { ownWorkkitPath, resolveDots } from './optin.js';
 import {
   ADDONS_DIR, SESSION_NAME, STATE_DIR, logDirOf, rootSettings,
 } from './settings.js';
+import { andList } from './text.js';
 import {
   NO_FOLDER, sessionFileOf, workFileOf, workFolder,
 } from './work.js';
@@ -29,7 +31,7 @@ export const TOP_ENTRIES = ['settings.json', 'capture.md', ...[ADDONS_DIR, STATE
 
 // The closed list as the refusal and the note say it, and where agent scratch and a set-aside folder go:
 // the work folder the chat holds, since the top of state/ holds only work folders and ship.json.
-const TOP_LIST = `${TOP_ENTRIES.slice(0, -1).join(', ')} and ${TOP_ENTRIES.at(-1)}`;
+const TOP_LIST = andList(TOP_ENTRIES);
 const WORK_HOME = `${STATE_DIR}/<work>`;
 const SCRATCH_HOMES = `agent scratch goes in the work folder the chat holds, ${WORK_HOME}/ (a chat holding none takes one first), and a set-aside folder in ${WORK_HOME}/aside/<number>/, the issue number alone`;
 
@@ -116,9 +118,9 @@ const homeFor = (root, name, held) => (isSavedRun(name) || /\.log(\.\d+)?$/.test
  */
 export function strayNote(strays, held) {
   const homes = strays.map(({ root, name }) => ({ root, name, home: homeFor(root, name, held) }));
-  const moves = homes.map(({ root, name, home }) => `${root}/.workkit/${name} to ${home ? `${home}/${name}` : 'the work folder this chat takes first'}`).join(', ');
+  const moves = andList(homes.map(({ root, name, home }) => `${root}/.workkit/${name} to ${home ? `${home}/${name}` : 'the work folder this chat takes first'}`));
   const take = homes.some(({ home }) => home === null) ? `; ${NO_FOLDER}` : '';
-  return `script-write: ${strays.map(({ root, name }) => `${root}/.workkit/${name}`).join(', ')} changed at the top of .workkit/ during this Bash call; the top holds ${TOP_LIST} only. If this call made it, move ${moves}${take}; ${SCRATCH_HOMES}.`;
+  return `script-write: ${andList(strays.map(({ root, name }) => `${root}/.workkit/${name}`))} changed at the top of .workkit/ during this Bash call; the top holds ${TOP_LIST} only. If this call made it, move ${moves}${take}; ${SCRATCH_HOMES}.`;
 }
 
 // The refusal of a write to a batch plan, a work folder's `.workkit/state/<work>/batch.json`
@@ -181,9 +183,7 @@ const KIT_WORKFLOW = /(^|\/)\.github\/workflows\/workkit-[^/]*$/;
 function kitWorkflowVerdict(path) {
   const resolved = resolveDots(path);
   if (!resolved || !KIT_WORKFLOW.test(resolved)) return null;
-  return {
-    deny: `workkit-guard: BLOCKED writing ${resolved}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`,
-  };
+  return { deny: `workkit-guard: BLOCKED writing ${resolved}: ${KIT_WORKFLOW_WHY}` };
 }
 
 /**

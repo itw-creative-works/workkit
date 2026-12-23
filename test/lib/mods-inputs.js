@@ -106,9 +106,9 @@ const mergedSettings = ({ user, repo } = {}) => {
   return mods('settings').loadSettings(read, { kit: KIT, root: '/w/repo', user: '/w/home/.workkit/settings.json' });
 };
 
-// The owner-word table's words, in its order; the order words are its first five.
-const WORDS = ['file', 'ship', 'commit', 'push', 'triage', 'pass', 'compact', 'issue'];
-const ORDER_WORDS = WORDS.slice(0, 5);
+// The owner-word table's words, in its order; the order words are its first six.
+const WORDS = ['file', 'ship', 'commit', 'push', 'deploy', 'triage', 'pass', 'compact', 'issue'];
+const ORDER_WORDS = WORDS.slice(0, 6);
 
 /** A counts object: a count for every word of the table, 0 unless `given` names it. */
 const counts = (given = {}) => Object.fromEntries(WORDS.map((w) => [w, given[w] ?? 0]));
@@ -121,6 +121,40 @@ const counts = (given = {}) => Object.fromEntries(WORDS.map((w) => [w, given[w] 
 const said = (given = {}, noes = [], repos = [], approved = [], refused = []) => ({
   counts: counts(given), noes, repos, approved, refused,
 });
+
+/** A stand-in clock for a model's reader (askUntilRead's in hooks/mods/owner-reader.js): a pause moves it on at once. */
+const movingClock = () => {
+  let at = 0;
+  return {
+    now: () => at,
+    sleep: async (ms) => { at += ms; },
+  };
+};
+
+/**
+ * A model's reader built by `make(complete, log, clock)` (ownerReader, askReader) over a fake `$.model.complete`
+ * and a movingClock: `replies` its results in turn, one past them no answer (`try <n>` its reason), or a function of the
+ * ms gone giving each; an Error is what it rejects with. A result's `takes` is how long that call needs, in ms, the call
+ * cut by its own time limit, and a reply longer than its cap is cut there, a token a word, a number or a mark. Each
+ * request and each log line is kept; `elapsed()` is the ms gone.
+ * @returns {{read: Function, requests: object[], logs: string[], elapsed: () => number}}
+ */
+const readerOver = (make, replies = []) => {
+  const requests = [];
+  const logs = [];
+  const clock = movingClock();
+  const complete = async (request) => {
+    requests.push(request);
+    const given = typeof replies === 'function' ? replies(clock.now()) : replies[requests.length - 1];
+    const reply = given ?? { isAnswered: false, reason: `try ${requests.length}` };
+    if (reply instanceof Error) throw reply;
+    const { takes = 0, ...result } = reply;
+    await clock.sleep(Math.min(takes, request.timeoutMs));
+    if (takes > request.timeoutMs) return { isAnswered: false, reason: 'aborted' };
+    return result.isAnswered ? { ...result, text: (result.text.match(/[a-z]+|\d+|\s+|[^a-z\d\s]/gi) ?? []).slice(0, request.maxTokens).join('') } : result;
+  };
+  return { read: make(complete, (line) => logs.push(line), clock), requests, logs, elapsed: clock.now };
+};
 
 // The machine folder and session of `passFacts`. Its first folder is longer than one letter:
 // on Windows the facts read `/w/` as drive W, and the pass would sit under `W:/`.
@@ -180,5 +214,5 @@ const chainFacts = (kind, text) => {
 module.exports = {
   mods, textOf, mergedSettings, runResult, stateFacts, reminderFacts, standardsState, REMINDER_ROOT,
   sessionFacts, daysBefore, briefMarker, MODELS, row, ghEntry, planIssue, planBatch, ghView, WORDS, ORDER_WORDS, counts, said,
-  passFacts, PASS_HOME, chainFacts,
+  movingClock, readerOver, passFacts, PASS_HOME, chainFacts,
 };

@@ -5,10 +5,12 @@
 
 import { mock } from './mod-testing.ts'
 import { MODELS, OPT_IN_SHAPES, DEFAULTS, row, journalText, SID } from './mod-fixtures.mjs'
-import { promptEdits } from '../../hooks/mods/markers.js'
+import { askEdits, promptEdits } from '../../hooks/mods/owner-pass.js'
 import { workFeedRun } from './mod-work.ts'
+import { ok, touchedGit, commitGit, checkAttr } from './mod-git.ts'
+import { pauseOf, worldClock } from './mod-clock.ts'
 
-export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID } from './mod-fixtures.mjs'
+export { MODELS, OPT_IN_SHAPES, DEFAULTS, row, SESSION_NOW, daysBefore, briefMarker, ghEntry, journalText, planIssue, planBatch, ghView, SID, issueLink, readerReply } from './mod-fixtures.mjs'
 
 // hooks/manager/resources/ladder.json, the fields the module reads; the test
 // environment has no fs and imports no JSON, so the fixture carries its own copy,
@@ -34,12 +36,12 @@ const KIT_DEFAULT: Record<string, string> = {
   'skills/ship/SKILL.md': '# ship\n',
   'workflow/standards.js': '#!/usr/bin/env node\n',
   'workflow/labels.json': '{ "groups": {} }\n',
-  'workflow/workkit.js': '#!/usr/bin/env node\n',
+  'workflow/workkit.js': '#!/usr/bin/env node\n', 'workflow/lib/leftovers.js': '#!/usr/bin/env node\n',
   'workflow/changelog/lint.js': '// linter\n',
   'docs/project-state.md': '# project state\n',
 }
 
-// The program safety:owner-pass runs for an owner prompt's passes.
+// The program safety:owner-pass runs for an owner prompt's passes and for a stop's asks.
 const PASS_PROGRAM = '/workflow/identity/pass-write.js'
 
 // The most bytes one engine read answers.
@@ -47,10 +49,6 @@ const READ_MAX = 4 * 1024 * 1024
 
 // A text's length in bytes, the size the engine's stat and list answer.
 const byteLength = (text: string) => new TextEncoder().encode(text).length
-
-const ok = (stdout = '', stderr = '', exitCode = 0) => ({
-  value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false },
-})
 
 // A Windows path (`C:\repo\x`) is kept under its drive with forward slashes,
 // the spelling git for Windows answers in, so both spellings name one file.
@@ -71,51 +69,6 @@ const norm = (raw: string, cwd: string): string => {
   return `${drive}/${parts.join('/')}`
 }
 
-// The git reads behind a touched-file list: `diff HEAD --name-only` from the
-// status's tracked lines, and from `branch` (a root's `opts.branch` entry) the
-// committed leg: `originHead`, `upstream`, `base` and `committed` (the paths
-// `diff <base> HEAD --name-only` lists). Null for any other read.
-const touchedGit = (args: string[], branch: any, status: string | undefined) => {
-  let sub = args
-  while (sub[0] === '-c') sub = sub.slice(2)
-  const list = (paths: string[]) => ok(paths.map((p) => `${p}${sub.includes('-z') ? '\0' : '\n'}`).join(''))
-  if (branch && sub[0] === 'symbolic-ref') return branch.originHead ? ok(`${branch.originHead}\n`) : ok('', '', 1)
-  if (branch && sub[0] === 'rev-parse' && sub.includes('@{u}')) return branch.upstream ? ok(`${branch.upstream}\n`) : ok('', 'fatal: no upstream configured\n', 128)
-  if (branch && sub[0] === 'merge-base') return branch.base ? ok(`${branch.base}\n`) : ok('', '', 1)
-  if (sub[0] !== 'diff' || !sub.includes('--name-only') || sub.includes('--cached') || sub.includes('--staged')) return null
-  const revs = sub.slice(1).filter((a) => !a.startsWith('-'))
-  if (revs.length === 2 && branch) return list(branch.committed || [])
-  if (revs.length !== 1 || revs[0] !== 'HEAD' || status === undefined) return null
-  return list(status.split('\n').filter((l) => l.length > 3 && !l.startsWith('?? ')).map((l) => l.slice(3)))
-}
-
-// The git reads behind a commit the gate judges, from `opts.git`: `staged`, `changed` (`diff [--cached] --name-only`,
-// `added`/`deleted` their A and D), `headTime`, `blobs` by `HEAD:<path>` and `:<path>`, `conflicts` (the paths
-// `ls-files --stage` answers with stages 1 to 3), `indexTree` (tree-hash.js -i's answer); `broken` makes the staged read
-// resolve to nothing; `unstarted` makes the HEAD reads answer as a timed-out run. Null for any other read.
-const commitGit = (args: string[], git: any) => {
-  let sub = args
-  while (sub[0] === '-c') sub = sub.slice(2)
-  const lines = (paths: string[]) => ok(paths.map((p) => `${p}${sub.includes('-z') ? '\0' : '\n'}`).join(''))
-  const spec = sub.slice(1).filter((a) => !a.startsWith('-')).pop() ?? ''
-  if (sub[0] === 'diff' && sub.includes('--name-only') && spec === '') {
-    const cached = sub.includes('--cached') || sub.includes('--staged')
-    if (cached && git.broken) return { value: undefined }
-    const list: string[] = cached ? git.staged : git.changed
-    const filter = (sub.find((a) => a.startsWith('--diff-filter=')) || '').slice('--diff-filter='.length)
-    if (filter === 'A') return lines(list.filter((p) => git.added.includes(p)))
-    if (filter === 'D') return lines(list.filter((p) => git.deleted.includes(p)))
-    if (filter === 'd') return lines(list.filter((p) => !git.deleted.includes(p)))
-    return lines(list)
-  }
-  const headRead = (sub[0] === 'log' && sub.includes('--format=%ct')) || (sub[0] === 'rev-parse' && sub.includes('--verify') && spec === 'HEAD')
-  if (headRead && git.unstarted) return { value: { exitCode: 1, stdout: '', stderr: 'timed out', isStdoutTruncated: false, isStderrTruncated: false, isStarted: false } }
-  if (sub[0] === 'log' && sub.includes('--format=%ct')) return ok(`${git.headTime}\n`)
-  if (sub[0] === 'show' && spec.includes(':')) return spec in git.blobs ? ok(git.blobs[spec]) : ok('', `fatal: path '${spec}' does not exist\n`, 128)
-  if (sub[0] === 'rev-parse' && sub.includes('--verify') && spec.includes(':')) return spec in git.blobs ? ok(`${'b'.repeat(40)}\n`) : ok('', '', 1)
-  return null
-}
-
 /**
  * Registers the world on `on` and hands back its state: `files` (path to text), `mtimes`, `store`, `calls` (each process.run
  * argv and init), `fsOps` (each fs read and write, in order, a write with `runs`, the count of `calls` before it), `logs`
@@ -130,6 +83,7 @@ const commitGit = (args: string[], git: any) => {
  */
 export const mkWorld = (on: any, opts: any = {}) => {
   const now = opts.now ?? Date.now()
+  const { elapsed, isWithin } = worldClock(on, now)
   const env = { HOME, ...(opts.env || {}) }
   const files = new Map<string, string>(Object.entries(opts.files || {}).map(([p, t]) => [norm(p, '/'), t as string]))
   const mtimes = new Map<string, number>()
@@ -154,6 +108,10 @@ export const mkWorld = (on: any, opts: any = {}) => {
   if (opts.setup !== false) files.set(`${HOME}/.local/bin/workkit`, '#!/usr/bin/env node\n')
   const world: any = {
     env, files, mtimes, kit, kitMtimes, unreadable, repos, now,
+    // `elapsed()`: the ms gone on the world's clock; `takes(request, ms, said)`: what a model call that needs `ms`
+    // answers, `said`, or the time limit's no answer once the request's own limit is over.
+    elapsed,
+    takes: (request: any, ms: number, said: any) => (isWithin(ms, request.timeoutMs) ? said : UNANSWERED.timeLimit),
     store: new Map<string, unknown>(Object.entries(opts.store || {})),
     calls: [] as any[], logs: [] as string[], spawned: [] as any[], reached: [] as string[], fsOps: [] as any[],
     messages: opts.messages ?? [],
@@ -171,6 +129,8 @@ export const mkWorld = (on: any, opts: any = {}) => {
     lint: opts.lint ?? { exitCode: 0, stdout: '', stderr: '' },
     git: { staged: [], changed: [], added: [], deleted: [], headTime: Math.floor(now / 1000) - 60, blobs: {}, indexTree: opts.treeId ?? 'a'.repeat(40), ...(opts.git || {}) },
     standards: { state: 'enabled', inCache: { exitCode: 0, stdout: 'no\n', stderr: '' }, heal: { exitCode: 0, stdout: '', stderr: '' }, update: { exitCode: 0, stdout: '', stderr: '' }, ...(opts.standards || {}) },
+    // The roots a heal opted in (`standards.heal.optsIn`).
+    healed: new Set<string>(),
   }
 
   for (const [root, url] of Object.entries(opts.origins || {})) world.origins[norm(root, '/')] = url
@@ -272,6 +232,10 @@ export const mkWorld = (on: any, opts: any = {}) => {
     const argv: string[] = [...e.argv]
     const init = e.init || {}
     world.calls.push({ argv, init })
+    // `opts.runTakes(argv)`: how long a program runs, in ms, none unless given; one past its own limit gives no answer.
+    const pause = pauseOf(argv)
+    if (!isWithin(pause ?? opts.runTakes?.(argv) ?? 0, init.timeoutMs)) return { deny: 'process.run: timed out' }
+    if (pause !== null) return ok()
     const runDir = init.cwd ? norm(init.cwd, world.cwd) : null
     const base = (s: string) => s.split('/').pop() as string
     const cmd = base(argv[0])
@@ -321,6 +285,11 @@ export const mkWorld = (on: any, opts: any = {}) => {
         const hits = rest.slice(1).filter((a) => !a.startsWith('-') && isIgnored(norm(a, dir)))
         if (!hits.length) return ok('', '', 1)
         return ok(rest.includes('-q') ? '' : hits.map((a) => `${a}\n`).join(''))
+      }
+      // `check-attr`: the root's .gitattributes read (checkAttr); `opts.attrFails` the `{ exitCode, stderr }` each one answers instead.
+      if (rest[0] === 'check-attr') {
+        if (opts.attrFails) return ok('', opts.attrFails.stderr ?? '', opts.attrFails.exitCode)
+        return checkAttr(rest, String(init.stdin ?? ''), files.get(`${root}/.gitattributes`) ?? '', (p) => norm(p, dir).slice(root.length + 1))
       }
       // `ls-files --stage -- <path>`: stage 0 for a path with a `git.blobs` `:<rel>` copy,
       // stages 1 to 3 for one in `git.conflicts` (a merge conflict), no entry else.
@@ -377,7 +346,7 @@ export const mkWorld = (on: any, opts: any = {}) => {
     // A root in `opts.snapshotDirs` keeps its folder in `files` as a successful take, add or drop leaves it.
     const snap = argv.findIndex((a) => a.endsWith('/workflow/lib/snapshot.js'))
     if (snap >= 0) {
-      const [mode, root, ...nums] = argv.slice(snap + 1)
+      const [mode, root, ...nums] = argv.slice(snap + 1).filter((a) => !a.startsWith('--repo='))
       const r = (opts.snapshot || {})[mode] || {}
       const dir = (opts.snapshotDirs || {})[root]
       if (dir && (r.exitCode ?? 0) === 0) {
@@ -388,13 +357,14 @@ export const mkWorld = (on: any, opts: any = {}) => {
       }
       return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
     }
-    // `node <kit>/workflow/identity/pass-write.js <request>`: the prompt's edits (promptEdits, the program's own)
-    // applied to `files`, null removing a file; `opts.passWrite` an `{ exitCode, stderr }` answer instead, writing nothing.
+    // `node <kit>/workflow/identity/pass-write.js <request>`: the prompt's edits, or a stop's for a request holding `asks`
+    // (promptEdits and askEdits, the program's own), applied to `files`, null removing a file; `opts.passWrite` an
+    // `{ exitCode, stderr }` answer instead, writing nothing.
     const wrote = argv.findIndex((a) => a.endsWith(PASS_PROGRAM))
     if (wrote >= 0) {
       if (opts.passWrite) return ok('', opts.passWrite.stderr ?? '', opts.passWrite.exitCode)
-      const { session, home, said } = JSON.parse(argv[wrote + 1])
-      for (const { path, edit } of promptEdits(session, home, said)) {
+      const { session, home, said, ...asked } = JSON.parse(argv[wrote + 1])
+      for (const { path, edit } of asked.asks ? askEdits(session, home, asked) : promptEdits(session, home, said)) {
         const text = edit(files.get(path) ?? null)
         if (text === null) files.delete(path)
         else files.set(path, text)
@@ -420,30 +390,49 @@ export const mkWorld = (on: any, opts: any = {}) => {
     const worked = argv.findIndex((a) => a.endsWith('/workflow/work/feed.js'))
     const workRun = worked >= 0 ? (opts.work || {})[feedRequest(argv[worked + 1])?.op] ?? workFeedRun({ files, mtimes, mtimeOf, now }, env, feedRequest(argv[worked + 1])) : null
     if (workRun) return ok(workRun.stdout, workRun.stderr, workRun.exitCode)
-    // `node <kit>/workflow/ship/next.js`: `opts.next`'s `{ stdout, stderr, exitCode }`, else nothing pending: no line, exit 0.
-    if (argv.some((a) => a.endsWith('/workflow/ship/next.js'))) return ok(opts.next?.stdout ?? '', opts.next?.stderr ?? '', opts.next?.exitCode ?? 0)
+    // `node <kit>/workflow/ship/next.js` and `node <kit>/workflow/lib/leftovers.js start`: `opts.next`'s or `opts.leftovers`'
+    // `{ stdout, stderr, exitCode }`, else nothing pending or a cleanup set going: no line, exit 0.
+    const quiet = [['/workflow/ship/next.js', opts.next], ['/workflow/lib/leftovers.js', opts.leftovers]].find(([file]) => argv.some((a) => a.endsWith(file)))
+    if (quiet) return ok(quiet[1]?.stdout ?? '', quiet[1]?.stderr ?? '', quiet[1]?.exitCode ?? 0)
     if (cmd === 'gh') {
       if (world.gh === 'absent') return { deny: 'spawn gh ENOENT' }
       if (world.gh === 'offline') return ok('', 'error connecting to api.github.com\n', 1)
-      // `gh.offlineAt`: the `--label` values whose list fails as an offline gh does, every other answered.
-      if (world.gh.offlineAt?.includes(argv[argv.indexOf('--label') + 1])) return ok('', 'error connecting to api.github.com\n', 1)
       return ok(JSON.stringify(world.gh.issues))
     }
     const script = argv.find((a) => /(standards|workkit|changelog\/lint)\.(sh|js)$/.test(a)) || ''
     if (script.endsWith('changelog/lint.js')) return ok(world.lint.stdout || '', world.lint.stderr || '', world.lint.exitCode)
     if (script.endsWith('standards.js')) {
-      if (argv.includes('--state')) return ok(`${world.standards.state}\n`)
+      const root = argv[argv.length - 1]
+      if (argv.includes('--state')) return ok(`${world.healed.has(root) ? 'enabled' : world.standards.state}\n`)
       if (argv.includes('--in-cache')) {
         const r = world.standards.inCache
         return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
       }
       if (argv.includes('--announce')) {
-        const root = argv[argv.length - 1]
         // The offer names the shell starter, which stays in this stage.
         return ok(`this repo is not in the issue workflow; say the word to enable it (bash ${script.replace(/\.js$/, '.sh')} --enable ${root}), or decline and it will not ask again (--decline).\n`)
       }
+      // `--start`: a plain folder made a git repo and opted in, HEAL's report its answer, or `standards.start`'s with nothing made.
+      if (argv.includes('--start')) {
+        const left = world.standards.start
+        if (left) return ok(left.stdout || '', left.stderr || '', left.exitCode ?? 0)
+        repos[root] = OPTED_IN
+        files.set(`${root}/.git/HEAD`, 'ref: refs/heads/main\n')
+        files.set(`${root}/.workkit/settings.json`, OPTED_IN)
+        world.healed.add(root)
+        return ok(HEAL.stdout, HEAL.stderr, HEAL.exitCode)
+      }
+      // `heal.optsIn`: the run leaves the root's yes written, as the engine does in a repo it may set up, and
+      // `--state` answers enabled there from then on; `heal.during`: called while the run goes, its promise awaited;
+      // `heal.dies`: the run gives no answer, `throws` as one past its time limit does, `signal` as one a signal ended.
       const r = world.standards.heal
-      return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
+      if (r.dies === 'throws') return { deny: 'process.run: timed out' }
+      if (r.dies === 'signal') return { value: { exitCode: null, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false, isStarted: true } }
+      const healed = () => {
+        if (r.optsIn) { files.set(`${root}/.workkit/settings.json`, OPTED_IN); world.healed.add(root) }
+        return ok(r.stdout || '', r.stderr || '', r.exitCode ?? 0)
+      }
+      return r.during ? Promise.resolve(r.during()).then(healed) : healed()
     }
     if (script.endsWith('workkit.js')) {
       const r = world.standards.update
@@ -456,7 +445,6 @@ export const mkWorld = (on: any, opts: any = {}) => {
   // `envSets`: each $.env.set as `{ name, value }`, in order; the value lands in `env` too.
   world.envSets = [] as any[]
   on('env.set', ($: any, e: any) => { world.envSets.push({ name: e.name, value: e.value }); env[e.name] = e.value; return { value: undefined } })
-  mock.clock(on, { now })
   on('store.get', ($: any, e: any) => ({ value: world.store.get(e.key) }))
   // `opts.storeFails`: every store write refused, as the engine answers when it cannot keep a key.
   on('store.set', ($: any, e: any) => {
@@ -479,13 +467,16 @@ export const mkWorld = (on: any, opts: any = {}) => {
   // `opts.sessionId`: the session's id, SID unless given.
   on('session.id', () => ({ value: opts.sessionId ?? SID }))
   on('session.messages', () => ({ value: world.messages }))
-  on('ui.log', ($: any, e: any) => { world.logs.push(e.text); return { value: undefined } })
-  // `opts.reader(e)`: what a `$.model.complete` call answers, a reply's text or a whole result; none given, the
-  // call has no answer, as an API error does, so no case reaches a real model. `modelCalls` holds each request.
+  // `debug`: the lines among them that went to the debug log alone.
+  world.debug = [] as string[]
+  on('ui.log', ($: any, e: any) => { world.logs.push(e.text); if (e.to === 'debug') world.debug.push(e.text); return { value: undefined } })
+  // `opts.reader(e)`: what a `$.model.complete` call answers, a reply's text or a whole result, or a promise of
+  // either, so a case can act while the call runs; none given, the call has no answer, as an API error does, so no
+  // case reaches a real model. `modelCalls` holds each request.
   world.modelCalls = [] as any[]
-  on('model.complete', ($: any, e: any) => {
+  on('model.complete', async ($: any, e: any) => {
     world.modelCalls.push(e)
-    const said = opts.reader ? opts.reader(e) : UNANSWERED.apiError
+    const said = opts.reader ? await opts.reader(e) : UNANSWERED.apiError
     return { value: typeof said === 'string' ? { isAnswered: true, text: said, usage: NO_USAGE } : said }
   })
 
@@ -510,6 +501,25 @@ export const mkWorld = (on: any, opts: any = {}) => {
   world.runs = (suffix: string) => world.calls.filter((c: any) => c.argv.some((a: string) => a.endsWith(suffix)))
   return world
 }
+
+/** The machine's settings file with the owner's `autoEnable` switch on, as `opts.files` entries. */
+export const SWITCH_ON = { [`${HOME}/.workkit/settings.json`]: '{ "autoEnable": true }\n' }
+
+/** A clean heal's answer, `issue forms` in its report; `SET_UP` the same in a repo it sets up, which it opts in. */
+export const HEAL = { exitCode: 0, stdout: '', stderr: '  ✓ issue forms: installed\n  ✓ gitignore: added .workkit/*\n' }
+export const SET_UP = { ...HEAL, optsIn: true }
+
+/** The one line the owner reads when workkit set itself up in `root`. */
+export const setUpLine = (root: string) => `workflow:standards: workkit set itself up in ${root}; its files go in your next commit`
+
+/** The one line the owner reads when a plain folder became a repo set up. */
+export const madeLine = (root: string) => `workflow:standards: made ${root} a git repo and set workkit up in it; its files go in your next commit`
+
+/** The folder of each `standards.js --start` run, in order. */
+export const starts = (w: any) => w.runs('standards.js').filter((c: any) => c.argv.includes('--start')).map((c: any) => c.argv[c.argv.length - 1])
+
+/** Each run of the engine's heal, `standards.js` with no mode flag (--state and --announce only read). */
+export const heals = (w: any) => w.runs('standards.js').filter((c: any) => !c.argv.some((a: string) => a.startsWith('--')))
 
 const NO_USAGE = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 

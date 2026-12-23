@@ -1,33 +1,75 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
 // workflow/script-shell.js: npm's script shell, the part in Node, started by
-// script-shell.sh: a `test` event with npm's `-c <script>`, and `--git-hooks`
-// after an install-time script. Its detached bodies are this file again,
-// `--suite-body <root> -c <script>` and `--test-body <root> <pkg> -c <script>`.
+// script-shell.sh: a `test` event with npm's `-c <script>`, `--git-hooks`
+// after an install-time script, and `--deploy -c <script>`, a session's deploy or release event, which
+// workflow/deploy-event.js judges, loaded for it alone. Its detached bodies
+// are this file again, `--suite-body <root> -c <script>` and `--test-body <root> <pkg> -c <script>`.
 
 // The floor first, ahead of every other require, in syntax an older Node reads.
-// npm's shell serves every repo, so below it a test still runs plain and
-// unrecorded, and the hooks are left; the line shows only where the kit is.
+// npm's shell serves every repo, so below it a test still runs plain and unrecorded and the hooks are left; a deploy
+// event the judge rules on (deployJudges, isDeployEvent) does not run there, and any other runs plain. The line shows
+// only where the kit is.
+
+/**
+ * Whether a Node below the floor refuses this deploy event: the deploy check rules for its repo (judgedAt over
+ * deployJudges) and the judge rules on the event (isDeployEvent). A Node that cannot load those rules cannot tell, so it refuses.
+ * @param {string} root the repo root
+ * @returns {Promise<boolean>}
+ */
+async function refusedBelow(root) {
+  const { readOrNull } = require('./lib/read');
+  let rules;
+  try {
+    // import(), never require(): a require() of an ES module throws ERR_REQUIRE_ESM on a Node below 20.19 or 22.12.
+    rules = await Promise.all([import('../hooks/mods/gate.js'), import('../hooks/mods/stages.js')]);
+  } catch {
+    return true;
+  }
+  const [gate, stages] = rules;
+  return gate.judgedAt(gate.deployJudges, process.env, root, readOrNull)
+    && stages.isDeployEvent(stages.deployName(readOrNull(`${root}/package.json`)), process.env.npm_lifecycle_event);
+}
+
+/**
+ * The run on a Node below the floor: a deploy event the judge rules on refused with the floor line, else the script
+ * run plain, its code the answer, and the floor line where the kit is.
+ * @param {string} below the floor's line
+ * @returns {Promise<number>} the exit code
+ */
+async function belowFloor(below) {
+  const fs = require('fs');
+  const { repoRoot } = require('./lib/git');
+  const argv = process.argv.slice(2);
+  const hooks = argv[0] === '--git-hooks';
+  const deploys = argv[0] === '--deploy';
+  const root = repoRoot(process.cwd());
+  if (deploys && root !== null && await refusedBelow(root)) {
+    fs.writeSync(2, `${below}, so this deploy cannot be judged and does not run\n`);
+    return 1;
+  }
+  let code = 1;
+  if (!hooks) {
+    const { spawnSync } = require('./lib/run');
+    const { codeOf } = require('./lib/detach');
+    code = codeOf(spawnSync('sh', deploys ? argv.slice(1) : argv, { stdio: 'inherit', windowsHide: true }));
+  }
+  const kit = root !== null && fs.existsSync(`${root}/.workkit/settings.json`);
+  if (kit && !deploys) fs.writeSync(2, `${hooks ? below : `${below.replace(/^workkit/, 'npm test')}, so this run is not recorded`}\n`);
+  return code;
+}
+
 if (require.main === module) {
   const floor = require('./lib/floor');
   const below = floor.floorLine(process.version, floor.floorOf());
   if (below) {
-    const fs = require('fs');
-    const { repoRoot } = require('./lib/git');
-    const argv = process.argv.slice(2);
-    const hooks = argv[0] === '--git-hooks';
-    let code = 1;
-    if (!hooks) {
-      const { spawnSync } = require('./lib/run');
-      const { codeOf } = require('./lib/detach');
-      code = codeOf(spawnSync('sh', argv, { stdio: 'inherit', windowsHide: true }));
-    }
-    const root = repoRoot(process.cwd());
-    if (root !== null && fs.existsSync(`${root}/.workkit/settings.json`)) {
-      const line = hooks ? below : `${below.replace(/^workkit: /, 'npm test: ')}, so this run is not recorded`;
-      fs.writeSync(2, `${line}\n`);
-    }
-    process.exit(code);
+    // The rest of this file loads ES modules this Node cannot require(), so the module stops here while the run goes on.
+    // A throw ends it 1 with one line: below the floor may be a Node whose unhandled rejection only warns and exits 0.
+    belowFloor(below).then((code) => process.exit(code), (err) => {
+      require('fs').writeSync(2, `script-shell: ${err?.stack ?? err}\n`);
+      process.exit(1);
+    });
+    return;
   }
 }
 
@@ -73,32 +115,31 @@ if (require.main === module && process.argv[2] === GIT_HOOKS) {
 
 const fs = require('fs');
 const path = require('path');
-const { spawn, spawnSync } = require('./lib/run');
+const { spawnSync } = require('./lib/run');
 const { repoRoot, gitIn, statusEntries } = require('./lib/git');
 const { unreadPathStop } = require('./lib/platform');
 const { run } = require('./lib/runs');
 const { bodyEnd, endTraps } = require('./lib/body');
-const {
-  exitOf, startFailed, isSupervised, END_SIGNALS,
-} = require('./lib/detach');
+const { startFailed, isSupervised } = require('./lib/detach');
 const { samePath, runHere } = require('./lib/attach');
-const {
-  runPaths, lockPathOf, removeSlot, LogsDirError,
-} = require('./lib/run-paths');
-const { launchSaved, markStart, clearSlot } = require('./lib/saved-runs');
-const { sweepSlots } = require('./lib/run-lock');
+const { runPaths, removeSlot, LogsDirError } = require('./lib/run-paths');
+const { launchSaved, markStart, clearLeftSlots } = require('./lib/saved-runs');
 const { ROOT_PACKAGE } = require('./lib/expand-workspaces');
 const { treeId } = require('./lib/tree-hash');
 const { relIn } = require('./lib/tree-copy');
 const { writeSuiteRecord, writePkgRecord } = require('./lib/records');
 const { suiteHold } = require('./lib/hold');
 const { sayAs } = require('./lib/say');
+const {
+  sh, plain, addedTo, shUnstarted,
+} = require('./lib/npm-script');
 const { isChangelog, linterPath } = require('../hooks/mods/changelog-guard.js');
 const { lintText } = require('../hooks/mods/commit-gate.js');
 
 const KIT = path.join(__dirname, '..');
 const SUITE_BODY = '--suite-body';
 const TEST_BODY = '--test-body';
+const DEPLOY = '--deploy';
 
 // The words a recorded run's lines use, the whole root suite's or a package run's.
 const WORDS = {
@@ -118,25 +159,6 @@ const WORDS = {
 
 const WHO = 'script-shell';
 const say = sayAs(WHO);
-
-// The line, less its `script-shell: `, of an sh that could not start.
-const shUnstarted = (err) => `could not start sh: ${err.message}`;
-
-/** `sh <args>` with this process's streams, its code; `onStart` handed the child. */
-const sh = (args, onStart = () => {}) => new Promise((resolve) => {
-  const child = spawn('sh', args, { stdio: 'inherit', windowsHide: true });
-  onStart(child);
-  child.on('error', (err) => {
-    say(shUnstarted(err));
-    resolve(startFailed);
-  });
-  child.on('close', (code, signal) => resolve(exitOf(code, signal)));
-});
-
-/** The script run plain, in the stead of the shell's `exec sh`: a HUP, INT or TERM to this process is passed on to it. */
-const plain = (args) => sh(args, (child) => {
-  for (const signal of END_SIGNALS) process.on(signal, () => child.kill(signal));
-});
 
 /**
  * `work(stop)` with a shell's traps, for a run under a supervisor: a HUP, INT or
@@ -183,15 +205,8 @@ const hashOf = (root, pkg) => {
   }
 };
 
-/**
- * Whether the run was narrowed by the runner's `--filter=`: read only in what
- * npm appended to the package's own script (`npm_lifecycle_script`), bare or
- * quoted, so a script's own `--filter=` for another tool is no flag.
- */
-const filtered = (script, own = process.env.npm_lifecycle_script || '') => {
-  const added = own !== '' && script.length > own.length && script.startsWith(own) ? script.slice(own.length) : '';
-  return /\s['"]?--filter=/.test(added);
-};
+/** Whether the run was narrowed by the runner's `--filter=`. */
+const filtered = (script) => /\s['"]?--filter=/.test(addedTo(script));
 
 /**
  * A test run recorded: hash, run, hash, record, the whole root suite when <pkg>
@@ -259,14 +274,6 @@ const pathsOf = async (root, which, slot) => {
     console.error(err.message);
     return null;
   }
-};
-
-/**
- * The repo's narrowed-run slots left behind (lock folder, log, records)
- * cleared: each lock sweepSlots retires, then its log saved and its slot removed.
- */
-const sweep = async (root) => {
-  for (const slot of await sweepSlots(await lockPathOf(root, 'test'))) await clearSlot(root, slot, say);
 };
 
 /**
@@ -339,7 +346,7 @@ const packageRun = async (root, rel, args) => {
   // The paths first: a bad `logs.dir` says its line before a sweep could throw on it.
   const paths = await pathsOf(root, 'test', process.pid);
   if (paths === null) return 1;
-  await sweep(root);
+  await clearLeftSlots(root, say);
   // The name attachRun's look line gives `workkit watch`.
   process.env.WORKKIT_WATCH_NAME = String(process.pid);
   // Read once the call has its end: a look, or a Ctrl-C whose end failed, keeps the slot.
@@ -380,11 +387,13 @@ const supervisedRun = async (root, rel, args, stop, inRoot) => {
  * The call. npm appends a narrowed run's arguments to the script text, so only
  * the root's bare script is the whole suite; every other test run is a package
  * run, with no hold and no CHANGELOG check. Under a supervisor already a package
- * run runs here in the foreground, never detached again.
- * @param {string[]} argv `-c <script>`, or a body's
+ * run runs here in the foreground, never detached again. A deploy event is
+ * workflow/deploy-event.js's, loaded for it alone.
+ * @param {string[]} argv `-c <script>`, `--deploy -c <script>`, or a body's
  * @returns {Promise<number>} the exit code
  */
 const main = async (argv) => {
+  if (argv[0] === DEPLOY) return require('./deploy-event').deployEvent(argv.slice(1));
   if (argv[0] === SUITE_BODY) return recordedRun(argv[1], '', argv.slice(2), bodyEnd('script-shell'));
   if (argv[0] === TEST_BODY) return recordedRun(argv[1], argv[2], argv.slice(3), bodyEnd('script-shell'));
   // Read once and dropped, so no run this one starts reads it as its own.

@@ -1,22 +1,19 @@
 /**
- * workflow/workkit/command-list.js: the kit's one list of its commands, each
- * with the permission its rule lands in, any verbs or stages, and the event a
- * write command fires, and its readers. The route, the allow rules, the ship's
- * stages, the hooks and the command log read it here.
- * A command whose verbs share its permission lists them in `verbs` (`batch`); a
- * command whose verbs each need their own permission is one entry per verb,
- * `<command> <verb>` (`ship deploy`).
- * Usage: const { COMMANDS, commandsWith, commandListed, commandVerbs, verbCommands,
- *   eventName, commandEvents, stagesCall, wrappedEvent } = require('./command-list');
+ * hooks/mods/commands.js: the kit's one list of its commands, each with the permission its rule lands in, any verbs or
+ * stages, and the event a write command fires, and its readers, one home for both sides: the hooks module imports it
+ * (writesOf in writes.js), the engine `require()`s it (the route in workflow/workkit/, the allow rules, the ship, the
+ * hooks and the command log).
+ * A command whose verbs share its permission lists them in `verbs` (`batch`); a command whose verbs each need their own
+ * permission is one entry per verb, `<command> <verb>` (`proof red`).
  */
 
-const { STAGES, STAGES_COMMAND, stagesCall } = require('../../hooks/mods/stages.js');
+import { STAGES, STAGES_COMMAND } from './stages.js';
 
 // allow keeps `Bash(workkit <command>:*)` at permissions.allow, ask at
 // permissions.ask, none keeps no rule (a command that runs other code); `event`
 // names a write command's before<Name> and after<Name>, one per `writes` verb
 // joined to it (`IssueComment`). The entry refuses a first word with no entry here.
-const COMMANDS = [
+export const COMMANDS = [
   { command: 'help', permission: 'allow' },
   { command: 'setup', permission: 'allow', event: 'Setup' },
   { command: 'update', permission: 'allow', event: 'Update' },
@@ -36,7 +33,7 @@ const COMMANDS = [
   {
     command: 'issue',
     permission: 'allow',
-    verbs: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'],
+    verbs: ['comment', 'create', 'edit', 'close', 'transfer'],
     event: 'Issue',
     writes: ['comment', 'create', 'edit', 'close', 'transfer'],
   },
@@ -45,7 +42,6 @@ const COMMANDS = [
   },
   { command: 'ship items', permission: 'allow' },
   { command: 'ship plan', permission: 'allow' },
-  { command: 'ship deploy', permission: 'ask' },
   { command: 'review', permission: 'allow', verbs: ['covers', 'mark'] },
   { command: 'triage', permission: 'allow', verbs: ['mark'] },
   { command: 'batch', permission: 'allow', verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] },
@@ -69,7 +65,7 @@ const COMMANDS = [
  * @param {'allow'|'ask'|'none'} permission
  * @returns {string[]} none for a permission no entry holds
  */
-const commandsWith = (permission) => COMMANDS.filter((entry) => entry.permission === permission).map((entry) => entry.command);
+export const commandsWith = (permission) => COMMANDS.filter((entry) => entry.permission === permission).map((entry) => entry.command);
 
 /**
  * Whether an entry's first word is <word>: `ship` and
@@ -77,7 +73,7 @@ const commandsWith = (permission) => COMMANDS.filter((entry) => entry.permission
  * @param {string} word
  * @returns {boolean}
  */
-const commandListed = (word) => COMMANDS.some((entry) => entry.command.split(' ')[0] === word);
+export const commandListed = (word) => COMMANDS.some((entry) => entry.command.split(' ')[0] === word);
 
 /**
  * The verbs of <word>: its entry's `verbs` (`batch`), else its `stages`, then
@@ -86,7 +82,7 @@ const commandListed = (word) => COMMANDS.some((entry) => entry.command.split(' '
  * @param {string} word
  * @returns {string[]}
  */
-const commandVerbs = (word) => {
+export const commandVerbs = (word) => {
   const entry = COMMANDS.find((each) => each.command === word);
   if (entry?.verbs) return entry.verbs;
   const seconds = COMMANDS
@@ -99,7 +95,7 @@ const commandVerbs = (word) => {
  * The first words that have verbs, in the list's order: `public`, `issue`, `ship`, ...
  * @returns {string[]}
  */
-const verbCommands = () => [...new Set(COMMANDS.map((entry) => entry.command.split(' ')[0]))]
+export const verbCommands = () => [...new Set(COMMANDS.map((entry) => entry.command.split(' ')[0]))]
   .filter((word) => commandVerbs(word).length > 0);
 
 /**
@@ -109,7 +105,7 @@ const verbCommands = () => [...new Set(COMMANDS.map((entry) => entry.command.spl
  * @param {string} word
  * @returns {string}
  */
-const eventName = (prefix, word) => `${prefix}${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+export const eventName = (prefix, word) => `${prefix}${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
 /** An entry's <Name>s: its event, or one per `writes` verb; none for an entry with no event. */
 const namesOf = (entry) => {
@@ -121,7 +117,15 @@ const namesOf = (entry) => {
  * Every <Name> a command fires, in the list's order (`Setup`, ..., `IssueComment`, ..., `Ship`, ...).
  * @returns {string[]}
  */
-const commandEvents = () => COMMANDS.flatMap(namesOf);
+export const commandEvents = () => COMMANDS.flatMap(namesOf);
+
+/**
+ * The entry of the call <argv>: its `<command> <verb>` entry, else its command's; undefined for a word no entry holds.
+ * @param {string[]} argv the command's arguments, a listed command first
+ * @returns {object|undefined}
+ */
+export const commandEntry = ([word = '', sub = '']) => COMMANDS.find((each) => each.command === `${word} ${sub}`)
+  || COMMANDS.find((each) => each.command === word);
 
 /**
  * The <Name> the router wraps the call <argv> in, or null: a read, marker or
@@ -130,14 +134,10 @@ const commandEvents = () => COMMANDS.flatMap(namesOf);
  * @param {string[]} argv the command's arguments, a listed command first
  * @returns {string|null}
  */
-const wrappedEvent = ([word = '', sub = '']) => {
-  const entry = COMMANDS.find((each) => each.command === `${word} ${sub}`)
-    || COMMANDS.find((each) => each.command === word);
+export const wrappedEvent = (argv) => {
+  const [, sub = ''] = argv;
+  const entry = commandEntry(argv);
   if (!entry || !entry.event || entry.stages) return null;
   if (!entry.writes) return entry.event;
   return entry.writes.includes(sub) ? eventName(entry.event, sub) : null;
-};
-
-module.exports = {
-  COMMANDS, commandsWith, commandListed, commandVerbs, verbCommands, eventName, commandEvents, stagesCall, wrappedEvent,
 };

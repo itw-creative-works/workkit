@@ -1,8 +1,8 @@
 /**
  * workflow/standards/state.js: participation and the machine's own files: the
- * tower clone check, the user-level seeds, the offer line, the repo's committed
- * answer, the state resolution, a recorded decline, the roster, the committed
- * opt-in and its file's left temps. Steps of the heal, each taking
+ * tower clone check, the user-level seeds, the offer line, the state the repo's
+ * own settings file gives, the roster, the committed yes or no and that file's
+ * left temps. Steps of the heal, each taking
  * the run object standards.js builds; the repo's files are read from its root,
  * the process's folder.
  * Usage: const { resolveState, registerInRoster } = require('./state');
@@ -27,12 +27,6 @@ const { removeLeftTemps, repoSpell } = require('./temps');
 // The repo's committed answer, read from the repo root (the process's folder)
 // and printed as written here.
 const REPO_SETTINGS = `${WORKKIT_DIR}/settings.json`;
-
-// The yes --enable writes whole.
-const OPT_IN = '{\n  "enabled": true\n}\n';
-
-// The flags a committed file answers with that the decline cannot override.
-const COMMITTED = new Set(['true', 'false', 'unreadable']);
 
 // The flags that keep a registered repo in the roster: on, or not readable.
 const KEPT = new Set(['true', 'unreadable']);
@@ -132,61 +126,15 @@ const offerLine = (run) => `this repo is not in the issue workflow; say the word
 
 /**
  * The repo's participation: `home` for the tower clone before anything else,
- * so a stray settings file there never reads as a yes; then the committed
- * file's answer; then the machine's recorded decline; else `undecided`.
- * @param {{root: string, rosterKey: string, userDir: string}} run
+ * so a stray settings file there never reads as a yes; then the answer of its
+ * own settings file; else `undecided`.
+ * @param {{root: string, userDir: string}} run
  * @returns {string}
  */
 const resolveState = (run) => {
   if (isHomeClone(run)) return 'home';
-  if (isFile(REPO_SETTINGS)) {
-    const flag = flagOf(REPO_SETTINGS);
-    if (flag === 'true') return 'enabled';
-    if (flag === 'false') return 'disabled';
-    if (flag === 'unreadable') return 'unreadable';
-  }
-  const roster = readJsonOrNull(userRepos(run));
-  if (isPlain(roster) && isPlain(roster.repos) && roster.repos[run.rosterKey] === 'declined') return 'declined';
-  return 'undecided';
-};
-
-/**
- * The decline, written to the roster under the state mutex.
- * @param {{rosterKey: string, userDir: string}} run
- * @returns {Promise<boolean>} whether it was recorded
- */
-const recordDecline = async (run) => {
-  const file = userRepos(run);
-  const dir = path.dirname(file);
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-  } catch {
-    warn(`decline: cannot create ${nativePath(dir)}`);
-    return false;
-  }
-  seedUserRepos(run);
-  if (!isFile(file)) {
-    warn(`decline: cannot write ${nativePath(file)}`);
-    return false;
-  }
-
-  const locked = await takeLock(stateLockPath(run.userDir));
-  if (!locked) warn('decline: proceeding without the lock (held for 5s by another run)');
-  try {
-    const recorded = editJson(file, (value) => ({ ...objectOf(value), repos: { ...reposOf(value), [run.rosterKey]: 'declined' } }));
-    if (!recorded) return false;
-    // A committed answer wins at resolve time, so "it will not be offered
-    // again" would be a lie while that file gives one.
-    if (isFile(REPO_SETTINGS) && COMMITTED.has(flagOf(REPO_SETTINGS))) {
-      ok(`decline: recorded ${run.rosterKey} in ${nativePath(file)}`);
-      warn(`decline: ${REPO_SETTINGS} still carries the repo's committed answer, which wins; this takes effect only if that file goes away`);
-    } else {
-      ok(`decline: recorded ${run.rosterKey} in ${nativePath(file)}; it will not be offered again`);
-    }
-    return true;
-  } finally {
-    if (locked) dropLock(stateLockPath(run.userDir));
-  }
+  const flag = isFile(REPO_SETTINGS) ? flagOf(REPO_SETTINGS) : 'absent';
+  return { true: 'enabled', false: 'disabled', unreadable: 'unreadable', absent: 'undecided' }[flag];
 };
 
 /**
@@ -227,8 +175,8 @@ const isStale = (key) => {
 /**
  * The machine roster in `.repos.json`, kept on contact and silently
  * (`workflow/README.md` § The two settings files): this repo in, stale entries
- * out, a decline never pruned. Nothing to change writes nothing. The temp
- * files a killed write of the roster left go first (removeLeftTemps).
+ * out, any answer but `enabled` among them. Nothing to change writes nothing. The
+ * temp files a killed write of the roster left go first (removeLeftTemps).
  * @param {{rosterKey: string, userDir: string, needsAttention: boolean}} run
  */
 const registerInRoster = async (run) => {
@@ -243,7 +191,7 @@ const registerInRoster = async (run) => {
     return;
   }
   const stale = Object.entries(repos)
-    .filter(([key, answer]) => answer !== 'declined' && key !== '' && key !== run.rosterKey && isStale(key))
+    .filter(([key, answer]) => key !== '' && key !== run.rosterKey && (answer !== 'enabled' || isStale(key)))
     .map(([key]) => key);
   if (stale.length === 0 && repos[run.rosterKey] === 'enabled') return;
 
@@ -258,26 +206,44 @@ const registerInRoster = async (run) => {
 };
 
 /**
- * The repo's committed yes: a missing or blank settings file is written whole,
- * any other gets `enabled: true` set in it.
+ * The repo's answer in its settings file: a missing or blank file is written
+ * whole, any other gets `enabled` set in it, every other key kept.
+ * @param {boolean} enabled
+ * @returns {string|null} `created`, `filled` or `set`; null when it could not be written, editJson's line said
+ */
+const writeAnswer = (enabled) => {
+  const isThere = isFile(REPO_SETTINGS);
+  // A file holding no JSON value has nothing to edit, so it is written whole.
+  if (!isThere || (readOrNull(REPO_SETTINGS) ?? '').trim() === '') {
+    fs.mkdirSync(WORKKIT_DIR, { recursive: true });
+    fs.writeFileSync(REPO_SETTINGS, `${JSON.stringify({ enabled }, null, 2)}\n`);
+    return isThere ? 'filled' : 'created';
+  }
+  return editJson(REPO_SETTINGS, (settings) => ({ ...objectOf(settings), enabled })) ? 'set' : null;
+};
+
+/**
+ * The repo's committed yes (writeAnswer), or a plain folder's, over the no it holds.
+ * @param {string} [then] how the line ends when the file already held a value, nothing by default
  * @returns {boolean} whether the yes was written
  */
-const writeRepoOptin = () => {
-  if (!isFile(REPO_SETTINGS)) {
-    fs.mkdirSync(WORKKIT_DIR, { recursive: true });
-    fs.writeFileSync(REPO_SETTINGS, OPT_IN);
-    ok(`opt-in: created ${REPO_SETTINGS}; commit it, it is the repo's yes`);
-    return true;
-  }
-  // A file holding no JSON value has nothing to edit, so it is written whole.
-  if ((readOrNull(REPO_SETTINGS) ?? '').trim() === '') {
-    fs.writeFileSync(REPO_SETTINGS, OPT_IN);
-    ok(`opt-in: wrote the yes into the empty ${REPO_SETTINGS}; commit it`);
-    return true;
-  }
-  if (!editJson(REPO_SETTINGS, (settings) => ({ ...objectOf(settings), enabled: true }))) return false;
-  ok(`opt-in: ${REPO_SETTINGS} is now enabled`);
-  return true;
+const writeRepoOptin = (then = '') => {
+  const how = writeAnswer(true);
+  if (how === 'created') ok(`opt-in: created ${REPO_SETTINGS}; commit it, it is the repo's yes`);
+  if (how === 'filled') ok(`opt-in: wrote the yes into the empty ${REPO_SETTINGS}; commit it`);
+  if (how === 'set') ok(`opt-in: ${REPO_SETTINGS} is now enabled${then}`);
+  return how !== null;
+};
+
+/**
+ * The no in the settings file (writeAnswer), so it goes where the repo, or the plain folder, goes.
+ * @param {string} [then] how its line ends: a repo's to commit, by default
+ * @returns {boolean} whether the no was written
+ */
+const writeRepoNo = (then = 'commit it, so every clone has the no') => {
+  const how = writeAnswer(false);
+  if (how !== null) ok(`decline: ${REPO_SETTINGS} now says "enabled": false; ${then}`);
+  return how !== null;
 };
 
 /**
@@ -290,6 +256,6 @@ const removeSettingsTemps = (run) => {
 };
 
 module.exports = {
-  seedUserSettings, resolveState, offerLine, recordDecline, writeRepoOptin, removeSettingsTemps,
+  seedUserSettings, resolveState, offerLine, writeRepoOptin, writeRepoNo, removeSettingsTemps,
   registerInRoster, reportUserSettings, REPO_SETTINGS,
 };

@@ -124,7 +124,7 @@ const towerPointer = () => {
  * The opt-in state of the repo the command stands in, as the heal reads it:
  * its last line; `nogit` when the heal does not answer.
  * @param {object} kit
- * @returns {string} enabled, disabled, declined, undecided, home, unreadable or nogit
+ * @returns {string} enabled, disabled, undecided, home, unreadable or nogit
  */
 const repoState = (kit) => {
   const res = nodeRead(kit, kit.files.standards, ['--state', process.cwd()]);
@@ -135,18 +135,35 @@ const repoState = (kit) => {
 };
 
 /**
- * The repo the command stands in: undecided is the one state with anything
- * to ask, asked only where someone can answer.
+ * With `autoEnable` on, the heal of a repo that has not answered, which sets it
+ * up by the rule: quiet, so a repo it leaves out hears the question alone.
  * @param {object} kit
- * @returns {Promise<number>} 0, or the heal's own code when a yes's enable fails
+ * @returns {Promise<number|null>} the heal's code once the repo is set up, 0 while the
+ *   setup waits, its line said; null for a repo it is not to set up
+ */
+const setUpHere = async (kit) => {
+  if (!require('../standards/own').isOn(kit.userDir)) return null;
+  const code = await nodeRun(kit, kit.files.standards, [process.cwd()], { env: { ...kit.env, WORKKIT_QUIET: '1' } });
+  if (repoState(kit) === 'enabled') return code;
+  return code === 0 ? null : 0;
+};
+
+/**
+ * The repo the command stands in: undecided is the one state with anything
+ * to ask, asked only where someone can answer. A repo workkit sets itself up
+ * in (setUpHere) asks nothing, terminal or not.
+ * @param {object} kit
+ * @returns {Promise<number>} 0, or the heal's own code when that heal or a yes's enable fails
  */
 const offerRepo = async (kit) => {
   const here = nativePath(process.cwd());
   const state = repoState(kit);
+  const done = state === 'undecided' ? await setUpHere(kit) : null;
+  if (done !== null) return done;
   if (state === 'enabled') skip(`repo: ${here} is in the workflow`);
   else if (state === 'disabled') skip(`repo: ${here} has a committed no; leaving it alone`);
   else if (state === 'nogit') skip(`repo: ${here} is not a git repo; nothing to enable`);
-  else if (state !== 'declined' && state !== 'undecided') skip(`repo: ${here} reports state '${state}'; nothing to do`);
+  else if (state !== 'undecided') skip(`repo: ${here} reports state '${state}'; nothing to do`);
   else if (!kit.interactive) info(`repo: ${here} is not in the workflow; \`workkit enable\` joins it`);
   else if (await askYes(`Add ${here} to the issue workflow?`, 'n')) return nodeRun(kit, kit.files.standards, ['--enable', process.cwd()]);
   else skip('repo: left as it is; `workkit enable` joins it later');

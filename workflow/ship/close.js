@@ -11,8 +11,10 @@ const {
 } = require('../public/lib');
 const { close: publicClose } = require('../public/close');
 const { isSemver } = require('./semver');
+const { BUILDING } = require('../../hooks/mods/gh.js');
+const { andList } = require('../../hooks/mods/text.js');
 
-const WORK_LABELS = ['status:complete', 'status:qa', 'status:building', 'agent:claimed'];
+const WORK_LABELS = ['status:complete', 'status:qa', BUILDING, 'agent:claimed'];
 
 /**
  * The shipped comment for <given>, a version or a sha.
@@ -66,7 +68,7 @@ const closeAll = async (root, comment, numbers, say) => {
   if (carried.length > 0) {
     const edit = runGh(['issue', 'edit', ...closed, '--remove-label', carried.join(',')], { cwd: root });
     if (!edit.ok) {
-      say(`the work labels were not taken off ${closed.map((n) => `#${n}`).join(', ')}: ${ghSaid(edit)}`);
+      say(`the work labels were not taken off ${andList(closed.map((n) => `#${n}`))}: ${ghSaid(edit)}`);
       return 1;
     }
   }

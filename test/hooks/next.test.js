@@ -1,7 +1,7 @@
 // Tests for workflow:next's one pipeline in hooks/mods/stages.js and its gatherer in hooks/mods/next.js:
 // nextLine(state), the first pending stage of commit, push, release, deploy, build and plan, then the later
 // ship stages the repo has, then the first pending work stage; nextContext(line), the prompt's context entry;
-// nextPromptGather(io, env, root), the next-step program run once from the repo root within READER_LIMIT_MS,
+// nextPromptGather(io, env, root), the next-step program run once from the repo root within 8 seconds,
 // its line handed on as that entry, no line no entry. The program: test/scripts/ship-next.test.js; the prompt
 // and the stop through the hooks module: test/mods/next.test.ts.
 
@@ -76,6 +76,7 @@ describe('next: the prompt\'s context entry', () => {
     assert.ok(entry.includes('Put the next step to the owner as one decision'), `the decision, got: ${entry}`);
     assert.ok(entry.includes('§ How questions are asked'), `the question shape, got: ${entry}`);
     assert.ok(entry.includes('(commit, commit and push, push, ship, its work step)'), `every owner word a choice may be, got: ${entry}`);
+    assert.ok(entry.includes('Word the question so that a plain yes means choice a. The kit records the choices as asks, so his yes or his letter opens the step.'), `how his yes opens it, got: ${entry}`);
     assert.ok(!/copying this line/.test(entry), `no copy instruction, got: ${entry}`);
   });
 
@@ -83,14 +84,14 @@ describe('next: the prompt\'s context entry', () => {
     assert.strictEqual(mods('stages').nextContext(null), null);
   });
 
-  test('a program that prints a line: that line\'s entry, from one run of the next-step program at the repo root within READER_LIMIT_MS, no owner line', async () => {
+  test('a program that prints a line: that line\'s entry, from one run of the next-step program at the repo root within 8 seconds, no owner line', async () => {
     const w = world(`${LINE}\n`);
     const entry = await gather(w);
     assert.ok(entry.startsWith(`workkit next: ${LINE}. It is a nudge: `), `the line's entry, got: ${entry}`);
     assert.strictEqual(w.runs.length, 1, 'one run');
     assert.ok(w.runs[0].argv.some((a) => a.endsWith('/ship/next.js')), `the next-step program, got: ${JSON.stringify(w.runs[0].argv)}`);
     const { cwd, timeoutMs } = w.runs[0].opts;
-    assert.deepStrictEqual({ cwd, timeoutMs }, { cwd: ROOT, timeoutMs: mods('owner-reader').READER_LIMIT_MS }, 'run from the root, within the limit');
+    assert.deepStrictEqual({ cwd, timeoutMs }, { cwd: ROOT, timeoutMs: 8000 }, 'run from the root, within the limit');
     assert.deepStrictEqual(w.logs, [], 'no owner line');
   });
 

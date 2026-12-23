@@ -7,6 +7,7 @@ const { sayAs } = require('../lib/say');
 const { planCall, issuesOf } = require('./lib');
 const { verbFolder } = require('../work/lib');
 const { batchIndexOf, planAfter, shortForm } = require('../../hooks/mods/batch.js');
+const { andList } = require('../../hooks/mods/text.js');
 
 const USAGE = 'usage: workkit batch remove <issue>... [--work <work>]';
 
@@ -21,7 +22,7 @@ const say = sayAs('batch');
 const removed = (plan, named) => {
   const held = named.filter((issue) => batchIndexOf(plan, issue) !== -1);
   const said = named.filter((each) => !held.includes(each)).map((issue) => `${shortForm(issue)} is not in the plan`);
-  const out = held.length > 0 ? [`removed ${held.map(shortForm).join(', ')}`] : [];
+  const out = held.length > 0 ? [`removed ${andList(held.map(shortForm))}`] : [];
   return {
     code: 0,
     plan: held.reduce((at, issue) => planAfter(at, { ...issue, kind: 'leave' }), plan),

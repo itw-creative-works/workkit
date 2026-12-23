@@ -1,8 +1,8 @@
-// Tests for workflow/workkit/command-list.js, the one list of the kit's commands
-// with the permission each one's rule lands in and the verbs that share it: the
-// list and its readers in this process, the dispatch that refuses a command the
-// list does not hold, and the route that reads each command's verbs from it.
-// The shared prologue is ./helpers.js.
+// Tests for hooks/mods/commands.js, the one list of the kit's commands with the
+// permission each one's rule lands in and the verbs that share it: the list and
+// its readers in this process, the dispatch that refuses a command the list does
+// not hold, and the route that reads each command's verbs from it. The shared
+// prologue is ./helpers.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -10,14 +10,17 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('../../lib/harness');
 const { gitPath } = require('../../lib/platform');
 const {
-  WORKFLOW_DIR, COMMAND_TABLE: TABLE, cleanup, mkWorld, runCli, mkPartialKit, mkSetupKit,
+  WORKFLOW_DIR, COMMAND_TABLE: TABLE, cleanup, mkWorld, runCli, mkPartialKit,
 } = require('./helpers');
 
 const {
   COMMANDS, commandsWith, commandListed, commandVerbs, verbCommands,
-} = require(path.join(WORKFLOW_DIR, 'workkit', 'command-list.js'));
+} = require(path.join(WORKFLOW_DIR, '..', 'hooks', 'mods', 'commands.js'));
 
 const tableWith = (permission, table = TABLE) => table.filter(([, p]) => p === permission).map(([c]) => c);
+
+// The list's file in a kit copy.
+const listIn = (kit) => path.join(kit, 'hooks', 'mods', 'commands.js');
 
 // One entry of the list file in a kit copy, `{ command: '<command>', permission: '<permission>' }` in any spacing or quote.
 const entryOf = (command, permission) => new RegExp(`\\{\\s*command:\\s*(['"])${command}\\1\\s*,\\s*permission:\\s*(['"])${permission}\\2\\s*\\}\\s*,?`);
@@ -25,14 +28,14 @@ const entryOf = (command, permission) => new RegExp(`\\{\\s*command:\\s*(['"])${
 // The verbs of batch's entry in a kit copy, up to and holding its last verb `go`, in any spacing or quote.
 const BATCH_ENTRY_UP_TO_GO =/(command:\s*(['"])batch\2[^}]*?verbs:\s*\[[^\]]*?(['"])go\3)/;
 
-describe('command-list.js', () => {
+describe('commands.js', () => {
   test('the list holds exactly the table\'s entries, in its order: { command, permission }, verbs on the seven commands, an event on each write command, its write verbs on public and issue, the stages on ship', () => {
     assert.deepStrictEqual(COMMANDS, TABLE.map(([command, permission, extra]) => ({ command, permission, ...extra })));
   });
 
   test('commandVerbs answers an entry\'s verbs, else the second words of the entries a command starts, in order, else none', () => {
     assert.deepStrictEqual(commandVerbs('batch'), ['show', 'add', 'edit', 'remove', 'move', 'go'], 'batch\'s verbs');
-    assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer', 'ask'], 'issue\'s verbs');
+    assert.deepStrictEqual(commandVerbs('issue'), ['comment', 'create', 'edit', 'close', 'transfer'], 'issue\'s verbs');
     assert.deepStrictEqual(commandVerbs('proof'), ['red'], 'proof\'s second words');
     assert.deepStrictEqual(commandVerbs('setup'), [], 'a command with none');
   });
@@ -41,7 +44,7 @@ describe('command-list.js', () => {
     assert.deepStrictEqual(verbCommands(), ['public', 'issue', 'ship', 'review', 'triage', 'batch', 'work', 'proof', 'changelog']);
   });
 
-  test('commandsWith(allow) holds each command with verbs once, by its one word and never a verb of its own, and ship deploy is still the one ask', () => {
+  test('commandsWith(allow) holds each command with verbs once, by its one word and never a verb of its own; case 50: no command asks', () => {
     const allowed = commandsWith('allow');
     assert.deepStrictEqual(allowed, tableWith('allow'), 'the allow commands, in order');
     for (const [command, , { verbs }] of TABLE.filter(([, , extra]) => extra && extra.verbs)) {
@@ -49,7 +52,7 @@ describe('command-list.js', () => {
       const own = verbs.map((verb) => `${command} ${verb}`).filter((c) => allowed.includes(c));
       assert.deepStrictEqual(own, [], `the verbs of ${command} the allow list names`);
     }
-    assert.deepStrictEqual(commandsWith('ask'), ['ship deploy']);
+    assert.deepStrictEqual(commandsWith('ask'), []);
   });
 
   test('the readers answer from the list: the none commands in order, a permission no entry has, and which first words have an entry', () => {
@@ -66,7 +69,7 @@ describe('workkit: the dispatch reads the list', () => {
   test('a kit whose list lacks a command the dispatch has a branch for refuses it, and runs nothing of it', () => {
     const world = mkWorld();
     const { kit, script } = mkPartialKit();
-    const copy = path.join(kit, 'workflow', 'workkit', 'command-list.js');
+    const copy = listIn(kit);
     assert.ok(fs.existsSync(copy), 'the kit copy holds the list file');
     const text = fs.readFileSync(copy, 'utf8');
     const edited = text.replace(entryOf('doctor', 'allow'), '');
@@ -99,13 +102,13 @@ describe('workkit: the dispatch reads the list', () => {
     cleanup(world.root);
   });
 
-  test('case 44: an unknown issue verb is one line naming comment, create, edit, close, transfer and ask in their order, exit 1', () => {
+  test('case 44: an unknown issue verb is one line naming comment, create, edit, close and transfer in their order, exit 1', () => {
     const world = mkWorld();
     const { code, out, err } = runCli(world, ['issue', 'nope']);
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     assert.strictEqual(out, '', 'nothing on stdout');
     assert.strictEqual(err.split('\n').filter(Boolean).length, 1, `one line, got: ${err}`);
-    assert.ok(err.includes('comment, create, edit, close, transfer or ask'), `the verbs in order, got: ${err}`);
+    assert.ok(err.includes('comment, create, edit, close or transfer'), `the verbs in order, got: ${err}`);
     cleanup(world.root);
   });
 });
@@ -114,7 +117,7 @@ describe('workkit: the route reads each command\'s verbs from the list', () => {
   /** A kit copy whose batch entry's verbs gain `dance` after `go`, and nothing else changed. */
   const danceKit = () => {
     const { kit, script } = mkPartialKit();
-    const copy = path.join(kit, 'workflow', 'workkit', 'command-list.js');
+    const copy = listIn(kit);
     const text = fs.readFileSync(copy, 'utf8');
     const edited = text.replace(BATCH_ENTRY_UP_TO_GO,'$1, \'dance\'');
     assert.notStrictEqual(edited, text, `the copy's batch verbs gained dance, got: ${text}`);
@@ -139,32 +142,6 @@ describe('workkit: the route reads each command\'s verbs from the list', () => {
     assert.strictEqual(code, 1, `exit 1, got: ${out}${err}`);
     const file = gitPath(path.join(kit, 'workflow', 'batch', 'dance.js'));
     assert.strictEqual(err, `✖ batch dance: dance.js is missing at ${file}; the kit is incomplete\n`, 'the one line');
-    cleanup(world.root); cleanup(kit);
-  });
-});
-
-describe('workkit setup: a list with no ask entry', () => {
-  test('the deploy moved to allow keeps every allow rule, the ship rule covering it, warns of nothing, and makes no ask list', () => {
-    const world = mkWorld({ pluginInstalled: true });
-    const settings = path.join(world.claudeHome, 'settings.json');
-    fs.mkdirSync(world.claudeHome, { recursive: true });
-    fs.writeFileSync(settings, `${JSON.stringify({ model: 'opus' }, null, 2)}\n`);
-    const { kit, script } = mkSetupKit();
-    const copy = path.join(kit, 'workflow', 'workkit', 'command-list.js');
-    const text = fs.readFileSync(copy, 'utf8');
-    const deploy = text.match(entryOf('ship deploy', 'ask'));
-    assert.notStrictEqual(deploy, null, `the copy holds the deploy's ask entry, got: ${text}`);
-    fs.writeFileSync(copy, text.replace(deploy[0], deploy[0].replace(/(['"])ask\1/, '$1allow$1')));
-    const { code, said } = runCli(world, ['setup'], { script });
-    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    const moved = TABLE.map(([c, p]) => [c, c === 'ship deploy' ? 'allow' : p]);
-    const written = JSON.parse(fs.readFileSync(settings, 'utf8'));
-    assert.ok(Array.isArray(written.permissions && written.permissions.allow), `an allow list is written, got: ${said}`);
-    assert.deepStrictEqual(written.permissions.allow, tableWith('allow', moved).filter((c) => !c.startsWith('ship ')).map((c) => `Bash(workkit ${c}:*)`),
-      `every allow rule, the one ship rule covering the deploy, got: ${said}`);
-    const warned = said.split('\n').filter((l) => l.includes('⚠') && l.includes('allow:'));
-    assert.deepStrictEqual(warned, [], 'no warning about the rules');
-    assert.deepStrictEqual(Object.keys(written.permissions), ['allow'], 'and no permissions.ask key');
     cleanup(world.root); cleanup(kit);
   });
 });

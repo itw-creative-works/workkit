@@ -66,19 +66,34 @@ export async function ownRepos(facts, slugOf = (root) => repoSlug(root, facts.ru
 }
 
 /**
- * An owner prompt's read with no grant on the session's own repos (ownsRepo), where a creation uses none: a
- * name there adds no line, and an approved ask there is removed as a refused one is.
+ * The rule ownsRepo states over the session's own repos (ownRepos) and the machine's home repo, read once.
+ * @param {object} facts ownRepos' facts
+ * @param {(root: string) => Promise<string>} [slugOf] ownRepos'
+ * @returns {Promise<(slug: string) => boolean>}
+ */
+export async function ownedBy(facts, slugOf) {
+  const { own, pair } = await ownRepos(facts, slugOf);
+  const home = await homeRepoOf(facts.env, facts.read);
+  return (slug) => ownsRepo(slug, [own, pair], home);
+}
+
+/**
+ * An owner prompt's read with no grant on the session's own repos (ownedBy), where a creation uses none: a
+ * name there adds no line, and an approved ask to make an item there is removed as a refused one is.
  * @param {object} said wordsIn's read (triggers.js), `repos` the granted slugs
  * @param {object} facts ownRepos' facts
  * @param {(root: string) => Promise<string>} [slugOf] ownRepos'
  * @returns {Promise<object>} `said`, its `repos`, `approved` and `refused` so
  */
 export async function withoutOwn(said, facts, slugOf) {
-  const asks = openLines(said.approved.join('\n'));
+  const asks = openLines(said.approved.join('\n')).filter(({ act }) => act === 'create');
   if (said.repos.length === 0 && asks.length === 0) return said;
-  const { own, pair } = await ownRepos(facts, slugOf);
-  const home = await homeRepoOf(facts.env, facts.read);
-  const isOwned = (slug) => ownsRepo(slug, [own, pair], home);
-  const lines = (owned) => asks.filter(({ slug }) => isOwned(slug) === owned).map(({ line }) => line);
-  return { ...said, repos: said.repos.filter((slug) => !isOwned(slug)), approved: lines(false), refused: [...said.refused, ...lines(true)] };
+  const isOwned = await ownedBy(facts, slugOf);
+  const owned = asks.filter(({ target }) => isOwned(target)).map(({ line }) => line);
+  return {
+    ...said,
+    repos: said.repos.filter((slug) => !isOwned(slug)),
+    approved: said.approved.filter((line) => !owned.includes(line)),
+    refused: [...said.refused, ...owned],
+  };
 }

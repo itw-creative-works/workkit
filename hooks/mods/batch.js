@@ -2,16 +2,19 @@
  * hooks/mods/batch.js: the batch plan's rules, pure: the plan file's place and
  * text, the open issues no batch holds, each batch's status, the batch in
  * hand and its ``**[<work> • Batch N/M • <name> • `<status>`]**`` line, the one heal every written plan has been
- * through (its fields, issues, names, ids and order), the journal's events and the plan after them,
- * the plan after a catch-up from GitHub, a claimed `agent:ok` issue moved apart from its waiting batch, the
+ * through (its fields, issues, names, ids and order), the open batches an issue may join, which a claim and
+ * `workkit batch add` read alike, the journal's events and the plan after them, the plan after a catch-up from
+ * GitHub, a claimed `agent:ok` issue moved out of its waiting batch, the
  * session's list, which a batch number is read from, the issues
  * `workkit batch add` admits and its refusal past a cap, a batch's name and description and their word
  * rule, the move, the go and its refusal of a batch holding an issue not yet specced, and the prompt's
  * line and the stop's note.
  */
 
+import { BUILDING } from './gh.js';
 import { onIssue } from './markers.js';
 import { ghRepoIsHere } from './optin.js';
+import { hasLabel } from './proof.js';
 import { wordsOf } from './text.js';
 
 // The labels that take an issue out of the plan.
@@ -19,7 +22,7 @@ const LEAVING = ['status:backlog', 'status:blocked'];
 // The labels that, with a close, complete an issue.
 const PARKING = ['status:qa', 'status:complete'];
 // The labels that bring a complete batch back to building.
-const WORKING = ['status:specced', 'status:building'];
+const WORKING = ['status:specced', BUILDING];
 // The status labels the plan holds an issue at, so `workkit batch add` takes it; the go refuses a
 // waiting batch holding one at the first (unspecced), and a claim moves `agent:ok` work apart.
 const READY = ['status:inbox', ...WORKING, ...PARKING];
@@ -216,12 +219,25 @@ export function batchLine(plan, work) {
 
 /**
  * The list a session's `workkit batch show` saves (batchListPath in markers.js): each batch it
- * printed, in order, by its id and its issues. A batch number means the batch at its place here.
+ * printed, in order, by its id and its issues. A batch number means the batch at its place here, or in the list a
+ * refused `workkit batch add` grew from it (listGrown).
  * @param {{batches: object[]}} plan a healed plan (planHealed), so every batch has an id
  * @param {string} folder the plan's work folder
  * @returns {{folder: string, batches: Array<{id: string, issues: Array<{repo: string, number: number}>}>}}
  */
 export const listOf = (plan, folder) => ({ folder, batches: plan.batches.map(({ id, issues }) => ({ id, issues: plainIssues(issues) })) });
+
+/**
+ * A session's list with each batch of <plan> it does not hold added at its end, no issue of it shown (unlisted): every
+ * number keeps its batch, and an added one can be joined while its go waits for the next `show`.
+ * @param {Array<{id: string}|null>} list the session's list (listRead)
+ * @param {{batches: object[]}} plan a healed plan (planHealed), so every batch has an id
+ * @returns {Array<{id: string, issues: object[]}|null>}
+ */
+export const listGrown = (list, plan) => [
+  ...list,
+  ...plan.batches.filter(({ id }) => !list.some((held) => held?.id === id)).map(({ id }) => ({ id, issues: [] })),
+];
 
 // Whether a value is a list's entry: a batch as listOf saves one, or null, a number blanked (listBlanked).
 const isListed = (entry) => entry === null || (isText(entry?.id) && Array.isArray(entry.issues));
@@ -404,21 +420,46 @@ const without = (batches, issues, aimed = null) => batches.flatMap((batch) => {
   return kept.length === 0 ? [] : [{ ...batch, issues: kept }];
 });
 
+// The size of a batch's issues with <joining> added, one it holds or one named twice counted once.
+const sizeWith = (held, joining) => held.length + joining.filter((issue, i) => !held.some((was) => sameIssue(was, issue))
+  && !joining.slice(0, i).some((earlier) => sameIssue(earlier, issue))).length;
+
 /**
- * The plan after one event: a claim of an issue no batch lists is a new last batch at
- * `building` named by its short form, put in its place by the heal (planHealed); a leave takes
- * the issue out (an emptied batch with it); every other event changes no batch.
+ * The open batches issues may join, in the order they are tried: each at `building`, then each at `waiting`, in
+ * the plan's order. The one rule `workkit batch add`'s list and a claim (claimPlaced) both read.
+ * @param {{batches: object[]}} plan
+ * @param {Array<{repo: string, number: number}>} joining the issues that would join
+ * @param {number} maxSize batch.maxSize
+ * @returns {Array<{batch: object, room: boolean}>} each batch, and whether it holds <joining> within <maxSize>
+ */
+export const openBatches = (plan, joining, maxSize) => ['building', 'waiting']
+  .flatMap((status) => plan.batches.filter((batch) => batch.status === status))
+  .map((batch) => ({ batch, room: sizeWith(batch.issues, joining) <= maxSize }));
+
+// A new plan with a claimed issue in it: in the first batch at `building` with room for it (openBatches), which keeps
+// its name, else in a new last batch at `building` named by its short form, put in its place by the heal (planHealed).
+const claimPlaced = (plan, issue, maxSize) => {
+  const next = shaped(plan);
+  const [entry] = plainIssues([issue]);
+  const joined = openBatches(next, [entry], maxSize).find(({ batch, room }) => batch.status === 'building' && room);
+  if (joined) joined.batch.issues.push(entry);
+  else next.batches.push({ name: shortForm(entry), status: 'building', issues: [entry] });
+  return next;
+};
+
+/**
+ * The plan after one event: a claim of an issue no batch lists joins the first batch at `building` with room for it,
+ * else is a new one (claimPlaced); a leave takes the issue out (an emptied batch with it); every other event
+ * changes no batch.
  * @param {{batches: object[]}} plan
  * @param {{repo: string, number: number, kind: 'claim'|'leave'|'park'}} event
+ * @param {{maxSize?: number}} [cap] batch.maxSize, read for a claim; with none, a batch has no cap
  * @returns {{batches: object[]}} a new plan
  */
-export function planAfter(plan, event) {
+export function planAfter(plan, event, { maxSize = Infinity } = {}) {
+  if (event.kind === 'claim' && batchIndexOf(plan, event) === -1) return claimPlaced(plan, event, maxSize);
   const next = shaped(plan);
   if (event.kind === 'leave') next.batches = without(next.batches, [event]);
-  if (event.kind === 'claim' && batchIndexOf(next, event) === -1) {
-    const issue = { repo: event.repo, number: Number(event.number) };
-    next.batches.push({ name: shortForm(issue), status: 'building', issues: [issue] });
-  }
   return next;
 }
 
@@ -432,15 +473,16 @@ const placesClaim = (event, session) => event.kind === 'claim' && Boolean(event.
  * @param {{batches: object[]}} plan the session's own plan
  * @param {Array<{repo: string, number: number, kind: string, session: string|null}>} events journalEvents's
  * @param {string|null} session the session whose chain read the events
+ * @param {{maxSize?: number}} [cap] planAfter's
  * @returns {{batches: object[]}} the new plan, or <plan> itself when no event moved it
  */
-export function planAfterEvents(plan, events, session) {
-  return events.reduce((at, event) => (batchIndexOf(at, event) !== -1 || placesClaim(event, session) ? planAfter(at, event) : at), plan);
+export function planAfterEvents(plan, events, session, cap) {
+  return events.reduce((at, event) => (batchIndexOf(at, event) !== -1 || placesClaim(event, session) ? planAfter(at, event, cap) : at), plan);
 }
 
 // The event a status label added names, or null: `status:inbox` and `status:specced` name none.
 const labelEvent = (label) => {
-  if (label === 'status:building') return 'claim';
+  if (label === BUILDING) return 'claim';
   if (LEAVING.includes(label)) return 'leave';
   if (PARKING.includes(label)) return 'park';
   return null;
@@ -492,7 +534,7 @@ const statusBy = (batch, seen) => {
   const answers = batch.issues.map((issue) => answerOf(seen, issue));
   if (answers.every((answer) => answer !== undefined && completes(answer))) return 'complete';
   const read = answers.filter((answer) => answer !== undefined);
-  if (read.some((answer) => openAt(answer, ['status:building']))) return 'building';
+  if (read.some((answer) => openAt(answer, [BUILDING]))) return 'building';
   if (batch.status === 'complete' && read.some((answer) => openAt(answer, WORKING))) return 'building';
   if (batch.status === 'complete' && read.some((answer) => openAt(answer, ['status:inbox']))) return 'waiting';
   return batch.status;
@@ -502,44 +544,55 @@ const statusBy = (batch, seen) => {
 const shipped = (batch, seen) => batch.issues.every((issue) => isClosed(answerOf(seen, issue)?.state));
 
 // Whether an answer is open at `status:building` carrying `agent:ok`: a claim needing no go.
-const claimedOk = (answer) => answer !== undefined && openAt(answer, ['status:building']) && labelNames(answer.labels).includes('agent:ok');
+const claimedOk = (answer) => answer !== undefined && openAt(answer, [BUILDING]) && hasLabel(answer, 'agent:ok');
 
 /**
  * The plan with each issue read open at `status:building` carrying `agent:ok`,
- * in a batch at `waiting` that holds another issue, moved out to a new batch
- * of its own at `building` named by its short form, pushed last for the heal (planHealed)
- * to place; so the rest of the batch still waits for the owner's go.
+ * in a batch at `waiting` that holds another issue, taken out of it, so the rest
+ * of the batch still waits for the owner's go.
  * @param {{batches: object[]}} plan
  * @param {object[]} seen GitHub's answers
- * @returns {{batches: object[]}} a new plan
+ * @returns {{next: {batches: object[]}, apart: object[]}} a new plan, and the issues taken out, to place (claimPlaced)
  */
 const agentOkApart = (plan, seen) => {
   const next = shaped(plan);
-  for (const batch of next.batches.slice()) {
+  const apart = [];
+  for (const batch of next.batches) {
     for (const issue of batch.issues.slice()) {
       if (batch.status !== 'waiting' || batch.issues.length < 2 || !claimedOk(answerOf(seen, issue))) continue;
       batch.issues = batch.issues.filter((held) => held !== issue);
-      next.batches.push({ name: shortForm(issue), status: 'building', issues: [issue] });
+      apart.push(issue);
     }
   }
-  return next;
+  return { next, apart };
 };
+
+/**
+ * Whether a catch-up to these answers has a claimed `agent:ok` issue to place (agentOkApart), so needs the cap.
+ * @param {{batches: object[]}} plan
+ * @param {object[]} seen GitHub's answers
+ * @returns {boolean}
+ */
+export const placesAgentOk = (plan, seen) => agentOkApart(plan, seen).apart.length > 0;
 
 /**
  * The plan brought up to GitHub's answers: an issue read open at
  * `status:backlog`, `status:blocked` or no status label leaves (an emptied
  * batch with it); each batch whose every issue was read closed is dropped, the batches behind it
- * moving up; then a claimed `agent:ok` issue moves apart from its waiting batch (agentOkApart);
- * then each batch's status is set from the answers (statusBy). An issue with no answer stays as it is.
+ * moving up; then a claimed `agent:ok` issue leaves its waiting batch (agentOkApart); then each
+ * batch's status is set from the answers (statusBy); then that issue is placed as any claim is
+ * (claimPlaced). An issue with no answer stays as it is.
  * @param {{batches: object[]}} plan
  * @param {Array<{repo: string, number: number, state: string, labels: Array<{name: string}>}>} seen
+ * @param {{maxSize?: number}} [cap] planAfter's, read for a claimed `agent:ok` issue to place (placesAgentOk)
  * @returns {{batches: object[]}} a new plan
  */
-export function planCaughtUp(plan, seen) {
+export function planCaughtUp(plan, seen, { maxSize = Infinity } = {}) {
   const kept = without(plan.batches, seen.filter(leaves)).filter((batch) => !shipped(batch, seen));
-  const next = agentOkApart({ batches: kept }, seen);
+  const { next, apart } = agentOkApart({ batches: kept }, seen);
+  // Set before the placing, so no issue joins a batch GitHub shows complete.
   for (const batch of next.batches) batch.status = statusBy(batch, seen);
-  return next;
+  return apart.reduce((at, issue) => claimPlaced(at, issue, maxSize), next);
 }
 
 /**
@@ -622,10 +675,7 @@ const raise = (key) => `(raise batch.${key} in .workkit/settings.json)`;
  */
 export function capRefusal(plan, named, target, caps) {
   const aimed = target.batch === undefined ? null : plan.batches[target.batch - 1];
-  const held = aimed ? aimed.issues : [];
-  const joining = named.filter((issue, i) => !held.some((was) => sameIssue(was, issue))
-    && !named.slice(0, i).some((earlier) => sameIssue(earlier, issue)));
-  const size = held.length + joining.length;
+  const size = sizeWith(aimed ? aimed.issues : [], named);
   const lines = [];
   const open = plan.batches.filter((batch) => batch.status !== 'complete').length + 1;
   if (!aimed && open > caps.maxBatches) {

@@ -44,7 +44,7 @@ const desiredLabels = () => {
 
 const cleanup = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
-// The roster and the declines, out of the machine-maintained `.repos.json`:
+// The roster, out of the machine-maintained `.repos.json`:
 // absent until the engine has something to record there.
 const rosterOf = (home) => {
   const file = path.join(home, '.repos.json');
@@ -97,9 +97,9 @@ const makeGhStub = ({
   // 'denied' (404s, PUT rejected with PUT_DENIED: the free-plan private repo),
   // 'unreadable' (GET rate-limited, PUT accepted).
   protection = 'absent',
-  // `repoRead`: answer the repo's REST read, `defaultBranch` its branch; off by
+  // `repoRead`: answer the repo's REST read, `defaultBranch` its branch, `isAdmin` his right there; off by
   // default, so a case meets the "cannot resolve" bail-out unless it opts in.
-  repoRead = false, defaultBranch = 'main',
+  repoRead = false, defaultBranch = 'main', isAdmin = true,
 } = {}) => {
   const dir = mkTmp('wf-std-');
   const logFile = path.join(dir, 'gh.log');
@@ -116,7 +116,7 @@ const makeGhStub = ({
       labeled: Object.fromEntries(Object.entries(labeled).map(([label, numbers]) => [
         label, numbers.map((n) => (typeof n === 'object' ? n : { number: n })),
       ])),
-      protection, repoRead, defaultBranch, putBody,
+      protection, repoRead, defaultBranch, isAdmin, putBody,
     },
   });
   return { binDir, logFile, dir, putBody };

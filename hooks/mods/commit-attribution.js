@@ -7,6 +7,8 @@
  * a Claude identity is.
  */
 
+import { andList } from './text.js';
+
 // A name whose first word is Claude, in any letter case; an address at anthropic.com.
 const CLAUDE_NAME = /^\s*claude\b/i;
 const CLAUDE_EMAIL = /@(?:[^@\s]+\.)?anthropic\.com\s*$/i;
@@ -77,7 +79,7 @@ const OFF = 'and this repo turns attribution off (commit.attribution is false)';
 
 // The deny for the Claude identities found, author first, each named once.
 const identityDeny = (found) => {
-  const roles = found.map(([role]) => role).join(' and ');
+  const roles = andList(found.map(([role]) => role));
   const named = [...new Set(found.map(([, who]) => spellIdentity(who)))].join(', ');
   return `${PREFIX} its ${roles} identity is Claude (${named}), ${OFF}.\nSet git's user.name and user.email to the person the commit belongs to and commit again; an amend keeps its author, so amend with git commit --amend --reset-author.`;
 };

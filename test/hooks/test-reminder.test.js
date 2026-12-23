@@ -1,7 +1,6 @@
-// Tests for safety:test-reminder's logic, testReminderContext(facts, seen)
-// in hooks/mods/test-reminder.js: whether a written code file that no test
-// names gets its one line. The facts' shape is test/lib/mods-inputs.js's.
-// The per-session and wiring cases are test/mods/post-tool-use.test.ts.
+// Tests for safety:test-reminder's logic, testReminderContext(facts, seen) in hooks/mods/test-reminder.js: whether a
+// written code file that no test names gets its one line, the facts' shape test/lib/mods-inputs.js's; and its path rules
+// (codeFamily, and the $.workkit noun's rows over them). The per-session and wiring cases are test/mods/post-tool-use.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -68,4 +67,47 @@ describe('test-reminder: only code outside a test folder is asked about', () => 
       assert.strictEqual(ask(file, { [file]: 'x\n' }), '', why);
     });
   }
+});
+
+describe('test-reminder: codeFamily, the comment family of a code file', () => {
+  test('case 38: js for the JavaScript and TypeScript extensions, hash for the other code extensions, null for a file that is no code', () => {
+    const rows = [
+      ...['lib/a.js', 'a.jsx', 'a.cjs', 'a.mjs', 'a.ts', 'a.tsx', 'a.mts', 'a.cts', 'types/x.d.ts'].map((file) => [file, 'js']),
+      ...['bin/a.sh', 'a.bash', 'a.zsh', 'a.py', 'a.rb', 'a.ps1'].map((file) => [file, 'hash']),
+      ...['notes.md', 'Makefile', '.bashrc'].map((file) => [file, null]),
+    ];
+    for (const [file, want] of rows) assert.strictEqual(mods('test-reminder').codeFamily(file), want, file);
+  });
+});
+
+// The noun's other methods: test/hooks/markers.test.js; through the engine: test/mods/noun.test.ts.
+describe('test-reminder: the $.workkit noun\'s testName, testPath and codeFamily', () => {
+  const ROWS = [
+    ['testName', { path: 'src/app.test.js' }, true],
+    ['testName', { path: 'e2e/login.spec.ts' }, true],
+    ['testName', { path: 'lib/thing_test.py' }, true],
+    ['testName', { path: 'test/helpers.js' }, false],
+    ['testName', { path: 'src/app.js' }, false],
+    ['testPath', { path: '__tests__/a.ts' }, true],
+    ['testPath', { path: 'test/helpers.js' }, true],
+    ['testPath', { path: 'tests/x.js' }, true],
+    ['testPath', { path: 'e2e/login.spec.ts' }, true],
+    ['testPath', { path: 'src/app.js' }, false],
+    ['codeFamily', { path: 'src/app.ts' }, 'js'],
+    ['codeFamily', { path: 'bin/run.sh' }, 'hash'],
+    ['codeFamily', { path: 'README.md' }, null],
+  ];
+  const exportOf = {
+    testName: ({ path }) => mods('test-reminder').isTestName(path),
+    testPath: ({ path }) => mods('test-reminder').isTestPath(path),
+    codeFamily: ({ path }) => mods('test-reminder').codeFamily(path),
+  };
+
+  test('case 31: each answers as isTestName, isTestPath and codeFamily over the same path', async () => {
+    for (const [method, arg, want] of ROWS) {
+      const said = await mods('noun').workkit[method](arg);
+      assert.strictEqual(said, want, `${method}(${JSON.stringify(arg)})`);
+      assert.strictEqual(said, exportOf[method](arg), `${method}(${JSON.stringify(arg)}) is the export's`);
+    }
+  });
 });

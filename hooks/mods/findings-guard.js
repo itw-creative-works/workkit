@@ -7,9 +7,11 @@
  * (workflow/identity/gate.js, docs/hooks.md § safety:findings-guard).
  */
 
-import { editPass, heldPass } from './markers.js';
+import { heldPass } from './markers.js';
 import { callIsHere, repoSlug, rosterOf, rosterPath } from './optin.js';
-import { giveBack, holds, spend } from './owner-pass.js';
+import {
+  editPass, holds, opensLine, spend, unrecorded,
+} from './owner-pass.js';
 import { findingsRoute, rootSettings, settingsOf } from './settings.js';
 import { lowered } from './text.js';
 
@@ -34,7 +36,7 @@ export function findingsVerdict({ steps, facts }) {
   // A create with no --title has a null title, and no phrase to start with.
   const gated = steps.some((s) => s.sub === 'create' && lowered(s.title ?? '').startsWith(PHRASE));
   if (!gated || route === FILING_ROUTE) return null;
-  return { deny: `findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\n${route} findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on. The owner's own order to file in a message also opens one create for each filing ordered, and the word alone on its line always does.` };
+  return { deny: `findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\n${route} findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on. ${opensLine('file')}` };
 }
 
 /**
@@ -73,26 +75,14 @@ export async function findingsPassOf(facts) {
  * @param {boolean} needed whether the grant dropped findingsVerdict's block for this create
  * @returns {Promise<{deny: string}|{spent: true}|null>} the deny, its own line, when the pass could not be
  *   written, or when a needed grant was already used by another call; `{ spent: true }` when its edit
- *   used a grant up (giveBackFindingsPass undoes it); else null
+ *   used a grant up (giveBackPass in owner-pass.js undoes it); else null
  */
 export async function spendFindingsPass(facts, needed) {
   const { wrote, failed } = await editPass('findings', facts, (held) => spend(held, 'file'));
   if (failed !== null) {
-    return { deny: `findings-guard: BLOCKED this gh issue create: it passed every gate and uses a file grant, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run the create again.` };
+    return { deny: unrecorded('findings-guard', 'gh issue create', failed) };
   }
   if (wrote) return { spent: true };
   if (!needed) return null;
-  return { deny: `findings-guard: BLOCKED this gh issue create: another call used the grant first, so no file grant is left for this review notes issue.\nThe owner's own order to file in a message opens one create for each filing ordered, and the word alone on its line always does.` };
-}
-
-/**
- * Gives back the filing grant a create used up (spendFindingsPass) once a later spend refused the
- * create, or the call it let through ended non-zero: one `file` line added to the session's findings
- * pass through editPass, the pass made when the spend removed it, so a create that made nothing uses no grant.
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
- * @returns {Promise<string|null>} the line saying the grant is lost when the pass could not be written; else null
- */
-export async function giveBackFindingsPass(facts) {
-  const { failed } = await editPass('findings', facts, (held) => giveBack(held, 'file'), { create: true });
-  return failed === null ? null : `findings-guard: the file grant this create used is lost, since ${failed}.`;
+  return { deny: `findings-guard: BLOCKED this gh issue create: another call used the grant first, so no file grant is left for this review notes issue.\n${opensLine('file')}` };
 }

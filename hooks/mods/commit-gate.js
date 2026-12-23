@@ -12,11 +12,14 @@
 import { isChangelog, linterPath } from './changelog-guard.js';
 import { closedIssues, closesAny, isDocPath, isManifest, namedIssues, sharedTrailers } from './commit-gate/checks.js';
 import { budgetLine } from './commit-gate/budget.js';
-import { HealHeld, exitOf, healArms, held, started } from './commit-gate/heal.js';
+import { HealHeld, answered, healArms, held } from './commit-gate/heal.js';
+import { GENERATED, generatedOf } from './generated.js';
 import { GH_UNPARSED, issueViews } from './gh.js';
 import { scriptShellExeOf, userDirOf } from './log.js';
 import { markerPath, reviewMarkerPath, suiteMarkerPath, windowsKit } from './markers.js';
+import { dirOf } from './optin.js';
 import { unpassedOf, viewHasProof, viewStage } from './proof.js';
+import { started } from './runs.js';
 import { loadSettings, logDirOf, parseJson } from './settings.js';
 import { LONG_RUN_MS, hasTestScript, suiteProved, suiteRecordMs, treeHash } from './suite.js';
 import { isCodePath, isTestPath } from './test-reminder.js';
@@ -38,9 +41,8 @@ const TEXT = {
 };
 
 const deny = (reason) => ({ deny: `${BLOCK_PREFIX}${reason}` });
-const lines = (text) => String(text ?? '').split('\n').filter(Boolean);
 
-const newFilesText = (list) => `the commit adds new source files (${list}) but touches no test file. The test obligation scales with the change (AGENTS.md §6): write/extend tests for the new files, stage them, then commit.`;
+const newFilesText = (list) => `the commit adds new source files (${list}) but touches no test file. The test obligation scales with the change (AGENTS.md §6): write/extend tests for the new files, stage them, then commit. A file that is generated output the repo commits on purpose is no new code: mark its path \`${GENERATED}\` in \`.gitattributes\` (a line like \`gen/** ${GENERATED}\`), stage it, then commit.`;
 // npm's script shell (workflow/script-shell.js) says it too.
 export const lintText = (stderr) => `the CHANGELOG entry does not match the format (see docs/project-state.md). ${chomp(stderr)}`;
 const unpassedText = (list) => `the message names issues the owner has not passed: ${list}. Drop each reference and commit again: the work rides as code only, and a commit never waits on a pass. A message names an issue once the owner's pass moves it to status:complete (docs/project-state.md, "The park").`;
@@ -56,7 +58,7 @@ const noGreenText = (log) => `the commit carries code and no green run proves th
 async function physical(real, path) {
   const spelled = path.replace(/\\/g, '/');
   const cut = spelled.lastIndexOf('/');
-  const dir = await real(cut === -1 ? '.' : spelled.slice(0, cut) || '/');
+  const dir = await real(cut === -1 ? '.' : dirOf(spelled));
   return dir ? `${dir.replace(/\\/g, '/').replace(/\/$/, '')}/${spelled.slice(cut + 1)}` : null;
 }
 
@@ -99,20 +101,26 @@ async function suiteLogOf(facts, root) {
   return { path: ignored.exitCode === 0 ? `${root}/${place.rel}` : await markerPath(place.marker, root, facts.home) };
 }
 
-// The git list a read answers, one path per line; a failed read is the hold
-// `check` names, never an empty list.
-async function gitList(run, root, check, argv) {
-  const full = ['git', '-c', 'core.quotePath=false', ...argv];
-  const r = await run(full, { cwd: root });
-  if (!started(r) || r.exitCode !== 0) throw held(check, full.join(' '), exitOf(r), r.stderr);
-  return lines(r.stdout);
+// The staged paths, `filters` narrowing them, read as a NUL list (-z): git
+// quotes a name holding `"` on a line whatever core.quotePath says, never in a
+// NUL list. A read that fails is the hold `check` names, never an answer read as empty.
+async function stagedPaths(run, root, check, filters = []) {
+  const argv = ['git', '-c', 'core.quotePath=false', 'diff', '-z', '--cached', '--name-only', ...filters];
+  const r = await answered(check, 0, argv, run(argv, { cwd: root }));
+  return String(r.stdout ?? '').split('\0').filter(Boolean);
 }
 
-// Check 1: a commit adding code files touches some test file.
+// Check 1: a commit adding code files touches some test file; a file the
+// generated check names, by the staged .gitattributes, is no new code, and a
+// read of the marks that fails holds the commit.
 async function newFilesCheck(facts, root) {
-  const added = (await gitList(facts.run, root, 'new files', ['diff', '--cached', '--name-only', '--diff-filter=A'])).filter(isCodePath);
+  const code = (await stagedPaths(facts.run, root, 'new files', ['--diff-filter=A'])).filter(isCodePath);
+  const { marked, unread } = await generatedOf({ run: facts.run, stat: facts.stat }, root, code, { cached: true });
+  if (unread) throw held('new files', unread);
+  const generated = new Set(marked.map(({ file }) => file));
+  const added = code.filter((path) => !generated.has(path));
   if (added.length === 0) return null;
-  const present = await gitList(facts.run, root, 'new files', ['diff', '--cached', '--name-only', '--diff-filter=d']);
+  const present = await stagedPaths(facts.run, root, 'new files', ['--diff-filter=d']);
   return present.some(isTestPath) ? null : deny(newFilesText(added.join(' ')));
 }
 
@@ -254,8 +262,8 @@ async function judgeCommit(facts, part, message = '') {
  * needs them.
  * @param {object} facts `{ root, originless, staged, headTime, reviewMarker,
  *   suiteRecord, treeId, diskTreeId, isWindows, scriptShell, scriptShellExe,
- *   userSettings, kitRoot, real, show, run, read, lint, jobRewrite, hashOf,
- *   home }`, each named in docs/hooks.md § safety:commit-gate
+ *   userSettings, kitRoot, real, stat, show, run, read, lint, jobRewrite,
+ *   hashOf, home }`, each named in docs/hooks.md § safety:commit-gate
  * @returns {Promise<{deny: string}|{context: string}|null>}
  */
 export function preCommitVerdict(facts) {
@@ -303,17 +311,17 @@ function gatherFacts(g, root) {
     return r.exitCode === 0 ? r.stdout : null;
   };
   const linter = linterPath(g.env, kit);
-  // A path list the checks need, read once.
-  const list = (check, argv) => once(() => gitList(at, root, check, argv));
-  const staged = list('staged files', ['diff', '--cached', '--name-only']);
+  // The staged paths the checks need, read once.
+  const staged = once(() => stagedPaths(at, root, 'staged files'));
   // HEAD's time: null before the first commit, and a hold when git cannot
   // read the HEAD it has (never the first-commit stand-down).
   const headTime = once(async () => {
-    const r = await at(['git', 'log', '-1', '--format=%ct']);
+    const argv = ['git', 'log', '-1', '--format=%ct'];
+    const r = await at(argv);
     if (started(r) && r.exitCode === 0) return Number(r.stdout.trim()) || null;
     const head = await at(['git', 'rev-parse', '--verify', '--quiet', 'HEAD']);
     if (started(head) && head.exitCode === 1) return null;
-    throw held('HEAD time', 'git log -1 --format=%ct', exitOf(r), r.stderr);
+    throw held('HEAD time', { argv, run: r });
   });
   // The commit's tree: the index's, less `.workkit/` (tree-hash.js -i).
   const treeId = once(async () => (await treeHash(g.run, kit, root, g.env, '-i')).id);
@@ -339,6 +347,7 @@ function gatherFacts(g, root) {
     scriptShellExe: scriptShellExeOf(g.env),
     userSettings: `${home}/settings.json`,
     real: g.real,
+    stat: g.stat,
     home,
     show: (rev, path) => text(['git', 'show', `${rev}:${path}`], { timeoutMs: LONG_RUN_MS }),
     run: g.run,

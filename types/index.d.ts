@@ -2,8 +2,10 @@
  * The contract of the `workkit` noun the kit adds to `$` at engine.create
  * (hooks/mods/noun.js): the paths of the kit's session markers, the work folder a
  * work marker names, a work folder's batch plan and session file, the kit's temp folder,
- * the ship pass's `shipped ` prefix, gh's hosts file and the repo a gh call acts on, a Bash call's commands and whether
- * an engine fs refusal means a path is not there, each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
+ * gh's hosts file and the repo a gh call acts on, a Bash call's commands, the write a command makes and whether
+ * an engine fs refusal means a path is not there; whether the owner passes hold an order of his, the read of the open
+ * issues at `status:building`, whether a file is generated, a test file or code, and whose words a prompt is,
+ * each answered by the kit's own rule. A plugin that lists `workkit@workkit` under
  * `dependencies` gets this file laid into its `.claude-plugin/types/workkit/`.
  */
 
@@ -41,9 +43,75 @@ export type WorkkitSession = WorkkitPlace & {
 };
 
 /** An owner pass a reader outside the kit may find. */
-export type WorkkitPass = 'findings' | 'ship';
+export type WorkkitPass = 'findings' | 'ship' | 'repos';
 
-/** The noun: every method one plain-data argument and a string answer (`ghRepo` and `workFolderOf` also null; `stagesCall` and `gone` a boolean, `commandsIn` word lists). */
+/** A prompt's `prompt.submit` origin, null when none was seen. */
+export type WorkkitOrigin = { kind: string } | null;
+
+/** One write a command makes: the command as `<program> <words>`, its kind, and the words of the command it runs that makes it. */
+export type WorkkitWrite = {
+  write: string;
+  /**
+   * `build` an issue edit adding `status:building` or an issue created at it, `record` any other `gh issue` or `workkit
+   * issue` write, `batch-go` a batch go, `join` a batch add with `--batch`, else `write`.
+   */
+  kind: 'write' | 'build' | 'record' | 'batch-go' | 'join';
+  /** The words of the one command that makes it: the command itself, or one command of a shell's `-c` script. */
+  words: string[];
+};
+
+/** An open issue at a stage, with its body. */
+export type WorkkitIssue = {
+  number: number;
+  body: string;
+};
+
+/** The reads the generated check needs, which the caller makes over `$`. */
+export type WorkkitGeneratedReads = {
+  /** The one `git check-attr` of both marks; null with `dir` null, where the defaults alone answer. */
+  argv: string[] | null;
+  /** The read's stdin: each path and a NUL. */
+  stdin: string;
+  /** Each path whose kind the `dist/`/`build/` default asks. */
+  stats: string[];
+};
+
+/** A generated file, and why it is. */
+export type WorkkitGenerated = {
+  file: string;
+  why: string;
+};
+
+/** The reads a written path's place is answered from, which the caller makes over `$`. */
+export type WorkkitPlaceReads = {
+  /** One git read of the repo root and git's prefix, run in the folder `placeAt` names. */
+  argv: string[];
+  /** The folders to stat, nearest first: the path's folder, then each above it, whose kinds `placeAt` takes. */
+  stats: string[];
+};
+
+/** Where a written path sits: the folder its read ran in, the repo root and the path from it, both null in no repo. */
+export type WorkkitFilePlace = {
+  at: string;
+  root: string | null;
+  rel: string | null;
+};
+
+/** A program's run as the engine's `$.process.run` answers it; one that did not start is `isStarted: false` with its error as `stderr`. */
+export type WorkkitRun = {
+  isStarted?: boolean;
+  exitCode?: number | null;
+  stdout?: string;
+  stderr?: string;
+  isStdoutTruncated?: boolean;
+};
+
+/**
+ * The noun: every method one plain-data argument and its answer: a string (`ghRepo`, `workFolderOf` and `codeFamily`
+ * also null, `runSaid`, `placeAt`), a boolean (`stagesCall`, `gone`, `orderCovers`, `runFailed`, `testName`, `testPath`,
+ * `parked`, `ownerOrigin`, `ownerPrompt`), word lists (`commandsIn`, `buildingRead`), a list of writes (`writesOf`), or an
+ * object (`buildingIssues` also null, `generatedReads`, `generated`, `runRead`, `runThrown`, `placeReads`, `place`).
+ */
 export type Workkit = {
   /** The temp folder the kit keeps per-session files under. */
   tempDir: (input: WorkkitPlace) => Promise<string>;
@@ -57,8 +125,6 @@ export type Workkit = {
   workFolderOf: (input: { text: string | null }) => Promise<string | null>;
   /** The batch plan file of a work folder, absolute. */
   planPath: (input: { folder: string }) => Promise<string>;
-  /** What a ship pass's line for a repo whose ship has ended starts with, the root after it. */
-  shippedPrefix: () => Promise<string>;
   /** The session queue file of a work folder, absolute. A plugin keeps its own per-work file in the same folder, at zero bytes while it holds nothing. */
   sessionFile: (input: { folder: string }) => Promise<string>;
   /** gh's hosts file, whose text `ghRepo` takes: in GH_CONFIG_DIR, else XDG_CONFIG_HOME/gh, else on Windows APPDATA/GitHub CLI, else the home's .config/gh. */
@@ -89,6 +155,68 @@ export type Workkit = {
    * the engine carrying the cause's code in the message alone, so a reader takes such a path as holding nothing.
    */
   gone: (input: { message: string }) => Promise<boolean>;
+  /**
+   * Whether an order the ship pass `held` (its text at `passPath`, null for none) holds covers the writes of the command
+   * `words`: each write it makes (`writesOf`) is an act of the ship (git's commit or push, the stage a `workkit ship`
+   * call runs to) whose covering word is held, `ship` for every stage, `ship:no-deploy` and `agent:ok <root>` for every
+   * stage but the deploy, `deploy` for the deploy alone. A write that is no such act is covered by none, a script holding one included, and a
+   * record or an ask covers nothing.
+   */
+  orderCovers: (input: { held: string | null; words: string[] }) => Promise<boolean>;
+  /**
+   * Every write a command makes, in order, `words` its words as `commandsIn` splits them, its program found past wrappers
+   * (`sudo`, `env`, `timeout`) and a shell's `-c` script read as the commands it runs; none for a command that writes nothing.
+   */
+  writesOf: (input: { words: string[] }) => Promise<WorkkitWrite[]>;
+  /** The argv of the read of the open issues at `status:building` with their bodies, the full-suite hold's read; `repo` names another repo. */
+  buildingRead: (input: { repo?: string }) => Promise<string[]>;
+  /** Each issue at `status:building` in the answer `text` of `buildingRead`'s read; null for an answer that does not parse. */
+  buildingIssues: (input: { text: string }) => Promise<WorkkitIssue[] | null>;
+  /**
+   * The reads of the working tree's generated marks for `files`, relative to `dir`, the repo root (git reads there, and
+   * the defaults judge each path from it), or absolute with `dir` null. The caller runs `argv` with `stdin` and stats
+   * each `stats` path, then hands both to `generated`.
+   */
+  generatedReads: (input: { dir: string | null; files: string[] }) => Promise<WorkkitGeneratedReads>;
+  /**
+   * The generated ones among `files`, each with its reason: `dir` and `files` as `generatedReads` took them, `stdout` the
+   * read's output (null for the defaults alone), `kinds` each `stats` path's kind.
+   */
+  generated: (input: { dir: string | null; files: string[]; stdout: string | null; kinds: Record<string, 'file' | 'dir' | null> }) => Promise<WorkkitGenerated[]>;
+  /** The reads a written path's place is answered from: the caller stats each of `stats`, hands their kinds to `placeAt`, runs `argv` there, then hands its run to `place`. */
+  placeReads: (input: { file: string }) => Promise<WorkkitPlaceReads>;
+  /** The folder the place's read runs in: the nearest of `placeReads`' `stats` that is there by `kinds` (a stat's kind, null where it is not), the last if none is. */
+  placeAt: (input: { file: string; kinds: Record<string, string | null> }) => Promise<string>;
+  /**
+   * Where `file` sits, from its read run in `at`: the repo root git names and the path from it (git's prefix, then the
+   * rest of the path, a folder not made yet kept); both null in no repo, or for a read that failed as `runFailed` reads one.
+   */
+  place: (input: { file: string; at: string; run: WorkkitRun }) => Promise<WorkkitFilePlace>;
+  /** Whether a path sits under an `_attic/` folder, the parked files no check judges; asked of the path from its repo root. */
+  parked: (input: { path: string }) => Promise<boolean>;
+  /**
+   * A run the caller made as the kit reads one: as it came, but one whose stdout was cut is a failed run, exit 1, its
+   * stdout dropped and its stderr the line naming the cut (`<program>: its output passed the limit a run keeps`).
+   */
+  runRead: (input: { argv: string[]; run: WorkkitRun }) => Promise<WorkkitRun>;
+  /** A run the caller made that threw (could not start, or outlived its timeout), as the kit reads one: exit 1, not started, `message` its stderr. */
+  runThrown: (input: { message: string }) => Promise<WorkkitRun>;
+  /** Whether a run the caller made failed as the kit reads one: it did not start, exited past 0 or came back with its stdout cut. */
+  runFailed: (input: { run: WorkkitRun }) => Promise<boolean>;
+  /** A run as the kit's refusals and notes name it: `<argv>: <exit, or did not start>`, then its stderr trimmed when it says anything. */
+  runSaid: (input: { argv: string[]; run: WorkkitRun }) => Promise<string>;
+  /** Whether a path's name is a test file's (`*.test.*`, `*.spec.*`, `*_test.*`). */
+  testName: (input: { path: string }) => Promise<boolean>;
+  /** Whether a path is a test file: a test name, or a file under a `test/`, `tests/` or `__tests__/` folder. */
+  testPath: (input: { path: string }) => Promise<boolean>;
+  /** A code file's comment family: `js` for a JavaScript or TypeScript file, `hash` for any other code file, null for no code file. */
+  codeFamily: (input: { path: string }) => Promise<'js' | 'hash' | null>;
+  /** Whether a prompt's origin can be the owner's, or none was seen. */
+  ownerOrigin: (input: { origin: WorkkitOrigin }) => Promise<boolean>;
+  /** Whether a submitted prompt is the owner's: its origin can be his, or none was seen, and its text carries no frame. */
+  ownerPrompt: (input: { text: string; origin: WorkkitOrigin }) => Promise<boolean>;
+  /** The prompt with every block wrapped in a tag pair taken out, the innermost first, until nothing changes. */
+  unwrapped: (input: { text: string }) => Promise<string>;
 };
 
 declare module 'claude-code' {

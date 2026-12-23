@@ -1,20 +1,20 @@
 /**
  * hooks/mods/frame.js: whose words a prompt is, the owner's or one Claude Code
  * delivered (its own, or a plugin's): by the origin its `prompt.submit` names
- * (isOwnerOrigin) and by its text's frame (isSystemPrompt). The dotfiles
- * harness's frame.js is pinned to these frame shapes by test.
+ * (isOwnerOrigin) and by its text's frame (isSystemPrompt), both at once (isOwnerPrompt);
+ * and which of its words are his own (unwrapped). A plugin beside the kit asks these through the `$.workkit` noun.
  */
 
 // The kinds of `prompt.submit` origin that are the owner's; any other, one not known here included, is not.
 const OWNER_KINDS = ['composer', 'bridge', 'sdk', 'slack-ping', 'auto-continuation', 'scheduled-trigger', 'unclassified'];
 
 /**
- * Whether a prompt's origin can be the owner's: one of OWNER_KINDS, or none seen,
+ * Whether a prompt's origin can be the owner's: one of OWNER_KINDS, or none seen (undefined or null),
  * which leaves the frame test (isSystemPrompt) alone to judge the prompt.
- * @param {{kind: string}|undefined} origin the prompt's `prompt.submit` origin
+ * @param {{kind: string}|null|undefined} origin the prompt's `prompt.submit` origin
  * @returns {boolean}
  */
-export const isOwnerOrigin = (origin) => origin === undefined || OWNER_KINDS.includes(origin?.kind);
+export const isOwnerOrigin = (origin) => origin === undefined || origin === null || OWNER_KINDS.includes(origin.kind);
 
 // An opening tag other than the owner's paste, or a frame line anywhere; a
 // plugin's frame only as a whole line, so owner prose quoting it stays his.
@@ -22,8 +22,11 @@ const TAG = /^\s*<[A-Za-z][A-Za-z0-9_.:-]*>/;
 const PASTE = /^\s*<pasted_content/;
 const FRAME = /\[SYSTEM NOTIFICATION - NOT USER INPUT\]|Another Claude session sent a message|<agent-message |\[Subagent hand-back\]|(?:^|\n)[ \t\r]*The \S+ plugin sent a message:[ \t\r]*(?:\n|$)/;
 // Claude Code's note after the owner allows a command auto mode blocked, quoting the command; its origin is
-// `auto-continuation`, one of OWNER_KINDS, so only its opening tells it; its quoted git calls are read in grant.js.
-export const GRANT = /^\s*Permission granted for (?:this|these) exact /;
+// `auto-continuation`, one of OWNER_KINDS, so only its opening tells it (GRANT), its form captured: `this` before one
+// command, `these` before a list. GRANT_HEAD runs through the colon the quoted calls follow, which grant.js reads.
+const GRANT_OPENING = String.raw`^\s*Permission granted for (this|these) exact `;
+export const GRANT = new RegExp(GRANT_OPENING);
+export const GRANT_HEAD = new RegExp(String.raw`${GRANT_OPENING}[^:\n]*:`);
 
 /**
  * Whether Claude Code delivered the prompt (a task notification, a subagent
@@ -35,4 +38,33 @@ export const GRANT = /^\s*Permission granted for (?:this|these) exact /;
 export function isSystemPrompt(text) {
   const prompt = String(text ?? '');
   return FRAME.test(prompt) || GRANT.test(prompt) || (TAG.test(prompt) && !PASTE.test(prompt));
+}
+
+/**
+ * Whether a submitted prompt is the owner's: its origin can be his, or none was seen (isOwnerOrigin), and its text
+ * carries no frame (isSystemPrompt).
+ * @param {string} text the prompt
+ * @param {{kind: string}|null|undefined} origin the prompt's `prompt.submit` origin
+ * @returns {boolean}
+ */
+export const isOwnerPrompt = (text, origin) => isOwnerOrigin(origin) && !isSystemPrompt(text);
+
+// A block wrapped in a tag pair, `<name ...>` through its `</name>` in any letter case, holding no opening of its own
+// name: a paste or any other text the owner did not type, the innermost first. A tag with no closing pair matches none.
+const WRAPPED = /<([A-Za-z][A-Za-z0-9_.:-]*)(?:\s[^>]*)?>(?:(?!<\1[\s>])[\s\S])*?<\/\1\s*>/gi;
+
+/**
+ * A prompt with every block wrapped in a tag pair (WRAPPED) taken out, the innermost first, until nothing changes: the
+ * words the owner typed around what he pasted.
+ * @param {string} text the prompt
+ * @returns {string} '' for none left
+ */
+export function unwrapped(text) {
+  let own;
+  let left = String(text ?? '');
+  do {
+    own = left;
+    left = own.replace(WRAPPED, '');
+  } while (left !== own);
+  return own;
 }

@@ -8,7 +8,7 @@
 
 const { issueVerb, VALUE } = require('./lib');
 const { issueNumberOf, numbersOf } = require('../public/lib');
-const { ISSUE_URL } = require('../identity/argv');
+const { ISSUE_URL } = require('../../hooks/mods/argv.js');
 
 // The reasons the verb takes: `completed` is gh's default, so it is given by none.
 const REASONS = ['not planned', 'duplicate'];

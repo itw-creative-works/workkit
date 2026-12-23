@@ -1,22 +1,28 @@
 // Tests for hooks/mods/owner-reader.js, the reader of the owner's words: readerAnswer(text, words, repoNames, open), the
 // counts, noes, repos and answered open lines of a reply that is exactly one object (null for anything else);
-// readerRequest(prompt, words, repoNames, open, said), the request; and ownerReader(complete, log, said, now), the seam
-// that asks once more on no answer. The call through the hooks module: test/mods/user-prompt-submit.test.ts.
+// readerRequest(prompt, words, repoNames, open, said), the request; ownerReader(complete, log, said, clock), the seam
+// that asks again until the model answers or two minutes are gone; and READER_RULES built from the tables (ACTS' means,
+// ONCE, ORDER_WORDS), as the ask reader's ASK_RULES is. The call through the hooks module: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { mods, said } = require('../lib/mods-inputs');
+const {
+  mods, said, readerOver, WORDS,
+} = require('../lib/mods-inputs');
+const { openKeyLines } = require('../lib/mod-fixtures.mjs');
 
 const ASKED = ['ship', 'commit'];
 const answer = (text) => mods('owner-reader').readerAnswer(text, ASKED);
 const OBJECT = '{"ship":1,"commit":0,"no":[]}';
 
-// What is open in the repos pass, as openLines gives it: two asks, then an unused grant.
-const OPEN = [
-  { line: 'ask me/workkit file the guard bug', slug: 'me/workkit', what: 'file the guard bug' },
-  { line: 'ask me/omega file the docs gap', slug: 'me/omega', what: 'file the docs gap' },
-  { line: 'me/web', slug: 'me/web', what: null },
+// What is open, as openLines gives it: a creation asked under a choice, a commit asked earlier with no number, a qa
+// item's pass, then an unused grant.
+const ASKS = [
+  'ask new 6.1a create me/workkit 1 File the guard bug on me/workkit? a. Yes, file it',
+  'ask old - commit - 1 Commit the 12 files?',
+  'ask new 24 pass me/app#33 1 [app#33](url) [qa]: the header overlaps on mobile',
 ];
+const OPEN = [...ASKS, 'me/web'].flatMap((line) => mods('owner-pass').openLines(line));
 
 /** A request's text as the model is sent it: a string, or its blocks' texts joined. */
 const textOf = (part) => (typeof part === 'string' ? part : part.map((b) => b.text).join(''));
@@ -25,31 +31,11 @@ const textOf = (part) => (typeof part === 'string' ? part : part.map((b) => b.te
 const replied = (text) => ({ isAnswered: true, text });
 const unanswered = (reason) => ({ isAnswered: false, reason });
 
-/** ownerReader over a fake complete answering `replies` in turn, keeping each request and each log line. */
-const readerOver = (...replies) => {
-  const requests = [];
-  const logs = [];
-  const complete = async (request) => {
-    requests.push(request);
-    return replies[requests.length - 1];
-  };
-  return { read: mods('owner-reader').ownerReader(complete, (line) => logs.push(line)), requests, logs };
-};
-
-/** ownerReader whose fake clock reads `times` in turn, over a complete that never answers. */
-const clockedReader = (times) => {
-  const requests = [];
-  const logs = [];
-  const complete = async (request) => {
-    requests.push(request);
-    return unanswered(`try ${requests.length}`);
-  };
-  const now = () => times.shift();
-  return { read: mods('owner-reader').ownerReader(complete, (line) => logs.push(line), '', now), requests, logs };
-};
+/** ownerReader with nothing the agent said, for readerOver. */
+const owner = (complete, log, clock) => mods('owner-reader').ownerReader(complete, log, '', clock);
 
 describe('owner-reader: readerAnswer', () => {
-  test('case 41: the one object, bare or fenced, gives its counts held to 9, a left-out count 0, its no list held to the asked words, and a no over its own count', () => {
+  test('case 41: the one object, bare or fenced, gives its counts held to 9, a left-out count 0, its no list held to the asked words, and a no beside its count, since they may be about two items', () => {
     const table = [
       [OBJECT, said({ ship: 1 })],
       [`\`\`\`json\n${OBJECT}\n\`\`\``, said({ ship: 1 })],
@@ -58,9 +44,25 @@ describe('owner-reader: readerAnswer', () => {
       ['{"ship":12,"commit":0,"no":[]}', said({ ship: 9 })],
       ['{"ship":0,"commit":0,"no":["commit","pass"]}', said({}, ['commit'])],
       ['{"ship":1,"commit":0,"push":3,"no":[]}', said({ ship: 1 })],
-      ['{"ship":1,"no":["ship"]}', said({}, ['ship'])],
+      ['{"ship":1,"no":["ship"]}', said({ ship: 1 }, ['ship'])],
     ];
     for (const [text, wanted] of table) assert.deepStrictEqual(answer(text), wanted, `the reply ${JSON.stringify(text)}`);
+  });
+
+  test('the deploy, asked about, is answered go, stay or null: an order, a no and nothing; its key missing or any other value is no answer, and one not asked about is not read', () => {
+    const answerOf = (reply, words = ['ship', 'deploy']) => mods('owner-reader').readerAnswer(JSON.stringify(reply), words);
+    const table = [
+      [{ ship: 1, deploy: 'go' }, said({ ship: 1, deploy: 1 })],
+      [{ ship: 1, deploy: 'stay' }, said({ ship: 1 }, ['deploy'])],
+      [{ ship: 1, deploy: null }, said({ ship: 1 })],
+      [{ ship: 1, deploy: 'null' }, said({ ship: 1 })],
+      [{ ship: 1, deploy: null, no: ['deploy'] }, said({ ship: 1 }, ['deploy'])],
+      [{ ship: 1 }, null],
+      [{ ship: 1, deploy: 1 }, null],
+      [{ ship: 1, deploy: 'later' }, null],
+    ];
+    for (const [reply, wanted] of table) assert.deepStrictEqual(answerOf(reply), wanted, JSON.stringify(reply));
+    for (const deploy of ['go', 'stay']) assert.deepStrictEqual(answerOf({ ship: 1, deploy }, ['ship']), said({ ship: 1 }), `${deploy}, not asked`);
   });
 
   test('case 42: no object, an empty text, words before or after the object, two objects, an object for a count, or a count that is no whole number from 0 up, gives null', () => {
@@ -95,14 +97,47 @@ describe('owner-reader: readerAnswer', () => {
 });
 
 describe('owner-reader: readerRequest', () => {
-  test('case 43: the request\'s prompt is the owner\'s message whole and unchanged, and it carries a time limit', () => {
+  test('case 43: the request\'s prompt holds the owner\'s message whole and unchanged, between two lines that frame it as data, and it carries a time limit', () => {
     const message = 'Don\u{2019}t SHIP yet\n  581 pass, 582 yes ship  \n';
     const request = mods('owner-reader').readerRequest(message, ['ship']);
-    assert.strictEqual(textOf(request.prompt), message, 'the prompt');
+    assert.strictEqual(textOf(request.prompt).split('\n---\n')[1], message, 'the prompt');
     assert.strictEqual(Number.isInteger(request.timeoutMs) && request.timeoutMs > 0, true, `a time limit, got ${JSON.stringify(request.timeoutMs)}`);
   });
 
-  test('case 62: the system text\'s fixed rules hold a meaning line for each of the eight words and the 22 commit example; the words and the repo names asked about follow them', () => {
+  test('the prompt names every key the reply needs and no other: the words asked about and "no", "repos" with a repo name asked about, "asks" with something open', () => {
+    const keysOf = (...asked) => {
+      const after = textOf(mods('owner-reader').readerRequest('go on', ...asked).prompt).split('\n---\n')[2];
+      return [...new Set(after.match(/"[^"]+"/g).map((key) => key.slice(1, -1)))];
+    };
+    assert.deepStrictEqual(keysOf(['deploy', 'issue']), ['deploy', 'issue', 'no']);
+    assert.deepStrictEqual(keysOf(['file'], ['omega'], OPEN), ['file', 'no', 'repos', 'asks']);
+  });
+
+  test('with something open, the prompt ends on each open line\'s key and where the owner saw it, a grant as already given, so each is judged for itself', () => {
+    const { prompt } = mods('owner-reader').readerRequest('yes', [], [], OPEN);
+    assert.deepStrictEqual(textOf(prompt).split('\n---\n')[2].match(/k\d \([^)]+\)/g), [
+      `k1 (${OPEN[0].act}, question 6.1, choice a)`, `k2 (${OPEN[1].act}, no number, asked earlier)`, `k3 (${OPEN[2].act}, item 24)`, `k4 (${OPEN[3].act}, already given)`,
+    ]);
+  });
+
+  test('an ask of the newest reply is told as asked earlier where the agent\'s last words ask something else', () => {
+    const toldAs = (said) => /k1 \([^)]+\)/.exec(textOf(mods('owner-reader').readerRequest('ok do it', [], [], [OPEN[0]], said).prompt))[0];
+    assert.ok(!toldAs('').includes('asked earlier'), `the agent said nothing since, got: ${toldAs('')}`);
+    assert.ok(toldAs('One test is red. Shall I fix that test now?').includes('asked earlier'), 'another question');
+  });
+
+  test('case 20: an item of the newest reply to check is never told as asked earlier for a question beside it', () => {
+    const reply = '- **24. [app#33](url) [qa]: the header overlaps on mobile:** it holds.\n- **30.1 Should the header be blue?**';
+    assert.match(textOf(mods('owner-reader').readerRequest('it works now, and 30.1 yes', [], [], [OPEN[2]], reply).prompt), /k1 \(pass, item 24\)/);
+  });
+
+  test('the prompt\'s last line keeps a deploy he leaves out beside a yes to ship among what he says of the deploy', () => {
+    const lastOf = (line) => textOf(mods('owner-reader').readerRequest('1.1 yes but dont deploy', ['deploy'], [], mods('owner-pass').openLines(line)).prompt).split('\n---\n')[2];
+    assert.ok(lastOf('ask new 1.1 ship - 1 Ship it?').includes('"stay"'), 'an ask to ship');
+    assert.ok(!lastOf('ask new 1.1 commit - 1 Commit it?').includes('"stay"'), 'no ask to ship');
+  });
+
+  test('case 62: the system text\'s fixed rules hold one meaning line for each of the nine owner words (WORDS), deploy among them, and the 22 commit example; the words and the repo names asked about follow them', () => {
     const systemOf = (words, names) => textOf(mods('owner-reader').readerRequest('22 commit', words, names).system);
     const one = systemOf(['commit']);
     const two = systemOf(['pass', 'compact']);
@@ -110,7 +145,7 @@ describe('owner-reader: readerRequest', () => {
     while (shared < one.length && one[shared] === two[shared]) shared += 1;
     const rules = one.slice(0, shared);
     const lines = rules.split('\n');
-    for (const opening of ['- file:', '- ship:', '- commit:', '- push:', '- triage:', '- pass:', '- compact:', '- issue:']) {
+    for (const opening of WORDS.map((word) => `- ${word}:`)) {
       assert.strictEqual(lines.filter((l) => l.startsWith(opening)).length, 1, `one meaning line opens with ${opening}`);
     }
     assert.strictEqual(rules.includes('22 commit'), true, 'the rules carry the 22 commit example');
@@ -137,21 +172,13 @@ describe('owner-reader: readerRequest', () => {
     return system.slice(READER_RULES.length);
   };
 
-  /** The numbered lines after the rules, in order. */
-  const listed = (open) => afterRules(open, '').split('\n').filter((l) => /^\d+\. /.test(l));
-
-  test('each open line follows the rules under its number, with its repo and an ask\'s text', () => {
-    const lines = listed(OPEN);
-    assert.deepStrictEqual(lines.map((l) => l.split(' ')[0]), ['1.', '2.', '3.'], 'the numbers, in the open lines\' order');
-    for (const [i, parts] of [['me/workkit', 'file the guard bug'], ['me/omega', 'file the docs gap'], ['me/web']].entries()) {
-      for (const part of parts) assert.ok(lines[i].includes(part), `line ${i + 1} holds ${part}, got: ${lines[i]}`);
-    }
-  });
-
-  test('an unused grant reads unlike an ask on the same repo, so the model can tell a permission given from one asked for', () => {
-    const [ask, grant] = listed([{ line: 'ask me/web x', slug: 'me/web', what: 'x' }, { line: 'me/web', slug: 'me/web', what: null }])
-      .map((l) => l.slice(0, l.indexOf('me/web')).replace(/^\d+\. /, ''));
-    assert.notStrictEqual(grant, ask);
+  test('each open line follows the rules under its key: an ask with what it permits, where he saw it, whether it was asked earlier and its words, a grant as one already given', () => {
+    assert.deepStrictEqual(openKeyLines(afterRules(OPEN, '')), [
+      'k1. The agent asked for permission to make a new issue or pull request in me/workkit [question 6.1, choice a]: File the guard bug on me/workkit? a. Yes, file it',
+      'k2. The agent asked for permission to make a git commit [no number, asked earlier]: Commit the 12 files?',
+      'k3. The agent asked for permission to record that me/app#33 passed the person\'s check [item 24]: [app#33](url) [qa]: the header overlaps on mobile',
+      'k4. The person already gave permission to make a new issue or pull request in me/web, not used yet',
+    ]);
   });
 
   test('the agent\'s words follow the list; with none, the line says the agent said nothing', () => {
@@ -164,13 +191,58 @@ describe('owner-reader: readerRequest', () => {
 
   test('with nothing open, neither a list nor the agent\'s words are in the system text', () => {
     const after = afterRules([], 'May I file it on me/workkit?');
-    assert.doesNotMatch(after, /^\d+\. /m, 'no numbered line');
+    assert.deepStrictEqual(openKeyLines(after), [], 'no keyed line');
     assert.doesNotMatch(after, /May I file it|The agent said nothing/, 'nothing of what the agent said');
   });
 });
 
+describe('owner-reader: the rules built from the tables', () => {
+  /** The one line of `rules` that opens `- <word>: `, the space telling `ship` from `ship:no-deploy`. */
+  const meaningLine = (rules, word) => {
+    const lines = rules.split('\n').filter((line) => line.startsWith(`- ${word}: `));
+    assert.strictEqual(lines.length, 1, `one meaning line for ${word}, got: ${JSON.stringify(lines)}`);
+    return lines[0];
+  };
+
+  /** The owner words (WORDS) a line names, each as a whole word. */
+  const named = (line) => WORDS.filter((word) => new RegExp(`\\b${word}\\b`).test(line));
+
+  test('case 43: each order word\'s meaning line, in READER_RULES and in the ask reader\'s ASK_RULES, is ACTS\' means of it', () => {
+    const { ACTS } = mods('asks');
+    const rules = { READER_RULES: mods('owner-reader').READER_RULES, ASK_RULES: mods('ask-reader').ASK_RULES };
+    for (const word of mods('triggers').ORDER_WORDS) {
+      for (const [name, text] of Object.entries(rules)) {
+        assert.strictEqual(meaningLine(text, word), `- ${word}: ${ACTS[word].means()}`, `${name}: the ${word} line`);
+      }
+    }
+  });
+
+  test('READER_RULES\' 0-or-1 line names the words of ONCE, and its no line the order words, no reminder word in either, nor the deploy, whose answer has its own three lines', () => {
+    const { ONCE, ORDER_WORDS } = mods('triggers');
+    const lines = mods('owner-reader').READER_RULES.split('\n');
+    const once = lines.filter((line) => line.includes(' are 0 or 1'));
+    const noes = lines.filter((line) => line.startsWith('"no" holds'));
+    assert.deepStrictEqual([once.length, noes.length], [1, 1], `one line of each, got: ${JSON.stringify([...once, ...noes])}`);
+    const counted = WORDS.filter((word) => word !== 'deploy');
+    assert.deepStrictEqual(named(once[0]), counted.filter((word) => ONCE.includes(word)), `the 0-or-1 line: ${once[0]}`);
+    assert.deepStrictEqual(named(noes[0]), counted.filter((word) => ORDER_WORDS.includes(word)), `the no line: ${noes[0]}`);
+    assert.deepStrictEqual(['- "go":', '- "stay":', '- null:'].map((opening) => lines.filter((line) => line.startsWith(opening)).length), [1, 1, 1], 'a line for each answer');
+  });
+
+  test('ONCE is the order words whose act carries what one order of it covers (ACTS\' once), and the 0-or-1 line gives each it names that reason', () => {
+    const { ACTS } = mods('asks');
+    const { ONCE, ORDER_WORDS } = mods('triggers');
+    assert.deepStrictEqual(ONCE, ORDER_WORDS.filter((word) => typeof ACTS[word].once === 'string'), 'ONCE');
+    const line = mods('owner-reader').READER_RULES.split('\n').find((each) => each.includes(' are 0 or 1'));
+    for (const word of ONCE.filter((each) => each !== 'deploy')) {
+      const reason = new RegExp(`\\bone ${word} (?:covers )?${mods('text').escapeRegex(String(ACTS[word].once))}[,.]`);
+      assert.match(line, reason, `${word}'s reason, ACTS' ${JSON.stringify(ACTS[word].once)}`);
+    }
+  });
+});
+
 describe('owner-reader: the answer to what is open', () => {
-  const [WORKKIT, OMEGA, GRANT] = OPEN.map(({ line }) => line);
+  const [WORKKIT, COMMIT, , GRANT] = OPEN.map(({ line }) => line);
   const answerTo = (text) => mods('owner-reader').readerAnswer(text, [], [], OPEN);
   /** The lines a reply approves and refuses. */
   const linesOf = (text) => {
@@ -178,92 +250,107 @@ describe('owner-reader: the answer to what is open', () => {
     return { approved, refused };
   };
 
-  test('{"approved":[1],"refused":[2]} approves the first ask\'s line and refuses the second\'s', () => {
-    assert.deepStrictEqual(linesOf('{"approved":[1],"refused":[2],"no":[]}'), { approved: [WORKKIT], refused: [OMEGA] });
+  test('a yes to the first ask approves its line, a no to the second refuses its, and null answers none', () => {
+    assert.deepStrictEqual(linesOf('{"asks":{"k1":"yes","k2":"no","k3":null},"no":[]}'), { approved: [WORKKIT], refused: [COMMIT] });
   });
 
-  test('neither key: both lists are empty', () => {
-    assert.deepStrictEqual(linesOf('{"no":[]}'), { approved: [], refused: [] });
+  test('with lines open, a reply with no verdicts is no answer, so it is asked again; with none open, whatever it says of them is not read', () => {
+    assert.strictEqual(answerTo('{"no":[]}'), null);
+    for (const asks of ['', '"asks":null,', '"asks":[],']) assert.deepStrictEqual(answer(`{${asks}"ship":1,"no":[]}`), said({ ship: 1 }), asks);
   });
 
-  test('a number in both lists is refused alone', () => {
-    assert.deepStrictEqual(linesOf('{"approved":[1,2],"refused":[2],"no":[]}'), { approved: [WORKKIT], refused: [OMEGA] });
+  test('a key outside the list, and a yes to a grant, are dropped; a no to a grant takes it back', () => {
+    assert.deepStrictEqual(linesOf('{"asks":{"k1":"yes","k4":"yes","k9":"no"},"no":[]}'), { approved: [WORKKIT], refused: [] }, 'dropped');
+    assert.deepStrictEqual(linesOf('{"asks":{"k4":"no"},"no":[]}'), { approved: [], refused: [GRANT] }, 'the grant taken back');
   });
 
-  test('a number outside the list, and a grant\'s number in approved, are dropped; a grant\'s number in refused takes it back', () => {
-    assert.deepStrictEqual(linesOf('{"approved":[1,3,9],"refused":[9],"no":[]}'), { approved: [WORKKIT], refused: [] }, 'dropped');
-    assert.deepStrictEqual(linesOf('{"approved":[],"refused":[3],"no":[]}'), { approved: [], refused: [GRANT] }, 'the grant taken back');
+  test('case 19: a grant that still has its ask\'s number is told under it, and a no to it takes back one line for each it was worth', () => {
+    const { readerRequest, readerAnswer } = mods('owner-reader');
+    const given = [{
+      line: 'commit', act: 'commit', target: '-', at: '7.1', when: '-', count: 2, words: 'Commit both repos?', isGrant: true,
+    }];
+    const { system, prompt } = readerRequest('7.1 no', [], [], given);
+    assert.ok(openKeyLines(system).join('\n').includes('[question 7.1'), `the list, got: ${openKeyLines(system)}`);
+    assert.match(prompt, /k1 \(commit, question 7\.1, already given\)/, 'the last line');
+    assert.deepStrictEqual(readerAnswer('{"asks":{"k1":"no"},"no":[]}', [], [], given).refused, ['commit', 'commit']);
   });
 
-  test('an approved or refused that is no list of whole numbers makes the reply no answer', () => {
-    for (const value of ['true', 'false', '"yes"', 'null', '["me/workkit"]', '[1.5]']) {
-      for (const key of ['approved', 'refused']) assert.strictEqual(answerTo(`{"${key}":${value},"no":[]}`), null, `${key} as ${value}`);
+  test('case 44: an asks that is no object of verdicts makes the reply no answer', () => {
+    for (const value of ['true', 'false', '"k1"', 'null', '["k1"]', '{"k1":1}', '{"k1":true}', '{"k1":"maybe"}']) {
+      assert.strictEqual(answerTo(`{"asks":${value},"no":[]}`), null, `asks as ${value}`);
     }
   });
 
   test('ownerReader hands the open lines and the agent\'s words to the request, and the open lines to the answer', async () => {
-    const requests = [];
-    const complete = async (request) => {
-      requests.push(request);
-      return replied('{"approved":[1],"no":[]}');
-    };
-    const got = await mods('owner-reader').ownerReader(complete, () => {}, 'May I file it on me/workkit?')('ok do it', [], [], OPEN);
+    const { read, requests } = readerOver(
+      (complete, log, clock) => mods('owner-reader').ownerReader(complete, log, 'May I file it on me/workkit?', clock),
+      [replied('{"asks":{"k1":"yes"},"no":[]}')],
+    );
+    const got = await read('6.1 yes, and why did it fail?', [], [], OPEN);
     assert.deepStrictEqual(got.approved, [WORKKIT], 'the approval read back');
     const system = textOf(requests[0].system);
     const after = system.slice(mods('owner-reader').READER_RULES.length);
-    assert.ok(after.includes('file the guard bug'), `the ask in the request, got: ${after}`);
+    assert.ok(after.includes('File the guard bug'), `the ask in the request, got: ${after}`);
     assert.ok(after.includes('May I file it on me/workkit?'), `the agent's words in the request, got: ${after}`);
   });
 });
 
-describe('owner-reader: ownerReader asks once more', () => {
-  test('a first try with an answer is the answer, with one call and no log line', async () => {
-    const r = readerOver(replied('{"commit":1,"no":[]}'));
-    assert.deepStrictEqual(await r.read('22 commit', ['commit']), said({ commit: 1 }), 'the answer');
+describe('owner-reader: ownerReader waits for an answer', () => {
+  const MESSAGE = '6.1 yes, then commit both repos';
+  const ANSWER = '{"commit":2,"asks":{"k1":"yes"},"no":[]}';
+  const COUNTED = said({ commit: 2 }, [], [], [ASKS[0]]);
+
+  test('a first try that answers just inside its 60 seconds is the answer, with one call and no log line', async () => {
+    const r = readerOver(owner, [{ ...replied(ANSWER), takes: 59_000 }]);
+    assert.deepStrictEqual(await r.read(MESSAGE, ['commit'], [], OPEN), COUNTED, 'the answer');
     assert.deepStrictEqual([r.requests.length, r.logs.length], [1, 0], 'one call, no log line');
   });
 
-  test('no answer on the first try and an answer on the second: the second try\'s answer, two calls, no log line', async () => {
-    for (const first of [unanswered('api-error'), unanswered('aborted'), replied('yes, commit it')]) {
-      const r = readerOver(first, replied('{"commit":1,"no":[]}'));
-      assert.deepStrictEqual(await r.read('22 commit', ['commit']), said({ commit: 1 }), `the answer after ${JSON.stringify(first)}`);
-      assert.strictEqual(r.requests.length, 2, 'asked twice');
+  const LATE = { ...replied('{"commit":1,"no":[]}'), takes: 61_000 };
+  for (const [way, replies] of [
+    ['a first try that ends in an API error', [unanswered('api-error'), replied(ANSWER)]],
+    ['a first try with an empty reply', [unanswered('empty-reply'), replied(ANSWER)]],
+    ['a first try with prose in place of the answer', [replied('Yes, he wants both commits.'), replied(ANSWER)]],
+    ['a first try whose 60 seconds ran out', [LATE, replied(ANSWER)]],
+    ['a first try whose call rejects', [new Error('socket hang up'), replied(ANSWER)]],
+    ['40 seconds of tries that each fail at once', (at) => (at < 40_000 ? unanswered('api-error') : replied(ANSWER))],
+  ]) {
+    test(`case 5: ${way}, then an answer: the message counts in full, with no log line`, async () => {
+      const r = readerOver(owner, replies);
+      assert.deepStrictEqual(await r.read(MESSAGE, ['commit'], [], OPEN), COUNTED, 'the later try\'s answer');
       assert.deepStrictEqual(r.logs, [], 'no log line');
-    }
+    });
+  }
+
+  test('his interrupt during a pause ends the read at once: no further try, and no answer, so nothing opens', async () => {
+    const interrupt = new AbortController();
+    const cut = { signal: interrupt.signal, sleep: async () => interrupt.abort() };
+    const r = readerOver((complete, log, clock) => owner(complete, log, { ...clock, ...cut }), [unanswered('api-error'), replied(ANSWER)]);
+    assert.deepStrictEqual(Object.keys(await r.read(MESSAGE, ['commit'], [], OPEN)), ['why'], 'no counts and no ask, only why');
+    assert.strictEqual(r.requests.length, 1, 'no try after it');
   });
 
-  test('no answer twice: { why } with the second try\'s reason, two calls, and one log line only then', async () => {
-    const r = readerOver(unanswered('api-error'), unanswered('aborted'));
-    const got = await r.read('22 commit', ['commit']);
-    assert.deepStrictEqual(Object.keys(got), ['why'], 'no counts, only why');
-    assert.ok(got.why.includes('aborted'), 'the second try\'s reason');
-    assert.deepStrictEqual([r.requests.length, r.logs.length], [2, 1], 'asked twice, one log line');
+  test('a reply that leaves the deploy out, asked about, is asked once more', async () => {
+    const r = readerOver(owner, [replied('{"issue":1,"no":[]}'), replied('{"deploy":null,"issue":1,"no":[]}')]);
+    assert.deepStrictEqual(await r.read('go on', ['deploy', 'issue']), said({ issue: 1 }), 'the second try\'s answer');
+    assert.deepStrictEqual([r.requests.length, r.logs.length], [2, 0], 'asked twice, no log line');
   });
 
-  test('one 8-second limit covers both tries: a first try that fails at once leaves the second nearly all of it', async () => {
-    const r = clockedReader([1000, 1005]);
-    const got = await r.read('22 commit', ['commit']);
-    assert.deepStrictEqual(r.requests.map((q) => q.timeoutMs), [8000, 7995], 'each try\'s limit');
-    assert.deepStrictEqual([got.why, r.logs.length], ['try 2', 1], 'the second try\'s reason, one log line');
-  });
+  for (const [when, takes] of [['after 25 seconds', 25_000], ['at once', 0]]) {
+    test(`case 6: tries that each fail ${when} go on until two minutes are gone, and no longer: a bounded number of them, { why } alone, and one log line`, async () => {
+      const r = readerOver(owner, () => ({ ...unanswered('api-error'), takes }));
+      assert.deepStrictEqual(Object.keys(await r.read('22 commit', ['commit'])), ['why'], 'no counts, only why');
+      assert.ok(r.elapsed() > 100_000 && r.elapsed() <= 120_000, `the read's end, got ${r.elapsed()}`);
+      assert.ok(r.requests.length <= 20, `the tries, got ${r.requests.length}`);
+      assert.strictEqual(r.logs.length, 1, 'one log line');
+    });
+  }
 
-  test('a first try that used the limit up, or left under one second, is the only call, and the reason is its own', async () => {
-    for (const end of [9000, 8200]) {
-      const r = clockedReader([1000, end]);
-      const got = await r.read('22 commit', ['commit']);
-      assert.strictEqual(r.requests.length, 1, `one call, the first try ending at ${end}`);
-      assert.deepStrictEqual([got.why, r.logs.length], ['try 1', 1], 'the first try\'s reason, one log line');
-    }
-  });
-
-  test('a call that rejects is no answer: asked again, and { why } after a second', async () => {
-    const r = readerOver();
-    const complete = async (request) => {
-      r.requests.push(request);
-      throw new Error('socket hang up');
-    };
-    const got = await mods('owner-reader').ownerReader(complete, (line) => r.logs.push(line))('ship the code', ['ship']);
-    assert.ok(got.why.includes('socket hang up'), 'the rejection\'s reason');
-    assert.deepStrictEqual([r.requests.length, r.logs.length], [2, 1], 'asked twice, one log line');
+  test('case 9: an answer that names 40 open lines is read whole: his yes to all of them counts for each', async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `ask new ${i + 1}.1 file - 1 File gap ${i + 1}?`);
+    const reply = JSON.stringify({ asks: Object.fromEntries(lines.map((_, i) => [`k${i + 1}`, 'yes'])), no: [] });
+    const r = readerOver(owner, [replied(reply)]);
+    const got = await r.read('all yes, and which one is worst?', [], [], lines.flatMap((line) => mods('owner-pass').openLines(line)));
+    assert.deepStrictEqual(got.approved, lines);
   });
 });

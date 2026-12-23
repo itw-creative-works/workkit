@@ -3,7 +3,7 @@
  * issue or pull request on a repo other than the session's own (or the public
  * repo paired with it) until the owner's word opens it: the
  * session's repos pass holds an unused line of that repo (he named it, or said yes to the
- * agent's `workkit issue ask`), each good for one creation, or holds the word of a
+ * agent's question that asks for it), each good for one creation, or holds the word of a
  * step that writes there (`triage`, `checkpoint`, `ship`), or the ship pass covers
  * the repo being shipped; the home repo (`site.repo`), never the session's own, on
  * a line of its slug alone. Every other write runs; a graphql creation is judged on
@@ -14,13 +14,15 @@
 import { sessionJudges } from './gate.js';
 import { nodeRead } from './gh.js';
 import { creations, createsIn, stringsIn } from './graphql.js';
-import { editPass, heldPass } from './markers.js';
+import { heldPass } from './markers.js';
 import { ghRepoIsHere, homeRepoOf } from './optin.js';
 import { ownRepos, ownsRepo, sessionRoot } from './own-repos.js';
-import { STEPS, giveBack, linesOf, shipCovers, spendRepo } from './owner-pass.js';
+import {
+  STEPS, editPass, linesOf, opensLine, shipCovers, spendRepo, unrecorded,
+} from './owner-pass.js';
 import { isPlain, parseJson, repoSettingsFile } from './settings.js';
-import { firstErrLine } from './text.js';
-import { repoRoute, THREADS_ROUTE } from '../../workflow/identity/argv.js';
+import { andList, firstErrLine } from './text.js';
+import { repoRoute, THREADS_ROUTE } from './argv.js';
 import { inReach } from '../../workflow/lib/reach.js';
 
 /** A repo's issues or pull requests route itself, as a `gh api` endpoint names it, the one a POST makes a new one on: the owner and name. */
@@ -32,7 +34,7 @@ const NODE_ID = /^(?:[A-Z]{1,5}_[A-Za-z0-9_-]{8,}|MD[A-Za-z0-9+/]{6,}={0,2})$/;
 // The step words that cover every repo in the verb's reach but the home repo: each but `ship`, which covers the repo being shipped.
 const REACH_WORDS = STEPS.filter((step) => step !== 'ship');
 
-/** The home repo's refusal's last line: what the home repo is for. */
+/** The home repo's refusal's line before what opens it: what the home repo is for. */
 export const HOME_PURPOSE = 'The home repo is for big cross-repo work, a parent with a linked sub-issue holding the work in each repo; one repo\'s work is filed on that repo.';
 
 // Whether a call is a `gh api graphql` one.
@@ -112,8 +114,9 @@ const landsOn = (call) => (call.verb === 'issue' && call.sub === 'transfer' ? [c
 // How many new issues or pull requests a graphql call's documents make (creations in graphql.js).
 const creationsOf = (call) => call.documents.reduce((count, document) => count + creations(document), 0);
 
-// The refusal's ask line, for the repo `target` (`<owner/name>` for several, `each` set).
-const askLine = (target, each) => `Ask the owner for his permission: record the ask, from an opted-in repo, with \`workkit issue ask ${target} <what you want to do there>\`${each ? ' for each repo' : ''}, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.`;
+// The refusal's last line, what opens a creation on the repos the call lands on (opensLine): the one, or `<owner/name>`
+// for several; on the home repo his yes alone.
+const opensOn = (slugs, home) => opensLine('create', { repo: slugs.length === 1 ? slugs[0] : '<owner/name>', home });
 
 // A graphql creation's refusal before its repos are known, null for a call none holds: a body file not read,
 // more than one creation, or no Repository id read (none named, none answered), its node read failed.
@@ -139,7 +142,7 @@ function graphqlHeld(call, nodes) {
  * a graphql mutation's Repository node repos), or a graphql creation graphqlHeld holds. One that passes
  * answers `{ spends }`, its repos the repos pass holds a line of (spendReachPass), `covered` those a step's word
  * covers anyway; null with no such line, on the session's own repo or its pair, and for every other write.
- * The home repo is never owned, and its refusal ends on HOME_PURPOSE.
+ * The home repo is never owned, and its refusal says HOME_PURPOSE before what opens it.
  * @param {{call: object, facts: {own: string, pair: string|null, here: string, herePair: string|null, home: string|null, repos: string|null, shipHeld: string|null, root: string|null, inReach: function, nodes?: {ids: string[], slugs: string[], failed: string|null}|null}}} judged
  *   the gate's call, and reachFacts' answer: the session's own slug and its public pair, the cwd's slug and
  *   its public pair, the home repo's slug, the passes' text, the cwd's repo root, `inReach(slug)`, and a mutation's node read
@@ -165,8 +168,8 @@ export function reachVerdict({ call, facts }) {
   const why = home
     ? 'it makes a new issue or pull request on the home repo, which only the owner\'s yes to an ask opens, and no unused yes of his opens one.'
     : `it makes a new issue or pull request on a repo other than this session's own (${facts.own || 'none'}), and no unused word of the owner's opens one there.`;
-  const lines = [`reach-guard: BLOCKED this ${callName(call)} on ${open.join(' and ')}: ${why}`, askLine(open.length === 1 ? open[0] : '<owner/name>', open.length > 1)];
-  return { deny: (home ? [...lines, HOME_PURPOSE] : lines).join('\n') };
+  const first = `reach-guard: BLOCKED this ${callName(call)} on ${andList(open)}: ${why}`;
+  return { deny: [first, ...(home ? [HOME_PURPOSE] : []), opensOn(open, home)].join('\n') };
 }
 
 // The repos pass with one line used for each slug (spendRepo) and the slugs it used one of; as it was, none
@@ -188,7 +191,7 @@ function spentAll(held, slugs, covered) {
  * Uses up the grants a creation passed every gate with (reachVerdict's `spends`): one line of each repo
  * out of the session's repos pass, through its locked edit (editPass), all that no word covers or none. The
  * locked edit decides, never the read before it: an edit that removed no line lets through only what a word covers.
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
+ * @param {{env: object, read: function, editMarker: function}} facts the call's facts (facts.js bashFacts)
  * @param {object} call the gate's call, for the line's name of it
  * @param {string[]} slugs the repos whose grant it uses
  * @param {string[]} [covered] those of them a step's word covers anyway (reachVerdict's)
@@ -203,31 +206,16 @@ export async function spendReachPass(facts, call, slugs, covered = []) {
     used = spent.used;
     return spent.text;
   });
-  const on = `reach-guard: BLOCKED this ${callName(call)} on ${slugs.join(' and ')}`;
+  const act = `${callName(call)} on ${andList(slugs)}`;
   const worded = slugs.every((slug) => covered.includes(slug));
   if (failed !== null && worded) {
-    return { used: [], context: `reach-guard: a step the owner ordered covers this ${callName(call)}, but ${failed}, so his grant on ${slugs.join(' and ')} is still held.` };
+    return { used: [], context: `reach-guard: a step the owner ordered covers this ${callName(call)}, but ${failed}, so his grant on ${andList(slugs)} is still held.` };
   }
-  if (failed !== null) {
-    return { deny: `${on}: it passed every gate on the owner's grant, but ${failed}, so the grant it uses could not be recorded.\nFix the file or its folder, then run it again.` };
-  }
+  if (failed !== null) return { deny: unrecorded('reach-guard', act, failed) };
   if (used.length === slugs.length) return null;
   if (worded || used.length > 0) return { used };
-  return { deny: `${on}: another call used the grant first, so no grant is left for this new issue or pull request.\n${askLine(slugs.length === 1 ? slugs[0] : '<owner/name>', slugs.length > 1)}` };
-}
-
-/**
- * Gives back the grants a creation used up (spendReachPass) once the call it let through ended non-zero:
- * one line of each repo added to the session's repos pass through editPass (giveBack), the pass made
- * when the spend removed it.
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
- * @param {string[]} slugs the repos whose grant it used
- * @returns {Promise<string|null>} the line saying the grant is lost when the pass could not be written; else null
- */
-export async function giveBackReachPass(facts, slugs) {
-  const given = (held) => slugs.reduce((text, slug) => giveBack(text, slug), held);
-  const { failed } = await editPass('repos', facts, given, { create: true });
-  return failed === null ? null : `reach-guard: the grant this new issue or pull request used on ${slugs.join(' and ')} is lost, since ${failed}.`;
+  const home = await homeRepoOf(facts.env, facts.read);
+  return { deny: `reach-guard: BLOCKED this ${act}: another call used the grant first, so no grant is left for this new issue or pull request.\n${opensOn(slugs, slugs.some((slug) => ghRepoIsHere(slug, home)))}` };
 }
 
 /**

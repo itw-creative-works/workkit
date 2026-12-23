@@ -7,15 +7,15 @@
  */
 
 import { engineDirOf } from './log.js';
-import { READER_LIMIT_MS } from './owner-reader.js';
 import { nextContext } from './stages.js';
 import { lastErrLine } from './text.js';
 import { stopContinued } from './turn.js';
+import { LINE_RUN_MS } from './work-hook.js';
 
-// The engine's program run once from the repo root within READER_LIMIT_MS, handed the chat's work folder
+// The engine's program run once from the repo root within LINE_RUN_MS, handed the chat's work folder
 // when it holds one: `{ line }`, null for nothing pending, or `{ why }` for a run that failed.
 async function nextRead(io, env, root, folder) {
-  const ran = await io.run(['node', `${engineDirOf(env, io.pluginRoot)}/ship/next.js`, ...(folder ? [folder] : [])], { cwd: root, timeoutMs: READER_LIMIT_MS });
+  const ran = await io.run(['node', `${engineDirOf(env, io.pluginRoot)}/ship/next.js`, ...(folder ? [folder] : [])], { cwd: root, timeoutMs: LINE_RUN_MS });
   if (ran.exitCode !== 0) return { why: lastErrLine(ran.stderr, `the program exited ${ran.exitCode}`) };
   return { line: String(ran.stdout ?? '').trim() || null };
 }

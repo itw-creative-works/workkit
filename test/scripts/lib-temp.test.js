@@ -1,12 +1,12 @@
-// Tests for workflow/lib/temp.js's leftTemps, on a scratch folder: which temps it lists
-// as a killed write's. That no other file spells the temp name is test/scripts/one-home.test.js's.
+// Tests for workflow/lib/temp.js's leftTemps and leftTempsIn, on a scratch folder: which temps of one
+// file, and of a whole folder, each lists as a killed write's. That no other file spells the temp name is test/scripts/one-home.test.js's.
 
 const path = require('path');
 const fs = require('fs');
 const assert = require('node:assert/strict');
 const { describe, test, mkTmp } = require('../lib/harness');
 const { finishedPid } = require('./workflow-standards/helpers');
-const { leftTemps } = require('../../workflow/lib/temp');
+const { leftTemps, leftTempsIn } = require('../../workflow/lib/temp');
 
 // A scratch folder holding each of `names`, made in the order given; answers the
 // path leftTemps is asked about, `<folder>/f`, and the folder.
@@ -36,5 +36,12 @@ describe('lib/temp: leftTemps', () => {
   test('the temps are listed in name order, whatever order they were made in', () => {
     const { file, dir } = folderWith(['f.tmp.4294967296', 'f.tmp.0', 'f.tmp.2147483648']);
     assert.deepStrictEqual(leftTemps(file), ['f.tmp.0', 'f.tmp.2147483648', 'f.tmp.4294967296'].map((name) => path.join(dir, name)));
+  });
+});
+
+describe('lib/temp: leftTempsIn', () => {
+  test('every file\'s temp whose process is gone is listed; a live writer\'s and every other name are not', () => {
+    const { dir } = folderWith(['f.tmp.0', 'g.json.tmp.0', `g.json.tmp.${process.pid}`, 'f', 'f.tmp.abc', '.tmp.0x']);
+    assert.deepStrictEqual(leftTempsIn(dir).sort(), ['f.tmp.0', 'g.json.tmp.0'].map((name) => path.join(dir, name)));
   });
 });

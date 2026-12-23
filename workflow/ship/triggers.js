@@ -5,7 +5,7 @@
 // Usage: const { listensTo, takesInput } = require('./triggers');
 
 const fs = require('fs');
-const { escapeRegex } = require('../lib/regex');
+const { escapeRegex } = require('../../hooks/mods/text.js');
 const { checksLeaves, splitLeaf, trim } = require('../lib/checks-leaves');
 
 /**

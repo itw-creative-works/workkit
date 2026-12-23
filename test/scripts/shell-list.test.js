@@ -80,6 +80,7 @@ const ALLOWED_STARTS = {
   cygpath: 'Git Bash\'s own path spelling',
   plutil: 'the macOS check of a launchd plist',
   launchctl: 'the macOS job scheduler',
+  security: 'the macOS keychain, which Node has no call for',
   schtasks: 'the Windows job scheduler',
   caffeinate: 'holds a Mac awake while a run lives',
   open: 'the macOS browser opener',

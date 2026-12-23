@@ -93,7 +93,7 @@ const mkCoreRepo = () => {
 };
 
 // The kit files `npm pack` copies beside the package, each workflow/lib/<stem>.js as <stem>.cjs.
-const PACKED = ['run', 'expand-workspaces', 'proc-state'];
+const PACKED = ['run', 'expand-workspaces', 'proc-state', 'owned-temp'];
 
 /**
  * The package as `npm pack` ships it, at `dest`. Its packed files come from the

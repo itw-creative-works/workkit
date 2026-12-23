@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Ship the flow, commit, push, release (the version, the GitHub release and the publish), deploy, every step through one `workkit ship` call that fires the repo's hooks where each step happens; the owner's "commit" and "push" are the same call at an earlier stage, and "release" is "ship". - Use when the OWNER commands a ship, a release, a commit or a push, by /workkit:ship or the word in their own message ("ship it", "ship this", "release it", "commit", "commit and push", "push"). A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word.
+description: Ship the flow, commit, push, release (the version, the GitHub release and the publish), deploy, every step through one `workkit ship` call that fires the repo's hooks where each step happens; the owner's "commit" and "push" are the same call at an earlier stage, and "release" is "ship". - Use when the OWNER commands a ship, a release, a commit, a push or a deploy, by /workkit:ship, the word in their own message ("ship it", "ship this", "release it", "commit", "commit and push", "push", "deploy it"), or a yes to your question that asks for one. A passing mention ("we can ship later") is not it; no agent starts a ship without the owner's word.
 allowed-tools: Bash(workkit ship), Bash(workkit ship --*), Bash(workkit ship commit), Bash(workkit ship commit *), Bash(workkit ship push), Bash(workkit ship push *), Bash(workkit ship merge), Bash(workkit ship merge *), Bash(workkit ship release), Bash(workkit ship release *), Bash(workkit ship publish), Bash(workkit ship publish *), Bash(workkit ship items), Bash(workkit ship items *), Bash(workkit ship plan), Bash(workkit ship plan *), Bash(workkit review *), Bash(workkit issue *)
 user-invocable: true
 ---
@@ -13,9 +13,10 @@ user-invocable: true
 - The flow the owner sees is commit, push, release, deploy: `merge` is the pull-request path's step between push and release, and release means the version and its publish.
   - At each prompt and stop in an opted-in repo, the `workflow:next` hook names the first stage still pending from the repo's real state, `Next: <stage> (<count>), then <later steps>, then <work>`.
     - The ship's steps come first, then the work: build the batch in hand, else plan a batch from the open issues no batch holds.
-    - Put that line to the owner as one decision at the end of the reply, its choices only the line's steps and waiting, never a step of your own (`docs/hooks.md` § `workflow:next`).
-  - "ship" (or "release") runs every step the repo has, through its last one: deploy, where the repo has one, still behind Step 5's question and Claude Code's prompt.
-- The stages, in order: `commit`, `push`, `merge`, `release`, `publish`, `deploy`. Each runs every stage before it, and bare `workkit ship` goes through `publish`.
+    - Put that line to the owner as one decision at the end of the reply, in the question shape (`skills/interview/SKILL.md` § How questions are asked), its choices only the line's steps and waiting, never a step of your own (`docs/hooks.md` § `workflow:next`).
+  - "ship" (or "release") runs every step the repo has, the deploy included (Step 5), with no question first.
+  - Each step runs only where the repo has it: no npm publish for a package npm does not take, no deploy without a deploy script. A step that already stands is skipped: the program commits only what is uncommitted, pushes only what origin lacks, and a rerun resumes past what it already did.
+- The stages, in order: `commit`, `push`, `merge`, `release`, `publish`, `deploy`. Each runs every stage before it, and bare `workkit ship` goes through the repo's last: `deploy` where it has a deploy script, else `publish`.
 
 | The owner's word | The call |
 |---|---|
@@ -23,35 +24,38 @@ user-invocable: true
 | "commit and push" | `workkit ship push` |
 | "push" | `workkit ship push` with no message: it skips the commit and pushes what is already committed |
 | "ship", "release", `/workkit:ship` | `workkit ship` |
-| a yes to deploy (Step 5) | `workkit ship deploy` |
+| "ship it, but don't deploy", "ship, no deploy", or his yes to "Ship it without the deploy?" | `workkit ship publish`: his ship covers no deploy, so a bare call is refused before any write, naming this one |
+| "deploy" | `workkit ship deploy` |
+| no word of his, only `agent:ok` on every item (§ The commit gates) | `workkit ship publish`: `agent:ok` never opens a deploy |
 
+- His yes, in any words, to a question of yours that asks for one of these is that word: "5.1 yes" to "Commit the 12 files?" is his "commit", and opens no push (`docs/hooks.md` § `safety:owner-pass`).
 - The manager's work shrinks with the stage:
-  - `commit` and `commit and push`: Steps 0 to 3 but the bump and the deploy question; Step 0c names the `Fixes` lines, a pass is never asked for, and an item still at `status:building` holds the root run.
+  - `commit` and `commit and push`: Steps 0 to 3 but the bump; Step 0c names the `Fixes` lines, a pass is never asked for, and an item still at `status:building` holds the root run.
   - `push`: the repo (Step 0) alone, and the call with no message. Uncommitted changes stay in the tree as they are.
   - `ship`: every step.
 - The program checks the owner's word before any write and refuses a stage it does not cover (§ The commit gates).
 
 ## Invocation args
 
-- Parse the invocation text BEFORE anything else. When args resolve every decision, ask NOTHING. Otherwise ask two questions only: which repo (Step 0) and a major bump (Step 1). The deploy confirmation (Step 5) is a gate, not a question, and only `deploy` in the args skips it, never Claude Code's own prompt at the call.
+- Parse the invocation text BEFORE anything else. When args resolve every decision, ask NOTHING. Otherwise ask two questions only: which repo (Step 0) and a major bump (Step 1). The deploy is never asked about: the ship runs it.
 - Bump: `patch` / `minor` / `major` uses that bump. An explicit version (`1.0.0`, `v1.0.0`) bumps to exactly it, a major included. `skip` / `no bump` skips the bump: the call has no `--version`. A bump given here is never asked about.
 - File scope: `all` / `everything` commits the whole tree, the DEFAULT (no `--add`). Explicit paths or globs (`src/` `docs/`) are one `--add` each. A description ("just the prompt changes") is the matching files, one `--add` each.
   - A pending `.github/workflows/workkit-checks.yml` rides the commit whatever the scope: the program adds it.
 - Opt out:
-  - `no deploy` / `skip deploy`: no deploy stage, no question.
-  - `no publish` / `skip publish`: the call stops at `release`, the only way to skip publish.
+  - `no deploy` / `skip deploy`: the call stops at `publish`, `workkit ship publish`, the only way to skip the deploy.
+  - `no publish` / `skip publish`: the call stops at `release`, the only way to skip publish, the deploy after it included.
   - `no prepare` skips prepare even if `scripts.prepare` exists.
   - `no release`: `--no-release`, so the release commit carries the `Release: none` trailer, CI's release job makes none, and the ship waits for none.
   - `no changelog` skips the CHANGELOG update.
-- Opt in: `deploy` skips Step 5's question only. `pr` ships a local session through a pull request: `--branch issue/<N>-slug` (no issue: `ship/<slug>`). `publish` changes nothing: ship means publish.
+- Opt in: `pr` ships a local session through a pull request: `--branch issue/<N>-slug` (no issue: `ship/<slug>`). `publish` and `deploy` change nothing: ship means both.
 
 | Invocation | Bump | Files | The call |
 |---|---|---|---|
 | `/ship` | picked from the diff (ask only if major) | all | `workkit ship --version <x.y.z> --close <N,M>` |
 | `/ship publish 1.0.0` | exactly 1.0.0 | all | `workkit ship --version 1.0.0` |
-| `/ship minor no deploy` | minor | all | `workkit ship --version <x.y.z>` |
+| `/ship minor no deploy` | minor | all | `workkit ship publish --version <x.y.z>` |
 | `/ship src/ docs/` | picked from the diff | only those paths | `workkit ship --version <x.y.z> --add src/ --add docs/` |
-| `/ship major deploy` | major | all | `workkit ship deploy --version <x.y.z>` |
+| `/ship major deploy` | major | all | `workkit ship --version <x.y.z>` |
 | `/ship skip` on a clean tree | none | none | `workkit ship --version <the tree's version>`, no message: the no-commit path (Step 0c) |
 | `ship all items in qa`, `ship 210 211` | picked from the diff | all | the sentence passes the named qa items first (Step 0c) |
 | `ship` with nothing at `status:complete` | none | none | the no-commit path (Step 0c) |
@@ -60,7 +64,8 @@ user-invocable: true
 ## Step 0: Resolve target project
 
 - Decide WHICH project ships BEFORE reading any config: a session often touches several repos (a framework AND a consumer). The user named one ("BEM", "optiic", a repo name, a path): target it.
-- Otherwise check the session: the primary and additional working directories, and repos you ran `git` in, edited, or `cd`'d into. Several repos with uncommitted changes or edits: ASK which one. Never guess: the wrong repo is hard to reverse. One repo, or a clear intent: proceed without asking.
+- Otherwise check the session: the primary and additional working directories, and repos you ran `git` in, edited, or `cd`'d into. One repo, or a clear intent: proceed without asking.
+  - Several repos with uncommitted changes or edits: ASK, in the question shape (`skills/interview/SKILL.md` § How questions are asked), for the one the session points at ("Ship `<repo>`?"), each other repo its own choice. Never guess: the wrong repo is hard to reverse.
 
 ## Step 0b: Read project config
 
@@ -78,7 +83,7 @@ user-invocable: true
 - The `status:complete` items are the call's `--close N,M` and the message's `Fixes` lines. Every other open item whose code rides the tree is `--keep N,M`, its `[Unreleased]` entry kept through the release move.
 - At a `ship`, nothing at `status:complete` after that, in a participating repo: nothing commits.
   - Say so, each waiting qa item in the cold-reader line.
-  - Skip Steps 1 to 3 and make the call with no message and `--version <the tree's version>`: it waits on CI's answer for the newest work commit, finds the release (or waits for it), reruns its `afterRelease` hooks, and publishes where npm lacks the version.
+  - Skip Steps 1 to 3 and make the call with no message and `--version <the tree's version>`: it waits on CI's answer for the newest work commit, finds the release (or waits for it), reruns its `afterRelease` hooks, publishes where npm lacks the version, and runs the deploy where the repo has one (Step 5).
   - With no message the program makes no commit, so uncommitted changes stay in the tree: say so, and the owner's "commit" commits them as code only.
 - At a `commit` or `commit and push` the run goes on to the commit whatever the qa or complete stage of its items.
   - Each `status:complete` item takes its `Fixes` line; every qa, unproved or still-open item rides as code only, listed in the reply in the cold-reader line.
@@ -93,7 +98,14 @@ user-invocable: true
 ## Step 1: Pick the bump type (ask ONLY for major)
 
 - No bump in the args: PICK it from the session's changes. **patch**: bug fixes, config changes, prompt tweaks, dependency bumps, internal refactors. **minor**: new features, endpoints, commands, capabilities.
-- **major** is never assumed. When the analysis says the change breaks consumers, ask in the question shape (`skills/interview/SKILL.md` § How questions are asked): `a.` **Major** (X.0.0), the recommended one, `b.` **Minor** (0.X.0), `c.` **Skip** (no bump). No other bump question is ever asked.
+- **major** is never assumed. When the analysis says the change breaks consumers, ask in the question shape (`skills/interview/SKILL.md` § How questions are asked). No other bump question is ever asked:
+  ```
+  - **1. the version bump**: <what breaks for whoever uses it>.
+    - **1.1 Make this version a major, `<X.0.0>`?** The number tells them to read the notes before updating.
+      - **a. Yes, a major** (Recommended). <Why it breaks them.>
+      - b. No, a minor, `<0.X.0>`.
+      - c. No bump.
+  ```
 
 ## Step 2: Prepare (if applicable)
 
@@ -113,7 +125,7 @@ user-invocable: true
      - Only an EMPTY diff (a release-only ship, or a `push`) skips it, in one line.
      - An unfixed finding (any ≥80; under 80, past a few lines) is said or filed per the fix-or-file rule (`docs/project-state.md` § How big is one issue), never dropped.
    - A filed finding under 80 goes on ONE issue per ship, `review notes from the <version-or-commit> ship`.
-     - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).
+     - Search open titles; add to one found; `safety:findings-guard` bounces the create while `findings.file` is off, unless a `file` grant from the owner's order, or his yes to a question that asks to file, covers it, one create per grant (`docs/hooks.md` § `safety:owner-pass`).
      - It is a checklist line each with score and file:line, at `status:backlog` + `priority:low` + `type:enhancement`, never `status:inbox`.
      - No repo or session file holds the notes.
    - `covered` means the diff is not empty and no path in it (modified, staged, untracked, deleted) changed after the last full-panel review the review marker records.
@@ -142,7 +154,7 @@ user-invocable: true
   EOF
   ```
 - Nothing else goes in the call: no pipe, no redirect, no trailing `; echo`, no variable prefix, no command substitution, since each is another part no rule covers. A `cd` into the folder the call is already in changes nothing.
-  - Its rule comes from the kit's one list, `COMMANDS` (`workflow/workkit/command-list.js`), which `workkit setup` keeps in the global settings: one allow rule, `Bash(workkit ship:*)`, covers every stage, `ship items` and `ship plan`, and `Bash(workkit ship deploy:*)` is an ask rule, which beats it.
+  - Its rule comes from the kit's one list, `COMMANDS` (`hooks/mods/commands.js`), which `workkit setup` keeps in the global settings: one allow rule, `Bash(workkit ship:*)`, covers every stage, the deploy included, `ship items` and `ship plan`.
   - A refused call is first checked for its shape and retried as one call of just the `cd`, the call and its here-doc. Only a refused call of that shape is reported, with the allow line `workkit doctor` names; the command is never handed to the owner to run.
 - Give it a long timeout: the root test, the CI waits and the release wait take minutes.
 - What runs, in order, each step only once the one before it passed:
@@ -152,7 +164,7 @@ user-invocable: true
   - on the default branch, CI's answer on the work commit; on any other branch, at `merge` and later, the pull request opened (or the open one found), its CI, and its merge as a merge commit, then the clone moved onto the merge;
   - the close of each `--close` issue right after the last landing on the default branch, and of their paired public issues;
   - at `release`, the wait for CI's release of each version it owes, oldest first, each followed by its `afterRelease` hooks;
-  - at `publish`, npm per package the plan names (`workkit ship plan` prints it alone); at `deploy`, the `deploy` script, else `release`;
+  - at `publish`, npm per package the plan names (`workkit ship plan` prints it alone); at `deploy`, the repo's deploy script (`docs/project-state.md` § Labels, the nod's deploy bullet);
   - once a run at `release` or later ends with exit 0, `afterShip` passed, the end of the ship's grant.
 - A branch push that stops before `merge` waits for no CI and closes nothing.
 - The body runs detached: the call streams its log, `.workkit/logs/ship.log` (or the folder `logs.dir` names), whose last line is `ship: exit <code>`.
@@ -161,12 +173,16 @@ user-invocable: true
 - Its exit codes: 0 done, 1 a stop, 2 a call it does not take, 4 a ship that did not finish (its log named, no `ship: exit` line in it): read the log for where it died, then rerun to resume, 5 a ship already running here (its pid and log named): wait for that one's exit line, never start a second.
 - A rerun with the same inputs resumes where the last one stopped (`ship: resuming at <step>`), retrying only a failed hook; what already stands is never redone.
 
-## Step 5: Deploy (if applicable)
+## Step 5: Deploy (where the repo has one)
 
-- A root `package.json` with neither `scripts.deploy` nor `scripts.release`: no question, no deploy stage.
-- **MANDATORY: ask before deploying**, since deploy sends code to PRODUCTION. Ask "Deploy to production?" and wait for an explicit "yes", unless `deploy` is literally in the `/workkit:ship deploy` args. Earlier conversation, context, or "ship it" never count. Ask it before the call, so the yes makes the call `workkit ship deploy`.
-- Claude Code then asks at the call itself: the kit's ask rule beats every allow rule, in auto mode and under `agent:ok` alike.
-  - With no one to answer that prompt, or with the prompt declined, the deploy does not run: say plainly that it did not run and tell the owner, never work around it.
+- The deploy is the root `package.json`'s `scripts.deploy`, else its `scripts.release`. With neither the repo has no deploy stage, and the call ends at publish.
+- With one, the call runs it last, with no question first: the owner's "ship", his own "deploy", or his yes to a question that asks for either is the permission, and nothing asks him again at the call.
+  - The deploy run's own commits and pushes go through on that word. A failed deploy reruns on the same word: "ship" stays held until the ship ends, and a "deploy" the run took is given back.
+  - A "deploy" after the ship ended runs `workkit ship deploy` alone, as long as nothing is left to commit, push, release or publish.
+  - The kit checks the repo's own `npm run <deploy script>` the same way, so a deploy run by hand needs the same word.
+- `agent:ok` never opens a deploy, since only the owner's own word does: a ship on `agent:ok` alone is `workkit ship publish`, and a bare call is refused before any write, naming that one.
+- A deploy he said no to is left alone: run `workkit ship publish`, as the refusal says, and never ask him for it again in that ship.
+- With no word of his about it the preflight refuses the deploy before any write, naming `deploy`: ask him in chat, in the question shape ("Deploy to production?"), never work around it.
 
 ## A stop
 
@@ -175,7 +191,8 @@ user-invocable: true
   - `ship: <what> stands; an after<Stage> hook failed`: the write stands, and the rerun retries the hook alone.
   - `ship: v<x.y.z> was released; an afterRelease hook failed`: the release stands.
   - Each failed hook first prints `hooks: <event> <command> exited <code>` after its output.
-  - `ship: the owner's word does not cover <stage>: say <word>`: nothing was written; ask the owner for that word.
+  - `ship: the owner's word does not cover <stage>: ask him in chat to <word>.`, then the line saying what opens it (his yes, or the word in his own message): nothing was written. Ask him in the question shape, opening with that word ("Push the 2 commits?"), then rerun on his yes.
+    - For the deploy the word is `deploy` (or `ship`): ask him whether to deploy, but where the line says to run `workkit ship publish`, run that instead (Step 5).
   - A git hook's bounce (the commit gate, the ship guard) fails the commit or the push: fix it, never skip it with `--no-verify` or `-c core.hooksPath=`.
 - CI red: the `ci-watch:` lines name the workflow, the failing job and the run URL with its log tail. RED goes at the TOP of the reply.
   - Say plainly the default branch is red and what needs fixing; never call the ship clean. The fix ships forward as the next version, on the owner's word.
@@ -198,9 +215,10 @@ user-invocable: true
 
 ## The owner's word is the invocation, and it authorizes that ship alone
 
-- Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "commit" or "push" runs it the same way, at that stage.
-- It never runs unattended, and no agent starts a ship without the owner's word. The agent asks for that word only in the next-step decision (`docs/hooks.md` § `workflow:next`).
-- A built, verified item parks at `status:qa` with its check comment (`workkit:feature`) until the owner's check passes it to `status:complete`. The one exception: an `agent:ok` issue, the owner's word given in advance, per issue, which covers its whole ship.
+- Nothing ships without the owner's word, and the word IS the permission (spec § Labels). "ship" said as a command runs this skill exactly like `/workkit:ship`, with no follow-up prompt and no re-asking. It authorizes THIS run; the next ship needs the next word. The owner's "commit", "push" or "deploy" runs it the same way, at that stage.
+- His yes to a question that asks for a ship, a commit, a push or a deploy is that word, whatever words it comes in, for what the question asked and nothing more. A yes to "Ship it?" is the whole ship, release, publish and deploy included, with no second prompt.
+- It never runs unattended, and no agent starts a ship without the owner's word. The agent asks for it in the next-step decision (`docs/hooks.md` § `workflow:next`), or when a stage was refused for lack of it (§ A stop).
+- A built, verified item parks at `status:qa` with its check comment (`workkit:feature`) until the owner's check passes it to `status:complete`. The one exception: an `agent:ok` issue, the owner's word given in advance, per issue, which covers its ship through the publish.
 
 ## The reply is the outcome, not the working
 
@@ -219,9 +237,10 @@ user-invocable: true
 - `safety:commit-language` bounces kill/destroy/dead wording (use terminate/remove/stale). It bounces a subject that is not Conventional Commits (`<type>(<scope>)?: <subject>`, type feat/fix/docs/chore/refactor/test, lowercase first word, ≤72 characters), and a semver version in any subject but `chore(release): <x.y.z>`.
 - `safety:commit-attribution` bounces a Claude author or committer identity, then a Claude co-author line or the Claude Code footer in the message, in a repo whose `commit.attribution` is false. Set git's `user.name` and `user.email` to the person (an amend: `git commit --amend --reset-author`), or remove the line, and commit again.
 - The program's preflight runs the message checks of all three before the root test, so a refused message stops the ship before any write.
-- `safety:ship-guard` refuses every `git commit` and `git push` that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`) opens the grant; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
-  - The program checks each stage first: `commit` needs the owner's `commit` or `ship`, `push` needs `push` or `ship`, every later stage `ship`.
-  - An `agent:ok` ship is covered when every issue the message's `Fixes` lines name carries `agent:ok`: its work commit opens the `ship` grant, and every later stage runs under it, a rerun included.
+- `safety:ship-guard` refuses every `git commit`, `git push` and deploy run that no grant in the session's ship pass covers. The owner's "ship" (or `/workkit:ship`), or his yes to a question that asks for it, opens the grant; what each grant covers and what uses it up is `docs/hooks.md` § `safety:owner-pass`.
+  - The program checks each stage first, by the same rule the guard reads: `commit` needs the owner's `commit` or `ship`, `push` needs `push` or `ship`, `deploy` needs `deploy` or `ship`, every other stage `ship`.
+  - A commit or push that did not land reruns on the same word until his next message, `workkit ship commit` as `git commit`.
+  - An `agent:ok` ship is covered when every issue the message's `Fixes` lines name carries `agent:ok`: its work commit opens an `agent:ok` grant for that repo, and every later stage but the deploy runs under it, a rerun included. The call is `workkit ship publish`.
   - The grant ends once a ship run reaching `release` or later ends with exit 0, its `afterShip` hooks passed: a later commit or push there needs the owner's word again. A run that stops anywhere keeps it, so its rerun goes on under the same word.
 - The ship's one run is a root `npm test` on the final tree, or `workkit prove` when the folder holds work the commit leaves out; the program runs it, and the gate checks its record (`docs/project-state.md` § The proof).
   - The full-suite hold refuses the run while an issue is at `status:building`: park it first, or move work that waits on the owner to `status:blocked`, its true label (`docs/project-state.md` § The proof).

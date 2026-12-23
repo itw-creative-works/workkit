@@ -28,7 +28,7 @@ const {
 
 const USAGE = 'usage: workkit watch [--end] [suite|run|<pid>]';
 const REQUEST_LINE = 'detach: the run was ended on request (exit 143)';
-const TWO_LIVE = 'watch: two runs are live; name one: workkit watch --end suite, or workkit watch --end run';
+const TWO_LIVE = 'watch: two runs are live; name one: workkit watch --end suite or workkit watch --end run';
 const NO_RUN = /^watch: no run is live in (.+)$/m;
 const ESC = '\u001b';
 

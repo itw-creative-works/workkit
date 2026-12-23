@@ -2,8 +2,9 @@
 // hold on the pull request a merge opens (workRefusal; none when the branch has one open), commit-msg's message rulings, the proof the commit takes
 // (the index equal to the disk, else `workkit prove`), the release commit's dry run and commit-msg's rulings on its
 // message (release-taken among them), the caller check, and the owner's word for each stage still to write
-// (stageCovered: the session's ship pass, or `agent:ok` on every issue the message's `Fixes` lines name, the read
-// safety:ship-guard makes). The rulings and the word run only where git's hooks judge (judged, githooks/judge.js).
+// (stageCovered: the session's ship pass through the guard's coveringWord, or `agent:ok` on every issue the message's
+// `Fixes` lines name, allAgentOk). The rulings and the word run only where git's hooks judge (judged, githooks/judge.js),
+// but the deploy's word, which holds wherever the deploy check rules (deployJudges, docs/hooks.md § Where every hook stands down).
 // Usage: const { preflight } = require('./preflight');
 
 const path = require('path');
@@ -12,7 +13,9 @@ const { releaseMessage } = require('./release-commits');
 const { callerLine } = require('./releases');
 const { scopeWhole, scopeFiles } = require('./commit');
 const { prOf } = require('./merge');
-const { COVERED_BY } = require('./stages');
+const { publishOwed } = require('./publish');
+const { AGENT_OK, COVERED_BY, GIT_ACTS } = require('../../hooks/mods/stages.js');
+const { deployJudges } = require('../../hooks/mods/gate.js');
 const { judged, messageRulings } = require('../githooks/judge');
 const { today } = require('../lib/day');
 const { workRefusal } = require('../lib/work-gate');
@@ -20,36 +23,45 @@ const { ioIn } = require('../lib/io');
 const { writeErr } = require('../lib/say');
 const { ghIssues, issueReadFailed } = require('../public/lib');
 const { bashFacts } = require('../../hooks/mods/facts.js');
-const { heldPass } = require('../../hooks/mods/markers.js');
-const { linesOf, shipCovers } = require('../../hooks/mods/owner-pass.js');
-const { hasLabel } = require('../../hooks/mods/proof.js');
+const { heldPass, sessionPassPath } = require('../../hooks/mods/markers.js');
+const {
+  DEPLOY_AT_TERMINAL, coveringWord, hasUsed, opensLine,
+} = require('../../hooks/mods/owner-pass.js');
+const { agentOkUnread, allAgentOk } = require('../../hooks/mods/proof.js');
 const { commitFacts } = require('../../hooks/mods/commit-gate.js');
 const { closedIssues } = require('../../hooks/mods/commit-gate/checks.js');
 
 /**
- * Whether the owner's word covers a stage: the pass's words for the repo (null
- * for no pass, which safety:ship-guard lets through), or an `agent:ok` on every
- * issue the message's `Fixes` lines name, at least one.
+ * Whether the owner's word covers a stage: the word of the pass that covers it in the repo (coveringWord, the guard's
+ * reader); else, for an act git's hooks judge (GIT_ACTS), the repo's `used` record of it (hasUsed), so an act that did not
+ * land reruns on the same grant and the guard decides the retry; else `agent:ok` on every `Fixes` issue (allAgentOk) for a
+ * stage COVERED_BY gives `agent:ok`, every one but the deploy. No pass covers every stage but the deploy, as
+ * safety:ship-guard lets a commit or push of a session with none through and refuses its deploy (deployVerdict).
  * @param {string} stage - one of STAGES
- * @param {string[]|null} held - the words the session's ship pass holds for this repo (passWords), null for no pass
+ * @param {string|null} held - the session's ship pass's text, null for no pass or no session id
+ * @param {string} root - the repo root
  * @param {Array<object|null>} issues - each `Fixes` issue as read (its `labels`), null for one gh could not read
  * @returns {boolean}
  */
-const stageCovered = (stage, held, issues) => held === null
-  || COVERED_BY[stage].some((word) => held.includes(word))
-  || (issues.length > 0 && issues.every((issue) => issue !== null && hasLabel(issue, 'agent:ok')));
+const stageCovered = (stage, held, root, issues) => (held === null && stage !== 'deploy')
+  || coveringWord(held, stage, root) !== null
+  || (GIT_ACTS.includes(stage) && hasUsed(held, stage, root))
+  || (COVERED_BY[stage].includes(AGENT_OK) && allAgentOk(issues));
 
 /**
- * The words a ship pass holds for the repo at <root>: `ship` while it covers
- * that repo (shipCovers), and each `commit` and `push` line.
- * @param {string|null} text - the pass's text, null for no pass or no session id
- * @param {string} root - the repo root
- * @returns {string[]|null}
+ * The refusal of a stage no word covers: the word the agent asks the owner for, the stage's own where it has one, and what
+ * opens it. A deploy alone left out, by his no to it or under `agent:ok`, names the call that ends before it, never an ask;
+ * so does one in a session with no id, where the rest runs unjudged and his word in chat opens none (DEPLOY_AT_TERMINAL).
+ * @param {string} stage - one of STAGES
+ * @param {{isRest: boolean, isSession: boolean}} facts - whether his word covers the stages before the deploy, and whether
+ *   the session has an id; only a deploy is ever refused without one
+ * @returns {string}
  */
-const passWords = (text, root) => {
-  if (text === null) return null;
-  const words = linesOf(text).filter((line) => line === 'commit' || line === 'push');
-  return shipCovers(text, root) ? ['ship', ...words] : words;
+const uncovered = (stage, { isRest, isSession }) => {
+  const word = COVERED_BY[stage].includes(stage) ? stage : 'ship';
+  const isAlone = stage === 'deploy' && (isRest || !isSession);
+  const fix = isAlone ? 'run `workkit ship publish`, which runs every stage before it' : `ask him in chat to ${word}`;
+  return `the owner's word does not cover ${stage}: ${fix}. ${isSession ? opensLine(word) : DEPLOY_AT_TERMINAL}`;
 };
 
 /**
@@ -94,7 +106,7 @@ const fixesIssues = async (root, message, say) => {
   if (fixes.length === 0) return [];
   return (await ghIssues(fixes, 'labels', root)).map(({ number, error, labels }) => {
     if (error === undefined) return { labels };
-    say(`could not read issue #${number} (${issueReadFailed(error)}), so its agent:ok label could not be checked`);
+    say(agentOkUnread(number, issueReadFailed(error)));
     return null;
   });
 };
@@ -142,17 +154,25 @@ const preflight = async (root, inputs, plan, say) => {
     say(caller);
     return 1;
   }
-  if (!judges || plan.words.length === 0) return 0;
-  const held = passWords(await heldPass('ship', g), root);
+  // The deploy's word is asked wherever the deploy check rules (docs/hooks.md § Where every hook stands down).
+  const words = plan.words.filter((stage) => (stage === 'deploy' ? judged(root, deployJudges) : judges));
+  if (words.length === 0) return 0;
+  const held = await heldPass('ship', g);
   let issues = null;
-  for (const stage of plan.words) {
-    if (stageCovered(stage, held, [])) continue;
-    issues ??= await fixesIssues(root, inputs.message, say);
-    if (stageCovered(stage, held, issues)) continue;
-    say(`the owner's word does not cover ${stage}: say ${COVERED_BY[stage][0]}`);
+  for (const stage of words) {
+    if (stageCovered(stage, held, root, [])) continue;
+    // Only a stage `agent:ok` covers reads the issues.
+    if (COVERED_BY[stage].includes(AGENT_OK)) issues ??= await fixesIssues(root, inputs.message, say);
+    if (stageCovered(stage, held, root, issues ?? [])) continue;
+    // A finished ship's publish writes nothing again, so a later deploy needs no word for it.
+    if (stage === 'publish' && !publishOwed(root, say)) continue;
+    say(uncovered(stage, {
+      isRest: held !== null && stageCovered('publish', held, root, issues ?? []),
+      isSession: sessionPassPath('ship', g.env) !== null,
+    }));
     return 1;
   }
   return 0;
 };
 
-module.exports = { preflight };
+module.exports = { preflight, stageCovered };

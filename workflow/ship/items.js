@@ -6,6 +6,7 @@
 
 const { PublicError, runGh, ghJson } = require('../public/lib');
 const { sayAs } = require('../lib/say');
+const { stageListArgv } = require('../../hooks/mods/gh.js');
 const { PROOF_RE } = require('../../hooks/mods/proof.js');
 
 const USAGE = 'usage: workkit ship items [--repo owner/name]';
@@ -18,18 +19,18 @@ const say = sayAs('ship-items');
 class ItemsError extends Error {}
 
 /**
- * The --repo arguments gh gets, the last --repo winning, or a usage line.
+ * The repo gh lists, the last --repo winning ('' for gh's own pick), or a usage line.
  * @param {string[]} argv the verb's arguments
- * @returns {{repoArgs: string[]}|{usage: string}}
+ * @returns {{repo: string}|{usage: string}}
  */
 const parseArgs = (argv) => {
-  let repoArgs = [];
+  let repo = '';
   for (let i = 0; i < argv.length; i += 2) {
     if (argv[i] !== '--repo') return { usage: `unknown argument: ${argv[i]}` };
     if (!argv[i + 1]) return { usage: '--repo needs a value' };
-    repoArgs = ['--repo', argv[i + 1]];
+    repo = argv[i + 1];
   }
-  return { repoArgs };
+  return { repo };
 };
 
 /**
@@ -40,13 +41,13 @@ const parseArgs = (argv) => {
 const proved = (issue) => issue.comments.some((comment) => PROOF_RE.test(comment.body));
 
 /**
- * One stage's lines, by issue number.
+ * One stage's lines, by issue number, from the one list of the open issues at a stage (stageListArgv).
  * @param {string} stage `qa` or `complete`
- * @param {string[]} repoArgs the --repo arguments, empty for gh's own pick
+ * @param {string} repo the repo gh lists, '' for gh's own pick
  * @returns {string[]}
  * @throws {ItemsError} when gh fails or answers no readable list
  */
-const stageLines = (stage, repoArgs) => {
+const stageLines = (stage, repo) => {
   let answer = null;
   const gh = (args, opts) => {
     answer = runGh(args, opts);
@@ -54,8 +55,7 @@ const stageLines = (stage, repoArgs) => {
   };
   let issues;
   try {
-    issues = ghJson(gh, ['issue', 'list', '--state', 'open', '--label', `status:${stage}`,
-      '--json', 'number,title,comments', '--limit', '1000', ...repoArgs], process.cwd());
+    issues = ghJson(gh, stageListArgv(`status:${stage}`, { repo, fields: 'number,title,comments' }).slice(1), process.cwd());
   } catch (err) {
     if (!(err instanceof PublicError)) throw err;
     if (!answer.ok) {
@@ -84,7 +84,7 @@ const main = (argv) => {
   }
   let lines;
   try {
-    lines = [...stageLines('qa', args.repoArgs), ...stageLines('complete', args.repoArgs)];
+    lines = [...stageLines('qa', args.repo), ...stageLines('complete', args.repo)];
   } catch (err) {
     if (!(err instanceof ItemsError)) throw err;
     say(err.message);

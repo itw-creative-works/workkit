@@ -89,7 +89,7 @@ describe('changelog-job rewrite: the default branch the caller and branch protec
     const { code, out, err, asked } = rewriteAt({ answer: 'develop' });
     assert.strictEqual(code, 0, `exit 0, stderr: ${err}`);
     assert.strictEqual(out, filled('develop'), 'the template on GitHub\'s default branch');
-    assert.deepStrictEqual(asked, [['api', 'repos/{owner}/{repo}', '--jq', '.full_name, .default_branch']], 'one REST read of the repo');
+    assert.deepStrictEqual(asked.map((argv) => argv.slice(0, 2)), [['api', 'repos/{owner}/{repo}']], 'one REST read of the repo');
   });
 
   test('no answer from GitHub (gh failing, empty, or absent): origin/HEAD\'s branch', () => {

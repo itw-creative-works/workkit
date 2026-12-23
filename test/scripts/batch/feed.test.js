@@ -1,7 +1,7 @@
 // Tests for workflow/batch/feed.js, the program the workflow:batch hook runs with
 // one JSON request: `events` moves the session's own plan, the request's folder's, and never another
-// repo's, places a claim the plan does not list only for the request's own session, and after a park
-// or a claim of a listed issue brings the plan up to GitHub; `start` does the same, alone, each line it says one
+// repo's, places a claim the plan does not list only for the request's own session, in the first building batch
+// under batch.maxSize, else in a batch of its own, and after a park or a claim of a listed issue brings the plan up to GitHub; `start` does the same, alone, each line it says one
 // note of its answer. Every write, the verbs' too, is under one plan lock, and no GitHub read happens
 // inside it. Each case runs the program whole against the fake GitHub in ./helpers.js, which
 // keeps one file per call.
@@ -137,10 +137,10 @@ describe('batch feed: events', () => {
     });
   });
 
-  test('complete a, building b, waiting c shown, c taken out by a leave, then a claim the plan does not list at its place: edit 3, move 3 2 and add --batch 3 each exit 1 saying batch 3 is no longer in the plan, the file as it was; after another show, edit 3 renames the claim\'s batch', () => {
+  test('complete a and b, waiting c shown, c taken out by a leave, then a claim the plan does not list at its place: edit 3, move 3 2 and add --batch 3 each exit 1 saying batch 3 is no longer in the plan, the file as it was; after another show, edit 3 renames the claim\'s batch', () => {
     const world = shownWorld({
-      issues: { [APP]: [ghIssue(1, ['status:qa']), ghIssue(2, ['status:building']), ghIssue(3, ['status:specced']), ghIssue(9, ['status:specced']), ghIssue(20, ['status:building'])] },
-      plans: { app: { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'building', issue(2)), batchOf('c', 'waiting', issue(3))] } },
+      issues: { [APP]: [ghIssue(1, ['status:qa']), ghIssue(2, ['status:qa']), ghIssue(3, ['status:specced']), ghIssue(9, ['status:specced']), ghIssue(20, ['status:building'])] },
+      plans: { app: { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'complete', issue(2)), batchOf('c', 'waiting', issue(3))] } },
     });
     const ran = (what, res) => assert.strictEqual(res.code, 0, `${what} exits 0 (${said(res)})`);
     const RENAME = ['edit', '3', '--name', 'the', 'renamed', 'batch'];
@@ -155,7 +155,7 @@ describe('batch feed: events', () => {
     }
     world.show();
     ran('edit 3', world.run(RENAME));
-    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'building', issue(2)), batchOf('the renamed batch', 'building', issue(20))] });
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('a', 'complete', issue(1)), batchOf('b', 'complete', issue(2)), batchOf('the renamed batch', 'building', issue(20))] });
   });
 
   test('a claim the plan does not list, by another session or by none: the plan does not gain it', () => {
@@ -190,6 +190,66 @@ describe('batch feed: events', () => {
   });
 });
 
+describe('batch feed: events, a claim the plan does not list while a batch builds', () => {
+  test('case 5: building one and two, waiting three: app#20 joins one, which keeps its name and description, the others as they were, with no GitHub read', () => {
+    const one = { ...batchOf('the batch in hand', 'building', issue(11)), description: 'the work the owner gave his go' };
+    const behind = [batchOf('two', 'building', issue(12)), batchOf('three', 'waiting', issue(13))];
+    const world = mkBatchWorld({ plans: { app: { batches: [one, ...behind] } } });
+    const res = world.feed(eventsOf(world, [event(20, 'claim')]));
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [{ ...one, issues: [issue(11), issue(20)] }, ...behind] });
+    assert.deepStrictEqual(world.gh.calls(), [], 'no gh call');
+  });
+
+  test('case 6: the repo\'s batch.maxSize 2, building one full and building two of one issue, claims of app#20 and app#21 in one run: app#20 fills two, and app#21 has a batch of its own behind them', () => {
+    const one = batchOf('one', 'building', issue(11), issue(12));
+    const world = mkBatchWorld({
+      plans: { app: { batches: [one, batchOf('two', 'building', issue(13))] } },
+      settings: { batch: { maxSize: 2 } },
+    });
+    const res = world.feed(eventsOf(world, [event(20, 'claim'), event(21, 'claim')]));
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [one, batchOf('two', 'building', issue(13), issue(20)), batchOf('app#21', 'building', issue(21))] });
+  });
+});
+
+describe('batch feed: a batch cap that is not a whole number above 0', () => {
+  const NO_CAP = 'batch: batch.maxSize must be a whole number above 0 (got "x")';
+
+  test('batch.maxBatches "x": a claim the plan does not list joins the building batch', () => {
+    const world = mkBatchWorld({ plans: { app: { batches: [batchOf('one', 'building', issue(11))] } }, settings: { batch: { maxBatches: 'x' } } });
+    const res = world.feed(eventsOf(world, [event(20, 'claim')]));
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'building', issue(11), issue(20))] });
+  });
+
+  test('batch.maxSize "x" and no claim to place, app#13 carrying agent:ok in a building batch already: a park completes its batch, and a show exits 0', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:building', 'agent:ok'])] },
+      plans: { app: { batches: [batchOf('one', 'building', issue(12)), batchOf('two', 'building', issue(13))] } },
+      settings: { batch: { maxSize: 'x' } },
+    });
+    const res = world.feed(eventsOf(world, [event(12, 'park')]));
+    assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
+    assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('one', 'complete', issue(12)), batchOf('two', 'building', issue(13))] });
+    world.show();
+  });
+
+  test('batch.maxSize "x" and a claim to place, an unlisted issue\'s in the program and an agent:ok one\'s in a show: each exits 1 saying the key\'s line alone, the plan file as it was', () => {
+    const world = mkBatchWorld({
+      issues: { [APP]: [ghIssue(12, ['status:building', 'agent:ok']), ghIssue(13, ['status:specced'])] },
+      plans: { app: { batches: [batchOf('one', 'waiting', issue(12), issue(13))] } },
+      settings: { batch: { maxSize: 'x' } },
+    });
+    const before = world.planText('app');
+    for (const [what, res] of [['the program', world.feed(eventsOf(world, [event(20, 'claim')]))], ['show', world.run(['show'])]]) {
+      assert.strictEqual(res.code, 1, `${what}: exit 1 (${said(res)})`);
+      assert.strictEqual(res.err.trim(), NO_CAP, what);
+      assert.strictEqual(world.planText('app'), before, `${what}: the plan file as it was`);
+    }
+  });
+});
+
 describe('batch feed: events, a park of a listed issue', () => {
   test('a park of the last issue of a building batch not yet at qa: GitHub is asked, and the batch is complete', () => {
     const world = mkBatchWorld({
@@ -217,10 +277,12 @@ describe('batch feed: events, a park of a listed issue', () => {
   });
 
   test('the park\'s reads are made with no lock held: an events run started while they wait ends before any answers, and the plan holds both changes', async (t) => {
+    // Batch one is full, so the claim's change is a batch of its own beside the park's.
     const world = mkBatchWorld({
       viewWaitMs: 2000,
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
+      settings: { batch: { maxSize: 2 } },
     });
     const parked = endedRun(world.startFeed(eventsOf(world, [event(13, 'park')])));
     await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the park asked GitHub'), { timeout: SPAWN_TIMEOUT });
@@ -271,6 +333,24 @@ describe('batch feed: events, a claim of an issue a plan lists', () => {
     const res = world.feed(eventsOf(world, [event(12, 'claim')]));
     assert.strictEqual(res.code, 0, `the program exits 0 (${said(res)})`);
     assert.deepStrictEqual(world.plan('app'), { batches: [batchOf('app#12', 'building', issue(12)), batchOf('one', 'waiting', issue(13))] });
+  });
+
+  test('case 7: building one, and a claim of app#12, carrying agent:ok, in waiting batch two beside app#13: app#12 moves to one, and two still waits with app#13; with one at the repo\'s batch.maxSize, app#12 has a batch of its own', () => {
+    const one = batchOf('one', 'building', issue(11));
+    const waits = batchOf('two', 'waiting', issue(13));
+    for (const [what, settings, batches] of [
+      ['one under the cap', null, [{ ...one, issues: [issue(11), issue(12)] }, waits]],
+      ['one at the cap', { batch: { maxSize: 1 } }, [one, batchOf('app#12', 'building', issue(12)), waits]],
+    ]) {
+      const world = mkBatchWorld({
+        issues: { [APP]: [ghIssue(11, ['status:building']), ghIssue(12, ['status:building', 'agent:ok']), ghIssue(13, ['status:specced'])] },
+        plans: { app: { batches: [one, { ...waits, issues: [issue(12), issue(13)] }] } },
+        settings,
+      });
+      const res = world.feed(eventsOf(world, [event(12, 'claim')]));
+      assert.strictEqual(res.code, 0, `${what}: the program exits 0 (${said(res)})`);
+      assert.deepStrictEqual(world.plan('app'), { batches }, what);
+    }
   });
 });
 
@@ -423,25 +503,28 @@ describe('batch feed: the one plan lock', () => {
   const byNumber = (batches) => [...batches].sort((a, b) => a.issues[0].number - b.issues[0].number);
   const claimed = (n) => batchOf(`app#${n}`, 'building', issue(n));
 
-  test('fifty events runs at once, each a claim of a different unlisted issue by the session: the plan holds all fifty, a batch each', async () => {
-    const world = mkBatchWorld();
+  test('fifty events runs at once, each a claim of a different unlisted issue by the session: the first to land makes a batch, named by its issue, and the plan holds all fifty in it', async () => {
+    const world = mkBatchWorld({ settings: { batch: { maxSize: NUMBERS.length } } });
     const answers = await Promise.all(NUMBERS.map((n) => endedRun(claimRun(world, n))));
     answers.forEach((res, i) => assert.strictEqual(res.code, 0, `run ${i + 1} exits 0 (${said(res)})`));
-    assert.deepStrictEqual(byNumber(world.plan('app').batches), NUMBERS.map(claimed));
+    const { batches } = world.plan('app');
+    assert.deepStrictEqual(batches.map((b) => [b.name, b.status]), [[`app#${batches[0].issues[0].number}`, 'building']]);
+    assert.deepStrictEqual(batches[0].issues.map((i) => i.number).sort((a, b) => a - b), NUMBERS);
   });
 
   test('a plan shown, then an add, a go and an edit raced by fifty events runs at once: every run exits 0 and its change is in the plan, the file is in order, each id is there once and the lock folder is gone', async () => {
     const NAMED = batchOf('the batch in hand', 'building', issue(200));
     const WAITS = batchOf('the waiting batch here', 'waiting', issue(300));
-    // The claims can land before the add reads the plan, so the cap must hold them all and the three batches beside them.
+    // A batch of one issue is full, so each claim makes a batch of its own. The claims can land before the add reads
+    // the plan, so the cap must hold them all and the three batches beside them.
     const world = shownWorld({
       issues: { [APP]: [...NUMBERS.map((n) => ghIssue(n, ['status:building'])), ghIssue(100, ['status:specced']), ghIssue(200, ['status:building']), ghIssue(300, ['status:specced'])] },
       plans: { app: { batches: [NAMED, WAITS] } },
-      settings: { batch: { maxBatches: NUMBERS.length + 3 } },
+      settings: { batch: { maxSize: 1, maxBatches: NUMBERS.length + 3 } },
     });
     const claims = NUMBERS.map((n) => claimRun(world, n));
     const verbs = [
-      ['add', '100', ...naming('the added batch here', 'its one issue joins the plan beside claims')],
+      ['add', '100', '--new', ...naming('the added batch here', 'its one issue joins the plan beside claims')],
       ['go', '2'],
       ['edit', '1', '--name', 'the', 'renamed', 'batch'],
     ].map((args) => world.startRun(args));
@@ -473,7 +556,7 @@ describe('batch feed: the one plan lock', () => {
     t.after(() => lock.release());
     const [fed, added] = await Promise.all([
       endedRun(world.startFeed(eventsOf(world, [event(20, 'claim')]))),
-      endedRun(world.startRun(['add', '13'])),
+      endedRun(world.startRun(['add', '13', '--new'])),
     ]);
     for (const [what, res] of [['the program', fed], ['add', added]]) {
       assert.notStrictEqual(res.code, 0, `${what} exits non-zero (${said(res)})`);
@@ -488,10 +571,12 @@ describe('batch feed: the one plan lock', () => {
 
 describe('batch feed: no GitHub read inside the lock', () => {
   test('a start waiting on a slow gh: an events run started meanwhile ends before the slow read answers, and the plan holds both changes', async (t) => {
+    // Batch one is full, so the claim's change is a batch of its own beside the catch-up's.
     const world = mkBatchWorld({
       viewWaitMs: 2000,
       issues: { [APP]: [ghIssue(12, ['status:qa']), ghIssue(13, ['status:qa'])] },
       plans: { app: { batches: [batchOf('one', 'building', issue(12), issue(13))] } },
+      settings: { batch: { maxSize: 2 } },
     });
     const catchUp = endedRun(world.startFeed({ op: 'start', folder: world.folderOf('app'), session: SESSION }));
     await t.waitFor(() => assert.ok(world.gh.asked() > 0, 'the catch-up asked GitHub'), { timeout: SPAWN_TIMEOUT });

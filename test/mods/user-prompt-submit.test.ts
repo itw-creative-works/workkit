@@ -6,6 +6,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import { mkWorld, hooksLog, contextOf, passRequests, kitLogs, row, HOME, REPO, SID, MODELS, OPTED_IN, OPTED_OUT, UNANSWERED, stopNotesKey } from '../lib/mod-world.ts'
 import { heldFolder } from '../lib/mod-batch.ts'
+import { PASS_FILES } from '../lib/mod-passes.ts'
 
 const prompt = ($: any, text: string | undefined, extra: any = {}) => $.classic.UserPromptSubmit({
   ...(text === undefined ? {} : { prompt: text }), session_id: SID, cwd: REPO, ...extra,
@@ -19,19 +20,18 @@ const noticed = (r: any) => contextOf(r).includes('/reload-plugins')
 const feature = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Issue work detected'))
 const passed = (r: any) => (r.additionalContext || []).filter((c: string) => c.includes('Owner pass detected'))
 
-// Each pass file of SID `sess-1`, every character not a letter or digit turned into `_`.
-const MARKERS = `${HOME}/.workkit/markers`
-const SHIP = `${MARKERS}/claude-ship-pass/sess_1`
-const FINDINGS = `${MARKERS}/claude-findings-pass/sess_1`
-const REPOS = `${MARKERS}/claude-repos-pass/sess_1`
-const ASK = 'ask me/there file the ruling as an issue'
+const { ship: SHIP, findings: FINDINGS, repos: REPOS } = PASS_FILES
+const ASK = 'ask new 5.1 create me/there 1 File the ruling on me/there?'
 
-// The reader's reply: a count for each word named, and its no list.
-const reply = (counts: Record<string, number>, no: string[] = []) => JSON.stringify({ ...counts, no })
-// The reader's reply to what is open: the numbers the message says yes to, and those it refuses.
-const answering = (approved: number[], refused: number[] = []) => JSON.stringify({ approved, refused, no: [] })
-// The module's log lines that speak of the reader.
-const readerLines = (w: any) => w.logs.filter((l: string) => /reader/i.test(l))
+// The reader's reply: a count for each word named, nothing said of the deploy, and its no list.
+const reply = (counts: Record<string, number>, no: string[] = []) => JSON.stringify({ ...counts, deploy: null, no })
+/** Whether the message a reader request holds, framed in its prompt, is `message`. */
+const reads = (e: any, message: string) => e.prompt.split('\n---\n')[1] === message
+// The reader's reply to what is open: the keys the message says yes to, and those it refuses.
+const answering = (yes: string[], no: string[] = []) => JSON.stringify({ asks: Object.fromEntries([...yes.map((key) => [key, 'yes']), ...no.map((key) => [key, 'no'])]), no: [] })
+// A line that says nobody read a message, whatever its words, and the owner's lines that do.
+const UNREAD = /\bnot?\b[^.:]*\bread\b|\bunread\b/i
+const unreadLines = (w: any) => w.logs.filter((l: string) => l.startsWith('safety:owner-pass: ') && UNREAD.test(l))
 
 describe('classic.UserPromptSubmit: the Contract cases', () => {
   for (const [name, settings, files] of [
@@ -71,7 +71,7 @@ describe('classic.UserPromptSubmit: the Contract cases', () => {
     }
   })
 
-  test('WORKKIT_HOOKS_OFF=1 makes every handler pass the prompt on', async ($, on) => {
+  test('WORKKIT_HOOKS_OFF=1 makes every handler pass the prompt on, safety:owner-pass recording his words alone', async ($, on) => {
     mkWorld(on, { model: MODELS.fable, env: { WORKKIT_HOOKS_OFF: '1' } })
     expect(contextOf(await prompt($, REMINDERS))).toBe('')
   })
@@ -124,7 +124,7 @@ describe('classic.UserPromptSubmit: docs:checkpoint markers (checkpoint suite)',
 
 describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () => {
   test('case 14: "ship" alone puts ship in the ship pass with no model asked; a later "what next" leaves it; "no dont ship", read as a no, empties it', async ($, on) => {
-    const w = mkWorld(on, { reader: (e: any) => (e.prompt === 'no dont ship' ? reply({ ship: 0 }, ['ship']) : reply({})) })
+    const w = mkWorld(on, { reader: (e: any) => (reads(e, 'no dont ship') ?reply({ ship: 0 }, ['ship']) : reply({})) })
     await prompt($, 'hello')
     expect(w.files.get(SHIP)).toBe('')
     expect(w.files.has(FINDINGS)).toBe(false)
@@ -138,7 +138,7 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
   })
 
   test('a held ask outlives "continue", read as answering nothing; a later yes to it turns it into a grant', async ($, on) => {
-    const w = mkWorld(on, { reader: (e: any) => answering(e.prompt === 'yes, file it there' ? [1] : []) })
+    const w = mkWorld(on, { reader: (e: any) => answering(reads(e, 'yes, file it there') ?['k1'] : []) })
     w.files.set(REPOS, ASK)
     await prompt($, 'continue')
     expect(w.files.get(REPOS)).toBe(ASK)
@@ -147,7 +147,7 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
   })
 
   test('a held grant outlives "what does the build say", its pass handed to the program that moves its time on; a no to it takes it back', async ($, on) => {
-    const w = mkWorld(on, { reader: (e: any) => answering([], e.prompt === 'never mind, dont file that' ? [1] : []) })
+    const w = mkWorld(on, { reader: (e: any) => answering([], reads(e, 'never mind, dont file that') ?['k1'] : []) })
     w.files.set(REPOS, 'me/there')
     await prompt($, 'what does the build say')
     expect(w.files.get(REPOS)).toBe('me/there')
@@ -156,19 +156,24 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.has(REPOS)).toBe(false)
   })
 
-  test('a held ask and a reader that gives no answer twice: the ask stays', async ($, on) => {
-    const w = mkWorld(on, { reader: () => UNANSWERED.apiError })
-    w.files.set(REPOS, ASK)
-    await prompt($, 'yes')
-    expect(w.modelCalls).toHaveLength(2)
-    expect(w.files.get(REPOS)).toBe(ASK)
+  test('case 6: two held asks and a model whose every try runs its whole limit: two minutes on, both asks stay and nothing opens, his one line says the message was not read, and the agent is told so beside both', async ($, on) => {
+    const asks = `${ASK}\nask new 6.1 create me/here 1 File the gap on me/here?`
+    const w: any = mkWorld(on, { files: { [REPOS]: asks }, reader: (e: any) => w.takes(e, Infinity, '') })
+    const r = await prompt($, '5.1 yes, and why did it fail?')
+    expect(w.elapsed()).toBe(120_000)
+    expect([w.files.get(REPOS), w.files.has(FINDINGS)]).toEqual([asks, false])
+    expect(unreadLines(w)).toHaveLength(1)
+    const told = r.additionalContext.filter((c: string) => c.includes('File the ruling on me/there?'))
+    expect(told).toHaveLength(1)
+    expect(told[0]).toContain('File the gap on me/here?')
+    expect(told[0]).toMatch(UNREAD)
   })
 
   test('a held ask: the reader is handed the agent\'s last reply, read off the session\'s messages', async ($, on) => {
     const messages = [row.user('run the suite'), row.say('All green. May I file the ruling on me/there?')]
-    const w = mkWorld(on, { messages, reader: () => answering([1]) })
+    const w = mkWorld(on, { messages, reader: () => answering(['k1']) })
     w.files.set(REPOS, ASK)
-    await prompt($, 'yes')
+    await prompt($, '5.1 yes, and why did it fail?')
     expect(String(w.modelCalls[0].system)).toContain('All green. May I file the ruling on me/there?')
   })
 
@@ -191,8 +196,8 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
 
   // The reader's reply to each prompt of the findings cases: one filing, a no to filing, or nothing.
   const filings = (e: any) => {
-    if (e.prompt === 'file it') return reply({ file: 1 })
-    if (e.prompt === 'no dont file') return reply({ file: 0 }, ['file'])
+    if (reads(e, 'file it')) return reply({ file: 1 })
+    if (reads(e, 'no dont file')) return reply({ file: 0 }, ['file'])
     return reply({})
   }
 
@@ -266,10 +271,11 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
   test('his yes to an ask on the session\'s own repo only removes that ask, while one on another repo becomes its grant', async ($, on) => {
     const w = mkWorld(on, {
       repos: { [REPO]: '{ "enabled": true }\n' },
-      reader: () => answering([1, 2]),
+      messages: [row.user(), row.say('- **4.1 File the ruling on acme/repo?**\n- **5.1 File the ruling on me/there?**')],
+      reader: () => answering(['k1', 'k2']),
       files: { [`${REPO}/.git/config`]: '[remote "origin"]\n\turl = https://github.com/acme/repo.git\n' },
     })
-    w.files.set(REPOS, `ask acme/repo file the ruling\n${ASK}`)
+    w.files.set(REPOS, `ask new 4.1 create acme/repo 1 File the ruling on acme/repo?\n${ASK}`)
     await prompt($, 'yes to both')
     expect(w.files.get(REPOS)).toBe('me/there')
   })
@@ -277,14 +283,14 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
   test('with site.repo set, naming the home repo by name or slug, bare or in "file it in", grants it nothing; his yes to a pending home-repo ask grants one', async ($, on) => {
     // A reader that, asked, says the owner ordered a filing on the home repo, and approves the pending ask.
     const w = mkWorld(on, {
-      reader: () => JSON.stringify({ file: 1, repos: ['home', 'me/home'], approved: [1], no: [] }),
+      reader: () => JSON.stringify({ file: 1, repos: ['home', 'me/home'], asks: { k1: 'yes' }, no: [] }),
       files: { [`${HOME}/.workkit/settings.json`]: JSON.stringify({ site: { repo: 'me/home' } }) },
     })
     for (const text of ['home', 'me/home', 'file it in home', 'file it in me/home']) {
       await prompt($, text)
       expect([text, (w.files.get(REPOS) ?? '').split('\n').includes('me/home')]).toEqual([text, false])
     }
-    w.files.set(REPOS, 'ask me/home file the consumer migration parent')
+    w.files.set(REPOS, 'ask new 3.1 create me/home 1 File the consumer migration parent on me/home?')
     await prompt($, 'yes, file it there')
     expect(w.files.get(REPOS)).toBe('me/home')
   })
@@ -305,6 +311,56 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect([w.files.get(SHIP), w.files.has(FINDINGS), w.files.has(REPOS)]).toEqual(['commit', false, false])
   })
 
+  // Claude Code's grant note for one quoted command.
+  const grantNote = (command: string) => `Permission granted for this exact command only, as one whole string: ${JSON.stringify(command)}. This does not approve any other command, any part of this one, or running it with added options such as turning off the sandbox, extra network access, or running in the background. You may now retry this exact command if you would like. This covers one run.`
+  const DEPLOYS = JSON.stringify({ name: 'fixture', scripts: { deploy: 'node deploy.js', release: 'node release.js' } })
+
+  test('case 38: in a repo whose deploy is its deploy script, a grant note for npm run deploy or workkit ship deploy adds one deploy line, one for npm run release none, and a held deploy gets no second', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({}), files: { [`${REPO}/package.json`]: DEPLOYS } })
+    await prompt($, grantNote('npm run deploy'))
+    expect(w.files.get(SHIP)).toBe('deploy')
+    await prompt($, grantNote('workkit ship deploy'))
+    expect(w.files.get(SHIP)).toBe('deploy')
+    w.files.set(SHIP, 'push')
+    await prompt($, grantNote('workkit ship deploy'))
+    expect(w.files.get(SHIP)).toBe('push\ndeploy')
+    w.files.set(SHIP, '')
+    await prompt($, grantNote('npm run release'))
+    expect(w.files.get(SHIP)).toBe('')
+  })
+
+  test('case 5: a repo with no root package.json, so no deploy: a grant note for npm run deploy, workkit ship deploy or a bare workkit ship opens nothing, and a prompt that is no grant note reads no package.json', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({}), files: { [SHIP]: 'push' } })
+    await prompt($, 'ship')
+    expect(w.fsOps.filter((op: any) => op.path === `${REPO}/package.json`)).toEqual([])
+    for (const command of ['npm run deploy', 'workkit ship deploy', 'workkit ship']) {
+      w.files.set(SHIP, 'push')
+      await prompt($, grantNote(command))
+      expect([command, w.files.get(SHIP)]).toEqual([command, 'push'])
+    }
+    expect(w.logs.filter((l: string) => l.includes('package.json'))).toEqual([])
+  })
+
+  test('a root package.json that does not parse: one owner line names it, and neither npm run deploy nor workkit ship deploy opens a deploy', async ($, on) => {
+    const w = mkWorld(on, { reader: () => reply({}), files: { [SHIP]: 'push', [`${REPO}/package.json`]: '{ "scripts": ' } })
+    await prompt($, grantNote('npm run deploy'))
+    expect(w.files.get(SHIP)).toBe('push')
+    const said = w.logs.filter((l: string) => l.includes('package.json'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).toStartWith('safety:owner-pass: ')
+    expect(said[0]).toContain(`the root package.json of ${REPO} does not parse as JSON`)
+    await prompt($, grantNote('workkit ship deploy'))
+    expect(w.files.get(SHIP)).toBe('push')
+  })
+
+  // 59 s is the longest the program lets itself run: the hook's 60 s less the room it keeps (test/scripts/identity/pass-write.test.js).
+  test('case 8: a pass program that takes 59 seconds: his yes becomes its grant', async ($, on) => {
+    const runTakes = (argv: string[]) => (argv.some((a) => a.endsWith('/pass-write.js')) ? 59_000 : 0)
+    const w = mkWorld(on, { files: { [REPOS]: ASK }, runTakes })
+    await prompt($, '5.1 yes')
+    expect(w.files.get(REPOS)).toBe('me/there')
+  })
+
   test('a pass program that fails: one owner line naming the hook and its why, and the prompt goes on with its contexts', async ($, on) => {
     const w = mkWorld(on, { model: MODELS.fable, reader: () => reply({}), passWrite: { exitCode: 1, stderr: 'pass-write: the ship pass could not be written\n' } })
     const r = await prompt($, 'ship')
@@ -313,14 +369,14 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
     expect(w.files.has(SHIP)).toBe(false)
   })
 
-  test('case 44: "ship the code" with no answer from the reader twice (an API error, the time limit, a reply that is no object) keeps the held commit, one log line each', async ($, on) => {
-    const kinds = [UNANSWERED.apiError, UNANSWERED.timeLimit, 'yes, they want to ship']
-    const w = mkWorld(on, { files: { [SHIP]: 'commit' }, reader: () => kinds[Math.floor((w.modelCalls.length - 1) / 2)] })
-    for (const [i] of kinds.entries()) {
+  test('case 44: "ship the code" with no answer from any try (an API error, the time limit, a reply that is no object) keeps the held commit, one log line each', async ($, on) => {
+    let kind: any
+    const w = mkWorld(on, { files: { [SHIP]: 'commit' }, reader: () => kind })
+    for (const [i, each] of [UNANSWERED.apiError, UNANSWERED.timeLimit, 'yes, they want to ship'].entries()) {
+      kind = each
       await prompt($, 'ship the code')
-      expect(w.modelCalls).toHaveLength(2 * (i + 1))
       expect(w.files.get(SHIP)).toBe('commit')
-      expect(readerLines(w)).toHaveLength(i + 1)
+      expect(unreadLines(w)).toHaveLength(i + 1)
     }
   })
 })
@@ -328,10 +384,10 @@ describe('classic.UserPromptSubmit: safety:owner-pass (owner-pass suite)', () =>
 describe('classic.UserPromptSubmit: a plugin\'s prompt is no owner message', () => {
   const FRAMED = 'The harness plugin sent a message:\n'
 
-  test('a held ask and a plugin\'s framed prompt: the pass is unchanged, no pass program runs and no model is asked', async ($, on) => {
-    const w = mkWorld(on, { reader: () => answering([1]) })
+  test('case 47: a held ask and a plugin\'s framed yes: the pass is unchanged, no pass program runs and no model is asked', async ($, on) => {
+    const w = mkWorld(on, { reader: () => answering(['k1']) })
     w.files.set(REPOS, ASK)
-    await prompt($, `${FRAMED}Continue the same work.`)
+    await prompt($, `${FRAMED}yes`)
     expect(passRequests(w)).toEqual([])
     expect(w.modelCalls).toHaveLength(0)
     expect(w.files.get(REPOS)).toBe(ASK)
@@ -364,7 +420,7 @@ describe('prompt.submit + classic.UserPromptSubmit: who sent a prompt is read fr
   // fires classic.UserPromptSubmit inside prompt.submit, and resolves that event's result. `beneath` is what a hook
   // beneath the kit's makes of the text, null for a prompt it drops.
   const mkSent = ($: any, on: any) => {
-    const w = mkWorld(on, { reader: () => JSON.stringify({ file: 1, ship: 1, pass: 1, compact: 1, issue: 1, approved: [1], no: [] }) })
+    const w = mkWorld(on, { reader: () => JSON.stringify({ file: 1, ship: 1, pass: 1, compact: 1, issue: 1, asks: { k1: 'yes' }, no: [] }) })
     let result: any
     on('prompt.submit', async (_: any, e: any) => {
       const text = w.beneath(e.text)
@@ -481,13 +537,13 @@ describe('classic.UserPromptSubmit: every owner word on the one read (triggers s
   })
 
   test('case 57: "port 8080 is taken" read as issue 0 hands nothing over, and a later "do 215" still can be', async ($, on) => {
-    mkWorld(on, { reader: (e: any) => reply({ issue: e.prompt === 'do 215' ? 1 : 0 }) })
+    mkWorld(on, { reader: (e: any) => reply({ issue: reads(e, 'do 215') ? 1 : 0 }) })
     expect(feature(await prompt($, 'port 8080 is taken'))).toEqual([])
     expect(feature(await prompt($, 'do 215'))).toEqual([LINE])
   })
 
   test('a reader that gives no answer spends no feature marker: "port 8080 is taken" unanswered, then "do 215" read as issue 1, hand the reminder over both times', async ($, on) => {
-    mkWorld(on, { reader: (e: any) => (e.prompt === 'do 215' ? reply({ issue: 1 }) : UNANSWERED.apiError) })
+    mkWorld(on, { reader: (e: any) => (reads(e, 'do 215') ?reply({ issue: 1 }) : UNANSWERED.apiError) })
     expect(feature(await prompt($, 'port 8080 is taken'))).toEqual([LINE])
     expect(feature(await prompt($, 'do 215'))).toEqual([LINE])
   })
@@ -502,30 +558,27 @@ describe('classic.UserPromptSubmit: every owner word on the one read (triggers s
   })
 
   test('case 58: "591 pass, 592 pass" read as pass 2 hands over the pass reminder naming 2; "did the tests pass" read as 0 hands nothing over', async ($, on) => {
-    mkWorld(on, { reader: (e: any) => reply({ pass: e.prompt === 'did the tests pass' ? 0 : 2 }) })
+    mkWorld(on, { reader: (e: any) => reply({ pass: reads(e, 'did the tests pass') ? 0 : 2 }) })
     const two = passed(await prompt($, '591 pass, 592 pass'))
     expect(two).toHaveLength(1)
     expect(two[0]).toContain('the owner passed 2 item(s)')
     expect(passed(await prompt($, 'did the tests pass'))).toEqual([])
   })
 
-  test('case 59: "ok lets compact and commit" with no answer twice: asked twice, the checkpoint handed over, the ship pass as it was, one log line', async ($, on) => {
+  test('case 59: "ok lets compact and commit" with no answer: the checkpoint handed over, the ship pass as it was, one log line', async ($, on) => {
     const w = mkWorld(on, { files: { [SHIP]: 'push' } })
     const ctx = contextOf(await prompt($, 'ok lets compact and commit'))
-    expect(w.modelCalls).toHaveLength(2)
     expect(ctx).toContain(FULL)
     expect(w.files.get(SHIP)).toBe('push')
-    expect(readerLines(w)).toHaveLength(1)
+    expect(unreadLines(w)).toHaveLength(1)
   })
 
-  test('case 60: no answer once and then an answer: asked twice, the answer applies, and no log line says it gave no answer', async ($, on) => {
-    const replies = [UNANSWERED.apiError, reply({ compact: 1, commit: 1 })]
-    const w = mkWorld(on, { reader: () => replies[w.modelCalls.length - 1] })
+  test('case 60: 40 seconds of calls that fail at once and then an answer: the answer applies, and no log line says the message was not read', async ($, on) => {
+    const w: any = mkWorld(on, { reader: () => (w.elapsed() < 40_000 ? UNANSWERED.apiError : reply({ compact: 1, commit: 1 })) })
     const ctx = contextOf(await prompt($, 'ok lets compact and commit'))
-    expect(w.modelCalls).toHaveLength(2)
     expect(ctx).toContain(FULL)
     expect(w.files.get(SHIP)).toBe('commit')
-    expect(readerLines(w)).toEqual([])
+    expect(unreadLines(w)).toEqual([])
   })
 
   test('case 61: the owner-pass verdicts of a prompt with no word, "commit", "22 commit" read as 1, and "22 commit" with no answer', async ($, on) => {

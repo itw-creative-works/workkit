@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // workflow/ship/ship.js: `workkit ship [<stage>]`, the whole mechanical ship in one
-// program: every stage up to the one named (STAGES; bare `ship` goes through publish), each
+// program: every stage up to the one named (STAGES; bare `ship` goes through the repo's last), each
 // stage's write between its own before and after hooks, the body between beforeShip and
 // afterShip. The body runs detached with its log, `ship.log`, whose last line is `ship: exit
 // <code>`; at a terminal it runs in the foreground. One ship runs per repo. Exits: 0 done,
@@ -9,9 +9,7 @@
 //     [--no-release] [--branch <name>]   the message on stdin (none: no commit; `ship commit` needs one)
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { STAGES } = require('./stages');
 const { isSemver } = require('./semver');
 const {
   loadProgress, record, fire, failedBefore, doneBefore, clearProgress,
@@ -30,7 +28,15 @@ const {
 const { watchCi } = require('./watch');
 const { closeShipped } = require('./close');
 const { publishTree } = require('./publish');
-const { deployScript, runDeploy } = require('./deploy');
+const {
+  deployScript, runDeploy, shipRun,
+} = require('./deploy');
+const { editSessionPass } = require('../lib/session-pass');
+const { deployKept, deployStart } = require('../../hooks/mods/owner-pass.js');
+const {
+  DEFAULT_STAGE, STAGES, UNPARSED, unparsedRoot,
+} = require('../../hooks/mods/stages.js');
+const { andList } = require('../../hooks/mods/text.js');
 const { withHooks } = require('../lib/hooks');
 const {
   repoRoot, headSha, currentBranch, gitIn, gitLine, ignored,
@@ -45,7 +51,8 @@ const { run } = require('../lib/runs');
 const { runForeground } = require('../lib/attach');
 const { bodyEnd, unfinished } = require('../lib/body');
 const { runPaths, LogsDirError } = require('../lib/run-paths');
-const { eventName } = require('../workkit/command-list');
+const { ownedFolder } = require('../lib/owned-temp');
+const { eventName } = require('../../hooks/mods/commands.js');
 
 const USAGE = 'usage: workkit ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>], the message on stdin';
 const BODY = '--ship-body';
@@ -68,7 +75,7 @@ const numbersOf = (value) => {
  */
 const parseArgs = (argv) => {
   const inputs = {
-    stage: 'publish', version: null, keep: [], close: [], add: [], noRelease: false, branch: null, message: null,
+    stage: DEFAULT_STAGE, version: null, keep: [], close: [], add: [], noRelease: false, branch: null, message: null,
   };
   const rest = [...argv];
   if (STAGES.includes(rest[0])) inputs.stage = rest.shift();
@@ -199,7 +206,7 @@ const releaseCommitStage = async (ctx) => {
     undo();
     const reset = gitIn(root, ['reset', '-q', '--', ...kept], quiet);
     if (reset.status !== 0) say(`git reset ${endOf(reset)}, so the index still stages the release's files`);
-    say(`${files.join(', ')} put back as they were before the release`);
+    say(`${andList(files)} put back as they were before the release`);
     return 1;
   }
   record(progress, 'release-commit', sha);
@@ -286,18 +293,28 @@ const publishStage = (ctx) => {
   return 0;
 };
 
+/**
+ * The deploy script run as the ship's own deploy run (shipRun), which takes the deploy grant before the script runs
+ * (deployStart) and gives it back when the script fails (deployKept); a pass that cannot be written is one line.
+ */
+const shipDeploy = async (root, name) => {
+  const taken = await editSessionPass('ship', root, (held) => deployStart(held, shipRun(), root));
+  if (taken !== null) say(`the deploy's grant could not be taken: ${taken}`);
+  if (runDeploy(root, name, say) === 0) return 0;
+  const back = await editSessionPass('ship', root, (held) => deployKept(held, shipRun()));
+  if (back !== null) say(`the deploy failed, but its grant could not be given back: ${back}`);
+  return 1;
+};
+
 /** The deploy script between the deploy hooks; a repo with none deploys nothing and fires neither. */
 const deployStage = (ctx) => {
   const { root, progress } = ctx;
   const version = treeVersion(root);
   const key = version ?? headSha(root);
   if (progress.steps.deploy) return retryAfter(ctx, 'deploy', key, version, 'the deploy');
-  let name;
-  try {
-    name = deployScript(root);
-  } catch (err) {
-    if (!(err instanceof SyntaxError)) throw err;
-    say('package.json does not parse as JSON, so nothing was deployed');
+  const name = deployScript(root);
+  if (name === UNPARSED) {
+    say(`${unparsedRoot(root)}, so nothing was deployed`);
     return 1;
   }
   if (name === null) {
@@ -307,8 +324,8 @@ const deployStage = (ctx) => {
   return between(ctx, 'deploy', {
     key,
     version,
-    write: () => {
-      if (runDeploy(root, name, say) !== 0) return null;
+    write: async () => {
+      if (await shipDeploy(root, name) !== 0) return null;
       record(progress, 'deploy', true);
       return { key, what: 'the deploy' };
     },
@@ -329,6 +346,7 @@ const startBranch = (root, name) => {
  * tree's changes left where they are), a release commit, a release wait, and each
  * stage whose write needs the owner's word; `whole` preflight sets. <base> is the default
  * branch, or null when the run reaches no push; only a ship off it, from `branch`, merges.
+ * A repo with no deploy script has no deploy to ask a word for.
  */
 const planOf = (root, inputs, steps, base) => {
   const reach = (stage) => reaches(inputs, stage);
@@ -343,7 +361,7 @@ const planOf = (root, inputs, steps, base) => {
     merge: reach('merge') && branch !== base && !steps.merge,
     release: reach('release') && releaseOwed(inputs, steps),
     publish: reach('publish') && steps.publish === undefined,
-    deploy: reach('deploy') && !steps.deploy,
+    deploy: reach('deploy') && !steps.deploy && deployScript(root) !== null,
   };
   return {
     commit, releaseCommit, releaseWait, branch, words: STAGES.filter((stage) => todo[stage]), whole: null,
@@ -447,7 +465,7 @@ const main = async (argv) => {
   }
   const { log, lock } = paths;
   // The inputs travel in a file: a long message passes no system's argument limit.
-  const inputsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workkit-ship-'));
+  const inputsDir = ownedFolder('workkit-ship-');
   fs.writeFileSync(path.join(inputsDir, 'inputs.json'), JSON.stringify(inputs));
   const bodyArgv = [process.execPath, __filename, BODY, path.join(inputsDir, 'inputs.json')];
   let done;

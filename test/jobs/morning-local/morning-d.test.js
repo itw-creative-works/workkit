@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test, alive, pidIn } = require('../../lib/harness');
-const { escapeRegex } = require('../../../workflow/lib/regex');
+const { escapeRegex } = require('../../../hooks/mods/text.js');
 const { IS_WINDOWS, NO_EXEC_BIT, skipWithoutModes } = require('../../lib/platform');
 const {
   cleanup, mkWorld, runJob, withoutTools, SHORT_BOUND,

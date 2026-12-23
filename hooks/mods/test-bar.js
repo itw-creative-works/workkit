@@ -5,7 +5,8 @@
  * the agent decides.
  */
 
-import { JS_FILE, escaped, isTestName, isTestPath } from './test-reminder.js';
+import { JS_FILE, isTestName, isTestPath } from './test-reminder.js';
+import { escapeRegex } from './text.js';
 import { lexLine } from '../../packages/core/test/lib/lexer.js';
 import { SERIAL_NAME } from '../../packages/core/test/lib/serial-name.js';
 
@@ -564,7 +565,7 @@ function sourceRegexFindings(lines, free) {
     const path = [read[1], ...lines.slice(i + 1, last + 1)].join('\n');
     if (/(^|[^\w-])tests?\//.test(path) || !SOURCE_ANCHOR.test(path)) return;
     const name = line.match(NAMED)?.[1];
-    const held = name && new RegExp(`^\\s*${escaped(name)}\\b`);
+    const held = name && new RegExp(`^\\s*${escapeRegex(name)}\\b`);
     // A read inside quoted text has no place in the code, so only its held name reaches a check.
     const at = [i, code ? code.index : 0];
     const inside = ({ from, to }) => code && atOrBefore(from, at) && atOrBefore(at, to);

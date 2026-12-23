@@ -1,6 +1,7 @@
-// Tests for workflow/workkit.js: the kit's allow and ask rules in the global
+// Tests for workflow/workkit.js: the kit's allow rules in the global
 // ~/.claude/settings.json, kept by the machine steps every setup and update
-// runs, and named by doctor when one is missing.
+// runs, and named by doctor when one is missing; no command asks, and the
+// deploy's old ask rule is taken out.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
@@ -16,14 +17,14 @@ const {
 
 // The kit's rules, from the issue's table: one allow rule per `allow` command,
 // in the table's order, but `ship items` and `ship plan`, which the one `ship`
-// rule covers, and nothing else; and an ask rule so a deploy always prompts.
+// rule covers, and nothing else. The deploy's old ask rule, which setup takes out:
+// the ship guard's recorded deploy grant is the one gate.
 const SHIP_COVERED = ['ship items', 'ship plan'];
 const ALLOWED = COMMAND_TABLE.filter(([, p]) => p === 'allow').map(([c]) => c);
 const rule = (command) => `Bash(workkit ${command}:*)`;
 const RULES = ALLOWED.filter((c) => !SHIP_COVERED.includes(c)).map(rule);
 const SHIP = rule('ship');
 const DEPLOY = rule('ship deploy');
-const ASK = [DEPLOY];
 const without = (...gone) => RULES.filter((r) => !gone.includes(r));
 // A rule of the owner's own, which no kit rule repeats.
 const OWNER = 'Bash(ls:*)';
@@ -69,8 +70,8 @@ const shipSkillEntries = () => {
 // The command an entry grants: `Bash(workkit review *)` is `workkit review`.
 const commandOf = (entry) => entry.replace(/^Bash\((.*)\)$/, '$1').replace(/ \*$/, '');
 
-describe('workkit: the allow and ask rules in the global settings', () => {
-  test('a settings file with none of the rules gains every allow rule in the table\'s order, one ship rule and the repos rule among them and no git, gh or npm rule, then the ask rule', () => {
+describe('workkit: the allow rules in the global settings', () => {
+  test('a settings file with none of the rules gains every allow rule in the table\'s order, one ship rule and the repos rule among them and no git, gh or npm rule, and no ask list', () => {
     const world = mkWorld();
     seedJson(world, { permissions: { allow: [OWNER] } });
     const { code, said } = runCli(world, ['update']);
@@ -81,7 +82,7 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     assert.deepStrictEqual(allow.filter((r) => r.startsWith('Bash(workkit ship')), [SHIP], `one ship rule, covering every stage, items and plan, got: ${json(allow)}`);
     assert.strictEqual(allow.includes(rule('repos')), true, `the repos rule is kept, got: ${json(allow)}`);
     assert.deepStrictEqual(allow.filter((r) => TOOL_RULE.test(r)), [], 'no git, gh or npm rule is added');
-    assert.deepStrictEqual(ask, ASK, `the deploy rule is at permissions.ask, got: ${said}`);
+    assert.strictEqual(ask, undefined, `no ask list is made, got: ${said}`);
     cleanup(world.root);
   });
 
@@ -93,13 +94,12 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     assert.ok(fs.existsSync(settingsFile(world)), `a settings file is made, got: ${said}`);
     const written = readJson(settingsFile(world));
     assert.deepStrictEqual(Object.keys(written), ['permissions'], 'it holds permissions and nothing else');
-    const { allow, ask } = written.permissions;
-    assert.deepStrictEqual(Object.keys(written.permissions).sort(), ['allow', 'ask'], 'whose keys are the allow and ask lists');
+    const { allow } = written.permissions;
+    assert.deepStrictEqual(Object.keys(written.permissions), ['allow'], 'whose one key is the allow list');
     assert.deepStrictEqual(allow, RULES, `the allow list is the kit's rules, got: ${said}`);
-    assert.deepStrictEqual(ask, ASK, `and the ask list the deploy rule, got: ${said}`);
-    const runsCode = [...allow, ...ask].filter((r) => /^Bash\(workkit (test|tower|prove|supervise|proof)\b/.test(r));
+    const runsCode = allow.filter((r) => /^Bash\(workkit (test|tower|prove|supervise|proof)\b/.test(r));
     assert.deepStrictEqual(runsCode, [], 'no rule names test, tower, prove, supervise or proof');
-    assert.ok(![...allow, ...ask].includes('Bash(workkit:*)'), `no rule is the wide one, got: ${json(written)}`);
+    assert.ok(!allow.includes('Bash(workkit:*)'), `no rule is the wide one, got: ${json(written)}`);
     assert.ok(!allow.some((r) => r.includes('deploy')), `no allow rule names a deploy, got: ${json(allow)}`);
     cleanup(world.root);
   });
@@ -118,23 +118,27 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     cleanup(world.root);
   });
 
-  test('an ask list of the owner\'s keeps its rules in order, its place among the keys, and gains the deploy rule after them', () => {
-    const world = mkWorld();
-    const before = ['Bash(git push:*)', 'Bash(rm:*)'];
-    seedJson(world, { permissions: { deny: ['Bash(sudo:*)'], ask: before, allow: [] } });
-    const { code, said } = runCli(world, ['update']);
-    assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    const { permissions } = readJson(settingsFile(world));
-    assert.deepStrictEqual(permissions.ask, [...before, DEPLOY], `the owner’s ask rules stay first, the deploy rule after, got: ${said}`);
-    assert.deepStrictEqual(Object.keys(permissions), ['deny', 'ask', 'allow'], 'and the permissions keys keep their order');
-    cleanup(world.root);
+  test('case 50: every machine run takes the deploy\'s old ask rule out of permissions.ask, the owner\'s own ask rules kept in order and the keys in theirs', () => {
+    for (const args of [['setup'], ['update'], ['update', '--auto']]) {
+      const world = mkWorld({ pluginInstalled: true });
+      const own = ['Bash(git push:*)', 'Bash(rm:*)'];
+      seedJson(world, { permissions: { deny: ['Bash(sudo:*)'], ask: [own[0], DEPLOY, own[1]], allow: RULES } });
+      const { kit, script } = mkSetupKit();
+      const { code, said } = runCli(world, args, { script });
+      assert.strictEqual(code, 0, `${args.join(' ')}: exit 0, got: ${said}`);
+      const { permissions } = readJson(settingsFile(world));
+      assert.deepStrictEqual(permissions.ask, own, `${args.join(' ')}: the deploy's ask rule is gone, the owner's stay in order, got: ${said}`);
+      assert.deepStrictEqual(Object.keys(permissions), ['deny', 'ask', 'allow'], `${args.join(' ')}: the permissions keys keep their order`);
+      assert.deepStrictEqual(permissions.allow.filter((r) => covers(r, 'workkit ship deploy')), [SHIP], `${args.join(' ')}: the one ship rule covers a deploy`);
+      cleanup(world.root); cleanup(kit);
+    }
   });
 
   test('a file that holds every rule is byte-identical after a run', () => {
     const world = mkWorld();
     // Spaced the way no JSON writer would print it, so a rewrite of the same
     // value still shows in the bytes.
-    const text = `{"permissions":{ "allow":${json(RULES)}, "ask":${json(ASK)} },"model":"opus"}`;
+    const text = `{"permissions":{ "allow":${json(RULES)}, "ask":["Bash(rm:*)"] },"model":"opus"}`;
     seedClaude(world, text);
     const { code, said } = runCli(world, ['update']);
     assert.strictEqual(code, 0, `exit 0, got: ${said}`);
@@ -168,7 +172,6 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     assert.strictEqual(fs.readlinkSync(settingsFile(world)), target, 'pointing where it pointed');
     const written = readJson(target);
     assert.deepStrictEqual(written.permissions.allow, RULES, 'the target holds the allow rules');
-    assert.deepStrictEqual(written.permissions.ask, ASK, 'and the ask rule');
     assert.strictEqual(written.model, 'opus', 'and what it held before');
     cleanup(world.root);
   });
@@ -185,13 +188,12 @@ describe('workkit: the allow and ask rules in the global settings', () => {
     assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const written = readJson(settingsFile(world));
     assert.deepStrictEqual(Object.keys(written), ['model', 'permissions', 'env', 'enabledPlugins'], 'the top-level keys keep their order');
-    assert.deepStrictEqual(Object.keys(written.permissions).filter((k) => k !== 'ask'), ['deny', 'allow', 'defaultMode'], 'and so do the permissions keys');
+    assert.deepStrictEqual(Object.keys(written.permissions), ['deny', 'allow', 'defaultMode'], 'and so do the permissions keys');
     assert.deepStrictEqual(written.permissions.deny, ['Bash(rm -rf:*)'], 'the deny list is untouched');
     assert.strictEqual(written.permissions.defaultMode, 'auto', 'and so is the mode');
     assert.deepStrictEqual(written.env, { FOO: 'bar' }, 'and the env block');
     assert.deepStrictEqual(written.enabledPlugins, { 'workkit@workkit': true }, 'and the plugins');
     assert.deepStrictEqual(written.permissions.allow, RULES, 'while the allow list gains the rules');
-    assert.deepStrictEqual(written.permissions.ask, ASK, 'and the ask list the deploy rule');
     cleanup(world.root);
   });
 
@@ -221,7 +223,7 @@ describe('workkit: every machine run keeps the rules', () => {
     ['setup --cloud', ['setup', '--cloud'], { CLAUDE_CODE_REMOTE: 'true' }],
     ['update --auto', ['update', '--auto'], {}],
   ]) {
-    test(`${name} adds the allow and ask rules to the global settings`, () => {
+    test(`${name} adds the allow rules to the global settings`, () => {
       const world = mkWorld({ pluginInstalled: true });
       seedClaude(world, OWNER_FILE);
       const { kit, script } = mkSetupKit();
@@ -229,7 +231,6 @@ describe('workkit: every machine run keeps the rules', () => {
       assert.strictEqual(code, 0, `exit 0, got: ${said}`);
       const written = readJson(settingsFile(world));
       assert.deepStrictEqual(written.permissions.allow, RULES, `${name} leaves the kit's allow rules alone in place, got: ${said}`);
-      assert.deepStrictEqual(written.permissions.ask, ASK, `and the ask rule, got: ${said}`);
       assert.strictEqual(written.model, 'opus', 'beside what the file held');
       cleanup(world.root); cleanup(kit);
     });
@@ -245,7 +246,6 @@ describe('workkit: every machine run keeps the rules', () => {
     assert.strictEqual(code, 0, `exit 0, got: ${said}`);
     const written = readJson(settingsFile(world));
     assert.deepStrictEqual(written.permissions.allow, RULES, `the allow rules were written, got: ${said}`);
-    assert.deepStrictEqual(written.permissions.ask, ASK, 'and the ask rule');
     assert.strictEqual((fs.statSync(settingsFile(world)).mode & 0o777).toString(8), '600', 'and the file is still owner-only');
     cleanup(world.root); cleanup(kit);
   });
@@ -280,9 +280,9 @@ describe('workkit: every machine run keeps the rules', () => {
     assert.deepStrictEqual(entries.filter((e) => covers(e, 'workkit ship deploy')), [], 'no entry covers workkit ship deploy');
   });
 
-  test('the deploy still asks: its ask rule is kept, which beats the one ship allow rule covering it', () => {
+  test('case 50: no rule asks at a deploy: setup writes no ask rule, and the one ship allow rule covers workkit ship deploy', () => {
     const { allow, ask, said } = keptBySetup();
-    assert.ok(ask.includes(DEPLOY), `permissions.ask holds ${DEPLOY}, got: ${json(ask)}`);
+    assert.strictEqual(ask, undefined, `no ask list, got: ${said}`);
     assert.deepStrictEqual(allow.filter((r) => covers(r, 'workkit ship deploy')), [SHIP], `the ship rule alone covers a deploy, got: ${said}`);
   });
 
@@ -295,7 +295,7 @@ describe('workkit: every machine run keeps the rules', () => {
   });
 });
 
-describe('workkit doctor: the allow and ask rules', () => {
+describe('workkit doctor: the allow rules', () => {
   // Doctor on two machines alike but for the settings file, so the difference
   // in what it says and counts is the rule check's alone.
   const doctorOn = (allow, ask, env) => {
@@ -309,8 +309,8 @@ describe('workkit doctor: the allow and ask rules', () => {
   const SETUP = rule('setup');
 
   test('a missing allow rule is named with workkit setup as its fix, and counted', () => {
-    const all = doctorOn(RULES, ASK);
-    const short = doctorOn(without(SETUP), ASK);
+    const all = doctorOn(RULES, []);
+    const short = doctorOn(without(SETUP), []);
     assert.strictEqual(short.code, 0, `a report is a report: exit 0, got: ${short.said}`);
     const line = short.said.split('\n').find((l) => l.includes(SETUP));
     assert.ok(line, `the missing rule is named, got: ${short.said}`);
@@ -318,27 +318,16 @@ describe('workkit doctor: the allow and ask rules', () => {
     assert.strictEqual(attention(short.said), attention(all.said) + 1, 'and it is one more item needing attention');
   });
 
-  test('a missing ask rule is named with permissions.ask and workkit setup as its fix, and counted', () => {
-    const all = doctorOn(RULES, ASK);
-    const short = doctorOn(RULES, []);
-    assert.strictEqual(short.code, 0, `a report is a report: exit 0, got: ${short.said}`);
-    const line = short.said.split('\n').find((l) => l.includes(DEPLOY));
-    assert.ok(line, `the missing ask rule is named, got: ${short.said}`);
-    assert.ok(line.includes('permissions.ask'), `its line names permissions.ask, got: ${line}`);
-    assert.ok(line.includes('workkit setup'), `with workkit setup as the fix on its line, got: ${line}`);
-    assert.strictEqual(attention(short.said), attention(all.said) + 1, 'and it is one more item needing attention');
-  });
-
   test('in a cloud session the fix a missing rule names is workkit setup --cloud', () => {
-    const { said } = doctorOn(without(SETUP), ASK, { CLAUDE_CODE_REMOTE: 'true' });
+    const { said } = doctorOn(without(SETUP), [], { CLAUDE_CODE_REMOTE: 'true' });
     const line = said.split('\n').find((l) => l.includes(SETUP));
     assert.ok(line && line.includes('`workkit setup --cloud`'), `the cloud fix on its line, got: ${said}`);
   });
 
-  test('with every rule present doctor names none of them', () => {
-    const { code, said } = doctorOn([OWNER, ...RULES], ['Bash(git push:*)', ...ASK]);
+  test('with every rule present doctor names none of them, nor the owner\'s ask rules', () => {
+    const { code, said } = doctorOn([OWNER, ...RULES], ['Bash(git push:*)']);
     assert.strictEqual(code, 0, `exit 0, got: ${said}`);
-    for (const r of [...RULES, ...ASK]) {
+    for (const r of [...RULES, 'Bash(git push:*)']) {
       assert.ok(!said.includes(r), `${r} is not named, got: ${said}`);
     }
   });

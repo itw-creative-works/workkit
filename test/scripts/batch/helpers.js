@@ -208,6 +208,9 @@ const remedyOf = (text, short) => {
   return ['remove', line.slice(line.indexOf(UNREAD(short)) + UNREAD(short).length).trim().split(/\s+/)[0]];
 };
 
+/** The `workkit batch` arguments of each `add ... --batch <n>` call a run printed, in the order printed, each run as printed. */
+const joinCalls = (res) => [...`${res.out}\n${res.err}`.matchAll(/workkit batch (add [^`\n]*?--batch \d+(?: --work \S+)?)/g)].map(([, call]) => call.split(/\s+/));
+
 module.exports = {
-  mkBatchWorld, shownWorld, lockNamed, ghIssue, issue, batchOf, UNLISTED, UUID_V4, idsOn, event, eventsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, planLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, APP, LIB, PLAIN, SESSION, WORK,
+  mkBatchWorld, shownWorld, lockNamed, ghIssue, issue, batchOf, UNLISTED, UUID_V4, idsOn, event, eventsOf, naming, said, saysInOrder, outLines, endedRun, batchLine, planLine, UNREAD, UNREAD_WORDS, UNREAD_LIST, UNREAD_ADD, remedyOf, joinCalls, APP, LIB, PLAIN, SESSION, WORK,
 };

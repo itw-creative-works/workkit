@@ -11,6 +11,7 @@ const { isCloud } = require('../lib/cloud');
 const { gitIn } = require('../lib/git');
 const { nativePath } = require('../lib/platform');
 const { claudeIdentity, identOf, spellIdentity } = require('../../hooks/mods/commit-attribution.js');
+const { andList } = require('../../hooks/mods/text.js');
 const { errLine } = require('../lib/say');
 const { ghAccount } = require('./install');
 
@@ -81,7 +82,7 @@ const outrankedBy = (kit, wanted, read) => {
   const variables = Object.entries(IDENT_VARIABLES)
     .filter(([role]) => read[role] === null || claudeIdentity(read[role]))
     .flatMap(([, keys]) => keys.filter((key) => kit.env[key] !== undefined));
-  if (variables.length > 0) return variables.join(' and ');
+  if (variables.length > 0) return andList(variables);
   const keys = [['user.name', read.name !== wanted.name], ['user.email', read.email !== wanted.email]];
   const wrong = keys.filter(([, off]) => off).map(([key]) => key);
   const files = (wrong.length > 0 ? wrong : ['user.name']).map((key) => {
@@ -89,7 +90,7 @@ const outrankedBy = (kit, wanted, read) => {
     const origin = res.status === 0 ? res.stdout.split('\t')[0].replace(/^file:/, '') : '';
     return origin ? nativePath(path.resolve(process.cwd(), origin)) : `no file git names for ${key}`;
   });
-  return [...new Set(files)].join(' and ');
+  return andList([...new Set(files)]);
 };
 
 /**

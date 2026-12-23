@@ -12,7 +12,7 @@ const {
   nodeHomeEnv, jsPath, samePath, spawnSync, stubToolJs,
 } = require('../lib/platform');
 const { olderNode } = require('../lib/node-fakes');
-const { escapeRegex } = require('../../workflow/lib/regex');
+const { escapeRegex } = require('../../hooks/mods/text.js');
 
 const KIT = path.join(__dirname, '..', '..');
 const STARTER = path.join(KIT, 'workflow', 'morning-task.js');

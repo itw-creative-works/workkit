@@ -8,7 +8,9 @@
 // test/hooks/workflow-snapshot.test.js, public-mirror.test.js and test/mods/guards-change-tracker.test.ts.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT } from '../lib/mod-world.ts'
+import {
+  mkWorld, hooksLog, contextOf, GH_JOURNAL as JOURNAL, REPO, REPO_SHA1, HOME, SID, OPTED_IN, OPTED_OUT, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
+} from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 
 const TMP = '/w/tmp'
@@ -51,14 +53,13 @@ const journalsRead = (w: any) => [...new Set(w.fsOps
 const fileToolStarts = (w: any) => w.calls.filter((c: any) => ['tail', 'wc', 'rm', 'mkdir'].includes(c.argv[0].split('/').pop())).map((c: any) => c.argv)
 const world = (on: any, opts: any = {}) => mkWorld(on, { env: { TMPDIR: TMP }, ...opts })
 
-// Each snapshot.js run as [mode, root, ...args], with its init.
+// Each snapshot.js run as [mode, root, ...args], with its init; the repo a take reads its issues in (`--repo=`) left
+// out, the engine's own cases reading it back (test/hooks/workflow-snapshot.test.js).
 const snapshotRuns = (w: any) => w.runs('/workflow/lib/snapshot.js').map((c: any) => {
   const at = c.argv.findIndex((a: string) => a.endsWith('/workflow/lib/snapshot.js'))
-  return { args: c.argv.slice(at + 1), init: c.init }
+  return { args: c.argv.slice(at + 1).filter((a: string) => !a.startsWith('--repo=')), init: c.init }
 })
 const modes = (w: any) => snapshotRuns(w).map((r: any) => r.args[0])
-// The `--label` of each `gh issue list` the module ran, in order.
-const listed = (w: any) => w.ghCalls().filter((c: any) => c.argv[2] === 'list').map((c: any) => c.argv[c.argv.indexOf('--label') + 1])
 
 describe('classic.PostToolUse Bash: workflow:snapshot, the Contract cases', () => {
   test('given a claim of #5 journaled by the call, then snapshot.js take <root> 5 ran and nothing was denied: the loader routes workflow:snapshot, its 600s timeout', async ($, on) => {
@@ -121,46 +122,13 @@ describe('classic.PostToolUse Bash: workflow:snapshot, the Contract cases', () =
     expect(w.store.has(RECORD)).toBe(false)
   })
 
-  test('given a close journaled with no issue still building or at qa, then drop ran for the root', async ($, on) => {
-    const w = world(on, { files: LIVE, gh: { issues: [] } })
+  test('given a close journaled while #6 waits at qa, then drop ran for the root: the engine judges it', async ($, on) => {
+    const w = world(on, { files: LIVE, gh: { issues: [issue(6, 'status:qa')] } })
     const r = await ran($, w, SCRIPTED, ghEntry({ sub: 'close', numbers: [5] }))
     expect(r?.block).toBeUndefined()
     const runs = snapshotRuns(w)
     expect(runs.map((x: any) => x.args[0])).toEqual(['drop'])
     expect(runs[0].args[1]).toBe(REPO)
-  })
-
-  test('given a close journaled with none building and #6 at qa, then gh lists building then qa and the snapshot stays', async ($, on) => {
-    const w = world(on, { files: LIVE, gh: { issues: [issue(6, 'status:qa')] } })
-    const r = await ran($, w, SCRIPTED, ghEntry({ sub: 'close', numbers: [5] }))
-    expect(r?.block).toBeUndefined()
-    // The fake answers every list alike, so the labels asked are what proves the qa read ran.
-    expect(listed(w)).toEqual(['status:building', 'status:qa'])
-    expect(modes(w)).toEqual([])
-  })
-
-  test('given a complete flip journaled while #6 is still building, then gh lists building alone and the snapshot stays', async ($, on) => {
-    const w = world(on, { files: LIVE, gh: { issues: [issue(6, 'status:building')] } })
-    const r = await ran($, w, SCRIPTED, ghEntry({ numbers: [5], add: ['status:complete'] }))
-    expect(r?.block).toBeUndefined()
-    expect(listed(w)).toEqual(['status:building'])
-    expect(modes(w)).toEqual([])
-  })
-
-  test('given a close journaled with none building and the qa list failing, then gh lists building then qa and the snapshot stays', async ($, on) => {
-    const w = world(on, { files: LIVE, gh: { issues: [], offlineAt: ['status:qa'] } })
-    const r = await ran($, w, SCRIPTED, ghEntry({ sub: 'close', numbers: [5] }))
-    expect(r?.block).toBeUndefined()
-    expect(listed(w)).toEqual(['status:building', 'status:qa'])
-    expect(modes(w)).toEqual([])
-  })
-
-  test('given a close journaled with the building list failing, then qa is never asked and the snapshot stays', async ($, on) => {
-    const w = world(on, { files: LIVE, gh: { issues: [], offlineAt: ['status:building'] } })
-    const r = await ran($, w, SCRIPTED, ghEntry({ sub: 'close', numbers: [5] }))
-    expect(r?.block).toBeUndefined()
-    expect(listed(w)).toEqual(['status:building'])
-    expect(modes(w)).toEqual([])
   })
 })
 
@@ -291,6 +259,12 @@ describe('classic.PostToolUse Bash: workflow:public-mirror', () => {
 })
 
 describe('classic.PostToolUse Bash: workflow:snapshot, the claim and the release', () => {
+  test('a claim on a fork clone\'s upstream, the repo gh acts on there: the take names that repo, so its issues are read there', async ($, on) => {
+    const w = world(on, { remotes: { [REPO]: 'remote.upstream.url https://github.com/acme/upstream.git\n' } })
+    await ran($, w, SCRIPTED, ghEntry({ numbers: [5], add: ['status:building'], repo: 'acme/upstream' }))
+    expect(w.runs('/workflow/lib/snapshot.js').map((c: any) => c.argv.slice(-4))).toEqual([['take', REPO, '--repo=acme/upstream', '5']])
+  })
+
   test('a second claim while the snapshot is live adds its number and leaves the tree alone: stale answers live, add runs', async ($, on) => {
     const w = world(on, { files: LIVE, snapshot: { stale: { exitCode: 1 } } })
     await ran($, w, SCRIPTED, CLAIM(6))
@@ -313,11 +287,187 @@ describe('classic.PostToolUse Bash: workflow:snapshot, the claim and the release
     expect(modes(w)).toContain('add')
   })
 
+  test('a claim whose add fails, the snapshot gone by then: a take follows, so the claim ends with one and no notice', async ($, on) => {
+    const w = world(on, { files: LIVE, snapshotDirs: { [REPO]: SNAP }, snapshot: { add: { exitCode: 1, stderr: `could not record the issues in ${SNAP}\n` } } })
+    const r = await ran($, w, SCRIPTED, CLAIM(5))
+    expect(snapshotRuns(w).map((x: any) => x.args)).toEqual([['add', REPO, '5'], ['take', REPO, '5']])
+    expect(w.files.get(`${SNAP}/issues`)).toBe('5\n')
+    expect(contextOf(r)).not.toContain('workflow:snapshot')
+  })
+
   test('a re-claim of a recorded issue after a block keeps the first tree, the number once', async ($, on) => {
     const w = world(on, { files: LIVE, snapshot: { stale: { exitCode: 0 } } })
     await ran($, w, SCRIPTED, CLAIM(5))
     expect(modes(w)).not.toContain('take')
   })
+})
+
+// The session in NEW, a folder outside every repo until `git init` runs there; the world's heal stands for the
+// engine, which alone decides whose repo it is.
+const NEW = '/w/new'
+const outside = (on: any, opts: any = {}) => world(on, {
+  repos: { [REPO]: OPTED_IN }, cwd: NEW, dirs: [NEW], files: SWITCH_ON, standards: { state: 'undecided', heal: SET_UP }, ...opts,
+})
+const gitInit = (w: any, root: string) => {
+  w.repos[root] = null
+  w.files.set(`${root}/.git/HEAD`, 'ref: refs/heads/main\n')
+}
+const failedAfter = ($: any, command: string, extra: any = {}) => $.classic.PostToolUseFailure({
+  tool_name: 'Bash', tool_input: { command }, tool_use_id: 'toolu_1', error: 'Exit code 1', session_id: SID, cwd: REPO, ...extra,
+})
+const healedRoots = (w: any) => heals(w).map((c: any) => c.argv.slice(2))
+const reports = (r: any, text: string) => (r?.additionalContext ?? []).filter((c: string) => c.includes(text))
+
+describe('classic.PostToolUse Bash: workkit sets itself up in the owner\'s repo (the Contract cases)', () => {
+  for (const [event, ended] of [['PostToolUse', after], ['PostToolUseFailure', failedAfter]] as const) {
+    test(`case 18: a call that began outside every repo and ended in one, ${event}: the heal runs there after the call's own checks, its report on the call`, async ($, on) => {
+      const w = outside(on)
+      await call($, 'git init')
+      gitInit(w, NEW)
+      // The same call claimed an issue of the opted-in REPO, so a check of the call's own runs.
+      journaled(w, CLAIM(5))
+      const r = await ended($, 'git init', { cwd: NEW })
+      expect(healedRoots(w)).toEqual([[NEW]])
+      const at = (suffix: string) => w.calls.findIndex((c: any) => c.argv.some((a: string) => a.endsWith(suffix)))
+      expect(at('/workflow/lib/snapshot.js')).toBeGreaterThanOrEqual(0)
+      expect(at('/workflow/standards.js')).toBeGreaterThan(at('/workflow/lib/snapshot.js'))
+      expect(r?.block).toBeUndefined()
+      expect(reports(r, 'issue forms')).toHaveLength(1)
+      expect(w.logs.filter((l: string) => l === setUpLine(NEW))).toHaveLength(1)
+    })
+  }
+
+  test('case 19: a call from an opted-in repo that only ends in another starts nothing there; the next call that begins there sets it up', async ($, on) => {
+    const w = world(on, { repos: { [REPO]: OPTED_IN, [OTHER]: null }, files: SWITCH_ON, standards: { state: 'undecided', heal: SET_UP } })
+    await call($, `cd ${OTHER} && git log`)
+    await after($, `cd ${OTHER} && git log`, { cwd: OTHER })
+    expect(w.runs('standards.js')).toEqual([])
+    w.cwd = OTHER
+    await call($, 'git log')
+    await after($, 'git log', { cwd: OTHER })
+    expect(healedRoots(w)).toEqual([[OTHER]])
+  })
+
+  // One call in OTHER, the session's own folder.
+  const inOther = async ($: any) => {
+    await call($, 'git log')
+    return after($, 'git log', { cwd: OTHER })
+  }
+  const otherWorld = (on: any, heal: any) => world(on, { repos: { [OTHER]: null }, cwd: OTHER, files: SWITCH_ON, standards: { state: 'undecided', heal } })
+
+  test('case 21: a heal that exits 1 and leaves the repo out: nothing is said, and the next call runs it again', async ($, on) => {
+    const w = otherWorld(on, { exitCode: 1, stdout: '', stderr: `  ⚠ standards: ${OTHER} waits to be set up: a rebase is going in it\n` })
+    expect(contextOf(await inOther($))).toBe('')
+    expect(w.logs).toEqual([])
+    w.standards.heal = SET_UP
+    expect(reports(await inOther($), 'issue forms')).toHaveLength(1)
+    expect(healedRoots(w)).toEqual([[OTHER], [OTHER]])
+  })
+
+  test('case 21: a heal that exits 0 and leaves the repo out, another person\'s: no later call of the session runs it', async ($, on) => {
+    const w = otherWorld(on, { exitCode: 0, stdout: '', stderr: '  · this repo is not in the issue workflow\n' })
+    await inOther($)
+    expect(healedRoots(w)).toEqual([[OTHER]])
+    await inOther($)
+    await inOther($)
+    expect(healedRoots(w)).toEqual([[OTHER]])
+  })
+
+  test('case 22: a second call ending in the same repo while the heal runs: one heal, and the second says nothing', async ($, on) => {
+    let second: any = null
+    const w = outside(on, {
+      standards: {
+        state: 'undecided',
+        heal: { ...SET_UP, during: async () => { second = await after($, 'ls', { cwd: NEW, tool_use_id: 'toolu_2' }) } },
+      },
+    })
+    await call($, 'git init')
+    await $.tool.call({ tool: 'Bash', command: 'ls', description: 'x', tool_use_id: 'toolu_2' })
+    gitInit(w, NEW)
+    const first = await after($, 'git init', { cwd: NEW })
+    expect(healedRoots(w)).toEqual([[NEW]])
+    expect(reports(first, 'issue forms')).toHaveLength(1)
+    expect(reports(second, 'issue forms')).toHaveLength(0)
+  })
+
+  test('case 23: a repo set up with no remote is healed once more by the call that leaves it with an origin, and by none before or after', async ($, on) => {
+    const w = outside(on)
+    const inNew = async (command: string, then = () => {}) => {
+      await call($, command)
+      then()
+      return after($, command, { cwd: NEW })
+    }
+    await inNew('git init', () => gitInit(w, NEW))
+    await inNew('ls')
+    expect(healedRoots(w)).toEqual([[NEW]])
+    w.standards.heal = { exitCode: 0, stdout: '', stderr: '  ✓ labels: created 14\n' }
+    const r = await inNew('gh repo create', () => { w.origins[NEW] = 'https://github.com/alice/new.git' })
+    expect(healedRoots(w)).toEqual([[NEW], [NEW]])
+    expect(reports(r, 'labels: created 14')).toHaveLength(1)
+    await inNew('ls')
+    await inNew('ls')
+    expect(healedRoots(w)).toEqual([[NEW], [NEW]])
+  })
+
+  for (const [name, over] of [
+    ['case 17: the switch off', { files: {} }],
+    ['case 25: WORKKIT_HOOKS_OFF=1', { env: { TMPDIR: TMP, WORKKIT_HOOKS_OFF: '1' } }],
+  ] as const) {
+    test(`${name}: a git init in the session's folder starts no engine and writes nothing there`, async ($, on) => {
+      const w = outside(on, over)
+      await call($, 'git init')
+      gitInit(w, NEW)
+      await after($, 'git init', { cwd: NEW })
+      expect(w.runs('standards.js')).toEqual([])
+      expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path.startsWith(`${NEW}/`))).toEqual([])
+    })
+  }
+})
+
+describe('classic.PostToolUse Bash: a plain folder the chat started in (the Contract cases)', () => {
+  // A chat started in NEW, a folder in no repo; the world's `--start` stands for the engine.
+  const ELSEWHERE = '/w/elsewhere'
+  const HELD = `${NEW}/notes.txt`
+  const chatInNew = async ($: any, on: any, files: any = SWITCH_ON) => {
+    const w = world(on, {
+      repos: { [REPO]: OPTED_IN }, cwd: NEW, root: NEW, dirs: [NEW, ELSEWHERE], files: { ...files, [HELD]: 'x\n' }, standards: { state: 'nogit' },
+    })
+    await $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: NEW })
+    return w
+  }
+
+  for (const [event, ended] of [['PostToolUse', after], ['PostToolUseFailure', failedAfter]] as const) {
+    test(`case 38: a call that leaves a new file in the folder, ${event}: the engine starts it once, the one line says both, and the report is on the call`, async ($, on) => {
+      const w = await chatInNew($, on)
+      await call($, 'npm create site')
+      w.files.set(`${NEW}/index.html`, '<!doctype html>\n')
+      const r = await ended($, 'npm create site', { cwd: NEW })
+      expect(starts(w)).toEqual([NEW])
+      expect(reports(r, 'issue forms')).toHaveLength(1)
+      expect(w.logs.filter((l: string) => l.startsWith('workflow:standards:'))).toEqual([madeLine(NEW)])
+      await call($, 'touch more.js')
+      w.files.set(`${NEW}/more.js`, 'x\n')
+      await after($, 'touch more.js', { cwd: NEW })
+      expect(starts(w)).toEqual([NEW])
+      expect(heals(w)).toHaveLength(0)
+    })
+  }
+
+  for (const [name, did, cwd, files] of [
+    ['case 40: a call that only reads', () => {}, NEW, SWITCH_ON],
+    ['case 40: a call that changes a file that was there', (w: any) => w.files.set(HELD, 'y\n'), NEW, SWITCH_ON],
+    ['case 40: a call that steps into another plain folder and writes there', (w: any) => w.files.set(`${ELSEWHERE}/index.html`, 'x\n'), ELSEWHERE, SWITCH_ON],
+    ['case 41: a call that leaves a new file, the switch off', (w: any) => w.files.set(`${NEW}/index.html`, 'x\n'), NEW, {}],
+  ] as const) {
+    test(`${name}: no program of the engine starts`, async ($, on) => {
+      const w = await chatInNew($, on, files)
+      const before = w.runs('standards.js').length
+      await call($, 'do it')
+      did(w)
+      await after($, 'do it', { cwd })
+      expect(w.runs('standards.js')).toHaveLength(before)
+    })
+  }
 })
 
 // A park call in a repo with app.js edited and the change tracker's prompt in the kit, so docs:change-tracker nags.

@@ -2,9 +2,9 @@
 // an `issue create` step whose title starts "review notes from" bounces unless findings.file reads true, `route` being
 // findingsRoute's answer over the repo and machine settings. How an argv spells the title is the caller's; the wiring,
 // a real gh call through the shim and the session's pass that lets it through, is test/scripts/identity/gh-shim.test.js.
-// spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up;
-// giveBackFindingsPass: a grant a later spend refused held again. findingsRouteOf, over a real fork clone: the repo
-// gh acts on from the folder reads the folder's own settings.
+// spendFindingsPass: a create the grant was needed for passes only when its own edit used the grant up. findingsRouteOf,
+// over a real fork clone: the repo gh acts on from the folder reads the folder's own settings. A used grant held
+// again: giveBackPass in ./owner-pass.test.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -12,9 +12,9 @@ const assert = require('node:assert/strict');
 const { describe, test, mkTmp } = require('../lib/harness');
 const { spawnSync } = require('../lib/platform');
 const {
-  mods, textOf, mergedSettings, chainFacts,
+  mods, textOf, mergedSettings, chainFacts, passFacts,
 } = require('../lib/mods-inputs');
-const { USED_FIRST } = require('../lib/ship-pass');
+const { USED_FIRST, isUnrecorded, OPENS } = require('../lib/ship-pass');
 const { mkOriginRepo } = require('../lib/git-repo');
 const { scratchWorkflowHome } = require('../lib/workflow-home');
 const { ioIn } = require('../../workflow/lib/io');
@@ -24,7 +24,7 @@ const create = (title) => [{
   sub: 'create', number: null, add: [], remove: [], title,
 }];
 const CREATE = create('review notes from the 0.3.0 ship');
-const BLOCK = "findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\nSay findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own. findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on. The owner's own order to file in a message also opens one create for each filing ordered, and the word alone on its line always does.";
+const BLOCK = "findings-guard: BLOCKED this gh issue create: a review notes issue files findings, and findings.file is not on for this repo.\nSay findings in chat under 🧭 Findings instead, one bullet each, for the owner to answer file or drop; file nothing on your own. findings.file: true in the settings file (the repo's .workkit/settings.json, or ~/.workkit/settings.json) turns filing on.";
 
 // The verdict with the route the merged view of the two settings files gives (null for no file).
 const judge = (steps, { repo = null, user = null } = {}) => mods('findings-guard').findingsVerdict({
@@ -32,7 +32,12 @@ const judge = (steps, { repo = null, user = null } = {}) => mods('findings-guard
 });
 const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '') : null);
 
-const bounces = async (steps, layers, what) => assert.strictEqual(denyOf(await judge(steps, layers)), BLOCK, `${what} must bounce`);
+// The refusal, ending with the sentence every refusal for want of an owner word ends with, here the word file (case 42).
+const bounces = async (steps, layers, what) => {
+  const deny = denyOf(await judge(steps, layers)) ?? '';
+  assert.ok(deny.startsWith(BLOCK), `${what} must bounce, got: ${deny}`);
+  assert.ok(deny.trimEnd().endsWith(OPENS('file')), `${what}: the refusal ends with opensLine('file'), got: ${deny}`);
+};
 const passes = async (steps, layers, what) => {
   const r = await judge(steps, layers);
   assert.strictEqual(denyOf(r), null, `${what} must pass`);
@@ -83,14 +88,17 @@ describe('findings-guard: spendFindingsPass, one grant for one create', () => {
     assert.strictEqual(fs.readFileSync(twice.file, 'utf8'), 'file', 'one file line left');
   });
 
-  test('a grant a later spend refused is given back: the emptied pass holds file again; a pass it cannot write says the grant is lost', async () => {
-    const giveBack = (facts) => mods('findings-guard').giveBackFindingsPass(facts);
-    const { facts, file } = chainFacts('findings', 'file');
-    await spend(facts, false);
-    assert.strictEqual(await giveBack(facts), null, 'the give-back written');
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'file', 'the grant held again');
-    const unwritable = { ...facts, editMarker: async () => { throw new Error('EACCES'); } };
-    assert.match(await giveBack(unwritable) ?? '', /^findings-guard: the file grant this create used is lost, since the findings pass at .* could not be written \(EACCES\)\.$/, 'the lost grant named');
+  test('a pass that cannot be written: the create is refused with the one refusal of a grant that could not be recorded', async () => {
+    const { facts } = passFacts({ text: 'file', writeFails: true });
+    const line = denyOf(await spend(facts, true));
+    assert.ok(isUnrecorded(line, 'findings-guard', 'gh issue create'), `the one unrecorded refusal, got: ${line}`);
+  });
+
+  test('a pending ask to file is no grant: the needed create is refused and the ask stays', async () => {
+    const ask = 'ask new 6.1 file - 1 File the guard bug?';
+    const { facts, file } = chainFacts('findings', ask);
+    assert.match(denyOf(await spend(facts, true)), USED_FIRST, 'the needed create');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), ask, 'the ask still waits');
   });
 });
 

@@ -110,27 +110,41 @@ const repoArgs = (repo) => (repo ? ['--repo', repo] : []);
 export const issueViewArgv = (n, fields, repo = '') => ['gh', 'issue', 'view', String(n), ...repoArgs(repo), '--json', fields];
 
 /**
- * `gh issue list [--repo <repo>] --state open [--label <stage>]`, every one up
- * to gh's 1000 with its labels, the list `issuesAt` reads; no stage lists every open issue in one call.
+ * The one argv of the open issues at a stage: `gh issue list [--repo <repo>] --state open [--label <stage>]`, every one up
+ * to gh's 1000, `gh` first; no stage lists every open issue. Its answer's reader is stageIssues in proof.js; stageList
+ * runs it, and `workkit ship items` (workflow/ship/items.js) too, with the fields it prints.
+ * @param {string|null} stage the status: label (`status:qa`), or null for every open issue
+ * @param {{repo?: string, fields?: string}} [options] the repo it names ('' for the folder's), and the `--json` fields
+ * @returns {string[]}
+ */
+export function stageListArgv(stage, { repo = '', fields = 'number,labels' } = {}) {
+  const label = stage === null ? [] : ['--label', stage];
+  return ['gh', 'issue', 'list', ...repoArgs(repo), '--state', 'open', ...label, '--limit', '1000', '--json', fields];
+}
+
+/**
+ * The open issues at a stage with their labels (stageListArgv), the list `issuesAt` reads.
  * @param {function} run runs `(argv, init)`, resolving `{ exitCode, stdout, stderr }`
  * @param {string|null} stage the status: label (`status:qa`), or null for every open issue
  * @param {{repo?: string, cwd?: string, timeoutMs?: number}} [init] the repo it names ('' for the folder's), and the run's options
  * @returns {Promise<{text: string|null, why: string}>} gh's JSON text; null when gh could not answer, `why` its cause
  */
 export async function stageList(run, stage, { repo = '', ...init } = {}) {
-  const label = stage === null ? [] : ['--label', stage];
-  return answerOf(await run(['gh', 'issue', 'list', ...repoArgs(repo), '--state', 'open', ...label, '--limit', '1000', '--json', 'number,labels'], init));
+  return answerOf(await run(stageListArgv(stage, { repo }), init));
 }
 
+/** The stage of an issue being built, the label a build's start adds: the one spelling the building reads take. */
+export const BUILDING = 'status:building';
+
 /**
- * The stage list at status:building, the one the full-suite hold
+ * The stage list at BUILDING, the one the full-suite hold
  * (workflow/lib/hold.js) and the snapshot (workflow/lib/snapshot.js) read.
  * @param {function} run runs `(argv, init)`, resolving `{ exitCode, stdout, stderr }`
  * @param {{repo?: string, cwd?: string}} [init] the repo it names ('' for the folder's), and the run's options
  * @returns {Promise<{text: string|null, why: string}>} gh's JSON text; null when gh could not answer, `why` its cause
  */
 export async function buildingList(run, init) {
-  return stageList(run, 'status:building', init);
+  return stageList(run, BUILDING, init);
 }
 
 // The node read's field: a Repository's own name, the one place a new issue or pull request lands.

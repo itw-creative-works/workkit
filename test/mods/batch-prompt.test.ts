@@ -13,8 +13,9 @@ import {
   planFile, planPath, heldFolder, workFolder, workMarker, batchList, WORK_MARKER, BATCH_LIST, BATCH_FRESH,
 } from '../lib/mod-batch.ts'
 
-// A prompt that also loads the workkit:feature skill, so the batch line has a context before it.
-const prompt = ($: any, session = SID) => $.classic.UserPromptSubmit({ prompt: 'work on #12', session_id: session, cwd: REPO } as any)
+// A prompt that also loads the workkit:feature skill, so the batch line has a context before it, and that no model reads,
+// so the world's clock stands where the case set it.
+const prompt = ($: any, session = SID) => $.classic.UserPromptSubmit({ prompt: 'continue', session_id: session, cwd: REPO } as any)
 const start = ($: any) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: REPO } as any)
 const contexts = (r: any): string[] => (Array.isArray(r?.additionalContext) ? r.additionalContext : [])
 const batchLines = (r: any) => contexts(r).filter((c) => c.startsWith('workkit batch:'))

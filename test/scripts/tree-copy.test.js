@@ -20,7 +20,7 @@ const { recordArgvJs, readArgv } = require('../lib/argv-log');
 const { throughJs, followingRemoval } = require('../lib/link-follow');
 const { underEnv } = require('../lib/under-env');
 const { kitUnder } = require('../lib/kit-under');
-const { escapeRegex } = require('../../workflow/lib/regex');
+const { escapeRegex } = require('../../hooks/mods/text.js');
 const { mkRepo } = require('../lib/git-repo');
 const { treeOf, takeSnapshot } = require('../lib/red-snapshot');
 

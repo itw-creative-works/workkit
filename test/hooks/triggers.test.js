@@ -1,6 +1,7 @@
 // Tests for hooks/mods/triggers.js, the one table of owner words, and wordsIn(prompt, read, skip, names, open): a word's
 // alone line counts it with no read, any other mention or an open line asks the reader once, the fake `read` here
 // recording each call and answering as the case says; a repo name grants the same way, its bare line with no read. The
+// wrapped blocks a message loses come out through frame.js's unwrapped (its own cases: test/hooks/checkpoint.test.js). The
 // reader itself: test/hooks/owner-reader.test.js; a prompt that is not the owner's: test/mods/user-prompt-submit.test.ts.
 
 const assert = require('node:assert/strict');
@@ -8,6 +9,10 @@ const { describe, test } = require('../lib/harness');
 const {
   mods, counts, said: answered, WORDS, ORDER_WORDS,
 } = require('../lib/mods-inputs');
+const {
+  SHIP_CHATS, chatName, chatted, shipOpens, question, passesOf, stopped, answered: answeredOver,
+} = require('../lib/asks-world');
+const { readerReply } = require('../lib/mod-fixtures.mjs');
 
 // The seam's no answer, its reason as the reader gives it.
 const NO_ANSWER = { why: 'the time limit' };
@@ -41,16 +46,20 @@ const mentions = (word, prompt) => {
 };
 
 describe('triggers: the table', () => {
-  test('eight words in the table\'s order, triage after push, each a mention and an alone pattern, an unanswered reminder counting 1 and an unanswered order 0', async () => {
+  test('nine words in the table\'s order, deploy after push and before triage, each a mention and an alone pattern, an unanswered reminder counting 1 and an unanswered order 0', async () => {
     const { TRIGGERS, ORDER_WORDS: orders } = mods('triggers');
-    assert.deepStrictEqual(Object.keys(TRIGGERS), ['file', 'ship', 'commit', 'push', 'triage', 'pass', 'compact', 'issue'], 'the words, in order');
-    assert.deepStrictEqual(orders, ['file', 'ship', 'commit', 'push', 'triage'], 'the order words');
+    assert.deepStrictEqual(Object.keys(TRIGGERS), ['file', 'ship', 'commit', 'push', 'deploy', 'triage', 'pass', 'compact', 'issue'], 'the words, in order');
+    assert.deepStrictEqual(orders, ['file', 'ship', 'commit', 'push', 'deploy', 'triage'], 'the order words');
     for (const word of WORDS) {
       assert.ok(TRIGGERS[word].mention instanceof RegExp, `${word}: a mention pattern`);
       assert.ok(TRIGGERS[word].alone instanceof RegExp, `${word}: an alone pattern`);
     }
     const unanswered = Object.fromEntries(WORDS.map((w) => [w, TRIGGERS[w].unanswered]));
     assert.deepStrictEqual(unanswered, counts({ pass: 1, compact: 1, issue: 1 }), 'each word\'s count when the reader gives no answer');
+  });
+
+  test('ONCE: ship, deploy and triage are the order words one message orders at most once', () => {
+    assert.deepStrictEqual(mods('triggers').ONCE, ['ship', 'deploy', 'triage']);
   });
 });
 
@@ -108,7 +117,7 @@ describe('triggers: a word\'s mention', () => {
 
   test('a misspelling from the owner\'s history is a mention of its word, and alone on its line counts it with no read', async () => {
     const table = [
-      ['ship', 'sihp it'], ['ship', 'realease it'], ['commit', 'ocmmit this'], ['commit', 'cmmit that'], ['file', 'fiel it'],
+      ['ship', 'sihp the fix'], ['ship', 'realease 4'], ['commit', 'ocmmit the docs'], ['commit', 'cmmit both'], ['file', 'fiel it'],
       ['pass', '604 apss'], ['compact', 'can i comapct'], ['compact', 'cpmact now'], ['compact', 'checkppint pls'],
       ['issue', 'contnue pls'], ['issue', 'cotninue please'], ['issue', 'ok contineu'], ['issue', 'contine now'], ['issue', 'next bathc'], ['issue', 'abtch 2'],
     ];
@@ -141,21 +150,23 @@ describe('triggers: wordsIn', () => {
   });
 
   test('case 3: a line holding only the word, or the ship skill\'s command first on its line, counts it once with no read, its outcome bare', async () => {
-    const table = [['ship', 'ship'], ['Ship.', 'ship'], ['commit!', 'commit'], ['/workkit:ship', 'ship'], ['/workkit:ship minor', 'ship'], ['/ship', 'ship']];
+    const table = [['ship', 'ship'], ['Ship.', 'ship'], ['commit!', 'commit'], ['/workkit:ship', 'ship'], ['/ship', 'ship']];
     for (const [prompt, word] of table) {
       const { got, calls } = await wordsOf(prompt);
       assert.deepStrictEqual(got.counts, counts({ [word]: 1 }), `${JSON.stringify(prompt)} counts one ${word}`);
       assert.strictEqual(got.outcome, 'bare', `${JSON.stringify(prompt)}: the outcome`);
       assert.deepStrictEqual(calls, [], `${JSON.stringify(prompt)}: no read`);
     }
+    const minor = await wordsOf('/workkit:ship minor', NO_ANSWER);
+    assert.deepStrictEqual([minor.got.counts, minor.calls], [counts({ ship: 1 }), [['/workkit:ship minor', ['deploy']]]], 'what follows the command is read for the deploy alone');
   });
 
-  test('case 3: "581 pass" on one line and "ship" alone on the next: ship 1 from the bare line, the reader asked only about the other line\'s words', async () => {
+  test('case 3: "581 pass" on one line and "ship" alone on the next: ship 1 from the bare line, the reader asked only about the deploy and the other line\'s words', async () => {
     const message = '581 pass\nship';
     for (const answer of [answered({ pass: 1 }), NO_ANSWER]) {
       const { got, calls } = await wordsOf(message, answer);
       assert.strictEqual(got.counts.ship, 1, `ship with the reader answering ${JSON.stringify(answer)}`);
-      assert.deepStrictEqual(calls, [[message, ['pass', 'issue']]], 'one read, the whole message and the words of the line that is no alone line');
+      assert.deepStrictEqual(calls, [[message, ['deploy', 'pass', 'issue']]], 'one read, the whole message, the deploy and the words of the line that is no alone line');
     }
   });
 
@@ -192,7 +203,7 @@ describe('triggers: wordsIn', () => {
     const shipped = await wordsOf('ship the code', answered({ ship: 1 }));
     assert.deepStrictEqual(shipped.got.counts, counts({ ship: 1 }), '"ship the code" read as a ship');
     assert.strictEqual(shipped.got.outcome, 'read', 'the outcome of an answer');
-    assert.deepStrictEqual(shipped.calls, [['ship the code', ['ship']]], 'one read, the whole message and the word it mentions');
+    assert.deepStrictEqual(shipped.calls, [['ship the code', ['ship', 'deploy']]], 'one read, the whole message, the word it mentions and the deploy a ship runs');
     const asked = await wordsOf('should we ship', answered());
     assert.deepStrictEqual(asked.got.counts, counts(), '"should we ship" read as nothing');
     assert.strictEqual(asked.got.outcome, 'read', 'an answer of nothing is still read');
@@ -209,12 +220,23 @@ describe('triggers: wordsIn', () => {
   test('case 5: the reader\'s counts are the counts: two filings, a commit and a push, a ship among other words', async () => {
     const filed = await wordsOf('file 7 and 9', answered({ file: 2 }));
     assert.deepStrictEqual(filed.got.counts, counts({ file: 2 }), '"file 7 and 9" gives two filings');
-    const both = await wordsOf('ok commit and push', answered({ commit: 1, push: 1 }));
-    assert.deepStrictEqual(both.got.counts, counts({ commit: 1, push: 1 }), '"ok commit and push" gives a commit and a push');
+    const both = await wordsOf('commit the docs and push', answered({ commit: 1, push: 1 }));
+    assert.deepStrictEqual(both.got.counts, counts({ commit: 1, push: 1 }), '"commit the docs and push" gives a commit and a push');
     assert.deepStrictEqual(both.calls.map(([, words]) => words), [['commit', 'push']], 'the reader is asked about commit and push');
     const shipped = await wordsOf('581 pass, 582 yes ship', answered({ ship: 1, pass: 1 }));
     assert.strictEqual(shipped.got.counts.ship, 1, '"581 pass, 582 yes ship" gives a ship');
-    assert.deepStrictEqual(shipped.calls.map(([, words]) => words), [['ship', 'pass', 'issue']], 'asked about every word mentioned, in the table\'s order');
+    assert.deepStrictEqual(shipped.calls.map(([, words]) => words), [['ship', 'deploy', 'pass', 'issue']], 'asked about every word mentioned, and the deploy, in the table\'s order');
+  });
+
+  test('a line of step words alone, or with small words that add nothing ("it", "now"), counts each with no model asked, as if each stood alone on its line; any other word on it sends it to the reader', async () => {
+    const whole = { commit: 1, push: 1, ship: 1, deploy: 1 };
+    for (const [message, expected] of [['commit, push, release, deploy', whole], ['commit push release and deploy.', whole], ['Commit and push', { commit: 1, push: 1 }], ['ship, then deploy!', { ship: 1, deploy: 1 }], ['ship it', { ship: 1 }], ['ok ship it all now.', { ship: 1 }], ["let's commit this and push it", { commit: 1, push: 1 }], ['deploy it please', { deploy: 1 }]]) {
+      const { got, calls } = await wordsOf(message, null);
+      assert.deepStrictEqual([got.counts, got.noDeploy, got.outcome, calls.length], [counts(expected), false, 'bare', 0], message);
+    }
+    for (const message of ['ship it?', 'just ship', 'dont ship it', 'commit, push, no deploy', 'commit or push', 'ship, deploy later', 'commit and push?']) {
+      assert.strictEqual((await wordsOf(message, answered({}))).calls.length, 1, message);
+    }
   });
 
   test('case 6: the reader\'s no is the message\'s no, and counts nothing', async () => {
@@ -227,7 +249,7 @@ describe('triggers: wordsIn', () => {
     for (const answer of [answered(), NO_ANSWER]) {
       const { got, calls } = await wordsOf('ship\nwhich commit broke it', answer);
       assert.deepStrictEqual(got.counts, counts({ ship: 1 }), `the bare ship counted, the mention not, the reader answering ${JSON.stringify(answer)}`);
-      assert.deepStrictEqual(calls, [['ship\nwhich commit broke it', ['commit']]], 'the reader is asked once, about commit');
+      assert.deepStrictEqual(calls, [['ship\nwhich commit broke it', ['commit', 'deploy']]], 'the reader is asked once, about commit and the deploy');
     }
   });
 
@@ -336,9 +358,9 @@ describe('triggers: what no entry hears', () => {
   });
 
   test('the reader is sent the owner\'s own text, every wrapped block taken out', async () => {
-    const message = 'commit this\n<pasted_content lines="2">\nship\npass\n</pasted_content>';
+    const message = 'commit the docs\n<pasted_content lines="2">\nship\npass\n</pasted_content>';
     const { got, calls } = await wordsOf(message, answered({ commit: 1 }));
-    assert.deepStrictEqual(calls, [['commit this\n', ['commit']]], 'one read, about commit, the block absent');
+    assert.deepStrictEqual(calls, [['commit the docs\n', ['commit']]], 'one read, about commit, the block absent');
     assert.deepStrictEqual(got.counts, counts({ commit: 1 }), 'the commit alone');
   });
 });
@@ -369,11 +391,11 @@ describe('triggers: release, read as ship', () => {
     }
   });
 
-  test('a mention of release asks the reader about ship: "release it" answered 1 counts ship 1; "should we release" and "the release job failed" answered 0 count 0 and open no pass', async () => {
-    const table = [['release it', 1, 'ship'], ['should we release', 0, ''], ['the release job failed', 0, '']];
+  test('a mention of release asks the reader about ship: "release the fix" answered 1 counts ship 1; "should we release" and "the release job failed" answered 0 count 0 and open no pass', async () => {
+    const table = [['release the fix', 1, 'ship'], ['should we release', 0, ''], ['the release job failed', 0, '']];
     for (const [prompt, n, pass] of table) {
       const { got, calls } = await wordsOf(prompt, answered({ ship: n }));
-      assert.deepStrictEqual(calls, [[prompt, ['ship']]], `${JSON.stringify(prompt)}: one read, about ship`);
+      assert.deepStrictEqual(calls, [[prompt, ['ship', 'deploy']]], `${JSON.stringify(prompt)}: one read, about ship and its deploy`);
       assert.strictEqual(got.counts.ship, n, `${JSON.stringify(prompt)}: ship`);
       assert.strictEqual(shipPass(got), pass, `${JSON.stringify(prompt)}: the ship pass`);
     }
@@ -387,13 +409,140 @@ describe('triggers: release, read as ship', () => {
     }
   });
 
-  test('"no release" is a ship option, never a no to ship: "ship" then "no release" counts ship 1 with no read and opens the pass; "skip release" alone is no mention', async () => {
-    const { got, calls } = await wordsOf('ship\nno release', answered({ ship: 0 }, ['ship']));
-    assert.deepStrictEqual([got.counts, calls], [counts({ ship: 1 }), []], 'ship 1, no read');
+  test('"no release" is a ship option, never a no to ship: "ship" then "no release" is read for the deploy alone, so a no to ship there changes nothing; "skip release" alone is no mention', async () => {
+    const got = await mods('triggers').wordsIn('ship\nno release', async (prompt, words) => mods('owner-reader').readerAnswer('{"deploy":null,"no":["ship"]}', words));
+    assert.deepStrictEqual([got.counts, got.noes], [counts({ ship: 1 }), []], 'ship 1, no no');
     assert.strictEqual(shipPass(got), 'ship', 'the ship pass');
     assert.strictEqual(mentions('ship', 'skip release'), false, '"skip release" mentions no ship');
     const skipped = await wordsOf('skip release', answered({ ship: 1 }));
     assert.deepStrictEqual([skipped.got.counts, skipped.calls], [counts(), []], '"skip release": nothing counted, no read');
+  });
+});
+
+describe('triggers: deploy', () => {
+  /** The ship pass's lines, sorted, after a message over `held`. */
+  const heldAfter = (held, got) => mods('owner-pass').passText('ship', held, got).split('\n').filter(Boolean).sort();
+
+  test('case 8: "deploy" or "Deploy." alone on its line: one deploy with no read, and the pass holds one deploy line', async () => {
+    for (const prompt of ['deploy', 'Deploy.']) {
+      const { got, calls } = await wordsOf(prompt);
+      assert.deepStrictEqual([got.counts.deploy, got.outcome, calls], [1, 'bare', []], `${JSON.stringify(prompt)}: deploy 1, bare, no read`);
+      assert.deepStrictEqual(heldAfter(null, got), ['deploy'], `${JSON.stringify(prompt)}: the ship pass`);
+    }
+  });
+
+  test('case 8: a mention of deploy asks the reader: "deploy the site" opens one deploy, "commit the docs and deploy" a commit and a deploy, "should we deploy" none, and "dont deploy" takes a held one back', async () => {
+    const table = [
+      ['deploy the site', null, answered({ deploy: 1 }), ['deploy'], ['deploy']],
+      ['commit the docs and deploy', null, answered({ commit: 1, deploy: 1 }), ['commit', 'deploy'], ['commit', 'deploy']],
+      ['should we deploy', null, answered(), ['deploy'], []],
+      ['dont deploy', 'deploy', answered({}, ['deploy']), ['deploy'], []],
+    ];
+    for (const [prompt, held, answer, asked, wanted] of table) {
+      const { got, calls } = await wordsOf(prompt, answer);
+      assert.deepStrictEqual(calls.map(([text, words]) => [text, [...words].sort()]), [[prompt, asked]], `${JSON.stringify(prompt)}: one read, about ${asked}`);
+      assert.deepStrictEqual(heldAfter(held, got), wanted, `${JSON.stringify(prompt)}: the ship pass`);
+    }
+  });
+
+  test('every form of deploy is a mention the reader is asked about, and counts what it answers', async () => {
+    for (const prompt of ['it deployed already', 'the deployment is slow', 'dont redeploy', 'no-deploy please', 'skip the deploys']) {
+      const { got, calls } = await wordsOf(prompt, answered());
+      assert.deepStrictEqual(calls.map(([, words]) => words.includes('deploy')), [true], `${JSON.stringify(prompt)}: one read, about deploy`);
+      assert.strictEqual(got.counts.deploy, 0, `${JSON.stringify(prompt)}: nothing counted`);
+    }
+  });
+});
+
+describe('triggers: a ship and its deploy', () => {
+  /** What his `message` over the ship pass `ship` leaves open of a ship's publish and deploy, the model answering `says`, null for one that never answers. */
+  const opensAfter = async (message, says, ship = '') => shipOpens(await chatted({ ship, message }, says));
+
+  for (const chat of SHIP_CHATS) {
+    test(`${chatName(chat)}${chat.opens ? '' : ', a deploy he gave before taken back too'}`, async () => {
+      assert.deepStrictEqual(shipOpens(await chatted(chat, chat.says)), [true, chat.opens]);
+      if (!chat.opens) assert.deepStrictEqual(shipOpens(await chatted({ ...chat, ship: `${chat.ship ?? ''}\ndeploy` }, chat.says)), [true, false], 'over a held deploy');
+    });
+  }
+
+  test('no answer about the deploy, the reader down, its key missing or its value unreadable: only a message of order words alone or of short answers still opens one', async () => {
+    const unsaid = (says) => async (request) => {
+      const { deploy, ...reply } = JSON.parse(readerReply(request, says));
+      return { isAnswered: true, text: JSON.stringify(reply) };
+    };
+    for (const chat of SHIP_CHATS) {
+      for (const [how, reader] of [['the reader down', null], ['the key missing', unsaid(chat.says)], ['the value unreadable', { ...chat.says, deploy: 1 }]]) {
+        assert.strictEqual(shipOpens(await chatted(chat, reader))[1], chat.opens && chat.isPlain === true, `${chatName(chat)}, but ${how}`);
+      }
+    }
+  });
+
+  test('the deploy is asked about wherever a ship is in play beside text of his own, a ship he gave and nothing used among them, and nowhere else', async () => {
+    const asked = async (ship, message) => {
+      const seen = [];
+      await chatted({ ship, message }, async (request) => {
+        seen.push(/The words asked about: (.*)\./.exec(request.system)[1]);
+        return { isAnswered: true, text: '{"deploy":null,"no":[]}' };
+      });
+      return seen;
+    };
+    for (const [ship, message, wanted] of [
+      ['ship', 'thanks, looks good', ['deploy']], ['', 'ship\nthanks', ['deploy']], ['', '/ship minor', ['deploy']], ['', 'ship the code', ['ship, deploy']],
+      ['ship', 'ship', []], ['ship\nshipped /a', 'thanks, looks good', []], ['ship:no-deploy', 'thanks, looks good', []], ['commit', 'thanks, looks good', []],
+    ]) assert.deepStrictEqual(await asked(ship, message), wanted, `${JSON.stringify(message)} over ${JSON.stringify(ship)}`);
+    const { passes } = await answeredOver(passesOf(), 'commit');
+    assert.strictEqual((await answeredOver(passes, 'thanks, looks good')).calls, 0, 'after a commit he ordered, whose repos pass holds a ship step word');
+  });
+
+  test('a no that breaks before "deploy" alone on the next line, the reader down: nothing opens', async () => {
+    assert.deepStrictEqual(await opensAfter("ship, but don't\ndeploy", null), [false, false], 'a ship');
+    assert.deepStrictEqual(await opensAfter("please don't\ndeploy", null), [false, false], 'a deploy alone');
+  });
+
+  test('a question about the deploy takes nothing from a ship he gave before, but where nobody read it', async () => {
+    assert.deepStrictEqual(await opensAfter('did the deploy finish?', {}, 'ship'), [true, true], 'read');
+    assert.deepStrictEqual(await opensAfter('did the deploy finish?', null, 'ship'), [true, false], 'the reader down');
+  });
+
+  test('"just ship" to a question that asks for both opens no deploy, whether the reader refuses that one, leaves it, or gives the ship alone; "ship it" to one that asks for the deploy alone opens both', async () => {
+    for (const says of [{ approve: /to ship/, refuse: /to deploy/ }, { approve: /to ship/ }, {}]) {
+      const chat = { reply: '- **1.1 Ship and deploy?**', message: 'just ship' };
+      assert.deepStrictEqual(shipOpens(await chatted(chat, { ship: 1, ...says })), [true, false], `the reader answering ${JSON.stringify(Object.keys(says))}`);
+    }
+  });
+
+  test('after "ship it, don\'t deploy" a later plain ship opens the deploy, whatever question still waits', async () => {
+    const reply = '- **1.1 Ship and deploy?**';
+    for (const first of [{ ship: 1, deploy: 'stay', approve: /to ship/, refuse: /to deploy/ }, { ship: 1, deploy: 'stay' }]) {
+      const before = await chatted({ reply, message: "ship it, don't deploy" }, first);
+      assert.deepStrictEqual(shipOpens(before), [true, false], 'his no');
+      for (const [message, says] of [['ship', {}], ['ship it', { ship: 1 }]]) {
+        assert.deepStrictEqual(shipOpens((await answeredOver(before, message, { reader: says })).passes), [true, true], message);
+      }
+    }
+  });
+
+  test('a held ship and a no to a push: production\'s takes the deploy alone, a plain one every grant, a no to the deploy named beside it included', async () => {
+    const after = async (message, says) => (await chatted({ ship: 'ship', message }, says)).ship;
+    assert.strictEqual(await after("actually don't push to production", { no: ['push'], deploy: 'stay' }), 'ship:no-deploy', 'production\'s, the reader naming both');
+    for (const deploy of [null, 'stay']) assert.strictEqual(await after("don't push", { no: ['push'], deploy }), '', `a plain one, the reader answering ${deploy} on the deploy`);
+    assert.strictEqual(await after("don't push and don't deploy", { no: ['push'], deploy: 'stay' }), '', 'both noes');
+  });
+
+  test('his no to a question that asks to deploy is one too: the ship he gave before opens no deploy, and choosing another answer of that question refuses nothing', async () => {
+    const after = async (reply, message) => shipOpens((await answeredOver(stopped(passesOf({ ship: 'ship' }), reply), message, { agent: reply })).passes);
+    const plain = '- **4.1 Deploy to production?**';
+    const lettered = question('4.1', 'Deploy to production?', 'a. Yes, deploy it', 'b. Wait');
+    const either = question('4.1', 'What next?', 'a. Commit it', 'b. Deploy');
+    for (const [reply, message, opens] of [[plain, '4.1 no', false], [lettered, '4.1 b', false], [plain, '4.1 yes', true], [either, 'yes', true]]) {
+      assert.deepStrictEqual(await after(reply, message), [true, opens], `${JSON.stringify(message)} to ${reply}`);
+    }
+  });
+
+  test('a no to the deploy while a question to ship waits: a later yes to that question opens no deploy', async () => {
+    const reply = '- **4.1 Ship it?**';
+    const { passes } = await answeredOver(stopped(passesOf(), reply), "don't deploy", { agent: reply, reader: { deploy: 'stay' } });
+    assert.deepStrictEqual(shipOpens((await answeredOver(passes, '4.1 yes', { agent: 'The tests are running.' })).passes), [true, false]);
   });
 });
 
@@ -452,8 +601,9 @@ describe('triggers: the repo names', () => {
 });
 
 describe('triggers: the owner\'s answer to what is open', () => {
-  const [ASK, GRANT] = ['ask me/there comment the ruling on #5', 'me/web'];
-  const OPEN = [{ line: ASK, slug: 'me/there', what: 'comment the ruling on #5' }, { line: GRANT, slug: 'me/web', what: null }];
+  const [ASK, GRANT] = ['ask new 5.1 create me/there 1 File the ruling on me/there?', 'me/web'];
+  const openOf = (...lines) => mods('owner-pass').openLines(lines.join('\n'));
+  const OPEN = openOf(ASK, GRANT);
 
   /** What wordsIn resolves for the message with `open` lines, and each read's arguments. */
   const answerTo = async (prompt, answer, open = OPEN) => {
@@ -491,5 +641,41 @@ describe('triggers: the owner\'s answer to what is open', () => {
   test('with nothing open, a message mentioning nothing asks no reader, and approves and refuses nothing', async () => {
     const { got, calls } = await answerTo('sure, do it', answered({}, [], [], [ASK], [GRANT]), []);
     assert.deepStrictEqual([calls.length, got.approved, got.refused, got.outcome], [0, [], [], 'none'], 'no read, no answer');
+  });
+
+  test('an approved ask of an owner word counts as that word, a go as issue and a pass as pass; the yes and the word itself for the same one are one', async () => {
+    const line = (at, act, target = '-', count = 1) => `ask new ${at} ${act} ${target} ${count} ${act} it?`;
+    const table = [
+      ['two commits asked in two questions', [line('1.1', 'commit'), line('2.1', 'commit')], { commit: 2 }],
+      ['a commit in each of two repos in one question', [line('1.1', 'commit', '-', 2)], { commit: 2 }],
+      ['a push in each of two repos in one question, and one more asked', [line('1.1', 'push', '-', 2), line('2.1', 'push')], { push: 3 }],
+      ['three filings in one question', [line('1.1', 'file', '-', 3)], { file: 3 }],
+      ['more filings than one message orders', [line('1.1', 'file', '-', 9), line('2.1', 'file', '-', 9)], { file: 9 }],
+      ['a go on a batch', [line('1.1', 'go', 'b1')], { issue: 1 }],
+      ['a qa item\'s pass', [line('24', 'pass', 'me/app#33')], { pass: 1 }],
+      ['triage', [line('1.1', 'triage')], { triage: 1 }],
+      ['a deploy', [line('1.1', 'deploy')], { deploy: 1 }],
+    ];
+    for (const [what, lines, wanted] of table) {
+      const { got } = await answerTo('yes to those', answered({}, [], [], lines), openOf(...lines));
+      assert.deepStrictEqual(got.counts, counts(wanted), what);
+    }
+    const commit = line('1.1', 'commit');
+    const both = await answerTo('1.1 yes commit', answered({ commit: 1 }, [], [], [commit]), openOf(commit));
+    assert.deepStrictEqual(both.got.counts, counts({ commit: 1 }), 'a commit asked and ordered in one message');
+  });
+
+  test('a yes to a commit asked for two repos holds two commits, and a yes to a deploy, the word beside it or not, one deploy', async () => {
+    const [commits, deploy] = ['ask new 1.1 commit - 2 Commit me/app and me/web?', 'ask new 2.1 deploy - 1 Deploy to production?'];
+    for (const [ask, answer, wanted] of [[commits, {}, ['commit', 'commit']], [deploy, {}, ['deploy']], [deploy, { deploy: 1 }, ['deploy']]]) {
+      const { got } = await answerTo('yes to that one', answered(answer, [], [], [ask]), openOf(ask));
+      assert.deepStrictEqual(mods('owner-pass').passText('ship', ask, got).split('\n'), wanted, `${ask}, the order ${JSON.stringify(answer)}`);
+    }
+  });
+
+  test('a word the reader says no to decides no ask: one it approved stays approved, and counts its word', async () => {
+    const ask = 'ask new 6.1 push - 1 Push main?';
+    const { got } = await answerTo('6.1 yes\n7.1 no dont push that', answered({}, ['push'], [], [ask]), openOf(ask));
+    assert.deepStrictEqual([got.counts.push, got.approved, got.refused], [1, [ask], []]);
   });
 });

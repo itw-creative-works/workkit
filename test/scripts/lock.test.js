@@ -1,9 +1,9 @@
 // Tests for workflow/lib/lock.js, the lock folder's rules in Node: the create-only claim,
 // the mark a run lock's claim names, the retire by that mark, the adopt
 // of a folder with no mark, the judged retire every remover shares, the plain mutex (a stopped holder's lock cleared,
-// an older kit's after the wait), the state lock's path, and the
+// an older kit's after the wait), the state lock's path, the removal of a folder's old files, and the
 // locked marker edit (editMarker, its edit's answer awaited), with a ship pass spent through it on the real io. Each yes or no is a boolean,
-// compared exactly. The 7-day sweep is held by its twin in twins.test.js.
+// compared exactly. The 7-day sweep is held by its twin in twins.test.js, the sweep of left locks by leftovers.test.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +21,7 @@ const { agedFile } = require('../lib/workflow-home');
 
 const LOCK = path.join(__dirname, '..', '..', 'workflow', 'lib', 'lock.js');
 const {
-  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, editMarker,
+  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, editMarker, removeOld,
 } = require(LOCK);
 
 /** A run lock folder made by hand in a scratch folder, holding <files>. */
@@ -297,6 +297,18 @@ describe('lock.js: stateLockPath', () => {
   });
 });
 
+describe('lock.js: removeOld', () => {
+  test('each file last written before the days given goes; a newer file stays, and a folder is never entered', () => {
+    const dir = mkTmp('lock-old-');
+    agedFile(path.join(dir, 'old'), 8);
+    agedFile(path.join(dir, 'newer'), 6);
+    agedFile(path.join(dir, 'a-lock', 'claim'), 8);
+    removeOld(dir, 7);
+    assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['a-lock', 'newer'], 'the old file alone went');
+    assert.deepStrictEqual(holding(path.join(dir, 'a-lock')), ['claim'], 'the folder is whole');
+  });
+});
+
 describe('lock.js: editMarker', () => {
   /** A scratch machine folder and its ship pass marker of session s-1, holding <text> unless it is null. */
   const passWorld = (text) => {
@@ -425,16 +437,19 @@ describe('lock.js: editMarker', () => {
     const { file, root } = chainFacts('repos', null);
     const home = path.join(root, '.workkit');
     const ownerPass = path.join(__dirname, '..', '..', 'hooks', 'mods', 'owner-pass.js');
+    const asked = (slug) => ({
+      at: '5.1', act: 'create', target: slug, count: 1, words: `File it on ${slug}?`,
+    });
     const ask = (slug) => start(process.execPath, ['-e', [
       `const { editMarker } = require(${JSON.stringify(LOCK)});`,
-      `const { askText } = require(${JSON.stringify(ownerPass)});`,
-      `editMarker(${JSON.stringify(file)}, ${JSON.stringify(home)}, (held) => askText(held, ${JSON.stringify(slug)}, 'comment the ruling'), { create: true })`,
+      `const { asksText } = require(${JSON.stringify(ownerPass)});`,
+      `editMarker(${JSON.stringify(file)}, ${JSON.stringify(home)}, (held) => asksText('repos', held, [${JSON.stringify(asked(slug))}], { asked: false, numbered: false }), { create: true })`,
       '  .then((wrote) => { process.exitCode = wrote ? 0 : 3; });',
     ].join('\n')]);
     const asks = [ask('me/one'), ask('me/two')];
     const exits = await Promise.all(asks.map((a) => a.done));
     assert.deepStrictEqual(exits.map((e) => e.status), [0, 0], `each ask wrote, got: ${asks.map((a) => a.output()).join('\n')}`);
-    assert.deepStrictEqual(textOf(file).split('\n').sort(), ['ask me/one comment the ruling', 'ask me/two comment the ruling'], 'neither ask lost the other');
+    assert.deepStrictEqual(textOf(file).split('\n').sort(), ['me/one', 'me/two'].map((slug) => `ask new 5.1 create ${slug} 1 File it on ${slug}?`),'neither ask lost the other');
   });
 
   test('a marker and its lock left by a process that has ended: the edit lands well inside the wait, no lock left', async (t) => {

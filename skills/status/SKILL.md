@@ -47,9 +47,9 @@ disallowed-tools: AskUserQuestion
 6. **Inbox**: the count of the `status:inbox` issues no batch holds, then offer the `workkit:triage` skill.
    - An inbox issue a batch holds is that batch's work: it shows under **Up next**, and its Spec is written inside the batch.
 7. **The next step**: the digest ENDS with the first step the `workflow:next` line names (`docs/hooks.md` § `workflow:next`), handed over in the brief (§ Rules), never a second answer worked out from the plan.
-   - It is put to the owner as one decision in the question shape (`skills/interview/SKILL.md` § How questions are asked): each choice an owner word for a step that line names, then waiting.
+   - It is put to the owner as one decision in the question shape (`skills/interview/SKILL.md` § How questions are asked): each choice opens with the word of a step that line names, and waiting is the last one.
    - That step is a ship step (commit, push, release, deploy), else `build batch <n>` or `go on batch <n>`, else `plan a batch from <N> open issues`. A brief with no line says nothing is pending, and the digest says so.
-   - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then `workkit batch show` and the ask for its go (`workkit batch go <n>`).
+   - A `go on batch <n>` step is the spec pass of each inbox issue its batch holds, then `workkit batch show` and the ask for its go, naming the batch by the number it printed ("Go on batch 2?"); his yes runs `workkit batch go <n>`.
    - A plan step proposes one batch as the planning rule of the `workflow:next` entry says (`nextContext` in `hooks/mods/stages.js`).
    - Never a batch of issues whose one link is needing a Spec.
    - Never cram a batch into one sentence. Each of its issues gets its own bullet with its outcome brief.
@@ -62,7 +62,7 @@ disallowed-tools: AskUserQuestion
 
 ## Global mode ("across all projects" / cwd is the home repo)
 
-1. Read the roster: the `repos` map in `~/.workkit/.repos.json`, every entry whose value is not `"declined"`. It is this machine's index; a repo it has never opened is not on it.
+1. Read the roster: every entry of the `repos` map in `~/.workkit/.repos.json`. It is this machine's index; a repo it has never opened is not on it.
    - Its keys are absolute PATHS, not slugs. Resolve each to `owner/name` through its git remote (`git -C <path> remote get-url origin`) before any `gh issue list --repo <owner/name> ...`.
    - A machine missing these files: say so and answer from the cwd repo alone.
 2. Per project, ONE line: `<name>: <in-flight item or "idle">; ready to ship: <count or none>; waiting on your check: <count or none>; blocked: <count or none>; specced: <count>`.

@@ -1,199 +1,132 @@
-// Tests for safety:vendor-guard's logic, vendorGuardVerdict({ file, root, ignored, kindOf }) in hooks/mods/vendor-guard.js,
-// over a table of kinds: an edit to generated, vendored or installed output (node_modules, vendor, .bundle, a dist/ or build/
-// directly under a package root, lockfiles, gitignored files) is refused; _attic/, .workkit/ and .env* are the allowlist; a
-// missing file_path is a null file. The check-ignore and kind probes run in test/mods/pre-tool-use-files.test.ts.
+// Tests for safety:vendor-guard's logic, vendorGuardVerdict({ file, root, ignored, generated }) in
+// hooks/mods/vendor-guard.js: _attic/ first with no read, then the generated check's answer (a reason or a failed
+// read), then .env* and .workkit/, then a gitignored file; and vendorGuardGuard over a real repo, the path judged from
+// its root. The check's own cases are generated.test.js; the hooks module's run, test/mods/pre-tool-use-files.test.ts.
 
+const fs = require('fs');
+const path = require('path');
 const assert = require('node:assert/strict');
-const { describe, test, WORKKIT_DIR: W } = require('../lib/harness');
+const {
+  describe, test, mkTmp, WORKKIT_DIR: W,
+} = require('../lib/harness');
+const { gitPath, homeEnv, spawnSync } = require('../lib/platform');
 const { mods } = require('../lib/mods-inputs');
+const { ioIn } = require('../../workflow/lib/io');
 
 const TAIL = 'Edit the SOURCE, not the output; a bug in a dependency gets fixed upstream, never patched in place.';
 const BLOCK = (file, why) => `vendor-guard: BLOCKED edit to ${file}: ${why} ${TAIL}`;
+const UNREAD_HEAD = (file) => `vendor-guard: BLOCKED edit to ${file}: git could not read whether it is generated output (`;
+const UNREAD_TAIL = '). Fix git, then edit again.';
 const NODE_MODULES = 'node_modules/ is installed output.';
 const VENDORED = 'generated/vendored directory.';
-const OUTPUT_DIR = 'a dist/ or build/ directly under a package root is generated output.';
-const LOCKFILE = 'lockfiles are owned by their package managers.';
+const MARKED = '.gitattributes marks it linguist-generated.';
 const IGNORED = 'the file is gitignored: generated/runtime files are not hand-edited (designed exceptions: _attic/, .workkit/, .env*).';
+const READ = ['git', '-c', 'core.quotePath=false', 'check-attr', '-z', '--stdin', 'linguist-generated', 'linguist-vendored'];
 
-// A tree of kinds: every path not listed is absent (null), the answer a path
-// that does not exist gives, so its dist/ cannot be disproved.
-const kinds = (table) => async (path) => (path in table ? table[path] : null);
-const NOTHING = kinds({ '/': 'dir' });
-const never = async () => false;
-
-const judge = (file, { root = null, ignored = never, kindOf = NOTHING } = {}) => mods('vendor-guard')
-  .vendorGuardVerdict({ file, root, ignored, kindOf });
-
-const denyOf = (r) => (r && typeof r.deny === 'string' ? r.deny.replace(/\n$/, '') : null);
-
-const blocks = async (file, why, facts) => {
-  assert.strictEqual(denyOf(await judge(file, facts)), BLOCK(file, why), `must block: ${file}`);
+/**
+ * The verdict for `file`, judged from `root` (whole when outside it), the check answering `answer` and check-ignore
+ * true for the paths in `ignoredPaths`; `asked` counts each call of the two.
+ */
+const judge = async (file, { root = '/repo', answer = null, ignoredPaths = [] } = {}) => {
+  const asked = { generated: 0, ignored: 0 };
+  const verdict = await mods('vendor-guard').vendorGuardVerdict({
+    file,
+    rel: file?.startsWith(`${root}/`) ? file.slice(root.length + 1) : file,
+    root,
+    ignored: async (path) => { asked.ignored += 1; return ignoredPaths.includes(path); },
+    generated: async () => { asked.generated += 1; return answer; },
+  });
+  return { deny: verdict && typeof verdict.deny === 'string' ? verdict.deny.replace(/\n$/, '') : null, asked };
 };
 
-const passes = async (file, facts) => {
-  const r = await judge(file, facts);
-  assert.strictEqual(denyOf(r), null, `must pass: ${file}`);
-};
-
-// A monorepo: a repo root holding a package.json and a build/, a package with
-// its own package.json and dist/, and source trees whose paths merely hold a build/.
-const MONO = '/w/mono';
-const MONO_FACTS = {
-  root: MONO,
-  kindOf: kinds({
-    '/': 'dir',
-    '/w': 'dir',
-    [MONO]: 'dir',
-    [`${MONO}/.git`]: 'dir',
-    [`${MONO}/package.json`]: 'file',
-    [`${MONO}/build`]: 'dir',
-    [`${MONO}/packages`]: 'dir',
-    [`${MONO}/packages/foo`]: 'dir',
-    [`${MONO}/packages/foo/package.json`]: 'file',
-    [`${MONO}/packages/foo/dist`]: 'dir',
-    [`${MONO}/packages/foo/src`]: 'dir',
-    [`${MONO}/packages/foo/src/test`]: 'dir',
-    [`${MONO}/packages/foo/src/test/suites`]: 'dir',
-    [`${MONO}/packages/foo/src/test/suites/build`]: 'dir',
-    [`${MONO}/src`]: 'dir',
-    [`${MONO}/src/assets`]: 'dir',
-    [`${MONO}/src/assets/build`]: 'dir',
-  }),
-};
-
-// A repo whose .gitignore holds generated.json and .env.
-const GIT = '/w/git';
-const GIT_FACTS = {
-  root: GIT,
-  ignored: async (path) => [`${GIT}/generated.json`, `${GIT}/.env`].includes(path),
-  kindOf: kinds({ '/': 'dir', '/w': 'dir', [GIT]: 'dir', [`${GIT}/.git`]: 'dir' }),
-};
-
-describe('vendor-guard: blocked paths', () => {
-  test('node_modules/: exit 2: names itself and points at the source-not-output rule', async () => {
-    await blocks('/repo/node_modules/lodash/index.js', NODE_MODULES);
+describe('vendor-guard: the generated check\'s answer', () => {
+  test('a reason: the edit is denied naming it', async () => {
+    const file = '/repo/site/demo/app.js';
+    const { deny, asked } = await judge(file, { answer: { why: MARKED } });
+    assert.strictEqual(deny, BLOCK(file, MARKED), 'the refusal names the reason and the source-not-output rule');
+    assert.strictEqual(asked.generated, 1, 'the check asked once');
   });
 
-  test('dist/, build/, vendor/, .bundle/ segments: exit 2', async () => {
-    await blocks('/repo/dist/app.js', OUTPUT_DIR);
-    await blocks('/repo/build/out.css', OUTPUT_DIR);
-    await blocks('/repo/vendor/lib.rb', VENDORED);
-    await blocks('/repo/.bundle/config', VENDORED);
+  test('no reason and no ignore: an ordinary source file passes in silence', async () => {
+    assert.strictEqual((await judge('/repo/src/index.js')).deny, null, 'a source edit says nothing');
   });
 
-  test('lockfiles: exit 2: explains lockfile ownership', async () => {
-    for (const p of ['/repo/package-lock.json', '/repo/yarn.lock', '/repo/pnpm-lock.yaml', '/repo/Gemfile.lock']) {
-      await blocks(p, LOCKFILE);
+  test('case 15: a read of the marks that failed: denied, naming the read and its failure', async () => {
+    const runs = [
+      ['exited 128', { exitCode: 128, stdout: '', stderr: 'fatal: bad attributes\n', isStarted: true }, ['128', 'fatal: bad attributes']],
+      ['did not start', { exitCode: null, stdout: '', stderr: 'spawn git ENOENT', isStarted: false }, ['spawn git ENOENT']],
+    ];
+    for (const [how, run, said] of runs) {
+      const file = '/repo/src/app.js';
+      const { deny } = await judge(file, { answer: { unread: { argv: READ, run } } });
+      assert.ok(deny !== null && deny.startsWith(UNREAD_HEAD(file)) && deny.endsWith(UNREAD_TAIL), `${how}: the failed-read refusal, got: ${deny}`);
+      for (const text of ['check-attr', ...said]) assert.ok(deny.includes(text), `${how}: names ${text}, got: ${deny}`);
     }
   });
 
-  test('RELATIVE vendor paths blocked; relative _attic/ exempt (review regression)', async () => {
-    await blocks('node_modules/foo/index.js', NODE_MODULES);
-    await blocks('dist/app.js', OUTPUT_DIR);
-    await passes('_attic/old.js');
+  test('a failed read with nothing on stderr: the refusal names the read and its exit alone', async () => {
+    const file = '/repo/src/app.js';
+    const run = { exitCode: 128, stdout: '', stderr: '', isStarted: true };
+    const { deny } = await judge(file, { answer: { unread: { argv: READ, run } } });
+    assert.strictEqual(deny, `${UNREAD_HEAD(file)}${READ.join(' ')}: 128${UNREAD_TAIL}`);
   });
 });
 
-describe('vendor-guard: allowed paths', () => {
-  test('ordinary source file: exit 0: silent', async () => {
-    const r = await judge('/repo/src/index.js');
-    assert.strictEqual(r ?? null, null, 'a source edit says nothing');
-  });
-
-  test('_attic/ is exempt even with vendor segments: exit 0', async () => {
-    await passes('/repo/_attic/dist/old-thing.js');
-  });
-
-  // The repo gitignores .workkit/ as the workflow spec says; the exemption
-  // stands ahead of the gitignore check.
-  test('.workkit/ is exempt: agent state and the capture file', async () => {
-    const facts = {
-      root: '/repo',
-      ignored: async (path) => path.includes(`/${W}/`),
-      kindOf: kinds({ '/': 'dir', '/repo': 'dir', '/repo/.git': 'dir' }),
-    };
-    await passes(`/repo/${W}/fable-cutover.md`, facts);
-    await passes(`${W}/capture.md`, facts);
-    await passes(`/repo/${W}/settings.json`, facts);
-  });
-
-  test('.workkit/ nested in a vendor directory still blocks (review regression)', async () => {
-    await blocks(`/repo/node_modules/pkg/${W}/notes.md`, NODE_MODULES);
-    await blocks(`/repo/dist/${W}/capture.md`, OUTPUT_DIR);
-    await blocks(`node_modules/pkg/${W}/settings.json`, NODE_MODULES);
-    await passes(`/repo/_attic/dist/${W}/notes.md`);
-  });
-
-  test('file merely NAMED dist.js: exit 0 (segment match only)', async () => {
-    await passes('/repo/src/dist.js');
-  });
-});
-
-describe('vendor-guard: dist/ and build/ anchored to package roots', () => {
-  test('src/test/suites/build/ is committed source: exit 0', async () => {
-    await passes(`${MONO}/packages/foo/src/test/suites/build/x.test.js`, MONO_FACTS);
-  });
-
-  test('build/ at the repo root still bounces: exit 2: names the package-root anchor', async () => {
-    await blocks(`${MONO}/build/out.js`, OUTPUT_DIR, MONO_FACTS);
-  });
-
-  test('packages/<pkg>/dist/ with a package.json present: exit 2', async () => {
-    await blocks(`${MONO}/packages/foo/dist/index.js`, OUTPUT_DIR, MONO_FACTS);
-  });
-
-  test('nested non-output build/ under a non-package dir: exit 0', async () => {
-    await passes(`${MONO}/src/assets/build/tool.js`, MONO_FACTS);
-  });
-});
-
-// A Windows repo: a package root at a drive path, holding a plain source folder with a build/ and a dist/.
-const DRIVE = 'D:/a/repo';
-const DRIVE_FACTS = {
-  root: DRIVE,
-  kindOf: kinds({
-    'D:/': 'dir',
-    'D:/a': 'dir',
-    [DRIVE]: 'dir',
-    [`${DRIVE}/.git`]: 'dir',
-    [`${DRIVE}/package.json`]: 'file',
-    [`${DRIVE}/dist`]: 'dir',
-    [`${DRIVE}/src`]: 'dir',
-    [`${DRIVE}/src/build`]: 'dir',
-  }),
+/**
+ * A real repo `proj` with a src/ folder, checked out under `parent`, and vendorGuardGuard over the real machine:
+ * `guard(rel)` is the deny for a Write of the repo's `rel`, null for none, and `typed(rel)` that path as typed.
+ */
+const repoUnder = (parent) => {
+  const at = mkTmp('wk-vendor-guard-');
+  const repo = path.join(at, parent, 'proj');
+  const env = homeEnv(path.join(at, 'home'), { PATH: process.env.PATH });
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.mkdirSync(path.join(at, 'home'));
+  const res = spawnSync('git', ['init', '-q'], { cwd: repo, encoding: 'utf8', env });
+  assert.strictEqual(res.status, 0, `git init, stderr: ${res.stderr}`);
+  const typed = (rel) => `${gitPath(repo)}/${rel}`;
+  return { typed, guard: async (rel) => (await mods('vendor-guard').vendorGuardGuard({ typed: typed(rel), ...ioIn(env) }))?.deny ?? null };
 };
 
-describe('vendor-guard: a drive-letter path is walked from its drive root', () => {
-  test('a build/ in a plain source folder: exit 0', async () => {
-    await passes(`${DRIVE}/src/build/x.js`, DRIVE_FACTS);
+describe('vendor-guard: the path judged from the repo root, never the folders above it', () => {
+  test('a repo checked out under a vendor/ folder: a Write of its src/app.js passes, of its own vendor/lib.js is denied', async () => {
+    const { typed, guard } = repoUnder('vendor');
+    assert.strictEqual(await guard('src/app.js'), null, 'the folders above the repo name nothing');
+    assert.strictEqual(await guard('vendor/lib.js'), BLOCK(typed('vendor/lib.js'), VENDORED), 'the repo\'s own vendor/');
   });
 
-  test('a dist/ under the package root: exit 2: names the package-root anchor', async () => {
-    await blocks(`${DRIVE}/dist/x.js`, OUTPUT_DIR, DRIVE_FACTS);
-  });
-
-  test('a dist/ at a drive root that is no package root: exit 0', async () => {
-    await passes('D:/dist/x.js', DRIVE_FACTS);
-  });
-});
-
-describe('vendor-guard: gitignored files', () => {
-  test('gitignored file in a repo: exit 2: names the reason', async () => {
-    await blocks(`${GIT}/generated.json`, IGNORED, GIT_FACTS);
-  });
-
-  test('.env is allowed even though gitignored', async () => {
-    await passes(`${GIT}/.env`, GIT_FACTS);
-  });
-
-  test('tracked file in a repo: exit 0', async () => {
-    await passes(`${GIT}/src.js`, GIT_FACTS);
+  test('a repo checked out under an _attic/ folder: a Write of its node_modules/x.js is denied, of its own _attic/x.js passes', async () => {
+    const { typed, guard } = repoUnder('_attic');
+    assert.strictEqual(await guard('node_modules/x.js'), BLOCK(typed('node_modules/x.js'), NODE_MODULES), 'the _attic/ above the repo exempts nothing');
+    assert.strictEqual(await guard('_attic/x.js'), null, 'the repo\'s own _attic/');
   });
 });
 
-describe('vendor-guard: fail-open', () => {
-  test('missing file_path: exit 0', async () => {
-    const r = await judge(null);
-    assert.strictEqual(r ?? null, null, 'no file, no verdict');
+describe('vendor-guard: the order of its rules', () => {
+  test('case 16: _attic/dist/x.js and _attic/node_modules/a.js pass with no read at all', async () => {
+    for (const file of ['/repo/_attic/dist/x.js', '_attic/node_modules/a.js']) {
+      const { deny, asked } = await judge(file, { answer: { why: NODE_MODULES }, ignoredPaths: [file] });
+      assert.strictEqual(deny, null, `${file}: passes`);
+      assert.deepStrictEqual(asked, { generated: 0, ignored: 0 }, `${file}: neither the check nor check-ignore asked`);
+    }
+  });
+
+  test('case 16: a .workkit/ file inside node_modules/ is denied: the check stands ahead of the .workkit/ exemption', async () => {
+    const file = `/repo/node_modules/pkg/${W}/notes.md`;
+    assert.strictEqual((await judge(file, { answer: { why: NODE_MODULES } })).deny, BLOCK(file, NODE_MODULES));
+  });
+
+  test('case 16: a gitignored file the check does not name is denied as gitignored; a gitignored .env or .workkit/ file passes', async () => {
+    const ignoredPaths = ['/repo/generated.json', '/repo/.env', `/repo/${W}/capture.md`];
+    assert.strictEqual((await judge('/repo/generated.json', { ignoredPaths })).deny, BLOCK('/repo/generated.json', IGNORED), 'gitignored');
+    for (const file of ['/repo/.env', `/repo/${W}/capture.md`]) {
+      assert.strictEqual((await judge(file, { ignoredPaths })).deny, null, `${file}: exempt ahead of the gitignore rule`);
+    }
+  });
+
+  test('a missing file_path: no verdict, and nothing asked', async () => {
+    const { deny, asked } = await judge(null);
+    assert.strictEqual(deny, null, 'no file, no verdict');
+    assert.deepStrictEqual(asked, { generated: 0, ignored: 0 }, 'nothing asked');
   });
 });

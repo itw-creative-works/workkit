@@ -19,7 +19,7 @@ const { plansOf } = require('../work/lib');
 const { GH_TIMEOUT_MS, stageList } = require('../../hooks/mods/gh.js');
 const { issuesAt } = require('../../hooks/mods/proof.js');
 const { currentIndex, unbatchedCount } = require('../../hooks/mods/batch.js');
-const { nextLine } = require('../../hooks/mods/stages.js');
+const { UNPARSED, nextLine, unparsedRoot } = require('../../hooks/mods/stages.js');
 
 const say = sayAs('next');
 
@@ -62,14 +62,12 @@ const batchInHand = (plan) => {
  */
 const main = async (argv) => {
   const root = repoRoot(process.cwd());
-  let deploy;
-  try {
-    deploy = deployScript(root) !== null;
-  } catch (err) {
-    if (!(err instanceof SyntaxError)) throw err;
-    say('package.json does not parse as JSON');
+  const script = deployScript(root);
+  if (script === UNPARSED) {
+    say(unparsedRoot(root));
     return 1;
   }
+  const deploy = script !== null;
   const [folder] = argv;
   const batch = folder ? batchInHand(readPlan(folder)) : null;
   // A batch in hand comes before the plan step, so gh is asked only with none.

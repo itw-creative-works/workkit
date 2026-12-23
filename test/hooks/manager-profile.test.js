@@ -78,8 +78,8 @@ describe('manager-profile: the injection is the delegation core only', () => {
       assert.deepStrictEqual(missing, [], `${rung} injection lacks these parts`);
     }
   });
-  test('the flow clause sorts issues into batches by their work and specs them there on both rungs', () => {
-    const clause = 'sort them into batches by their work, spec them there';
+  test('the flow clause joins issues to an open batch first and specs them there on both rungs', () => {
+    const clause = 'join them to an open batch first, spec them there';
     assert.ok(ctxFor(MODELS.fable).includes(clause), 'frontier session lacks the flow clause');
     assert.ok(ctxFor(MODELS.opus).includes(clause), 'workhorse session lacks the flow clause');
   });

@@ -11,7 +11,7 @@ const { bounded } = require('../lib/bounded');
 const { writeErr } = require('../lib/say');
 const {
   subAt, subOf, flagWord, asksHelp,
-} = require('./argv');
+} = require('../../hooks/mods/argv.js');
 const {
   GH_TIMEOUT_MS, ISSUE_READ_FIELDS, boundedGh, issueNumberOk, issuesQueryOf, settledAtMost,
 } = require('../../hooks/mods/gh.js');

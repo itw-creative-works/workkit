@@ -25,7 +25,7 @@ const { SLUG_RE, runGh, ghSaid } = require('../public/lib');
 const { CALLER_CHECK } = require('../ship/caller');
 const { flag } = require('./flag');
 const { chomp } = require('../../hooks/mods/text.js');
-const { GH_MISSING } = require('../../hooks/mods/gh.js');
+const { GH_MISSING, GH_TIMEOUT_MS } = require('../../hooks/mods/gh.js');
 
 const LABELS_JSON = path.join(__dirname, '..', 'labels.json');
 const MIRROR = path.join(__dirname, '..', 'public', 'mirror.js');
@@ -73,10 +73,14 @@ const memo = (run, key, fn) => {
   return run[key];
 };
 
+// The most ms each of gh's two first answers may take in a heal no person waits on; none in one typed by hand.
+const boundOf = (run) => (run.isAuto ? GH_TIMEOUT_MS : undefined);
+
 // Whether the repo can talk to GitHub: null, else why not and whether it is local-only by design.
 const readiness = (run) => {
   if (onPath('gh') === null) return { reason: GH_MISSING, localOnly: false };
-  if (!ghStep(run, ['auth', 'status']).ok) return { reason: 'gh not authenticated', localOnly: false };
+  const auth = runGh(['auth', 'status'], { cwd: run.root, timeoutMs: boundOf(run) });
+  if (!auth.ok) return { reason: 'gh not authenticated', said: ghSaid(auth), localOnly: false };
   if (!hasOrigin(run.root)) return { reason: 'no origin remote', localOnly: true };
   return null;
 };
@@ -84,22 +88,22 @@ const readiness = (run) => {
 /**
  * Whether the repo can talk to GitHub: null when gh is on PATH, signed in, and
  * the repo has an origin; else why not, in syncLabels's words, and whether that
- * is the repo being local-only by design rather than a gh to fix. Asked once
- * a heal, the answer kept as `run.ghReady`.
- * @param {{root: string, ghReady?: object|null}} run
- * @returns {{reason: string, localOnly: boolean}|null}
+ * is the repo being local-only by design rather than a gh to fix; `said` is
+ * gh's own line for a refused login. Asked once a heal, the answer kept as `run.ghReady`.
+ * @param {{root: string, isAuto?: boolean, ghReady?: object|null}} run
+ * @returns {{reason: string, said?: string, localOnly: boolean}|null}
  */
 const ghReadiness = (run) => memo(run, 'ghReady', readiness);
 
 /**
- * The repo as GitHub names it (githubRepo), read once a heal and kept as
- * `run.repo`, GitHub asked only when gh can talk to it (ghReadiness).
- * @param {{root: string, repo?: {name: string, branch: string|null}}} run
- * @returns {{name: string, branch: string|null}}
+ * The repo gh picks in the folder as GitHub tells it (githubRepo), read once a heal
+ * and kept as `run.repo`, GitHub asked only when gh can talk to it (ghReadiness).
+ * @param {{root: string, isAuto?: boolean, repo?: object}} run
+ * @returns {{name: string, branch: string|null, isAdmin: boolean|null, isArchived: boolean|null, isFork: boolean|null, said: object|null}}
  */
 const repoRead = (run) => memo(run, 'repo', () => (ghReadiness(run) === null
   // The heal's one gh wait a person sees: every other call's output is captured.
-  ? spin('reading the default branch', () => githubRepo(run.root))
+  ? spin('reading the default branch', () => githubRepo(run.root, true, boundOf(run)))
   : githubRepo(run.root, false)));
 
 /**
@@ -211,9 +215,9 @@ const syncLabelSet = (run, task, existing, group, extra) => {
 /**
  * The repo's labels synced from labels.json. A missing or unparsable manifest
  * is a broken install, so the run is flagged for a retry. A gh that cannot sync
- * (ghReadiness) is a warning that never flags, so the quiet session-start heal says it
- * too; a repo with no origin, local-only by design, and a GitHub it cannot reach are
- * quiet skips, the second retried by the next day's heal.
+ * (ghReadiness) is a warning that never flags; a repo with no origin, local-only by
+ * design, is a quiet skip, and so is a list GitHub did not answer, but in a heal no
+ * person asked for (`run.isAuto`), which it flags: the day would be done with no labels.
  * Keeps gh's list as `run.labels`, null when the sync never reached GitHub or it answered nothing.
  * @param {{root: string, needsAttention: boolean}} run
  */
@@ -233,7 +237,9 @@ const syncLabels = (run) => {
   }
   const read = ghRead(run, ['label', 'list', '--json', 'name,description,color', '--limit', '300']);
   if (!read.ok) {
-    skip(`labels: could not reach GitHub: ${ghSaid(read)}; skipped`);
+    const line = `labels: could not reach GitHub: ${ghSaid(read)}; skipped`;
+    if (run.isAuto) flag(run, line);
+    else skip(line);
     return;
   }
   const existing = Array.isArray(read.list) ? read.list : [];

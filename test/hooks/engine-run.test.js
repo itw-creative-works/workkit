@@ -1,5 +1,6 @@
-// Tests for hooks/engine.js's run($, argv, init): a $.process.run result whose output the
-// engine cut is answered as a failed run, and a whole one is handed back as it came. And envOf($):
+// Tests for hooks/engine.js's run($, argv, init): a $.process.run result whose stdout the
+// engine cut is answered as a failed run, and one whose stdout is whole is handed back as it came,
+// a cut stderr and all, so a read fails as runs.js's `failed` says. And envOf($):
 // gh's config variables reach the hooks module, so ghRepoSlug reads the hosts gh knows.
 
 const fs = require('fs');
@@ -27,11 +28,13 @@ describe('engine: run', () => {
     assert.match(res.stderr, /git/, `the line names the program, got: ${res.stderr}`);
   });
 
-  test('a result marked isStderrTruncated, its stdout whole, answers exit code 1 and a stderr line naming the program', async () => {
-    const cut = { ...runResult({ exitCode: 0, stdout: '{"name":"remy"}\n', stderr: '' }), isStderrTruncated: true };
-    const res = await run(dollarOf(cut), ARGV, { cwd: '/w/repo' });
-    assert.strictEqual(res.exitCode, 1, 'a cut stderr is a failed run');
-    assert.match(res.stderr, /git/, `the line names the program, got: ${res.stderr}`);
+  test('a result marked isStderrTruncated, its stdout whole, is no failed run: a marks read over it reads whole', async () => {
+    const stdout = 'site/demo/app.js\0linguist-generated\0set\0site/demo/app.js\0linguist-vendored\0unspecified\0';
+    const cut = { ...runResult({ exitCode: 0, stdout, stderr: 'warning: half a li' }), isStderrTruncated: true };
+    const io = { run: (argv, init) => run(dollarOf(cut), argv, init), stat: async () => null };
+    const { marked, unread } = await mods('generated').generatedOf(io, '/w/repo', ['site/demo/app.js']);
+    assert.strictEqual(unread, null, 'the read did not fail');
+    assert.deepStrictEqual(marked, [{ file: 'site/demo/app.js', why: '.gitattributes marks it linguist-generated.' }], 'the mark, read whole');
   });
 
   test('an untruncated result is returned unchanged', async () => {

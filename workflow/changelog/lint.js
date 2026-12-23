@@ -299,7 +299,7 @@ const readSource = (file, staged) => {
   if (!staged) return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   const cwd = path.dirname(file);
   try {
-    const rel = git(['ls-files', '--full-name', '--', file], cwd).trim();
+    const rel = git(['ls-files', '-z', '--full-name', '--', file], cwd).split('\0')[0];
     if (!rel) return null;
     return git(['show', `:${rel}`], cwd);
   } catch {

@@ -1,5 +1,6 @@
 {
   "enabled": false,
+  "autoEnable": false,
   "public": null,
   "proof": {
     "rootOnly": null

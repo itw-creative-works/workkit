@@ -49,8 +49,8 @@ const COMMAND_TABLE = [
   ['test', 'none'],
   ['tools', 'allow'],
   ['public', 'allow', { verbs: ['intake', 'mirror', 'close'], event: 'Public', writes: ['intake', 'mirror', 'close'] }],
-  ['issue', 'allow', { verbs: ['comment', 'create', 'edit', 'close', 'transfer', 'ask'], event: 'Issue', writes: ['comment', 'create', 'edit', 'close', 'transfer'] }],
-  ['ship', 'allow', { stages: SHIP_STAGES, event: 'Ship' }], ['ship items', 'allow'], ['ship plan', 'allow'], ['ship deploy', 'ask'],
+  ['issue', 'allow', { verbs: ['comment', 'create', 'edit', 'close', 'transfer'], event: 'Issue', writes: ['comment', 'create', 'edit', 'close', 'transfer'] }],
+  ['ship', 'allow', { stages: SHIP_STAGES, event: 'Ship' }], ['ship items', 'allow'], ['ship plan', 'allow'],
   ['review', 'allow', { verbs: ['covers', 'mark'] }], ['triage', 'allow', { verbs: ['mark'] }],
   ['batch', 'allow', { verbs: ['show', 'add', 'edit', 'remove', 'move', 'go'] }],
   ['work', 'allow', { verbs: ['show', 'new', 'take'] }],
@@ -530,8 +530,8 @@ const seedSettings = (world, site) => {
  */
 const signIn = (world) => writeLogin(world.home, { token: 'ghu_doctoruser', login: 'octocat' }, world.workflowHome);
 
-// The workflow/ entries of the command and of every module it loads (the hook event list reads the ship's stages); the programs it starts stay out.
-const COMMAND_FILES = ['workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js', path.join('ship', 'stages.js')];
+// The workflow/ entries of the command and of every module it loads; the programs it starts stay out.
+const COMMAND_FILES = ['workkit.js', 'workkit.cmd', 'workkit', 'lib', 'user-dir.js', 'slug.js'];
 
 /** The whole hooks/ folder and what it loads outside it (copyHooksReach), which the command's settings and roster reads load, into the kit copy at `kit`. */
 const copyHooks = (kit) => {

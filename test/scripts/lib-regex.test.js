@@ -1,10 +1,10 @@
-// Tests for workflow/lib/regex.js: escapeRegex, the one escape a text takes before it is built into a pattern.
+// Tests for hooks/mods/text.js's escapeRegex, the one escape a text takes before it is built into a pattern.
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { escapeRegex } = require('../../workflow/lib/regex');
+const { escapeRegex } = require('../../hooks/mods/text.js');
 
-describe('regex.js: escapeRegex', () => {
+describe('text.js: escapeRegex', () => {
   test('every metacharacter is escaped, plain text is left as it is, and the pattern matches the text alone', () => {
     assert.strictEqual(escapeRegex('a.b*c+d?e^f$g{h}i(j)k|l[m]n\\o'), 'a\\.b\\*c\\+d\\?e\\^f\\$g\\{h\\}i\\(j\\)k\\|l\\[m\\]n\\\\o', 'each metacharacter behind a backslash');
     assert.strictEqual(escapeRegex('reading the roster'), 'reading the roster', 'no metacharacter, no change');

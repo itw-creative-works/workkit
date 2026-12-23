@@ -19,6 +19,7 @@ const {
 const { spin } = require('../lib/spin');
 const { askYes } = require('../lib/flows');
 const { secretStep } = require('../lib/command-log');
+const { ownedTemp } = require('../lib/owned-temp');
 const { nodeRead, homeMissing } = require('./kit');
 const { runUnderPty } = require('./pty');
 const { chomp } = require('../../hooks/mods/text.js');
@@ -35,15 +36,15 @@ const {
 const scratchDir = (kit) => kit.env.TMPDIR || os.tmpdir();
 
 /**
- * A new empty file `<prefix><six random characters><suffix>` in scratchDir,
- * mode 600 from its first byte.
+ * A new empty file in scratchDir, named as ownedTemp names one, then six random
+ * characters and <suffix>; mode 600 from its first byte.
  * @param {object} kit
  * @param {string} prefix
  * @param {string} [suffix]
  * @returns {string} its path
  */
 const tempFile = (kit, prefix, suffix = '') => {
-  const file = path.join(scratchDir(kit), `${prefix}${crypto.randomBytes(3).toString('hex')}${suffix}`);
+  const file = path.join(scratchDir(kit), `${path.basename(ownedTemp(prefix))}${crypto.randomBytes(3).toString('hex')}${suffix}`);
   fs.closeSync(fs.openSync(file, 'wx', 0o600));
   return file;
 };

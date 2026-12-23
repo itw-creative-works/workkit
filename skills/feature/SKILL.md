@@ -33,8 +33,8 @@ user-invocable: true
   - `gh issue comment <N> --body "Claimed by workkit-agent[bot] for @<login>'s session."` (the login the sign-in status reports, spec § The pass)
   - On an issue whose repo is not the session's own, the two are `workkit issue edit <owner/name> <N> --remove-label status:specced --add-label status:building,agent:claimed`, then `workkit issue comment <owner/name> <N>`, the comment on stdin as a quoted here-doc (spec § Labels).
   - The claim's edit and comment there need no word from the owner. A new issue or pull request on another repo does; with no unused word of his, `safety:reach-guard` refuses it.
-    - The manager then records the ask once (`workkit issue ask <owner/name> <what>`) and asks him in chat, putting it to him again whenever it asks him something else, since the ask waits until he answers it.
-    - His yes, in any words, opens that one creation, so each new issue or pull request takes its own ask.
+    - The manager then asks him in chat, the act and the repo named ("File it on `<owner/name>`?", "Open a pull request on `<owner/name>`?"; `skills/interview/SKILL.md` § How questions are asked). It puts a waiting ask to him again whenever it asks him something else.
+    - His yes, in any words, opens that one creation, so each new issue or pull request takes its own question.
 - That flip makes the `workflow:snapshot` hook take the snapshot the red proofs run against (`docs/hooks.md`).
 - `agent:claimed` IS the claim. The assignee is a person's mark and never the claim: the bot that posts the agent's bookkeeping can never be an assignee, so the claim comment names it and the session's owner.
 - Skip an issue already carrying `agent:claimed`. Re-read the labels when you start, not when you listed the queue.
@@ -92,7 +92,7 @@ user-invocable: true
 - Verify: one blind `workkit:verifier` per group over the pair's merged diff, its brief from `briefs/group-verifier.md`, red first proven through `workkit proof red` (the form: `docs/agents.md` § Crew sizing), one fix round; then ONE review panel over the batch diff (phase 5), then park every issue.
 - The `workkit:verifier` runs twice: when the build claims done, and after the review (phase 5). The full review panel assembles only in phase 5. `workkit:scout` is recon: dispatch it at any point.
 - A finding that names a class ("one more site reads the value the same wrong way") gets one `workkit:scout` sweep of the whole class, its brief from `briefs/recon-scout.md`, before the worker round, so the class is one round, never one round per instance.
-- An edit that touches many test files rides its own batch: the batch's first qa flip needs a green record for every package owning a touched test file (`docs/project-state.md` § The proof), so a wide edit makes every other item in the batch wait on those runs.
+- An edit that touches many test files is the "large" reason for a batch of its own (`docs/agents.md` § Batches, what fits an open batch): the batch's first qa flip needs a green record for every package owning a touched test file (`docs/project-state.md` § The proof), so a wide edit makes every other item in the batch wait on those runs.
 
 ## 5. Verify + review
 
@@ -152,9 +152,11 @@ gh issue comment <N> --body "QA passed by @<login>, <date>."
 - That stage means "checked, ready to ship", and the ship reads from it. Note the pass in the session notes too, so the next session knows the item is good to go.
 - The verdict is the OWNER'S, like `agent:ok`. Never grant it on their behalf, and never infer it from silence or your own confidence in the work.
 - The owner's "pass" is read on the one path every owner word takes, and the `workflow:pass` hook hands you a reminder to record it (`docs/hooks.md` § Owner words). The reminder moves no label: apply the pass from the owner's own words.
+  - Every `[qa]` issue line of a final reply asks for that issue's pass, with no question written. He gives it by the item's number, the issue's number, or a word that says it passed ("24 looks great", "both pass").
+  - A plain "yes" never passes a QA item: it answers the reply's questions alone, and the item still waits.
 
 ### The one exception: `agent:ok`
 
-- `agent:ok` is the owner's word given in advance, so the park is a pass-through.
+- `agent:ok` is the owner's word given in advance, so the park is a pass-through. Never ask for it: no yes grants it, only the label he adds himself.
 - Flip to `status:qa` and comment as always, but KEEP `agent:claimed` on that flip (`--remove-label status:building --add-label status:qa`). The claim holds because the agent is still working.
 - Then perform the check yourself, flip to `status:complete` with the same pass comment, and ship and close in the same run. The ship close releases the labels (spec § the qa stage).

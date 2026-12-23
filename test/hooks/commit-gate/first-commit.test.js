@@ -47,7 +47,7 @@ describe('commit-gate: a repo with no HEAD', () => {
     world.git('add', 'app.js');
     const out = await commitOn(world);
     assert.ok(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`);
-    assert.ok(out.deny.includes('the HEAD time check could not run: `git log -1 --format=%ct` exited 128 (fatal: bad object HEAD)'), `naming the failed read, got: ${out.deny}`);
+    assert.ok(out.deny.includes('the HEAD time check could not run (git log -1 --format=%ct: 128, fatal: bad object HEAD)'), `naming the failed read, got: ${out.deny}`);
   });
 
   test('a staged list git cannot read (the HEAD tree object gone): the commit is held naming the read, never "nothing staged"', async () => {
@@ -58,7 +58,7 @@ describe('commit-gate: a repo with no HEAD', () => {
     world.git('add', 'app.js');
     const out = await commitOn(world);
     assert.ok(out.deny?.startsWith(PREFIX), `the commit is blocked, got: ${out.deny}`);
-    assert.ok(out.deny.includes('the staged files check could not run: `git -c core.quotePath=false diff --cached --name-only` exited 128 (error: bad tree object HEAD)'), `naming the failed read, got: ${out.deny}`);
+    assert.ok(out.deny.includes('the staged files check could not run (git -c core.quotePath=false diff -z --cached --name-only: 128, error: bad tree object HEAD)'), `naming the failed read, got: ${out.deny}`);
   });
 
   test('a HEAD time read or a staged list read that did not start: the commit is held naming the read and did not start', async () => {
@@ -72,7 +72,7 @@ describe('commit-gate: a repo with no HEAD', () => {
       world.git('add', 'app.js');
       const out = await gateOn(world.repo, world.env, { unstarted: (argv) => path.basename(argv[0]) === 'git' && unstarted(argv) });
       assert.ok(out.deny?.startsWith(PREFIX), `${check}: the commit is blocked, got: ${out.deny}`);
-      assert.match(out.deny, new RegExp(`${check} could not run: \`git [^\`]+\` did not start`), `${check}: naming the read and did not start, got: ${out.deny}`);
+      assert.match(out.deny, new RegExp(`${check} could not run \\(git [^:]+: did not start`),`${check}: naming the read and did not start, got: ${out.deny}`);
     }
   });
 });

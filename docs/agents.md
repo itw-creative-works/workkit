@@ -145,10 +145,11 @@ flowchart TB
   - The exception is a workspace link (one resolving inside the repo root and outside every `node_modules`).
     - It points at the same path inside the copy.
   - A scope folder and `.bin` are filled one level down, so a bin that runs a workspace package runs the copy's.
-- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
+- The copy's command runs with a home of its own in the run folder, holding only a copy of git's user config, the browsers Puppeteer and Playwright downloaded and, on a Mac, an empty keychain; what it holds and which variables still reach it: `workflow/README.md`, the `lib/proof-dir.js` entry. `--live` keeps the real home.
 - A repo with no snapshot exits 2 with `red-proof: not runnable: no snapshot for this repo (the claim to status:building takes it)`; the `--head` form reads none (below).
 - A snapshot whose `head` or `paths` cannot be read exits 2 with `red-proof: the snapshot at <snap> records no head or no paths`.
   - `--live` reads its `paths` alone, with the same stop.
+- A run marks the snapshot it reads as used until its copy is filled or, with `--live`, its versions are swapped in, so no claim or cleanup takes the snapshot away meanwhile (`hooks.md` § `workflow:snapshot`, the use marks).
 - A claim over work already in the tree snapshots that work (`hooks.md` § `workflow:snapshot`), so a green from a run that reads the snapshot (the copy mode or `--live`) names each source path already changed against HEAD at the take.
   - Those are the paths the snapshot's `paths` list holds, itself or a path under it; naming the repo root counts when the list holds anything.
   - The late-claim line names them, on stdout right before the green verdict, so the verdict stays stdout's last line:
@@ -260,33 +261,45 @@ flowchart TB
 
 - **The flow of an ask.** This block is its one home; the manager's per-prompt reminder (`hooks.md` § `manager:profile`) carries it.
   1. The owner asks for work.
-  2. The manager files its issues and sorts them into batches at once, reading each (`workkit batch add`): related issues one batch, others several. An issue at `status:inbox` joins the batch of the work it will be built in, the same as a specced one; it is never set apart to be specced first. The manager judges which batch and the order of the batches; the owner's word overrides either.
-     - A new batch is made named and described: `workkit batch add <issue>... --name <words> --description <words>`.
+  2. The manager files its issues and puts each into an open batch of the plan at once, reading each, a building batch before a waiting one: `workkit batch add <issue>... --batch <n>` (what fits, below).
+     - An issue at `status:inbox` joins the batch it will be built in, the same as a specced one; it is never set apart to be specced first.
+     - The manager judges which batch and the order of the batches; the owner's word overrides either.
+     - A new batch is made only on purpose, or with none open, named and described: `workkit batch add <issue>... --new --name <words> --description <words>`.
   3. The manager writes their Specs inside their batches: the spec pass (`../skills/feature/SKILL.md` § 0a), its owner decisions asked in chat. Each issue flips to `status:specced` as its Spec lands.
   4. The owner's go on a batch accepts its Specs and starts it. Before the go he may reject a Spec: the issue goes back to `status:inbox`, the spec pass revises it with his words, and `workkit batch go` refuses its batch until the revised Spec lands and the issue is `status:specced` again.
   5. The batch builds and parks at `status:qa`, where the owner checks it.
   6. The owner says ship, or first gives the go on the next batch, which builds on top and rides the same ship.
   - On an issue carrying `agent:ok`, the agent runs every step for that issue itself.
   - Asks arrive at any time, a build running included. Each ask runs its own flow while the running work goes on: a new ask never pauses running work, and never waits for it. Its issues join a running batch or a later one (the late member below).
-- Related, in step 2, is as `project-state.md` § Queue semantics defines it.
+- **What fits an open batch**, in step 2: a plan is one piece of work, so any issue of it does by default.
+  - An issue gets a batch of its own only when one of these holds:
+    - the owner says so;
+    - it must ship before that batch, or must wait after it;
+    - it is large, and would hold the batch's finish back on its own;
+    - that batch's review panel has started;
+    - the batch is at `batch.maxSize` (`project-state.md` § The model).
+  - A file shared with a running group is no reason for a new batch: the issue builds in the same batch, as a group that starts once that group is done.
+  - `workkit batch add` with neither `--batch` nor `--new` while a batch is open adds nothing and prints each open batch, building ones first, with the call that joins it (`hooks.md` § `workflow:batch`). The manager runs one of those calls, or its own again with `--new` for a reason above.
 - Every batch is built in parallel groups, never asked about.
 - Inside a batch every issue builds at once.
   - The manager never serializes the issues of a batch unless the owner asks.
-  - A shared seam is handled by grouping, never by waiting.
+  - A shared seam is handled by grouping, never by waiting, but for a late member's seam with a running group (below).
 - The manager builds the batches at `building` in plan order, from the one the ``**[<work> • Batch N/M • <name> • `<status>`]**`` line names.
   - When a batch completes, the manager goes on to the next batch at `building` with no new ask.
   - With every batch complete, the manager suggests the next step and starts none of it: the step the `workflow:next` line names, planning included (`hooks.md` § `workflow:next`).
 - A waiting batch is not built: once its Specs are written, the manager runs `workkit batch show`, names it and asks the owner for the go.
-  - The go is the owner's word to start a batch ("go 3", "build it"). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
+  - The ask names the batch by the number that `show` printed ("Go on batch 2?"), in the question shape (§ Questions to the owner), so the kit records it and his yes marks the go (`hooks.md` § `safety:owner-pass`).
+  - The go is the owner's word to start a batch ("go 3", "build it", a yes to that question). On it, never ahead of it, the manager runs `workkit batch go <n>...`. The owner may start one batch at a time or several in one go.
   - `workkit batch go` starts each named batch whose every issue is specced and refuses a batch holding one not yet specced, naming each such issue (`hooks.md` § `workflow:batch`).
   - A go covers what the owner saw: a waiting batch that gained an issue since the session's last `workkit batch show` refuses the go, so the manager shows the plan and asks again.
-  - An issue carrying `agent:ok` needs no go: its claim moves it into a batch of its own at `building`, so the rest of the batch it left still waits for the go (`project-state.md` § Queue semantics, the Batches bullet).
+  - An issue carrying `agent:ok` needs no go: its claim moves it into the first batch at `building` with room for it, else into one of its own, so the rest of the batch it left still waits for the go (`project-state.md` § Queue semantics, the Batches bullet).
 - The plan holds the order of the batches (`project-state.md` § Queue semantics, the queue order bullet).
   - The owner's word on which batch an issue joins (step 2) runs `workkit batch add <issue> --batch <n>`.
   - A blocker and its dependent ride one batch.
   - Complete batches come first, then building ones, then waiting ones, so a started batch goes ahead of every waiting one by itself.
-  - A batch number means the batch this session's last `workkit batch show` printed under it, wherever that batch sits now, so "go 4" and then "go 3" start the two batches of that list.
-    - Only `show` gives a batch its number: a new batch has none until the next `show`, a move that changed the order ends the list, and a number the list lacks is refused.
+  - A batch number means the batch this session's last `workkit batch show` printed under it, or one a refused `workkit batch add` numbered after those, wherever that batch sits now, so "go 4" and then "go 3" start the two batches of that list.
+    - Only `show` gives a batch the number a go takes: a new batch has none until the next `show`, a move that changed the order ends the list, and a number the list lacks is refused.
+    - An add that lists the open batches changes no number: it numbers a batch the list lacks after the others, for a join alone.
     - Only the manager runs `workkit batch show`, never a subagent, and it pastes the rows of each `show` it runs into its reply, so the session's list is the one the owner saw.
   - The owner moves a batch among those of its own status (`workkit batch move <n> <place>`, the place a batch of that list too, `last` for the end of the plan).
   - The manager's own earlier plan, order, or session file never serializes a batch.
@@ -296,17 +309,18 @@ flowchart TB
   - The plan holds only the issues the owner gives. With no plan, the first issue he names starts it, as batch 1 (`workkit batch add <issue>... --name <words> --description <words>`); no step puts every open issue into it.
     - A batch's name says what it is for in 3 to 5 words, its description what it does in 5 to 10, the shape of an issue line's short summary (`project-state.md` § Restating an issue) but for the batch.
   - `workkit batch show` prints the plan, every batch with its status. "What's next" runs the `workkit:status` skill, whose digest reads it (`../skills/status/SKILL.md` § Rules).
-  - A claim puts an unplanned issue in a new batch by itself, at `building`, behind the other building ones, named by the issue as a placeholder.
+  - A claim puts an unplanned issue in the first batch at `building` with room for it under `batch.maxSize`, whose name stays; with none, in a new batch by itself, at `building`, behind the other building ones, named by the issue as a placeholder.
     - When the prompt's context line asks, the manager runs `workkit batch show`, then names it with `workkit batch edit <n> --name <words> --description <words>`.
   - `workkit batch add` refuses an add that would pass a cap, `batch.maxBatches` or `batch.maxSize` (`project-state.md` § The model; `hooks.md` § `workflow:batch`).
     - The manager says that refusal to the owner like any refused add, and never raises a cap on its own: only the owner's word changes a setting.
+    - It asks for that word with the setting and the number named ("Raise batch.maxSize to 60?"), and his yes is good for that one change.
 - The start rule: inside a started batch, an issue is built the moment it is specced, its Spec covered by a go (its batch's, or its own for a late member), and the manager has hands free, and it spawns then.
   - A specced issue never waits for another issue's Spec.
   - Nor for an answer to a question about other work, or for a ship question about a parked batch.
-- A late member: the manager places an issue that arrives while a batch builds in the running batch when it belongs there, else in a later batch or a new last one. The owner's word overrides the placement.
-  - It belongs in the running batch when it is related to that batch's work (`project-state.md` § Queue semantics) and its seams are free of every running group's files, so it builds there as a new group. Else it goes to a later batch. The grouping comment on its claim says which.
-  - It joins with `workkit batch add <issue> --batch <n>`, a building batch taking it at any stage the plan holds, `status:inbox` included; a new last batch is `workkit batch add <issue> --name <words> --description <words>`.
-  - Its Spec is still shown to the owner before it builds. In the running batch, the manager shows the Spec in chat once it is written and asks for its go; the owner's go on it accepts the Spec and starts its build. Before that go he may reject the Spec, as in step 4.
+- A late member: an issue that arrives while a batch builds joins the running batch unless a reason above gives it its own (what fits an open batch), then a later batch or a new last one. The owner's word overrides the placement.
+  - In the running batch it builds as a new group: at once when its seams are free of every running group's files, else once the group holding them is done. The grouping comment on its claim says which.
+  - It joins with `workkit batch add <issue> --batch <n>`, a building batch taking it at any stage the plan holds, `status:inbox` included; a new last batch is `workkit batch add <issue> --new --name <words> --description <words>`.
+  - Its Spec is still shown to the owner before it builds. In the running batch, the manager shows the Spec in chat once it is written and asks for its go, the issue linked in the question ("Build [app#12](url) now?"); the owner's go on it accepts the Spec and starts its build. Before that go he may reject the Spec, as in step 4.
   - In a later batch, the go on that batch covers it, as any member.
 - A parked batch on the tree is no reason to wait.
   - The next batch builds on top of it, and the ship carries what passed.
@@ -352,8 +366,12 @@ flowchart TB
 - A decision put to the owner is SELF-CONTAINED: the question carries its full background in plain words.
   - The background: what the item is, why it needs a decision now, and what each choice means in consequence.
   - It is written for an owner who has read nothing else this session.
-- The shape of the question itself is the `workkit:interview` skill's, § How questions are asked.
-  - It binds every decision put to the owner.
+- The shape of the question itself, and its wording rule, are the `workkit:interview` skill's, § How questions are asked.
+  - They bind every decision put to the owner, a permission and a design choice alike.
+- A permission is asked for in the final reply, and the kit records the ask from there; nothing is run to record it (`project-state.md` § Labels, the **One path for every ask** bullet).
+  - The question says the act and its object and stops there: that plain shape is recorded at once. One that says more is left to a model at the stop; when it gives no answer the question records nothing, so his yes opens nothing and the manager asks again in the plain shape (`hooks.md` § `safety:owner-pass`).
+  - An ask he has not answered waits. The prompt's `safety:owner-pass` entry lists it, and the manager puts it to him again whenever it asks him something else.
+  - The same entry says what he just said yes to. The manager runs it in that turn, and nothing the question did not ask for.
 - Unrelated decisions still batch into one pass: the questions arrive together, each standing alone.
 - A question in the owner's prompt is answered first in the reply.
   - Work the same prompt authorizes starts in the same turn.

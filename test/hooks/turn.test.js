@@ -26,7 +26,8 @@ describe('turn: agentWords, what the agent said since the owner\'s previous mess
   const EARLIER = [row.user('file the docs gap'), row.say('An older reply.')];
   // The owner's previous message, then the agent's two replies around a tool call.
   const TURN = [row.user('run the suite'), row.say('It passed.'), row.tool('Bash'), row.result(), row.say('May I file it on me/there?')];
-  const SAID = 'It passed.\nMay I file it on me/there?';
+  // A blank line between two replies, so a question opening the second is read as its own.
+  const SAID = 'It passed.\n\nMay I file it on me/there?';
 
   test('two agent rows between the owner\'s previous message and the new one: both texts, and not the new message', () => {
     assert.strictEqual(words(...EARLIER, ...TURN, row.user('yes')), SAID);
@@ -53,6 +54,6 @@ describe('turn: agentWords, what the agent said since the owner\'s previous mess
 
   test('more than 8,000 characters: the last 8,000', () => {
     const got = words(row.user('explain it'), row.say('a'.repeat(5000)), row.say('b'.repeat(5000)), row.user('yes'));
-    assert.strictEqual(got, `${'a'.repeat(2999)}\n${'b'.repeat(5000)}`);
+    assert.strictEqual(got, `${'a'.repeat(2998)}\n\n${'b'.repeat(5000)}`);
   });
 });

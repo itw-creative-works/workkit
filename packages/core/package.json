@@ -29,6 +29,6 @@
     "./run": "./run.cjs"
   },
   "scripts": {
-    "prepack": "node -e \"const fs=require('node:fs');fs.copyFileSync('../../LICENSE.md','LICENSE.md');fs.copyFileSync('../../workflow/lib/run.js','run.cjs');fs.copyFileSync('../../workflow/lib/expand-workspaces.js','expand-workspaces.cjs');fs.copyFileSync('../../workflow/lib/proc-state.js','proc-state.cjs')\""
+    "prepack": "node -e \"const fs=require('node:fs');fs.copyFileSync('../../LICENSE.md','LICENSE.md');fs.copyFileSync('../../workflow/lib/run.js','run.cjs');fs.copyFileSync('../../workflow/lib/expand-workspaces.js','expand-workspaces.cjs');fs.copyFileSync('../../workflow/lib/proc-state.js','proc-state.cjs');fs.copyFileSync('../../workflow/lib/owned-temp.js','owned-temp.cjs')\""
   }
 }

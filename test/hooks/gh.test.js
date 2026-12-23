@@ -1,8 +1,9 @@
 // Tests for hooks/mods/gh.js, the one home of the gh reads the guards share:
 // buildingList(run, { repo }), over a recording `run`: the argv it builds, with
 // and without --repo, and the answer handed back, gh's text on success, else no
-// text and why; stageList with no stage, one list of every open issue; and the issues read's argv (issuesReadArgv), each issue's answer
-// from its run (issuesAnswered) and its one reader (readIssues, issueViews).
+// text and why; stageList with no stage, one list of every open issue; stageListArgv, the one argv of the open issues
+// at a stage; the issues at a stage read off gh's answer (stageIssues in hooks/mods/proof.js); the issues read's argv (issuesReadArgv),
+// each issue's answer from its run (issuesAnswered) and its one reader (readIssues, issueViews).
 
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
@@ -63,6 +64,34 @@ describe('gh.js: stageList with no stage', () => {
     assert.deepStrictEqual(argsOf(calls[0]), ['issue', 'list', '--repo', 'acme/widgets', '--state', 'open', '--limit', '1000', '--json', 'number,labels']);
     assert.deepStrictEqual(calls[0].init, { cwd: '/w', timeoutMs: 5000 }, 'the run options');
     assert.deepStrictEqual(answer, { text: '{"ok":true}\n', why: '' }, 'the list as gh printed it');
+  });
+});
+
+describe('gh.js: the open issues at a stage', () => {
+  test('case 48: stageListArgv is gh issue list of the open issues at the stage, its fields number,labels unless given, --repo only when given', () => {
+    const { stageListArgv } = mods('gh');
+    const argv = stageListArgv('status:building', { repo: 'acme/app', fields: 'number,labels,body' });
+    const args = argsOf({ argv });
+    assert.deepStrictEqual(args.slice(0, 2), ['issue', 'list'], `the issue list, got: ${args.join(' ')}`);
+    for (const [name, value] of [['--state', 'open'], ['--label', 'status:building'], ['--repo', 'acme/app'], ['--json', 'number,labels,body']]) {
+      assert.strictEqual(flag(args, name), value, `${name}, got: ${args.join(' ')}`);
+    }
+    const plain = argsOf({ argv: stageListArgv('status:qa', {}) });
+    assert.strictEqual(flag(plain, '--json'), 'number,labels', `the default fields, got: ${plain.join(' ')}`);
+    assert.strictEqual(flag(plain, '--label'), 'status:qa', `the stage, got: ${plain.join(' ')}`);
+    assert.ok(!plain.includes('--repo') && !plain.includes('-R'), `no repo named, got: ${plain.join(' ')}`);
+  });
+
+  test('case 48: stageIssues gives each issue of the answer carrying the stage with its body, and null for an answer that does not parse', () => {
+    const { stageIssues } = mods('proof');
+    const answer = JSON.stringify([
+      { number: 3, labels: [{ name: 'status:building' }, { name: 'type:bug' }], body: '## Spec\nthree' },
+      { number: 4, labels: [{ name: 'status:qa' }], body: 'four' },
+      { number: 5, labels: [{ name: 'status:building' }], body: '' },
+    ]);
+    assert.deepStrictEqual(stageIssues(answer, 'status:building'), [{ number: 3, body: '## Spec\nthree' }, { number: 5, body: '' }]);
+    assert.deepStrictEqual(stageIssues('[]', 'status:building'), [], 'an empty list');
+    assert.strictEqual(stageIssues('not json', 'status:building'), null, 'an answer that does not parse');
   });
 });
 

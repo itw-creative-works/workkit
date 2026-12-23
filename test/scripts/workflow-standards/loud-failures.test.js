@@ -64,23 +64,23 @@ describe('standards.js: it fails loudly, never silently', () => {
     cleanup(repo); cleanup(kit);
   });
 
-  test('a timed-out decline leaves the other run\'s lock in place', () => {
+  test('a heal that waited out the roster\'s lock leaves the other run\'s lock in place', () => {
     // The rmdir trap belongs to a run that acquired the lock, or a run that gave
     // up after 5s would delete another run's mutex on its way out.
-    const repo = makeRepo({ settings: null });
+    const repo = makeRepo();
     const home = mkTmp('wf-std-');
+    const stub = makeGhStub({ authed: false });
     // The other run is this suite's own process, so its lock names a holder that still runs.
     const tag = tagOf(process.pid);
     handLock(path.join(home, '.state.lock'), { claim: claimNaming(tag), [`id.${tag}`]: '' });
-    const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    assert.ok(output.includes('without the lock'), `says it proceeded unlocked, got: ${output}`);
+    runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     assert.ok(fs.existsSync(path.join(home, '.state.lock')), 'the mutex it never held survives');
-    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'declined', 'the decline is still recorded');
-    // And a decline that did acquire the lock removes its own on exit.
+    assert.strictEqual(rosterOf(home)[gitPath(fs.realpathSync(repo))], 'enabled', 'the repo is still registered');
+    // And a heal that did acquire the lock removes its own on exit.
     const home2 = mkTmp('wf-std-');
-    runScript(repo, { args: ['--decline'], workflowHome: home2 });
+    runScript(repo, { pathPrefix: stub.binDir, workflowHome: home2 });
     assert.ok(!fs.existsSync(path.join(home2, '.state.lock')), 'a held lock is released');
-    cleanup(repo); cleanup(home); cleanup(home2);
+    cleanup(repo); cleanup(home); cleanup(home2); cleanup(stub.dir);
   });
 
   test('a repo settings.json that is not valid JSON never resolves to enabled', () => {
@@ -105,16 +105,6 @@ describe('standards.js: it fails loudly, never silently', () => {
     }
   });
 
-  test('a malformed roster file: declines cleanly, records nothing, leaves no litter', () => {
-    const home = mkTmp('wf-std-');
-    fs.writeFileSync(path.join(home, '.repos.json'), '{ this is not json\n');
-    const repo = makeRepo({ settings: null });
-    const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    assert.ok(output.includes('not valid JSON'), `says what is wrong, got: ${output}`);
-    assert.strictEqual(fs.readdirSync(home).filter((f) => f.includes('.tmp.')).length, 0, 'and leaves no temp file behind');
-    cleanup(repo); cleanup(home);
-  });
-
   test('a symlinked roster file is updated in place, not replaced', () => {
     // This repo's whole model is symlinking config out of ~, so writing over the
     // link would replace it with a regular file and orphan the real one.
@@ -123,22 +113,14 @@ describe('standards.js: it fails loudly, never silently', () => {
     const realFile = path.join(realDir, '.repos.json');
     fs.writeFileSync(realFile, '{\n  "repos": {},\n  "digest": { "hour": 9 }\n}\n');
     fs.symlinkSync(realFile, path.join(home, '.repos.json'));
-    const repo = makeRepo({ settings: null });
-    runScript(repo, { args: ['--decline'], workflowHome: home });
+    const repo = makeRepo();
+    const stub = makeGhStub({ authed: false });
+    runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     assert.ok(fs.lstatSync(path.join(home, '.repos.json')).isSymbolicLink(), 'still a symlink');
     const written = JSON.parse(fs.readFileSync(realFile, 'utf8'));
-    assert.strictEqual(written.repos[gitPath(fs.realpathSync(repo))] || written.repos[gitPath(repo)], 'declined', 'the real target got the decline');
+    assert.strictEqual(written.repos[gitPath(fs.realpathSync(repo))], 'enabled', 'the real target got the repo');
     assert.strictEqual(written.digest.hour, 9, 'and an unrelated key survived');
-    cleanup(repo); cleanup(home); cleanup(realDir);
-  });
-
-  test('declining a repo whose committed file says yes admits it will not take effect', () => {
-    const home = mkTmp('wf-std-');
-    const repo = makeRepo();
-    const { output } = runScript(repo, { args: ['--decline'], workflowHome: home });
-    assert.match(output, /committed answer, which wins/, `does not claim a decline it cannot deliver, got: ${output}`);
-    assert.strictEqual(runScript(repo, { args: ['--state'], workflowHome: home }).stdout.trim(), 'enabled', 'and the repo file still wins');
-    cleanup(repo); cleanup(home);
+    cleanup(repo); cleanup(home); cleanup(realDir); cleanup(stub.dir);
   });
 
   test('no jq: a committed enabled:false is still a no, and a file with no enabled key no yes', () => {

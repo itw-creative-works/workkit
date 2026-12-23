@@ -1,7 +1,8 @@
 // Tests for workflow/lib/run-paths.js, the Node home of a run's log and lock: runPaths for the
 // suite, the supervised run, the CI watch and a narrowed run's slot, each log in the log folder
-// when git ignores it there and under the machine's markers otherwise; testSlots, the slots whose
-// lock folder stands; clearSlot (lib/saved-runs.js), one slot's log and record removed and another's kept.
+// when git ignores it there and under the machine's markers otherwise; runsWhere, the runs whose lock
+// passes a check; testSlots, the slots whose lock folder stands; clearSlot (lib/saved-runs.js), one
+// slot's log and record removed and another's kept.
 
 const fs = require('fs');
 const path = require('path');
@@ -20,7 +21,7 @@ const USER_DIR = path.join(HOME, '.workkit');
 Object.assign(process.env, homeEnv(HOME, { WORKKIT_USER_DIR: USER_DIR }));
 delete process.env.XDG_CONFIG_HOME;
 
-const { runPaths, testSlots } = require('../../workflow/lib/run-paths');
+const { runPaths, runsWhere, testSlots } = require('../../workflow/lib/run-paths');
 const { clearSlot } = require('../../workflow/lib/saved-runs');
 
 /** A committed repo, `.workkit/` ignored when <ignored>; its root as git prints it, and its folder. */
@@ -58,6 +59,21 @@ describe('runPaths', () => {
     await answers(runPaths(root, 'run'), { log: marker(repo, 'claude-run.log'), lock: marker(repo, 'claude-run-lock') }, 'run');
     await answers(runPaths(root, 'ci'), { log: marker(repo, 'claude-ci.log'), lock: marker(repo, 'claude-ci-watch-lock') }, 'ci');
     await answers(runPaths(root, 'test', SLOT), { log: marker(repo, 'claude-test.log', `.${SLOT}`), lock: marker(repo, 'claude-test-lock', `.${SLOT}`) }, 'test');
+  });
+});
+
+describe('runsWhere', () => {
+  test('names each run whose lock the check accepts, as workkit watch takes them: suite, then run, then a narrowed run\'s pid', async () => {
+    const { root, repo } = repoOf(true);
+    for (const pid of [111, 222]) fs.mkdirSync(marker(repo, 'claude-test-lock', `.${pid}`), { recursive: true });
+    const [suite, supervised] = ['claude-suite-lock', 'claude-run-lock'].map((name) => marker(repo, name));
+    const slot = marker(repo, 'claude-test-lock', '.222');
+    // A check answers as runLive does: the pid of the run a lock holds, else null.
+    const accepting = (...locks) => (lock) => (locks.some((wanted) => samePath(lock, wanted, process.platform)) ? process.pid : null);
+    const named = async (check) => (await runsWhere(root, check)).map(String);
+    assert.deepStrictEqual(await named(accepting(slot, supervised, suite)), ['suite', 'run', '222'], 'the three whose locks pass, in that order');
+    assert.deepStrictEqual(await named(accepting(supervised)), ['run'], 'the supervised run alone');
+    assert.deepStrictEqual(await named(accepting()), [], 'none passing');
   });
 });
 

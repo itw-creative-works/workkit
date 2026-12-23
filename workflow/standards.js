@@ -5,7 +5,7 @@
  * stops. The steps live in standards/, each handed one run object; what each
  * does: workflow/README.md, the heal (`standards.js`), § Every heal runs and
  * § The hook layer self-check. Every mode: README § Participation: the tri-state.
- * Usage: node standards.js [--state|--announce|--enable|--decline|--engine-link|--command-link|--in-cache|--home|--git-hooks] [repo_dir]
+ * Usage: node standards.js [--state|--announce|--start|--enable|--decline|--engine-link|--command-link|--in-cache|--home|--git-hooks] [repo_dir]
  */
 
 // The floor first, ahead of every other require, in syntax an older Node reads.
@@ -28,22 +28,24 @@ const { info, skip, warn } = require('./lib/voice');
 
 // A step file is loaded only when the mode in hand calls it, as --state runs on
 // every session start. A kit that is a workflow/ folder alone answers
-// --engine-link, --in-cache, --git-hooks and a folder that is no repo;
-// --command-link and each mode that reads the participation load hooks/mods/ beside it.
+// --engine-link, --in-cache and --git-hooks; --command-link and each mode
+// that reads a repo's or a folder's answer load hooks/mods/ beside it.
 
-const MODES = new Set(['--state', '--announce', '--enable', '--decline', '--engine-link', '--command-link', '--in-cache', '--home', '--git-hooks']);
+const MODES = new Set(['--state', '--announce', '--start', '--enable', '--decline', '--engine-link', '--command-link', '--in-cache', '--home', '--git-hooks']);
 
 /** The kit root, physical: the folder above this workflow/. */
 const kitDir = () => fs.realpathSync(path.join(__dirname, '..'));
 
 /**
- * The run every step is handed. WORKKIT_CLAUDE_HOME and WORKKIT_HOOKS_DIR are
- * the tests' seams, so no test touches a real ~/.claude.
+ * The run every step is handed, `isAuto` set on a heal no person asked for: a
+ * hook's, and the kit's own after a release. WORKKIT_CLAUDE_HOME and
+ * WORKKIT_HOOKS_DIR are the tests' seams, so no test touches a real ~/.claude.
  * @returns {object}
  */
 const newRun = () => {
   const kit = kitDir();
   return {
+    isAuto: process.env.WORKKIT_AUTO_HEAL === '1',
     root: null,
     rosterKey: null,
     kit,
@@ -56,10 +58,12 @@ const newRun = () => {
 };
 
 /**
- * The full heal of an enabled repo, every step in its one order.
+ * The full heal of an enabled repo, every step in its one order; the ones for
+ * GitHub, the CI caller's file among them, only where the heal may write there (writesGitHub).
  * @param {object} run
  */
 const heal = async (run) => {
+  const { writesGitHub } = require('./standards/own');
   const { ensureEngineLink } = require('./standards/engine-link');
   const { registerInRoster, reportUserSettings, removeSettingsTemps } = require('./standards/state');
   const { ensureWorkflowIgnored, ensureGitignoreBasics, ensureLocalFile } = require('./standards/gitignore');
@@ -72,6 +76,17 @@ const heal = async (run) => {
   const { sweepStaleClaims, flipClaimedSpecced, checkIssueLabels } = require('./standards/claims');
   const { checkHookLayer } = require('./standards/hooks');
   const { checkTestRunner } = require('./standards/tests');
+  const github = [
+    ensureCiWorkflow,
+    ensureBranchProtection,
+    readPublicRepo,
+    syncLabels,
+    syncPublicLabels,
+    sweepStaleClaims,
+    flipClaimedSpecced,
+    sweepPublicMirror,
+    checkIssueLabels,
+  ];
   const steps = [
     ensureEngineLink,
     registerInRoster,
@@ -82,15 +97,7 @@ const heal = async (run) => {
     ensureGitHooks,
     (each) => ensureLocalFile(each, 'capture.md'),
     ensureIssueForms,
-    ensureCiWorkflow,
-    ensureBranchProtection,
-    readPublicRepo,
-    syncLabels,
-    syncPublicLabels,
-    sweepStaleClaims,
-    flipClaimedSpecced,
-    sweepPublicMirror,
-    checkIssueLabels,
+    ...(writesGitHub(run) ? github : []),
     checkHookLayer,
     checkTestRunner,
   ];
@@ -99,7 +106,8 @@ const heal = async (run) => {
 
 /**
  * The one-repo modes after the participation answer: each returns its exit
- * code, or null when the heal goes on (`--enable` once the yes is written).
+ * code, or null when the heal goes on (`--enable`, and the plain heal and
+ * `--start` in a repo workkit sets itself up in (setUpAnswer), once the yes is written).
  * @param {string} mode
  * @param {object} run
  * @returns {Promise<number|null>}
@@ -112,7 +120,8 @@ const answerMode = async (mode, run) => {
   }
   if (mode === 'announce') {
     const { offerLine } = require('./standards/state');
-    process.stdout.write(`${offerLine(run)}\n`);
+    const wait = state === 'undecided' ? await require('./standards/own').waitIn(run) : null;
+    process.stdout.write(`${wait ?? offerLine(run)}\n`);
     return 0;
   }
   // The tower clone's own heal, forms and labels only, run by the engine since
@@ -134,16 +143,20 @@ const answerMode = async (mode, run) => {
       warn(`standards: ${root} is the tower clone; engine territory, and it never participates (nothing recorded)`);
       return 1;
     }
-    const { recordDecline } = require('./standards/state');
-    return (await recordDecline(run)) ? 0 : 1;
+    return require('./standards/state').writeRepoNo() ? 0 : 1;
   }
-  if (mode === 'enable') {
-    if (state === 'home') {
-      warn(`standards: ${root} is the tower clone; engine territory, and it never participates`);
-      return 1;
-    }
+  if (mode === 'enable' && state === 'home') {
+    warn(`standards: ${root} is the tower clone; engine territory, and it never participates`);
+    return 1;
+  }
+  const answer = ['heal', 'start'].includes(mode) && state === 'undecided' ? await require('./standards/own').setUpAnswer(run) : null;
+  if (answer?.said) {
+    warn(answer.said);
+    return answer.code;
+  }
+  if (mode === 'enable' || answer !== null) {
     const { writeRepoOptin } = require('./standards/state');
-    if (!writeRepoOptin(run)) return 1;
+    if (!writeRepoOptin()) return 1;
     run.state = 'enabled';
   }
   return null;
@@ -162,8 +175,32 @@ const consented = (run) => {
   if (state === 'home') skip(`standards: ${root} is the tower clone; engine territory, nothing to heal`);
   else if (state === 'undecided') info(offerLine(run));
   else if (state === 'unreadable') warn(`standards: ${REPO_SETTINGS} cannot be read as JSON (unreadable or not valid JSON); fix or remove it; healing nothing until then`);
-  else if (state !== 'disabled' && state !== 'declined') warn(`standards: unrecognized participation state '${state}'; healing nothing; this is a bug worth reporting`);
+  else if (state !== 'disabled') warn(`standards: unrecognized participation state '${state}'; healing nothing; this is a bug worth reporting`);
   return false;
+};
+
+/**
+ * The one-repo modes in a folder that is no repo, which the kit makes none of here: a plain one's no is
+ * written by `--decline`, told by `--state` and turned to a yes by `--enable`; every other call is told it is no repo.
+ * @param {string} mode
+ * @param {string} folder
+ * @param {object} run
+ * @returns {number} the exit code
+ */
+const answerFolder = (mode, folder, run) => {
+  if (['state', 'enable', 'decline'].includes(mode) && require('./standards/own').isPlainFolder(folder, run.userDir)) {
+    const { resolveState, writeRepoNo, writeRepoOptin } = require('./standards/state');
+    process.chdir(folder);
+    if (mode === 'decline') return writeRepoNo('workkit never makes this folder a git repo') ? 0 : 1;
+    if (resolveState({ ...run, root: process.cwd() }) === 'disabled') {
+      if (mode === 'enable') return writeRepoOptin('; this folder is still no git repo') ? 0 : 1;
+      process.stdout.write('disabled\n');
+      return 0;
+    }
+  }
+  if (mode === 'state') process.stdout.write('nogit\n');
+  else skip(`standards: ${nativePath(folder)} is not a git repo; nothing to standardize`);
+  return 0;
 };
 
 /**
@@ -210,12 +247,10 @@ const main = async (argv) => {
   }
 
   const repoDir = args[0] || cwdOf(process.env);
+  // A plain folder it may start in is a repo from here on, healed as any; one it may not, nothing is said of.
+  if (mode === 'start' && !require('./standards/own').initFolder(repoDir)) return 0;
   const root = repoRoot(repoDir);
-  if (root === null) {
-    if (mode === 'state') process.stdout.write('nogit\n');
-    else skip(`standards: ${nativePath(repoDir)} is not a git repo; nothing to standardize`);
-    return 0;
-  }
+  if (root === null) return answerFolder(mode, repoDir, run);
   process.chdir(root);
   run.root = root;
   // The roster key, settled once from git's own answer: `cygpath` keeps the

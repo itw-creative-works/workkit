@@ -36,7 +36,7 @@ user-invocable: true
 
 - **An issue exists**: update it with whichever apply: a dated comment quoting the owner's words under their `@<login>` (spec § The pass), a spec line, a label.
 - **No issue exists**: file one through the `workkit:triage` routing table, the SSOT for destination, the filing litmus test, and the issue anatomy (spec § Issue anatomy). An entry for another repo or for the home repo routes the same way triage routes it.
-  - An entry for the home repo is asked first, `workkit issue ask <site.repo> <what>`, then the owner in chat; it is filed only after his yes, never under the checkpoint word.
+  - An entry for the home repo is asked for in chat first ("File it on `<site.repo>`?"); it is filed only after his yes, never under the checkpoint word.
 - **An unanswered owner question**: `status:blocked`, with the question in the owner's own words under their `@<login>`. A question the agent answered in chat is not blocked; the answer goes on the issue.
 
 ## 3. Apply the status the owner spoke
@@ -55,8 +55,8 @@ user-invocable: true
 
 - One `status:` label per issue: remove the old one in the same command, `gh issue edit <N> --remove-label status:qa --add-label status:complete`. A flip to `status:blocked` takes `agent:claimed` off in the same edit: a block releases the claim (spec § Labels).
 - On an issue in a repo other than the session's own, the quote is `workkit issue comment <owner/name> <N>`, its body on stdin as a quoted here-doc, then the flip is `workkit issue edit <owner/name> <N> --remove-label ... --add-label ...` (spec § Labels).
-  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, and no unused word of his opens that repo) is asked for: `workkit issue ask <owner/name> <what>`, one ask for each new issue, then the question in chat.
-  - The ask waits until he answers it, and the verdict stays in the chat's own `.workkit/state/<work>/session.md` until then.
+  - The quote and the flip there need no word from the owner; only a new issue there does (§ 2). One `safety:reach-guard` refuses (the owner's message did not ask for the checkpoint, and no unused word of his opens that repo) is asked for in chat, the repo named ("File it on `<owner/name>`?", the shape in `skills/interview/SKILL.md` § How questions are asked).
+  - That ask waits until he answers it, over the compaction too, and the verdict stays in the chat's own `.workkit/state/<work>/session.md` until then.
 - Never `agent:ok`, and never a flip the owner did not speak. A verdict is applied, never inferred.
 - One case where a spoken pass does NOT move the label: a `status:qa` item whose comments carry no line starting `Proof:`.
   - Quote the owner's words under their `@<login>` on the issue as always, then LEAVE it at `status:qa` and say so in the Filed trail.

@@ -133,7 +133,7 @@ describe('workkit batch: the catch-up every call makes first', () => {
 
   test('show and add each take out the issue GitHub has at blocked first, and set the batch building while one issue is at building', () => {
     const added = { ...batchOf(NAME, 'waiting', issue(16)), description: DESCRIPTION };
-    for (const [args, behindIt] of [[['show'], []], [['add', '16', ...naming(NAME, DESCRIPTION)], [added]]]) {
+    for (const [args, behindIt] of [[['show'], []], [['add', '16', '--new', ...naming(NAME, DESCRIPTION)], [added]]]) {
       const world = mkBatchWorld({ issues: NOW, plans: { app: BEHIND } });
       const res = world.run(args);
       assert.strictEqual(res.code, 0, `${args.join(' ')} exits 0 (${said(res)})`);

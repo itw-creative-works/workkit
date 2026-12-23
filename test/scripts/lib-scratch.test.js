@@ -1,6 +1,8 @@
 // Tests for workflow/lib/scratch.js: withScratch, the one frame of a scratch folder made for a run and
-// removed whatever the run did. The no-folder case runs in a node of its own, whose temp folder is not there.
+// removed whatever the run did, and the owner its name and mkTmp's carry, which the daily cleanup reads.
+// The no-folder case runs in a node of its own, whose temp folder is not there.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
@@ -26,6 +28,18 @@ describe('scratch.js: withScratch', () => {
     let plain = null;
     withScratch((scratch) => { plain = scratch; });
     assert.strictEqual(path.basename(plain).startsWith('workkit.'), true, `no prefix given is the kit's own: ${plain}`);
+  });
+
+  test('withScratch\'s folder and mkTmp\'s each start with their prefix and end naming this process, so a killed one\'s is known', () => {
+    // The process and its check tag, the first eight hex digits of the SHA-1 of what stands before it.
+    const tag = crypto.createHash('sha1').update(`workkit-${process.pid}`).digest('hex').slice(0, 8);
+    const owned = new RegExp(`^workkit-${process.pid}-${tag}\\.[A-Za-z0-9]{6}$`);
+    let scratch = null;
+    withScratch((dir) => { scratch = path.basename(dir); }, 'x.');
+    for (const [prefix, name] of [['x.', scratch], ['x-', path.basename(mkTmp('x-'))]]) {
+      assert.strictEqual(name.startsWith(prefix), true, `${name} starts with ${prefix}`);
+      assert.match(name.slice(prefix.length), owned, `${name} names its process`);
+    }
   });
 
   test('a run that throws still has its folder removed, and the throw reaches the caller', () => {

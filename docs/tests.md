@@ -80,9 +80,9 @@
   - It does a fake's file work in Node: a read, a write, a folder, a copy, a wait. No `cat`, `mkdir`, `cp`, `sleep`, `grep` or `tr` runs inside one.
   - A test file starts a shell only where a start from a shell is the case's subject: the `git` shim, git's hook files, npm's script shell, a skill line, the starter's `bash` name, a descriptor a shell hands over, a `run:` line.
   - One that answers through a module is written by `writeAnswered(binDir, name, spec)` of `test/lib/gh-stub.js` (`writeGh` is it named `gh`), its `answer.module` a `*-answers.js` file beside the helper that writes it, named as `require.resolve('./<what>-answers')`.
-    - That file loads only Node's own modules, the kit's `workflow/lib` and plain test files, never `test/lib/platform.js`, `test/lib/harness.js` or a `helpers.js`, directly or through what it loads.
+    - That file loads only Node's own modules, the kit's `workflow/lib` and `workflow/slug.js`, and plain test files, never `test/lib/platform.js`, `test/lib/harness.js` or a `helpers.js`, directly or through what it loads.
     - The stand-in runs on the PATH of the program under test, and on Windows `platform.js` throws as it loads on a PATH with no Git Bash. A value the answer needs from the suite arrives in its `config`.
-    - The answer files today: `gh-stub-answers.js`, `commit-gh-answers.js` (`commitGh`), `gh-world-answers.js` and `ship-gh-answers.js` (`test/lib/ship-world.js`'s) in `test/lib/`, and `home-answers.js`, `standards-answers.js` and `login-answers.js` beside the home, heal and changelog-links helpers, and `release-answers.js` beside the release suite.
+    - The answer files today: `gh-stub-answers.js`, `commit-gh-answers.js` (`commitGh`), `gh-world-answers.js` and `ship-gh-answers.js` (`test/lib/ship-world.js`'s) in `test/lib/`, and `home-answers.js`, `standards-answers.js`, `own-answers.js` and `login-answers.js` beside the home, heal, own-repo and changelog-links helpers, and `release-answers.js` beside the release suite.
     - `issues-read-answers.js` in `test/lib/` is the issues read every gh fake answers (`gh api graphql`, `issuesReadArgv` in `hooks/mods/gh.js`), read apart from the kit's own reader: the gh-world, `commitGh`, `makeGhStub`, release and ship-world fakes load it.
 - `test/scripts/shell-list.test.js` holds three lists, each entry with its reason, read against the tree's own text:
   - the test files that may hold a shell `#!` line or start `bash` or `sh`;
@@ -102,15 +102,34 @@
   - An old name on its `RETIRED` list passes only in a file under `test/`, where a case sets it to prove it is read nowhere.
 - `test/lib/ms-values.js` is the one table of millisecond values accepted and refused: the `msOf` cases and workkit-core's `WORKKIT_SUITE_TIMEOUT` cases both run it, so the two copies of the rule agree.
 - `test/scripts/lib-temp.test.js` runs `leftTemps` on a scratch folder: a live pid's temp kept, a finished child's (`finishedPid()`) listed, pid 0 and one past the largest pid listed, any other name ignored, the list in name order.
+  - And `leftTempsIn`, a whole folder's: every file's temp whose process is gone listed, a live writer's and any other name not.
+- The browsers of a run's home and the daily cleanup have suites of their own under `test/scripts/`:
+  - `browsers.test.js` runs `linkBrowsers` in process, the two homes, the platform and the env handed in: which folders are made, and that a write or a removal in the run's home changes nothing of the caller's.
+  - `in-use.test.js` runs `markUse` and `inUse`: a running process's mark counts, an ended one's does not, and a folder that cannot be read counts as in use.
+  - `red-proof-run.test.js` runs `workkit proof red` whole: a test finds its browser through the run's home, and the snapshot carries the use mark until the copy is filled.
+  - `leftovers.test.js` starts `leftovers.js run` and `start` in a world with a home, a cache, a temp folder and a roster of its own and a fake gh: what goes, what a live user or a doubt keeps, and the once-a-day rule.
 - The shell-list, one-home and env-names suites and `test/scripts/run-home.test.js` read the tree through one listing: `treeFiles()` in `test/lib/tree-files.js`, every file git tracks or would add, by its path from the kit root with `/`.
   - It also holds the answer-module rule above: it follows each `*-answers.js` file's requires, and those of the files they reach, failing with the chain one that reaches a file it must not load or a require it cannot follow; and it fails a stand-in whose `answer.module` is named any other way.
 - Every scratch folder comes through one seam (`mkTmp()`), which removes them all when the process exits.
+  - Its name ends with the suite's process id, that id's check tag and six characters, `<prefix>workkit-<pid>-<tag>.XXXXXX` (`ownedFolder` in `workflow/lib/owned-temp.js`), so the daily cleanup finds one a killed run left and removes it a day on.
 - A suite or a case that cannot run here states a `skip` value, its reason, and the run lists every skip after the totals.
   - A whole file skips through its outer `describe`'s `skip` option: `describe('supervise', { skip: skipOnWindows() }, () => { ... })`, the kit's helper in `test/lib/supervise.js`. A suite that needs a tool states `needs` there (its bullets below).
     - `test/lib/supervise.js` also holds the detached-run suites' shared fakes and worlds: `actsAfter`, `writesAfter`, `rootHolding`, `rootWith`, `handLock`, `claimNaming`, `tagOf`, `deadPid`, `holding`, `attachArgv`, `underEndWait`, `ridesSignals`, `nodeBody`, `launchBody`.
     - A run's paths as a case names them: `runPathsUnder` in `test/lib/run-paths.js`, and `repoMarkerPath` beside the record paths in `test/lib/suite-record.js`.
     - A chat holding a work folder, planted on disk as `workkit work new` leaves it (the folder's session.md and the chat's work marker): `holdWork(root, session, machine, work)` in `test/lib/held-work.js`; `mkShipWorld` plants `harness` for its session unless `held: false`.
-    - The session's ship pass as a real-git or ship-command case plants and reads it: `SESSION_ID`, `passFile`, `plantPass`, `heldLines`, `lockFile` (a file that reads and cannot be written), `lockPass` (`lockFile` over the planted ship pass), `NOT_WRITTEN` (the refusal's failed-write wording) and `USED_FIRST` (the refusal's wording for a grant another call used first) in `test/lib/ship-pass.js`.
+    - The session's ship pass as a real-git or ship-command case plants and reads it in `test/lib/ship-pass.js`:
+      - `grantLines` (a pass text's grants and asks, its records left out), `heldLines` (the planted pass's `grantLines`) and `recordLines` (its records, the `used` and `kept` lines, in order);
+      - `SESSION_ID`, `passFile`, `plantPass`, `lockFile` (a file that reads and cannot be written), `lockPass` (`lockFile` over the planted ship pass), `NOT_WRITTEN` (the refusal's failed-write wording) and `USED_FIRST` (the refusal's wording for a grant another call used first);
+      - `OPENS(act, { repo, home })`, the sentence every refusal for want of an owner word ends with, typed out as the Contract words it, so a case holds `opensLine` to it rather than to itself.
+    - One session's four owner passes in memory, moved by a reply of the agent's and by a message of the owner's, the reader's model a fake the case states: `passesOf`, `stopped`, `answered`, `grantsOf` and `asksOf` in `test/lib/asks-world.js`.
+      - `asksRead` and `stoppedRead` beside them run a reply through the real stop (`askStopGather`), the questions the plain match left read by the model's fake, whose answer `orders` spells; `asksRead` answers the asks recorded, `stoppedRead` the passes after them.
+      - In the hooks module's wiring suites the same four passes are files of the world: `PASS_FILES`, where each sits, and `heldLines(w, pass)`, the lines one holds, in `test/lib/mod-passes.ts`.
+    - Time in a model's read is a stand-in clock's, so a read tried again for two minutes holds no case:
+      - in a logic suite, `readerOver` (`test/lib/mods-inputs.js`) runs a reader over its `movingClock`: a reply's `takes` is how long that call needs, `elapsed()` the time gone;
+      - in a wiring suite, the world's own clock (`worldClock` in `test/lib/mod-clock.ts`) moves on by each program's `opts.runTakes(argv)`, by each model call's `w.takes(request, ms, said)` and by each pause, `w.elapsed()` the time gone;
+      - a `$.clock` wait throws there, since it spends the 10 seconds a hook has of its own: the module pauses through a node that only waits (`pauseOf`).
+      - His interrupt is a plugin seated above the kit that settles the event while the kit still runs beneath it, which aborts the kit's `next.signal` (`test/mods/owner-asks.test.ts`).
+    - The git reads the wiring suites' world answers from plain state live in `test/lib/mod-git.ts`, beside `mod-world.ts`: `ok`, a run's answer; `touchedGit`, a touched-file list's reads; `commitGit`, the reads behind a commit the gate judges; and `checkAttr`, `git check-attr -z --stdin` answered from a root's `.gitattributes` text.
     - A `workflow/lib` export asked under a world's env: `kitUnder(env, file, name, asks)` in `test/lib/kit-under.js` calls `<name>` of `workflow/lib/<file>` once per ask, each ask an argument list, all in one node of its own under `env`, so the machine folder, the temp folder and git's config it reads are the world's.
       - The answers come back in order, as JSON brings them. A call that throws in that node throws in the test with its message, and the asks after it are never made.
       - `kitUnderAsync(env, file, name, asks)` is the same asks started without waiting, so several nodes ask at one moment; it resolves the answers, or rejects as `kitUnder` throws.
@@ -130,7 +149,7 @@
     - A stdin that reaches a started program slowly: `feedSlowly(t, started, { head, tail, what })` in `test/lib/slow-pipe.js` writes the head, sees the program still waiting under a short negative `t.waitFor`, writes the tail, and asserts the program ended with exit 0 and no stack; the `issue-verbs` and `ship-commit` suites share it.
     - A removal that follows links, as one that follows junctions on Windows does: `throughJs(rm)` in `test/lib/link-follow.js` is the source of the walk that empties every folder a link under a path points at, with `rm`.
       - `followingRemoval()` there answers the `NODE_OPTIONS` of a preload that runs the walk before each `fs.rmSync`.
-      - The `tree-copy` suite's `git` stand-in and the `tree-copy`, `workflow:snapshot`, `proof-dir`, `red-proof`, `prove` and `publish-plan` suites share it.
+      - The `tree-copy` suite's `git` stand-in and the `tree-copy`, `workflow:snapshot`, `proof-dir`, `red-proof`, `red-proof-run`, `leftovers`, `prove` and `publish-plan` suites share it.
   - A skip value is `false` or the reason text, never another falsy value: `false` and `undefined` run the case, and `true` or a reason skips it.
     - For `''`, `0` or `null`, Node runs a case's body anyway and labels it skipped, and on a `describe` it cancels the children, which fails the run.
   - A helper that decides a skip (the kit's, a repo's own) returns `false` or the reason. `needs` alone also throws for a missing tool outside a cloud session (its bullets below).
@@ -233,8 +252,9 @@
     - its types, `test/index.d.ts`, which `exports["./test"]` names and the package ships: every value the door exports, and no other, and no type. The case functions keep Node's own types (`node:test`, so a type-check needs `@types/node`, 22 or later, the package's Node floor), and each kit helper is typed from its JSDoc;
   - plus `workkit-core/run`, the kit's `workflow/lib/run.js` its prepack copies in as `run.cjs`, which the library's `run` and `start` launch through;
   - plus the kit's `workflow/lib/expand-workspaces.js`, copied in as `expand-workspaces.cjs`, the expansion of `workspaces` the publish plan, the package record and the runner share;
-  - plus the kit's `workflow/lib/proc-state.js`, copied in as `proc-state.cjs`, the process-state reads `lib/lock.js`, `lib/tree.js`, `lib/temp.js` and the library's `proc-state.js` share.
-  - `kit-module.js` reads each of the two: in the kit's own checkout (the folder two above the package holds `workflow/workkit.js`, its pinned `KIT_FILE`, which the kit's `test/kit-module.test.js` holds equal to `workflow/lib/repo.js`'s) the kit's file, so a copy a local `npm pack` left there never wins; elsewhere the packed copy.
+  - plus the kit's `workflow/lib/proc-state.js`, copied in as `proc-state.cjs`, the process-state reads `lib/lock.js`, `lib/tree.js`, `lib/temp.js` and the library's `proc-state.js` share;
+  - plus the kit's `workflow/lib/owned-temp.js`, copied in as `owned-temp.cjs`, the temp name `lib/scratch.js` and the library's `mkTmp` share.
+  - `kit-module.js` reads each of them: in the kit's own checkout (the folder two above the package holds `workflow/workkit.js`, its pinned `KIT_FILE`, which the kit's `test/kit-module.test.js` holds equal to `workflow/lib/repo.js`'s) the kit's file, so a copy a local `npm pack` left there never wins; elsewhere the packed copy.
 - It is ES, and a CommonJS suite `require()`s it alike.
 - Its README (`packages/core/README.md`) lists the exports.
 - The door, `workkit-core/test`, hands out Node's own `describe` and `mock`, untouched, and Node's hooks, `before` and `after` in hook order (`hook-order.js`, the hook rule under `--filter` below).

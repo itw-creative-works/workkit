@@ -2,8 +2,9 @@
  * workflow/lib/run-paths.js: where a detached run logs and locks, CJS: the
  * suite's, the supervised run's, the CI watch's, the ship's and a narrowed run's slot, keyed
  * by the root as `git rev-parse --show-toplevel` prints it; the slots a repo
- * holds, a slot removed, and the record beside a lock of the test run it holds.
- * Usage: const { runPaths, testSlots, removeSlot } = require('./run-paths');
+ * holds, the runs whose lock a check answers for, a slot removed, and the
+ * record beside a lock of the test run it holds.
+ * Usage: const { runPaths, testSlots, runsWhere, removeSlot } = require('./run-paths');
  *        const { logPathOf } = require('./run-paths');   (a log of any name, the command log's)
  */
 
@@ -76,6 +77,31 @@ const runPaths = async (root, which, slot = '') => ({
  */
 const testSlots = async (root) => slotsAt(await lockPathOf(root, 'test'));
 
+/** The runs named by word, in the order a `workkit watch` with no name takes them. */
+const NAMED = ['suite', 'run'];
+
+/**
+ * The lock of a run as `workkit watch` names it.
+ * @param {string} root
+ * @param {string} run `suite`, `run`, or a narrowed run's slot
+ * @returns {Promise<string>}
+ */
+const lockOf = (root, run) => (NAMED.includes(run) ? lockPathOf(root, run) : lockPathOf(root, 'test', run));
+
+/**
+ * Each run whose lock <check> answers a pid for: suite, run, then each slot.
+ * @param {string} root
+ * @param {(lock: string) => number|null} check runHeld or runLive (lib/run-lock.js)
+ * @returns {Promise<string[]>}
+ */
+const runsWhere = async (root, check) => {
+  const found = [];
+  for (const run of [...NAMED, ...await testSlots(root)]) {
+    if (check(await lockOf(root, run)) !== null) found.push(run);
+  }
+  return found;
+};
+
 /**
  * The record beside a run's lock of the test run it holds, its id, until that
  * run is saved whole (lib/saved-runs.js reads and writes it).
@@ -96,5 +122,5 @@ const removeSlot = ({ log, lock }) => {
 };
 
 module.exports = {
-  runPaths, lockPathOf, testSlots, removeSlot, startOf, LogsDirError, logPathOf, RUNS,
+  runPaths, lockPathOf, testSlots, NAMED, lockOf, runsWhere, removeSlot, startOf, LogsDirError, logPathOf, RUNS,
 };

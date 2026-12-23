@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('timers/promises');
 const { spawnSync } = require('./run');
-const { pidAlive } = require('./proc-state');
+const { pidAlive, procStat, HAS_PROC } = require('./proc-state');
 
 const PLATFORM = process.platform;
 
@@ -56,8 +56,8 @@ const ROW = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s?(.*)$/;
 // /proc's clock ticks per second (USER_HZ), 100 on every Linux the kit runs on.
 const TICKS = 100;
 
-// The /proc/<pid>/stat fields after the command, from field 3 (state): ppid,
-// then utime, stime, cutime and cstime, the last two its waited-for children's.
+// The /proc/<pid>/stat fields after the command (procStat), from field 3 (state):
+// ppid, then utime, stime, cutime and cstime, the last two its waited-for children's.
 const STAT_PPID = 1;
 const STAT_TIMES = [11, 12, 13, 14];
 
@@ -85,29 +85,40 @@ const rowOf = (line) => {
 };
 
 /**
- * One process read from /proc, null when it is gone or a zombie. Its `cpu`
- * holds the time of the children it has waited for, so a short-lived child's
- * work reaches its parent.
+ * One file of a process's /proc entry as text, null once the entry is gone.
  * @param {string} pid
- * @returns {{pid: number, ppid: number, cpu: number, command: string}|null}
+ * @param {string} name `cmdline`, `comm`
+ * @returns {string|null}
+ * @throws {Error} any other failed read
  */
-const procRowOf = (pid) => {
-  let stat;
-  let cmdline;
+const procFile = (pid, name) => {
   try {
-    stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+    return fs.readFileSync(`/proc/${pid}/${name}`, 'utf8');
   } catch (err) {
     if (err.code === 'ENOENT' || err.code === 'ESRCH') return null;
     throw err;
   }
-  // The command sits in parentheses and may hold either, so the last `)` ends it.
-  const close = stat.lastIndexOf(')');
-  const fields = stat.slice(close + 2).split(' ');
-  if (fields[0] === 'Z') return null;
+};
+
+/**
+ * One process read from /proc (its fields by procStat), null when it is gone or a zombie. Its `cpu`
+ * holds the time of the children it has waited for, so a short-lived child's work reaches its parent.
+ * A process with no command line (a kernel thread) is its name in brackets.
+ * @param {string} pid
+ * @returns {{pid: number, ppid: number, cpu: number, command: string}|null}
+ * @throws {Error} a stat entry there that could not be read
+ */
+const procRowOf = (pid) => {
+  const fields = procStat(pid);
+  if (fields === undefined) throw new Error(`tree.js: /proc/${pid}/stat is there and could not be read`);
+  if (fields === null || fields[0] === 'Z') return null;
+  const cmdline = procFile(pid, 'cmdline');
+  if (cmdline === null) return null;
+  const args = cmdline.split('\0').filter(Boolean).join(' ');
+  const name = args === '' ? procFile(pid, 'comm') : '';
+  if (name === null) return null;
   const ticks = STAT_TIMES.reduce((sum, index) => sum + Number(fields[index]), 0);
-  const command = cmdline.split('\0').filter(Boolean).join(' ') || `[${stat.slice(stat.indexOf('(') + 1, close)}]`;
-  return { pid: Number(pid), ppid: Number(fields[STAT_PPID]), cpu: ticks / TICKS, command };
+  return { pid: Number(pid), ppid: Number(fields[STAT_PPID]), cpu: ticks / TICKS, command: args || `[${name.trim()}]` };
 };
 
 /** Every live process on Linux, one row each, from /proc. */
@@ -115,7 +126,7 @@ const procTableOf = () => fs.readdirSync('/proc').filter((name) => /^\d+$/.test(
 
 /** Every live process on the machine, one row each. */
 const tableOf = () => {
-  if (PLATFORM === 'linux') return procTableOf();
+  if (HAS_PROC) return procTableOf();
   const ps = spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'stat=', '-o', 'time=', '-o', 'command='], {
     encoding: 'utf8',
     windowsHide: true,

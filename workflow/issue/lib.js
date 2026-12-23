@@ -1,9 +1,9 @@
-// workflow/issue/lib.js: what the six `workkit issue` verbs share: the arguments read against the verb's fixed
+// workflow/issue/lib.js: what the five `workkit issue` verbs share: the arguments read against the verb's fixed
 // flags, the target `owner/name` and the words after it, the opening every kit verb keeps (`verbMain`: stdin, the
 // caller's opted-in root), the reach (`inReach`, lib/reach.js), and the one `gh` run, by name from the caller's repo
 // root, a piped body handed over as its stdin (`withStdinFile`), stdout and stderr passed through, so the `gh` shim
 // judges it as it judges a bare call. Each verb checks its arguments, then stdin, then the caller's repo and its
-// opt-in, then the reach (none for `ask`), then its gate (`create`: safety:work-guard's refusal while the chat holds
+// opt-in, then the reach, then its gate (`create`: safety:work-guard's refusal while the chat holds
 // no work folder), all before any `gh` call (docs/project-state.md § Labels, the cross-repo bullet).
 // Usage: const { issueVerb } = require('./lib');
 
@@ -54,13 +54,13 @@ const callOf = (argv, flags) => {
 
 /**
  * An issue verb's step, once verbMain read the call, stdin and the caller's opted-in
- * root: the reach of every repo it names (none under `anyRepo`), the verb's gate, then the verb's own step or the one `gh` run.
+ * root: the reach of every repo it names, the verb's gate, then the one `gh` run.
  * @returns {Promise<number>} the exit code: 1 refused or gh failed
  */
 const issueStep = async ({
   verb, undone, call, run, root, text, say,
 }) => {
-  const reach = (run.anyRepo ? [] : [call.slug, ...(run.reach ?? [])]).map((slug) => ({ slug, at: inReach(slug, root) }));
+  const reach = [call.slug, ...(run.reach ?? [])].map((slug) => ({ slug, at: inReach(slug, root) }));
   if (reach.some(({ at }) => at === null)) {
     say(`${ROSTER_UNPARSED}, so ${undone}`);
     return 1;
@@ -75,11 +75,6 @@ const issueStep = async ({
     process.stderr.write(`${refused}\n`);
     return 1;
   }
-  if (run.act) {
-    const code = await run.act(say);
-    if (code === 0) say(run.done);
-    return code;
-  }
   // An edit with no --body is piped yet reads none: gh gets no stdin then.
   const gh = (stdin) => spawnSync('gh', run.args(text), { cwd: root, stdio: [stdin, 'inherit', 'inherit'] });
   const res = run.piped && text !== undefined ? withStdinFile(text, gh) : gh('ignore');
@@ -93,13 +88,12 @@ const issueStep = async ({
 
 /**
  * A verb's main on verbMain, in the order every verb keeps: the arguments, stdin, the caller's
- * repo and its opt-in, the reach of every repo it names (none under `anyRepo`), the verb's gate, then the one `gh` run.
+ * repo and its opt-in, the reach of every repo it names, the verb's gate, then the one `gh` run.
  * @param {{verb: string, usage: string, undone: string, flags: Object<string, string>, plan: function}} spec
  *   `plan(call)` (callOf's) answers `{ reads, piped, reach, args(text), done }` or null for a call the
  *   verb does not take: `reads` what stdin holds or null, `piped` whether gh reads it on its stdin,
- *   `reach` the repos it names beside the target, each needing the reach too (absent, none), `anyRepo` true for a
- *   verb that writes on no repo and so needs no reach (`ask`), `gate(root)` a refusal's text or null, run after the
- *   reach (`create`: safety:work-guard), and `act(say)` the verb's own step in place of the `gh` run (`ask`), resolving its exit code
+ *   `reach` the repos it names beside the target, each needing the reach too (absent, none), and `gate(root)` a
+ *   refusal's text or null, run after the reach (`create`: safety:work-guard)
  * @returns {function(string[]): Promise<number>} the exit code: 2 usage or stdin, 1 refused or gh failed
  */
 const issueVerb = ({

@@ -3,7 +3,10 @@
 // on the written file and the first block wins.
 
 import { test, expect, describe } from '../lib/mod-testing.ts'
-import { mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_IN } from '../lib/mod-world.ts'
+import {
+  mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_IN, heals, starts, SET_UP, SWITCH_ON, setUpLine, madeLine,
+} from '../lib/mod-world.ts'
+import { heldFolder } from '../lib/mod-batch.ts'
 
 const write = ($: any, filePath: string | undefined, extra: any = {}) => $.classic.PostToolUse({
   tool_name: 'Write',
@@ -217,6 +220,23 @@ describe('classic.PostToolUse: test-reminder (safety:test-reminder suite)', () =
   })
 })
 
+describe('classic.PostToolUse: the generated marks are read before a write lands, never after', () => {
+  const file = `${REPO}/lib/thing.js`
+  const attrReads = (w: any) => w.calls.filter((c: any) => c.argv[0] === 'git' && c.argv.includes('check-attr'))
+
+  for (const [tool, input] of [['Write', { file_path: file, content: 'module.exports = 2;\n' }], ['Edit', { file_path: file, old_string: '1', new_string: '2' }]] as const) {
+    test(`case 22: the ${tool} of an unmarked code file starts one git check-attr, vendor-guard's before the tool ran, and the test reminder starts none`, async ($, on) => {
+      const w = mkWorld(on, { files: { ...heldFolder(REPO), [file]: 'module.exports = 1;\n' } })
+      await $.tool.call({ tool, ...input } as any)
+      expect(w.toolRan?.file_path).toBe(file)
+      expect(attrReads(w)).toHaveLength(1)
+      const r = await write($, file, { tool_name: tool, tool_input: input })
+      expect(contextOf(r)).toContain('lib/thing.js has no test naming it.')
+      expect(attrReads(w)).toHaveLength(1)
+    })
+  }
+})
+
 describe('classic.PostToolUse: test-bar (safety:test-bar suite)', () => {
   const OTHER = '/w/other'
   const body = "const fs = require('fs');\nconst dir = fs.mkdtempSync('thing-');\n"
@@ -248,6 +268,103 @@ describe('classic.PostToolUse: test-bar (safety:test-bar suite)', () => {
     mkWorld(on, { repos: { [REPO]: OPTED_IN, [OTHER]: OPTED_IN }, files: { [`${OTHER}/tests/thing.test.js`]: body } })
     expect(contextOf(await write($, `${OTHER}/tests/thing.test.js`))).toBe('')
   })
+})
+
+describe('classic.PostToolUse: workkit sets itself up in the owner\'s repo (the Contract cases)', () => {
+  // A chat in REPO writing a file of OTHER, which has not answered; the world's heal stands for the engine.
+  const OTHER = '/w/other'
+  const file = `${OTHER}/lib/thing.js`
+  const beside = (over: any = {}) => ({
+    repos: { [REPO]: OPTED_IN, [OTHER]: null },
+    standards: { state: 'undecided', heal: SET_UP },
+    ...over,
+    files: { [file]: 'module.exports = 1;\n', ...(over.files ?? SWITCH_ON) },
+  })
+
+  for (const tool of ['Edit', 'Write']) {
+    test(`case 20: the first ${tool} of a file there runs the heal on that repo, its report on the write, and a second runs none`, async ($, on) => {
+      const w = mkWorld(on, beside())
+      const r = await write($, file, { tool_name: tool })
+      expect(r.block).toBeUndefined()
+      expect(heals(w).map((c: any) => c.argv.slice(2))).toEqual([[OTHER]])
+      expect(r.additionalContext.filter((c: string) => c.includes('issue forms'))).toHaveLength(1)
+      expect(w.logs.filter((l: string) => l === setUpLine(OTHER))).toHaveLength(1)
+      await write($, file, { tool_name: tool })
+      expect(heals(w)).toHaveLength(1)
+    })
+  }
+
+  test('case 20: a heal that does not start: the write is not blocked', async ($, on) => {
+    const w = mkWorld(on, beside({ absent: ['node'] }))
+    const r = await write($, file)
+    expect(heals(w)).toHaveLength(1)
+    expect(r?.block).toBeUndefined()
+  })
+
+  for (const [name, over] of [
+    ['case 17: the switch off', { files: {} }],
+    ['case 25: WORKKIT_HOOKS_OFF=1', { env: { WORKKIT_HOOKS_OFF: '1' } }],
+  ] as const) {
+    test(`${name}: the write starts no engine and writes nothing in the repo`, async ($, on) => {
+      const w = mkWorld(on, beside(over))
+      await write($, file)
+      expect(w.runs('standards.js')).toEqual([])
+      expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path.startsWith(`${OTHER}/`))).toEqual([])
+    })
+  }
+})
+
+describe('classic.PostToolUse: a plain folder the chat started in (the Contract cases)', () => {
+  // A chat started in PLAIN, a folder in no repo; the world's `--start` stands for the engine, which alone decides
+  // whether that folder may become one.
+  const chatInPlain = async ($: any, on: any, { standards = {}, files = {}, on: switched = true }: any = {}) => {
+    const w = mkWorld(on, { cwd: PLAIN, root: PLAIN, repos: { [REPO]: OPTED_IN }, standards: { state: 'nogit', ...standards }, files: { ...(switched ? SWITCH_ON : {}), ...files } })
+    await $.classic.SessionStart({ source: 'startup', session_id: SID, cwd: PLAIN })
+    return w
+  }
+  const wrote = ($: any, w: any, file: string, tool = 'Write') => {
+    w.files.set(file, 'x\n')
+    return write($, file, { tool_name: tool, cwd: PLAIN })
+  }
+
+  for (const [name, tool, file, files] of [
+    ['the first file, written', 'Write', `${PLAIN}/index.html`, {}],
+    ['an edit below a folder that held files', 'Edit', `${PLAIN}/src/app.js`, { [`${PLAIN}/src/app.js`]: 'old\n' }],
+  ] as const) {
+    test(`case 38: ${name}: the engine starts the folder once, the one line says both, and the report is on the write`, async ($, on) => {
+      const w = await chatInPlain($, on, { files })
+      const r = await wrote($, w, file, tool)
+      expect(r.block).toBeUndefined()
+      expect(starts(w)).toEqual([PLAIN])
+      expect(r.additionalContext.filter((c: string) => c.includes('issue forms'))).toHaveLength(1)
+      expect(w.logs.filter((l: string) => l.startsWith('workflow:standards:'))).toEqual([madeLine(PLAIN)])
+      await wrote($, w, `${PLAIN}/more.js`)
+      expect(starts(w)).toEqual([PLAIN])
+      expect(heals(w)).toHaveLength(0)
+    })
+  }
+
+  test('case 39: a folder the engine leaves out: nothing is said, and no later write of the session asks again', async ($, on) => {
+    const w = await chatInPlain($, on, { standards: { start: { exitCode: 0 } } })
+    const r = await wrote($, w, `${PLAIN}/index.html`)
+    expect(starts(w)).toEqual([PLAIN])
+    expect(contextOf(r)).toBe('')
+    expect(w.logs.filter((l: string) => l.startsWith('workflow:standards:'))).toEqual([])
+    await wrote($, w, `${PLAIN}/more.js`)
+    expect(starts(w)).toEqual([PLAIN])
+  })
+
+  for (const [name, file, over] of [
+    ['case 40: a write outside the folder, in one whose name only starts the same', `${PLAIN}-other/index.html`, {}],
+    ['case 41: a write in the folder, the switch off', `${PLAIN}/index.html`, { on: false }],
+  ] as const) {
+    test(`${name}: no program of the engine starts`, async ($, on) => {
+      const w = await chatInPlain($, on, over)
+      const before = w.runs('standards.js').length
+      await wrote($, w, file)
+      expect(w.runs('standards.js')).toHaveLength(before)
+    })
+  }
 })
 
 describe('classic.PostToolUse: session-guard, the reminder on a write to a home', () => {

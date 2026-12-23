@@ -23,7 +23,7 @@
 ├── .github/scripts/      # each CI step's one program: ci-env.js (WORKKIT_NODE and the long temp dir, into GITHUB_ENV) · release-push.js, no argument (the scope: whether the event needs the suite, into GITHUB_OUTPUT) · ci-install.js (npm ci or npm install, by the lockfile) · ci-changelog.js (ci.yml's changelog lint, its flags)
 │                         # ci-os.js (the runners, by ci.windows) · ci-node-version.js, ci-hooks.js, ci-test.js (ci.yml's steps: the Node version, a repo's beforeInstall and afterInstall hooks, the suite) · ci-release.js (release.yml's step: the releases, then the dispatch) · ci-kit.js (the workkit-kit action's one step: its kit copied to $RUNNER_TEMP/workkit-kit)
 ├── hooks/                # hooks.json (its `modules` list) + the hooks module, resolved via ${CLAUDE_PLUGIN_ROOT}
-│   ├── register.js       # the hooks module: the thirty-one in-process hooks (eleven guards run in the `gh` and `git` shims and git's hooks), the wiring, one of the two files that touch `$`
+│   ├── register.js       # the hooks module: the thirty-one in-process hooks (eleven guards run in the `gh` and `git` shims, git's hooks and npm's script shell), the wiring, one of the two files that touch `$`
 │   ├── engine.js         # the other: every reader of `$` the module calls, `envOf` through `ioOf`
 │   ├── mods/             # each hook's logic and the reads they share, plain functions over plain data (facts.js: the Bash guards' facts; changed.js: a call's changed files; slug.js)
 │   └── manager/          # resources/ladder.json (the rungs and the classes; the tiers' defaults are defaults/settings.json's)
@@ -33,7 +33,7 @@
 ├── skills/               # the eight workflow skills: surface as workkit:<name>
 ├── workflow/             # the agent-agnostic engine (labels.json, standards.js + standards/, workkit.js + workkit.cmd + workkit/, note.js, home.js + home/, publish.js + publish/ (build.js, site-repos.js), lib/, morning-task.js (the starter of both machines' 9am jobs), changelog/, ship/, review/, triage/, batch/, work/, proof/, public/, issue/, gitshim/ (the `git` shim), templates)
 ├── defaults/             # settings.json: every setting with its default, the layer under ~/.workkit/settings.json and each repo's .workkit/settings.json (docs/project-state.md § The model)
-├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js` and `workflow/lib/proc-state.js` packed for the runner and its library, a workspace package at the kit's version
+├── packages/core/        # workkit-core, the npm package of the test runner and its library (`workkit test`, `workkit-core/test`) plus the kit's `workflow/lib/run.js` packed as `workkit-core/run` and its `workflow/lib/expand-workspaces.js`, `proc-state.js` and `owned-temp.js` packed for the runner and its library, a workspace package at the kit's version
 ├── tower/                # mission control: api/ (the JSON API + its libs) + app/ (the OMEGA dashboard)
 ├── scripts/              # the kit repo's own hook scripts, no verb: after-ship.js, its afterShip hook, and after-release.js, its afterRelease hook (.workkit/settings.json)
 ├── jobs/                 # scheduled work: the 9am daily brief (morning.js), its launchd plist and Task Scheduler task template, install.js, lib/schedule.js and lib/task-scheduler.js
@@ -62,16 +62,16 @@
 
 - Thirty-one of the forty-two run in process, in the hooks module the `modules` list of `hooks/hooks.json` names.
   - The module is `hooks/register.js`, each hook's logic in `hooks/mods/`, loaded once per session.
-  - It adds the `$.workkit` noun (`hooks/mods/noun.js`, its contract `types/index.d.ts`), so a plugin that depends on the kit calls its marker paths (`docs/hooks.md` § The hooks module).
-- Eleven guards run in the `gh` shim, the `git` shim and git's hooks, below.
+  - It adds the `$.workkit` noun (`hooks/mods/noun.js`, its contract `types/index.d.ts`), so a plugin that depends on the kit calls its rules (`docs/hooks.md` § The hooks module).
+- Eleven guards run in the `gh` shim, the `git` shim, git's hooks and npm's script shell, below.
 - Settings and the hooks log name a hook by `prefix:name`.
 - A repo that has not opted in gets none of the hooks.
   - Opting in is its own `.workkit/settings.json` saying `"enabled": true`; nothing else counts.
   - The module's gate stands every one down there but the setup reminder, the restart notice, the session's owner passes and its crew record (`docs/hooks.md` § Where every hook stands down).
   - The chain after a Bash call runs when the repo it began or ended in opted in, or when it left a gh journal line from one that did.
-- The commit guards judge in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, the `gh` guards in the `gh` shim, and `safety:tree-guard` in the `git` shim.
-  - All three judge the real tree, message and argv.
-  - All three sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; `safety:reach-guard` also asks it of the session's own project root, so it judges from any folder (`docs/hooks.md` § Where every hook stands down).
+- The commit guards judge in git's own `pre-commit`, `commit-msg` and `pre-push` hooks, the `gh` guards in the `gh` shim, and `safety:tree-guard` in the `git` shim. `safety:ship-guard` also judges a deploy run, in npm's script shell, under `deployJudges`, which no switch stands aside.
+  - The first three judge the real tree, message and argv.
+  - They sit under one gate, `sessionJudges` in `hooks/mods/gate.js`, asked of the cwd's repo; `safety:reach-guard` also asks it of the session's own project root, so it judges from any folder (`docs/hooks.md` § Where every hook stands down).
   - The `git` shim (`workflow/gitshim/git`) is on a session's PATH alone, put first there at session start.
   - The `gh` shim's secrets scan runs on every `gh` call.
 - No guard reads a command's text. `safety:capture-guard` gets one yes or no: whether the command names `.workkit/capture.md`.
@@ -97,14 +97,14 @@
   - The test library's `modCase` (`claude plugin test`) lives in `workkit-core`.
 - `workkit.js` is the one command and the from-zero entry point, a Node program `~/.local/bin/workkit` links to (on Windows also `~/.local/bin/workkit.cmd`, for cmd and PowerShell):
   - `setup [--token | --login | --bot | --home | --cloud]` · `update [--auto]` · `doctor` · `publish` · `brief [--local]` · `log [-n N] [--follow]` · `tower` · `enable` · `decline` · `heal` · `note` · `state` · `repos` · `test [paths] [--filter=<text>] [--pool=<n>]` · `tools` · `prove` · `supervise -- <command>` · `watch [--end] [suite|run|<pid>]`;
-  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer|ask` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `work show|new|take` · `proof red` · `changelog lint`.
-    - The ship's six stages, and bare `ship` (through `publish`), run `workflow/ship/ship.js` instead.
-    - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`workflow/workkit/command-list.js`); a new ship stage is a `STAGES` word (`hooks/mods/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
+  - the verbs with subcommands, each running `workflow/<verb>/<sub>.js` as the command's child: `public intake|mirror|close` · `issue comment|create|edit|close|transfer` · `ship commit|push|merge|release|publish|deploy|items|plan` · `review covers|mark` · `triage mark` · `batch show|add|edit|remove|move|go` · `work show|new|take` · `proof red` · `changelog lint`.
+    - The ship's six stages, and bare `ship` (through the repo's last: `deploy` where it has a deploy script, else `publish`), run `workflow/ship/ship.js` instead.
+    - A new verb of a command with `verbs` is typed in that entry's `verbs` in `COMMANDS` (`hooks/mods/commands.js`); a new ship stage is a `STAGES` word (`hooks/mods/stages.js`), and a new `ship` or `proof` subcommand its own entry, `<command> <verb>`.
       - Then its file and its help lines are written; `test/scripts/command-names.test.js` names each doc line still missing it.
   - Every write command fires its own `before<Name>` and `after<Name>` hooks through one wrapper, `withHooks` in `workflow/lib/hooks.js`, the runner every event shares (`docs/project-state.md` § The model, the `hooks` bullet).
 - Beside it live:
-  - the label SSOT, the heal, the CHANGELOG linter in `changelog/`, the capture CLI;
-  - the ship in `ship/`: the program `ship.js` with its `stages.js`, `preflight.js`, `progress.js` (`.workkit/state/ship.json`), `merge.js` and `releases.js` (CI's release wait), its libraries `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `publish.js`, `deploy.js`, the read-only `items.js` and `plan.js`, and `next.js`, the program the `workflow:next` hook runs;
+  - the label SSOT, the heal, the CHANGELOG linter in `changelog/`, the capture CLI, the once-a-day cleanup of the kit's own leftovers on the machine (`lib/leftovers.js`, which `workflow:standards` starts);
+  - the ship in `ship/`: the program `ship.js` with its `preflight.js`, `progress.js` (`.workkit/state/ship.json`), `merge.js` and `releases.js` (CI's release wait), its libraries `commit.js`, `push.js`, `release.js`, `watch.js`, `close.js`, `publish.js`, `deploy.js`, the read-only `items.js` and `plan.js`, and `next.js`, the program the `workflow:next` hook runs;
   - the review and triage markers and the review tier in `review/` and `triage/`, the batch plan's verbs and the program the `workflow:batch` hook runs (`feed.js`) in `batch/`, the work folders' verbs and the program the `workflow:work` hook runs in `work/`, the verifier's red run in `proof/`;
   - the templates a repo receives on enable, the bot identity (`workflow/README.md` § The bot identity) and the program the `safety:owner-pass` hook runs (`pass-write.js`) in `identity/`, and the home repo's whole lifecycle.
 - Every file and every step: `workflow/README.md`.
@@ -170,7 +170,7 @@
       - Never for a world whose Git Bash is handed a `/tmp/...` path: Git Bash mounts `/tmp` on TMP or TEMP.
       - So a world using it has a native HOME and spells a bash path by `gitPath`; `mkRepo(..., { forNode: true })` builds one.
   - `NODE_DIR` is the folder of the suite's own node: a case whose PATH must find a `node` puts it on the PATH it builds, since the kit looks for no other.
-    - `test/lib/node-fakes.js` holds the two Node fakes: `olderNode(version, dir)`, a preload that makes a node read as older than the floor, and `recordingNode(dir, { log, preload, everyNode, older })`, a `node` for the front of a PATH that records each start, then runs the suite's own; `older: '<version>'` writes `olderNode`'s preload into its folder.
+    - `test/lib/node-fakes.js`: `olderNode(version, dir)`, a preload making a node older than the floor (below 20.19 and 22.12 a `require()` of an ES module throws `ERR_REQUIRE_ESM`, `import()` still works), and `recordingNode(dir, { log, preload, everyNode, older })`, a PATH `node` recording each start, then running the suite's own; `older: '<version>'` adds `olderNode`'s preload.
   - A child a case starts goes through `workflow/lib/run.js` too.
     - `test/lib/platform.js` re-exports its `spawnSync`, `spawn` and `execFileSync`, and `RUN_JS`, its path, for a snippet a child runs.
     - `spawnBash()`, the one way a case starts the test bash, launches through it, as does `spawnSystemBash()` for a case whose child PATH resolves nothing.
@@ -187,18 +187,18 @@
       - Its answer runs from a `*-answers.js` module that loads no harness, platform or helpers file (`docs/tests.md` § The shape).
     - The test files that may still start a shell, each with its reason: `docs/tests.md` § The shape.
   - `test/lib/mods-inputs.js` is the one builder of the arguments the logic suites hand the `hooks/mods/` functions, so every suite spells a shape the same way.
-    - Its exports: `mods(name)`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (`row.user`, `row.say`, `row.result`, `row.tool`), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `passFacts`, `PASS_HOME`, `chainFacts`.
+    - Its exports: `mods(name)`, `textOf`, `mergedSettings`, `stateFacts`, `reminderFacts`, `standardsState`, `runResult`, `sessionFacts`, `briefMarker`, `daysBefore`, `row` (its `user`, `say`, `result`, `tool`), `ghEntry`, `planIssue`, `planBatch`, `ghView`, `MODELS`, `REMINDER_ROOT`, `WORDS`, `ORDER_WORDS`, `counts`, `said`, `movingClock`, `readerOver`, `passFacts`, `PASS_HOME`, `chainFacts`.
   - `test/lib/mod-fixtures.mjs` is the one home of the fixtures both halves share.
-    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`, `refusalMiss` (the work-guard's no-folder refusal and its fix order), `agentRefusal` (its refusal to a subagent).
+    - The fixtures: `TEST_WAIT`, `OPT_IN_SHAPES`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `DEFAULTS`, `MODELS`, `SESSION_NOW`, `daysBefore`, `briefMarker`, `row` (`row.say` an assistant reply), `SID`, `ghEntry`, `planIssue`, `planBatch`, `ghView`, `journalText`, `issueLink`, `openKeyLines`, `readerReply`, `refusalMiss` (the work-guard's no-folder refusal), `agentRefusal` (its refusal to a subagent).
     - `mod-world.ts` re-exports all but `TEST_WAIT`, `CAPTURE_READ`, `BG_TASK`, `BG_MAIN`, `refusalMiss` and `agentRefusal`, and `mods-inputs.js` only `MODELS`, `daysBefore`, `briefMarker`, `row`, `ghEntry`, `planIssue`, `planBatch` and `ghView`.
     - `git-repo.js` re-exports `OPT_IN_SHAPES` for the logic suites.
-  - And `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites; `mod-batch.ts` beside it holds the batch plan's files there, and `mod-work.ts` the work feed program played on its files; `work-world.js` is the two-repo world (`mkWorkRepos`) the work and batch verb suites share.
+  - `test/lib/mod-world.ts` is the one world beneath the hooks module for the `test/mods/*.test.ts` wiring suites; beside it `mod-batch.ts` holds the batch plan's files, `mod-passes.ts` the owner passes', `mod-git.ts` its git reads and `check-attr` marks, `mod-work.ts` its work feed, `mod-clock.ts` its clock; `work-world.js` is the work and batch verb suites' two-repo world (`mkWorkRepos`).
     - `mkWorld(on)`: files, git, gh, the engine scripts, the store and the session, answered from memory.
     - Its files answer as the engine's: a read cut by `offset` and `length` and refused past 4 MiB, a size in bytes, a write that makes its folders.
     - It records each program start (`calls`) and each read and write (`fsOps`), so a case shows a hook started no `rm`, `wc`, `tail` or `mkdir`.
     - Its `$.session.version()` answers `opts.version`, a build above the engine floor unless given; `opts.versionFails` makes the call throw, as a build without it does.
     - Its `$.session.id()` answers `opts.sessionId`, `SID` unless given, so a case can run a second session in the same repo.
-    - Its `$.model.complete` is the model stand-in: `opts.reader(e)` answers a reply's text or a whole result, none given is no answer (`UNANSWERED`, an API error or the time limit), so no case reaches a real model; `world.modelCalls` holds each request.
+    - Its `$.model.complete` is the model stand-in: `opts.reader(e)` answers a reply's text or a whole result, or a promise of either so a case acts while the call runs; none given is no answer (`UNANSWERED`, an API error or the time limit), so no case reaches a real model; `world.modelCalls` holds each request.
 - A scratch folder has one writer as well: `mkTmp(prefix)` in the kit's `scratch.js`, reached through `test/lib/harness.js`.
   - It resolves the path and removes every folder it made when the process exits.
 - The kit's version stamp has one reader as well: `test/lib/version-stamp.js` holds `STAMP`, `readStamp(file)` and `kitVersion()`.
@@ -239,8 +239,8 @@
 - **One mechanism, branching by environment.** Never two parallel copies of the same job: one entry point, each step gated on what its environment can do.
 - **Idempotent.** Every heal checks before acting; running twice equals running once.
 - **Setup is the agent's to run.** Whenever a hook or a message says setup is needed, the agent runs `workkit setup` itself; in a cloud session, `workkit setup --cloud`.
-  - Three choices setup asks only at a terminal (joining the repo, publishing the dashboard, creating the home repo) the agent asks the owner in chat.
-    - It applies all three itself: `workkit enable`, `site.publish` in `~/.workkit/settings.json`, and the home repo with `workkit setup --home`.
+  - Three choices setup asks only at a terminal the agent asks the owner in chat: "Enable workkit here?", "Publish the dashboard?", "Create the private home repo `<owner>/<name>`?". The kit records each ask (`docs/hooks.md` § `safety:owner-pass`). With `autoEnable` on, the first is asked only where the hook's own setup leaves the repo out, as another person's.
+    - On his yes it applies all three itself: `workkit enable`, `site.publish` in `~/.workkit/settings.json`, and the home repo with `workkit setup --home`.
   - A step only a human can finish prints the one human action for the agent to relay (approving the sign-in code in the browser, clicking the App's install on GitHub, running `claude setup-token`).
   - The sign-in waits in the foreground until the code is approved, so the agent runs `workkit setup --login` in the background and reads its output for the page and the code while it waits.
 - **Comments are reminders and directions.** One to four lines saying the one thing the code cannot; a file header is one short paragraph.

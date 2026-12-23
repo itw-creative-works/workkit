@@ -7,6 +7,7 @@
 
 import { homeOf, rosterFile, userDirOf } from './log.js';
 import { absolutePath, windowsKit } from './markers.js';
+import { failed } from './runs.js';
 import { homeSlugOf, isPlain, parseJson } from './settings.js';
 import { ghDefaultRepo, ghHostsOf, slugFromRemote } from './slug.js';
 
@@ -318,7 +319,7 @@ export async function callIsHere(repo, dir, facts) {
 export async function placeLine({ dir, repo }, facts) {
   if (await callIsHere(repo, dir, facts)) return { dir, repo };
   const folder = await rosterPath(repo, facts.roster, facts.read, (at) => repoSlug(at, facts.run));
-  if (!folder) return { note: `${repo} is not opted in on this machine's workkit roster (absent or declined), so no snapshot was taken or dropped for it.` };
+  if (!folder) return { note: `${repo} is not opted in on this machine's workkit roster, so no snapshot was taken or dropped for it.` };
   return { dir: folder, repo };
 }
 
@@ -340,16 +341,47 @@ export async function rootOf(dir, toplevel, exists) {
 }
 
 /**
- * The nearest folder that is there, at or above `dir`, as the shell climbs;
- * the climb stops at `/` or a path with no slash left, there or not.
+ * A path's folder; a drive root keeps its slash (`C:/`), so git never runs drive-relative.
+ * @param {string} path the path, forward slashes
+ * @returns {string}
+ */
+export const dirOf = (path) => {
+  const cut = path.lastIndexOf('/');
+  if (cut <= 0) return '/';
+  return /^[A-Za-z]:$/.test(path.slice(0, cut)) ? path.slice(0, cut + 1) : path.slice(0, cut);
+};
+
+/**
+ * The folders at and above `dir`, nearest first, as the shell climbs (dirOf): the climb stops at `/`, a drive root or a
+ * path with no slash left.
+ * @param {string} dir the folder
+ * @returns {string[]}
+ */
+export function foldersUp(dir) {
+  const folders = [dir];
+  for (let at = dir; at.includes('/') && dirOf(at) !== at; at = dirOf(at)) folders.push(dirOf(at));
+  return folders;
+}
+
+/**
+ * Where a climb stops: the first of `folders` (foldersUp) that is there by `kinds` (each a stat's kind, null or left out
+ * where it is not), else the last of them, there or not. The climb's one rule, nearestFolder's and filePlaceAt's.
+ * @param {string[]} folders the climb, nearest first
+ * @param {Record<string, string|null>} kinds each folder's kind
+ * @returns {string}
+ */
+export const nearestOf = (folders, kinds) => folders.find((at) => (kinds[at] ?? null) !== null) ?? folders.at(-1);
+
+/**
+ * The nearest folder that is there, at or above `dir` (nearestOf over foldersUp, each folder asked of `exists`).
  * @param {string} dir the folder
  * @param {function} exists async, whether a path is there
  * @returns {Promise<string>}
  */
 export async function nearestFolder(dir, exists) {
-  let at = dir;
-  while (!(await exists(at)) && at !== '/' && at.includes('/')) at = at.slice(0, at.lastIndexOf('/')) || '/';
-  return at;
+  const folders = foldersUp(dir);
+  const there = await Promise.all(folders.map(exists));
+  return nearestOf(folders, Object.fromEntries(folders.map((at, i) => [at, there[i] ? 'dir' : null])));
 }
 
 /**
@@ -370,24 +402,63 @@ export function resolveDots(path) {
   return `${head}${kept.join('/')}`;
 }
 
+/**
+ * The reads a written path's place is answered from (filePlaceFrom), split as the generated check's are so a caller
+ * with its own io (the `$.workkit` noun's) makes them: `argv`, one git read of the repo root and git's prefix, and
+ * `stats`, the folders whose kinds say where it runs (filePlaceAt): the path's folder, then each above it (foldersUp).
+ * @param {{file: string}} input the path
+ * @returns {{argv: string[], stats: string[]}}
+ */
+export const filePlaceReads = ({ file }) => ({ argv: ['git', 'rev-parse', '--show-toplevel', '--show-prefix'], stats: foldersUp(dirOf(file)) });
+
+/**
+ * The folder a written path's read runs in, from the kinds of filePlaceReads' `stats`: the nearest there (nearestOf).
+ * @param {{file: string, kinds: Record<string, string|null>}} input the path, and each folder's kind, null where it is not there
+ * @returns {string}
+ */
+export const filePlaceAt = ({ file, kinds }) => nearestOf(foldersUp(dirOf(file)), kinds);
+
+/**
+ * Where a written path sits, from its read (filePlaceReads) run in `at`: the repo root git names there, and the path
+ * from that root (git's prefix there, then the rest of the path), so a linked spelling of the repo (`/tmp`, `/var` on a
+ * Mac) and a folder not made yet still find both. `root` and `rel` are null in no repo, and for a read that failed as
+ * the kit reads a run (`failed` in runs.js).
+ * @param {{file: string, at: string, run: object}} input the path, the folder the read ran in, and its run
+ * @returns {{at: string, root: string|null, rel: string|null}}
+ */
+export function filePlaceFrom({ file, at, run }) {
+  const rest = file.slice(at.length + (at.endsWith('/') ? 0 : 1));
+  const [root, prefix = ''] = failed(run) ? [] : String(run.stdout ?? '').split('\n').map((line) => line.trim());
+  return root ? { at, root, rel: `${prefix}${rest}` } : { at, root: null, rel: null };
+}
+
+/**
+ * Where a written path sits (filePlaceFrom), its reads made over the caller's io: each folder of `stats` statted, the
+ * read run in the nearest there (filePlaceAt).
+ * @param {string} file the path
+ * @param {{run: function, stat: function}} io runs `(argv, { cwd })`; a path's stat, null when it is not there
+ * @returns {Promise<{at: string, root: string|null, rel: string|null}>}
+ */
+export async function filePlaceOf(file, { run, stat }) {
+  const { argv, stats } = filePlaceReads({ file });
+  const there = await Promise.all(stats.map(stat));
+  const at = filePlaceAt({ file, kinds: Object.fromEntries(stats.map((path, i) => [path, there[i] === null ? null : 'dir'])) });
+  return filePlaceFrom({ file, at, run: await run(argv, { cwd: at }) });
+}
+
 // A path with a `.workkit` part: the only paths that can sit in their repo's own `.workkit/`.
 const UNDER_WORKKIT = /(^|\/)\.workkit\//;
 
 /**
- * A written path in its repo's own `.workkit/`: the repo root and the path from there, starting `.workkit/`, asked of
- * git in the nearest folder that is there (nearestFolder), so a linked spelling of the repo (`/tmp`, `/var` on a Mac)
- * still finds it. Null for a path in no repo, for a `.workkit` deeper in a tree, and with no git call for a path with
+ * A written path in its repo's own `.workkit/`: the repo root and the path from there, starting `.workkit/`
+ * (filePlaceOf). Null for a path in no repo, for a `.workkit` deeper in a tree, and with no git call for a path with
  * no `.workkit` part: the one judgment safety:workkit-guard judges by and safety:work-guard leaves to it.
  * @param {string} file the path, its dots resolved (resolveDots)
  * @param {{run: function, stat: function}} io runs `(argv, { cwd })`; a path's stat, null when it is not there
  * @returns {Promise<{root: string, rel: string}|null>}
  */
-export async function ownWorkkitPath(file, { run, stat }) {
+export async function ownWorkkitPath(file, io) {
   if (!UNDER_WORKKIT.test(file)) return null;
-  const dir = await nearestFolder(file.slice(0, file.lastIndexOf('/')) || '/', async (path) => (await stat(path)) !== null);
-  const asked = await run(['git', 'rev-parse', '--show-toplevel', '--show-prefix'], { cwd: dir });
-  if (asked.exitCode !== 0) return null;
-  const [root, prefix = ''] = asked.stdout.split('\n').map((line) => line.trim());
-  const rel = `${prefix}${file.slice(dir.length + (dir.endsWith('/') ? 0 : 1))}`;
+  const { root, rel } = await filePlaceOf(file, io);
   return root && rel.startsWith('.workkit/') ? { root, rel } : null;
 }

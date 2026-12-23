@@ -24,7 +24,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     const { code, out } = runHomeSteps(world, DISCUSSIONS);
     assert.strictEqual(code, 0, 'exit 0');
     assert.match(out, /Discussions enabled/, `it turns them on, got: ${out}`);
-    assert.match(out, /Daily, Weekly, Monthly, Brief/, 'names every category that is missing, the brief\'s included (#244)');
+    assert.match(out, /Daily, Weekly, Monthly and Brief/, 'names every category that is missing, the brief\'s included (#244)');
     assert.match(out, /discussions\/categories/, 'and the page that makes them');
     assert.match(out, /no API that creates one/, 'saying why it cannot do it itself');
     assert.strictEqual(world.openerCalls().length, 0, 'and nothing opened: this run has no terminal');
@@ -50,7 +50,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     world.installOpener({ makes: ['General', 'Daily', 'Weekly', 'Monthly', 'Brief'] });
     const { code, out } = atTerminal(world, '\n');
     assert.strictEqual(code, 0, 'exit 0');
-    assert.match(out, /Make the Daily, Weekly, Monthly, Brief categories on this page/, `it says what to do there, got: ${out}`);
+    assert.match(out, /Make the Daily, Weekly, Monthly and Brief categories on this page/, `it says what to do there, got: ${out}`);
     assert.match(out, /URL: https:\/\/github.com\/owner\/workkit\/discussions\/categories/, 'and prints the URL before asking');
     assert.match(out, /\? Press Enter to open the categories page in your browser\.\.\./, 'the one Enter gate, in omega\'s words');
     const opened = world.openerCalls();
@@ -115,7 +115,7 @@ describe('workflow/home: the wizard, Discussions and the categories poll', () =>
     broken.installOpener({ breaks: true });
     const b = atTerminal(broken, '\ns');
     assert.strictEqual(b.code, 0, 'exit 0');
-    assert.match(b.out, /the Daily, Weekly, Monthly, Brief categories do not exist yet/, `the pointer keeps the names the step read itself, got: ${b.out}`);
+    assert.match(b.out, /the Daily, Weekly, Monthly and Brief categories do not exist yet/, `the pointer keeps the names the step read itself, got: ${b.out}`);
     cleanup(broken.root);
 
     const partial = mkWorld({ login: 'owner', discussionsOn: true, categories: ['General'] });

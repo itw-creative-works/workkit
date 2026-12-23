@@ -13,7 +13,7 @@ const {
   start, mkTmp, SPAWN_TIMEOUT,
 } = require('./harness');
 const { jsPath, RUN_JS } = require('./platform');
-const { escapeRegex } = require('../../workflow/lib/regex');
+const { escapeRegex } = require('../../hooks/mods/text.js');
 
 const KIT = path.join(__dirname, '..', '..');
 const MESSAGE = 'reading the roster';

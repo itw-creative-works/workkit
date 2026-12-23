@@ -2,7 +2,7 @@
  * The link-following stand-in: a removal that, before it removes a path, empties every folder a
  * link under it points at, as a removal that follows junctions on Windows does.
  * Consumers: test/scripts/tree-copy.test.js, test/hooks/workflow-snapshot.test.js, test/scripts/proof-dir.test.js,
- * test/scripts/red-proof.test.js, test/scripts/prove.test.js and test/scripts/publish-plan.test.js.
+ * test/scripts/red-proof.test.js, test/scripts/red-proof-run.test.js, test/scripts/leftovers.test.js, test/scripts/prove.test.js and test/scripts/publish-plan.test.js.
  */
 
 const fs = require('fs');

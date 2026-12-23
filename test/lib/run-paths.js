@@ -2,7 +2,7 @@
  * The kit's run paths (`runPaths` of workflow/lib/run-paths.js) asked in a node
  * of their own under a world's env, so the machine folder and git's ignore rules
  * are the world's, never this process's.
- * Consumers: test/scripts/watch.test.js and script-shell-detached.test.js.
+ * Consumers: test/scripts/watch.test.js, saved-runs.test.js, leftovers.test.js and script-shell-detached.test.js.
  */
 
 const { kitUnder } = require('./kit-under');

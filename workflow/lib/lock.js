@@ -78,7 +78,12 @@ const removed = (file) => {
   } catch { /* a folder, or no longer ours to remove */ }
 };
 
-// A lock folder's names; one another process is removing answers EPERM on Windows until the removal ends, and lists nothing.
+/**
+ * A lock folder's names; one another process is removing answers EPERM on Windows until the removal ends, and lists nothing.
+ * @param {string} dir
+ * @returns {string[]} none for a folder that is not there
+ * @throws {Error} any other read error
+ */
 const lockNames = (dir) => {
   try {
     return namesIn(dir);
@@ -316,37 +321,51 @@ const dropLock = (dir) => {
   retireLock(dir, `id.${tag}`);
 };
 
-/**
- * Remove each regular file one folder under the markers folder (`markersDir`
- * of hooks/mods/markers.js, loaded here alone: a run with no root needs no
- * module of the hooks) whose mtime is older than MARKER_KEEP_DAYS; a folder
- * there (a lock) is never entered. It never fails a writer.
- * @param {string} home the machine folder
- */
-const sweepMarkers = (home) => {
-  const dir = require('../../hooks/mods/markers.js').markersDir(home);
-  const oldest = Date.now() - MARKER_KEEP_DAYS * DAY_MS;
-  let folders = [];
+/** A folder's entries of one kind (`isFile`, `isDirectory`) as paths; none for a folder that cannot be read. */
+const pathsIn = (dir, kind) => {
   try {
-    folders = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry[kind]()).map((entry) => path.join(dir, entry.name));
   } catch {
-    return;
-  }
-  for (const folder of folders) {
-    let entries = [];
-    try {
-      entries = fs.readdirSync(path.join(dir, folder.name), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries.filter((each) => each.isFile())) {
-      const file = path.join(dir, folder.name, entry.name);
-      try {
-        if (fs.statSync(file).mtimeMs < oldest) fs.rmSync(file, { force: true });
-      } catch { /* gone already, or another writer's */ }
-    }
+    return [];
   }
 };
+
+/**
+ * Remove each regular file in <dir> last written over <days> ago; a folder
+ * there is never entered, and a file that will not go is passed over.
+ * @param {string} dir
+ * @param {number} days
+ * @returns {string[]} the files removed
+ */
+const removeOld = (dir, days) => {
+  const oldest = Date.now() - days * DAY_MS;
+  return pathsIn(dir, 'isFile').filter((file) => {
+    try {
+      if (fs.statSync(file).mtimeMs >= oldest) return false;
+      fs.rmSync(file, { force: true });
+      return true;
+    } catch {
+      // Gone already, or another writer's.
+      return false;
+    }
+  });
+};
+
+/**
+ * Each marker kind's folder under the markers folder (`markersDir` of
+ * hooks/mods/markers.js, loaded here alone: a run with no root needs no module of the hooks).
+ * @param {string} home the machine folder
+ * @returns {string[]}
+ */
+const markerFolders = (home) => pathsIn(require('../../hooks/mods/markers.js').markersDir(home), 'isDirectory');
+
+/**
+ * Remove each marker last written over MARKER_KEEP_DAYS ago (removeOld); a
+ * folder there (a lock) is never entered. It never fails a writer.
+ * @param {string} home the machine folder
+ * @returns {string[]} the markers removed
+ */
+const sweepMarkers = (home) => markerFolders(home).flatMap((dir) => removeOld(dir, MARKER_KEEP_DAYS));
 
 /**
  * Write the marker <file> holding <text> whole (writeWhole of write.js, loaded here alone: it requires
@@ -397,6 +416,6 @@ const editMarker = async (file, home, edit, { create = false, deadline } = {}) =
 };
 
 module.exports = {
-  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, sweepMarkers, writeMarker, editMarker,
-  lockTag, markPid, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
+  claimDir, lockMark, retireLock, adoptLock, retireJudged, takeLock, dropLock, stateLockPath, removeOld, markerFolders, sweepMarkers,
+  writeMarker, editMarker, lockNames, lockTag, markPid, isFile, isDir, DAY_MS, MARKER_KEEP_DAYS,
 };

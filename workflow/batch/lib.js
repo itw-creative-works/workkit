@@ -4,8 +4,8 @@
 // (planCall) and a catch-up alone (catchUpPlan); a printed number blanked in the session's list (blankLine); a work
 // folder's plan read; the issue, batch number (shownBatch) and naming flag arguments; GitHub's answers, read before the
 // lock, again when the plan changed meanwhile (changeAsked). The folder a verb acts on is workflow/work/lib.js's (verbFolder).
-// Usage: const { planLockPath, withPlanLock, lockBusy, sessionOf, readPlan, changePlan, unchanged, refusedCall, issuesOf,
-//   isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch, blankLine, notOptedIn, NO_PLAN, planCall, catchUpPlan } = require('./lib');
+// Usage: const { planLockPath, withPlanLock, lockBusy, sessionOf, claimCap, readList, readPlan, changePlan, unchanged, refusedCall,
+//   issuesOf, isBatchNumber, NAMING_FLAGS, namingFlag, shownBatch, blankLine, notOptedIn, NO_PLAN, planCall, catchUpPlan } = require('./lib');
 
 const fs = require('fs');
 const path = require('path');
@@ -18,17 +18,26 @@ const { nativePath } = require('../lib/platform');
 const { ghRepoSlug } = require('../lib/repo');
 const { slugFromGhRepo } = require('../slug');
 const { home } = require('../lib/records');
-const { notParticipating } = require('../lib/settings');
+const { notParticipating, settingsAt } = require('../lib/settings');
 const { SLUG_RE, boundedRead } = require('../public/lib');
 const { readIssues } = require('../../hooks/mods/gh.js');
 const { batchListPath } = require('../../hooks/mods/markers.js');
+const { batchCap } = require('../../hooks/mods/settings.js');
 const { rootOfFolder } = require('../../hooks/mods/work.js');
 const {
-  planPath, planOf, planText, planCaughtUp, planHealed, shortForm, listRead, listedAt, numberBlanked,
+  placesAgentOk, planPath, planOf, planText, planCaughtUp, planHealed, shortForm, listRead, listedAt, numberBlanked,
 } = require('../../hooks/mods/batch.js');
 
 /** The session id the verb runs under, or null outside a session. */
 const sessionOf = () => process.env.CLAUDE_CODE_SESSION_ID || null;
+
+/**
+ * The cap a claim is placed under, `batch.maxSize` of a work folder's repo (batchCap).
+ * @param {string} folder
+ * @returns {{maxSize: number}}
+ * @throws {Error} one that is not a whole number above 0, its key named
+ */
+const claimCap = (folder) => ({ maxSize: batchCap(settingsAt(rootOfFolder(folder)), 'maxSize') });
 
 /**
  * The plan lock's path in the machine folder <userDir>: the one lock every
@@ -79,7 +88,7 @@ const readList = (session, folder) => listRead(readOrNull(batchListPath(session,
 /**
  * A session's list written through writeMarker, the one place a list is saved, always under the plan lock.
  * @param {string|null} session
- * @param {{folder: string, batches: Array<object|null>}} list listOf's, or one with a number blanked
+ * @param {{folder: string, batches: Array<object|null>}} list listOf's, one with a number blanked, or one grown (listGrown)
  * @returns {string|null} null once saved, or what went wrong, the path in it
  */
 const saveList = (session, list) => {
@@ -142,15 +151,25 @@ const blankLine = async (folder, session, { n, id }, say) => {
  */
 const changePlan = (folder, change, { asked, seen } = { asked: null, seen: [] }) => withPlanLock(() => {
   let before;
-  let fresh;
+  let healed;
   try {
     before = readPlan(folder);
     if (asked !== null && planText(before) !== asked) return { overtaken: true };
     // Healed first, so an issue listed twice never starts the second batch that lists it.
-    fresh = planHealed(planCaughtUp(planHealed(before, randomUUID), seen), randomUUID);
+    healed = planHealed(before, randomUUID);
   } catch (failed) {
     return { code: 1, failed };
   }
+  let cap;
+  try {
+    // Read only with an `agent:ok` claim to place, so a bad cap stops no other catch-up.
+    cap = placesAgentOk(healed, seen) ? claimCap(folder) : undefined;
+  } catch (bad) {
+    return {
+      code: 1, before, landed: before, said: [bad.message], out: [],
+    };
+  }
+  const fresh = planHealed(planCaughtUp(healed, seen, cap), randomUUID);
   const {
     code, plan = code === 0 ? fresh : null, list = null, lines = () => ({}),
   } = change(fresh);
@@ -257,8 +276,8 @@ const namingFlag = (argv, at, fields) => {
 };
 
 /**
- * Batch number n as a caller gives it: the batch this session's last `workkit batch show` printed under
- * it, found in <plan> (listedAt). The one place a verb's batch number is read.
+ * Batch number n as a caller gives it: the batch this session's last `workkit batch show` printed under it, or one a
+ * refused `add` numbered after those (listGrown), found in <plan> (listedAt). The one place a verb's batch number is read.
  * @param {string} folder the plan's work folder
  * @param {{batches: object[]}} plan
  * @param {number} n
@@ -395,7 +414,7 @@ const planCall = async (folder, say, call) => {
 
 /**
  * The catch-up of <folder>'s plan: GitHub asked, then the plan caught up and written with no other change (changeAsked);
- * the unread issues (sayUnread), a failure and a lock not taken said through
+ * the unread issues (sayUnread), a bad cap, a failure and a lock not taken said through
  * <say>, never a throw.
  * @param {string} folder
  * @param {(line: string) => void} say
@@ -405,10 +424,13 @@ const catchUpPlan = async (folder, say) => {
   const { unread, result } = await changeAsked(folder);
   if (result === null) say(lockBusy('no batch plan was brought up to date'));
   else if (result.failed) say(`the batch plan of ${nativePath(folder)} could not be brought up to date: ${result.failed.message}`);
-  else sayUnread(unread, say);
+  else {
+    sayUnread(unread, say);
+    for (const line of result.said) say(line);
+  }
 };
 
 module.exports = {
-  planLockPath, withPlanLock, lockBusy, sessionOf, readPlan, changePlan, unchanged, refusedCall, issuesOf, isBatchNumber, NAMING_FLAGS,
+  planLockPath, withPlanLock, lockBusy, sessionOf, claimCap, readList, readPlan, changePlan, unchanged, refusedCall, issuesOf, isBatchNumber, NAMING_FLAGS,
   namingFlag, shownBatch, notOptedIn, NO_PLAN, blankLine, planCall, catchUpPlan,
 };

@@ -20,8 +20,9 @@ const { coreBin } = require('../lib/workkit-bin');
 const { suiteLogPath } = require('../lib/suite-record');
 const { runPathsUnder } = require('../lib/run-paths');
 const {
-  CHECK_MINUTES, skipOnWindows, read, lastLine, reap, ended,
+  CHECK_MINUTES, skipOnWindows, read, lastLine, reap, ended, deadPid,
 } = require('../lib/supervise');
+const { agedFile } = require('../lib/workflow-home');
 const { LONG_CHECK, mkWorld, workkit } = require('../lib/supervise-world');
 
 const PKG = `${JSON.stringify({ name: 'fixture', private: true, scripts: { test: 'node probe.js' } })}\n`;
@@ -245,6 +246,17 @@ describe('saved test runs', { skip: skipWithoutWrapper() }, () => {
     } finally {
       reap(pidIn(w.pidFile));
     }
+  });
+
+  test('a killed run\'s log two days old with no lock and no process: the next narrowed run clears it and its start record', () => {
+    const w = mkRunWorld();
+    const { log, lock } = slotOf(w, deadPid());
+    agedFile(log, 2);
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.writeFileSync(`${lock}.start`, `${ONE_RUN}\n`);
+    const res = npmTest(w, ['--', 'only/one.test.js']);
+    assert.strictEqual(res.status, 0, `the next run is green, got: ${res.output}`);
+    assert.deepStrictEqual([log, `${lock}.start`].filter((file) => fs.existsSync(file)), [], 'neither is left');
   });
 
   test('a narrowed npm test under workkit supervise: its output saved once it ends', async () => {

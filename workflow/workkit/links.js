@@ -21,6 +21,7 @@ const { isFile, isDir } = require('../lib/lock');
 const { keyOf } = require('../lib/run');
 const { writeWhole } = require('../lib/write');
 const { readOrNull } = require('../lib/read');
+const { slashed } = require('../../hooks/mods/text.js');
 
 // A gh link naming any workkit kit's shim is the kit's to repoint; any other is a human's.
 const GH_SHIM_OURS = /\/workflow\/identity\/gh$/;
@@ -33,9 +34,6 @@ const readLink = (address) => {
     return null;
   }
 };
-
-/** A path's text with `\` made `/`, so one rule reads either spelling. */
-const slashed = (p) => p.replace(/\\/g, '/');
 
 /**
  * The engine's address kept by standards.js's `--engine-link`, whose engine

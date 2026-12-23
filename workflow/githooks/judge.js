@@ -25,6 +25,7 @@ const path = require('path');
 const { ioIn } = require('../lib/io');
 const { repoRoot } = require('../lib/git');
 const { readOrNull } = require('../lib/read');
+const { stdinText } = require('../lib/stdin');
 
 const MODS = path.join(__dirname, '..', '..', 'hooks', 'mods');
 const mod = (name) => require(path.join(MODS, `${name}.js`));
@@ -81,7 +82,9 @@ async function commitMsg(g, root, file) {
   } = messageRulings(g, root, message, facts);
   const steps = [
     gate,
-    () => mod('ship-guard').shipGuardOf(g, { kind: 'commit', root, message, issueViews: facts.issueViews }),
+    () => mod('ship-guard').shipGuardOf(g, {
+      kind: 'commit', root, at: () => mod('ship-guard').commitAt(g, root), message, issueViews: facts.issueViews,
+    }),
     language,
     attribution,
     taken,
@@ -91,7 +94,7 @@ async function commitMsg(g, root, file) {
   for (const step of steps) {
     const verdict = await step();
     if (verdict?.deny) return verdict;
-    if (verdict?.spend || verdict?.grant) guard = verdict;
+    if (verdict?.spend || verdict?.retry || verdict?.grant) guard = verdict;
     if (verdict?.context) notices.push(verdict.context);
   }
   const settled = await mod('ship-guard').settleShipPass(g, 'commit', root, guard);
@@ -100,11 +103,23 @@ async function commitMsg(g, root, file) {
   return notices.length > 0 ? { context: notices.join('\n') } : null;
 }
 
+/**
+ * The remote refs of git's pre-push lines, `<local ref> <local commit> <remote ref> <remote commit>` each.
+ * @param {string} lines git's lines, as hook.sh hands them on
+ * @returns {Array<{ref: string, sha: string}>} each remote ref with the commit it is at on the remote
+ */
+const pushRefs = (lines) => lines.split('\n').filter(Boolean).map((line) => {
+  const [, , ref, sha] = line.split(' ');
+  return { ref, sha };
+});
+
 // pre-push's one ruling, the ship guard; a push let through on `push` or
 // `ship` uses up a held `push`; a pass that cannot be written, or a word
 // another call used first, refuses the push, unless `ship` covers it.
-async function prePush(g, root) {
-  const verdict = await mod('ship-guard').shipGuardOf(g, { kind: 'push', root });
+async function prePush(g, root, [, url]) {
+  const refs = pushRefs(stdinText() ?? '');
+  const at = () => mod('ship-guard').pushAt({ url, refs });
+  const verdict = await mod('ship-guard').shipGuardOf(g, { kind: 'push', root, at });
   if (verdict?.deny) return verdict;
   return mod('ship-guard').settleShipPass(g, 'push', root, verdict);
 }
@@ -126,10 +141,10 @@ function gitFolder(argv, cwd) {
   return dir;
 }
 
-// Whether the session rule holds for the repo at <root>; no root is never judged.
-function judged(root) {
-  if (!root) return false;
-  return mod('gate').sessionJudges(process.env, readOrNull(mod('settings').repoSettingsFile(root)));
+// Whether <rule> of hooks/mods/gate.js holds for the repo at <root> (judgedAt): the session rule, or the deploy check's
+// (deployJudges) where it is handed; no root is never judged.
+function judged(root, rule = mod('gate').sessionJudges) {
+  return mod('gate').judgedAt(rule, process.env, root, readOrNull);
 }
 
 // The refusal of an alias chain the shim could not follow to its verb.
@@ -167,7 +182,7 @@ const HOOK_ARGS = { 'pre-commit': 0, 'commit-msg': 1, 'pre-push': 2 };
 /**
  * A hook's call read: the root, git's top level of the folder the hook runs
  * in, and `file`, the message file for commit-msg only. pre-commit takes no
- * argument; pre-push takes the remote's name and url, which no ruling reads.
+ * argument; pre-push takes the remote's name and url, and git's lines on stdin.
  * @param {string} hook
  * @param {string[]} rest the arguments after the hook
  * @returns {{root: string|null, file: string|undefined}|null} null for a wrong count
@@ -200,7 +215,7 @@ async function main([hook, ...rest]) {
   else {
     const g = mod('facts').bashFacts(ioIn(process.env), process.env, { cwd: root });
     if (hook === 'pre-commit') verdict = await mod('commit-gate').preCommitVerdict(mod('commit-gate').commitFacts(g, root));
-    else if (hook === 'pre-push') verdict = await prePush(g, root);
+    else if (hook === 'pre-push') verdict = await prePush(g, root, rest);
     else verdict = await commitMsg(g, root, call.file);
   }
   if (verdict?.deny) {

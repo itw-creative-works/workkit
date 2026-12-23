@@ -1,5 +1,5 @@
 // Runs alone: it checks for and removes the kit's live workflow/workflow link.
-// Tests for standards.js: the roster of enabled and declined repos.
+// Tests for standards.js: the roster of enabled repos.
 // The shared prologue is ./helpers.js.
 
 const path = require('path');
@@ -205,22 +205,20 @@ describe('standards.js: the roster', () => {
     cleanup(repo); cleanup(unanswered); cleanup(home); cleanup(stub.dir);
   });
 
-  test('a decline is a decision, not an observation: it is never pruned', () => {
+  test('an old declined entry is dropped, since a no lives in the repo\'s own file; every other key is kept', () => {
     const repo = makeRepo();
-    const declined = mkTmp('wf-std-');
+    const other = makeRepo({ settings: null });
     const home = mkTmp('wf-std-');
     fs.writeFileSync(path.join(home, '.repos.json'), JSON.stringify({
       editor: 'code',
-      repos: { [gitPath(declined)]: 'declined' },
+      repos: { [gitPath(fs.realpathSync(other))]: 'declined' },
     }, null, 2));
-    cleanup(declined);
 
     const stub = makeGhStub({ authed: false });
     runScript(repo, { pathPrefix: stub.binDir, workflowHome: home });
     const parsed = JSON.parse(fs.readFileSync(path.join(home, '.repos.json'), 'utf8'));
-    assert.strictEqual(parsed.repos[gitPath(declined)], 'declined', 'the decline survives a vanished path');
-    assert.strictEqual(parsed.editor, 'code', 'and every other key survives the write');
-    cleanup(repo); cleanup(home); cleanup(stub.dir);
+    assert.deepStrictEqual(parsed, { editor: 'code', repos: { [gitPath(fs.realpathSync(repo))]: 'enabled' } }, 'the healed repo alone, beside the key that was there');
+    cleanup(repo); cleanup(other); cleanup(home); cleanup(stub.dir);
   });
 
   test('an undecided repo is never registered: nothing observes it', () => {
@@ -271,20 +269,6 @@ describe('standards.js: the roster', () => {
     const keys = Object.keys(rosterOf(home));
     assert.strictEqual(keys.length, 1, `one repo, one key, got: ${keys.join(' + ')}`);
     assert.strictEqual(keys[0], winRosterKey(repo), 'spelled the way git spells it, C:/ and never Git Bash\'s /c/');
-    cleanup(repo); cleanup(home); cleanup(stub.dir);
-  });
-
-  test('a decline writes that same key, and the state read after it finds it', { skip: ON_WINDOWS_ONLY }, () => {
-    const repo = makeRepo({ settings: null });
-    const home = mkTmp('wf-std-');
-    const stub = makeGhStub({ authed: false });
-    const opts = { pathPrefix: stub.binDir, workflowHome: home };
-    runScript(repo, { ...opts, args: ['--decline'] });
-    const keys = Object.keys(rosterOf(home));
-    assert.strictEqual(keys.length, 1, `the decline wrote one key, got: ${keys.join(' + ')}`);
-    assert.strictEqual(keys[0], winRosterKey(repo), 'git\'s spelling, the one every lookup asks for');
-    const { stdout } = runScript(repo, { ...opts, args: ['--state'] });
-    assert.strictEqual(stdout.trim(), 'declined', 'and the lookup finds what the write left');
     cleanup(repo); cleanup(home); cleanup(stub.dir);
   });
 });

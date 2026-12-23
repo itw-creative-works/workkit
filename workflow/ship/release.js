@@ -23,7 +23,7 @@ const { unpassedOf, issueStage } = require('../../hooks/mods/proof.js');
 const { spawnSync } = require('../lib/run');
 const { readJsonOrNull } = require('../lib/read');
 const { relSlashed } = require('../lib/platform');
-const { escapeRegex } = require('../lib/regex');
+const { andList, escapeRegex } = require('../../hooks/mods/text.js');
 
 // The mark a dry run gives a link the ship's work commit, not made yet, will give.
 const PENDING = 'pending';
@@ -270,7 +270,7 @@ const refuseUnpassed = async (numbers, root) => {
     if (said) unpassed.push({ n, said });
   }
   if (unpassed.length === 0) return;
-  throw new ReleaseError(`${unpassed.map(({ said }) => said).join(', ')}: an entry linked by the commit that wrote its line needs its issue passed: pass it or add --keep ${unpassed.map(({ n }) => n).join(',')}; nothing was written.`);
+  throw new ReleaseError(`${andList(unpassed.map(({ said }) => said))}: an entry linked by the commit that wrote its line needs its issue passed: pass it or add --keep ${unpassed.map(({ n }) => n).join(',')}; nothing was written.`);
 };
 
 /**
@@ -356,7 +356,7 @@ const release = async (root, {
   // A moved entry with no link is one the commit-link lint refuses the release commit.
   const unlinked = [...new Set(filled.unmatched)].filter((n) => !keep.has(n)).map((n) => `#${n}`);
   if (unlinked.length > 0) {
-    throw new ReleaseError(`${unlinked.join(', ')} ${unlinked.length === 1 ? 'has' : 'have'} no closing commit in ${range} and no committed [Unreleased] line to link: commit the entry with its code, or add a "Fixes #N" trailer; nothing was written.`);
+    throw new ReleaseError(`${andList(unlinked)} ${unlinked.length === 1 ? 'has' : 'have'} no closing commit in ${range} and no committed [Unreleased] line to link: commit the entry with its code, or add a "Fixes #N" trailer; nothing was written.`);
   }
   await refuseUnpassed([...new Set(filled.fromLine)], root);
   const warnings = result.strays.map((n) => `--keep #${n} matches no [Unreleased] entry.`);

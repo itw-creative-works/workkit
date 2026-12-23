@@ -5,22 +5,21 @@
  */
 
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const { ownedFolder } = require('./owned-temp');
 
 /**
  * A scratch folder for `run`, removed whatever `run` did, a throw included;
  * an async `run`'s folder goes once its promise settles.
  * @template T
  * @param {(scratch: string) => T} run
- * @param {string} [prefix] the folder's name before mkdtemp's random tail
+ * @param {string} [prefix] the start of the folder's name, before its owner and mkdtemp's random tail (ownedFolder)
  * @param {(err: Error) => *} [unmade] the answer, given mkdtemp's error, when no folder could be made
  * @returns {T|*} what `run` handed back; when no folder could be made, `run` never called, what `unmade` answered (null by default)
  */
 const withScratch = (run, prefix = 'workkit.', unmade = () => null) => {
   let scratch;
   try {
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    scratch = ownedFolder(prefix);
   } catch (err) {
     return unmade(err);
   }

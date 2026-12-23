@@ -7,9 +7,10 @@
  * the commands of a substitution inside one coming before the command holding it.
  */
 
-// The words that open a command without being its program (`then git push`, `! git diff`).
-const LEADERS = new Set(['!', '{', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'time']);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+/** The words that open a command without being its program (`then git push`, `! git diff`); programOf in writes.js passes them too. */
+export const LEADERS = new Set(['!', '{', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'time']);
+/** A leading `NAME=value` assignment, never a command's program; programOf in writes.js passes it too, after a wrapper. */
+export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const BREAKS = new Set([';', '|', '(', ')', '\n']);
 // The characters a backslash escapes inside double quotes; before any other it stays.
 const DOUBLE_ESCAPES = '"\\$`';

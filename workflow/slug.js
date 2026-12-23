@@ -1,7 +1,7 @@
 // workflow/slug.js: what a repo is called, for the engine. hooks/mods/slug.js is
 // the hooks module's copy, shape for shape: change both together. It requires
 // nothing, so the engine stays self-contained.
-// Usage: const { slugFromRemote, slugFromGhRepo, ghHostsOf, ghDefaultRepo, splitRepo } = require('./slug');
+// Usage: const { slugFromRemote, slugFromGhRepo, remoteHost, ghHostsOf, ghDefaultRepo, splitRepo } = require('./slug');
 
 /**
  * `owner/repo` from a git remote URL, in either form git writes.
@@ -107,5 +107,5 @@ const splitRepo = (repo) => {
 };
 
 module.exports = {
-  slugFromRemote, slugFromGhRepo, ghHostsOf, ghDefaultRepo, splitRepo,
+  slugFromRemote, slugFromGhRepo, remoteHost, ghHostsOf, ghDefaultRepo, splitRepo,
 };

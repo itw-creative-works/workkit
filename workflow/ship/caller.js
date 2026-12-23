@@ -1,17 +1,16 @@
 // workflow/ship/caller.js: a repo's checks caller, the workflow whose `checks`
 // job calls the kit's ci.yml and whose `release` job makes the ship's GitHub
-// release: its path, the check it reports, the kit's workflow address, the kit's
-// own repo's form of it, the job checks (read through checksLeaves), and the two
-// git reads the ship judges it by (the caller as committed, and whether it is
-// still pending).
+// release: its path (whose home is hooks/mods/generated.js), the check it
+// reports, the kit's workflow address, the kit's own repo's form of it, the job
+// checks (read through checksLeaves), and the two git reads the ship judges it
+// by (the caller as committed, and whether it is still pending).
 // Usage: const { CALLER, CALLER_CHECK, ownCaller, hasReleaseJob, callerAtHead, callerPending } = require('./caller');
 
 const { gitIn, textAt } = require('../lib/git');
 const { endOf } = require('../lib/say');
 const { checksLeaves, splitLeaf } = require('../lib/checks-leaves');
 const { KIT_REPO } = require('../../hooks/mods/optin.js');
-
-const CALLER = '.github/workflows/workkit-checks.yml';
+const { CALLER } = require('../../hooks/mods/generated.js');
 
 // The check the caller's `checks` job reports, the one branch protection requires.
 const CALLER_CHECK = 'checks / test';

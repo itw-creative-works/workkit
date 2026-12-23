@@ -3,17 +3,18 @@
 // slug line answering the repos it spends, a graphql one judged on its Repository ids alone and one creation to a call;
 // every other write there passes untouched, the call read by the gate's classify from its argv and the repo the shim
 // resolved. `facts` are the session's own slug, the cwd's slug, the repos pass text, the ship pass text, the cwd's repo
-// root, the reach test and the home repo's slug, which only a slug line opens. And spendReachPass then giveBackReachPass: a grant used, then held again once the call
-// failed. The GraphQL document reading: test/hooks/graphql.test.js. The wiring, a real gh call
-// through the shim with a crew record and the pass files on disk: test/scripts/identity/gh-shim.test.js.
+// root, the reach test and the home repo's slug, which only a slug line opens. And spendReachPass, a grant used; one held
+// again once the call failed: giveBackPass in ./owner-pass.test.js. The GraphQL document reading: ./graphql.test.js. The
+// wiring, a real gh call through the shim with a crew record and the pass files on disk: test/scripts/identity/gh-shim.test.js.
 
 const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { describe, test } = require('../lib/harness');
-const { mods, chainFacts } = require('../lib/mods-inputs');
+const { mods, chainFacts, passFacts } = require('../lib/mods-inputs');
 const { mkOriginRepo, OPT_IN_SHAPES } = require('../lib/git-repo');
 const { underEnv } = require('../lib/under-env');
+const { isUnrecorded, OPENS } = require('../lib/ship-pass');
 
 const { classify, sessionGates } = require(path.join(__dirname, '..', '..', 'workflow', 'identity', 'gate.js'));
 
@@ -171,7 +172,7 @@ describe('reach-guard: the grants that cover another repo', () => {
   });
 
   test('an ask line in the repos pass grants nothing by itself: the create stays refused until the owner\'s yes turns it into the slug', async () => {
-    await refused(verdict(CREATE, 'me/there', { repos: 'ask me/there file the ruling as an issue' }), 'me/there', 'a create with the ask pending');
+    await refused(verdict(CREATE, 'me/there', { repos: 'ask new 6.1 create me/there 1 File the ruling on me/there?' }), 'me/there', 'a create with the ask pending');
     await passes(verdict(CREATE, 'me/there', { repos: 'me/there' }), 'the same create once the yes granted it');
   });
 });
@@ -227,25 +228,36 @@ describe('reach-guard: one grant opens one creation', () => {
     assert.deepStrictEqual(verdicts.map(denyOf).filter(Boolean), [], 'and the word still covers it');
   });
 
-  test('a creation whose call then failed gets its grants back: the pass its spend emptied holds each slug again; a pass it cannot write says they are lost', async () => {
-    const { spendReachPass, giveBackReachPass } = mods('reach-guard');
+  test('a creation whose repos pass cannot be written is refused with the one refusal of a grant that could not be recorded, naming the creation and its repo', async () => {
+    const { facts } = passFacts({ text: 'o/n', writeFails: true });
+    const line = denyOf(await mods('reach-guard').spendReachPass(facts, classify(CREATE, 'o/n'), ['o/n']));
+    assert.ok(isUnrecorded(line, 'reach-guard', 'gh issue create on o/n'), `the one unrecorded refusal, got: ${line}`);
+  });
+
+  test('a creation on two repos uses the grant of each, and the pass its spend emptied is gone', async () => {
     const { facts, file } = chainFacts('repos', 'o/n\nme/web');
-    assert.strictEqual(await spendReachPass(facts, classify(CREATE, 'o/n'), ['o/n', 'me/web']), null, 'both grants used');
+    assert.strictEqual(await mods('reach-guard').spendReachPass(facts, classify(CREATE, 'o/n'), ['o/n', 'me/web']), null, 'both grants used');
     assert.strictEqual(fs.existsSync(file), false, 'the emptied pass removed');
-    assert.strictEqual(await giveBackReachPass(facts, ['o/n', 'me/web']), null, 'the give-back written');
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'o/n\nme/web', 'each grant held again');
-    const unwritable = { ...facts, editMarker: async () => { throw new Error('EACCES'); } };
-    assert.match(await giveBackReachPass(unwritable, ['o/n', 'me/web']) ?? '', /^reach-guard: the grant this new issue or pull request used on o\/n and me\/web is lost, since the repos pass at .* could not be written \(EACCES\)\.$/, 'the lost grants named');
   });
 });
 
 describe('reach-guard: the refusal', () => {
-  test('the refusal names the creation, the repo and the session\'s own, then the ask to record and to put to the owner', async () => {
+  test('the refusal names the creation, the repo and the session\'s own, then ends with what opens it, the repo\'s name in the place of a word', async () => {
     const lines = denyOf(await verdict(CREATE, 'me/there', {})).split('\n');
     assert.deepStrictEqual(lines, [
       'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and no unused word of the owner\'s opens one there.',
-      'Ask the owner for his permission: record the ask, from an opted-in repo, with `workkit issue ask me/there <what you want to do there>`, then ask him in chat. One ask opens one new issue or pull request, so record one for each you need; his yes, in any words, opens each ask it covers. An ask waits until he answers it: put it to him again in chat whenever you ask him something else.',
+      OPENS('create', { repo: 'me/there' }),
     ]);
+  });
+
+  test('a creation another call took the grant of first is refused, ending with what opens it, the home repo on his yes alone', async () => {
+    for (const [slug, home] of [['o/n', null], ['me/home', 'me/home']]) {
+      const { facts, root } = chainFacts('repos', '');
+      // The machine's settings, which name the home repo (homeRepoOf), in the facts' own WORKKIT_USER_DIR.
+      if (home !== null) fs.writeFileSync(path.join(root, '.workkit', 'settings.json'), JSON.stringify({ site: { repo: home } }));
+      const line = denyOf(await mods('reach-guard').spendReachPass(facts, classify(CREATE, slug), [slug]));
+      assert.ok(line?.trimEnd().endsWith(OPENS('create', { repo: slug, home: home !== null })), `${slug}: the refusal ends with what opens it, got: ${line}`);
+    }
   });
 });
 
@@ -288,12 +300,12 @@ describe('reach-guard: the home repo opens only on the owner\'s yes to an ask', 
     await homeRefused(verdict(CREATE, HOME_REPO, { ...given, repos: fs.readFileSync(file, 'utf8') }), 'the second create');
   });
 
-  test('the home repo\'s refusal is its first line, the ask line naming it, then what the home repo is for; another repo\'s refusal is unchanged', async () => {
+  test('the home repo\'s refusal is its first line, what the home repo is for, then what opens it, his yes alone; another repo\'s refusal is unchanged', async () => {
     const lines = denyOf(await verdict(CREATE, HOME_REPO, { home: HOME_REPO })).split('\n');
     assert.strictEqual(lines.length, 3, `three lines, got: ${lines.join('\n')}`);
     assert.strictEqual(lines[0], HOME_FIRST, 'the first line');
-    assert.ok(lines[1].startsWith('Ask the owner for his permission') && lines[1].includes(`\`workkit issue ask ${HOME_REPO} `), `the ask line on the home repo, got: ${lines[1]}`);
-    assert.strictEqual(lines[2], HOME_PURPOSE, 'what the home repo is for');
+    assert.strictEqual(lines[1], HOME_PURPOSE, 'what the home repo is for');
+    assert.strictEqual(lines[2], OPENS('create', { repo: HOME_REPO, home: true }), 'what opens a creation on the home repo');
     const other = denyOf(await verdict(CREATE, 'me/there', { home: HOME_REPO })).split('\n');
     assert.strictEqual(other[0], 'reach-guard: BLOCKED this gh issue create on me/there: it makes a new issue or pull request on a repo other than this session\'s own (me/here), and no unused word of the owner\'s opens one there.', 'another repo\'s first line');
     assert.ok(!other.includes(HOME_PURPOSE), `another repo's refusal says nothing of the home repo, got: ${other.join('\n')}`);

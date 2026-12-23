@@ -20,7 +20,7 @@ const {
 const {
   proofBase, proofDir, proofHome, proofEnv,
 } = require('../lib/proof-dir');
-const { workingPaths } = require('../lib/snapshot');
+const { workingPaths, useSnapshot } = require('../lib/snapshot');
 const { removeRun } = require('../lib/tree-copy');
 const { present } = require('../lib/read');
 const { isDir } = require('../lib/lock');
@@ -404,9 +404,14 @@ const main = async (argv) => {
   if (root === null) usage('not inside a git repository, so there is no HEAD to copy');
   const prefix = gitIn(process.cwd(), ['rev-parse', '--show-prefix'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout.trim();
   const snap = call.head ? null : await snapshotPath(root, shellEnvOf(process.env, process.platform));
-  if (snap !== null && !fs.existsSync(path.join(snap, 'tree'))) fail(NO_SNAPSHOT);
+  // The snapshot's use, from here until its place is built, so no claim or sweep takes it away meanwhile.
+  const endUse = call.head ? () => {} : await useSnapshot(root);
+  if (endUse === null) fail(NO_SNAPSHOT);
   const tmp = proofDir();
-  if (tmp === null) fail(`could not make a run folder under ${proofBase()}`);
+  if (tmp === null) {
+    endUse();
+    fail(`could not make a run folder under ${proofBase()}`);
+  }
   Object.assign(job, {
     live: call.live, head: call.head, root, snap, tmp, prefix, here: fs.realpathSync(process.cwd()),
   });
@@ -418,6 +423,7 @@ const main = async (argv) => {
     job.pathsAtTake = call.head ? null : pathsAtTake(job);
     job.heldAtTake = call.head ? [] : changedAtTake(job, call.paths);
     const place = placeOf(job);
+    endUse();
     // One turn of the loop, so an end that came while the place was built is seen.
     await new Promise(setImmediate);
     if (job.end === null) code = await judge(job, place, call);
@@ -427,6 +433,8 @@ const main = async (argv) => {
       throw err;
     }
     tell(err.message);
+  } finally {
+    endUse();
   }
   // A closed stderr has nowhere to say its stop; a closed stdout says it there.
   if (job.end?.closed === 'stdout') tell('stopped: its stdout was closed');

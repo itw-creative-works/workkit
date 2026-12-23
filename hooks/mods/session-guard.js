@@ -9,7 +9,7 @@ import { inDocSet } from './board-guard.js';
 import { homeOf } from './log.js';
 import { KIT_REPO, repoSlug, rosterOf, rosterPath } from './optin.js';
 import { SESSION_NAME, STATE_DIR } from './settings.js';
-import { contentLineCount, rowsOf } from './text.js';
+import { contentLineCount, rowsOf, slashed } from './text.js';
 import { workFileOf } from './work.js';
 
 // The content-line bar is docs:session's too (mods/session.js).
@@ -23,8 +23,6 @@ const KIT_SENTENCE = `A change to workkit itself goes on a workkit issue (${KIT_
 // A work folder's session.md as the lines name it.
 const WORK_FILE = `${STATE_DIR}/<work>/${SESSION_NAME}`;
 
-// One spelling: a Windows path's backslashes read as slashes, in the lines too.
-const slashed = (path) => String(path ?? '').replace(/\\/g, '/');
 const isSessionFile = (file) => workFileOf(file)?.name === SESSION_NAME;
 
 /**

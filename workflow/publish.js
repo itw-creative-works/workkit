@@ -35,6 +35,7 @@ const { writeErr } = require('./lib/say');
 const { settingsAt } = require('./lib/settings');
 const { spin } = require('./lib/spin');
 const { withScratch } = require('./lib/scratch');
+const { ownedFolder } = require('./lib/owned-temp');
 const { readJsonText } = require('./lib/write');
 const { today } = require('./lib/day');
 const {
@@ -277,7 +278,7 @@ const publishRoster = (run) => {
  */
 const publishSourceSide = async (run) => {
   const subject = run.syncChanged ? 'chore(home): sync the tower project' : 'chore(home): refresh the repo list';
-  const untracked = gitIn(run.home, ['ls-files', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout;
+  const untracked = gitIn(run.home, ['ls-files', '-z', '--others', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).stdout;
   const clean = git(run.home, ['diff', '--quiet']) === 0 && git(run.home, ['diff', '--cached', '--quiet']) === 0
     && chomp(untracked) === '';
   if (!clean && !(await commitPush(subject))) run.sourceRc = 1;
@@ -386,7 +387,7 @@ const publishBuild = async (run) => {
  * branch would make the orphan checkout refuse, so it is dropped first.
  */
 const publishBranch = async (run) => {
-  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), 'publish.'));
+  const worktree = ownedFolder('publish.');
   removeCopy(worktree);
   const state = await pagesRemoteState(run);
   if (state === 'unreachable') {

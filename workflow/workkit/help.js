@@ -55,12 +55,14 @@ usage: workkit <command> [args]
                        lines, or N; --follow keeps printing new ones
   tower [--verbose]    run the tower here: the JSON API and the dashboard
                        together, until one interrupt ends both
-  enable [repo]        write the repo's committed opt-in, then heal it
-  decline [repo]       record this developer's no for the repo, personally
+  enable [repo]        write the repo's committed opt-in, then heal it; in a
+                       declined plain folder, only take its no back
+  decline [repo]       write the repo's committed no, so it is never asked again
   heal [repo]          re-run the standards heal on the repo now, the same
                        pass a session makes once a day, without the wait
-  state [repo]         print the repo's participation: enabled, disabled,
-                       declined, undecided, home or nogit
+  state [repo]         print the repo's participation: enabled, disabled (a
+                       declined plain folder too), undecided, home, unreadable
+                       or nogit
   repos                print the opted-in repos on this machine's roster, one
                        absolute path per line; changes nothing
   note <text...>       append one bullet to the nearest capture file, or file it
@@ -97,8 +99,8 @@ usage: workkit <command> [args]
   issue create <owner/name> --title <title> [--label <labels>]
                        file an issue on such a repo, the body read from stdin,
                        and print its URL; a repo other than the session's own
-                       only on the owner's word (issue ask); its gate refuses
-                       a chat holding no work folder before gh runs
+                       only on the owner's word; its gate refuses a chat
+                       holding no work folder before gh runs
   issue edit <owner/name> <N>... [--add-label <labels>] [--remove-label <labels>] [--body]
                        change the labels of issues on such a repo, or with
                        --body the body, read from stdin
@@ -108,18 +110,13 @@ usage: workkit <command> [args]
                        Proof: line
   issue transfer <owner/name> <N> <owner/name>
                        move an issue between two such repos; into a repo other
-                       than the session's own only on the owner's word (issue
-                       ask)
-  issue ask <owner/name> <what>
-                       record an ask for the owner's permission to make a new
-                       issue or pull request on any GitHub repo, then ask him
-                       in chat; one ask opens one, and it waits until he
-                       answers it
+                       than the session's own only on the owner's word
   ship [commit|push|merge|release|publish|deploy] [--version <x.y.z>] [--keep N,M] [--close N,M] [--add <path>]... [--no-release] [--branch <name>]
-                       ship the work through the stage named, publish when
-                       none, each stage running every one before it; the
-                       commit message read whole from stdin. Each stage
-                       fires its own hooks where its work happens
+                       ship the work through the stage named, the repo's
+                       last when none (deploy where it has a deploy script,
+                       else publish), each stage running every one before
+                       it; the commit message read whole from stdin. Each
+                       stage fires its own hooks where its work happens
   ship items           list the open issues at qa then complete, each with
                        whether it carries its Proof: line
   ship plan            print which packages publish to npm, in which order,
@@ -134,15 +131,18 @@ usage: workkit <command> [args]
                        description, each issue's stage on GitHub, and its
                        **[<work> • Batch N/M • <name> • \`<status>\`]** line,
                        after bringing it up to date; every batch number below
-                       is one this session's last show printed. Every batch
-                       verb acts on the plan of the work folder the chat
-                       holds; outside a chat, --work <work> names one, else
-                       the repo's only one
-  batch add <issue>... [--batch <n>] [--name <words>] [--description <words>]
-                       put open issues in a new last batch, named in 3 to 5
-                       words and described in 5 to 10, or in batch n not
-                       complete, moving there one the plan holds; an issue is
-                       <n> here or owner/name#<n> elsewhere
+                       is one this session's last show printed, or one batch
+                       add numbered after those. Every batch verb acts on the
+                       plan of the work folder the chat holds; outside a chat,
+                       --work <work> names one, else the repo's only one
+  batch add <issue>... [--batch <n> | --new] [--name <words>] [--description <words>]
+                       put open issues in batch n not complete, moving there
+                       one the plan holds, or with --new in a new last batch,
+                       named in 3 to 5 words and described in 5 to 10; with
+                       neither, it lists the open batches, each with the call
+                       that joins it, and adds nothing, or makes the new batch
+                       when none is open; an issue is <n> here or
+                       owner/name#<n> elsewhere
   batch edit <n> [--name <words>] [--description <words>]
                        rename batch n, its name 3 to 5 words, its description
                        5 to 10

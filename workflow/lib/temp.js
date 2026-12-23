@@ -2,12 +2,12 @@
  * workflow/lib/temp.js: a write's temp file, `<file>.tmp.<pid>` beside the file
  * it becomes, the one home of that form, and the ones a killed write left. CJS, requiring only lib/run.js,
  * lib/proc-state.js and lib/read.js, so lib/link.js and lib/write.js share it.
- * Usage: const { tempOf, leftTemps } = require('../lib/temp');
+ * Usage: const { tempOf, leftTempsIn, leftTemps } = require('../lib/temp');
  */
 
 const path = require('path');
 const { spawnSync } = require('./run');
-const { namesIn } = require('./read');
+const { entriesIn } = require('./read');
 const { pidAlive } = require('./proc-state');
 
 // What a whole write's temp file puts between the file's name and the writing process's pid. Twin of
@@ -31,18 +31,27 @@ const isTempName = (name, base) => name.startsWith(`${base}${TEMP_INFIX}`) && /^
 const tempOf = (file) => `${file}${TEMP_INFIX}${process.pid}`;
 
 /**
- * The temp files killed writes of `file` left in its folder: each
- * `<name>.tmp.<digits>` whose process is gone (`pidAlive` in lib/proc-state.js).
- * One whose process still runs is a write in flight, so it is never among them.
- * @param {string} file
- * @returns {string[]} their paths, in name order; none when the folder is missing or not a folder (namesIn)
+ * The temp files killed writes left in a folder: each `<name>.tmp.<digits>`
+ * whose process is gone (`pidAlive` in lib/proc-state.js). One whose process
+ * still runs is a write in flight, so it is never among them, nor is a folder:
+ * a write makes a file, or the link lib/link.js puts in place.
+ * @param {string} dir
+ * @returns {string[]} their paths, in name order; none when the folder is missing or not a folder (entriesIn)
  * @throws {Error} the folder's read error, any other
  */
-const leftTemps = (file) => {
-  const dir = path.dirname(file);
-  const base = path.basename(file);
-  return namesIn(dir).filter((name) => isTempName(name, base) && !pidAlive(name.slice(base.length + TEMP_INFIX.length), spawnSync))
-    .map((name) => path.join(dir, name));
-};
+const leftTempsIn = (dir) => entriesIn(dir).filter((entry) => !entry.isDirectory()).map(({ name }) => name).filter((name) => {
+  const at = name.lastIndexOf(TEMP_INFIX);
+  return at > 0 && isTempName(name, name.slice(0, at)) && !pidAlive(name.slice(at + TEMP_INFIX.length), spawnSync);
+}).map((name) => path.join(dir, name));
 
-module.exports = { TEMP_INFIX, isTempName, tempOf, leftTemps };
+/**
+ * The temp files killed writes of `file` left in its folder (leftTempsIn).
+ * @param {string} file
+ * @returns {string[]}
+ * @throws {Error} leftTempsIn's
+ */
+const leftTemps = (file) => leftTempsIn(path.dirname(file)).filter((temp) => isTempName(path.basename(temp), path.basename(file)));
+
+module.exports = {
+  TEMP_INFIX, isTempName, tempOf, leftTempsIn, leftTemps,
+};

@@ -14,8 +14,11 @@ const CALLER = `${REPO}/.github/workflows/workkit-checks.yml`
 // which this runtime cannot load), the file isKitCheckout reads; the chat holds a work folder, so safety:work-guard passes a write outside .workkit/.
 const KIT_CHECKOUT = { files: { [`${REPO}/workflow/workkit.js`]: '\n', ...heldFolder(REPO) } }
 
-/** The refusal of a Write or Edit of <file>, a workflow named workkit-*. */
-const kitWorkflowRefusal = (file: string) => `workkit-guard: BLOCKED writing ${file}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json.`
+/**
+ * The refusal of a Write or Edit of <file>, the heal's caller: safety:vendor-guard's, first in the chain, giving
+ * safety:workkit-guard's reason for a workflow named workkit-*, so it still names where a repo's own CI commands go.
+ */
+const callerRefusal = (file: string) => `vendor-guard: BLOCKED edit to ${file}: a workflow named workkit-* is workkit's, never an agent's edit, and workkit rewrites it; put the repo's own CI commands in hooks.beforeInstall or hooks.afterInstall, and its Windows runs in ci.windows, in .workkit/settings.json. Edit the SOURCE, not the output; a bug in a dependency gets fixed upstream, never patched in place.`
 
 const editFile = ($: any, file: string) => $.tool.call({ tool: 'Edit', file_path: file, old_string: 'a', new_string: 'b' } as any)
 
@@ -94,13 +97,13 @@ describe('tool.call Edit/Write: safety:workkit-guard on a workflow named workkit
     await editFile($, CALLER)
     await writeFile($, CALLER)
     expect(w.toolRan).toBeUndefined()
-    for (const i of [0, 1]) expect(denyOf(w, i)).toBe(kitWorkflowRefusal(CALLER))
+    for (const i of [0, 1]) expect(denyOf(w, i)).toBe(callerRefusal(CALLER))
   })
 
   test('the kit\'s own checkout: an Edit of its workkit-checks.yml refused the same, an Edit of its ci.yml passes', { plugins: [TOOL_SPY] }, async ($, on) => {
     const w = mkWorld(on, KIT_CHECKOUT)
     await editFile($, CALLER)
-    expect(denyOf(w, 0)).toBe(kitWorkflowRefusal(CALLER))
+    expect(denyOf(w, 0)).toBe(callerRefusal(CALLER))
     expect(w.toolRan).toBeUndefined()
     const ci = `${REPO}/.github/workflows/ci.yml`
     await editFile($, ci)

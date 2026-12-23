@@ -1,6 +1,6 @@
 // The shell-and-JavaScript twins that keep shell consumers, each held to one answer: every fixture goes to the bash
 // function (spawned) and to the JavaScript export (required), and the two must agree. The rows: the kit's hooks folder in
-// git's hook.sh and git's value-taking global options in the git shim. Then the two shims' one promise, the real tool each runs, and the Node
+// git's hook.sh, the session rule's bash half there, and git's value-taking global options in the git shim. Then the two shims' one promise, the real tool each runs, and the Node
 // pairs: the machine folder's and the slug's two readers held to one hard-coded answer, the Windows folder's two spellers to each other, the kit's and workkit-core's path from a root with `/` to each other.
 // And the rows with no shell side, each its Node function alone: the suite log's path, the test script, the color gate, the voice lines,
 // the plain mutex, the marker sweep, the opt-in read, the session rule, the tower folder, the hooks log, the native path, gh's repo choice,
@@ -312,6 +312,40 @@ describe('the session rule, sessionJudges in hooks/mods/gate.js', () => {
     const wrong = ENVS.flatMap(([vars, want]) => TEXTS.flatMap((text, t) => (sessionJudges(vars, text) === want[t]
       ? [] : [`${JSON.stringify(vars)} over ${JSON.stringify(text)}: ${!want[t]}`])));
     assert.deepStrictEqual(wrong, [], 'the environments and texts sessionJudges answers wrongly');
+  });
+
+  test('its bash half, wk_session_judges in git\'s hooks\' body (hook.sh), answers each environment as sessionJudges does in an opted-in repo, and no to a repo with no settings file', () => {
+    const { sessionJudges } = mods('gate');
+    const opted = mkRepo('twins-session-', { 'a.md': 'a\n' }, undefined, { optIn: true });
+    const plain = mkRepo('twins-session-', { 'a.md': 'a\n' }, undefined, { optIn: false });
+    const helper = path.join(mkTmp('twins-session-'), 'in.sh');
+    fs.writeFileSync(helper, 'wk_judged_in() { (cd "$1" && wk_session_judges); }\n');
+    const roots = [opted.repo, plain.repo].map(shellPath);
+    const wrong = ENVS.flatMap(([vars]) => {
+      const [inOpted, inPlain] = bashAnswers([lib('workflow', 'githooks', 'hook.sh'), shellPath(helper)], 'wk_judged_in', roots, vars);
+      return inOpted === sessionJudges(vars, OPT_IN_SHAPES.current) && !inPlain ? [] : [`${JSON.stringify(vars)}: ${inOpted} in the opted-in repo, ${inPlain} in the other`];
+    });
+    assert.deepStrictEqual(wrong, [], 'the environments bash answers apart from sessionJudges');
+  });
+
+  test('the deploy check\'s rule, deployJudges, judges wherever CLAUDECODE=1 and the repo opted in, WORKKIT_HOOKS_OFF=1 included, and its bash half, wk_deploy_judges in hook.sh, answers as it does', () => {
+    const { deployJudges } = mods('gate');
+    // Its answer per text in TEXTS: a Claude session judges the opted-in repo alone, whatever the switch says.
+    const wanted = (vars) => [false, vars.CLAUDECODE === '1', false, false];
+    const wrong = ENVS.flatMap(([vars]) => TEXTS.flatMap((text, t) => (deployJudges(vars, text) === wanted(vars)[t]
+      ? [] : [`${JSON.stringify(vars)} over ${JSON.stringify(text)}`])));
+    assert.deepStrictEqual(wrong, [], 'the environments and texts deployJudges answers wrongly');
+
+    const opted = mkRepo('twins-deploy-', { 'a.md': 'a\n' }, undefined, { optIn: true });
+    const plain = mkRepo('twins-deploy-', { 'a.md': 'a\n' }, undefined, { optIn: false });
+    const helper = path.join(mkTmp('twins-deploy-'), 'in.sh');
+    fs.writeFileSync(helper, 'wk_judged_in() { (cd "$1" && wk_deploy_judges); }\n');
+    const roots = [opted.repo, plain.repo].map(shellPath);
+    const bashWrong = ENVS.flatMap(([vars]) => {
+      const [inOpted, inPlain] = bashAnswers([lib('workflow', 'githooks', 'hook.sh'), shellPath(helper)], 'wk_judged_in', roots, vars);
+      return inOpted === deployJudges(vars, OPT_IN_SHAPES.current) && !inPlain ? [] : [`${JSON.stringify(vars)}: ${inOpted} in the opted-in repo, ${inPlain} in the other`];
+    });
+    assert.deepStrictEqual(bashWrong, [], 'the environments bash answers apart from deployJudges');
   });
 });
 

@@ -1,11 +1,18 @@
 // makeGhStub's answers, run in the fake gh's own process (helpers.js beside it).
-// It loads only Node's modules, so the stand-in starts on any PATH a case
-// narrows, the no-tools mirror among them (docs/tests.md § The shape).
+// It loads only Node's modules and gh-jq.js, so the stand-in starts on any PATH a
+// case narrows, the no-tools mirror among them (docs/tests.md § The shape).
 
 const fs = require('fs');
+const { ghJq } = require('../../lib/gh-jq');
 
 // gh's stderr for the `denied` protection's PUT: the free-plan private repo.
 const PUT_DENIED = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
+
+/** What gh prints of `value` for `argv`: through its `--jq`, each part of a list of them in turn, or as JSON. */
+const answered = (argv, value) => {
+  const at = argv.findIndex((arg) => arg === '--jq' || arg === '-q');
+  return at === -1 ? `${JSON.stringify(value)}\n` : argv[at + 1].split(',').map((expr) => ghJq(expr.trim(), value)).join('');
+};
 
 /**
  * makeGhStub's answer to one call, its options as `config`: what it prints, and
@@ -40,10 +47,12 @@ const answerStandards = (config, argv) => {
   if (command === 'label create') return config.createFails ? fails(config.createFails) : 0;
   if (command === 'label edit') return config.editFails ? fails(config.editFails) : 0;
   if (argv[0] !== 'api') return 0;
-  const asks = (field) => argv.some((arg) => arg.includes(field));
   if (argv[1] === 'repos/{owner}/{repo}' || argv[1] === 'repos/stub/repo') {
-    if (config.repoRead && asks('.full_name')) says('stub/repo\n');
-    if (config.repoRead && asks('.default_branch')) says(`${config.defaultBranch}\n`);
+    if (config.repoRead) {
+      says(answered(argv, {
+        full_name: 'stub/repo', default_branch: config.defaultBranch, permissions: { admin: config.isAdmin }, archived: false, fork: false,
+      }));
+    }
     return 0;
   }
   if (argv.some((arg, i) => arg === '-X' && argv[i + 1] === 'PUT')) {
@@ -57,4 +66,4 @@ const answerStandards = (config, argv) => {
   return fails('gh: Branch not protected (HTTP 404)');
 };
 
-module.exports = { answerStandards, PUT_DENIED };
+module.exports = { answerStandards, answered, PUT_DENIED };

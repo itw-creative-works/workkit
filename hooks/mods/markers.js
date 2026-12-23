@@ -1,6 +1,6 @@
 /**
  * hooks/mods/markers.js: the files the hooks name by content: the review,
- * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the work marker, the batch list and the crew record among them), the owner passes (findings and ship), their session read and their one writer, their owner message's stamp, an owner prompt's edits of both, a hook's marker write that says its failure, the gh shim's journals
+ * triage, checkpoint, suite and package markers, the one builder of the session-keyed ones (the work marker, the batch list and the crew record among them), the owner passes' files (PASSES in owner-pass.js, their writer and edits there) and their session read, their owner message's stamp file, a hook's marker write that says its failure, the gh shim's journals
  * and the read of what a call changed in them, a file's age, and
  * the folder Git Bash means by a path the shell spelled, which the module's
  * variables and the guard facts go through, the home variables that rule
@@ -10,7 +10,6 @@
  */
 
 import { userDirOf } from './log.js';
-import { PASSES, grantText, nextStamp, passText } from './owner-pass.js';
 
 /**
  * The SHA-1 of a text, as lowercase hex: the one digest every marker and cache
@@ -204,8 +203,8 @@ export const workMarkerDir = (home) => `${markersDir(home)}/${WORK_MARKER_DIR}`;
 export const workMarkerPath = (sessionId, home) => sessionMarkerPath(WORK_MARKER_DIR, sessionId, home);
 
 /**
- * The marker holding a session's batch list, the batches its last `workkit batch show` printed
- * (listOf in batch.js), which every batch number the session gives is read from (sessionMarkerPath).
+ * The marker holding a session's batch list, the batches its last `workkit batch show` printed (listOf in batch.js) and
+ * any a refused `add` numbered after them (listGrown), which every batch number the session gives is read from (sessionMarkerPath).
  * @param {string|null} sessionId the session id (CLAUDE_CODE_SESSION_ID), null outside a session: one
  *   shared file, `terminal`
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
@@ -255,7 +254,7 @@ export const changeTrackerPath = (root, home) => markerPath('claude-change-track
 /**
  * The file safety:owner-pass holds a session's pass in (PASSES in
  * owner-pass.js), `markers/claude-<pass>-pass/<session>` (sessionMarkerPath).
- * @param {string} pass the pass (`findings`, `ship`, `repos`)
+ * @param {string} pass the pass (`findings`, `ship`, `repos`, `marks`)
  * @param {string} sessionId the session id (CLAUDE_CODE_SESSION_ID)
  * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
  * @returns {string}
@@ -272,7 +271,7 @@ const sessionRead = (facts, path) => (path ? facts.read(path) : null);
 /**
  * The pass file of the session in CLAUDE_CODE_SESSION_ID, under the machine
  * folder the variables name; null with no session id.
- * @param {string} pass the pass (`findings`, `ship`, `repos`)
+ * @param {string} pass the pass (`findings`, `ship`, `repos`, `marks`)
  * @param {object} env the variables as a guard reads them (guardEnv in facts.js)
  * @returns {string|null}
  */
@@ -281,7 +280,7 @@ export const sessionPassPath = (pass, env) => sessionFileOf(env, (session, home)
 /**
  * The text of the pass the call's session holds (sessionPassPath); null with
  * no session id, which reads nothing, and where there is no file.
- * @param {string} pass the pass (`findings`, `ship`, `repos`)
+ * @param {string} pass the pass (`findings`, `ship`, `repos`, `marks`)
  * @param {{env: object, read: function}} facts the call's facts (facts.js bashFacts)
  * @returns {Promise<string|null>}
  */
@@ -312,52 +311,6 @@ export const sessionPassStampPath = (env) => sessionFileOf(env, passStampPath);
  * @returns {Promise<string|null>}
  */
 export const heldPassStamp = async (facts) => sessionRead(facts, sessionPassStampPath(facts.env));
-
-// <edit> as <pass> takes it: a pass that keeps no empty file (PASSES' `keepsEmpty`) answers null, no
-// file, where the edit empties it; an empty one the edit leaves empty is unchanged.
-const passEdit = (pass, edit) => (PASSES[pass].keepsEmpty ? edit : (held) => {
-  const text = edit(held);
-  return text === '' && held !== '' ? null : text;
-});
-
-/**
- * The edits an owner prompt makes, in order: the stamp one message on (nextStamp), then each pass of
- * PASSES its passText text as passEdit hands it on, null for no file there. A blocked command's grant
- * note (`said.outcome` `grant`, grantRead in triggers.js) is no owner message: its one edit is the ship
- * pass's grantText, no stamp and no other pass. The pass program (workflow/identity/pass-write.js) runs each under its file's lock.
- * @param {string} session the session id
- * @param {string} home the machine folder (userDirOf in hooks/mods/log.js)
- * @param {object} said wordsIn's read of the prompt (triggers.js), `repos` the granted slugs, or grantRead's
- * @returns {Array<{path: string, edit: (held: string|null) => string|null}>}
- */
-export const promptEdits = (session, home, said) => {
-  if (said.outcome === 'grant') return [{ path: passPath('ship', session, home), edit: (held) => grantText(held, said) }];
-  return [
-    { path: passStampPath(session, home), edit: nextStamp },
-    ...Object.keys(PASSES).map((pass) => ({ path: passPath(pass, session, home), edit: passEdit(pass, (held) => passText(pass, held, said)) })),
-  ];
-};
-
-/**
- * The one writer a guard, the ship program and the ask change a session's pass through: the facts'
- * locked edit (editMarker in workflow/lib/lock.js) of the session's pass file. No session
- * id, no pass file (unless `create`, the ask's: the edit handed null) or an unchanged text
- * writes nothing. A pass that keeps no empty file is removed where the edit empties it (passEdit).
- * @param {string} pass the pass (`findings`, `ship`, `repos`)
- * @param {{env: object, editMarker: function}} facts the call's facts (facts.js bashFacts)
- * @param {(held: string|null) => string} edit the text edit (owner-pass.js)
- * @param {{create?: boolean}} [options]
- * @returns {Promise<{wrote: boolean, failed: string|null}>} whether it changed or removed the pass; null or why the write failed, the path in it
- */
-export async function editPass(pass, facts, edit, { create = false } = {}) {
-  const path = sessionPassPath(pass, facts.env);
-  if (!path) return { wrote: false, failed: null };
-  try {
-    return { wrote: await facts.editMarker(path, passEdit(pass, edit), { create }), failed: null };
-  } catch (err) {
-    return { wrote: false, failed: `the ${pass} pass at ${path} could not be written (${err?.message ?? err})` };
-  }
-}
 
 /**
  * A hook's marker written through `io.write`, which throws on a failure; the

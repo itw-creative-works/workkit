@@ -4,7 +4,7 @@
 // the caller's `before` (the beforePublish hooks) runs before its first publish, its
 // `after` (the afterPublish hooks) after a run that published. It publishes what HEAD
 // holds: a folder that differs from HEAD publishes from a copy of HEAD, never from the folder.
-// Usage: const { publishTree } = require('./publish');
+// Usage: const { publishTree, publishOwed } = require('./publish');
 
 const { report, npmEnd } = require('./plan');
 const { spawnSync } = require('../lib/run');
@@ -20,9 +20,10 @@ const { treeId, indexTreeId } = require('../lib/tree-hash');
  * Is `name@version` already on the registry? The npm question the
  * `safety:release-taken` hook asks at the release commit, flag for flag; no
  * hook judges a publish, so the ship asks it here. E404 answers free; any other
- * failure stands the check down, said, and answers free, so npm itself refuses a taken version.
+ * failure stands the check down, said with `then`, what the caller does next, and
+ * answers free, so npm itself refuses a taken version.
  */
-const onRegistry = (root, { name, version }, say) => {
+const onRegistry = (root, { name, version }, say, then = 'publishing anyway, npm refuses a taken version') => {
   const res = spawnSync('npm', ['view', '--no-update-notifier', '--fetch-retries=0', '--fetch-timeout=15000', `${name}@${version}`, 'version'], {
     cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -30,8 +31,20 @@ const onRegistry = (root, { name, version }, say) => {
   const stderr = res.stderr || '';
   if (res.status !== null && stderr.includes('E404')) return false;
   const why = errLine(res, npmEnd(res));
-  say(`the npm check stood down for ${name}@${version}: ${why}; publishing anyway, npm refuses a taken version.`);
+  say(`the npm check stood down for ${name}@${version}: ${why}; ${then}.`);
   return false;
+};
+
+/**
+ * Whether npm lacks a version the plan of `root` would publish, so a publish stage still writes there and needs the
+ * owner's word. A plan that cannot be made, its line said, and a registry read that fails both count as owed.
+ * @param {string} root - the repo root
+ * @param {function(string): void} say - the ship's line
+ * @returns {boolean}
+ */
+const publishOwed = (root, say) => {
+  const { code, result } = report(root, say, () => {});
+  return code !== 0 || result.publish.some((p) => !onRegistry(root, p, say, 'the publish counts as owed'));
 };
 
 /**
@@ -147,4 +160,4 @@ const publishTree = (top, hooks, say) => {
   }
 };
 
-module.exports = { publishTree };
+module.exports = { publishTree, publishOwed };

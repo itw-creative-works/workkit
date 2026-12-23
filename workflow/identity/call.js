@@ -12,11 +12,10 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const {
   subOf, spellingsOf, flagRepo, asksHelp, postsNothing, cloudServed, ISSUE_URL,
-} = require('./argv');
+} = require('../../hooks/mods/argv.js');
 const { handOver } = require('./shim');
 const { slugFromGhRepo } = require('../slug');
 const { ghRepoSlug } = require('../lib/repo');
@@ -26,6 +25,7 @@ const { cwdOf } = require('../lib/link');
 const { isCloud } = require('../lib/cloud');
 const { drained, writeErr } = require('../lib/say');
 const { END_SIGNALS, signalCode } = require('../lib/detach');
+const { ownedTemp } = require('../lib/owned-temp');
 
 // The bookkeeping verbs, and the subcommands of each that stay the owner's.
 // A transfer stays his: the App's token covers only the repo the call names, never the destination.
@@ -117,7 +117,7 @@ const stdinFile = () => {
     file: () => {
       if (file === null) {
         const body = fs.readFileSync(0);
-        const made = path.join(os.tmpdir(), `workkit-gh-body.${crypto.randomBytes(6).toString('hex')}`);
+        const made = `${ownedTemp('workkit-gh-body.')}${crypto.randomBytes(3).toString('hex')}`;
         fs.writeFileSync(made, body, { flag: 'wx', mode: 0o600 });
         file = made;
         for (const signal of END_SIGNALS) process.on(signal, onSignal);
@@ -226,15 +226,14 @@ const call = async (argv, env, gh) => {
     if (!off && !auth) {
       // The gate and the hooks modules load here, where the gate runs.
       const { judge, gateFailed } = require('./gate');
-      const { sessionJudges } = require('../../hooks/mods/gate.js');
-      const { repoSettingsFile } = require('../../hooks/mods/settings.js');
+      const { judgedAt, sessionJudges } = require('../../hooks/mods/gate.js');
       args = stdinBodies(argv, stdin);
       root = repoRoot(cwd);
       // The session half rules where the session rule holds for the cwd's git toplevel; elsewhere
       // the gate asks it of the session's own root for the reach-guard alone (reachJudges).
       gateEnv = { ...env, WORKKIT_REAL_GH: gh, WORKKIT_GATE_REPO: repo };
       delete gateEnv.WORKKIT_GATE_JUDGES;
-      if (root !== null && sessionJudges(env, readOrNull(repoSettingsFile(root)))) gateEnv.WORKKIT_GATE_JUDGES = '1';
+      if (judgedAt(sessionJudges, env, root, readOrNull)) gateEnv.WORKKIT_GATE_JUDGES = '1';
       let verdict;
       try {
         verdict = await judge([cwd, ...args], gateEnv);

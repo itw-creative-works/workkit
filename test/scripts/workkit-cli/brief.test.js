@@ -123,14 +123,16 @@ describe('workkit brief: today’s brief, asked for now (issue #54)', () => {
     cleanup(world.root);
   });
 
-  test('decline records the answer in the user’s own settings, not the repo’s', () => {
+  test('decline writes the no in the settings file of the repo, or the plain folder, it names', () => {
     const world = mkWorld();
-    const repo = mkRepo();
-    const { code } = runCli(world, ['decline', repo]);
-    assert.strictEqual(code, 0, 'exit 0');
-    const user = JSON.parse(fs.readFileSync(path.join(world.workflowHome, '.repos.json'), 'utf8'));
-    assert.strictEqual(user.repos[gitPath(fs.realpathSync(repo))] || user.repos[gitPath(repo)], 'declined', 'the personal file carries it');
-    assert.ok(!fs.existsSync(path.join(repo, W)), 'and the repo is never written to');
-    cleanup(world.root); cleanup(repo);
+    const plain = path.join(world.home, 'site');
+    fs.mkdirSync(plain);
+    for (const [what, folder] of [['a repo', mkRepo()], ['a plain folder', plain]]) {
+      const { code, said } = runCli(world, ['decline', folder]);
+      assert.strictEqual(code, 0, `${what}: exit 0, got: ${said}`);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(folder, W, 'settings.json'), 'utf8')), { enabled: false }, `${what}: its file carries it`);
+      cleanup(folder);
+    }
+    cleanup(world.root);
   });
 });

@@ -1,18 +1,18 @@
 /**
  * workflow/lib/repo.js: what a repo is, for the kit's Node scripts: its origin
- * slug, the repo gh acts on from it, whether it is a checkout of the kit itself
- * (and the file that tells), whether its package.json takes the kit's test runner,
- * and whether a file is that runner's own.
- * Usage: const { repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, namesCorePackage, hasCorePackage, isCoreFile } = require('../lib/repo');
+ * slug, the repo gh acts on from it and whether there may be one, whether it is a
+ * checkout of the kit itself (and the file that tells), whether its package.json
+ * takes the kit's test runner, and whether a file is that runner's own.
+ * Usage: const { repoSlug, ghRepoSlug, ghMayFindRepo, ghCountedHosts, KIT_FILE, isKitCheckout, namesCorePackage, hasCorePackage, isCoreFile } = require('../lib/repo');
  */
 
 const path = require('path');
-const { gitIn, repoRoot } = require('./git');
+const { gitIn, gitLine, repoRoot } = require('./git');
 const { isFile } = require('./lock');
 const { readJsonOrNull, readOrNull } = require('./read');
 const { isCloud } = require('./cloud');
 const { depNamesOf } = require('./dep-names');
-const { slugFromRemote, ghDefaultRepo, ghHostsOf } = require('../slug');
+const { slugFromRemote, remoteHost, ghDefaultRepo, ghHostsOf } = require('../slug');
 
 // The file only the kit's own tree holds, its command, by its path from the
 // tree's top; the kit's CI copy (.github/scripts/ci-kit.js) checks the same path.
@@ -42,9 +42,23 @@ const repoSlug = (dir = '.') => {
  */
 const ghRepoSlug = (dir = '.', env = process.env) => {
   const res = gitIn(dir, ['config', '--get-regexp', '^remote\\.'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  if (res.status !== 0) return '';
-  // A cloud session counts every host, so its hosts file goes unread there.
-  return ghDefaultRepo(res.stdout, ghCountedHosts(isCloud(env) ? null : ghHostsText(env), env)) ?? '';
+  return res.status === 0 ? ghDefaultRepo(res.stdout, countedHosts(env)) ?? '' : '';
+};
+
+/**
+ * Whether gh may find a repo from `dir` for a call naming none, told with no gh asked: under GH_REPO, with a remote on
+ * a host ghCountedHosts counts, and with an ssh one on any other, whose host may be an alias only gh resolves. It may
+ * not where every remote is a path on the disk or a web address on another host.
+ * @param {string} dir
+ * @param {object} [env] the variables, process.env by default
+ * @returns {boolean}
+ */
+const ghMayFindRepo = (dir, env = process.env) => {
+  const hosts = countedHosts(env);
+  if (env.GH_REPO || hosts === null) return true;
+  // `git remote -v`, which gh reads too: each address with git's own `insteadOf` rewrites in it.
+  const addresses = (gitLine(dir, ['remote', '-v']) ?? '').split('\n').map((line) => line.split(/\s+/)[1]);
+  return addresses.some((url) => remoteHost(url) !== null && (hosts.includes(remoteHost(url)) || !/^https?:/i.test(url)));
 };
 
 /**
@@ -56,6 +70,9 @@ const ghRepoSlug = (dir = '.', env = process.env) => {
  * @returns {string[]|null}
  */
 const ghCountedHosts = (text, env) => (isCloud(env) ? null : ghHostsOf(text, env.GH_HOST));
+
+// ghCountedHosts over this machine's hosts file, which goes unread in a cloud session, where every host counts.
+const countedHosts = (env) => ghCountedHosts(isCloud(env) ? null : ghHostsText(env), env);
 
 /**
  * The text of gh's hosts file on this machine, null when there is none.
@@ -117,5 +134,5 @@ const isCoreFile = (file) => {
 };
 
 module.exports = {
-  repoSlug, ghRepoSlug, ghCountedHosts, KIT_FILE, isKitCheckout, namesCorePackage, hasCorePackage, isCoreFile,
+  repoSlug, ghRepoSlug, ghMayFindRepo, ghCountedHosts, KIT_FILE, isKitCheckout, namesCorePackage, hasCorePackage, isCoreFile,
 };

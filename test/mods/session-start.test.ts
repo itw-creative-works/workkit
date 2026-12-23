@@ -5,6 +5,7 @@
 import { test, expect, describe } from '../lib/mod-testing.ts'
 import {
   mkWorld, contextOf, hooksLog, HOME, REPO, PLAIN, SID, OPTED_OUT, OPT_IN_SHAPES, SESSION_NOW as NOW, daysBefore, briefMarker, GH_JOURNAL,
+  heals, HEAL, SET_UP, SWITCH_ON, setUpLine,
 } from '../lib/mod-world.ts'
 import { ghEntry, journalText } from '../lib/mod-fixtures.mjs'
 import { heldFolder, workFolder, workMarker, WORK_MARKER } from '../lib/mod-batch.ts'
@@ -17,11 +18,8 @@ const holding = (...others: string[]) => Object.assign(heldFolder(REPO), ...othe
 })))
 
 const start = ($: any, cwd: string, extra: any = {}) => $.classic.SessionStart({ source: 'startup', session_id: SID, cwd, ...extra })
-const HEAL = { exitCode: 0, stdout: '', stderr: '  ✓ issue forms: installed\n  ✓ gitignore: added .workkit/*\n' }
 // `workkit update --auto` in a cloud session whose git identity it could not set.
 const IDENTITY_UNSET = { exitCode: 1, stdout: '', stderr: '  ⚠ git identity: unset, and the gh login could not be read\n' }
-// A heal is the engine run with no mode flag (--state and --announce only read).
-const heals = (w: any) => w.runs('standards.js').filter((c: any) => !c.argv.some((a: string) => a.startsWith('--')))
 // The engine the world is built with: the plugin these suites run, two folders above this one, then workflow.
 const ENGINE = `${import.meta.dir.replace(/[\\/]test[\\/]mods$/, '')}/workflow`
 // Every start of a program named bash, by name or by path.
@@ -298,13 +296,11 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     })
   }
 
-  for (const [name, state] of [['enabled: false: silent, and no offer either', 'disabled'], ['a declined repo is never mentioned again', 'declined']]) {
-    test(`${name}`, async ($, on) => {
-      const w = mkWorld(on, { repos: { [REPO]: state === 'disabled' ? OPTED_OUT : null }, standards: { state, heal: HEAL } })
-      expect(contextOf(await start($, REPO))).toBe('')
-      expect(heals(w)).toHaveLength(0)
-    })
-  }
+  test('enabled: false: silent, and no offer either', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, standards: { state: 'disabled', heal: HEAL } })
+    expect(contextOf(await start($, REPO))).toBe('')
+    expect(heals(w)).toHaveLength(0)
+  })
 
   test('the offer repeats every session: it is not daily-cached', async ($, on) => {
     const w = mkWorld(on, { repos: { [REPO]: null }, standards: { state: 'undecided' } })
@@ -337,8 +333,8 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     expect(contextOf(await start($, PLAIN))).toMatch(SETUP_RUN)
   })
 
-  test('a declined repo still hears the setup pester and nothing else', async ($, on) => {
-    mkWorld(on, { setup: false, repos: { [REPO]: null }, standards: { state: 'declined' } })
+  test('a repo that says no still hears the setup pester and nothing else', async ($, on) => {
+    mkWorld(on, { setup: false, repos: { [REPO]: OPTED_OUT }, standards: { state: 'disabled' } })
     const ctx = contextOf(await start($, REPO))
     expect(ctx).toMatch(SETUP_RUN)
     expect(ctx).not.toContain('not in the issue workflow')
@@ -406,6 +402,23 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     expect(relayed).toMatch(/^schedule: /)
   })
 
+  test('the day\'s first start sets the machine\'s cleanup going once and hands on its one line; a second session that day does not', async ($, on) => {
+    const unfinished = `leftovers: the last cleanup did not finish; its log is ${HOME}/.workkit/logs/leftovers.log`
+    const w = mkWorld(on, { leftovers: { stdout: `${unfinished}\n` } })
+    expect(contextOf(await start($, REPO))).toContain(unfinished)
+    await start($, REPO, { session_id: 'sess-2' })
+    expect(w.runs('leftovers.js').map((c: any) => c.argv)).toEqual([['node', `${ENGINE}/lib/leftovers.js`, 'start']])
+  })
+
+  test('a cleanup\'s start that prints a stack beside its line: the chat hears the line alone', async ($, on) => {
+    const failed = `leftovers: the last cleanup failed; its log is ${HOME}/.workkit/logs/leftovers.log`
+    mkWorld(on, { leftovers: { exitCode: 1, stdout: '', stderr: `${failed}\nTypeError: boom\n    at run (/k/workflow/lib/leftovers.js:1:1)\n` } })
+    const ctx = contextOf(await start($, REPO))
+    expect(ctx).toContain(failed)
+    expect(ctx).not.toContain('boom')
+    expect(ctx).not.toContain('leftovers.js:1:1')
+  })
+
   test('a cloud session whose update leaves git\'s identity unset caches no day: the next start heals again, and the day caches once it is set', async ($, on) => {
     const w = mkWorld(on, { env: { CLAUDE_CODE_REMOTE: 'true' }, standards: { heal: HEAL, update: IDENTITY_UNSET } })
     await start($, REPO)
@@ -430,6 +443,118 @@ describe('classic.SessionStart: workflow:standards (workflow-standards suites)',
     const w = mkWorld(on, { gh: 'absent', standards: { heal: HEAL } })
     expect(contextOf(await start($, REPO))).toContain('issue forms')
     expect(heals(w)[0].init.env?.WORKKIT_QUIET).toBe('1')
+  })
+})
+
+// A repo that has not answered, on a machine whose `autoEnable` is on; the world's heal stands for the engine,
+// which alone decides whose repo it is.
+const undecided = (heal: any = SET_UP) => ({ repos: { [REPO]: null }, files: SWITCH_ON, standards: { state: 'undecided', heal } })
+const OFFER = 'not in the issue workflow'
+
+describe('classic.SessionStart: workkit sets itself up in the owner\'s repo (the Contract cases)', () => {
+  test('case 15: the heal runs once, before any other hook reads the repo, and the same start goes on as in an opted-in repo', async ($, on) => {
+    // What the start had read of the repo, and which programs it had run, when the heal began.
+    let before: any = null
+    const during = () => {
+      before = {
+        reads: w.fsOps.filter((o: any) => o.op === 'read' && o.path.startsWith(`${REPO}/`) && o.path !== `${REPO}/.workkit/settings.json`).map((o: any) => o.path),
+        runs: [...w.ghCalls(), ...w.runs('/workflow/work/feed.js')].map((c: any) => c.argv),
+      }
+    }
+    const w = mkWorld(on, { ...undecided({ ...SET_UP, during }), gh: { issues: [{ number: 9 }] } })
+    const r = await start($, REPO)
+    expect(heals(w).map((c: any) => c.argv)).toEqual([['node', `${ENGINE}/standards.js`, REPO]])
+    expect(before).toEqual({ reads: [], runs: [] })
+    expect(contextOf(r)).toContain('1 open status:inbox issue.')
+    expect(contextOf(r)).toContain('WORK FOLDER: this chat holds no work folder yet.')
+    expect(contextOf(r)).not.toContain(OFFER)
+    expect(r.additionalContext.filter((c: string) => c.includes('issue forms'))).toHaveLength(1)
+    expect(w.logs.filter((l: string) => l === setUpLine(REPO))).toHaveLength(1)
+    expect(w.runs('workkit.js')).toHaveLength(1)
+    expect(w.runs('leftovers.js')).toHaveLength(1)
+  })
+
+  test('case 16: a second start there the same day runs no heal and says nothing of it again', async ($, on) => {
+    const w = mkWorld(on, undecided())
+    await start($, REPO)
+    const second = contextOf(await start($, REPO, { session_id: 'sess-2' }))
+    expect(heals(w)).toHaveLength(1)
+    expect(second).not.toContain('issue forms')
+    expect(w.logs.filter((l: string) => l === setUpLine(REPO))).toHaveLength(1)
+  })
+
+  for (const [name, settings, files] of [
+    ['the switch absent', null, {}],
+    ['autoEnable true in the repo\'s own file alone', '{ "autoEnable": true }\n', {}],
+    ['autoEnable false in the machine\'s file', null, { [`${HOME}/.workkit/settings.json`]: '{ "autoEnable": false }\n' }],
+  ] as const) {
+    test(`case 17: ${name}: the start asks the state and prints the offer, no heal`, async ($, on) => {
+      const w = mkWorld(on, { ...undecided(), repos: { [REPO]: settings }, files })
+      expect(contextOf(await start($, REPO))).toContain(OFFER)
+      expect(w.runs('standards.js').map((c: any) => c.argv.slice(2))).toEqual([['--state', REPO], ['--announce', REPO]])
+    })
+  }
+
+  test('a repo whose own file says no, the switch on: the start only asks its state, and no call or write there starts the engine', async ($, on) => {
+    const w = mkWorld(on, { repos: { [REPO]: OPTED_OUT }, files: SWITCH_ON, standards: { state: 'disabled', heal: SET_UP } })
+    await start($, REPO)
+    await $.tool.call({ tool: 'Bash', command: 'ls', description: 'x', tool_use_id: 'toolu_1' } as any)
+    const ended = { tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO }
+    await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'ls' }, ...ended } as any)
+    await $.classic.PostToolUse({ tool_name: 'Write', tool_input: { file_path: `${REPO}/a.js`, content: '' }, ...ended } as any)
+    expect(w.runs('standards.js').map((c: any) => c.argv.slice(2))).toEqual([['--state', REPO]])
+  })
+
+  test('case 24: a repo healed today with no origin: a later start heals it again once it has one, and not while it has none', async ($, on) => {
+    const w = mkWorld(on, { origins: { [REPO]: null }, standards: { heal: HEAL } })
+    await start($, REPO)
+    expect([...w.files.values()]).toContain(`${today()} no remote`)
+    await start($, REPO, { session_id: 'sess-2' })
+    expect(heals(w)).toHaveLength(1)
+    w.origins[REPO] = 'https://github.com/alice/repo.git'
+    expect(contextOf(await start($, REPO, { session_id: 'sess-3' }))).toContain('issue forms')
+    expect(heals(w)).toHaveLength(2)
+    await start($, REPO, { session_id: 'sess-4' })
+    expect(heals(w)).toHaveLength(2)
+  })
+
+  test('a repo marked no remote that has an origin now, its second heal failing: the daily mark is left empty, and the next start heals again', async ($, on) => {
+    const w = mkWorld(on, { origins: { [REPO]: null }, standards: { heal: HEAL } })
+    await start($, REPO)
+    const mark = [...w.files.keys()].find((p: string) => w.files.get(p) === `${today()} no remote`)
+    expect(mark).toBeDefined()
+    w.origins[REPO] = 'https://github.com/alice/repo.git'
+    w.standards.heal = { exitCode: 1, stdout: '', stderr: '  ⚠ labels: could not read the labels\n' }
+    await start($, REPO, { session_id: 'sess-2' })
+    expect(heals(w)).toHaveLength(2)
+    expect(w.files.get(mark)).toBe('')
+    w.standards.heal = HEAL
+    await start($, REPO, { session_id: 'sess-3' })
+    expect(heals(w)).toHaveLength(3)
+    expect(w.files.get(mark)).toBe(today())
+  })
+
+  for (const [name, dies] of [['past its time limit', 'throws'], ['by a signal', 'signal']] as const) {
+    test(`case 36: a heal that dies ${name}, with no answer: the debug log names it, and no later start or call of the session runs it again`, async ($, on) => {
+      const w = mkWorld(on, undecided({ dies }))
+      const r = await start($, REPO)
+      expect(heals(w)).toHaveLength(1)
+      expect(w.logs.filter((l: string) => l === setUpLine(REPO))).toEqual([])
+      expect(contextOf(r)).not.toContain('issue forms')
+      expect(w.debug.some((l: string) => l.includes('standards'))).toBe(true)
+      w.standards.heal = SET_UP
+      await start($, REPO, { source: 'compact' })
+      await $.tool.call({ tool: 'Bash', command: 'ls', description: 'x', tool_use_id: 'toolu_1' } as any)
+      await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: {}, tool_use_id: 'toolu_1', session_id: SID, cwd: REPO } as any)
+      expect(heals(w)).toHaveLength(1)
+    })
+  }
+
+  test('case 25: WORKKIT_HOOKS_OFF=1: the start runs no engine and writes nothing in the repo', async ($, on) => {
+    const w = mkWorld(on, { ...undecided(), env: { WORKKIT_HOOKS_OFF: '1' } })
+    await start($, REPO)
+    expect(w.runs('standards.js')).toEqual([])
+    expect(w.fsOps.filter((o: any) => o.op === 'write' && o.path.startsWith(`${REPO}/`))).toEqual([])
   })
 })
 

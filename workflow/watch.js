@@ -21,17 +21,14 @@ const {
   runHeld, runLive, askEnd,
 } = require('./lib/run-lock');
 const {
-  runPaths, lockPathOf, testSlots, LogsDirError,
+  runPaths, lockPathOf, NAMED, lockOf, runsWhere, LogsDirError,
 } = require('./lib/run-paths');
 const { clearSlot, saveLeft } = require('./lib/saved-runs');
 const { sayAs } = require('./lib/say');
 const { shellDirOf } = require('../hooks/mods/markers.js');
-const { chomp } = require('../hooks/mods/text.js');
+const { andList, chomp } = require('../hooks/mods/text.js');
 
 const USAGE = 'usage: workkit watch [--end] [suite|run|<pid>]';
-
-// The runs named by word, in the order a call with no name takes them.
-const NAMED = ['suite', 'run'];
 
 // How many of the log's last lines a follow prints before its tail.
 const BACKLOG = 20;
@@ -58,21 +55,9 @@ const fail = (line, code) => {
 
 const noRun = (root) => fail(`no run is live in ${root}`);
 
-/** The lock of suite, run, or a narrowed run's slot. */
-const lockOf = (root, run) => (NAMED.includes(run) ? lockPathOf(root, run) : lockPathOf(root, 'test', run));
-
-/** Each run whose lock <check> (runHeld or runLive) answers a pid for: suite, run, then each slot. */
-const runsWhere = async (root, check) => {
-  const found = [];
-  for (const run of [...NAMED, ...await testSlots(root)]) {
-    if (check(await lockOf(root, run)) !== null) found.push(run);
-  }
-  return found;
-};
-
 /** The refusal that never guesses between live runs, each named in the call that picks it; exit 2. */
 const nameOne = (verb, runs) => {
-  fail(`${COUNT_WORDS[runs.length] || runs.length} runs are live; name one: ${runs.map((run) => `${verb} ${run}`).join(', or ')}`, 2);
+  fail(`${COUNT_WORDS[runs.length] || runs.length} runs are live; name one: ${andList(runs.map((run) => `${verb} ${run}`), 'or')}`, 2);
 };
 
 /**

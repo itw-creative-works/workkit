@@ -10,7 +10,7 @@
 const { sayAs, writeOut } = require('../lib/say');
 const { optedIn } = require('../lib/settings');
 const {
-  changePlan, unchanged, notOptedIn, blankLine, catchUpPlan,
+  claimCap, changePlan, unchanged, notOptedIn, blankLine, catchUpPlan,
 } = require('./lib');
 const { otherPlans } = require('../work/lib');
 const { batchIndexOf, ownEvents, planAfterEvents } = require('../../hooks/mods/batch.js');
@@ -70,12 +70,15 @@ const catchesUp = (before, after, event) => batchIndexOf(after, event) !== -1
  * @param {string|null} session
  * @param {object[]} events
  * @returns {Promise<number>} the exit code; 1, said, when the events did not land (unchanged)
+ * @throws {Error} for a claim, a bad `batch.maxSize` (claimCap), before any plan is read
  */
 const applied = async (folder, session, events) => {
+  // Read for a claim alone, so a bad cap never stops a park or a leave.
+  const cap = events.some(({ kind }) => kind === 'claim') ? claimCap(folder) : undefined;
   let own = [];
   const moved = await changePlan(folder, (fresh) => {
     own = ownEvents(otherPlans(folder), events);
-    return { code: 0, plan: planAfterEvents(fresh, own, session) };
+    return { code: 0, plan: planAfterEvents(fresh, own, session, cap) };
   });
   if (unchanged(folder, moved, say)) return 1;
   const notes = [];
@@ -110,7 +113,8 @@ const done = async ({
  * @param {string[]} argv
  * @returns {Promise<number>} 0 done; 1 a repo not opted in, or an events or line run whose lock was not taken or
  *   whose plan or list would not read or write; 2 a bad request
- * @throws {Error} an events run with another work folder's plan that does not read (plansOf), said as one line
+ * @throws {Error} an events run with a claim and a `batch.maxSize` that is not a whole number above 0 (claimCap), or with another
+ *   work folder's plan that does not read (plansOf), said as one line
  */
 const main = async (argv) => {
   const request = requestOf(argv);

@@ -31,9 +31,9 @@ export function stopNotesContext(notes) {
   return `[workkit, at your last stop: ${notes.join(' ')} Act on each in this turn; never send that reply again, whole or corrected.]`;
 }
 
-// An owner prompt: a user entry with text, carrying no tool results, that
+// Whether a transcript row is an owner prompt: a user entry with text, carrying no tool results, that
 // Claude Code did not deliver itself.
-const isOwnerPrompt = (message, isSystem) => message.role === 'user'
+const isOwnerRow = (message, isSystem) => message.role === 'user'
   && Boolean(message.text)
   && !(message.toolResults?.length > 0)
   && !isSystem(message.text);
@@ -46,7 +46,7 @@ const isOwnerPrompt = (message, isSystem) => message.role === 'user'
  * @returns {object[]}
  */
 export function turnMessages(messages, isSystem = isSystemPrompt) {
-  const start = messages.findLastIndex((message) => isOwnerPrompt(message, isSystem));
+  const start = messages.findLastIndex((message) => isOwnerRow(message, isSystem));
   return start === -1 ? [] : messages.slice(start + 1);
 }
 
@@ -54,16 +54,17 @@ export function turnMessages(messages, isSystem = isSystemPrompt) {
 const AGENT_WORDS_MAX = 8000;
 
 /**
- * What the agent said since the owner's previous message: the text of its rows there, joined by
- * newlines, the last AGENT_WORDS_MAX characters of it. A last row that is the message being read is
- * left out; any other owner prompt there is his previous message, which the agent has not answered.
+ * What the agent said since the owner's previous message: the text of its rows there, a blank line
+ * between two so that neither runs into the other, the last AGENT_WORDS_MAX characters of it. A last
+ * row that is the message being read is left out; any other owner prompt there is his previous
+ * message, which the agent has not answered.
  * @param {object[]} messages the transcript, the session's SessionMessage rows
  * @param {string} prompt the message being read
  * @returns {string} '' when it said nothing, or no owner prompt is in view
  */
 export function agentWords(messages, prompt) {
   const last = messages.at(-1);
-  const before = last && isOwnerPrompt(last, isSystemPrompt) && last.text === prompt ? messages.slice(0, -1) : messages;
+  const before = last && isOwnerRow(last, isSystemPrompt) && last.text === prompt ? messages.slice(0, -1) : messages;
   const texts = turnMessages(before).filter((message) => message.role === 'assistant' && message.text).map((message) => message.text);
-  return texts.join('\n').slice(-AGENT_WORDS_MAX);
+  return texts.join('\n\n').slice(-AGENT_WORDS_MAX);
 }

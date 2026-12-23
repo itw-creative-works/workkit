@@ -113,7 +113,12 @@ describe('hooks: hooks.json and the hooks folder', () => {
     assert.ok(hooks.includes('workflow:pass'), 'the hooks the kit runs');
     const rows = [...doc.matchAll(/^\| `((?:docs|manager|safety|workflow):[a-z-]+)` \|/gm)].map((m) => m[1]).sort();
     assert.deepStrictEqual(rows, hooks, 'the hook table\'s rows');
+    const passRow = doc.split('\n').find((line) => line.startsWith('| `safety:owner-pass` |')) ?? '';
+    const events = [...passRow.split('|')[2].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    assert.deepStrictEqual(events, ['classic.UserPromptSubmit', 'classic.Stop'], 'safety:owner-pass reads his message and records the reply\'s asks');
     const handlers = doc.slice(doc.indexOf('\n| Handler |')).split('\n\n')[0];
+    const stop = handlers.split('\n').find((line) => line.startsWith('| `classic.Stop` |')) ?? '';
+    assert.ok(stop.includes('`safety:owner-pass`'), `the stop\'s handler row names safety:owner-pass, got: ${stop}`);
     const unnamed = moduleHooks().filter((name) => !handlers.includes(`\`${name}\``));
     assert.deepStrictEqual(unnamed, [], 'the hooks no handler row names');
   });

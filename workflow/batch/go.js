@@ -6,13 +6,15 @@
 // passed over. A number the list lacks, or a named waiting batch holding an issue the list did not show
 // in it (unlisted), refuses the call, nothing written. A named waiting batch holding an issue at
 // status:inbox or one GitHub could not read (unspecced) is refused alone, exit 1, the rest started and
-// written with the catch-up; a call that starts nothing for such a refusal writes nothing.
+// written with the catch-up; a call that starts nothing for such a refusal writes nothing. A recorded go is used up (usedGo).
 
 const { sayAs } = require('../lib/say');
+const { editSessionPass } = require('../lib/session-pass');
 const {
-  planCall, refusedCall, isBatchNumber, shownBatch,
+  planCall, readPlan, refusedCall, isBatchNumber, shownBatch,
 } = require('./lib');
 const { verbFolder } = require('../work/lib');
+const { openLines, useUp } = require('../../hooks/mods/owner-pass.js');
 const {
   planStarted, shortForm, unlisted, unspecced,
 } = require('../../hooks/mods/batch.js');
@@ -86,7 +88,34 @@ const started = (plan, shown, seen) => {
 };
 
 /**
- * Start the named batches of the work folder's plan (verbFolder), or say why not (planCall).
+ * Uses up the owner's go of each batch the call named and the plan holds past waiting, and drops the go of any batch the
+ * plan has no more: its line and its open asks in the session's marks pass (safety:owner-pass). A batch the call refused
+ * keeps its go. A go given with no ask has no line, and nothing is written. A failed write is one line, never a failed go.
+ * @param {string} folder the work folder
+ * @param {string[]} named the ids of the batches the call named
+ * @returns {Promise<void>}
+ */
+const usedGo = async (folder, named) => {
+  let plan;
+  try {
+    plan = readPlan(folder);
+  } catch {
+    // planCall said why the plan does not read.
+    return;
+  }
+  const isOver = (id) => {
+    const batch = plan.batches.find((each) => each.id === id);
+    return !batch || (named.includes(id) && batch.status !== 'waiting');
+  };
+  // An issue's go (`<owner/name>#<n>`) is the issue's flip to use up.
+  const over = ({ act, target }) => act === 'go' && !target.includes('#') && isOver(target);
+  const failed = await editSessionPass('marks', process.cwd(), (held) => openLines(held).filter(over)
+    .reduce((text, { act, target }) => useUp(text, `${act} ${target}`), held));
+  if (failed !== null) say(`${failed}, so the owner's go this call used up may still be held`);
+};
+
+/**
+ * Start the named batches of the work folder's plan (verbFolder), or say why not (planCall), then use their go up (usedGo).
  * @param {string[]} args
  * @returns {Promise<number>} the exit code
  */
@@ -99,7 +128,16 @@ const main = async (args) => {
     say(USAGE);
     return 2;
   }
-  return planCall(folder, say, { change: (plan, extra, seen) => started(plan, numbers.map((n) => shownBatch(folder, plan, n)), seen) });
+  let named = [];
+  const code = await planCall(folder, say, {
+    change: (plan, extra, seen) => {
+      const shown = numbers.map((n) => shownBatch(folder, plan, n));
+      named = shown.filter(({ n }) => n).map(({ n }) => plan.batches[n - 1].id);
+      return started(plan, shown, seen);
+    },
+  });
+  await usedGo(folder, named);
+  return code;
 };
 
 if (require.main === module) {

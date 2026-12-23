@@ -81,7 +81,7 @@ describe('classic.Stop: the answer and the gate', () => {
     }
   })
 
-  test('WORKKIT_HOOKS_OFF=1 is a silent no-op: no line logged, no stop-notes key, no hooks-log line, the event passed on', async ($, on) => {
+  test('WORKKIT_HOOKS_OFF=1 is a silent no-op but safety:owner-pass\'s ask record: no line logged, no stop-notes key, no hooks-log line, the event passed on', async ($, on) => {
     const w = mkWorld(on, { model: MODELS.fable, env: { WORKKIT_HOOKS_OFF: '1' }, files: WORKING, messages: [row.user(), ...edits(6)] })
     await stop($, { last_assistant_message: REPLY })
     expect(w.logs).toEqual([])

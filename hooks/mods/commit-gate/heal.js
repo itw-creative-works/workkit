@@ -6,43 +6,43 @@
  * accepts a change the heal would not make.
  */
 
-import { CALLER } from '../../../workflow/ship/caller.js';
+import { CALLER } from '../generated.js';
+import { runSaid, started } from '../runs.js';
 import { LONG_RUN_MS } from '../suite.js';
-import { chomp } from '../text.js';
 import { versionOnly } from './checks.js';
 
 /** A tool the gate needed failed (a heal arm's, a git read): neither yes nor no, so the commit is held by name. */
 export class HealHeld extends Error {}
 
 /**
- * A tool's failure as the hold: the check, the command, its status and stderr.
+ * A tool's failure as the hold: the check, then the run as runs.js names it.
  * The gatherer throws it too, for a git read of HEAD that fails.
  * @param {string} check the check that could not run
- * @param {string} cmd the command as run
- * @param {number|string|null} rc its exit status, 'non-zero' for a read that
- *   answered nothing, or 'did not start'
- * @param {string} stderr its stderr
+ * @param {{argv: string[], run: object}} ran the command as run and its result
  * @returns {HealHeld}
  */
-export function held(check, cmd, rc, stderr) {
-  const err = chomp(stderr);
-  const how = rc === 'did not start' ? rc : `exited ${rc}`;
-  return new HealHeld(`the ${check} check could not run: \`${cmd}\` ${how}${err ? ` (${err})` : ''}. Its answer is unknown, so the commit is held; fix what failed, then commit.`);
+export function held(check, ran) {
+  return new HealHeld(`the ${check} check could not run (${runSaid(ran)}). Its answer is unknown, so the commit is held; fix what failed, then commit.`);
 }
 
-/**
- * A run the program never started for is a failure whatever status it carries.
- * @param {object} r a run's result
- * @returns {boolean}
- */
-export const started = (r) => r.isStarted !== false;
+// A read whose answer the gate takes as text alone, which came back as none: its exit is known only as not 0.
+const NO_ANSWER = { exitCode: 'non-zero' };
 
 /**
- * A run's exit as `held` words it: its code, or 'did not start'.
- * @param {object} r a run's result
- * @returns {number|string|null}
+ * A run the gate needed, as an answer or the hold: a numeric status up to
+ * `max` is an answer; past it, never started, or ended by a signal (no code),
+ * the hold naming the check and the command.
+ * @param {string} check the check that asked
+ * @param {number} max the highest status that answers
+ * @param {string[]} argv the command as run
+ * @param {Promise<object>|object} result the run's result
+ * @returns {Promise<object>} the result
  */
-export const exitOf = (r) => (started(r) ? r.exitCode : 'did not start');
+export async function answered(check, max, argv, result) {
+  const r = await result;
+  if (started(r) && typeof r.exitCode === 'number' && r.exitCode <= max) return r;
+  throw held(check, { argv, run: r });
+}
 
 /**
  * The heal arms over the commit's facts, the index being what it carries;
@@ -54,20 +54,12 @@ export const exitOf = (r) => (started(r) ? r.exitCode : 'did not start');
  */
 export function healArms(facts, root) {
   const git = (argv, init = {}) => facts.run(['git', '-C', root, ...argv], { cwd: root, timeoutMs: LONG_RUN_MS, ...init });
-
-  // A run whose numeric status is up to `max` is an answer; past it, never
-  // started, or ended by a signal (no code), the hold.
-  async function ask(check, max, cmd, result) {
-    const r = await result;
-    if (started(r) && typeof r.exitCode === 'number' && r.exitCode <= max) return r;
-    throw held(check, cmd, exitOf(r), r.stderr);
-  }
-  const tool = (check, cmd, result) => ask(check, 0, cmd, result);
-  const gitAsk = (check, max, argv, init) => ask(check, max, `git -C ${root} ${argv.join(' ')}`, git(argv, init));
+  const tool = (check, argv, result) => answered(check, 0, argv, result);
+  const gitAsk = (check, max, argv, init) => answered(check, max, ['git', '-C', root, ...argv], git(argv, init));
 
   async function blob(check, rev, file) {
     const text = await facts.show(rev, file);
-    if (text === null) throw held(check, `git -C ${root} show ${rev}:${file}`, 'non-zero', '');
+    if (text === null) throw held(check, { argv: ['git', '-C', root, 'show', `${rev}:${file}`], run: NO_ANSWER });
     return text;
   }
 
@@ -92,12 +84,12 @@ export function healArms(facts, root) {
     const check = `${CALLER.slice(CALLER.lastIndexOf('/') + 1)} rewrite`;
     const answer = await facts.jobRewrite();
     const rewrite = typeof answer === 'string' ? { exitCode: 0, stdout: answer, stderr: '' } : answer ?? { exitCode: 1, stdout: '', stderr: '' };
-    await tool(check, 'job.js rewrite', rewrite);
+    await tool(check, ['job.js', 'rewrite'], rewrite);
     const want = await facts.hashOf(CALLER, rewrite.stdout);
     const staged = await gitAsk(check, 1, ['rev-parse', '-q', '--verify', `:${CALLER}`]);
     if (staged.exitCode === 1) return false;
     const have = staged.stdout.trim();
-    if (!want) throw held(check, `git -C ${root} hash-object --path=${CALLER} --stdin`, 'non-zero', '');
+    if (!want) throw held(check, { argv: ['git', '-C', root, 'hash-object', `--path=${CALLER}`, '--stdin'], run: NO_ANSWER });
     return have !== '' && have === want;
   }
 

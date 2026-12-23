@@ -53,10 +53,10 @@ workkit triage mark
 | A polish nit, docs nit, or cosmetic finding | A checklist line in the `## Spec` of the surface's open `polish: <surface>` issue. None open: open one (`status:inbox` + `type:enhancement`). Mechanics, the freeze rule and "bugs never batch" included: spec § How big is one issue. An agent's own finding lands here only once filed: `findings.file` on, or the owner's "file" |
 | Waiting on the owner's decision, or needs their yes/no before it is worth a Spec | `status:blocked` + a comment naming the question, `agent:claimed` off in the same edit (a block releases the claim). The yes/no case first drafts the proposal into `## Spec` through the spec pass (`skills/feature/SKILL.md` § 0a) |
 | Worth keeping, deliberately not now | `status:backlog` |
-| Big cross-repo work | A parent on the **home repo** (`site.repo`, `docs/project-state.md` § The global layer), a linked sub-issue holding the work in each repo. Asked first, as every new home-repo issue is: `workkit issue ask <site.repo> <what>`, the owner in chat, then `workkit issue create <site.repo>` after his yes alone, never under `triage`. Last resort: the rows below resolve FIRST |
+| Big cross-repo work | A parent on the **home repo** (`site.repo`, `docs/project-state.md` § The global layer), a linked sub-issue holding the work in each repo. Asked first in chat, as every new home-repo issue is ("File it on `<site.repo>`?"), then `workkit issue create <site.repo>` after his yes alone, never under `triage`. Last resort: the rows below resolve FIRST |
 | Names a workkit skill, hook, agent, or engine file | An issue on the KIT'S OWN repo (below), from any opted-in repo's session, on a machine whose roster opts the kit's repo in, never the home repo, filed with `workkit issue create`. Never a hardcoded slug |
 | Belongs to a DIFFERENT project | An issue on that repo, RESOLVED, never guessed: its checkout from the roster (`~/.workkit/.repos.json`, each enabled repo's absolute path), its slug from `git -C <path> remote get-url origin`, then `workkit issue create <owner/name>` |
-| An idea for a project that has no repo yet | A `type:idea` issue on the **home repo**, the one other thing filed there, asked first (`workkit issue ask <site.repo> <what>`), filed after the owner's yes (`workkit issue create`); later notes are comments on it (`workkit issue comment`). Never create a repo or a folder here. Graduation: § Graduation |
+| An idea for a project that has no repo yet | A `type:idea` issue on the **home repo**, the one other thing filed there, asked first in chat the same way, filed after the owner's yes (`workkit issue create`); later notes are comments on it (`workkit issue comment`). Never create a repo or a folder here. Graduation: § Graduation |
 | A durable fact about how things work | The right `docs/*.md` (or AGENTS.md if doctrinal), then close the issue pointing at it |
 
 - **The kit's own repo** resolves from the plugin's own checkout, a CHAIN, not a default: `[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && git -C "${CLAUDE_PLUGIN_ROOT}" remote get-url origin || git -C ~/.claude/workkit remote get-url origin`.
@@ -64,11 +64,11 @@ workkit triage mark
   - A published install's plugin root is a cache folder with no git, and the second link takes over there too.
   - `workkit issue` takes `owner/name`, read off the URL git prints.
 - Every write this skill makes on a repo other than the session's own (a comment, a new issue, a relabel, a close, a move) runs through `workkit issue comment|create|edit|close|transfer`, from the session's repo root, the body on stdin as a quoted here-doc; the owner's `triage` order is his word for each repo in reach (`docs/project-state.md` § Labels).
-  - Never for a new issue on the home repo: that waits for his yes to an ask, one for each issue.
+  - Never for a new issue on the home repo: that waits for his yes to a question that asks for it, one grant for each issue ("File 3 issues on `<site.repo>`?" asks for three).
 - **A destination that cannot be reached** keeps the entry local, the skip named in the Filed trail. Never drop it or invent a destination.
   - The verb's out-of-reach refusal (`<owner/name> is not in reach: ...`) is such a destination: the entry kept local and the skip named, never a bare `gh` call instead.
-  - So is `safety:reach-guard`'s refusal of a new issue on a repo the owner did not grant (a triage the reader did not take as his order): record one ask for each such entry (`workkit issue ask <owner/name> <what>`), since one ask opens one new issue, and ask him in chat, the entries kept local until his yes.
-    - An ask waits until he answers it: put it to him again whenever you ask him something else.
+  - So is `safety:reach-guard`'s refusal of a new issue on a repo the owner did not grant (a triage the reader did not take as his order): ask him in chat, one question for each repo, naming it and the count ("File 2 issues on `<owner/name>`?"), the entries kept local until his yes.
+    - The question's shape, and how its ask waits for him: `skills/interview/SKILL.md` § How questions are asked.
   - The home repo is optional. With no `site.repo`, or a failed `gh` call against it, an entry routed there stays in `.workkit/capture.md`.
   - The HQ pass names its skip the same way; its entries already live on HQ, so nothing is held locally.
   - Unresolvable kit repo, or a different project with no roster match: never fall back to the home repo.
@@ -86,12 +86,17 @@ workkit triage mark
   - A cluster is several issues or comments naming the same not-yet-project.
 - No standing "ripe for graduation" surface exists: this proposal is the mechanism, and the tower Board shows HQ's issues.
 
-- **To an existing repo**: the proposal names the destination and records an ask for it (`workkit issue ask`), since a move lands the issue there as a new one; his yes opens that one move. Then `workkit issue transfer <site.repo> <n> <owner>/<repo>` where GitHub allows it (same owner or org).
+- Each question takes the shape of `skills/interview/SKILL.md` § How questions are asked.
+- **To an existing repo**: the proposal asks for the move, naming the destination ("File it on `<owner>/<repo>`?", the sentence after it saying it moves from the home repo), since a move lands the issue there as a new one; his yes opens that one move. Then `workkit issue transfer <site.repo> <n> <owner>/<repo>` where GitHub allows it (same owner or org).
   - The moved issue IS the HQ issue, so a transfer needs no close: its timeline shows where it went.
   - Otherwise recreate the issue on the target with pointers both ways, then close the HQ issue as a duplicate of the new one: `workkit issue close <site.repo> <N> --duplicate-of <the new issue's URL>`, the comment naming it on stdin.
     - Nothing was built on the HQ issue itself, so `safety:proof-guard` wants no `Proof:` line.
-- **To a project with no repo**: the proposal asks three things in chat. The repo name; the OWNER, never assumed (the personal account or an org the owner belongs to); the visibility (private default).
-- On that yes: `gh repo create <owner>/<name>`, then clone beside the machine's other checkouts (read the roster, `~/.workkit/.repos.json`, to learn the layout). Ask the participation question (`workkit enable`), never assuming the opt-in. Then transfer the issues as above.
+- **To a project with no repo**: the proposal settles three things in chat, each asked for as you recommend it. The repo name; the OWNER, never assumed (the personal account or an org the owner belongs to); the visibility (private default).
+  - The last question names the repo in full: "Create the private repo `<owner>/<name>`?". Only a yes to it creates one, and that yes ends at his next message.
+- On that yes: `gh repo create <owner>/<name>`, then clone beside the machine's other checkouts (read the roster, `~/.workkit/.repos.json`, to learn the layout).
+  - Then ask to opt it in ("Enable workkit in `<owner>/<name>`?", `workkit enable`), never assuming it.
+    - With `"autoEnable": true` in `~/.workkit/settings.json`, ask nothing and run `workkit enable` on the new clone: the switch is his yes.
+  - Then transfer the issues as above, their moves asked for with the count.
 
 ## Always end with the Filed trail
 
